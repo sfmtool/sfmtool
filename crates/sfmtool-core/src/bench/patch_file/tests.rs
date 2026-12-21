@@ -332,7 +332,7 @@ fn images_the_target_lacks_are_left_off_and_reported() {
     assert_eq!(report.observations.len(), 2);
     assert!(warnings[0].contains("elsewhere/missing.jpg"));
     let n = recon.point_count();
-    assert_eq!(loaded.observations_for_point(n).len(), 2);
+    assert_eq!(loaded.observations_for_point(n).unwrap().len(), 2);
     // The reference follows its observation past the one left off.
     assert_eq!(
         loaded.point_set.reference_observations.as_ref().unwrap()[n],

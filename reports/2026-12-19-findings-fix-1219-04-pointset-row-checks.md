@@ -12,3 +12,5 @@ change.
 - Proposed fix: return `None` (as `reference_observation_row` and `ImageSet::world_ray` do for an index past the set) or an error naming the index. About 38 files call these, so the change of return type touches each call site; most index with a point they just iterated and would take an `expect` on that invariant.
 - Effort: medium.
 - Risk: low.
+
+> _Status (2026-12-20): **Done** — `PointSet::observations_for_point` returns `Option<&[TrackObservation]>` and `track_image_indices` returns `Option<Vec<usize>>`, each `None` for an index not below `point_count()`, and `observation_row` returns `None` for such an index, as `reference_observation_row` and `ImageSet::world_ray` do; the `SfmrReconstruction` forwarders follow, and each caller states in an `expect` why its index is in range. Branch `fix-1220-03-pointset-row-checks`._

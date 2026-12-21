@@ -44,6 +44,7 @@ fn demo_with_bearing(n: usize) -> (SfmrReconstruction, usize) {
     let mut recon = demo(n);
     let forward: Vector3<f64> = recon
         .observations_for_point(p)
+        .unwrap()
         .iter()
         .map(|o| {
             let image = &recon.image_set.images[o.image_index as usize];
@@ -55,7 +56,7 @@ fn demo_with_bearing(n: usize) -> (SfmrReconstruction, usize) {
     point.position = nalgebra::Point3::from(forward.normalize());
     point.w = 0.0;
     recon.rebuild_derived_fields();
-    for o in recon.observations_for_point(p) {
+    for o in recon.observations_for_point(p).unwrap() {
         assert!(projection(&recon, p, o.image_index as usize).is_some());
     }
     (recon, p)
@@ -96,7 +97,7 @@ fn with_frames(
             continue;
         }
         let point = &recon.point_set.points[p];
-        let first = recon.observations_for_point(p)[0].image_index as usize;
+        let first = recon.observations_for_point(p).unwrap()[0].image_index as usize;
         let mut normal = if point.is_at_infinity() {
             -point.position.coords
         } else {

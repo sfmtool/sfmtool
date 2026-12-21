@@ -22,7 +22,12 @@ fn rays_by_hand(recon: &SfmrReconstruction, point: usize, sigma_px: f64) -> Rays
     let keypoints = recon.keypoints_xy().unwrap();
     let start = recon.point_set.observation_offsets[point];
     let (mut dirs, mut centers, mut weights) = (Vec::new(), Vec::new(), Vec::new());
-    for (k, obs) in recon.observations_for_point(point).iter().enumerate() {
+    for (k, obs) in recon
+        .observations_for_point(point)
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
         let image = &recon.image_set.images[obs.image_index as usize];
         let camera = &recon.image_set.cameras[image.camera_index as usize];
         let pixel = [

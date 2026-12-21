@@ -44,7 +44,7 @@ fn centers_of(recon: &SfmrReconstruction) -> Vec<Point3<f64>> {
 /// both cameras look at: in view of both at any distance.
 fn far_point(recon: &SfmrReconstruction, p: usize, dist: f64) -> Point3<f64> {
     let centers = centers_of(recon);
-    let obs = recon.observations_for_point(p);
+    let obs = recon.observations_for_point(p).unwrap();
     let mid = (centers[obs[0].image_index as usize].coords
         + centers[obs[1].image_index as usize].coords)
         / 2.0;
@@ -803,7 +803,7 @@ fn classify_refits_a_finite_point_stored_behind_its_cameras() {
     let mut recon = observed_demo(50, 17);
     let truth = recon.point_set.points[0].position;
     let centers = centers_of(&recon);
-    let obs = recon.observations_for_point(0);
+    let obs = recon.observations_for_point(0).unwrap();
     let mid = (centers[obs[0].image_index as usize].coords
         + centers[obs[1].image_index as usize].coords)
         / 2.0;

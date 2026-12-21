@@ -65,7 +65,7 @@ fn test_observations_for_point() {
     );
 
     for i in 0..recon.point_set.points.len() {
-        let obs = recon.observations_for_point(i);
+        let obs = recon.observations_for_point(i).unwrap();
         assert_eq!(obs.len(), 2, "point {i} should have 2 observations");
         for o in obs {
             assert_eq!(o.point_index, i as u32);
@@ -77,8 +77,42 @@ fn test_observations_for_point() {
 fn test_track_image_indices() {
     let recon = SfmrReconstruction::demo(1000);
     // Point 0 is observed by cameras 0 and 1 in the demo
-    let images = recon.track_image_indices(0);
+    let images = recon.track_image_indices(0).unwrap();
     assert_eq!(images.len(), 2);
+}
+
+#[test]
+fn point_lookups_past_the_point_set_answer_none() {
+    let recon = SfmrReconstruction::demo(10);
+    let n = recon.point_count();
+    let last = n - 1;
+    // The last point answers, so a `None` below is the index, not the value.
+    assert!(recon.observations_for_point(last).is_some());
+    assert!(recon.track_image_indices(last).is_some());
+    let first = recon.observations_for_point(last).unwrap()[0];
+    let feature = recon.feature_indexes().unwrap()[recon.point_set.observation_offsets[last]];
+    assert!(recon
+        .observation_row(first.image_index as usize, last as u32, feature)
+        .is_some());
+
+    for past in [n, n + 1, usize::MAX] {
+        assert_eq!(recon.observations_for_point(past), None, "index {past}");
+        assert_eq!(recon.track_image_indices(past), None, "index {past}");
+    }
+    for past in [n as u32, u32::MAX] {
+        assert_eq!(
+            recon.observation_row(first.image_index as usize, past, feature),
+            None,
+            "index {past}"
+        );
+    }
+
+    // A shorter point list that keeps its longer observation counts (as a
+    // value `clone_with_changes` gives may) still answers by the points.
+    let mut shorter = recon.clone();
+    shorter.point_set.points.truncate(last);
+    assert_eq!(shorter.observations_for_point(last), None);
+    assert_eq!(shorter.track_image_indices(last), None);
 }
 
 #[test]
@@ -1887,7 +1921,7 @@ fn test_recompute_point_errors_is_the_rms_of_the_observation_errors() {
     set_sift_files_keypoints(&mut recon, Some(keypoints));
     recon.recompute_point_errors().unwrap();
     for (p, point) in recon.point_set.points.iter().enumerate() {
-        assert_eq!(recon.observations_for_point(p).len(), 2);
+        assert_eq!(recon.observations_for_point(p).unwrap().len(), 2);
         assert!(
             (point.rms_reprojection_error - 5f32.sqrt()).abs() < 1e-3,
             "point {p} stored {}",
@@ -1961,7 +1995,7 @@ fn test_recompute_point_errors_from_sift_files_is_the_rms() {
 fn test_recompute_infinity_point_errors_is_the_rms() {
     let mut recon = demo_sift_files_inline(10);
     // Point 0 becomes a bearing along the direction its first camera sees it.
-    let first = recon.observations_for_point(0)[0].image_index as usize;
+    let first = recon.observations_for_point(0).unwrap()[0].image_index as usize;
     let center = recon.image_set.images[first].camera_center();
     let dir = (recon.point_set.points[0].position - center).normalize();
     recon.point_set.points[0].position = nalgebra::Point3::from(dir);
@@ -1991,7 +2025,7 @@ fn test_recompute_point_errors_with_nothing_projecting_is_zero() {
     let keypoints = keypoints_off_projection(&recon, one_and_three_px);
     set_sift_files_keypoints(&mut recon, Some(keypoints));
     // Point 0 moves behind both of its cameras.
-    let obs = recon.observations_for_point(0).to_vec();
+    let obs = recon.observations_for_point(0).unwrap().to_vec();
     let behind = obs
         .iter()
         .map(|o| {

@@ -348,7 +348,10 @@ impl SfmrReconstruction {
         offsets.push(0);
         for p in 0..point_count {
             let start = self.point_set.observation_offsets[p];
-            for (k, obs) in self.observations_for_point(p).iter().enumerate() {
+            let track = self
+                .observations_for_point(p)
+                .expect("p runs over the point set");
+            for (k, obs) in track.iter().enumerate() {
                 let row = start + k;
                 observations.push((
                     obs.image_index as usize,
@@ -558,7 +561,10 @@ impl SfmrReconstruction {
         let start = self.point_set.observation_offsets[p];
         let mut sum = 0.0f64;
         let mut count = 0usize;
-        for (k, obs) in self.observations_for_point(p).iter().enumerate() {
+        let observations = self
+            .observations_for_point(p)
+            .expect("the caller passes a point of this reconstruction");
+        for (k, obs) in observations.iter().enumerate() {
             let pixel = [pixels[[start + k, 0]] as f64, pixels[[start + k, 1]] as f64];
             if !(pixel[0].is_finite() && pixel[1].is_finite()) {
                 continue;
@@ -646,7 +652,10 @@ impl SfmrReconstruction {
             let d = d / d_norm;
 
             let mut t = 0.0_f64;
-            for o in self.observations_for_point(pidx) {
+            let observations = self
+                .observations_for_point(pidx)
+                .expect("the clone holds this reconstruction's points, so pidx is one of them");
+            for o in observations {
                 let img = o.image_index as usize;
                 let r = origin.coords - centers[img].coords;
                 let r_perp = (r - r.dot(&d) * d).norm();

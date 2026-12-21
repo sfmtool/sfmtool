@@ -167,6 +167,7 @@ impl RowMap {
             before
                 .point_set
                 .observations_for_point(point)
+                .expect("the read head runs over the before value's points")
                 .iter()
                 .enumerate()
                 .filter_map(|(k, observation)| {
@@ -194,6 +195,7 @@ impl RowMap {
             let wanted: Vec<(u32, Option<u32>)> = after
                 .point_set
                 .observations_for_point(write)
+                .expect("write runs over the after value's points")
                 .iter()
                 .enumerate()
                 .map(|(k, observation)| {

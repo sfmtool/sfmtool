@@ -99,7 +99,9 @@ impl SfmrReconstruction {
     ) -> Result<PointInspection, ReconstructionError> {
         let pt = &self.point_set.points[point_idx];
         let start = self.point_set.observation_offsets[point_idx];
-        let observations = self.observations_for_point(point_idx);
+        let observations = self
+            .observations_for_point(point_idx)
+            .expect("the point was read above, so its index is in range");
         let noise = (pt.rms_reprojection_error as f64).max(noise_floor_px);
         let feature_indexes = self.feature_indexes();
         let mut wanted = vec![false; self.image_set.images.len()];

@@ -575,7 +575,7 @@ fn a_point_ranged_at_infinity_stays_a_bearing_at_the_mean_of_its_rays() {
 
     let image_set = &out.image_set;
     let mut sum = Vector3::zeros();
-    let observing = out.point_set.observations_for_point(0);
+    let observing = out.point_set.observations_for_point(0).unwrap();
     for (k, observation) in observing.iter().enumerate() {
         let image = &image_set.images[observation.image_index as usize];
         let [u, v] = keypoint_of(&out, 0, k);

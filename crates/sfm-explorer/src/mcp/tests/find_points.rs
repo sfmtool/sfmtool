@@ -695,7 +695,7 @@ fn a_self_similarity_column_carries_its_lower_bound_flag() {
     ];
     for (p, &(axes, is_at_least)) in rows.iter().enumerate() {
         let start = recon.point_set.observation_offsets[p];
-        for k in start..start + recon.observations_for_point(p).len() {
+        for k in start..start + recon.observations_for_point(p).unwrap().len() {
             readings.rows[k] = ObservationReading {
                 ellipse_axes: axes,
                 ellipse_axes_is_at_least: is_at_least,

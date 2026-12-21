@@ -51,7 +51,7 @@ use crate::state::AppState;
 /// observation, the row its stored bitmap is rendered from.
 fn on_the_bench(recon: SfmrReconstruction) -> (AppState, ReconId, String) {
     let point = (0..recon.point_count())
-        .find(|&p| recon.point_set.track_image_indices(p).len() >= 3)
+        .find(|&p| recon.point_set.track_image_indices(p).unwrap().len() >= 3)
         .expect("a point seen three times");
     let (mut state, id) = colour_state_of(recon);
     let label = state

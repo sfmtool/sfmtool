@@ -1704,7 +1704,7 @@ fn a_geometry_search_needs_no_sift_index_and_finds_the_sighting_the_track_lacks(
         .expect("a live point");
     let (recon, _) = edited.materialize();
     assert_eq!(
-        recon.point_set.track_image_indices(point),
+        recon.point_set.track_image_indices(point).unwrap(),
         [1, 2, 3],
         "test setup: the replaced point keeps its slot and loses image 4"
     );

@@ -215,7 +215,10 @@ fn a_fresh_overlay_is_its_base() {
     for i in 0..base.point_count() as u32 {
         let view = edited.point(i).expect("live");
         assert_eq!(view.point(), &base.point_set.points[i as usize]);
-        assert_eq!(view.observations(), base.observations_for_point(i as usize));
+        assert_eq!(
+            view.observations(),
+            base.observations_for_point(i as usize).unwrap()
+        );
     }
     let (mat, map) = edited.materialize();
     assert_eq!(mat.point_count(), base.point_count());

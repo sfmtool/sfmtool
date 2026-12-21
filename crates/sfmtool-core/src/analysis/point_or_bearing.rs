@@ -432,7 +432,10 @@ impl SfmrReconstruction {
             None => self.finite_observing_images(),
         };
         for &p in &point_indexes {
-            for obs in self.observations_for_point(p) {
+            let observations = self
+                .observations_for_point(p)
+                .expect("point_indexes were checked against the point count above");
+            for obs in observations {
                 wanted[obs.image_index as usize] = true;
             }
         }
@@ -450,7 +453,10 @@ impl SfmrReconstruction {
         offsets.push(0);
         for &p in &point_indexes {
             let start = self.point_set.observation_offsets[p];
-            for (k, obs) in self.observations_for_point(p).iter().enumerate() {
+            let track = self
+                .observations_for_point(p)
+                .expect("point_indexes were checked against the point count above");
+            for (k, obs) in track.iter().enumerate() {
                 let row = start + k;
                 observations.push((
                     obs.image_index as usize,

@@ -250,6 +250,7 @@ impl SfmrReconstruction {
         let start = self.point_set.observation_offsets[point_idx];
         let observations = self
             .observations_for_point(point_idx)
+            .expect("both callers pass a point index that runs over the point set")
             .iter()
             .enumerate()
             .map(|(k, obs)| {
@@ -332,6 +333,7 @@ impl SfmrReconstruction {
                 let start = self.point_set.observation_offsets[p];
                 let observations = self
                     .observations_for_point(p)
+                    .expect("points has one entry per point")
                     .iter()
                     .enumerate()
                     .map(|(k, obs)| {

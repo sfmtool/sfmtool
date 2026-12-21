@@ -97,7 +97,10 @@ impl SfmrReconstruction {
         for (point, flag) in changed.iter_mut().enumerate() {
             let start = set.observation_offsets[point];
             let mut by_image: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
-            for (k, observation) in self.observations_for_point(point).iter().enumerate() {
+            let observations = self
+                .observations_for_point(point)
+                .expect("point runs over the point set");
+            for (k, observation) in observations.iter().enumerate() {
                 by_image
                     .entry(observation.image_index)
                     .or_default()
@@ -180,6 +183,7 @@ impl SfmrReconstruction {
                 let start = set.observation_offsets[point];
                 let observations = self
                     .observations_for_point(point)
+                    .expect("changed has one entry per point")
                     .iter()
                     .enumerate()
                     .filter(|&(k, _)| keep_row[start + k])

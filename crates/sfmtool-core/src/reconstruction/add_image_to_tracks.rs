@@ -712,6 +712,7 @@ pub fn add_image_to_tracks(
         .filter(|&p| {
             !recon
                 .observations_for_point(p as usize)
+                .expect("p runs over the point set")
                 .iter()
                 .any(|o| o.image_index as usize == image)
         })
@@ -894,7 +895,10 @@ impl Context<'_, '_> {
 
         // Grazing and facing, on the plane through the point.
         let normal = patch.normal();
-        let observations = self.recon.observations_for_point(pi);
+        let observations = self
+            .recon
+            .observations_for_point(pi)
+            .expect("the point was read above, so its index is in range");
         if patch.w != 0.0 {
             let c_t = self.centers[self.image];
             let d = patch.center - c_t;

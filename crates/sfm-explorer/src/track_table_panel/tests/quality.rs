@@ -34,7 +34,7 @@ fn state_with_frames(flipped: &[usize]) -> (AppState, ReconId) {
     let mut u = Array2::<f32>::zeros((n, 3));
     let mut v = Array2::<f32>::zeros((n, 3));
     for p in 0..n {
-        let first = recon.observations_for_point(p)[0].image_index as usize;
+        let first = recon.observations_for_point(p).unwrap()[0].image_index as usize;
         let to_camera =
             recon.image_set.images[first].camera_center() - recon.point_set.points[p].position;
         let mut normal = to_camera.normalize();
@@ -246,7 +246,7 @@ fn a_lower_bound_prints_with_a_plus() {
     ];
     for (p, &(axes, is_at_least)) in rows.iter().enumerate() {
         let start = recon.point_set.observation_offsets[p];
-        for k in start..start + recon.observations_for_point(p).len() {
+        for k in start..start + recon.observations_for_point(p).unwrap().len() {
             readings.rows[k] = ObservationReading {
                 ellipse_axes: axes,
                 ellipse_axes_is_at_least: is_at_least,

@@ -433,7 +433,9 @@ impl<'a> PointView<'a> {
 
     /// The point's whole track, in stored order.
     pub fn observations(&self) -> &'a [TrackObservation] {
-        self.set.observations_for_point(self.local)
+        self.set
+            .observations_for_point(self.local)
+            .expect("a PointView is built only for a point of its set")
     }
 
     /// The observation rows this point's track occupies in its own set, which
@@ -1134,7 +1136,9 @@ impl EditedReconstruction {
                 } else {
                     (&self.added, i - base_count)
                 };
-                set.observations_for_point(local).len()
+                set.observations_for_point(local)
+                    .expect("a deleted point is a point of the base or of the additions")
+                    .len()
             })
             .sum::<usize>()
     }
