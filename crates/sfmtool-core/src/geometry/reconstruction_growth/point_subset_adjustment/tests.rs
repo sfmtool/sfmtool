@@ -284,7 +284,8 @@ fn denominator(
     .count()
 }
 
-/// The function gives what its parts give when called one after the other: the point subset of the placed candidates, the adjustment in
+/// The function gives what its parts give when called one after the other:
+/// the point subset of the placed candidates, the adjustment in
 /// passes on those observations with every point they do not name excluded,
 /// every point out of the solve at the end unplaced, and the inliers within
 /// the passes' inlier test at the noise level the adjusted state measures.

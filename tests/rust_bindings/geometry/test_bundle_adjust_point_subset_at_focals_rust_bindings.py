@@ -239,8 +239,8 @@ def _own_count(out, bound):
 
 
 def _assert_same_own(a, b):
-    """Two results of the binding hold the same bits in every number that is the focal's own: all but the inlier bound, count and
-    fraction."""
+    """Two results of the binding hold the same bits in every number that is
+    the focal's own: all but the inlier bound, count and fraction."""
     for key in _ARRAYS:
         assert np.asarray(a[key]).tobytes() == np.asarray(b[key]).tobytes(), key
     for key in ("translation_scale", "inlier_denominator"):

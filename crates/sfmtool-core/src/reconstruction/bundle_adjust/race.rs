@@ -654,7 +654,7 @@ mod tests {
             .advance(&traces)
             .expect("fires");
         assert_eq!(stop.iteration, 3);
-        // Two more rounds in the schedule add 10 iterations each to every
+        // Two more rounds in the solve add 10 iterations each to every
         // budget, which then exceeds the gap again.
         assert!(EarlyStopRule::new(options(100.0, 3), 10, 3)
             .advance(&traces)

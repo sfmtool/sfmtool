@@ -539,7 +539,7 @@ fn several_unknown_cameras_are_raced_in_order_each_picking_its_own() {
     // picks its planted scanlines.
     let collector = Collector::recording();
     let sink = |event: Event<'_>| collector.push(event);
-    let (_, report) = bundle_adjust(
+    let (out, report) = bundle_adjust(
         &source,
         &BundleAdjustOptions::uniform(2, both),
         &Progress::to(&sink),
@@ -561,6 +561,33 @@ fn several_unknown_cameras_are_raced_in_order_each_picking_its_own() {
     assert_eq!(
         report.cameras[1].rolling_shutter_scanlines,
         Some(RollingShutterScanlines::Columns)
+    );
+    // The second race, started from the first race's winner, stops its
+    // trailing solve early, and the answer is, to the bit, the one two full
+    // solves per race give.
+    let race = report.cameras[1].scanlines_race.expect("raced");
+    let stop = race.stop.expect("the second race stopped early");
+    assert_ne!(
+        Some(stop.stopped),
+        report.cameras[1].rolling_shutter_scanlines
+    );
+    let full = BundleAdjustOptions {
+        scanlines_early_stop: ScanlinesEarlyStopOptions {
+            enabled: false,
+            ..ScanlinesEarlyStopOptions::default()
+        },
+        ..BundleAdjustOptions::uniform(2, both)
+    };
+    let (full_out, full_report) =
+        bundle_adjust(&source, &full, &Progress::none()).expect("full solves");
+    assert!(full_report
+        .cameras
+        .iter()
+        .all(|c| c.scanlines_race.is_some_and(|r| r.stop.is_none())));
+    same_bits(
+        &state_bits(&out),
+        &state_bits(&full_out),
+        "against two full solves each",
     );
 }
 

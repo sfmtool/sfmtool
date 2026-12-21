@@ -291,7 +291,7 @@ fn image_prior_clause(
 /// round 1, iteration 12: cost 16552.7 with rows, 17506.1 with columns (gap
 /// 953.4 over 24918 observations)`, the two costs at the pair the stop was
 /// decided at, which compare with each other; the winner's cost at the end of
-/// its schedule, in its own units, is the report's and not the clause's. One
+/// its solve, in its own units, is the report's and not the clause's. One
 /// over several cameras names each camera by its index, `, camera 1 rolling
 /// shutter on columns`.
 fn scanlines_clause(cameras: &[sfmtool_core::CameraAdjustment]) -> String {
