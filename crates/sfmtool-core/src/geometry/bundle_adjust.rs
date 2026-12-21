@@ -6,9 +6,9 @@
 //! Jointly refines world-to-camera poses, world points, and optionally each
 //! camera's focal length, radial coefficient or spline, and principal point by
 //! minimizing soft-L1 pixel reprojection error over the observations a caller
-//! includes ([`bundle_adjust_solve`]); the steps in [`inclusion`] decide
-//! between solves which observations those are. It is the multi-view generalization of
-//! [`crate::geometry::pose_refine`]. The design is in
+//! includes ([`bundle_adjust_solve`]); the steps in its `inclusion` module
+//! decide between solves which observations those are. It is the multi-view
+//! generalization of [`crate::geometry::pose_refine`]. The design is in
 //! `specs/core/geometry/bundle-adjustment.md`.
 //!
 //! Canonical camera frame throughout (the camera looks along `−Z`; a point in

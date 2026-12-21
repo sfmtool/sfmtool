@@ -7824,7 +7824,7 @@ fn run_at_the_guard(
         false,
         None,
         &BundleSolveOptions {
-            max_iters: max_iters,
+            max_iters,
             ..settings_at(1e4, 1e6)
         },
         &Progress::to(&sink),
