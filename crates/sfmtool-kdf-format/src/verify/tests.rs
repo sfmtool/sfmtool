@@ -263,6 +263,20 @@ fn a_cancelled_verification_is_an_error() {
         counts.err()
     );
 
+    // The digest check is what stops: the walk of the trees never starts.
+    let units = std::sync::Mutex::new(Vec::new());
+    let record = |event: sfmtool_progress::Event<'_>| {
+        if let sfmtool_progress::Event::Count { unit, .. } = event {
+            units.lock().unwrap().push(unit.to_string());
+        }
+    };
+    let verdict = super::verify_kdf(&path, &Progress::to(&record).cancelled_by(&flag));
+    assert!(
+        matches!(verdict, Err(KdfError::Cancelled(_))),
+        "{verdict:?}"
+    );
+    assert_eq!(*units.lock().unwrap(), ["block"]);
+
     // A cancel once every digest has passed stops the walk of the trees.
     let late = AtomicBool::new(false);
     let cancel_at_the_trees = |event: sfmtool_progress::Event<'_>| {
