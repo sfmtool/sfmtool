@@ -271,8 +271,8 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    at the texel. The consensus is a median of values whose variances
    differ, and the variance of such a median turns on the density of the
    values near their centre: for many normal values of variances
-   `σ_k² = N + R_k`, a share `N` common to them and a part `R_k` of each
-   one's own, it is `v(m) (mean_k σ_k⁻¹)⁻²`, which is `v(m) (N + mean_k R_k)`
+   `σ_k² = N + R_k`, a part `N` the same for each and a part `R_k` of
+   each one's own, it is `v(m) (mean_k σ_k⁻¹)⁻²`, which is `v(m) (N + mean_k R_k)`
    to first order in `R_k / N` and never more than that. So `v(m)` times
    the mean of the record variances is exact to first order where the
    noise is the larger part, which is where a record error is small, errs

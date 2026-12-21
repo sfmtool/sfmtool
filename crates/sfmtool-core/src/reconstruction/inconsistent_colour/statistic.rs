@@ -302,10 +302,10 @@ fn leave_one_out_consensus(
 /// The consensus is a median of values with unequal variances, whose
 /// variance turns on the density of the values near their centre: for many
 /// normal values of variances `σ_k²`, it is `v(m)` ([`median_variance`])
-/// times `(mean_k 1/σ_k)⁻²`. With `σ_k² = N + R_k`, the noise `N` the views
-/// share and each one's record variance `R_k`, that is `v(m) (N + mean_k
-/// R_k)` to first order in `R_k / N`, and at most that, by the inequality of
-/// the power means. So the record variances are averaged, which is exact to
+/// times `(mean_k 1/σ_k)⁻²`. With `σ_k² = N + R_k`, the noise `N`, the same
+/// for each view, and each one's record variance `R_k`, that is
+/// `v(m) (N + mean_k R_k)` to first order in `R_k / N`, and at most that, by
+/// the inequality of the power means. So the record variances are averaged, which is exact to
 /// first order where the noise is the larger part and errs wide where it is
 /// not. For one or two other views, whose median is their mean, it is exact.
 fn consensus_record_variances(
