@@ -85,7 +85,7 @@ impl BundleSolveOptions {
 /// observation passes the guard and the validity tests as it passes the
 /// kernel's trim, but only where it is included. An observation
 /// `guard_spared` marks passes the guard alone: it is still left out where
-/// its residual is not valid, and it is solved at the loss scale every other
+/// it cannot take part, and it is solved at the loss scale every other
 /// observation is, so `guard_spared` keeps an included observation in a
 /// solve whose start puts it far off without weighting it otherwise. `None`,
 /// or a mask with no `true`, spares none. Points at infinity take part as

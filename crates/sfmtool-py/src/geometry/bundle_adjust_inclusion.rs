@@ -641,8 +641,10 @@ pub(crate) fn solve_to_py<'py>(
 ///         bspline_trend_cubic: As ``bundle_adjust``. A protected
 ///         observation passes the guard, where it is included.
 ///     guard_spared: Optional (n_obs,) bool; an included observation it marks
-///         passes the guard, and is left out only where its residual is not
-///         valid. It is solved at the same loss scale as the others.
+///         passes the guard, and is left out only where it cannot take part:
+///         its residual is not valid, or its point is not finite, does not
+///         project or is under the in-front floor. It is solved at the same
+///         loss scale as the others.
 ///     guard_sigmas: The guard in units of ``sigma_px``; positive, +inf (the
 ///         default) is no guard.
 ///     max_iters: The LM iteration budget (default 60).
