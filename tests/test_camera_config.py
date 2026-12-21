@@ -545,6 +545,43 @@ class TestBuildIntrinsicsFromCameraConfig:
                 block, isolated_test_image, camera_model_override=None
             )
 
+    @pytest.mark.parametrize(
+        ("model", "drop", "message"),
+        [
+            (
+                "PINHOLE",
+                "focal_length_y",
+                "^missing parameter 'focal_length_y' for camera model 'PINHOLE'$",
+            ),
+            ("BOGUS", None, "^unknown camera model: BOGUS$"),
+        ],
+    )
+    def test_full_block_is_checked_by_the_camera_model_registry(
+        self, tmp_path: Path, model: str, drop: str | None, message: str
+    ):
+        """A full block whose model or parameters the camera-model registry
+        refuses raises the binding's message, not a `KeyError` or a claim
+        that `--camera-model` can refit it. No image is read first."""
+        from sfmtool.camera.setup import build_intrinsics_from_camera_config
+
+        block = {
+            "model": model,
+            "width": 640,
+            "height": 480,
+            "parameters": {
+                "focal_length_x": 500.0,
+                "focal_length_y": 500.0,
+                "principal_point_x": 320.0,
+                "principal_point_y": 240.0,
+            },
+        }
+        if drop is not None:
+            del block["parameters"][drop]
+        with pytest.raises(CameraConfigError, match=message):
+            build_intrinsics_from_camera_config(
+                block, tmp_path / "absent.jpg", camera_model_override=None
+            )
+
 
 # ---------------------------------------------------------------------------
 # intrinsics_for_image with --camera-model: the camera_config.json camera is

@@ -205,16 +205,29 @@ def _sensor_list(sensors: list[int]) -> str:
     return f"sensors {head} and {sensors[-1]}"
 
 
-def _refit_camera(camera: dict, camera_model: str, camera_name: str) -> dict:
-    """The `.camrig` camera dict `camera` refit to `camera_model`, as a dict;
-    `camera_name` names it in the report line and in a refusal."""
+def _camera_intrinsics(camera: dict, camera_name: str):
+    """The `.camrig` camera dict `camera` as a `CameraIntrinsics`.
+
+    The `.camrig` reader does not check a camera against the camera-model
+    registry, so this does: an unknown model, a missing parameter or one the
+    model does not define raises `CamrigSolveError` with the binding's
+    message, prefixed by `camera_name`.
+    """
     from .._sfmtool.geometry import CameraIntrinsics
+
+    try:
+        return CameraIntrinsics.from_dict(camera)
+    except ValueError as e:
+        raise CamrigSolveError(f"{camera_name}: {e}") from None
+
+
+def _refit_camera(intrinsics, camera_model: str, camera_name: str) -> dict:
+    """The `.camrig` camera `intrinsics` refit to `camera_model`, as a dict;
+    `camera_name` names it in the report line and in a refusal."""
     from ..camera.setup import IntrinsicsRefitError, refit_intrinsics_to_model
 
     try:
-        refit = refit_intrinsics_to_model(
-            CameraIntrinsics.from_dict(camera), camera_model, camera_name
-        )
+        refit = refit_intrinsics_to_model(intrinsics, camera_model, camera_name)
     except IntrinsicsRefitError as e:
         raise CamrigSolveError(str(e)) from None
     return refit.to_dict()
@@ -231,12 +244,14 @@ def _resolve_single_sensor(
     """Validate and resolve a single-sensor `.camrig` covering `covered`;
     `shown_path` is its path as the report lines name it."""
     camera = data["cameras"][data["camera_indexes"][0]]
+    # The file holds one camera, so the file names it.
+    camera_name = f"the camera of {shown_path}"
+    intrinsics = _camera_intrinsics(camera, camera_name)
     _check_image_resolution(sorted(covered), camera, camrig_file)
     _camera_config_note(shown_path, sorted(covered), camera_config_resolver)
     print(f"Camera intrinsics: using {shown_path}")
     if camera_model is not None:
-        # The file holds one camera, so the file names it.
-        camera = _refit_camera(camera, camera_model, f"the camera of {shown_path}")
+        camera = _refit_camera(intrinsics, camera_model, camera_name)
     return CamrigCamera(camrig_file=camrig_file, camera=camera, images=covered)
 
 
@@ -260,6 +275,22 @@ def _resolve_multi_sensor(
     by_sensor: dict[int, list[Path]] = {}
     for path, (sensor_idx, _frame) in solve_assignments.items():
         by_sensor.setdefault(sensor_idx, []).append(path)
+
+    # Each pool camera a present sensor uses, checked once. A pool camera is
+    # named by the present sensors that use it, since its index in the pool
+    # is neither a sensor's nor the solve's camera's.
+    sensors_of: dict[int, list[int]] = {}
+    for sensor_idx in sorted(by_sensor):
+        camera_index = data["camera_indexes"][sensor_idx]
+        sensors_of.setdefault(camera_index, []).append(sensor_idx)
+    camera_names = {
+        camera_index: f"the camera of {_sensor_list(sensors)} of {shown_path}"
+        for camera_index, sensors in sensors_of.items()
+    }
+    pool_intrinsics = {
+        camera_index: _camera_intrinsics(data["cameras"][camera_index], name)
+        for camera_index, name in sorted(camera_names.items())
+    }
     for sensor_idx, paths in sorted(by_sensor.items()):
         camera = data["cameras"][data["camera_indexes"][sensor_idx]]
         _check_image_resolution(
@@ -274,19 +305,11 @@ def _resolve_multi_sensor(
     )
     if camera_model is not None:
         # Refit each pool camera a present sensor uses, once, and hand the
-        # solve a copy of the rig data holding the refit cameras. A pool
-        # camera is named by the present sensors that use it, since its
-        # index in the pool is neither a sensor's nor the solve's camera's.
+        # solve a copy of the rig data holding the refit cameras.
         cameras = list(data["cameras"])
-        sensors_of: dict[int, list[int]] = {}
-        for sensor_idx in sorted(by_sensor):
-            camera_index = data["camera_indexes"][sensor_idx]
-            sensors_of.setdefault(camera_index, []).append(sensor_idx)
-        for camera_index, sensors in sorted(sensors_of.items()):
+        for camera_index, intrinsics in pool_intrinsics.items():
             cameras[camera_index] = _refit_camera(
-                cameras[camera_index],
-                camera_model,
-                f"the camera of {_sensor_list(sensors)} of {shown_path}",
+                intrinsics, camera_model, camera_names[camera_index]
             )
         data = {**data, "cameras": cameras}
     return CamrigRig(camrig_file=camrig_file, data=data, assignments=solve_assignments)

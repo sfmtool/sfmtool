@@ -362,6 +362,10 @@ discovered `.camrig` files cannot be used:
   and the image would otherwise take its camera from elsewhere without a
   word;
 - two images of one sensor of a multi-sensor `.camrig` share a frame index;
+- a `.camrig` camera the solve uses has a model the camera-model registry
+  does not know, or parameters other than its model's (the `.camrig` reader
+  does not check them); the message names the camera and the parameter or
+  model;
 - the images of a `.camrig` camera have mixed resolutions, or a resolution whose
   aspect ratio differs from the camera's;
 - `--camera-model` is given and the refit of a camera the solve uses is refused.

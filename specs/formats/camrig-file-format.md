@@ -259,7 +259,9 @@ content hashes verify) yet structurally invalid.
 Each camera's `parameters` key set is expected to match the key set its
 `model` defines. The format layer does not enforce this — `.camrig` carries
 no camera-model registry — so it is checked by the camera-model layer that
-consumes the rig, not by the `.camrig` reader.
+consumes the rig, not by the `.camrig` reader. `sfm solve`, `sfm match` and
+`sfm to-colmap-db` check each camera they use against the registry before
+using it ([solve-command.md](../cli/reconstruction/solve-command.md)).
 
 - The pool should contain only *distinct* cameras; a writer is expected to
   deduplicate intrinsics so that, e.g., a 100 000-tile rig stores one camera.
