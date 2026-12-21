@@ -1153,6 +1153,145 @@ fn the_query_counts_its_fits_and_stops_when_asked() {
     assert_eq!(fitted.into_inner().unwrap(), 1);
 }
 
+/// The corpus's own sources followed by `padding` further features of an
+/// image no test asks about, so the origin scan has more than one chunk to
+/// cross without a forest that large. It counts the scan's chunks.
+struct PaddedSources {
+    inner: ResidentSources,
+    padding: usize,
+    origin_reads: std::sync::atomic::AtomicUsize,
+}
+
+impl FeatureSources for PaddedSources {
+    fn feature_count(&self) -> usize {
+        self.inner.feature_count() + self.padding
+    }
+
+    fn resolve_origins(&self, feature_ids: &[u32]) -> Result<Vec<FeatureOrigin>, KdfError> {
+        self.origin_reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let real = self.inner.feature_count() as u32;
+        feature_ids
+            .iter()
+            .map(|&id| {
+                if id < real {
+                    Ok(self.inner.resolve_origins(&[id])?[0])
+                } else {
+                    Ok(FeatureOrigin {
+                        image_index: 999,
+                        image_feature_index: id - real,
+                    })
+                }
+            })
+            .collect()
+    }
+
+    fn resolve_feature_geometry(
+        &self,
+        feature_ids: &[u32],
+    ) -> Result<Vec<FeatureGeometry>, KdfError> {
+        self.inner.resolve_feature_geometry(feature_ids)
+    }
+}
+
+/// The scan of the origin table in front of the query counts the corpus
+/// features it has scanned, one chunk at a time and all of them before the
+/// query's first count, and a cancel set while it scans stops it before its
+/// next chunk, so the query never starts.
+#[test]
+fn the_origin_scan_counts_its_features_and_stops_when_asked() {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    let corpus = corpus();
+    let forest = forest(&corpus);
+    let padded = || PaddedSources {
+        inner: resident(&corpus),
+        padding: 2 * ORIGIN_SCAN_CHUNK,
+        origin_reads: Default::default(),
+    };
+    let total = (corpus.count + 2 * ORIGIN_SCAN_CHUNK) as u64;
+    let keypoints = ImageKeypoints {
+        positions: (0..PLANTED + BACKGROUND)
+            .map(|row| corpus.sources.geometry[row][0])
+            .collect(),
+        affine_shapes: (0..PLANTED + BACKGROUND)
+            .map(|row| {
+                [
+                    corpus.sources.geometry[row][1],
+                    corpus.sources.geometry[row][2],
+                ]
+            })
+            .collect(),
+    };
+    let center = corpus.query_positions[0];
+    let radius = CANVAS / 3.0;
+    let call = |sources: &dyn FeatureSources, progress: &Progress| {
+        constellation_from_keypoints(
+            &forest,
+            sources,
+            &keypoints,
+            0,
+            center,
+            radius,
+            &params(),
+            progress,
+        )
+    };
+    let silent = call(&resident(&corpus), &Progress::none()).expect("nothing asked it to stop");
+    assert_eq!(silent.matches[0].image_index, 1);
+
+    let events = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            events.lock().unwrap().push((unit.to_string(), done, total));
+        }
+    };
+    let sources = padded();
+    let reported = call(&sources, &Progress::to(&sink)).expect("nothing asked it to stop");
+    assert_eq!(reported.feature_rows, silent.feature_rows);
+    assert_eq!(reported.feature_ids, silent.feature_ids);
+    assert_eq!(reported.matches, silent.matches);
+    let events = events.into_inner().unwrap();
+    let scanned: Vec<(u64, Option<u64>)> = events
+        .iter()
+        .take_while(|(unit, _, _)| unit == "feature")
+        .map(|&(_, done, total)| (done, total))
+        .collect();
+    let chunk = ORIGIN_SCAN_CHUNK as u64;
+    assert_eq!(
+        scanned,
+        [0, chunk, 2 * chunk, total].map(|done| (done, Some(total)))
+    );
+    // Then the query, and no further scanning.
+    assert_eq!(events[scanned.len()].0, "descriptor", "{events:?}");
+    assert!(events[scanned.len()..]
+        .iter()
+        .all(|(unit, _, _)| unit != "feature"));
+
+    // A cancel set as the first chunk starts stops the scan before the second,
+    // with no answer and no count from the query.
+    let flag = AtomicBool::new(false);
+    let seen = Mutex::new(Vec::new());
+    let cancel_in_scan = |event: Event<'_>| {
+        if let Event::Count { unit, .. } = event {
+            seen.lock().unwrap().push(unit.to_string());
+            if unit == "feature" {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+    };
+    let sources = padded();
+    let stopped = call(&sources, &Progress::to(&cancel_in_scan).cancelled_by(&flag));
+    assert!(
+        matches!(stopped, Err(KdfError::Cancelled(_))),
+        "{stopped:?}"
+    );
+    assert_eq!(seen.into_inner().unwrap(), ["feature"]);
+    assert_eq!(sources.origin_reads.load(Ordering::Relaxed), 1);
+}
+
 /// Rows of image 0 inside the radius, which for this corpus are exactly the
 /// patch features (the background ones share no descriptor with any image).
 fn expected_rows(corpus: &Corpus, center: [f32; 2], radius: f32) -> Vec<u32> {

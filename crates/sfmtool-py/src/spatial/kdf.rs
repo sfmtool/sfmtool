@@ -502,10 +502,12 @@ impl PyLazyKdForest {
     ///         towards, so `refit="center_weighted"` needs nothing further.
     ///     radius: Patch radius in that image's pixels.
     ///     image_index: Its index in the file's image table, when indexed.
-    ///     progress: A `sfmtool.progress.Progress`. The read of the `.sift`
-    ///         file's descriptors, for an image not indexed, reports its
-    ///         `entry` count to it and the query then reports as
-    ///         `constellation_query` does, and both stop at a cancel.
+    ///     progress: A `sfmtool.progress.Progress`. For an indexed image the
+    ///         scan of the origin table for its feature IDs reports its
+    ///         `feature` count to it; for an image not indexed the read of the
+    ///         `.sift` file's descriptors reports its `entry` count. The query
+    ///         then reports as `constellation_query` does, and each stops at a
+    ///         cancel.
     ///     Remaining arguments are as `constellation_query`.
     ///
     /// Returns:
