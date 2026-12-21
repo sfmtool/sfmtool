@@ -419,9 +419,9 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 /// one is placed again by the consensus fit at the mismatch bound, read in
 /// rounds from the start's σ down, or from its lower quartile's where that is
 /// lower, and the observations it names as disagreeing and the free points it
-/// finds no consensus for are set aside, where that lowers σ. A ranged point keeps its distance, an image most of
-/// whose observations disagree keeps them, and a point holding an included
-/// protected observation is not read.
+/// finds no consensus for are set aside, where that lowers σ. A ranged point
+/// keeps its distance, an image most of whose observations disagree keeps
+/// them, and a point holding an included protected observation is not read.
 ///
 /// Each pass, counted from 0 as `k`:
 ///

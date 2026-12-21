@@ -327,8 +327,9 @@ fn a_clean_start_is_left_within_noise() {
         c.set_aside.is_empty() && c.points_set_aside.is_empty(),
         "{c:?}"
     );
-    // Over noise alone the lower quartile reads no lower σ than the median,
-    // so the first bound is the median's, as without the quartile.
+    // Over this scene's noise, uniform per axis, the lower quartile reads no
+    // lower σ than the median, so the first bound is the median's, as
+    // without the quartile.
     let (median, quartile) = start_noise(&truth);
     assert_eq!(c.start_sigma_px, median);
     assert!(quartile >= median, "{quartile} {median}");

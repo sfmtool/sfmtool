@@ -2115,8 +2115,9 @@ best of five.
 The quartile's σ is 5% to 13% under the median's on every file, as residuals
 with tails heavier than noise's give, so the bound is that much tighter, the
 start sets aside more observations (on Kerry Park 102, where with the
-median's bound no round lowered σ), and the answers differ by at most about
-half the adjustment's own move.
+median's bound no round lowered σ), and the answers differ by at most two
+thirds of the adjustment's own move, and by about half of it or less on every
+file but the seoul bull `_v02`.
 
 **The point-subset adjustment.** On the scenes of
 [point-subset-adjustment.md § Measurements](point-subset-adjustment.md#measurements),

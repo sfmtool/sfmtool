@@ -1290,7 +1290,9 @@ lower quartile](bundle-adjustment-measurements.md#the-consensus-starts-bound-fro
 On real residuals, whose tails are heavier than noise's, the quartile's σ is
 often a little lower than the median's, so the bound is a little tighter
 than five times σ: on the test data's files the first bound fell by 5% to
-13%.
+13%, the start set aside more observations, 102 on Kerry Park `_v02`, where
+with the median's bound alone no round lowered σ, and the answers moved by
+at most two thirds of the distance the adjustment itself moved the poses.
 
 Four things keep the start from changing what it should not. A held point is
 not read; a ranged point keeps its distance and, with no consensus, its row,
