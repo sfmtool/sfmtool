@@ -328,6 +328,39 @@ def test_verify_passes_a_file_as_written(tmp_path):
     assert verify_kdf(str(path)) == (True, [])
 
 
+def test_verify_counts_blocks_then_trees_and_stops_when_cancelled(tmp_path):
+    """`verify_kdf`'s `progress` counts the blocks whose digests it checks,
+    then the trees it walks, each up to its total, and a cancel raises
+    `InterruptedError` rather than giving a verdict."""
+    forest = _forest(_descriptors())
+    path = _export(tmp_path, forest, "corpus", {"descriptor_block_bytes": _BLOCK_BYTES})
+    summary = read_kdf_metadata(str(path))
+    blocks = sum(summary["chunks_per_tree"]) + -(
+        -summary["feature_count"] // summary["descriptor_block_rows"]
+    )
+
+    events = []
+    assert verify_kdf(str(path), progress=Progress(on_event=events.append)) == (
+        True,
+        [],
+    )
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert counts == [(i, blocks, "block") for i in range(blocks + 1)] + [
+        (i, 4, "tree") for i in range(5)
+    ]
+
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
+        verify_kdf(str(path), progress=cancelled)
+    progress = Progress()
+    ended = cancel_as_called(
+        "verify_kdf", progress, lambda: verify_kdf(str(path), progress=progress)
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled
+
+
 def _replace_recorded_digest(source, target):
     """Copy `source` to `target` with the descriptors' recorded digest
     replaced, so that every entry still decodes but the digests disagree."""
@@ -820,6 +853,35 @@ def test_kdf_matcher_validates_before_self_join(tmp_path):
         background_floor_clusters_kdf(
             str(tmp_path / "missing.kdf"), np.array([0, 16], dtype=np.uint32)
         )
+
+
+def test_read_kdf_counts_its_blocks_and_stops_when_cancelled(tmp_path):
+    """`read_kdf`'s `progress` counts the tree chunks and descriptor blocks
+    it decodes, up to their sum, and a cancel, at the read's first event
+    included, raises `InterruptedError` rather than returning a forest."""
+    forest = _forest(_descriptors())
+    path = _export(tmp_path, forest, "corpus", {"descriptor_block_bytes": _BLOCK_BYTES})
+    summary = read_kdf_metadata(str(path))
+    blocks = sum(summary["chunks_per_tree"]) + -(
+        -summary["feature_count"] // summary["descriptor_block_rows"]
+    )
+
+    progress = Progress()
+    loaded = read_kdf(str(path), progress=progress)
+    assert loaded.len == forest.len
+    count = progress.collected().count()
+    assert (count.done, count.total, count.unit) == (blocks, blocks, "block")
+
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
+        read_kdf(str(path), progress=cancelled)
+    progress = Progress()
+    ended = cancel_as_called(
+        "read_kdf", progress, lambda: read_kdf(str(path), progress=progress)
+    )
+    assert ended == ["c_exception"]
+    assert progress.is_cancelled
 
 
 def test_reloaded_forest_preserves_default_check_budget(tmp_path):

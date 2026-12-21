@@ -6,6 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use super::resolve_workspace;
+use sfmtool_progress::Progress;
+
 use crate::{KdfError, KdfWorkspaceContents, KdfWorkspaceMetadata};
 
 /// The workspace record of a `.kdf`, with the two paths given.
@@ -127,8 +129,14 @@ fn verify_kdf_passes_a_file_of_either_scalar_type() {
     write_tiny::<u8>(&bytes, &[0, 0, 1, 1, 9, 9], 1);
     write_tiny::<f32>(&floats, &[0.0, 0.0, 1.0, 1.0, 9.0, 9.0], 1.0);
 
-    assert_eq!(super::verify_kdf(&bytes).unwrap(), (true, Vec::new()));
-    assert_eq!(super::verify_kdf(&floats).unwrap(), (true, Vec::new()));
+    assert_eq!(
+        super::verify_kdf(&bytes, &Progress::none()).unwrap(),
+        (true, Vec::new())
+    );
+    assert_eq!(
+        super::verify_kdf(&floats, &Progress::none()).unwrap(),
+        (true, Vec::new())
+    );
 }
 
 /// A file whose bytes no longer match its digests is a verdict,
@@ -168,7 +176,7 @@ fn verify_kdf_reports_a_damaged_file() {
     }
     output.finish().unwrap();
 
-    let (valid, errors) = super::verify_kdf(&damaged).unwrap();
+    let (valid, errors) = super::verify_kdf(&damaged, &Progress::none()).unwrap();
     assert!(!valid);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("integrity mismatch: "), "{errors:?}");
@@ -182,7 +190,10 @@ fn verify_kdf_is_an_error_for_a_file_that_is_not_an_archive() {
     let path = dir.path().join("not.kdf");
     std::fs::write(&path, b"not a zip archive").unwrap();
 
-    assert!(matches!(super::verify_kdf(&path), Err(KdfError::Zip(_))));
+    assert!(matches!(
+        super::verify_kdf(&path, &Progress::none()),
+        Err(KdfError::Zip(_))
+    ));
 }
 
 /// A cancelled `.sift` read inside source verification is a cancel of the
@@ -195,4 +206,76 @@ fn a_cancelled_sift_read_is_a_cancelled_verification() {
     assert!(matches!(cancelled, KdfError::Cancelled(_)), "{cancelled:?}");
     let damaged = KdfError::from(sfmtool_sift_format::SiftError::InvalidFormat("bad".into()));
     assert!(matches!(damaged, KdfError::InvalidFormat(_)), "{damaged:?}");
+}
+
+/// `verify_kdf` counts the blocks whose digests it checks, as `block`, and
+/// then the trees it walks, as `tree`, each up to its total in increasing
+/// order. The tiny forest has one tree in one chunk and three one-row
+/// descriptor blocks.
+#[test]
+fn verify_kdf_counts_its_blocks_and_then_its_trees() {
+    use std::sync::Mutex;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("u8.kdf");
+    write_tiny::<u8>(&path, &[0, 0, 1, 1, 9, 9], 1);
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: sfmtool_progress::Event<'_>| {
+        if let sfmtool_progress::Event::Count { done, total, unit } = event {
+            counts.lock().unwrap().push((unit.to_string(), done, total));
+        }
+    };
+
+    assert_eq!(
+        super::verify_kdf(&path, &Progress::to(&sink)).unwrap(),
+        (true, Vec::new())
+    );
+
+    let expected: Vec<_> = (0..=4)
+        .map(|done| ("block".to_string(), done, Some(4)))
+        .chain((0..=1).map(|done| ("tree".to_string(), done, Some(1))))
+        .collect();
+    assert_eq!(*counts.lock().unwrap(), expected);
+}
+
+/// A cancelled verification is an error, `KdfError::Cancelled`, not a verdict
+/// on the file, from either verifier.
+#[test]
+fn a_cancelled_verification_is_an_error() {
+    use std::sync::atomic::AtomicBool;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("u8.kdf");
+    write_tiny::<u8>(&path, &[0, 0, 1, 1, 9, 9], 1);
+    let flag = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&flag);
+
+    let verdict = super::verify_kdf(&path, &cancelled);
+    assert!(
+        matches!(verdict, Err(KdfError::Cancelled(_))),
+        "{verdict:?}"
+    );
+    let counts =
+        super::verify_kdf_counts::<u8>(&path, crate::KdfOpenOptions::default(), &cancelled);
+    assert!(
+        matches!(counts, Err(KdfError::Cancelled(_))),
+        "{:?}",
+        counts.err()
+    );
+
+    // A cancel once every digest has passed stops the walk of the trees.
+    let late = AtomicBool::new(false);
+    let cancel_at_the_trees = |event: sfmtool_progress::Event<'_>| {
+        if let sfmtool_progress::Event::Count { unit: "tree", .. } = event {
+            late.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    };
+    let verdict = super::verify_kdf(
+        &path,
+        &Progress::to(&cancel_at_the_trees).cancelled_by(&late),
+    );
+    assert!(
+        matches!(verdict, Err(KdfError::Cancelled(_))),
+        "{verdict:?}"
+    );
 }

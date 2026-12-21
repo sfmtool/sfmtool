@@ -63,7 +63,7 @@ impl<S: KdfScalar> KdForest<S> {
                              descriptor_order: Option<&[u32]>,
                              progress: &Progress<'_>)
         -> Result<(), KdfError>;
-    pub fn read_kdf(path: &Path, options: KdfOpenOptions)
+    pub fn read_kdf(path: &Path, options: KdfOpenOptions, progress: &Progress<'_>)
         -> Result<Self, KdfError>;
 }
 impl<S: KdfScalar> LazyKdForest<S> {
@@ -136,7 +136,11 @@ the batch calls allocate once per worker rather than once per query.
 `KdForest::read_kdf` rebuilds a full in-memory forest from the file without
 running a build: the file stores the exact topology, leaf membership and feature
 IDs, so this is decompression and reassembly. It is the third option beside
-querying the file lazily and rebuilding from the `.sift` corpus.
+querying the file lazily and rebuilding from the `.sift` corpus. It decodes
+every tree chunk and descriptor block of a file that can be a few GB, so it
+takes a `Progress`: it counts the chunks and blocks read, as `block`, and stops
+with `KdfError::Cancelled` when it is cancelled; its binding takes
+`progress=None`.
 
 A write of a few million descriptors is several hundred megabytes through zstd,
 which is seconds of work, so both carry a `Progress`
@@ -182,8 +186,10 @@ they accept neutral trees/chunks and expose no ANN algorithm. Those APIs stay
 storage-specific rather than forming a general plugin surface.
 
 ```rust
-pub fn verify_kdf(path: &Path) -> Result<(bool, Vec<String>), KdfError>;
-pub fn verify_kdf_counts<S: KdfScalar>(path: &Path, options: KdfOpenOptions)
+pub fn verify_kdf(path: &Path, progress: &Progress)
+    -> Result<(bool, Vec<String>), KdfError>;
+pub fn verify_kdf_counts<S: KdfScalar>(path: &Path, options: KdfOpenOptions,
+                                       progress: &Progress)
     -> Result<Verification, KdfError>;
 pub fn verify_sift_sources(path: &Path, options: KdfOpenOptions, progress: &Progress)
     -> Result<Verification, KdfError>;
@@ -199,7 +205,12 @@ the caller does not yet know.
 `verify_kdf` checks the self-contained archive, whatever its scalar type, and
 reports the result as every format crate's verifier does;
 `verify_kdf_counts` runs the same checks for a known scalar type and
-options and returns what it read. `verify_sift_sources` is the
+options and returns what it read. Both read every block of the file, so both
+take a `Progress`: the digest check counts the blocks read, as `block`, over
+the first half of its range, the structural check counts the trees walked, as
+`tree`, over the second, and either stops with `KdfError::Cancelled` when it is
+cancelled, which `verify_kdf` returns as an error rather than a verdict; the
+binding of `verify_kdf` takes `progress=None`. `verify_sift_sources` is the
 explicit, separate audit against the live workspace recorded in its provenance.
 It reads the whole `.sift` file of every image the index draws features from,
 so it takes a `Progress`: it counts the images checked, as `image`, passes the
