@@ -148,7 +148,7 @@ impl PiecewiseParams {
 /// [`PiecewiseParams::move_shape`] there is no loop, and a member with
 /// readings reads [`LoopStop::Measured`].
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, sfmtool_params::Values)]
 pub enum LoopStop {
     /// The stage produced no reading: every cell is
     /// [`CellStatus::NotAttempted`] and the member keeps its cascade shape.

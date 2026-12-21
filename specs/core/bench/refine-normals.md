@@ -76,6 +76,7 @@ pub enum RefineNormalsStep {
 
 impl RefineNormalsStep {
     pub fn check(&self) -> Result<(), NormalError>; // the step's own check
+    pub fn as_track_normal(&self) -> &dyn TrackNormal;
 }
 
 pub fn refine_normals(
@@ -85,6 +86,28 @@ pub fn refine_normals(
     options: &RefineNormalsOptions,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError>;
+
+// Any of the five normal steps, configured; `refine_normals` is this call
+// with its options' step.
+pub fn refine_normals_by(
+    recon: &SfmrReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    step: &dyn TrackNormal,
+    point_indexes: Option<&[u32]>,
+    progress: &Progress<'_>,
+) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError>;
+
+// In bench/normal.rs; each step's options struct implements it.
+pub trait TrackNormal: Debug + Send + Sync {
+    fn run(&self, track: &EditableTrack, edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>], pool: &RegionPool, progress: &Progress<'_>)
+        -> Result<(EditableTrack, NormalReport), NormalError>;
+    fn check(&self) -> Result<(), NormalError>;
+    fn fit(&self) -> &FitOptions;
+    fn measures_patch_surfaces(&self) -> bool; // the masked plane only
+    fn colour_reading(&self) -> bool;          // the masked plane's setting
+}
 
 pub struct RefineNormalsReport {
     pub points: Vec<RefinedNormal>, // one per point, in index order
@@ -124,6 +147,8 @@ pub enum NormalTurned {
         surface: Option<MaskedPlaneSurface>, // None: the value holds no patch surface
         read_by_colour: bool, // the masked fit read the point by colour
     },
+    GridPlane { iterations: u8, score_after: Option<f64>, normal_precision_deg: Option<f64> },
+    FiniteDifference { both_axes: bool, off_plane: Option<f64> },
 }
 
 // The masked-plane normal's own (`MaskedPlaneFit::surface`), in
@@ -143,8 +168,8 @@ impl MaskedPlaneSurface {
 pub enum NormalLeftUnchanged {
     NoneJoined,                                 // the grown plane's
     WeakTurn { turn_deg: Option<f64>, agreement: Option<f64> }, // the grown plane's
-    Undetermined,                               // the pairwise-flow normal's
-    Unstable,                                   // the pairwise-flow normal's
+    Undetermined,                // the pairwise-flow and grid-plane normals'
+    Unstable,                    // the pairwise-flow and grid-plane normals'
     NoMaskedFit,                                // the masked-plane normal's
 }
 
@@ -180,6 +205,18 @@ refit, it takes a list of the points to refine (below).
   (`RefineNormalsStep::check`, the step's own check), so a setting the step
   does not take refuses the run as `BadOption`, carrying the step's
   `NormalError`, rather than every point.
+- **Any normal step runs through `refine_normals_by`.** The five bench
+  normal steps share one signature, and each one's options struct implements
+  `TrackNormal`, an object-safe trait that runs the step with those options,
+  checks them, and says which fit it renders with, whether it measures patch
+  surfaces and whether it reads by colour. The run reads the step only
+  through that trait, so the grid-plane and finite-difference normals, which
+  `RefineNormalsStep` does not name, run as the other three do, and Refine All
+  Normals as an op ([`../../ops.md`](../../ops.md)) chooses any of the five.
+  `TrackNormal::run` on the masked-plane options ignores `warm_start`, which
+  belongs to one patch. The grid-plane normal's undetermined and unstable
+  outcomes keep the point as the pairwise-flow normal's do, and the
+  finite-difference normal turns a point or refuses it.
 - **A list of points is an option, not a second function.** A caller that
   refines the points a command names (`inspect --strips`, `compare --strips`)
   gets the same answers for them as a run over every point, since no point's
@@ -217,7 +254,14 @@ refit, it takes a list of the points to refine (below).
   each sits under its step rather than being filled with a placeholder for
   the other. A single pair is a turn, not an outcome of its own here: it
   moves the normal and writes the record as a turn does, so it is counted
-  among the turned points, with `single_pair` saying which.
+  among the turned points, with `single_pair` saying which. The grid-plane
+  normal's turn carries its renders, its score after and its predicted
+  precision, and the finite-difference normal's whether both axes were fixed
+  and, in a grid layout, the off-plane distance.
+- **The report derives `Values`** ([`../../params.md`](../../params.md)), so
+  its schema and its JSON come from the struct: an outcome is a tagged
+  variant on `kind`, a number the step left unmeasured is `null`, and a
+  refusal is its sentence.
 
 ### Example
 

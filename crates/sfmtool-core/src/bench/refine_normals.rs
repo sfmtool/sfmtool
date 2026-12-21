@@ -36,11 +36,12 @@ use crate::reconstruction::edited::{BaseColourTestError, EditedReconstruction, P
 use crate::{progress_info, progress_note};
 
 use super::commit::{point_record, CommitError};
+#[cfg(doc)]
+use super::normal::{grown_plane_normal, pairwise_flow_normal};
 use super::normal::{
-    grown_plane_normal, masked_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions,
-    GrownPlaneOutcome, MaskedPlaneColourTest, MaskedPlaneFit, MaskedPlaneNormalOptions,
-    MaskedPlaneOutcome, MaskedPlaneSurface, NormalError, NormalEstimate, NormalReport,
-    PairwiseFlowNormalOptions, PairwiseFlowOutcome,
+    GridPlaneOutcome, GrownPlaneNormalOptions, GrownPlaneOutcome, MaskedPlaneColourTest,
+    MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError,
+    NormalEstimate, NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome, TrackNormal,
 };
 use super::patch_surface::TrackPatchSurface;
 use super::read_failure::ReadFailure;
@@ -106,12 +107,13 @@ impl Default for RefineNormalsStep {
 }
 
 impl RefineNormalsStep {
-    /// The fit options the step renders and reads the turned track with.
-    pub(crate) fn fit(&self) -> &super::fit::FitOptions {
+    /// The step with its options as a configured normal step, the form
+    /// [`refine_normals_by`] takes.
+    pub fn as_track_normal(&self) -> &dyn TrackNormal {
         match self {
-            RefineNormalsStep::GrownPlane(options) => &options.fit,
-            RefineNormalsStep::PairwiseFlow(options) => &options.fit,
-            RefineNormalsStep::MaskedPlane(options) => &options.fit,
+            RefineNormalsStep::GrownPlane(options) => options,
+            RefineNormalsStep::PairwiseFlow(options) => options,
+            RefineNormalsStep::MaskedPlane(options) => &**options,
         }
     }
 
@@ -121,16 +123,12 @@ impl RefineNormalsStep {
     ///
     /// The [`NormalError`] that check returns, naming the setting.
     pub fn check(&self) -> Result<(), NormalError> {
-        match self {
-            RefineNormalsStep::GrownPlane(options) => options.check(),
-            RefineNormalsStep::PairwiseFlow(options) => options.check(),
-            RefineNormalsStep::MaskedPlane(options) => options.check(),
-        }
+        self.as_track_normal().check()
     }
 }
 
 /// What the step that turned a point found, in that step's terms.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub enum NormalTurned {
     /// The grown plane normal turned the patch to its plane.
     GrownPlane {
@@ -187,10 +185,33 @@ pub enum NormalTurned {
         /// [`MaskedPlaneNormalOptions::colour_reading`](super::MaskedPlaneNormalOptions::colour_reading).
         read_by_colour: bool,
     },
+    /// The grid-plane normal turned the patch to the plane through its
+    /// cells ([`GridPlaneOutcome::Turned`]).
+    GridPlane {
+        /// Renders the loop made.
+        iterations: u8,
+        /// The windowed ZNCC of the plane it turned to; `None` where no
+        /// render scored it.
+        score_after: Option<f64>,
+        /// The plane's predicted precision, degrees; `None` where the cells
+        /// fixed no plane to predict it for.
+        normal_precision_deg: Option<f64>,
+    },
+    /// The finite-difference normal turned the patch to the plane its
+    /// pieces fit on.
+    FiniteDifference {
+        /// The fitted pieces fixed the whole normal; `false` where they fixed
+        /// only the turn about one line.
+        both_axes: bool,
+        /// In a grid layout, the rms distance of the fitted centres from
+        /// their plane, in the patch's half-lengths; `None` in a cross layout
+        /// or where the centres fixed no plane.
+        off_plane: Option<f64>,
+    },
 }
 
 /// Why the step ran on a point and left its normal as it was.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub enum NormalLeftUnchanged {
     /// No view joined the plane, or the reference-view rule found no
     /// reference ([`GrownPlaneOutcome::NoneJoined`]).
@@ -208,12 +229,15 @@ pub enum NormalLeftUnchanged {
         /// keeps; `None` when no view has a score.
         agreement: Option<f64>,
     },
-    /// The pairwise-flow normal found too little evidence about the tilt
-    /// ([`PairwiseFlowOutcome::Undetermined`]).
+    /// The pairwise-flow or grid-plane normal found too little evidence
+    /// about the tilt ([`PairwiseFlowOutcome::Undetermined`],
+    /// [`GridPlaneOutcome::Undetermined`]).
     Undetermined,
     /// The pairwise-flow normal's pairs are precise but disagree at every
     /// radius, or its answer is too far from the mean viewing direction
-    /// ([`PairwiseFlowOutcome::Unstable`]).
+    /// ([`PairwiseFlowOutcome::Unstable`]); or the grid-plane normal's plane
+    /// did not hold from one render to the next
+    /// ([`GridPlaneOutcome::Unstable`]).
     Unstable,
     /// The masked-plane normal found no plane: its Grown Plane stage left the
     /// normal as it was, and its masked fit stopped before its first step,
@@ -224,7 +248,7 @@ pub enum NormalLeftUnchanged {
 }
 
 /// What a refinement did to one point.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub enum RefineNormalsOutcome {
     /// The step turned the patch, and its record is the answer.
     Turned {
@@ -263,7 +287,7 @@ pub enum RefineNormalsOutcome {
 
 /// One point's status: its index, which the input and the returned value
 /// share, and what the refinement did to it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct RefinedNormal {
     /// The point's index, in the value the run was handed and in the value it
     /// returned alike.
@@ -283,7 +307,7 @@ pub struct RefinedNormal {
 /// What one refinement did, point by point.
 ///
 /// [`Self::points`] is the record, and every count is read off it.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, sfmtool_params::Values)]
 pub struct RefineNormalsReport {
     /// One status per point of the value, in index order.
     pub points: Vec<RefinedNormal>,
@@ -805,13 +829,72 @@ pub fn refine_normals(
     options: &RefineNormalsOptions,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError> {
+    refine_normals_by(
+        recon,
+        images,
+        pool,
+        options.step.as_track_normal(),
+        options.point_indexes.as_deref(),
+        progress,
+    )
+}
+
+/// [`refine_normals`] with any configured normal step: `step` is the step
+/// each point gets, with its settings, one of the five bench normal steps,
+/// and `point_indexes` the points to refine, as
+/// [`RefineNormalsOptions::point_indexes`] lists them (`None` for every
+/// finite point). [`refine_normals`] is this call with its options' step.
+///
+/// A step that measures patch surfaces
+/// ([`TrackNormal::measures_patch_surfaces`], the masked-plane normal)
+/// measures them as [`refine_normals`] says; every other step leaves a
+/// measured point unmeasured wherever it answers. The grid-plane normal
+/// leaves a point as it was where it ends undetermined or unstable
+/// ([`NormalLeftUnchanged::Undetermined`],
+/// [`NormalLeftUnchanged::Unstable`]), and the finite-difference normal
+/// either turns a point or refuses it.
+///
+/// # Example
+///
+/// ```no_run
+/// use sfmtool_core::bench::{refine_normals_by, GridPlaneNormalOptions};
+/// use sfmtool_core::progress::Progress;
+/// # fn run(
+/// #     recon: &sfmtool_core::SfmrReconstruction,
+/// #     views: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// let (next, report) = refine_normals_by(
+///     recon,
+///     views,
+///     &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
+///     &GridPlaneNormalOptions::default(),
+///     Some(&[0, 5, 9]),
+///     &Progress::none(),
+/// )?;
+/// # let _ = (next, report);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`refine_normals`].
+pub fn refine_normals_by(
+    recon: &SfmrReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    step: &dyn TrackNormal,
+    point_indexes: Option<&[u32]>,
+    progress: &Progress<'_>,
+) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError> {
     let order = BulkPointOrder::of_all_points(&recon.point_set);
-    refine_normals_in(recon, images, pool, options, &order, progress)
+    run_in(recon, images, pool, step, point_indexes, &order, progress)
 }
 
 /// [`refine_normals`] taking the points in `order`, whose positions are point
 /// indexes; a test passes the order of the indexes, which is the order the
 /// run took before it took the bulk kernels'.
+#[cfg(test)]
 pub(super) fn refine_normals_in(
     recon: &SfmrReconstruction,
     images: &[ProjectedImage<'_>],
@@ -820,14 +903,32 @@ pub(super) fn refine_normals_in(
     order: &BulkPointOrder,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError> {
+    run_in(
+        recon,
+        images,
+        pool,
+        options.step.as_track_normal(),
+        options.point_indexes.as_deref(),
+        order,
+        progress,
+    )
+}
+
+/// [`refine_normals_by`] taking the points in `order`.
+fn run_in(
+    recon: &SfmrReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    step: &dyn TrackNormal,
+    point_indexes: Option<&[u32]>,
+    order: &BulkPointOrder,
+    progress: &Progress<'_>,
+) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError> {
     progress.check_cancel()?;
     check_preconditions(recon, images)?;
-    options
-        .step
-        .check()
-        .map_err(RefineNormalsError::BadOption)?;
+    step.check().map_err(RefineNormalsError::BadOption)?;
     let point_count = recon.point_count();
-    let asked = asked_points(options.point_indexes.as_deref(), point_count)?;
+    let asked = asked_points(point_indexes, point_count)?;
     // The copy the write needs, wrapped once for every point's steps.
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
     // The masked-plane normal judges a calibrated image's views by colour
@@ -836,13 +937,9 @@ pub(super) fn refine_normals_in(
     // the value's, read here once before the points, which then all find it
     // read. The report says how the bits were decided, so it holds the
     // answer only where surfaces are measured.
-    let (measures_surfaces, colour_reading) = match &options.step {
-        RefineNormalsStep::MaskedPlane(masked) => (
-            recon.point_set.patch_surface().is_some(),
-            masked.colour_reading,
-        ),
-        _ => (false, false),
-    };
+    let measures_surfaces =
+        step.measures_patch_surfaces() && recon.point_set.patch_surface().is_some();
+    let colour_reading = step.colour_reading();
     let (colour_test, p_refine, p_write) = if measures_surfaces || colour_reading {
         // The stage is opened only where the call reads the photographs.
         let (p_colour, p_refine, p_write) = if edited.base_colour_test_is_unread() {
@@ -905,7 +1002,7 @@ pub(super) fn refine_normals_in(
                         pool,
                         &failure,
                         p as u32,
-                        &options.step,
+                        step,
                         step_progress,
                     )
                 };
@@ -990,7 +1087,7 @@ pub(super) fn refine_normals_in(
             &written,
             images,
             pool,
-            options.step.fit().refine.sampler,
+            step.fit().refine.sampler,
             progress,
         )?;
         // A point whose measured surface the step discarded was read on its
@@ -1002,7 +1099,7 @@ pub(super) fn refine_normals_in(
             flattened,
             images,
             pool,
-            options.step.fit().refine.sampler,
+            step.fit().refine.sampler,
             progress,
         )?;
         if let Some(stages) = stages {
@@ -1020,8 +1117,8 @@ pub(super) fn refine_normals_in(
     };
     // Only a run that measures surfaces says how many it measured, and only
     // one that discarded surfaces says how many it discarded.
-    let measured = match (&options.step, resolution) {
-        (RefineNormalsStep::MaskedPlane(_), Some(_)) => format!(
+    let measured = match (step.measures_patch_surfaces(), resolution) {
+        (true, Some(_)) => format!(
             ", {} with a measured patch surface",
             report.measured_surfaces()
         ),
@@ -1148,7 +1245,7 @@ fn refine_one(
     pool: &RegionPool,
     failure: &ReadFailure,
     index: u32,
-    step: &RefineNormalsStep,
+    step: &dyn TrackNormal,
     progress: &Progress<'_>,
 ) -> Option<(RefinedNormal, Option<Write>)> {
     let status = |outcome| RefinedNormal {
@@ -1167,29 +1264,10 @@ fn refine_one(
     }
     let track =
         track_of_point(edited, index, None).expect("every row of the value is a live point");
-    let answer: Result<(_, NormalReport), NormalError> = match step {
-        RefineNormalsStep::GrownPlane(options) => {
-            grown_plane_normal(&track, edited, images, pool, options, progress)
-        }
-        RefineNormalsStep::PairwiseFlow(options) => {
-            pairwise_flow_normal(&track, edited, images, pool, options, progress)
-        }
-        RefineNormalsStep::MaskedPlane(options) => {
-            // A per-cell state belongs to one patch: every point starts
-            // without one.
-            let cold;
-            let options = if options.warm_start.is_some() {
-                cold = MaskedPlaneNormalOptions {
-                    warm_start: None,
-                    ..(**options).clone()
-                };
-                &cold
-            } else {
-                &**options
-            };
-            masked_plane_normal(&track, edited, images, pool, options, progress)
-        }
-    };
+    // The masked-plane normal's `run` starts every point with no per-cell
+    // state, which belongs to one patch.
+    let answer: Result<(_, NormalReport), NormalError> =
+        step.run(&track, edited, images, pool, progress);
     let (turned, report) = match answer {
         Ok(answer) => answer,
         Err(NormalError::Cancelled) => return None,
@@ -1224,7 +1302,27 @@ fn refine_one(
             }
         },
         NormalEstimate::MaskedPlane(fit) => masked_plane_turned(fit, fit.surface),
-        other => unreachable!("each step reports its own estimate, not {other:?}"),
+        NormalEstimate::GridPlaneCells(cells) => match cells.outcome {
+            GridPlaneOutcome::Undetermined => Err(NormalLeftUnchanged::Undetermined),
+            GridPlaneOutcome::Unstable => Err(NormalLeftUnchanged::Unstable),
+            GridPlaneOutcome::Turned => Ok(NormalTurned::GridPlane {
+                iterations: cells.iterations,
+                score_after: cells.score_after,
+                normal_precision_deg: cells.normal_precision_deg,
+            }),
+        },
+        &NormalEstimate::FiniteDifference { both_axes, .. } => Ok(NormalTurned::FiniteDifference {
+            both_axes,
+            off_plane: None,
+        }),
+        &NormalEstimate::FiniteDifferenceGrid {
+            both_axes,
+            off_plane,
+            ..
+        } => Ok(NormalTurned::FiniteDifference {
+            both_axes,
+            off_plane,
+        }),
     };
     // A step that measures no surface answered, so a measured surface the
     // point held is discarded even where the normal stays as it was: the

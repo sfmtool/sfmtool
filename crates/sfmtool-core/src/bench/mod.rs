@@ -76,6 +76,7 @@ pub mod stage;
 pub mod steps;
 pub mod track;
 pub mod track_at_pixel;
+pub(crate) mod value_forms;
 
 #[cfg(test)]
 mod tests;
@@ -136,8 +137,8 @@ pub use normal::{
     MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
     MaskedPlaneWarmStart, NormalError, NormalEstimate, NormalReport, PairwiseFlowCrop,
     PairwiseFlowFit, PairwiseFlowNormalOptions, PairwiseFlowOutcome, PairwiseFlowPair,
-    PairwiseFlowRadius, PairwiseFlowRound, PairwiseFlowRounds, PieceLayout, BENCH_MIN_CELL_ZNCC,
-    MASKED_PLANE_NORMAL,
+    PairwiseFlowRadius, PairwiseFlowRound, PairwiseFlowRounds, PieceLayout, TrackNormal,
+    BENCH_MIN_CELL_ZNCC, MASKED_PLANE_NORMAL,
 };
 pub use patch_file::{
     load_patch, load_patch_on_bench, patch_file_data, save_patch, save_point_patch,
@@ -147,8 +148,9 @@ pub use patch_file::{
 };
 pub use patch_surface::{RenderSurface, TrackPatchSurface};
 pub use refine_normals::{
-    refine_normals, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOptions,
-    RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep, RefinedNormal,
+    refine_normals, refine_normals_by, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
+    RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
+    RefinedNormal,
 };
 pub use refit_points::{
     refit_points, RefitOutcome, RefitPoint, RefitPointsError, RefitPointsOptions,

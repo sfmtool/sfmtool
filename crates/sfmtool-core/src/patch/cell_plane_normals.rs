@@ -139,7 +139,7 @@ pub struct CellPlaneCameras<'a> {
 }
 
 /// Which axes of a normal the cells fix.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, sfmtool_params::Values)]
 pub enum NormalDeterminacy {
     /// The live cells spread in two directions: the normal is fixed.
     BothAxes,
@@ -175,7 +175,7 @@ impl NormalDeterminacy {
 
 /// What became of one cell.
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sfmtool_params::Values)]
 pub enum CellPlaneStatus {
     /// Triangulated and given weight in the plane fit.
     InPlane = 0,

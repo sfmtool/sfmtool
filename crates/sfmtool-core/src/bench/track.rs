@@ -1013,7 +1013,7 @@ pub enum Stage {
 }
 
 /// A stage without its data, for a caller that only wants to say which one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum StageKind {
     /// [`Stage::Cluster`].
     Cluster,

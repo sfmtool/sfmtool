@@ -15,7 +15,7 @@
 /// The outcome, chosen radius, normal and σ are those of the last round run.
 /// A last round with no answer leaves the given normal unchanged, even where
 /// an earlier round had one.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct PairwiseFlowRounds {
     /// Every round, in the order run.
     pub rounds: Vec<PairwiseFlowRound>,
@@ -36,7 +36,7 @@ pub struct PairwiseFlowRounds {
 
 /// One round: the crops rendered on one plane through the point, the flow
 /// and fits of its pairs, and its answer.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct PairwiseFlowRound {
     /// The unit normal of the plane the crops were rendered on, facing the
     /// point's views.
@@ -82,7 +82,7 @@ pub struct PairwiseFlowRound {
 ///
 /// Only [`Self::Turned`] and [`Self::SinglePair`] turn the patch; the other
 /// two read back the track as given, and neither is a refusal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum PairwiseFlowOutcome {
     /// The patch was turned to the combined normal at the chosen radius: the
     /// largest radius with at least two determined pairs whose mean χ² is at
@@ -111,7 +111,7 @@ pub enum PairwiseFlowOutcome {
 }
 
 /// One observation's crop in a round.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub enum PairwiseFlowCrop {
     /// Rendered on the round's plane.
     Rendered {
@@ -142,7 +142,7 @@ pub enum PairwiseFlowCrop {
 }
 
 /// One pair of rendered crops in a round.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct PairwiseFlowPair {
     /// The two observations, the flow read from the first's crop to the
     /// second's.
@@ -163,7 +163,7 @@ pub struct PairwiseFlowPair {
 }
 
 /// One pair's plane at one radius.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct PairwiseFlowFit {
     /// The unit normal, facing the pair's cameras.
     pub normal: [f64; 3],
@@ -192,7 +192,7 @@ pub struct PairwiseFlowFit {
 }
 
 /// The pairs combined at one radius.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct PairwiseFlowRadius {
     /// Patch half-extents.
     pub radius: f64,

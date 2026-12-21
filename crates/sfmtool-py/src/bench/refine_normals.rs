@@ -540,6 +540,25 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
                             p.set_item("included_texels", included_texels)?;
                         }
                     }
+                    // The binding's methods name none of these two steps,
+                    // so no run it makes reports them; written for an
+                    // exhaustive match.
+                    NormalTurned::GridPlane {
+                        iterations,
+                        score_after,
+                        normal_precision_deg,
+                    } => {
+                        p.set_item("iterations", iterations)?;
+                        p.set_item("score_after", score_after)?;
+                        p.set_item("normal_precision_deg", normal_precision_deg)?;
+                    }
+                    NormalTurned::FiniteDifference {
+                        both_axes,
+                        off_plane,
+                    } => {
+                        p.set_item("both_axes", both_axes)?;
+                        p.set_item("off_plane", off_plane)?;
+                    }
                 }
             }
             RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined) => {
