@@ -961,6 +961,153 @@ fn the_guard_sparing_a_new_image_lets_the_adjustment_bring_it_in() {
     assert_eq!(guarded_within, 0);
 }
 
+/// Add an image at the centre of image `base`, turned `delta_deg` about the
+/// vertical from it, that observes the first `n_good + n_junk` of `base`'s
+/// points in the frame: `n_good` at their projections with 0.2 px of noise,
+/// the rest displaced from them by 50 to 120 px, as mismatches with nearby
+/// features are. Returns the new image's index; its rows are the last of
+/// each cluster's run, `n_good` good ones first in cluster order.
+fn add_turned_neighbour(
+    scene: &mut Scene,
+    base: usize,
+    delta_deg: f64,
+    n_good: usize,
+    n_junk: usize,
+    rng: &mut Lcg,
+) -> usize {
+    let cam = test_cam(F0);
+    let image = scene.quats.len();
+    let q = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), delta_deg.to_radians())
+        * scene.quats[base];
+    let c = scene.centers[base];
+    scene.quats.push(q);
+    scene.centers.push(c);
+    let seen: BTreeSet<u32> = (0..scene.image.len())
+        .filter(|&k| scene.image[k] as usize == base)
+        .map(|k| scene.cluster[k])
+        .collect();
+    let mut rows: Vec<(u32, u32, [f64; 2])> = (0..scene.cluster.len())
+        .map(|k| (scene.cluster[k], scene.image[k], scene.pos[k]))
+        .collect();
+    let mut added = 0;
+    for &cl in &seen {
+        if added == n_good + n_junk {
+            break;
+        }
+        let pc = q * (scene.world[cl as usize] - c);
+        if pc.z >= -1e-6 {
+            continue;
+        }
+        let Some((u, v)) = cam.ray_to_pixel([pc.x, pc.y, pc.z]) else {
+            continue;
+        };
+        if !(0.0..W as f64).contains(&u) || !(0.0..H as f64).contains(&v) {
+            continue;
+        }
+        let (du, dv) = if added < n_good {
+            (0.2 * rng.gaussian(), 0.2 * rng.gaussian())
+        } else {
+            let r = rng.uniform(50.0, 120.0);
+            let a = rng.uniform(0.0, std::f64::consts::TAU);
+            (r * a.cos(), r * a.sin())
+        };
+        rows.push((cl, image as u32, [u + du, v + dv]));
+        added += 1;
+    }
+    assert_eq!(added, n_good + n_junk, "image {base} sees too few points");
+    // The new image has the largest index, so this keeps every other row in
+    // its place.
+    rows.sort_by_key(|r| (r.0, r.1));
+    scene.cluster = rows.iter().map(|r| r.0).collect();
+    scene.image = rows.iter().map(|r| r.1).collect();
+    scene.pos = rows.iter().map(|r| r.2).collect();
+    image
+}
+
+/// A force-accept's verification adjustment spares the image's observations
+/// from the guard, so an image the fallback poses well off its true pose is
+/// brought in and kept. The image sits at a neighbour's centre, turned 8° from
+/// it, and 12 of its 22 observations are mismatches tens of pixels off: too
+/// few good ones for a P3P consensus, so its resection refines from the
+/// neighbours' poses and lands where under 0.1 of its observations are within
+/// 3 px, below the gate, while at its true pose 10 of 22 are, above it. So
+/// growth defers it and registers it, if at all, by the force-accept, whose
+/// adjustment has to move it to its true pose: without the sparing growth
+/// leaves it out.
+#[test]
+fn a_force_accepted_image_the_fallback_poses_off_is_brought_in() {
+    let cam = test_cam(F0);
+    let mut rng = Lcg(3);
+    let mut scene = orbit_scene(12, 240, 0.2, 0.4, &mut rng);
+    let (n_good, n_junk) = (10, 12);
+    let victim = add_turned_neighbour(&mut scene, 6, 8.0, n_good, n_junk, &mut rng);
+    let rows: Vec<usize> = (0..scene.image.len())
+        .filter(|&k| scene.image[k] as usize == victim)
+        .collect();
+
+    // Growth's resection, from the neighbour's pose against the true points,
+    // finds no consensus and scores under the gate, which the true pose
+    // clears.
+    let uv: Vec<[f64; 2]> = rows.iter().map(|&k| scene.pos[k]).collect();
+    let world: Vec<[f64; 3]> = rows
+        .iter()
+        .map(|&k| {
+            let x = scene.world[scene.cluster[k] as usize];
+            [x.x, x.y, x.z]
+        })
+        .collect();
+    let bearings: Vec<Vector3<f64>> = uv
+        .iter()
+        .map(|p| Vector3::from(cam.pixel_to_ray(p[0], p[1]).unwrap()))
+        .collect();
+    let neighbour = (scene.quats[6], -(scene.quats[6] * scene.centers[6]));
+    let resected = resect_one(
+        &cam,
+        &uv,
+        &world,
+        &bearings,
+        &[neighbour],
+        &ResectPoseOptions::default(),
+    )
+    .unwrap();
+    assert!(resected.consensus.is_none());
+    assert!(
+        resected.inlier_fraction < 0.1,
+        "the fallback scores {}",
+        resected.inlier_fraction
+    );
+    let truth = inlier_fraction_within(
+        &cam,
+        &scene.quats[victim],
+        &(-(scene.quats[victim] * scene.centers[victim])),
+        &uv,
+        &world,
+        INLIER_PX,
+    );
+    assert_eq!(truth, n_good as f64 / (n_good + n_junk) as f64);
+
+    let out = grow(&scene, &cam, 3, &GrowOptions::default());
+    assert!(out.posed[victim], "the force-accepted image was left out");
+    // At its true pose: relative to image 0, so that the gauge does not
+    // count, and every good observation within 1 px.
+    let rot = |i: usize| {
+        let q = out.quaternions_wxyz[i];
+        UnitQuaternion::from_quaternion(Quaternion::new(q[0], q[1], q[2], q[3]))
+    };
+    let error = ((rot(victim) * rot(0).inverse())
+        * (scene.quats[victim] * scene.quats[0].inverse()).inverse())
+    .angle()
+    .to_degrees();
+    assert!(error < 0.1, "the image ends {error}° off");
+    for &k in &rows[..n_good] {
+        assert!(
+            out.residual_norms[k] < 1.0,
+            "a good observation is {} px off",
+            out.residual_norms[k]
+        );
+    }
+}
+
 #[test]
 fn all_junk_image_is_force_rejected() {
     let mut rng = Lcg(7);
