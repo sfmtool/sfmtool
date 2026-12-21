@@ -143,7 +143,7 @@ version, and its entry says so.
 
 | | |
 |---|---|
-| Version label | `Cleared inconsistent colour in dino: 411 of 23432 judged views retired` |
+| Version label | `Cleared inconsistent colour in dino: 416 of 23432 judged views retired` |
 | Entry | that label, then the bar and the minimum region and what they were read from, the views judged and decided, the directions of the flagged views, the views not judged with their reasons, the points whose reference view was flagged, the points dropped, then the serials |
 
 One version, a bulk edit with a new base and an empty overlay, pushed by the
@@ -160,7 +160,7 @@ entry** gives what `sfm xform --clear-inconsistent-colour`'s summary gives
 in its words, as one sentence, each clause after a semicolon and starting
 with a lower-case letter, each clause with nothing to count left out:
 
-- `bar 6.27, minimum region 17 texels, read from 5006 null views of 5006
+- `bar 6.22, minimum region 17 texels, read from 5006 null views of 5006
   near-identical pairs; noise floors fitted`. Where the reconstruction has
   fewer near-identical pairs than the step needs, the bars are read from every
   view, as on the demo scene, whose five cameras form no such pair: `read
@@ -169,17 +169,17 @@ with a lower-case letter, each clause with nothing to count left out:
   be read the bar is infinite and nothing was flagged: `no bar, since no null
   view could be read, so no texel was flagged`. Where the floors could not be
   fitted: `noise floors not fitted, too few compared texels`;
-- `judged 23432 of 23432 views: 21521 clean, 1500 kept whole, 411
+- `judged 23432 of 23432 views: 21514 clean, 1502 kept whole, 416
   retired`, the views of the input's observations;
-- `flagged 1911 views: 873 brighter, 316 darker, 722 mostly chroma`, where
+- `flagged 1918 views: 873 brighter, 320 darker, 725 mostly chroma`, where
   any view is flagged;
 - `not judged: 341 views (too few calibrated views 300, no texel read 41)`,
   where any view is not judged, with each reason that has a count, in the
   order of `NotJudgedReason::ALL` and in the summary's words: `image not
   calibrated`, `no photograph`, `no patch frame`, `point held or ranged`,
   `too few calibrated views`, `no texel read`;
-- `reference view flagged: 84 points (replaced by a view with no flagged
-  texel 84)`, where a point's reference view was flagged, with each
+- `reference view flagged: 83 points (replaced by a view with no flagged
+  texel 83)`, where a point's reference view was flagged, with each
   outcome that has a count: `replaced by a view with no flagged texel`,
   `replaced by the least flagged view`, `replaced by a view not judged`,
   `kept`, `left with no reference`;
@@ -197,12 +197,12 @@ writes the counts `sfm xform --clear-inconsistent-colour` prints for the same
 file:
 
 ```text
-Cleared inconsistent colour in dino: 411 of 23432 judged views retired; bar
-6.27, minimum region 17 texels, read from 5006 null views of 5006
-near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21521
-clean, 1500 kept whole, 411 retired; flagged 1911 views: 873 brighter, 316
-darker, 722 mostly chroma; reference view flagged: 84 points (replaced by a
-view with no flagged texel 84) (v1 → v2)
+Cleared inconsistent colour in dino: 416 of 23432 judged views retired; bar
+6.22, minimum region 17 texels, read from 5006 null views of 5006
+near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21514
+clean, 1502 kept whole, 416 retired; flagged 1918 views: 873 brighter, 320
+darker, 725 mostly chroma; reference view flagged: 83 points (replaced by a
+view with no flagged texel 83) (v1 → v2)
 ```
 
 A run that changes nothing writes the same sentence with *"nothing changed"*

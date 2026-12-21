@@ -261,8 +261,23 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    and one that falls as the sampler averages photograph pixels; `J²` is
    the squared slope of the encoded common colour against the stored value
    at the texel, which carries the noise through the record and the
-   response. `S_p` is the standard error of the record of the view's image
-   through the same slopes. No term is per tile.
+   response. `S_p` is the record error of the difference: the colour
+   records of the view's image and of the consensus views' images are
+   estimated, and each is off by its standard error `S_c`, per channel in
+   stops, for every view of the image. Through the same slopes,
+   `S_p = Σ_c u_pc² a_c² (S_c² + v(m) S̄_c²)`, the three channels' errors
+   taken as independent, with `S_c` the view's image's and `S̄_c²` the mean
+   of `S_c²` over the images of the `m` views the consensus is taken over
+   at the texel. The consensus is a median of values whose variances
+   differ, and the variance of such a median turns on the density of the
+   values near their centre: for many normal values of variances
+   `σ_k² = N + R_k`, a share `N` common to them and a part `R_k` of each
+   one's own, it is `v(m) (mean_k σ_k⁻¹)⁻²`, which is `v(m) (N + mean_k R_k)`
+   to first order in `R_k / N` and never more than that. So `v(m)` times
+   the mean of the record variances is exact to first order where the
+   noise is the larger part, which is where a record error is small, errs
+   wide where it is not, and is exact for one or two other views, whose
+   median is their mean. No term is per tile.
 5. **`q`** is the sum over the three planes of the squared difference over
    its expected error. The **direction** of a view's flagged texels is read
    from the level plane: brighter, darker, or mostly chroma where their mean
@@ -370,9 +385,10 @@ differences are taken for the fit, in
   the fit takes off a view's rows is `(3/2) κ_x² (Σ_c v_pc² − (Σ_c
   v_pc)²/3)`, `B_p` with `v_pc` in place of `u_pc a_c`. Every view of an
   image shares its record error, which the image's trend divides out, the
-  trend alone for a view that has no gain of its own; its term is
-  `Σ_c v_pc² S_c²` for the image's per-channel standard errors `S_c`, the
-  three channels' errors taken as independent as in `S_p`. On a grey both
+  trend alone for a view that has no gain of its own, and each view of the
+  consensus has its own gain divided out as well; its term is
+  `Σ_c v_pc² (S_c² + v(m) S̄_c²)`, `S_p` with `v_pc` in place of
+  `u_pc a_c`. On a grey both
   are zero for the level plane, and the chroma planes' terms are as they
   are without the division. The trend is a median over points of other
   colours, so the shares at the view's own consensus colour stand in for
