@@ -15,7 +15,7 @@ use ndarray::Array3;
 
 use crate::camera::image::{ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::{test_pool, SamplerChoice, ViewRegions};
-use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
+use crate::camera::{CameraIntrinsics, CameraModel, PhotographReadError, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::keypoint_localize::{
@@ -676,6 +676,57 @@ fn spawning_refuses_a_search_past_the_machine_s_memory() {
     assert!(
         matches!(refused, SpawnError::OutOfMemory { .. }),
         "{refused}"
+    );
+}
+
+/// A candidate whose views' photographs differ in channel count is refused
+/// before anything is read, naming the candidate and the first view that
+/// differs, and the views of one candidate need not match another's.
+#[test]
+fn spawning_refuses_a_candidate_whose_views_differ_in_channel_count() {
+    let scene = Scene::new();
+    let grey = grey_photograph();
+    // Image 1 is grey, images 0 and 2 colour.
+    let mut views = scene.views();
+    views[1].source = &grey;
+    let params = SpawnParams {
+        resolution: R,
+        min_views: 2,
+        ..SpawnParams::default()
+    };
+    let spawn = |patch_views: &[Vec<u32>], progress: &Progress<'_>| {
+        spawn_candidate_tracks(
+            &views,
+            test_pool(),
+            &cloud(1),
+            &vec![0; patch_views.len()],
+            &vec![[0.0, 0.0]; patch_views.len()],
+            patch_views,
+            &params,
+            progress,
+        )
+    };
+    let refused = spawn(&[vec![0, 2], vec![2, 0, 1]], &Progress::none())
+        .expect_err("candidate 1's views differ in channel count");
+    assert_eq!(
+        refused,
+        SpawnError::ChannelCounts {
+            candidate: 1,
+            view: 1,
+            channels: 1,
+            first_view: 2,
+            first_channels: 3,
+        }
+    );
+    assert!(refused.to_string().contains("patch_views[1]"), "{refused}");
+    // Cancelled, so a call that got past the check stops with the
+    // cancellation: views of one channel count each pass, the grey view
+    // alone in its candidate as well.
+    let stop = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&stop);
+    assert_eq!(
+        spawn(&[vec![0, 2], vec![1]], &cancelled).err(),
+        Some(SpawnError::Photograph(PhotographReadError::Cancelled))
     );
 }
 

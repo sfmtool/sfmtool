@@ -662,3 +662,91 @@ fn a_cloud_render_refuses_input_that_disagrees_with_the_reconstruction() {
         })
     );
 }
+
+/// With `Pick`, a point at `-1` whose views to hand have photographs of
+/// different channel counts is refused before anything is rendered, since the
+/// rule compares its views; a point with a stored reference, a render that
+/// skips the points at `-1`, and a point left with one view to hand render.
+#[test]
+fn a_cloud_render_refuses_a_point_to_pick_for_whose_views_differ_in_channel_count() {
+    let recon = demo_with_keypoints(4);
+    let points = recon.point_count();
+    // Nothing is read: the refusal comes first, and every other render is
+    // cancelled before its first patch, so any camera and poses serve.
+    let camera = &pinhole();
+    let poses: Vec<RigidTransform> = (0..recon.image_count())
+        .map(|image| pose_at(image as f64))
+        .collect();
+    let tiled = |channels: u32| TiledPhotograph::from_image(ImageU8::from_channels(8, 8, channels));
+    let (colour, grey) = (tiled(3), tiled(1));
+    // Image 2 is grey, the rest colour. Point `i` is seen in images `i` and
+    // `i + 1`, so points 1 and 2 have a grey and a colour view.
+    let views: Vec<Option<ProjectedImage<'_>>> = poses
+        .iter()
+        .enumerate()
+        .map(|(image, cam_from_world)| {
+            Some(ProjectedImage {
+                camera,
+                cam_from_world,
+                source: if image == 2 { &grey } else { &colour },
+            })
+        })
+        .collect();
+    let cloud = PatchCloud {
+        patches: vec![patch(Vector3::z()); 3],
+        point_indexes: vec![0, 2, 1],
+    };
+    let render = |recon: &crate::SfmrReconstruction,
+                  views: &[Option<ProjectedImage<'_>>],
+                  unreferenced: UnreferencedPoints,
+                  progress: &Progress<'_>| {
+        render_patch_cloud_bitmaps(
+            &cloud,
+            recon,
+            views,
+            crate::camera::sampler::test_pool(),
+            &KeypointSubpixelParams::default(),
+            unreferenced,
+            progress,
+        )
+        .map(|_| ())
+    };
+    let refused = render(&recon, &views, UnreferencedPoints::Pick, &Progress::none());
+    // The first point of the cloud's order that differs.
+    assert_eq!(
+        refused,
+        Err(CloudRenderError::ChannelCounts {
+            point_index: 2,
+            image: 3,
+            channels: 3,
+            first_image: 2,
+            first_channels: 1,
+        })
+    );
+    assert!(
+        refused.unwrap_err().to_string().contains("point 2"),
+        "the message names the point"
+    );
+
+    // Cancelled, so a render that got past the check stops with the
+    // cancellation.
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&stop);
+    let passes = Err(CloudRenderError::Cancelled);
+    assert_eq!(
+        render(&recon, &views, UnreferencedPoints::Skip, &cancelled),
+        passes
+    );
+    let mut referenced = recon.clone();
+    referenced.point_set.reference_observations = Some(vec![0; points]);
+    assert_eq!(
+        render(&referenced, &views, UnreferencedPoints::Pick, &cancelled),
+        passes
+    );
+    let mut without_grey = views.clone();
+    without_grey[2] = None;
+    assert_eq!(
+        render(&recon, &without_grey, UnreferencedPoints::Pick, &cancelled),
+        passes
+    );
+}

@@ -1067,7 +1067,10 @@ made for a point at `-1` into the value's references, marked
 `PointSet::display_only_references`, so Track View marks the row the display
 bitmap is the tile of.
 It runs over every photograph that decodes at its camera's
-size; one that does not is left out of every patch's views. A read of a
+size; one that does not is left out of every patch's views, as is one of
+another channel count than the first kept, since the rule compares a point's
+views with each other (the cache decodes every file to RGB, so only a
+photograph a caller put in the cache can differ). A read of a
 photograph the render was handed that fails, such as one of a pyramid that a
 caller put in the cache holding only part of a level, fails the file's open
 with `Failed to render the patch bitmaps of {path}: a photograph could not be

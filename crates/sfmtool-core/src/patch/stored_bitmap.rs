@@ -597,6 +597,19 @@ pub enum CloudRenderError {
     /// `views` has `views` entries where the reconstruction has `images`
     /// images.
     ViewCount { views: usize, images: usize },
+    /// Point `point_index` has no stored reference observation, so the
+    /// reference-view rule picks one among its views, and the views to hand
+    /// include image `image`, whose photograph has `channels` channels, and
+    /// image `first_image`, its first, whose photograph has `first_channels`:
+    /// the rule compares the views' renders with each other, which needs one
+    /// channel count.
+    ChannelCounts {
+        point_index: u32,
+        image: u32,
+        channels: u32,
+        first_image: u32,
+        first_channels: u32,
+    },
 }
 
 impl std::fmt::Display for CloudRenderError {
@@ -632,6 +645,19 @@ impl std::fmt::Display for CloudRenderError {
                 "{views} views were given for a reconstruction of {images} images; there \
                  must be one per image"
             ),
+            CloudRenderError::ChannelCounts {
+                point_index,
+                image,
+                channels,
+                first_image,
+                first_channels,
+            } => write!(
+                f,
+                "point {point_index} has no reference observation, and its views include \
+                 image {image}, whose photograph has {channels} channels, and image \
+                 {first_image}, whose photograph has {first_channels}; the reference-view \
+                 rule picks among views of one channel count"
+            ),
         }
     }
 }
@@ -663,8 +689,9 @@ impl From<PhotographReadError> for CloudRenderError {
 ///
 /// # Errors
 ///
-/// Every [`CloudRenderError`] but [`CloudRenderError::Cancelled`] and
-/// [`CloudRenderError::Photograph`], as those two renders return them.
+/// Every [`CloudRenderError`] but [`CloudRenderError::Cancelled`],
+/// [`CloudRenderError::Photograph`] and [`CloudRenderError::ChannelCounts`],
+/// as those two renders return them; the last needs the views themselves.
 pub fn check_cloud_render<'r>(
     cloud: &PatchCloud,
     recon: &'r crate::SfmrReconstruction,
@@ -755,8 +782,11 @@ type RenderedRow = (Vec<u8>, i32);
 /// patch was rendered, and [`CloudRenderError::Photograph`] when a read of a
 /// photograph failed. Before rendering anything, the other
 /// [`CloudRenderError`]s when `recon` carries no inline keypoints, a patch of
-/// `cloud` has no point index or one out of range for `recon`, or `views` does
-/// not hold one entry per image of `recon`.
+/// `cloud` has no point index or one out of range for `recon`, `views` does
+/// not hold one entry per image of `recon`, or, with
+/// [`UnreferencedPoints::Pick`], the photographs to hand of a point at `-1`
+/// differ in channel count, as a grey and a colour photograph do
+/// ([`CloudRenderError::ChannelCounts`]), since the rule compares them.
 #[allow(clippy::too_many_arguments)]
 pub fn render_patch_cloud_bitmaps(
     cloud: &PatchCloud,
@@ -809,6 +839,40 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
             (present.len() - 1) as u32
         }));
     }
+    // The stored reference of point `p`, where it names one of the point's
+    // observations.
+    let stored_of = |p: usize| {
+        stored_references
+            .and_then(|references| references.get(p))
+            .and_then(|&r| usize::try_from(r).ok())
+            .filter(|&r| r < offsets[p + 1] - offsets[p])
+    };
+    // The rule compares a point's views with each other, so a point it runs
+    // on must have views of one channel count.
+    if unreferenced == UnreferencedPoints::Pick {
+        let channels = |image: u32| views[image as usize].as_ref().map(|v| v.source.channels());
+        for &point_index in &cloud.point_indexes {
+            let p = point_index as usize;
+            if stored_of(p).is_some() {
+                continue;
+            }
+            let mut seen = (offsets[p]..offsets[p + 1])
+                .map(|j| tracks[j].image_index)
+                .filter_map(|image| Some((image, channels(image)?)));
+            let Some((first_image, first_channels)) = seen.next() else {
+                continue;
+            };
+            if let Some((image, channels)) = seen.find(|&(_, c)| c != first_channels) {
+                return Err(CloudRenderError::ChannelCounts {
+                    point_index,
+                    image,
+                    channels,
+                    first_image,
+                    first_channels,
+                });
+            }
+        }
+    }
     let counter = super::PatchCounter::new(cloud.patches.len(), "patches", progress);
     let rendered: Vec<Result<(usize, Option<RenderedRow>), PhotographReadError>> = order
         .positions()
@@ -834,13 +898,7 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
                 ]);
                 within.push(k);
             }
-            // The stored reference, where it names one of the point's
-            // observations.
-            let count = offsets[p + 1] - offsets[p];
-            let stored = stored_references
-                .and_then(|references| references.get(p))
-                .and_then(|&r| usize::try_from(r).ok())
-                .filter(|&r| r < count);
+            let stored = stored_of(p);
             // The surface the bitmap rendered from the view at position `i`
             // of the set follows, where the point's patch is measured.
             let surface = |i: usize| {
@@ -886,7 +944,8 @@ pub(crate) fn render_patch_cloud_bitmaps_in(
                     )
                     .map_err(|e| {
                         e.expect_photograph(
-                            "each view is an image of `present` with its keypoint beside it",
+                            "each view is an image of `present` with its keypoint beside it, \
+                             and the point's views were checked for one channel count",
                         )
                     })?
                     .map(|b| (b.rgba, within[b.reference] as i32))

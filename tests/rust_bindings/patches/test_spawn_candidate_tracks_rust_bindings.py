@@ -364,6 +364,25 @@ class TestSpawnValidation:
         with pytest.raises(ValueError, match="out of range for this scene"):
             _spawn(scene, [[2.0, 0.0]], patch_views=[[0, 1, 9]])
 
+    def test_views_whose_photographs_differ_in_channel_count(self):
+        """A candidate searched in a grey and a colour photograph is a
+        ValueError naming the candidate, not a panic."""
+        views = _views()
+        images = [_render(c) for c in CENTERS]
+        images[1] = np.ascontiguousarray(images[1][:, :, 0])
+        with pytest.raises(
+            ValueError, match=r"patch_views\[1\] contains image index 1"
+        ):
+            spawn_candidate_tracks(
+                views,
+                images,
+                _cloud(),
+                np.zeros(2, np.uint32),
+                np.zeros((2, 2), np.float64),
+                [[0, 2, 3], [0, 1, 2, 3]],
+                resolution=RES,
+            )
+
     def test_a_search_past_the_machine_s_memory(self, scene):
         """The localizer's buffers grow as the square of ``search``: one no
         machine can allocate is a ValueError, not a panic."""

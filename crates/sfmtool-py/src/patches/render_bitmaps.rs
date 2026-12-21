@@ -51,7 +51,10 @@ impl PyPatchCloud {
     ///     recon: The reconstruction the cloud was built from, carrying inline
     ///         keypoints.
     ///     images: One source image (HxWxC uint8 numpy array) per
-    ///         reconstruction image, or an :class:`ImagePyramidSet`.
+    ///         reconstruction image, or an :class:`ImagePyramidSet`. Unless
+    ///         ``referenced_only``, the images of a point at ``-1`` must have
+    ///         one channel count, since the rule compares the point's views;
+    ///         otherwise the call raises ``ValueError``.
     ///     resolution: The R×R grid of each bitmap. ``None`` (the default) is
     ///         the patch surface's resolution where ``recon`` holds a patch
     ///         surface, so the bitmaps share its texel grid and

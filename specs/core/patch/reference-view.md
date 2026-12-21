@@ -191,11 +191,14 @@ pub fn render_patch_cloud_bitmaps(cloud: &PatchCloud, recon: &SfmrReconstruction
 // counts `patches` in order about every hundredth of the way; polled for
 // cancellation before each patch
 // Cancelled, a read that failed, or, before rendering anything: no inline
-// keypoints, a patch with no point index or one out of range, or not one view
-// per image
+// keypoints, a patch with no point index or one out of range, not one view
+// per image, or, with Pick, a point at -1 whose views to hand have photographs
+// that differ in channel count (ChannelCounts), since the rule compares them
 pub enum CloudRenderError { Cancelled, Photograph(PhotographReadError),
-    NoInlineKeypoints, PointIndexes { .. }, PointOutOfRange { .. }, ViewCount { .. } }
-// the same checks, run alone, before building the pyramids the views need
+    NoInlineKeypoints, PointIndexes { .. }, PointOutOfRange { .. }, ViewCount { .. },
+    ChannelCounts { .. } }
+// the same checks, run alone, before building the pyramids the views need,
+// but the channel counts, which need the views themselves
 pub fn check_cloud_render<'r>(cloud: &PatchCloud, recon: &'r SfmrReconstruction,
     views: usize) -> Result<&'r Array2<f32>, CloudRenderError>;
 
