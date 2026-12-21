@@ -39,7 +39,8 @@ pub struct Field {
     pub field_type: FieldType,
     /// The value a value missing this field takes, as JSON: the field's value
     /// in the struct's `Default`, and for a field of a tagged variant's
-    /// variant, its Rust type's `Default`.
+    /// variant, its `#[param(default = …)]` or else its Rust type's
+    /// `Default`.
     pub default: Value,
     /// The unit of a number, such as `"px"` or `"deg"`.
     pub unit: Option<&'static str>,
@@ -208,7 +209,8 @@ pub struct Variant {
     /// The variant's doc comment, joined and trimmed as a field's is.
     pub doc: &'static str,
     /// The variant's fields; empty for a variant that carries none. Each
-    /// defaults to its Rust type's `Default`.
+    /// defaults to its `#[param(default = …)]`, or else to its Rust type's
+    /// `Default`.
     pub fields: Schema,
 }
 
