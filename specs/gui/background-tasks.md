@@ -1279,10 +1279,11 @@ the same places, around the decode and its reads of the `.sift` files and the
 cluster patches, and core's search polls in front of each source and inside
 it, in the far-field sweep and in front of building the tracks, and hands back
 `NearbyTracksError::Cancelled`. Its phases are `decode images`, `read .sift
-files`, `read cluster patches`, one per source run, with guided matching's
-count of the other images and the index search's `query index` phases inside
-theirs, then core's `far-field sweep` when it runs, `depth layers` and `bench
-tracks`, and `read regions`. It too puts nothing on the bench when cancelled.
+files`, with a count of the files read (`image`), `read cluster patches`, one
+per source run, with guided matching's count of the other images and the index
+search's `query index` phases inside theirs, then core's `far-field sweep` when
+it runs, `depth layers` and `bench tracks`, and `read regions`. It too puts
+nothing on the bench when cancelled.
 
 Every `decode images` phase reads through the viewer's photograph cache
 ([../core/camera/photograph-cache.md](../core/camera/photograph-cache.md)),
@@ -1306,7 +1307,11 @@ bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)), because a
 decode the cache answers takes milliseconds and one that reads every file takes
-seconds, so either half can be the longer.
+seconds, so either half can be the longer. `Find nearby tracks` splits the
+half the decode leaves again, 1 part in 10 to its reads of the `.sift` files,
+which count to the end of their range too, and the other 9 to the find, since
+that is most of the run (`READ_AND_FIND` in
+[bench/nearby_tracks.rs](../../crates/sfm-explorer/src/bench/nearby_tracks.rs)).
 
 ## Rust API
 

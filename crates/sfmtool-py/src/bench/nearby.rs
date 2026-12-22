@@ -14,17 +14,16 @@ use numpy::{PyReadonlyArray2, PyReadonlyArray3};
 use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
-use rayon::prelude::*;
-use sfmtool_sift_format::read_sift_features;
 
 use crate::format_errors::{fault_to_py, Direction, FormatError};
 
 use sfmtool_core::bench::{
     constellation_seeds as core_constellation_seeds, guided_matches as core_guided_matches,
     nearby_cluster_tracks as core_nearby_cluster_tracks, nearby_points as core_nearby_points,
-    ClusterMembers, ClusterTracksOptions, ConstellationAt, ConstellationSeedOptions, GuidedOptions,
-    GuidedSource, ImageDescriptors, KeypointRays, MatchesClusters, NearbyCandidate, NearbySource,
-    NearbySourceError, PointsOptions, SiftIndexSource,
+    read_sift_files, ClusterMembers, ClusterTracksOptions, ConstellationAt,
+    ConstellationSeedOptions, GuidedOptions, GuidedSource, ImageDescriptors, KeypointRays,
+    MatchesClusters, NearbyCandidate, NearbySource, NearbySourceError, PointsOptions,
+    SiftIndexSource,
 };
 use sfmtool_core::features::kdforest::ImageKeypoints;
 
@@ -128,48 +127,14 @@ impl PyNearbyTrackSources {
         if let Some(paths) = sift {
             count_of("sift", paths.len())?;
             // The reads run on the rayon pool, so the signal handlers are
-            // polled from this thread. Each read gets the cancellation but
-            // not the reports, which would overwrite one another; the count
-            // of files read is taken and reported under one lock.
-            let read = run(py, progress.as_deref(), Watch::Polled, |p| {
-                let total = paths.len() as u64;
-                p.count(0, Some(total), "image");
-                let reading = p.silenced();
-                let done = std::sync::Mutex::new(0u64);
-                paths
-                    .par_iter()
-                    .map(|path| {
-                        let features = read_sift_features(path, &reading).map_err(|e| (path, e))?;
-                        let mut done = done.lock().unwrap_or_else(|e| e.into_inner());
-                        *done += 1;
-                        p.count(*done, Some(total), "image");
-                        Ok(features)
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            })?
-            .map_err(|(path, e)| {
-                fault_to_py(
-                    e.fault(),
-                    format!("{}: {e}", path.display()),
-                    Direction::Read,
-                )
-            })?;
-            if keypoints.is_none() {
-                keypoints = Some(
-                    read.iter()
-                        .map(|f| ImageKeypoints {
-                            positions: f.positions_xy.clone(),
-                            affine_shapes: f.affine_shapes.clone(),
-                        })
-                        .collect(),
-                );
-            }
-            descriptors = Some(
-                read.into_iter()
-                    .map(|f| ImageDescriptors::new(f.descriptors))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(value_err)?,
-            );
+            // polled from this thread.
+            let (sift_keypoints, sift_descriptors) =
+                run(py, progress.as_deref(), Watch::Polled, |p| {
+                    read_sift_files(&paths, p)
+                })?
+                .map_err(|e| fault_to_py(e.source.fault(), e.to_string(), Direction::Read))?;
+            keypoints.get_or_insert(sift_keypoints);
+            descriptors = Some(sift_descriptors);
         }
         Ok(Self {
             image_count,
