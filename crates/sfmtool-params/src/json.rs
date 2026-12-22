@@ -9,6 +9,10 @@ use crate::schema::{
     Constraints, Field, FieldType, FloatWidth, Limit, OpChoiceMember, Range, Schema, Variant,
 };
 
+mod compact;
+
+pub use compact::{brief_descriptions, share_repeated_schemas, without_descriptions};
+
 /// The strings a non-finite float is written as.
 const NON_FINITE: [&str; 3] = ["inf", "-inf", "nan"];
 
@@ -27,7 +31,8 @@ impl Schema {
     /// `exclusiveMaximum`, `items` and `oneOf`. No property is required,
     /// since each has a default; a tagged variant's object requires only
     /// `kind`, and an op choice's, a `oneOf` of one object per member, only
-    /// `op`.
+    /// `op`. A nested struct states a `default` of its own only where it
+    /// differs from the defaults its `properties` state.
     pub fn to_json_schema(&self) -> Value {
         Value::Object(object_schema(self))
     }
@@ -72,6 +77,13 @@ impl Field {
 }
 
 impl FieldType {
+    /// The JSON Schema of a value of this field type, as
+    /// [`Schema::to_json_schema`] writes a property's, with no `description`
+    /// or `default`.
+    pub fn to_json_schema(&self) -> Value {
+        Value::Object(type_schema(self, &Constraints::default()))
+    }
+
     /// The field type as JSON: `{ "type": "integer", "min": 0, "max": 255 }`,
     /// `{ "type": "list", "item": … }` and so on.
     pub fn to_json(&self) -> Value {
@@ -171,7 +183,13 @@ fn field_schema(field: &Field) -> Map<String, Value> {
     if !field.doc.is_empty() {
         out.insert("description".into(), json!(field.doc));
     }
-    out.insert("default".into(), field.default.clone());
+    // A nested struct's properties state their own defaults, so the whole
+    // object is stated only where the outer struct changes one of them.
+    let stated_inside = matches!(&field.field_type, FieldType::Struct(schema)
+        if schema.default_value() == field.default);
+    if !stated_inside {
+        out.insert("default".into(), field.default.clone());
+    }
     out
 }
 

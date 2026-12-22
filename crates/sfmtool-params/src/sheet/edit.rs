@@ -148,8 +148,8 @@ pub fn apply_edit(
 
 /// The field at a path: its field type, the checks its attributes add, and
 /// the value [`Edit::Reset`] gives it.
-pub(super) struct Target {
-    field_type: FieldType,
+pub(crate) struct Target {
+    pub(crate) field_type: FieldType,
     constraints: Constraints,
     /// `None` inside a list element, which has no default of its own.
     default: Option<Value>,
@@ -261,7 +261,7 @@ fn through_set_optional<'t>(target: &'t Target, current: Option<&Value>) -> &'t 
 }
 
 /// The value at `path`, if every step of it is there.
-fn lookup<'v>(value: &'v Value, path: &ParamPath) -> Option<&'v Value> {
+pub(crate) fn lookup<'v>(value: &'v Value, path: &ParamPath) -> Option<&'v Value> {
     path.segments()
         .iter()
         .try_fold(value, |value, segment| match segment {
@@ -297,7 +297,11 @@ fn slot<'v>(value: &'v mut Value, path: &ParamPath) -> &'v mut Value {
 /// The field `path` names in a value of `root`, the struct's own field type.
 /// The field type is cloned at each step, since the params of an op choice
 /// are a [`Schema`] that no [`FieldType`] in `root` holds as a struct.
-fn resolve(root: &FieldType, value: &Value, path: &ParamPath) -> Result<Target, ParamsError> {
+pub(crate) fn resolve(
+    root: &FieldType,
+    value: &Value,
+    path: &ParamPath,
+) -> Result<Target, ParamsError> {
     let mut target = Target {
         field_type: root.clone(),
         constraints: Constraints::default(),

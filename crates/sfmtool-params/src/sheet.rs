@@ -23,7 +23,7 @@ mod tests;
 
 pub use condition::ConditionError;
 pub use edit::{apply_edit, Edit};
-pub(crate) use edit::{checked, selected_variant};
+pub(crate) use edit::{checked, lookup, resolve, selected_variant};
 
 /// A settings value shown as rows: a [`Group`] of the struct's fields, and
 /// what is wrong with the value.

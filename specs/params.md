@@ -94,7 +94,16 @@ impl Schema {
     pub fn check_values(&self, value: &Value) -> Result<(), ParamsError>;
     pub fn to_json(&self) -> Value;
     pub fn to_json_schema(&self) -> Value;
+    pub fn parse_text(&self, text: &str) -> Result<Value, ParamsError>;
+    pub fn describe_text(&self) -> String;
 }
+
+impl FieldType { pub fn to_json_schema(&self) -> Value; }
+impl OpChoiceType { pub fn parse_text(&self, text: &str) -> Result<Value, ParamsError>; }
+
+pub fn share_repeated_schemas(schema: &Value) -> Value; // of a JSON Schema
+pub fn brief_descriptions(schema: &Value) -> Value;
+pub fn without_descriptions(schema: &Value) -> Value;
 
 pub struct Field {
     pub name: &'static str,
@@ -166,7 +175,7 @@ pub enum PathSegment { Key(String), Index(usize) }
 #[non_exhaustive]
 pub enum ParamsErrorKind { UnknownKey { .. }, WrongType { .. }, OutOfRange { .. },
     NotFinite { .. }, UnknownVariant { .. }, MissingKind { .. }, MissingKey,
-    MissingOp { .. }, UnknownOp { .. }, CannotEdit { .. } }
+    MissingOp { .. }, UnknownOp { .. }, CannotEdit { .. }, BadText { .. } }
 ```
 
 The property sheet model's interface is in
@@ -443,6 +452,7 @@ derive `Params`.
 | `MissingOp { valid }` | an op choice's object without `"op"` | `` `normal`: missing "op", which names the op: "grown_plane_normal", … `` |
 | `UnknownOp { got, valid }` | an op choice's `"op"` that is not a member of its family | `` `normal.op`: unknown op "guess"; expected "grown_plane_normal", … `` |
 | `CannotEdit { reason }` | a property sheet edit that does not fit the field at its path | `` `weights`: the list has 1 element, so it has no element 3 `` |
+| `BadText { reason }` | the [text form](#the-text-form) of a value that does not read as `KEY=VALUE` pairs | `` `spot_window`: given twice `` |
 
 An error at the root of the value, such as an array where an object belongs,
 reads "the settings value: expected an object, got a list".
@@ -456,7 +466,9 @@ the object `from_value` takes, for an MCP tool's input schema. A struct is
 `description` from the doc comment and `default`, the default `from_value`
 gives a missing key: inside a struct nested directly in a struct, the
 enclosing default's value, and inside a struct under an `Option` or a `Vec`,
-the nested type's own (see [Rust API](#rust-api)). An integer has `minimum` and
+the nested type's own (see [Rust API](#rust-api)). A struct nested directly in
+a struct carries a `default` of its own only where the enclosing default
+differs from its fields' defaults, which otherwise say the same. An integer has `minimum` and
 `maximum`, the Rust type's bounds narrowed by the range; a float has
 `minimum` and `maximum` or `exclusiveMaximum`, and a float that allows
 non-finite values is a `oneOf` of that number and the three strings. An enum
@@ -469,6 +481,15 @@ object per member, with `"op": { "const": <member id> }` and `"params"` the
 member's params schema, `op` alone `required`, and the member's doc as
 `description`.
 
+Three functions make a JSON Schema smaller for a client that loads it whole.
+`share_repeated_schemas` moves each object schema that occurs more than once
+under the root's `$defs`, and puts `{ "$ref": "#/$defs/<name>" }` in its
+place, beside the `description` and `default` that differ from one use to the
+next; the schema takes the same values. `brief_descriptions` cuts each
+description to its first sentence and drops the Markdown and rustdoc markup,
+and `without_descriptions` leaves every description out. None of them drops a
+setting, a type, a range or a default.
+
 `Schema::to_json` writes the schema in full, with what JSON Schema has no word
 for (label, unit, quantity, log scale, advanced, show-if), as a list of
 fields: `{ "name", "label", "doc", "type", "default", "unit", "quantity",
@@ -480,6 +501,56 @@ tagged variant); an op choice is `{ "type": "op_choice", "family",
 "default", "members": [{ "id", "label", "doc", "fields" }] }`; `type` is the field type as
 `{ "type": "integer", "min": …, "max": … }`, `{ "type": "float", "width":
 "f32" }`, `{ "type": "list", "item": … }` and so on. Both keep the order the struct declares its fields in.
+
+## The text form
+
+A command line gives a settings value as text: `Schema::parse_text` reads
+`KEY=VALUE` pairs separated by commas over the schema's defaults, and
+`OpChoiceType::parse_text` reads an op id in front of them,
+`[OP][,KEY=VALUE]...`:
+
+```
+grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32
+```
+
+Both return the JSON value, with every key, that `from_value` takes. With no
+op the pairs are the family's default member's, so the empty text is that
+member at its defaults. The paths of an error under an op choice are relative
+to the member's params, as the keys are, and an op that is no member is
+refused at `op`.
+
+A key is a field's name, with dots for a field of a nested group. How a value
+is written depends on the field type the schema gives the key:
+
+| Field type | Written | Example |
+|---|---|---|
+| bool | `on`, `true`, `yes`, `1`, or `off`, `false`, `no`, `0`, in any case | `turned_support=off` |
+| integer, float | a number; `inf`, `-inf` and `nan` where the field takes them | `weak_turn_deg=20` |
+| string, enum | the text or the name | `layout=grid` |
+| optional | `none` clears it, and any other value is the item's; `"none"` in quotes is the text | `flow.finest_scale=none` |
+| list, and a value inside one | JSON | `radii=[1,1.5,2]` |
+| tagged variant | the variant's name; its fields are keys under it | `fit.localize.window=gaussian,fit.localize.window.sigma=0.6` |
+| op choice, inside a value | the member's id; its params are keys under `params` | `normal=grid_plane_normal,normal.params.max_iterations=3` |
+| struct | no value of its own, only its keys; a JSON object sets its fields together | `fit.localize.resolution=32` |
+
+A value that starts with `[`, `{` or `"` is JSON, read to its end, so the
+commas inside it separate nothing; any other value ends at the next comma. A
+group that can be off is turned on by any key under it or by `{}`, which is
+the group at its defaults, and off by `none`. The order of the pairs does not
+matter: a key and the variant it belongs to can come in either order. Spaces
+around a key or a value and blank pairs are ignored. A key given twice, a key
+under a group the text turned off, and a key under a group the text gives as a
+JSON object are refused, since the text would say two things.
+
+Each pair is one edit of the value, checked as an edit of a property sheet is,
+so a range, a type and a name are refused as anywhere else, at the key's path.
+
+`Schema::describe_text` lists the keys for a person: for each one a line
+`KEY=DEFAULT  (what it takes, its range, its unit)`, then the first paragraph
+of its doc comment, indented. A line's `KEY=DEFAULT` is itself a pair
+`parse_text` reads, and the keys of a variant's fields say which variant they
+come with. The keys of a group that is off by default are listed at the values
+they take when it is turned on.
 
 ## The property sheet model
 
@@ -735,6 +806,12 @@ for missing keys, each error with its path, `skip`, `rename`, the doc
 comments, the JSON Schema of a small struct against an expected value, and
 that a schema's nested defaults are those `from_value` uses, one and two
 levels deep and under an `Option` and a `Vec`.
+[`tests/text_form.rs`](../crates/sfmtool-params/tests/text_form.rs) reads
+each field type in each of its spellings, an optional group and a variant with
+their keys in any order, an op with its params, and each refusal at its key;
+it checks the description of a small struct against an expected text, that
+`share_repeated_schemas` gives a schema that resolves to the one it was given,
+and what the two description functions leave.
 [`tests/sheet.rs`](../crates/sfmtool-params/tests/sheet.rs) builds the
 sheet of a derived struct with a nested group, advanced fields, conditions of
 both forms, an optional value, a list and a tagged variant, and compares its

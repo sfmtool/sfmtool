@@ -132,6 +132,13 @@ pub enum ParamsErrorKind {
         /// Why, in words: "the list has 2 elements".
         reason: String,
     },
+    /// Text that is not in the text form
+    /// ([`Schema::parse_text`](crate::Schema::parse_text)): a key with no
+    /// value, a key given twice, a value that is not the JSON it starts as.
+    BadText {
+        /// Why, in words: "given twice".
+        reason: String,
+    },
 }
 
 /// A settings value that does not fit its schema: the field's path and what
@@ -235,7 +242,9 @@ impl fmt::Display for ParamsError {
             ParamsErrorKind::UnknownOp { got, valid } => {
                 write!(f, "unknown op {got:?}; expected {}", quoted_list(valid))
             }
-            ParamsErrorKind::CannotEdit { reason } => write!(f, "{reason}"),
+            ParamsErrorKind::CannotEdit { reason } | ParamsErrorKind::BadText { reason } => {
+                write!(f, "{reason}")
+            }
         }
     }
 }
