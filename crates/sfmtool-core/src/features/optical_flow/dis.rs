@@ -146,6 +146,7 @@ pub(crate) fn refine_flow_at_level(
                 gy,
                 initial_flow,
                 params,
+                progress,
             );
 
             // Reject outlier: reset to initial flow if update exceeds patch_size
@@ -164,7 +165,7 @@ pub(crate) fn refine_flow_at_level(
         .collect();
 
     // Densify: create full flow field from sparse patch results
-    let dense = densify_flow(&patches, ref_image, tgt_image, w, h, ps);
+    let dense = densify_flow(&patches, ref_image, tgt_image, w, h, ps, progress);
 
     // Copy dense flow into the output
     flow.u_slice_mut().copy_from_slice(dense.u_slice());
@@ -239,6 +240,8 @@ fn compute_gradients(img: &GrayImage) -> (GrayImage, GrayImage) {
 /// - Precompute S' = nabla(T) (steepest descent images = template gradients)
 /// - Precompute H' = sum(S'^T S') (2x2 Hessian)
 /// - Iterate: du = H'^{-1} sum(S'^T * [I(x+u) - T(x)]), u <- u - du
+///
+/// Stops iterating once `progress` is cancelled.
 #[allow(clippy::too_many_arguments)]
 fn inverse_search(
     ref_image: &GrayImage,
@@ -249,6 +252,7 @@ fn inverse_search(
     patch_y: u32,
     initial_flow: (f32, f32),
     params: &DisFlowParams,
+    progress: &Progress<'_>,
 ) -> (f32, f32) {
     let ps = params.patch_size as usize;
 
@@ -303,6 +307,10 @@ fn inverse_search(
     let mut u = initial_flow;
 
     for _ in 0..params.grad_descent_iterations {
+        // One patch as wide as the image can take seconds by itself.
+        if progress.is_cancelled() {
+            break;
+        }
         let (b0, b1) = compute_iteration(
             tgt_image,
             &template,

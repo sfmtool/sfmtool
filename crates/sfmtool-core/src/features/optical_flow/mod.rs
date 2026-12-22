@@ -135,8 +135,9 @@ pub mod bench {
 /// [`OpticalFlowError`] when the images differ in size or a field of
 /// `params` is out of its range for them.
 ///
-/// A cancel through `progress` is looked for at each patch's search and at
-/// each iteration of the variational refinement on the CPU, and between
+/// A cancel through `progress` is looked for at each iteration of a patch's
+/// search, at each patch the dense field is made from and at each iteration of
+/// the variational refinement on the CPU, and between
 /// pyramid levels, and gives [`OpticalFlowError::Cancelled`]; the levels that
 /// run on the GPU are one submission and finish first.
 ///
