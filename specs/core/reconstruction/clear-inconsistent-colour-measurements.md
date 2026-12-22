@@ -4,14 +4,15 @@ This file records measurements behind clearing inconsistent colour
 ([clear-inconsistent-colour.md](clear-inconsistent-colour.md)), the step that
 flags a view where its colour differs from what its point's other views
 agree on and retires the view when too much of its patch is flagged. They
-bear on five things: whether the step in `sfmtool-core` is the rule its
+bear on six things: whether the step in `sfmtool-core` is the rule its
 design study measured, how the texels its colour test flags compare with the
 visibility bits the masked-plane normal's cell-shift test cleared, what
-a second run does, whether a run on the same input repeats, and what
-reading a photograph pixel at `0` changes.
+a second run does, whether a run on the same input repeats, what
+reading a photograph pixel at `0` changes, and why the expected error is too
+small for dark colours on one dataset.
 
-All of them but those of § "Repeated runs and thread counts" and
-§ "A pixel at 0 read", which say when they were measured, are of 2026-12-17, on the branch that added the
+All of them but those of § "Repeated runs and thread counts",
+§ "A pixel at 0 read" and § "Dark colours", which say when they were measured, are of 2026-12-17, on the branch that added the
 step, cut from `main` at `2c666d065`, on copies of the checked-in files under
 `test-data/images/` in a scratch directory. Each file was calibrated first
 by `calibrate_colour_model` with default options, then given to
@@ -22,9 +23,10 @@ which writes no visibility bit, on the same day; on the dino ground truth
 and on the dino file with surfaces it flags and retires the same views,
 view by view, as the step did when it wrote visibility bits.
 
-Every section but § "A pixel at 0 read" was measured with a photograph
-pixel clipped at `0` as well as at `255`, so its figures are not those of
-the step as it stands.
+Every section but § "A pixel at 0 read" and § "Dark colours" was measured
+with a photograph pixel clipped at `0` as well as at `255`, and every section
+but § "Dark colours" with mipmaps averaged in stored levels, so their figures
+are not those of the step as it stands.
 
 ## Against the study's prototype
 
@@ -277,6 +279,107 @@ sharper or displaced in one view. On dino most of the 15 are views flagged
 over most of their patch, in a colour plainly unlike the other views', both
 before and after. On bull four views change at all, three of them
 by one or two texels.
+
+## Dark colours
+
+*Question:* on `dino_dog_toy`, texels of near-identical pairs with no channel
+over 32 are over the bar about thirty times as often as all texels. Why, and
+does another treatment of the chromatic leftover
+([clear-inconsistent-colour.md § The statistic](clear-inconsistent-colour.md#the-statistic))
+put it right?
+
+Measured on 2026-12-22, at `89c491b04`, on copies of the four ground truths of
+§ "A pixel at 0 read", each calibrated and given to the step at the defaults.
+The brightness is the largest stored channel of the consensus.
+
+*The cause.* The fit of the noise floors takes the calibration's chromatic
+leftover off each squared difference first, as one figure in stops for every
+brightness. The colour differences of near-identical pairs grow with
+brightness more slowly than that: as a power of the brightness of 0.28 to 0.65
+in C1 and C2, except 0.14 in C2 on kerry, where a leftover in stops
+would grow at about 0.85. On dino's bright texels, most of the rows, the
+leftover is more than the C2 differences show, so the fit leaves that plane no
+floor, only the 0.03 levels that stand in for none. Near black a stop is few
+levels, so the expected error there is nearly zero. C2 is 95% of `q` at dino's
+dark texels over the bar, and without that plane 0.19% of the dark texels are
+over. The other three datasets keep a C2 floor and have no excess in the dark.
+A constant offset between photographs is not the main cause, and the slope of
+the encoding taken from the first view alone explains none of it. The chroma
+subsampling of JPEG and the resampling were not measured apart.
+
+*Four treatments*, each built and run:
+
+- **A**, the step as it is: the whole leftover in the fit and in the statistic.
+- **B**: the fit takes off only the share of the leftover, from 0 to 1 per
+  plane, that the differences show, and the statistic adds the whole. The part
+  not taken off is then counted twice, in the floors and in the leftover.
+- **C**: that fitted share in both.
+- **D**: no chromatic leftover in either, so that the floors carry it.
+
+What the step does under each:
+
+| Bar; views flagged; texels flagged; views retired | A | B | C | D |
+|---|---|---|---|---|
+| bull | 60.6; 48; 1,792; 0 | 54.4; 45; 1,793; 0 | 60.3; 48; 1,889; 0 | 58.6; 52; 2,042; 0 |
+| seattle | 10.9; 331; 12,096; 0 | 10.2; 316; 11,463; 0 | 11.5; 323; 12,219; 0 | 11.6; 322; 12,194; 0 |
+| kerry | 93.1; 97; 9,382; 6 | 88.8; 97; 9,228; 5 | 99.3; 100; 9,963; 6 | 130.4; 112; 9,958; 5 |
+| dino | 6.5; 1,841; 280,631; 400 | 5.7; 2,129; 317,458; 446 | 8.8; 1,593; 227,927; 332 | 9.1; 1,678; 245,406; 373 |
+
+*Dino's near-identical texels over the bar*, in percent, with the floors
+fitted on half the points and judged on the other half, both ways round. An
+expected error that is right at every brightness gives 0.27 throughout:
+
+| Brightest channel | A | B | C | D |
+|---|---|---|---|---|
+| under 32 | 8.09 | 2.98 | 1.08 | 0.12 |
+| 32 to 48 | 2.13 | 1.29 | 0.48 | 0.11 |
+| 48 to 64 | 1.04 | 0.68 | 0.31 | 0.13 |
+| 64 to 96 | 0.44 | 0.26 | 0.44 | 0.20 |
+| 96 to 128 | 0.20 | 0.22 | 0.34 | 0.28 |
+| 128 to 192 | 0.23 | 0.30 | 0.38 | 0.41 |
+| 192 and up | 0.12 | 0.18 | 0.13 | 0.19 |
+
+The texels under 32 are 0.5% of dino's near-identical texels, and those under
+64 are 3.7%.
+
+*Unevenness*, judged the same way: the root mean square over the texels of
+`log2(share over the bar / 0.27%)`, so that 0 is even:
+
+| | A | B | C | D |
+|---|---|---|---|---|
+| bull | 0.65 | 0.79 | 0.77 | 0.99 |
+| seattle | 0.32 | 0.37 | 0.45 | 0.49 |
+| kerry | 0.57 | 0.63 | 0.68 | 0.97 |
+| dino | 0.96 | 0.57 | 0.79 | 0.56 |
+
+*By eye.* 24 views drawn at random (seed 434343) from those whose flags
+differ between the treatments by eight texels or more, judged with the four
+shuffled and unlabelled. The table counts the views in which each looks right;
+several can in one view:
+
+| | A | B | C | D | views that could be judged |
+|---|---|---|---|---|---|
+| dino | 14 | 10 | 7 | 9 | 18 |
+| seattle | 6 | 10 | 8 | 8 | 14 |
+
+*Surfaces the masked-plane normal measures* with `colour_reading` on:
+
+| | A | B | C | D |
+|---|---|---|---|---|
+| bull | 213 | 218 | 216 | 211 |
+| seattle | 267 | 265 | 264 | 261 |
+| kerry | 288 | 277 | 252 | 220 |
+| dino | 1,076 | 1,040 | 1,008 | 911 |
+
+*Reading.* A is the most even on three datasets and looks right most often on
+dino, the dataset with the fault, though the samples by eye are too small to
+separate A from B. B, C and D lower dino's dark shares, and each is less even
+than A on the other three. The step therefore keeps A, whose cost is that
+dino's dark texels are flagged too readily. C is the only treatment with neither
+a plane left without a floor nor a leftover counted twice, but it needs
+its three shares stored with the colour test in the `.sfmr`. A leftover whose
+growth with brightness is itself fitted is nearer to the differences measured,
+and was not tried.
 
 ## Wall time
 
