@@ -4,7 +4,7 @@
 [core/geometry/bundle-adjustment.md](../core/geometry/bundle-adjustment.md)
 (the schedule's trim) and
 [core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)
-(the schedule, `check_schedule`, and the points that do not come back). Every
+(the schedule, `check_schedule`, and the points that do not fit). Every
 step below is built and specified in those specs; what this draft still holds
 is its measurements and § "Open questions". Its
 first step, the plain solve, is built and specified in

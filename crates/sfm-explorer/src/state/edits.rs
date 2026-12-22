@@ -1988,9 +1988,9 @@ impl AppState {
     /// everything between the value at the cursor and the version the GUI
     /// thread will push.
     ///
-    /// The closure owns what it reads. The overlay fold, the solve and the row
-    /// map are all pure functions of the value at the cursor, so what crosses
-    /// to the worker is a clone of [`EditedReconstruction`] -- whose `base` is
+    /// The closure owns what it reads. The overlay fold and the solve are pure
+    /// functions of the value at the cursor, so what crosses to the worker is
+    /// a clone of [`EditedReconstruction`] -- whose `base` is
     /// the very `Arc` the node goes on drawing, not a copy of it -- and the
     /// options. There is no reference into the scene here, and so nothing for
     /// the GUI thread to be kept out of.
