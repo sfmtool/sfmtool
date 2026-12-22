@@ -25,7 +25,7 @@ use crate::readable::Readable;
 use crate::reconstruction::edited::EditedReconstruction;
 use crate::reconstruction::ObservationReading;
 
-use super::evaluate::{bitmap_target, clear_bitmap_scores, restate_reference_view};
+use super::evaluate::{bitmap_target, clear_row_scores, restate_reference_view};
 use super::fit::FitOptions;
 use super::stage::{set_stage, StageError};
 use super::track::{
@@ -1114,7 +1114,7 @@ pub fn unpin_verdicts(
     let released = track.held_reference().is_some() && next.held_reference().is_none();
     let moving = released && bitmap_target(&next).is_some();
     if moving {
-        clear_bitmap_scores(&mut next, Unmeasured::BitmapPending);
+        clear_row_scores(&mut next, Unmeasured::BitmapPending);
     }
     if released {
         if let Stage::Track(payload) = &mut next.stage {
@@ -1287,7 +1287,7 @@ pub fn set_reference(
             payload.drop_stale_bitmap();
             payload.reference = Some(observation);
         }
-        clear_bitmap_scores(&mut next, Unmeasured::NoBitmap);
+        clear_row_scores(&mut next, Unmeasured::NoBitmap);
     }
     next.end_pending_if_held();
     Ok((
@@ -1461,7 +1461,7 @@ pub fn sight_observation(
         }
     }
     if stale {
-        clear_bitmap_scores(&mut next, Unmeasured::NoBitmap);
+        clear_row_scores(&mut next, Unmeasured::NoBitmap);
     }
     let target = &mut next.observations[observation];
     match track.stage {
@@ -3586,7 +3586,7 @@ pub fn split(
         }
     }
     if dropped {
-        clear_bitmap_scores(&mut first, Unmeasured::NoBitmap);
+        clear_row_scores(&mut first, Unmeasured::NoBitmap);
     }
     reseat_reference(&mut first);
     let mut second = (**track).clone();

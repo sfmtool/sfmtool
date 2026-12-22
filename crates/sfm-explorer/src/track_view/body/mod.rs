@@ -2258,7 +2258,7 @@ fn self_similarity_text(whole: Option<f64>, middle: Option<f64>) -> String {
 fn self_similarity_ellipse_text(
     whole: Option<&SelfSimilarityEllipseUnits>,
     middle: Option<&SelfSimilarityEllipseUnits>,
-    world_unit: Option<&str>,
+    world_space_unit: Option<&str>,
 ) -> Option<String> {
     if whole.is_none() && middle.is_none() {
         return None;
@@ -2279,7 +2279,7 @@ fn self_similarity_ellipse_text(
     let cells = |f: &dyn Fn(&SelfSimilarityEllipseUnits) -> Option<String>| {
         parts.map(|part| part.and_then(f).unwrap_or_else(|| "-".to_string()))
     };
-    let world_label = match (degrees, world_unit) {
+    let world_label = match (degrees, world_space_unit) {
         (true, _) => "angle".to_string(),
         (false, Some(_)) => "world".to_string(),
         (false, None) => "scene units".to_string(),
@@ -2295,7 +2295,7 @@ fn self_similarity_ellipse_text(
         .fold(None, |most: Option<f64>, value| {
             Some(most.map_or(value, |most| most.max(value)))
         });
-    let length_display = LengthDisplay::for_largest(world_unit, largest_length);
+    let length_display = LengthDisplay::for_largest(world_space_unit, largest_length);
     let rows: [(String, [String; 2]); 3] = [
         (
             "grid px".to_string(),

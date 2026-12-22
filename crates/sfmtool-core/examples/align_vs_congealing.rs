@@ -143,7 +143,7 @@ fn run_method(
 /// rendered at the view's final keypoint and read by [`BitmapScorer`] against
 /// the reference's tile. `None` for every view where there is no reference.
 #[cfg(not(congeal))]
-fn bitmap_scores(
+fn score_against_reference(
     patch: &OrientedPatch,
     views: &[ProjectedImage<'_>],
     loc: &KeypointLocalization,
@@ -543,7 +543,7 @@ fn main() {
                         run_method(m, patch, &views, &patch_views_c, &seeds, reference, &base);
                     let secs = t.elapsed().as_secs_f64();
                     #[cfg(not(congeal))]
-                    let scores = bitmap_scores(patch, &views, &loc, &base);
+                    let scores = score_against_reference(patch, &views, &loc, &base);
                     let mut per = Vec::new();
                     let mut obs = Vec::new();
                     for (k, &imc) in loc.views.iter().enumerate() {

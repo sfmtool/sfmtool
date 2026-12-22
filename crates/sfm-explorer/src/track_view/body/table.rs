@@ -2070,7 +2070,7 @@ impl TrackBody {
                 egui::pos2(x0 + cols.self_similarity, rect.min.y),
                 egui::pos2(x0 + cols.self_similarity_grid - 4.0, rect.max.y),
             );
-            let world_unit = recon.metadata.world_space_unit.as_deref();
+            let world_space_unit = recon.metadata.world_space_unit.as_deref();
             ui.interact(
                 cell,
                 ui.scope_id()
@@ -2080,7 +2080,7 @@ impl TrackBody {
             .on_hover_ui(|ui| {
                 let [whole, middle] = &self_similarity_ellipse;
                 if let Some(text) =
-                    self_similarity_ellipse_text(whole.as_ref(), middle.as_ref(), world_unit)
+                    self_similarity_ellipse_text(whole.as_ref(), middle.as_ref(), world_space_unit)
                 {
                     ui.label(SELF_SIMILARITY_ELLIPSE_CAPTION);
                     ui.label(egui::RichText::new(text).monospace());

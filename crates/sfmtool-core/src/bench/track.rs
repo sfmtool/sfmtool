@@ -1647,7 +1647,7 @@ impl EditableTrack {
             }
         }
         if dropped {
-            super::evaluate::clear_bitmap_scores(&mut next, Unmeasured::NoBitmap);
+            super::evaluate::clear_row_scores(&mut next, Unmeasured::NoBitmap);
         }
         (next, map)
     }
