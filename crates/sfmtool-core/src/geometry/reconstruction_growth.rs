@@ -24,7 +24,7 @@
 //! with the most observations of valid points (RANSAC P3P polished by trimmed
 //! pose-only refinement, with covisible-neighbour inits as the fallback),
 //! triangulate clusters as they gain posed views, and interleave bounded
-//! staged bundle adjustments — until no further image clears its acceptance
+//! bundle adjustments in passes — until no further image clears its acceptance
 //! gate. Per-adjustment cost is bounded by construction: the frontier window
 //! (`ba_window`) refines only the most-recently-posed cameras, periodic
 //! anchor adjustments (`anchor_every`) refine a covisibility-spread subset of
@@ -41,7 +41,8 @@
 //! accepted-so-far inlier fraction are deferred rather than rejected; one
 //! adjustment + refill re-arms them, and if growth still stalls the strongest
 //! deferred candidate is force-accepted without building points from it,
-//! verified through one adjustment, and kept only if its inliers rose into
+//! verified through one adjustment whose guard spares its observations, and
+//! kept only if its inliers rose into
 //! the accepted band (its P3P consensus clusters promoted whole into the
 //! adjustment set, its non-consensus observations quarantined). A rejected
 //! force-accept restores the prior poses, structure, and adjustment set.
@@ -59,7 +60,8 @@ use nalgebra::{Point3, Quaternion, UnitQuaternion, Vector3};
 use crate::features::cluster_match::covisibility::ClusterCovisibility;
 use crate::geometry::absolute_pose::{estimate_absolute_pose, AbsolutePoseOptions};
 use crate::geometry::bundle_adjust::{
-    focal_is_releasable, BaSchedule, CameraRelease, FreePointPolicy, DEFAULT_SCHEDULE,
+    focal_is_releasable, AdjustmentPassesOptions, BaSchedule, CameraRelease, FreePointPolicy,
+    DEFAULT_SCHEDULE,
 };
 use crate::geometry::pose_refine::refine_absolute_pose;
 use crate::geometry::pose_residual::pose_residual_norm;
@@ -102,8 +104,11 @@ pub(crate) use steps::{gather_rows, inlier_fraction_within};
 
 // ── Tuning (see the spec) ────────────────────────────────────────────────────
 
-/// The growth adjustments' staged schedule (the finishing adjustment uses
-/// [`DEFAULT_SCHEDULE`]).
+/// The passes each growth adjustment runs at most; the finishing adjustment
+/// runs the passes' default.
+const GROW_MAX_PASSES: usize = 3;
+/// The growth adjustments' staged schedule under [`GrowOptions::schedule`]
+/// (the finishing adjustment's is [`DEFAULT_SCHEDULE`]).
 const GROW_SCHEDULE: [BaSchedule; 2] = [
     BaSchedule {
         trim_px: 30.0,
@@ -114,11 +119,13 @@ const GROW_SCHEDULE: [BaSchedule; 2] = [
         loss_scale: 1.5,
     },
 ];
-/// LM iteration budget per adjustment round.
+/// LM iteration budget per round of [`GrowOptions::schedule`].
 const BA_MAX_ITERS: usize = 60;
-/// Trim survivors a point needs to stay in an adjustment.
+/// Trim survivors a point needs to stay in a round of
+/// [`GrowOptions::schedule`].
 const BA_MIN_TRACK: usize = 2;
-/// Degenerate floor for the adjustments (state passes through below it).
+/// Degenerate floor for a round of [`GrowOptions::schedule`] (state passes
+/// through below it).
 const BA_MIN_OBS: usize = 12;
 /// Pixel inlier bound for the P3P RANSAC, converted to an angular threshold
 /// via the camera's mean focal length.
@@ -178,6 +185,13 @@ pub struct GrowOptions {
     /// stored so as a position again, when later rays give it one);
     /// [`FreePointPolicy::NO_CROSS`] keeps every triangulated point a position.
     pub free_points: FreePointPolicy,
+    /// `false`, the default: every adjustment runs in passes
+    /// ([`bundle_adjust_point_subset`] at its default), at most three in a
+    /// growth adjustment and at the passes' defaults in the finishing one.
+    /// `true`: the staged kernel under growth's two-round schedule and, for
+    /// the finishing adjustment, the kernel's default schedule, as growth ran
+    /// before the passes. It stays while the schedule's types do.
+    pub schedule: bool,
 }
 
 impl Default for GrowOptions {
@@ -190,6 +204,7 @@ impl Default for GrowOptions {
             accept_gate: 0.35,
             seed: 0,
             free_points: FreePointPolicy::default(),
+            schedule: false,
         }
     }
 }
@@ -585,7 +600,7 @@ fn build_result(
 // ── grow_reconstruction ──────────────────────────────────────────────────────
 
 /// Grow a seeded reconstruction to full registration by next-best-view
-/// resection, incremental triangulation, and bounded staged adjustments. See
+/// resection, incremental triangulation, and bounded adjustments in passes. See
 /// `specs/core/geometry/grow-reconstruction.md` and the module docs for the
 /// mechanism.
 ///
@@ -718,7 +733,7 @@ pub fn grow_reconstruction(
             let registered = st.resect_most_correspondences_first(&inp, ba_every, &phase)?;
             if registered.limit_reached {
                 st.since_ba = 0;
-                st.run_ba(&inp, &phase)?;
+                st.run_ba(&inp, None, &phase)?;
                 continue;
             }
             // No candidate clears the floor. With no image left to resect
@@ -740,7 +755,7 @@ pub fn grow_reconstruction(
             if !st.blocked.is_empty() && st.ba_retry {
                 st.ba_retry = false;
                 st.blocked.clear();
-                st.run_ba(&inp, &phase)?;
+                st.run_ba(&inp, None, &phase)?;
                 st.since_ba = 0;
                 continue;
             }
@@ -900,13 +915,18 @@ impl GrowState {
     }
 
     /// One growth adjustment over the current state, in a phase of
-    /// `progress`.
+    /// `progress`, its guard sparing the observations `guard_spared` marks.
     ///
     /// # Errors
     ///
     /// [`Cancelled`] when `progress` was cancelled before the adjustment
     /// returned; the state is then the one the stopped adjustment reached.
-    fn run_ba(&mut self, inp: &GrowInputs, progress: &Progress<'_>) -> Result<(), Cancelled> {
+    fn run_ba(
+        &mut self,
+        inp: &GrowInputs,
+        guard_spared: Option<&[bool]>,
+        progress: &Progress<'_>,
+    ) -> Result<(), Cancelled> {
         // The adjustment reports its fraction inside the share of the range
         // that registering the next image covers.
         let n_posed = self.posed_order.len();
@@ -932,6 +952,7 @@ impl GrowState {
             &inp.equal_rank,
             inp.options,
             &mut self.ba_calls,
+            guard_spared,
             &phase,
         );
         drop(phase);
@@ -1172,7 +1193,15 @@ fn force_accept(
             st.ba_mask[k] = true;
         }
     }
-    st.run_ba(inp, progress)?;
+    // The guard spares the image's own observations: posed by the fallback
+    // its residuals can start tens of pixels off, where a guard in units of
+    // the noise would leave them all out and the adjustment could not bring
+    // the image in. No step spares them.
+    let mut guard_spared = vec![false; cluster_indexes.len()];
+    for &k in &inp.image_obs[j] {
+        guard_spared[k] = true;
+    }
+    st.run_ba(inp, Some(&guard_spared), progress)?;
     st.since_ba = 0;
 
     let inl_after = image_inlier_fraction(
@@ -1247,8 +1276,10 @@ const CONSISTENT_BA_INPUT: &str = "the adjustment's input is consistent";
 
 /// One of growth's adjustments: [`bundle_adjust_point_subset`] over every
 /// observation the adjustment-set mask `ba_mask` keeps of a placed cluster in
-/// `images`. The point subset runs with no cap and a minimum track length of
-/// 1, so it keeps every such observation and its order decides nothing.
+/// `images`, in passes under `passes` with its guard sparing `guard_spared`,
+/// or under `schedule` where it is `Some`. The point subset runs with no cap
+/// and a minimum track length of 1, so it keeps every such observation and
+/// its order decides nothing.
 ///
 /// # Errors
 ///
@@ -1268,8 +1299,10 @@ fn adjust_images(
     images: Vec<bool>,
     equal_rank: &PointOrder,
     release: CameraRelease,
-    schedule: &[BaSchedule],
+    schedule: Option<&[BaSchedule]>,
+    passes: AdjustmentPassesOptions,
     free_points: FreePointPolicy,
+    guard_spared: Option<&[bool]>,
     progress: &Progress<'_>,
 ) -> Result<PointSubsetAdjustment, Cancelled> {
     let adjusted = bundle_adjust_point_subset(
@@ -1290,17 +1323,16 @@ fn adjust_images(
             min_track_length: 1,
             images: Some(images),
         },
-        // The staged kernel under growth's own schedule, until growth moves
-        // to the adjustment in passes.
         &PointSubsetAdjustmentOptions {
             release,
             free_points,
-            schedule: Some(schedule),
+            schedule,
+            passes,
+            guard_spared,
             max_iters: BA_MAX_ITERS,
             min_track: BA_MIN_TRACK,
             min_obs: BA_MIN_OBS,
             inlier_px: INLIER_PX,
-            ..PointSubsetAdjustmentOptions::default()
         },
         progress,
     );
@@ -1334,6 +1366,7 @@ fn run_grow_ba(
     equal_rank: &PointOrder,
     options: &GrowOptions,
     ba_calls: &mut usize,
+    guard_spared: Option<&[bool]>,
     progress: &Progress<'_>,
 ) -> Result<(), Cancelled> {
     *ba_calls += 1;
@@ -1353,8 +1386,13 @@ fn run_grow_ba(
         images,
         equal_rank,
         CameraRelease::HELD,
-        &GROW_SCHEDULE,
+        options.schedule.then_some(&GROW_SCHEDULE[..]),
+        AdjustmentPassesOptions {
+            max_passes: GROW_MAX_PASSES,
+            ..AdjustmentPassesOptions::default()
+        },
         options.free_points,
+        guard_spared,
         progress,
     )?;
     is_dir.copy_from_slice(&adjusted.point_at_infinity);
@@ -1469,8 +1507,10 @@ fn finish(
         sub,
         &inp.equal_rank,
         release,
-        &DEFAULT_SCHEDULE,
+        inp.options.schedule.then_some(&DEFAULT_SCHEDULE[..]),
+        AdjustmentPassesOptions::default(),
         inp.options.free_points,
+        None,
         &phase,
     );
     drop(phase);

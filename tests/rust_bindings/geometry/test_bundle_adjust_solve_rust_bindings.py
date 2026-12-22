@@ -229,6 +229,21 @@ def test_the_guard_sets_aside_a_far_residual_for_the_solve():
     assert far in unguarded["kept"]
 
 
+def test_the_guard_spares_what_guard_spared_marks():
+    """An observation the guard would leave out is solved over where
+    ``guard_spared`` marks it, and is then the unguarded solve's."""
+    s = scene()
+    far = 17
+    s["uv"][far] += 100.0
+    spared = np.zeros(len(s["uv"]), dtype=bool)
+    spared[far] = True
+    sparing = _solve(s, guard_sigmas=20.0, guard_spared=spared)
+    assert np.array_equal(sparing["kept"], np.arange(len(s["uv"])))
+    unguarded = _solve(s)
+    assert _bits(sparing["quaternions_wxyz"]) == _bits(unguarded["quaternions_wxyz"])
+    assert _bits(sparing["residual_norms"]) == _bits(unguarded["residual_norms"])
+
+
 def test_an_inclusion_gives_the_solve_its_set():
     """``Inclusion.included_observations`` is the ``included`` mask: an
     excluded point takes its observations out of the solve."""
@@ -266,6 +281,8 @@ def test_input_errors_raise_value_error():
         _solve(s, loss_scale_sigmas=np.nan)
     with pytest.raises(ValueError, match="guard_sigmas"):
         _solve(s, guard_sigmas=0.0)
+    with pytest.raises(ValueError, match=r"guard_spared must have shape \(n_obs,\)"):
+        _solve(s, guard_spared=np.ones(n_obs - 1, dtype=bool))
     with pytest.raises(ValueError, match="opt_k1 requires"):
         _solve(s, opt_k1=True)
     with pytest.raises(ValueError, match="obs_point index"):

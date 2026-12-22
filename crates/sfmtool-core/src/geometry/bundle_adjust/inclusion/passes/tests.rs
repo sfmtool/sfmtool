@@ -207,6 +207,7 @@ fn passes_with(
         FreePointPolicy::default(),
         protected,
         DEFAULT_PROTECTED_LOSS_SCALE,
+        None,
         false,
         false,
         false,
@@ -448,6 +449,7 @@ fn a_gross_outlier_image_does_not_drag_the_rest() {
         FreePointPolicy::default(),
         None,
         DEFAULT_PROTECTED_LOSS_SCALE,
+        None,
         false,
         false,
         false,
@@ -933,6 +935,7 @@ fn one_pass_with_the_steps_off_is_one_plain_solve() {
         FreePointPolicy::default(),
         None,
         DEFAULT_PROTECTED_LOSS_SCALE,
+        None,
         false,
         false,
         false,
@@ -1150,6 +1153,48 @@ fn the_passes_refuse_bad_input() {
             ..
         })
     ));
+    // A spared mask one short, refused before the consensus start moves a
+    // point.
+    let mut s = start.clone();
+    let cam = s.cam.clone();
+    let err = bundle_adjust_in_passes(
+        &BaCameras::shared(&cam, N_IMG),
+        &mut s.quats,
+        &mut s.trans,
+        &mut s.points,
+        &s.uv,
+        &s.obs_img,
+        &s.obs_pt,
+        Some(&s.at_infinity),
+        None,
+        FreePointPolicy::default(),
+        None,
+        DEFAULT_PROTECTED_LOSS_SCALE,
+        Some(&vec![true; n_obs - 1]),
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        None,
+        start.everything(),
+        &ok(),
+        &Progress::none(),
+    )
+    .unwrap_err();
+    assert_eq!(bits(&s), bits(&start));
+    assert_eq!(
+        err,
+        AdjustmentPassesError::Solve(BaInputError::Length {
+            array: "guard_spared",
+            len: n_obs - 1,
+            reference: "obs_img",
+            expected: n_obs,
+        })
+    );
 
     let setting = |e: AdjustmentPassesError| match e {
         AdjustmentPassesError::Setting { setting, .. } => setting,

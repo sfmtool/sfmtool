@@ -454,6 +454,7 @@ fn the_adjustment_is_the_selection_then_the_passes() {
         opts.free_points,
         None,
         DEFAULT_PROTECTED_LOSS_SCALE,
+        None,
         false,
         false,
         false,
@@ -729,6 +730,13 @@ fn refused_input_is_an_error_and_moves_nothing() {
     assert_err!(
         run(&|_| {}, &cam, Some(&[true; 3]), &order, &subset, &opts),
         length("candidates", 3, "point_indexes", n_obs)
+    );
+    assert_err!(
+        with_options(PointSubsetAdjustmentOptions {
+            guard_spared: Some(&[true; 3]),
+            ..opts.clone()
+        }),
+        length("guard_spared", 3, "point_indexes", n_obs)
     );
     assert_err!(
         plain(&|s| {

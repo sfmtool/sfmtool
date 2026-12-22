@@ -611,6 +611,15 @@ def test_refused_input_raises_value_error(scene):
         _call(sc, caps, passes={"max_pass": 3})
     with pytest.raises(ValueError, match="candidates has 3 entries"):
         _call(sc, caps, candidates=np.ones(3, bool))
+    with pytest.raises(ValueError, match="guard_spared has 3 entries"):
+        _call(sc, caps, guard_spared=np.ones(3, bool))
+    with pytest.raises(ValueError, match="a schedule has no guard"):
+        _call(
+            sc,
+            caps,
+            schedule=list(DEFAULT_SCHEDULE),
+            guard_spared=np.ones(len(sc.obs_c), bool),
+        )
     with pytest.raises(ValueError, match="point_at_infinity has 2 entries"):
         _call(sc, caps, point_at_infinity=np.zeros(2, bool))
     with pytest.raises(ValueError, match="translations has"):

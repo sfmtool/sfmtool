@@ -46,6 +46,7 @@ pub(crate) struct AdjustmentArgs {
     free_points: FreePointPolicy,
     schedule: Option<Vec<BaSchedule>>,
     passes: AdjustmentPassesOptions,
+    guard_spared: Option<Vec<bool>>,
     max_iters: usize,
     min_track: usize,
     min_obs: usize,
@@ -54,8 +55,9 @@ pub(crate) struct AdjustmentArgs {
 
 impl AdjustmentArgs {
     /// The settings from the bindings' keyword arguments. `passes` and
-    /// `schedule` are refused together, and `min_track` and `inlier_px`,
-    /// which only a schedule reads, without one; `max_iters` and `min_obs`
+    /// `guard_spared`, which only the passes read, are refused with
+    /// `schedule`, and `min_track` and `inlier_px`, which only a schedule
+    /// reads, without one; `max_iters` and `min_obs`
     /// go to whichever runs.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_py(
@@ -65,6 +67,7 @@ impl AdjustmentArgs {
         free_points_cross: bool,
         schedule: Option<Vec<(f64, f64)>>,
         passes: Option<&Bound<'_, PyDict>>,
+        guard_spared: Option<Vec<bool>>,
         max_iters: usize,
         min_track: Option<usize>,
         min_obs: usize,
@@ -74,6 +77,12 @@ impl AdjustmentArgs {
             return Err(PyValueError::new_err(
                 "passes are the settings of the adjustment in passes, which a schedule \
                  replaces; give one or the other",
+            ));
+        }
+        if schedule.is_some() && guard_spared.is_some() {
+            return Err(PyValueError::new_err(
+                "guard_spared marks what the passes' guard spares, and a schedule has no \
+                 guard; give one or the other",
             ));
         }
         if schedule.is_none() && min_track.is_some() {
@@ -109,6 +118,7 @@ impl AdjustmentArgs {
                     .collect()
             }),
             passes: passes_options_from_py(passes, max_iters, min_obs)?,
+            guard_spared,
             max_iters,
             min_track: min_track.unwrap_or(defaults.min_track),
             min_obs,
@@ -123,6 +133,7 @@ impl AdjustmentArgs {
             free_points: self.free_points,
             schedule: self.schedule.as_deref(),
             passes: self.passes.clone(),
+            guard_spared: self.guard_spared.as_deref(),
             max_iters: self.max_iters,
             min_track: self.min_track,
             min_obs: self.min_obs,
@@ -202,6 +213,9 @@ impl AdjustmentArgs {
 ///         ``mismatch``, ``tracks``, ``max_passes``, ``settled_fraction`` and
 ///         ``settled_sigma_fall``), each at its default where it is missing.
 ///         Refused with a ``schedule``.
+///     guard_spared: Optional (n_obs,) bool, the observations each solve's
+///         guard spares, as ``bundle_adjust_in_passes`` takes it. Refused
+///         with a ``schedule``, which has no guard.
 ///     max_iters: LM iteration budget per solve of the passes, or per round
 ///         of the schedule (default 60).
 ///     min_track: Trim survivors a point needs to stay in a round of the
@@ -252,8 +266,9 @@ impl AdjustmentArgs {
 ///         index is not below its count, the candidates' ``point_indexes``
 ///         decrease, the selection's arguments are ones
 ///         ``select_point_subset_of_tracks`` refuses, a setting of the passes
-///         is out of its range or not one of theirs, ``passes`` comes with a
-///         ``schedule`` or ``min_track`` or ``inlier_px`` without one,
+///         is out of its range or not one of theirs, ``passes`` or
+///         ``guard_spared`` comes with a ``schedule`` or ``min_track`` or
+///         ``inlier_px`` without one,
 ///         ``schedule`` is empty or holds a trim or loss scale that is not
 ///         usable, ``inlier_px`` is not positive, a release is one the
 ///         camera's model cannot take, or the camera carries a rolling
@@ -292,6 +307,7 @@ impl AdjustmentArgs {
     free_points_cross = true,
     schedule = None,
     passes = None,
+    guard_spared = None,
     max_iters = 60,
     min_track = None,
     min_obs = 12,
@@ -323,6 +339,7 @@ pub fn bundle_adjust_point_subset<'py>(
     free_points_cross: bool,
     schedule: Option<Vec<(f64, f64)>>,
     passes: Option<Bound<'py, PyDict>>,
+    guard_spared: Option<PyReadonlyArray1<'py, bool>>,
     max_iters: usize,
     min_track: Option<usize>,
     min_obs: usize,
@@ -336,6 +353,9 @@ pub fn bundle_adjust_point_subset<'py>(
         free_points_cross,
         schedule,
         passes.as_ref(),
+        guard_spared
+            .as_ref()
+            .map(|mask| to_contiguous!(mask).into_owned()),
         max_iters,
         min_track,
         min_obs,

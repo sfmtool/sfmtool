@@ -15,8 +15,8 @@ use std::borrow::Cow;
 use nalgebra::{UnitQuaternion, Vector3};
 
 use super::super::{
-    camera_centre, check_inputs, residual_norms_depths, retriangulate_round, BaCameras,
-    BaInputError, BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions,
+    camera_centre, check_inputs, check_length, residual_norms_depths, retriangulate_round,
+    BaCameras, BaInputError, BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions,
     PointConstraint, PointConstraints, RoundEnd, INVALID_RESIDUAL,
 };
 use super::resection::resect_stuck_images_except;
@@ -438,7 +438,8 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 ///    moved;
 /// 4. solves ([`bundle_adjust_solve`]) over the observations `inclusion`
 ///    gives, at a loss scale of `options.loss_scale_sigmas[k] · σ` (the last
-///    entry past the end) and a guard of `options.guard_sigmas · σ`;
+///    entry past the end) and a guard of `options.guard_sigmas · σ`, which
+///    the observations `guard_spared` marks pass;
 /// 5. measures σ again at the solve's residuals, classifies the images
 ///    ([`classify_images`]), and tests the mismatches ([`decide_mismatches`])
 ///    and the tracks ([`decide_tracks`]), which never sets aside a held or
@@ -461,7 +462,9 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 ///
 /// The arguments are the plain solve's, which every pass passes on, with the
 /// cameras, image adjustments and point representations each solve returns
-/// carried to the next. A residual norm that is `NaN`, as a `NaN` pixel
+/// carried to the next. `guard_spared` is read by each solve's guard alone:
+/// no step reads it, so a spared observation is tested, set aside and
+/// re-admitted as any other. A residual norm that is `NaN`, as a `NaN` pixel
 /// gives, is read as `+∞` by the steps. Points at infinity take part in every
 /// step.
 ///
@@ -477,8 +480,9 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 ///
 /// # Errors
 ///
-/// [`AdjustmentPassesError::Solve`] for the plain solve's refusals and a loss
-/// scale or guard out of range, [`AdjustmentPassesError::Inclusion`] for an
+/// [`AdjustmentPassesError::Solve`] for the plain solve's refusals, a
+/// `guard_spared` not as long as the observations, and a loss scale or guard
+/// out of range, [`AdjustmentPassesError::Inclusion`] for an
 /// `inclusion` not as long as the observations, points and images and for a
 /// step's setting out of range, and [`AdjustmentPassesError::Setting`] for an
 /// empty `loss_scale_sigmas`, a `max_passes` of 0, and a `settled_fraction`
@@ -500,6 +504,7 @@ pub fn bundle_adjust_in_passes(
     free_points: FreePointPolicy,
     protected: Option<&[bool]>,
     protected_loss_scale: f64,
+    guard_spared: Option<&[bool]>,
     opt_f: bool,
     opt_k1: bool,
     opt_bspline: bool,
@@ -527,6 +532,9 @@ pub fn bundle_adjust_in_passes(
         protected,
         opt_image_rolling_shutter,
     )?;
+    if let Some(mask) = guard_spared {
+        check_length("guard_spared", mask.len(), "obs_img", n_obs)?;
+    }
     check_len(
         "inclusion.observations",
         inclusion.observations.len(),
@@ -731,6 +739,7 @@ pub fn bundle_adjust_in_passes(
             free_points,
             protected,
             protected_loss_scale,
+            guard_spared,
             opt_f,
             opt_k1,
             opt_bspline,

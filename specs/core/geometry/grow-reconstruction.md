@@ -63,6 +63,13 @@ index list), and options:
   position again ([bundle-adjustment.md](bundle-adjustment.md) § "Free points:
   inverse depth and the storage decision"). `FreePointPolicy::NO_CROSS` keeps every
   triangulated point a position.
+- `schedule` (default `false`): `true` runs every adjustment under the staged
+  kernel's schedules, `GROW_SCHEDULE` for the growth adjustments and
+  `DEFAULT_SCHEDULE` for the finishing one, as growth ran before the
+  adjustment in passes, and no guard spares a force-accepted image. It stays
+  while the schedule's types do
+  ([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md),
+  step 4). The binding does not take it.
 
 `grow_reconstruction` returns a `GrowError` before it computes anything
 when `image_indexes` or `positions_xy` is not as long as `cluster_indexes`,
@@ -149,6 +156,16 @@ what makes verification meaningful for an image whose observations are
 mostly wrong matches: its consensus clusters are promoted whole into the
 adjustment set and its non-consensus observations quarantined out of it,
 so the adjustment measures the registration claim rather than the junk.
+The verification adjustment's guard spares the image's observations
+(`PointSubsetAdjustmentOptions::guard_spared`): an image with no P3P
+consensus is posed by the neighbour-initialised fallback, on the test data's
+tracks with keypoints moved at a median residual of 18 to 50 px, where a
+guard of 20σ, a few pixels, would leave its observations out of every solve
+and the adjustment could not move it. Nothing else spares them: they are
+solved at the loss scale of the others, and the passes set aside those that
+still disagree once the image has moved, so an image whose pose is wrong is
+not held in by its own observations
+([bundle-adjustment-measurements.md § Growth on the passes](bundle-adjustment-measurements.md#growth-on-the-passes)).
 A rejected force-accept restores the poses, the points, the
 adjustment-set mask and the adjustment cadence exactly as they were — the
 verification adjustment leaves nothing behind — and the image stays
@@ -164,12 +181,16 @@ correspondences gathered after the adjustment.
 
 A growth adjustment runs every few accepted images. It is the adjustment step
 ([point-subset-adjustment.md](point-subset-adjustment.md)) with the camera
-held and an explicit two-round schedule, `GROW_SCHEDULE`, rather than the
-step's default adjustment in passes, which lost images and poses where many
-of the tracks' keypoints were mismatched: growth's refill places points
-through every observation, and the passes read their noise level, and with
-it their loss and guard, from that start
-([bundle-adjustment-measurements.md § Growth and the rotation initialisation on the passes](bundle-adjustment-measurements.md#growth-and-the-rotation-initialisation-on-the-passes)).
+held, in passes at their defaults but `max_passes`, which is 3
+(`GROW_MAX_PASSES`): a growth adjustment is followed by more growth and
+another adjustment, and the finishing adjustment runs the passes to their
+end. Growth's refill places a point through every observation of its
+cluster, mismatches included, and the passes' consensus start places it
+again through the observations that agree before the first solve
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)), so
+the noise level the passes read their loss and guard in is the tracks' and
+not the mismatches'
+([bundle-adjustment-measurements.md § Growth on the passes](bundle-adjustment-measurements.md#growth-on-the-passes)).
 It runs
 over the observations the adjustment-set mask keeps (its `candidates`) in the
 cameras below (its `images`), with no cap and a minimum track length of 1, so
@@ -232,8 +253,8 @@ posed camera.
 ## Finishing
 
 A final adjustment, the same step with the focal released where the camera's
-model admits it and the kernel's default schedule, `DEFAULT_SCHEDULE`, given
-explicitly for the same reason, runs on a covisibility-spread subset of
+model admits it, in passes at their defaults, runs on a covisibility-spread
+subset of
 the posed cameras (capped at 120; the focal is a single global parameter,
 so a spread subset conditions it) — at or below that many posed cameras,
 and wherever the covisibility is unavailable, the subset is every posed
@@ -287,6 +308,21 @@ following the geometry submodule's conventions.
 - Gates: images with junk-dominated observations are deferred, then
   force-accepted only when verification passes; a rejected force-accept
   leaves poses, structure and the adjustment set unchanged.
+- The verification adjustment's rule, through the growth adjustment: on the
+  synthetic orbit, an image turned 1.5° from its pose, about 18 px, with the
+  passes' resection kept from running, ends within 0.05° of its pose
+  relative to the first image and with nine tenths
+  of its observations within a pixel when the guard spares its observations,
+  and stays more than 1.4° off with none within a pixel when it does not.
+- The force-accept passes the sparing to that adjustment: on the synthetic
+  orbit, an image at a neighbour's centre, turned 8° from it, with 10 good
+  observations and 12 mismatches 50 to 120 px off, has no P3P consensus and
+  is deferred, and growth brings it in by the force-accept, within 0.1° of its
+  pose relative to the first image and with every good observation within a
+  pixel; without the sparing growth leaves it out.
+- `schedule`: the synthetic orbit grows under the staged kernel's schedules
+  to every image within the default run's bounds, with a focal other than
+  the passes', so the option reaches the adjustments.
 - Degenerate inputs (no seed poses, no triangulable clusters, all images
   below `min_obs`) return the input state with empty growth, not an error.
 - The crossing: on the synthetic orbit with a far field 10⁶ units out, every

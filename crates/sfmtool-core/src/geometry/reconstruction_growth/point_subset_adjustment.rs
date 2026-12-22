@@ -43,8 +43,8 @@ pub struct PointSubsetAdjustmentOptions<'a> {
     pub free_points: FreePointPolicy,
     /// `None`, the default: the adjustment in passes, under [`Self::passes`].
     /// `Some`: the staged kernel under this trim schedule, as every
-    /// adjustment step ran before the passes; it stays while growth runs its
-    /// own schedule, and goes with the schedule's types. At least one round,
+    /// adjustment step ran before the passes; it stays while the schedule's
+    /// types do, and goes with them. At least one round,
     /// each with a trim that is a positive number of pixels or infinity and a
     /// positive finite loss scale.
     pub schedule: Option<&'a [BaSchedule]>,
@@ -53,6 +53,12 @@ pub struct PointSubsetAdjustmentOptions<'a> {
     /// the decision steps' settings, and when the passes stop. The inlier
     /// count reads their inlier test, `passes.classes.inlier_sigmas`.
     pub passes: AdjustmentPassesOptions,
+    /// The observations each solve's guard spares, parallel to
+    /// `point_indexes`, read where [`Self::schedule`] is `None`
+    /// ([`bundle_adjust_in_passes`]'s `guard_spared`): one the adjustment is
+    /// given passes the guard however far off its start puts it, and every
+    /// step tests it as any other. `None`, the default, spares none.
+    pub guard_spared: Option<&'a [bool]>,
     /// The Levenberg-Marquardt iteration budget of each round of
     /// [`Self::schedule`]; the passes take theirs from
     /// [`AdjustmentPassesOptions::max_iters`].
@@ -83,6 +89,7 @@ impl Default for PointSubsetAdjustmentOptions<'_> {
             free_points: FreePointPolicy::default(),
             schedule: None,
             passes: AdjustmentPassesOptions::default(),
+            guard_spared: None,
             max_iters: 60,
             min_track: 2,
             min_obs: 12,
@@ -495,8 +502,8 @@ pub(super) fn select_rows(
 /// # Errors
 ///
 /// A [`PointSubsetAdjustmentError`], with nothing moved, when an array's
-/// length does not match what it is parallel to (`image_indexes`, `uv` and
-/// `candidates` to `point_indexes`; `translations` to `quaternions`;
+/// length does not match what it is parallel to (`image_indexes`, `uv`,
+/// `candidates` and `options.guard_spared` to `point_indexes`; `translations` to `quaternions`;
 /// `point_at_infinity` to `points`), a setting of the passes is out of its
 /// range, an explicit schedule is empty or holds a round with a trim or loss
 /// scale that is not usable or comes with an inlier bound that is not a
@@ -532,6 +539,9 @@ pub fn bundle_adjust_point_subset(
     check_length("uv", uv.len(), "point_indexes", n_obs)?;
     if let Some(mask) = candidates {
         check_length("candidates", mask.len(), "point_indexes", n_obs)?;
+    }
+    if let Some(mask) = options.guard_spared {
+        check_length("guard_spared", mask.len(), "point_indexes", n_obs)?;
     }
     check_length("translations", translations.len(), "quaternions", n_img)?;
     if let Some(mask) = point_at_infinity {
@@ -746,6 +756,9 @@ fn adjust_in_passes(
     let (n_img, n_pt, n_given) = (quaternions.len(), points.len(), obs_img.len());
     let release = options.release;
     let mut inclusion = Inclusion::everything(n_given, n_pt, n_img);
+    let guard_spared: Option<Vec<bool>> = options
+        .guard_spared
+        .map(|mask| rows.iter().map(|&k| mask[k]).collect());
     let mut named = vec![false; n_pt];
     for &p in obs_pt {
         named[p as usize] = true;
@@ -768,6 +781,7 @@ fn adjust_in_passes(
         options.free_points,
         None,
         DEFAULT_PROTECTED_LOSS_SCALE,
+        guard_spared.as_deref(),
         release.focal,
         release.distortion,
         release.distortion,

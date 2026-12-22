@@ -83,8 +83,13 @@ impl BundleSolveOptions {
 /// is not in front of its camera, cannot take part and is left out as
 /// [`bundle_adjust`](super::bundle_adjust)'s trim leaves it out. A protected
 /// observation passes the guard and the validity tests as it passes the
-/// kernel's trim, but only where it is included. Points at infinity take part
-/// as they do in the kernel.
+/// kernel's trim, but only where it is included. An observation
+/// `guard_spared` marks passes the guard alone: it is still left out where
+/// it cannot take part, and it is solved at the loss scale every other
+/// observation is, so `guard_spared` keeps an included observation in a
+/// solve whose start puts it far off without weighting it otherwise. `None`,
+/// or a mask with no `true`, spares none. Points at infinity take part as
+/// they do in the kernel.
 ///
 /// Every other argument is the kernel's and means what it means there.
 /// The result is the kernel's: [`super::FinalRound::kept`] is the set the solve
@@ -109,8 +114,8 @@ impl BundleSolveOptions {
 /// # Errors
 ///
 /// The kernel's [`BaInputError`] for each of its own checks, and, before
-/// anything moves, [`BaInputError::Length`] when `included` is not as long as
-/// `obs_img`, [`BaInputError::SolveSetting`] when `sigma_px`,
+/// anything moves, [`BaInputError::Length`] when `included` or `guard_spared`
+/// is not as long as `obs_img`, [`BaInputError::SolveSetting`] when `sigma_px`,
 /// `options.loss_scale_sigmas` or their product is not positive and finite,
 /// and [`BaInputError::GuardSigmas`] when `options.guard_sigmas` is not
 /// positive.
@@ -130,6 +135,7 @@ pub fn bundle_adjust_solve(
     free_points: FreePointPolicy,
     protected: Option<&[bool]>,
     protected_loss_scale: f64,
+    guard_spared: Option<&[bool]>,
     opt_f: bool,
     opt_k1: bool,
     opt_bspline: bool,
@@ -156,6 +162,9 @@ pub fn bundle_adjust_solve(
         opt_image_rolling_shutter,
     )?;
     check_length("included", included.len(), "obs_img", obs_img.len())?;
+    if let Some(mask) = guard_spared {
+        check_length("guard_spared", mask.len(), "obs_img", obs_img.len())?;
+    }
     let positive_finite = |setting: &'static str, value: f64| {
         if value > 0.0 && value.is_finite() {
             Ok(())
@@ -174,6 +183,7 @@ pub fn bundle_adjust_solve(
     }
     // An all-`false` protection mask is exactly no mask, as in the kernel.
     let protected = protected.filter(|m| m.iter().any(|&b| b));
+    let guard_spared = guard_spared.filter(|m| m.iter().any(|&b| b));
     // One round whose trim is the guard. The staged loop caps a trim at the
     // invalid residual, so an infinite guard, or one whose product overflows,
     // leaves out only the residuals that are not valid.
@@ -210,6 +220,7 @@ pub fn bundle_adjust_solve(
         &image_prior.copied().unwrap_or_default(),
         &round,
         Some(included),
+        guard_spared,
         options.max_iters,
         // No track is dropped: with no survivor count to meet, every kept
         // observation stays.

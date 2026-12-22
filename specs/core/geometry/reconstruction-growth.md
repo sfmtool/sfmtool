@@ -188,7 +188,7 @@ and
 They build on absolute-pose estimation and refinement
 ([absolute-pose.md](absolute-pose.md)), batch triangulation
 ([batch-triangulation-api.md](../reconstruction/batch-triangulation-api.md)),
-the staged bundle adjustment ([bundle-adjustment.md](bundle-adjustment.md)),
+the bundle adjustment in passes ([bundle-adjustment.md](bundle-adjustment.md#the-passes)),
 and cluster covisibility
 ([cluster-covisibility.md](../features/cluster-covisibility.md)).
 

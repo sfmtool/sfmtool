@@ -59,6 +59,8 @@ that switched growth, and each candidate, by environment variable.
 - Effort: medium.
 - Risk: low on its own — it changes only the verification adjustment of a force-accept.
 
+> _Status (2026-12-21): **Done** — the rule is built: a `guard_spared` mask through the staged loop's trim, `bundle_adjust_solve`, `bundle_adjust_in_passes`, `PointSubsetAdjustmentOptions` and their bindings, a wrong length refused, and growth's adjustments run on the passes (at most three in each growth adjustment, the default passes in the finishing one), a force-accept's verification adjustment sparing the new image's observations; the schedule stays reachable through `GrowOptions::schedule`. Over the 50 runs and 48 further draws the passes hold 2327 images within 5° against the schedule's 2317, register 2522 against 2473 and every image on 69 runs against 57; on the arcs 67 of 72 draws register every image against 70. The draft's "Early in growth" is answered for the guard; measurements in `specs/core/geometry/bundle-adjustment-measurements.md` § "Growth on the passes", branch growth-on-passes._
+
 **The point-subset adjustment's measurement table predates the consensus start**
 - Location: `specs/core/geometry/point-subset-adjustment.md` § "Measurements", the first table.
 - Problem: the table's "after" column gives the passes' inlier fractions on the test scenes as 0.633, 0.950, 0.632, 0.973, 0.833 and 0.924. The same scenes run on `main` (the harness of step 3c-i, at the default passes with the consensus start) give 0.630, 0.950, 0.629, 0.972, 0.832 and 0.924, and the passes' σ and set-aside counts differ too (Kerry Park uncapped: 20 observations and 1 point set aside, against the table's 11 and 2). The table was taken in step 3c-i, before the consensus start existed, and the start sets aside most of those observations (19 of Kerry Park's 20); the step at several focals has the same gap, Kerry Park's fractions now 0.05, 0.14, 0.93, 0.27 and 0.13 against the table's 0.06, 0.14, 0.94, 0.21 and 0.07 under "one bound".
@@ -72,6 +74,8 @@ that switched growth, and each candidate, by environment variable.
 - Proposed fix: say in both places that the images growth rejected were posed by the neighbour-initialised fallback, tens of pixels off, as the previous finding measures.
 - Effort: small.
 - Risk: none (specs only).
+
+> _Status (2026-12-21): **Done** — both sections of `bundle-adjustment-measurements.md` and the draft's "Early in growth" now say the force-accepted images growth rejected had no P3P consensus and were posed by the neighbour-initialised fallback, tens of pixels off, and § "Growth on the passes" gives the numbers, branch growth-on-passes._
 
 **No test reads the consensus start's second round at the quartile its first round left**
 - Location: `crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes.rs` (`run_consensus_start`, the line `quartile_sigma = trial.quartile_sigma_px;`); `crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes/tests/consensus_start.rs`.

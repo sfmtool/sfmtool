@@ -24,8 +24,8 @@ use sfmtool_core::geometry::{
 use sfmtool_core::progress::Cancelled;
 
 use crate::geometry::bundle_adjust::{
-    adjustment_to_py, image_prior_from_py, read_cameras, read_points, read_scene, spline_trend,
-    Releases, SceneArgs,
+    adjustment_to_py, image_prior_from_py, read_cameras, read_mask, read_points, read_scene,
+    spline_trend, Releases, SceneArgs,
 };
 use crate::geometry::PyCameraIntrinsics;
 use crate::helpers::value_err;
@@ -640,6 +640,11 @@ pub(crate) fn solve_to_py<'py>(
 ///         rolling_shutter_scanlines, image_prior, bspline_trend,
 ///         bspline_trend_cubic: As ``bundle_adjust``. A protected
 ///         observation passes the guard, where it is included.
+///     guard_spared: Optional (n_obs,) bool; an included observation it marks
+///         passes the guard, and is left out only where it cannot take part:
+///         its residual is not valid, or its point is not finite, does not
+///         project or is under the in-front floor. It is solved at the same
+///         loss scale as the others.
 ///     guard_sigmas: The guard in units of ``sigma_px``; positive, +inf (the
 ///         default) is no guard.
 ///     max_iters: The LM iteration budget (default 60).
@@ -658,8 +663,8 @@ pub(crate) fn solve_to_py<'py>(
 ///     included or not, at the state returned. No argument is changed.
 ///
 /// Raises:
-///     ValueError: For what ``bundle_adjust`` refuses, an ``included`` not as
-///         long as ``obs_image``, a ``sigma_px``, ``loss_scale_sigmas`` or
+///     ValueError: For what ``bundle_adjust`` refuses, an ``included`` or
+///         ``guard_spared`` not as long as ``obs_image``, a ``sigma_px``, ``loss_scale_sigmas`` or
 ///         loss scale that is not positive and finite, and a
 ///         ``guard_sigmas`` that is not positive.
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
@@ -690,6 +695,7 @@ pub(crate) fn solve_to_py<'py>(
     free_points_cross = FreePointPolicy::default().cross,
     protected = None,
     protected_loss_scale = DEFAULT_PROTECTED_LOSS_SCALE,
+    guard_spared = None,
     opt_f = false,
     opt_k1 = false,
     opt_bspline = false,
@@ -731,6 +737,7 @@ pub fn bundle_adjust_solve<'py>(
     free_points_cross: bool,
     protected: Option<PyReadonlyArray1<'py, bool>>,
     protected_loss_scale: f64,
+    guard_spared: Option<PyReadonlyArray1<'py, bool>>,
     opt_f: bool,
     opt_k1: bool,
     opt_bspline: bool,
@@ -798,6 +805,7 @@ pub fn bundle_adjust_solve<'py>(
         protected.as_ref(),
         protected_loss_scale,
     )?;
+    let guard_spared = read_mask(guard_spared.as_ref(), "guard_spared", "n_obs", oi.len())?;
     let included = to_contiguous!(included).into_owned();
     let trend = spline_trend(bspline_trend, bspline_trend_cubic);
     let options = BundleSolveOptions {
@@ -825,6 +833,7 @@ pub fn bundle_adjust_solve<'py>(
             },
             point_args.protected.as_deref(),
             protected_loss_scale,
+            guard_spared.as_deref(),
             releases.f,
             releases.k1,
             releases.bspline,

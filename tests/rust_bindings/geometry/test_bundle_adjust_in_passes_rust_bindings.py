@@ -190,6 +190,10 @@ def test_the_passes_refuse_bad_input():
             "inclusion.points has 3 entries",
         ),
         ({"opt_k1": True}, "opt_k1 requires"),
+        (
+            {"guard_spared": np.ones(len(s["uv"]) - 1, dtype=bool)},
+            r"guard_spared must have shape \(n_obs,\)",
+        ),
     ]
     for kwargs, message in cases:
         with pytest.raises(ValueError, match=message):

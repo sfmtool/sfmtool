@@ -61,7 +61,8 @@ fn kernel_one_round(
     .unwrap()
 }
 
-/// The plain solve over `included` under `progress`.
+/// The plain solve over `included`, its guard sparing `guard_spared`, under
+/// `progress`.
 #[allow(clippy::too_many_arguments)]
 fn plain_solve_with(
     s: &mut Scene,
@@ -69,6 +70,7 @@ fn plain_solve_with(
     r: Releases,
     included: &[bool],
     sigma_px: f64,
+    guard_spared: Option<&[bool]>,
     options: &BundleSolveOptions,
     progress: &Progress<'_>,
 ) -> Result<BundleAdjustment, BaInputError> {
@@ -87,6 +89,7 @@ fn plain_solve_with(
         FreePointPolicy::default(),
         None,
         DEFAULT_PROTECTED_LOSS_SCALE,
+        guard_spared,
         r.opt_f,
         false,
         false,
@@ -110,7 +113,16 @@ fn plain_solve(
     sigma_px: f64,
     options: &BundleSolveOptions,
 ) -> Result<BundleAdjustment, BaInputError> {
-    plain_solve_with(s, mask, r, included, sigma_px, options, &Progress::none())
+    plain_solve_with(
+        s,
+        mask,
+        r,
+        included,
+        sigma_px,
+        None,
+        options,
+        &Progress::none(),
+    )
 }
 
 /// The noise level and loss scale in noise levels whose product is the loss
@@ -514,6 +526,154 @@ fn the_guard_sets_aside_what_is_over_it_at_the_start() {
     assert_same_answer(&guarded, &out_guarded, &excluded, &out_excluded);
 }
 
+/// The guard spares what `guard_spared` marks and nothing else: a spared
+/// observation over the guard is solved over at the loss scale of the
+/// others, so the solve is the unguarded one over the given set less the
+/// guarded observation that is not spared, bit for bit, and a spared
+/// observation whose point is not finite is still left out.
+#[test]
+fn the_guard_spares_what_it_is_told_to_and_nothing_else() {
+    let victims = [5, 40, 101];
+    let lost = 17;
+    let build = || {
+        let mut s = make_perturbed_scene();
+        for (j, &k) in victims.iter().enumerate() {
+            s.uv[k][0] += 120.0 + 10.0 * j as f64;
+        }
+        s.points[s.obs_pt[lost] as usize] = [f64::NAN; 3];
+        s
+    };
+    let n_obs = build().uv.len();
+    let lost_point = build().obs_pt[lost];
+    let mut spared = vec![false; n_obs];
+    for k in [victims[0], victims[1], lost] {
+        spared[k] = true;
+    }
+    let guarded_options = BundleSolveOptions {
+        guard_sigmas: 100.0,
+        ..BundleSolveOptions::new(LOSS_SCALE_SIGMAS)
+    };
+    let mut sparing = build();
+    let out_sparing = plain_solve_with(
+        &mut sparing,
+        None,
+        Releases::default(),
+        &vec![true; n_obs],
+        SIGMA_PX,
+        Some(&spared),
+        &guarded_options,
+        &Progress::none(),
+    )
+    .unwrap();
+    let kept = &out_sparing.final_round.as_ref().unwrap().kept;
+    assert!(kept.contains(&victims[0]) && kept.contains(&victims[1]));
+    assert!(!kept.contains(&victims[2]));
+    assert!(kept.iter().all(|&k| build().obs_pt[k] != lost_point));
+
+    // The same solve with no guard, given every observation but the one
+    // the guard set aside: the spared ones are ordinary members of it.
+    let mut given_less = vec![true; n_obs];
+    given_less[victims[2]] = false;
+    let mut unguarded = build();
+    let out_unguarded = plain_solve(
+        &mut unguarded,
+        None,
+        Releases::default(),
+        &given_less,
+        SIGMA_PX,
+        &BundleSolveOptions::new(LOSS_SCALE_SIGMAS),
+    )
+    .unwrap();
+    assert_eq!(kept, &out_unguarded.final_round.as_ref().unwrap().kept);
+    assert_same_answer(&sparing, &out_sparing, &unguarded, &out_unguarded);
+
+    // A mask with no `true` spares nothing: the guarded solve, bit for bit.
+    let mut none_spared = build();
+    let out_none_spared = plain_solve_with(
+        &mut none_spared,
+        None,
+        Releases::default(),
+        &vec![true; n_obs],
+        SIGMA_PX,
+        Some(&vec![false; n_obs]),
+        &guarded_options,
+        &Progress::none(),
+    )
+    .unwrap();
+    let mut guarded = build();
+    let out_guarded = plain_solve(
+        &mut guarded,
+        None,
+        Releases::default(),
+        &vec![true; n_obs],
+        SIGMA_PX,
+        &guarded_options,
+    )
+    .unwrap();
+    assert_same_answer(&none_spared, &out_none_spared, &guarded, &out_guarded);
+}
+
+/// The guard spares nothing else: an observation `guard_spared` marks whose
+/// point is in front of its camera but under the in-front floor, with a
+/// residual that is valid, is left out as any other.
+#[test]
+fn a_spared_observation_under_the_in_front_floor_is_left_out() {
+    let mut s = make_perturbed_scene();
+    let k0 = 23;
+    let (i, p) = (s.obs_img[k0] as usize, s.obs_pt[k0] as usize);
+    // The point moved along its ray in image i to 1e-7 of its distance from
+    // the centre: the same pixel, at a depth under the floor's 1e-6 of the
+    // scene's median depth.
+    let centre = -(s.quats[i].inverse() * s.trans[i]);
+    let x = Vector3::from(s.points[p]);
+    let near = centre + 1e-7 * (x - centre);
+    s.points[p] = [near.x, near.y, near.z];
+    let n_obs = s.uv.len();
+    let is_dir = vec![false; s.points.len()];
+    let (norms, depths) = residual_norms_depths(
+        &[s.cam.clone()],
+        &vec![0; s.quats.len()],
+        &s.quats,
+        &s.trans,
+        &s.points,
+        &is_dir,
+        &s.uv,
+        &s.obs_img,
+        &s.obs_pt,
+    );
+    let floor = in_front_floor(&depths, &is_dir, &s.obs_pt);
+    // The case this test is about: a valid residual, in front of the camera
+    // and under the floor.
+    assert!(norms[k0] < 10.0, "residual {}", norms[k0]);
+    assert!(
+        depths[k0] > 0.0 && depths[k0] < floor,
+        "depth {} against {floor}",
+        depths[k0]
+    );
+
+    // Every observation of the point spared, under a guard that would set
+    // aside its others, now far off.
+    let spared: Vec<bool> = s.obs_pt.iter().map(|&q| q as usize == p).collect();
+    let out = plain_solve_with(
+        &mut s,
+        None,
+        Releases::default(),
+        &vec![true; n_obs],
+        SIGMA_PX,
+        Some(&spared),
+        &BundleSolveOptions {
+            guard_sigmas: 100.0,
+            ..BundleSolveOptions::new(LOSS_SCALE_SIGMAS)
+        },
+        &Progress::none(),
+    )
+    .unwrap();
+    let kept = &out.final_round.as_ref().unwrap().kept;
+    assert!(!kept.contains(&k0));
+    // The point's spared observations in front of their cameras are kept.
+    assert!((0..n_obs).any(|k| k != k0 && spared[k] && depths[k] > floor && kept.contains(&k)));
+}
+
 /// Under a derived per-image prior the solve runs twice over one set, and
 /// re-triangulates nothing between the two: a point none of whose
 /// observations is given comes back as it went in. The kernel's one round
@@ -570,6 +730,7 @@ fn a_cancelled_solve_returns_the_state_it_was_given() {
         Releases::default(),
         &vec![true; start.uv.len()],
         SIGMA_PX,
+        None,
         &BundleSolveOptions::new(LOSS_SCALE_SIGMAS),
         &Progress::none().cancelled_by(&flag),
     )
@@ -627,6 +788,7 @@ fn a_solve_cancelled_before_its_first_step_moves_nothing() {
             FreePointPolicy::default(),
             None,
             DEFAULT_PROTECTED_LOSS_SCALE,
+            None,
             false,
             false,
             false,
@@ -769,6 +931,31 @@ fn the_plain_solve_refuses_bad_settings() {
         );
         assert!(err.to_string().contains("guard_sigmas"));
     }
+    let mut s = start.clone();
+    let err = plain_solve_with(
+        &mut s,
+        None,
+        Releases::default(),
+        &all,
+        SIGMA_PX,
+        Some(&all[1..]),
+        &ok,
+        &Progress::none(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        err,
+        BaInputError::Length {
+            array: "guard_spared",
+            len: n_obs - 1,
+            reference: "obs_img",
+            expected: n_obs,
+        }
+    );
+    assert_eq!(
+        pose_bits(&s.quats, &s.trans),
+        pose_bits(&start.quats, &start.trans)
+    );
     // A kernel refusal: an observation naming an image past the poses.
     let mut bad = start.clone();
     bad.obs_img[3] = 99;
