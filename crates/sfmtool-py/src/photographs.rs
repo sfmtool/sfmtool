@@ -628,18 +628,18 @@ pub(crate) fn get_photographs(
 /// Delete the orphan files of the mipmap directories that hold the mipmaps
 /// of the photographs under `paths`.
 ///
-/// Each path, a photograph or a directory, existing or not, searches the
-/// part of its workspace's mipmap directory that mirrors it, and a directory
-/// also the whole mipmap directory of each workspace nested below it. A file
-/// there is an orphan when its name is a mip level file's and the
-/// workspace's file has no ``mipmap_options``, its quality is not the one
-/// the object gives its level, its photograph no longer exists, is in core
-/// or is too large, the photograph's mipmap is kept in a nested workspace,
-/// the mipmap stores no such level, or the file is not current for its
-/// photograph; or when it is a build's temporary file older than an hour.
-/// Only regular files inside a mipmap directory whose names are a mip level
-/// file's or a temporary file's are deleted; a link is neither entered nor
-/// deleted, and no directory is deleted. The GIL is released while it runs.
+/// Each path, a photograph or a directory, existing or not, searches the part
+/// of its workspace's mipmap directory that mirrors it, and a directory also
+/// the whole mipmap directory of each workspace nested below it. A file there
+/// is an orphan when its name is a mip level file's and the workspace's
+/// ``mipmap_options`` give its level another quality or gamma, its photograph
+/// no longer exists, is in core or is too large, the photograph's mipmap is
+/// kept in a nested workspace, the mipmap stores no such level, or the file is
+/// not current for its photograph; or when it is a build's temporary file older
+/// than an hour. Only regular files inside a mipmap directory whose names are a
+/// mip level file's or a temporary file's are deleted; a link is neither
+/// entered nor deleted, and no directory is deleted. The GIL is released while
+/// it runs.
 ///
 /// Args:
 ///     paths: Photographs and directories.

@@ -248,13 +248,15 @@ rule; the readings are in the result whether or not they refused the member.
 ```rust
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::camera::TiledPhotograph;
+use sfmtool_core::camera::{Gamma, TiledPhotograph};
 use sfmtool_core::patch::cluster_refine::{
     refine_cluster_patches, ClusterRefineParams, FeatureGeometry, MemberStatus,
 };
 
-let photographs: Vec<TiledPhotograph> =
-    images.into_iter().map(|im: ImageU8| TiledPhotograph::from_image(im)).collect();
+let photographs: Vec<TiledPhotograph> = images
+    .into_iter()
+    .map(|im: ImageU8| TiledPhotograph::from_image(im, Gamma::SRGB))
+    .collect();
 // One entry per image, borrowing that image's (N, 2) and (N, 2, 2) f32 `.sift`
 // arrays.
 let features: Vec<FeatureGeometry<'_>> = sift
@@ -1369,7 +1371,7 @@ Argument names match the Rust ones. Parallel-list lengths, per-image array
 shapes, CSR self-consistency and the `member_images` range raise `ValueError`
 before the GIL is released; out-of-range `member_features` and degenerate shapes
 are data, not errors, and reach the caller as `not_evaluated`. Each array is
-made a tiled photograph by `TiledPhotograph::from_image`, through
+made a tiled photograph by `TiledPhotograph::from_image` with `Gamma::SRGB`, through
 `patches::views::build_photographs_from_image_list`, which holds every tile of
 its full-depth pyramid, and a set's photographs are used as they are; the
 kernel runs under `py.detach` with a region pool made for the call, and a

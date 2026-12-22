@@ -271,7 +271,7 @@ fn test_remap_aniso_isotropic_matches_bilinear() {
     map.compute_svd();
 
     let bilinear_result = remap_bilinear(&src, &map);
-    let aniso_result = remap_aniso(&src, &map, 16).unwrap();
+    let aniso_result = remap_aniso(&src, &map, 16, Gamma::SRGB).unwrap();
 
     assert_eq!(bilinear_result.width(), aniso_result.width());
     assert_eq!(bilinear_result.height(), aniso_result.height());
@@ -291,10 +291,13 @@ fn test_remap_aniso_isotropic_matches_bilinear() {
 #[test]
 fn every_remap_that_reads_the_svd_refuses_a_map_without_it() {
     let src = ImageU8::from_channels(4, 4, 1);
-    let pyr = ImageU8Pyramid::build(&src, 2).unwrap();
+    let pyr = ImageU8Pyramid::build(&src, 2, Gamma::SRGB).unwrap();
     let map = identity_warp_map(4, 4);
     let mut out = ImageF32WithGrad::empty();
-    assert_eq!(remap_aniso(&src, &map, 16).err(), Some(RemapError::NoSvd));
+    assert_eq!(
+        remap_aniso(&src, &map, 16, Gamma::SRGB).err(),
+        Some(RemapError::NoSvd)
+    );
     assert_eq!(
         remap_aniso_with_pyramid(&pyr, &map, 16).err(),
         Some(RemapError::NoSvd)
@@ -326,12 +329,12 @@ fn an_anisotropy_cap_of_zero_is_refused() {
     // A compressive map, whose pixels would take more than one sample along
     // the major axis, so a cap of 0 has samples to cap.
     let src = ImageU8::from_channels(32, 32, 1);
-    let pyr = ImageU8Pyramid::build(&src, 3).unwrap();
+    let pyr = ImageU8Pyramid::build(&src, 3, Gamma::SRGB).unwrap();
     let mut map = scaled_warp_map(8, 8, 4.0, 1.0);
     map.compute_svd();
     let mut out = ImageF32WithGrad::empty();
     let zero = Some(RemapError::ZeroMaxAnisotropy);
-    assert_eq!(remap_aniso(&src, &map, 0).err(), zero);
+    assert_eq!(remap_aniso(&src, &map, 0, Gamma::SRGB).err(), zero);
     assert_eq!(remap_aniso_with_pyramid(&pyr, &map, 0).err(), zero);
     assert_eq!(remap_aniso_with_grad(&pyr, &map, 0).err(), zero);
     assert_eq!(
@@ -455,7 +458,7 @@ fn remap_aniso_with_grad_value_matches_remap_aniso_with_pyramid() {
     // test_remap_aniso_isotropic_matches_bilinear: the value path should
     // agree, and the gradient path should be non-zero on the smooth image.
     let img = smooth_test_image();
-    let pyr = ImageU8Pyramid::build(&img, 4).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 4, Gamma::SRGB).unwrap();
     let mut map = identity_warp_map(20, 20);
     map.compute_svd();
     let v_only = remap_aniso_with_pyramid(&pyr, &map, 16).unwrap();
@@ -478,7 +481,7 @@ fn remap_aniso_with_grad_matches_finite_difference_within_lod_cell() {
     // triggers the non-compressive single-bilinear-sample path. So the aniso
     // gradient should match the bilinear gradient pixel-for-pixel.
     let img = smooth_test_image();
-    let pyr = ImageU8Pyramid::build(&img, 4).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 4, Gamma::SRGB).unwrap();
     let mut map = identity_warp_map(20, 20);
     map.compute_svd();
 
@@ -539,7 +542,12 @@ fn smooth_compressive_test_pyramid() -> ImageU8Pyramid {
             data.push(v.clamp(0.0, 255.0).round() as u8);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w_src, w_src, 1, data).unwrap(), 5).unwrap()
+    ImageU8Pyramid::build(
+        &ImageU8::new(w_src, w_src, 1, data).unwrap(),
+        5,
+        Gamma::SRGB,
+    )
+    .unwrap()
 }
 
 /// Drive [`remap_aniso_with_grad`] over a per-axis-scaled compressive warp and
@@ -681,7 +689,7 @@ fn remap_bilinear_mip_matches_bilinear_when_uncompressed() {
     // (round(log2(1.3)) = 0): every pixel selects level 0, so the output is
     // bit-exact with remap_bilinear from the full-resolution image.
     let img = noisy_test_image(32, 32);
-    let pyr = ImageU8Pyramid::build(&img, 4).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 4, Gamma::SRGB).unwrap();
 
     let mut ident = identity_warp_map(20, 20);
     ident.compute_svd();
@@ -706,7 +714,7 @@ fn remap_bilinear_mip_selects_level_from_compression() {
     // every pixel selects level 1 (2): the output must equal directly sampling
     // that pyramid level at (sx / 2^l, sy / 2^l) with remap_bilinear's rounding.
     let img = noisy_test_image(64, 64);
-    let pyr = ImageU8Pyramid::build(&img, 4).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 4, Gamma::SRGB).unwrap();
 
     for (scale, level) in [(2.0f32, 1usize), (4.0, 2)] {
         let w_dst = (64.0 / scale) as u32 - 1;
@@ -750,7 +758,7 @@ fn remap_bilinear_mip_clamps_to_last_level() {
     // 16x compression wants level 4, but the pyramid only has levels 0..=2:
     // the selection must clamp to the last built level.
     let img = noisy_test_image(64, 64);
-    let pyr = ImageU8Pyramid::build(&img, 3).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 3, Gamma::SRGB).unwrap();
     let mut map = scaled_warp_map(4, 4, 16.0, 16.0);
     map.compute_svd();
     let out = remap_bilinear_mip(&pyr, &map).unwrap();
@@ -769,7 +777,7 @@ fn remap_bilinear_mip_clamps_to_last_level() {
 #[test]
 fn remap_bilinear_mip_nan_gives_black() {
     let img = noisy_test_image(8, 8);
-    let pyr = ImageU8Pyramid::build(&img, 3).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 3, Gamma::SRGB).unwrap();
     // Warp map with NaN entries (same layout as the remap_bilinear NaN test).
     let data = vec![f32::NAN, f32::NAN, 1.5, 0.5, 0.5, 1.5, f32::NAN, f32::NAN];
     let mut map = WarpMap::new(2, 2, data).unwrap();
@@ -1138,7 +1146,8 @@ fn aniso_test_maps() -> Vec<WarpMap> {
 #[test]
 fn aniso_scalar_matches_the_per_channel_reference() {
     for channels in [1u32, 2, 3, 4, 5, 6, 9] {
-        let pyramid = ImageU8Pyramid::build(&textured_image(160, 120, channels), 8).unwrap();
+        let pyramid =
+            ImageU8Pyramid::build(&textured_image(160, 120, channels), 8, Gamma::SRGB).unwrap();
         for (m, map) in aniso_test_maps().iter().enumerate() {
             let want = aniso_per_channel_reference(&pyramid, map, 16);
             let (got, _) = remap_aniso_dispatch(&pyramid, map, 16, false);
@@ -1151,7 +1160,7 @@ fn aniso_scalar_matches_the_per_channel_reference() {
 /// kernel does not, through the scalar path.
 #[test]
 fn aniso_renders_more_than_four_channels() {
-    let pyramid = ImageU8Pyramid::build(&textured_image(160, 120, 6), 8).unwrap();
+    let pyramid = ImageU8Pyramid::build(&textured_image(160, 120, 6), 8, Gamma::SRGB).unwrap();
     for (m, map) in aniso_test_maps().iter().enumerate() {
         let want = aniso_per_channel_reference(&pyramid, map, 16);
         let got = remap_aniso_with_pyramid(&pyramid, map, 16).unwrap();
@@ -1175,7 +1184,8 @@ fn aniso_avx2_matches_scalar_bit_for_bit() {
     }
     for channels in [1u32, 2, 3, 4] {
         for (w, h) in [(160u32, 120u32), (9, 7)] {
-            let pyramid = ImageU8Pyramid::build(&textured_image(w, h, channels), 8).unwrap();
+            let pyramid =
+                ImageU8Pyramid::build(&textured_image(w, h, channels), 8, Gamma::SRGB).unwrap();
             let mut groups_on_image = 0;
             for (m, map) in aniso_test_maps().iter().enumerate() {
                 for max_aniso in [4u32, 16] {
@@ -1311,7 +1321,7 @@ fn aniso_walks_along_the_image_axis_the_map_compresses() {
     let size = 256u32;
     for (k, &(major, theta, phi)) in TURNED_WALKS.iter().enumerate() {
         let src = stripes_along(size, [theta.cos(), theta.sin()], 12.0);
-        let pyramid = ImageU8Pyramid::build(&src, 6).unwrap();
+        let pyramid = ImageU8Pyramid::build(&src, 6, Gamma::SRGB).unwrap();
         // 16 × 16 grid px reach at most 8 · 8 + 8 image px from the middle,
         // so every walk stays inside the image.
         let map = affine_warp_map(16, turned_jacobian(major, 1.0, theta, phi), [128.0, 128.0]);
@@ -1355,8 +1365,8 @@ fn aniso_tile_is_unchanged_when_photograph_and_map_turn_together() {
         }
     }
     let turned = ImageU8::new(w, w, 3, turned).unwrap();
-    let pyr = ImageU8Pyramid::build(&src, 6).unwrap();
-    let pyr_turned = ImageU8Pyramid::build(&turned, 6).unwrap();
+    let pyr = ImageU8Pyramid::build(&src, 6, Gamma::SRGB).unwrap();
+    let pyr_turned = ImageU8Pyramid::build(&turned, 6, Gamma::SRGB).unwrap();
     for (major, minor) in [(5.0f32, 1.0f32), (6.0, 1.5), (9.0, 2.5)] {
         // The photograph's point `(x, y)` is the turned image's `(y, w − x)`.
         let j = [[major, 0.0], [0.0, minor]];

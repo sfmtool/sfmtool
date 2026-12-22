@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use nalgebra::{Point3, Vector3};
 
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::RegionPool;
 use crate::camera::{CameraIntrinsics, CameraModel, PhotographReadError, TiledPhotograph};
 use crate::geometry::RigidTransform;
@@ -59,7 +59,7 @@ fn pyramid() -> ImageU8Pyramid {
             data.extend_from_slice(&[(v % 251) as u8, (v % 241) as u8, ((x + y) % 256) as u8]);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 5).unwrap()
+    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 5, Gamma::SRGB).unwrap()
 }
 
 /// `n` small squares at depth 4 facing three cameras along `x`.

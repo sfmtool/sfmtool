@@ -33,7 +33,7 @@ use crate::bench::{
     FillSurfaceGapsOptions, MaskedPlaneColourTest, MaskedPlaneNormalOptions, MaskedPlaneStart,
     NormalEstimate, RefineNormalsOptions, RefineNormalsStep, Stage,
 };
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::sampler::test_pool;
 use crate::camera::TiledPhotograph;
 use crate::patch::normal_refine::ProjectedImage;
@@ -307,7 +307,10 @@ impl BenchViews {
     fn new(recon: &SfmrReconstruction, pixels: &[Pixels], decoded: [bool; 5]) -> Self {
         Self {
             photographs: Photographs::new(recon, pixels),
-            placeholder: TiledPhotograph::from_image(ImageU8::new(1, 1, 3, vec![0; 3]).unwrap()),
+            placeholder: TiledPhotograph::from_image(
+                ImageU8::new(1, 1, 3, vec![0; 3]).unwrap(),
+                Gamma::SRGB,
+            ),
             decoded,
         }
     }

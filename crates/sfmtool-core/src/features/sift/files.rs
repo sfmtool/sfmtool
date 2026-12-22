@@ -530,7 +530,7 @@ pub(crate) fn build_sift_file(
 }
 
 /// Make the mipmap of the photograph at `image_path` from `image`, its
-/// decode, at the qualities of its workspace's `mipmap_options`, when the
+/// decode, at the settings of its workspace's `mipmap_options`, when the
 /// photograph is out of core and its mipmap is not current. With no
 /// workspace, it does nothing.
 ///

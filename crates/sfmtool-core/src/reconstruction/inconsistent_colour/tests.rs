@@ -14,7 +14,7 @@ use super::rule::{
 use super::statistic::{compare, fit_noise_floors, fit_rows, RecordVariance, MIN_FIT_ROWS};
 use super::tile_gain::{read_gains, GainReading, TileGains};
 use super::*;
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::sampler::test_pool;
 use crate::numeric::splitmix64;
 use crate::patch::stored_bitmap::render_patch_bitmap;
@@ -937,7 +937,10 @@ impl Photographs {
             sources: pixels
                 .iter()
                 .map(|(w, h, data)| {
-                    TiledPhotograph::from_image(ImageU8::new(*w, *h, 3, data.clone()).unwrap())
+                    TiledPhotograph::from_image(
+                        ImageU8::new(*w, *h, 3, data.clone()).unwrap(),
+                        Gamma::SRGB,
+                    )
                 })
                 .collect(),
         }

@@ -4,7 +4,7 @@
 use nalgebra::{Point3, Vector3};
 
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::blur_matched::test_tiles::{grained, textured};
@@ -220,7 +220,7 @@ fn photograph(x: f64, paint: impl Fn(f64, f64) -> f64) -> TiledPhotograph {
         })
         .collect();
     TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, data).unwrap(), 4).unwrap(),
+        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, data).unwrap(), 4, Gamma::SRGB).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     )
 }
@@ -677,7 +677,9 @@ fn a_cloud_render_refuses_a_point_to_pick_for_whose_views_differ_in_channel_coun
     let poses: Vec<RigidTransform> = (0..recon.image_count())
         .map(|image| pose_at(image as f64))
         .collect();
-    let tiled = |channels: u32| TiledPhotograph::from_image(ImageU8::from_channels(8, 8, channels));
+    let tiled = |channels: u32| {
+        TiledPhotograph::from_image(ImageU8::from_channels(8, 8, channels), Gamma::SRGB)
+    };
     let (colour, grey) = (tiled(3), tiled(1));
     // Image 2 is grey, the rest colour. Point `i` is seen in images `i` and
     // `i + 1`, so points 1 and 2 have a grey and a colour view.

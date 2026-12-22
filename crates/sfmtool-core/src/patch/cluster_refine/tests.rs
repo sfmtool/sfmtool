@@ -6,7 +6,7 @@
 
 use super::kernels::{eval_zncc_scalar, SupportTables, TileCache};
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::progress::Progress;
 use ndarray::{Array2, Array3 as NdArray3};
 
@@ -50,7 +50,7 @@ fn make_image(w: u32, h: u32, f: impl Fn(f64, f64) -> f64) -> ImageU8 {
 }
 
 fn pyramid(img: &ImageU8) -> ImageU8Pyramid {
-    ImageU8Pyramid::build(img, 6).unwrap()
+    ImageU8Pyramid::build(img, 6, Gamma::SRGB).unwrap()
 }
 
 /// [`pyramid`] of `img`, read in place as a tiled photograph.
@@ -1967,7 +1967,7 @@ fn a_tile_read_that_fails_in_the_cascade_fails_the_call() {
     let boundary = level_one_scale(&ClusterRefineParams::default());
     let whole = cascade_across_levels(|p| {
         TiledPhotograph::cut(
-            &ImageU8Pyramid::build(p.level(0), 6).unwrap(),
+            &ImageU8Pyramid::build(p.level(0), 6, Gamma::SRGB).unwrap(),
             crate::camera::PHOTOGRAPH_TILE_SIZE,
         )
     });

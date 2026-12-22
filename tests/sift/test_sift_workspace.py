@@ -305,8 +305,8 @@ def test_sift_extract_makes_the_mipmaps_of_out_of_core_photographs(tmp_path):
         assert "New mipmaps: 1 / 1 out-of-core image(s)" in result.output
         assert sorted(p.name for p in mipmaps.iterdir()) == [
             f"big.png-mip0-q{full_quality}.jpg",
-            f"big.png-mip1-q{level_quality}.jpg",
-            f"big.png-mip2-q{level_quality}.jpg",
+            f"big.png-mip1-q{level_quality}-gsRGB.jpg",
+            f"big.png-mip2-q{level_quality}-gsRGB.jpg",
         ]
     assert sift_bytes["with"] == sift_bytes["without"]
 

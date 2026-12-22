@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::location::MipmapLocation;
 use super::MipmapError;
+use crate::camera::image::Gamma;
 use crate::progress::{Cancelled, Progress};
 
 /// The bytes an APP15 segment's body starts with when it holds a record,
@@ -59,6 +60,11 @@ pub struct MipLevelRecord {
     pub stored_levels: u32,
     /// The JPEG quality the file is encoded at, the number in its name.
     pub jpeg_quality: u8,
+    /// The gamma a reduced level was averaged through, the one in the file's
+    /// name; absent from `-mip0`'s record, and from every record older builds
+    /// wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gamma: Option<Gamma>,
     /// 1 for grey, 3 for colour.
     pub components: u8,
     /// The restart interval in MCUs.

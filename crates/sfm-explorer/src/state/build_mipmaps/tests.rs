@@ -26,6 +26,7 @@ pub(crate) fn mipmap_options() -> MipmapOptions {
     MipmapOptions {
         jpeg_quality: 95,
         full_resolution_jpeg_quality: 95,
+        gamma: sfmtool_core::camera::Gamma::SRGB,
     }
 }
 

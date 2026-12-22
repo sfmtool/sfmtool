@@ -12,7 +12,7 @@
 //! step or the scores.
 
 use super::*;
-use crate::camera::image::ImageU8Pyramid;
+use crate::camera::image::{Gamma, ImageU8Pyramid};
 use crate::camera::TiledPhotograph;
 use crate::patch::keypoint_subpixel::{refine_view_against_reference, KeypointSubpixelParams};
 use crate::patch::relief_scene::{heights, patch, render_relief, surface, truth, Scene, RES};
@@ -214,7 +214,7 @@ fn with_reference_painted(scene: &Scene) -> Scene {
     }
     let mut sources: Vec<TiledPhotograph> = scene.sources.clone();
     sources[0] = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&image, 5).unwrap(),
+        &ImageU8Pyramid::build(&image, 5, Gamma::SRGB).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     Scene {

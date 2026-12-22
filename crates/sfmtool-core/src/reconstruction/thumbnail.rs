@@ -703,7 +703,11 @@ mod tests {
                 .unwrap();
         assert_eq!(layout.stored_levels(), 2);
         let expected = ExpectedMipLevel::new(&layout, source.relative(), 2).unwrap();
-        let file = MipLevelFile::open(&location.level_path(2, 95), &expected).unwrap();
+        let file = MipLevelFile::open(
+            &location.level_path(2, &crate::workspace::NEW_WORKSPACE_MIPMAP_OPTIONS),
+            &expected,
+        )
+        .unwrap();
         let level = file.decode().unwrap();
         assert_eq!((level.width(), level.height()), (w / 4, h / 4));
         thumbnail_from_rgb(
@@ -729,7 +733,11 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
-        let level_1_of = |path: &std::path::Path| mipmap_location(path).unwrap().level_path(1, 95);
+        let level_1_of = |path: &std::path::Path| {
+            mipmap_location(path)
+                .unwrap()
+                .level_path(1, &crate::workspace::NEW_WORKSPACE_MIPMAP_OPTIONS)
+        };
         assert_eq!(options, crate::workspace::NEW_WORKSPACE_MIPMAP_OPTIONS);
         let cache = PhotographCache::new(PhotographCacheOptions::default());
         let row = |index, not_current| {

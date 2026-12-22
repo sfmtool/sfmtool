@@ -858,7 +858,7 @@ comparing the content hashes of the files the two write for the same images:
 
 **Mipmaps.** In a workspace, each image it decodes that is out of core (a
 side over 1536 px and no side of 1 px) and whose mipmap is not current gets its mipmap made, at
-the qualities of the workspace's `mipmap_options`, from that decode
+the settings of the workspace's `mipmap_options`, from that decode
 (`build_mipmaps` with the decode as its `decoded` argument, [mipmaps.md](../camera/mipmaps.md#how-a-mipmap-is-made)),
 so the viewer's *Build SIFT Files* and `pick-images` leave a workspace whose
 photographs the viewer reads a tile at a time from the start. The build runs
@@ -977,7 +977,7 @@ byte-for-byte test above is what keeps the two writers in agreement.
   contents, the up-to-date skip, progress, cancellation and error order, and
   on synthetic photographs in temporary workspaces the mipmaps: made for a
   photograph over 1536 px and not for one at it, with no phase of the build
-  reported, at the default qualities in a workspace without
+  reported, at the default settings in a workspace without
   `mipmap_options`; and a warning
   naming each image, with its `.sift` still written, for an invalid object; the
   PyO3 test `tests/rust_bindings/sift/test_build_sift_files_rust_bindings.py`

@@ -21,7 +21,7 @@
 //! renders on the flat square whatever the point, so it keeps the round
 //! window (`decoy_scene`).
 
-use crate::camera::image::ImageU8Pyramid;
+use crate::camera::image::{Gamma, ImageU8Pyramid};
 use crate::camera::sampler::ViewRegions;
 use crate::camera::sampler::{test_pool, test_regions};
 use crate::camera::{CameraIntrinsics, TiledPhotograph};
@@ -99,7 +99,8 @@ impl CornerScene {
                     let image =
                         render_plane(c, |x, y| if patterned[i] { pattern(i, x, y) } else { 0.0 });
                     TiledPhotograph::cut(
-                        &ImageU8Pyramid::build(&image, 5).expect("5 levels is at least 1"),
+                        &ImageU8Pyramid::build(&image, 5, Gamma::SRGB)
+                            .expect("5 levels is at least 1"),
                         crate::camera::PHOTOGRAPH_TILE_SIZE,
                     )
                 })
@@ -496,7 +497,8 @@ fn decoy_scene() -> &'static CornerScene {
                 .map(|(i, &c)| {
                     let image = render_plane(c, |x, y| decoy(decoy_centre(i), x, y));
                     TiledPhotograph::cut(
-                        &ImageU8Pyramid::build(&image, 5).expect("5 levels is at least 1"),
+                        &ImageU8Pyramid::build(&image, 5, Gamma::SRGB)
+                            .expect("5 levels is at least 1"),
                         crate::camera::PHOTOGRAPH_TILE_SIZE,
                     )
                 })

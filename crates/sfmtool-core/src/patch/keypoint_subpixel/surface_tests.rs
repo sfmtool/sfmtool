@@ -8,7 +8,7 @@
 
 use super::kernels::{render_surface_core, render_surface_core_with_jg, surface_slide_jacobian};
 use super::*;
-use crate::camera::image::ImageU8Pyramid;
+use crate::camera::image::{Gamma, ImageU8Pyramid};
 use crate::camera::sampler::SamplerChoice;
 use crate::camera::TiledPhotograph;
 use crate::patch::normal_refine::Sampler;
@@ -237,7 +237,7 @@ fn texels_a_view_does_not_see_take_no_part_in_its_fit() {
         }
     }
     let covered = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&covered, 5).unwrap(),
+        &ImageU8Pyramid::build(&covered, 5, Gamma::SRGB).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let mut covered_views = scene.views();

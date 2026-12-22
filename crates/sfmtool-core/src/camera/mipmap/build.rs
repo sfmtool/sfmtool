@@ -86,7 +86,7 @@ pub fn check_mipmap(
         .filter(|_| layout.is_out_of_core())
         .ok_or_else(not_out_of_core)?;
     let open = |level: usize| -> Result<MipLevelFile, MipmapError> {
-        let path = location.level_path(level, options.quality_for_level(level));
+        let path = location.level_path(level, options);
         let expected =
             ExpectedMipLevel::new(layout, source.relative(), level).ok_or_else(not_out_of_core)?;
         let file = MipLevelFile::open(&path, &expected).map_err(|e| match e {
@@ -107,7 +107,7 @@ pub fn check_mipmap(
         let file = open(level)?;
         if file.record().stored_levels as usize != k {
             return Err(MipmapError::Stale {
-                path: location.level_path(level, options.jpeg_quality),
+                path: location.level_path(level, options),
                 why: format!(
                     "its record says the mipmap stores {} levels, not {k}",
                     file.record().stored_levels
@@ -118,7 +118,7 @@ pub fn check_mipmap(
         // Test 5: one region answer across the mipmap.
         if answer.is_some_and(|a| a != region_readable) {
             return Err(MipmapError::Stale {
-                path: location.level_path(level, options.jpeg_quality),
+                path: location.level_path(level, options),
                 why: "its record's region answer differs from the coarser levels'".to_string(),
             });
         }
@@ -138,7 +138,7 @@ pub fn check_mipmap(
         let file = open(0)?;
         if file.record().region_readable_original {
             return Err(MipmapError::Stale {
-                path: location.level_path(0, options.full_resolution_jpeg_quality),
+                path: location.level_path(0, options),
                 why: "its record's region answer differs from the reduced levels'".to_string(),
             });
         }
@@ -273,7 +273,10 @@ pub fn build_mipmaps(
     phase = progress.phase("reduce");
     let mut reduced: Vec<ImageU8> = Vec::with_capacity(k);
     for level in 1..=k {
-        let next = reduced.last().unwrap_or(level0).downsample_2x();
+        let next = reduced
+            .last()
+            .unwrap_or(level0)
+            .downsample_2x(options.gamma);
         reduced.push(next);
         phase.count(level as u64, Some(k as u64), "levels");
         progress.check_cancel()?;
@@ -307,6 +310,7 @@ pub fn build_mipmaps(
         height: image.height(),
         stored_levels: k as u32,
         jpeg_quality: options.quality_for_level(level),
+        gamma: options.gamma_for_level(level),
         components: if grey { 1 } else { 3 },
         restart_interval_mcus: MIPMAP_RESTART_INTERVAL_MCUS,
         encoder: ENCODER.to_string(),
@@ -329,7 +333,7 @@ pub fn build_mipmaps(
         progress.check_cancel()?;
         let expected =
             ExpectedMipLevel::new(&layout, &relative, level).ok_or_else(not_out_of_core)?;
-        let target = location.level_path(level, options.quality_for_level(level));
+        let target = location.level_path(level, options);
         // A level whose file is current already, written by an earlier build
         // that stopped or by another writer, is not made again.
         match MipLevelFile::open(&target, &expected) {

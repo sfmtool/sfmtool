@@ -1455,8 +1455,11 @@ fn a_pattern_that_json_escapes_reads_back_the_same() {
 fn no_pattern_matches_a_file_in_the_mipmap_directory() {
     let dir = workspace();
     touch(dir.path(), "images/IMG_0001.jpg");
-    touch(dir.path(), ".sfm-mipmaps/images/IMG_0001.jpg-mip1-q95.jpg");
-    touch(dir.path(), "images/.sfm-mipmaps/x.jpg-mip1-q95.jpg");
+    touch(
+        dir.path(),
+        ".sfm-mipmaps/images/IMG_0001.jpg-mip1-q95-gsRGB.jpg",
+    );
+    touch(dir.path(), "images/.sfm-mipmaps/x.jpg-mip1-q95-gsRGB.jpg");
     let lists = write_lists(
         dir.path(),
         r#"{"all": [{"pattern": "**/*.jpg"}],

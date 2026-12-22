@@ -9,7 +9,7 @@ use nalgebra::{Matrix3, Point3};
 use super::super::cells::mask_of;
 use super::super::MaskedPlaneNormalOptions;
 use super::*;
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::{RigidTransform, RotQuaternion};
 
@@ -571,8 +571,10 @@ fn a_texel_the_surface_hides_from_a_camera_gets_no_bit_and_an_excluded_one_none(
     let surface = cells.cell_surface();
     let heights = stepped();
     let r = heights.r;
-    let photograph =
-        TiledPhotograph::from_image(ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap());
+    let photograph = TiledPhotograph::from_image(
+        ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap(),
+        Gamma::SRGB,
+    );
     let camera = camera();
     let row = |centre: [f64; 3]| {
         let pose = looking_at_origin(centre);
@@ -639,8 +641,10 @@ fn the_stored_bitmaps_reference_is_not_judged_by_its_measured_shift() {
     // cell 0, the cell every texel of `stepped` is read at.
     cells.analysis.residual[0][0] = [6.0, 0.0];
     let surface = cells.cell_surface();
-    let photograph =
-        TiledPhotograph::from_image(ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap());
+    let photograph = TiledPhotograph::from_image(
+        ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap(),
+        Gamma::SRGB,
+    );
     let camera = camera();
     let pose = looking_at_origin([0.0, 0.0, 3.0]);
     let views = vec![
@@ -676,8 +680,10 @@ fn a_view_the_colour_test_judges_is_cleared_where_it_flags_and_not_by_its_cell_s
     cells.analysis.residual[0][0] = [6.0, 0.0];
     cells.analysis.residual[1][0] = [6.0, 0.0];
     let surface = cells.cell_surface();
-    let photograph =
-        TiledPhotograph::from_image(ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap());
+    let photograph = TiledPhotograph::from_image(
+        ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap(),
+        Gamma::SRGB,
+    );
     let camera = camera();
     let pose = looking_at_origin([0.0, 0.0, 3.0]);
     let views = vec![

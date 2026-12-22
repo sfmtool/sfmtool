@@ -10,6 +10,7 @@ use std::sync::Arc;
 use rayon::prelude::*;
 
 use super::*;
+use crate::camera::image::Gamma;
 use crate::camera::remap::{sample_bilinear_u8, HeldLevel};
 use crate::camera::sampler::grid::{affine_regions, grid_cells, grid_regions, sample_grid};
 use crate::camera::sampler::test_support::{affine_map, copy, maps, photograph, Lcg, SAMPLERS};
@@ -23,7 +24,7 @@ const TILE: u32 = 32;
 /// [`TILE`] px.
 fn sources(image: &ImageU8) -> (Arc<ImageU8Pyramid>, TiledPhotograph) {
     let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-    let pyramid = Arc::new(ImageU8Pyramid::build(image, levels).unwrap());
+    let pyramid = Arc::new(ImageU8Pyramid::build(image, levels, Gamma::SRGB).unwrap());
     let source = TiledPhotograph::cut(&pyramid, TILE);
     (pyramid, source)
 }
@@ -595,7 +596,7 @@ fn the_grid_affine_and_sample_reads_need_no_more_than_their_exact_regions() {
 fn a_read_past_the_tiles_a_photograph_holds_is_refused() {
     // Level 0 whole, levels 1 and 2 not held: a read of level 2 is an error
     // on either path, not the black of a level the photograph does not hold.
-    let pyramid = ImageU8Pyramid::build(&photograph(64, 64), 3).unwrap();
+    let pyramid = ImageU8Pyramid::build(&photograph(64, 64), 3, Gamma::SRGB).unwrap();
     let whole = TiledPhotograph::cut(&pyramid, TILE);
     let (cols, rows) = whole.layout().tiles(0);
     let level_0 =

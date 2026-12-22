@@ -72,18 +72,24 @@ def _run(recon, images, rounds: int, **kwargs) -> _Run:
 # points: at the default bar it culls none of them.
 _LOW_SELF_SIMILARITY_BAR = 0.8
 
+# An obliquity limit low enough that the grazing cut of a later round removes
+# views of several of the subset's points: at the default limit, 80 degrees, it
+# removes one at most.
+_LOW_OBLIQUITY_LIMIT_DEG = 60.0
+
 
 @pytest.fixture(scope="module")
 def one_round(scene):
     """A :class:`_Run` of :func:`_run` with one round at the low self-similarity
-    bar, run once for the sub-pixel and multiple-rounds tests, which only read
-    it."""
+    bar and obliquity limit, run once for the sub-pixel and multiple-rounds
+    tests, which only read it."""
     recon, images = scene
     return _run(
         recon,
         images,
         rounds=1,
         max_zncc_self_similarity_radius=_LOW_SELF_SIMILARITY_BAR,
+        max_obliquity_deg=_LOW_OBLIQUITY_LIMIT_DEG,
     )
 
 
@@ -133,7 +139,7 @@ def test_embed_patches_subpixel_lk_round_trips(scene, one_round, tmp_path: Path)
     # test_embed_patches_multiple_rounds_round_trips.)
     # resolution=12 (vs default 24) is a cheaper sampling grid; the assertion is
     # a relative baseline-vs-refined comparison at a fixed grid, so it holds.
-    # Both sides take the low self-similarity bar, so the refined side is the
+    # Both sides take the low bar and limit, so the refined side is the
     # one-round run the multiple-rounds test also reads.
     baseline = embed_patches(
         recon,
@@ -143,6 +149,7 @@ def test_embed_patches_subpixel_lk_round_trips(scene, one_round, tmp_path: Path)
         rounds=1,
         resolution=12,
         max_zncc_self_similarity_radius=_LOW_SELF_SIMILARITY_BAR,
+        max_obliquity_deg=_LOW_OBLIQUITY_LIMIT_DEG,
     )
     refined = one_round.out
 
@@ -185,9 +192,8 @@ def test_embed_patches_subpixel_lk_round_trips(scene, one_round, tmp_path: Path)
     base_seen = set(_buckets(baseline))
     ref_buckets = _buckets(refined)
     moved = sum(1 for b in ref_buckets if b not in base_seen)
-    # About 71% of the subset's observations move (363 of 511, and 394 of
-    # 550 at the default self-similarity bar); 50% leaves headroom while still
-    # failing a no-op (0%) or a near-no-op.
+    # About 71% of the subset's observations move (326 of 459); 50% leaves
+    # headroom while still failing a no-op (0%) or a near-no-op.
     assert moved > 0.5 * len(ref_buckets), (
         f"subpixel=True moved only {moved}/{len(ref_buckets)} keypoints "
         "(wiring is a no-op?)"
@@ -260,13 +266,15 @@ def test_embed_patches_multiple_rounds_round_trips(scene, one_round, tmp_path: P
 
     # resolution=12 (vs default 24) is a cheaper sampling grid; both runs use
     # it, so the comparison between them is unaffected. Both runs take the low
-    # self-similarity bar, so that round 1 culls some of the subset's points.
+    # self-similarity bar, so that round 1 culls some of the subset's points,
+    # and the low obliquity limit, so that later rounds cut some views.
     one = one_round.out
     run = _run(
         recon,
         images,
         rounds=3,
         max_zncc_self_similarity_radius=_LOW_SELF_SIMILARITY_BAR,
+        max_obliquity_deg=_LOW_OBLIQUITY_LIMIT_DEG,
     )
     three = run.out
 

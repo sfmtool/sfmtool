@@ -6,7 +6,7 @@ use std::sync::Arc;
 use nalgebra::{Point3, Vector3};
 
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::remap::{remap_aniso_with_pyramid, sample_bilinear_u8_all};
 use crate::camera::sampler::RegionPool;
 use crate::camera::sampler::MAX_ANISOTROPY;
@@ -117,7 +117,9 @@ impl Scene {
             .iter()
             .zip(texs)
             .map(|(c, tex)| {
-                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5).unwrap())
+                in_memory(
+                    ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5, Gamma::SRGB).unwrap(),
+                )
             })
             .collect();
         Self {
@@ -140,7 +142,11 @@ impl Scene {
             .collect();
         let sources = texs
             .iter()
-            .map(|&tex| in_memory(ImageU8Pyramid::build(&render_infinity_view(tex), 5).unwrap()))
+            .map(|&tex| {
+                in_memory(
+                    ImageU8Pyramid::build(&render_infinity_view(tex), 5, Gamma::SRGB).unwrap(),
+                )
+            })
             .collect();
         Self {
             cams,
@@ -296,7 +302,10 @@ impl RgbScene {
             .iter()
             .zip(texs)
             .map(|(c, tex)| {
-                in_memory(ImageU8Pyramid::build(&render_plane_view_rgb(*c, *tex), 5).unwrap())
+                in_memory(
+                    ImageU8Pyramid::build(&render_plane_view_rgb(*c, *tex), 5, Gamma::SRGB)
+                        .unwrap(),
+                )
             })
             .collect();
         Self {
@@ -810,8 +819,10 @@ fn behind_camera_candidate_rejected_by_cheirality() {
     // Identity rotation (canonical camera looking down world −z); centre at
     // world z = 1, so cam_from_world translation = -centre.
     let pose = RigidTransform::from_wxyz_translation([1.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
-    let extra_source =
-        in_memory(ImageU8Pyramid::build(&render_plane_view([0.0, 0.6, 0.0], texture), 5).unwrap());
+    let extra_source = in_memory(
+        ImageU8Pyramid::build(&render_plane_view([0.0, 0.6, 0.0], texture), 5, Gamma::SRGB)
+            .unwrap(),
+    );
 
     // Sanity: patch is front-facing to this pose, but the point is behind it.
     let patch = plane_patch();
@@ -934,7 +945,7 @@ fn affine_sampling_matches_exact_render_on_mild_distortion() {
     // of the affine position approximation.
     let cam = radial_cam(0.03);
     let img = render_plane_view([0.3, 0.1, 0.0], texture);
-    let pyr = Arc::new(ImageU8Pyramid::build(&img, 5).unwrap());
+    let pyr = Arc::new(ImageU8Pyramid::build(&img, 5, Gamma::SRGB).unwrap());
     let source = TiledPhotograph::cut(&pyr, crate::camera::PHOTOGRAPH_TILE_SIZE);
     let pose = RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [-0.3, 0.1, 0.0]);
     let view = ProjectedImage {
@@ -1116,7 +1127,9 @@ fn affine_mip_sampling_matches_exact_mip_render() {
     // within the same (gradient × residual) band the level-0 pair holds to.
     let scene = Scene::new(&[[0.3, 0.1, 0.0]], &[texture as fn(f64, f64) -> f64]);
     // The whole pyramid the scene's photograph is cut from.
-    let pyramid = ImageU8Pyramid::build(&render_plane_view([0.3, 0.1, 0.0], texture), 5).unwrap();
+    let pyramid =
+        ImageU8Pyramid::build(&render_plane_view([0.3, 0.1, 0.0], texture), 5, Gamma::SRGB)
+            .unwrap();
     let views = scene.views();
     let patch = plane_patch();
     let resolution = 15u32;
@@ -1254,7 +1267,7 @@ fn affine_declines_strong_distortion_and_border() {
     // fallback).
     let cam = radial_cam(0.8);
     let img = render_plane_view([0.9, 0.6, 0.0], texture);
-    let source = in_memory(ImageU8Pyramid::build(&img, 5).unwrap());
+    let source = in_memory(ImageU8Pyramid::build(&img, 5, Gamma::SRGB).unwrap());
     let pose = RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [-0.9, 0.6, 0.0]);
     let view = ProjectedImage {
         camera: &cam,
@@ -1275,7 +1288,7 @@ fn affine_declines_strong_distortion_and_border() {
     // out-of-frame-support semantics).
     let cam = pinhole();
     let img = render_plane_view([0.0, 0.0, 0.0], texture);
-    let source = in_memory(ImageU8Pyramid::build(&img, 5).unwrap());
+    let source = in_memory(ImageU8Pyramid::build(&img, 5, Gamma::SRGB).unwrap());
     // Camera far off to the side: the patch lands at the frame edge.
     let pose = RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [2.32, 0.0, 0.0]);
     let view = ProjectedImage {
@@ -1373,7 +1386,7 @@ fn affine_aniso_sampling_matches_the_per_pixel_path() {
     // these maps, whose singular values sit away from the boundaries, it does
     // neither.
     let img = render_plane_view([0.2, -0.1, 0.0], texture);
-    let pyr = ImageU8Pyramid::build(&img, 6).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 6, Gamma::SRGB).unwrap();
     let resolution = 24usize;
     let pixels: Vec<usize> = (0..resolution * resolution).collect();
     for (m, map) in affine_aniso_maps().iter().enumerate() {
@@ -1456,7 +1469,7 @@ fn affine_aniso_walks_along_the_image_axis_the_map_compresses() {
             }
         }
         let img = ImageU8::new(size, size, 1, data).unwrap();
-        let pyr = ImageU8Pyramid::build(&img, 6).unwrap();
+        let pyr = ImageU8Pyramid::build(&img, 6, Gamma::SRGB).unwrap();
         let map = AffineCoreMap { a };
         let mut fast = vec![0f32; pixels.len()];
         sample_support_affine_aniso(&pyr, &map, &pixels, resolution, &mut fast);
@@ -1495,7 +1508,7 @@ fn affine_aniso_sampling_matches_exact_render_on_an_oblique_view() {
     // Looking down world +z from 192 units in front of the plane.
     let pose = RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -192.0]);
     let img = render_plane_view([0.2, -0.1, 0.0], texture);
-    let pyr = Arc::new(ImageU8Pyramid::build(&img, 6).unwrap());
+    let pyr = Arc::new(ImageU8Pyramid::build(&img, 6, Gamma::SRGB).unwrap());
     let source = TiledPhotograph::cut(&pyr, crate::camera::PHOTOGRAPH_TILE_SIZE);
     let view = ProjectedImage {
         camera: &cam,
@@ -1936,8 +1949,9 @@ fn culled_views_as_placeholders_select_identically() {
         "test setup: the views the cull drops"
     );
 
-    let placeholder =
-        in_memory(ImageU8Pyramid::build(&ImageU8::new(1, 1, 1, vec![0]).unwrap(), 5).unwrap());
+    let placeholder = in_memory(
+        ImageU8Pyramid::build(&ImageU8::new(1, 1, 1, vec![0]).unwrap(), 5, Gamma::SRGB).unwrap(),
+    );
     let culled: Vec<ProjectedImage<'_>> = views
         .iter()
         .zip(&kept)

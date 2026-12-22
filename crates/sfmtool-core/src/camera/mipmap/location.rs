@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
-use super::MIPMAP_DIR_NAME;
+use super::{MipmapOptions, MIPMAP_DIR_NAME};
 
 /// The contents of the `CACHEDIR.TAG` written in a new mipmap directory: the
 /// standard signature line, which backup tools honour by skipping the
@@ -44,19 +44,29 @@ impl MipmapLocation {
         &self.dir
     }
 
-    /// The path of the mip level file of `level` at `quality`:
-    /// `<dir>/<file name>-mip<level>-q<quality>.jpg`.
-    pub fn level_path(&self, level: usize, quality: u8) -> PathBuf {
+    /// The path of the mip level file of `level` made under `options`:
+    /// `<dir>/<name>`, with [`mip_level_file_name`]'s name.
+    pub fn level_path(&self, level: usize, options: &MipmapOptions) -> PathBuf {
         self.dir
-            .join(mip_level_file_name(&self.file_name, level, quality))
+            .join(mip_level_file_name(&self.file_name, level, options))
     }
 }
 
-/// The name of a mip level file: the original's whole file name, in its own
-/// case and extension included, then `-mip<level>-q<quality>.jpg`.
-pub fn mip_level_file_name(original: &std::ffi::OsStr, level: usize, quality: u8) -> OsString {
+/// The name of the mip level file of `level` made under `options`: the
+/// original's whole file name, in its own case and extension included, then
+/// `-mip<level>-q<quality>-g<gamma>.jpg`, and for level 0, whose pixels no
+/// gamma changes, `-mip0-q<quality>.jpg`.
+pub fn mip_level_file_name(
+    original: &std::ffi::OsStr,
+    level: usize,
+    options: &MipmapOptions,
+) -> OsString {
     let mut name = original.to_os_string();
-    name.push(format!("-mip{level}-q{quality}.jpg"));
+    name.push(format!("-mip{level}-q{}", options.quality_for_level(level)));
+    if let Some(gamma) = options.gamma_for_level(level) {
+        name.push(format!("-g{gamma}"));
+    }
+    name.push(".jpg");
     name
 }
 
@@ -102,6 +112,7 @@ pub fn mipmap_location(photograph: &Path) -> Option<MipmapLocation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::image::Gamma;
 
     fn location(ws: &Path, relative: &str) -> MipmapLocation {
         mipmap_location(&ws.join(relative)).unwrap()
@@ -117,26 +128,40 @@ mod tests {
 
         let img = location(ws, "images/IMG_0001.JPG");
         assert_eq!(img.relative(), "images/IMG_0001.JPG");
+        let options = |quality, gamma| MipmapOptions {
+            jpeg_quality: quality,
+            full_resolution_jpeg_quality: 98,
+            gamma,
+        };
+        let srgb = Gamma::SRGB;
         assert_eq!(
-            img.level_path(1, 95),
-            mipmaps.join("images").join("IMG_0001.JPG-mip1-q95.jpg")
+            img.level_path(1, &options(95, srgb)),
+            mipmaps
+                .join("images")
+                .join("IMG_0001.JPG-mip1-q95-gsRGB.jpg")
+        );
+        // The full-resolution level is named by no gamma.
+        for gamma in [srgb, Gamma::power(2.2).unwrap()] {
+            assert_eq!(
+                img.level_path(0, &options(95, gamma)),
+                mipmaps.join("images").join("IMG_0001.JPG-mip0-q98.jpg")
+            );
+        }
+        assert_eq!(
+            location(ws, "a/b/a.b.png").level_path(2, &options(90, Gamma::power(2.2).unwrap())),
+            mipmaps
+                .join("a")
+                .join("b")
+                .join("a.b.png-mip2-q90-g2.2.jpg")
         );
         assert_eq!(
-            img.level_path(0, 98),
-            mipmaps.join("images").join("IMG_0001.JPG-mip0-q98.jpg")
-        );
-        assert_eq!(
-            location(ws, "a/b/a.b.png").level_path(2, 90),
-            mipmaps.join("a").join("b").join("a.b.png-mip2-q90.jpg")
-        );
-        assert_eq!(
-            location(ws, "README").level_path(1, 5),
-            mipmaps.join("README-mip1-q5.jpg")
+            location(ws, "README").level_path(1, &options(5, Gamma::power(1.0).unwrap())),
+            mipmaps.join("README-mip1-q5-g1.jpg")
         );
         // Two photographs whose names differ only in extension.
         assert_ne!(
-            location(ws, "x.jpg").level_path(1, 95),
-            location(ws, "x.png").level_path(1, 95)
+            location(ws, "x.jpg").level_path(1, &options(95, srgb)),
+            location(ws, "x.png").level_path(1, &options(95, srgb))
         );
         assert_eq!(location(ws, "./images/./c.jpg").relative(), "images/c.jpg");
     }

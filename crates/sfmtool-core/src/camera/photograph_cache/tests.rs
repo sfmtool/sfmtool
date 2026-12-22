@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Barrier;
 
-use crate::camera::image::{ImageU8Pyramid, PyramidLevel};
+use crate::camera::image::{Gamma, ImageU8Pyramid, PyramidLevel};
 use crate::progress::Event;
 use crate::progress::Progress;
 
@@ -72,7 +72,7 @@ pub(super) fn held_bytes(photograph: &TiledPhotograph) -> u64 {
 pub(super) fn pyramid_of(path: &Path) -> ImageU8Pyramid {
     let image = ImageU8::read_rgb(path).unwrap();
     let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-    ImageU8Pyramid::from_image(image, levels).unwrap()
+    ImageU8Pyramid::from_image(image, levels, Gamma::SRGB).unwrap()
 }
 
 /// Every level of `photograph`, put together whole from its tiles.
@@ -113,7 +113,8 @@ fn width(photograph: &Option<Arc<TiledPhotograph>>) -> u32 {
 
 #[test]
 fn byte_len_sums_every_level() {
-    let pyramid = ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3), 3).unwrap();
+    let pyramid =
+        ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3), 3, Gamma::SRGB).unwrap();
     assert_eq!(pyramid.byte_len(), 8 * 4 * 3 + 4 * 2 * 3 + 2 * 3);
 }
 
@@ -187,7 +188,7 @@ fn each_entry_has_the_depth_of_its_own_size() {
 ///
 /// The photograph is a checkerboard of 32 px squares. Level 5 resolves it, one
 /// square to a pixel, so it reads 0 or 255; level 6 averages two squares of
-/// each colour into every pixel, so it reads 127 or 128. Each output pixel
+/// each colour into every pixel, half the light, so it reads sRGB's 188. Each output pixel
 /// samples the centre of a level-5 pixel, 64 photograph pixels from the next.
 #[test]
 fn a_view_shrunk_64_times_reads_level_6() {
@@ -228,10 +229,7 @@ fn a_view_shrunk_64_times_reads_level_6() {
         for row in 0..side {
             for col in 0..side {
                 let value = out.get_pixel(col, row, 0).unwrap();
-                assert!(
-                    (127..=128).contains(&value),
-                    "{name} ({col}, {row}) read {value}, not level 6's grey"
-                );
+                assert_eq!(value, 188, "{name} ({col}, {row}) is not level 6's grey");
             }
         }
     }
@@ -872,7 +870,13 @@ fn decode_into_a_forgotten_slot_still_returns_and_charges_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let a = write_png(dir.path(), "a.png", 8, 8);
     let cache = PhotographCache::new(with_budget(GIB));
-    let cut = || cut_image(ImageU8::read_rgb(&a).unwrap(), PHOTOGRAPH_TILE_SIZE);
+    let cut = || {
+        cut_image(
+            ImageU8::read_rgb(&a).unwrap(),
+            PHOTOGRAPH_TILE_SIZE,
+            Gamma::SRGB,
+        )
+    };
     let slot = Arc::new(Slot::new(file_stamp(&a), cache.setting_for(&a)));
     // Not in the map, as after a `forget` during the decode.
     let got = cache

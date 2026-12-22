@@ -7,7 +7,7 @@ use numpy::{PyArrayMethods, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 
 use sfmtool_core::camera::remap::{remap_aniso, remap_aniso_with_pyramid, remap_bilinear};
 use sfmtool_core::camera::sampler::{render_source_tile, RegionPool, Sampler, ViewRegions};
@@ -16,11 +16,28 @@ use sfmtool_core::progress::Progress;
 
 use crate::geometry::rigid_transform::PyRigidTransform;
 use crate::geometry::rot_quaternion::PyRotQuaternion;
-use crate::helpers::value_err;
+use crate::helpers::{py_to_serde, value_err};
 use crate::patches::bitmap_surface::PyBitmapSurface;
 use crate::patches::views::PyImagePyramidSet;
 use crate::patches::PyOrientedPatch;
 use crate::PyCameraIntrinsics;
+
+/// A `gamma` argument: the string `"sRGB"` or a number, read by the parser that
+/// reads the `gamma` key of a workspace's `mipmap_options`, so what is valid
+/// there is valid here. Anything else is a `ValueError`.
+struct GammaArg(Gamma);
+
+impl<'py> FromPyObject<'_, 'py> for GammaArg {
+    type Error = PyErr;
+
+    fn extract(value: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        let json: serde_json::Value = py_to_serde(value.py(), &value).map_err(|_| {
+            PyValueError::new_err(format!("gamma is {value:?}, which is not a JSON value"))
+        })?;
+        let gamma = Gamma::try_from(json).map_err(|e| value_err(format!("gamma {e}")))?;
+        Ok(Self(gamma))
+    }
+}
 
 /// A dense pixel coordinate map for image warping.
 ///
@@ -343,38 +360,49 @@ impl PyWarpMap {
 
     /// Apply the warp map with anisotropic filtering.
     ///
-    /// Builds a box-filtered pyramid and takes multiple samples along the
-    /// major axis of compression to reduce aliasing. Call this instead
-    /// of remap_bilinear when undistorting fisheye images.
+    /// Builds a box-filtered pyramid, its levels averaged in linear light
+    /// through ``gamma`` (a fourth channel, alpha, as stored), and takes
+    /// multiple samples along the major axis of compression to reduce
+    /// aliasing. Call this instead of remap_bilinear when undistorting fisheye
+    /// images.
     ///
     /// Args:
     ///     image: Input image as HxWxC or HxW numpy uint8 array.
     ///     max_anisotropy: Maximum samples along the major axis (default 16),
     ///         at least 1.
+    ///     gamma: The transfer function the image is stored through, ``"sRGB"``
+    ///         (default) or a number from 1 to 3 for a power law: for a
+    ///         photograph of a workspace, the ``gamma`` of its
+    ///         ``mipmap_options``.
     ///
     /// Returns:
     ///     Warped image as numpy uint8 array.
     ///
     /// Raises:
-    ///     ValueError: ``max_anisotropy`` is 0.
-    #[pyo3(signature = (image, max_anisotropy = 16))]
+    ///     ValueError: ``max_anisotropy`` is 0, or ``gamma`` is neither.
+    #[pyo3(
+        signature = (image, max_anisotropy = 16, *, gamma = GammaArg(Gamma::SRGB)),
+        text_signature = "(self, image, max_anisotropy=16, *, gamma='sRGB')"
+    )]
     fn remap_aniso<'py>(
         &mut self,
         py: Python<'py>,
         image: &Bound<'py, pyo3::types::PyAny>,
         max_anisotropy: u32,
+        gamma: GammaArg,
     ) -> PyResult<Py<PyAny>> {
         let src = extract_image_u8(image)?;
         if !self.inner.has_svd() {
             self.inner.compute_svd();
         }
-        let result = remap_aniso(&src, &self.inner, max_anisotropy).map_err(value_err)?;
+        let result = remap_aniso(&src, &self.inner, max_anisotropy, gamma.0).map_err(value_err)?;
         image_u8_to_pyobject(py, &result)
     }
 }
 
 /// An image pyramid, each level a 2x2 box-filtered downsample of the one
-/// below, for repeated anisotropic resampling.
+/// below, averaged in linear light through sRGB (a fourth channel, alpha, as
+/// stored), for repeated anisotropic resampling.
 ///
 /// Build it once from a source image, then resample many warp maps through it
 /// with :meth:`remap_aniso`. This avoids rebuilding the pyramid (an
@@ -403,7 +431,7 @@ impl PyImagePyramid {
         let src = extract_image_u8(image)?;
         let num_levels = ImageU8Pyramid::full_levels(src.width(), src.height());
         Ok(Self {
-            inner: ImageU8Pyramid::build(&src, num_levels).map_err(value_err)?,
+            inner: ImageU8Pyramid::build(&src, num_levels, Gamma::SRGB).map_err(value_err)?,
         })
     }
 
@@ -415,9 +443,9 @@ impl PyImagePyramid {
 
     /// Anisotropically resample a warp map through this prebuilt pyramid.
     ///
-    /// Equivalent to :meth:`WarpMap.remap_aniso` but reuses the pyramid instead
-    /// of rebuilding it. Computes the warp map's Jacobian SVD if not already
-    /// present.
+    /// Equivalent to :meth:`WarpMap.remap_aniso` at its default ``gamma``, but
+    /// reuses the pyramid instead of rebuilding it. Computes the warp map's
+    /// Jacobian SVD if not already present.
     ///
     /// Args:
     ///     warp_map: The WarpMap to resample through.

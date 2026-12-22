@@ -21,7 +21,7 @@ use super::super::{
     FeatureGeometry, Mat2, MemberGeo, MemberOutcome, MemberStatus, MAX_PATCH_ELONGATION,
 };
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::RegionPool;
 use crate::camera::{PhotographReadError, TiledPhotograph};
 use crate::patch::cell_registration::{
@@ -107,7 +107,7 @@ struct Fixture {
 /// A 6-level pyramid of `img`, read in place as a tiled photograph.
 fn photograph(img: &ImageU8) -> TiledPhotograph {
     TiledPhotograph::cut(
-        &ImageU8Pyramid::build(img, 6).unwrap(),
+        &ImageU8Pyramid::build(img, 6, Gamma::SRGB).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     )
 }
@@ -1761,8 +1761,12 @@ fn a_read_that_fails_in_the_loop_fails_the_stage() {
     // The render fails: the photograph holds the 8 px tile in the corner of
     // level 0 and nothing else.
     let whole = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, vec![128; 128 * 128]).unwrap(), 6)
-            .unwrap(),
+        &ImageU8Pyramid::build(
+            &ImageU8::new(128, 128, 1, vec![128; 128 * 128]).unwrap(),
+            6,
+            Gamma::SRGB,
+        )
+        .unwrap(),
         8,
     );
     let corner = whole

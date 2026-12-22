@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 
 use super::super::*;
@@ -168,7 +168,7 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
             let path = crate::state::photograph_path(recon, image as usize).unwrap();
             let decoded = ImageU8::read_rgb(&path).unwrap();
             let levels = ImageU8Pyramid::full_levels(decoded.width(), decoded.height());
-            let whole = ImageU8Pyramid::from_image(decoded, levels).unwrap();
+            let whole = ImageU8Pyramid::from_image(decoded, levels, Gamma::SRGB).unwrap();
             let drawn = &uploaded[&cell.texture_id()];
             assert!(
                 *drawn == whole_pyramid_pixels(&whole, region, drawn.resolution(), false),

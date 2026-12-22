@@ -119,14 +119,12 @@ impl MipmapFiles {
     /// level 0 of a region-readable original, and the level's mip level file
     /// otherwise.
     pub(super) fn file_of(&self, photograph: &Path, level: usize) -> PathBuf {
-        if level == 0 && self.region_readable {
-            return photograph.to_path_buf();
+        match self.layout.options() {
+            Some(options) if level > 0 || !self.region_readable => {
+                self.location.level_path(level, options)
+            }
+            _ => photograph.to_path_buf(),
         }
-        let quality = self
-            .layout
-            .options()
-            .map_or(0, |options| options.quality_for_level(level));
-        self.location.level_path(level, quality)
     }
 
     /// The mip level file of `level`, read and checked against what its name
@@ -402,7 +400,7 @@ pub(super) fn cut_coarse(
     for l in k..layout.levels() {
         cut_level(layout, l, &level, &mut tiles);
         if l + 1 < layout.levels() {
-            level = level.downsample_2x();
+            level = level.downsample_2x(layout.gamma());
         }
     }
     if let Some((totals, decoded)) = totals.zip(decoded) {
@@ -544,7 +542,7 @@ impl PhotographCache {
         let opened = || {
             let source = self.source_for(path, &location)?;
             let expected = ExpectedMipLevel::new(&layout, source.relative(), k)?;
-            let file = location.level_path(k, options.jpeg_quality);
+            let file = location.level_path(k, options);
             let coarsest = MipLevelFile::open(&file, &expected).ok()?;
             Some((source, coarsest))
         };

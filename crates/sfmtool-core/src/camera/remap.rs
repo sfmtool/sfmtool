@@ -5,6 +5,7 @@
 
 use rayon::prelude::*;
 
+use crate::camera::image::Gamma;
 use crate::camera::sampler::bilinear_mip_level;
 use crate::camera::warp_map::{parallelize_rows, WarpMap, REMAP_PAR_MIN_PIXELS};
 
@@ -410,7 +411,8 @@ pub(crate) fn bilinear_mip_row<P: PyramidTexels>(
 
 /// Apply a warp map with anisotropic filtering.
 ///
-/// Builds a box-filtered pyramid of the source image. For each output pixel,
+/// Builds a box-filtered pyramid of the source image, its levels averaged
+/// through `gamma` ([`ImageU8::downsample_2x`]). For each output pixel,
 /// reads the precomputed SVD of the local Jacobian, selects the pyramid level
 /// from the minor singular value, and takes multiple trilinearly-blended
 /// samples along the major axis: the direction in the source image along
@@ -428,10 +430,15 @@ pub fn remap_aniso(
     src: &ImageU8,
     map: &WarpMap,
     max_anisotropy: u32,
+    gamma: Gamma,
 ) -> Result<ImageU8, RemapError> {
     check_aniso(map, max_anisotropy)?;
-    let pyramid = ImageU8Pyramid::build(src, ImageU8Pyramid::full_levels(src.width, src.height))
-        .expect("full_levels is at least 2");
+    let pyramid = ImageU8Pyramid::build(
+        src,
+        ImageU8Pyramid::full_levels(src.width, src.height),
+        gamma,
+    )
+    .expect("full_levels is at least 2");
     remap_aniso_with_pyramid(&pyramid, map, max_anisotropy)
 }
 

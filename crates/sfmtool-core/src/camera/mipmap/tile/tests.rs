@@ -26,6 +26,7 @@ fn expected_for(record: &MipLevelRecord) -> ExpectedMipLevel {
         width: record.width,
         height: record.height,
         jpeg_quality: record.jpeg_quality,
+        gamma: record.gamma,
     }
 }
 
@@ -51,6 +52,7 @@ fn mip_level_bytes(
         height: image.height(),
         stored_levels: 1,
         jpeg_quality: 90,
+        gamma: Some(crate::camera::image::Gamma::SRGB),
         components: if grey { 1 } else { 3 },
         restart_interval_mcus: restart_interval,
         encoder: ENCODER.to_string(),

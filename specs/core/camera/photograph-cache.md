@@ -552,7 +552,8 @@ A whole decode holds the photograph's pixels and the tiles it cuts from them
 while it runs, estimated at 5 bytes per pixel of the photograph: about 41 MB
 at 3840×2160 and 1 GB at 200 megapixels. It cuts level 0's tiles, drops
 the image, and makes each next level from the tiles of the one before, with
-the 2×2 box filter `ImageU8::downsample_2x` applies, bit for bit, so it never
+the 2×2 box filter `ImageU8::downsample_2x` applies, through the gamma of the
+photograph's workspace, bit for bit, so it never
 holds the whole pyramid beside its tiles: the cutting peaks at the image and
 its level-0 tiles, about 2.0 times the image's bytes, and once it is cut the
 tiles alone are about 1.34 times. The decoder's own peak inside `read_rgb` is
@@ -899,7 +900,8 @@ script compares its pixels with what the viewer and the kernels sample.
   it covers, reading only those. So the pixels are the ones every kernel
   samples: in core the exact levels of the decode, out of core level 0 from
   the original or `-mip0`, levels 1 to `K` from the mip level files, and the
-  levels past `K` box-filtered from level `K`. A level, tile or rectangle the
+  levels past `K` box-filtered from level `K`, each reduced level averaged
+  through the workspace's gamma in either tier. A level, tile or rectangle the
   photograph does not have, or an empty rectangle, is `TileError::OutOfRange`
   naming the photograph; a photograph `get` could not answer is
   `TileError::Unreadable` with its `GetError`; a file found changed during
@@ -926,7 +928,8 @@ file has changed. `forget` and `clear` are the other ways to retry.
 
 **The workspace setting.** A photograph is read under its workspace's
 `mipmap_options` ([mipmaps.md § "The workspace setting"](mipmaps.md#the-workspace-setting)),
-the qualities its mip level files are named and made at. When the cache makes a photograph's
+the qualities its mip level files are named and made at and the gamma its
+reduced levels are averaged through, which applies in core too. When the cache makes a photograph's
 entry, it finds the photograph's workspace root as `find_workspace_for_path`
 does and reads that root's object with `read_mipmap_options`, once per root:
 it keeps what it read beside the workspace file's length and modification
@@ -942,7 +945,10 @@ decode, and is remembered as a failure is until the workspace file changes;
 `request_layout` keeps it as the layout's failure, the tile requests answer
 it as `TileError::Unreadable`, and a read through a photograph the cache
 answered as `PhotographReadError::Unreadable` naming the photograph. A
-photograph outside every workspace has no setting, and is in core.
+photograph outside every workspace has no setting: it is in core, and its
+levels are averaged through sRGB. The gamma is part of the photograph's layout,
+so a photograph an operation holds across a change of it fails its next read
+that the cache cannot answer with `Changed` rather than mix two averages.
 
 ## Out-of-core photographs
 
@@ -1476,8 +1482,10 @@ budget and with a budget of 0.
 - [photograph_cache/workspace_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/workspace_tests.rs):
   the workspace setting of § "A changed file and remembered failures": an
   invalid `mipmap_options` refused by every request, the workspace file read
-  once per root and again only when it changes, and photographs read in core
-  or out of core by the setting.
+  once per root and again only when it changes, photographs read in core
+  or out of core by the setting, and a photograph in core, one out of core and
+  the out-of-core one's levels below `K` averaged through the workspace's
+  gamma, and through the new one once the file changes.
 - [photograph_cache/mipmap_tests.rs](../../../crates/sfmtool-core/src/camera/photograph_cache/mipmap_tests.rs):
   reads of an out-of-core photograph whose mipmap is current (§ "Out-of-core
   photographs"), equal to the pixels of its files with nothing decoded

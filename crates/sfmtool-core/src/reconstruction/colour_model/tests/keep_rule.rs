@@ -723,7 +723,13 @@ fn the_demo_scene_s_vignetting_is_kept_exactly_where_its_figures_say() {
         f.is_finite() && f >= 0.0 && (0.0..=1.0).contains(&p),
         "F {f}, p {p}"
     );
-    assert_eq!(f64::from(p) as f32, f_upper_tail(f64::from(f), 3, 2) as f32);
+    // `p` is the tail of the `F` that `f` rounds to `f32`, which lies between
+    // the two values beside `f`.
+    let tail = |f: f32| f_upper_tail(f64::from(f), 3, 2) as f32;
+    assert!(
+        (tail(f.next_up())..=tail(f.next_down())).contains(&p),
+        "F {f}, p {p}"
+    );
     let errors = calibration.camera_vignetting_standard_errors_stops_rgb[0];
     let judged = calibration.camera_vignetting_log2_gains_at_covered_radii_rgb[0];
     // A curve of a few hundredths of a stop at most, read to a hundredth.

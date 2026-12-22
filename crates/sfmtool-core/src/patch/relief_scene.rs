@@ -8,7 +8,7 @@
 
 use nalgebra::{Point3, Vector3};
 
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::cloud::OrientedPatch;
@@ -161,7 +161,7 @@ impl Scene {
                 .iter()
                 .map(|&c| {
                     TiledPhotograph::cut(
-                        &ImageU8Pyramid::build(&render_relief(c), 5)
+                        &ImageU8Pyramid::build(&render_relief(c), 5, Gamma::SRGB)
                             .expect("5 levels is at least 1"),
                         crate::camera::PHOTOGRAPH_TILE_SIZE,
                     )
