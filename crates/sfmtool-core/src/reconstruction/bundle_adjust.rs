@@ -1154,7 +1154,7 @@ pub fn bundle_adjust(
         }
         (next, passes, last)
     };
-    let (state, solved) = if races.is_empty() {
+    let (mut state, solved) = if races.is_empty() {
         (state, last)
     } else {
         // One race per camera whose scanlines are unknown, in camera index
@@ -1336,7 +1336,6 @@ pub fn bundle_adjust(
         }
         (state, last.expect("at least one race"))
     };
-    let mut state = state;
     // The passes' last solve is already counted in their total; a race's
     // winner is not.
     if !races.is_empty() {

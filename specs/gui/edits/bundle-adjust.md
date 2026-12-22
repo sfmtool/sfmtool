@@ -485,7 +485,7 @@ adjustment moves it.
 With the steps off the ground truths but one stay closer to where they were.
 The one that moves further is `seoul_bull` v01, which holds two points with
 errors over 3 px, up to 9.4 px, that the steps set aside; its median residual
-goes from 0.256 to 0.309 px with them off and to 0.211 px with them on, though
+goes from 0.256 to 0.309 px with them off and to 0.214 px with them on, though
 it ends closer to v02 with them off. On the solves
 the two settings end within 5 mm of each other at the median, and on
 `seoul_bull`'s the largest distance is 13 mm more with the steps off. A
