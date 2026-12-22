@@ -137,7 +137,12 @@ def build_intrinsics_from_camera_config(
       raises `CameraConfigError`. The model may be a COLMAP model or
       `EQUIDISTANT_FISHEYE`, which a `.camrig` can hold; the camera keeps it,
       and `colmap_camera_from_intrinsics` writes it to COLMAP as its carrier.
-      Any other model raises `CameraConfigError`. A `camera_config.json`
+      The camera is built through `CameraIntrinsics.from_dict`, so a model
+      the camera-model registry does not know, or a parameter set other
+      than the model's, raises `CameraConfigError` with that binding's
+      message; a model the registry knows but COLMAP cannot hold, such as
+      `SFMTOOL_PINHOLE`, raises one saying `--camera-model` can refit it.
+      A `camera_config.json`
       never reaches this with `EQUIDISTANT_FISHEYE`, since
       `load_camera_config` refuses every model outside the COLMAP ones.
     """
@@ -180,46 +185,49 @@ def build_intrinsics_from_camera_config(
 
     calib_w = int(camera_config["width"])
     calib_h = int(camera_config["height"])
-    actual_w, actual_h = _read_image_size(image_path)
 
-    if (actual_w, actual_h) == (calib_w, calib_h):
-        scale = 1.0
-    else:
-        actual_aspect = actual_w / actual_h
-        calib_aspect = calib_w / calib_h
-        if abs(actual_aspect - calib_aspect) >= _ASPECT_RATIO_TOLERANCE:
-            raise CameraConfigError(
-                f"camera_config aspect mismatch: actual {actual_w}x{actual_h} "
-                f"(aspect {actual_aspect:.4f}) vs calibration "
-                f"{calib_w}x{calib_h} (aspect {calib_aspect:.4f})"
-            )
-        scale = actual_w / calib_w
+    from .._sfmtool.geometry import CameraIntrinsics
 
-    param_names = {**_CAMERA_PARAM_NAMES, **_NATIVE_CAMERA_PARAM_NAMES}.get(model)
-    if param_names is None:
+    # The binding checks the model and the parameter key set, so an unknown
+    # model, a missing parameter or one the model does not define is refused
+    # with its message.
+    try:
+        calibrated = CameraIntrinsics.from_dict(
+            {
+                "model": model,
+                "width": calib_w,
+                "height": calib_h,
+                "parameters": parameters,
+            }
+        )
+    except ValueError as e:
+        raise CameraConfigError(str(e)) from None
+    if model not in _CAMERA_PARAM_NAMES and model not in _NATIVE_CAMERA_PARAM_NAMES:
         raise CameraConfigError(
             f"camera model {model} has no COLMAP representation; "
             "--camera-model can refit it to a COLMAP model"
         )
-    scaled_params: dict[str, float] = {}
-    for name in param_names:
-        value = float(parameters[name])
-        if name in FOCAL_PRINCIPAL_PARAM_NAMES:
-            scaled_params[name] = value * scale
-        else:
-            scaled_params[name] = value
 
-    from .._sfmtool.geometry import CameraIntrinsics
+    actual_w, actual_h = _read_image_size(image_path)
+    if (actual_w, actual_h) == (calib_w, calib_h):
+        return calibrated, True
 
-    intrinsics = CameraIntrinsics.from_dict(
-        {
-            "model": model,
-            "width": actual_w,
-            "height": actual_h,
-            "parameters": scaled_params,
-        }
-    )
-    return intrinsics, True
+    actual_aspect = actual_w / actual_h
+    calib_aspect = calib_w / calib_h
+    if abs(actual_aspect - calib_aspect) >= _ASPECT_RATIO_TOLERANCE:
+        raise CameraConfigError(
+            f"camera_config aspect mismatch: actual {actual_w}x{actual_h} "
+            f"(aspect {actual_aspect:.4f}) vs calibration "
+            f"{calib_w}x{calib_h} (aspect {calib_aspect:.4f})"
+        )
+    scale = actual_w / calib_w
+    scaled = calibrated.to_dict()
+    scaled["width"] = actual_w
+    scaled["height"] = actual_h
+    for name in FOCAL_PRINCIPAL_PARAM_NAMES:
+        if name in scaled["parameters"]:
+            scaled["parameters"][name] *= scale
+    return CameraIntrinsics.from_dict(scaled), True
 
 
 def _read_image_size(image_path: Path) -> tuple[int, int]:

@@ -75,6 +75,18 @@ def test_from_dict_rejects_a_missing_parameter():
         CameraIntrinsics.from_dict(bad)
 
 
+def test_from_dict_rejects_a_parameter_the_model_does_not_define():
+    # The carrier's `k` is not a parameter of the native model; it is refused
+    # rather than dropped.
+    bad = dict(EQUIDISTANT, parameters=K1_ZERO["parameters"])
+    with pytest.raises(
+        ValueError,
+        match="^unknown parameter 'radial_distortion_k1' for camera model "
+        "'EQUIDISTANT_FISHEYE'$",
+    ):
+        CameraIntrinsics.from_dict(bad)
+
+
 def test_projection_is_exactly_theta_over_f_past_ninety_degrees():
     cam = CameraIntrinsics.from_dict(EQUIDISTANT)
     cx, cy = cam.principal_point

@@ -568,8 +568,11 @@ pub enum CameraIntrinsicsError {
     /// A required parameter is missing from the parameter map.
     MissingParameter { model: String, parameter: String },
     /// A parameter is present but carries a value the model cannot accept,
-    /// or is a key the model does not define.
+    /// or is a `bspline_c*` key that is not one of the spline's declared
+    /// coefficients.
     InvalidParameter { model: String, parameter: String },
+    /// The parameter map holds a key the model does not define.
+    UnknownParameter { model: String, parameter: String },
     /// The camera model is not a perspective projection (fisheye or
     /// equirectangular) and cannot be converted to a pinhole.
     UnsupportedModel(String),
@@ -591,6 +594,12 @@ impl fmt::Display for CameraIntrinsicsError {
                 write!(
                     f,
                     "invalid parameter '{parameter}' for camera model '{model}'"
+                )
+            }
+            CameraIntrinsicsError::UnknownParameter { model, parameter } => {
+                write!(
+                    f,
+                    "unknown parameter '{parameter}' for camera model '{model}'"
                 )
             }
             CameraIntrinsicsError::UnsupportedModel(name) => {
