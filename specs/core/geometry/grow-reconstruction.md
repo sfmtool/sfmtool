@@ -358,8 +358,8 @@ following the geometry submodule's conventions.
   is deferred, and over 8 consecutive captures growth brings it in by the
   force-accept, within 0.1° of its pose relative to the first image and with
   every good observation within a pixel, on at least 6, and never keeps it 1°
-  off. With the guard sparing all of its observations it is brought in on 3,
-  and with none spared on none.
+  off. With the guard sparing every observation of every image it is brought
+  in on 4, and with none spared on none.
 - Degenerate inputs (no seed poses, no triangulable clusters, all images
   below `min_obs`) return the input state with empty growth, not an error.
 - The crossing: on the synthetic orbit with a far field 10⁶ units out, every

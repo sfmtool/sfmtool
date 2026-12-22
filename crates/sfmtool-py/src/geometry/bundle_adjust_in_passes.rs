@@ -528,9 +528,9 @@ pub fn resect_stuck_images<'py>(
 ///         ``inlier_sigmas`` and ``readmit_sigmas``.
 ///     set_aside_floor_fraction: The least the mismatch test's and the track
 ///         test's bounds may be in an image, as a share of the larger
-///         dimension of its camera: an observation under that many pixels is
-///         not set aside however small σ is (default 0, no floor; in
-///         [0, 1]).
+///         dimension of its camera: neither test sets aside an observation
+///         under that many pixels however small σ is. The consensus start
+///         does not read it (default 0, no floor; in [0, 1]).
 ///     max_passes: The most passes that run (default 8).
 ///     settled_fraction: A pass that changes no more than this share of the
 ///         observations in the data, resects no image and classes none newly

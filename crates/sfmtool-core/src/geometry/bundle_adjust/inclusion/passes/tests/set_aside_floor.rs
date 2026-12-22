@@ -11,7 +11,7 @@ use super::*;
 
 /// The larger dimension of [`simple_pinhole`], over 60: a floor of 10.7 px.
 const FRACTION: f64 = 1.0 / 60.0;
-const NEAR_PX: f64 = 6.0;
+const NEAR_PX: f64 = 7.5;
 const FAR_PX: f64 = 20.0;
 
 /// Every 61st observation from the eighth on displaced, alternately by

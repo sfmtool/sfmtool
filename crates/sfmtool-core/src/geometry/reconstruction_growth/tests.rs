@@ -1096,18 +1096,19 @@ fn add_turned_neighbour(
 
 /// A growth adjustment spares the nearest half of each image's observations
 /// from the guard, so a force-accept's verification adjustment brings in an
-/// image the fallback poses well off its true pose. The image sits at a neighbour's centre, turned 8° from
-/// it, and 12 of its 22 observations are mismatches tens of pixels off: too
-/// few good ones for a P3P consensus, so its resection refines from the
-/// neighbours' poses and lands where under 0.1 of its observations are within
-/// 3 px, below the gate, while at its true pose 10 of 22 are, above it. So
-/// growth defers it and registers it, if at all, by the force-accept, whose
-/// adjustment has to move it to its true pose. Over 8 consecutive captures
-/// growth brings the image to within 0.1° of its true pose, its good
-/// observations within 1 px, on at least 6, and never keeps it 1° off or
-/// more. With the guard sparing every observation of the image, its mismatches
-/// with the rest, it brings it in on 3 of them, and with no sparing on none.
-/// The junk decides single captures, so the count is what is asserted.
+/// image the fallback poses well off its true pose. The image sits at a
+/// neighbour's centre, turned 8° from it, and 12 of its 22 observations are
+/// mismatches tens of pixels off: too few good ones for a P3P consensus, so
+/// its resection refines from the neighbours' poses and lands where under 0.1
+/// of its observations are within 3 px, below the gate, while at its true pose
+/// 10 of 22 are, above it. So growth defers it and registers it, if at all, by
+/// the force-accept, whose adjustment has to move it to its true pose. Over 8
+/// consecutive captures growth brings the image to within 0.1° of its true
+/// pose, its good observations within 1 px, on at least 6, and never keeps it
+/// 1° off or more. With the guard sparing every observation of every image,
+/// mismatches with the rest, it brings it in on 4 of them, and with no sparing
+/// on none. The junk decides single captures, so the count is what is
+/// asserted.
 #[test]
 fn a_force_accepted_image_the_fallback_poses_off_is_brought_in() {
     let cam = test_cam(F0);

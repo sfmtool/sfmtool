@@ -553,9 +553,9 @@ The adjustment's keywords are `EditedReconstruction.bundle_adjust`'s
 ([bundle-adjust.md](../reconstruction/bundle-adjust.md)): `passes` is a dict
 of `bundle_adjust_in_passes`' keyword arguments other than `max_iters` and
 `min_obs` (`loss_scale_sigmas`, `guard_sigmas`, `noise`, `classes`,
-`resection`, `mismatch`, `tracks`, `max_passes`, `settled_fraction`,
-`settled_sigma_fall` and `consensus_start`), each at its default where it is
-missing; `max_iters` and `min_obs` are the passes' iteration budget and
+`resection`, `mismatch`, `set_aside_floor_fraction`, `tracks`, `max_passes`,
+`settled_fraction`, `settled_sigma_fall` and `consensus_start`), each at its
+default where it is missing; `max_iters` and `min_obs` are the passes' iteration budget and
 degenerate floor.
 
 `bundle_adjust_point_subset` normalises every quaternion before the

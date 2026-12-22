@@ -2407,7 +2407,26 @@ on the misplaced camera above. The floor's gain is on the seoul bull solve
 file at 10% and 20%; on it at 30%, on seattle at 30% and on the seoul bull
 `_v01` the runs without a floor register fewer wrong images. On the seoul bull
 solve file at 30% growth registers more wrong images than *before*, 131
-against 49, with the 30 more right ones.
+against 49, with the 30 more right ones. Most of them are in draws that fail as
+a whole: 102 of the 131 are in 8 draws with no image within 5°, against 36 of
+the 49 in 4 such draws *before*.
+
+*Before* and sparing half of every image were run again on draws used in none
+of the comparisons above or in choosing between the designs. Each cell is the
+images within 5°, and after it those registered but further off.
+
+| Tracks, moved, draws | Before | Half, every image |
+|---|---|---|
+| seoul bull solve file, 10%, 60 | 886, 72 | 983, 17 |
+| seoul bull solve file, 20%, 60 | 472, 158 | 808, 121 |
+| seoul bull solve file, 30%, 60 | 261, 257 | 428, 254 |
+| seoul bull `_v01`, 30%, 20 | 107, 174 | 294, 40 |
+| seattle `_v01`, 30%, 20 | 436, 58 | 503, 13 |
+| Kerry Park camera 0, 30%, 20 | 314, 164 | 452, 26 |
+| All 240 | 2476, 883 | 3468, 471 |
+
+On these draws of the seoul bull solve file at 30% the count of wrong images
+does not rise.
 
 **The arc captures.** Those of § "Growth on the passes", 14 images on an arc of
 180° or 360° about a cylinder of 120 points, a point seen within the cone of
@@ -2434,8 +2453,23 @@ cell is the median centre error, then the median and worst rotation error.
 
 On the dino `_v01` the run without a floor differs from *before* by 0.1 mm and
 0.04°. Kerry Park camera 0 ends further off with the floor, 39.1 mm against
-23.2 mm. Its answer on these tracks is loose: grown on each of two disjoint
-random halves of the tracks, over 30 splits, the two answers differed in the
-median by 49.7 mm before and by 45.8 mm with the nearest half of the new image
-spared and an 8 px floor, and their median distances to the ground truth were
-48.2 and 46.8 mm.
+23.2 mm. The answer on these tracks varies by about as much as the two differ,
+so the same tracks were varied in four ways, 60 times each, and grown both
+ways. The figures are the medians over the 60 of the median centre error, the
+median of the paired differences with its 95% bootstrap interval, and the runs
+in which the floor's is the larger.
+
+| Tracks grown | Before | Half, every image | Paired difference | Larger |
+|---|---|---|---|---|
+| each of two disjoint random halves of the tracks, averaged | 32.0 mm | 33.0 mm | +0.8 mm (0.0 to 1.4) | 37 of 60 |
+| as many tracks as there are, drawn with replacement | 34.3 mm | 35.1 mm | +1.2 mm (0.0 to 3.0) | 38 of 60 |
+| a random 90% of the tracks | 31.2 mm | 39.2 mm | +5.9 mm (2.4 to 8.6) | 47 of 60 |
+| every keypoint moved by a further 0.05 px per axis | 29.2 mm | 35.8 mm | +0.2 mm (-0.5 to 2.3) | 32 of 60 |
+
+The two halves' answers differ from each other by a median of 53.1 mm *before*
+and 52.3 mm with the floor, root mean square over the images. The 23.2 mm is
+near the lower end of the range *before* gives when the tracks vary, 21.4 to
+46.2 mm between the 10th and 90th percentiles of the draws with replacement,
+where the floor gives 24.1 to 48.9 mm. So the floor costs about 1 mm in 33 on
+tracks like these, about 6 mm on this file's own when a tenth of them is left
+out, and most of the 15.9 mm between the two single runs is variation.

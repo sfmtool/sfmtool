@@ -41,11 +41,12 @@
 //! accepted-so-far inlier fraction are deferred rather than rejected; one
 //! adjustment + refill re-arms them, and if growth still stalls the strongest
 //! deferred candidate is force-accepted without building points from it,
-//! verified through one adjustment whose guard spares its observations, and
-//! kept only if its inliers rose into
+//! verified through one adjustment, and kept only if its inliers rose into
 //! the accepted band (its P3P consensus clusters promoted whole into the
 //! adjustment set, its non-consensus observations quarantined). A rejected
 //! force-accept restores the prior poses, structure, and adjustment set.
+//! Every growth adjustment's guard spares the nearest half of each image's
+//! observations, so that an image posed far off can be moved.
 //!
 //! Everything runs in the canonical camera frame (the camera looks along
 //! `−Z`); observations are full-pixel positions and poses are world-to-camera

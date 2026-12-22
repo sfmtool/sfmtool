@@ -1282,7 +1282,8 @@ the same for a telephoto, a wide lens and a fisheye, where a fixed angle
 would cover a different share of each frame. Each image's floor is read in its
 own camera, so a solve may mix image sizes. The consensus start, the image
 classes, the guard and the re-triangulation of set-aside points do not read
-it. Growth's adjustments set it
+it, so an observation the consensus start sets aside comes back only under the
+re-admission bound, 0.8 of the floor. Growth's adjustments set it
 ([grow-reconstruction.md](grow-reconstruction.md#bounded-adjustments)).
 
 **Re-triangulating set-aside points.** A point set aside takes no part in the
@@ -3349,11 +3350,11 @@ as re-admitting a point with no estimate, runs the passes.
     the second pass begins, the state and inclusion are those of one pass.
   - One thread and three give the same state, reports and inclusion bit for
     bit, with an image resected.
-  - Twelve observations moved 6 px and twelve moved 20 px are all set aside
+  - Twelve observations moved 7.5 px and twelve moved 20 px are all set aside
     with no set-aside floor, and only those moved 20 px at a floor of a
     sixtieth of the image, 10.7 px, and nothing else. With the pixels and the
     camera of every other image four times the size the same twelve are set
-    aside, though 6 px is 24 px there. With the whole capture 4 and 32
+    aside, though 7.5 px is 30 px there. With the whole capture 4 and 32
     times the size they are the same twelve again, where a floor of 10.7 px at
     4 times the size sets others aside too
     ([passes/tests/set_aside_floor.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes/tests/set_aside_floor.rs)).
