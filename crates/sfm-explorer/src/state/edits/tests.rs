@@ -1342,11 +1342,11 @@ fn the_entry_counts_the_set_aside_observations_and_the_breakdown_lists_them() {
 #[test]
 fn a_set_aside_point_is_kept_and_named_by_its_index_after_the_adjustment() {
     let (mut state, id) = adjustable_state();
-    let point = 30u32;
+    let point = 30usize;
     {
         let point_set = &mut state.scene[0].recon_mut().point_set;
         let rows: Vec<usize> = (0..point_set.tracks.len())
-            .filter(|&r| point_set.tracks[r].point_index == point)
+            .filter(|&r| point_set.tracks[r].point_index as usize == point)
             .collect();
         assert!(rows.len() >= 3, "{rows:?}");
         let keypoints = point_set.keypoints_xy.as_mut().expect("inline keypoints");

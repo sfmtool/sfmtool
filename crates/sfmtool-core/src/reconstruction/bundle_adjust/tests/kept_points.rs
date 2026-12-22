@@ -287,7 +287,7 @@ fn two_groups() -> (SfmrReconstruction, SfmrReconstruction) {
 
     let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), MISPLACED_DEG.to_radians());
     let mut tracks = Vec::new();
-    let mut counts = vec![0u32; count];
+    let mut counts = Vec::with_capacity(count);
     let mut keypoints = Vec::new();
     for p in 0..count {
         let seen_by = if p < OWN {
@@ -299,6 +299,7 @@ fn two_groups() -> (SfmrReconstruction, SfmrReconstruction) {
         } else {
             GROUP - BRIDGE_VIEWS..GROUP + BRIDGE_VIEWS
         };
+        counts.push(seen_by.len() as u32);
         for i in seen_by {
             // An established point is seen by the second group where its
             // turned cameras see it, which is where these see it turned back.
@@ -319,7 +320,6 @@ fn two_groups() -> (SfmrReconstruction, SfmrReconstruction) {
                 image_index: i as u32,
                 point_index: p as u32,
             });
-            counts[p] += 1;
         }
     }
     let set = &mut truth.point_set;
