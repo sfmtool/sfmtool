@@ -348,8 +348,8 @@ fn a_term_dropped_beside_one_kept_has_the_kept_terms_judged_again_without_it() {
     let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
     let (calibration, fits) = calibrate_counting(&rendered, &image_cameras, 2, Default::default());
 
-    // Camera 1, of two photographs: not determined, with the figures of a camera
-    // nothing could be read for.
+    // Camera 1, of two photographs: not determined, with the figures of a
+    // camera nothing could be read for.
     assert_eq!(
         calibration.camera_vignetting_reasons[1],
         Some(VignettingNotKeptReason::NotDetermined {

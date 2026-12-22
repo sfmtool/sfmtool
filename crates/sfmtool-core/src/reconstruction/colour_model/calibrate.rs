@@ -476,11 +476,12 @@ pub struct ColourCalibration {
     /// candidate, and the response of every camera that passed the keep
     /// rule's first conditions), started from the fit of those terms on
     /// every point. With `b_g` the camera's coefficient in refit `g`, over
-    /// the `G` groups that hold a view of the camera, it is `sqrt((G − 1) / G · Σ (b_g − b̄)²)`, in the
-    /// coefficient's unit, stops at stored value 255. Whole photographs are
-    /// left out, not points, because the views of one photograph share their
-    /// errors (its own exposure error, glare, focus), and leaving the
-    /// photograph out lets that show in the spread.
+    /// the `G` groups that hold a view of the camera, it is
+    /// `sqrt((G − 1) / G · Σ (b_g − b̄)²)`, in the coefficient's unit, stops at
+    /// stored value 255. Whole photographs are left out, not points, because
+    /// the views of one photograph share their errors (its own exposure error,
+    /// glare, focus), and leaving the photograph out lets that show in the
+    /// spread.
     ///
     /// Read only for a camera that passed the keep rule's first conditions
     /// (converged and increasing half fits, and a pooled leftover in stored
@@ -1407,7 +1408,7 @@ pub(super) fn vignetting_reason(e: &VignettingEvidence) -> Option<VignettingNotK
 /// delete-one-photograph jackknife. Those cameras' photographs, camera by
 /// camera and each camera's in the order of the images, take the groups in
 /// turn, going on from one camera to the next, so that a refit leaves out as
-/// few photographs of the capture as it can.
+/// few photographs of those cameras as it can.
 ///
 /// A photograph of a camera with more is in the group its index hashes to
 /// ([`hashed_group`]). So is an image with no used view, whose group nothing

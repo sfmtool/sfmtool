@@ -1210,8 +1210,8 @@ fn a_fit_that_ends_on_its_cap_is_not_converged_and_keeps_no_response() {
 fn a_camera_of_two_photographs_has_no_standard_error_and_a_model_fit_not_converging_keeps_none() {
     // Twenty-five images of one scene; camera 1 took two of them, so its
     // coefficient is read over two refits, each without one of them, where a
-    // standard error needs three. The standard
-    // error of its response is infinite, its `z` 0, and it is not determined.
+    // standard error needs three. The standard error of its response is
+    // infinite, its `z` 0, and it is not determined.
     // A shoulder of 3 stops at 255 puts camera 1 past the half fits'
     // conditions, its pooled leftover in stored levels lower with the
     // response. The last image is seen once, so it is not calibrated, and

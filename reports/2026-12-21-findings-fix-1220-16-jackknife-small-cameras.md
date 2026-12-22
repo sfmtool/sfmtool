@@ -12,3 +12,10 @@ in the colour calibration's jackknife, on branch
 - Proposed fix: before the flag is set, wait until three jobs have started, reading `ran` in a loop with a limit of several seconds, as `a_wait_goes_ahead_of_prefetched_frames_and_a_prefetch_replaces_the_last` does. The assertions stay as they are.
 - Effort: low.
 - Risk: low: only the test changes.
+
+**The colour calibration's jackknife gives standard errors too small for consecutive photographs**
+- Location: `crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs`, the delete-a-group jackknife behind the vignetting and response keep rules; `specs/core/reconstruction/colour-model.md`, "Consecutive photographs share errors".
+- Problem: the jackknife takes the photographs' errors as independent. Consecutive photographs of one part of a scene share errors, which no refit shows. On subsets of the four checked-in ground truths, a test of each subset's curve against the whole file's, with the subset's own covariance, should reject 5%. It rejects about 17% of 510 consecutive runs of 5, 6 and 8 photographs and about 26% of 170 runs of 12, against about 10% and 14% for photographs drawn at random. So a curve that the views do not determine is kept more often than the bar of 5% says. This holds for hashed groups as well, and was so before that branch's change.
+- Proposed fix: try groups that are blocks of consecutive photographs for a camera with enough of them, and measure the false-keep rate and the power against the present groups on the same subsets. Change the grouping only if the rate comes down without losing most of the power.
+- Effort: medium.
+- Risk: medium: it changes which terms are kept on real captures.

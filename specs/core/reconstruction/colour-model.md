@@ -1878,7 +1878,8 @@ leave out a group of photographs, in one pass or two; then the images.
     `F_k` is at least 5.41, which is `T²` of 22.7.
   - **Why the factor `(G − 1) / G`, and what it needs of the groups.** Take
     a value that is the mean `x̄` of one normal reading `x_g` from each of
-    `G` photographs. The refit without photograph `g` gives
+    `G` photographs, the readings independent and of one distribution. The
+    refit without photograph `g` gives
     `v_g = (G x̄ − x_g) / (G − 1)`, so `v_g − v̄ = −(x_g − x̄) / (G − 1)`
     and `S = Σ_g (x_g − x̄)(x_g − x̄)ᵀ / (G (G − 1))`: the sample covariance
     of the photographs over `G`, which is the usual estimate of the
@@ -1905,6 +1906,10 @@ leave out a group of photographs, in one pass or two; then the images.
     capture is noise shared by a whole photograph's views: with no falloff
     common to the photographs a curve is kept in 4.0% to 6.0% of the
     captures of 4, 5, 6, 7 and 8 photographs, about the 5% the bar states.
+    That rate is of independent photographs at that setting's noise per view,
+    and it depends on the noise: at 0.02 stops per view it is 6.5%, 7.0%,
+    7.0% and 9.3% for 4, 5, 6 and 8 photographs, and 10.3% for 12, which are
+    hashed.
     With a common falloff of −0.4 stops it is kept in 26%, 70%, 96%, 99% and
     99.8% of them, where the hash keeps it in 26%, 70%, 79%, 97% and 97%. On
     subsets of the checked-in ground truths (30 of six photographs of
@@ -1913,9 +1918,9 @@ leave out a group of photographs, in one pass or two; then the images.
     zero is. On subsets of five, six and eight photographs of
     `seoul_bull_sculpture`, `dino_dog_toy` and `kerry_park`, whose curves
     are small, a group per photograph keeps 37 of 315 and the hash 32, and
-    some of the curves each keeps (21 and 15) are farther from the whole file's than
-    zero is: few photographs do not determine a small curve, and `p` does
-    not say that the one kept is the lens's.
+    some of the curves each keeps (21 and 15) are farther from the whole
+    file's than zero is: few photographs do not determine a small curve, and
+    `p` does not say that the one kept is the lens's.
   - **`p` is a nominal figure.** The refits are not independent draws,
     eight groups leave five degrees of freedom, and the jackknife varies
     the photographs but not the points: `dino_dog_toy`'s ground truth and
@@ -1925,6 +1930,17 @@ leave out a group of photographs, in one pass or two; then the images.
     lens has no falloff. A determined curve is also not shown to be the
     lens's: `dino_dog_toy`'s solve file keeps a curve of −0.62 stops in
     blue and 0.00 in red.
+  - **Consecutive photographs share errors.** The jackknife takes the
+    photographs' errors as independent. Consecutive photographs of one part
+    of a scene share errors, which no refit shows, so the standard errors are
+    then too small, for a camera of any size. Measured on 2026-12-22 on
+    subsets of the four checked-in ground truths, testing each subset's curve
+    against the whole file's with the subset's own covariance, where a
+    correct test rejects 5%: for 5, 6 and 8 photographs it rejects about 10%
+    of 506 subsets drawn at random and about 17% of 510 consecutive runs, and
+    for 12 photographs, which are hashed, about 14% and 26% of 170 each. Part
+    of the difference in the runs can be a real difference between the views
+    rather than an error too small.
   - **A camera in few groups.** A camera whose used views are in fewer than
     `VIGNETTING_JACKKNIFE_MIN_GROUPS` (4) groups has infinite standard
     errors, `F_k = 0` and `p_k = 1`, and is `NotDetermined`: three refits
@@ -2089,7 +2105,7 @@ leave out a group of photographs, in one pass or two; then the images.
        in turn, camera by camera and each camera's in the order of the
        images, going on from one camera to the next. So the eight groups
        serve every camera, there are never more than eight refits, and a
-       refit leaves out as few photographs of the capture as it can: with
+       refit leaves out as few photographs of those cameras as it can: with
        cameras of three and five photographs, one. A refit can leave out a
        photograph of several cameras at once, as a hashed group does.
      - For each group `g` the terms are fitted again with every view of the
