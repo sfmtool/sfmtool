@@ -56,7 +56,7 @@ fn the_check_names_the_first_setting_that_fails() {
         bad("max_crop_samples")
     );
     assert_eq!(
-        refused(&|o| o.max_crop_samples = 4097),
+        refused(&|o| o.max_crop_samples = 1025),
         bad("max_crop_samples")
     );
     assert_eq!(refused(&|o| o.max_pairs = 1), bad("max_pairs"));
@@ -158,13 +158,15 @@ fn the_check_names_the_first_setting_that_fails() {
     );
     assert_eq!(
         refused(&|o| {
-            o.max_crop_samples = 4096;
+            o.max_crop_samples = 1024;
             o.flow.grad_descent_iterations = 256;
+            o.flow.patch_size = 512;
+            o.flow.patch_stride = 1;
         }),
         bad("flow")
     );
     let widest = PairwiseFlowNormalOptions {
-        max_crop_samples: 4096,
+        max_crop_samples: 1024,
         ..PairwiseFlowNormalOptions::default()
     };
     assert_eq!(widest.check(), Ok(()));

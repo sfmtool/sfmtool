@@ -233,7 +233,7 @@ schema states first, and then those the ranges cannot state. The rules are: from
 `max_normal_from_mean_view_deg` above 0° and at most 90°;
 `min_samples_per_patch` from 2 to `max_samples_per_patch`; a finite
 `crop_half_extents` of at least 1; a finite `min_crop_half_width_px` of at
-least 0; `max_crop_samples` from twice `min_samples_per_patch` to 4,096;
+least 0; `max_crop_samples` from twice `min_samples_per_patch` to 1,024;
 `radii` non-empty, finite, above zero and strictly ascending, and
 `fallback_radius` and `single_pair_radius` each one of its entries;
 `max_pairs` of at least 2; the flow's own settings (below); a finite
@@ -848,10 +848,10 @@ which round went wrong and which pairs disagreed at which radius.
   points (2026-11-13)").
 - **Precision.** The crops, their pyramids and the flow are `f32`, as
   `GrayImage` and `FlowField` are: flow errors are 0.04 px or more, far above
-  `f32`'s rounding at crop coordinates under 4,096. The crop's fill mean and
+  `f32`'s rounding at crop coordinates under 1,024. The crop's fill mean and
   the noise simulation's field variance are summed in `f32`, each row and then
   the row sums, whose rounding is bounded by about `(rows + columns) · 2⁻²⁴` of
-  the sum: `5 · 10⁻⁴` over the largest crop the check allows, for a fill that
+  the sum: `1.2 · 10⁻⁴` over the largest crop the check allows, for a fill that
   only has to be near the crop's grey, and `1.5 · 10⁻⁵` over the simulated
   field, far below the sampling error of its 0.999 quantile. The structure
   tensors are `f32` box sums of at most 32² products. The per-sample

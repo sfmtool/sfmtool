@@ -105,6 +105,7 @@ pub trait TrackNormal: Debug + Send + Sync {
         -> Result<(EditableTrack, NormalReport), NormalError>;
     fn check(&self) -> Result<(), NormalError>;
     fn fit(&self) -> &FitOptions;
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory; // § Memory
     fn measures_patch_surfaces(&self) -> bool; // the masked plane only
     fn colour_reading(&self) -> bool;          // the masked plane's setting
 }
@@ -180,6 +181,7 @@ pub enum RefineNormalsError {
     ViewsMissing { got: usize, expected: usize },
     ImageOutOfRange { point: u32, image: u32, image_count: usize },
     BadOption(NormalError),
+    TooLarge { setting: String, bytes: u64, budget: u64 }, // one point is over the budget
     PointOutOfRange { point: u32, point_count: usize },
     Cancelled,
 }
@@ -287,7 +289,7 @@ println!(
 `RefineNormalsOptions::step` is `RefineNormalsStep::MaskedPlane` by default,
 at `MaskedPlaneNormalOptions::default()`. It runs `masked_plane_normal` on
 each point, with the options it carries, the grown-plane normal and then the
-masked fit over a square three patch half-extents wide. Each point starts with no
+masked fit over a square three patch widths across. Each point starts with no
 per-cell state: `MaskedPlaneNormalOptions::warm_start` is not read, since a
 state belongs to one patch and no point's step reads another's. A point that
 holds a measured patch surface, which the reconstruction states in the
@@ -711,6 +713,52 @@ stage's plane, makes a second pass turn less: on seoul_bull v02 point 255,
 passes that turned 15.6° and 3.9° on one grid turn 4.4° and 0.3°
 ([grown-plane-normal-measurements.md](grown-plane-normal-measurements.md#a-working-grid-turned-with-the-plane-2026-11-10)).
 
+### Memory
+
+A run works on one point per thread only while the points' buffers together
+stay within a budget. Before it starts, it asks the step for an upper bound on
+the memory one point holds at the step's settings
+(`TrackNormal::working_memory`), given the resolution of the value's stored
+patch bitmaps, the photographs' channels and the largest number of
+observations of a point:
+
+```rust
+pub struct WorkingSizes { pub stored_resolution: Option<u32>, pub channels: usize, pub views: usize }
+pub struct WorkingMemory { pub per_point: u64, pub per_thread: u64, pub setting: String }
+impl WorkingMemory {
+    pub fn one_point(&self) -> u64;               // per_point + per_thread
+    pub fn fits(&self) -> bool;                   // within MAX_POINT_WORKING_BYTES, 4 GiB
+    pub fn points_at_once(&self, threads: usize) -> usize; // 1..=threads
+}
+```
+
+`per_thread` is what each thread holds that reads a part of a point, which
+only the pairwise flow has, for its pairs. The budget is 4 GiB, or 128 MiB a
+thread where that is more. With `n` threads the run works on
+`(budget − n · per_thread) / per_point` points at once, at least one and at
+most `n`. Each step's bound at its default settings is under 128 MiB, so a
+default run works on a point per thread on any machine.
+
+A run whose single point could hold more than 4 GiB is refused before it
+starts any (`RefineNormalsError::TooLarge`), naming the setting most of the
+bytes follow. That figure is fixed, so whether a run is refused does not depend
+on the machine. `fit.refine.resolution` of 1024 is refused this way for the
+grown plane, whose grid is then up to 2048 samples a side. Where the
+resolution is that of the value's stored bitmaps, the setting named is
+`working_resolution` for a grid it can make smaller, and otherwise
+`patch_bitmap_resolution`, which is the value's and no setting's.
+
+The number of points at once does not change the answer, since no point reads
+another's. The points are divided by starting that many tasks, each taking the
+next point until none is left, and no task waits for another: a thread that
+waited for memory could be one that another point's own parallel loop needs.
+The copied photograph regions are bounded separately, by the call's
+`RegionPool`. A bench button works on one point and has only the limits below.
+
+[`normal_working_memory.rs`](../../../crates/sfmtool-ops/tests/normal_working_memory.rs)
+counts what each step allocates for a point of 11 observations, at its
+defaults and at larger sizes, and checks that it is within the bound.
+
 ### The limits of the settings
 
 A caller of any surface can give any of a step's settings, so a setting that
@@ -725,8 +773,8 @@ step does at it:
 | Setting | Limit | Default | Why this limit |
 |---|---|---|---|
 | `fit.*.resolution`, the patch grid's side of the reading each step ends with | 1024 | 24, 25 | a view's tile is then about 20 MB; stored bitmaps are tens of samples a side |
-| `working_resolution`, `spot_window` | 2048 | footprint, 7 | twice the largest patch resolution, the side the default rule reaches there |
-| `max_crop_samples` | 4096 | 512 | a pair's two crops and its flow fields are then about a gigabyte |
+| `working_resolution`, `spot_window` | 512 | footprint, 7 | over ten times the 48 the default rule reaches at the default resolution. A grid finer than the photograph adds nothing to read: at 2048, one point of 11 observations took 134 s and held 4 GB |
+| `max_crop_samples` | 1024 | 512 | twice the default; the flow of each pair a thread reads is then up to 64 MB |
 | `max_read_samples` | 1024 | 144 | seven times the default side; every view's render is held at once |
 | `cell_side`, `cell_reach` | 64, 32 | 8, 4 | eight times the default; a cell's search costs `(2 · cell_reach + 1)²` reads per sample |
 | `search`, `max_offset_px` | 64 | 6, 2 | a margin rendered around every view's tile |
@@ -745,14 +793,17 @@ Two pairs of settings are each in range and too large together, so `check`
 refuses them together: a search of `±m` px over a patch grid of side `R` reads
 `(2m + 1)² · R²` samples a view, and `(2m + 1) · R` is at most 2^18, which
 takes the 64 px reach at every resolution; and a pair's flow is held to 10^11
-sample reads, about two and a half times the default flow's on a crop of 4096
-samples a side. An integer setting with no limit is one that selects among the
+sample reads, about 40 times the default flow's on a crop of 1024 samples a
+side. An integer setting with no limit is one that selects among the
 views, pairs or cells a track has, is held to another setting, or counts the
 passes of a loop that ends by itself.
 [`normal_setting_limits.rs`](../../../crates/sfmtool-ops/tests/normal_setting_limits.rs)
 goes through every numeric setting of the five ops' schemas: each integer has a
 limit or is on the test's list of those that need none, a value past a limit is
 refused at its key, and each setting a buffer follows runs at its limit.
+
+The limits hold for one point. How many points a run works on at once follows
+from what they hold (§ [Memory](#memory)).
 
 A cancel is looked for inside every loop that can run long: at every step of
 the grown plane's plane fits and of the sub-pixel refinement, at every

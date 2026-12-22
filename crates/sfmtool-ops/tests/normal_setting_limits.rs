@@ -2,9 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The limits of the normal ops' numeric settings, on every setting their
-//! schemas list, nested ones included: a value the schemas accept makes an op
-//! neither reserve more memory than the machine has nor panic, and a value
-//! past a limit is refused at the setting's full key.
+//! schemas list, nested ones included: a value past a limit is refused at the
+//! setting's full key, and an op given one size at its limit, the others at
+//! their defaults, reserves its buffers and starts on one track of three
+//! observations without a panic.
+//!
+//! The runs are cancelled soon after they start, and four go at once, so they
+//! say nothing about a run over many points or about sizes given together.
+//! `normal_working_memory.rs` tests what one point holds and how many points
+//! a run works on at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

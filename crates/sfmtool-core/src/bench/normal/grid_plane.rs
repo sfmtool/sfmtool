@@ -110,17 +110,18 @@ pub struct GridPlaneNormalOptions {
     /// 0.02.
     pub min_cell_curvature: f32,
     /// Side of the working grid the views are rendered on, in samples, from 3
-    /// (a smaller side is raised to 3) to 2048. `None` renders at about one sample per photograph pixel of
-    /// the reference view: the patch's longer side as the reference view
+    /// (a smaller side is raised to 3) to 512. `None` renders at about one
+    /// sample per photograph pixel of the reference view: the patch's longer side as the reference view
     /// sees it at the starting patch frame, rounded up and clamped to `R ..= 2R`
     /// (see `working_side`), with `R` the reconstruction's own patch
     /// resolution where it stores patch bitmaps and otherwise the fit's
     /// sub-pixel resolution, the grid the track's bitmap is rendered on.
     ///
-    /// 2048 is twice the largest fit resolution, the side the rule for `None`
-    /// reaches there. Every view's tile on the grid is held at once, so the
-    /// memory a step takes grows with the square of the side.
-    #[param(range = ..=2048)]
+    /// 512 is over ten times the side the rule for `None` reaches at the
+    /// default fit resolution, and more samples than a patch spans photograph
+    /// pixels. The memory a step holds and the time it takes grow with the
+    /// square of the side.
+    #[param(range = ..=512)]
     pub working_resolution: Option<u32>,
     /// Triangulation, floors, Tukey loop and determinacy, as the cell plane
     /// normal kernel reads them.

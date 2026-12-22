@@ -22,8 +22,6 @@
 
 use std::sync::Arc;
 
-use rayon::prelude::*;
-
 use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
 use crate::numeric::median_in_place;
@@ -36,6 +34,8 @@ use crate::reconstruction::edited::{BaseColourTestError, EditedReconstruction, P
 use crate::{progress_info, progress_note};
 
 use super::commit::{point_record, CommitError};
+use super::evaluate::stored_patch_resolution;
+use super::normal::working_memory::map_at_most;
 #[cfg(doc)]
 use super::normal::{grown_plane_normal, pairwise_flow_normal};
 use super::normal::{
@@ -43,6 +43,7 @@ use super::normal::{
     MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError,
     NormalEstimate, NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome, TrackNormal,
 };
+use super::normal::{WorkingSizes, MAX_POINT_WORKING_BYTES};
 use super::patch_surface::TrackPatchSurface;
 use super::read_failure::ReadFailure;
 use super::refit_points::{
@@ -83,7 +84,7 @@ pub enum RefineNormalsStep {
     /// The masked-plane normal
     /// ([`masked_plane_normal`](super::masked_plane_normal())): the grown
     /// plane normal, then the plane fitted to only the cells of a square three
-    /// half-extents wide that lie on it. It renders every chosen view once
+    /// patch widths across that lie on it. It renders every chosen view once
     /// per round, so it costs several times the grown plane per point. Every
     /// point starts with no per-cell state
     /// ([`MaskedPlaneNormalOptions::warm_start`] is not read here): a state
@@ -592,6 +593,17 @@ pub enum RefineNormalsError {
     /// the step's own check ([`TrackNormal::check`]), such as
     /// [`NormalError::BadGrownPlaneOption`].
     BadOption(NormalError),
+    /// One point's step would hold more memory than a run may give it
+    /// ([`MAX_POINT_WORKING_BYTES`]) at the step's settings and the value's
+    /// patch resolution, so the run is refused before any memory is asked for.
+    TooLarge {
+        /// The key of the setting to make smaller.
+        setting: String,
+        /// The bytes one point's step may need.
+        bytes: u64,
+        /// The bytes it may hold.
+        budget: u64,
+    },
     /// [`RefineNormalsOptions::point_indexes`] names a point the value does
     /// not hold.
     PointOutOfRange {
@@ -634,6 +646,20 @@ impl std::fmt::Display for RefineNormalsError {
                  {image_count} images"
             ),
             RefineNormalsError::BadOption(e) => write!(f, "{e}"),
+            RefineNormalsError::TooLarge {
+                setting,
+                bytes,
+                budget,
+            } => {
+                let gib = |bytes: u64| bytes as f64 / f64::from(1 << 30);
+                write!(
+                    f,
+                    "`{setting}` is too large: one point's step could hold {:.1} GiB of memory, \
+                     and may hold {:.1} GiB",
+                    gib(*bytes),
+                    gib(*budget)
+                )
+            }
             RefineNormalsError::PointOutOfRange { point, point_count } => write!(
                 f,
                 "point {point} was asked for, and the reconstruction has {point_count} points"
@@ -927,6 +953,23 @@ fn run_in(
     step.check().map_err(RefineNormalsError::BadOption)?;
     let point_count = recon.point_count();
     let asked = asked_points(point_indexes, point_count)?;
+    // How many points the run works on at once, from what one of them holds.
+    let offsets = &recon.point_set.observation_offsets;
+    let memory = step.working_memory(WorkingSizes {
+        stored_resolution: stored_patch_resolution(recon),
+        channels: (images.iter().map(|i| i.source.channels() as usize))
+            .max()
+            .unwrap_or(0),
+        views: (offsets.windows(2).map(|w| w[1] - w[0])).max().unwrap_or(0),
+    });
+    if !memory.fits() {
+        return Err(RefineNormalsError::TooLarge {
+            bytes: memory.one_point(),
+            setting: memory.setting,
+            budget: MAX_POINT_WORKING_BYTES,
+        });
+    }
+    let at_once = memory.points_at_once(rayon::current_num_threads());
     // The copy the write needs, wrapped once for every point's steps.
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
     // The masked-plane normal judges a calibrated image's views by colour
@@ -978,47 +1021,51 @@ fn run_in(
     let refined: Option<Vec<(RefinedNormal, Option<Write>)>> = {
         let mut phase = p_refine.phase("refine normals");
         let counter = PatchCounter::new(total, "points", &phase);
-        let refined: Option<Vec<_>> = order
-            .positions()
-            .par_iter()
-            .map(|&p| {
-                if asked.as_ref().is_some_and(|a| !a[p]) {
-                    let status = RefinedNormal {
-                        index: p as u32,
-                        outcome: RefineNormalsOutcome::NotAsked,
-                        surface_discarded: false,
-                    };
-                    return Some((status, None));
-                }
-                if phase.is_cancelled() {
-                    return None;
-                }
-                let run = |step_progress: &Progress<'_>| {
-                    refine_one(
-                        &edited,
-                        images,
-                        pool,
-                        &failure,
-                        p as u32,
-                        step,
-                        step_progress,
-                    )
+        let refined: Option<Vec<_>> = map_at_most(at_once, order.positions(), |&p| {
+            if asked.as_ref().is_some_and(|a| !a[p]) {
+                let status = RefinedNormal {
+                    index: p as u32,
+                    outcome: RefineNormalsOutcome::NotAsked,
+                    surface_discarded: false,
                 };
-                let answer = match &totals {
-                    None => run(&step_progress),
-                    Some(totals) => {
-                        let stages = PointStages::default();
-                        let tap = |event: Event<'_>| stages.record(event);
-                        let answer = run(&phase.tapped(&tap));
-                        totals.add(stages);
-                        answer
-                    }
-                }?;
-                counter.finished();
-                Some(answer)
-            })
-            .collect();
-        progress_note!(phase, "{total} points");
+                return Some((status, None));
+            }
+            if phase.is_cancelled() {
+                return None;
+            }
+            let run = |step_progress: &Progress<'_>| {
+                refine_one(
+                    &edited,
+                    images,
+                    pool,
+                    &failure,
+                    p as u32,
+                    step,
+                    step_progress,
+                )
+            };
+            let answer = match &totals {
+                None => run(&step_progress),
+                Some(totals) => {
+                    let stages = PointStages::default();
+                    let tap = |event: Event<'_>| stages.record(event);
+                    let answer = run(&phase.tapped(&tap));
+                    totals.add(stages);
+                    answer
+                }
+            }?;
+            counter.finished();
+            Some(answer)
+        });
+        if at_once < rayon::current_num_threads() {
+            progress_note!(
+                phase,
+                "{total} points, at most {at_once} at once, since each may hold {} MiB",
+                memory.per_point >> 20
+            );
+        } else {
+            progress_note!(phase, "{total} points");
+        }
         if let Some(totals) = totals {
             totals.report(&phase);
         }

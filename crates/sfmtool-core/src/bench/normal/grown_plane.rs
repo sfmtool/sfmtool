@@ -116,14 +116,14 @@ pub struct GrownPlaneNormalOptions {
     /// follows the reference view's footprint of the patch at the starting
     /// patch frame, about one sample per photograph pixel, clamped to `R ..= 2R`,
     /// the rule [`grid_plane_normal`](super::grid_plane_normal) uses. At least
-    /// [`Self::spot_window`] either way. At most 2048, as
+    /// [`Self::spot_window`] either way. At most 512, as
     /// [`GridPlaneNormalOptions::working_resolution`](super::GridPlaneNormalOptions::working_resolution).
-    #[param(range = ..=2048)]
+    #[param(range = ..=512)]
     pub working_resolution: Option<u32>,
     /// Side of the first window, grid px, centred on the grid's centre
-    /// sample, from 1 to 2048, since the working grid is at least this wide.
+    /// sample, from 1 to 512, since the working grid is at least this wide.
     /// 7.
-    #[param(range = 1..=2048, unit = "px")]
+    #[param(range = 1..=512, unit = "px")]
     pub spot_window: u32,
     /// Half-widths of the later windows about the same sample, as fractions
     /// of the working grid's side, each rounded to grid px; one no wider than
@@ -265,7 +265,7 @@ impl Default for GrownPlaneNormalOptions {
 
 impl GrownPlaneNormalOptions {
     /// Whether the settings are ones the step takes: a working resolution
-    /// of at most 2048, a first window of 1 to 2048 samples, finite fractions above zero, a positive tolerance
+    /// of at most 512, a first window of 1 to 512 samples, finite fractions above zero, a positive tolerance
     /// and target `σ`, a weak-turn bound of at least zero (infinite allowed)
     /// and a finite turn-to-`σ` ratio of at least zero, at least one selected
     /// view, a first rung of finite angles of at least zero with its aim

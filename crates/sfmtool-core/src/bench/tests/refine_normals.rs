@@ -26,6 +26,7 @@ use super::scene::{fixture_points, with_columns, Scene, PLANE_Z, WORLD};
 use super::*;
 use crate::bench::refine_normals::refine_normals_in;
 use crate::camera::sampler::RegionPool;
+use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Event;
 use crate::reconstruction::bulk_point_order::tests::assert_the_point_order_changes_nothing;
 use crate::reconstruction::bulk_point_order::BulkPointOrder;
@@ -646,6 +647,106 @@ fn one_thread_and_the_default_pool_give_the_same_value() {
         many.content_xxh128().expect("hashes").content_xxh128
     );
     assert_eq!(format!("{one_report:?}"), format!("{many_report:?}"));
+}
+
+/// The grown plane normal, saying that each point holds `per_point` bytes and
+/// counting how many points it runs at once.
+#[derive(Debug)]
+struct Heavy {
+    step: GrownPlaneNormalOptions,
+    per_point: u64,
+    running: AtomicU64,
+    most: AtomicU64,
+}
+
+impl TrackNormal for Heavy {
+    fn run(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError> {
+        let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(now, Ordering::SeqCst);
+        let answer = self.step.run(track, edited, images, pool, progress);
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        answer
+    }
+
+    fn check(&self) -> Result<(), NormalError> {
+        self.step.check()
+    }
+
+    fn working_memory(&self, _sizes: WorkingSizes) -> WorkingMemory {
+        WorkingMemory {
+            per_point: self.per_point,
+            per_thread: 0,
+            setting: "working_resolution".to_owned(),
+        }
+    }
+
+    fn fit(&self) -> &FitOptions {
+        &self.step.fit
+    }
+}
+
+/// A step whose points hold much memory runs on fewer of them at once, with
+/// the answer of a run on all of them; one whose single point is over the
+/// budget is refused naming the setting, before any point runs.
+#[test]
+fn a_run_works_on_as_many_points_at_once_as_its_budget_holds() {
+    let scene = plane_scene();
+    let recon = tilted_value(&scene, &three_points(), 25.0);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(3)
+        .build()
+        .expect("a pool");
+    let run = |per_point: u64| {
+        let heavy = Heavy {
+            step: GrownPlaneNormalOptions::default(),
+            per_point,
+            running: AtomicU64::new(0),
+            most: AtomicU64::new(0),
+        };
+        let answer = pool.install(|| {
+            refine_normals_by(
+                &recon,
+                &scene.views(),
+                &RegionPool::for_kernel_call(),
+                &heavy,
+                None,
+                &Progress::none(),
+            )
+        });
+        (answer, heavy.most.into_inner())
+    };
+    let budget = MAX_POINT_WORKING_BYTES;
+    let (one_by_one, most) = run(budget);
+    let (one_by_one, report) = one_by_one.expect("one point fits");
+    assert_eq!(most, 1);
+    assert_eq!(report.turned(), 3);
+    let (together, _) = run(1);
+    let (together, together_report) = together.expect("the points fit");
+    assert_eq!(
+        one_by_one.content_xxh128().expect("hashes").content_xxh128,
+        together.content_xxh128().expect("hashes").content_xxh128
+    );
+    assert_eq!(format!("{report:?}"), format!("{together_report:?}"));
+
+    let (refused, most) = run(budget + 1);
+    let refused = refused.err().expect("one point does not fit");
+    assert_eq!(
+        refused,
+        RefineNormalsError::TooLarge {
+            setting: "working_resolution".to_owned(),
+            bytes: budget + 1,
+            budget,
+        }
+    );
+    assert!(refused.to_string().starts_with("`working_resolution` "));
+    assert_eq!(most, 0);
 }
 
 /// The run in the bulk kernels' point order gives the value and report of a

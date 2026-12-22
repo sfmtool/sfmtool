@@ -36,6 +36,7 @@ use super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::steps::{resize_patch, tilt_patch, translate_patch, TiltReport, TrackEditError};
 use super::track::{EditableTrack, Stage, StageKind};
 use sfmtool_sfmr_format::PatchSurfaceStatus;
+use working_memory::{fit_bytes, grid_bytes};
 
 use crate::features::optical_flow::OpticalFlowError;
 
@@ -43,6 +44,9 @@ mod grid_plane;
 mod grown_plane;
 mod masked_plane;
 mod pairwise_flow;
+pub(in crate::bench) mod working_memory;
+
+pub use working_memory::{WorkingMemory, WorkingSizes, MAX_POINT_WORKING_BYTES};
 
 pub use grid_plane::{
     grid_plane_normal, GridPlaneAcceptance, GridPlaneCell, GridPlaneCells, GridPlaneDetail,
@@ -522,6 +526,11 @@ pub trait TrackNormal: std::fmt::Debug + Send + Sync {
     /// The fit the step renders and reads the turned track with.
     fn fit(&self) -> &FitOptions;
 
+    /// An upper bound on the memory [`Self::run`] holds for a point at these
+    /// settings, on a value and photographs of `sizes`. A run over many points works on as many
+    /// at once as its budget holds ([`WorkingMemory::points_at_once`]).
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory;
+
     /// Whether the step measures a patch surface in a value that holds patch
     /// surfaces: only the masked-plane normal does.
     fn measures_patch_surfaces(&self) -> bool {
@@ -533,6 +542,23 @@ pub trait TrackNormal: std::fmt::Debug + Send + Sync {
     /// [`MaskedPlaneNormalOptions::colour_reading`].
     fn colour_reading(&self) -> bool {
         false
+    }
+}
+
+/// The largest side a step's working grid can take, and the setting it
+/// follows: `working` where it is given, and otherwise twice the patch
+/// resolution, `stored` or the fit's own `resolution`
+/// ([`working_side`](grid_plane::working_side)). Where that is the stored one,
+/// a smaller `working_resolution` is what makes the grid smaller.
+fn working_side_at_most(
+    working: Option<u32>,
+    stored: Option<u32>,
+    resolution: u32,
+) -> (u32, &'static str) {
+    match (working, stored) {
+        (Some(side), _) => (side, "working_resolution"),
+        (None, Some(stored)) => (stored.saturating_mul(2), "working_resolution"),
+        (None, None) => (resolution.saturating_mul(2), "fit.refine.resolution"),
     }
 }
 
@@ -550,6 +576,12 @@ impl TrackNormal for FiniteDifferenceOptions {
 
     fn check(&self) -> Result<(), NormalError> {
         FiniteDifferenceOptions::check(self)
+    }
+
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        // The fits of its pieces run one after another, and the last fit is
+        // no larger than they are.
+        WorkingMemory::of(&[fit_bytes(&self.fit, sizes)], 0)
     }
 
     fn fit(&self) -> &FitOptions {
@@ -573,6 +605,16 @@ impl TrackNormal for GridPlaneNormalOptions {
         GridPlaneNormalOptions::check(self)
     }
 
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        let (side, setting) = working_side_at_most(
+            self.working_resolution,
+            sizes.stored_resolution,
+            self.fit.refine.resolution,
+        );
+        let grid = grid_bytes(side, 64 + 48 * sizes.channels as u64);
+        WorkingMemory::of(&[(grid, setting), fit_bytes(&self.fit, sizes)], 0)
+    }
+
     fn fit(&self) -> &FitOptions {
         &self.fit
     }
@@ -594,6 +636,21 @@ impl TrackNormal for GrownPlaneNormalOptions {
         GrownPlaneNormalOptions::check(self)
     }
 
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        let (side, setting) = working_side_at_most(
+            self.working_resolution,
+            sizes.stored_resolution,
+            self.fit.refine.resolution,
+        );
+        let (side, setting) = if self.spot_window > side {
+            (self.spot_window, "spot_window")
+        } else {
+            (side, setting)
+        };
+        let grid = grid_bytes(side, 500 + 300 * sizes.channels as u64);
+        WorkingMemory::of(&[(grid, setting), fit_bytes(&self.fit, sizes)], 0)
+    }
+
     fn fit(&self) -> &FitOptions {
         &self.fit
     }
@@ -613,6 +670,17 @@ impl TrackNormal for PairwiseFlowNormalOptions {
 
     fn check(&self) -> Result<(), NormalError> {
         PairwiseFlowNormalOptions::check(self)
+    }
+
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        // Every view of the chosen pairs has a crop and its pyramid, and each
+        // thread that reads a pair has that pair's flow.
+        let views = sizes.views.min(self.max_pairs.saturating_mul(2)) as u64;
+        let crops = grid_bytes(self.max_crop_samples, 16).saturating_mul(views);
+        WorkingMemory::of(
+            &[(crops, "max_crop_samples"), fit_bytes(&self.fit, sizes)],
+            grid_bytes(self.max_crop_samples, 64),
+        )
     }
 
     fn fit(&self) -> &FitOptions {
@@ -647,6 +715,25 @@ impl TrackNormal for MaskedPlaneNormalOptions {
 
     fn check(&self) -> Result<(), NormalError> {
         MaskedPlaneNormalOptions::check(self)
+    }
+
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        let views = sizes.views.min(self.max_views) as u64;
+        let read = grid_bytes(self.max_read_samples, 128).saturating_mul(views);
+        let read = WorkingMemory::of(
+            &[(read, "max_read_samples"), fit_bytes(&self.fit, sizes)],
+            0,
+        );
+        if self.start == MaskedPlaneStart::Given {
+            return read;
+        }
+        // The two stages run one after the other.
+        let mut grown = self.grown_plane.working_memory(sizes);
+        if grown.per_point <= read.per_point {
+            return read;
+        }
+        grown.setting = under("grown_plane", &grown.setting);
+        grown
     }
 
     fn fit(&self) -> &FitOptions {

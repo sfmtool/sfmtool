@@ -164,6 +164,13 @@ pub(super) struct Grid {
     pub(super) cells: [Vec<usize>; 9],
 }
 
+/// How many samples a loop over a grid takes between two looks for a cancel:
+/// a few milliseconds of work, and more than a grid at the default settings
+/// has. A loop a cancel stops leaves the rest of its samples unread, so its
+/// answer means nothing; every caller looks for the cancel before it returns
+/// one.
+const SAMPLES_PER_CANCEL_LOOK: usize = 1 << 14;
+
 /// The rays from `origin` through the `side × side` samples of `square`, at
 /// grid positions `(col + ½ − W/2, row + ½ − W/2)`, row-major.
 fn rays_through(square: &OrientedPatch, origin: Vector3<f64>, side: usize) -> Vec<Vector3<f64>> {
@@ -330,7 +337,8 @@ impl Grid {
     /// through the plane at `tilt`, moved onto the view's own slid patch by
     /// its [`ViewImage::offset`], before any shift; `None` where the ray
     /// meets the plane behind the reference camera or not at all, or the
-    /// point does not project.
+    /// point does not project. On a cancel the samples not yet reached are
+    /// `None`.
     pub(super) fn project(
         &self,
         view: &ViewImage<'_>,
@@ -339,24 +347,31 @@ impl Grid {
     ) -> Vec<Option<[f64; 2]>> {
         let n = self.plane_normal(tilt);
         let reach = (self.anchor - self.origin).dot(&n);
-        rows.iter()
-            .map(|&k| {
-                let d = self.rays[k];
-                let along = d.dot(&n);
-                if along.abs() < 1e-12 {
-                    return None;
-                }
-                let lambda = reach / along;
-                if !(lambda > 0.0 && lambda.is_finite()) {
-                    return None;
-                }
-                view.camera.project_homogeneous(
-                    view.cam_from_world,
-                    self.origin + d * lambda + view.offset,
-                    1.0,
-                )
-            })
-            .collect()
+        let pixel = |&k: &usize| {
+            let d = self.rays[k];
+            let along = d.dot(&n);
+            if along.abs() < 1e-12 {
+                return None;
+            }
+            let lambda = reach / along;
+            if !(lambda > 0.0 && lambda.is_finite()) {
+                return None;
+            }
+            view.camera.project_homogeneous(
+                view.cam_from_world,
+                self.origin + d * lambda + view.offset,
+                1.0,
+            )
+        };
+        let mut pixels = Vec::with_capacity(rows.len());
+        for block in rows.chunks(SAMPLES_PER_CANCEL_LOOK) {
+            if view.reads.progress.is_cancelled() {
+                pixels.resize(rows.len(), None);
+                break;
+            }
+            pixels.extend(block.iter().map(pixel));
+        }
+        pixels
     }
 
     /// How each of `rows`' pixels in `view`'s photograph moves with the tilt
@@ -386,7 +401,9 @@ impl Grid {
         let offset = self.anchor - self.origin;
         let reach = offset.dot(&n);
         let rotation = view.cam_from_world.to_rotation_matrix();
-        for &k in rows {
+        let looks = rows.chunks(SAMPLES_PER_CANCEL_LOOK);
+        let blocks = looks.take_while(|_| !view.reads.progress.is_cancelled());
+        for &k in blocks.flatten() {
             let d = self.rays[k];
             let along = d.dot(&n);
             if along.abs() < 1e-12 {

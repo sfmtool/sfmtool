@@ -271,6 +271,9 @@ pub(super) fn maximise<O: Objective>(
             break;
         }
         let j = objective.jacobian(fz, &p, r0, GradientRead::Sobel);
+        if progress.is_cancelled() {
+            break;
+        }
         let a = j.tr_mul(&j);
         let g = j.tr_mul(&DVector::from_column_slice(r0));
         let mut accepted = None;

@@ -674,9 +674,9 @@ class TestGrownPlaneNormal:
             ("resolution", 2**31),
             # Past 2048, the working grid and the first window, which the
             # grid is at least as wide as.
-            ("working_resolution", 2049),
+            ("working_resolution", 513),
             ("working_resolution", 2**31),
-            ("spot_window", 2049),
+            ("spot_window", 513),
             ("spot_window", 2**31),
         ]:
             with pytest.raises(ValueError, match=name):

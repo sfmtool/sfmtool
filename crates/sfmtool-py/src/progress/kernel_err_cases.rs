@@ -222,6 +222,15 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         RefineNormalsError::Photograph(not_found())
     );
     case!(RefineNormalsError, "input", RefineNormalsError::NoKeypoints);
+    case!(
+        RefineNormalsError,
+        "input",
+        RefineNormalsError::TooLarge {
+            setting: "fit.refine.resolution".into(),
+            bytes: 6 << 30,
+            budget: 4 << 30,
+        }
+    );
 
     case!(RefitPointsError, "cancelled", RefitPointsError::Cancelled);
     case!(

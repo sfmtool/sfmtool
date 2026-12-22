@@ -1024,9 +1024,9 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
     };
     assert_eq!(largest.check(), Ok(()));
     // The working grid and the first window, which the grid is at least as
-    // wide as: at most 2048 samples a side, so a side whose sizes would
+    // wide as: at most 512 samples a side, so a side whose sizes would
     // overflow is refused rather than allocated.
-    for side in [2049, 1 << 31, u32::MAX] {
+    for side in [513, 1 << 31, u32::MAX] {
         let bad = GrownPlaneNormalOptions {
             working_resolution: Some(side),
             ..Default::default()
@@ -1049,8 +1049,8 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         );
     }
     let widest = GrownPlaneNormalOptions {
-        working_resolution: Some(2048),
-        spot_window: 2048,
+        working_resolution: Some(512),
+        spot_window: 512,
         ..Default::default()
     };
     assert_eq!(widest.check(), Ok(()));
