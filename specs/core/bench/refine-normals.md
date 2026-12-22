@@ -24,11 +24,11 @@ the stored bitmap is rendered again from the reference observation and each
 observation's readings are taken again. The returned reconstruction holds the
 answers, with every point at the index it had, and the report has one status
 per point and, for each point turned, what the step found. Points at infinity
-and points not on the list are left as they are. An option runs the
-grown-plane normal or the pairwise-flow normal as the per-point step instead
+and points not on the list are left as they are. An option runs another of
+the bench's normal steps as the per-point step instead
 (§ "Choosing the step"); in a reconstruction that holds patch surfaces, the
 masked-plane normal also measures each turned point's patch surface, which
-the point then holds, while the other two measure none and leave a measured
+the point then holds, while the others measure none and leave a measured
 point they answer for unmeasured, its patch the flat square of its frame.
 
 It is what a reviewer wants when the patches of a reconstruction face the wrong
@@ -38,7 +38,7 @@ reconstruction row's context menu
 ([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md)),
 and Python calls it as `sfmtool.bench.refine_normals` (§ "Python binding").
 The commands that turn patch normals call that binding: `sfm xform
---refine-normals` at its default step, and `inspect --strips`, `compare
+--refine-normals` with the step and settings it is given, and `inspect --strips`, `compare
 --strips` and each round of `sfm embed-patches`
 ([`../../cli/reconstruction/embed-patches-command.md`](../../cli/reconstruction/embed-patches-command.md)
 § "Behaviour Notes") with the grown-plane normal, which they name.
