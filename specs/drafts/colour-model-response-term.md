@@ -46,7 +46,8 @@ alternative set aside is named, with what would change the choice.
    shoulder on points of few views.
 3. **The rule: converged and increasing, better held out in stored levels
    pooled over the channels, then `z ≥ 3`**, with the standard error from a
-   delete-a-group jackknife over eight groups of photographs, run only for
+   delete-a-group jackknife over eight groups of photographs (a group per
+   photograph for a camera of eight or fewer), run only for
    a camera that passed the first two, and the model's own fit converged
    ([What is kept](../core/reconstruction/colour-model.md#what-is-kept)).
    Set aside: the vignetting rule alone, in stops, which a curve of the
