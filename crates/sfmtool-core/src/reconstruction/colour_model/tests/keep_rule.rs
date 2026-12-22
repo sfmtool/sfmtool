@@ -10,14 +10,14 @@
 use std::sync::atomic::AtomicUsize;
 
 use super::super::calibrate::{
-    calibrate_from_tiles_with, jackknife_group, vignetting_reason, CalibrationTestOptions,
-    Rendered, ResponseTerm, VignettingEvidence,
+    calibrate_from_tiles_with, hashed_group, jackknife_groups, vignetting_reason,
+    CalibrationTestOptions, Rendered, ResponseTerm, VignettingEvidence,
 };
 use super::super::significance::{curve_significance, f_upper_tail};
 use super::super::*;
 use super::response::{one_camera, shoulder, with_response};
 use super::{
-    calibrate_tiles, converged, demo_photographs_through, demo_recon, random_model,
+    calibrate_tiles, converged, demo_photographs_through, demo_recon, random_model, restricted,
     synthetic_tiles_of_brightness, vignetting, Photographs, Synthetic,
 };
 use crate::camera::sampler::test_pool;
@@ -46,9 +46,10 @@ fn calibrate_counting(
     (calibration, fits.into_inner())
 }
 
-/// The groups of photographs that hold one of `images`.
-fn groups_of(images: impl Iterator<Item = u32>) -> usize {
-    let mut groups: Vec<usize> = images.map(jackknife_group).collect();
+/// The groups the images `images` hash to, as a camera's photographs do where
+/// it has more than eight.
+fn hashed_groups_of(images: impl Iterator<Item = usize>) -> usize {
+    let mut groups: Vec<usize> = images.map(hashed_group).collect();
     groups.sort_unstable();
     groups.dedup();
     groups.len()
@@ -245,7 +246,7 @@ fn a_curve_that_is_noise_is_not_kept_and_a_real_one_is_kept_as_it_was_judged() {
     // Twelve photographs of one camera in at least four groups, dim enough
     // that no texel reaches the level a response starts at, so the
     // vignetting is the one term judged.
-    assert!(groups_of(0..12) >= 4);
+    assert!(hashed_groups_of(0..12) >= 4);
     let spec = one_camera(300, 0.05, 9);
 
     // No vignetting in the photographs: the fitted curve is what the gain
@@ -283,7 +284,7 @@ fn a_curve_that_is_noise_is_not_kept_and_a_real_one_is_kept_as_it_was_judged() {
     // One pass: the pair of half fits with the vignetting, the fit on every
     // point and a refit per group, then the pair and the fit without it.
     assert_eq!(noise.keep_passes, 1);
-    assert_eq!(fits, 2 + 1 + groups_of(0..12) + 2 + 1);
+    assert_eq!(fits, 2 + 1 + hashed_groups_of(0..12) + 2 + 1);
     assert!(noise.judged_fit_returned);
 
     // The same photographs through a falloff of 0.4 stops at the corner:
@@ -314,7 +315,7 @@ fn a_curve_that_is_noise_is_not_kept_and_a_real_one_is_kept_as_it_was_judged() {
     }
     // One pass, and the fit on every point is not run again.
     assert_eq!(real.keep_passes, 1);
-    assert_eq!(fits, 2 + 1 + groups_of(0..12));
+    assert_eq!(fits, 2 + 1 + hashed_groups_of(0..12));
     // No camera had data for a response.
     assert_eq!(
         real.camera_response_reasons,
@@ -325,18 +326,13 @@ fn a_curve_that_is_noise_is_not_kept_and_a_real_one_is_kept_as_it_was_judged() {
 #[test]
 fn a_term_dropped_beside_one_kept_has_the_kept_terms_judged_again_without_it() {
     // Twenty-four images of one scene by two cameras with one falloff and
-    // one shoulder. Camera 1 took the images of the first two groups of
-    // photographs, too few for a standard error of its response or for the
-    // significance of its vignetting, so both of its terms are dropped;
-    // camera 0, in the other six, keeps both of its own. Terms were dropped
-    // beside terms kept, so camera 0's are judged again in a fit and refits
-    // without camera 1's.
-    let groups: Vec<usize> = (0..24).map(jackknife_group).collect();
-    let first = groups[0];
-    let second = *groups.iter().find(|&&g| g != first).unwrap();
-    let image_cameras: Vec<u32> = (groups.iter())
-        .map(|&g| u32::from(g == first || g == second))
-        .collect();
+    // one shoulder. Camera 1 took two of them, too few photographs for a
+    // standard error of its response or for the significance of its
+    // vignetting, so both of its terms are dropped; camera 0, which took the
+    // other twenty-two, keeps both of its own. Terms were dropped beside
+    // terms kept, so camera 0's are judged again in a fit and refits without
+    // camera 1's.
+    let image_cameras: Vec<u32> = (0..24).map(|image| u32::from(image < 2)).collect();
     let base = random_model(24, 0.7, 0.1, vec![vignetting(-0.4, -0.1); 2], 13);
     let truth = with_response(&base, vec![shoulder(-3.0, 255.0); 2]);
     let spec = Synthetic {
@@ -352,7 +348,7 @@ fn a_term_dropped_beside_one_kept_has_the_kept_terms_judged_again_without_it() {
     let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
     let (calibration, fits) = calibrate_counting(&rendered, &image_cameras, 2, Default::default());
 
-    // Camera 1, in two groups: not determined, with the figures of a camera
+    // Camera 1, of two photographs: not determined, with the figures of a camera
     // nothing could be read for.
     assert_eq!(
         calibration.camera_vignetting_reasons[1],
@@ -398,6 +394,152 @@ fn a_term_dropped_beside_one_kept_has_the_kept_terms_judged_again_without_it() {
     // every point and a refit per group, and the pair of half fits with the
     // terms kept. The fit on every point is the second pass's.
     assert_eq!(fits, 2 + 2 + 2 * (1 + 8) + 2);
+}
+
+#[test]
+fn each_photograph_of_a_camera_of_eight_or_fewer_is_a_group_of_its_own() {
+    let distinct = |groups: &[usize]| {
+        let mut groups = groups.to_vec();
+        groups.sort_unstable();
+        groups.dedup();
+        groups.len()
+    };
+    // One camera of one to eight photographs: as many groups as
+    // photographs, where the hash puts six photographs in five groups and
+    // eight in six.
+    for n in 1..=8 {
+        let groups = jackknife_groups(&vec![0; n], &vec![5; n], 1);
+        assert_eq!(distinct(&groups), n, "{groups:?}");
+        assert!(groups.iter().all(|&g| g < 8), "{groups:?}");
+    }
+    assert_eq!((hashed_groups_of(0..6), hashed_groups_of(0..8)), (5, 6));
+    // With nine photographs or more, every one is in the group its index
+    // hashes to.
+    for n in [9, 24] {
+        let hashed: Vec<usize> = (0..n).map(hashed_group).collect();
+        assert_eq!(jackknife_groups(&vec![0; n], &vec![5; n], 1), hashed);
+    }
+    // An image with no used view is not one of the camera's photographs: of
+    // twelve images eight have one, and those are in eight groups.
+    let counts = [0, 3, 1, 0, 4, 1, 5, 0, 9, 2, 0, 6];
+    let groups = jackknife_groups(&[0; 12], &counts, 1);
+    let used: Vec<usize> = (0..12)
+        .filter(|&i| counts[i] > 0)
+        .map(|i| groups[i])
+        .collect();
+    assert_eq!((used.len(), distinct(&used)), (8, 8), "{groups:?}");
+
+    // Three cameras: camera 1 has ten photographs, which keep the hash of
+    // their indexes; cameras 0 and 2, of three and five, have eight between
+    // them, which are in eight groups, so no refit leaves out two of them.
+    let cameras = [1, 0, 1, 2, 1, 2, 1, 0, 1, 2, 1, 1, 2, 1, 0, 1, 2, 1];
+    let groups = jackknife_groups(&cameras, &[7; 18], 3);
+    let of = |wanted: &[u32]| -> Vec<usize> {
+        (0..18)
+            .filter(|&i| wanted.contains(&cameras[i]))
+            .map(|i| groups[i])
+            .collect()
+    };
+    let hashed: Vec<usize> = (0..18)
+        .filter(|&i| cameras[i] == 1)
+        .map(hashed_group)
+        .collect();
+    assert_eq!((hashed.len(), of(&[1])), (10, hashed));
+    assert_eq!((distinct(&of(&[0])), distinct(&of(&[2]))), (3, 5));
+    assert_eq!(distinct(&of(&[0, 2])), 8, "{groups:?}");
+}
+
+#[test]
+fn a_camera_of_five_photographs_beside_a_larger_one_is_read_over_five_refits() {
+    // Twenty-four images of one scene by two cameras with one falloff and
+    // one shoulder. Camera 1 took five of them, whose indexes hash to two
+    // groups, 7 and 1: read over those two refits it would have no standard
+    // error, and both of its terms would be dropped.
+    let of_1 = [0, 1, 7, 16, 21];
+    assert_eq!(hashed_groups_of(of_1.into_iter()), 2);
+    let image_cameras: Vec<u32> = (0..24).map(|i| u32::from(of_1.contains(&i))).collect();
+    let base = random_model(24, 0.7, 0.1, vec![vignetting(-0.4, -0.1); 2], 13);
+    let truth = with_response(&base, vec![shoulder(-3.0, 255.0); 2]);
+    let spec = Synthetic {
+        image_sets: vec![(0..24).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 200,
+        views: 6,
+        noise_stops: 0.02,
+        wrong_surface_share: 0.0,
+        max_radius: 0.9,
+        seed: 17,
+    };
+    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 2.5);
+    let (calibration, fits) = calibrate_counting(&rendered, &image_cameras, 2, Default::default());
+    // Both cameras keep both terms, in one pass after the two pairs of half
+    // fits: the fit on every point and eight refits, as for one camera.
+    // Camera 1's photographs are in groups 0 to 4, and camera 0's nineteen
+    // in the seven groups their indexes hash to, every one but group 1.
+    let hashed_of_0 = hashed_groups_of((0..24).filter(|i| !of_1.contains(i)));
+    assert_eq!(hashed_of_0, 7);
+    assert_eq!(calibration.camera_vignetting_reasons, vec![None; 2]);
+    assert_eq!(calibration.camera_response_reasons, vec![None; 2]);
+    assert_eq!(fits, 2 + 2 + 1 + 8);
+    // Each camera's `p` is read with the refits that leave out one of its
+    // own photographs: five for camera 1, which leave two degrees of
+    // freedom, and seven for camera 0, which leave four.
+    for (camera, denominator) in [(0, 4), (1, 2)] {
+        let f = calibration.camera_vignetting_f_values[camera];
+        let p = calibration.camera_vignetting_p_values[camera];
+        let want = f_upper_tail(f64::from(f), 3, denominator);
+        assert!(
+            (f64::from(p) - want).abs() < 1e-5 * want,
+            "camera {camera}: F {f}, p {p} for {want}"
+        );
+    }
+}
+
+#[test]
+fn the_standard_errors_of_a_small_camera_are_the_delete_one_photograph_jackknife_s() {
+    // Six photographs of one camera, whose indexes hash to five groups. The
+    // statistics are worked out here from six calibrations of the tiles
+    // without one photograph, each run on its own from the identity.
+    assert_eq!(hashed_groups_of(0..6), 5);
+    let truth = random_model(6, 0.5, 0.05, vec![vignetting(-0.4, -0.1)], 3);
+    let spec = Synthetic {
+        image_sets: vec![(0..6).collect()],
+        image_cameras: vec![0; 6],
+        views: 4,
+        ..one_camera(150, 0.05, 9)
+    };
+    let rendered = synthetic_tiles_of_brightness(&truth, &spec, 0.5);
+    let (calibration, fits) = calibrate_counting(&rendered, &[0; 6], 1, Default::default());
+    assert_eq!(fits, 2 + 1 + 6);
+    assert_eq!(calibration.camera_vignetting_reasons, vec![None]);
+    let cover = calibration.model.vignetting()[0].covered_radius;
+    let left_out: Vec<[f64; 3]> = (0..6)
+        .map(|left| {
+            let kept = restricted(&rendered, |image| image != left);
+            let (alone, _) = calibrate_counting(&kept, &[0; 6], 1, Default::default());
+            let curve = alone.model.vignetting()[0];
+            assert!(!curve.is_zero(), "without {left}");
+            curve.log2_gains(cover).map(f64::from)
+        })
+        .collect();
+    // The two fits of one set of photographs differ by where each one's
+    // rounds stop and by the radius each holds its curve at, the quantile of
+    // its own views. `F` divides by the covariance's smallest eigenvalue,
+    // which that moves more than it moves a standard error.
+    for c in 0..3 {
+        let mean = left_out.iter().map(|v| v[c]).sum::<f64>() / 6.0;
+        let squares: f64 = left_out.iter().map(|v| (v[c] - mean).powi(2)).sum();
+        let want = (5.0 / 6.0 * squares).sqrt();
+        let got = f64::from(calibration.camera_vignetting_standard_errors_stops_rgb[0][c]);
+        assert!(
+            (got - want).abs() < 0.02 * want,
+            "channel {c}: {got} for {want}"
+        );
+    }
+    let values = calibration.camera_vignetting_log2_gains_at_covered_radii_rgb[0];
+    let want = curve_significance(values.map(f64::from), &left_out).f;
+    let got = f64::from(calibration.camera_vignetting_f_values[0]);
+    assert!((got / want - 1.0).abs() < 0.2, "{got} for {want}");
 }
 
 #[test]
@@ -555,12 +697,11 @@ fn a_vignetting_not_converged_beside_a_dropped_response_is_judged_in_the_second_
 #[test]
 fn the_demo_scene_s_vignetting_is_kept_exactly_where_its_figures_say() {
     // The demo scene's photographs as they are, which need no correction:
-    // five photographs in five groups, so the significance is read with
-    // two degrees of freedom. The verdict is not asserted, since the
+    // five photographs, each in a group of its own, so the significance is
+    // read with two degrees of freedom. The verdict is not asserted, since the
     // photographs' bytes differ between JPEG decoders and `F` with two
     // degrees of freedom moves with them; what is asserted is that the
     // verdict is the one the reported figures give.
-    assert_eq!(groups_of(0..5), 5);
     let recon = demo_recon();
     // Through the identity model every stored value is kept as it is.
     let sources = demo_photographs_through(&ColourModel::identity(5, 1));

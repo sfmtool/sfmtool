@@ -6,8 +6,8 @@
 //! it.
 
 use super::super::calibrate::{
-    calibrate_at_views, calibrate_from_tiles, calibrate_from_tiles_with, in_first_half,
-    jackknife_group, response_reason_on_half_fits, response_reason_on_jackknife, response_z,
+    calibrate_at_views, calibrate_from_tiles, calibrate_from_tiles_with, hashed_group,
+    in_first_half, response_reason_on_half_fits, response_reason_on_jackknife, response_z,
     CalibrationTestOptions, HalfFitEvidence, JackknifeEvidence, ReadViews, Rendered, ResponseTerm,
     TrimHold,
 };
@@ -1031,7 +1031,7 @@ fn a_response_refused_on_its_half_fits_runs_no_fit_of_the_jackknife() {
     // vignetting is kept, so that fit on every point is the model.
     assert!(refused.camera_response_coefficient_standard_errors[0].is_nan());
     assert!(refused.camera_response_z_values[0].is_nan());
-    let mut groups: Vec<usize> = (0..12).map(jackknife_group).collect();
+    let mut groups: Vec<usize> = (0..12).map(hashed_group).collect();
     groups.sort_unstable();
     groups.dedup();
     assert!(groups.len() >= 4, "{groups:?}");
@@ -1207,24 +1207,16 @@ fn a_fit_that_ends_on_its_cap_is_not_converged_and_keeps_no_response() {
 }
 
 #[test]
-fn a_camera_in_two_groups_has_no_standard_error_and_a_model_fit_not_converging_keeps_none() {
-    // Twenty-five images of one scene; camera 1 took those in the first two
-    // groups of photographs the standard errors are read over, so no refit
-    // that leaves a group out reads a third group of its views. The standard
+fn a_camera_of_two_photographs_has_no_standard_error_and_a_model_fit_not_converging_keeps_none() {
+    // Twenty-five images of one scene; camera 1 took two of them, so its
+    // coefficient is read over two refits, each without one of them, where a
+    // standard error needs three. The standard
     // error of its response is infinite, its `z` 0, and it is not determined.
     // A shoulder of 3 stops at 255 puts camera 1 past the half fits'
     // conditions, its pooled leftover in stored levels lower with the
     // response. The last image is seen once, so it is not calibrated, and
     // the model is fitted after the fits that judge the terms.
-    let groups: Vec<usize> = (0..24).map(jackknife_group).collect();
-    let first = groups[0];
-    let second = *groups.iter().find(|&&g| g != first).unwrap();
-    let mut image_cameras: Vec<u32> = (groups.iter())
-        .map(|&g| u32::from(g == first || g == second))
-        .collect();
-    let images_of_1 = image_cameras.iter().filter(|&&c| c == 1).count();
-    assert!((3..=12).contains(&images_of_1), "{image_cameras:?}");
-    image_cameras.push(0);
+    let image_cameras: Vec<u32> = (0..25).map(|image| u32::from(image < 2)).collect();
     let base = random_model(25, 0.7, 0.1, vec![vignetting(-0.4, -0.1); 2], 13);
     let truth = with_response(&base, vec![shoulder(-3.0, 255.0); 2]);
     let spec = Synthetic {
@@ -1271,7 +1263,7 @@ fn a_camera_in_two_groups_has_no_standard_error_and_a_model_fit_not_converging_k
         coefficient_standard_error: f32::INFINITY,
     });
     assert_eq!(calibration.camera_response_reasons[1], refused_1);
-    // Camera 0's photographs are in the other six groups: its standard
+    // Camera 0's twenty-three photographs are in more groups: its standard
     // error is read, and its response is kept.
     assert!(
         calibration.camera_response_coefficient_standard_errors[0].is_finite(),

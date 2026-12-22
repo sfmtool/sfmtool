@@ -68,7 +68,7 @@ const TRIM_FREE_ROUNDS: usize = 6;
 
 /// The groups of photographs the standard errors of a camera's vignetting
 /// and response are read over: each group's photographs are left out of one
-/// refit in turn ([`jackknife_group`]).
+/// refit in turn ([`jackknife_groups`]).
 const JACKKNIFE_GROUPS: usize = 8;
 
 /// The passes of the keep rule, at most: the terms that pass the first are
@@ -468,13 +468,15 @@ pub struct ColourCalibration {
     pub camera_vignetting_reasons: Vec<Option<VignettingNotKeptReason>>,
     /// Per camera, the standard error of its response's coefficient, by a
     /// delete-a-group jackknife over groups of photographs. The images are
-    /// put in eight groups by a hash of the image index, and for each group
-    /// a refit leaves out every view of the group's images, with the
-    /// candidate terms (the vignetting of every camera still a candidate,
-    /// and the response of every camera that passed the keep rule's first
-    /// conditions), started from the fit of those terms on every point. With `b_g` the
-    /// camera's coefficient in refit `g`, over the `G` groups that hold a
-    /// view of the camera, it is `sqrt((G − 1) / G · Σ (b_g − b̄)²)`, in the
+    /// put in eight groups: a camera with eight photographs (images with a
+    /// used view) or fewer has each of them in a group of its own, and a
+    /// photograph of a camera with more is in the group its index hashes to.
+    /// For each group a refit leaves out every view of the group's images,
+    /// with the candidate terms (the vignetting of every camera still a
+    /// candidate, and the response of every camera that passed the keep
+    /// rule's first conditions), started from the fit of those terms on
+    /// every point. With `b_g` the camera's coefficient in refit `g`, over
+    /// the `G` groups that hold a view of the camera, it is `sqrt((G − 1) / G · Σ (b_g − b̄)²)`, in the
     /// coefficient's unit, stops at stored value 255. Whole photographs are
     /// left out, not points, because the views of one photograph share their
     /// errors (its own exposure error, glare, focus), and leaving the
@@ -1396,22 +1398,60 @@ pub(super) fn vignetting_reason(e: &VignettingEvidence) -> Option<VignettingNotK
     }
 }
 
-/// The group of photographs image `image` is in, of [`JACKKNIFE_GROUPS`]: a
-/// hash of its index ([`splitmix64`]), so the grouping is the same on every
-/// run and follows no pattern in the order of the images.
-pub(super) fn jackknife_group(image: u32) -> usize {
-    let mut state = u64::from(image);
+/// Per image, the group of photographs it is in, of [`JACKKNIFE_GROUPS`],
+/// from each image's camera and its count of used views. A camera's
+/// photographs are its images with a used view.
+///
+/// A camera with [`JACKKNIFE_GROUPS`] photographs or fewer has each of them
+/// in a group of its own, so its standard errors are those of a
+/// delete-one-photograph jackknife. Those cameras' photographs, camera by
+/// camera and each camera's in the order of the images, take the groups in
+/// turn, going on from one camera to the next, so that a refit leaves out as
+/// few photographs of the capture as it can.
+///
+/// A photograph of a camera with more is in the group its index hashes to
+/// ([`hashed_group`]). So is an image with no used view, whose group nothing
+/// reads.
+pub(super) fn jackknife_groups(
+    image_cameras: &[u32],
+    image_observation_counts: &[u32],
+    camera_count: usize,
+) -> Vec<usize> {
+    let mut photographs: Vec<Vec<usize>> = vec![Vec::new(); camera_count];
+    for (image, (&camera, &count)) in image_cameras
+        .iter()
+        .zip(image_observation_counts)
+        .enumerate()
+    {
+        if count > 0 {
+            photographs[camera as usize].push(image);
+        }
+    }
+    let mut groups: Vec<usize> = (0..image_cameras.len()).map(hashed_group).collect();
+    let few = (photographs.iter()).filter(|images| images.len() <= JACKKNIFE_GROUPS);
+    for (turn, &image) in few.flatten().enumerate() {
+        groups[image] = turn % JACKKNIFE_GROUPS;
+    }
+    groups
+}
+
+/// The group the image `image` hashes to, `splitmix64` of its index modulo
+/// [`JACKKNIFE_GROUPS`]: the same on every run, and following no pattern in
+/// the order of the images.
+pub(super) fn hashed_group(image: usize) -> usize {
+    let mut state = image as u64;
     (splitmix64(&mut state) % JACKKNIFE_GROUPS as u64) as usize
 }
 
-/// The points `points` with every view of an image in group `group` left
-/// out, less those left with fewer than two views. A view left keeps its
-/// own texels, and is read on those another view left has.
-fn without_group(points: &[PointTiles], group: usize) -> Vec<PointTiles> {
+/// The points `points` with every view of an image in group `group` of
+/// `groups`, the images' groups, left out, less those left with fewer than
+/// two views. A view left keeps its own texels, and is read on those another
+/// view left has.
+fn without_group(points: &[PointTiles], groups: &[usize], group: usize) -> Vec<PointTiles> {
     points
         .iter()
         .filter_map(|point| {
-            let left = point.with_views(|view| jackknife_group(view.image) != group);
+            let left = point.with_views(|view| groups[view.image as usize] != group);
             (left.views.len() >= 2).then_some(left)
         })
         .collect()
@@ -1676,10 +1716,15 @@ pub(super) fn calibrate_from_tiles_with(
         options: &jackknife_options,
         ..fitter
     };
+    let image_groups = jackknife_groups(
+        image_cameras,
+        &calibration.image_observation_counts,
+        camera_count,
+    );
     // Per camera, which groups hold a used view of it.
     let mut camera_groups = vec![[false; JACKKNIFE_GROUPS]; camera_count];
     for view in points.iter().flat_map(|p| &p.views) {
-        camera_groups[view.camera as usize][jackknife_group(view.image)] = true;
+        camera_groups[view.camera as usize][image_groups[view.image as usize]] = true;
     }
     let mut keep_vignetting = camera_with_data.clone();
     // The fit on every point of the last pass, where its terms are the
@@ -1700,7 +1745,7 @@ pub(super) fn calibrate_from_tiles_with(
         finished(counted + 1);
         let mut refits: Vec<Option<Fitted>> = Vec::new();
         for group in 0..JACKKNIFE_GROUPS {
-            let kept = without_group(points, group);
+            let kept = without_group(points, &image_groups, group);
             let left_out =
                 kept.iter().map(|p| p.views.len()).sum::<usize>() < calibration.observation_count;
             // A group that holds no used view leaves the fit as it is.

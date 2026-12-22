@@ -20,6 +20,8 @@ that change.
 - Effort: low.
 - Risk: low: the grouping is per camera then, so a refit leaves out views of one camera's photograph only where cameras have few photographs.
 
+> _Status (2026-12-21): **Done** — a camera of eight photographs or fewer (images with a used view) has each of them in a group of its own, in `jackknife_groups`; such cameras take the eight groups in turn, so there are still at most eight refits, and a camera of more keeps the hash, branch `fix-1220-16-jackknife-small-cameras`._
+
 ## Spec
 
 **The response's measurements over other splits and groupings on `kerry_park`'s first ground truth were taken with camera 1's vignetting out of the model**
