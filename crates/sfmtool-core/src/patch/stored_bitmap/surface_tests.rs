@@ -8,7 +8,7 @@ use nalgebra::{Matrix3, Point3, Vector3};
 use sfmtool_sfmr_format::{encode_patch_height, PATCH_HEIGHT_EXCLUDED};
 
 use super::*;
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::sampler::test_regions;
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::{RigidTransform, RotQuaternion};
@@ -139,7 +139,7 @@ impl Scene {
                 data.push((sum / 9.0).round().clamp(0.0, 255.0) as u8);
             }
         }
-        TiledPhotograph::from_image(ImageU8::new(SIDE, SIDE, 1, data).unwrap())
+        TiledPhotograph::from_image(ImageU8::new(SIDE, SIDE, 1, data).unwrap(), Gamma::SRGB)
     }
 }
 

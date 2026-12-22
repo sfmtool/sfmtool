@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use sfmtool_core::bench::ImageDeletion;
-use sfmtool_core::camera::image::ImageU8;
+use sfmtool_core::camera::image::{Gamma, ImageU8};
 use sfmtool_core::camera::{
     CameraIntrinsics, PhotographCache, PhotographReadError, TiledPhotograph,
 };
@@ -841,6 +841,7 @@ impl ViewSources {
         let placeholder = Arc::new(TiledPhotograph::from_image(
             ImageU8::new(1, 1, 3, vec![0u8; 3])
                 .expect("the data holds one byte per channel of every pixel"),
+            Gamma::SRGB,
         ));
         let (sources, present): (Vec<_>, Vec<_>) = fetched
             .into_iter()

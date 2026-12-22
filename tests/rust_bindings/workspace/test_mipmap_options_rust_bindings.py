@@ -17,8 +17,12 @@ def _workspace(tmp_path, **config):
     return tmp_path
 
 
-def test_the_new_workspace_s_object_holds_the_two_qualities():
-    expected = {"jpeg_quality": 95, "full_resolution_jpeg_quality": 95}
+def test_the_new_workspace_s_object_holds_the_two_qualities_and_the_gamma():
+    expected = {
+        "jpeg_quality": 95,
+        "full_resolution_jpeg_quality": 95,
+        "gamma": "sRGB",
+    }
     assert new_workspace_mipmap_options() == expected
     assert list(new_workspace_mipmap_options()) == list(expected)
 
@@ -30,18 +34,25 @@ def test_a_workspace_without_the_object_reads_the_new_workspace_s_qualities(
     assert read_mipmap_options(root) == new_workspace_mipmap_options()
 
 
-def test_the_object_is_read_and_its_retired_threshold_ignored(tmp_path):
+@pytest.mark.parametrize("given, read", [({}, "sRGB"), ({"gamma": 2.2}, 2.2)])
+def test_the_object_is_read_and_its_retired_threshold_ignored(tmp_path, given, read):
     root = _workspace(
         tmp_path,
         mipmap_options={
             "out_of_core_long_side": 4096,
             "jpeg_quality": 80,
             "full_resolution_jpeg_quality": 98,
+            **given,
         },
     )
     options = read_mipmap_options(root)
-    assert options == {"jpeg_quality": 80, "full_resolution_jpeg_quality": 98}
-    assert list(options) == ["jpeg_quality", "full_resolution_jpeg_quality"]
+    expected = {
+        "jpeg_quality": 80,
+        "full_resolution_jpeg_quality": 98,
+        "gamma": read,
+    }
+    assert options == expected
+    assert list(options) == list(expected)
 
 
 def test_the_errors_of_the_reader(tmp_path):
@@ -51,4 +62,10 @@ def test_the_errors_of_the_reader(tmp_path):
     with pytest.raises(
         ValueError, match="mipmap_options.full_resolution_jpeg_quality is missing"
     ):
+        read_mipmap_options(root)
+    root = _workspace(
+        tmp_path,
+        mipmap_options={**new_workspace_mipmap_options(), "gamma": 0.45},
+    )
+    with pytest.raises(ValueError, match="mipmap_options.gamma is 0.45"):
         read_mipmap_options(root)

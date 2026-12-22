@@ -20,6 +20,7 @@ use super::file::{ExpectedMipLevel, MipLevelFile};
 use super::location::MipmapLocation;
 use super::record::MipmapSource;
 use super::{MipmapError, MipmapOptions, PyramidLayout, MIPMAP_DIR_NAME, PHOTOGRAPH_TILE_SIZE};
+use crate::camera::image::Gamma;
 use crate::progress::{Cancelled, Progress};
 use crate::workspace::{find_workspace_for_path, read_mipmap_options, WORKSPACE_FILE_NAME};
 
@@ -79,7 +80,7 @@ pub struct MipmapPruneReport {
 /// each workspace nested below a path that is a directory.
 ///
 /// A file there is an **orphan** when its name is a mip level file's and its
-/// quality is not the one the workspace's `mipmap_options` give its level,
+/// quality or gamma is not the one the workspace's `mipmap_options` give its level,
 /// its photograph no longer exists, is in core or is
 /// too large, the photograph's mipmap is kept elsewhere (in a nested
 /// workspace), the mipmap stores no such level, or the file is not current
@@ -110,7 +111,7 @@ pub struct MipmapPruneReport {
 ///
 /// let dir = tempfile::tempdir()?;
 /// std::fs::write(dir.path().join(".sfm-workspace.json"), r#"{"version": 2}"#)?;
-/// let stray = dir.path().join(".sfm-mipmaps").join("gone.jpg-mip1-q95.jpg");
+/// let stray = dir.path().join(".sfm-mipmaps").join("gone.jpg-mip1-q95-gsRGB.jpg");
 /// std::fs::create_dir_all(stray.parent().unwrap())?;
 /// std::fs::write(&stray, b"")?;
 /// // The photograph `gone.jpg` does not exist, so its file is an orphan.
@@ -413,11 +414,13 @@ fn walk(dir: &Path, files: &mut BTreeSet<PathBuf>, report: &mut MipmapPruneRepor
 /// What a file's name says it is.
 #[derive(Debug, PartialEq, Eq)]
 enum Named<'a> {
-    /// `<photograph>-mip<level>-q<quality>.jpg`.
+    /// `<photograph>-mip<level>-q<quality>-g<gamma>.jpg`, without the gamma
+    /// for level 0, and, for a level older builds averaged, for any level.
     MipLevel {
         photograph: &'a str,
         level: usize,
         quality: u8,
+        gamma: Option<Gamma>,
     },
     /// `.<mip level file name>.<process id>-<count>.tmp`.
     Temporary,
@@ -460,17 +463,28 @@ fn parse_name(name: &str) -> Named<'_> {
     let Some((photograph, level)) = rest.rsplit_once("-mip") else {
         return Named::Other;
     };
+    let (quality, gamma) = match quality.split_once("-g") {
+        Some((quality, written)) => match Gamma::from_written(written) {
+            Some(gamma) => (quality, Some(gamma)),
+            None => return Named::Other,
+        },
+        None => (quality, None),
+    };
     match (
         decimal(level).and_then(|l| usize::try_from(l).ok()),
         decimal(quality).and_then(|q| u8::try_from(q).ok()),
     ) {
         (Some(level), Some(quality))
-            if !photograph.is_empty() && (1..=100).contains(&quality) && level < 64 =>
+            if !photograph.is_empty()
+                && (1..=100).contains(&quality)
+                && level < 64
+                && (level > 0 || gamma.is_none()) =>
         {
             Named::MipLevel {
                 photograph,
                 level,
                 quality,
+                gamma,
             }
         }
         _ => Named::Other,
@@ -534,14 +548,15 @@ impl Judge {
         let Some(name) = file.file_name().and_then(OsStr::to_str) else {
             return Verdict::NotAMipmap;
         };
-        let (photograph_name, level, quality) = match parse_name(name) {
+        let (photograph_name, level, quality, gamma) = match parse_name(name) {
             Named::Other => return Verdict::NotAMipmap,
             Named::Temporary => return temporary(file),
             Named::MipLevel {
                 photograph,
                 level,
                 quality,
-            } => (photograph, level, quality),
+                gamma,
+            } => (photograph, level, quality, gamma),
         };
         let wanted = options.quality_for_level(level);
         if quality != wanted {
@@ -553,6 +568,19 @@ impl Judge {
             return Verdict::Orphan(format!(
                 "its quality {quality} is not the workspace's {key}, {wanted}"
             ));
+        }
+        let wanted = options.gamma_for_level(level);
+        if gamma != wanted {
+            let workspace = options.gamma;
+            return Verdict::Orphan(match gamma {
+                Some(gamma) => {
+                    format!("its gamma {gamma} is not the workspace's gamma, {workspace}")
+                }
+                None => format!(
+                    "its name gives no gamma, as an earlier version of sfmtool wrote it, \
+                     and the workspace's gamma is {workspace}"
+                ),
+            });
         }
         // The photograph the name and the directory mirror.
         let Some(parent) = file.parent().and_then(|p| p.strip_prefix(mipmap_dir).ok()) else {
@@ -582,7 +610,7 @@ impl Judge {
                     location,
                     source,
                 } = &**out_of_core;
-                if location.level_path(level, quality) != file {
+                if location.level_path(level, options) != file {
                     let elsewhere = location.dir().strip_prefix(root).unwrap_or(location.dir());
                     return Verdict::Orphan(format!(
                         "the mipmap of {relative} is kept in {}",

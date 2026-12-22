@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use sfmtool_core::bench::{EditableTrack, Stage, StageKind};
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use sfmtool_core::camera::sampler::{render_tile, Sampler};
 use sfmtool_core::camera::WarpMap;
 use sfmtool_core::patch::cluster_refine::{sample_member_grid, ClusterRefineParams};
@@ -117,7 +117,7 @@ fn whole_pyramid_tiles(
             level.data().to_vec(),
         )
         .unwrap();
-        src = std::sync::Arc::new(ImageU8Pyramid::from_image(copy, 1).unwrap());
+        src = std::sync::Arc::new(ImageU8Pyramid::from_image(copy, 1, Gamma::SRGB).unwrap());
     }
     let site = crate::bench::observation_site(row).expect("a site");
     let k = CONTEXT_FACTOR;

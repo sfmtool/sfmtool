@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use sfmtool_core::camera::sampler::{read_source_rect, LevelRect, RegionPool};
 use sfmtool_core::progress::Progress;
 use sfmtool_core::SfmrReconstruction;
@@ -445,7 +445,7 @@ fn the_level_is_read_once_off_the_calling_thread_and_is_the_pyramid_s_level() {
     let before = {
         let image = ImageU8::read_rgb(&path).unwrap();
         let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-        ImageU8Pyramid::from_image(image, levels).unwrap()
+        ImageU8Pyramid::from_image(image, levels, Gamma::SRGB).unwrap()
     };
     for budget in [1 << 30, 0] {
         let cache = small_tile_cache(budget, 1 << 30);
@@ -1185,6 +1185,7 @@ fn mipmap_options() -> sfmtool_core::camera::MipmapOptions {
     sfmtool_core::camera::MipmapOptions {
         jpeg_quality: 95,
         full_resolution_jpeg_quality: 95,
+        gamma: Gamma::SRGB,
     }
 }
 
@@ -1227,7 +1228,7 @@ fn build_mipmap(path: &Path) {
 /// level 1 then finds missing.
 fn remove_level_1(path: &Path) {
     let location = sfmtool_core::camera::mipmap::mipmap_location(path).unwrap();
-    std::fs::remove_file(location.level_path(1, mipmap_options().jpeg_quality)).unwrap();
+    std::fs::remove_file(location.level_path(1, &mipmap_options())).unwrap();
 }
 
 /// End a frame of `ctx`, so egui, which asks for one repaint however many

@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 use nalgebra::{Point3, Vector3};
 use ndarray::Array3;
 
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::{test_pool, SamplerChoice, ViewRegions};
 use crate::camera::{CameraIntrinsics, CameraModel, PhotographReadError, TiledPhotograph};
 use crate::geometry::RigidTransform;
@@ -71,7 +71,8 @@ fn photograph() -> TiledPhotograph {
             data.extend_from_slice(&[(v % 251) as u8, (v % 241) as u8, ((x + y) % 256) as u8]);
         }
     }
-    let pyramid = ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 3).unwrap();
+    let pyramid =
+        ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 3, Gamma::SRGB).unwrap();
     TiledPhotograph::cut(&pyramid, crate::camera::PHOTOGRAPH_TILE_SIZE)
 }
 
@@ -81,7 +82,8 @@ fn grey_photograph() -> TiledPhotograph {
     let data = (0..h)
         .flat_map(|y| (0..w).map(move |x| (((x * 7 + y * 13) ^ (x * y)) % 251) as u8))
         .collect();
-    let pyramid = ImageU8Pyramid::build(&ImageU8::new(w, h, 1, data).unwrap(), 3).unwrap();
+    let pyramid =
+        ImageU8Pyramid::build(&ImageU8::new(w, h, 1, data).unwrap(), 3, Gamma::SRGB).unwrap();
     TiledPhotograph::cut(&pyramid, crate::camera::PHOTOGRAPH_TILE_SIZE)
 }
 

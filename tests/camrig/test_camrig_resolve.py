@@ -733,7 +733,7 @@ def test_a_pattern_never_matches_a_mip_level_file(tmp_path: Path):
     from sfmtool.camrig.pattern import match_pattern_and_padding_misses
 
     _touch_images(tmp_path / "cam", ["f_0001.jpg"])
-    _touch_images(tmp_path / ".sfm-mipmaps" / "cam", ["f_0001.jpg-mip1-q95.jpg"])
+    _touch_images(tmp_path / ".sfm-mipmaps" / "cam", ["f_0001.jpg-mip1-q95-gsRGB.jpg"])
 
     matches, misses = match_pattern_and_padding_misses(tmp_path, "**/*.jpg")
     assert matches == [(tmp_path / "cam" / "f_0001.jpg").resolve()]

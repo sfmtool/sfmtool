@@ -592,8 +592,8 @@ fn a_build_in_a_workspace_makes_the_out_of_core_mipmaps() {
         names,
         [
             "large.jpg-mip0-q95.jpg",
-            "large.jpg-mip1-q95.jpg",
-            "large.jpg-mip2-q95.jpg"
+            "large.jpg-mip1-q95-gsRGB.jpg",
+            "large.jpg-mip2-q95-gsRGB.jpg"
         ]
     );
 }

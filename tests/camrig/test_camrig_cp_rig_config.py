@@ -387,7 +387,7 @@ def test_mip_level_files_are_not_sensor_images(tmp_path: Path):
     folder are not taken for that sensor's images: with them present the
     rig converts exactly as without them."""
     _images(tmp_path, "a/f_1.jpg", "a/f_2.jpg", "b/f_1.jpg", "b/f_2.jpg")
-    _images(tmp_path, "a/.sfm-mipmaps/f_1.jpg-mip1-q95.jpg")
+    _images(tmp_path, "a/.sfm-mipmaps/f_1.jpg-mip1-q95-gsRGB.jpg")
     source = _rig_config(tmp_path, _two_sensor_rig())
 
     result = _cp(str(source), str(tmp_path / "r.camrig"))

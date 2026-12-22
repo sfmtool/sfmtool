@@ -46,7 +46,7 @@ def test_build_mipmaps_makes_the_out_of_core_mipmaps_and_reports_each_path(tmp_p
     [(path, message)] = report["failed"]
     assert path == gone and str(gone) in message
     assert progress.collected().values()["mipmaps_made"] == 1
-    mip1 = tmp_path / ".sfm-mipmaps" / "big.png-mip1-q95.jpg"
+    mip1 = tmp_path / ".sfm-mipmaps" / "big.png-mip1-q95-gsRGB.jpg"
     assert mip1.is_file()
     stats = cache.stats()
     assert sorted(stats) == [
@@ -139,7 +139,7 @@ def test_reads_are_read_only_arrays_of_the_pixels_kernels_sample(tmp_path):
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
     assert entered == ["decode", "reduce", "encode"]
     assert any(isinstance(e, Event.Count) and e.unit == "levels" for e in events)
-    assert (ws / ".sfm-mipmaps" / "big.png-mip1-q95.jpg").is_file()
+    assert (ws / ".sfm-mipmaps" / "big.png-mip1-q95-gsRGB.jpg").is_file()
     assert level1.shape == (50, 800, 3) and level1.dtype == np.uint8
     assert level1.flags.c_contiguous and not level1.flags.writeable
     with pytest.raises(ValueError):

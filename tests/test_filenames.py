@@ -225,10 +225,10 @@ def test_expand_paths_skips_the_mipmap_directory(tmp_path: Path):
     them for images; a file named on its own is still kept."""
     (tmp_path / "images").mkdir()
     (tmp_path / "images" / "IMG_0001.JPG").touch()
-    mip = tmp_path / ".sfm-mipmaps" / "images" / "IMG_0001.JPG-mip1-q95.jpg"
+    mip = tmp_path / ".sfm-mipmaps" / "images" / "IMG_0001.JPG-mip1-q95-gsRGB.jpg"
     mip.parent.mkdir(parents=True)
     mip.touch()
-    nested = tmp_path / "images" / ".sfm-mipmaps" / "x.jpg-mip1-q95.jpg"
+    nested = tmp_path / "images" / ".sfm-mipmaps" / "x.jpg-mip1-q95-gsRGB.jpg"
     nested.parent.mkdir()
     nested.touch()
 

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use jpeg_encoder::SamplingFactor;
 
+use crate::camera::image::Gamma;
 use crate::camera::mipmap::test_support::{encode_jpeg, frame_widths, synthetic_rgb, JpegOptions};
 use crate::camera::mipmap::{
     build_mipmaps, mipmap_location, ExpectedMipLevel, MipLevelFile, MipmapOptions, OriginalRegions,
@@ -34,6 +35,7 @@ pub(super) fn options() -> MipmapOptions {
     MipmapOptions {
         jpeg_quality: 95,
         full_resolution_jpeg_quality: 95,
+        gamma: Gamma::SRGB,
     }
 }
 
@@ -162,7 +164,7 @@ pub(super) fn out_of_core_layout() -> PyramidLayout {
 pub(super) fn level_file(photograph: &Path, level: usize) -> PathBuf {
     mipmap_location(photograph)
         .unwrap()
-        .level_path(level, options().quality_for_level(level))
+        .level_path(level, &options())
 }
 
 /// Every level of `photograph`'s pyramid as its files hold it: level 0 the
@@ -189,7 +191,7 @@ pub(super) fn files_levels(photograph: &Path) -> Vec<ImageU8> {
         levels.push(open(level).decode_region(0, 0, w, h).unwrap());
     }
     for _ in k + 1..layout.levels() {
-        let next = levels.last().unwrap().downsample_2x();
+        let next = levels.last().unwrap().downsample_2x(Gamma::SRGB);
         levels.push(next);
     }
     levels
@@ -248,7 +250,7 @@ fn a_current_mipmap_is_read_from_its_files() {
         assert_eq!(expected.len(), 43, "every tile of the 8 levels");
         // The in-core pixels of level 1 are not the file's, so the test
         // tells the two apart.
-        let in_core = ImageU8::read_rgb(&path).unwrap().downsample_2x();
+        let in_core = ImageU8::read_rgb(&path).unwrap().downsample_2x(Gamma::SRGB);
         assert_ne!(in_core.data(), levels[1].data(), "{name}");
         for budget in [GIB, 0] {
             let cache = cache_of(budget);
@@ -317,7 +319,7 @@ fn the_coarse_tiles_decode_on_the_calling_thread_to_the_whole_decode_s_pixels() 
     let mut level = file.decode().unwrap();
     for l in k..layout.levels() {
         cut_level(&layout, l, &level, &mut reference);
-        level = level.downsample_2x();
+        level = level.downsample_2x(Gamma::SRGB);
     }
     let mut cut = None;
     let widths = frame_widths(|| cut = super::files::cut_coarse(&layout, &file, None));
@@ -453,7 +455,7 @@ fn an_in_core_photograph_in_the_same_workspace_reads_as_before() {
     let ws = Workspace::new();
     let small = synthetic_rgb(60, 40);
     let path = ws.photograph("small.jpg", &encode_jpeg(&small, JpegOptions::default()));
-    let cut = cut_image(ImageU8::read_rgb(&path).unwrap(), TILE);
+    let cut = cut_image(ImageU8::read_rgb(&path).unwrap(), TILE, Gamma::SRGB);
     let cache = cache_of(GIB);
     cache.request_layout(&path, &Progress::none()).unwrap();
     match cache.layout(&path) {
@@ -508,7 +510,7 @@ fn request_layout_answers_building_until_the_mipmap_is_made() {
         };
         assert!(out.is_out_of_core(), "{budget}");
         assert!(!matches!(cache.peek_tile(&path, key), PeekedTile::Building));
-        let in_core = cache.layout_for(WIDTH, HEIGHT);
+        let in_core = cache.layout_for(WIDTH, HEIGHT, &cache.setting_for(&path));
         assert_eq!(in_core.levels(), out.levels());
         for level in 0..out.levels() {
             assert_eq!(in_core.level_size(level), out.level_size(level));

@@ -6,7 +6,7 @@
 //! same regions on the rayon pool as on one thread.
 
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid, PyramidLevel};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid, PyramidLevel};
 use crate::camera::sampler::render_tile;
 use crate::camera::sampler::test_support::{affine_map, copy, maps, photograph, SAMPLERS};
 
@@ -14,13 +14,14 @@ fn whole(image: &ImageU8) -> ImageU8Pyramid {
     ImageU8Pyramid::build(
         image,
         ImageU8Pyramid::full_levels(image.width(), image.height()),
+        Gamma::SRGB,
     )
     .unwrap()
 }
 
 fn layout(pyramid: &ImageU8Pyramid) -> PyramidLayout {
     let [w, h] = pyramid.level_full_size(0);
-    PyramidLayout::in_memory(w, h, pyramid.num_levels(), 32)
+    PyramidLayout::in_memory(w, h, pyramid.num_levels(), 32, Gamma::SRGB)
 }
 
 /// A region pyramid of `regions`, copied out of the whole `pyramid`.

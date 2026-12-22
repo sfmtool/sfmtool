@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Barrier;
 
-use crate::camera::image::{ImageU8Pyramid, PyramidLevel};
+use crate::camera::image::{Gamma, ImageU8Pyramid, PyramidLevel};
 use crate::progress::Event;
 use crate::progress::Progress;
 
@@ -72,7 +72,7 @@ pub(super) fn held_bytes(photograph: &TiledPhotograph) -> u64 {
 pub(super) fn pyramid_of(path: &Path) -> ImageU8Pyramid {
     let image = ImageU8::read_rgb(path).unwrap();
     let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-    ImageU8Pyramid::from_image(image, levels).unwrap()
+    ImageU8Pyramid::from_image(image, levels, Gamma::SRGB).unwrap()
 }
 
 /// Every level of `photograph`, put together whole from its tiles.
@@ -113,7 +113,8 @@ fn width(photograph: &Option<Arc<TiledPhotograph>>) -> u32 {
 
 #[test]
 fn byte_len_sums_every_level() {
-    let pyramid = ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3), 3).unwrap();
+    let pyramid =
+        ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3), 3, Gamma::SRGB).unwrap();
     assert_eq!(pyramid.byte_len(), 8 * 4 * 3 + 4 * 2 * 3 + 2 * 3);
 }
 
@@ -872,7 +873,13 @@ fn decode_into_a_forgotten_slot_still_returns_and_charges_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let a = write_png(dir.path(), "a.png", 8, 8);
     let cache = PhotographCache::new(with_budget(GIB));
-    let cut = || cut_image(ImageU8::read_rgb(&a).unwrap(), PHOTOGRAPH_TILE_SIZE);
+    let cut = || {
+        cut_image(
+            ImageU8::read_rgb(&a).unwrap(),
+            PHOTOGRAPH_TILE_SIZE,
+            Gamma::SRGB,
+        )
+    };
     let slot = Arc::new(Slot::new(file_stamp(&a), cache.setting_for(&a)));
     // Not in the map, as after a `forget` during the decode.
     let got = cache

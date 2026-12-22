@@ -122,6 +122,7 @@ const KEY_ORDER: &[&str] = &[
     "quantize_bits",
     "jpeg_quality",
     "full_resolution_jpeg_quality",
+    "gamma",
 ];
 
 /// The text of a new `sfmtool` workspace's `.sfm-workspace.json`: version
@@ -129,7 +130,8 @@ const KEY_ORDER: &[&str] = &[
 /// options' [`feature_options`](SfmtoolWorkspaceOptions::feature_options),
 /// the `feature_prefix_dir` [`feature_prefix_dir`] names from them, and the
 /// `mipmap_options` object of [`NEW_WORKSPACE_MIPMAP_OPTIONS`], the JPEG
-/// qualities of the new workspace's mip level files.
+/// qualities of the new workspace's mip level files and the gamma its reduced
+/// levels are averaged through.
 ///
 /// It is written as Python's `json.dump(record, f, indent=2)` writes it: two
 /// spaces an indent level, `", "` and `": "` separators with no space before

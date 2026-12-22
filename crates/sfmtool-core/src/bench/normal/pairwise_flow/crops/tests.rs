@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use nalgebra::{Point3, Vector3};
 
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::{RegionPool, ViewRegions};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::features::optical_flow::GrayImage;
@@ -48,7 +48,12 @@ impl Facing {
             cameras: focals.iter().map(|&f| pinhole(f)).collect(),
             poses: vec![pose; focals.len()],
             source: TiledPhotograph::cut(
-                &ImageU8Pyramid::build(&ImageU8::new(8, 8, 1, vec![128; 64]).unwrap(), 1).unwrap(),
+                &ImageU8Pyramid::build(
+                    &ImageU8::new(8, 8, 1, vec![128; 64]).unwrap(),
+                    1,
+                    Gamma::SRGB,
+                )
+                .unwrap(),
                 crate::camera::PHOTOGRAPH_TILE_SIZE,
             ),
         }
@@ -121,7 +126,12 @@ fn the_crop_cap_coarsens_the_grid_and_keeps_the_extent() {
 fn views_too_oblique_or_at_the_point_are_left_out() {
     let camera = pinhole(100.0);
     let source = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(8, 8, 1, vec![128; 64]).unwrap(), 1).unwrap(),
+        &ImageU8Pyramid::build(
+            &ImageU8::new(8, 8, 1, vec![128; 64]).unwrap(),
+            1,
+            Gamma::SRGB,
+        )
+        .unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let at = |deg: f64| {

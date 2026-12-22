@@ -209,10 +209,12 @@ def create_workspace(workspace_dir: Path, **options) -> None:
 
 def describe_mipmap_options(mipmap_options: dict) -> str:
     """The ``mipmap_options`` object as the clause ``sfm ws init`` prints:
-    the two qualities of the mip level files."""
+    the two qualities of the mip level files, and the gamma the reduced levels
+    are averaged through."""
     return (
         f"mip level files at JPEG quality {mipmap_options['jpeg_quality']} "
-        f"({mipmap_options['full_resolution_jpeg_quality']} at full resolution)"
+        f"({mipmap_options['full_resolution_jpeg_quality']} at full resolution), "
+        f"levels averaged at gamma {mipmap_options['gamma']}"
     )
 
 

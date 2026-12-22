@@ -26,6 +26,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::camera::image::Gamma;
 use crate::progress::Cancelled;
 use crate::workspace::WorkspaceConfigError;
 
@@ -85,8 +86,10 @@ pub const MIPMAP_RESTART_INTERVAL_MCUS: u16 = 16;
 pub const MAX_REGION_INTERVAL_WIDTH: u32 = 1024;
 
 /// A workspace's `mipmap_options` object: the JPEG qualities of its mip level
-/// files. Both fields are required in the object, and a workspace file
-/// without the object has `NEW_WORKSPACE_MIPMAP_OPTIONS`.
+/// files, and the gamma its photographs' reduced levels are averaged through,
+/// in core and out of core. Both qualities are required in the object, an
+/// object without `gamma` has sRGB, and a workspace file without the object
+/// has `NEW_WORKSPACE_MIPMAP_OPTIONS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MipmapOptions {
     /// The JPEG quality, 1 to 100, of the reduced mip level files, `-mip1`
@@ -95,6 +98,9 @@ pub struct MipmapOptions {
     /// The JPEG quality, 1 to 100, of `-mip0`, the full-resolution copy of an
     /// original that cannot be read by region.
     pub full_resolution_jpeg_quality: u8,
+    /// The gamma every reduced level of the workspace's photographs is
+    /// averaged through.
+    pub gamma: Gamma,
 }
 
 impl MipmapOptions {
@@ -106,6 +112,12 @@ impl MipmapOptions {
         } else {
             self.jpeg_quality
         }
+    }
+
+    /// The gamma the pixels of the mip level file of `level` depend on:
+    /// `None` for level 0, which is the photograph's own size.
+    pub fn gamma_for_level(&self, level: usize) -> Option<Gamma> {
+        (level > 0).then_some(self.gamma)
     }
 }
 

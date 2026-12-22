@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::camera::image::Gamma;
 use crate::camera::mipmap::PHOTOGRAPH_TILE_SIZE;
 use crate::camera::sampler::render_tile;
 use crate::camera::sampler::test_support::{maps, photograph, SAMPLERS};
@@ -23,7 +24,7 @@ const TILE: u32 = 32;
 fn sources() -> (Arc<ImageU8Pyramid>, TiledPhotograph) {
     let image = photograph(200, 150);
     let levels = ImageU8Pyramid::full_levels(200, 150);
-    let pyramid = Arc::new(ImageU8Pyramid::build(&image, levels).unwrap());
+    let pyramid = Arc::new(ImageU8Pyramid::build(&image, levels, Gamma::SRGB).unwrap());
     let source = TiledPhotograph::cut(&pyramid, TILE);
     (pyramid, source)
 }

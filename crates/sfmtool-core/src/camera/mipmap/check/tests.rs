@@ -71,7 +71,7 @@ fn check_mipmaps_reports_each_photograph_and_writes_nothing() {
     };
     assert_eq!(stale_path, &stale);
     assert!(
-        why.starts_with("stale.png-mip4-q95.jpg is not current: "),
+        why.starts_with("stale.png-mip4-q95-gsRGB.jpg is not current: "),
         "{why}"
     );
     assert_eq!(report.in_core, vec![small]);
@@ -99,7 +99,7 @@ fn a_mipmap_of_another_quality_is_missing_and_no_object_reads_quality_95() {
     let report = check_mipmaps(&paths, TILE, &Progress::none()).unwrap();
     assert_eq!(report.missing, vec![photograph.clone()]);
     make_mipmap(&photograph, TILE);
-    assert!(ws.mipmap("a.png-mip1-q95.jpg").is_file());
+    assert!(ws.mipmap("a.png-mip1-q95-gsRGB.jpg").is_file());
     let report = check_mipmaps(&paths, TILE, &Progress::none()).unwrap();
     assert_eq!(report.current, vec![photograph]);
 }

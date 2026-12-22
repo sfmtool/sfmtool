@@ -465,8 +465,9 @@ class TestUndistortWorkspace:
         self, seoul_bull_workspace, tmp_path
     ):
         """The output workspace's file has `mipmap_options` after
-        `feature_prefix_dir`, with the source's two qualities and not the
-        retired threshold the source's file holds, and the default qualities
+        `feature_prefix_dir`, with the source's two qualities and its
+        gamma and not the retired threshold the source's file holds, and the
+        default options
         when the source's file has no `mipmap_options`. One image is
         undistorted each time."""
         from sfmtool.workspace import new_workspace_mipmap_options
@@ -479,6 +480,7 @@ class TestUndistortWorkspace:
             "out_of_core_long_side": 2048,
             "jpeg_quality": 90,
             "full_resolution_jpeg_quality": 98,
+            "gamma": 2.2,
         }
         config_path.write_text(json.dumps(config))
         _, output_dir, _, _ = _run_undistort(sfmr_path, tmp_path / "with", images=[0])
@@ -487,7 +489,11 @@ class TestUndistortWorkspace:
             ("feature_prefix_dir", out_config["feature_prefix_dir"]),
             (
                 "mipmap_options",
-                {"jpeg_quality": 90, "full_resolution_jpeg_quality": 98},
+                {
+                    "jpeg_quality": 90,
+                    "full_resolution_jpeg_quality": 98,
+                    "gamma": 2.2,
+                },
             ),
         ]
 

@@ -7,7 +7,7 @@ use numpy::{PyArrayMethods, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 
 use sfmtool_core::camera::remap::{remap_aniso, remap_aniso_with_pyramid, remap_bilinear};
 use sfmtool_core::camera::sampler::{render_source_tile, RegionPool, Sampler, ViewRegions};
@@ -343,7 +343,8 @@ impl PyWarpMap {
 
     /// Apply the warp map with anisotropic filtering.
     ///
-    /// Builds a box-filtered pyramid and takes multiple samples along the
+    /// Builds a box-filtered pyramid, its levels averaged in linear light
+    /// through sRGB (a fourth channel, alpha, as stored), and takes multiple samples along the
     /// major axis of compression to reduce aliasing. Call this instead
     /// of remap_bilinear when undistorting fisheye images.
     ///
@@ -368,13 +369,15 @@ impl PyWarpMap {
         if !self.inner.has_svd() {
             self.inner.compute_svd();
         }
-        let result = remap_aniso(&src, &self.inner, max_anisotropy).map_err(value_err)?;
+        let result =
+            remap_aniso(&src, &self.inner, max_anisotropy, Gamma::SRGB).map_err(value_err)?;
         image_u8_to_pyobject(py, &result)
     }
 }
 
 /// An image pyramid, each level a 2x2 box-filtered downsample of the one
-/// below, for repeated anisotropic resampling.
+/// below, averaged in linear light through sRGB (a fourth channel, alpha, as
+/// stored), for repeated anisotropic resampling.
 ///
 /// Build it once from a source image, then resample many warp maps through it
 /// with :meth:`remap_aniso`. This avoids rebuilding the pyramid (an
@@ -403,7 +406,7 @@ impl PyImagePyramid {
         let src = extract_image_u8(image)?;
         let num_levels = ImageU8Pyramid::full_levels(src.width(), src.height());
         Ok(Self {
-            inner: ImageU8Pyramid::build(&src, num_levels).map_err(value_err)?,
+            inner: ImageU8Pyramid::build(&src, num_levels, Gamma::SRGB).map_err(value_err)?,
         })
     }
 

@@ -10,7 +10,7 @@ For each image in a reconstruction, this module:
 3. Remaps tracks (dropping features outside the pinhole frame)
 4. Assembles a new .sfmr reconstruction with pinhole cameras
 5. Writes a version 2 workspace config (.sfm-workspace.json), with the
-   JPEG qualities of the source workspace's ``mipmap_options``
+   source workspace's ``mipmap_options``, its JPEG qualities and its gamma
 
 The workspace and the ``.sift`` files it writes are version 2. Their
 ``image_to_gray`` is the source's conversion, as its record states it
@@ -308,8 +308,8 @@ def undistort_reconstruction_images(
     # before any work.
     workspace_dir = Path(recon.workspace_dir)
     require_version_2_workspace(workspace_dir)
-    # The output workspace keeps the source's mipmap_options, the default
-    # qualities when the source has none; read, and checked, before any work.
+    # The output workspace keeps the source's mipmap_options, the defaults
+    # when the source has none; read, and checked, before any work.
     mipmap_options = read_mipmap_options(workspace_dir)
 
     recon = materialize_infinity_for_export(recon, "Undistortion")

@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use nalgebra::{Point3, Vector3};
 
 use super::*;
+use crate::camera::image::Gamma;
 use crate::camera::remap::{remap_aniso_with_pyramid, remap_bilinear, remap_bilinear_mip};
 use crate::camera::CameraModel;
 use crate::progress::Event;
@@ -263,7 +264,7 @@ fn pyramid() -> ImageU8Pyramid {
             data.extend_from_slice(&[(v % 251) as u8, (v % 241) as u8, ((x + y) % 256) as u8]);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6).unwrap()
+    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6, Gamma::SRGB).unwrap()
 }
 
 /// `render_tile` is the remap the sampler names, bit for bit, and computes

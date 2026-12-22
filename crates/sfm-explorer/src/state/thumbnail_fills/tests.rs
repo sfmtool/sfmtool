@@ -136,7 +136,11 @@ fn a_row_whose_mipmap_is_not_current_once_answered_is_decoded_whole_once() {
     for path in &paths[..5] {
         let location = sfmtool_core::camera::mipmap::mipmap_location(path).unwrap();
         for level in 0..8 {
-            std::fs::create_dir_all(location.level_path(level, 95)).unwrap();
+            std::fs::create_dir_all(location.level_path(
+                level,
+                &sfmtool_core::workspace::NEW_WORKSPACE_MIPMAP_OPTIONS,
+            ))
+            .unwrap();
         }
     }
     for i in 0..5 {

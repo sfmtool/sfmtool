@@ -9,7 +9,7 @@ use nalgebra::{Point3, Vector3};
 
 use crate::bench::tests::scene::{edited, Scene};
 use crate::bench::track_at_pixel::ViewCamera;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::RegionPool;
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
@@ -229,8 +229,12 @@ fn a_patch_off_the_photograph_or_flat_is_not_read() {
     };
     let pose = RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
     let source = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(128, 128, 1, vec![90; 128 * 128]).unwrap(), 2)
-            .unwrap(),
+        &ImageU8Pyramid::build(
+            &ImageU8::new(128, 128, 1, vec![90; 128 * 128]).unwrap(),
+            2,
+            Gamma::SRGB,
+        )
+        .unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let flat = vec![

@@ -85,7 +85,7 @@ impl PhotographCache {
         progress.check_cancel().map_err(cancelled)?;
         let layout = match checked {
             Checked::InCore => PhotographLayout {
-                layout: Arc::new(self.layout_for(width, height)),
+                layout: Arc::new(self.layout_for(width, height, &setting)),
                 region_readable: None,
             },
             Checked::Current(files, _) => PhotographLayout {

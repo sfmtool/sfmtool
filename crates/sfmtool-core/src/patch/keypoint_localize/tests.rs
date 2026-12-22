@@ -4,7 +4,7 @@
 use nalgebra::{Point3, Vector3};
 
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
 
@@ -105,7 +105,10 @@ impl Scene {
             .zip(offsets)
             .zip(texs)
             .map(|((c, o), tex)| {
-                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *o, *tex), 5).unwrap())
+                in_memory(
+                    ImageU8Pyramid::build(&render_plane_view(*c, *o, *tex), 5, Gamma::SRGB)
+                        .unwrap(),
+                )
             })
             .collect();
         Self {
@@ -129,7 +132,9 @@ impl Scene {
             .collect();
         let sources = offsets
             .iter()
-            .map(|o| in_memory(ImageU8Pyramid::build(&render_infinity_view(*o), 5).unwrap()))
+            .map(|o| {
+                in_memory(ImageU8Pyramid::build(&render_infinity_view(*o), 5, Gamma::SRGB).unwrap())
+            })
             .collect();
         Self {
             cams,
@@ -831,8 +836,9 @@ fn facing_axes_face_the_camera_from_a_few_nanoradians_off_and_from_behind() {
     use super::seed::facing_axes;
 
     let camera = pinhole();
-    let source =
-        in_memory(ImageU8Pyramid::build(&ImageU8::new(1, 1, 1, vec![0]).unwrap(), 1).unwrap());
+    let source = in_memory(
+        ImageU8Pyramid::build(&ImageU8::new(1, 1, 1, vec![0]).unwrap(), 1, Gamma::SRGB).unwrap(),
+    );
     // A normal off the world's axes, so the cross products rounding makes are
     // not exact.
     let patch = OrientedPatch::from_center_normal(
@@ -2441,7 +2447,7 @@ fn ring_scene_mixed_channels(channels: &[u32]) -> (Scene, Vec<u32>) {
         .map(|(c, &ch)| {
             let gray = render_plane_view(*c, [0.0, 0.0], texture);
             let img = if ch == 1 { gray } else { widen(&gray, ch) };
-            in_memory(ImageU8Pyramid::build(&img, 5).unwrap())
+            in_memory(ImageU8Pyramid::build(&img, 5, Gamma::SRGB).unwrap())
         })
         .collect();
     let scene = Scene {
@@ -2605,7 +2611,12 @@ fn project_unclipped_reaches_past_ninety_degrees_on_a_ray_path_model() {
     );
 
     let source = in_memory(
-        ImageU8Pyramid::build(&render_plane_view([0.0, 0.0, 0.0], [0.0, 0.0], texture), 3).unwrap(),
+        ImageU8Pyramid::build(
+            &render_plane_view([0.0, 0.0, 0.0], [0.0, 0.0], texture),
+            3,
+            Gamma::SRGB,
+        )
+        .unwrap(),
     );
     let equi_view = ProjectedImage {
         camera: &equi,
@@ -2659,7 +2670,12 @@ fn seed_offset_refuses_a_bearing_past_a_right_angle_on_a_ray_path_model() {
         [HALF_EXTENT, HALF_EXTENT],
     );
     let source = in_memory(
-        ImageU8Pyramid::build(&render_plane_view([0.0, 0.0, 0.0], [0.0, 0.0], texture), 3).unwrap(),
+        ImageU8Pyramid::build(
+            &render_plane_view([0.0, 0.0, 0.0], [0.0, 0.0], texture),
+            3,
+            Gamma::SRGB,
+        )
+        .unwrap(),
     );
     let view = ProjectedImage {
         camera: &equi,

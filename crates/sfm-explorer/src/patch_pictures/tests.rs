@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use ndarray::Array3;
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use sfmtool_core::camera::remap::sample_bilinear_u8;
 use sfmtool_core::camera::sampler::{RegionPool, REGION_POOL_BYTES_PER_THREAD};
 use sfmtool_core::camera::TiledPhotograph;
@@ -126,7 +126,7 @@ fn tiled_crop_photograph() -> Arc<ImageU8Pyramid> {
         .map(|i: u32| (i.wrapping_mul(2654435761) >> 13) as u8)
         .collect();
     let image = ImageU8::new(w, h, 3, data).unwrap();
-    Arc::new(ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(w, h)).unwrap())
+    Arc::new(ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(w, h), Gamma::SRGB).unwrap())
 }
 
 /// A crop and its hover view read through view-region pyramids equal the
@@ -147,6 +147,7 @@ fn crops_read_through_regions_equal_the_whole_pyramid_crops() {
             level0.data().to_vec(),
         )
         .unwrap(),
+        Gamma::SRGB,
     );
     let identity = [[1.0, 0.0], [0.0, 1.0]];
     let sheared = [[1.0, 0.35], [-0.2, 0.9]];

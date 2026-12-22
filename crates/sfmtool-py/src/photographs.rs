@@ -632,8 +632,7 @@ pub(crate) fn get_photographs(
 /// part of its workspace's mipmap directory that mirrors it, and a directory
 /// also the whole mipmap directory of each workspace nested below it. A file
 /// there is an orphan when its name is a mip level file's and the
-/// workspace's file has no ``mipmap_options``, its quality is not the one
-/// the object gives its level, its photograph no longer exists, is in core
+/// workspace's ``mipmap_options`` give its level another quality or gamma, its photograph no longer exists, is in core
 /// or is too large, the photograph's mipmap is kept in a nested workspace,
 /// the mipmap stores no such level, or the file is not current for its
 /// photograph; or when it is a build's temporary file older than an hour.

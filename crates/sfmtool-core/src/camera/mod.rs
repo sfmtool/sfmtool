@@ -28,6 +28,7 @@ pub mod viewport;
 pub mod warp_map;
 
 pub use distortion::PixelJacobian;
+pub use image::Gamma;
 pub use intrinsics::{
     CameraIntrinsics, CameraIntrinsicsError, CameraModel, ImageIntrinsicsList, IntrinsicAdjustment,
     RollingShutter, RollingShutterScanlines, FIXED_ARITY_CAMERA_MODELS,

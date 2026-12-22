@@ -41,7 +41,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use rayon::prelude::*;
 
-use crate::camera::image::{image_dimensions, ImageU8};
+use crate::camera::image::{image_dimensions, Gamma, ImageU8};
 use crate::camera::mipmap::{MipmapOptions, PyramidLayout, MAX_JPEG_SIDE, PHOTOGRAPH_TILE_SIZE};
 use crate::camera::photograph_read_totals::{Decoded, PhotographReadTotals};
 use crate::camera::tiled_photograph::{
@@ -441,7 +441,7 @@ fn unreadable(path: &Path, e: ::image::ImageError) -> GetError {
 
 /// The workspace setting a photograph is read under: its workspace root and
 /// that root's `mipmap_options`, which give the qualities of its mip level
-/// files. A slot records the setting it was made under and is made again when
+/// files and the gamma its reduced levels are averaged through. A slot records the setting it was made under and is made again when
 /// the setting changes, as it is when the photograph's file changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WorkspaceSetting {
@@ -451,6 +451,18 @@ struct WorkspaceSetting {
     /// The root's `mipmap_options` (`None` outside every workspace), or why
     /// its workspace file could not be read or the object is invalid.
     options: Result<Option<MipmapOptions>, WorkspaceConfigError>,
+}
+
+impl WorkspaceSetting {
+    /// The gamma the photograph's reduced levels are averaged through: its
+    /// workspace's, and sRGB outside every workspace. A photograph whose
+    /// workspace file is invalid is refused before a level of it is made.
+    fn gamma(&self) -> Gamma {
+        match &self.options {
+            Ok(Some(options)) => options.gamma,
+            _ => Gamma::SRGB,
+        }
+    }
 }
 
 /// A workspace root's `mipmap_options` as last read, with the workspace
@@ -1511,8 +1523,9 @@ impl PhotographCache {
         if self.shared.options.budget_bytes == 0 {
             return;
         }
-        let cut = cut_image(image, self.shared.options.tile_size);
-        let slot = Arc::new(Slot::new(file_stamp(path), self.setting_for(path)));
+        let setting = self.setting_for(path);
+        let cut = cut_image(image, self.shared.options.tile_size, setting.gamma());
+        let slot = Arc::new(Slot::new(file_stamp(path), setting));
         // The pixels are the caller's, not the files', whatever its tier.
         slot.lock().tier = Tier::InCore;
         let mut inner = self.lock();
@@ -1722,7 +1735,7 @@ impl PhotographCache {
         if progress.is_cancelled() {
             return Err(GetError::Cancelled);
         }
-        let cut = cut_image(image, self.shared.options.tile_size);
+        let cut = cut_image(image, self.shared.options.tile_size, setting.gamma());
         if let (Some((totals, started)), Some(decoded)) = (totals, decoded) {
             totals.whole_cutting.add(decoded);
             totals.whole.add(started);

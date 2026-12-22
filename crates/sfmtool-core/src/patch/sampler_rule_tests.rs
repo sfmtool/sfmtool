@@ -8,7 +8,7 @@
 
 use nalgebra::{Point3, Vector3};
 
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::{RegionPool, Sampler, SamplerChoice};
 use crate::camera::warp_map::patch_grid_jacobian;
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
@@ -56,7 +56,7 @@ fn pyramid() -> ImageU8Pyramid {
             data.extend_from_slice(&[(v % 251) as u8, (v % 241) as u8, ((x + y) % 256) as u8]);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6).unwrap()
+    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6, Gamma::SRGB).unwrap()
 }
 
 /// A square of half-extent 0.5 at depth 4, turned `tilt_deg` about `y`.
@@ -268,7 +268,7 @@ fn plane_photograph(
             data.extend_from_slice(&[g, 255 - g, g / 2 + 40]);
         }
     }
-    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6).unwrap()
+    ImageU8Pyramid::build(&ImageU8::new(w, h, 3, data).unwrap(), 6, Gamma::SRGB).unwrap()
 }
 
 /// The localizer, the sub-pixel refiner, member coherence and view selection

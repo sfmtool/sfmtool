@@ -10,7 +10,7 @@ use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use sfmtool_core::camera::TiledPhotograph;
+use sfmtool_core::camera::{Gamma, TiledPhotograph};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::stored_bitmap::render_observation_tile;
 use sfmtool_core::progress::Progress;
@@ -162,7 +162,7 @@ impl PyOrientedPatch {
                 )));
             }
             let image = extract_image_u8(image)?;
-            built = py.detach(|| TiledPhotograph::from_image(image));
+            built = py.detach(|| TiledPhotograph::from_image(image, Gamma::SRGB));
             &built
         };
         let (width, height) = source.layout().level_size(0);

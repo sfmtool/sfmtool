@@ -24,7 +24,7 @@ use sfmtool_sfmr_format::{
     FEATURE_SOURCE_EMBEDDED_PATCHES, LENGTH_UNIT_M,
 };
 
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::sampler::RegionPool;
 use crate::camera::TiledPhotograph;
 use crate::features::sift::{image_readings_from_rgb, ImageToGray};
@@ -98,6 +98,7 @@ impl DemoScene {
                         image.data().to_vec(),
                     )
                     .expect("the data holds one byte per channel of every pixel"),
+                    Gamma::SRGB,
                 )
             })
             .collect()

@@ -307,7 +307,9 @@ fn an_out_of_core_photograph_is_read_from_its_coarsest_mip_level_file_when_it_is
         awaiting,
         [recon.workspace_dir.join(&recon.image_set.images[1].name)]
     );
-    let level_1 = mipmap_location(&paths[1]).unwrap().level_path(1, 95);
+    let level_1 = mipmap_location(&paths[1])
+        .unwrap()
+        .level_path(1, &sfmtool_core::workspace::NEW_WORKSPACE_MIPMAP_OPTIONS);
     assert!(!level_1.exists(), "the open made a mipmap");
     let stats = cache.stats();
     assert_eq!((stats.decodes, stats.mipmaps_made), (0, 0));

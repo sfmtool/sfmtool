@@ -80,7 +80,7 @@ fn test_downsample_2x_single_channel() {
             130, 140, 150, 160,
         ];
     let img = ImageU8::new(4, 4, 1, data).unwrap();
-    let down = img.downsample_2x();
+    let down = img.downsample_2x(Gamma::SRGB);
     assert_eq!(down.width(), 2);
     assert_eq!(down.height(), 2);
 
@@ -103,7 +103,7 @@ fn test_downsample_2x_rgb() {
             70, 80, 90,  100, 110, 120,
         ];
     let img = ImageU8::new(2, 2, 3, data).unwrap();
-    let down = img.downsample_2x();
+    let down = img.downsample_2x(Gamma::SRGB);
     assert_eq!(down.width(), 1);
     assert_eq!(down.height(), 1);
 
@@ -122,7 +122,7 @@ fn test_downsample_2x_rgb() {
 #[test]
 fn test_pyramid_builds_correct_levels() {
     let img = ImageU8::from_channels(64, 32, 1);
-    let pyr = ImageU8Pyramid::build(&img, 4).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 4, Gamma::SRGB).unwrap();
     assert_eq!(pyr.num_levels(), 4);
     assert_eq!(pyr.level(0).width(), 64);
     assert_eq!(pyr.level(0).height(), 32);
@@ -137,7 +137,7 @@ fn test_pyramid_builds_correct_levels() {
 #[test]
 fn test_pyramid_halves_dimensions() {
     let img = ImageU8::from_channels(128, 128, 3);
-    let pyr = ImageU8Pyramid::build(&img, 6).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 6, Gamma::SRGB).unwrap();
     for i in 1..pyr.num_levels() {
         assert_eq!(pyr.level(i).width(), pyr.level(i - 1).width() / 2);
         assert_eq!(pyr.level(i).height(), pyr.level(i - 1).height() / 2);
@@ -148,7 +148,7 @@ fn test_pyramid_halves_dimensions() {
 #[test]
 fn test_pyramid_single_level() {
     let img = ImageU8::from_channels(8, 8, 1);
-    let pyr = ImageU8Pyramid::build(&img, 1).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 1, Gamma::SRGB).unwrap();
     assert_eq!(pyr.num_levels(), 1);
     assert_eq!(pyr.level(0).width(), 8);
 }
@@ -162,8 +162,9 @@ fn test_pyramid_from_image_matches_build() {
         .map(|i| ((i * 37 + (i / 7) * 11) % 251) as u8)
         .collect();
     let img = ImageU8::new(w, h, 3, data.clone()).unwrap();
-    let built = ImageU8Pyramid::build(&img, 5).unwrap();
-    let owned = ImageU8Pyramid::from_image(ImageU8::new(w, h, 3, data).unwrap(), 5).unwrap();
+    let built = ImageU8Pyramid::build(&img, 5, Gamma::SRGB).unwrap();
+    let owned =
+        ImageU8Pyramid::from_image(ImageU8::new(w, h, 3, data).unwrap(), 5, Gamma::SRGB).unwrap();
     assert_eq!(built.num_levels(), owned.num_levels());
     for i in 0..built.num_levels() {
         assert_eq!(built.level(i).width(), owned.level(i).width());
@@ -191,6 +192,7 @@ fn full_levels_is_set_by_the_short_side() {
     let pyr = ImageU8Pyramid::build(
         &ImageU8::from_channels(270, 480, 1),
         ImageU8Pyramid::full_levels(270, 480),
+        Gamma::SRGB,
     )
     .unwrap();
     assert_eq!(pyr.num_levels(), 9);
@@ -202,7 +204,7 @@ fn test_pyramid_stops_at_small_dimension() {
     // 4x4 → 2x2 → 1x1. Requesting 10 levels should stop after 3
     // because 1x1 has width < 2 so no further downsample.
     let img = ImageU8::from_channels(4, 4, 1);
-    let pyr = ImageU8Pyramid::build(&img, 10).unwrap();
+    let pyr = ImageU8Pyramid::build(&img, 10, Gamma::SRGB).unwrap();
     assert_eq!(pyr.num_levels(), 3);
     assert_eq!(pyr.level(0).width(), 4);
     assert_eq!(pyr.level(1).width(), 2);
@@ -1439,16 +1441,24 @@ fn get_pixel_answers_none_past_the_image() {
 fn pyramid_refuses_zero_levels() {
     let image = ImageU8::new(4, 4, 1, vec![7; 16]).unwrap();
     assert_eq!(
-        ImageU8Pyramid::build(&image, 0).err(),
+        ImageU8Pyramid::build(&image, 0, Gamma::SRGB).err(),
         Some(ImageU8PyramidError::NoLevels)
     );
     assert_eq!(
-        ImageU8Pyramid::from_image(ImageU8::new(4, 4, 1, vec![7; 16]).unwrap(), 0).err(),
+        ImageU8Pyramid::from_image(ImageU8::new(4, 4, 1, vec![7; 16]).unwrap(), 0, Gamma::SRGB)
+            .err(),
         Some(ImageU8PyramidError::NoLevels)
     );
-    assert_eq!(ImageU8Pyramid::build(&image, 1).unwrap().num_levels(), 1);
     assert_eq!(
-        ImageU8Pyramid::from_image(image, 3).unwrap().num_levels(),
+        ImageU8Pyramid::build(&image, 1, Gamma::SRGB)
+            .unwrap()
+            .num_levels(),
+        1
+    );
+    assert_eq!(
+        ImageU8Pyramid::from_image(image, 3, Gamma::SRGB)
+            .unwrap()
+            .num_levels(),
         3
     );
 }

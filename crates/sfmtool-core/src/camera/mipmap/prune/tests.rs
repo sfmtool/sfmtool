@@ -107,32 +107,39 @@ fn scene() -> Scene {
     .unwrap();
     // A build that stopped before the coarsest file: the finer files are
     // current, and kept for the next build.
-    std::fs::remove_file(ws.mipmap("images/partial.png-mip4-q95.jpg")).unwrap();
-    let mip1 = std::fs::read(ws.mipmap("images/current.png-mip1-q95.jpg")).unwrap();
+    std::fs::remove_file(ws.mipmap("images/partial.png-mip4-q95-gsRGB.jpg")).unwrap();
+    let mip1 = std::fs::read(ws.mipmap("images/current.png-mip1-q95-gsRGB.jpg")).unwrap();
     let mip0 = std::fs::read(ws.mipmap("images/current.png-mip0-q95.jpg")).unwrap();
 
     let level_files = |name: &str, levels: &[usize]| -> Vec<PathBuf> {
         levels
             .iter()
-            .map(|l| ws.mipmap(&format!("images/{name}-mip{l}-q95.jpg")))
+            .map(|&l| {
+                let gamma = if l == 0 { "" } else { "-gsRGB" };
+                ws.mipmap(&format!("images/{name}-mip{l}-q95{gamma}.jpg"))
+            })
             .collect()
     };
     let mut orphans: BTreeSet<PathBuf> = BTreeSet::new();
     orphans.extend(level_files("gone.png", &[0, 1, 2, 3, 4]));
     orphans.extend(level_files("changed.png", &[0, 1, 2, 3, 4]));
-    // Another quality, a level the mipmap does not store, a `-mip0` beside a
+    // The name of an older build, which gives no gamma, another gamma, another
+    // quality, a level the mipmap does not store, a `-mip0` beside a
     // region-readable original, and an old temporary file.
-    let other_quality = ws.write(".sfm-mipmaps/images/current.png-mip1-q90.jpg", &mip1);
-    let beyond = ws.write(".sfm-mipmaps/images/current.png-mip5-q95.jpg", &mip1);
+    let other_quality = ws.write(".sfm-mipmaps/images/current.png-mip1-q90-gsRGB.jpg", &mip1);
+    let no_gamma = ws.write(".sfm-mipmaps/images/current.png-mip1-q95.jpg", &mip1);
+    let other_gamma = ws.write(".sfm-mipmaps/images/current.png-mip1-q95-g2.2.jpg", &mip1);
+    orphans.extend([no_gamma, other_gamma]);
+    let beyond = ws.write(".sfm-mipmaps/images/current.png-mip5-q95-gsRGB.jpg", &mip1);
     let readable_mip0 = ws.write(".sfm-mipmaps/images/readable.jpg-mip0-q95.jpg", &mip0);
     let old_temporary = ws.write(
-        ".sfm-mipmaps/images/.current.png-mip1-q95.jpg.123-4.tmp",
+        ".sfm-mipmaps/images/.current.png-mip1-q95-gsRGB.jpg.123-4.tmp",
         b"partial",
     );
     set_age(&old_temporary, Duration::from_secs(2 * 60 * 60));
     // A photograph in core, whose files are left from a larger one.
     ws.write("images/small.png", &encode_png(&synthetic_rgb(60, 40)));
-    let small = ws.write(".sfm-mipmaps/images/small.png-mip1-q95.jpg", &mip1);
+    let small = ws.write(".sfm-mipmaps/images/small.png-mip1-q95-gsRGB.jpg", &mip1);
     orphans.extend([other_quality, beyond, readable_mip0, old_temporary, small]);
 
     let mut kept: BTreeSet<PathBuf> = BTreeSet::new();
@@ -140,7 +147,7 @@ fn scene() -> Scene {
     kept.extend(level_files("readable.jpg", &[1, 2, 3, 4]));
     kept.extend(level_files("partial.png", &[0, 1, 2, 3]));
     let new_temporary = ws.write(
-        ".sfm-mipmaps/images/.current.png-mip2-q95.jpg.123-5.tmp",
+        ".sfm-mipmaps/images/.current.png-mip2-q95-gsRGB.jpg.123-5.tmp",
         b"partial",
     );
     kept.insert(new_temporary);
@@ -148,13 +155,16 @@ fn scene() -> Scene {
     let other_files: BTreeSet<PathBuf> = [
         ws.mipmap("CACHEDIR.TAG"),
         ws.write(".sfm-mipmaps/notes.txt", b"notes"),
-        ws.write(".sfm-mipmaps/images/current.png-mip1-q95.jpg.bak", &mip1),
-        ws.write(".sfm-mipmaps/images/current.png-mip01-q95.jpg", &mip1),
-        ws.write(".sfm-mipmaps/images/current.png-mip1-q101.jpg", &mip1),
+        ws.write(
+            ".sfm-mipmaps/images/current.png-mip1-q95-gsRGB.jpg.bak",
+            &mip1,
+        ),
+        ws.write(".sfm-mipmaps/images/current.png-mip01-q95-gsRGB.jpg", &mip1),
+        ws.write(".sfm-mipmaps/images/current.png-mip1-q101-gsRGB.jpg", &mip1),
         ws.write(".sfm-mipmaps/images/.old.tmp", b"x"),
     ]
     .into();
-    let outside = ws.write("images/gone.png-mip1-q95.jpg", &mip1);
+    let outside = ws.write("images/gone.png-mip1-q95-gsRGB.jpg", &mip1);
     Scene {
         ws,
         orphans,
@@ -191,12 +201,13 @@ fn the_mip0_of_a_photograph_one_pixel_high_is_an_orphan() {
         height: 1,
         stored_levels: 0,
         jpeg_quality: 95,
+        gamma: None,
         components: 3,
         restart_interval_mcus: MIPMAP_RESTART_INTERVAL_MCUS,
         encoder: super::super::record::ENCODER.to_string(),
         sfmtool_version: env!("CARGO_PKG_VERSION").to_string(),
     };
-    let mip0 = location.level_path(0, 95);
+    let mip0 = location.level_path(0, &crate::workspace::NEW_WORKSPACE_MIPMAP_OPTIONS);
     std::fs::create_dir_all(location.dir()).unwrap();
     let encoded = super::super::file::encode_mip_level(&image, false, 95, &record).unwrap();
     std::fs::write(&mip0, encoded).unwrap();
@@ -246,23 +257,32 @@ fn a_prune_deletes_the_orphans_and_keeps_everything_else() {
             .clone()
     };
     assert_eq!(
-        why("gone.png-mip1-q95.jpg"),
+        why("gone.png-mip1-q95-gsRGB.jpg"),
         "its photograph images/gone.png no longer exists"
     );
-    assert!(why("changed.png-mip1-q95.jpg").starts_with("it is not current: "));
+    assert!(why("changed.png-mip1-q95-gsRGB.jpg").starts_with("it is not current: "));
     assert_eq!(
-        why("current.png-mip1-q90.jpg"),
+        why("current.png-mip1-q90-gsRGB.jpg"),
         "its quality 90 is not the workspace's jpeg_quality, 95"
     );
     assert_eq!(
-        why("current.png-mip5-q95.jpg"),
+        why("current.png-mip1-q95.jpg"),
+        "its name gives no gamma, as an earlier version of sfmtool wrote it, and the \
+         workspace's gamma is sRGB"
+    );
+    assert_eq!(
+        why("current.png-mip1-q95-g2.2.jpg"),
+        "its gamma 2.2 is not the workspace's gamma, sRGB"
+    );
+    assert_eq!(
+        why("current.png-mip5-q95-gsRGB.jpg"),
         "the mipmap of images/current.png stores levels 1 to 4"
     );
     assert_eq!(
-        why("small.png-mip1-q95.jpg"),
+        why("small.png-mip1-q95-gsRGB.jpg"),
         "its photograph images/small.png is in core"
     );
-    assert!(why(".current.png-mip1-q95.jpg.123-4.tmp").starts_with("it is a temporary file"));
+    assert!(why(".current.png-mip1-q95-gsRGB.jpg.123-4.tmp").starts_with("it is a temporary file"));
 
     let photographs: Vec<PathBuf> = ["current.png", "readable.jpg", "partial.png"]
         .iter()
@@ -327,7 +347,7 @@ fn a_workspace_without_the_object_keeps_only_quality_95() {
 #[test]
 fn a_cancelled_prune_answers_cancelled_and_deletes_nothing() {
     let ws = TestWorkspace::new(None);
-    let stray = ws.write(".sfm-mipmaps/gone.png-mip1-q95.jpg", b"");
+    let stray = ws.write(".sfm-mipmaps/gone.png-mip1-q95-gsRGB.jpg", b"");
     let cancel = std::sync::atomic::AtomicBool::new(true);
     let progress = Progress::none().cancelled_by(&cancel);
     assert!(matches!(
@@ -419,7 +439,7 @@ fn an_invalid_object_searches_nothing() {
     let ws = TestWorkspace::new(Some(95));
     let photograph = ws.write("a.png", &png());
     make_mipmap(&photograph, TILE);
-    let stray = ws.write(".sfm-mipmaps/gone.png-mip1-q95.jpg", b"");
+    let stray = ws.write(".sfm-mipmaps/gone.png-mip1-q95-gsRGB.jpg", b"");
     let root = ws.root();
     std::fs::write(
         root.join(crate::workspace::WORKSPACE_FILE_NAME),
@@ -450,9 +470,9 @@ fn a_nested_workspace_is_searched_and_keeps_its_own_mipmaps() {
     let photograph = ws.write("inner/a.png", &png());
     make_mipmap(&photograph, TILE);
     let inner_mipmaps = root.join("inner").join(MIPMAP_DIR_NAME);
-    let mip1 = std::fs::read(inner_mipmaps.join("a.png-mip1-q95.jpg")).unwrap();
-    let misplaced = ws.write(".sfm-mipmaps/inner/a.png-mip1-q95.jpg", &mip1);
-    let inner_orphan = ws.write("inner/.sfm-mipmaps/gone.png-mip1-q95.jpg", &mip1);
+    let mip1 = std::fs::read(inner_mipmaps.join("a.png-mip1-q95-gsRGB.jpg")).unwrap();
+    let misplaced = ws.write(".sfm-mipmaps/inner/a.png-mip1-q95-gsRGB.jpg", &mip1);
+    let inner_orphan = ws.write("inner/.sfm-mipmaps/gone.png-mip1-q95-gsRGB.jpg", &mip1);
 
     let report = prune(&[root.as_path()], false);
 
@@ -513,12 +533,12 @@ fn links_are_neither_entered_nor_deleted() {
     let ws = TestWorkspace::new(None);
     let root = ws.root();
     let elsewhere = tempfile::tempdir().unwrap();
-    let target = elsewhere.path().join("x.png-mip1-q95.jpg");
+    let target = elsewhere.path().join("x.png-mip1-q95-gsRGB.jpg");
     std::fs::write(&target, b"not ours").unwrap();
     let images = ws.mipmap("images").tap_mkdir();
     let link = images.join("linked");
     link_dir(elsewhere.path(), &link);
-    let own = ws.write(".sfm-mipmaps/images/a.png-mip1-q95.jpg", b"");
+    let own = ws.write(".sfm-mipmaps/images/a.png-mip1-q95-gsRGB.jpg", b"");
 
     let report = prune(&[root.as_path()], false);
     assert_eq!(paths(&report.orphans), [own].into());
@@ -550,7 +570,7 @@ fn a_link_to_a_file_is_not_deleted() {
     let elsewhere = tempfile::tempdir().unwrap();
     let target = elsewhere.path().join("x.jpg");
     std::fs::write(&target, b"not ours").unwrap();
-    let link = ws.mipmap("a.png-mip1-q95.jpg");
+    let link = ws.mipmap("a.png-mip1-q95-gsRGB.jpg");
     std::fs::create_dir_all(link.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&target, &link).unwrap();
     let report = prune(&[ws.root().as_path()], false);
@@ -567,19 +587,19 @@ fn a_delete_refuses_a_file_outside_the_mipmap_directory() {
     let ws = TestWorkspace::new(None);
     let mipmaps = ws.mipmap("").tap_mkdir();
     let elsewhere = tempfile::tempdir().unwrap();
-    let target = elsewhere.path().join("x.png-mip1-q95.jpg");
+    let target = elsewhere.path().join("x.png-mip1-q95-gsRGB.jpg");
     std::fs::write(&target, b"not ours").unwrap();
     let link = mipmaps.join("linked");
     link_dir(elsewhere.path(), &link);
-    assert!(delete(&mipmaps, &link.join("x.png-mip1-q95.jpg")).is_err());
+    assert!(delete(&mipmaps, &link.join("x.png-mip1-q95-gsRGB.jpg")).is_err());
     assert!(delete(&mipmaps, &target).is_err());
     // A mipmap directory that has become a link since it was searched.
     let other = TestWorkspace::new(None);
     let linked_dir = other.root().join(MIPMAP_DIR_NAME);
     link_dir(elsewhere.path(), &linked_dir);
-    assert!(delete(&linked_dir, &linked_dir.join("x.png-mip1-q95.jpg")).is_err());
+    assert!(delete(&linked_dir, &linked_dir.join("x.png-mip1-q95-gsRGB.jpg")).is_err());
     assert!(target.is_file());
-    let own = ws.write(".sfm-mipmaps/a.png-mip1-q95.jpg", b"");
+    let own = ws.write(".sfm-mipmaps/a.png-mip1-q95-gsRGB.jpg", b"");
     delete(&mipmaps, &own).unwrap();
     assert!(!own.exists());
 }
@@ -587,11 +607,12 @@ fn a_delete_refuses_a_file_outside_the_mipmap_directory() {
 #[test]
 fn names_are_read_as_a_mip_level_file_s_or_a_temporary_file_s() {
     assert_eq!(
-        parse_name("a-mip1-q95.jpg-mip2-q90.jpg"),
+        parse_name("a-mip1-q95-gsRGB.jpg-mip2-q90-gsRGB.jpg"),
         Named::MipLevel {
-            photograph: "a-mip1-q95.jpg",
+            photograph: "a-mip1-q95-gsRGB.jpg",
             level: 2,
-            quality: 90
+            quality: 90,
+            gamma: Some(Gamma::SRGB),
         }
     );
     assert_eq!(
@@ -599,18 +620,25 @@ fn names_are_read_as_a_mip_level_file_s_or_a_temporary_file_s() {
         Named::MipLevel {
             photograph: "IMG.JPG",
             level: 0,
-            quality: 100
+            quality: 100,
+            gamma: None,
         }
     );
-    assert_eq!(parse_name(".a.png-mip1-q95.jpg.77-0.tmp"), Named::Temporary);
+    assert_eq!(
+        parse_name(".a.png-mip1-q95-gsRGB.jpg.77-0.tmp"),
+        Named::Temporary
+    );
     for other in [
-        "-mip1-q95.jpg",
-        "a.png-mip1-q95.JPG",
-        "a.png-mip-q95.jpg",
-        "a.png-mip1-q0.jpg",
-        "a.png-mip1-q095.jpg",
-        "a.png-mip1-q95.jpg.tmp",
-        ".a.png-mip1-q95.jpg.77.tmp",
+        "-mip1-q95-gsRGB.jpg",
+        "a.png-mip1-q95-gsRGB.JPG",
+        "a.png-mip-q95-gsRGB.jpg",
+        "a.png-mip1-q0-gsRGB.jpg",
+        "a.png-mip1-q095-gsRGB.jpg",
+        "a.png-mip1-q95-gsRGB.jpg.tmp",
+        ".a.png-mip1-q95-gsRGB.jpg.77.tmp",
+        "a.png-mip1-q95-g2.20.jpg",
+        "a.png-mip1-q95-gsrgb.jpg",
+        "a.png-mip0-q95-gsRGB.jpg",
         ".a.png.77-0.tmp",
         "CACHEDIR.TAG",
     ] {

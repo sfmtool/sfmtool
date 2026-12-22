@@ -15,7 +15,7 @@ use pyo3::types::PyList;
 use rayon::prelude::*;
 
 use sfmtool_core::camera::image::ImageU8;
-use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
+use sfmtool_core::camera::{Gamma, PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::PatchCloud;
 use sfmtool_core::CameraIntrinsics;
@@ -45,7 +45,8 @@ pub(super) fn check_image_matches_camera(
 /// Extract each numpy image and make the tiled photograph a kernel reads of
 /// it, [`TiledPhotograph::from_image`]: every tile of its full-depth pyramid
 /// (`ImageU8Pyramid::full_levels`), so a prebuilt [`PyImagePyramidSet`] is
-/// tile for tile what a per-call build makes. `check` runs on every decoded
+/// tile for tile what a per-call build makes. An array has no workspace, so
+/// its levels are averaged through sRGB. `check` runs on every decoded
 /// image (index, decoded source). The extraction runs under the GIL; the
 /// pyramid build and the cutting of its tiles (the expensive part) run
 /// GIL-free and rayon-parallel. Shared by the recon-coupled
@@ -67,7 +68,7 @@ pub(crate) fn build_photographs_from_image_list(
         .collect::<PyResult<_>>()?;
     Ok(py.detach(|| {
         srcs.into_par_iter()
-            .map(TiledPhotograph::from_image)
+            .map(|src| TiledPhotograph::from_image(src, Gamma::SRGB))
             .collect()
     }))
 }

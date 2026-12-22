@@ -25,6 +25,7 @@ fn options(quality: u8) -> MipmapOptions {
     MipmapOptions {
         jpeg_quality: quality,
         full_resolution_jpeg_quality: quality,
+        gamma: Gamma::SRGB,
     }
 }
 
@@ -50,8 +51,10 @@ impl Workspace {
         let object = options.map_or(String::new(), |o| {
             format!(
                 r#", "mipmap_options": {{"jpeg_quality": {},
-                    "full_resolution_jpeg_quality": {}}}"#,
-                o.jpeg_quality, o.full_resolution_jpeg_quality
+                    "full_resolution_jpeg_quality": {}, "gamma": {}}}"#,
+                o.jpeg_quality,
+                o.full_resolution_jpeg_quality,
+                serde_json::Value::from(o.gamma)
             )
         });
         std::fs::write(
@@ -154,6 +157,7 @@ fn rewrite_record(path: &Path, edit: impl FnOnce(&mut MipLevelRecord)) {
         width: record.width,
         height: record.height,
         jpeg_quality: record.jpeg_quality,
+        gamma: record.gamma,
     };
     let image = MipLevelFile::open(path, &expected)
         .unwrap()
@@ -198,7 +202,7 @@ fn a_first_build_writes_the_named_levels_and_a_cachedir_tag() {
     assert_eq!(
         names,
         (1..=4)
-            .map(|l| format!("IMG_0001.JPG-mip{l}-q95.jpg"))
+            .map(|l| format!("IMG_0001.JPG-mip{l}-q95-gsRGB.jpg"))
             .collect::<Vec<_>>()
     );
     let tag = std::fs::read_to_string(ws.mipmaps().join("CACHEDIR.TAG")).unwrap();
@@ -214,7 +218,7 @@ fn a_first_build_writes_the_named_levels_and_a_cachedir_tag() {
     for level in 1..=4 {
         let file = built.level(level).unwrap();
         assert_eq!(
-            std::fs::read(location(&photograph).level_path(level, 95)).unwrap(),
+            std::fs::read(location(&photograph).level_path(level, &options(95))).unwrap(),
             file.bytes().as_ref()
         );
         let image = file.decode().unwrap();
@@ -298,7 +302,7 @@ fn two_builds_give_the_same_bytes() {
 fn a_build_tells_each_level_coarsest_first_before_it_is_written() {
     let ws = Workspace::new(Some(options(95)));
     let photograph = ws.photograph("images/a.png", &encode_png(&synthetic_rgb(1600, 200)));
-    let coarsest = location(&photograph).level_path(4, 95);
+    let coarsest = location(&photograph).level_path(4, &options(95));
     for pass in ["first", "files current"] {
         let mut told = Vec::new();
         build_mipmaps(
@@ -325,7 +329,7 @@ fn each_staleness_case_is_found_and_made_again() {
     let ws = Workspace::new(Some(options(95)));
     let original = readable_jpeg();
     let photograph = ws.photograph("images/IMG_0001.JPG", &original);
-    let mip = |level| location(&photograph).level_path(level, 95);
+    let mip = |level| location(&photograph).level_path(level, &options(95));
     let fresh = |ws: &Workspace| {
         ws.photograph("images/IMG_0001.JPG", &original);
         build(&photograph, &options(95));
@@ -446,7 +450,7 @@ fn a_source_differing_only_in_case_is_decided_by_the_hash() {
     let photograph = ws.photograph("images/IMG_0001.JPG", &original);
     let mips = |p: &Path| {
         (1..=4)
-            .map(|l| location(p).level_path(l, 95))
+            .map(|l| location(p).level_path(l, &options(95)))
             .collect::<Vec<_>>()
     };
     let lower_case = |r: &mut MipLevelRecord| r.source = "images/img_0001.jpg".to_string();
@@ -525,7 +529,7 @@ fn a_quality_change_makes_new_names_and_leaves_the_old_ones_current() {
     assert_stale(check(&photograph), "cannot be read");
     build(&photograph, &options(90));
     assert!(check(&photograph).is_ok());
-    assert!(location(&photograph).level_path(1, 90).is_file());
+    assert!(location(&photograph).level_path(1, &options(90)).is_file());
 
     // Back at 95: the old files are there and current, and nothing is made.
     ws.set_options(Some(options(95)));
@@ -547,9 +551,10 @@ fn a_record_of_another_threshold_is_still_current() {
     let built = build(&photograph, &options(95));
     assert_eq!(built.files[0].record().out_of_core_long_side, 1536);
     for level in 1..=4 {
-        rewrite_record(&location(&photograph).level_path(level, 95), |r| {
-            r.out_of_core_long_side = 64
-        });
+        rewrite_record(
+            &location(&photograph).level_path(level, &options(95)),
+            |r| r.out_of_core_long_side = 64,
+        );
     }
     assert!(check(&photograph).unwrap());
 }
@@ -859,7 +864,7 @@ fn two_threads_building_at_once_leave_current_files() {
     for file in &builds[0].files {
         let level = file.record().level as usize;
         assert_eq!(
-            std::fs::read(location(&photograph).level_path(level, 95)).unwrap(),
+            std::fs::read(location(&photograph).level_path(level, &options(95))).unwrap(),
             file.bytes().as_ref()
         );
     }
@@ -903,11 +908,12 @@ fn two_processes_building_at_once_leave_current_files() {
     // `not_written`.
     for file in &built.files {
         let level = file.record().level as usize;
-        rewrite_record(&location(&photograph).level_path(level, 95), |r| {
-            r.source_size += 1
-        });
+        rewrite_record(
+            &location(&photograph).level_path(level, &options(95)),
+            |r| r.source_size += 1,
+        );
     }
-    let held_path = location(&photograph).level_path(1, 95);
+    let held_path = location(&photograph).level_path(1, &options(95));
     let held = std::fs::File::open(&held_path).unwrap();
     let exe = std::env::current_exe().unwrap();
     let children: Vec<_> = (0..2)
@@ -935,8 +941,62 @@ fn two_processes_building_at_once_leave_current_files() {
     for file in &built.files {
         let level = file.record().level as usize;
         assert_eq!(
-            std::fs::read(location(&photograph).level_path(level, 95)).unwrap(),
+            std::fs::read(location(&photograph).level_path(level, &options(95))).unwrap(),
             file.bytes().as_ref()
         );
     }
+}
+
+/// A change of the workspace's gamma makes the reduced levels stale and
+/// `-mip0` not: a build then makes every reduced level again, averaged
+/// through the new gamma, and reads the `-mip0` that is there. A file made
+/// under another gamma is not current under a name of this one, nor is a file
+/// at the name an older build gave it, whose record names no gamma.
+#[test]
+fn a_gamma_change_makes_the_reduced_levels_again_and_keeps_mip0() {
+    let of = |gamma| MipmapOptions {
+        gamma,
+        ..options(95)
+    };
+    let srgb = of(Gamma::SRGB);
+    let power = of(Gamma::power(2.2).unwrap());
+    let ws = Workspace::new(Some(srgb));
+    let png = encode_png(&synthetic_rgb(1600, 200));
+    let photograph = ws.photograph("images/a.png", &png);
+    let built = build(&photograph, &srgb);
+    assert_eq!(built.level(0).unwrap().record().gamma, None);
+    let mip0 = location(&photograph).level_path(0, &srgb);
+    // Built from here on, `-mip0` is found, not made: its bytes are kept even
+    // where a new file's would differ.
+    rewrite_record(&mip0, |r| r.sfmtool_version = "older".to_string());
+
+    ws.set_options(Some(power));
+    assert_stale(check(&photograph), "cannot be read");
+    // A file of the other gamma, and one that names none, at the new name.
+    let coarsest = |options| location(&photograph).level_path(4, options);
+    std::fs::copy(coarsest(&srgb), coarsest(&power)).unwrap();
+    assert_stale(
+        check(&photograph),
+        "its record says gamma sRGB and its name gamma 2.2",
+    );
+    rewrite_record(&coarsest(&power), |r| r.gamma = None);
+    assert_stale(
+        check(&photograph),
+        "its record says no gamma and its name gamma 2.2",
+    );
+
+    let built = build(&photograph, &power);
+    assert!(!check(&photograph).unwrap());
+    assert_eq!(built.level(0).unwrap().record().sfmtool_version, "older");
+    let mut exact = synthetic_rgb(1600, 200);
+    for level in 1..=4 {
+        exact = exact.downsample_2x(power.gamma);
+        let made = built.level(level).unwrap();
+        assert_eq!(made.record().gamma, Some(power.gamma));
+        let expected = encode_mip_level(&exact, false, 95, made.record()).unwrap();
+        assert_eq!(made.bytes()[..], expected[..], "level {level}");
+    }
+
+    ws.set_options(Some(srgb));
+    assert!(!check(&photograph).unwrap(), "the old files stay current");
 }

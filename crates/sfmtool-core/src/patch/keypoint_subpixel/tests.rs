@@ -4,7 +4,7 @@
 use nalgebra::{Point3, Vector3};
 
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::normal_refine::Sampler;
@@ -109,7 +109,10 @@ impl Scene {
             .zip(offsets)
             .zip(texs)
             .map(|((c, o), tex)| {
-                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *o, *tex), 5).unwrap())
+                in_memory(
+                    ImageU8Pyramid::build(&render_plane_view(*c, *o, *tex), 5, Gamma::SRGB)
+                        .unwrap(),
+                )
             })
             .collect();
         Self {
@@ -133,7 +136,9 @@ impl Scene {
             .collect();
         let sources = offsets
             .iter()
-            .map(|o| in_memory(ImageU8Pyramid::build(&render_infinity_view(*o), 5).unwrap()))
+            .map(|o| {
+                in_memory(ImageU8Pyramid::build(&render_infinity_view(*o), 5, Gamma::SRGB).unwrap())
+            })
             .collect();
         Self {
             cams,

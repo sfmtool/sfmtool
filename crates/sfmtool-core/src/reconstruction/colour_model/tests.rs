@@ -25,7 +25,7 @@ use super::gains::{
     TileView, UncalibratedView,
 };
 use super::*;
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::sampler::{test_pool, test_regions, Sampler, SamplerChoice};
 use crate::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use crate::geometry::RigidTransform;
@@ -1127,7 +1127,7 @@ fn demo_photographs_through(truth: &ColourModel) -> Vec<TiledPhotograph> {
                     pixel[c] = stored.round().clamp(0.0, 255.0) as u8;
                 }
             }
-            TiledPhotograph::from_image(ImageU8::new(w, h, 3, data).unwrap())
+            TiledPhotograph::from_image(ImageU8::new(w, h, 3, data).unwrap(), Gamma::SRGB)
         })
         .collect()
 }

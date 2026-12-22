@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use sfmtool_core::bench::{StageKind, Thresholds, Verdict};
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use sfmtool_core::camera::sampler::{RegionPool, REGION_POOL_BYTES_PER_THREAD};
 use sfmtool_core::camera::TiledPhotograph;
 
@@ -41,6 +41,7 @@ fn tiled(src: &Arc<ImageU8Pyramid>) -> TiledPhotograph {
             level0.data().to_vec(),
         )
         .unwrap(),
+        Gamma::SRGB,
     )
 }
 
@@ -5723,7 +5724,7 @@ fn textured_pyramid() -> Arc<sfmtool_core::camera::image::ImageU8Pyramid> {
         })
         .collect();
     let src = ImageU8::new(w, h, 3, data).unwrap();
-    Arc::new(ImageU8Pyramid::build(&src, ImageU8Pyramid::full_levels(w, h)).unwrap())
+    Arc::new(ImageU8Pyramid::build(&src, ImageU8Pyramid::full_levels(w, h), Gamma::SRGB).unwrap())
 }
 
 /// `image`, three channels, as the opaque RGBA picture a tile is.

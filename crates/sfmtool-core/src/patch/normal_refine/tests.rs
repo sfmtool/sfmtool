@@ -8,7 +8,7 @@ use super::consensus::{axpy_f32, axpy_f32_scalar, sum_sq_diff, sum_sq_diff_scala
 use super::support::{grid_bounds, square_cells, view_render_patch, windowed_zncc_at, zncc_grid};
 use super::znorm::{weighted_moments, weighted_moments_scalar, znorm_write, znorm_write_scalar};
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::cloud::OrientedPatch;
@@ -95,7 +95,9 @@ impl Scene {
             .iter()
             .zip(texs)
             .map(|(c, tex)| {
-                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5).unwrap())
+                in_memory(
+                    ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5, Gamma::SRGB).unwrap(),
+                )
             })
             .collect();
         Self {

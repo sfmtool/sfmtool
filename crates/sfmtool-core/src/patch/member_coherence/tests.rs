@@ -6,7 +6,7 @@
 
 use super::decide::max_support_block;
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use nalgebra::{Point3, Vector3};
@@ -487,7 +487,9 @@ impl Scene {
             .iter()
             .zip(texs)
             .map(|(c, tex)| {
-                in_memory(ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5).unwrap())
+                in_memory(
+                    ImageU8Pyramid::build(&render_plane_view(*c, *tex), 5, Gamma::SRGB).unwrap(),
+                )
             })
             .collect();
         Self {
@@ -1640,6 +1642,7 @@ fn blur_matching_lifts_a_blurred_member_and_leaves_the_plain_tables_alone() {
         ImageU8Pyramid::build(
             &blurred_image(&scene.sources[3].whole_level(0).expect("level 0"), 5.0),
             5,
+            Gamma::SRGB,
         )
         .unwrap(),
     );
