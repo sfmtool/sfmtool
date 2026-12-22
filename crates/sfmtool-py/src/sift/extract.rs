@@ -215,6 +215,10 @@ pub fn detect_sift_keypoints(
 ///       positions: (N, 2) float32 — (x, y) full-resolution, pixel-center coords.
 ///       affine_shapes: (N, 2, 2) float32 — [[a11, a12], [a21, a22]].
 ///       descriptors: (K, 128) uint8, K = min(max_described, N) (K = N if None).
+///
+/// Raises:
+///     ValueError: if params are invalid, or the image is of another shape or
+///         has no pixels.
 #[pyfunction]
 #[pyo3(signature = (image, params=None, max_described=None))]
 #[allow(clippy::type_complexity)]
