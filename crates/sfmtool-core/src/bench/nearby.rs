@@ -59,8 +59,8 @@ pub use find::{
 };
 pub use grey::{blurred_grey, sample_grey, GreyImage, GreyImageError, GREY_BLUR_SIGMA};
 pub use guided::{
-    guided_matches, DescriptorRowsError, GuidedOptions, GuidedSource, ImageDescriptors,
-    KeypointRays,
+    guided_matches, read_sift_files, DescriptorRowsError, GuidedOptions, GuidedSource,
+    ImageDescriptors, KeypointRays, ReadSiftFilesError,
 };
 pub use layers::{
     depth_layers, DepthLayer, DepthLayerError, DepthLayerOptions, DepthLayers, LayerCandidate,

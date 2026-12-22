@@ -23,11 +23,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rayon::prelude::*;
 use sfmtool_core::bench::{
-    self, find_nearby_tracks, BenchItem, CreateTrackOptions, GuidedSource, ImageDescriptors,
-    KeypointRays, MatchesClusters, NearbyTrackOptions, NearbyTrackSources, NearbyTracks,
-    NearbyTracksError, SiftIndexSource,
+    self, find_nearby_tracks, read_sift_files, BenchItem, CreateTrackOptions, GuidedSource,
+    ImageDescriptors, KeypointRays, MatchesClusters, NearbyTrackOptions, NearbyTrackSources,
+    NearbyTracks, NearbyTracksError, SiftIndexSource,
 };
 use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
 use sfmtool_core::progress::Progress;
@@ -618,6 +617,16 @@ struct Plan {
     image_names: Vec<String>,
 }
 
+/// How the worker divides what the decode leaves of its bar between the reads
+/// of the `.sift` files and the find after them, as weights for
+/// [`Progress::split`].
+///
+/// The reads count their files to the end of the range they are handed, so
+/// without a share of their own they would leave a full bar before the find
+/// had begun. The find is most of the run: on `dino_dog_toy`'s 85 images the
+/// reads took 15 ms of files the system had cached, and the find 0.7 to 1.3 s.
+const READ_AND_FIND: [f32; 2] = [1.0, 9.0];
+
 /// Every image's `.sift` keypoints and descriptors, when every file is on
 /// disk and reads; `None` otherwise, and guided matching and the
 /// constellation source are then skipped.
@@ -629,27 +638,8 @@ fn read_sift(
         return None;
     }
     let phase = progress.phase("read .sift files");
-    // Each read gets the cancellation but not the reports, which would
-    // overwrite one another from the parallel reads.
-    let silenced = phase.silenced();
-    let read: Result<Vec<_>, String> = files
-        .par_iter()
-        .map(|path| {
-            let shown = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-            let f =
-                sfmtool_sift_format::read_sift_features(path, &silenced).map_err(|e| shown(&e))?;
-            let descriptors = ImageDescriptors::new(f.descriptors).map_err(|e| shown(&e))?;
-            Ok((
-                ImageKeypoints {
-                    positions: f.positions_xy,
-                    affine_shapes: f.affine_shapes,
-                },
-                descriptors,
-            ))
-        })
-        .collect();
-    match read {
-        Ok(read) => Some(read.into_iter().unzip()),
+    match read_sift_files(files, &phase) {
+        Ok(read) => Some(read),
         // A cancelled read is no failure to warn of; the caller stops.
         Err(_) if progress.is_cancelled() => None,
         Err(e) => {
@@ -671,7 +661,8 @@ fn run(
     views: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
     progress: &Progress<'_>,
 ) -> Finished {
-    let sift = read_sift(&plan.sift_files, progress);
+    let [p_read, p_find] = progress.split(READ_AND_FIND);
+    let sift = read_sift(&plan.sift_files, &p_read);
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }
@@ -718,9 +709,9 @@ fn run(
         plan.image,
         plan.pixel,
         &plan.options,
-        progress,
+        &p_find,
     );
-    note_region_reads(progress, &pool);
+    note_region_reads(&p_find, &pool);
     match found {
         Ok(found) => Finished::NearbyTracks(Box::new(NearbyTracksRun {
             pixel: plan.pixel,

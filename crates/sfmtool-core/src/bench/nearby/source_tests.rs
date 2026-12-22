@@ -9,13 +9,19 @@
 //! plane seen by four cameras, with clusters, keypoints and descriptors placed
 //! at the point's exact projections.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nalgebra::{Point3, Vector3};
+use ndarray::{Array2, Array3};
 
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
+use sfmtool_sift_format::{
+    write_sift, FeatureToolMetadata, SiftContentHash, SiftData, SiftError, SiftMetadata,
+    SIFT_FORMAT_VERSION,
+};
 
 use crate::bench::tests::scene::{edited as scene_edited, fixture_points, Scene, PLANE_Z};
 use crate::bench::track_at_pixel::tests::matches_file;
@@ -1072,6 +1078,128 @@ fn a_cancelled_progress_stops_every_source() {
         constellation_seeds(&edited, &views, &index, 0, pixel, &options, &cancelled),
         Err(NearbySourceError::Cancelled)
     ));
+}
+
+/// One `.sift` file per entry of `counts` in `dir`, `image_{i}.sift` holding
+/// that many features, whose keypoints and descriptors name the image and the
+/// row, and what a read of them gives back.
+fn sift_files(
+    dir: &std::path::Path,
+    counts: &[usize],
+) -> (Vec<PathBuf>, Vec<ImageKeypoints>, Vec<ImageDescriptors>) {
+    let mut paths = Vec::new();
+    let mut keypoints = Vec::new();
+    let mut descriptors = Vec::new();
+    for (image, &rows) in counts.iter().enumerate() {
+        let positions = Array2::from_shape_fn((rows, 2), |(row, axis)| {
+            (100 * image + 10 * row + axis) as f32
+        });
+        let shapes = Array3::from_shape_fn((rows, 2, 2), |(row, i, j)| {
+            (100 * image + 10 * row + 2 * i + j) as f32 + 0.5
+        });
+        let bytes = Array2::from_shape_fn((rows, 128), |(row, k)| (50 * image + 7 * row + k) as u8);
+        let path = dir.join(format!("image_{image}.sift"));
+        let data = SiftData {
+            feature_tool_metadata: FeatureToolMetadata {
+                feature_tool: "test".into(),
+                feature_type: "sift".into(),
+                feature_options: serde_json::json!({"image_to_gray": {"formula": "G"}}),
+            },
+            metadata: SiftMetadata {
+                version: SIFT_FORMAT_VERSION,
+                image_name: format!("image_{image}.jpg"),
+                image_file_xxh128: "0".repeat(32),
+                image_file_size: 1,
+                image_width: 640,
+                image_height: 480,
+                feature_count: rows as u32,
+                sharpness: 0.0,
+                gradient_structure_tensor_xx_yy_xy: [0.0; 3],
+            },
+            content_hash: SiftContentHash::default(),
+            positions_xy: positions.clone(),
+            affine_shapes: shapes.clone(),
+            descriptors: bytes.clone(),
+            thumbnail_y_x_rgb: Array3::zeros((128, 128, 3)),
+        };
+        write_sift(&path, &data, 1, &Progress::none()).expect("the .sift file writes");
+        paths.push(path);
+        keypoints.push(ImageKeypoints {
+            positions: (0..rows)
+                .map(|r| [positions[[r, 0]], positions[[r, 1]]])
+                .collect(),
+            affine_shapes: (0..rows)
+                .map(|r| [0, 1].map(|i| [0, 1].map(|j| shapes[[r, i, j]])))
+                .collect(),
+        });
+        descriptors
+            .push(ImageDescriptors::new(bytes.iter().copied().collect()).expect("whole rows"));
+    }
+    (paths, keypoints, descriptors)
+}
+
+#[test]
+fn the_sift_files_are_read_into_both_columns_and_counted() {
+    let dir = tempfile::tempdir().expect("a directory");
+    // A different number of features in each, one with none.
+    let (paths, keypoints, descriptors) = sift_files(dir.path(), &[3, 1, 0, 2]);
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            counts.lock().unwrap().push((done, total, unit.to_string()));
+        }
+    };
+    let read = read_sift_files(&paths, &Progress::to(&sink)).expect("every file reads");
+    assert_eq!(read, (keypoints, descriptors));
+    let expected: Vec<_> = (0..=4).map(|k| (k, Some(4), "image".to_string())).collect();
+    assert_eq!(counts.into_inner().unwrap(), expected);
+}
+
+#[test]
+fn a_missing_sift_file_is_named_and_refused() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let (mut paths, ..) = sift_files(dir.path(), &[1, 1]);
+    let missing = dir.path().join("missing.sift");
+    paths.insert(1, missing.clone());
+    let error = read_sift_files(&paths, &Progress::none()).expect_err("one is missing");
+    assert_eq!(error.path, missing);
+    assert!(
+        matches!(&error.source, SiftError::IoPath { source, .. }
+            if source.kind() == std::io::ErrorKind::NotFound),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        format!("{}: {}", missing.display(), error.source)
+    );
+}
+
+#[test]
+fn a_cancel_between_two_sift_files_stops_the_reads() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let (mut paths, ..) = sift_files(dir.path(), &[1, 1]);
+    // Opening either of these would fail with `NotFound` rather than
+    // `Cancelled`.
+    paths.extend(["a", "b"].map(|name| dir.path().join(name)));
+    let stop = AtomicBool::new(false);
+    let counted = AtomicU64::new(0);
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, .. } = event {
+            counted.store(done, Ordering::Relaxed);
+            stop.store(done == 2, Ordering::Relaxed);
+        }
+    };
+    // One thread reads the files one after another in their order, so the
+    // cancel comes between the second and the third.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .expect("a pool");
+    let error = pool
+        .install(|| read_sift_files(&paths, &Progress::to(&sink).cancelled_by(&stop)))
+        .expect_err("cancelled");
+    assert!(matches!(error.source, SiftError::Cancelled(_)), "{error:?}");
+    assert_eq!(counted.load(Ordering::Relaxed), 2);
 }
 
 #[test]

@@ -39,7 +39,8 @@ bound as `sfmtool.bench.nearby_points`, `nearby_cluster_tracks`,
 `guided_matches` and `constellation_seeds`.
 The triangulation the sources share is
 [`triangulate.rs`](../../../crates/sfmtool-core/src/bench/nearby/triangulate.rs),
-public as `triangulate_sightings`.
+public as `triangulate_sightings`, and `read_sift_files`, in `guided.rs`, reads
+the keypoints and descriptors that guided matching and the constellation take.
 
 ```rust
 pub fn nearby_points(
@@ -73,6 +74,16 @@ pub struct GuidedSource<'a> {
     pub keypoints: &'a [ImageKeypoints],     // every image's .sift keypoints
     pub descriptors: &'a [ImageDescriptors], // the same images' .sift descriptors
     pub rays: &'a KeypointRays,              // camera-frame rays, built on first read
+}
+
+pub fn read_sift_files(
+    paths: &[PathBuf],                   // one .sift path per image, in its order
+    progress: &Progress<'_>,             // counts the files read, as `image`
+) -> Result<(Vec<ImageKeypoints>, Vec<ImageDescriptors>), ReadSiftFilesError>;
+
+pub struct ReadSiftFilesError {
+    pub path: PathBuf,                   // the file whose read failed or was cancelled
+    pub source: SiftError,               // SiftError::Cancelled when `progress` was cancelled
 }
 
 pub fn constellation_seeds(
@@ -202,6 +213,18 @@ The rays through the keypoints are kept too: in the camera's frame they depend
 on the lens and not the pose, so `KeypointRays` builds each image's the first
 time it is read and a query turns them into the world frame with the pose it
 holds, rather than undistorting every keypoint of every image per query.
+
+**Why one read of the `.sift` files.** The Python binding and the viewer both
+read every image's `.sift` file before a query, so `read_sift_files` does it for
+both: it reads the files in parallel into the two columns, counts them in
+`progress` (`image`, from 0 up to the number of paths), and checks it for
+cancellation before each file and between the entries of one. The count runs
+over the whole range `progress` was given, so a caller with work after the read
+hands it a share of its own (`split`). It returns the first read that fails with
+the file's path, and leaves what a failure means to the caller, because the two
+differ: the binding raises, and the viewer warns and runs the sources that need
+no `.sift` file. The files are read at once, so when several cannot be read,
+which one is named can differ from run to run.
 
 **Why the triangulation is public.** Every source but the points builds its
 candidate by meeting rays and reading how far each sighting is from the point,
@@ -433,11 +456,11 @@ index as a `LazyKdForest` over the reconstruction's images in its order; `matche
 cluster-patches `MatchesFile`, indexed onto the reconstruction's images by name;
 `keypoints`, one `(positions, affine_shapes)` pair of float32 arrays per image
 as `TrackAtPixelSources` takes them; and `sift`, one `.sift` path per image,
-whose descriptors are read in parallel, and whose keypoints are read too when
-`keypoints` is left out. Its keyword `progress`, a `sfmtool.progress.Progress`
-(default `None`), receives the count of `.sift` files read, as `image`, and
-stops the reads when cancelled, which raises `InterruptedError`. A source
-whose input it does not hold returns an empty list. `images` is a list of
+read with `read_sift_files`, whose descriptors are kept, and whose keypoints
+are kept too when `keypoints` is left out. Its keyword `progress`, a
+`sfmtool.progress.Progress` (default `None`), receives the count of `.sift`
+files read, as `image`, and stops the reads when cancelled, which raises
+`InterruptedError`. A source whose input it does not hold returns an empty list. `images` is a list of
 decoded images or an `ImagePyramidSet`, as every bench step takes them. `options` overrides fields by their Rust names; an unknown key
 is a `ValueError`, as is an image or pixel that names no place. Each source
 takes `progress`, a `sfmtool.progress.Progress` (default `None`), that it runs
@@ -472,7 +495,10 @@ images and the loose one in a third after them; a keypoint on the queried ray
 further out whose descriptor is nearly as close makes that image's match
 ambiguous, and it is refused until the ratio allows it; and descriptors that
 are not row for row with the keypoints are refused, as are bytes that are not
-whole descriptor rows. The constellation, over a
+whole descriptor rows. `read_sift_files`, on files with different numbers of
+features, gives both columns row for row and counts each file; a missing file
+is refused by its path; and a cancel after the second file stops it before it
+opens the third. The constellation, over a
 `.kdf` written for thirty plane points seen by every camera, carries the pixel
 to where the point projects in each other image and meets at the point, adds
 one candidate per keypoint queried from with `Keypoints`, and finds nothing
