@@ -712,6 +712,17 @@ def test_a_query_of_the_wrong_width_is_refused(tmp_path):
         lazy.query(np.zeros((2, _DIM + 1), dtype=np.uint8))
 
 
+def test_k_above_the_limit_is_refused(tmp_path):
+    forest = _forest(_descriptors())
+    lazy = LazyKdForest(str(_export(tmp_path, forest, "corpus", {})))
+    queries = np.zeros((2, _DIM), dtype=np.uint8)
+    for query in (lazy.query, lazy.query_with_stats):
+        assert query(queries, k=1024)[0].shape == (2, 1024)
+        for k in (1025, 2**62):
+            with pytest.raises(ValueError, match=f"k must be at most 1024, got {k}$"):
+                query(queries, k=k)
+
+
 def test_a_query_of_the_wrong_dtype_is_refused(tmp_path):
     forest = _forest(_descriptors())
     lazy = LazyKdForest(str(_export(tmp_path, forest, "corpus", {})))
@@ -784,7 +795,7 @@ def test_leaf_layout_describes_every_leaf(tmp_path):
 
 def test_leaf_layout_rejects_a_tree_that_does_not_exist(tmp_path):
     forest = _forest(_descriptors(), num_trees=2)
-    with pytest.raises(IndexError, match="out of range"):
+    with pytest.raises(IndexError, match="^tree is out of range: .* 2 trees, got 2$"):
         forest.leaf_layout(2)
 
 
@@ -844,8 +855,12 @@ def test_kdf_matcher_validates_before_self_join(tmp_path):
 
     desc = _descriptors(n=16)
     path = _export(tmp_path, _forest(desc), "corpus", {"descriptor_block_bytes": 128})
-    for d, starts in [(2**64 - 1, [0, 16]), (2, [0, 17]), (2, [1, 16])]:
-        with pytest.raises(ValueError):
+    for d, starts, match in [
+        (2**64 - 1, [0, 16], r"^d \(background rank\) must be at most 1023"),
+        (2, [0, 17], "^image_starts must be"),
+        (2, [1, 16], "^image_starts must be"),
+    ]:
+        with pytest.raises(ValueError, match=match):
             background_floor_clusters_kdf(
                 str(path), np.array(starts, dtype=np.uint32), d=d
             )

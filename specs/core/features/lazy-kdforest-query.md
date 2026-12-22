@@ -116,7 +116,8 @@ phase at a time. `content_xxh128` returns the whole-content hash the writer
 recorded.
 
 `search_batch_with_distances_ordered` processes the queries in a caller-given
-order, which must be a permutation of `0..n_queries`, and still writes each
+order, which must be a permutation of `0..n_queries`, or the call returns
+`KdfError::InvalidQuery`, and still writes each
 result to its own row. Only the schedule changes: queries that are close in
 descriptor space tend to reach the same chunks and blocks, so the cache serves
 them. `search_batch_with_stats` is the batch call with the traversal counters
@@ -132,6 +133,12 @@ in front of every query, and stops with `KdfError::Cancelled` and no table when
 that is cancelled. `new_scratch`
 returns a `LazySearchScratch`, the per-worker queue, dedup sets and buffers that
 the batch calls allocate once per worker rather than once per query.
+
+Queries of the wrong length or with a non-finite value, a `max_dist` that is
+negative or NaN, and a batch's `k` that is more than `MAX_NEIGHBORS` (1024) or
+whose `n_queries * k` results cannot be allocated are
+`KdfError::InvalidQuery`, from the checks the in-memory forest makes
+([randomized-kdtree-forest.md](randomized-kdtree-forest.md#rust-api)).
 
 `KdForest::read_kdf` rebuilds a full in-memory forest from the file without
 running a build: the file stores the exact topology, leaf membership and feature

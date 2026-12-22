@@ -40,8 +40,8 @@
 //!     0, 1, 0, 1,
 //! ];
 //! let forest = KdForestU8::build(&points, 3, 4, KdForestParams::balanced(), &Progress::none())
-//!     .expect("nothing asked it to stop");
-//! let nbrs = forest.search(&[0, 0, 0, 0], 1, 64, None);
+//!     .expect("the input is valid and nothing asked it to stop");
+//! let nbrs = forest.search(&[0, 0, 0, 0], 1, 64, None).expect("the query is 4-D");
 //! assert_eq!(nbrs[0].index, 0);
 //! ```
 
@@ -49,6 +49,7 @@ mod build;
 mod calibrate;
 mod constellation;
 mod distance;
+mod error;
 mod neighbor_index;
 mod persistent;
 mod search;
@@ -63,6 +64,7 @@ pub use constellation::{
     ImageKeypoints, PatchConstellation, QueryImage, ResidentSources,
 };
 pub use distance::{ForestScalar, OrdF32};
+pub use error::KdForestError;
 pub use neighbor_index::NeighborIndex;
 pub use persistent::{LazyKdForest, LazyKdForestF32, LazyKdForestU8, LazyQueryStats};
 pub use search::Neighbor;
@@ -72,6 +74,7 @@ pub use sfmtool_kdf_format::{
 };
 
 use build::{build_tree, BuildProgress, Node, Tree, PARALLEL_MIN_POINTS};
+use error::{check_finite, check_order, check_queries, check_rows, padded_tables};
 use rayon::prelude::*;
 
 use std::sync::{Mutex, PoisonError};
@@ -95,6 +98,15 @@ const BATCH_REPORT_EVERY: usize = 1024;
 static KDFOREST_STATS: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var_os("SFMTOOL_KDFOREST_STATS").is_some());
 
+/// The most neighbours a batch search returns for each query, in memory and
+/// file-backed.
+///
+/// A batch allocates and fills `n_queries * k` slots of 8 bytes however few
+/// points there are, so a `k` given by mistake would use up the machine's
+/// memory. A single search has no such limit, as it holds no more neighbours
+/// than there are points.
+pub const MAX_NEIGHBORS: usize = 1024;
+
 /// Tunable parameters for a [`KdForest`].
 ///
 /// Defaults follow Muja & Lowe (2009); `max_leaf_checks` is the precision/speed
@@ -103,7 +115,9 @@ static KDFOREST_STATS: std::sync::LazyLock<bool> =
 #[derive(Clone, Copy, Debug)]
 pub struct KdForestParams {
     /// `T`: number of independent randomized trees. More trees raise precision
-    /// (gains saturate around ~20 in the paper) at linear memory cost.
+    /// (gains saturate around ~20 in the paper) at linear memory cost. A
+    /// build takes from 1 to [`MAX_NUM_TREES`](Self::MAX_NUM_TREES); a `.kdf`
+    /// file with more is still read.
     pub num_trees: usize,
     /// Number of top-variance dimensions the split axis is drawn from at random
     /// (the paper's `D`). Its fixed `D = 5` works well across datasets.
@@ -124,6 +138,15 @@ impl Default for KdForestParams {
 }
 
 impl KdForestParams {
+    /// The most trees [`KdForest::build`] makes. A `.kdf` file with more is
+    /// still read.
+    ///
+    /// Every tree holds an ID for each point as well as its nodes, so a build
+    /// allocates in proportion to `num_trees` however few points there are,
+    /// and a count given by mistake would use up the machine's memory.
+    /// Precision stops gaining at around 20 trees, far below this.
+    pub const MAX_NUM_TREES: usize = 1024;
+
     /// Balanced default: 4 trees, a moderate budget. Good for SIFT-sized work.
     pub fn balanced() -> Self {
         Self {
@@ -151,6 +174,37 @@ impl KdForestParams {
             ..Self::balanced()
         }
     }
+
+    /// The checks [`KdForest::build`] makes on the parameters, for a caller
+    /// that checks them once before building many forests.
+    ///
+    /// # Errors
+    ///
+    /// [`KdForestError::InvalidInput`] for a `num_trees`,
+    /// `split_dim_candidates` or `leaf_size` of 0, or a `num_trees` above
+    /// [`MAX_NUM_TREES`](Self::MAX_NUM_TREES).
+    pub fn validate(&self) -> Result<(), KdForestError> {
+        for (name, value) in [
+            ("num_trees", self.num_trees),
+            ("split_dim_candidates", self.split_dim_candidates),
+            ("leaf_size", self.leaf_size),
+        ] {
+            if value == 0 {
+                return Err(KdForestError::invalid(name, "must be at least 1, got 0"));
+            }
+        }
+        if self.num_trees > Self::MAX_NUM_TREES {
+            return Err(KdForestError::invalid(
+                "num_trees",
+                format!(
+                    "must be at most {}, got {}",
+                    Self::MAX_NUM_TREES,
+                    self.num_trees
+                ),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// A randomized kd-tree forest over `n_points` points of dimension `dim`.
@@ -175,9 +229,6 @@ impl<S: ForestScalar> KdForest<S> {
     /// state a depth-first build would reach it with. So the result is
     /// deterministic for a given seed regardless of thread count.
     ///
-    /// For floating-point scalars, coordinates must be finite — `NaN`/infinity
-    /// would corrupt the distance ordering (see [`OrdF32`]).
-    ///
     /// A forest over a few million descriptors is seconds of work, which is
     /// long enough that a caller drawing a bar needs to hear from it, so
     /// `progress` is a parameter rather than an entry point of its own; a
@@ -192,9 +243,15 @@ impl<S: ForestScalar> KdForest<S> {
     ///
     /// # Errors
     ///
-    /// [`Cancelled`] when the flag on `progress` is set, read once per leaf.
-    /// Nothing is handed back then -- a forest missing the trees that had not
-    /// finished is not a forest.
+    /// [`KdForestError::InvalidInput`] when `points` does not hold
+    /// `n_points * dim` values, `dim` is not in `1..=u16::MAX`, `n_points` is
+    /// more than `i32::MAX`, a coordinate is NaN or infinite, which would
+    /// corrupt the distance ordering (see [`OrdF32`]), or `params` is refused
+    /// by [`KdForestParams::validate`].
+    ///
+    /// [`KdForestError::Cancelled`] when the flag on `progress` is set, read
+    /// once per leaf. Nothing is handed back then -- a forest missing the
+    /// trees that had not finished is not a forest.
     ///
     /// ```
     /// use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8};
@@ -203,7 +260,7 @@ impl<S: ForestScalar> KdForest<S> {
     /// let points: Vec<u8> = vec![0, 0, 0, 0, 10, 10, 10, 10, 0, 1, 0, 1];
     /// let forest =
     ///     KdForestU8::build(&points, 3, 4, KdForestParams::balanced(), &Progress::none())
-    ///         .expect("nothing asked it to stop");
+    ///         .expect("the input is valid and nothing asked it to stop");
     /// assert_eq!(forest.len(), 3);
     /// ```
     pub fn build(
@@ -212,27 +269,31 @@ impl<S: ForestScalar> KdForest<S> {
         dim: usize,
         params: KdForestParams,
         progress: &Progress<'_>,
-    ) -> Result<Self, Cancelled> {
-        assert_eq!(
-            points.len(),
-            n_points * dim,
-            "points length must be n_points * dim",
-        );
-        assert!(dim > 0, "dim must be positive");
-        assert!(
-            dim <= u16::MAX as usize,
-            "dim must fit in u16 (split dimensions are stored as u16); got {dim}",
-        );
-        assert!(
-            n_points <= u32::MAX as usize,
-            "n_points must fit in u32 (point ids are u32); got {n_points}",
-        );
-        assert!(params.num_trees > 0, "num_trees must be positive");
-        assert!(
-            params.split_dim_candidates > 0,
-            "split_dim_candidates must be positive"
-        );
-        assert!(params.leaf_size > 0, "leaf_size must be positive");
+    ) -> Result<Self, KdForestError> {
+        if dim == 0 || dim > u16::MAX as usize {
+            return Err(KdForestError::invalid(
+                "dim",
+                format!(
+                    "(the number of values per point) must be from 1 to {}, got {dim}",
+                    u16::MAX
+                ),
+            ));
+        }
+        // A tree's build indexes its nodes, up to `2 * n_points - 1` of them,
+        // and its variance-sample positions, 100 for each node of more than
+        // 100 points, with a u32. Both counts fit up to this many points.
+        if n_points > i32::MAX as usize {
+            return Err(KdForestError::invalid(
+                "n_points",
+                format!(
+                    "must be at most {}, the most a tree's u32 indexes allow, got {n_points}",
+                    i32::MAX
+                ),
+            ));
+        }
+        check_rows("points", points.len(), n_points, dim)?;
+        params.validate()?;
+        check_finite("points", points)?;
 
         let counter = BuildProgress::new(progress, params.num_trees, n_points);
         let trees: Vec<Tree<S>> = (0..params.num_trees)
@@ -249,7 +310,7 @@ impl<S: ForestScalar> KdForest<S> {
                     PARALLEL_MIN_POINTS,
                 )
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<_, Cancelled>>()?;
         progress.set_fraction(1.0);
 
         Ok(Self {
@@ -303,8 +364,14 @@ impl<S: ForestScalar> KdForest<S> {
     ///
     /// # Errors
     ///
-    /// [`Cancelled`] when the flag on `progress` is set. Nothing is handed
-    /// back then, since a partly filled table is not the batch's answer.
+    /// [`KdForestError::InvalidInput`] when `queries` does not hold
+    /// `n_queries * dim` values or holds a NaN or infinite coordinate,
+    /// `max_dist` is negative or NaN, or `k` is more than [`MAX_NEIGHBORS`]
+    /// or its `n_queries * k` results cannot be allocated.
+    ///
+    /// [`KdForestError::Cancelled`] when the flag on `progress` is set.
+    /// Nothing is handed back then, since a partly filled table is not the
+    /// batch's answer.
     pub fn search_batch(
         &self,
         queries: &[S],
@@ -313,7 +380,7 @@ impl<S: ForestScalar> KdForest<S> {
         max_leaf_checks: usize,
         max_dist: Option<f32>,
         progress: &Progress<'_>,
-    ) -> Result<Vec<u32>, Cancelled> {
+    ) -> Result<Vec<u32>, KdForestError> {
         self.search_batch_inner(
             queries,
             n_queries,
@@ -333,7 +400,7 @@ impl<S: ForestScalar> KdForest<S> {
     ///
     /// # Errors
     ///
-    /// [`Cancelled`] when the flag on `progress` is set.
+    /// As [`search_batch`](KdForest::search_batch).
     pub fn search_batch_with_distances(
         &self,
         queries: &[S],
@@ -342,7 +409,7 @@ impl<S: ForestScalar> KdForest<S> {
         max_leaf_checks: usize,
         max_dist: Option<f32>,
         progress: &Progress<'_>,
-    ) -> Result<(Vec<u32>, Vec<f32>), Cancelled> {
+    ) -> Result<(Vec<u32>, Vec<f32>), KdForestError> {
         self.search_batch_inner(
             queries,
             n_queries,
@@ -371,8 +438,9 @@ impl<S: ForestScalar> KdForest<S> {
     ///
     /// # Errors
     ///
-    /// [`Cancelled`] when the flag on `progress` is set. Nothing is handed
-    /// back then, since a partly filled table is not the batch's answer.
+    /// As [`search_batch`](KdForest::search_batch), and
+    /// [`KdForestError::InvalidInput`] when `order` is not a permutation of
+    /// `0..n_queries`.
     #[allow(clippy::too_many_arguments)]
     pub fn search_batch_with_distances_ordered(
         &self,
@@ -383,25 +451,8 @@ impl<S: ForestScalar> KdForest<S> {
         max_dist: Option<f32>,
         order: &[u32],
         progress: &Progress<'_>,
-    ) -> Result<(Vec<u32>, Vec<f32>), Cancelled> {
-        assert_eq!(
-            order.len(),
-            n_queries,
-            "order must be a permutation of 0..n_queries",
-        );
-        // A duplicate-bearing `order` of the right length would silently leave
-        // the uncovered queries' rows as padding; catch it where debug
-        // assertions are on (an out-of-range entry panics on its own).
-        debug_assert!(
-            {
-                let mut seen = vec![false; n_queries];
-                order.iter().all(|&i| {
-                    let slot = &mut seen[i as usize];
-                    !std::mem::replace(slot, true)
-                })
-            },
-            "order must be a permutation of 0..n_queries (duplicate entries)",
-        );
+    ) -> Result<(Vec<u32>, Vec<f32>), KdForestError> {
+        check_order(order, n_queries)?;
         self.search_batch_inner(
             queries,
             n_queries,
@@ -430,8 +481,21 @@ impl<S: ForestScalar> KdForest<S> {
     /// one descriptor block turns its reads into one read. Returned rather than
     /// computed inside the writer because choosing that assignment is a policy
     /// question, and the useful policies are easier to try outside Rust.
-    pub fn tree_leaves(&self, tree: usize) -> (&[u32], Vec<u32>) {
-        let t = &self.trees[tree];
+    ///
+    /// # Errors
+    ///
+    /// [`KdForestError::InvalidInput`] when `tree` is not below
+    /// [`num_trees`](KdForest::num_trees).
+    pub fn tree_leaves(&self, tree: usize) -> Result<(&[u32], Vec<u32>), KdForestError> {
+        let t = self.trees.get(tree).ok_or_else(|| {
+            KdForestError::invalid(
+                "tree",
+                format!(
+                    "is out of range: the forest has {} trees, got {tree}",
+                    self.trees.len()
+                ),
+            )
+        })?;
         let mut starts: Vec<u32> = t
             .nodes
             .iter()
@@ -441,7 +505,7 @@ impl<S: ForestScalar> KdForest<S> {
             })
             .collect();
         starts.sort_unstable();
-        (&t.point_ids, starts)
+        Ok((&t.point_ids, starts))
     }
 
     /// Number of trees in the forest.
@@ -483,15 +547,9 @@ impl<S: ForestScalar> KdForest<S> {
         max_dist: Option<f32>,
         order: Option<&[u32]>,
         progress: &Progress<'_>,
-    ) -> Result<(Vec<u32>, Vec<f32>), Cancelled> {
-        assert_eq!(
-            queries.len(),
-            n_queries * self.dim,
-            "queries length must be n_queries * dim",
-        );
-
-        let mut indices = vec![u32::MAX; n_queries * k];
-        let mut distances = vec![f32::INFINITY; n_queries * k];
+    ) -> Result<(Vec<u32>, Vec<f32>), KdForestError> {
+        check_queries(queries, n_queries, self.dim, max_dist)?;
+        let (mut indices, mut distances) = padded_tables(n_queries, k)?;
         if k == 0 {
             return Ok((indices, distances));
         }
@@ -536,8 +594,7 @@ impl<S: ForestScalar> KdForest<S> {
 
         if let Some(o) = order {
             // Scatter the processing-order rows back into query order.
-            let mut idx_out = vec![u32::MAX; n_queries * k];
-            let mut dist_out = vec![f32::INFINITY; n_queries * k];
+            let (mut idx_out, mut dist_out) = padded_tables(n_queries, k)?;
             for (j, &i) in o.iter().enumerate() {
                 let i = i as usize;
                 idx_out[i * k..(i + 1) * k].copy_from_slice(&indices[j * k..(j + 1) * k]);
@@ -587,7 +644,7 @@ impl AtomicStats {
 
 /// A forest over `u8` descriptors (integer squared-L2), e.g. SIFT.
 pub type KdForestU8 = KdForest<u8>;
-/// A forest over `f32` vectors (floating squared-L2). Coordinates must be finite
-/// (`NaN`/infinity corrupt the distance ordering). It has no hand-written SIMD
+/// A forest over `f32` vectors (floating squared-L2). Coordinates must be
+/// finite; a build or a search refuses others. It has no hand-written SIMD
 /// kernel and no benchmarks, and is exercised far less than the `u8` index.
 pub type KdForestF32 = KdForest<f32>;

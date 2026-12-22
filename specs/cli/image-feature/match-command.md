@@ -118,7 +118,7 @@ descriptor that would be longer gives up detail in steps until it fits:
 | `--flow-preset` | `fast` \| `default` \| `high_quality` | `default` | Optical flow quality preset |
 | `--flow-skip` | int | 5 | Sliding window size for flow matching |
 | `--cluster-alpha` | float | 0.8 | Background-floor radius multiplier for cluster matching |
-| `--cluster-d` | int | 10 | Background rank: the d-th-nearest distance sets the floor for cluster matching |
+| `--cluster-d` | int | 10 | Background rank: the d-th-nearest distance sets the floor for cluster matching. From 1 to 1023 |
 | `--cluster-preset` | `accurate` \| `balanced` \| `fast` | `accurate` | Kd-tree forest preset for cluster matching |
 | `--max-features` | int | | Maximum features per image |
 | `--output / -o` | path | auto | Output `.matches` file path (default: timestamped, required for `--merge`) |

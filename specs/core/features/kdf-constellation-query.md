@@ -119,7 +119,9 @@ compared through it end to end. A parity test that only compared neighbour lists
 would leave everything downstream of them untested; this way the assertion is
 that the two forests return the same warps and the same inlier sets. The batch
 takes a `Progress`, as both forests' own batches do, and reports the count of
-`descriptor` queries answered through it.
+`descriptor` queries answered through it. Both forests refuse the same queries,
+`k` and `max_dist` with `KdfError::InvalidQuery`, and a cancel is
+`KdfError::Cancelled` from either.
 
 **Why the sources are a separate argument.** A corpus feature ID is a row number.
 Turning it into "feature 412 of image 7, at these pixels, with this affine shape"
@@ -510,7 +512,7 @@ their keyword defaults, so there is one copy of each number.
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
-| `k` | `32` | Neighbours retrieved per constellation feature. |
+| `k` | `32` | Neighbours retrieved per constellation feature, at most `MAX_NEIGHBORS` (1024). |
 | `max_leaf_checks` | `512` | Per-query budget of distance evaluations in the forest traversal. |
 | `threshold_px` | `8.0` | Reprojection distance, in the candidate image's pixels, within which a correspondence agrees with a model. |
 | `iterations` | `200` | Three-point samples drawn per candidate image. |

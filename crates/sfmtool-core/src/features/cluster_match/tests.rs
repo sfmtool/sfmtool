@@ -270,6 +270,24 @@ fn validation_errors() {
         ClusterMatchError::CorpusSmallerThanFloor { n: 10, d: params.d }
     );
 
+    // The k-NN query is one wider than d, so d stops one short of its limit.
+    for (d, want) in [
+        (1024, ClusterMatchError::FloorRankTooLarge { d: 1024 }),
+        (
+            1023,
+            ClusterMatchError::CorpusSmallerThanFloor { n: 10, d: 1023 },
+        ),
+    ] {
+        let params = BackgroundFloorParams {
+            d,
+            ..BackgroundFloorParams::default()
+        };
+        assert_eq!(
+            background_floor_clusters(view, &[0, 5, 10], &params, &Progress::none()).unwrap_err(),
+            want
+        );
+    }
+
     let (corpus, _) = synthetic_corpus(3);
     let n = corpus.len() / DIM;
     let view = corpus_view(&corpus);
@@ -284,6 +302,27 @@ fn validation_errors() {
             ClusterMatchError::BadOffsets { n }
         );
     }
+}
+
+/// What the forest refuses reaches the matcher's caller as an error.
+#[test]
+fn input_the_forest_refuses_is_an_error() {
+    let corpus = [0u8; 12];
+    let match_with = |shape: (usize, usize), num_trees| {
+        let mut params = BackgroundFloorParams {
+            d: 1,
+            ..BackgroundFloorParams::default()
+        };
+        params.forest.num_trees = num_trees;
+        let view = ArrayView2::from_shape(shape, &corpus[..shape.0 * shape.1]).unwrap();
+        let starts = [0, 1, shape.0 as u32];
+        match background_floor_clusters(view, &starts, &params, &Progress::none()) {
+            Err(ClusterMatchError::Forest(KdForestError::InvalidInput { name, .. })) => name,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(match_with((3, 4), 0), "num_trees");
+    assert_eq!(match_with((3, 0), 1), "dim");
 }
 
 /// Two images of two rows each, so `image_starts = [0, 2, 4]`.

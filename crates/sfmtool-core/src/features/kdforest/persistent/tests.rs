@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use crate::features::kdforest::KdForestParams;
+use crate::features::kdforest::{KdForestParams, MAX_NEIGHBORS};
 
 fn options() -> KdfOpenOptions {
     KdfOpenOptions {
@@ -84,19 +84,46 @@ fn shared_reads_preserve_ties_and_reject_invalid_schedules() {
         .unwrap(),
         expected
     );
+    // With `k = 0` no row is moved, so a repeat that got past the check fails
+    // here rather than sending the in-place reordering round forever.
     for order in [&[0, 0, 2][..], &[0, 1, 3][..]] {
-        assert!(lazy
-            .search_batch_with_distances_ordered(
-                &queries,
-                3,
-                5,
-                128,
-                None,
-                order,
-                &Progress::none()
-            )
-            .is_err());
+        match lazy.search_batch_with_distances_ordered(
+            &queries,
+            3,
+            0,
+            128,
+            None,
+            order,
+            &Progress::none(),
+        ) {
+            Err(KdfError::InvalidQuery(why)) => {
+                assert!(why.starts_with("order must be a permutation"), "{why}")
+            }
+            other => panic!("{other:?}"),
+        }
     }
+    // A `k` above the limit is refused by every batch, and a single search
+    // answers with the features there are.
+    let progress = &Progress::none();
+    let (ids, _) = lazy
+        .search_batch_with_distances(&queries, 3, MAX_NEIGHBORS, 128, None, progress)
+        .unwrap();
+    assert_eq!(ids.len(), 3 * MAX_NEIGHBORS);
+    let k = MAX_NEIGHBORS + 1;
+    for result in [
+        lazy.search_batch_with_distances(&queries, 3, k, 128, None, progress),
+        lazy.search_batch_with_distances_ordered(&queries, 3, k, 128, None, &[2, 0, 1], progress),
+        lazy.self_join_with_distances(k, 128, None, progress),
+    ] {
+        match result.unwrap_err() {
+            KdfError::InvalidQuery(why) => assert_eq!(why, "k must be at most 1024, got 1025"),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(
+        lazy.search(&queries[..4], k, 128, None).unwrap().len(),
+        lazy.len()
+    );
 }
 
 #[test]
@@ -142,7 +169,7 @@ fn u8_file_queries_match_eager_results_and_checks() {
             .into_iter()
             .flat_map(|b| queries.chunks(dim).map(move |q| (b, q)))
         {
-            let expected = forest.search(query, 4, budget, Some(300.0));
+            let expected = forest.search(query, 4, budget, Some(300.0)).unwrap();
             let (got, lazy_stats) = lazy
                 .search_with_stats(query, 4, budget, Some(300.0))
                 .unwrap();
@@ -258,8 +285,8 @@ fn a_forest_reloaded_from_a_file_answers_identically() {
             .flat_map(|b| queries.chunks(dim).map(move |q| (b, q)))
         {
             assert_eq!(
-                reloaded.search(query, 4, budget, None),
-                forest.search(query, 4, budget, None),
+                reloaded.search(query, 4, budget, None).unwrap(),
+                forest.search(query, 4, budget, None).unwrap(),
                 "budget={budget}"
             );
         }
@@ -310,11 +337,34 @@ fn f32_signed_zero_and_cutoff_match_eager() {
         for q in [[0.0, 0.0], [-0.0, 0.0], [0.5, 0.5]] {
             assert_eq!(
                 lazy.search(&q, 3, 20, Some(f32::INFINITY)).unwrap(),
-                forest.search(&q, 3, 20, Some(f32::INFINITY))
+                forest.search(&q, 3, 20, Some(f32::INFINITY)).unwrap()
             );
         }
         assert!(lazy.search(&[f32::NAN, 0.0], 1, 1, None).is_err());
         assert!(lazy.search(&[0.0, 0.0], 1, 1, Some(-1.0)).is_err());
+        // A NaN is refused in a batch too, also when no neighbour is asked for.
+        for k in [0, 1] {
+            let queries = [0.0, 0.0, f32::NAN, 0.0];
+            assert!(matches!(
+                lazy.search_batch_with_distances(&queries, 2, k, 1, None, &Progress::none()),
+                Err(KdfError::InvalidQuery(_))
+            ));
+        }
+        // The ordered batch refuses a NaN and a missing value.
+        for queries in [&[0.0, 0.0, f32::NAN, 0.0][..], &[0.0; 3]] {
+            assert!(matches!(
+                lazy.search_batch_with_distances_ordered(
+                    queries,
+                    2,
+                    1,
+                    1,
+                    None,
+                    &[1, 0],
+                    &Progress::none()
+                ),
+                Err(KdfError::InvalidQuery(_))
+            ));
+        }
     }
 }
 
@@ -374,7 +424,7 @@ fn concurrent_small_cache_eviction_completes_with_parity() {
         0,
         "open must not read descriptor blocks"
     );
-    let expected = forest.search(&points[32..48], 3, 40, None);
+    let expected = forest.search(&points[32..48], 3, 40, None).unwrap();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
     let threads: Vec<_> = (0..8)
         .map(|_| {

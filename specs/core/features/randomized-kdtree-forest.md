@@ -57,9 +57,11 @@ tree construction,
 [`search.rs`](../../../crates/sfmtool-core/src/features/kdforest/search.rs) the
 shared-queue search,
 [`distance.rs`](../../../crates/sfmtool-core/src/features/kdforest/distance.rs)
-the `ForestScalar` trait and the SIMD kernels, and
+the `ForestScalar` trait and the SIMD kernels,
 [`calibrate.rs`](../../../crates/sfmtool-core/src/features/kdforest/calibrate.rs)
-the `L_max` calibration. It is bound to Python as `sfmtool.spatial.KdForest`
+the `L_max` calibration, and
+[`error.rs`](../../../crates/sfmtool-core/src/features/kdforest/error.rs)
+`KdForestError` and the input checks. It is bound to Python as `sfmtool.spatial.KdForest`
 (see "Python bindings" below). The same directory holds code specified
 elsewhere: the file-backed forest
 ([lazy-kdforest-query.md](lazy-kdforest-query.md)), and the patch
@@ -74,11 +76,23 @@ pub struct KdForestParams {
     pub max_leaf_checks: usize,      // L_max, the default search budget
     pub seed: u64,
 }
+pub const MAX_NEIGHBORS: usize = 1024; // the largest `k` of a batch search
+
 impl KdForestParams {
+    pub const MAX_NUM_TREES: usize = 1024;
     pub fn balanced() -> Self; // also `Default`: T = 4, L_max = 128
     pub fn fast() -> Self;     // T = 4, L_max = 32
     pub fn accurate() -> Self; // T = 8, L_max = 512
+    // The checks `build` makes on the parameters.
+    pub fn validate(&self) -> Result<(), KdForestError>;
 }
+
+pub enum KdForestError {
+    InvalidInput { name: &'static str, reason: String }, // the argument or field
+    Cancelled,
+}
+impl From<Cancelled> for KdForestError {}
+impl From<KdForestError> for KdfError {} // `InvalidQuery` or `Cancelled`
 
 pub struct Neighbor { pub index: u32, pub dist_sq: f32 }
 
@@ -89,30 +103,31 @@ pub type KdForestF32 = KdForest<f32>;
 impl<S: ForestScalar> KdForest<S> {
     pub fn build(points: &[S], n_points: usize, dim: usize,
                  params: KdForestParams, progress: &Progress<'_>)
-        -> Result<Self, Cancelled>;
+        -> Result<Self, KdForestError>;
 
     pub fn search(&self, query: &[S], k: usize, max_leaf_checks: usize,
-                  max_dist: Option<f32>) -> Vec<Neighbor>;
+                  max_dist: Option<f32>)
+        -> Result<Vec<Neighbor>, KdForestError>;
     pub fn search_batch(&self, queries: &[S], n_queries: usize, k: usize,
                         max_leaf_checks: usize, max_dist: Option<f32>,
-                        progress: &Progress<'_>) -> Result<Vec<u32>, Cancelled>;
+                        progress: &Progress<'_>) -> Result<Vec<u32>, KdForestError>;
     pub fn search_batch_with_distances(&self, queries: &[S], n_queries: usize,
                                        k: usize, max_leaf_checks: usize,
                                        max_dist: Option<f32>, progress: &Progress<'_>)
-        -> Result<(Vec<u32>, Vec<f32>), Cancelled>;
+        -> Result<(Vec<u32>, Vec<f32>), KdForestError>;
     pub fn search_batch_with_distances_ordered(&self, queries: &[S], n_queries: usize,
                                                k: usize, max_leaf_checks: usize,
                                                max_dist: Option<f32>, order: &[u32],
                                                progress: &Progress<'_>)
-        -> Result<(Vec<u32>, Vec<f32>), Cancelled>;
+        -> Result<(Vec<u32>, Vec<f32>), KdForestError>;
     pub fn locality_order(&self) -> &[u32];
-    pub fn tree_leaves(&self, tree: usize) -> (&[u32], Vec<u32>);
+    pub fn tree_leaves(&self, tree: usize) -> Result<(&[u32], Vec<u32>), KdForestError>;
     // The `NeighborIndex` corpus read, as in lazy-kdforest-query.md.
     pub fn resolve_descriptors(&self, feature_ids: &[u32]) -> Result<Vec<S>, KdfError>;
 
     pub fn calibrate_max_leaf_checks(&self, sample_queries: &[S], exact_nn: &[u32],
                                      target_precision: f64, progress: &Progress<'_>)
-        -> Result<usize, Cancelled>;
+        -> Result<usize, KdForestError>;
 
     pub fn params(&self) -> KdForestParams;
     pub fn len(&self) -> usize;
@@ -152,7 +167,7 @@ Why it has this shape:
   it is asked to
   ([`../../gui/operation-progress.md`](../../gui/operation-progress.md)); a
   caller with nothing to report through passes `Progress::none()`, which
-  cannot cancel, so its build cannot fail. The unit it counts is a **point
+  cannot cancel. The unit it counts is a **point
   placed in a leaf**, across every tree: the trees are built in parallel, so
   per-tree reporting would be `T` steps that all land at the end, while points
   placed moves evenly from the first leaf to the last. The counter is one
@@ -166,7 +181,7 @@ Why it has this shape:
   such as a self-join, is seconds of work. Each reports the count of
   `descriptor` queries answered, once per 1,024 queries and at the end, under
   a lock so the counts never fall, and reads the cancel flag in front of every
-  query. A cancelled batch hands back `Cancelled` and no table, since a partly
+  query. A cancelled batch hands back `KdForestError::Cancelled` and no table, since a partly
   filled one is not the batch's answer.
 - **`search_batch_with_distances_ordered`** *processes* the batch in the given
   permutation of `0..n_queries` but returns it in query order. Each query is
@@ -180,7 +195,46 @@ Why it has this shape:
   Each step of its search runs the whole sample through the forest, so it
   takes a `Progress` too: it counts its `pass` steps, out of the most the
   search can take (one plus the bits in `n_points`), and stops with
-  `Cancelled` when asked to.
+  `KdForestError::Cancelled` when asked to.
+- **Input the forest cannot use is an error, apart from a cancel.**
+  `KdForestError::InvalidInput` names the argument and says what is wrong
+  with it, as in `dim (the number of values per point) must be from 1 to
+  65535, got 65536`:
+
+  | Refused by | `name` | Refused when |
+  |------------|--------|--------------|
+  | `build` | `dim` | not from 1 to `u16::MAX`, the type of a stored split dimension |
+  | `build` | `n_points` | more than `i32::MAX`; the build indexes a tree's nodes, about twice as many as its points, and its variance samples with a `u32` |
+  | `build` | `points` | not `n_points * dim` values, or one is not finite |
+  | `build`, `validate` | `num_trees` | 0, or more than `MAX_NUM_TREES` |
+  | `build`, `validate` | `split_dim_candidates`, `leaf_size` | 0 |
+  | the searches | `query` or `queries` | the wrong number of values, or one is not finite |
+  | the searches | `max_dist` | negative or NaN |
+  | the batch searches | `k` | more than `MAX_NEIGHBORS`, or the `n_queries * k` results cannot be allocated |
+  | the ordered batch | `order` | not a permutation of `0..n_queries` |
+  | `tree_leaves` | `tree` | not below `num_trees()` |
+  | calibration | `sample_queries` | the wrong number of values, or one is not finite |
+  | calibration | `exact_nn` | an entry is not a point of the forest |
+  | calibration | `target_precision` | outside `[0, 1]`, or NaN |
+
+  `MAX_NUM_TREES` exists because every tree stores an ID for each point and
+  its own nodes, so a build allocates in proportion to `num_trees` however few
+  points there are. It is far above the roughly 20 trees at which precision
+  stops gaining. It limits what `build` makes: a `.kdf` file with more trees is
+  still read.
+
+  `MAX_NEIGHBORS` exists for the same reason: a batch allocates and fills
+  `n_queries * k` slots of 8 bytes however few points there are. It covers
+  every batch of both forests and the file-backed self-join. A single
+  `search` takes any `k`, since it holds no more neighbours than there are
+  points.
+
+  A batch is checked once, in front of its searches, and nothing is checked
+  per query. A `u8` coordinate is always finite, so only an `f32` forest
+  reads its values for that check. The checks on queries, `max_dist`, `k` and
+  `order` are the functions the file-backed forest calls too
+  ([`error.rs`](../../../crates/sfmtool-core/src/features/kdforest/error.rs)),
+  so the two forests refuse the same input.
 
 A build and a batched 2-NN query, with the ratio test on the squared
 distances:
@@ -192,13 +246,11 @@ use sfmtool_core::progress::Progress;
 // Three 4-D u8 points, row-major.
 let points: Vec<u8> = vec![0, 0, 0, 0, 10, 10, 10, 10, 0, 1, 0, 1];
 let params = KdForestParams::balanced();
-let forest = KdForestU8::build(&points, 3, 4, params, &Progress::none())
-    .expect("nothing asked it to stop");
+let forest = KdForestU8::build(&points, 3, 4, params, &Progress::none())?;
 
 let queries: Vec<u8> = vec![0, 0, 0, 1, 9, 9, 9, 9];
 let (indices, dist_sq) = forest
-    .search_batch_with_distances(&queries, 2, 2, params.max_leaf_checks, None, &Progress::none())
-    .expect("nothing asked it to stop");
+    .search_batch_with_distances(&queries, 2, 2, params.max_leaf_checks, None, &Progress::none())?;
 // Row `q` is indices[2 * q..2 * q + 2], nearest first.
 let passes_ratio = dist_sq[0] < 0.8 * 0.8 * dist_sq[1];
 ```
@@ -229,10 +281,16 @@ query). The binding indexes `u8` descriptors only:
   `num_trees` and `max_leaf_checks` (the build-time default budget).
 - `forest.leaf_layout(tree) -> (point_ids, leaf_starts)` — one tree's
   leaf-ordered point ids and the start of each leaf within them, both `uint32`,
-  for studying how a `.kdf` file should order its descriptors.
+  for studying how a `.kdf` file should order its descriptors. A `tree` that
+  is not below `num_trees` raises `IndexError`.
 - `forest.constellation_query(…)` and `forest.constellation_at_pixel(…)` — the
   patch constellation query over this in-memory forest, specified in
   [kdf-constellation-query.md](kdf-constellation-query.md).
+
+Every other `KdForestError::InvalidInput` raises `ValueError` with its message.
+`query` checks one thing itself, that the array is `dim` wide, which also
+raises `ValueError`: the core receives a flat array, and an array of no
+queries holds the right number of values whatever its width.
 
 ```python
 from sfmtool.spatial import KdForest
@@ -540,7 +598,9 @@ loop, so it changes speed only, never results.
   balance under heavy duplicates (`duplicate_coordinates_build_and_query`),
   `max_dist` cutoff
   (`max_dist_cutoff_respected`), reported-distance correctness, `< k` padding,
-  empty/`k = 0` edge cases, and calibration (`calibration_finds_a_budget`).
+  empty/`k = 0` edge cases, calibration (`calibration_finds_a_budget`), and
+  each refusal in the table under "Rust API"
+  (`a_build_refuses_each_bad_argument` and the tests after it).
   `distance/tests.rs` covers the kernels separately: SIMD-vs-scalar parity
   (`u8_kernel_matches_scalar`, `simd_kernels_match_scalar`), saturating
   extremes, and cutoff rounding for both scalars.

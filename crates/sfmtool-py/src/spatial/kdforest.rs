@@ -14,10 +14,21 @@ use std::borrow::Cow;
 use numpy::{PyArrayMethods, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 
-use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8};
+use sfmtool_core::features::kdforest::{KdForestError, KdForestParams, KdForestU8};
+use sfmtool_core::progress::Cancelled;
 
 use super::constellation_query::{DEFAULTS, DEFAULT_REFIT, DEFAULT_REFIT_SIGMA};
+use crate::helpers::value_err;
 use crate::progress::{cancelled_err, run, PyProgress, Watch};
+
+/// Map a forest error: `InterruptedError` for a cancel, `ValueError` for input
+/// the forest refused.
+fn forest_err(error: KdForestError) -> PyErr {
+    match error {
+        KdForestError::Cancelled => cancelled_err(Cancelled),
+        error => value_err(error),
+    }
+}
 
 /// Extract an `(N, D)` `uint8` array, with a clear error if the dtype is wrong.
 ///
@@ -46,9 +57,9 @@ fn parse_preset(preset: Option<&str>, default_preset: &str) -> PyResult<KdForest
 }
 
 /// Resolve a preset name plus per-field overrides into [`KdForestParams`],
-/// validating the overridden values. Shared by [`PyKdForest::new`] and the
-/// cluster-match bindings so forest configuration means the same thing
-/// everywhere.
+/// whose values the core function they are passed to checks. Shared by
+/// [`PyKdForest::new`], the cluster-match bindings and the image-picking ones,
+/// so forest configuration means the same thing everywhere.
 pub(crate) fn resolve_forest_params(
     preset: Option<&str>,
     default_preset: &str,
@@ -69,11 +80,6 @@ pub(crate) fn resolve_forest_params(
     }
     if let Some(s) = seed {
         params.seed = s;
-    }
-    if params.num_trees == 0 || params.leaf_size == 0 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "num_trees and leaf_size must be positive",
-        ));
     }
     Ok(params)
 }
@@ -116,6 +122,9 @@ impl PyKdForest {
     ///         cancelling it stops the build.
     ///
     /// Raises:
+    ///     TypeError: `descriptors` is not a 2D uint8 array.
+    ///     ValueError: D is not from 1 to 65535, the preset is unknown, or
+    ///         `leaf_size` is 0, or `num_trees` is not from 1 to 1024.
     ///     InterruptedError: the progress was cancelled.
     #[new]
     #[pyo3(signature = (descriptors, preset=None, num_trees=None, leaf_size=None, max_leaf_checks=None, seed=None, *, progress=None))]
@@ -134,11 +143,6 @@ impl PyKdForest {
         let shape = descriptors.shape();
         let n = shape[0];
         let dim = shape[1];
-        if dim == 0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "descriptors must have a positive width",
-            ));
-        }
 
         let params = resolve_forest_params(
             preset,
@@ -154,7 +158,7 @@ impl PyKdForest {
         let inner = run(py, progress.as_deref(), Watch::Polled, |progress| {
             KdForestU8::build(&data, n, dim, params, progress)
         })?
-        .map_err(cancelled_err)?;
+        .map_err(forest_err)?;
         Ok(Self { inner })
     }
 
@@ -203,14 +207,14 @@ impl PyKdForest {
     /// is optimized against: each leaf is a set of IDs one query evaluates
     /// together, so an assignment keeping a leaf's members in one descriptor
     /// block turns its reads into one read.
+    ///
+    /// Raises:
+    ///     IndexError: `tree` is not below `num_trees`.
     fn leaf_layout<'py>(&self, py: Python<'py>, tree: usize) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
-        if tree >= self.inner.num_trees() {
-            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
-                "tree {tree} out of range; the forest has {}",
-                self.inner.num_trees()
-            )));
-        }
-        let (ids, starts) = self.inner.tree_leaves(tree);
+        let (ids, starts) = self
+            .inner
+            .tree_leaves(tree)
+            .map_err(|e| pyo3::exceptions::PyIndexError::new_err(e.to_string()))?;
         Ok((
             numpy::PyArray1::from_slice(py, ids).into_any().unbind(),
             numpy::PyArray1::from_vec(py, starts).into_any().unbind(),
@@ -227,7 +231,8 @@ impl PyKdForest {
     ///
     /// Args:
     ///     descriptors: (M, D) uint8 array; D must match the forest's dim.
-    ///     k: Number of neighbors per query (default 2, for the ratio test).
+    ///     k: Number of neighbors per query, at most 1024 (default 2, for the
+    ///         ratio test).
     ///     max_leaf_checks: Per-query budget; None uses the build-time default.
     ///     max_dist: Optional Euclidean distance cutoff (None = unbounded).
     ///     progress: Optional `sfmtool.progress.Progress`. The count of
@@ -242,6 +247,10 @@ impl PyKdForest {
     ///       slots are +inf.
     ///
     /// Raises:
+    ///     TypeError: `descriptors` is not a 2D uint8 array.
+    ///     ValueError: `descriptors` is not D wide, `max_dist` is negative or
+    ///         NaN, `k` is above 1024, or the (M, k) results cannot be
+    ///         allocated.
     ///     InterruptedError: the progress was cancelled.
     #[pyo3(signature = (descriptors, k=2, max_leaf_checks=None, max_dist=None, progress=None))]
     fn query<'py>(
@@ -257,6 +266,8 @@ impl PyKdForest {
         let shape = descriptors.shape();
         let m = shape[0];
         let dim = shape[1];
+        // The core sees a flat array, so it cannot tell a wrong width whose
+        // total size is right, as every width is when there are no queries.
         if dim != self.inner.dim() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "query width {dim} does not match forest dim {}",
@@ -271,7 +282,7 @@ impl PyKdForest {
             self.inner
                 .search_batch_with_distances(&data, m, k, budget, max_dist, progress)
         })?
-        .map_err(cancelled_err)?;
+        .map_err(forest_err)?;
         // Report Euclidean distances; sqrt(inf) stays inf for unfilled slots.
         let distances: Vec<f32> = dist_sq.into_iter().map(|d| d.sqrt()).collect();
 

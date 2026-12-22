@@ -22,7 +22,7 @@ use sfmtool_sift_format::{SiftMetadata, SiftPositionsDescriptors, DESCRIPTOR_DIM
 use super::essential_split::{
     measure_essential_split, EssentialSplitOptions, EssentialSplitOutcome,
 };
-use crate::features::kdforest::{KdForestParams, KdForestU8};
+use crate::features::kdforest::{KdForestError, KdForestParams, KdForestU8};
 use crate::numeric::median;
 use crate::progress::Progress;
 
@@ -60,11 +60,11 @@ impl FrameFeatures {
     ///
     /// # Errors
     ///
-    /// [`FramePairError::Options`] for a forest parameter of 0,
+    /// [`FramePairError::ImageSize`] for a width or height of 0,
     /// [`FramePairError::FeatureArrays`] when `descriptors` is not
-    /// `128 × positions_xy.len()` bytes, a position is not finite or there are
-    /// more features than a forest indexes (`u32::MAX`), and
-    /// [`FramePairError::ImageSize`] for a width or height of 0.
+    /// `128 × positions_xy.len()` bytes or a position is not finite, and
+    /// [`FramePairError::Forest`] for a forest parameter out of range or
+    /// more features than a forest indexes (`i32::MAX`).
     pub fn new(
         positions_xy: Vec<[f32; 2]>,
         descriptors: Vec<u8>,
@@ -72,16 +72,10 @@ impl FrameFeatures {
         height: u32,
         forest: KdForestParams,
     ) -> Result<Self, FramePairError> {
-        validate_forest(&forest)?;
         if width == 0 || height == 0 {
             return Err(FramePairError::ImageSize { width, height });
         }
         let n = positions_xy.len();
-        if n > u32::MAX as usize {
-            return Err(FramePairError::FeatureArrays {
-                reason: format!("{n} features are more than a forest indexes ({})", u32::MAX),
-            });
-        }
         if n.checked_mul(DESCRIPTOR_DIM) != Some(descriptors.len()) {
             return Err(FramePairError::FeatureArrays {
                 reason: format!(
@@ -103,8 +97,7 @@ impl FrameFeatures {
                 ),
             });
         }
-        let forest = KdForestU8::build(&descriptors, n, DESCRIPTOR_DIM, forest, &Progress::none())
-            .expect("a build behind Progress::none is never cancelled");
+        let forest = KdForestU8::build(&descriptors, n, DESCRIPTOR_DIM, forest, &Progress::none())?;
         Ok(Self {
             positions_xy,
             forest,
@@ -192,26 +185,6 @@ impl Default for FramePairOptions {
     }
 }
 
-/// The forest parameters `KdForestU8::build` asserts against: a tree count,
-/// split candidate count or leaf size of 0. [`FrameFeatures::new`] checks them
-/// before it builds, and a caller that builds many frames can check them once
-/// first.
-pub(super) fn validate_forest(forest: &KdForestParams) -> Result<(), FramePairError> {
-    for (name, value) in [
-        ("forest.num_trees", forest.num_trees),
-        ("forest.split_dim_candidates", forest.split_dim_candidates),
-        ("forest.leaf_size", forest.leaf_size),
-    ] {
-        if value == 0 {
-            return Err(FramePairError::Options {
-                name,
-                reason: "must be positive".to_string(),
-            });
-        }
-    }
-    Ok(())
-}
-
 impl FramePairOptions {
     /// The checks [`match_frame_pair`] makes on the options, for a caller that
     /// checks them once before matching many pairs.
@@ -232,14 +205,16 @@ impl FramePairOptions {
 /// Why [`FrameFeatures::new`] or [`match_frame_pair`] refused its input.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FramePairError {
-    /// An option out of range: a ratio outside `(0, 1]`, a forest parameter
-    /// of 0, which the forest's build asserts against, or an essential split
+    /// An option out of range: a ratio outside `(0, 1]` or an essential split
     /// option out of range, its camera among them. `name` is the field.
     Options { name: &'static str, reason: String },
     /// The descriptors are not `128 × positions_xy.len()` bytes, a position is
-    /// not finite, there are more features than a forest indexes, or a
-    /// `.sift` file's features and metadata disagree on the count.
+    /// not finite, or a `.sift` file's features and metadata disagree on the
+    /// count.
     FeatureArrays { reason: String },
+    /// The forest over the descriptors refused its input: a forest parameter
+    /// out of range, or more features than a forest indexes.
+    Forest(KdForestError),
     /// A width or height of 0.
     ImageSize { width: u32, height: u32 },
     /// The two frames' images differ in size, so one step has no single long
@@ -258,6 +233,7 @@ impl std::fmt::Display for FramePairError {
         match self {
             Self::Options { name, reason } => write!(f, "{name} {reason}"),
             Self::FeatureArrays { reason } => write!(f, "{reason}"),
+            Self::Forest(error) => error.fmt(f),
             Self::ImageSize { width, height } => write!(
                 f,
                 "the image size {width} x {height} has a side of 0 pixels"
@@ -278,6 +254,12 @@ impl std::fmt::Display for FramePairError {
 }
 
 impl std::error::Error for FramePairError {}
+
+impl From<KdForestError> for FramePairError {
+    fn from(error: KdForestError) -> Self {
+        Self::Forest(error)
+    }
+}
 
 /// One pair's statistics.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -332,7 +314,7 @@ pub(super) fn match_frame_pair_positions(
     if let Some(split) = &options.essential_split {
         check_camera_size(split, (a.width, a.height))?;
     }
-    let pairs = mutual_matches(a, b, options);
+    let pairs = mutual_matches(a, b, options)?;
     let positions = MatchedPositions {
         size: (a.width, a.height),
         a: pairs.iter().map(|&(i, _)| a.positions_xy[i]).collect(),
@@ -417,11 +399,11 @@ fn mutual_matches(
     a: &FrameFeatures,
     b: &FrameFeatures,
     options: &FramePairOptions,
-) -> Vec<(usize, usize)> {
+) -> Result<Vec<(usize, usize)>, KdForestError> {
     if a.is_empty() || b.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let a_to_b = best_passing(a.forest.points(), a.len(), b, options);
+    let a_to_b = best_passing(a.forest.points(), a.len(), b, options)?;
     let mut kept = vec![false; b.len()];
     for &j in a_to_b.iter().flatten() {
         kept[j] = true;
@@ -436,18 +418,18 @@ fn mutual_matches(
     let mut b_to_a = vec![None; b.len()];
     for (&j, i) in kept
         .iter()
-        .zip(best_passing(&queries, kept.len(), a, options))
+        .zip(best_passing(&queries, kept.len(), a, options)?)
     {
         b_to_a[j] = i;
     }
-    a_to_b
+    Ok(a_to_b
         .iter()
         .enumerate()
         .filter_map(|(i, &j)| {
             let j = j?;
             (b_to_a[j] == Some(i)).then_some((i, j))
         })
-        .collect()
+        .collect())
 }
 
 /// For each of the `n` descriptors in `queries`, its nearest neighbour in
@@ -459,18 +441,17 @@ fn best_passing(
     n: usize,
     to: &FrameFeatures,
     options: &FramePairOptions,
-) -> Vec<Option<usize>> {
+) -> Result<Vec<Option<usize>>, KdForestError> {
     let checks = options
         .max_leaf_checks
         .unwrap_or(to.forest.params().max_leaf_checks);
     // One frame's features against another's forest is a short batch; the
     // loops over pairs check for cancellation in front of each pair.
-    let (indices, distances_sq) = to
-        .forest
-        .search_batch_with_distances(queries, n, 2, checks, None, &Progress::none())
-        .expect("nothing asked it to stop");
+    let (indices, distances_sq) =
+        to.forest
+            .search_batch_with_distances(queries, n, 2, checks, None, &Progress::none())?;
     let ratio_sq = options.ratio * options.ratio;
-    indices
+    Ok(indices
         .as_chunks::<2>()
         .0
         .iter()
@@ -479,5 +460,5 @@ fn best_passing(
             let passes = index[0] != u32::MAX && d[0] < ratio_sq * d[1];
             passes.then_some(index[0] as usize)
         })
-        .collect()
+        .collect())
 }

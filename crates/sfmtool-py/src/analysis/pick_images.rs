@@ -61,7 +61,8 @@ use crate::spatial::kdforest::{extract_u8_2d, resolve_forest_params};
 /// Raises:
 ///     TypeError: an array of the wrong dtype.
 ///     ValueError: arrays of the wrong shape or that disagree, a position
-///         that is not finite, an image side of 0 or a forest parameter of 0.
+///         that is not finite, an image side of 0 or a forest parameter out of
+///         range.
 ///
 /// See specs/core/analysis/frame-pair-matching.md.
 // This is a Python docstring (rendered by `help()`), not Rust prose: its

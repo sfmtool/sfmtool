@@ -199,21 +199,21 @@ fn a_forest_parameter_of_zero_is_refused() {
     let balanced = KdForestParams::balanced();
     for (name, forest) in [
         (
-            "forest.num_trees",
+            "num_trees",
             KdForestParams {
                 num_trees: 0,
                 ..balanced
             },
         ),
         (
-            "forest.split_dim_candidates",
+            "split_dim_candidates",
             KdForestParams {
                 split_dim_candidates: 0,
                 ..balanced
             },
         ),
         (
-            "forest.leaf_size",
+            "leaf_size",
             KdForestParams {
                 leaf_size: 0,
                 ..balanced
@@ -223,7 +223,7 @@ fn a_forest_parameter_of_zero_is_refused() {
         let err =
             FrameFeatures::new(vec![[1.0, 1.0]], vec![0; 128], WIDTH, HEIGHT, forest).unwrap_err();
         assert!(
-            matches!(err, FramePairError::Options { name: n, .. } if n == name),
+            matches!(&err, FramePairError::Forest(KdForestError::InvalidInput { name: n, .. }) if *n == name),
             "{err}"
         );
     }
@@ -418,8 +418,8 @@ fn mutual_matches_querying_all_of_b(
     if a.is_empty() || b.is_empty() {
         return Vec::new();
     }
-    let a_to_b = best_passing(a.forest.points(), a.len(), b, options);
-    let b_to_a = best_passing(b.forest.points(), b.len(), a, options);
+    let a_to_b = best_passing(a.forest.points(), a.len(), b, options).unwrap();
+    let b_to_a = best_passing(b.forest.points(), b.len(), a, options).unwrap();
     a_to_b
         .iter()
         .enumerate()
@@ -439,6 +439,7 @@ fn features_of_b_left_out(
 ) -> usize {
     let mut kept = vec![false; b.len()];
     for &j in best_passing(a.forest.points(), a.len(), b, options)
+        .unwrap()
         .iter()
         .flatten()
     {
@@ -467,7 +468,7 @@ fn assert_same_as_querying_all_of_b(x: &FrameFeatures, y: &FrameFeatures) {
         for checks in [Some(1), Some(16), None] {
             let options = options_with(ratio, checks);
             for (a, b) in [(x, y), (y, x)] {
-                let matches = mutual_matches(a, b, &options);
+                let matches = mutual_matches(a, b, &options).unwrap();
                 let reference = mutual_matches_querying_all_of_b(a, b, &options);
                 assert_eq!(matches, reference, "ratio {ratio}, checks {checks:?}");
                 left_out += features_of_b_left_out(a, b, &options);
@@ -510,7 +511,9 @@ fn querying_back_only_the_kept_features_gives_the_same_matches_with_ties() {
         random_pixels(&mut rng, b_descriptors.len() / DESCRIPTOR_DIM, 1.0),
         b_descriptors,
     );
-    assert!(!mutual_matches(&a, &b, &FramePairOptions::default()).is_empty());
+    assert!(!mutual_matches(&a, &b, &FramePairOptions::default())
+        .unwrap()
+        .is_empty());
     assert_same_as_querying_all_of_b(&a, &b);
 }
 
@@ -550,7 +553,9 @@ fn querying_back_only_the_kept_features_gives_the_same_matches_on_real_images() 
     let next = seoul_bull_features(2);
     let far = seoul_bull_features(9);
     assert!(near.len() > 500, "{} features", near.len());
-    assert!(!mutual_matches(&near, &next, &FramePairOptions::default()).is_empty());
+    assert!(!mutual_matches(&near, &next, &FramePairOptions::default())
+        .unwrap()
+        .is_empty());
     assert_same_as_querying_all_of_b(&near, &next);
     assert_same_as_querying_all_of_b(&near, &far);
 }
