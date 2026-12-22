@@ -460,9 +460,11 @@ read with `read_sift_files`, whose descriptors are kept, and whose keypoints
 are kept too when `keypoints` is left out. Its keyword `progress`, a
 `sfmtool.progress.Progress` (default `None`), receives the count of `.sift`
 files read, as `image`, and stops the reads when cancelled, which raises
-`InterruptedError`. A source whose input it does not hold returns an empty list. `images` is a list of
-decoded images or an `ImagePyramidSet`, as every bench step takes them. `options` overrides fields by their Rust names; an unknown key
-is a `ValueError`, as is an image or pixel that names no place. Each source
+`InterruptedError`. A source whose input it does not hold returns an empty
+list. `images` is a list of decoded images or an `ImagePyramidSet`, as every
+bench step takes them. `options` overrides fields by their Rust names; an
+unknown key is a `ValueError`, as is an image or pixel that names no place.
+Each source
 takes `progress`, a `sfmtool.progress.Progress` (default `None`), that it runs
 under as the Rust source does (§ "Rust API"); cancelling it raises
 `InterruptedError`. Each candidate
