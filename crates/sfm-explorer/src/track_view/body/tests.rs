@@ -1567,6 +1567,138 @@ fn finite_diff_normal_runs_in_the_layout_the_choice_names() {
     );
 }
 
+/// In a narrow panel each of *Finite Diff Normal*'s settings wraps onto the
+/// next toolbar row as the buttons do, at its natural width on one line, and
+/// every toolbar row keeps its height. The widths run from one that
+/// just fits the widest button to one that fits the settings beside their own,
+/// and between them only the boxes wrap, or the *Layout* choice wraps with the
+/// boxes after it.
+#[test]
+fn finite_diff_normal_s_settings_wrap_with_the_toolbar_in_a_narrow_panel() {
+    use super::{FINITE_DIFF_NORMAL_LABEL, LOAD_PATCH_LABEL, SAVE_PATCH_LABEL};
+    let (state, _, _, mut panel, _) = on_the_bench();
+    // Every text from *Fit* to *Load Patch...*, in paint order. A context per
+    // width, so no width reads another's layout.
+    let mut toolbar = |width: f32| {
+        let ctx = egui::Context::default();
+        let mut texts = Vec::new();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 580.0),
+                )),
+                ..Default::default()
+            };
+            texts = crate::test_support::painted_text_rects(&ctx, input, |ui| {
+                panel.show(ui, &state);
+            });
+        }
+        let at = |label: &str| {
+            texts
+                .iter()
+                .position(|t| t.text == label)
+                .unwrap_or_else(|| panic!("{label} is not drawn {width} px wide: {texts:?}"))
+        };
+        let shown = texts[at("Fit")..=at(LOAD_PATCH_LABEL)].to_vec();
+        let spacing = ctx.global_style().spacing.clone();
+        (shown, spacing.interact_size.y + spacing.item_spacing.y)
+    };
+    let rect_of = |texts: &[crate::test_support::PaintedText], label: &str| {
+        texts
+            .iter()
+            .find(|t| t.text == label)
+            .unwrap_or_else(|| panic!("{label} is not in the toolbar: {texts:?}"))
+            .rect
+    };
+    let settings = ["Cross layout", " per axis", "% overlap"];
+    let (wide, _) = toolbar(VIEWPORT.x);
+
+    let (mut layout_wrapped, mut boxes_wrapped, mut none_wrapped) = (false, false, false);
+    for width in [332.0, 280.0, 300.0, 360.0, 400.0, 460.0, 520.0, 700.0] {
+        let (texts, pitch) = toolbar(width);
+        for label in settings {
+            let (narrow, natural) = (rect_of(&texts, label), rect_of(&wide, label));
+            assert!(
+                (narrow.size() - natural.size()).length() < 0.5,
+                "{width} px wide, {label:?} is {:?}, not its natural {:?}",
+                narrow.size(),
+                natural.size()
+            );
+        }
+        for pair in texts.windows(2) {
+            let step = pair[1].rect.center().y - pair[0].rect.center().y;
+            assert!(
+                step.abs() < 1.0 || (step - pitch).abs() < 1.0,
+                "{width} px wide, {:?} is {step} px below {:?}, where rows are {pitch} px apart",
+                pair[1].text,
+                pair[0].text
+            );
+        }
+        let y = |label: &str| rect_of(&texts, label).center().y;
+        let button = y(FINITE_DIFF_NORMAL_LABEL);
+        let [layout, pieces, overlap] = settings.map(y);
+        layout_wrapped |= layout > button + 1.0;
+        boxes_wrapped |= (layout - button).abs() < 1.0 && overlap > button + 1.0;
+        none_wrapped |= [layout, pieces, overlap]
+            .iter()
+            .all(|y| (y - button).abs() < 1.0);
+        for label in [SAVE_PATCH_LABEL, LOAD_PATCH_LABEL] {
+            // Fifteen entries can take at most a row each.
+            let below = y(label) - y("Fit");
+            assert!(
+                below < 15.0 * pitch,
+                "{width} px wide, {label} is {below} px below Fit"
+            );
+        }
+        if width == 332.0 {
+            let bottom = rect_of(&texts, LOAD_PATCH_LABEL).bottom();
+            assert!(bottom < 580.0, "Load Patch... ends at {bottom} px of 580");
+        }
+    }
+    assert!(
+        layout_wrapped && boxes_wrapped && none_wrapped,
+        "the widths miss a way to wrap: layout {layout_wrapped}, boxes alone \
+         {boxes_wrapped}, none {none_wrapped}"
+    );
+}
+
+/// *Finite Diff Normal*'s three settings are greyed with it: enabled at the
+/// track stage and disabled at the cluster stage, each under its own name.
+#[test]
+fn finite_diff_normal_s_settings_are_greyed_with_the_button() {
+    let (mut state, id, label, mut panel, ctx) = on_the_bench();
+    ctx.enable_accesskit();
+    let mut enabled = |state: &AppState| {
+        let mut output = ctx.run_ui(input(Vec::new()), |ui| {
+            panel.show(ui, state);
+        });
+        output.textures_delta.clear();
+        let nodes = output
+            .platform_output
+            .accesskit_update
+            .expect("AccessKit is on")
+            .nodes;
+        [
+            super::FINITE_DIFF_NORMAL_LABEL,
+            super::LAYOUT_NAME,
+            super::PIECES_NAME,
+            super::OVERLAP_NAME,
+        ]
+        .map(|name| {
+            let node = nodes.iter().find(|(_, node)| node.label() == Some(name));
+            let (_, node) = node.unwrap_or_else(|| panic!("no widget is named {name}"));
+            !node.is_disabled()
+        })
+    };
+    assert_eq!(enabled(&state), [true; 4]);
+    state
+        .start_bench_stage(id, &label, StageKind::Cluster)
+        .expect("a track with a patch frame downgrades");
+    state.finish_background_tasks();
+    assert_eq!(enabled(&state), [false; 4]);
+}
+
 /// While an evaluation of the track's current inputs is on its way the rows do
 /// not present the last evaluation's numbers as the track's: each status cell
 /// says the row is being evaluated, until the evaluation lands.

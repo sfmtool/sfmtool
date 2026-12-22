@@ -1114,56 +1114,63 @@ impl TrackBody {
     fn show_split_settings(&mut self, ui: &mut egui::Ui, greyed: bool) {
         use sfmtool_core::bench::normal::{MAX_OVERLAP, MAX_PIECES, MIN_PIECES};
         use sfmtool_core::bench::PieceLayout;
+        // Each widget is greyed on its own rather than the three in one
+        // `add_enabled_ui`. That lays them out in a child ui, which has only
+        // the width left on the toolbar's row: they stack in it, and the
+        // stack's height becomes that of every wrapped row after it.
+        //
         // Each box is named for what it sets, since the text that says so is
         // a suffix inside its value.
-        ui.add_enabled_ui(!greyed, |ui| {
-            let layout = &mut self.split_settings.layout;
-            let choice = egui::ComboBox::from_id_salt("finite_difference_layout")
+        let layout = &mut self.split_settings.layout;
+        let choice = ui.add_enabled(!greyed, |ui: &mut egui::Ui| {
+            egui::ComboBox::from_id_salt("finite_difference_layout")
                 .selected_text(format!("{} layout", piece_layout_text(*layout)))
+                // Its natural width, so it wraps to the next row whole.
+                .wrap_mode(egui::TextWrapMode::Extend)
                 .show_ui(ui, |ui| {
                     for option in [PieceLayout::Cross, PieceLayout::Grid] {
                         ui.selectable_value(layout, option, piece_layout_text(option));
                     }
                 })
-                .response;
-            set_widget_name(&choice, LAYOUT_NAME);
-            choice.on_hover_text(
-                "Where Finite Diff Normal puts its pieces: Cross, a row through the \
-                 centre along each axis, turning the patch to the plane through the \
-                 two lines; Grid, a grid tiling the whole patch, turning it to the \
-                 plane through every fitted piece",
-            );
-            let pieces = ui.add(
-                egui::DragValue::new(&mut self.split_settings.pieces)
-                    .range(MIN_PIECES..=MAX_PIECES)
-                    .suffix(" per axis"),
-            );
-            set_widget_name(&pieces, PIECES_NAME);
-            pieces.on_hover_text(
-                "How many pieces the patch is cut into along each of its two axes: a row \
-                 of that many along each axis for the Cross layout, a grid of that many \
-                 by that many for the Grid layout",
-            );
-            let fraction = &mut self.split_settings.overlap_fraction;
-            let overlap = ui.add(
-                egui::DragValue::from_get_set(|percent| {
-                    if let Some(percent) = percent {
-                        // The clamp keeps the range's end, whose percent
-                        // rounds a hair over it, the step's own limit.
-                        *fraction = (percent / 100.0).clamp(0.0, MAX_OVERLAP);
-                    }
-                    *fraction * 100.0
-                })
-                .range(0.0..=MAX_OVERLAP * 100.0)
-                .speed(1.0)
-                .max_decimals(0)
-                .suffix("% overlap"),
-            );
-            set_widget_name(&overlap, OVERLAP_NAME);
-            overlap.on_hover_text(
-                "How much neighbouring pieces overlap, as a share of a piece's side",
-            );
+                .response
         });
+        set_widget_name(&choice, LAYOUT_NAME);
+        choice.on_hover_text(
+            "Where Finite Diff Normal puts its pieces: Cross, a row through the \
+             centre along each axis, turning the patch to the plane through the \
+             two lines; Grid, a grid tiling the whole patch, turning it to the \
+             plane through every fitted piece",
+        );
+        let pieces = ui.add_enabled(
+            !greyed,
+            egui::DragValue::new(&mut self.split_settings.pieces)
+                .range(MIN_PIECES..=MAX_PIECES)
+                .suffix(" per axis"),
+        );
+        set_widget_name(&pieces, PIECES_NAME);
+        pieces.on_hover_text(
+            "How many pieces the patch is cut into along each of its two axes: a row \
+             of that many along each axis for the Cross layout, a grid of that many \
+             by that many for the Grid layout",
+        );
+        let fraction = &mut self.split_settings.overlap_fraction;
+        let overlap = ui.add_enabled(
+            !greyed,
+            egui::DragValue::from_get_set(|percent| {
+                if let Some(percent) = percent {
+                    // The clamp keeps the range's end, whose percent
+                    // rounds a hair over it, the step's own limit.
+                    *fraction = (percent / 100.0).clamp(0.0, MAX_OVERLAP);
+                }
+                *fraction * 100.0
+            })
+            .range(0.0..=MAX_OVERLAP * 100.0)
+            .speed(1.0)
+            .max_decimals(0)
+            .suffix("% overlap"),
+        );
+        set_widget_name(&overlap, OVERLAP_NAME);
+        overlap.on_hover_text("How much neighbouring pieces overlap, as a share of a piece's side");
     }
 
     /// The *Lock* box: whether dragging a sighting's dot in Image Detail moves

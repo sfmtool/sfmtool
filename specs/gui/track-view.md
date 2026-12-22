@@ -1094,7 +1094,10 @@ Normal*, *Masked Plane Normal*, the *Stage* toggle (which
 names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit*,
 *Discard*, *Save Patch...* and *Load Patch...*. The
 second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
-Mode") and *Rename*, which opens a field in place and commits on Enter. Each
+Mode") and *Rename*, which opens a field in place and commits on Enter. In a
+narrow panel each row wraps onto further lines, every button, the *Layout*
+choice and each box moving to the next line whole and on its own, and every
+line keeps one height. Each
 track step is enabled, or greyed with a hover text naming what is missing, and
 the refusal is the core step's own sentence asked of the very track the button
 would act on, so the button and the step cannot disagree. The patch-file
