@@ -21,6 +21,7 @@ mod masked_plane_normal;
 mod masked_plane_surface;
 mod measurement;
 mod normal;
+mod normal_params;
 mod observation_readings;
 mod pairwise_flow_normal;
 mod reference_view;
@@ -8155,15 +8156,22 @@ fn a_fit_classifies_at_the_reconstructions_measured_noise() {
     }
     let edited = EditedReconstruction::new(Arc::new(recon));
     let measured = edited
-        .base_reprojection_noise_px()
+        .base_reprojection_noise_px(&Progress::none())
+        .expect("not cancelled")
         .expect("the fixture's finite point measures one");
     assert_eq!(
         Some(measured),
-        edited.base.reprojection_noise_px().expect("inline pixels"),
+        edited
+            .base
+            .reprojection_noise_px(&Progress::none())
+            .expect("inline pixels"),
         "the cached level is the base's own"
     );
     // A clone shares the measurement rather than taking its own.
-    assert_eq!(edited.clone().base_reprojection_noise_px(), Ok(measured));
+    assert_eq!(
+        edited.clone().base_reprojection_noise_px(&Progress::none()),
+        Ok(Ok(measured))
+    );
 
     let (bench, label) = bench_with_point(&edited, 0);
     let track = track_of(&bench, &label);
@@ -8187,7 +8195,10 @@ fn a_fit_classifies_at_the_reconstructions_measured_noise() {
     // a pixel or so, which the fit classifies at rather than refusing.
     let exact = edited_with_columns(&scene, WORLD);
     let resolution = crate::analysis::reprojection_noise::keypoint_resolution_px(&exact.base);
-    assert_eq!(exact.base_reprojection_noise_px(), Ok(resolution));
+    assert_eq!(
+        exact.base_reprojection_noise_px(&Progress::none()),
+        Ok(Ok(resolution))
+    );
     let (bench, label) = bench_with_point(&exact, 0);
     let (_, report) = fit(
         &track_of(&bench, &label),
@@ -8788,4 +8799,101 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     assert_ne!(frame, old_frame, "the patch was grown and turned");
     assert_ne!(old, default);
     assert_eq!(rows, (default, PatchSurfaceStatus::Unmeasured));
+}
+
+// ── The noise measurement's share of a step's progress ──────────────────
+
+/// Each phase `run` enters, in order, with the fraction of the whole its
+/// `Progress` last reported before it was entered (0 before any).
+fn phases_with_fractions(run: impl FnOnce(&Progress<'_>)) -> Vec<(String, f32)> {
+    use crate::progress::Event;
+    use std::sync::Mutex;
+    let last = Mutex::new(0.0f32);
+    let entered = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| match event {
+        Event::Fraction { of_whole } => *last.lock().unwrap() = of_whole,
+        Event::Enter { phase, .. } => entered
+            .lock()
+            .unwrap()
+            .push((phase.to_string(), *last.lock().unwrap())),
+        _ => {}
+    };
+    run(&Progress::to(&sink));
+    entered.into_inner().unwrap()
+}
+
+/// The first fit over a base measures its noise level first, in a `measure
+/// noise` phase in a share of the range of its own, so the fit's own phases
+/// start with the bar short of full; a second fit finds the level kept and
+/// measures nothing.
+#[test]
+fn a_fit_measures_the_noise_in_a_share_of_its_progress_of_its_own() {
+    let scene = Scene::new();
+    let edited = edited_with_columns(&scene, WORLD);
+    let (bench, label) = bench_with_point(&edited, 0);
+    let track = track_of(&bench, &label);
+    let run = |edited: &EditedReconstruction| {
+        phases_with_fractions(|progress| {
+            fit(
+                &track,
+                edited,
+                &scene.views(),
+                &RegionPool::for_kernel_call(),
+                &FitOptions::default(),
+                progress,
+            )
+            .expect("a fit");
+        })
+    };
+    let first = run(&edited);
+    let names: Vec<&str> = first.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names[..3], ["measure noise", "read pixels", "residuals"]);
+    assert!(names[3..].contains(&"localize"), "{names:?}");
+    assert!(names[3..].contains(&"bitmap"), "{names:?}");
+    for (phase, fraction) in &first[3..] {
+        assert!(*fraction <= 0.1 + 1e-6, "{phase} entered at {fraction}");
+    }
+
+    let second = run(&edited.clone());
+    assert!(
+        second.iter().all(|(n, _)| n != "measure noise"),
+        "{second:?}"
+    );
+}
+
+/// An upgrade over a base that has not measured its noise level measures it
+/// first, in a share of the range of its own, before the triangulation and
+/// the fit it ends with.
+#[test]
+fn an_upgrade_measures_the_noise_in_a_share_of_its_progress_of_its_own() {
+    let scene = Scene::new();
+    let edited = edited_with_columns(&scene, WORLD);
+    let (bench, label) = bench_with_point(&edited, 0);
+    let track = track_of(&bench, &label);
+    let (cluster, _) =
+        stage_over(&scene, &edited, &track, StageKind::Cluster).expect("a downgrade");
+    assert!(edited.base_reprojection_noise_is_unmeasured());
+    let entered = phases_with_fractions(|progress| {
+        set_stage(
+            &cluster,
+            &edited,
+            &scene.views(),
+            &RegionPool::for_kernel_call(),
+            StageKind::Track,
+            &FitOptions::default(),
+            progress,
+        )
+        .expect("two observations in");
+    });
+    let names: Vec<&str> = entered.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names[..3], ["measure noise", "read pixels", "residuals"]);
+    assert_eq!(
+        names.iter().filter(|&&n| n == "measure noise").count(),
+        1,
+        "{names:?}"
+    );
+    assert!(names[3..].contains(&"bitmap"), "{names:?}");
+    for (phase, fraction) in &entered[3..] {
+        assert!(*fraction <= 0.1 + 1e-6, "{phase} entered at {fraction}");
+    }
 }

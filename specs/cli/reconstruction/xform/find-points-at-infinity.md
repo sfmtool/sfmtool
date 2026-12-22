@@ -252,9 +252,12 @@ returns them as `PointOrBearingError::Discovery`. A `sigma_px` that is not
 finite and positive is `InvalidNoiseLevel`, and an `embedded_patches`
 reconstruction (no `.sift` files to search), an unreadable `.sift` file or a
 cancelled `progress` is `Reconstruction`. `progress` receives the phases
-`reading keypoints`, with a count of `images` read, `clustering directions`
-and `deciding tracks`; it is checked for cancellation before each image is
-read and between the phases.
+`measuring noise`, when `sigma_px` is `None`, with the `read pixels` and
+`residuals` phases of `reprojection_noise` inside it (with counts of the
+`images` whose `.sift` file is read and of `observations`), in the first tenth
+of the range, then `reading keypoints`, with a count of `images` read,
+`clustering directions` and `deciding tracks` in the rest; it is checked for
+cancellation before each image is read and between the phases.
 
 The binding takes `progress` as a keyword, `progress=None`, and returns
 `(reconstruction, summary)`, the summary a dict of the same fields (`noise`

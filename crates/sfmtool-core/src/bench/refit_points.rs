@@ -502,9 +502,9 @@ pub(super) fn refit_points_in(
 
     // ---- The noise level, once for every point ----
     let sigma_px = stated_or_measured_noise(options.fit.sigma_px, || {
-        let _phase = p_noise.phase("measure noise");
-        reprojection_noise_level(recon)
-    })
+        let phase = p_noise.phase("measure noise");
+        reprojection_noise_level(recon, &phase)
+    })?
     .map_err(RefitPointsError::NoNoiseLevel)?;
     progress.check_cancel()?;
 

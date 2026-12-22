@@ -106,7 +106,7 @@ const READ_SAMPLES_PER_PATCH_SAMPLE: u32 = 2;
 ///
 /// Each default is given after its field; `specs/core/bench/masked-plane-normal.md`
 /// § "Parameters" says what each bar is set against.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct MaskedPlaneNormalOptions {
     /// Where the masked fit starts. [`MaskedPlaneStart::GrownPlaneFirst`].
     pub start: MaskedPlaneStart,
@@ -116,67 +116,93 @@ pub struct MaskedPlaneNormalOptions {
     /// The most views read, the reference among them: the view nearest the
     /// mean viewing direction, then each the view farthest in angle from
     /// those chosen. 8.
+    #[param(range = 2..)]
     pub max_views: usize,
     /// A view more than this from a round's plane normal is not read in that
     /// round, degrees. 85.
+    #[param(range = 0.0..=90.0, unit = "deg")]
     pub max_view_angle_deg: f64,
     /// The read square's half side, in patch half-extents. 3.
+    #[param(range = 1.0..)]
     pub read_half_extents: f64,
-    /// The fewest and most samples along one side of the read square. The
-    /// spacing is one photograph pixel of the finest view within them.
-    /// 48 and 144: the most is twice the patch resolution over the read
-    /// square, `2 · 24 · 3` at the default fit's resolution and
+    /// The fewest samples along one side of the read square, at least two
+    /// cells. The spacing is one photograph pixel of the finest view, within
+    /// this and [`Self::max_read_samples`]. 48.
+    pub min_read_samples: u32,
+    /// The most samples along one side of the read square, at most 1,024.
+    /// The spacing is one photograph pixel of the finest view, within
+    /// [`Self::min_read_samples`] and this. 144: twice the patch resolution
+    /// over the read square, `2 · 24 · 3` at the default fit's resolution and
     /// [`Self::read_half_extents`], so a patch is read at no more than twice
     /// its own resolution and never finer than the photograph.
-    pub min_read_samples: u32,
+    #[param(range = ..=1024)]
     pub max_read_samples: u32,
     /// A cell's side, samples, even; neighbouring cells are half a cell
     /// apart. 8.
+    #[param(range = 2..=64)]
     pub cell_side: u32,
     /// How far a cell's shift is searched for, samples: half a cell. 4.
+    #[param(range = 1..=32)]
     pub cell_reach: u32,
     /// A cell's shift in a view is measured only where its ZNCC at the peak
     /// reaches this. 0.5.
+    #[param(range = 0.0..=1.0)]
     pub min_view_zncc: f64,
     /// A floor on the precision of one cell's shift, samples. 0.05.
+    #[param(range = 0.0..)]
     pub shift_floor_samples: f64,
     /// A cell is unseen when less than this share of the reference's render
     /// over it is on the photograph. 0.95.
+    #[param(range = 0.0..=1.0)]
     pub min_cell_coverage: f64,
     /// A height more than this many σ off the plane (and past
     /// [`Self::off_parallax_px`]) is off it. 3.
+    #[param(range = 0.0..)]
     pub height_sigmas: f64,
     /// A cell whose χ² per degree of freedom is over this fits no one height.
     /// 4.
+    #[param(range = 0.0..)]
     pub max_chi2: f64,
     /// A cell whose height's σ is over this many half-extents is unknown. 0.5.
+    #[param(range = 0.0..)]
     pub max_height_sigma: f64,
     /// A height is off the plane only where it moves the widest view by more
     /// than this, photograph px. 1.
+    #[param(range = 0.0.., unit = "px")]
     pub off_parallax_px: f64,
     /// A cell changes class only when it clears a bar by this many σ. 1.
+    #[param(range = 0.0..)]
     pub hysteresis_sigmas: f64,
     /// The cells' information is divided by this, for neighbouring cells
     /// sharing samples. 4.
+    #[param(range = 1.0..)]
     pub overlap: f64,
     /// Huber's constant on a cell's whitened residual in the tilt fit. 2.
+    #[param(range = 0.0..)]
     pub huber: f64,
     /// The tilt fit's reweighting iterations. 5.
+    #[param(range = 1..)]
     pub fit_iterations: u32,
     /// The most rounds. 25.
+    #[param(range = 1..)]
     pub max_rounds: u32,
     /// The step taken is this share of the fitted tilt. 0.6.
+    #[param(range = 0.0..=1.0)]
     pub damping: f64,
     /// A step longer than this is shortened to it, degrees. 8.
+    #[param(range = 0.0..90.0, unit = "deg")]
     pub max_step_deg: f64,
     /// A round whose fitted tilt is under this ends the fit, and the full
     /// fitted tilt is taken, degrees. 0.15.
+    #[param(range = 0.0.., unit = "deg")]
     pub converged_deg: f64,
     /// A step that turns back against the one before and is under this many
     /// times its σ ends the fit at the middle of the swing. 2.
+    #[param(range = 0.0..)]
     pub reversal_sigmas: f64,
     /// A step after which the fitted cells' mean ZNCC at the plane falls by
     /// more than this is halved. 0.01.
+    #[param(range = 0.0..)]
     pub read_back_drop: f64,
     /// How many times a step is halved before the plane before it is kept. 3.
     pub max_step_halvings: u32,
@@ -186,6 +212,7 @@ pub struct MaskedPlaneNormalOptions {
     /// [`MaskedPlaneStart::GrownPlaneFirst`]: the state belongs to the
     /// placement it was left at, which is a masked fit's answer. The caller
     /// passes a state only for the placement it was left at. `None`.
+    #[param(skip)]
     pub warm_start: Option<MaskedPlaneState>,
     /// Whether the masked fit and the texels' membership read a point by
     /// colour where the value's colour test judges every view the step reads

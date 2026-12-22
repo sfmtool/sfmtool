@@ -24,6 +24,7 @@ use std::collections::HashMap;
 
 use nalgebra::Point3;
 use ndarray::Array3;
+use sfmtool_params::Params;
 
 use crate::camera::sampler::{RegionPool, ViewRegions};
 use crate::camera::PhotographReadError;
@@ -63,7 +64,7 @@ use super::track::{EditableTrack, Stage, StageKind, TrackPayload, Verdict};
 /// [`Thresholds`](super::track::Thresholds) are not here for the same reason
 /// they are not in [`EvaluateOptions`] -- a bar the person moved paints
 /// verdicts and must not change what the numbers under the painting are.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Params)]
 pub struct FitOptions {
     /// The discrete localization kernel.
     ///
@@ -92,6 +93,7 @@ pub struct FitOptions {
     /// is not a bar a verdict is painted from: it is what the lens, the poses
     /// and the keypoints are worth, and moving it changes which representation
     /// the geometry earns rather than which sightings are kept.
+    #[param(unit = "px")]
     pub sigma_px: Option<f64>,
     /// The threshold the classification judges the depth score, the midpoint
     /// bound and the point fit's likelihood ratio against.
@@ -471,7 +473,12 @@ impl std::fmt::Display for FitReport {
 /// `progress` names the phases the batch kernels carry: `localize`, `refine` and
 /// `bitmap` for the fit itself, then `localize`, `self-similarity`, `reference
 /// view` and `scores` for the reading; `refine` and `self-similarity` at
-/// the cluster stage.
+/// the cluster stage. At the track stage, a fit that measures the base's noise
+/// level (no `sigma_px` given and none kept for the base yet,
+/// [`EditedReconstruction::base_reprojection_noise_px`]) opens with a
+/// `measure noise` phase in the first tenth of the range, holding `read
+/// pixels`, with a count of the `images` whose `.sift` file is read, and
+/// `residuals`, with a count of `observations`.
 ///
 /// # Example
 ///
@@ -1036,6 +1043,11 @@ pub(super) fn fit_track(
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, FitReport), FitError> {
     check_observation_views(track, images)?;
+    // The noise level the classification at the end weights the rays by,
+    // measured first where it is measured at all, so that the measurement's
+    // share of the range comes before the fit's.
+    let (sigma_px, progress) = noise_level(edited, options, progress)?;
+    let progress = &progress;
     // A patch is square. A patch frame that arrives otherwise -- written before the
     // upgrade framed square -- is squared before anything registers against
     // it, so a fit is also the repair.
@@ -1171,7 +1183,6 @@ pub(super) fn fit_track(
     // The one classification every bench step that triangulates goes through, so
     // a fit cannot write a depth the geometry does not carry -- nor refuse a
     // track whose sightings have just given it one.
-    let sigma_px = noise_level(edited, options)?;
     let (triangulation, rays) = triangulate_keypoints(&next, images, &ins, sigma_px)?;
     let (position, at_infinity, classification) = match range {
         None => {
@@ -1484,29 +1495,54 @@ fn fit_round(
 /// stored at (`keypoint_resolution_px`), so keypoints at the exact projections
 /// of their points still weight their rays, as they do for reclassification
 /// and discovery.
-pub(super) fn noise_level(
+///
+/// Returns the level and the `Progress` the rest of the step reports
+/// through. Where the base's level is measured, which is where no level is
+/// given and none is kept for the base yet, the measurement takes the first
+/// [`NOISE_SHARE`] of `progress`'s range, in a `measure noise` phase, and the
+/// rest is returned; otherwise `progress` is returned as it is. A cancelled
+/// measurement is [`FitError::Cancelled`].
+pub(super) fn noise_level<'a>(
     edited: &EditedReconstruction,
     options: &FitOptions,
-) -> Result<f64, FitError> {
-    stated_or_measured_noise(options.sigma_px, || edited.base_reprojection_noise_px())
-        .map_err(FitError::NoNoiseLevel)
+    progress: &Progress<'a>,
+) -> Result<(f64, Progress<'a>), FitError> {
+    if options.sigma_px.is_some() || !edited.base_reprojection_noise_is_unmeasured() {
+        let level = stated_or_measured_noise(options.sigma_px, || {
+            edited.base_reprojection_noise_px(progress)
+        })?
+        .map_err(FitError::NoNoiseLevel)?;
+        return Ok((level, *progress));
+    }
+    let [p_noise, rest] = progress.split([NOISE_SHARE, 1.0 - NOISE_SHARE]);
+    let level = {
+        let phase = p_noise.phase("measure noise");
+        edited.base_reprojection_noise_px(&phase)?
+    }
+    .map_err(FitError::NoNoiseLevel)?;
+    Ok((level, rest))
 }
+
+/// The share of a fit's progress range that a measurement of the base's
+/// noise level takes, where [`noise_level`] measures it.
+const NOISE_SHARE: f32 = 0.1;
 
 /// The noise level `sigma_px` states where it is a finite positive number, a
 /// refusal where it is another number, and `measure`'s answer where it states
 /// none. The rule [`noise_level`] reads a fit's options by, shared with
 /// [`refit_points`](super::refit_points::refit_points), which measures the
-/// level once for every point it fits.
+/// level once for every point it fits. A cancelled measurement is the outer
+/// [`Cancelled`].
 pub(super) fn stated_or_measured_noise(
     sigma_px: Option<f64>,
-    measure: impl FnOnce() -> Result<f64, String>,
-) -> Result<f64, String> {
+    measure: impl FnOnce() -> Result<Result<f64, String>, Cancelled>,
+) -> Result<Result<f64, String>, Cancelled> {
     match sigma_px {
-        Some(s) if s.is_finite() && s > 0.0 => Ok(s),
-        Some(s) => Err(format!(
+        Some(s) if s.is_finite() && s > 0.0 => Ok(Ok(s)),
+        Some(s) => Ok(Err(format!(
             "a noise level of {} px weights no ray",
             crate::readable::Readable(s)
-        )),
+        ))),
         None => measure(),
     }
 }

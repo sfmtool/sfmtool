@@ -74,7 +74,10 @@ fn matches_the_primitives_called_by_hand() {
 #[test]
 fn defaults_to_the_measured_noise_level() {
     let recon = noisy_demo(40, [0.5, 0.5], 12);
-    let measured = recon.reprojection_noise_px().unwrap().unwrap();
+    let measured = recon
+        .reprojection_noise_px(&crate::progress::Progress::none())
+        .unwrap()
+        .unwrap();
     let by_default = recon.point_or_bearing_scores(None, None, None).unwrap();
     let given = recon
         .point_or_bearing_scores(None, Some(measured), None)

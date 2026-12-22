@@ -1035,8 +1035,12 @@ impl ClassificationReason {
 }
 
 impl EditedReconstruction {
-    // Measured once per base and shared by every version cloned from it.
-    pub fn base_reprojection_noise_px(&self) -> Result<f64, String>;
+    // Measured once per base, through `progress`, and shared by every version
+    // cloned from it; a cancelled measurement (the outer Err) keeps nothing.
+    pub fn base_reprojection_noise_px(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<Result<f64, String>, Cancelled>;
     pub fn base_min_point_depth(&self) -> f64;
 }
 
@@ -1201,6 +1205,11 @@ never a refused row: where an inner step turns failures into values -- the
 grown plane's renders, the track-at-pixel cascade's members, the far-field
 sweep's refits, `refine_normals`' and `refit_points`' points -- the first read
 that failed is kept and returned in place of the result.
+
+**The normal steps' settings derive `Params`.** `FiniteDifferenceOptions`,
+`GridPlaneNormalOptions` and every settings type inside them, `FitOptions` and
+`EvaluateOptions` among them, have a schema, JSON conversion and range checks
+([params.md](../../params.md)).
 
 **The kernel parameters are not the track's thresholds.** `EvaluateOptions` and
 `FitOptions` carry what the kernels are allowed to do; the track's `Thresholds`
@@ -1395,7 +1404,14 @@ more than the noise could explain?
   every version cloned from it (`base_reprojection_noise_px`): a version
   differs from its base by a handful of edited points against a measure over
   every observation of every finite point, and a run of edits shares the base,
-  so a fit does not re-read a `sift_files` base's `.sift` files. A base with no
+  so a fit does not re-read a `sift_files` base's `.sift` files. The
+  measurement comes first in a fit or an upgrade that takes it, in a `measure
+  noise` phase in the first tenth of the step's `Progress` range (with `read
+  pixels`, counting the `images` whose `.sift` file is read, and `residuals`,
+  counting `observations`, inside it), and the step's own work reports in the
+  rest; a step that finds the level given or kept takes no share for it. A
+  step cancelled during the measurement is `FitError::Cancelled` and keeps no
+  level, so the next step measures again. A base with no
   observation of a finite point has no level, and a fit there without
   `sigma_px` is refused (`FitError::NoNoiseLevel`) rather than run at a guessed
   one. In the viewer that is the Fit button's refusal; an agent passes

@@ -1530,11 +1530,12 @@ clamped.
 cancellable. It gets what *Create Track Here*'s worker gets -- `ViewSources`
 for every image, a clone of the value at the cursor, the SIFT index's forest
 handle and the cluster-patches path **only when each is `current`** -- and
-every image's `.sift` path, which it reads there, when every image has one,
-into the keypoints and descriptors guided matching reads and the keypoints the
-constellation source queries the index with. A source whose input is missing is
-skipped and named in core's report, not refused: a node with no index files and
-no `.sift` files still gets its own points and the far-field sweep. The grey
+every image's `.sift` path, which it reads there with core's `read_sift_files`,
+when every image has one, into the keypoints and descriptors guided matching
+reads and the keypoints the constellation source queries the index with. A
+source whose input is missing is skipped and named in core's report, not
+refused: a node with no index files and no `.sift` files still gets its own
+points and the far-field sweep. The grey
 images the far-field sweep and the layers sample, and the rays through the
 keypoints, are built on the worker for the run and dropped with it, since
 building them is a small part of a run. They are built from the pyramids the

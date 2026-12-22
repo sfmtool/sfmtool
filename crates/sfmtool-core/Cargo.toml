@@ -60,6 +60,9 @@ sfmtool-sfmr-patch-format = { path = "../sfmtool-sfmr-patch-format" }
 sfmtool-matches-format = { path = "../sfmtool-matches-format" }
 sfmtool-kdf-format = { path = "../sfmtool-kdf-format" }
 sfmtool-progress = { path = "../sfmtool-progress" }
+# The schema, JSON conversion and range checks of the normal steps' settings
+# structs, which `#[derive(Params)]` gives them (`specs/params.md`).
+sfmtool-params = { path = "../sfmtool-params" }
 
 # GPU compute (optional)
 wgpu = { version = "30", features = ["dx12", "vulkan"], optional = true }

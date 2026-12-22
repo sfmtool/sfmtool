@@ -83,7 +83,7 @@ pub const DEFAULT_MIN_CELL_CURVATURE: f32 = 0.02;
 
 /// Tunables of the piecewise refinement that follows the affine cascade for
 /// every kept member.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, sfmtool_params::Params)]
 pub struct PiecewiseParams {
     /// Whether the fitted affine map may move the member's shape. `true`, the
     /// default, runs the loop that applies the fitted map as an update of the
@@ -101,6 +101,7 @@ pub struct PiecewiseParams {
     /// cell whose best whole shift lies on the bound is refused as
     /// [`CellStatus::RefusedBound`], and a bound under `1` refuses every cell
     /// that way.
+    #[param(unit = "px")]
     pub cell_shift_bound_px: f32,
     /// A cell whose ZNCC at its optimum is below this is refused as
     /// [`CellStatus::RefusedZncc`]. See [`DEFAULT_MIN_CELL_ZNCC`].
@@ -113,6 +114,7 @@ pub struct PiecewiseParams {
     pub min_cell_curvature: f32,
     /// The loop stops when the affine update moves every cell centre by less
     /// than this, in grid px. Read only with [`Self::move_shape`].
+    #[param(unit = "px")]
     pub update_tolerance_px: f32,
     /// The most renders the loop makes for one member. Read only with
     /// [`Self::move_shape`]; without it the stage renders once.

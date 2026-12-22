@@ -545,6 +545,10 @@ fn per_image_focal_max(recon: &SfmrReconstruction) -> Vec<f64> {
         .collect()
 }
 
+/// The shares of [`SfmrReconstruction::find_points_at_infinity`]'s progress
+/// range given to measuring the noise, when it does, and to the search.
+const NOISE_AND_SEARCH: [f32; 2] = [0.1, 0.9];
+
 impl SfmrReconstruction {
     /// Discover points at infinity by clustering world-space keypoint
     /// directions across all images, confirming clusters with SIFT
@@ -569,10 +573,12 @@ impl SfmrReconstruction {
     /// is the reconstruction unchanged, with a summary whose `sigma_px` is
     /// `None`.
     ///
-    /// `progress` receives the phases `reading keypoints`, with a count of
-    /// `images` read, `clustering directions` and `deciding tracks`. It is
-    /// checked for cancellation before each image is read and between the
-    /// phases.
+    /// `progress` receives the phases `measuring noise`, when `sigma_px` is
+    /// `None`, with the phases [`reprojection_noise`](Self::reprojection_noise)
+    /// reports inside it, in the first tenth of the range, then `reading
+    /// keypoints`, with a count of `images` read, `clustering directions` and
+    /// `deciding tracks` in the rest. It is checked for cancellation before
+    /// each image is read and between the phases.
     ///
     /// # Errors
     ///
@@ -621,10 +627,20 @@ impl SfmrReconstruction {
         }
 
         let mut summary = InfinityDiscovery::default();
+        // A measurement of the noise has a share of the range of its own, so
+        // the search's counts start from where it ended.
+        let [p_noise, p_search] = match sigma_px {
+            Some(_) => [*progress, *progress],
+            None => progress.split(NOISE_AND_SEARCH),
+        };
+        let progress = &p_search;
         let sigma = match sigma_px {
             Some(s) => s,
             None => {
-                let noise = self.reprojection_noise()?;
+                let noise = {
+                    let phase = p_noise.phase("measuring noise");
+                    self.reprojection_noise(&phase)?
+                };
                 let measured = noise.sigma_px;
                 summary.noise = Some(noise);
                 match measured {

@@ -7,11 +7,14 @@
 //!
 //! `specs/core/bench/nearby-sources.md` is the design.
 
-use std::path::Path;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use nalgebra::Vector3;
-use sfmtool_sift_format::{read_sift_positions_descriptors, SiftError, DESCRIPTOR_DIM};
+use rayon::prelude::*;
+use sfmtool_sift_format::{
+    read_sift_features, read_sift_positions_descriptors, SiftError, DESCRIPTOR_DIM,
+};
 
 use crate::bench::track_at_pixel::ViewCamera;
 use crate::features::kdforest::ImageKeypoints;
@@ -85,6 +88,86 @@ impl ImageDescriptors {
     pub fn row(&self, row: usize) -> &[u8] {
         &self.data[row * DESCRIPTOR_DIM..(row + 1) * DESCRIPTOR_DIM]
     }
+}
+
+/// Why [`read_sift_files`] stopped: the file, and what its read came to.
+#[derive(Debug)]
+pub struct ReadSiftFilesError {
+    /// The `.sift` file that could not be read or, for a cancel, one that had
+    /// not been read when the call stopped.
+    pub path: PathBuf,
+    /// The reader's error, [`SiftError::Cancelled`] for a cancel.
+    pub source: SiftError,
+}
+
+impl std::fmt::Display for ReadSiftFilesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.path.display(), self.source)
+    }
+}
+
+impl std::error::Error for ReadSiftFilesError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+/// Every image's keypoints and descriptors, read from its `.sift` file, one
+/// entry each per path, in the order of `paths`: what [`GuidedSource`] and
+/// [`SiftIndexSource`](crate::bench::SiftIndexSource) hold for the images of a
+/// reconstruction.
+///
+/// The files are read in parallel. `progress` counts the files read, as
+/// `image`, from 0 up to `paths.len()`, over the whole of the range it is
+/// given, and is checked for cancellation before each file and between the
+/// entries of one.
+///
+/// # Errors
+///
+/// [`ReadSiftFilesError`] for the first read that fails, which ends the call.
+/// The files are read at once, so when several cannot be read, which one is
+/// named can differ from run to run. A cancelled call is one whose `source` is
+/// [`SiftError::Cancelled`].
+pub fn read_sift_files(
+    paths: &[PathBuf],
+    progress: &Progress<'_>,
+) -> Result<(Vec<ImageKeypoints>, Vec<ImageDescriptors>), ReadSiftFilesError> {
+    let total = paths.len() as u64;
+    progress.count(0, Some(total), "image");
+    // Each read gets the cancellation but not the reports, which would
+    // overwrite one another from the parallel reads.
+    let reading = progress.silenced();
+    let done = Mutex::new(0u64);
+    let read = paths
+        .par_iter()
+        .map(|path| {
+            let features = reading
+                .check_cancel()
+                .map_err(SiftError::from)
+                .and_then(|()| read_sift_features(path, &reading))
+                .map_err(|source| ReadSiftFilesError {
+                    path: path.clone(),
+                    source,
+                })?;
+            // Taken and reported under one lock, so the counts arrive in
+            // increasing order.
+            let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+            *done += 1;
+            progress.count(*done, Some(total), "image");
+            Ok((
+                ImageKeypoints {
+                    positions: features.positions_xy,
+                    affine_shapes: features.affine_shapes,
+                },
+                // The reader checks the block holds `DESCRIPTOR_DIM` bytes for
+                // each feature, so the rows are whole.
+                ImageDescriptors {
+                    data: features.descriptors,
+                },
+            ))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(read.into_iter().unzip())
 }
 
 /// The ray through every keypoint of every image, in its camera's frame, each

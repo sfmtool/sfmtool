@@ -199,7 +199,7 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
 /// viewed track's rows in the same shape.
 pub(super) fn observation_rows(state: &AppState, id: ReconId, track: &EditableTrack) -> Vec<Value> {
     let recon = state.node(id).map(|node| node.recon());
-    let world_unit = recon.and_then(|recon| recon.metadata.world_space_unit.as_deref());
+    let world_space_unit = recon.and_then(|recon| recon.metadata.world_space_unit.as_deref());
     // The surface the rows' tiles follow, as Track View renders them.
     let surface = recon.and_then(|recon| crate::track_view::body::render_surface(recon, track));
     track
@@ -229,7 +229,7 @@ pub(super) fn observation_rows(state: &AppState, id: ReconId, track: &EditableTr
                 "pinned": observation.pinned,
                 "pixel": observation_pixel(observation),
                 "cluster": cluster_measurement(observation),
-                "track": track_measurement(observation, world_unit),
+                "track": track_measurement(observation, world_space_unit),
                 "patch_jacobian": jacobian.map(|jacobian| jacobian.0),
                 "patch_zoom": jacobian.and_then(|jacobian| jacobian.zoom_range()),
                 // The sampler the view's tile is rendered with, chosen by the
@@ -1929,7 +1929,7 @@ fn cluster_measurement(observation: &Observation) -> Value {
 /// far the observation sits from the point's projection, which is a statement
 /// about the point. A track whose position is wrong shows large offsets beside
 /// zero shifts.
-fn track_measurement(observation: &Observation, world_unit: Option<&str>) -> Value {
+fn track_measurement(observation: &Observation, world_space_unit: Option<&str>) -> Value {
     let Some(measured) = observation.track.as_ref() else {
         return Value::Null;
     };
@@ -1975,8 +1975,8 @@ fn track_measurement(observation: &Observation, world_unit: Option<&str>) -> Val
         // The ellipse of that region, whose semi-major axis is the radius,
         // whole and middle: in grid px, in image px, and along the patch's u
         // and v; and each ninth's, in grid px.
-        "zncc_self_similarity_ellipse": ellipse_units(measured.zncc_self_similarity_ellipse, world_unit),
-        "zncc_self_similarity_ellipse_middle": ellipse_units(measured.zncc_self_similarity_ellipse_middle, world_unit),
+        "zncc_self_similarity_ellipse": ellipse_units(measured.zncc_self_similarity_ellipse, world_space_unit),
+        "zncc_self_similarity_ellipse_middle": ellipse_units(measured.zncc_self_similarity_ellipse_middle, world_space_unit),
         "zncc_self_similarity_ellipse_grid": ellipse_grid(measured.zncc_self_similarity_ellipse_grid),
         // The reference view's per-view readings: the angle the view sees the
         // patch at and the direction in the patch's plane its ray leans, the
@@ -2086,12 +2086,12 @@ fn ellipse(value: &SelfSimilarityEllipse) -> Value {
 /// the tile's centre does not project; and `patch` along the patch's `u` and
 /// `v` (angle from `u` towards `v`), as `{ "kind", "unit", "ellipse" }` with
 /// `kind` `"length"` and `unit` the reconstruction's `world_space_unit`
-/// (`world_unit`; null for scene units), or `kind` `"angle"` and `unit`
+/// (null for scene units), or `kind` `"angle"` and `unit`
 /// `"deg"` for a patch at infinity. `patch` is null at the cluster stage,
 /// which has no patch.
 pub(super) fn ellipse_units(
     value: Option<SelfSimilarityEllipseUnits>,
-    world_unit: Option<&str>,
+    world_space_unit: Option<&str>,
 ) -> Value {
     let Some(units) = value else {
         return Value::Null;
@@ -2100,7 +2100,7 @@ pub(super) fn ellipse_units(
         None => Value::Null,
         Some(on_patch) => {
             let (kind, unit) = match on_patch {
-                PatchEllipse::Length(_) => ("length", world_unit),
+                PatchEllipse::Length(_) => ("length", world_space_unit),
                 PatchEllipse::Angle(_) => ("angle", Some("deg")),
             };
             json!({

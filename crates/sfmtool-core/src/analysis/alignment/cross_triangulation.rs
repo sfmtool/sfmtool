@@ -291,13 +291,20 @@ pub fn cross_triangulate(
         target_to_source[t as usize] = Some(s);
     }
     let all = |recon: &SfmrReconstruction| vec![true; recon.image_set.images.len()];
+    // The reads are cancelled by `progress` but report nothing: two reads
+    // counting their images in one phase would each fill its share.
     let keypoints = |recon: &SfmrReconstruction, images: &[bool], side| {
         recon
-            .observation_pixels(images)
+            .observation_pixels(images, &progress.silenced())
             .map(|p| p.into_owned())
-            .map_err(|e| CrossTriangulationError::Keypoints {
-                side,
-                reason: e.to_string(),
+            .map_err(|e| match e {
+                crate::reconstruction::ReconstructionError::Cancelled => {
+                    CrossTriangulationError::Cancelled
+                }
+                e => CrossTriangulationError::Keypoints {
+                    side,
+                    reason: e.to_string(),
+                },
             })
     };
     let cancelled = || {

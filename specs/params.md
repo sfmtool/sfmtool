@@ -20,7 +20,9 @@ spec describes what is built, and that draft the rest.
 The crate depends on `std` and `serde_json` and on no sfmtool crate, as
 [`sfmtool-progress`](../crates/sfmtool-progress/src/lib.rs) does not, so that
 the format crates, `sfmtool-core` and everything above can describe their
-settings with it. No crate of the workspace uses it yet.
+settings with it. `sfmtool-core` derives it on the five normal steps'
+settings structs and every settings type inside them; no surface reads
+their schemas yet.
 
 ## Rust API
 

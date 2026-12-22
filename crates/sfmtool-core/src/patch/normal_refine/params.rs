@@ -27,18 +27,28 @@ pub struct ProjectedImage<'a> {
 ///
 /// `sigma` is expressed in normalized patch coordinates (the patch spans
 /// `(s, t) ∈ [-1, 1]²`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Params)]
 pub enum PatchWindow {
     /// Uniform weight over the whole square grid (rotation-leaky; mainly a
     /// baseline).
     Uniform,
     /// Gaussian center weight over the square grid.
-    Gaussian { sigma: f64 },
+    Gaussian {
+        /// The Gaussian's sigma, in normalized patch coordinates, in which the
+        /// patch spans `[-1, 1]` on each axis.
+        #[param(default = 0.6)]
+        sigma: f64,
+    },
     /// Gaussian weight confined to the inscribed disk — radial, so in-plane
     /// rotation is exactly free and grazing corners don't leak in.
     /// Recommended default, for a score of renders on the flat square
     /// ([`Self::for_render`]).
-    GaussianDisk { sigma: f64 },
+    GaussianDisk {
+        /// The Gaussian's sigma, in normalized patch coordinates, in which the
+        /// patch spans `[-1, 1]` on each axis.
+        #[param(default = 0.6)]
+        sigma: f64,
+    },
 }
 
 /// How the renders a score compares were made, which decides the weights the
