@@ -844,8 +844,7 @@ grown plane's plane fits, at every 16,384 samples of its renders and at every
 step of the sub-pixel refinement, at every
 iteration of the masked plane's tilt fit, at every cell it reads and every row
 of a cell's shift search, at every normal and step a pair's fit tries, and in
-the optical flow at every
-patch and every iteration ([optical-flow.md](../features/optical-flow.md)).
+the optical flow at every patch and every iteration ([optical-flow.md](../features/optical-flow.md)).
 Measured on a seoul_bull track of three observations in an optimised build,
 with a cancel sent 0.3 or 1.5 s into the run and one setting at its limit, the
 step returned within 0.1 s for `fit_iterations`, `rounds` and the three
@@ -861,8 +860,12 @@ masked plane at a read side of 1024, alone, with a `cell_reach` of 32 and by
 pairwise flow on crops of up to 1024 samples. It was under 0.25 s for the
 grown plane at a `working_resolution` and a `spot_window` of 512. The runs
 themselves took 2 to 48 s. With a cancel sent 0.5, 1.5 or 4 s into the run,
-the call returned within 0.3 s for those settings, where it had not already
-ended, and a run over all 280 points, cancelled after 6 s, within 0.1 s.
+the call returned within 0.3 s for the read side of 1024 with either
+`cell_reach`, the `spot_window` of 512 and the pairwise flow's crops, where it
+had not already ended. A run over all 280 points, cancelled after 6 s, returned
+within 0.1 s for the pairwise flow's crops, and for the masked plane at the
+read side of 1024 with a `cell_reach` of 32 and at one of 256 with a
+`cell_side` of 2.
 
 ### Run time
 
