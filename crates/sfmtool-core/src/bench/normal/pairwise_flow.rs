@@ -120,8 +120,8 @@ pub struct PairwiseFlowNormalOptions {
     #[param(range = 0.0.., unit = "px")]
     pub min_crop_half_width_px: f64,
     /// The most samples along one side of a rendered crop; past it the grid
-    /// is coarsened. 512. At most 1024: every pair a thread reads holds
-    /// its flow on a crop of that side, tens of megabytes at this limit.
+    /// is coarsened. 512. At most 1024: every pair being read holds its flow
+    /// and its samples on a crop of that side, up to 280 MiB at this limit.
     #[param(range = ..=1024)]
     pub max_crop_samples: u32,
     /// The disc radii the planes are fitted over, in patch half-extents,

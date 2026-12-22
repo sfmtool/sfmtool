@@ -227,8 +227,9 @@ fn a_point_holds_no_more_than_its_step_says() {
         ),
         (
             "masked_plane_normal",
-            small_cells(json!({
- "cell_reach": 32, "min_read_samples": 64, "max_read_samples": 64 })),
+            small_cells(
+                json!({ "cell_reach": 32, "min_read_samples": 64, "max_read_samples": 64 }),
+            ),
         ),
         (
             "masked_plane_normal",

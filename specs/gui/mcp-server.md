@@ -5935,8 +5935,8 @@ an op's params. It reads nothing of the scene.
 one level asked for: a group nested in it is listed with how many settings it
 holds and the `setting` and `choice` that open it. The reply for a whole op is
 2 to 8 KB, and that for the group `fit` 1.6 KB. A tool with no such setting, a
-setting or an alternative there is none of, is refused with the names there are, by the
-parse, so `sfm explorer-call` refuses it without a viewer.
+setting or an alternative there is none of, is refused with the names there are,
+by the parse, so `sfm explorer-call` refuses it without a viewer.
 
 ### `fill_surface_gaps`
 

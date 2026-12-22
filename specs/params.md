@@ -566,12 +566,12 @@ it is an object.
 
 A choice inside the alternative is listed by the same rule: its entry has
 `alternatives`, each `{ "name", "good_for", "setting", "choice" }`, whose
-`setting` and `choice` are the arguments that open that alternative. A nested `choice` names
-each alternative on the way, joined with dots, because a path such as
+`setting` and `choice` are the arguments that open that alternative. A nested
+`choice` names each alternative on the way, joined with dots, because a path such as
 `normal.params.fit.localize.window` does not say which op it is under:
 `grown_plane_normal.gaussian`. A `setting` that goes on past the last choice
-names a group, `normal.params.fit`. An unknown
-setting or alternative is refused with the names there are.
+names a group, `normal.params.fit`. An unknown setting or alternative is refused
+with the names there are.
 
 Each surface applies the rule in its own form: the MCP tools list the
 alternatives and `get_choice_settings` gives the settings

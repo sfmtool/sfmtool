@@ -803,7 +803,7 @@ step does at it:
 |---|---|---|---|
 | `fit.*.resolution`, the patch grid's side of the reading each step ends with | 1024 | 24, 25 | a view's tile is then about 20 MB; stored bitmaps are tens of samples a side |
 | `working_resolution`, `spot_window` | 512 | footprint, 7 | over ten times the 48 the default rule reaches at the default resolution. A grid finer than the photograph adds nothing to read: at 2048, one point of 11 observations took 134 s and held 4 GB |
-| `max_crop_samples` | 1024 | 512 | twice the default; the flow of each pair a thread reads is then up to 64 MB |
+| `max_crop_samples` | 1024 | 512 | twice the default; each pair being read then holds up to 280 MiB |
 | `max_read_samples` | 1024 | 144 | seven times the default side; every view's render is held at once |
 | `cell_side`, `cell_reach` | 64, 32 | 8, 4 | eight times the default; a cell's search costs `(2 · cell_reach + 1)²` reads per sample |
 | `search`, `max_offset_px` | 64 | 6, 2 | a margin rendered around every view's tile |
