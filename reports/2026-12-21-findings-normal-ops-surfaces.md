@@ -31,3 +31,19 @@ outside that change.
   [`specs/core/bench/refine-normals.md`](../specs/core/bench/refine-normals.md).
 - Effort: small.
 - Risk: low; a Rust caller outside the workspace would have to change.
+
+**A cancel test of the far field sweep can fail on a busy machine**
+- Location: `crates/sfmtool-core/src/bench/nearby/tests.rs`,
+  `a_cancel_while_the_sweep_refits_is_its_answer`.
+- Problem: the test times one run, then sets the cancel flag of 40 more runs
+  from a thread it starts for each, and asserts that at least one of them was
+  cancelled. In one full `cargo test --workspace` on a machine that other work
+  kept busy, it failed with "no cancel landed while the sweep ran"; it passed
+  three times alone, where it takes 0.5 s. A thread that starts later than the
+  sweep ends sets every flag too late, which would explain it; that cause was
+  not confirmed by running.
+- Proposed fix: set the flag from the run itself, at a counted event it
+  reports, as other cancel tests do, so that where a cancel lands does not
+  depend on when a thread starts.
+- Effort: small.
+- Risk: low; test code only.
