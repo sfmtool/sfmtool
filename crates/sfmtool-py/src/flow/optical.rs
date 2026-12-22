@@ -200,8 +200,8 @@ pub fn compute_optical_flow(
 /// Raises:
 ///     TypeError: If an image is not a 2-D uint8 array.
 ///     ValueError: If the images or the initial flow arrays differ in shape, H
-///         or W is 0, the preset is unknown, or a parameter is out of its range for the
-///         images.
+///         or W is 0, the preset is unknown, or a parameter is out of its
+///         range for the images.
 ///     OverflowError: If an integer parameter is negative.
 ///     RuntimeError: If use_gpu is True and no GPU is available.
 #[pyfunction]

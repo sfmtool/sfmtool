@@ -106,8 +106,9 @@ impl GpuFlowContext {
     }
 
     /// Whether the buffers and dispatches over the pixels of a `w` x `h` image
-    /// fit this device's limits; see [`image_fits_limits`]. The multi-level path holds the whole pyramid and the
-    /// full-resolution flow on the GPU, so it needs this for the input image.
+    /// fit this device's limits; see [`image_fits_limits`]. The multi-level
+    /// path holds the whole pyramid and the full-resolution flow on the GPU, so
+    /// it needs this for the input image.
     pub(super) fn image_fits(&self, w: u32, h: u32) -> bool {
         image_fits_limits(w, h, &self.ctx.device.limits())
     }
