@@ -1,0 +1,203 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A description of a settings struct that a program can read: each field's
+//! wire name, doc comment, field type, default, unit, range and display
+//! hints, with the struct's conversion to and from a JSON value and the
+//! checks of its ranges.
+//!
+//! A settings struct is written once, in Rust, with its doc comments and its
+//! `impl Default`. A surface that speaks JSON (an MCP tool, a pipeline file, a
+//! Python dictionary) or shows the settings to a person needs the same facts
+//! again: which keys there are, what each holds, what it defaults to and what
+//! values it refuses. `#[derive(Params)]` reads them from the struct, so no
+//! surface restates them. The crate depends on nothing from sfmtool, as
+//! `sfmtool-progress` does not, so any crate of the workspace can use it.
+//!
+//! ```
+//! use sfmtool_params::serde_json::json;
+//! use sfmtool_params::Params;
+//!
+//! /// How a window is searched.
+//! #[derive(Debug, Clone, PartialEq, Params)]
+//! pub struct SearchOptions {
+//!     /// Side of the window, px.
+//!     #[param(range = 1..=2048, unit = "px")]
+//!     pub window: u32,
+//!     /// A reading under this score is refused.
+//!     #[param(range = -1.0..=1.0, advanced)]
+//!     pub min_score: f64,
+//! }
+//!
+//! impl Default for SearchOptions {
+//!     fn default() -> Self {
+//!         Self { window: 7, min_score: 0.5 }
+//!     }
+//! }
+//!
+//! let value = json!({ "window": 9 });
+//! let options = SearchOptions::from_value(&value).unwrap();
+//! assert_eq!(options, SearchOptions { window: 9, min_score: 0.5 });
+//!
+//! let error = SearchOptions::from_value(&json!({ "window": 0 })).unwrap_err();
+//! assert_eq!(error.to_string(), "`window`: 0 is outside the range 1..=2048");
+//! ```
+//!
+//! The design, the field types and the attributes are in `specs/params.md`.
+
+// The derive's expansion names this crate as `::sfmtool_params`, which this
+// line makes resolve inside the crate as well, for its own tests.
+extern crate self as sfmtool_params;
+
+mod error;
+mod field;
+mod json;
+mod schema;
+#[cfg(test)]
+mod tests;
+
+pub use error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
+pub use field::{FloatField, NumericField, ParamField, Params};
+pub use schema::{Constraints, Field, FieldType, Limit, Range, Schema, Variant};
+/// The JSON crate whose `Value` this crate converts to and from, so that a
+/// caller and the derive's expansion name the same version of it.
+pub use serde_json;
+/// `#[derive(Params)]`: implements [`Params`] and [`ParamField`] for a struct
+/// with named fields, and [`ParamField`] for an enum.
+///
+/// The struct must implement `Default`: a key missing from the JSON value
+/// takes the field's value from `Self::default()`, and the schema's default
+/// for each field is read from it. On an enum whose variants all carry no
+/// data, the field type is [`FieldType::Enum`]; on an enum with a variant
+/// that carries named fields, it is [`FieldType::TaggedVariant`], written as
+/// `{ "kind": <variant>, …fields }`. Generic types, tuple structs and tuple
+/// variants are refused at compile time.
+///
+/// A field takes `#[param(…)]` with any of `range = a..=b` (or `a..b`, `a..`,
+/// `..b`, `..=b`), `unit = "…"`, `quantity = "…"`, `log_scale`, `advanced`,
+/// `allow_non_finite`, `rename = "…"` and `skip`; a variant takes `rename`.
+/// See `specs/params.md` § "Attributes".
+pub use sfmtool_params_derive::Params;
+
+/// Helpers the derive's expansion calls. Not part of the interface.
+#[doc(hidden)]
+pub mod __private {
+    use serde_json::{Map, Value};
+
+    use crate::error::{describe, ParamPath, ParamsError, ParamsErrorKind};
+    use crate::field::{FloatField, NumericField};
+    use crate::schema::Limit;
+
+    pub use serde_json::Map as JsonMap;
+    pub use serde_json::Value as JsonValue;
+
+    /// The object `value` holds, or the error that it is not one.
+    pub fn object<'a>(
+        value: &'a Value,
+        path: &ParamPath,
+    ) -> Result<&'a Map<String, Value>, ParamsError> {
+        value.as_object().ok_or_else(|| {
+            ParamsError::new(
+                path.clone(),
+                ParamsErrorKind::WrongType {
+                    expected: "an object".to_owned(),
+                    got: describe(value),
+                },
+            )
+        })
+    }
+
+    /// The error for a key the schema does not know.
+    pub fn unknown_key(path: &ParamPath, key: &str, known: &[&'static str]) -> ParamsError {
+        ParamsError::new(
+            path.key(key),
+            ParamsErrorKind::UnknownKey {
+                known: known.to_vec(),
+            },
+        )
+    }
+
+    /// Refuses the first key of `map` that `known` does not list.
+    pub fn refuse_unknown_keys(
+        map: &Map<String, Value>,
+        path: &ParamPath,
+        known: &[&'static str],
+    ) -> Result<(), ParamsError> {
+        match map.keys().find(|key| !known.contains(&key.as_str())) {
+            Some(key) => Err(unknown_key(path, key, known)),
+            None => Ok(()),
+        }
+    }
+
+    /// The error for a variant name that is not one of `valid`.
+    pub fn unknown_variant(path: &ParamPath, got: &str, valid: &[&'static str]) -> ParamsError {
+        ParamsError::new(
+            path.clone(),
+            ParamsErrorKind::UnknownVariant {
+                got: got.to_owned(),
+                valid: valid.to_vec(),
+            },
+        )
+    }
+
+    /// The variant name a unit enum's value holds, which must be a string.
+    pub fn unit_variant<'a>(
+        value: &'a Value,
+        path: &ParamPath,
+        valid: &[&'static str],
+    ) -> Result<&'a str, ParamsError> {
+        value.as_str().ok_or_else(|| {
+            ParamsError::new(
+                path.clone(),
+                ParamsErrorKind::WrongType {
+                    expected: format!("a string, one of {}", crate::error::quoted_list(valid)),
+                    got: describe(value),
+                },
+            )
+        })
+    }
+
+    /// The `kind` of a tagged variant's object, which must be present and a
+    /// string.
+    pub fn kind<'a>(
+        map: &'a Map<String, Value>,
+        path: &ParamPath,
+        valid: &[&'static str],
+    ) -> Result<&'a str, ParamsError> {
+        match map.get("kind") {
+            None => Err(ParamsError::new(
+                path.clone(),
+                ParamsErrorKind::MissingKind {
+                    valid: valid.to_vec(),
+                },
+            )),
+            Some(value) => unit_variant(value, &path.key("kind"), valid),
+        }
+    }
+
+    /// The value of a tagged variant's field, which has no default.
+    pub fn required<'a>(
+        map: &'a Map<String, Value>,
+        key: &'static str,
+        path: &ParamPath,
+    ) -> Result<&'a Value, ParamsError> {
+        map.get(key)
+            .ok_or_else(|| ParamsError::new(path.key(key), ParamsErrorKind::MissingField))
+    }
+
+    /// An integer range limit for a field of type `T`.
+    pub fn int_limit<T: NumericField>(value: i128) -> Limit {
+        T::limit_from_int(value)
+    }
+
+    /// A floating range limit, which only a floating field takes.
+    pub fn float_limit<T: FloatField>(value: f64) -> Limit {
+        Limit::Float(value)
+    }
+
+    /// Compiles only for a numeric field: `log_scale` needs one.
+    pub fn require_numeric<T: NumericField>() {}
+
+    /// Compiles only for a floating field: `allow_non_finite` needs one.
+    pub fn require_float<T: FloatField>() {}
+}

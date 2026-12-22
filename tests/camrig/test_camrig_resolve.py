@@ -378,6 +378,85 @@ def test_resolve_camrig_refused_refit_names_the_camera(tmp_path: Path):
     assert "90" in message
 
 
+def _camera_the_registry_refuses(case: str) -> dict:
+    """A 270x480 camera the camera-model registry refuses, as `case` says."""
+    camera = _camera(270, 480)
+    if case == "missing_parameter":
+        del camera["parameters"]["focal_length_y"]
+    elif case == "unknown_parameter":
+        camera["parameters"]["radial_distortion_k1"] = 0.0
+    elif case == "unknown_model":
+        camera["model"] = "BOGUS"
+    else:  # "no_parameters"
+        camera["model"] = "EQUIRECTANGULAR"
+        camera["parameters"] = {}
+    return camera
+
+
+_REGISTRY_REFUSALS = [
+    (
+        "missing_parameter",
+        "missing parameter 'focal_length_y' for camera model 'PINHOLE'",
+    ),
+    (
+        "unknown_parameter",
+        "unknown parameter 'radial_distortion_k1' for camera model 'PINHOLE'",
+    ),
+    ("unknown_model", "unknown camera model: BOGUS"),
+    (
+        "no_parameters",
+        "missing parameter 'focal_length_x' for camera model 'EQUIRECTANGULAR'",
+    ),
+]
+
+
+@pytest.mark.parametrize("camera_model", [None, "PINHOLE"])
+@pytest.mark.parametrize(("case", "message"), _REGISTRY_REFUSALS)
+def test_resolve_camrig_refuses_a_camera_the_registry_refuses(
+    tmp_path: Path, case: str, message: str, camera_model: str | None
+):
+    # The .camrig reader does not check a camera against the camera-model
+    # registry; the resolver does, with or without --camera-model, and names
+    # the camera beside the binding's message.
+    _copy_images(tmp_path / "imgs", "seoul_bull_sculpture", 1)
+    imgs = sorted((tmp_path / "imgs").glob("*.jpg"))
+    _make_camrig(
+        tmp_path / "rig.camrig",
+        ["imgs/*.jpg"],
+        camera=_camera_the_registry_refuses(case),
+    )
+    with pytest.raises(CamrigSolveError) as excinfo:
+        resolve_camrig_for_solve(imgs, tmp_path, camera_model)
+    assert str(excinfo.value) == f"the camera of rig.camrig: {message}"
+
+
+@pytest.mark.parametrize("camera_model", [None, "PINHOLE"])
+def test_resolve_camrig_refuses_a_rig_camera_the_registry_refuses(
+    tmp_path: Path, camera_model: str | None
+):
+    # A multi-sensor rig's pool camera is checked too, and named by the
+    # present sensors that use it.
+    _copy_images(tmp_path / "left", "seoul_bull_sculpture", 1)
+    _copy_images(tmp_path / "right", "seoul_bull_sculpture", 1)
+    imgs = sorted((tmp_path / "left").glob("*.jpg")) + sorted(
+        (tmp_path / "right").glob("*.jpg")
+    )
+    _make_camrig(
+        tmp_path / "rig.camrig",
+        [
+            "left/seoul_bull_sculpture_%02d.jpg",
+            "right/seoul_bull_sculpture_%02d.jpg",
+        ],
+        sensor_count=2,
+        camera=_camera_the_registry_refuses("unknown_model"),
+    )
+    with pytest.raises(CamrigSolveError) as excinfo:
+        resolve_camrig_for_solve(imgs, tmp_path, camera_model)
+    assert str(excinfo.value) == (
+        "the camera of sensors 0 and 1 of rig.camrig: unknown camera model: BOGUS"
+    )
+
+
 def test_resolve_camrig_report_print_failure_is_not_a_refused_refit(
     tmp_path: Path, monkeypatch
 ):

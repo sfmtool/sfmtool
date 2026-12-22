@@ -45,7 +45,8 @@ pub trait FeatureSources {
     fn resolve_origins(&self, feature_ids: &[u32]) -> Result<Vec<FeatureOrigin>, KdfError>;
     fn resolve_feature_geometry(&self, feature_ids: &[u32])
         -> Result<Vec<FeatureGeometry>, KdfError>;
-    fn image_feature_ids(&self, image_index: u32) -> Result<HashMap<u32, u32>, KdfError>;
+    fn image_feature_ids(&self, image_index: u32, progress: &Progress)
+        -> Result<HashMap<u32, u32>, KdfError>;
 }
 pub struct ResidentSources { /* origins and geometry in corpus order */ }
 
@@ -168,8 +169,12 @@ the count of candidate `image`s fitted to the second, a candidate being an
 image with enough correspondences to be fitted at all. A cancel stops the
 batch, or the fits before the next candidate image, with `KdfError::Cancelled`
 and no answer, never the images fitted so far. `constellation_from_keypoints`
-passes its own `Progress` to the query. `constellation_at_pixel` passes its own
-to `constellation_from_keypoints` for an indexed image. For an image the corpus
+splits its `Progress` in two halves: the first goes to `image_feature_ids`,
+whose scan of the origin table reports the count of corpus `feature`s scanned
+and checks for a cancel before each chunk, and the second to the query, so a
+cancel set during the scan stops it before its next chunk and the query never
+starts. `constellation_at_pixel` passes its own to
+`constellation_from_keypoints` for an indexed image. For an image the corpus
 does not index, it splits it in two halves: the first goes to the read of the
 `.sift` file's descriptor entry with `read_sift_partial`, a read whose cost
 grows with the file, which counts its `entry`s there and stops at a cancel in
@@ -479,7 +484,8 @@ rather than unconsidered. Origins are stored by corpus feature ID, nothing index
 them by image, and a corpus may hold any subset of any image, so recovering one
 image's feature IDs is a pass over the whole origin table. The pass is chunked at
 65,536 IDs so it costs a bounded amount of memory and reads each origin block
-once. It is paid on every `constellation_from_keypoints` call, and so on every
+once, and it takes a `Progress` ("Why the query takes a `Progress`" above). It
+is paid on every `constellation_from_keypoints` call, and so on every
 `constellation_at_pixel` call against an indexed image, which goes through it;
 nothing caches the result between calls. The bench's descriptor search calls
 `constellation_from_keypoints` once per search, so each search pays it. In

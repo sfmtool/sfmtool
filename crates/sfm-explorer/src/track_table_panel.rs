@@ -1883,10 +1883,6 @@ impl RowsView<'_> {
         // Rows touch: the selection and hover fills meet, and row `k` starts at
         // exactly `k` row heights, which is what the scroll below aims at.
         ui.spacing_mut().item_spacing.y = 0.0;
-        // No rubber band: egui springs an offset back when it lies past the
-        // last frame's end of the rows, and the offset scaled to a taller row
-        // below does, for the frame before the taller rows are laid out.
-        ui.spacing_mut().scroll.kinetic.rubber_band = false;
         // Both ways: the columns can be wider than the panel.
         let mut area = egui::ScrollArea::both()
             .id_salt("track_table_rows")

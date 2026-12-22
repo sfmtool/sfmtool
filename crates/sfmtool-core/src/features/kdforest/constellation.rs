@@ -252,12 +252,22 @@ pub trait FeatureSources {
     /// corpus may hold any part of any image. The pass is chunked and reads
     /// each origin block once, and nothing caches its result, so every call
     /// pays it.
-    fn image_feature_ids(&self, image_index: u32) -> Result<HashMap<u32, u32>, KdfError> {
+    ///
+    /// The pass reports to `progress` the count of corpus `feature`s scanned,
+    /// and checks it for a cancel before each chunk, stopping with
+    /// [`KdfError::Cancelled`] and no answer.
+    fn image_feature_ids(
+        &self,
+        image_index: u32,
+        progress: &Progress,
+    ) -> Result<HashMap<u32, u32>, KdfError> {
         let total = self.feature_count();
         let mut map = HashMap::new();
         let mut ids: Vec<u32> = Vec::with_capacity(ORIGIN_SCAN_CHUNK.min(total));
         let mut start = 0;
         while start < total {
+            progress.check_cancel()?;
+            progress.count(start as u64, Some(total as u64), "feature");
             let end = (start + ORIGIN_SCAN_CHUNK).min(total);
             ids.clear();
             ids.extend((start..end).map(|id| id as u32));
@@ -268,6 +278,7 @@ pub trait FeatureSources {
             }
             start = end;
         }
+        progress.count(total as u64, Some(total as u64), "feature");
         Ok(map)
     }
 }
@@ -965,9 +976,12 @@ pub fn radius_for_feature_count(
 /// reported warp is fitted towards the pixel that was asked about, as
 /// [`ConstellationParams::refit`] says.
 ///
-/// `progress` is passed to the read of the `.sift` file's descriptors, for an
-/// image the corpus does not index, and then to [`constellation_query`]. Both
-/// stop with [`KdfError::Cancelled`] when it is cancelled.
+/// For an indexed image `progress` is passed to
+/// [`constellation_from_keypoints`], whose scan of the origin table and query
+/// report to it. For an image the corpus does not index it is split in two
+/// halves, the first for the read of the `.sift` file's descriptors and the
+/// second for [`constellation_query`]. Each stops with [`KdfError::Cancelled`]
+/// when it is cancelled.
 pub fn constellation_at_pixel<I, F>(
     index: &I,
     sources: &F,
@@ -1034,8 +1048,11 @@ where
 /// itself are never reported. `center` is carried into the constellation as
 /// well as used to select it, so the reported warp is fitted towards it.
 ///
-/// `progress` is passed to [`constellation_query`], which reports to it and
-/// stops with [`KdfError::Cancelled`] when it is cancelled.
+/// `progress` is split in two halves. The scan of the origin table that
+/// [`FeatureSources::image_feature_ids`] makes reports to the first the count
+/// of corpus `feature`s scanned, and [`constellation_query`] reports to the
+/// second. A cancel stops the scan before its next chunk, or the query, with
+/// [`KdfError::Cancelled`] and no answer.
 #[allow(clippy::too_many_arguments)]
 pub fn constellation_from_keypoints<I, F>(
     index: &I,
@@ -1051,8 +1068,9 @@ where
     I: NeighborIndex<u8> + ?Sized,
     F: FeatureSources + ?Sized,
 {
+    let [scan_progress, query_progress] = progress.split([0.5, 0.5]);
     let mut rows = keypoints.within(center, radius);
-    let map = sources.image_feature_ids(image_index)?;
+    let map = sources.image_feature_ids(image_index, &scan_progress)?;
     rows.retain(|row| map.contains_key(row));
     let feature_ids: Vec<u32> = rows.iter().map(|row| map[row]).collect();
     let positions: Vec<[f32; 2]> = rows
@@ -1065,7 +1083,7 @@ where
         image_index: Some(image_index),
         center: Some(center),
     };
-    let matches = constellation_query(index, sources, &query, params, progress)?;
+    let matches = constellation_query(index, sources, &query, params, &query_progress)?;
     Ok(PatchConstellation {
         feature_rows: rows,
         feature_ids,

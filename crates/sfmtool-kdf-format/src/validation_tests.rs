@@ -437,7 +437,7 @@ fn malformed_node_references_and_leaf_shapes_reach_their_validators() {
             set_u32(raw, index, value);
         });
         assert_invalid(
-            verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(),
+            verify_kdf_counts::<u8>(&bad, roomy(), &Progress::none()).unwrap_err(),
             expected,
         );
     }
@@ -456,7 +456,7 @@ fn cycles_and_shared_children_are_rejected_by_full_verification() {
         set_u32(raw, 5 * 3, 0);
     });
     assert_invalid(
-        verify_kdf_counts::<u8>(&cycle, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&cycle, roomy(), &Progress::none()).unwrap_err(),
         "revisits logical node 0",
     );
 
@@ -468,7 +468,7 @@ fn cycles_and_shared_children_are_rejected_by_full_verification() {
         set_u32(raw, 8 * 3, 1);
     });
     assert_invalid(
-        verify_kdf_counts::<u8>(&shared, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&shared, roomy(), &Progress::none()).unwrap_err(),
         "revisits logical node 1",
     );
 }
@@ -484,7 +484,7 @@ fn bad_feature_permutations_and_split_constraints_are_rejected() {
         set_u32(raw, 31, 0);
     });
     assert_invalid(
-        verify_kdf_counts::<u8>(&duplicate, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&duplicate, roomy(), &Progress::none()).unwrap_err(),
         "repeats feature ID 0",
     );
 
@@ -493,7 +493,7 @@ fn bad_feature_permutations_and_split_constraints_are_rejected() {
         set_u32(raw, 31, 9)
     });
     assert_invalid(
-        verify_kdf_counts::<u8>(&out_of_range, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&out_of_range, roomy(), &Progress::none()).unwrap_err(),
         "feature ID out of range",
     );
 
@@ -507,7 +507,7 @@ fn bad_feature_permutations_and_split_constraints_are_rejected() {
         |raw| raw[0] = 9,
     );
     assert_invalid(
-        verify_kdf_counts::<u8>(&wrong_side, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&wrong_side, roomy(), &Progress::none()).unwrap_err(),
         "violates a split constraint",
     );
 }
@@ -561,7 +561,7 @@ fn nonfinite_f32_splits_and_vectors_are_rejected() {
         raw[offset..offset + 4].copy_from_slice(&f32::NAN.to_le_bytes());
     });
     assert_invalid(
-        verify_kdf_counts::<f32>(&split, roomy()).unwrap_err(),
+        verify_kdf_counts::<f32>(&split, roomy(), &Progress::none()).unwrap_err(),
         "invalid internal split",
     );
 
@@ -575,7 +575,7 @@ fn nonfinite_f32_splits_and_vectors_are_rejected() {
         |raw| raw[..4].copy_from_slice(&f32::NAN.to_le_bytes()),
     );
     assert_invalid(
-        verify_kdf_counts::<f32>(&vector, roomy()).unwrap_err(),
+        verify_kdf_counts::<f32>(&vector, roomy(), &Progress::none()).unwrap_err(),
         "descriptor block contains non-finite vector",
     );
 }
@@ -768,7 +768,10 @@ fn a_version_4_file_without_the_fixed_chunk_layout_is_refused() {
         assert_invalid(open_error(&bad), message);
         assert_invalid(read_kdf_version(&bad).unwrap_err(), message);
         assert_invalid(read_kdf_workspace(&bad).unwrap_err(), message);
-        assert_invalid(verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(), message);
+        assert_invalid(
+            verify_kdf_counts::<u8>(&bad, roomy(), &Progress::none()).unwrap_err(),
+            message,
+        );
     }
 }
 
@@ -799,7 +802,7 @@ fn a_version_3_file_reads_and_upgrades_to_what_the_writer_writes() {
             read_kdf_workspace(&older).unwrap(),
             read_kdf_workspace(&current).unwrap()
         );
-        verify_kdf_counts::<u8>(&older, roomy()).unwrap();
+        verify_kdf_counts::<u8>(&older, roomy(), &Progress::none()).unwrap();
         let (old_file, new_file) = (
             KdfFile::<u8>::open(&older, roomy()).unwrap(),
             KdfFile::<u8>::open(&current, roomy()).unwrap(),
@@ -824,7 +827,7 @@ fn a_version_3_file_reads_and_upgrades_to_what_the_writer_writes() {
         let before = read_stored(&older);
         upgrade_kdf(&older, &Progress::none()).unwrap();
         assert_eq!(read_kdf_version(&older).unwrap(), KDF_FORMAT_VERSION);
-        verify_kdf_counts::<u8>(&older, roomy()).unwrap();
+        verify_kdf_counts::<u8>(&older, roomy(), &Progress::none()).unwrap();
         let (upgraded, written) = (read_stored(&older), read_stored(&current));
         for name in ["metadata.json.zst", "content_hash.json.zst"] {
             assert_eq!(
@@ -949,10 +952,13 @@ fn an_undecodable_frame_is_an_io_error_for_either_kind_of_entry() {
     let truncated = dir.path().join("truncated-chunk.kdf");
     write_stored(&truncated, &entries);
     assert_undecodable(
-        verify_kdf_counts::<u8>(&truncated, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&truncated, roomy(), &Progress::none()).unwrap_err(),
         &chunk,
     );
-    assert_undecodable(verify_kdf(&truncated).unwrap_err(), &chunk);
+    assert_undecodable(
+        verify_kdf(&truncated, &Progress::none()).unwrap_err(),
+        &chunk,
+    );
 
     // The descriptor corpus is one entry of frames back to back. Overwriting
     // the first frame's magic number leaves every offset in place and the
@@ -963,10 +969,13 @@ fn an_undecodable_frame_is_an_io_error_for_either_kind_of_entry() {
     let damaged = dir.path().join("damaged-corpus-frame.kdf");
     write_stored(&damaged, &entries);
     assert_undecodable(
-        verify_kdf_counts::<u8>(&damaged, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&damaged, roomy(), &Progress::none()).unwrap_err(),
         "descriptor block 0",
     );
-    assert_undecodable(verify_kdf(&damaged).unwrap_err(), "descriptor block 0");
+    assert_undecodable(
+        verify_kdf(&damaged, &Progress::none()).unwrap_err(),
+        "descriptor block 0",
+    );
 }
 
 /// A `.zst` entry is one zstd frame. `metadata.json.zst` stored as two frames
@@ -990,7 +999,7 @@ fn a_zst_entry_of_two_frames_is_refused() {
 
     let message = "metadata.json.zst is not one zstd frame";
     assert_invalid(open_error(&two_frames), message);
-    let (valid, errors) = verify_kdf(&two_frames).unwrap();
+    let (valid, errors) = verify_kdf(&two_frames, &Progress::none()).unwrap();
     assert!(!valid);
     assert!(
         errors.len() == 1 && errors[0].contains(message),
@@ -1059,8 +1068,11 @@ fn a_corpus_block_that_is_not_exactly_one_frame_is_refused() {
         let message = "descriptor block 0 is not one zstd frame";
         let file = KdfFile::<u8>::open(&bad, roomy()).unwrap();
         assert_invalid(file.descriptor_block_vectors(0).unwrap_err(), message);
-        assert_invalid(verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(), message);
-        let (valid, errors) = verify_kdf(&bad).unwrap();
+        assert_invalid(
+            verify_kdf_counts::<u8>(&bad, roomy(), &Progress::none()).unwrap_err(),
+            message,
+        );
+        let (valid, errors) = verify_kdf(&bad, &Progress::none()).unwrap();
         assert!(!valid, "{case}");
         assert!(
             errors.len() == 1 && errors[0].contains(message),
@@ -1093,11 +1105,11 @@ fn a_newer_version_that_retypes_a_required_field_is_refused_for_its_version() {
     assert_invalid(kdf_summary(&newer, 1 << 20).unwrap_err(), message);
     assert_invalid(upgrade_kdf(&newer, &Progress::none()).unwrap_err(), message);
     assert_invalid(
-        verify_kdf_counts::<u8>(&newer, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&newer, roomy(), &Progress::none()).unwrap_err(),
         message,
     );
     assert_eq!(
-        verify_kdf(&newer).unwrap(),
+        verify_kdf(&newer, &Progress::none()).unwrap(),
         (false, vec![format!("invalid KDF format: {message}")])
     );
 
@@ -1128,7 +1140,7 @@ fn a_target_chunk_size_of_zero_is_refused() {
     assert_invalid(open_error(&zero), message);
     assert_invalid(read_kdf_version(&zero).unwrap_err(), message);
     assert_eq!(
-        verify_kdf(&zero).unwrap(),
+        verify_kdf(&zero, &Progress::none()).unwrap(),
         (false, vec![format!("invalid KDF format: {message}")])
     );
 }
@@ -1203,7 +1215,7 @@ fn invalid_and_duplicate_origins_are_rejected() {
         set_u32(raw, 0, 7);
     });
     assert_invalid(
-        verify_kdf_counts::<u8>(&invalid, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&invalid, roomy(), &Progress::none()).unwrap_err(),
         "origin image index out of range",
     );
 
@@ -1215,7 +1227,7 @@ fn invalid_and_duplicate_origins_are_rejected() {
         |raw| set_u32(raw, 1, 0),
     );
     assert_invalid(
-        verify_kdf_counts::<u8>(&duplicate, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&duplicate, roomy(), &Progress::none()).unwrap_err(),
         "invalid or duplicate feature origin",
     );
 }
@@ -1241,7 +1253,7 @@ fn nonfinite_and_missing_sift_geometry_are_rejected() {
         "geometry block contains non-finite value",
     );
     assert_invalid(
-        verify_kdf_counts::<u8>(&nonfinite, roomy()).unwrap_err(),
+        verify_kdf_counts::<u8>(&nonfinite, roomy(), &Progress::none()).unwrap_err(),
         "geometry block contains non-finite value",
     );
 
@@ -1380,7 +1392,7 @@ fn image_table_and_verify_refuse_each_image_name_form() {
         let file = KdfFile::<u8>::open(&bad, roomy()).unwrap();
         assert_invalid(file.image_table().unwrap_err(), &expected);
         assert_invalid(
-            verify_kdf_counts::<u8>(&bad, roomy()).unwrap_err(),
+            verify_kdf_counts::<u8>(&bad, roomy(), &Progress::none()).unwrap_err(),
             &expected,
         );
     }

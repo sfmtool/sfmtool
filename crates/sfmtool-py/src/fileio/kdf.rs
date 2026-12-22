@@ -40,8 +40,9 @@ use crate::spatial::kdforest::PyKdForest;
 /// (retry smaller) from "this file is corrupt" (stop). The variants every
 /// format shares go through the table in [`crate::format_errors`].
 ///
-/// A cancelled operation, which the `progress` of `verify_sift_sources` and of
-/// `constellation_at_pixel` can stop, is an `InterruptedError`.
+/// A cancelled operation, which the `progress` of `read_kdf`, `verify_kdf`,
+/// `verify_sift_sources` and `constellation_at_pixel` can stop, is an
+/// `InterruptedError`.
 pub(crate) fn to_py_err(err: KdfError) -> PyErr {
     kdf_err_to_py(err, Direction::Read)
 }
@@ -258,6 +259,9 @@ pub fn write_kdf(
 ///     max_chunk_bytes / max_compressed_bytes / max_metadata_bytes: reader
 ///         limits, as for `LazyKdForest`. The cache only buffers the load here,
 ///         so its budget bounds working memory during the read, not after.
+///     progress: A `sfmtool.progress.Progress` that receives the count of
+///         tree chunks and descriptor blocks read, as `block`, and stops the
+///         read when it is cancelled.
 ///
 /// Returns:
 ///     A `KdForest` holding the corpus and every tree.
@@ -265,9 +269,10 @@ pub fn write_kdf(
 /// Raises:
 ///     OSError: The file is malformed, or a hash does not match.
 ///     MemoryError: A limit is too small for the file's chunks.
+///     InterruptedError: `progress` was cancelled.
 #[pyfunction]
 #[pyo3(signature = (path, *, cache_bytes=None, max_chunk_bytes=None,
-                    max_compressed_bytes=None, max_metadata_bytes=None))]
+                    max_compressed_bytes=None, max_metadata_bytes=None, progress=None))]
 pub fn read_kdf(
     py: Python<'_>,
     path: PathBuf,
@@ -275,6 +280,7 @@ pub fn read_kdf(
     max_chunk_bytes: Option<usize>,
     max_compressed_bytes: Option<usize>,
     max_metadata_bytes: Option<usize>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<PyKdForest> {
     let mut options = KdfOpenOptions::default();
     if let Some(v) = cache_bytes {
@@ -290,9 +296,10 @@ pub fn read_kdf(
     if let Some(v) = max_metadata_bytes {
         options.max_metadata_bytes = v;
     }
-    let inner = py
-        .detach(|| KdForestU8::read_kdf(&path, options))
-        .map_err(to_py_err)?;
+    let inner = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+        KdForestU8::read_kdf(&path, options, p)
+    })?
+    .map_err(to_py_err)?;
     Ok(PyKdForest::from_inner(inner))
 }
 
@@ -374,14 +381,29 @@ pub fn read_kdf_metadata<'py>(
 /// Returns a tuple `(is_valid, error_messages)`. The checks stop at the first
 /// failure, so a damaged file gives one message.
 ///
+/// `progress`, a `sfmtool.progress.Progress`, receives the count of blocks
+/// whose digests were checked, as `block`, over the first half of its range,
+/// and the count of trees walked, as `tree`, over the second, and stops the
+/// check when it is cancelled.
+///
 /// Raises:
 ///     OSError: The file cannot be read, is not a ZIP archive, or holds a
 ///         zstd frame that does not decode.
 ///     MemoryError: The file needs more than the default reader limits.
+///     InterruptedError: `progress` was cancelled.
 #[pyfunction]
-pub fn verify_kdf(py: Python<'_>, path: PathBuf) -> PyResult<(bool, Vec<String>)> {
-    py.detach(|| sfmtool_kdf_format::verify_kdf(&path))
-        .map_err(to_py_err)
+#[pyo3(signature = (path, progress=None))]
+pub fn verify_kdf(
+    py: Python<'_>,
+    path: PathBuf,
+    progress: Option<PyRef<'_, PyProgress>>,
+) -> PyResult<(bool, Vec<String>)> {
+    // The descriptor and geometry digests are taken on the rayon pool, whose
+    // workers cannot run Python's signal handlers.
+    run(py, progress.as_deref(), Watch::Polled, |p| {
+        sfmtool_kdf_format::verify_kdf(&path, p)
+    })?
+    .map_err(to_py_err)
 }
 
 /// Verify the `.sift` files named by a KDF provenance table.

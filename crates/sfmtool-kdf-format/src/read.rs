@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
 use sfmtool_archive_io::{format_hash, parse_hash};
+use sfmtool_progress::Progress;
 use xxhash_rust::xxh3::{xxh3_128, Xxh3};
 use zip::ZipArchive;
 
@@ -23,6 +24,43 @@ thread_local! {
     // Independent frames can reuse zstd's context. One context per executing
     // thread avoids both per-miss allocation and a decoder mutex shared by workers.
     static FRAME_DECODER: std::cell::RefCell<Option<zstd::bulk::Decompressor<'static>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The count of blocks a whole-file pass has read, reported to a `Progress`
+/// as `block` from whichever thread read the block.
+///
+/// Each count is taken and reported under one lock, so that a smaller count
+/// cannot reach the sink after a larger one.
+struct BlockCount<'p, 'a> {
+    progress: &'p Progress<'a>,
+    total: u64,
+    done: Mutex<u64>,
+}
+
+impl<'p, 'a> BlockCount<'p, 'a> {
+    /// Start the count at zero of `total`.
+    fn new(progress: &'p Progress<'a>, total: u64) -> Self {
+        progress.count(0, Some(total), "block");
+        Self {
+            progress,
+            total,
+            done: Mutex::new(0),
+        }
+    }
+
+    fn check_cancel(&self) -> Result<(), KdfError> {
+        Ok(self.progress.check_cancel()?)
+    }
+
+    /// Count one more block read.
+    fn one_more(&self) {
+        let mut done = self
+            .done
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *done += 1;
+        self.progress.count(*done, Some(self.total), "block");
+    }
 }
 
 fn decode_frame(frame: &[u8], limit: usize) -> Result<Vec<u8>, std::io::Error> {
@@ -976,11 +1014,33 @@ impl<S: KdfScalar> KdfFile<S> {
     /// geometry sections divide across the thread pool, because a block there is
     /// addressed by offset and needs no shared reader; the tree chunks and the
     /// origin blocks are ZIP entries read through one archive, and stay in order.
-    pub fn verify_content(&self) -> Result<(), KdfError> {
+    ///
+    /// `progress` receives the count of blocks read, as `block`: every origin,
+    /// descriptor and geometry block and every tree chunk. A cancel stops the
+    /// pass before its next block, with [`KdfError::Cancelled`].
+    pub fn verify_content(&self, progress: &Progress<'_>) -> Result<(), KdfError> {
+        let has_sources = self.metadata.feature_source == "sift_files";
+        let corpus_blocks = self
+            .len()
+            .div_ceil(self.metadata.descriptor_block_rows as usize);
+        let origin_blocks = match self.metadata.origin_block_rows {
+            Some(rows) if has_sources => self.len().div_ceil(rows as usize),
+            _ => 0,
+        };
+        let geometry_blocks = if self.geometry_corpus.is_some() {
+            corpus_blocks
+        } else {
+            0
+        };
+        let chunks: usize = self.metadata.trees.iter().map(|t| t.chunks.len()).sum();
+        let blocks = BlockCount::new(
+            progress,
+            (origin_blocks + corpus_blocks + geometry_blocks + chunks) as u64,
+        );
         let metadata_digest = parse_hash(&self.hashes.metadata_xxh128)?;
         let mut sections = sfmtool_archive_io::SectionDigests::new();
         sections.push(metadata_digest);
-        if self.metadata.feature_source == "sift_files" {
+        if has_sources {
             // Reading the table is what checks the images section: it recomputes
             // that digest over the four entries and refuses a mismatch.
             self.image_table()?;
@@ -990,7 +1050,7 @@ impl<S: KdfScalar> KdfFile<S> {
             sections.push(self.check_section(
                 "origins",
                 self.hashes.origins_xxh128.as_deref().expect("validated"),
-                self.origin_block_digests()?,
+                self.origin_block_digests(&blocks)?,
             )?);
         }
         // The row map is hashed at open, against this same digest.
@@ -998,19 +1058,19 @@ impl<S: KdfScalar> KdfFile<S> {
         sections.push(self.check_section(
             "descriptors",
             &self.hashes.descriptors_xxh128,
-            self.corpus_block_digests(&self.corpus, "descriptor")?,
+            self.corpus_block_digests(&self.corpus, "descriptor", &blocks)?,
         )?);
         if let Some(corpus) = self.geometry_corpus.as_ref() {
             sections.push(self.check_section(
                 "geometry",
                 self.hashes.geometry_xxh128.as_deref().expect("validated"),
-                self.corpus_block_digests(corpus, "geometry")?,
+                self.corpus_block_digests(corpus, "geometry", &blocks)?,
             )?);
         }
         sections.push(self.check_section(
             "trees",
             &self.hashes.trees_xxh128,
-            self.tree_chunk_digests()?,
+            self.tree_chunk_digests(&blocks)?,
         )?);
         if format_hash(sections.finish()) != self.hashes.content_xxh128 {
             return Err(KdfError::Integrity("whole-file hash mismatch".into()));
@@ -1032,7 +1092,12 @@ impl<S: KdfScalar> KdfFile<S> {
     }
 
     /// Digest every block of one blocked corpus, in block order.
-    fn corpus_block_digests(&self, corpus: &Corpus, label: &str) -> Result<Vec<u128>, KdfError> {
+    fn corpus_block_digests(
+        &self,
+        corpus: &Corpus,
+        label: &str,
+        blocks_read: &BlockCount<'_, '_>,
+    ) -> Result<Vec<u128>, KdfError> {
         let q = self.metadata.descriptor_block_rows as usize;
         let blocks = self.len().div_ceil(q);
         let row_bytes = if label == "geometry" {
@@ -1043,19 +1108,25 @@ impl<S: KdfScalar> KdfFile<S> {
         (0..blocks)
             .into_par_iter()
             .map(|b| {
+                blocks_read.check_cancel()?;
                 let rows = q.min(self.len() - b * q);
                 let (raw, _) = self.read_corpus_frame(corpus, label, b as u32, rows * row_bytes)?;
+                blocks_read.one_more();
                 Ok(xxh3_128(&raw))
             })
             .collect()
     }
 
     /// Digest every origin block, in block order, as the writer composed them.
-    fn origin_block_digests(&self) -> Result<Vec<u128>, KdfError> {
+    fn origin_block_digests(
+        &self,
+        blocks_read: &BlockCount<'_, '_>,
+    ) -> Result<Vec<u128>, KdfError> {
         let q = self.metadata.origin_block_rows.expect("validated") as usize;
         let blocks = self.len().div_ceil(q);
         let mut out = Vec::with_capacity(blocks);
         for b in 0..blocks {
+            blocks_read.check_cancel()?;
             let r = q.min(self.len() - b * q);
             let a_name = format!("origins/{b}/image_indexes.{r}.uint32.zst");
             let f_name = format!("origins/{b}/image_feature_indexes.{r}.uint32.zst");
@@ -1079,15 +1150,17 @@ impl<S: KdfScalar> KdfFile<S> {
             h.update(&a_raw);
             h.update(&f_raw);
             out.push(h.digest128());
+            blocks_read.one_more();
         }
         Ok(out)
     }
 
     /// Digest every packed tree chunk, in tree order and then chunk order.
-    fn tree_chunk_digests(&self) -> Result<Vec<u128>, KdfError> {
+    fn tree_chunk_digests(&self, blocks_read: &BlockCount<'_, '_>) -> Result<Vec<u128>, KdfError> {
         let mut out = Vec::new();
         for (ti, tree) in self.metadata.trees.iter().enumerate() {
             for (ci, meta) in tree.chunks.iter().enumerate() {
+                blocks_read.check_cancel()?;
                 let m = meta.node_count as usize;
                 let p = meta.feature_count as usize;
                 let name = chunk_entry_name::<S>(ti, ci, m, p);
@@ -1102,6 +1175,7 @@ impl<S: KdfScalar> KdfFile<S> {
                 )?;
                 drop(archive);
                 out.push(xxh3_128(&raw));
+                blocks_read.one_more();
             }
         }
         Ok(out)

@@ -7,7 +7,10 @@
 [python-bindings.md](../python-bindings.md) and
 the `xform` step specs such as
 [cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
-Nothing in it is built. Decided by the maintainer: an
+Built so far: the `sfmtool-params` crate and its `Params` derive, with the
+field types from bool to tagged variant, described in the standing spec
+[params.md](../params.md); nothing else in it is built. Decided by the
+maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
 callers, the viewer's MCP endpoint, Python and `sfm xform`, and the viewer)
 is derived from that definition; an op's settings are described by a small
@@ -112,6 +115,12 @@ same for settings, and an op layer above core that uses it.
 
 ## `sfmtool-params`: describing settings
 
+The crate and its derive are built, and [params.md](../params.md) describes
+them: the `ParamField` and `Params` traits, the schema, the field types from
+bool to tagged variant, the attributes, the errors and the JSON Schema
+output. The property sheet model below, the derive on core's `*Options`
+structs and the other field types are not built yet.
+
 `sfmtool-params` is a crate placed as low as `sfmtool-progress`: it depends on
 `std` and `serde_json` and on no sfmtool crate, so the format crates, core and
 everything above can use it. A companion proc-macro crate holds the derive.
@@ -125,10 +134,10 @@ and `Op::Params`. This does not change the glossary's `*Options` and
 `*Params` rows ([GLOSSARY.md](../GLOSSARY.md) § "Rust type names"), which
 govern the suffix of a struct's name. A core settings struct keeps the
 `*Options` suffix and derives `Params`, `Op::Params` is bound to such a
-struct, and no new settings struct is named `*Params`. Step 1 of the
-[migration plan](#migration-plan) adds a glossary row for **params (of an
-operation)** saying this, and reads the `*Options` row's "not `*Params`" as
-being about struct suffixes.
+struct, and no new settings struct is named `*Params`. The glossary
+row **params (of an operation)** ([GLOSSARY.md](../GLOSSARY.md) § "Settings
+described by a schema") says this, and reads the `*Options` row's "not
+`*Params`" as being about struct suffixes.
 
 ```rust
 /// How the grown plane normal runs (abridged; the attributes are examples).
@@ -143,22 +152,25 @@ pub struct GrownPlaneNormalOptions {
     #[param(unit = "deg", range = 0.0..=90.0, advanced)]
     pub low_confidence_sigma_deg: f64,
     /// The reading the step ends with, and the reference-view rule's grazing
-    /// gate and sampler (`localize`).
-    #[param(group)]
+    /// gate and sampler (`localize`). A group, because `FitOptions` derives
+    /// `Params` too; it needs no attribute.
     pub fit: FitOptions,
     // …
 }
 ```
 
-Field attributes include a range, a unit, a log scale, `advanced` (shown in
-the sheet's collapsed section) and `skip` (not a setting, such as per-track
-state). Each field has a **field type**, listed in
+Field attributes include a range, a unit, a quantity, a log scale,
+`advanced` (shown in the sheet's collapsed section), `allow_non_finite` (a
+float that may be infinite or NaN), `rename` and `skip` (not a setting, such
+as per-track state). A field whose Rust type is another settings struct is
+shown as a group with no attribute, since the field's Rust type implements
+`ParamField` as a struct. Each field has a **field type**, listed in
 [Field types](#field-types).
 
-The crate converts a settings value to and from a dynamic JSON-like value, so
-a surface that speaks JSON (MCP, a pipeline file, Python dictionaries) needs no
-code per op, and checks a value against the schema with messages that name the
-field.
+The crate converts a settings value to and from a JSON value, a
+`serde_json::Value`, so a surface that speaks JSON (MCP, a pipeline file,
+Python dictionaries) needs no code per op, and checks a value against the
+schema with messages that name the field.
 
 It also holds the **property sheet model**: rows, groups, the advanced
 section, show-if conditions (a row shown only when another field has a given
@@ -179,7 +191,9 @@ the field's, and a literal or a bound value is checked against the field's
 range and form
 ([A bound value that is missing](#a-bound-value-that-is-missing)).
 
-The field types are:
+The field types are listed below. The first four items are built
+([params.md § Field types](../params.md#field-types)); the rest are added to
+the `#[non_exhaustive]` `FieldType` with the first op that needs each.
 
 - bool, integer, float, string, enum;
 - a struct, shown as a group;
@@ -1418,10 +1432,15 @@ One op at a time, each step leaving every surface working:
    type** and **field type system**, what the schema says a param or value
    field holds and the rules that check a value against its field, with
    "Rust type" kept for the Rust type of a struct field
-   ([Field types](#field-types)), and for **object type**, what an object on
-   a port is (`ObjectType`). The rows record *kind* as the word not to use
-   for either, since the Action Log `Kind`, a tagged variant's `"kind"` tag
-   and the glossary's measurement **kind** already use it.
+   ([Field types](#field-types)). The rows record *kind* as the word not to
+   use for either, since the Action Log `Kind`, a tagged variant's `"kind"`
+   tag and the glossary's measurement **kind** already use it. The step goes
+   in three parts: the crate and its derive with the glossary rows, which is
+   built ([params.md](../params.md)); the property sheet model; and the
+   derive on the normal steps' `*Options` structs. The **object type** row,
+   what an object on a port is (`ObjectType`), with *kind* as the word not
+   to use for it either, waits for step 2, since nothing has that type
+   before then.
 2. The normal family and Refine All Normals end to end through every surface:
    the five normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
    registry, the generic MCP schema and parse for these ops, the Python

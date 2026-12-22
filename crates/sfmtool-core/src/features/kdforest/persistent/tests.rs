@@ -242,7 +242,8 @@ fn a_forest_reloaded_from_a_file_answers_identically() {
                 &Progress::none(),
             )
             .unwrap();
-        let reloaded = KdForest::<u8>::read_kdf(&path, KdfOpenOptions::default()).unwrap();
+        let reloaded =
+            KdForest::<u8>::read_kdf(&path, KdfOpenOptions::default(), &Progress::none()).unwrap();
 
         assert_eq!(reloaded.len(), forest.len());
         assert_eq!(reloaded.dim(), forest.dim());
@@ -464,4 +465,92 @@ fn the_file_backed_batches_count_their_queries_and_stop_when_asked() {
             "call {call}"
         );
     }
+}
+
+/// Reading a whole `.kdf` counts every tree chunk and descriptor block it
+/// decodes, as `block`, up to their sum in increasing order, and a cancel
+/// stops it with `KdfError::Cancelled` rather than a forest.
+#[test]
+fn read_kdf_counts_its_blocks_and_stops_when_asked() {
+    use crate::progress::Event;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    let dim = 4;
+    let n = 64;
+    let points: Vec<u8> = (0..n * dim).map(|i| ((i * 37 + 11) % 251) as u8).collect();
+    let forest = KdForest::build(
+        &points,
+        n,
+        dim,
+        KdForestParams {
+            num_trees: 2,
+            leaf_size: 4,
+            ..KdForestParams::balanced()
+        },
+        &Progress::none(),
+    )
+    .expect("nothing asked it to stop");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("count.kdf");
+    forest
+        .write_kdf(
+            &path,
+            None,
+            &KdfWriteOptions {
+                target_descriptor_block_bytes: 64,
+                target_chunk_bytes: 200,
+                ..Default::default()
+            },
+            &Progress::none(),
+        )
+        .unwrap();
+    let file = KdfFile::<u8>::open(&path, KdfOpenOptions::default()).unwrap();
+    let chunks: usize = (0..file.tree_count()).map(|t| file.chunk_count(t)).sum();
+    let blocks = file.descriptor_block_shape().1;
+    assert!(chunks > 2 && blocks > 1, "{chunks} chunks, {blocks} blocks");
+    let total = (chunks + blocks) as u64;
+
+    let counts = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Count { done, total, unit } = event {
+            assert_eq!(unit, "block");
+            counts.lock().unwrap().push((done, total));
+        }
+    };
+    let read =
+        KdForest::<u8>::read_kdf(&path, KdfOpenOptions::default(), &Progress::to(&sink)).unwrap();
+    assert_eq!(read.len(), n);
+    let expected: Vec<_> = (0..=total).map(|done| (done, Some(total))).collect();
+    assert_eq!(*counts.lock().unwrap(), expected);
+
+    let flag = AtomicBool::new(true);
+    let cancelled = KdForest::<u8>::read_kdf(
+        &path,
+        KdfOpenOptions::default(),
+        &Progress::none().cancelled_by(&flag),
+    );
+    assert!(
+        matches!(cancelled, Err(KdfError::Cancelled(_))),
+        "{:?}",
+        cancelled.err()
+    );
+
+    // A cancel after the first chunk stops the read part way through.
+    let late = AtomicBool::new(false);
+    let cancel_after_one = |event: Event<'_>| {
+        if let Event::Count { done: 1, .. } = event {
+            late.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    };
+    let cancelled = KdForest::<u8>::read_kdf(
+        &path,
+        KdfOpenOptions::default(),
+        &Progress::to(&cancel_after_one).cancelled_by(&late),
+    );
+    assert!(
+        matches!(cancelled, Err(KdfError::Cancelled(_))),
+        "{:?}",
+        cancelled.err()
+    );
 }

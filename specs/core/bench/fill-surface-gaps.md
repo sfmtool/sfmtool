@@ -168,8 +168,8 @@ pub enum FillSurfaceGapsError {
   version. The input's points keep their indexes and every column, and the
   fill-ins follow them, so a caller holding point indexes holds them still.
 - **The report lists sites, not pairs.** The candidate pairs outnumber the
-  sites: on the dino ground truth a first run has 3,594 pairs for 992 sites,
-  3.6 times as many, and a second run over its answer 13,905 for 244, 57
+  sites: on the dino ground truth a first run has 3,583 pairs for 992 sites,
+  3.6 times as many, and a second run over its answer 13,499 for 273, 49
   times as many
   ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
   § "The dino ground truth"). So the refused pairs are counted by reason and
@@ -285,7 +285,7 @@ over `noise_bar_sigmas` standard deviations of the two fits' slope errors
 second bar lets a smooth curve through: the fill-in measures its own surface
 as a height field, which describes a curve. The default of 0.39 is a bend of
 21° between the two extended surfaces; on the dino ground truth it refuses
-30 pairs as creases against 427 as depth edges
+33 pairs as creases against 431 as depth edges
 ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
 § "The dino ground truth").
 
@@ -520,8 +520,8 @@ A later run can still add points, at other places:
   as those on opposite sides of a square of four patches, whose midpoint is
   the square's centre.
 
-On the dino ground truth the first run wrote 930 fill-ins and a second run
-over its answer 183 more, none at a site of the first
+On the dino ground truth the first run wrote 900 fill-ins and a second run
+over its answer 189 more, none at a site of the first
 ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
 § "A second run"). Runs repeated until one adds no point leave every pair of
 neighbouring patches closer than `min_separation`, covered, or refused.

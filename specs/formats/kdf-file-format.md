@@ -585,7 +585,11 @@ through `sfmtool_archive_io::resolve_workspace_dir`, the function the `.sfmr`
 and `.matches` readers call, and fails with `MissingSource` naming the
 `.kdf`'s directory when it finds none. It reads the whole `.sift` file of each
 image it checks, so it takes a `Progress`, which counts the images checked
-and stops it with `Cancelled`. The file-backed query object,
+and stops it with `Cancelled`. `KdForest::read_kdf`, `verify_kdf` and
+`verify_kdf_counts` read every block of the file, so they take a `Progress`
+too, which counts the blocks read (and, in verification, the trees walked)
+and stops them with `Cancelled`; the bindings `read_kdf` and `verify_kdf`
+take `progress=None`. The file-backed query object,
 `LazyKdForest`, is bound on `sfmtool.spatial`, in
 [`spatial/kdf.rs`](../../crates/sfmtool-py/src/spatial/kdf.rs). Writing,
 reading and querying are bound for `uint8` only, since the eager `KdForest`
@@ -620,13 +624,17 @@ Full verification is
 over the scalar type, which first calls
 [`KdfFile::verify_content`](../../crates/sfmtool-kdf-format/src/read.rs) for the
 digest check, then runs the structural checks, and returns what it read as a
-`Verification` or the first failure as an error.
+`Verification` or the first failure as an error. Each check has half of its
+`Progress`: `verify_content` counts the origin, descriptor and geometry blocks
+and tree chunks it reads, as `block`, and the structural check counts the
+trees it walks, as `tree`.
 [`verify_kdf`](../../crates/sfmtool-kdf-format/src/verify.rs) is the verifier
-in the shape every format crate has: it takes a path alone, reads the scalar
-type from the metadata, runs `verify_kdf_counts` under the default open
-options and returns `(true, [])`, or `(false, [message])` for an
+in the shape every format crate has: it takes a path and a `Progress`, reads
+the scalar type from the metadata, runs `verify_kdf_counts` under the default
+open options and returns `(true, [])`, or `(false, [message])` for an
 `InvalidFormat`, `ShapeMismatch` or `Integrity` failure; a file it cannot read
-at all (`Io`, `Zip`, `Json`, `ResourceLimit`) is an error. A zstd frame that
+at all (`Io`, `Zip`, `Json`, `ResourceLimit`) is an error, and so is a cancel
+(`Cancelled`). A zstd frame that
 does not decode, whether a single-frame `.zst` entry or one block of a
 `.frames` corpus entry, is such an `Io` error, of kind `InvalidData` and naming
 the entry or the block, as an entry that does not decode is an error for the

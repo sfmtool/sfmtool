@@ -143,6 +143,19 @@ camera's images rather than with its model, so the reconstruction's own conversi
 ([conversion.rs](../../../crates/sfmtool-core/src/reconstruction/data/conversion.rs))
 reads and writes them around the registry's.
 
+`TryFrom<&SfmrCamera>` refuses a map that is not exactly its model's: a name
+not in the table is `UnknownModel`, a key the model needs and the map lacks is
+`MissingParameter`, a value the model cannot accept is `InvalidParameter`, as
+is a `bspline_c*` key that is not one of a spline model's declared
+coefficients, and any other key the model does not define is
+`UnknownParameter`, checked against `CameraModel::parameter_names()` once the
+model is read. A key the model does not define is refused rather than
+dropped, so a camera is never read as something other than what its writer
+meant. Every camera built from a map goes through this conversion: in the
+`.sfmr` reader, COLMAP import, `CameraIntrinsics.from_dict` and the
+`CameraIntrinsics` constructor in Python, and for the `.camrig` cameras a
+solve uses, which the `.camrig` reader itself does not check.
+
 ### What the compiler enforces
 
 Each of these mistakes fails the build:
@@ -226,6 +239,9 @@ neither, since COLMAP cannot hold them.
   registered model. The two are one list for a fixed-arity model, but the
   custom models' names are hand-written twice — once to serialize, once to
   order — and this is what holds those two copies together.
+- **A key the model does not define is refused**, for every registered model:
+  `try_from_refuses_a_parameter_the_model_does_not_define` adds one to each
+  model's written map and expects `UnknownParameter`.
 - **The Python names are the registry's.**
   [test_camera_model_parameter_names_rust_bindings.py](../../../tests/rust_bindings/geometry/test_camera_model_parameter_names_rust_bindings.py)
   pins `camera_model_parameter_names()` against the registry's table, models
@@ -245,3 +261,23 @@ the refusal on write of every other model COLMAP has no entry for,
 `SFMTOOL_FISHEYE`, `SFMTOOL_PINHOLE` and `EQUIRECTANGULAR` among them. That is a translation
 between two external conventions, not a restatement of this one, and it is
 specified in [colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).
+
+The same crate also keeps a copy of the parameter names of the 11 COLMAP models
+it translates: the `CAMERA_MODELS` table in
+[types.rs](../../../crates/sfmtool-colmap/src/colmap_io/types.rs), which lists
+each model's names in the order of COLMAP's positional parameter array. It is
+written by hand because `sfmtool-colmap` does not depend on `sfmtool-core`, so
+the compiler does not check it against the registry. Two tests in
+[test_camera_model_parameter_names_rust_bindings.py](../../../tests/rust_bindings/geometry/test_camera_model_parameter_names_rust_bindings.py)
+do, from Python, where both crates are loaded:
+
+- `test_colmap_models_in_colmap_id_order` checks that the table's models are
+  the registry's fixed-arity models except `EQUIRECTANGULAR` and
+  `EQUIDISTANT_FISHEYE`, which the table does not hold.
+- `test_colmap_parameter_array_is_in_the_registry_s_order` writes a camera of
+  each of those models and reads the parameter array from the bytes of
+  `cameras.bin`, so it fails when a name is added, removed, renamed or moved in
+  one list and not the other.
+
+A registry entry of one of those 11 models therefore declares its parameters in
+COLMAP's order.

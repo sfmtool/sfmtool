@@ -18,7 +18,7 @@ use super::super::{text_row_height, TrackTablePanel};
 use super::{click, frame, input, painted_at, shown, state, POINTS};
 use crate::scene::{PointRef, ReconId};
 use crate::state::AppState;
-use crate::test_support::{painted_text_rects, painted_texts, run_frame_headless};
+use crate::test_support::{painted_text_rects, painted_texts, run_frame_headless, viewer_context};
 
 /// The point the bitmap fixture stores an all-zero bitmap for, which is how a
 /// point with no stored patch is written.
@@ -48,7 +48,7 @@ fn short(ctx: &egui::Context, panel: &mut TrackTablePanel, state: &mut AppState)
 
 /// A panel drawn in the short window, its table job run, and drawn again.
 fn shown_short(state: &mut AppState) -> (egui::Context, TrackTablePanel) {
-    let ctx = egui::Context::default();
+    let ctx = viewer_context();
     let mut panel = TrackTablePanel::new();
     short(&ctx, &mut panel, state);
     state.settle_track_table_columns();

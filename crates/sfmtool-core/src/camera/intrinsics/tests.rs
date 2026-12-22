@@ -868,6 +868,36 @@ fn try_from_missing_parameter() {
     ));
 }
 
+/// A key the model does not define is refused, for every model, rather than
+/// dropped on read.
+#[test]
+fn try_from_refuses_a_parameter_the_model_does_not_define() {
+    for cam in all_cameras() {
+        let name = cam.model_name().to_string();
+        let mut sfmr = SfmrCamera::from(&cam);
+        sfmr.parameters.insert("not_a_parameter".to_string(), 0.0);
+        let err = CameraIntrinsics::try_from(&sfmr).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                CameraIntrinsicsError::UnknownParameter {
+                    ref model,
+                    ref parameter,
+                } if *model == name && parameter == "not_a_parameter"
+            ),
+            "'{name}': {err:?}"
+        );
+    }
+    // A parameter of another model is not one this model defines.
+    let mut sfmr = SfmrCamera::from(&pinhole());
+    sfmr.parameters
+        .insert("radial_distortion_k1".to_string(), 0.0);
+    assert_eq!(
+        CameraIntrinsics::try_from(&sfmr).unwrap_err().to_string(),
+        "unknown parameter 'radial_distortion_k1' for camera model 'PINHOLE'"
+    );
+}
+
 // -----------------------------------------------------------------------
 // 10. RADIAL uses single focal length (matching COLMAP definition)
 // -----------------------------------------------------------------------

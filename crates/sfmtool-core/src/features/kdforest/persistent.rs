@@ -183,18 +183,35 @@ where
     /// that chunk landed. The resulting point order is a valid leaf order but not
     /// necessarily the byte-for-byte order the original build produced; leaf
     /// membership, and therefore every query result, is identical either way.
-    pub fn read_kdf(path: &Path, options: KdfOpenOptions) -> Result<Self, KdfError> {
+    ///
+    /// Every tree chunk and descriptor block is decoded, so this runs as long
+    /// as the file is large. `progress` receives the count of them read, as
+    /// `block`, and a cancel stops the read before its next block with
+    /// [`KdfError::Cancelled`].
+    pub fn read_kdf(
+        path: &Path,
+        options: KdfOpenOptions,
+        progress: &Progress<'_>,
+    ) -> Result<Self, KdfError> {
         let file = KdfFile::<S>::open(path, options)?;
         let n_points = file.len();
         let dim = file.dim();
         let mut points = vec![S::ZERO; n_points * dim];
         let mut trees = Vec::with_capacity(file.tree_count());
+        let (rows, blocks) = file.descriptor_block_shape();
+        let total = ((0..file.tree_count())
+            .map(|ti| file.chunk_count(ti))
+            .sum::<usize>()
+            + blocks) as u64;
+        let mut read = 0;
+        progress.count(read, Some(total), "block");
 
         for ti in 0..file.tree_count() {
             let mut nodes = vec![Node::Leaf { start: 0, len: 0 }; file.tree_node_count(ti)];
             let mut defined = vec![false; nodes.len()];
             let mut point_ids: Vec<u32> = Vec::with_capacity(n_points);
             for ci in 0..file.chunk_count(ti) {
+                progress.check_cancel()?;
                 let chunk = file.decoded_chunk(ti as u32, ci as u32)?;
                 let base = point_ids.len() as u32;
                 point_ids.extend_from_slice(&chunk.feature_ids);
@@ -226,6 +243,8 @@ where
                         },
                     };
                 }
+                read += 1;
+                progress.count(read, Some(total), "block");
             }
             if file.root(ti).is_some_and(|root| root.logical != 0) {
                 return Err(KdfError::InvalidFormat(
@@ -247,14 +266,16 @@ where
             // descriptor, which cost more than rebuilding the index from
             // scratch.
             let order = file.storage_order();
-            let (rows, blocks) = file.descriptor_block_shape();
             for block in 0..blocks {
+                progress.check_cancel()?;
                 let vectors = file.descriptor_block_vectors(block as u32)?;
                 let base = block * rows;
                 for (row, vector) in vectors.chunks_exact(dim).enumerate() {
                     let to = order[base + row] as usize * dim;
                     points[to..to + dim].copy_from_slice(vector);
                 }
+                read += 1;
+                progress.count(read, Some(total), "block");
             }
         }
 

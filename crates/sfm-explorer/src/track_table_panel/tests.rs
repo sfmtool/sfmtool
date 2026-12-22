@@ -19,7 +19,7 @@ use crate::background::{Finished, Operation};
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::AppState;
 use crate::table_sort::TableSort;
-use crate::test_support::{painted_text_rects, painted_texts, run_frame_headless};
+use crate::test_support::{painted_text_rects, painted_texts, run_frame_headless, viewer_context};
 
 mod computed;
 mod crop;
@@ -71,7 +71,7 @@ fn frame(ctx: &egui::Context, panel: &mut TrackTablePanel, state: &mut AppState)
 /// A panel drawn once, its table job run to its end, and drawn again, so the
 /// rows are on screen.
 fn shown(state: &mut AppState) -> (egui::Context, TrackTablePanel) {
-    let ctx = egui::Context::default();
+    let ctx = viewer_context();
     let mut panel = TrackTablePanel::new();
     frame(&ctx, &mut panel, state);
     state.settle_track_table_columns();
