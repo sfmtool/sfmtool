@@ -21,7 +21,7 @@ fn test_gaussian_kernel_normalized() {
 
 #[test]
 fn test_blur_constant_image_stays_constant() {
-    let img = GrayImage::new_constant(40, 30, 0.42);
+    let img = GrayImage::new_constant(40, 30, 0.42).unwrap();
     let blurred = gaussian_blur(&img, 2.0, 3.0);
     for &v in blurred.data() {
         assert!((v - 0.42).abs() < 1e-4, "got {v}");
@@ -30,7 +30,7 @@ fn test_blur_constant_image_stays_constant() {
 
 #[test]
 fn test_dog_of_constant_is_zero() {
-    let img = GrayImage::new_constant(48, 48, 0.6);
+    let img = GrayImage::new_constant(48, 48, 0.6).unwrap();
     let ss = ScaleSpace::build(&img, &params());
     for level in 0..ss.dogs_per_octave() {
         let dog = ss.dog(0, level);
@@ -50,7 +50,7 @@ fn test_octave_dims_halve() {
         double_image: false,
         ..SiftParams::default()
     };
-    let img = GrayImage::new_constant(256, 128, 0.5);
+    let img = GrayImage::new_constant(256, 128, 0.5).unwrap();
     let ss = ScaleSpace::build(&img, &p);
     assert!(ss.num_octaves() >= 2);
     let (w0, h0) = ss.octave_dims(0);
@@ -65,7 +65,7 @@ fn test_doubling_octave0_dims() {
         double_image: true,
         ..SiftParams::default()
     };
-    let img = GrayImage::new_constant(64, 48, 0.5);
+    let img = GrayImage::new_constant(64, 48, 0.5).unwrap();
     let ss = ScaleSpace::build(&img, &p);
     let (w0, h0) = ss.octave_dims(0);
     assert_eq!((w0, h0), (128, 96));
@@ -80,13 +80,14 @@ fn test_doubling_stops_at_the_long_side_limit() {
         double_image_below_long_side: Some(64),
         ..SiftParams::default()
     };
-    let octave0 = |w, h| ScaleSpace::build(&GrayImage::new_constant(w, h, 0.5), &p).octave_dims(0);
+    let octave0 =
+        |w, h| ScaleSpace::build(&GrayImage::new_constant(w, h, 0.5).unwrap(), &p).octave_dims(0);
     assert_eq!(octave0(63, 40), (126, 80));
     assert_eq!(octave0(40, 63), (80, 126));
     assert_eq!(octave0(64, 40), (64, 40));
     assert_eq!(octave0(40, 64), (40, 64));
 
-    let ss = ScaleSpace::build(&GrayImage::new_constant(64, 40, 0.5), &p);
+    let ss = ScaleSpace::build(&GrayImage::new_constant(64, 40, 0.5).unwrap(), &p);
     assert_eq!(ss.octave_pixel_step(0), 1.0);
     assert_eq!(ss.octave_to_image(0, 0.0, 0.0), (0.5, 0.5));
     assert_eq!(ss.abs_sigma_full(0, 0.0), 1.6);
@@ -96,13 +97,13 @@ fn test_doubling_stops_at_the_long_side_limit() {
         double_image: false,
         ..p.clone()
     };
-    let ss = ScaleSpace::build(&GrayImage::new_constant(32, 32, 0.5), &off);
+    let ss = ScaleSpace::build(&GrayImage::new_constant(32, 32, 0.5).unwrap(), &off);
     assert_eq!(ss.octave_dims(0), (32, 32));
 }
 
 #[test]
 fn test_levels_per_octave() {
-    let img = GrayImage::new_constant(64, 64, 0.5);
+    let img = GrayImage::new_constant(64, 64, 0.5).unwrap();
     let ss = ScaleSpace::build(&img, &params());
     // s + 3 Gaussian, s + 2 DoG.
     assert_eq!(ss.gaussians_per_octave(), (3 + 3) as usize);
@@ -118,7 +119,7 @@ fn test_gradient_of_linear_ramp() {
     let data: Vec<f32> = (0..h)
         .flat_map(|_| (0..w).map(|c| 2.0 * c as f32))
         .collect();
-    let img = GrayImage::new(w, h, data);
+    let img = GrayImage::new(w, h, data).unwrap();
     // Interior pixel.
     let idx = 8 * w as usize + 10;
     let (mag, theta) = pixel_gradient(img.data(), w as usize, idx);
@@ -129,7 +130,7 @@ fn test_gradient_of_linear_ramp() {
 
 #[test]
 fn test_abs_sigma() {
-    let img = GrayImage::new_constant(64, 64, 0.5);
+    let img = GrayImage::new_constant(64, 64, 0.5).unwrap();
     let ss = ScaleSpace::build(&img, &params());
     // Level 0 has absolute blur σ.
     assert!((ss.abs_sigma(0.0) - 1.6).abs() < 1e-9);
@@ -142,7 +143,7 @@ fn test_abs_sigma() {
 
 #[test]
 fn test_octave_pixel_step_and_mapping() {
-    let img = GrayImage::new_constant(64, 64, 0.5);
+    let img = GrayImage::new_constant(64, 64, 0.5).unwrap();
     // Doubling on: octave 0 step is 0.5, octave 1 step is 1.0.
     let ss = ScaleSpace::build(&img, &params());
     assert!((ss.octave_pixel_step(0) - 0.5).abs() < 1e-12);
@@ -167,7 +168,7 @@ fn test_octave_pixel_step_and_mapping() {
 
 #[test]
 fn test_gaussian_pyramid_retained() {
-    let img = GrayImage::new_constant(64, 64, 0.5);
+    let img = GrayImage::new_constant(64, 64, 0.5).unwrap();
     let ss = ScaleSpace::build(&img, &params());
     // DoG is virtual (computed on the fly); the Gaussian pyramid is retained
     // for detection, orientation, and description.
@@ -180,7 +181,7 @@ fn test_gaussian_pyramid_retained() {
 
 #[test]
 fn test_upsample_2x_constant() {
-    let img = GrayImage::new_constant(16, 16, 0.3);
+    let img = GrayImage::new_constant(16, 16, 0.3).unwrap();
     let up = upsample_2x(&img);
     assert_eq!(up.width(), 32);
     assert_eq!(up.height(), 32);
@@ -197,7 +198,7 @@ fn test_blur_matches_scalar_reference() {
     let data: Vec<f32> = (0..h)
         .flat_map(|r| (0..w).map(move |c| (c as f32 * 0.1 + r as f32 * 0.05).sin()))
         .collect();
-    let img = GrayImage::new(w as u32, h as u32, data.clone());
+    let img = GrayImage::new(w as u32, h as u32, data.clone()).unwrap();
     let sigma = 1.6;
     let got = gaussian_blur(&img, sigma, 3.0);
 

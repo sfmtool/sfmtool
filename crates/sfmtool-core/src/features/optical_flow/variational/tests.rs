@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn test_variational_refine_doesnt_crash() {
     let img = GrayImage::checkerboard(16, 16);
-    let mut flow = FlowField::new(16, 16);
+    let mut flow = FlowField::new(16, 16).unwrap();
     let params = VariationalParams {
         delta: 5.0,
         gamma: 10.0,
@@ -20,7 +20,7 @@ fn test_variational_refine_doesnt_crash() {
     let mut max_flow = 0.0f32;
     for row in 0..16 {
         for col in 0..16 {
-            let (dx, dy) = flow.get(col, row);
+            let (dx, dy) = flow.pixel(col, row);
             max_flow = max_flow.max(dx.abs()).max(dy.abs());
         }
     }
@@ -45,8 +45,8 @@ fn test_psi_deriv() {
 #[test]
 fn test_variational_small_image_noop() {
     // Images smaller than 3x3 should be skipped
-    let img = GrayImage::new_constant(2, 2, 0.5);
-    let mut flow = FlowField::new(2, 2);
+    let img = GrayImage::new_constant(2, 2, 0.5).unwrap();
+    let mut flow = FlowField::new(2, 2).unwrap();
     let params = VariationalParams {
         delta: 5.0,
         gamma: 10.0,
@@ -56,7 +56,7 @@ fn test_variational_small_image_noop() {
     };
     variational_refine(&img, &img, &mut flow, &params);
     // Should not crash, flow should remain zero
-    let (dx, dy) = flow.get(0, 0);
+    let (dx, dy) = flow.pixel(0, 0);
     assert!((dx).abs() < 1e-6);
     assert!((dy).abs() < 1e-6);
 }

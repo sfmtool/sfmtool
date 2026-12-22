@@ -91,7 +91,7 @@ fn the_grey_conversion_is_the_matchers_8_bit_bt601_level() {
     // The blur of a single pixel is its value times the kernel's sum, one to
     // an f32 rounding, so each colour's grey is its matcher grey level.
     let pixels: Vec<u8> = (0..=255u8).flat_map(|v| [v, 255 - v, v / 3]).collect();
-    let matcher = crate::features::optical_flow::matcher_gray_from_rgb(256, 1, &pixels);
+    let matcher = crate::features::optical_flow::matcher_gray_from_rgb(256, 1, &pixels).unwrap();
     for (p, v) in pixels.as_chunks::<3>().0.iter().zip(matcher.data()) {
         let level = (v * 255.0).round();
         let one = blurred_grey(&ImageU8::new(1, 1, 3, p.to_vec()).unwrap());

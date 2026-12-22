@@ -363,7 +363,8 @@ fn seoul_bull_descriptors(images: std::ops::RangeInclusive<usize>) -> Vec<u8> {
             rgb.height(),
             rgb.as_raw(),
             &params.image_to_gray,
-        );
+        )
+        .unwrap();
         for row in extract_sift(&gray, &params).descriptors.rows() {
             out.extend_from_slice(row);
         }

@@ -211,7 +211,7 @@ fn a_texture_that_locks_one_direction_informs_only_that_direction() {
         })
         .collect();
     let crop = Crop {
-        image: GrayImage::new(side as u32, side as u32, data),
+        image: GrayImage::new(side as u32, side as u32, data).unwrap(),
         valid: vec![true; side * side],
         centre: Vector3::new(0.0, 0.0, 4.0),
         angle_deg: 0.0,
@@ -731,7 +731,8 @@ fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
                 side as u32,
                 side as u32,
                 read.iter().map(|g| g.unwrap_or(0.0) as f32).collect(),
-            ),
+            )
+            .unwrap(),
             valid: read.iter().map(Option::is_some).collect(),
             centre,
             angle_deg: 0.0,
@@ -853,7 +854,7 @@ fn colour_crop_of(
         .map(|c| (f32::from(c[0]) + f32::from(c[1]) + f32::from(c[2])) / 765.0)
         .collect();
     Crop {
-        image: GrayImage::new(side as u32, side as u32, grey),
+        image: GrayImage::new(side as u32, side as u32, grey).unwrap(),
         valid: vec![true; side * side],
         centre,
         angle_deg: 0.0,

@@ -20,7 +20,7 @@ fn directional_ramp(w: u32, h: u32, dir: f32) -> GrayImage {
             data[(row * w + col) as usize] = v;
         }
     }
-    GrayImage::new(w, h, data)
+    GrayImage::new(w, h, data).unwrap()
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn test_blob_full_pipeline_orients() {
             data[row * 64 + col] = 0.5 + 0.4 * (-(dx * dx + dy * dy) * inv).exp();
         }
     }
-    let img = GrayImage::new(64, 64, data);
+    let img = GrayImage::new(64, 64, data).unwrap();
     let detection = detect_keypoints(&img, &SiftParams::default());
     assert!(!detection.keypoints.is_empty());
     for kp in &detection.keypoints {

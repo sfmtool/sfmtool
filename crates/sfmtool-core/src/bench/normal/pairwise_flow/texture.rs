@@ -347,7 +347,7 @@ pub(super) fn simulate_noise_threshold(
         } else {
             (0..side * side).map(|_| normal.next() as f32).collect()
         };
-        let image = GrayImage::new(side as u32, side as u32, data);
+        let image = GrayImage::from_parts(side as u32, side as u32, data);
         let pyramid = ImagePyramid::build(&image, level + 1);
         let read = pyramid.level(level as usize);
         let (w, h) = (read.width() as usize, read.height() as usize);
@@ -494,7 +494,7 @@ impl PairSamples {
                 if !valid_i[k] {
                     continue;
                 }
-                let (fx, fy) = flow.get(c as u32, r as u32);
+                let (fx, fy) = flow.pixel(c as u32, r as u32);
                 if !(fx.is_finite() && fy.is_finite()) {
                     continue;
                 }

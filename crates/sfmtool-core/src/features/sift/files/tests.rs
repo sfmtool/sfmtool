@@ -146,7 +146,7 @@ fn a_built_file_holds_what_the_extractor_finds() {
     assert!(readings.sharpness > 0.0);
 
     // The features are the extractor's on the same decode, in its order.
-    let gray = gray_from_rgb(270, 480, rgb.data(), &params.image_to_gray);
+    let gray = gray_from_rgb(270, 480, rgb.data(), &params.image_to_gray).unwrap();
     let expected = extract_sift(&gray, &params);
     let n = expected.keypoints.len();
     assert!(n > 100, "{n} features");

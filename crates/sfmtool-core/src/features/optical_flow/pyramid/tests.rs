@@ -28,7 +28,7 @@ fn test_pyramid_preserves_original() {
 
 #[test]
 fn test_blur_downsample_constant_image() {
-    let img = GrayImage::new_constant(16, 16, 0.5);
+    let img = GrayImage::new_constant(16, 16, 0.5).unwrap();
     let down = blur_downsample_2x(&img);
     assert_eq!(down.width(), 8);
     assert_eq!(down.height(), 8);
@@ -40,7 +40,7 @@ fn test_blur_downsample_constant_image() {
 
 #[test]
 fn test_pyramid_single_level() {
-    let img = GrayImage::new_constant(8, 8, 0.3);
+    let img = GrayImage::new_constant(8, 8, 0.3).unwrap();
     let pyr = ImagePyramid::build(&img, 1);
     assert_eq!(pyr.num_levels(), 1);
     assert_eq!(pyr.level(0).width(), 8);
@@ -52,7 +52,7 @@ fn test_blur_downsample_centering() {
     let w = 16u32;
     let h = 4u32;
     let data: Vec<f32> = (0..h).flat_map(|_| (0..w).map(|c| c as f32)).collect();
-    let img = GrayImage::new(w, h, data);
+    let img = GrayImage::new(w, h, data).unwrap();
     let down = blur_downsample_2x(&img);
 
     assert_eq!(down.width(), 8);

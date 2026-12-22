@@ -140,7 +140,7 @@ impl ScaleSpace {
             (doubled, 2.0 * params.input_sigma)
         } else {
             (
-                GrayImage::new(image.width(), image.height(), image.data().to_vec()),
+                GrayImage::from_parts(image.width(), image.height(), image.data().to_vec()),
                 params.input_sigma,
             )
         };
@@ -444,7 +444,7 @@ fn upsample_2x(img: &GrayImage) -> GrayImage {
         });
 
     log_op("upsample", out_w, out_h, 0, t0);
-    GrayImage::new(out_w, out_h, data)
+    GrayImage::from_parts(out_w, out_h, data)
 }
 
 /// Decimate an image 2x by taking every second pixel in x and y (rayon row
@@ -465,7 +465,7 @@ fn decimate_2x(img: &GrayImage) -> GrayImage {
             }
         });
     log_op("decimate", out_w as u32, out_h as u32, 0, t0);
-    GrayImage::new(out_w as u32, out_h as u32, data)
+    GrayImage::from_parts(out_w as u32, out_h as u32, data)
 }
 
 /// Per-pixel difference `a − b` of two equally-sized images (one DoG level).
@@ -500,7 +500,7 @@ fn difference(a: &GrayImage, b: &GrayImage) -> GrayImage {
             }
         });
 
-    GrayImage::new(a.width(), a.height(), out)
+    GrayImage::from_parts(a.width(), a.height(), out)
 }
 
 /// SSE2 elementwise subtraction `dst = a − b` for equal-length slices.
@@ -673,7 +673,7 @@ fn gaussian_blur(img: &GrayImage, sigma: f64, radius_factor: f64) -> GrayImage {
         });
 
     log_op("blur", img.width(), img.height(), kernel.len() as u32, t0);
-    GrayImage::new(img.width(), img.height(), out)
+    GrayImage::from_parts(img.width(), img.height(), out)
 }
 
 /// Convolve one row with the 1D kernel, clamping at the borders.

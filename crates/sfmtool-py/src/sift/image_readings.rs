@@ -15,7 +15,7 @@ use sfmtool_core::features::sift::{
     ImageReadings, ImageToGray,
 };
 
-use crate::helpers::{py_to_serde, serde_to_py, value_err};
+use crate::helpers::{py_to_serde, serde_to_py, u32_size, value_err};
 
 /// The conversion from an image's colour samples to its grey samples.
 ///
@@ -199,12 +199,7 @@ fn rgb_size(image: &PyReadonlyArray3<'_, u8>) -> PyResult<(u32, u32)> {
             )))
         }
     };
-    match (u32::try_from(w), u32::try_from(h)) {
-        (Ok(width), Ok(height)) => Ok((width, height)),
-        _ => Err(PyValueError::new_err(format!(
-            "image is {w} x {h}, larger than a u32 side"
-        ))),
-    }
+    u32_size("image", w, h)
 }
 
 /// The grey image of an 8-bit RGB image, as the SIFT detector and the
@@ -222,7 +217,7 @@ fn rgb_size(image: &PyReadonlyArray3<'_, u8>) -> PyResult<(u32, u32)> {
 ///     (H, W) float32 array of grey samples.
 ///
 /// Raises:
-///     ValueError: if the array is not (H, W, 3).
+///     ValueError: if the array is not (H, W, 3), or H or W is 0.
 #[pyfunction]
 #[pyo3(signature = (image, image_to_gray))]
 pub fn gray_from_rgb<'py>(
@@ -234,7 +229,9 @@ pub fn gray_from_rgb<'py>(
     let data = to_contiguous!(image);
     let data = &*data;
     let to_gray = &image_to_gray.inner;
-    let gray = py.detach(|| core_gray_from_rgb(width, height, data, to_gray));
+    let gray = py
+        .detach(|| core_gray_from_rgb(width, height, data, to_gray))
+        .map_err(value_err)?;
     gray.data()
         .to_vec()
         .into_pyarray(py)

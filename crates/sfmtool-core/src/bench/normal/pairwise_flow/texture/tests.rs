@@ -34,7 +34,7 @@ fn a_ramp_has_its_gradient_squared_over_the_window() {
     let data = (0..h)
         .flat_map(|_| (0..w).map(|c| 0.01 * c as f32))
         .collect();
-    let image = GrayImage::new(w, h, data);
+    let image = GrayImage::new(w, h, data).unwrap();
     let tensors = structure_tensors(&image, &vec![true; (w * h) as usize], 5);
     let inside = tensors[8 * w as usize + 10];
     assert!((inside[0] - 25.0 * 1e-4).abs() < 1e-7, "{inside:?}");
@@ -125,7 +125,7 @@ fn white_noise_passes_the_threshold_about_as_often_as_asked() {
     let side = 200usize;
     let mut normal = Gaussian::new(77);
     let data: Vec<f32> = (0..side * side).map(|_| normal.next() as f32).collect();
-    let image = GrayImage::new(side as u32, side as u32, data);
+    let image = GrayImage::new(side as u32, side as u32, data).unwrap();
     let tensors = structure_tensors(&image, &vec![true; side * side], 8);
     let tau = noise_threshold(8, 1.0, 0, 0.001);
     let (mut over, mut windows) = (0usize, 0usize);
@@ -149,9 +149,9 @@ fn identical_crops_give_the_quantization_floor_and_no_disc_past_the_square() {
     let data: Vec<f32> = (0..side * side)
         .map(|_| (0.5 + 0.05 * normal.next()) as f32)
         .collect();
-    let image = GrayImage::new(side, side, data);
+    let image = GrayImage::new(side, side, data).unwrap();
     let valid = vec![true; (side * side) as usize];
-    let flow = FlowField::new(side, side);
+    let flow = FlowField::new(side, side).unwrap();
     let level = PairLevel::new(1.0, 1.0);
     let samples = PairSamples::new((&image, &valid), (&image, &valid), &flow, 16, &level, 8);
     // Every sample but the last row and column, whose bilinear read needs
@@ -190,7 +190,7 @@ fn the_noise_estimate_reads_white_noise_on_a_slope() {
             (0.2 + 0.003 * x + 0.002 * y + SD * noise) as f32
         })
         .collect();
-    let image = GrayImage::new(SIDE as u32, SIDE as u32, data);
+    let image = GrayImage::new(SIDE as u32, SIDE as u32, data).unwrap();
     let sigma = immerkaer_sigma(&image, &vec![true; SIDE * SIDE]).expect("enough samples");
     assert!((sigma / SD - 1.0).abs() < 0.05, "{sigma}");
     // Only a ring of valid samples two wide: no full neighbourhood.

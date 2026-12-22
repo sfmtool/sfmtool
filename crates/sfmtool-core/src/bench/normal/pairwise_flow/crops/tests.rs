@@ -275,7 +275,7 @@ fn the_pyramids_mask_shrinks_with_its_kernel() {
     let side = 32u32;
     let valid: Vec<bool> = (0..side * side).map(|k| k % side >= 10).collect();
     let crop = Crop {
-        image: GrayImage::new_constant(side, side, 0.5),
+        image: GrayImage::new_constant(side, side, 0.5).unwrap(),
         valid,
         centre: Vector3::zeros(),
         angle_deg: 0.0,

@@ -665,8 +665,8 @@ fn compute_image_gradients(img: &GrayImage) -> (GrayImage, GrayImage) {
     }
 
     (
-        GrayImage::new(w as u32, h as u32, gx),
-        GrayImage::new(w as u32, h as u32, gy),
+        GrayImage::from_parts(w as u32, h as u32, gx),
+        GrayImage::from_parts(w as u32, h as u32, gy),
     )
 }
 
@@ -752,14 +752,14 @@ fn warp_by_flow(img: &GrayImage, flow: &FlowField) -> GrayImage {
 
     for row in 0..h {
         for col in 0..w {
-            let (dx, dy) = flow.get(col, row);
+            let (dx, dy) = flow.pixel(col, row);
             let sx = col as f32 + 0.5 + dx;
             let sy = row as f32 + 0.5 + dy;
             data[(row as usize) * (w as usize) + (col as usize)] = sample_bilinear(img, sx, sy);
         }
     }
 
-    GrayImage::new(w, h, data)
+    GrayImage::from_parts(w, h, data)
 }
 
 #[cfg(test)]

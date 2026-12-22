@@ -295,7 +295,7 @@ fn the_reading_image_takes_its_grey_samples_from_gray_row() {
         ImageToGray::from_gray_formula("0.2126*R**2.2 + 0.7152*G**2.2 + 0.0722*B**2.2").unwrap(),
     ] {
         let image = reading_image(w, h, &rgb, &to_gray, w, h);
-        let gray = gray_from_rgb(w as u32, h as u32, &rgb, &to_gray);
+        let gray = gray_from_rgb(w as u32, h as u32, &rgb, &to_gray).unwrap();
         assert_eq!(&image[..], gray.data(), "{}", to_gray.to_json());
     }
 }
@@ -307,7 +307,7 @@ fn the_readings_of_the_grey_image_are_the_readings_of_the_rgb() {
     for (w, h) in [(1283usize, 721usize), (300, 200), (961, 2), (2, 2)] {
         let rgb: Vec<u8> = (0..w * h * 3).map(|i| (i * 7919 % 255) as u8).collect();
         let to_gray = ImageToGray::default();
-        let gray = gray_from_rgb(w as u32, h as u32, &rgb, &to_gray);
+        let gray = gray_from_rgb(w as u32, h as u32, &rgb, &to_gray).unwrap();
         assert_eq!(
             image_readings_from_gray(&gray, &to_gray),
             image_readings_from_rgb(w as u32, h as u32, &rgb, &to_gray),
@@ -316,7 +316,7 @@ fn the_readings_of_the_grey_image_are_the_readings_of_the_rgb() {
     }
     let inverse = ImageToGray::from_gray_formula("R ** -1").unwrap();
     let rgb = grey_rgb(8, 8, |x, _| if x == 4 { 0 } else { 128 });
-    let gray = gray_from_rgb(8, 8, &rgb, &inverse);
+    let gray = gray_from_rgb(8, 8, &rgb, &inverse).unwrap();
     assert!(matches!(
         image_readings_from_gray(&gray, &inverse),
         Err(ImageReadingsError::NotFinite { .. })

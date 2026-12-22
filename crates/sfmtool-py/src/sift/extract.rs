@@ -15,7 +15,7 @@ use numpy::{
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::helpers::value_err;
+use crate::helpers::{u32_size, value_err};
 use sfmtool_core::features::sift::{
     self, affine_shape_from_similarity, describe_keypoints as core_describe_keypoints,
     detect_keypoints, extract_sift_partial as core_extract_sift_partial, gray, FeatureOptionsError,
@@ -61,20 +61,18 @@ fn image_to_gray(
     image: &PyReadonlyArrayDyn<'_, u8>,
     params: &SiftParams,
 ) -> PyResult<sift::GrayImage> {
-    let shape = image.shape();
-    let data = to_contiguous!(image);
-    let data = &*data;
-
-    match shape {
+    match image.shape() {
         // (H, W, 3) uint8 RGB -> grayscale via the image-to-gray formula.
         [h, w, 3] => {
-            let (h, w) = (*h as u32, *w as u32);
-            Ok(gray::gray_from_rgb(w, h, data, &params.image_to_gray))
+            let (w, h) = u32_size("image", *w, *h)?;
+            let data = to_contiguous!(image);
+            gray::gray_from_rgb(w, h, &data, &params.image_to_gray).map_err(value_err)
         }
         // (H, W) uint8 grayscale -> GrayImage directly (normalized by /255).
         [h, w] => {
-            let (h, w) = (*h as u32, *w as u32);
-            Ok(sift::GrayImage::from_u8(w, h, data))
+            let (w, h) = u32_size("image", *w, *h)?;
+            let data = to_contiguous!(image);
+            sift::GrayImage::from_u8(w, h, &data).map_err(value_err)
         }
         other => Err(pyo3::exceptions::PyValueError::new_err(format!(
             "image must be (H, W, 3) uint8 RGB or (H, W) uint8 grayscale, got shape {:?}",

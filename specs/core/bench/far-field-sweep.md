@@ -231,7 +231,7 @@ records the runs and the cases each rule was added for.
 ## Implementation notes
 
 **The grey images are the matchers'.** The grey is
-`optical_flow::matcher_gray_from_rgb`, BT.601 luma rounded to 8 bits and held
+`optical_flow::matcher_image_to_gray`, BT.601 luma rounded to 8 bits and held
 on the 0 to 255 scale, the grey the optical flow reads, made by sfmtool's one
 RGB-to-grey conversion; the harness makes the same grey through
 `sfmtool.sift.gray_from_rgb`. The sweep's thresholds were chosen on OpenCV's

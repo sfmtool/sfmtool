@@ -235,14 +235,79 @@ impl DisFlowParams {
     }
 }
 
-/// Why [`compute_optical_flow`](super::compute_optical_flow) or one of its
-/// variants refused its input.
+/// The longest side, in pixels, of a [`GrayImage`](super::GrayImage) or a
+/// [`FlowField`](super::FlowField): 2^29.
+///
+/// The kernels hold pixel positions as `i32`, SIFT doubles the image it is
+/// given, and the filters step a few pixels past an edge before they clamp;
+/// at this limit all of that stays inside an `i32`.
+pub const MAX_SIDE: u32 = 1 << 29;
+
+/// Check that a `width` x `height` image or flow field is at least one pixel
+/// and at most [`MAX_SIDE`] on each side, and return its number of pixels.
+pub(super) fn pixel_count(width: u32, height: u32) -> Result<usize, OpticalFlowError> {
+    if width == 0 || height == 0 {
+        return Err(OpticalFlowError::EmptySize { width, height });
+    }
+    let too_large = OpticalFlowError::SizeTooLarge { width, height };
+    if width > MAX_SIDE || height > MAX_SIDE {
+        return Err(too_large);
+    }
+    (width as usize)
+        .checked_mul(height as usize)
+        .ok_or(too_large)
+}
+
+/// Check that `len`, the length of the data named `what`, is `per_pixel`
+/// values for each pixel of a `width` x `height` image or flow field, a size
+/// [`pixel_count`] passes.
+pub(crate) fn check_data_length(
+    what: &'static str,
+    len: usize,
+    width: u32,
+    height: u32,
+    per_pixel: u32,
+) -> Result<(), OpticalFlowError> {
+    let expected = pixel_count(width, height)?.checked_mul(per_pixel as usize);
+    if expected == Some(len) {
+        Ok(())
+    } else {
+        Err(OpticalFlowError::DataLength {
+            what,
+            len,
+            width,
+            height,
+            per_pixel,
+        })
+    }
+}
+
+/// Why an optical flow function, or the constructor of a
+/// [`GrayImage`](super::GrayImage) or a [`FlowField`](super::FlowField),
+/// refused its input.
 ///
 /// A `field` names the [`DisFlowParams`] field at fault, which is also the
 /// keyword argument the Python flow bindings take for it, and
 /// `sfmtool.bench.pairwise_flow_normal` takes with a `flow_` prefix.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OpticalFlowError {
+    /// An image or a flow field has a width or a height of 0.
+    EmptySize { width: u32, height: u32 },
+    /// An image or a flow field has a side over [`MAX_SIDE`], or more pixels
+    /// than a `usize` counts.
+    SizeTooLarge { width: u32, height: u32 },
+    /// The data named `what` is not `per_pixel` values for each pixel of the
+    /// `width` x `height` image or flow field it is given for.
+    DataLength {
+        what: &'static str,
+        len: usize,
+        width: u32,
+        height: u32,
+        per_pixel: u32,
+    },
+    /// The two flow fields to compose differ in size; each is
+    /// `(width, height)`.
+    FlowSizeMismatch { ab: (u32, u32), bc: (u32, u32) },
     /// The two images differ in size; each is `(width, height)`.
     ImageSizeMismatch { a: (u32, u32), b: (u32, u32) },
     /// The initial flow differs in size from the images; each is
@@ -277,6 +342,32 @@ pub enum OpticalFlowError {
 impl std::fmt::Display for OpticalFlowError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::EmptySize { width, height } => write!(
+                f,
+                "an image or flow field must be at least one pixel on each side, \
+                 but this one is {width}x{height}"
+            ),
+            Self::SizeTooLarge { width, height } => write!(
+                f,
+                "an image or flow field must be at most {MAX_SIDE} pixels on each side, \
+                 but this one is {width}x{height}"
+            ),
+            Self::DataLength {
+                what,
+                len,
+                width,
+                height,
+                per_pixel,
+            } => write!(
+                f,
+                "{what} has {len} values, but a size of {width}x{height} needs {}",
+                u128::from(*width) * u128::from(*height) * u128::from(*per_pixel)
+            ),
+            Self::FlowSizeMismatch { ab, bc } => write!(
+                f,
+                "the two flow fields differ in size: {}x{} and {}x{}",
+                ab.0, ab.1, bc.0, bc.1
+            ),
             Self::ImageSizeMismatch { a, b } => write!(
                 f,
                 "the two images differ in size: {}x{} and {}x{}",

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use sfmtool_core::features::optical_flow;
 
-use crate::helpers::value_err;
+use crate::helpers::{u32_size, value_err};
 use crate::sift::image_readings::PyImageToGray;
 
 /// The grey the optical flow and the patch matchers read: BT.601 luma
@@ -58,6 +58,31 @@ fn resolve_gpu(
     }
 }
 
+/// The `(H, W)` array of the argument `name` as the grey image the flow reads.
+fn gray_image(name: &str, image: &PyReadonlyArray2<'_, u8>) -> PyResult<optical_flow::GrayImage> {
+    let (width, height) = u32_size(name, image.shape()[1], image.shape()[0])?;
+    let data = to_contiguous!(image);
+    optical_flow::GrayImage::from_u8(width, height, &data).map_err(value_err)
+}
+
+/// The `(width, height)` of the flow field whose components are the arguments
+/// `names`. The core takes one size for both, so two components of different
+/// shapes and one length are told apart only here.
+fn flow_size(
+    names: [&str; 2],
+    flow_u: &PyReadonlyArray2<'_, f32>,
+    flow_v: &PyReadonlyArray2<'_, f32>,
+) -> PyResult<(u32, u32)> {
+    let (u, v) = (flow_u.shape(), flow_v.shape());
+    if u != v {
+        return Err(value_err(format!(
+            "{} and {} must have the same shape, got {u:?} and {v:?}",
+            names[0], names[1]
+        )));
+    }
+    u32_size(names[0], u[1], u[0])
+}
+
 /// Returns True if a GPU is available for optical flow computation.
 #[pyfunction]
 pub fn gpu_available() -> bool {
@@ -86,8 +111,8 @@ pub fn gpu_available() -> bool {
 ///
 /// Raises:
 ///     TypeError: If an image is not a 2-D uint8 array.
-///     ValueError: If the two images differ in shape, the preset is unknown,
-///         or a parameter is out of its range for the images.
+///     ValueError: If the two images differ in shape, H or W is 0, the preset
+///         is unknown, or a parameter is out of its range for the images.
 ///     OverflowError: If an integer parameter is negative.
 ///     RuntimeError: If use_gpu is True and no GPU is available.
 #[pyfunction]
@@ -113,17 +138,6 @@ pub fn compute_optical_flow(
     normalize_patches: Option<bool>,
     gpu_min_pixels: Option<u32>,
 ) -> PyResult<(Py<numpy::PyArray2<f32>>, Py<numpy::PyArray2<f32>>)> {
-    let shape_a = img_a.shape();
-    let shape_b = img_b.shape();
-    if shape_a != shape_b {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "img_a and img_b must have the same shape",
-        ));
-    }
-
-    let h = shape_a[0] as u32;
-    let w = shape_a[1] as u32;
-
     let params = flow_params(
         preset,
         FlowParamOverrides {
@@ -144,17 +158,14 @@ pub fn compute_optical_flow(
     )?;
     let gpu = resolve_gpu(use_gpu)?;
 
-    let data_a: Vec<u8> = to_contiguous!(img_a).into_owned();
-    let data_b: Vec<u8> = to_contiguous!(img_b).into_owned();
-
-    let gray_a = optical_flow::GrayImage::from_u8(w, h, &data_a);
-    let gray_b = optical_flow::GrayImage::from_u8(w, h, &data_b);
+    let gray_a = gray_image("img_a", &img_a)?;
+    let gray_b = gray_image("img_b", &img_b)?;
 
     let flow = py
         .detach(|| optical_flow::compute_optical_flow(&gray_a, &gray_b, &params, gpu))
         .map_err(value_err)?;
 
-    let shape = (h as usize, w as usize);
+    let shape = (flow.height() as usize, flow.width() as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
     let arr_v = ndarray::Array2::from_shape_vec(shape, flow.v_slice().to_vec())
@@ -188,8 +199,8 @@ pub fn compute_optical_flow(
 ///
 /// Raises:
 ///     TypeError: If an image is not a 2-D uint8 array.
-///     ValueError: If the images or the initial flow arrays differ in shape,
-///         the preset is unknown, or a parameter is out of its range for the
+///     ValueError: If the images or the initial flow arrays differ in shape, H
+///         or W is 0, the preset is unknown, or a parameter is out of its range for the
 ///         images.
 ///     OverflowError: If an integer parameter is negative.
 ///     RuntimeError: If use_gpu is True and no GPU is available.
@@ -218,22 +229,6 @@ pub fn compute_optical_flow_with_init(
     normalize_patches: Option<bool>,
     gpu_min_pixels: Option<u32>,
 ) -> PyResult<(Py<numpy::PyArray2<f32>>, Py<numpy::PyArray2<f32>>)> {
-    let shape_a = img_a.shape();
-    let shape_b = img_b.shape();
-    if shape_a != shape_b {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "img_a and img_b must have the same shape",
-        ));
-    }
-    if initial_flow_u.shape() != shape_a || initial_flow_v.shape() != shape_a {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "Initial flow arrays must have the same shape as images",
-        ));
-    }
-
-    let h = shape_a[0] as u32;
-    let w = shape_a[1] as u32;
-
     let params = flow_params(
         preset,
         FlowParamOverrides {
@@ -254,14 +249,17 @@ pub fn compute_optical_flow_with_init(
     )?;
     let gpu = resolve_gpu(use_gpu)?;
 
-    let data_a: Vec<u8> = to_contiguous!(img_a).into_owned();
-    let data_b: Vec<u8> = to_contiguous!(img_b).into_owned();
+    let gray_a = gray_image("img_a", &img_a)?;
+    let gray_b = gray_image("img_b", &img_b)?;
+    let (init_w, init_h) = flow_size(
+        ["initial_flow_u", "initial_flow_v"],
+        &initial_flow_u,
+        &initial_flow_v,
+    )?;
     let init_u: Vec<f32> = to_contiguous!(initial_flow_u).into_owned();
     let init_v: Vec<f32> = to_contiguous!(initial_flow_v).into_owned();
-
-    let gray_a = optical_flow::GrayImage::from_u8(w, h, &data_a);
-    let gray_b = optical_flow::GrayImage::from_u8(w, h, &data_b);
-    let init_flow = optical_flow::FlowField::from_split(w, h, init_u, init_v);
+    let init_flow =
+        optical_flow::FlowField::from_split(init_w, init_h, init_u, init_v).map_err(value_err)?;
 
     let flow = py
         .detach(|| {
@@ -269,7 +267,7 @@ pub fn compute_optical_flow_with_init(
         })
         .map_err(value_err)?;
 
-    let shape = (h as usize, w as usize);
+    let shape = (flow.height() as usize, flow.width() as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
     let arr_v = ndarray::Array2::from_shape_vec(shape, flow.v_slice().to_vec())
@@ -290,7 +288,11 @@ pub fn compute_optical_flow_with_init(
 ///     flow_bc_v: (H, W) float32 vertical flow B→C
 ///
 /// Returns:
-///     Tuple of two (H, W) float32 arrays: (flow_ac_u, flow_ac_v)
+///     Tuple of two (H, W) float32 arrays: (flow_ac_u, flow_ac_v). A NaN or
+///     infinite flow A→B gives NaN at that pixel.
+///
+/// Raises:
+///     ValueError: If the four arrays differ in shape, or H or W is 0.
 #[pyfunction]
 #[allow(clippy::type_complexity)]
 pub fn compose_flow(
@@ -300,18 +302,8 @@ pub fn compose_flow(
     flow_bc_u: PyReadonlyArray2<'_, f32>,
     flow_bc_v: PyReadonlyArray2<'_, f32>,
 ) -> PyResult<(Py<numpy::PyArray2<f32>>, Py<numpy::PyArray2<f32>>)> {
-    let shape_ab = flow_ab_u.shape();
-    if flow_ab_v.shape() != shape_ab
-        || flow_bc_u.shape() != shape_ab
-        || flow_bc_v.shape() != shape_ab
-    {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "All flow arrays must have the same shape",
-        ));
-    }
-
-    let h = shape_ab[0] as u32;
-    let w = shape_ab[1] as u32;
+    let (ab_w, ab_h) = flow_size(["flow_ab_u", "flow_ab_v"], &flow_ab_u, &flow_ab_v)?;
+    let (bc_w, bc_h) = flow_size(["flow_bc_u", "flow_bc_v"], &flow_bc_u, &flow_bc_v)?;
 
     // Borrow flow data directly from numpy arrays (zero-copy)
     let ab_u = to_contiguous!(flow_ab_u);
@@ -319,12 +311,16 @@ pub fn compose_flow(
     let bc_u = to_contiguous!(flow_bc_u);
     let bc_v = to_contiguous!(flow_bc_v);
 
-    let ref_ab = optical_flow::FlowFieldRef::from_slices(w, h, &ab_u, &ab_v);
-    let ref_bc = optical_flow::FlowFieldRef::from_slices(w, h, &bc_u, &bc_v);
+    let ref_ab =
+        optical_flow::FlowFieldRef::from_slices(ab_w, ab_h, &ab_u, &ab_v).map_err(value_err)?;
+    let ref_bc =
+        optical_flow::FlowFieldRef::from_slices(bc_w, bc_h, &bc_u, &bc_v).map_err(value_err)?;
 
-    let result = py.detach(|| optical_flow::compose_flow_ref(&ref_ab, &ref_bc));
+    let result = py
+        .detach(|| optical_flow::compose_flow_ref(&ref_ab, &ref_bc))
+        .map_err(value_err)?;
 
-    let shape = (h as usize, w as usize);
+    let shape = (result.height() as usize, result.width() as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, result.u_slice().to_vec())
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
     let arr_v = ndarray::Array2::from_shape_vec(shape, result.v_slice().to_vec())
@@ -341,7 +337,13 @@ pub fn compose_flow(
 ///     flow_v: (H, W) numpy array of float32 (vertical displacements)
 ///
 /// Returns:
-///     (N, 2) numpy array of advected (x, y) float32
+///     (N, 2) numpy array of advected (x, y) float32; N may be 0. A point
+///     outside the field moves by the flow of the nearest edge pixel, and one
+///     with a NaN or infinite coordinate comes out NaN.
+///
+/// Raises:
+///     ValueError: If points is not (N, 2), flow_u and flow_v differ in
+///         shape, or H or W is 0.
 #[pyfunction]
 pub fn advect_points(
     py: Python<'_>,
@@ -349,16 +351,7 @@ pub fn advect_points(
     flow_u: PyReadonlyArray2<'_, f32>,
     flow_v: PyReadonlyArray2<'_, f32>,
 ) -> PyResult<Py<numpy::PyArray2<f32>>> {
-    let u_shape = flow_u.shape();
-    let v_shape = flow_v.shape();
-    if u_shape != v_shape {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "flow_u and flow_v must have the same shape",
-        ));
-    }
-
-    let h = u_shape[0] as u32;
-    let w = u_shape[1] as u32;
+    let (w, h) = flow_size(["flow_u", "flow_v"], &flow_u, &flow_v)?;
 
     let points_shape = points.shape();
     if points_shape.len() != 2 || points_shape[1] != 2 {
@@ -370,7 +363,8 @@ pub fn advect_points(
     // Borrow flow data directly from numpy arrays (zero-copy)
     let u_slice = to_contiguous!(flow_u);
     let v_slice = to_contiguous!(flow_v);
-    let flow_ref = optical_flow::FlowFieldRef::from_slices(w, h, &u_slice, &v_slice);
+    let flow_ref =
+        optical_flow::FlowFieldRef::from_slices(w, h, &u_slice, &v_slice).map_err(value_err)?;
 
     // Borrow points directly from numpy (zero-copy); reinterpret as (f32, f32) pairs
     let n = points_shape[0];
@@ -429,17 +423,6 @@ pub fn compute_optical_flow_timed(
     normalize_patches: Option<bool>,
     gpu_min_pixels: Option<u32>,
 ) -> PyResult<Py<PyAny>> {
-    let shape_a = img_a.shape();
-    let shape_b = img_b.shape();
-    if shape_a != shape_b {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "img_a and img_b must have the same shape",
-        ));
-    }
-
-    let h = shape_a[0] as u32;
-    let w = shape_a[1] as u32;
-
     let params = flow_params(
         preset,
         FlowParamOverrides {
@@ -460,17 +443,14 @@ pub fn compute_optical_flow_timed(
     )?;
     let gpu = resolve_gpu(use_gpu)?;
 
-    let data_a: Vec<u8> = to_contiguous!(img_a).into_owned();
-    let data_b: Vec<u8> = to_contiguous!(img_b).into_owned();
-
-    let gray_a = optical_flow::GrayImage::from_u8(w, h, &data_a);
-    let gray_b = optical_flow::GrayImage::from_u8(w, h, &data_b);
+    let gray_a = gray_image("img_a", &img_a)?;
+    let gray_b = gray_image("img_b", &img_b)?;
 
     let (flow, timing) = py
         .detach(|| optical_flow::compute_optical_flow_timed(&gray_a, &gray_b, &params, gpu))
         .map_err(value_err)?;
 
-    let shape = (h as usize, w as usize);
+    let shape = (flow.height() as usize, flow.width() as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())
         .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
     let arr_v = ndarray::Array2::from_shape_vec(shape, flow.v_slice().to_vec())

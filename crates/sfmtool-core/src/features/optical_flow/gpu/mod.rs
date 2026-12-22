@@ -105,8 +105,8 @@ impl GpuFlowContext {
         level_fits_limits(w, h, params, &self.ctx.device.limits())
     }
 
-    /// Whether a buffer of one `f32` per pixel of a `w` x `h` image fits this
-    /// device's limits. The multi-level path holds the whole pyramid and the
+    /// Whether the buffers and dispatches over the pixels of a `w` x `h` image
+    /// fit this device's limits; see [`image_fits_limits`]. The multi-level path holds the whole pyramid and the
     /// full-resolution flow on the GPU, so it needs this for the input image.
     pub(super) fn image_fits(&self, w: u32, h: u32) -> bool {
         image_fits_limits(w, h, &self.ctx.device.limits())
@@ -247,8 +247,8 @@ impl GpuFlowContext {
             let ref_data = read_buffer(device, queue, &pyr_pool.ref_level_bufs[level], n);
             let tgt_data = read_buffer(device, queue, &pyr_pool.tgt_level_bufs[level], n);
             (
-                super::GrayImage::new(w, h, ref_data),
-                super::GrayImage::new(w, h, tgt_data),
+                super::GrayImage::from_parts(w, h, ref_data),
+                super::GrayImage::from_parts(w, h, tgt_data),
             )
         });
 
@@ -801,7 +801,8 @@ impl GpuFlowContext {
             let flow_u_data = read_buffer(device, queue, &var_pool.flow_u_buf, final_n);
             let flow_v_data = read_buffer(device, queue, &var_pool.flow_v_buf, final_n);
 
-            return super::FlowField::from_split(last_w, last_h, flow_u_data, flow_v_data);
+            return super::FlowField::from_split(last_w, last_h, flow_u_data, flow_v_data)
+                .expect("the readback holds one value per pixel of the level");
         };
 
         let final_w = last_step.out_w;
@@ -822,6 +823,7 @@ impl GpuFlowContext {
         let flow_v_data = read_buffer(device, queue, final_v_buf, final_n);
 
         super::FlowField::from_split(final_w, final_h, flow_u_data, flow_v_data)
+            .expect("the readback holds one value per pixel of the upsampled level")
     }
 }
 
@@ -852,20 +854,37 @@ fn patch_grid(w: u32, h: u32, params: &super::DisFlowParams) -> (u32, u32) {
 
 /// Whether DIS on a `w` x `h` level fits `limits`: the inverse search runs one
 /// thread per patch in a one-dimensional dispatch of `IS_WG_SIZE`-thread
-/// workgroups, and the level's image, gradient and flow buffers each hold one
-/// `f32` per pixel. A small `patch_stride` on a large level is what exceeds
-/// the dispatch limit.
+/// workgroups, the per-pixel stages must fit as [`image_fits_limits`] says,
+/// and variational refinement binds one buffer of four `f32` per pixel, its
+/// coefficients. A small `patch_stride` on a large level is what exceeds the
+/// dispatch limit.
+///
+/// A level smaller than one patch does not fit either: it has no patch to
+/// dispatch, and wgpu refuses the empty buffers its patches would be in.
 fn level_fits_limits(w: u32, h: u32, params: &super::DisFlowParams, limits: &wgpu::Limits) -> bool {
     let (num_patches_x, num_patches_y) = patch_grid(w, h, params);
     let total_patches = u64::from(num_patches_x) * u64::from(num_patches_y);
     let workgroups = total_patches.div_ceil(u64::from(dis_pipeline::IS_WG_SIZE));
-    workgroups <= u64::from(limits.max_compute_workgroups_per_dimension)
+    let pixel_values = if params.variational_refinement { 4 } else { 1 };
+    total_patches > 0
+        && workgroups <= u64::from(limits.max_compute_workgroups_per_dimension)
         && image_fits_limits(w, h, limits)
+        && buffer_fits_limits(w, h, pixel_values, limits)
 }
 
-/// Whether a buffer of one `f32` per pixel of a `w` x `h` image fits `limits`.
+/// Whether a buffer of one `f32` per pixel of a `w` x `h` image fits `limits`,
+/// and so does a dispatch over its pixels, which are divided along each axis
+/// into workgroups of `WG_SIZE`.
 fn image_fits_limits(w: u32, h: u32, limits: &wgpu::Limits) -> bool {
-    let bytes = u64::from(w) * u64::from(h) * 4;
+    w.max(h).div_ceil(WG_SIZE) <= limits.max_compute_workgroups_per_dimension
+        && buffer_fits_limits(w, h, 1, limits)
+}
+
+/// Whether a storage buffer of `pixel_values` `f32`s per pixel of a `w` x `h`
+/// image fits `limits`. `w` and `h` are at most
+/// [`MAX_SIDE`](super::MAX_SIDE), so the product fits a `u64`.
+fn buffer_fits_limits(w: u32, h: u32, pixel_values: u64, limits: &wgpu::Limits) -> bool {
+    let bytes = u64::from(w) * u64::from(h) * 4 * pixel_values;
     bytes <= limits.max_storage_buffer_binding_size && bytes <= limits.max_buffer_size
 }
 

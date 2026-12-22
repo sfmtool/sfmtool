@@ -19,6 +19,18 @@ pub(crate) fn value_err(e: impl std::fmt::Display) -> PyErr {
     pyo3::exceptions::PyValueError::new_err(e.to_string())
 }
 
+/// An array's `width` and `height`, given for the argument `name`, as the
+/// `u32`s the core takes; a `ValueError` for a side that is no `u32`, which a
+/// cast would wrap to another size.
+pub(crate) fn u32_size(name: &str, width: usize, height: usize) -> PyResult<(u32, u32)> {
+    match (u32::try_from(width), u32::try_from(height)) {
+        (Ok(width), Ok(height)) => Ok((width, height)),
+        _ => Err(value_err(format!(
+            "{name} is {width} x {height}, larger than a u32 side"
+        ))),
+    }
+}
+
 /// An error a kernel that reads photographs returns, with the read that
 /// failed where that is why it stopped, and whether its `Progress` was
 /// cancelled.
