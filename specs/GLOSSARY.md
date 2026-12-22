@@ -493,6 +493,17 @@ pick a name other than `ConstellationOptions`, which the bench's track-at-pixel
 member already holds. `TwoViewGeometryConfig` is not a settings struct: it keeps
 COLMAP's name for a pair's geometry type.
 
+## Settings described by a schema
+
+The words of `sfmtool-params` ([params.md](params.md)) and of the operations
+design it starts ([drafts/operations.md](drafts/operations.md)).
+
+| Word | Means | Not | Why |
+|------|-------|-----|-----|
+| **params** (of an operation) | the parameters provided to an operation: its settings, small values that are written down, edited in a property sheet and given defaults, as against the objects it reads and writes. The crate `sfmtool-params`, the `Params` derive and trait, and the draft's `Op::Params`. A settings struct that derives `Params` keeps the `*Options` suffix, and no new settings struct is named `*Params` | `*Params` as the name of a settings struct, `settings` or `config` for the crate | decided by the maintainer. The **`*Options`** and **`*Params`** rows in "Rust type names" govern the suffix of a struct's name, and the `*Options` row's "not `*Params`" is about that suffix: *params* here names what a settings struct is to an operation, not what the struct is called |
+| **field type** | what the schema says a param or value field holds: bool, integer, float, string, enum, struct, optional value, list or tagged variant (`FieldType`, [params.md § Field types](params.md#field-types)). It is not the field's **Rust type**, the type of the struct field in Rust: `u8` and `u64` fields both have field type integer, and in the draft a `[f64; 4]` field can have field type `Rotation` | *kind* or *field kind*; *type* alone where the Rust type could be meant | decided by the maintainer. The Action Log `Kind`, a tagged variant's `"kind"` tag and the measurement **kind** already use *kind*. *Rust type* is kept for the Rust type, so prose can say which of the two it means |
+| **field type system** | the set of field types and the rules that check a value against its field: its JSON form, its range and its finiteness (`ParamField::check_field`), and in the operations draft the unit, quantity and frame a value bound from an earlier step must share with the field | *type system* alone, *kind system* | decided by the maintainer with **field type**; *type system* alone reads as Rust's |
+
 ## Cluster-patch refinement
 
 The words of `patch::cluster_refine`'s cascade starts and piecewise stage,

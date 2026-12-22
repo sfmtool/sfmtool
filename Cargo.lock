@@ -5065,6 +5065,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sfmtool-params"
+version = "0.4.1"
+dependencies = [
+ "serde_json",
+ "sfmtool-params-derive",
+]
+
+[[package]]
+name = "sfmtool-params-derive"
+version = "0.4.1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "sfmtool-progress"
 version = "0.4.1"
 dependencies = [

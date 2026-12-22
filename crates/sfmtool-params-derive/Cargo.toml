@@ -1,0 +1,23 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "sfmtool-params-derive"
+version = "0.4.1"
+edition = "2021"
+rust-version.workspace = true
+license = "Apache-2.0"
+description = "The Params derive of sfmtool-params"
+
+[lib]
+proc-macro = true
+
+# `full` for the range expressions `#[param(range = 0.0..=90.0)]` takes.
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+
+# Rustdoc lints are denied workspace-wide (see the root Cargo.toml).
+[lints]
+workspace = true

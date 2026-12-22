@@ -4,6 +4,8 @@
 [workspace]
 members = [
     "crates/sfmtool-progress",
+    "crates/sfmtool-params-derive",
+    "crates/sfmtool-params",
     "crates/sfmtool-archive-io",
     "crates/sfmtool-sift-format",
     "crates/sfmtool-sfmr-format",

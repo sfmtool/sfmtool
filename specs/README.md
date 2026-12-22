@@ -54,3 +54,9 @@ that builds it, to the spec that describes what its bindings do.
 Python binding of the `Progress` parameter: how a Python caller receives a
 call's events while it runs, reads what was reported, reports from Python and
 cancels, and how a binding runs its call under one.
+
+[params.md](params.md) describes `sfmtool-params` and its `Params` derive: the
+schema of a settings struct (each field's wire name, doc comment, field type,
+default, unit and range), its conversion to and from JSON, its checks with
+errors that name the field by its path, and the JSON Schema an MCP tool
+publishes. It is the built part of [drafts/operations.md](drafts/operations.md).

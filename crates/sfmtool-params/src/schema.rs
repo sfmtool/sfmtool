@@ -1,0 +1,222 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The description of a settings struct: its fields, their field types and
+//! what each takes.
+
+use std::fmt;
+
+use serde_json::Value;
+
+/// The fields of a settings struct, in declaration order. A field marked
+/// `#[param(skip)]` is not among them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Schema {
+    /// The fields, in the order the struct declares them.
+    pub fields: Vec<Field>,
+}
+
+impl Schema {
+    /// The field with wire name `name`.
+    pub fn field(&self, name: &str) -> Option<&Field> {
+        self.fields.iter().find(|field| field.name == name)
+    }
+}
+
+/// One field of a [`Schema`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    /// The key the field has in a JSON value: the Rust field name, or its
+    /// `#[param(rename = "…")]`.
+    pub name: &'static str,
+    /// The field's `///` doc comment, its lines joined with newlines and the
+    /// whole trimmed; empty when it has none.
+    pub doc: &'static str,
+    /// What the field holds.
+    pub field_type: FieldType,
+    /// The field's value in the struct's `Default`, as JSON. `None` for a
+    /// field of a tagged variant's variant, which has no default and must be
+    /// given.
+    pub default: Option<Value>,
+    /// The unit of a number, such as `"px"` or `"deg"`.
+    pub unit: Option<&'static str>,
+    /// What a number measures, where two quantities share a unit.
+    pub quantity: Option<&'static str>,
+    /// The values a number may take, for a list or optional number each of
+    /// its numbers.
+    pub range: Option<Range>,
+    /// Whether a float may be infinite or NaN. Where it may, the range holds
+    /// for its finite values only.
+    pub allow_non_finite: bool,
+    /// Whether a number is shown on a logarithmic scale.
+    pub log_scale: bool,
+    /// Whether the field is shown in the collapsed section of a property
+    /// sheet.
+    pub advanced: bool,
+}
+
+impl Field {
+    /// The checks [`ParamField::check_field`](crate::ParamField::check_field)
+    /// applies to this field's value.
+    pub fn constraints(&self) -> Constraints {
+        Constraints {
+            range: self.range,
+            allow_non_finite: self.allow_non_finite,
+        }
+    }
+}
+
+/// What the schema says a field holds. It is not the field's Rust type:
+/// several Rust types have one field type, and the field types are what every
+/// surface understands.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum FieldType {
+    /// `true` or `false`.
+    Bool,
+    /// A whole number from `min` to `max` inclusive, the bounds of its Rust
+    /// type (0 to 255 for `u8`).
+    Integer {
+        /// The smallest value the Rust type holds.
+        min: i128,
+        /// The largest value the Rust type holds.
+        max: i128,
+    },
+    /// A floating-point number. On the wire a non-finite one is one of the
+    /// strings `"inf"`, `"-inf"` and `"nan"`, which JSON numbers cannot hold.
+    Float,
+    /// A string.
+    String,
+    /// One of a list of names, written as the name.
+    Enum {
+        /// The names, in declaration order; each one's `fields` is empty.
+        variants: Vec<Variant>,
+    },
+    /// A nested settings struct, shown as a group.
+    Struct(Schema),
+    /// A value or `null`.
+    Optional(Box<FieldType>),
+    /// A list of values of one field type.
+    List(Box<FieldType>),
+    /// An enum whose variants carry their own fields, written as
+    /// `{ "kind": <variant>, …fields }`.
+    TaggedVariant {
+        /// The variants, in declaration order.
+        variants: Vec<Variant>,
+    },
+}
+
+/// A variant of an [`FieldType::Enum`] or a [`FieldType::TaggedVariant`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Variant {
+    /// The variant's wire name: snake case of the Rust name, or its
+    /// `#[param(rename = "…")]`.
+    pub name: &'static str,
+    /// The variant's doc comment, joined and trimmed as a field's is.
+    pub doc: &'static str,
+    /// The variant's fields; empty for a variant that carries none. None of
+    /// them has a default.
+    pub fields: Schema,
+}
+
+/// One end of a [`Range`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Limit {
+    /// A whole number, the limit of an integer field.
+    Integer(i128),
+    /// A floating-point number, the limit of a float field.
+    Float(f64),
+}
+
+impl Limit {
+    fn as_f64(self) -> f64 {
+        match self {
+            Limit::Integer(i) => i as f64,
+            Limit::Float(x) => x,
+        }
+    }
+}
+
+impl fmt::Display for Limit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Limit::Integer(i) => write!(f, "{i}"),
+            // `{:?}` keeps the `.0` of a whole float, so `0.0..=90.0` reads
+            // as the attribute spelled it.
+            Limit::Float(x) => write!(f, "{x:?}"),
+        }
+    }
+}
+
+/// The values a number may take, as Rust's range syntax writes them: the
+/// start, where there is one, is inclusive, and the end inclusive (`a..=b`)
+/// or exclusive (`a..b`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Range {
+    /// The smallest value allowed, or none.
+    pub start: Option<Limit>,
+    /// The end, or none.
+    pub end: Option<Limit>,
+    /// Whether `end` itself is allowed.
+    pub end_inclusive: bool,
+}
+
+impl Range {
+    /// Whether the integer `value` is in the range.
+    pub fn contains_integer(&self, value: i128) -> bool {
+        let above = match self.start {
+            None => true,
+            Some(Limit::Integer(start)) => value >= start,
+            Some(Limit::Float(start)) => value as f64 >= start,
+        };
+        let below = match self.end {
+            None => true,
+            Some(Limit::Integer(end)) if self.end_inclusive => value <= end,
+            Some(Limit::Integer(end)) => value < end,
+            Some(Limit::Float(end)) if self.end_inclusive => value as f64 <= end,
+            Some(Limit::Float(end)) => (value as f64) < end,
+        };
+        above && below
+    }
+
+    /// Whether the float `value` is in the range. NaN is in no range with a
+    /// limit.
+    pub fn contains_float(&self, value: f64) -> bool {
+        let above = self.start.is_none_or(|start| value >= start.as_f64());
+        let below = self.end.is_none_or(|end| {
+            if self.end_inclusive {
+                value <= end.as_f64()
+            } else {
+                value < end.as_f64()
+            }
+        });
+        above && below
+    }
+}
+
+impl fmt::Display for Range {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(start) = self.start {
+            write!(f, "{start}")?;
+        }
+        write!(f, "..")?;
+        if let Some(end) = self.end {
+            if self.end_inclusive {
+                write!(f, "=")?;
+            }
+            write!(f, "{end}")?;
+        }
+        Ok(())
+    }
+}
+
+/// The checks a field's attributes add to its value: what
+/// [`ParamField::check_field`](crate::ParamField::check_field) is given. The
+/// default checks no range and refuses a non-finite float.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Constraints {
+    /// The range each number of the value must be in.
+    pub range: Option<Range>,
+    /// Whether a float may be infinite or NaN.
+    pub allow_non_finite: bool,
+}

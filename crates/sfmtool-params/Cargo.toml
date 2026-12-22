@@ -1,0 +1,22 @@
+# Copyright The SfM Tool Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "sfmtool-params"
+version = "0.4.1"
+edition = "2021"
+rust-version.workspace = true
+license = "Apache-2.0"
+description = "The schema, JSON conversion and checks of sfmtool's settings structs, with their derive"
+
+# Nothing from sfmtool, so every crate of the workspace can describe its
+# settings with it. `preserve_order` keeps a settings value's keys, and a
+# schema's properties, in the order the struct declares its fields, which is
+# the order a person reads them in.
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+sfmtool-params-derive = { path = "../sfmtool-params-derive" }
+
+# Rustdoc lints are denied workspace-wide (see the root Cargo.toml).
+[lints]
+workspace = true
