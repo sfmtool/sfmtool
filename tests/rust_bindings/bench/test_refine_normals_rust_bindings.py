@@ -820,6 +820,16 @@ def test_the_text_form_reads_an_op_and_its_settings():
         "op": "grown_plane_normal",
         "params": {"window_fractions": [0.5, 1.0], "spot_window": 9},
     }
+    # A group written as JSON gives the settings it holds and no other.
+    for text, params in [
+        ("grown_plane={}", {"grown_plane": {}}),
+        ("start=given,grown_plane={}", {"start": "given", "grown_plane": {}}),
+        (
+            'fit={"localize":{"resolution":32}}',
+            {"fit": {"localize": {"resolution": 32}}},
+        ),
+    ]:
+        assert parse_normal_text(text) == {"op": NORMAL_OPS[0], "params": params}
     # A setting the step would leave unread is refused at its key.
     with pytest.raises(ValueError, match="^`grown_plane`: not read"):
         parse_normal_text("start=given,grown_plane.spot_window=9")

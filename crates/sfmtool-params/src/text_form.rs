@@ -26,6 +26,13 @@ struct Pair {
     value: Written,
 }
 
+/// A setting the text gives.
+struct Given {
+    path: ParamPath,
+    /// The JSON object it is written as, whose keys are the ones it gives.
+    group: Option<Value>,
+}
+
 /// A value as the text wrote it.
 enum Written {
     /// Bare text up to the next comma, read as the field's type.
@@ -62,15 +69,16 @@ impl Schema {
     }
 
     /// As [`Self::parse_text`], but with only the settings `text` gives: each
-    /// key it names, and the whole of an optional group, a tagged variant or
-    /// an op choice it sets a key inside, since those are read whole.
+    /// key it names, a JSON group with the keys it holds and no other, and the
+    /// whole of an optional group, a tagged variant or an op choice it sets a
+    /// key inside, since those are read whole.
     fn parse_given_text(&self, text: &str) -> Result<Value, ParamsError> {
         let (value, given) = self.parse_pairs(split(text)?)?;
         let root = FieldType::Struct(self.clone());
         let mut out = Value::Object(Map::new());
-        for path in &given {
+        for Given { path, group } in given {
             let mut whole = path.clone();
-            for prefix in prefixes(path) {
+            for prefix in prefixes(&path) {
                 if !matches!(
                     resolve(&root, &value, &prefix)?.field_type,
                     FieldType::Struct(_)
@@ -89,7 +97,10 @@ impl Schema {
                 }
                 at = &mut at[key.as_str()];
             }
-            *at = lookup(&value, &whole).cloned().unwrap_or(Value::Null);
+            *at = match group {
+                Some(group) if whole == path => group,
+                _ => lookup(&value, &whole).cloned().unwrap_or(Value::Null),
+            };
         }
         Ok(out)
     }
@@ -104,8 +115,8 @@ impl Schema {
         out
     }
 
-    /// The schema's defaults with `pairs` applied, and the paths they give.
-    fn parse_pairs(&self, mut pairs: Vec<Pair>) -> Result<(Value, Vec<ParamPath>), ParamsError> {
+    /// The schema's defaults with `pairs` applied, and what the pairs give.
+    fn parse_pairs(&self, mut pairs: Vec<Pair>) -> Result<(Value, Vec<Given>), ParamsError> {
         // A group's own value is applied before the values inside it, so the
         // order the pairs are written in does not matter.
         pairs.sort_by_key(|pair| pair.path.segments().len());
@@ -116,7 +127,7 @@ impl Schema {
             .collect();
         let root = FieldType::Struct(self.clone());
         let mut value = self.default_value();
-        let mut given: Vec<ParamPath> = Vec::new();
+        let mut given: Vec<Given> = Vec::new();
         let mut cleared: Vec<ParamPath> = Vec::new();
         for Pair { path, value: text } in pairs {
             if let Some(group) = whole.iter().find(|group| is_under(&path, group)) {
@@ -142,10 +153,16 @@ impl Schema {
             // `window.kind=gaussian` is `window=gaussian`, and `normal.op=…`
             // is `normal=…`.
             let path = selector_owner(&root, &value, &path)?.unwrap_or(path);
-            if given.contains(&path) {
+            if given.iter().any(|given| given.path == path) {
                 return Err(bad_text(&path, "given twice"));
             }
-            given.push(path.clone());
+            given.push(Given {
+                path: path.clone(),
+                group: match &text {
+                    Written::Json(json @ Value::Object(_)) => Some(json.clone()),
+                    _ => None,
+                },
+            });
 
             let field_type = resolve(&root, &value, &path)?.field_type;
             let (item, optional) = match &field_type {

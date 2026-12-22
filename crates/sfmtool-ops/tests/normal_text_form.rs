@@ -282,6 +282,69 @@ fn a_nested_setting_reaches_the_configured_step() {
     assert!(!built("").colour_reading());
 }
 
+/// The groups of settings under `schema`, each with the first key it holds
+/// that is no group, and that key's default.
+fn groups(schema: &Schema, prefix: &[String], out: &mut Vec<(Vec<String>, String, Value)>) {
+    let defaults = schema.default_value();
+    for field in &schema.fields {
+        let FieldType::Struct(inner) = &field.field_type else {
+            continue;
+        };
+        let path = [prefix, &[field.name.to_owned()]].concat();
+        let plain = (inner.fields.iter())
+            .find(|f| !matches!(f.field_type, FieldType::Struct(_)))
+            .expect("every group has a setting of its own");
+        let default = defaults[field.name][plain.name].clone();
+        out.push((path.clone(), plain.name.to_owned(), default));
+        groups(inner, &path, out);
+    }
+}
+
+/// `value` under the keys of `path`, the outermost first.
+fn under(path: &[String], value: Value) -> Value {
+    (path.iter().rev()).fold(value, |inner, key| json!({ key: inner }))
+}
+
+/// A group written as JSON gives the settings it holds and no other: the
+/// text and the same JSON given as `params` read alike, for each group of
+/// each member written empty, with one setting at its default, and through
+/// the group it is nested in.
+#[test]
+fn a_group_written_as_json_gives_only_what_it_holds() {
+    let family = TrackNormalFamily::choice_type();
+    let mut nested = 0;
+    for id in family.ids() {
+        let mut all = Vec::new();
+        let schema = &family.member(id).expect("a member").params;
+        groups(schema, &[], &mut all);
+        assert!(!all.is_empty(), "{id}");
+        for (path, key, default) in all {
+            for held in [json!({}), json!({ key: default })] {
+                for outer in 1..=path.len() {
+                    let json = under(&path[outer..], held.clone());
+                    let text = format!("{id},{}={json}", path[..outer].join("."));
+                    let params = under(&path[..outer], json);
+                    let from_text =
+                        (family.parse_text(&text)).unwrap_or_else(|e| panic!("{text}: {e}"));
+                    assert_eq!(from_text["params"], params, "{text}");
+                    let from_json = choice_of(&json!({ "op": id, "params": params }));
+                    let [a, b] = [choice_of(&from_text), from_json]
+                        .map(|c| format!("{:?}", TrackNormalFamily::build(&c)));
+                    assert_eq!(a, b, "{text}");
+                    nested += usize::from(outer < path.len());
+                }
+            }
+        }
+    }
+    assert!(nested > 0);
+    // An empty group gives nothing, so it runs no stage and conflicts with
+    // nothing; a setting in it does both.
+    let stage = |text: &str| format!("{:?}", built(text)).contains("always_grown_plane: true");
+    assert!(!stage("grown_plane={}"));
+    assert!(!stage("start=given,grown_plane={}"));
+    assert!(stage(r#"grown_plane={"spot_window":7}"#));
+}
+
 /// A step's old name is no op, and the refusal lists the ops.
 #[test]
 fn an_unknown_op_is_refused_with_the_members() {

@@ -581,7 +581,7 @@ grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32
 
 Both return the JSON value that `from_value` takes: a settings struct's with
 every key, and an op choice's with only the params the text gives, as any value
-of an op choice has. With no
+of an op choice has: `grown_plane={}` gives none, as `{"grown_plane": {}}` does. With no
 op the pairs are the family's default member's, so the empty text is that
 member at its defaults. The paths of an error under an op choice are relative
 to the member's params, as the keys are, and an op that is no member is
@@ -599,7 +599,7 @@ is written depends on the field type the schema gives the key:
 | list, and a value inside one | JSON | `radii=[1,1.5,2]` |
 | tagged variant | the variant's name; its fields are keys under it | `fit.localize.window=gaussian,fit.localize.window.sigma=0.6` |
 | op choice, inside a value | the member's id; its params are keys under `params` | `normal=grid_plane_normal,normal.params.max_iterations=3` |
-| struct | no value of its own, only its keys; a JSON object sets its fields together | `fit.localize.resolution=32` |
+| struct | no value of its own, only its keys; a JSON object gives the fields it holds together, and no other | `fit.localize.resolution=32` |
 
 A value that starts with `[`, `{` or `"` is JSON, read to its end, so the
 commas inside it separate nothing; any other value ends at the next comma. A
