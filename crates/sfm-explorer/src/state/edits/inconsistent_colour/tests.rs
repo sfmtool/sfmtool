@@ -110,7 +110,7 @@ fn blocked_state() -> (AppState, ReconId) {
 
 /// The calibrated demo's state with both views of one point seen only in
 /// photographs 0 and 1 painted over, grey in one and green in the other, so
-/// that a run retires both and drops the point. One point and no more: the
+/// that a run retires a view of it and drops the point. One point and no more: the
 /// demo has no near-identical pairs, so the step reads its bar from every
 /// view, and more painted views than this raise the bar over themselves.
 fn dropping_state() -> (AppState, ReconId) {

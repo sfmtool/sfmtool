@@ -1453,10 +1453,10 @@ The rule of each operation:
    A stored `255` may stand for any larger value, so it says nothing of how
    bright the surface is. A stored `0` is read as it is, since there is
    no negative amount of light for it to stand for. In a dark pixel it is
-   within about one stored level of the true value. In a strongly coloured pixel,
-   such as a saturated green whose blue is `0`, it can stand for a value
-   below `0` after the camera's colour conversion, by an amount the
-   photograph does not say; the pixel's other channels still hold their
+   about as close to the true value as a stored `1` or `2` is. In a strongly
+   coloured pixel, such as a saturated green whose blue is `0`, it can stand
+   for a value below `0` after the camera's colour conversion, by an amount
+   the photograph does not say; the pixel's other channels still hold their
    values, and leaving the pixel out loses them. What a pixel at `0` changes
    is measured in
    [clear-inconsistent-colour-measurements.md](clear-inconsistent-colour-measurements.md#a-pixel-at-0-read).

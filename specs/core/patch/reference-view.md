@@ -360,10 +360,11 @@ reads the photograph's own pixels under the tile.
   and blown-out sky clip, and a clipped region has neither texture nor its true
   colour. A `255` may stand for any larger value. A `0` is not clipped:
   there is no negative amount of light for it to stand for, so in a dark pixel
-  it is within about one stored level of the true value. In a strongly coloured pixel
-  it can stand for a value below `0`, which the camera's colour conversion gives
-  such a colour, by an amount the photograph does not say; the pixel's other
-  channels still hold their values, and the pixel counts as any other.
+  it is about as close to the true value as a stored `1` or `2` is. In a
+  strongly coloured pixel it can stand for a value below `0`, which the
+  camera's colour conversion gives such a colour, by an amount the photograph
+  does not say; the pixel's other channels still hold their values, and the
+  pixel counts as any other.
 - **Viewing angle** `θ`: the angle between the patch's outward normal and the
   direction from the anchored patch's centre to the camera, `0` facing the
   patch and `90` edge on. The anchored centre lies on the keypoint's ray, so
@@ -644,8 +645,8 @@ as `clipped_allowance`.
 - **A track whose views typically clip no more than the band**, `0.05`,
   gets no allowance, and each share is read as it is. A small share is
   informative: of two views of the same surface, the one that clips more is
-  the darker or the brighter exposure, and the one whose tile agrees less
-  with the others ([§ "The clipping allowance measured"](#the-clipping-allowance-measured)).
+  the brighter exposure, and the one whose tile agrees less with the others
+  ([§ "The clipping allowance measured"](#the-clipping-allowance-measured)).
 - **A track whose typical view clips past `clipped_surface_share`**, `0.15`,
   gets the whole excess: a view is charged only for its share above the
   median. Past that share, a clipped share stops telling one view from
@@ -1304,7 +1305,8 @@ counts a pixel at `255` alone, so without `xmas` again:
 
 No hand pick changes: 62 / 67 / 66 exact / lenient / lenient within 10° of
 67 cases against the second review, and 26 / 63 / 57 of 70 against the first,
-on both builds.
+on both builds. The 63 exact given above was measured on 2026-12-06; the build
+before this change already gives 62.
 
 On seattle_backyard no view clips past the band any more, so the picks are
 those of the rule with no clipping penalty. The views the penalty turned down

@@ -408,8 +408,8 @@ fn tile_outline(map: &WarpMap) -> Vec<[f64; 2]> {
 ///
 /// A `255` may stand for any larger value. A `0` is not clipped, since there
 /// is no negative amount of light for it to stand for: in a dark pixel it is
-/// within about one stored level of the true value. In a strongly coloured
-/// pixel it can stand for a value below `0` after the camera's colour
+/// about as close to the true value as a stored `1` or `2` is. In a strongly
+/// coloured pixel it can stand for a value below `0` after the camera's colour
 /// conversion, by an amount the photograph does not say, but the pixel's
 /// other channels still hold their values.
 ///

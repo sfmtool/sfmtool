@@ -278,7 +278,8 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
 - **The colour reading is a setting, off by default.**
   `MaskedPlaneNormalOptions::colour_reading` turns it on (§ "The colour
   reading"). Measured on calibrated copies of four inputs, it measured 6% to
-  20% fewer surfaces than the ZNCC reading, explained held-out views about
+  20% fewer surfaces than the ZNCC reading (with a pixel at `0` clipped; 3% to
+  19% on four ground truths without that), explained held-out views about
   as well on the points both measure, was less stable when a view was
   taken out, and took 1.8 to 3 times the step's time
   ([masked-plane-colour-rule-measurements.md § The fit read by colour](masked-plane-colour-rule-measurements.md#the-fit-read-by-colour)).

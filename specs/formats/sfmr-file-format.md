@@ -264,7 +264,9 @@ version 19, 20 or 21 file that holds the earlier text. No release writes
 those versions and no file under `test-data/` holds a `colour_model/`
 section, so the change keeps version 21
 ([format-versions.md](format-versions.md#when-a-formats-version-changes));
-the refused files are ones development builds wrote.
+the refused files are ones development builds wrote. `sfm ws upgrade` does
+not convert such a file and counts it as already current; calibrate its
+reconstruction again from a copy without the colour model.
 
 ## Coordinate System Conventions
 

@@ -22,6 +22,8 @@ All but that last section are of 2026-12-17, on the branch that added the rule, 
 `main` at `42d9bdcb8`, on copies of the files under `test-data/images/` in a
 scratch directory. *Before* is the extension built at `42d9bdcb8`, and
 *after* the one built on the branch; both ran on the same input files.
+Every measurement but those of [A pixel at 0 read](#a-pixel-at-0-read) was
+made with a pixel at `0` clipped as well.
 
 | Name | Input |
 |---|---|

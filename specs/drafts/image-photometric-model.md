@@ -277,7 +277,8 @@ spec is what holds:
   are built, as the masked-plane normal's colour reading, a setting that is
   off by default (`colour_reading`), where the colour test judges every
   view the masked-plane normal reads of the point. Measured on four
-  calibrated inputs it measured 6% to 20% fewer surfaces than ZNCC,
+  calibrated inputs it measured 6% to 20% fewer surfaces than ZNCC (with a
+  pixel at `0` clipped; 3% to 19% on four ground truths without that),
   explained held-out views no better and took 1.8 to 3 times as long, so
   ZNCC is the default while the reading is studied. Under it, each view's
   offset and each cell's shift are
