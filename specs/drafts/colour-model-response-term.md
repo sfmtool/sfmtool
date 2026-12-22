@@ -113,7 +113,8 @@ alternative set aside is named, with what would change the choice.
     ([What is used](../core/reconstruction/colour-model.md#what-is-used)),
     though a texel that one view does not see is read in the others. Set
     aside: taking a clipped texel out of the clipping view alone, which the
-    same argument supports. Measured on 2026-12-16, with a texel counted
+    same argument supports. Measured on 2026-12-16, when a pixel at `0`
+    was clipped as well as one at `255`, with a texel counted
     once for each view that sees it: `dino_dog_toy`'s ground truth has
     13.48 million, of which 3.99 million are at a texel some view clips and
     0.53 million are clipped in their own view; `seattle_backyard`'s ground

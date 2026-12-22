@@ -726,7 +726,9 @@ fn test_content_hash_populated() {
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
     // Frozen at format version 21 as it changed in place, which no release
-    // wrote: the standard error of each image's colour record became two
+    // wrote: the `clipped` text of the colour model's `model` object names
+    // 255 alone. Before that it was frozen at format version 21 as it changed
+    // in place: the standard error of each image's colour record became two
     // entries, of the exposure offset and of the channel offsets, in place
     // of one per channel, and the fixture's identity model holds both, all
     // `NaN`. Before that it was frozen at format version 21, which stamps the
@@ -774,7 +776,7 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
-        "1f19f179d17aa1d9a7f28b91b4aa8291"
+        "66f8b6ffc108c97ee6704fa61cf6ce33"
     );
 
     // All hashes should be non-empty 32-char hex strings

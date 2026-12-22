@@ -75,6 +75,10 @@ def test_a_blown_out_photograph_is_clipped_and_a_tile_off_its_edge_is_partial():
     white = np.full((48, 64, 3), 255, np.uint8)
     tile = patch.render_view_tile(_pinhole(), _identity(), white, resolution=16)
     assert tile["clipped_share"] == 1.0
+    # A stored 0 is not clipped: only 255 may stand for a larger value.
+    black = np.zeros((48, 64, 3), np.uint8)
+    tile = patch.render_view_tile(_pinhole(), _identity(), black, resolution=16)
+    assert tile["clipped_share"] == 0.0
     edge = OrientedPatch([2.1, 0, -4], [1, 0, 0], [0, 1, 0], [0.4, 0.4])
     tile = edge.render_view_tile(_pinhole(), _identity(), _photograph(), resolution=16)
     assert 0.0 < tile["coverage"] < 1.0

@@ -720,7 +720,7 @@ not recentre, so that no other record moves
 ([Images that are not calibrated](#images-that-are-not-calibrated)).
 
 **Clipped samples.** A sample is clipped where a photograph pixel under its
-taps is `0` or `255` in any channel, read on the photograph's own pixels as
+taps is `255` in any channel, read on the photograph's own pixels as
 core's `clipped_share` reads them, since the sampler's blending moves a
 clipped value off the limit. A texel that is clipped in any view is left
 out of the fit for the whole point, and the count is reported. The
@@ -1346,8 +1346,8 @@ after the colour model.
 15. **Whether a second comparison is needed for occluders as bright as the
     surface.** Recommended: none until hand labels show the three-plane
     test leaves them under half flagged.
-16. **Which clipping rule the calibration uses:** photograph pixels at `0`
-    or `255` under a sample's taps (what the glossary's clipped share
+16. **Which clipping rule the calibration uses:** photograph pixels at `255`
+    under a sample's taps (what the glossary's clipped share
     counts), or tile
     values near the limits (as measured). *Decided (2026-12-12):* the
     photograph rule.

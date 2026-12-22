@@ -19,10 +19,13 @@ use super::{
     demo_truth, random_model, record_difference, referenced, restricted, settled, synthetic_tiles,
     truth_in_frame, uniform, Photographs, Synthetic, TEXELS,
 };
+use crate::camera::image::ImageU8;
 use crate::camera::sampler::test_pool;
+use crate::camera::TiledPhotograph;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::PatchCloud;
 use crate::progress::Progress;
+use crate::reconstruction::data::default_demo_scene;
 use crate::SfmrReconstruction;
 
 const T: bool = true;
@@ -914,6 +917,42 @@ fn a_block_cleared_in_one_view_stays_in_the_point_s_other_views() {
     let of_unseen = render(&unseen, &over_views, &options);
     assert!(of_unseen.points.len() > 100, "{}", of_unseen.points.len());
     assert_eq!(of_unseen, render(&unseen, &without_image_0, &options));
+}
+
+#[test]
+fn a_texel_over_a_channel_at_0_is_used_and_one_over_a_channel_at_255_is_not() {
+    let recon = demo_recon();
+    let options = ColourCalibrationOptions::default();
+    // The tiles of the scene with blue at `value` in one pixel of 64 of
+    // image 0's photograph, red and green as they are.
+    let with_blue = |value: Option<u8>| {
+        let sources = (default_demo_scene().photographs().iter().enumerate())
+            .map(|(i, photograph)| {
+                let (w, h) = (photograph.width(), photograph.height());
+                let mut data = photograph.data().to_vec();
+                if let (0, Some(value)) = (i, value) {
+                    for (k, pixel) in data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                        let k = k as u32;
+                        if (k % w).is_multiple_of(8) && (k / w).is_multiple_of(8) {
+                            pixel[2] = value;
+                        }
+                    }
+                }
+                TiledPhotograph::from_image(ImageU8::new(w, h, 3, data).unwrap())
+            })
+            .collect();
+        render(recon, &Photographs::new(recon, sources).views(), &options)
+    };
+    let used = |rendered: &Rendered| rendered.points.iter().map(|p| p.texels).sum::<usize>();
+    let (plain, at_0, at_255) = (with_blue(None), with_blue(Some(0)), with_blue(Some(255)));
+    // At 0 the texels are used, with the values the photograph stores.
+    assert_eq!(at_0.clipped_texel_count, plain.clipped_texel_count);
+    assert_eq!(used(&at_0), used(&plain));
+    assert_ne!(at_0.points, plain.points);
+    // At 255 they are left out and counted.
+    let clipped = at_255.clipped_texel_count - plain.clipped_texel_count;
+    assert!(clipped > 1_000, "{clipped}");
+    assert!(used(&at_255) + 1_000 < used(&plain));
 }
 
 #[test]

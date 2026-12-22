@@ -5567,8 +5567,8 @@ where the fit on every point did not converge in the words of
 
 ```jsonc
 { "reconstruction_label": "seoul_bull", "cursor": "v4", "serial": "v4",
-  "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops",
-  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.086, G 0.075, B 0.113 stops and R 3.0, G 2.5, B 3.2 stored levels, from 259 points and 1235 observations in 3 rounds; vignetting kept: camera 0 to radius 0.83; response calibrated: by no camera; response not calibrated: camera 0 (not better: held-out leftover 2.95 stored levels with the response, not below 2.94 without) (v3 → v4)",
+  "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.087, G 0.076, B 0.116 stops",
+  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.087, G 0.076, B 0.116 stops and R 3.0, G 2.5, B 3.2 stored levels, from 259 points and 1235 observations in 3 rounds; vignetting kept: camera 0 to radius 0.83; response calibrated: by no camera; response not calibrated: camera 0 (not better: held-out leftover 2.93 stored levels with the response, not below 2.92 without) (v3 → v4)",
   "dirty": true, "changed": true }
 ```
 
@@ -5614,8 +5614,8 @@ sentence, in the words of
 
 ```jsonc
 { "reconstruction_label": "dino", "cursor": "v2", "serial": "v2",
-  "label": "Cleared inconsistent colour in dino: 421 of 23432 judged views retired",
-  "report": "Cleared inconsistent colour in dino: 421 of 23432 judged views retired; bar 6.25, minimum region 17 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21501 clean, 1510 kept whole, 421 retired; flagged 1931 views: 878 brighter, 326 darker, 727 mostly chroma; reference view flagged: 84 points (replaced by a view with no flagged texel 84) (v1 → v2)",
+  "label": "Cleared inconsistent colour in dino: 403 of 23432 judged views retired",
+  "report": "Cleared inconsistent colour in dino: 403 of 23432 judged views retired; bar 6.47, minimum region 18 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21600 clean, 1429 kept whole, 403 retired; flagged 1832 views: 822 brighter, 301 darker, 709 mostly chroma; reference view flagged: 77 points (replaced by a view with no flagged texel 77) (v1 → v2)",
   "dirty": true, "changed": true }
 ```
 
@@ -6654,7 +6654,7 @@ the camera at the keypoint, `0` facing the patch; `tilt_direction_deg`, the
 direction in the patch's plane, in degrees from `u` towards `v`, of the ray from
 the camera, null within `0.1°` of facing; `coverage`, the share of the `R×R`
 tile's samples on the photograph; and `clipped_share`, the share of the
-photograph's pixels inside the tile's outline that are `0` or `255` in any colour
+photograph's pixels inside the tile's outline that are `255` in any colour
 channel. An `in` row also carries `pair_zncc`, the median of its pairwise ZNCCs
 with the other `in` rows; `pair_zncc_grid`, the same per ninth, three rows of
 three, null in a ninth with no reading; `cell_deficit`, the most its

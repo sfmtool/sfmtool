@@ -662,7 +662,7 @@ fn committing_an_unedited_display_pick_saves_it() {
 /// photograph with little clipped: under a rule of gates, no view passed the
 /// coverage and clipping tests, and the point stored a fused mean. The rule
 /// picks a view with a coverage or clipping penalty, and it is stored.
-const PARTIAL_POINT: usize = 53;
+const PARTIAL_POINT: usize = 224;
 
 /// Point `p`'s patch, its images and its stored keypoints.
 fn point_inputs(recon: &SfmrReconstruction, p: usize) -> (OrientedPatch, Vec<u32>, Vec<[f64; 2]>) {

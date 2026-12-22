@@ -820,9 +820,10 @@ pixel. It is `CameraResponse`, with `log2_gain(m)` giving `log2 w_k(m)`.
   the brightest stored values of the camera's used texels, over its used
   views, read on the tiles before any fit
   ([What is kept](#what-is-kept)). It is `0` for a camera with no used view.
-  On the four checked-in datasets it is 236 on `dino_dog_toy`, 208 on
-  `seoul_bull_sculpture`, 215 on `seattle_backyard`, and 228 and 211 on the
-  two cameras of `kerry_park`'s second ground truth.
+  On the ground truths of the four checked-in datasets it is 236 on
+  `dino_dog_toy`, 207 on `seoul_bull_sculpture`, 205 on `seattle_backyard`,
+  and 227 and 210 on the two cameras of `kerry_park`'s second ground truth
+  (measured on 2026-12-22).
 
 **The inverse**, from a colour of the common colour space to what photograph
 `i` stores for it, is `PhotographColourRecord::from_common_linear`:
@@ -1377,7 +1378,8 @@ The rule of each operation:
      0.0014.
    - **Clipping is taken per texel, not per view.** By the argument of the
      first bullet a clipped sample speaks against its own view only, and
-     the other views could keep the texel. Measured on 2026-12-16, that
+     the other views could keep the texel. Measured on 2026-12-16, when a
+     pixel at `0` was clipped too, that
      keeps much more: on `dino_dog_toy`'s ground truth the calibration
      would read 12.95 million texels, a texel counted once for each view,
      where it reads 9.49 million. The texels it adds are those that some
@@ -1432,16 +1434,32 @@ The rule of each operation:
      [Implementation notes](#implementation-notes) the comparison to the
      bit. The others were made with every view read on the texels all the
      views of its point see, and their figures differ from this
-     calibration's by what the comparison above shows.
+     calibration's by what the comparison above shows. Every measurement
+     dated before 2026-12-22 was also made with a pixel at `0` in any
+     channel clipped, as one at `255` is; the tables and figures dated
+     2026-12-22 are of the rule below, and
+     [clear-inconsistent-colour-measurements.md](clear-inconsistent-colour-measurements.md#a-pixel-at-0-read)
+     compares the two rules.
 4. **Clipping** is read on the photograph, not on the tile, since the
    sampler's blending moves a clipped value off the limit. A sample is
-   clipped where any full-resolution pixel under its footprint is `0` or
+   clipped where any full-resolution pixel under its footprint is
    `255` in any colour channel, the pixel rule of the glossary's clipped
    share. The footprint is the axis-aligned box one grid pixel maps to about
    the sample's position, with half extents `(|J00| + |J01|) / 2` and
    `(|J10| + |J11|) / 2` for the tile's Jacobian `J` in image pixels per
    grid pixel, and never less than half a pixel, which makes it the two by
    two pixels a bilinear read takes (`source_clipped_samples`).
+
+   A stored `255` may stand for any larger value, so it says nothing of how
+   bright the surface is. A stored `0` is read as it is, since there is
+   no negative amount of light for it to stand for. In a dark pixel it is
+   within about one stored level of the true value. In a strongly coloured pixel,
+   such as a saturated green whose blue is `0`, it can stand for a value
+   below `0` after the camera's colour conversion, by an amount the
+   photograph does not say; the pixel's other channels still hold their
+   values, and leaving the pixel out loses them. What a pixel at `0` changes
+   is measured in
+   [clear-inconsistent-colour-measurements.md](clear-inconsistent-colour-measurements.md#a-pixel-at-0-read).
 
 ### The gain of a view
 
@@ -1912,31 +1930,32 @@ leave out a group of photographs, in one pass or two; then the images.
 
   **The vignetting on the nine checked-in reconstructions and the demo
   scene**, each calibrated with the default options, measured on
-  2026-12-16. Every camera's views are in all eight groups, and the demo
+  2026-12-22 but for the demo scene, which is of 2026-12-16. Every camera's views are in all eight groups, and the demo
   scene's five photographs in five. The values are `v_k` with its standard
   errors, in stops, in R, G and B:
 
   | File, camera | `v_k` ± standard error | `F_k` | `p_k` | Vignetting |
   |---|---|---|---|---|
-  | `seoul_bull_sculpture`, first ground truth | −0.146 ± 0.073, −0.103 ± 0.055, −0.228 ± 0.059 | 7.11 | 0.030 | kept |
-  | `seoul_bull_sculpture`, second ground truth | −0.204 ± 0.077, −0.136 ± 0.047, −0.274 ± 0.078 | 11.08 | 0.012 | kept |
-  | `seoul_bull_sculpture`, solve file | −0.334 ± 0.058, −0.251 ± 0.061, −0.377 ± 0.092 | 12.72 | 0.0089 | kept, in the second pass |
-  | `seattle_backyard`, ground truth | −0.878 ± 0.062, −0.776 ± 0.056, −0.940 ± 0.058 | 72.0 | 0.0002 | kept |
-  | `seattle_backyard`, solve file | −0.750 ± 0.045, −0.587 ± 0.066, −0.820 ± 0.086 | 207.0 | 0.00001 | kept |
-  | `kerry_park`, first ground truth, camera 0 | +0.050 ± 0.046, +0.148 ± 0.033, +0.169 ± 0.046 | 9.58 | 0.016 | kept |
-  | the same, camera 1 | +0.073 ± 0.043, +0.208 ± 0.057, +0.261 ± 0.054 | 7.61 | 0.026 | kept |
-  | `kerry_park`, second ground truth, camera 0 | +0.060 ± 0.029, +0.168 ± 0.027, +0.168 ± 0.044 | 14.38 | 0.0068 | kept |
-  | the same, camera 1 | +0.060 ± 0.041, +0.209 ± 0.046, +0.253 ± 0.054 | 7.50 | 0.027 | kept |
-  | `dino_dog_toy`, ground truth | +0.194 ± 0.060, +0.077 ± 0.051, −0.075 ± 0.098 | 6.20 | 0.039 | kept |
-  | `dino_dog_toy`, solve file | −0.001 ± 0.023, −0.217 ± 0.022, −0.625 ± 0.066 | 42.2 | 0.0006 | kept |
+  | `seoul_bull_sculpture`, first ground truth | −0.146 ± 0.074, −0.103 ± 0.055, −0.226 ± 0.061 | 6.80 | 0.032 | kept |
+  | `seoul_bull_sculpture`, second ground truth | −0.203 ± 0.077, −0.135 ± 0.048, −0.275 ± 0.079 | 10.91 | 0.012 | kept |
+  | `seoul_bull_sculpture`, solve file | −0.331 ± 0.058, −0.250 ± 0.061, −0.379 ± 0.087 | 13.76 | 0.0075 | kept, in the second pass |
+  | `seattle_backyard`, ground truth | −0.972 ± 0.042, −0.838 ± 0.037, −1.017 ± 0.040 | 227.6 | under 0.0001 | kept |
+  | `seattle_backyard`, solve file | −0.793 ± 0.059, −0.639 ± 0.074, −0.824 ± 0.058 | 131.1 | under 0.0001 | kept |
+  | `kerry_park`, first ground truth, camera 0 | +0.047 ± 0.048, +0.140 ± 0.036, +0.166 ± 0.041 | 6.13 | 0.040 | kept |
+  | the same, camera 1 | +0.081 ± 0.043, +0.198 ± 0.052, +0.251 ± 0.054 | 8.26 | 0.022 | kept |
+  | `kerry_park`, second ground truth, camera 0 | +0.062 ± 0.040, +0.161 ± 0.028, +0.164 ± 0.043 | 68.1 | 0.0002 | kept |
+  | the same, camera 1 | +0.066 ± 0.041, +0.202 ± 0.045, +0.243 ± 0.054 | 7.39 | 0.028 | kept |
+  | `dino_dog_toy`, ground truth | +0.195 ± 0.060, +0.078 ± 0.051, −0.074 ± 0.098 | 6.35 | 0.037 | kept |
+  | `dino_dog_toy`, solve file | −0.002 ± 0.023, −0.218 ± 0.022, −0.627 ± 0.066 | 42.7 | 0.0005 | kept |
   | the demo scene | +0.013 ± 0.008, +0.012 ± 0.005, −0.026 ± 0.009 | 11.94 | 0.078 | `NotDetermined` |
 
   - Every real camera keeps its vignetting. Four are within a factor of
     two of the bar: `seoul_bull_sculpture`'s first ground truth,
-    `dino_dog_toy`'s ground truth, and camera 1 of each of `kerry_park`'s
-    ground truths. A `p` this near the bar is not settled by the data:
-    that of camera 0 of `kerry_park`'s first ground truth is 0.016 here
-    and 0.044 with 0.06% fewer texels read
+    `dino_dog_toy`'s ground truth, camera 0 of `kerry_park`'s first ground
+    truth and camera 1 of its second. A `p` this near the bar is not
+    settled by the data: that of camera 0 of `kerry_park`'s first ground
+    truth is 0.040 here and was 0.016 with every pixel at `0` left out,
+    and 0.044 with 0.06% fewer texels read than that
     ([What is used](#what-is-used)).
   - `kerry_park`'s two cameras get the same verdict on its two ground
     truths, which are of the same 48 photographs, and their curves there
@@ -2340,8 +2359,8 @@ channel both in stops and in stored levels.
   per-texel spread, so it measures what the model leaves in a tile's level
   and colour and not noise or misregistration.
 - **It shows the channels alike.** On `dino_dog_toy`'s ground truth, whose
-  camera keeps its response, the leftover in stops is 0.138, 0.165 and
-  0.254 in R, G and B, and in stored levels 4.65, 4.97 and 6.01: blue's
+  camera keeps its response, the leftover in stops is 0.138, 0.166 and
+  0.255 in R, G and B, and in stored levels 4.65, 4.97 and 5.99: blue's
   stops are nearly twice red's because the scene's blue values are low,
   where a level is more stops.
 
@@ -2354,46 +2373,48 @@ determine.
 
 Measured on `seoul_bull_sculpture`'s first ground truth (17 photographs, 259
 points and 1,235 observations used) with the default options: the held-out
-leftover is 0.086, 0.075 and 0.113 stops in R, G and B, 0.084 common and
-0.047 chromatic, where the gains spread by 0.154, 0.139 and 0.176 stops
+leftover is 0.087, 0.076 and 0.116 stops in R, G and B, 0.085 common and
+0.048 chromatic, where the gains spread by 0.156, 0.136 and 0.175 stops
 with no model. The exposure offsets run from −0.42 to +0.66 stops and no
 channel offset is past 0.12. All seventeen images are calibrated, the
 largest standard errors being 0.016 stops for an exposure offset and 0.009
-for the channel offsets, each under a fifth of its part of the leftover
-(measured on 2026-12-20); the camera keeps its vignetting, at a `p` of 0.030, with a
-covered radius of 0.83, and 5,969 of the 149,062 texels that three or more
-views of a point see are left out as clipped (measured on 2026-12-16). The
-leftover in stored levels is 3.05, 2.52 and 3.15. The camera's
+for the channel offsets, each under a fifth of its part of the leftover;
+the camera keeps its vignetting, at a `p` of 0.032, with a
+covered radius of 0.83, and 1,474 of the 149,062 texels that three or more
+views of a point see are left out as clipped (measured on 2026-12-22). The
+leftover in stored levels is 2.99, 2.52 and 3.17. The camera's
 response is not calibrated, for the reason `NotBetter` (below), so the
 model and every figure in stops are those of a calibration that fits no
 response, bit for bit. Every image of `seattle_backyard`'s
-ground truth is calibrated too, with largest standard errors of 0.027
-stops for an exposure offset and 0.016 for the channel offsets; its
+ground truth is calibrated too, with largest standard errors of 0.025
+stops for an exposure offset and 0.017 for the channel offsets; its
 response is not calibrated either.
 
 **The response on the eight checked-in reconstructions**, the four ground
 truths and the three solve files beside them, each calibrated on a copy with
-the default options, measured on 2026-12-16. `b` is the coefficient of the
+the default options, measured on 2026-12-22. `b` is the coefficient of the
 fit of the response terms on every point and `log2 w(M)` its value at the
 covered level `M`. `z` is under the default grouping, then its range under
 the default and six other hashes of the image index, then `z` with a refit
 per photograph; the last two are measurements, not what the calibration
 runs, and were made on 2026-12-15 with every view read on the texels all
 the views of its point see ([What is used](#what-is-used)). The camera's
-leftover in stored levels is condition 2's, pooled over its three channels:
+leftover in stored levels is condition 2's, pooled over its three channels.
+The calibration reports it only for a camera that condition refuses, so the
+others' are the figures of 2026-12-16 (‡):
 
 | File (points, observations used) | Response | `b`, `M`, `log2 w(M)` | `z`: default (seven groupings; per photograph) | Camera's leftover in stored levels, pooled, without → with |
 |---|---|---|---|---|
-| `dino_dog_toy`, ground truth (1231, 23400) | calibrated | −1.764, 236, −1.276 | 9.60 (9.46–18.95; 12.55) | 5.701 → 5.181 |
-| `dino_dog_toy`, solve file (5950, 28596) | calibrated | −1.700, 238, −1.276 | 5.94 (5.38–11.39; 6.98) | 3.534 → 3.441 |
-| `seoul_bull_sculpture`, first ground truth (259, 1235) | `NotBetter` | −0.450, 208, −0.179 \* | 0.82 (0.63–2.37; 0.73) \* | 2.938 → 2.951 |
-| `seoul_bull_sculpture`, solve file (404, 1386) | `NotDetermined` | −0.708, 217, −0.348 | 2.56 (1.53–3.33; 1.81) | 2.353 → 2.332 |
-| `seattle_backyard`, ground truth (263, 2265) | `NotBetter` | −1.420, 215, −0.666 \* | 1.37 (1.09–1.48; 1.32) \* | 1.830 → 1.841 |
-| `seattle_backyard`, solve file (928, 3888) | calibrated | −4.277, 221, −2.293 | 6.20 (3.85–7.88; 5.48) | 1.588 → 1.555 |
-| `kerry_park`, first ground truth (380, 3745), camera 0 | calibrated | −4.548, 227, −2.764 | 15.64 (8.85–15.02; 18.67) † | 4.860 → 3.725 |
-| the same, camera 1 | calibrated | −5.748, 211, −2.455 | 15.76 (9.30–15.49; 14.94) † | 5.347 → 4.760 |
-| `kerry_park`, second ground truth (376, 3580), camera 0 | calibrated | −4.431, 228, −2.747 | 11.82 (9.80–13.30; 20.05) | 4.858 → 3.583 |
-| the same, camera 1 | calibrated | −5.588, 211, −2.387 | 12.05 (9.03–12.28; 14.80) | 5.247 → 4.467 |
+| `dino_dog_toy`, ground truth (1231, 23400) | calibrated | −1.788, 236, −1.293 | 9.65 (9.46–18.95; 12.55) | 5.701 → 5.181 ‡ |
+| `dino_dog_toy`, solve file (5950, 28596) | calibrated | −1.717, 238, −1.288 | 6.01 (5.38–11.39; 6.98) | 3.534 → 3.441 ‡ |
+| `seoul_bull_sculpture`, first ground truth (259, 1235) | `NotBetter` | −0.450, 208, −0.179 \* | 0.82 (0.63–2.37; 0.73) \* | 2.920 → 2.933 |
+| `seoul_bull_sculpture`, solve file (404, 1386) | `NotDetermined` | −0.682, 217, −0.335 | 2.38 (1.53–3.33; 1.81) | 2.353 → 2.332 ‡ |
+| `seattle_backyard`, ground truth (275, 2365) | `NotBetter` | −1.420, 215, −0.666 \* | 1.37 (1.09–1.48; 1.32) \* | 1.625 → 1.631 |
+| `seattle_backyard`, solve file (931, 3901) | calibrated | −4.477, 217, −2.199 | 7.47 (3.85–7.88; 5.48) | 1.588 → 1.555 ‡ |
+| `kerry_park`, first ground truth (380, 3745), camera 0 | calibrated | −4.456, 227, −2.708 | 17.15 (8.85–15.02; 18.67) † | 4.860 → 3.725 ‡ |
+| the same, camera 1 | calibrated | −5.741, 209, −2.336 | 17.15 (9.30–15.49; 14.94) † | 5.347 → 4.760 ‡ |
+| `kerry_park`, second ground truth (376, 3580), camera 0 | calibrated | −4.488, 227, −2.727 | 13.21 (9.80–13.30; 20.05) | 4.858 → 3.583 ‡ |
+| the same, camera 1 | calibrated | −5.692, 210, −2.373 | 13.35 (9.03–12.28; 14.80) | 5.247 → 4.467 ‡ |
 
 \* Refused by condition 2, so the calibration fits its response on every
 point in no pass: these figures are from the measurements of 2026-12-15,
@@ -2408,11 +2429,11 @@ and 15.49.
 The model returned holds `b = 0` for every camera not calibrated. Every fit
 of these calibrations meets its tolerance. The held-out leftover of the
 model returned is, in stops R / G / B and in stored levels R / G / B,
-0.138 / 0.165 / 0.254 and 4.65 / 4.97 / 6.01 on `dino_dog_toy`'s ground
+0.138 / 0.166 / 0.255 and 4.65 / 4.97 / 5.99 on `dino_dog_toy`'s ground
 truth (0.106 / 0.136 / 0.223 and 5.52 / 5.45 / 6.16 without the response,
 measured on 2026-12-15),
-0.180 / 0.176 / 0.200 and 3.64 / 3.92 / 4.45 on `kerry_park`'s second
-ground truth, and 0.183 / 0.183 / 0.210 and 3.88 / 4.10 / 4.65 on its
+0.180 / 0.180 / 0.206 and 3.64 / 3.96 / 4.49 on `kerry_park`'s second
+ground truth, and 0.183 / 0.180 / 0.214 and 3.92 / 4.19 / 4.63 on its
 first.
 
 - On `dino_dog_toy`, where the photographs' exposures differ by more than
@@ -2420,34 +2441,35 @@ first.
   channel, most in red, and raises the leftover in stops: a stored level in
   the highlights is more stops under the calibrated curve. Its exposure
   offsets move with it ([The gauge](#the-gauge)). Its solve file fits the
-  same curve, −1.276 stops at its covered level as at the ground truth's,
-  and both are kept, at `z` of 5.9 and 9.6.
+  same curve, −1.29 stops at its covered level as at the ground truth's,
+  and both are kept, at `z` of 6.0 and 9.7.
 - On `kerry_park` the two ground truths are of the same 48 photographs and
-  give the same curves, coefficients within 0.17 of each other and values
-  at the covered levels within 0.07 stops, and both keep both, at `z` of 12
-  to 16. A kept curve's value at its covered level is −2.7 and −2.4 stops:
+  give the same curves, coefficients within 0.05 of each other and values
+  at the covered levels within 0.04 stops, and both keep both, at `z` of 13
+  to 17. A kept curve's value at its covered level is −2.7 stops for camera
+  0 and −2.3 and −2.4 for camera 1:
   the sRGB decode of a pixel at that level is that many stops darker than
   the light the curve says the camera recorded. These are larger curves
   than `dino_dog_toy`'s, and whether they describe the cameras is to be
   judged by looking at the corrected tiles
   ([drafts/colour-model-response-term.md](../../drafts/colour-model-response-term.md)).
 - `seoul_bull_sculpture`'s ground truth is higher with the response, by
-  0.012 of a stored level, and is refused there. Its solve file is lower,
-  by 0.02, and is refused for `z`: 2.56 under the default grouping, and
+  0.013 of a stored level, and is refused there. Its solve file is lower,
+  by 0.02 (measured on 2026-12-16), and is refused for `z`: 2.38 under the default grouping, and
   from 1.5 to 3.3 under the seven of the measurement, the one camera of
   the eight files whose verdict the grouping decides.
-- `seattle_backyard`'s ground truth is higher with the response, by 0.011
+- `seattle_backyard`'s ground truth is higher with the response, by 0.006
   of a stored level, and is refused there. With every view read on the
   texels all the views of its point see it was lower by 0.006 and was
   refused for `z`, 1.37: its verdict is the same and the condition that
   gives it is not settled by the data
-  ([What is used](#what-is-used)). Its solve file keeps a curve of −2.3
-  stops at 221, at a `z` of 6.2, lower by 0.03.
+  ([What is used](#what-is-used)). Its solve file keeps a curve of −2.2
+  stops at 217, at a `z` of 7.5, lower by 0.03 (measured on 2026-12-16).
 
 ### The limits of the response, as measured
 
 These were measured on 2026-12-15 on the eight checked-in reconstructions,
-on the tiles a calibration reads. They are limits of the term as it is, not
+on the tiles a calibration read that day, with a pixel at `0` clipped. They are limits of the term as it is, not
 conditions the calibration checks.
 
 **The model-free reading.** For a pair of photographs of one camera that see
@@ -2792,7 +2814,8 @@ and the images are named by index, from 0. The joint calibrations keep
 the images withheld and without. `seoul_bull_sculpture`'s camera keeps its
 vignetting in the joint calibration of all seventeen and not in the one
 with three withheld (`NotDetermined`, at a `p` of 0.096); both of
-`dino_dog_toy`'s keep it (measured on 2026-12-16).
+`dino_dog_toy`'s keep it. These figures and the table's were measured on
+2026-12-16, with a pixel at `0` clipped.
 
 | Dataset | Withheld | Views fitted on | Stops from the joint record | The other images' records between the two joint calibrations |
 |---|---|---|---|---|
@@ -3053,7 +3076,8 @@ holds:
   for no point, one image and one usable point;
 - the calibration on the demo scene's photographs with a known record
   applied to their pixels: the record recovered, clipped samples left out
-  and counted when one image is 2.6 stops over, the phases and counts in
+  and counted when one image is 2.6 stops over, a texel over a pixel with
+  one channel at `0` used and one over a channel at `255` not, the phases and counts in
   order, a cancel when the fit begins and before the render, and the errors
   for options out of range and a views slice of the wrong length;
 - a tile through the identity model giving back every byte of the tile and
@@ -3177,13 +3201,13 @@ holds the response, from the curve to the calibration that decides it:
   through the sRGB decode.
 - **`seoul_bull_sculpture`**, a copy of its first ground truth: the response
   not calibrated, for a reason the test does not name, its covered level
-  208, the fit on every point converged, and the model, the figures in
+  207, the fit on every point converged, and the model, the figures in
   stops and the rounds those of the calibration that fits no response, to
-  the bit, with the leftover in stops within 0.002 of 0.086, 0.075 and
-  0.113 and in stored levels within 0.05 of 3.06, 2.52 and 3.15. The reason
+  the bit, with the leftover in stops within 0.002 of 0.087, 0.076 and
+  0.116 and in stored levels within 0.05 of 2.99, 2.52 and 3.17. The reason
   is not pinned because on real photographs the figures each condition
   compares can sit near their bars (here `NotBetter`, the pooled leftover
-  in stored levels higher with the response by 0.008); each reason is
+  in stored levels higher with the response by 0.013); each reason is
   tested on its own below, with a wide margin.
 - **The keep rule** in its two parts. On the half fits
   (`response_reason_on_half_fits`): a pooled leftover in stored levels 30%

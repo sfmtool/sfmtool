@@ -294,8 +294,8 @@ pub fn view_tile_sample_positions(
 
 /// Per sample of a tile, whether the photograph is clipped under it: whether
 /// any of the photograph's own full-resolution pixels under the sample's
-/// footprint is `0` or `255` in any of its first three channels, the pixel
-/// rule of [`clipped_share`].
+/// footprint is `255` in any of its first three channels, the pixel rule of
+/// [`clipped_share`].
 ///
 /// `positions` are the samples' photograph positions
 /// ([`view_tile_sample_positions`]) and `jacobian` the tile's Jacobian
@@ -403,8 +403,15 @@ fn tile_outline(map: &WarpMap) -> Vec<[f64; 2]> {
 }
 
 /// The share of the photograph's pixels inside `outline` that are clipped:
-/// `0` or `255` in any of the first three channels. `None` when the outline
-/// has fewer than three points.
+/// `255` in any of the first three channels. `None` when the outline has
+/// fewer than three points.
+///
+/// A `255` may stand for any larger value. A `0` is not clipped, since there
+/// is no negative amount of light for it to stand for: in a dark pixel it is
+/// within about one stored level of the true value. In a strongly coloured
+/// pixel it can stand for a value below `0` after the camera's colour
+/// conversion, by an amount the photograph does not say, but the pixel's
+/// other channels still hold their values.
 ///
 /// Read from the photograph's own full-resolution pixels rather than from a
 /// rendered tile, because the sampler's blending moves a clipped value off the
@@ -550,12 +557,10 @@ pub fn source_clipped_share(
     Ok(Some(count.share()))
 }
 
-/// Whether a pixel is clipped: `0` or `255` in any of its first three
-/// channels.
+/// Whether a pixel is clipped: `255` in any of its first three channels.
+/// [`clipped_share`] says why a `0` is not. The one definition of the rule.
 fn clipped_pixel(pixel: &[u8]) -> bool {
-    pixel[..pixel.len().min(3)]
-        .iter()
-        .any(|&v| v == 0 || v == u8::MAX)
+    pixel[..pixel.len().min(3)].contains(&u8::MAX)
 }
 
 /// The rows of pixel centres an outline can hold on a level `h` rows high.

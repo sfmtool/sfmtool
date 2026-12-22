@@ -562,8 +562,9 @@ colours are not consistent, and the colour model is what makes them so.
   the sample's place in the photograph, encoded to stored levels and not
   clamped, as that step takes a tile. A sample is **read** where it is on
   the photograph. A sample under which a photograph pixel is clipped (a
-  channel at `0` or `255`) is read too, and compared as it is: with every
-  such sample left out, most cells of some views have nothing to search
+  channel at `255`) is read too, and compared as it is: with every
+  such sample left out, most cells of some views had nothing to search when
+  a channel at `0` clipped a pixel too
   ([masked-plane-colour-rule-measurements.md § What the colour reading changes in a run](masked-plane-colour-rule-measurements.md#what-the-colour-reading-changes-in-a-run)).
   The cell's test below does not count such a sample, as the colour test
   reads no clipped texel. The two crops of a pair are matched in blur before they are

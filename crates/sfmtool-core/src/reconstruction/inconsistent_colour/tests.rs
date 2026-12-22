@@ -1155,6 +1155,30 @@ fn a_block_in_one_photograph_is_flagged_in_that_view_only_brighter_or_darker() {
 }
 
 #[test]
+fn a_texel_over_a_channel_at_0_is_read_and_one_over_a_channel_at_255_is_not() {
+    let recon = demo();
+    let image = recon.point_set.tracks[OTHER_ROW].image_index as usize;
+    let (x, y) = keypoint_pixel(recon, OTHER_ROW);
+    // The view's photograph with blue at `value` in a square of 12 pixels
+    // over the lower right of its tile, red and green as they are.
+    let with_blue = |value: u8| {
+        let mut pixels = demo_pixels();
+        let (w, _, data) = &mut pixels[image];
+        for (px, py) in (y - 1..y + 11).flat_map(|py| (x - 1..x + 11).map(move |px| (px, py))) {
+            data[(py as usize * *w as usize + px as usize) * 3 + 2] = value;
+        }
+        let (_, report) = run(recon, &pixels, &wide());
+        report.observations[OTHER_ROW]
+    };
+    let view = with_blue(0);
+    assert_eq!(view.read_texels, 576);
+    assert!((50..=180).contains(&view.flagged_texels), "{view:?}");
+    let view = with_blue(255);
+    assert!((396..=526).contains(&view.read_texels), "{view:?}");
+    assert_eq!(view.flagged_texels, 0);
+}
+
+#[test]
 fn a_view_covered_by_a_block_is_retired_on_a_flat_and_on_a_measured_point() {
     for recon in [demo().clone(), measured()] {
         let (out, report) = run(&recon, &with_cover(OTHER_ROW, 235), &wide());

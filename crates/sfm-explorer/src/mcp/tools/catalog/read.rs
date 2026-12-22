@@ -1013,7 +1013,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and the view foreshortens the patch along (null within 0.1 degrees of \
                           facing); coverage, the share of the R x R tile's samples on the \
                           photograph; and clipped_share, the share of the photograph's pixels \
-                          inside the tile's outline that are 0 or 255 in any colour channel. \
+                          inside the tile's outline that are 255 in any colour channel. \
                           An in observation also carries pair_zncc, the median of its pairwise \
                           ZNCCs with the other in observations from member coherence's matrix; \
                           pair_zncc_grid, per ninth of the tile, the median over the others of \

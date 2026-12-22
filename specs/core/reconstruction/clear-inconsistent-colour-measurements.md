@@ -4,13 +4,14 @@ This file records measurements behind clearing inconsistent colour
 ([clear-inconsistent-colour.md](clear-inconsistent-colour.md)), the step that
 flags a view where its colour differs from what its point's other views
 agree on and retires the view when too much of its patch is flagged. They
-bear on four things: whether the step in `sfmtool-core` is the rule its
+bear on five things: whether the step in `sfmtool-core` is the rule its
 design study measured, how the texels its colour test flags compare with the
 visibility bits the masked-plane normal's cell-shift test cleared, what
-a second run does, and whether a run on the same input repeats.
+a second run does, whether a run on the same input repeats, and what
+reading a photograph pixel at `0` changes.
 
-All of them but those of § "Repeated runs and thread counts", which says
-when they were measured, are of 2026-12-17, on the branch that added the
+All of them but those of § "Repeated runs and thread counts" and
+§ "A pixel at 0 read", which say when they were measured, are of 2026-12-17, on the branch that added the
 step, cut from `main` at `2c666d065`, on copies of the checked-in files under
 `test-data/images/` in a scratch directory. Each file was calibrated first
 by `calibrate_colour_model` with default options, then given to
@@ -20,6 +21,10 @@ figures the text says were measured again are of the step as it stands,
 which writes no visibility bit, on the same day; on the dino ground truth
 and on the dino file with surfaces it flags and retires the same views,
 view by view, as the step did when it wrote visibility bits.
+
+Every section but § "A pixel at 0 read" was measured with a photograph
+pixel clipped at `0` as well as at `255`, so its figures are not those of
+the step as it stands.
 
 ## Against the study's prototype
 
@@ -214,6 +219,64 @@ changed since. The test
 [inconsistent_colour/tests.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/tests.rs)
 runs the step on the demo scene, reading its own test, on one thread and
 on four, and checks that the two reports are equal.
+
+## A pixel at 0 read
+
+*Question:* what changes for the calibration and the step when a photograph
+pixel is clipped only at `255`, where it was clipped at `0` as well? A texel
+over a clipped pixel is not read
+([colour-model.md § What is used](colour-model.md#what-is-used)).
+
+Measured on 2026-12-22 on copies of the four checked-in datasets' ground
+truths, `seoul_bull_sculpture` v02, `seattle_backyard` v01, `kerry_park` v02
+and `dino_dog_toy` v01, each calibrated and then given to the step, both at
+their defaults. *Before* is the build at `62ba56c19`, and *after* the build
+with the rule changed in `clipped_pixel` alone. Each cell is before → after.
+
+| | bull | seattle | kerry | dino |
+|---|---|---|---|---|
+| Calibration: texels left out as clipped | 5,730 → 1,413 | 70,244 → 250 | 17,392 → 7,579 | 170,867 → 145,031 |
+| points used | 253 → 253 | 263 → 275 | 376 → 376 | 1,231 → 1,231 |
+| held-out leftover, stored levels, R | 2.70 → 2.68 | 2.04 → 1.77 | 3.64 → 3.64 | 4.65 → 4.65 |
+| G | 2.10 → 2.11 | 1.98 → 1.75 | 3.92 → 3.96 | 4.97 → 4.97 |
+| B | 2.85 → 2.90 | 1.48 → 1.40 | 4.45 → 4.49 | 6.01 → 5.99 |
+| Bar | 60.9 → 60.3 | 11.27 → 10.86 | 94.4 → 92.9 | 6.25 → 6.47 |
+| Minimum region, texels | 14 → 14 | 8 → 9 | 38 → 39 | 17 → 18 |
+| Texels read | 692,016 → 699,785 | 1,158,334 → 1,368,365 | 2,011,063 → 2,032,426 | 12,972,523 → 13,050,587 |
+| Texels flagged | 1,783 → 1,796 | 10,234 → 13,039 | 8,967 → 9,344 | 290,142 → 282,241 |
+| flagged after and not before / before and not after | 16 / 3 | 4,335 / 1,530 | 801 / 424 | 9,259 / 17,160 |
+| Views flagged | 47 → 48 | 341 → 374 | 91 → 97 | 1,931 → 1,832 |
+| Views retired | 0 → 0 | 1 → 0 | 5 → 6 | 421 → 403 |
+
+*Result:* seattle, whose grass and leaves hold a blue of `0`, gains most: 18%
+more texels read, 12 more points in the calibration and a leftover 5% to 13%
+lower. On bull and kerry the leftover in blue and green rises by up to 2%.
+On dino the bar rises by 3.5%, since its near-black texels, more of
+which are now read, differ between near-identical views by more than the
+expected error allows for; that drops flags on texels read before as well.
+
+A reconstruction with too few near-identical pairs has its bar read from every
+view, and an occluder with a channel at `0` is now among the texels read. On
+the demo scene, which has no such pair, twelve of its 1,712 views painted grey
+or a green of `(0, 250, 0)` raise the bar so far that none of them is retired;
+with two painted, both are.
+
+*By eye.* The views whose flags change by eight texels or more number 284 on
+seattle and 922 on dino. In 24 of each drawn at random (seed 20261222), each
+shown beside the median of its point's other views, the change is for the
+better where it removes a flag from texels that look like the other views',
+and for the worse where it adds one there:
+
+| | better | worse | neither |
+|---|---|---|---|
+| seattle | 8 | 6 | 10 |
+| dino | 8 | 1 | 15 |
+
+On seattle the worse ones are flags added on grass and leaves whose detail is
+sharper or displaced in one view. On dino most of the 15 are views flagged
+over most of their patch, in a colour plainly unlike the other views', both
+before and after. On bull four views change at all, three of them
+by one or two texels.
 
 ## Wall time
 

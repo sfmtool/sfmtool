@@ -131,7 +131,7 @@ pub struct TrackMeasurement {
     pub tilt_direction_deg: Option<f64>,     // which way in the patch's plane the ray leans
     pub zoom: Option<[f64; 2]>,              // [least, most] zoom of the tile, grid px per photograph px
     pub coverage: Option<f64>,               // share of the tile on the photograph
-    pub clipped_share: Option<f64>,          // share of the photograph under it at 0 or 255
+    pub clipped_share: Option<f64>,          // share of the photograph under it at 255
     pub pair_zncc: Option<f64>,              // median ZNCC with the other `in` rows
     pub pair_zncc_grid: Option<[[f64; 3]; 3]>, // the same per ninth
     pub cell_deficit: Option<f64>,           // the worst ninth below the typical agreement
@@ -1808,7 +1808,7 @@ pixel the evaluation writes:
   measured surface, the share of its samples at included texels that are on
   the photograph and seen by the row's image;
 - `clipped_share`: the share of the photograph's own pixels inside the tile's
-  outline that are `0` or `255` in any colour channel.
+  outline that are `255` in any colour channel.
 
 Across the `in` rows that have a tile it then writes:
 

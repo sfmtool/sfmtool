@@ -285,7 +285,7 @@ function `render_view_tile_on_surface` builds its own with, and returns each
 sample's photograph position, or `None` where the warp cannot place it. It
 reads no photograph, so it takes none. `source_clipped_samples` then says, per
 sample, whether any of the photograph's full-resolution pixels under the
-sample's footprint is `0` or `255` in a colour channel, the pixel rule of the
+sample's footprint is `255` in a colour channel, the pixel rule of the
 clipped share. The footprint is the axis-aligned box one grid pixel maps to
 about the position, with half extents `(|J00| + |J01|) / 2` and
 `(|J10| + |J11|) / 2` for the tile's Jacobian `J`, and never less than half a
@@ -349,7 +349,7 @@ reads the photograph's own pixels under the tile.
 - **Coverage**: the share of the tile's samples the warp places on the
   photograph. A sample past the photograph's border carries no data.
 - **Clipped share**: the share of the photograph's own full-resolution pixels
-  inside the tile's outline that are `0` or `255` in any of their first three
+  inside the tile's outline that are `255` in any of their first three
   channels. The outline is the polygon through the photograph positions of the
   centres of the samples on the grid's border, taken in order round the grid.
   A border sample off the photograph is left out, so where the tile crosses
@@ -358,7 +358,12 @@ reads the photograph's own pixels under the tile.
   even-odd rule. It is read from the photograph rather than the tile because the
   sampler's blending moves a clipped value off the limit. Specular highlights
   and blown-out sky clip, and a clipped region has neither texture nor its true
-  colour.
+  colour. A `255` may stand for any larger value. A `0` is not clipped:
+  there is no negative amount of light for it to stand for, so in a dark pixel
+  it is within about one stored level of the true value. In a strongly coloured pixel
+  it can stand for a value below `0`, which the camera's colour conversion gives
+  such a colour, by an amount the photograph does not say; the pixel's other
+  channels still hold their values, and the pixel counts as any other.
 - **Viewing angle** `θ`: the angle between the patch's outward normal and the
   direction from the anchored patch's centre to the camera, `0` facing the
   patch and `90` edge on. The anchored centre lies on the keypoint's ray, so
@@ -801,7 +806,9 @@ left out instead because no patch is drawn on them
 ### How the values were measured
 
 With the harness in [`scripts/reference_view/`](../../../scripts/reference_view/README.md),
-on 2026-10-11:
+on 2026-10-11, when a pixel at `0` counted as clipped as well as one at
+`255` ([§ "A pixel at 0 not clipped"](#a-pixel-at-0-not-clipped) measures
+the difference):
 
 - **The hand picks.** The maintainer picked, on 2026-10-06, the view whose
   tile should stand for the point on 79 tracks of nine datasets (the two
@@ -1280,6 +1287,32 @@ perturbed copy none), and every other point renders the same bitmap.
   Subtracting the whole median loses 3 to 7 hand picks. Read from the lower
   quartile, the picks are kept, but a view at the typical share of a heavily
   clipped track is still charged.
+
+#### A pixel at 0 not clipped
+
+The figures above count a pixel at `0` as clipped. Measured on 2026-12-22 with
+the same `measure.py` runs, on the build at `62ba56c19` and on the build that
+counts a pixel at `255` alone, so without `xmas` again:
+
+| | seoul_bull v02 | seattle_backyard | kerry_park v02 | dino_dog_toy | Hand-pick cases and pool |
+|---|---|---|---|---|---|
+| Tracks | 253 | 275 | 376 | 1,232 | 612 |
+| with a view charged for clipping, before → after | 11 → 5 | 144 → 0 | 40 → 23 | 360 → 341 | 76 → 34 |
+| Picks changed | 2 | 74 | 4 | 4 | 25 |
+| the new pick agrees better / worse | 0 / 2 | 14 / 60 | 1 / 3 | 1 / 3 | 11 / 14 |
+| its mean agreement, before → after | 0.839 → 0.803 | 0.896 → 0.871 | 0.913 → 0.904 | 0.931 → 0.921 | 0.897 → 0.905 |
+
+No hand pick changes: 62 / 67 / 66 exact / lenient / lenient within 10° of
+67 cases against the second review, and 26 / 63 / 57 of 70 against the first,
+on both builds.
+
+On seattle_backyard no view clips past the band any more, so the picks are
+those of the rule with no clipping penalty. The views the penalty turned down
+were the darker exposures of foliage with a blue of `0`; the picks that change
+go to sharper views (a median radius of 0.278 → 0.253 grid px) that agree less
+with the others. The penalty is for a region with neither texture nor its true
+colour, which a pixel at `0` in one channel is not, so a view is not charged for
+it, and the lower agreement is the cost of that.
 
 ### Why the agreement is read plain
 

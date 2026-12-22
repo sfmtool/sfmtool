@@ -90,8 +90,9 @@ fn grey(width: u32, height: u32, value: impl Fn(u32, u32) -> u8) -> ImageU8Pyram
 }
 
 #[test]
-fn the_clipped_share_counts_pixels_at_either_limit_inside_the_outline() {
-    // Columns 0..4 are black, 4..8 mid grey, 8..12 white, 12.. mid grey.
+fn the_clipped_share_counts_the_pixels_at_255_inside_the_outline() {
+    // Columns 0..4 are black, which is not clipped, 4..8 mid grey, 8..12
+    // white, 12.. mid grey.
     let pyramid = grey(20, 10, |x, _| match x {
         0..4 => 0,
         8..12 => 255,
@@ -99,11 +100,11 @@ fn the_clipped_share_counts_pixels_at_either_limit_inside_the_outline() {
     });
     let rect = |x0: f64, x1: f64| [[x0, 0.0], [x1, 0.0], [x1, 10.0], [x0, 10.0]];
     assert_eq!(clipped_share(&pyramid, &rect(4.0, 8.0)), Some(0.0));
-    assert_eq!(clipped_share(&pyramid, &rect(0.0, 8.0)), Some(0.5));
+    assert_eq!(clipped_share(&pyramid, &rect(0.0, 8.0)), Some(0.0));
     assert_eq!(clipped_share(&pyramid, &rect(4.0, 12.0)), Some(0.5));
-    assert_eq!(clipped_share(&pyramid, &rect(0.0, 12.0)), Some(8.0 / 12.0));
+    assert_eq!(clipped_share(&pyramid, &rect(0.0, 12.0)), Some(4.0 / 12.0));
     // A triangle holds the pixels whose centres it holds.
-    let triangle = [[0.0, 0.0], [8.0, 0.0], [0.0, 8.0]];
+    let triangle = [[8.0, 0.0], [16.0, 0.0], [8.0, 8.0]];
     let share = clipped_share(&pyramid, &triangle).unwrap();
     assert!(share > 0.5 && share < 1.0, "{share}");
     // Fewer than three points is no outline.
@@ -120,13 +121,14 @@ fn an_outline_smaller_than_a_pixel_reads_the_pixels_under_its_points() {
 }
 
 #[test]
-fn a_colour_pixel_is_clipped_when_any_of_its_three_channels_is() {
-    // One pixel per kind: none at a limit, red at 255, blue at 0.
-    let data = vec![10, 20, 30, 255, 20, 30, 10, 20, 0];
-    let pyramid = ImageU8Pyramid::build(&ImageU8::new(3, 1, 3, data).unwrap(), 1).unwrap();
-    let all = [[0.0, 0.0], [3.0, 0.0], [3.0, 1.0], [0.0, 1.0]];
+fn a_colour_pixel_is_clipped_when_any_of_its_three_channels_is_at_255() {
+    // One pixel per kind: none at a limit, red at 255, blue at 255, blue at
+    // 0, all at 0.
+    let data = vec![10, 20, 30, 255, 20, 30, 10, 20, 255, 10, 20, 0, 0, 0, 0];
+    let pyramid = ImageU8Pyramid::build(&ImageU8::new(5, 1, 3, data).unwrap(), 1).unwrap();
+    let all = [[0.0, 0.0], [5.0, 0.0], [5.0, 1.0], [0.0, 1.0]];
     let share = clipped_share(&pyramid, &all).unwrap();
-    assert!((share - 2.0 / 3.0).abs() < 1e-12);
+    assert!((share - 2.0 / 5.0).abs() < 1e-12);
 }
 
 /// The share by testing every pixel centre in the outline's bounding box
@@ -152,7 +154,7 @@ fn clipped_share_by_pixel(pyramid: &ImageU8Pyramid, outline: &[[f64; 2]]) -> f64
             if inside(x as f64 + 0.5, y as f64 + 0.5) {
                 n += 1;
                 let v = image.data()[(y * w + x) as usize];
-                clipped += usize::from(v == 0 || v == 255);
+                clipped += usize::from(v == 255);
             }
         }
     }
@@ -1537,7 +1539,9 @@ fn the_costliest_terms_parts_sum_to_the_cost_over_the_picks() {
 
 #[test]
 fn clipped_samples_are_those_with_a_clipped_pixel_under_their_footprint() {
-    // One white pixel at (10, 6) and one black at (30, 20); the rest grey.
+    // A pixel with red at 255 at (10, 6), one with blue at 255 at (30, 20)
+    // and one with blue at 0 at (20, 15), which is not clipped; the rest
+    // grey.
     let image = ImageU8::new(
         40,
         30,
@@ -1546,7 +1550,8 @@ fn clipped_samples_are_those_with_a_clipped_pixel_under_their_footprint() {
             .flat_map(|y| (0..40u32).map(move |x| (x, y)))
             .flat_map(|(x, y)| match (x, y) {
                 (10, 6) => [255, 100, 100],
-                (30, 20) => [100, 100, 0],
+                (30, 20) => [100, 100, 255],
+                (20, 15) => [100, 100, 0],
                 _ => [100, 100, 100],
             })
             .collect(),
@@ -1557,16 +1562,16 @@ fn clipped_samples_are_those_with_a_clipped_pixel_under_their_footprint() {
         source_clipped_samples(&source, positions, jacobian, &Progress::none()).unwrap()
     };
     // With no Jacobian, or one of a pixel per grid pixel or less, a sample's
-    // footprint is the two by two pixels a bilinear read takes. The white
+    // footprint is the two by two pixels a bilinear read takes. The red
     // pixel's centre is (10.5, 6.5), and bilinear reads of x in 10..=11 and
     // y in 6..=7 touch it.
     let positions = [
-        Some([10.5, 6.5]),  // on the white pixel
+        Some([10.5, 6.5]),  // on the red pixel
         Some([11.4, 7.4]),  // reads pixels 10..=11 by 6..=7
         Some([11.6, 6.5]),  // reads pixels 11..=12: past it
         Some([9.4, 6.5]),   // reads pixels 8..=9: before it
-        Some([30.0, 20.0]), // reads 29..=30 by 19..=20: the black pixel
-        Some([20.0, 15.0]), // grey all round
+        Some([30.0, 20.0]), // reads 29..=30 by 19..=20: the blue pixel
+        Some([20.5, 15.5]), // on the pixel with blue at 0
         None,               // no position
         Some([-5.0, 3.0]),  // off the photograph
         Some([f32::NAN, 3.0]),
@@ -1576,7 +1581,7 @@ fn clipped_samples_are_those_with_a_clipped_pixel_under_their_footprint() {
     let small = [[0.3, 0.0], [0.0, 0.3]];
     assert_eq!(clipped(&positions, Some(small)), expected);
     // A grid pixel that covers six photograph pixels along x and two along
-    // y reaches the white pixel from three pixels away along x, and no
+    // y reaches the red pixel from three pixels away along x, and no
     // further along y than before.
     let wide = [[6.0, 0.0], [0.0, 2.0]];
     assert_eq!(
