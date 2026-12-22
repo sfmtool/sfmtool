@@ -42,7 +42,7 @@ impl Default for Tile {
 
 #[derive(Debug, Clone, PartialEq, Default, Params)]
 struct GrowOptions {
-    /// The tile.
+    /// The tile. Its side is in pixels.
     tile: Tile,
     /// A second tile.
     second: Option<Tile>,
@@ -92,22 +92,37 @@ fn an_alternative_s_settings_are_listed_with_what_each_takes() {
     ] {
         assert_eq!(reply[key], json!(says), "{key}");
     }
-    assert_eq!(
-        keys(&reply),
-        [
-            "tile.side",
-            "tile.window",
-            "second",
-            "second.side",
-            "second.window",
-            "windows",
-        ]
-    );
+    assert_eq!(keys(&reply), ["tile", "second", "windows",]);
+    // A group is its name, the first sentence of its doc, how many settings it
+    // holds and what opens it, and none of its settings.
     let rows = &reply["settings"];
     assert_eq!(
         rows[0],
         json!({
-            "key": "tile.side",
+            "key": "tile",
+            "type": "object",
+            "description": "The tile.",
+            "group": { "setting_count": 2, "setting": "step.params.tile", "choice": "grow" },
+        })
+    );
+    assert_eq!(
+        rows[1],
+        json!({
+            "key": "second",
+            "type": ["object", "null"],
+            "on_by_default": false,
+            "description": "A second tile.",
+            "group": { "setting_count": 2, "setting": "step.params.second", "choice": "grow" },
+        })
+    );
+    assert_eq!(rows[2]["alternatives"][1]["choice"], json!("grow.gaussian"));
+    // The group's own reply gives its settings in full.
+    let tile = open("step.params.tile", "grow").expect("it opens");
+    let rows = &tile["settings"];
+    assert_eq!(
+        rows[0],
+        json!({
+            "key": "side",
             "type": "integer",
             "minimum": 1,
             "maximum": 64,
@@ -116,8 +131,6 @@ fn an_alternative_s_settings_are_listed_with_what_each_takes() {
             "unit": "px",
         })
     );
-    assert_eq!(rows[2]["default"], json!(null));
-    assert_eq!(rows[3]["only_when"], json!("second is an object"));
     // A choice inside lists its alternatives and none of their settings.
     assert_eq!(
         rows[1]["default"],
@@ -142,27 +155,43 @@ fn an_alternative_s_settings_are_listed_with_what_each_takes() {
     );
 }
 
-/// Every `setting` and `choice` a reply states opens that alternative, one in
-/// a group that is off and one in a list among them.
+/// Every setting and every alternative's settings are reached from the top by
+/// the `setting` and `choice` the replies state, one in a group that is off
+/// and one in a list among them, and none twice.
 #[test]
-fn a_nested_choice_opens_with_the_words_the_reply_gives() {
-    let reply = open("step", "grow").expect("it opens");
-    let mut opened = 0;
-    for row in reply["settings"].as_array().expect("a list") {
-        for alternative in row["alternatives"].as_array().into_iter().flatten() {
-            let word = |key: &str| alternative[key].as_str().expect("a string");
-            let inner = open(word("setting"), word("choice")).expect("it opens");
-            let expected: &[&str] = if word("name") == "gaussian" {
-                &["sigma"]
-            } else {
-                &[]
-            };
-            assert_eq!(keys(&inner), expected);
-            assert_eq!(inner["path"], alternative["setting"]);
-            opened += 1;
+fn every_setting_is_reached_by_the_words_the_replies_give() {
+    let mut reached = Vec::new();
+    let mut left = vec![("step".to_owned(), "grow".to_owned())];
+    while let Some((setting, choice)) = left.pop() {
+        let reply = open(&setting, &choice).expect("it opens");
+        let path = reply["path"].as_str().expect("a path");
+        for row in reply["settings"].as_array().expect("a list") {
+            let key = row["key"].as_str().expect("a key");
+            let opens = (row["alternatives"].as_array().into_iter().flatten())
+                .chain(row["group"].is_object().then_some(&row["group"]));
+            left.extend(opens.map(|opens| {
+                let word = |key: &str| opens[key].as_str().expect("a string").to_owned();
+                (word("setting"), word("choice"))
+            }));
+            if row["group"].is_null() {
+                reached.push(format!("{choice} {path}.{key}"));
+            }
         }
     }
-    assert_eq!(opened, 6);
+    reached.sort();
+    assert_eq!(
+        reached,
+        [
+            "grow step.params.second.side",
+            "grow step.params.second.window",
+            "grow step.params.tile.side",
+            "grow step.params.tile.window",
+            "grow step.params.windows",
+            "grow.gaussian step.params.second.window.sigma",
+            "grow.gaussian step.params.tile.window.sigma",
+            "grow.gaussian step.params.windows.sigma",
+        ]
+    );
     // The defaults are those of the place: the tile's own sigma is 0.75, and a
     // list's new element has the variant's.
     let sigma = |setting| {
@@ -177,7 +206,21 @@ fn a_group_of_an_alternative_is_opened_by_its_path() {
     let reply = open("step.params.tile", "grow").expect("it opens");
     assert_eq!(keys(&reply), ["side", "window"]);
     assert_eq!(reply["path"], json!("step.params.tile"));
-    assert_eq!(reply["description"], json!("The tile."));
+    assert_eq!(
+        reply["description"],
+        json!("The tile. Its side is in pixels.")
+    );
+    assert!(reply["only_when"].is_null());
+    // One that can be off says when its settings count, and so does what is
+    // opened below it.
+    let off = "step.params.second";
+    for (setting, choice) in [
+        (off.to_owned(), "grow"),
+        (format!("{off}.window"), "grow.gaussian"),
+    ] {
+        let reply = open(&setting, choice).expect("it opens");
+        assert_eq!(reply["only_when"], json!(format!("{off} is an object")));
+    }
 }
 
 #[test]

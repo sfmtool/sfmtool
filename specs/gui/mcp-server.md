@@ -244,7 +244,7 @@ spelling").
 | `retriangulate_point` | write | Re-solve one 3D point from its own observations at the poses and lenses the reconstruction holds, by every observation or by the consensus fit (`fit`) |
 | `retriangulate_all_points` | write | Re-solve every 3D point the same way, on a worker thread |
 | `refit_all_points` | write | Fit every 3D point to the render of its reference observation and commit it, as Track View's Fit and Commit do for one track, on a worker thread |
-| `get_choice_settings` | read | The settings of one alternative of a tool's setting that is a choice, such as one op of `normal`: each one's type, range, default, unit and description |
+| `get_choice_settings` | read | The settings of one alternative of a tool's setting that is a choice, such as one op of `normal`: each one's type, range, default, unit and description, with the groups of settings inside it by name |
 | `refine_all_normals` | write | Turn every finite 3D point's patch to the normal the step `normal` names finds (masked-plane by default) and commit it, as Track View's button for the step and Commit do for one track, on a worker thread |
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
@@ -5911,22 +5911,30 @@ an op's params. It reads nothing of the scene.
       "oneOf": [{ "type": "number", "minimum": 0.0 },
                 { "type": "string", "enum": ["inf", "-inf", "nan"] }],
       "default": 70.0, "unit": "deg", "description": "…" },
-    { "key": "fit.localize.window", "type": "object",
-      "default": { "kind": "gaussian_disk", "sigma": 0.6 },
-      "description": "…",
-      "alternatives": [
-        { "name": "gaussian", "good_for": "…",
-          "setting": "normal.params.fit.localize.window",
-          "choice": "grown_plane_normal.gaussian" }
-      ] }
+    { "key": "fit", "type": "object", "description": "…",
+      "group": { "setting_count": 80,
+                 "setting": "normal.params.fit",
+                 "choice": "grown_plane_normal" } }
   ]
 }
+
+// get_choice_settings { "tool": "refine_all_normals",
+//   "setting": "normal.params.fit.localize", "choice": "grown_plane_normal" }
+// has among its settings
+{ "key": "window", "type": "object",
+  "default": { "kind": "gaussian_disk", "sigma": 0.6 },
+  "description": "…",
+  "alternatives": [
+    { "name": "gaussian", "good_for": "…",
+      "setting": "normal.params.fit.localize.window",
+      "choice": "grown_plane_normal.gaussian" }
+  ] }
 ```
 
-`tool`, `setting` and `choice` are required. A longer `setting` that names a
-group, such as `normal.params.fit`, gives only that group's settings. The
-reply for a whole op is 37 to 85 KB, the masked plane's the largest, and that
-for the group `fit` 35 KB. A tool with no such setting, a setting or an
+`tool`, `setting` and `choice` are required. A reply gives the settings of the
+one level asked for: a group nested in it is listed with how many settings it
+holds and the `setting` and `choice` that open it. The
+reply for a whole op is 2 to 8 KB, and that for the group `fit` 1.6 KB. A tool with no such setting, a setting or an
 alternative there is none of, is refused with the names there are, by the
 parse, so `sfm explorer-call` refuses it without a viewer.
 

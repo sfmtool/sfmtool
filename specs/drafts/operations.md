@@ -1117,7 +1117,12 @@ alternative's settings only on request.** The rule is for every choice between
 alternatives with settings of their own, tagged variants included, and has no
 size cutoff. The important part of the list is what each alternative is good
 at, so every op of a family and every variant with settings carries a
-**good for** text, apart from its `doc`, and a missing one is an error.
+**good for** text, apart from its `doc`, and a missing one is an error. The maintainer extended the rule to the groups of
+settings inside an alternative: a reply gives the alternative's own settings
+and lists each group by name, with its doc sentence, how many settings it holds
+and what opens it. `sfm xform --op-help` and Python's `normal_op_help` print
+every setting, since a person can scroll and the command line has no second
+call.
 
 A new member then appears on every surface with no other change. Today
 `RefineNormalsStep` has no `GridPlane` or `FiniteDifference` variant, so

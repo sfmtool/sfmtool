@@ -394,7 +394,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           alternative's settings: key, type, range, default, unit and \
                           description of each, with path, where they go in the call. A \
                           setting that is itself such a choice comes with its alternatives, \
-                          each with the setting and choice that open it here. The same in \
+                          each with the setting and choice that open it here, and a group \
+                          of settings, such as fit, with how many it holds and the setting \
+                          and choice that open it. The same in \
                           every session: it reads nothing of the scene.",
             kind: Read,
             category: ToolCategory::Editing,

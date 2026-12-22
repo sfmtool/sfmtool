@@ -42,9 +42,38 @@ pub(crate) fn plain_paragraph(doc: &str) -> String {
     words.join(" ").replace("`Self::", "`")
 }
 
+/// The first sentence of `paragraph`: up to the first full stop, question mark
+/// or exclamation mark that a space and a capital letter or a code span
+/// follow, so that neither `0.5` nor `e.g. this` ends one.
+pub(crate) fn first_sentence(paragraph: &str) -> &str {
+    let ends = |i: usize| {
+        let mut after = paragraph[i + 1..].chars();
+        after.next() == Some(' ') && after.next().is_some_and(|c| c.is_uppercase() || c == '`')
+    };
+    (paragraph.match_indices(['.', '?', '!']))
+        .find(|(i, _)| ends(*i))
+        .map_or(paragraph, |(i, _)| &paragraph[..=i])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::plain_paragraph;
+    use super::{first_sentence, plain_paragraph};
+
+    #[test]
+    fn a_first_sentence_ends_where_the_next_begins() {
+        for (paragraph, first) in [
+            (
+                "The fit, at 0.5 px, e.g. here. The rest.",
+                "The fit, at 0.5 px, e.g. here.",
+            ),
+            ("One. `Two` follows.", "One."),
+            ("Only one.", "Only one."),
+            ("No stop", "No stop"),
+            ("", ""),
+        ] {
+            assert_eq!(first_sentence(paragraph), first);
+        }
+    }
 
     #[test]
     fn a_doc_comment_reads_as_plain_text() {

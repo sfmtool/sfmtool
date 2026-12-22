@@ -279,7 +279,10 @@ is a setting on each of them:
 
 None of the three lists every setting up front: each lists the ops with what
 they are good for, and gives one op's settings on request, through
-`get_choice_settings`, `normal_op_help` and `--op-help`.
+`get_choice_settings`, `normal_op_help` and `--op-help`. MCP's reply gives one
+level of an op's settings and lists the groups in it, which further calls open;
+the other two print every setting
+([params.md](params.md#alternatives-are-listed-and-their-settings-given-on-request)).
 
 The op id is the one name of a step a caller writes on these surfaces. The
 words a report uses for what a step found, such as an estimate's `kind`

@@ -67,7 +67,10 @@ no settings; an op's settings are given on request
 request"](../../../params.md#alternatives-are-listed-and-their-settings-given-on-request)).
 `sfm xform --op-help OP` prints what an op does and is good for, then every key
 of it with its default, what it takes, its unit, its range and what it is, and
-exits; it needs no paths. The op texts are the registry's, through
+exits; it needs no paths. It prints the settings of the nested groups too,
+where MCP's `get_choice_settings` lists a group by name, since a person can
+scroll through the text and the command line has no second call that opens a
+group. The op texts are the registry's, through
 `normal_op_help`, and the names, types, units and ranges are the op's schema, so neither the parser nor
 the help holds a list of keys in Python.
 

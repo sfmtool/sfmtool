@@ -9,7 +9,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::doc_text::plain_paragraph;
+use crate::doc_text::{first_sentence, plain_paragraph};
 use crate::error::{ParamPath, ParamsError, ParamsErrorKind};
 use crate::json::{field_schema, purpose};
 use crate::schema::{Field, FieldType, OpChoiceMember, Schema, Variant};
@@ -27,11 +27,16 @@ use crate::schema::{Field, FieldType, OpChoiceMember, Schema, Variant};
 /// The reply is `{ "setting", "choice", "label", "description", "good_for",
 /// "path", "settings" }`: `path` is where the settings go in the value and
 /// `settings` one entry per setting, `{ "key", "type", … , "unit",
-/// "description" }`, its `key` dotted below `path` and its type, range and
-/// default as JSON Schema writes them. An entry that is itself a choice has
-/// `alternatives`, each with its `name`, what it is `good_for`, and the
-/// `setting` and `choice` that open it. The settings of a group that can be
-/// off say so in `only_when`.
+/// "description" }`, its `key` below `path` and its type, range and default as
+/// JSON Schema writes them.
+///
+/// The settings listed are the alternative's own. One that is itself a choice
+/// has `alternatives`, each with its `name`, what it is `good_for`, and the
+/// `setting` and `choice` that open it. A group of settings is an entry with
+/// its name, the first sentence of what it is, and `group`: how many settings
+/// it holds, in `setting_count`, and the `setting` and `choice` that open it.
+/// A group that can be off also has `on_by_default`, and the reply that opens
+/// it says in `only_when` that its settings count while it is an object.
 ///
 /// # Errors
 ///
@@ -58,6 +63,8 @@ pub fn choice_settings(
     let mut field_type = root;
     let mut default = root.default_value();
     let mut about = Map::new();
+    // The innermost group on the way that can be off.
+    let mut off_group: Option<String> = None;
     loop {
         let schema: &Schema = match item_of(field_type) {
             FieldType::Struct(schema) => {
@@ -113,18 +120,21 @@ pub fn choice_settings(
                     },
                 ));
             }
-            let mut rows = Vec::new();
-            let place = Place {
-                at: &at,
-                choice,
-                only_when: None,
-            };
-            list_settings(schema, &default, "", &place, &mut rows);
+            let place = Place { at: &at, choice };
+            let rows: Vec<Value> = (schema.fields.iter())
+                .map(|field| {
+                    let default = default.get(field.name).unwrap_or(&field.default);
+                    entry(field, default, &place)
+                })
+                .collect();
             let mut out = Map::new();
             out.insert("setting".into(), json!(setting));
             out.insert("choice".into(), json!(choice));
             out.append(&mut about);
             out.insert("path".into(), json!(at.to_string()));
+            if let Some(group) = off_group {
+                out.insert("only_when".into(), json!(format!("{group} is an object")));
+            }
             out.insert("settings".into(), Value::Array(rows));
             return Ok(Value::Object(out));
         };
@@ -139,6 +149,11 @@ pub fn choice_settings(
         at = at.key(name);
         default = default.get(name).unwrap_or(&field.default).clone();
         field_type = &field.field_type;
+        if let FieldType::Optional(item) = field_type {
+            if matches!(**item, FieldType::Struct(_)) {
+                off_group = Some(at.to_string());
+            }
+        }
         about = Map::new();
         about.insert("label".into(), json!(field.label));
         about.insert("description".into(), json!(plain_paragraph(field.doc)));
@@ -213,96 +228,95 @@ struct Place<'a> {
     at: &'a ParamPath,
     /// The names chosen on the way there, joined with dots.
     choice: &'a str,
-    /// The group that has to be on for them to count.
-    only_when: Option<&'a str>,
 }
 
-/// One entry of `out` per setting of `schema`, those of a group under the
-/// group's key and before the settings after it, with the defaults of
-/// `defaults`.
-fn list_settings(
-    schema: &Schema,
-    defaults: &Value,
-    prefix: &str,
-    place: &Place<'_>,
-    out: &mut Vec<Value>,
-) {
-    for field in &schema.fields {
-        let default = defaults.get(field.name).unwrap_or(&field.default);
-        let key = format!("{prefix}{}", field.name);
-        if let FieldType::Struct(group) = &field.field_type {
-            list_settings(group, default, &format!("{key}."), place, out);
-            continue;
-        }
-        out.push(setting(field, default, &key, place));
-        // The settings of a group that can be off, at the values they have
-        // when it is turned on.
-        if let FieldType::Optional(item) = &field.field_type {
-            if let FieldType::Struct(group) = &**item {
-                let on = if default.is_object() {
-                    default.clone()
-                } else {
-                    group.default_value()
-                };
-                let inner = Place {
-                    only_when: Some(&key),
-                    ..*place
-                };
-                list_settings(group, &on, &format!("{key}."), &inner, out);
-            }
-        }
+impl Place<'_> {
+    /// The arguments that open the setting `key` here.
+    fn path(&self, key: &str) -> String {
+        format!("{}.{key}", self.at)
     }
 }
 
-fn setting(field: &Field, default: &Value, key: &str, place: &Place<'_>) -> Value {
-    let mut out = Map::new();
-    out.insert("key".into(), json!(key));
-    let listed = match item_of(&field.field_type) {
-        FieldType::TaggedVariant { variants } => Some(
-            variants
-                .iter()
-                .map(|v| (v.name, purpose(v)))
-                .collect::<Vec<_>>(),
-        ),
-        FieldType::OpChoice(family) => Some(
-            family
-                .members
-                .iter()
-                .map(|m| (m.id, m.good_for.to_owned()))
-                .collect(),
-        ),
-        _ => None,
+/// How many settings `schema` holds, those of its groups at every depth among
+/// them. A choice is one setting, whatever its alternatives hold.
+fn setting_count(schema: &Schema) -> usize {
+    let held = |field: &Field| match item_of(&field.field_type) {
+        FieldType::Struct(group) => setting_count(group),
+        _ => 1,
     };
-    let group = matches!(&field.field_type, FieldType::Optional(item)
-        if matches!(**item, FieldType::Struct(_)));
-    if let Some(listed) = listed {
-        let nullable = matches!(field.field_type, FieldType::Optional(_));
+    schema.fields.iter().map(held).sum()
+}
+
+/// The entry of a group: its name, what it is, how many settings it holds and
+/// what opens it.
+fn group(field: &Field, held: &Schema, default: &Value, place: &Place<'_>) -> Value {
+    let mut out = Map::new();
+    out.insert("key".into(), json!(field.name));
+    match &field.field_type {
+        FieldType::Optional(_) => {
+            out.insert("type".into(), json!(["object", "null"]));
+            out.insert("on_by_default".into(), json!(default.is_object()));
+        }
+        FieldType::List(_) => {
+            out.insert("type".into(), json!("array"));
+        }
+        _ => {
+            out.insert("type".into(), json!("object"));
+        }
+    }
+    out.insert(
+        "description".into(),
+        json!(first_sentence(&plain_paragraph(field.doc))),
+    );
+    out.insert(
+        "group".into(),
+        json!({
+            "setting_count": setting_count(held),
+            "setting": place.path(field.name),
+            "choice": place.choice,
+        }),
+    );
+    Value::Object(out)
+}
+
+/// The entry of `field`: the setting in full, the alternatives of a choice, or
+/// a group by name.
+fn entry(field: &Field, default: &Value, place: &Place<'_>) -> Value {
+    let listed: Vec<(&str, String)> = match item_of(&field.field_type) {
+        FieldType::Struct(held) => return group(field, held, default, place),
+        FieldType::TaggedVariant { variants } => {
+            variants.iter().map(|v| (v.name, purpose(v))).collect()
+        }
+        FieldType::OpChoice(family) => (family.members.iter())
+            .map(|m| (m.id, m.good_for.to_owned()))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut out = Map::new();
+    out.insert("key".into(), json!(field.name));
+    if listed.is_empty() {
+        out.append(&mut field_schema(field, ""));
+    } else {
         out.insert(
             "type".into(),
-            match (&field.field_type, nullable) {
-                (FieldType::List(_), _) => json!("array"),
-                (_, true) => json!(["object", "null"]),
+            match &field.field_type {
+                FieldType::List(_) => json!("array"),
+                FieldType::Optional(_) => json!(["object", "null"]),
                 _ => json!("object"),
             },
         );
-        let path = format!("{}.{key}", place.at);
         let alternatives: Vec<Value> = listed
             .into_iter()
             .map(|(name, purpose)| {
                 json!({
                     "name": name,
                     "good_for": purpose,
-                    "setting": path,
+                    "setting": place.path(field.name),
                     "choice": format!("{}.{name}", place.choice),
                 })
             })
             .collect();
         out.insert("alternatives".into(), Value::Array(alternatives));
-    } else if group {
-        // Its settings are the entries that follow.
-        out.insert("type".into(), json!(["object", "null"]));
-    } else {
-        out.append(&mut field_schema(field, ""));
     }
     out.insert("default".into(), default.clone());
     if let Some(unit) = field.unit {
@@ -312,8 +326,5 @@ fn setting(field: &Field, default: &Value, key: &str, place: &Place<'_>) -> Valu
         out.insert("quantity".into(), json!(quantity));
     }
     out.insert("description".into(), json!(plain_paragraph(field.doc)));
-    if let Some(group) = place.only_when {
-        out.insert("only_when".into(), json!(format!("{group} is an object")));
-    }
     Value::Object(out)
 }

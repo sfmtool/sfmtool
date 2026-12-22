@@ -525,6 +525,13 @@ for every such choice, whatever its size: a reader chooses between
 alternatives first, and needs the settings of only the one chosen, while a
 client loads a tool's schema whole in every session.
 
+The same rule holds one level down, for the groups of settings inside an
+alternative. A reply gives the alternative's own settings in full and lists
+each group nested in it by name, with the first sentence of its doc and how many
+settings it holds, and none of those settings. The caller opens a group by its
+path, and that reply follows the same rule. There is no size cutoff, so
+whether a group is listed or written out never depends on how large it is.
+
 What an alternative is for is its **good for** text: what it is best at, when
 it does poorly or refuses, and what it costs beside the others. It is apart
 from `doc`, which says how the alternative works. Its first sentence can stand
@@ -547,24 +554,33 @@ The reply is `{ "setting", "choice", "label", "description", "good_for",
 "path", "settings" }`. `path` is where the settings go in the value,
 `normal.params`, and `settings` has one entry per setting, `{ "key", "type",
 "minimum", "maximum", "enum", "default", "unit", "quantity", "description" }`
-with the keys that apply, its `key` dotted below `path` (`fit.localize.resolution`).
-The settings of a group that can be off are listed after it, at the values
-they take when it is on, and say so in `only_when`.
+with the keys that apply, its `key` the setting's name below `path`.
+
+A group's entry is `{ "key", "type", "description", "group" }`, where `group`
+is `{ "setting_count", "setting", "choice" }`: `setting` and `choice` are the
+arguments that open it, and `setting_count` counts the settings of the groups
+inside it too, and a choice as one setting. The entry of a group that can be off
+also has `on_by_default`; the reply that opens it gives its settings at the
+values they take when it is on, and says in `only_when` that they count while
+it is an object.
 
 A choice inside the alternative is listed by the same rule: its entry has
 `alternatives`, each `{ "name", "good_for", "setting", "choice" }`, whose
-`setting` and `choice` are the arguments that open it. A nested `choice` names
+`setting` and `choice` are the arguments that open that alternative. A nested `choice` names
 each alternative on the way, joined with dots, because a path such as
 `normal.params.fit.localize.window` does not say which op it is under:
 `grown_plane_normal.gaussian`. A `setting` that goes on past the last choice
-to a group, `normal.params.fit`, gives only that group's settings. An unknown
+names a group, `normal.params.fit`. An unknown
 setting or alternative is refused with the names there are.
 
 Each surface applies the rule in its own form: the MCP tools list the
 alternatives and `get_choice_settings` gives the settings
 ([gui/mcp-server.md](gui/mcp-server.md)); `sfm xform`'s help lists the ops and
 `--op-help OP` gives the settings
-([cli/reconstruction/xform/refine-normals-command.md](cli/reconstruction/xform/refine-normals-command.md));
+([cli/reconstruction/xform/refine-normals-command.md](cli/reconstruction/xform/refine-normals-command.md)),
+as Python's `normal_op_help` does, both with every group written out, since a
+person can scroll through the text and the command line has no second call that
+opens a group;
 and a property sheet shows the alternatives as choices and only the selected
 one's rows ([below](#the-property-sheet-model)).
 
@@ -888,8 +904,9 @@ each field type in each of its spellings, an optional group and a variant with
 their keys in any order, an op with its params, and each refusal at its key;
 it checks the description of a small struct against an expected text.
 [`tests/disclose.rs`](../crates/sfmtool-params/tests/disclose.rs) opens each
-kind of alternative with `choice_settings`, a nested one by the arguments the
-reply that lists it gives, and checks each refusal and the names it lists.
+kind of alternative with `choice_settings`, goes from the top to every setting
+by the arguments the replies give and finds each once, and checks each refusal
+and the names it lists.
 [`tests/sheet.rs`](../crates/sfmtool-params/tests/sheet.rs) builds the
 sheet of a derived struct with a nested group, advanced fields, conditions of
 both forms, an optional value, a list and a tagged variant, and compares its
