@@ -118,6 +118,25 @@ let added = add_images(
 assert!(!added.image_set.images.last().unwrap().is_posed());
 ```
 
+### Python binding
+
+`add_images` is bound as `SfmrReconstruction.add_images`
+([add_images.rs](../../../crates/sfmtool-py/src/reconstruction/add_images.rs)),
+so the edit the viewer runs is available offline:
+
+```python
+added = recon.add_images(["frames/frame_0042.jpg"], cameras=None, progress=None)
+```
+
+`image_names` are the image names to append, in order. `cameras` is `None`,
+for the camera the rule chooses for every image, or a list as long as
+`image_names` whose entries are a camera index or `None` for the rule, as
+`ImageToAdd::camera` is. It returns a new `SfmrReconstruction` and leaves this
+one as it was. A refusal raises `ValueError` with the error's message, a
+photograph that is missing or cannot be read or decoded (`Photograph`)
+`OSError`, and a cancel through `progress` `InterruptedError`.
+`choose_camera` is not bound.
+
 ## The camera rule
 
 A camera is a **candidate** for a photograph when its width and height equal
@@ -251,3 +270,10 @@ the photograph and a zero row in each adjustment column. It checks the
 thumbnail row against `thumbnail_from_rgb` of the photograph, no readings row
 for a value with no conversion, a named camera overriding the rule, an empty
 call returning the input, each refusal, and a cancelled call.
+
+[`test_add_and_sort_images_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_add_and_sort_images_rust_bindings.py)
+checks the binding the same way: an image of the seoul_bull v02 ground truth
+taken out in memory and added back, with and without a named camera, an empty
+call, and the exception that the refusals `AlreadyPresent`, `Repeated`,
+`InvalidName`, `UnknownCamera`, `Rig`, `Photograph` and `Cancelled` raise,
+with the binding's own check that `cameras` is as long as `image_names`.
