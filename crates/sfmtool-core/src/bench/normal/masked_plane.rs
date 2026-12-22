@@ -63,6 +63,7 @@ use super::grown_plane::solve::angle_deg;
 use super::grown_plane::{grown_plane_turning, GrownPlaneNormalOptions};
 use super::pairwise_flow::crops::{render_crops_keeping, Crop, CropGrid};
 use super::pairwise_flow::model::CommonPlane;
+use super::working_memory::{fit_bytes, grid_bytes, WorkingCause, WorkingMemory, WorkingSizes};
 use super::{
     check_ranges, in_views_once, mean_view_direction, normal_preconditions, patch_frame_of,
     turn_and_read, under, view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
@@ -134,7 +135,7 @@ pub struct MaskedPlaneNormalOptions {
     #[param(range = ..=1024)]
     pub max_read_samples: u32,
     /// A cell's side, samples, even; neighbouring cells are half a cell
-    /// apart. 8.
+    /// apart. `max_read_samples` is at most 128 times it. 8.
     #[param(range = 2..=64)]
     pub cell_side: u32,
     /// How far a cell's shift is searched for, samples: half a cell. 4.
@@ -346,7 +347,8 @@ impl MaskedPlaneNormalOptions {
     /// fails as [`NormalError::BadMaskedPlaneOption`] by its key path: every
     /// setting within the range its schema states; a view angle above 0°; an
     /// even cell; at least two cells and no more than `max_read_samples` in
-    /// `min_read_samples`; positive χ² and height bars, Huber constant,
+    /// `min_read_samples`; at most 128 cells' sides in `max_read_samples`,
+    /// refused as `cell_side`; positive χ² and height bars, Huber constant,
     /// damping, step and convergence angles; under
     /// [`MaskedPlaneStart::GrownPlaneFirst`] the Grown Plane stage's own
     /// checks, its settings named under `grown_plane`; and a [`Self::fit`]
@@ -376,6 +378,9 @@ impl MaskedPlaneNormalOptions {
         if self.max_read_samples < self.min_read_samples {
             return bad("max_read_samples");
         }
+        if self.max_read_samples > MAX_CELL_SIDES_READ * self.cell_side {
+            return bad("cell_side");
+        }
         if self.start == MaskedPlaneStart::GrownPlaneFirst {
             self.grown_plane.check().map_err(|e| match e {
                 NormalError::BadGrownPlaneOption(key) => {
@@ -387,6 +392,74 @@ impl MaskedPlaneNormalOptions {
         self.fit
             .check_together()
             .map_err(|key| NormalError::BadMaskedPlaneOption(under("fit", key)))
+    }
+}
+
+/// The most cells' sides the read square may be, 7 times the defaults' 18.
+/// Cells overlap by half, so it bounds them at 255 a side: what a view's
+/// reading holds, and the time the surface takes, grow with their number.
+/// It leaves the default cell of 8 samples every `max_read_samples` in range.
+const MAX_CELL_SIDES_READ: u32 = 128;
+
+impl MaskedPlaneNormalOptions {
+    /// An upper bound on what the masked fit and the surface's reading hold,
+    /// after the Grown Plane stage.
+    pub(super) fn reading_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        // The largest grid `CellGrid::new` lays, and its crops' side.
+        let side = self.max_read_samples.next_multiple_of(2);
+        let grid = CellGrid::new(side as usize, 1.0, 1.0, 1.0, self);
+        let crop = side + 2 * grid.margin as u32;
+        let cells = grid.cells() as u64;
+        let per_cell = |bytes: u64| cells.saturating_mul(bytes);
+        // Per view and sample of its crop: the crop and its padded copy, or by
+        // colour the crop with its stored samples, its copy in the common
+        // colour space and its pair with the reference.
+        let held = grid_bytes(crop, if self.colour_reading { 92 } else { 10 });
+        // Per view and cell: the reading, 65 bytes, and the analyses, 57 each:
+        // the fit holds the last round's beside its own, and the surface's
+        // reading its own alone.
+        let fitted = sizes.views.min(self.max_views) as u64;
+        // A value that holds surfaces has every view read once more.
+        let (views, view_cells) = match sizes.surface_resolution {
+            Some(_) => {
+                let all = sizes.views as u64;
+                (all, (all * 128).max(fitted * 184))
+            }
+            None => (fitted, fitted * 184),
+        };
+        let crops = held
+            .saturating_mul(views)
+            .saturating_add(grid_bytes(side, 128));
+        let cell_samples = u64::from(self.cell_side).pow(2);
+        let read_cells = per_cell(view_cells + 8 * cell_samples + 320);
+        // The tilt fit's square matrices, two unknowns a view.
+        let matrices = grid_bytes(2 + 2 * fitted as u32, 40);
+        // The surface's texels and each view's bits and colours at them.
+        let texels = sizes
+            .surface_resolution
+            .into_iter()
+            .chain(sizes.stored_resolution)
+            .max()
+            .unwrap_or(0);
+        let texel_bytes = grid_bytes(texels, 160 + 96 * sizes.views as u64);
+        WorkingMemory::of(
+            (crops, WorkingCause::setting("max_read_samples")),
+            [
+                (read_cells, WorkingCause::setting("cell_side")),
+                (matrices, WorkingCause::setting("max_views")),
+                (
+                    texel_bytes,
+                    WorkingCause::StoredBitmaps {
+                        resolution: texels,
+                        instead: None,
+                    },
+                ),
+                fit_bytes(&self.fit, sizes),
+            ],
+            // Each thread renders a view's crop, or searches one: the moved
+            // copy and its summed-area tables.
+            (views as usize, grid_bytes(crop, 72)),
+        )
     }
 }
 
@@ -946,10 +1019,11 @@ fn masked_pass(
     drop(surface_cells);
     let cell_surface = surface_phase("cell surface");
     let mut measuring = cells.map(|cells| {
-        let surface = cells.cell_surface();
+        let surface = cells.cell_surface(progress);
         let extended = cells.extended(&surface);
         (cells, surface, extended)
     });
+    progress.check_cancel()?;
     let centre = measuring
         .as_ref()
         .and_then(|(cells, surface, _)| cells.centre_plane(surface));
@@ -1508,7 +1582,11 @@ impl Reader<'_, '_> {
         let in_colour: Option<Vec<Option<ColourCrop>>> = self.colour.as_ref().map(|colour| {
             (crops.iter().zip(&colour.images))
                 .enumerate()
-                .map(|(j, (crop, &image))| colour_crop(colour.test, image, crop.as_ref()?, j == 0))
+                .map(|(j, (crop, &image))| {
+                    // A cancel is answered below, before a crop is read.
+                    let crop = crop.as_ref().filter(|_| !progress.is_cancelled())?;
+                    colour_crop(colour.test, image, crop, j == 0)
+                })
                 .collect()
         });
         drop(crops_phase);
@@ -1537,8 +1615,8 @@ impl Reader<'_, '_> {
             .map(|c| c.angle_deg)
             .fold(0.0, f64::max);
         let others: Vec<&Crop> = slots.iter().filter_map(|&j| crops[j].as_ref()).collect();
-        let colour_views: Vec<ColourCrop> = in_colour.as_ref().map_or_else(Vec::new, |list| {
-            slots.iter().filter_map(|&j| list[j].clone()).collect()
+        let colour_views: Vec<&ColourCrop> = in_colour.as_ref().map_or_else(Vec::new, |list| {
+            slots.iter().filter_map(|&j| list[j].as_ref()).collect()
         });
         let colour = match (&self.colour, &in_colour) {
             (Some(colour), Some(list)) => list[0].as_ref().map(|reference| ColourCrops {

@@ -13,12 +13,14 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
-    create_track, Bench, CreateTrackOptions, TrackNormal, WorkingMemory, WorkingSizes,
+    create_track, Bench, CreateTrackOptions, MaskedPlaneColourTest, NormalEstimate, TrackNormal,
+    WorkingCause, WorkingMemory, WorkingSizes,
 };
-use sfmtool_core::camera::sampler::{RegionPool, REGION_POOL_BYTES_PER_THREAD};
+use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
-use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
+use sfmtool_core::reconstruction::colour_model::ColourCalibrationOptions;
+use sfmtool_core::{EditedReconstruction, PatchSurfaceColumns, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::track_normal_member;
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_progress::Progress;
@@ -59,9 +61,17 @@ static ALLOCATOR: Counting = Counting;
 /// away.
 const SIZES: WorkingSizes = WorkingSizes {
     stored_resolution: None,
+    surface_resolution: None,
     channels: 3,
     views: 11,
 };
+
+/// The threads a measured run works on.
+const THREADS: usize = 4;
+
+/// Texels a side of the surfaces a run is measured with: enough that what they
+/// hold is a large part of a point's.
+const SURFACE_RESOLUTION: u32 = 64;
 
 fn configured(id: &str, params: &Value) -> Box<dyn TrackNormal> {
     let step = track_normal_member(id)
@@ -75,7 +85,7 @@ fn configured(id: &str, params: &Value) -> Box<dyn TrackNormal> {
 
 /// What a run on `threads` threads holds at most for its points together.
 fn held_by_a_run(memory: &WorkingMemory, threads: usize) -> u64 {
-    memory.points_at_once(threads) as u64 * memory.per_point + threads as u64 * memory.per_thread
+    memory.held(memory.points_at_once(threads), threads)
 }
 
 #[test]
@@ -115,28 +125,79 @@ fn a_point_holds_no_more_than_its_step_says() {
             source: source.as_ref().expect("every photograph is checked in"),
         })
         .collect();
+    // With a colour model, so that the masked plane can read by colour.
+    let seen: Vec<Option<ProjectedImage<'_>>> = views.iter().copied().map(Some).collect();
+    let (recon, _) = recon
+        .calibrate_colour_model(
+            &seen,
+            &RegionPool::for_kernel_call(),
+            &ColourCalibrationOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the ground truth's points calibrate its images");
     // The copy that stores no patch bitmap runs at the settings' resolutions.
     let mut bare = recon.clone();
     bare.point_set.patch_bitmaps_y_x_rgba = None;
     bare.point_set.reference_observations = None;
-    let edited = EditedReconstruction::new(Arc::new(bare));
-    let (bench, report) = create_track(
-        &Bench::new(),
-        &edited,
-        point,
-        &CreateTrackOptions::default(),
-    )
-    .expect("the point is live");
-    let track = bench.track(&report.label).expect("just put on");
+    // And one that holds a surface for each point, every one unmeasured, which
+    // makes the masked plane read every view of the point once more.
+    let mut surfaced = bare.clone();
+    let set = &mut surfaced.point_set;
+    let has_patch: Vec<bool> = (0..recon.point_count())
+        .map(|p| {
+            set.stored_patch_frame(p)
+                .is_some_and(|f| f.has_patch_surface())
+        })
+        .collect();
+    let point_indexes: Vec<u32> = set.tracks.iter().map(|t| t.point_index).collect();
+    set.patch_surface = Some(Arc::new(
+        PatchSurfaceColumns::default_rows(SURFACE_RESOLUTION as usize, &has_patch, &point_indexes)
+            .expect("a small resolution"),
+    ));
+    let on_bench = |recon: SfmrReconstruction| {
+        let edited = EditedReconstruction::new(Arc::new(recon));
+        let (bench, report) = create_track(
+            &Bench::new(),
+            &edited,
+            point,
+            &CreateTrackOptions::default(),
+        )
+        .expect("the point is live");
+        let track = bench.track(&report.label).expect("just put on").clone();
+        (edited, track)
+    };
+    let (edited, track) = on_bench(bare);
+    let (edited_surfaced, track_surfaced) = on_bench(surfaced);
     let pool = RegionPool::for_kernel_call();
+    // A few threads, so that what each thread holds is a small part of what a run
+    // is allowed and hides none of the rest.
+    let threads = rayon::ThreadPoolBuilder::new()
+        .num_threads(THREADS)
+        .build()
+        .expect("a small pool");
 
     let evaluate = json!({ "localize": { "resolution": 128 } });
-    let runs: [(&str, Value); 13] = [
+    // Cells of 4 samples and the least number of views: what a cell holds and
+    // what a second reading of every view holds are then most of a point's.
+    let small_cells = |more: Value| {
+        let mut params = json!({
+            "start": "given", "cell_side": 4, "min_read_samples": 128, "max_read_samples": 128
+        });
+        let given = params.as_object_mut().expect("an object");
+        given.extend(more.as_object().expect("an object").clone());
+        params
+    };
+    let runs: Vec<(&str, Value)> = vec![
         ("grown_plane_normal", json!({})),
         ("pairwise_flow_normal", json!({ "rounds": 1 })),
         ("masked_plane_normal", json!({})),
         ("grid_plane_normal", json!({})),
         ("finite_difference_normal", json!({})),
+        // Crops as large as the setting lets them be, and a pair for each thread.
+        (
+            "pairwise_flow_normal",
+            json!({ "rounds": 1, "max_crop_samples": 128, "max_pairs": THREADS, "radii": [1.0] }),
+        ),
         ("grown_plane_normal", json!({ "working_resolution": 128 })),
         ("grown_plane_normal", json!({ "spot_window": 128 })),
         (
@@ -160,29 +221,100 @@ fn a_point_holds_no_more_than_its_step_says() {
             "masked_plane_normal",
             json!({ "start": "given", "min_read_samples": 256, "max_read_samples": 256 }),
         ),
+        (
+            "masked_plane_normal",
+            small_cells(json!({ "cell_side": 2, "min_read_samples": 96, "max_read_samples": 96 })),
+        ),
+        (
+            "masked_plane_normal",
+            small_cells(json!({
+ "cell_reach": 32, "min_read_samples": 64, "max_read_samples": 64 })),
+        ),
+        (
+            "masked_plane_normal",
+            small_cells(json!({ "colour_reading": true })),
+        ),
+        (
+            "masked_plane_normal",
+            small_cells(json!({ "max_views": 2 })),
+        ),
+        (
+            "grid_plane_normal",
+            json!({ "record_detail": true, "working_resolution": 256, "acceptance": "none",
+                "update_tolerance_px": 0.0 }),
+        ),
+        (
+            "grid_plane_normal",
+            json!({ "working_resolution": 32, "cell_shift_bound_px": 32.0 }),
+        ),
+        (
+            "grown_plane_normal",
+            json!({ "max_grid_rounds": 255, "max_selected_views": 64 }),
+        ),
     ];
     // Once each before measuring, so that what a first run leaves behind, such
     // as the reconstruction's own cached readings, is not counted.
-    for (id, params) in &runs[..5] {
-        let _ = configured(id, params).run(track, &edited, &views, &pool, &Progress::none());
+    let by_colour = ("masked_plane_normal", json!({ "colour_reading": true }));
+    // The pairwise flow's first run leaves the same with less to read.
+    let first = [0, 2, 3, 4, 5].map(|k| &runs[k]);
+    for ((id, params), (track, edited)) in (first.into_iter())
+        .map(|run| (run, (&track, &edited)))
+        .chain([
+            (&by_colour, (&track, &edited)),
+            (&by_colour, (&track_surfaced, &edited_surfaced)),
+        ])
+    {
+        let step = configured(id, params);
+        let _ = threads.install(|| step.run(track, edited, &views, &pool, &Progress::none()));
     }
-    for (id, params) in &runs {
+    let bare = (&track, &edited, SIZES);
+    let surfaced = (
+        &track_surfaced,
+        &edited_surfaced,
+        WorkingSizes {
+            surface_resolution: Some(SURFACE_RESOLUTION),
+            ..SIZES
+        },
+    );
+    // The runs whose memory follows the number of cells or of views, which are
+    // what the second reading adds to.
+    let read_twice = |params: &Value| {
+        *params == json!({})
+            || ["colour_reading", "max_views"]
+                .iter()
+                .any(|key| params.get(key).is_some())
+            || params.get("cell_side") == Some(&json!(2))
+    };
+    let measured = (runs.iter().map(|run| (run, bare))).chain(
+        runs.iter()
+            .filter(|(id, params)| *id == "masked_plane_normal" && read_twice(params))
+            .map(|run| (run, surfaced)),
+    );
+    for ((id, params), (track, edited, sizes)) in measured {
         let step = configured(id, params);
         let pool = RegionPool::for_kernel_call();
         let before = HELD.load(Ordering::Relaxed);
         MOST.store(before, Ordering::Relaxed);
-        let answer = step.run(track, &edited, &views, &pool, &Progress::none());
+        // A detailed run keeps every view's offset search until the last is done.
+        let progress = Progress::none().detailed(true);
+        let answer = threads.install(|| step.run(track, edited, &views, &pool, &progress));
         let held = (MOST.load(Ordering::Relaxed) - before) as u64;
-        answer.unwrap_or_else(|e| panic!("{id} {params}: {e}"));
-        let memory = step.working_memory(SIZES);
-        // The pool bounds the regions itself, and this run's threads hold the
-        // parts of the one point.
-        let threads = pool.capacity() / REGION_POOL_BYTES_PER_THREAD;
-        let said = memory.per_point + threads * memory.per_thread;
+        let (_, report) = answer.unwrap_or_else(|e| panic!("{id} {params}: {e}"));
+        // By colour, and not by the reading that stands in for it.
+        if let NormalEstimate::MaskedPlane(fit) = report.estimate {
+            let applied = sizes
+                .surface_resolution
+                .map(|_| MaskedPlaneColourTest::Applied);
+            assert_eq!(fit.colour_test, applied, "{id} {params}");
+        }
+        let memory = step.working_memory(sizes);
+        // The pool bounds the regions itself.
+        let said = memory.held(1, THREADS);
         let regions = pool.stats().peak_bytes;
+        let held = held.saturating_sub(regions);
         assert!(
-            held.saturating_sub(regions) <= said,
-            "{id} {params}: held {held}, said {said}"
+            held <= said,
+            "{id} {params}, {sizes:?}: held {held}, said {said}"
         );
     }
 
@@ -239,21 +371,38 @@ fn a_point_holds_no_more_than_its_step_says() {
         ("finite_difference_normal", r("localize"), None),
     ] {
         let memory = configured(id, &params).working_memory(SIZES);
-        let refusal = (!memory.fits()).then_some(memory.setting.as_str());
-        assert_eq!(refusal, refused, "{id} {params}: {memory:?}");
+        let refusal = (!memory.fits()).then_some(&memory.cause);
+        let refused = refused.map(|key: &str| WorkingCause::Setting(key.to_owned()));
+        assert_eq!(refusal, refused.as_ref(), "{id} {params}: {memory:?}");
         for threads in [1, 8, 32].into_iter().filter(|_| refused.is_none()) {
             let held = held_by_a_run(&memory, threads);
             assert!(held <= 4 * gib, "{id} {params} on {threads}: {held}");
         }
     }
     // Stored patch bitmaps set the resolution in place of the settings, and
-    // `working_resolution` is then what makes the grid smaller.
-    let memory = configured("grown_plane_normal", &json!({})).working_memory(WorkingSizes {
-        stored_resolution: Some(2048),
-        ..SIZES
-    });
-    assert_eq!(
-        (memory.fits(), memory.setting.as_str()),
-        (false, "working_resolution")
-    );
+    // a `working_resolution` sets a grid of its own. The bitmaps are the cause,
+    // named as no setting, and the setting that helps goes by its own key.
+    for (id, instead) in [
+        ("grown_plane_normal", Some("working_resolution")),
+        (
+            "masked_plane_normal",
+            Some("grown_plane.working_resolution"),
+        ),
+        ("finite_difference_normal", None),
+    ] {
+        let resolution = if instead.is_some() { 2048 } else { 8192 };
+        let memory = configured(id, &json!({})).working_memory(WorkingSizes {
+            stored_resolution: Some(resolution),
+            ..SIZES
+        });
+        assert!(!memory.fits(), "{id}: {memory:?}");
+        assert_eq!(
+            memory.cause,
+            WorkingCause::StoredBitmaps {
+                resolution,
+                instead: instead.map(str::to_owned),
+            },
+            "{id}"
+        );
+    }
 }

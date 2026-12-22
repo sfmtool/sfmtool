@@ -84,6 +84,7 @@ fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
         Some(
             NormalError::BadGrownPlaneOption(_)
             | NormalError::BadGridPlaneOption(_)
+            | NormalError::NotReadInARun { .. }
             | NormalError::BadPairwiseFlowOption(_)
             | NormalError::BadMaskedPlaneOption(_)
             | NormalError::Flow(_)
@@ -294,7 +295,7 @@ impl AppState {
             return Err(format!("Refine all normals of {label} refused: {why}"));
         }
         let configured = step
-            .configured()
+            .configured_for_run()
             .map_err(|e| format!("Refine all normals of {label} refused: {e}"))?;
         let edited = self
             .node(id)

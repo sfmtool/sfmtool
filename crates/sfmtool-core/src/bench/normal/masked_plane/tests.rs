@@ -890,7 +890,8 @@ fn read_one(test: &ColourTest, reference: &Crop, view: &Crop, by_colour: bool) -
     let plane = test_plane(Vector3::z(), Vector3::x(), Vector3::y());
     let options = MaskedPlaneNormalOptions::default();
     let reference_colour = colour_crop(test, 0, reference, true).unwrap();
-    let views = [colour_crop(test, 0, view, false).unwrap()];
+    let view_colour = colour_crop(test, 0, view, false).unwrap();
+    let views = [&view_colour];
     let colour = ColourCrops {
         test,
         policy: FlaggedViewPolicy::STRICT,
@@ -925,7 +926,13 @@ fn the_colour_search_finds_a_known_displacement() {
     // left.
     let reference_colour = colour_crop(&test, 0, &reference, true).unwrap();
     let view_colour = colour_crop(&test, 0, &view, false).unwrap();
-    let (pair, offset) = colour::offset_of(&test, &reference_colour, &view_colour, &grid);
+    let (pair, offset) = colour::offset_of(
+        &test,
+        &reference_colour,
+        &view_colour,
+        &grid,
+        &Progress::none(),
+    );
     assert!((offset[0] - 2.0).abs() < 0.1, "{offset:?}");
     assert!((offset[1] + 1.0).abs() < 0.1, "{offset:?}");
     let read = read_one(&test, &reference, &view, true);
@@ -952,6 +959,7 @@ fn the_colour_search_finds_a_known_displacement() {
         &plane,
         &grid,
         &MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
     );
     let measured: Vec<usize> = (0..grid.cells()).filter(|&k| cells.ok[k]).collect();
     assert!(measured.len() > 100, "{} cells measured", measured.len());
@@ -1133,7 +1141,13 @@ fn a_clipped_sample_is_searched_and_not_counted_by_the_cells_test() {
     let view = clipped(colour_crop_of(&grid, &displaced, view_centre));
     let reference_colour = colour_crop(&test, 0, &reference, true).unwrap();
     let view_colour = colour_crop(&test, 0, &view, false).unwrap();
-    let (_, offset) = colour::offset_of(&test, &reference_colour, &view_colour, &grid);
+    let (_, offset) = colour::offset_of(
+        &test,
+        &reference_colour,
+        &view_colour,
+        &grid,
+        &Progress::none(),
+    );
     assert!(
         (offset[0] - 2.0).abs() < 0.1 && offset[1].abs() < 0.1,
         "{offset:?}"

@@ -15,7 +15,7 @@ use sfmtool_core::bench::{
     RefineNormalsOutcome, RefineNormalsReport, TrackNormal,
 };
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_ops::{registry, OpError, TrackNormalFamily};
+use sfmtool_ops::{check_normal_for_run, registry, OpError, TrackNormalFamily};
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{OpChoice, OpFamily, ParamField, ParamPath, ParamsError, ValueField};
 
@@ -26,7 +26,8 @@ use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
 
 /// The normal step `value` chooses, `{"op": id, "params": {...}}`, with its
-/// settings checked by their schema and then together by the step itself. An
+/// settings checked by their schema and then together by the step itself, for a
+/// run over many points. An
 /// error names the choice's own keys under `at` and a setting under
 /// `params_at`.
 fn configured_step(
@@ -40,7 +41,10 @@ fn configured_step(
     let step = member
         .build(choice.given())
         .map_err(|e| e.under(params_at))?;
-    step.check()?;
+    check_normal_for_run(&*step).map_err(|e| match e {
+        OpError::Params(e) => OpError::Params(e.under(params_at)),
+        e => e,
+    })?;
     Ok((choice, step))
 }
 
@@ -382,6 +386,7 @@ fn normal_error_name(e: &NormalError) -> &'static str {
         NormalError::TooFewPieces { .. } => "too_few_pieces",
         NormalError::TooFewGridPieces { .. } => "too_few_grid_pieces",
         NormalError::BadGridPlaneOption(_) => "bad_grid_plane_option",
+        NormalError::NotReadInARun { .. } => "not_read_in_a_run",
         NormalError::BadGrownPlaneOption(_) => "bad_grown_plane_option",
         NormalError::BadPairwiseFlowOption(_) => "bad_pairwise_flow_option",
         NormalError::BadMaskedPlaneOption(_) => "bad_masked_plane_option",

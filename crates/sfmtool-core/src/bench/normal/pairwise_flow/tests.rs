@@ -270,7 +270,7 @@ impl Round {
             .iter()
             .map(|r| {
                 let disc = samples.disc(r * per_half_extent, thresholds, floor)?;
-                fit_pair(&model, &disc, options)
+                fit_pair(&model, &disc, options, &Progress::none())
             })
             .collect();
         PairReading {

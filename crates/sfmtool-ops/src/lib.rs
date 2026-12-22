@@ -59,7 +59,8 @@ pub use object::{Object, ObjectType, ObjectValue};
 pub use op::{Op, OpContext, OpMeta};
 pub use port::{Port, PortRole, Ports};
 pub use refine::{
-    ReconstructionPorts, RefineAllNormals, RefineAllNormalsOptions, RefinedReconstruction,
+    check_normal_for_run, ReconstructionPorts, RefineAllNormals, RefineAllNormalsOptions,
+    RefinedReconstruction,
 };
 /// The family of the normal steps, defined in core beside the steps, since
 /// core's Refine All Normals loop calls it.

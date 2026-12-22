@@ -479,12 +479,15 @@ impl PairSamples {
             .max(0.0)
             * scale;
         let data_j = image_j.data();
+        // At their full size at once: a vector that grows holds its old and its
+        // new samples together, at one of the largest buffers of a pair.
+        let n = w * h;
         let mut samples = PairSamples {
-            positions: Vec::new(),
-            flows: Vec::new(),
-            tensors_from: Vec::new(),
-            tensors_to: Vec::new(),
-            residuals: Vec::new(),
+            positions: Vec::with_capacity(n),
+            flows: Vec::with_capacity(n),
+            tensors_from: Vec::with_capacity(n),
+            tensors_to: Vec::with_capacity(n),
+            residuals: Vec::with_capacity(n),
             window,
             reach,
         };

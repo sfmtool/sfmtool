@@ -364,8 +364,10 @@ impl SurfaceCells {
             .count()
     }
 
-    /// The cells made into a surface (see the module's documentation).
-    pub(crate) fn cell_surface(&self) -> CellSurface {
+    /// The cells made into a surface (see the module's documentation). A
+    /// cancel, looked for at every cell and every region, leaves a surface that
+    /// means nothing.
+    pub(crate) fn cell_surface(&self, progress: &Progress<'_>) -> CellSurface {
         let a = &self.analysis;
         let g = self.grid.per_side;
         let n = self.grid.cells();
@@ -431,6 +433,10 @@ impl SurfaceCells {
         let raw = height.clone();
         let reach = (3.0 * LOCAL_PLANE_SIGMA).powi(2);
         for &k in &measured_included {
+            // Each cell reads every other.
+            if progress.is_cancelled() {
+                break;
+            }
             let cells: Vec<[f64; 5]> = measured_included
                 .iter()
                 .filter(|&&j| j != k)
@@ -484,6 +490,9 @@ impl SurfaceCells {
         }
         let base = included.clone();
         for members in regions {
+            if progress.is_cancelled() {
+                break;
+            }
             if members.iter().any(|&k| on_edge(k, g)) {
                 continue;
             }

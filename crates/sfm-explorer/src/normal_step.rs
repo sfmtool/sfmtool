@@ -16,8 +16,8 @@ use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{
-    registry, FiniteDifferenceNormal, GrownPlaneNormal, MaskedPlaneNormal, Op, OpError,
-    PairwiseFlowNormal,
+    check_normal_for_run, registry, FiniteDifferenceNormal, GrownPlaneNormal, MaskedPlaneNormal,
+    Op, OpError, PairwiseFlowNormal,
 };
 use sfmtool_params::serde_json::Value;
 use sfmtool_params::Params;
@@ -142,6 +142,14 @@ impl NormalStep {
             .expect("a step is made only from a member of the family");
         let step = member.build(&self.params)?;
         step.check()?;
+        Ok(step)
+    }
+
+    /// [`Self::configured`] for Refine All Normals, which also refuses a
+    /// setting that a run over many points does not read.
+    pub(crate) fn configured_for_run(&self) -> Result<Box<dyn TrackNormal>, OpError> {
+        let step = self.configured()?;
+        check_normal_for_run(&*step)?;
         Ok(step)
     }
 

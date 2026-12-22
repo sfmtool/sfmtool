@@ -40,6 +40,7 @@ use crate::reconstruction::edited::EditedReconstruction;
 use super::super::evaluate::{check_observation_views, check_views};
 use super::super::fit::FitOptions;
 use super::super::track::EditableTrack;
+use super::working_memory::{grid_bytes, MAX_POINT_WORKING_BYTES};
 use super::{
     check_ranges, in_views_once, mean_view_direction, normal_preconditions, patch_frame_of,
     turn_and_read, under, view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
@@ -222,7 +223,24 @@ impl Default for PairwiseFlowNormalOptions {
     }
 }
 
+/// What the pairs of one point being read together may hold, half of what one
+/// point's step may: 29 pairs at the default crop, 7 at the largest.
+const PAIRS_BYTES: u64 = MAX_POINT_WORKING_BYTES / 2;
+
 impl PairwiseFlowNormalOptions {
+    /// The bytes one pair being read holds on the largest crop. Its flow holds
+    /// about 115 a sample, and then its samples and their fits about 280.
+    /// While a thread waits in one pair's flow it can start another pair, which
+    /// the larger of the two leaves room for.
+    pub(super) fn pair_bytes(&self) -> u64 {
+        grid_bytes(self.max_crop_samples, 280)
+    }
+
+    /// The most pairs of one point read at a time. It changes no answer.
+    pub(super) fn pairs_at_once(&self) -> usize {
+        (PAIRS_BYTES / self.pair_bytes().max(1)).max(1) as usize
+    }
+
     /// Whether the settings are ones the step takes, naming the first that
     /// fails as [`NormalError::BadPairwiseFlowOption`] by its key path: every
     /// setting within the range its schema states; view and normal angles

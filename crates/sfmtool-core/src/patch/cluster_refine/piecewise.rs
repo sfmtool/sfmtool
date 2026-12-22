@@ -419,7 +419,16 @@ pub(super) fn refine_member_cells(
             &failure,
             WorkingPatch::render(view, position, shape, layout, step, off, progress),
         )?;
-        let readings = read_cells(templates, src_channels, &patch, layout, &gates);
+        // The render looks for a cancel, and a search at the pass's sizes ends
+        // before another look would matter.
+        let readings = read_cells(
+            templates,
+            src_channels,
+            &patch,
+            layout,
+            &gates,
+            &Progress::none(),
+        );
         fit_pass(readings, layout)
     };
     let score = |shape: &Mat2, position: [f64; 2]| {

@@ -104,6 +104,7 @@ pub trait TrackNormal: Debug + Send + Sync {
         images: &[ProjectedImage<'_>], pool: &RegionPool, progress: &Progress<'_>)
         -> Result<(EditableTrack, NormalReport), NormalError>;
     fn check(&self) -> Result<(), NormalError>;
+    fn check_for_run(&self) -> Result<(), NormalError>; // check, less what a run does not read
     fn fit(&self) -> &FitOptions;
     fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory; // § Memory
     fn measures_patch_surfaces(&self) -> bool; // the masked plane only
@@ -181,7 +182,7 @@ pub enum RefineNormalsError {
     ViewsMissing { got: usize, expected: usize },
     ImageOutOfRange { point: u32, image: u32, image_count: usize },
     BadOption(NormalError),
-    TooLarge { setting: String, bytes: u64, budget: u64 }, // one point is over the budget
+    TooLarge { cause: WorkingCause, bytes: u64, budget: u64 }, // one point is over the budget
     PointOutOfRange { point: u32, point_count: usize },
     Cancelled,
 }
@@ -718,46 +719,74 @@ passes that turned 15.6° and 3.9° on one grid turn 4.4° and 0.3°
 A run works on one point per thread only while the points' buffers together
 stay within a budget. Before it starts, it asks the step for an upper bound on
 the memory one point holds at the step's settings
-(`TrackNormal::working_memory`), given the resolution of the value's stored
-patch bitmaps, the photographs' channels and the largest number of
-observations of a point:
+(`TrackNormal::working_memory`), given the resolutions of the value's stored
+patch bitmaps and patch surfaces, the photographs' channels and the largest
+number of observations of a point:
 
 ```rust
-pub struct WorkingSizes { pub stored_resolution: Option<u32>, pub channels: usize, pub views: usize }
-pub struct WorkingMemory { pub per_point: u64, pub per_thread: u64, pub setting: String }
+pub struct WorkingSizes {
+    pub stored_resolution: Option<u32>, pub surface_resolution: Option<u32>,
+    pub channels: usize, pub views: usize,
+}
+pub struct WorkingMemory {
+    pub per_point: u64, pub per_part: u64, pub parts: usize, pub cause: WorkingCause,
+}
+pub enum WorkingCause {
+    Setting(String),
+    StoredBitmaps { resolution: u32, instead: Option<String> },
+}
 impl WorkingMemory {
-    pub fn one_point(&self) -> u64;               // per_point + per_thread
+    pub fn held(&self, points: usize, threads: usize) -> u64;
+    pub fn one_point(&self) -> u64;               // with at most 32 parts in progress
     pub fn fits(&self) -> bool;                   // within MAX_POINT_WORKING_BYTES, 4 GiB
     pub fn points_at_once(&self, threads: usize) -> usize; // 1..=threads
 }
 ```
 
-`per_thread` is what each thread holds that reads a part of a point, which
-only the pairwise flow has, for its pairs. The budget is 4 GiB, or 128 MiB a
-thread where that is more. With `n` threads the run works on
-`(budget − n · per_thread) / per_point` points at once, at least one and at
-most `n`. Each step's bound at its default settings is under 128 MiB, so a
-default run works on a point per thread on any machine.
+`per_part` is what a thread holds while it reads a part of a point, and
+`parts` the most parts one point has in progress: the pairwise flow's pairs and
+the masked plane's views. `points` points hold together `points · per_point`
+and `per_part` for each part in progress, of which there are no more than
+threads and no more than the points have. The budget is 4 GiB, or 128 MiB a
+thread where that is more, and a run works on as many points at once as it
+holds, at least one and at most a point per thread. The pairwise flow reads no
+more pairs of a point at a time than hold 2 GiB, 29 at the default crop and 7
+at the largest.
+
+At its default settings, a point of 11 observations takes a point per thread at
+every step on any number of threads. A point of many more can take fewer: the
+pairwise flow holds a crop of every view its pairs read, and the masked plane,
+where the value holds patch surfaces, reads every view of the point once more.
+
+The bound follows every setting and size that a buffer of the grown plane, the
+pairwise flow or the masked plane grows with. For the masked plane those are
+the samples of each view's crop, with the margin `cell_reach` adds and more for
+the colour reading, and the cells, of which a small `cell_side` lays many: at a
+`cell_side` of 2 the cells hold more than the crops.
 
 A run whose single point could hold more than 4 GiB is refused before it
-starts any (`RefineNormalsError::TooLarge`), naming the setting most of the
-bytes follow. That figure is fixed, so whether a run is refused does not depend
+starts any (`RefineNormalsError::TooLarge`), naming what most of the bytes
+follow. That figure is fixed, so whether a run is refused does not depend
 on the machine. `fit.refine.resolution` of 1024 is refused this way for the
 grown plane, whose grid would then be up to 2048 samples a side. Where the
-resolution is that of the value's stored bitmaps, the setting named is
-`working_resolution` for a grid it can make smaller, and otherwise
-`patch_bitmap_resolution`, which is the value's and no setting's.
+resolution is that of the value's stored patch bitmaps, which is no setting,
+the message says that the bitmaps are the cause, and names `working_resolution`
+where that sets a grid in place of theirs.
 
 The number of points at once does not change the answer, since no point reads
 another's. The points are divided by starting that many tasks, each taking the
 next point until none is left, and no task waits for another: a thread that
 waited for memory could be one that another point's own parallel loop needs.
+The run divides them so at a point per thread too. In a plain parallel loop
+over the points, a thread that waits in one point's own loop starts another
+point, and more points than threads are then in progress.
 The copied photograph regions are bounded separately, by the call's
 `RegionPool`. A bench button works on one point and has only the limits below.
 
 [`normal_working_memory.rs`](../../../crates/sfmtool-ops/tests/normal_working_memory.rs)
 counts what each step allocates for a point of 11 observations, at its
-defaults and at larger sizes, and checks that it is within the bound.
+defaults and at larger sizes, with small cells, by colour and with patch
+surfaces, and checks that it is within the bound.
 
 ### The limits of the settings
 
@@ -789,8 +818,10 @@ step does at it:
 | `line_search_max`, `max_step_halvings` | 64 | 8, 3 | 64 halvings take a step below the precision of an `f64` |
 | `window_fractions`, `radii` | 64 entries | 4, 10 | a stage or a set of fits per entry |
 
-Two pairs of settings are each in range and too large together, so `check`
-refuses them together: a search of `±m` px over a patch grid of side `R` reads
+Three pairs of settings are each in range and too large together, so `check`
+refuses them together: `max_read_samples` is at most 128 times `cell_side`,
+which is 255 cells a side of the read square and leaves the default cell every
+`max_read_samples` in range; a search of `±m` px over a patch grid of side `R` reads
 `(2m + 1)² · R²` samples a view, and `(2m + 1) · R` is at most 2^18, which
 takes the 64 px reach at every resolution; and a pair's flow is held to 10^11
 sample reads, about 40 times the default flow's on a crop of 1024 samples a
@@ -805,11 +836,15 @@ refused at its key, and each setting a buffer follows runs at its limit.
 The limits hold for one point. How many points a run works on at once follows
 from what they hold (§ [Memory](#memory)).
 
-A cancel is looked for inside every loop that can run long: at every view
+The three normals that estimate a plane from whole views, the grown plane, the
+pairwise flow and the masked plane, look for a cancel inside each of their
+loops whose time grows with a setting: at every view
 whose tile is rendered or read for the reference view, at every step of the
 grown plane's plane fits, at every 16,384 samples of its renders and at every
 step of the sub-pixel refinement, at every
-iteration of the masked plane's tilt fit, and in the optical flow at every
+iteration of the masked plane's tilt fit, at every cell it reads and every row
+of a cell's shift search, at every normal and step a pair's fit tries, and in
+the optical flow at every
 patch and every iteration ([optical-flow.md](../features/optical-flow.md)).
 Measured on a seoul_bull track of three observations in an optimised build,
 with a cancel sent 0.3 or 1.5 s into the run and one setting at its limit, the
@@ -818,13 +853,16 @@ iteration counts of the flow, and 0.3 s for a `flow.patch_size` of 64. The
 other loop counts at their limits end by themselves in under 0.4 s.
 
 The settings that size a grid take longest on a track of many observations.
-Measured on the point of seoul_bull's v01 ground truth that most photographs
-show, 11 of them, on a machine of 32 threads that other work kept about 85%
-busy, with a cancel sent 0.5, 1, 2, 4 or 7 s into the run, the call returned
-within 0.7 s for each of the grown plane's `spot_window` of 512 and
-`fit.refine.resolution` of 800, the grid plane's `fit.refine.resolution` of
-1024 and the finite differences' `fit.localize.resolution` of 1024. A run
-over all 280 points, cancelled after 5 s, returned within 0.4 s.
+On the point of seoul_bull's v01 ground truth that most photographs
+show, 11 of them, in an optimised build on a machine of 32 threads, the
+longest time between one look and the next was 0.4 s, over whole runs of the
+masked plane at a read side of 1024, alone, with a `cell_reach` of 32 and by
+`colour_reading`, each with and without patch surfaces, and 0.3 s for the
+pairwise flow on crops of up to 1024 samples. It was under 0.25 s for the
+grown plane at a `working_resolution` and a `spot_window` of 512. The runs
+themselves took 2 to 48 s. With a cancel sent 0.5, 1.5 or 4 s into the run,
+the call returned within 0.3 s for those settings, where it had not already
+ended, and a run over all 280 points, cancelled after 6 s, within 0.1 s.
 
 ### Run time
 
@@ -937,7 +975,8 @@ the settings checked as a run checks them, its `params` holding only the
 settings the text gives ([`../../ops.md` § "Params that are
 given"](../../ops.md#params-that-are-given)); and `normal_op_help(op=None)`, a
 text for a person: without an op, a paragraph per op with what it is good for,
-and with one, that op's title, what it does and is good for, and its settings.
+and with one, that op's title, what it does and is good for, and all of its
+settings, those of the nested groups included.
 
 It returns the new `SfmrReconstruction` and a report dict, as `refit_points`'
 binding does ([`refit-points.md`](refit-points.md) § "Python binding"), with

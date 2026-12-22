@@ -43,7 +43,7 @@ use super::normal::{
     MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError,
     NormalEstimate, NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome, TrackNormal,
 };
-use super::normal::{WorkingSizes, MAX_POINT_WORKING_BYTES};
+use super::normal::{WorkingCause, WorkingSizes, MAX_POINT_WORKING_BYTES};
 use super::patch_surface::TrackPatchSurface;
 use super::read_failure::ReadFailure;
 use super::refit_points::{
@@ -597,8 +597,9 @@ pub enum RefineNormalsError {
     /// ([`MAX_POINT_WORKING_BYTES`]) at the step's settings and the value's
     /// patch resolution, so the run is refused before any memory is asked for.
     TooLarge {
-        /// The key of the setting to make smaller.
-        setting: String,
+        /// What most of the bytes follow: the setting to make smaller, or the
+        /// value's stored patch bitmaps.
+        cause: WorkingCause,
         /// The bytes one point's step may need.
         bytes: u64,
         /// The bytes it may hold.
@@ -647,18 +648,31 @@ impl std::fmt::Display for RefineNormalsError {
             ),
             RefineNormalsError::BadOption(e) => write!(f, "{e}"),
             RefineNormalsError::TooLarge {
-                setting,
+                cause,
                 bytes,
                 budget,
             } => {
                 let gib = |bytes: u64| bytes as f64 / f64::from(1 << 30);
+                match cause {
+                    WorkingCause::Setting(key) => write!(f, "`{key}` is too large")?,
+                    WorkingCause::StoredBitmaps { resolution, .. } => write!(
+                        f,
+                        "the reconstruction's stored patch bitmaps, {resolution} samples a \
+                         side, are too large for this step"
+                    )?,
+                }
                 write!(
                     f,
-                    "`{setting}` is too large: one point's step could hold {:.1} GiB of memory, \
-                     and may hold {:.1} GiB",
+                    ": one point's step could hold {:.1} GiB of memory, and may hold {:.1} GiB",
                     gib(*bytes),
                     gib(*budget)
-                )
+                )?;
+                match cause {
+                    WorkingCause::StoredBitmaps {
+                        instead: Some(key), ..
+                    } => write!(f, "; `{key}` sets a smaller grid in place of theirs"),
+                    _ => Ok(()),
+                }
             }
             RefineNormalsError::PointOutOfRange { point, point_count } => write!(
                 f,
@@ -950,13 +964,16 @@ fn run_in(
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError> {
     progress.check_cancel()?;
     check_preconditions(recon, images)?;
-    step.check().map_err(RefineNormalsError::BadOption)?;
+    step.check_for_run()
+        .map_err(RefineNormalsError::BadOption)?;
     let point_count = recon.point_count();
     let asked = asked_points(point_indexes, point_count)?;
     // How many points the run works on at once, from what one of them holds.
     let offsets = &recon.point_set.observation_offsets;
     let memory = step.working_memory(WorkingSizes {
         stored_resolution: stored_patch_resolution(recon),
+        surface_resolution: (recon.point_set.patch_surface())
+            .map(|s| u32::try_from(s.resolution).unwrap_or(u32::MAX)),
         channels: (images.iter().map(|i| i.source.channels() as usize))
             .max()
             .unwrap_or(0),
@@ -965,7 +982,7 @@ fn run_in(
     if !memory.fits() {
         return Err(RefineNormalsError::TooLarge {
             bytes: memory.one_point(),
-            setting: memory.setting,
+            cause: memory.cause,
             budget: MAX_POINT_WORKING_BYTES,
         });
     }

@@ -534,6 +534,7 @@ fn the_cell_search_reads_only_the_working_patch() {
                         &pp.cell_gates(),
                         row,
                         col,
+                        &Progress::none(),
                     );
                 }
             }
@@ -575,6 +576,7 @@ fn a_missing_sample_leaves_its_cell_not_attempted() {
             &pp.cell_gates(),
             row,
             col,
+            &Progress::none(),
         )
         .status
     };

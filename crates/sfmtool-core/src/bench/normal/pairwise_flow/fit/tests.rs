@@ -11,6 +11,7 @@ use super::super::model::{tangent_basis, CommonPlane, PairModel};
 use super::super::texture::{Disc, Gaussian};
 use super::super::PairwiseFlowNormalOptions;
 use super::fit_pair;
+use crate::progress::Progress;
 
 fn angle_deg(a: [f64; 3], b: Vector3<f64>) -> f64 {
     let a = Vector3::from(a);
@@ -82,6 +83,7 @@ fn the_exact_flow_of_a_plane_recovers_it() {
         &model(),
         &disc(12.0, [0.4, -0.3], 0.0, [1.0, 0.0, 1.0], 1.0, 1),
         &options,
+        &Progress::none(),
     )
     .unwrap();
     let error = angle_deg(fit.normal, truth());
@@ -99,7 +101,7 @@ fn the_exact_flow_of_a_plane_recovers_it() {
 fn a_disc_with_no_information_has_no_fit() {
     let options = PairwiseFlowNormalOptions::default();
     let flat = disc(12.0, [0.0; 2], 0.0, [0.0; 3], 64.0, 1);
-    assert!(fit_pair(&model(), &flat, &options).is_none());
+    assert!(fit_pair(&model(), &flat, &options, &Progress::none()).is_none());
 }
 
 /// Texture along one image axis at every sample, such as a crop of parallel
@@ -109,7 +111,7 @@ fn a_disc_with_no_information_has_no_fit() {
 fn stripes_in_every_window_give_no_fit() {
     let options = PairwiseFlowNormalOptions::default();
     let one_axis = disc(12.0, [0.0; 2], 0.0, [1.0, 0.0, 0.0], 1.0, 1);
-    assert!(fit_pair(&model(), &one_axis, &options).is_none());
+    assert!(fit_pair(&model(), &one_axis, &options, &Progress::none()).is_none());
 }
 
 /// A tenth of the disc carries flow from another layer, 3 samples off; the
@@ -123,7 +125,7 @@ fn flow_from_another_layer_is_down_weighted() {
             f[0] += 3.0;
         }
     }
-    let fit = fit_pair(&model(), &d, &options).unwrap();
+    let fit = fit_pair(&model(), &d, &options, &Progress::none()).unwrap();
     let error = angle_deg(fit.normal, truth());
     assert!(error < 0.5, "{error}°");
 }
@@ -139,7 +141,7 @@ fn the_residual_sigma_matches_the_spread_of_noisy_fits() {
     let (mut squared_error, mut sigma) = (0.0, 0.0);
     for seed in 0..draws {
         let d = disc(10.0, [0.0; 2], 0.1, [1.0, 0.0, 1.0], 1.0, 100 + seed);
-        let fit = fit_pair(&model(), &d, &options).unwrap();
+        let fit = fit_pair(&model(), &d, &options, &Progress::none()).unwrap();
         squared_error += angle_deg(fit.normal, truth()).powi(2);
         sigma += fit.sigma_residual_deg;
         let ratio = fit.sigma_texture_deg / fit.sigma_residual_deg;
@@ -164,7 +166,7 @@ fn the_residual_sigma_grows_with_the_correlated_square() {
     let options = PairwiseFlowNormalOptions::default();
     let fit = |l2| {
         let d = disc(10.0, [0.0; 2], 0.1, [1.0, 0.0, 1.0], l2, 7);
-        fit_pair(&model(), &d, &options).unwrap()
+        fit_pair(&model(), &d, &options, &Progress::none()).unwrap()
     };
     let (one, sixteen) = (fit(1.0), fit(16.0));
     let ratio = sixteen.sigma_residual_deg / one.sigma_residual_deg;

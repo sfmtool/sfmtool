@@ -152,7 +152,8 @@ pub struct GridPlaneNormalOptions {
     /// Keep a [`GridPlaneDetail`] of every render in
     /// [`GridPlaneCells::detail`]: the tiles, every cell's reading in every
     /// view, each view's affine fit, each cell's rays and triangulation, and
-    /// the plane. Off by default; the step's result does not depend on it.
+    /// the plane. Off by default; the step's result does not depend on it. For
+    /// one track's step: a run over many points keeps no detail, and refuses it.
     #[param(advanced)]
     pub record_detail: bool,
 }
@@ -932,7 +933,16 @@ impl<'a, 'v> Cells<'a, 'v> {
                 scores.push(z);
             }
             let patch = WorkingPatch::new(render.side, render.channels, &render.samples);
-            let readings = read_cells(&templates, &src_channels, &patch, &self.layout, &self.gates);
+            let readings = read_cells(
+                &templates,
+                &src_channels,
+                &patch,
+                &self.layout,
+                &self.gates,
+                self.progress,
+            );
+            // A search a cancel stopped reads as a cell that was not attempted.
+            self.progress.check_cancel()?;
             let (statuses, pass) = gated(readings, &self.layout);
             if let Some(record) = record.as_deref_mut() {
                 record.views.push(view_record(

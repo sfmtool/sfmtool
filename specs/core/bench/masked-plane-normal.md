@@ -1418,7 +1418,7 @@ Defaults are `MaskedPlaneNormalOptions::default()` in
 | `max_view_angle_deg` | 85° | a view farther than this from a round's plane is not read in it |
 | `read_half_extents` | 3 | the read square's half side, in patch half-extents |
 | `min_read_samples`, `max_read_samples` | 48, 144 | the bounds on the read square's side; at most 1,024; 144 is twice the default fit's patch resolution (24) over the read square (3 patch widths) |
-| `cell_side` | 8 samples | a cell's side, even; cells are half a cell apart |
+| `cell_side` | 8 samples | a cell's side, even; cells are half a cell apart; `max_read_samples` is at most 128 times it |
 | `cell_reach` | 4 samples | how far a cell's shift is searched for: half a cell |
 | `min_view_zncc` | 0.5 | a cell's shift in a view is measured only where its best whole shift scores this; not read at a point read by colour, where the colour test's bar decides (§ "The colour reading") |
 | `shift_floor_samples` | 0.05 | the floor on the precision of one cell's shift |

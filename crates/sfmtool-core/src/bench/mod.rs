@@ -138,8 +138,8 @@ pub use normal::{
     MaskedPlaneSurface, MaskedPlaneWarmStart, NormalError, NormalEstimate, NormalReport,
     PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions, PairwiseFlowOutcome,
     PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound, PairwiseFlowRounds, PieceLayout,
-    TrackNormal, WorkingMemory, WorkingSizes, BENCH_MIN_CELL_ZNCC, MASKED_PLANE_NORMAL,
-    MAX_POINT_WORKING_BYTES,
+    TrackNormal, WorkingCause, WorkingMemory, WorkingSizes, BENCH_MIN_CELL_ZNCC,
+    MASKED_PLANE_NORMAL, MAX_POINT_WORKING_BYTES,
 };
 pub use patch_file::{
     load_patch, load_patch_on_bench, patch_file_data, save_patch, save_point_patch,

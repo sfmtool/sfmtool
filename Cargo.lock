@@ -5071,6 +5071,7 @@ dependencies = [
 name = "sfmtool-ops"
 version = "0.4.1"
 dependencies = [
+ "rayon",
  "sfmtool-core",
  "sfmtool-params",
  "sfmtool-progress",

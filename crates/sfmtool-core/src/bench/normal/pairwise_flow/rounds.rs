@@ -22,6 +22,7 @@ use crate::numeric::splitmix64;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 
+use super::super::working_memory::map_at_most;
 use super::crops::{render_crops, Crop, CropGrid, CropPyramid, PairLevel, ViewSight};
 use super::fit::{fit_pair, PairFit};
 use super::flow::pair_flow;
@@ -273,25 +274,30 @@ impl Point<'_, '_> {
         // Counted and reported under one lock, so the counts arrive in
         // increasing order.
         let done = Mutex::new(0u64);
-        pairs
-            .par_iter()
-            .zip(&levels)
-            .map(|(&[a, b], level)| {
-                phase.check_cancel()?;
-                let pyramid = |k: usize| pyramids[k].as_ref().expect("built for every pair");
-                let reading = self.read_pair(
-                    grid,
-                    [crop(a), crop(b)],
-                    [pyramid(a), pyramid(b)],
-                    *level,
-                    &phase,
-                )?;
-                let mut n = done.lock().unwrap_or_else(PoisonError::into_inner);
-                *n += 1;
-                phase.count(*n, Some(total), "pair");
-                Ok(reading)
-            })
-            .collect()
+        let pairs: Vec<([usize; 2], PairLevel)> = pairs.iter().copied().zip(levels).collect();
+        let read = |&([a, b], level): &([usize; 2], PairLevel)| {
+            phase.check_cancel()?;
+            let pyramid = |k: usize| pyramids[k].as_ref().expect("built for every pair");
+            let reading = self.read_pair(
+                grid,
+                [crop(a), crop(b)],
+                [pyramid(a), pyramid(b)],
+                level,
+                &phase,
+            )?;
+            let mut n = done.lock().unwrap_or_else(PoisonError::into_inner);
+            *n += 1;
+            phase.count(*n, Some(total), "pair");
+            Ok(reading)
+        };
+        // A pair with an error does not stop the others: after a cancel each
+        // one ends at its first look.
+        map_at_most(self.options.pairs_at_once(), &pairs, |pair| {
+            Some(read(pair))
+        })
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// One pair's flow at its level and its fit at every radius.
@@ -346,9 +352,10 @@ impl Point<'_, '_> {
             fits.push(
                 samples
                     .disc(radius * per_half_extent, thresholds, floor)
-                    .and_then(|disc| fit_pair(&model, &disc, options)),
+                    .and_then(|disc| fit_pair(&model, &disc, options, progress)),
             );
         }
+        progress.check_cancel()?;
         Ok(PairReading {
             level: level.level,
             half_width,

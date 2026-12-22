@@ -216,6 +216,26 @@ fn every_integer_setting_has_a_limit_or_needs_none() {
     assert_eq!(sizes, SIZES.iter().map(|s| s.to_string()).collect());
 }
 
+/// A read square of more cells than the masked plane lays is refused at the
+/// cell's side, and the largest square is taken at the default cell and at the
+/// smallest cell it allows.
+#[test]
+fn a_read_square_of_too_many_cells_is_refused() {
+    let given = |read: u32, cell: u32| {
+        configured(
+            "masked_plane_normal",
+            &json!({ "max_read_samples": read, "cell_side": cell }),
+        )
+    };
+    for (read, cell) in [(256, 2), (512, 4), (1024, 8)] {
+        assert!(given(read, cell).is_ok(), "{read} by {cell}");
+    }
+    for (read, cell) in [(257, 2), (1024, 6)] {
+        let refused = given(read, cell).expect_err("too many cells");
+        assert!(refused.contains("cell_side"), "{refused}");
+    }
+}
+
 /// Each setting a buffer's size follows runs at its largest value, on a short
 /// track of a reconstruction that stores no patch bitmap, whose own
 /// resolution would take the place of the settings'. A buffer past the
