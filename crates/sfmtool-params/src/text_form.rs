@@ -467,6 +467,9 @@ fn describe_field(field: &Field, default: &Value, key: &str, note: &str, out: &m
         }
         FieldType::TaggedVariant { variants } => {
             let selected = default.get("kind").and_then(Value::as_str);
+            for variant in variants.iter().filter(|v| !v.good_for.is_empty()) {
+                out.push_str(&format!("    {}: {}\n", variant.name, variant.good_for));
+            }
             for variant in variants {
                 let defaults = if selected == Some(variant.name) {
                     default.clone()

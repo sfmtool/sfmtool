@@ -19,6 +19,11 @@ pub struct OpMeta {
     pub title: &'static str,
     /// What the op does, in a sentence or two.
     pub doc: &'static str,
+    /// What the op is best at, when it does poorly or leaves its input as it
+    /// was, and what it costs beside the other members of its family, for a
+    /// reader choosing between them. Empty for an op that is in no family,
+    /// which is no alternative to another.
+    pub good_for: &'static str,
 }
 
 /// What a run shares with other runs: the decoded photographs of the

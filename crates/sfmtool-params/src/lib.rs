@@ -49,6 +49,7 @@
 // line makes resolve inside the crate as well, for its own tests.
 extern crate self as sfmtool_params;
 
+mod disclose;
 mod doc_text;
 mod error;
 mod field;
@@ -61,9 +62,9 @@ mod tests;
 mod text_form;
 mod values;
 
+pub use disclose::choice_settings;
 pub use error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 pub use field::{FloatField, NumericField, ParamField, Params, ValueField, Values};
-pub use json::{brief_descriptions, share_repeated_schemas, without_descriptions};
 pub use op_choice::{OpChoice, OpFamily};
 pub use schema::{
     Constraints, Field, FieldType, FloatWidth, Limit, OpChoiceMember, OpChoiceType, Range, Schema,

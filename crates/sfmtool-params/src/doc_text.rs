@@ -42,23 +42,9 @@ pub(crate) fn plain_paragraph(doc: &str) -> String {
     words.join(" ").replace("`Self::", "`")
 }
 
-/// The first sentence of [`plain_paragraph`].
-pub(crate) fn first_sentence(doc: &str) -> String {
-    let mut text = plain_paragraph(doc);
-    let end = text.match_indices(". ").map(|(at, _)| at + 1).find(|&end| {
-        !["e.g.", "i.e.", "vs."]
-            .iter()
-            .any(|a| text[..end].ends_with(a))
-    });
-    if let Some(end) = end {
-        text.truncate(end);
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{first_sentence, plain_paragraph};
+    use super::plain_paragraph;
 
     #[test]
     fn a_doc_comment_reads_as_plain_text() {
@@ -70,10 +56,5 @@ mod tests {
             "One of `radii`, in `[-1, 1]`; see the rule and `f`."
         );
         assert_eq!(plain_paragraph("An open [ bracket."), "An open [ bracket.");
-        assert_eq!(
-            first_sentence("A share, e.g. 0.5, of the\nside. 3."),
-            "A share, e.g. 0.5, of the side."
-        );
-        assert_eq!(first_sentence("No full stop"), "No full stop");
     }
 }

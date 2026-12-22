@@ -2,14 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The text form of a settings value: each field type's spelling, what is
-//! refused and at which key, and the description that lists the settings; and
-//! the shorter forms of a JSON Schema.
+//! refused and at which key, and the description that lists the settings.
 
-use sfmtool_params::serde_json::{json, Value};
-use sfmtool_params::{
-    brief_descriptions, share_repeated_schemas, without_descriptions, FieldType, OpChoice,
-    OpChoiceMember, OpChoiceType, OpFamily, Params, ParamsErrorKind,
-};
+use sfmtool_params::serde_json::json;
+use sfmtool_params::{OpChoice, OpChoiceMember, OpChoiceType, OpFamily, Params, ParamsErrorKind};
 
 /// How a tile is weighted.
 #[derive(Debug, Clone, PartialEq, Params)]
@@ -17,6 +13,7 @@ enum Window {
     /// Every sample the same.
     Uniform,
     /// A Gaussian.
+    #[param(good_for = "A sharp centre.")]
     Gaussian {
         /// Its sigma. In samples.
         #[param(default = 0.5, range = 0.0..)]
@@ -107,6 +104,7 @@ impl OpFamily for Steps {
             id,
             label: id,
             doc: "A step.",
+            good_for: "Steps.",
             params: PartOptions::schema(),
         };
         OpChoiceType {
@@ -313,7 +311,8 @@ fn the_description_lists_every_setting_at_its_default() {
         text,
         "side=7  (integer, 1..=64, px)\n    Side, see `weight`. The default is 7.\n\
          weight=0.25  (number)\n\
-         window=gaussian  (uniform|gaussian)\n\
+         window=gaussian  (uniform|gaussian)\n    \
+         gaussian: A sharp centre.\n\
          window.sigma=0.75  (number, 0.0..; with window=gaussian)\n    \
          Its sigma. In samples.\n\
          window.round=off  (on|off; with window=gaussian)\n"
@@ -330,69 +329,4 @@ fn the_description_lists_every_setting_at_its_default() {
     // `outer={}` stands for the group; its keys follow it.
     let pairs: Vec<&str> = pairs.into_iter().filter(|p| *p != "outer={}").collect();
     assert_eq!(parsed(&pairs.join(",")), AllOptions::default());
-}
-
-/// Replaces each `$ref` in `schema` by the definition it names.
-fn resolved(schema: &Value, defs: &Value) -> Value {
-    match schema {
-        Value::Object(map) => {
-            let mut out = sfmtool_params::serde_json::Map::new();
-            for (key, value) in map {
-                match (key.as_str(), value) {
-                    ("$ref", Value::String(name)) => {
-                        let name = name.strip_prefix("#/$defs/").expect("a definition");
-                        let Value::Object(body) = resolved(&defs[name], defs) else {
-                            panic!("{name} is not defined");
-                        };
-                        out.extend(body);
-                    }
-                    ("$defs", _) => {}
-                    _ => {
-                        out.insert(key.clone(), resolved(value, defs));
-                    }
-                }
-            }
-            Value::Object(out)
-        }
-        Value::Array(items) => items.iter().map(|item| resolved(item, defs)).collect(),
-        other => other.clone(),
-    }
-}
-
-/// Shared parts are written once and lose nothing: with each reference
-/// replaced by its definition the schema is what it was.
-#[test]
-fn shared_schemas_say_what_the_whole_schema_says() {
-    let whole = AllOptions::schema().to_json_schema();
-    let shared = share_repeated_schemas(&whole);
-    assert!(shared.to_string().len() < whole.to_string().len() * 2 / 3);
-    let defs = shared["$defs"].as_object().expect("the parts are shared");
-    // The op's `params` are the struct `part` holds, and `extra` and `outer`
-    // the same optional group.
-    let names: Vec<&String> = defs.keys().collect();
-    assert_eq!(names, ["part", "window", "extra"]);
-    assert_eq!(shared["properties"]["part"]["$ref"], "#/$defs/part");
-    assert_eq!(resolved(&shared, &shared["$defs"]), whole);
-
-    let small = json!({ "type": "object", "properties": { "a": { "type": "integer" } } });
-    assert_eq!(share_repeated_schemas(&small), small);
-    let choice = FieldType::OpChoice(Steps::choice_type()).to_json_schema();
-    assert_eq!(choice["oneOf"][1]["properties"]["op"]["const"], "flow");
-}
-
-#[test]
-fn descriptions_are_cut_to_a_sentence_or_left_out() {
-    let whole = PartOptions::schema().to_json_schema();
-    let brief = brief_descriptions(&whole);
-    let side = &brief["properties"]["side"];
-    assert_eq!(side["description"], "Side, see `weight`.");
-    assert_eq!(side["maximum"], json!(64));
-    let sigma = &brief["properties"]["window"]["oneOf"][1]["properties"]["sigma"];
-    assert_eq!(sigma["description"], "Its sigma.");
-    let bare = without_descriptions(&whole);
-    assert!(!bare.to_string().contains("\"description\""));
-    assert_eq!(without_descriptions(&brief), bare);
-    // A setting that is called `description` is not one.
-    let named = json!({ "properties": { "description": { "type": "string" } } });
-    assert_eq!(without_descriptions(&named), named);
 }

@@ -59,12 +59,14 @@ impl OpFamily for Normals {
                     id: "grow",
                     label: "Grow",
                     doc: "Grow a plane.",
+                    good_for: "Far starts. Cheap.",
                     params: GrowOptions::schema(),
                 },
                 OpChoiceMember {
                     id: "flow",
                     label: "Flow",
                     doc: "Read the flow.",
+                    good_for: "One point.",
                     params: FlowOptions::schema(),
                 },
             ],
@@ -113,6 +115,7 @@ fn the_schema_lists_the_members_with_their_schemas() {
             "id": "grow",
             "label": "Grow",
             "doc": "Grow a plane.",
+            "good_for": "Far starts. Cheap.",
             "fields": GrowOptions::schema().to_json(),
         })
     );
@@ -192,34 +195,29 @@ fn a_bad_op_choice_is_refused_with_its_path() {
     assert_eq!(error.path().to_string(), "params.rounds");
 }
 
+/// The schema a caller loads whole lists the members with what each is good
+/// for, and holds none of their settings.
 #[test]
-fn the_json_schema_is_a_one_of_keyed_on_op() {
-    let schema = RefineOptions::schema().to_json_schema();
+fn the_json_schema_lists_the_members_and_not_their_settings() {
+    let schema = RefineOptions::schema().to_json_schema("Ask for them.");
     assert_eq!(
         schema["properties"]["normal"],
         json!({
-            "oneOf": [
-                {
-                    "type": "object",
-                    "properties": {
-                        "op": { "const": "grow" },
-                        "params": GrowOptions::schema().to_json_schema(),
-                    },
-                    "additionalProperties": false,
-                    "required": ["op"],
-                    "description": "Grow a plane.",
+            "type": "object",
+            "properties": {
+                "op": {
+                    "type": "string",
+                    "enum": ["grow", "flow"],
+                    "description": "grow: Far starts. Cheap.\nflow: One point.",
                 },
-                {
+                "params": {
                     "type": "object",
-                    "properties": {
-                        "op": { "const": "flow" },
-                        "params": FlowOptions::schema().to_json_schema(),
-                    },
-                    "additionalProperties": false,
-                    "required": ["op"],
-                    "description": "Read the flow.",
+                    "description": "The settings of op. One left out, or params itself, takes \
+                                    the default of op. Ask for them.",
                 },
-            ],
+            },
+            "additionalProperties": false,
+            "required": ["op"],
             "description": "The step each point gets.",
             "default": { "op": "flow", "params": {} },
         })
@@ -247,6 +245,7 @@ Keep going: false [hidden]
     };
     assert_eq!(choices.len(), 2);
     assert_eq!((choices[0].name, choices[0].label), ("grow", "Grow"));
+    assert_eq!(choices[1].good_for, "One point.");
     assert_eq!(*selected, Some(1));
 
     // Selecting a member resets the params to that member's defaults.

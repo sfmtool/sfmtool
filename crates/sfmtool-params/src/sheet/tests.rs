@@ -33,6 +33,7 @@ fn variant(name: &'static str, fields: Vec<Field>) -> Variant {
         name,
         label: name,
         doc: "",
+        good_for: "",
         fields: Schema { fields },
     }
 }

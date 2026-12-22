@@ -61,7 +61,11 @@ pub trait Ports: Sized {
     fn into_objects(self) -> Vec<ObjectValue>;
 }
 
-pub struct OpMeta { pub title: &'static str, pub doc: &'static str }
+pub struct OpMeta {
+    pub title: &'static str,
+    pub doc: &'static str,
+    pub good_for: &'static str,
+}
 pub struct OpContext<'a> {
     pub images: &'a [ProjectedImage<'a>], // one per image of the reconstruction
     pub pool: &'a RegionPool,
@@ -178,7 +182,11 @@ pub struct RefineAllNormalsOptions {
   params from JSON into that struct and boxes it as a `dyn TrackNormal`, the
   configured op. `TrackNormalFamily` implements `OpFamily`, so the op
   choice's schema lists the members from the registry, each with its own
-  params schema.
+  params schema. A member's `OpMeta::good_for` says what it is best at, when it
+  does poorly or leaves its input as it was, and what it costs beside the other
+  members ([params.md § "Alternatives are listed, and their settings given on
+  request"](params.md#alternatives-are-listed-and-their-settings-given-on-request));
+  an op in no family is no alternative to another, and its text is empty.
 - **`TrackNormal` is core's.** Core's Refine All Normals loop,
   `refine_normals_by`, runs whichever step it is given through the trait,
   and core cannot depend on this crate, so the trait is defined in
@@ -269,6 +277,10 @@ is a setting on each of them:
 | Python: `sfmtool.bench.refine_normals` | the argument `normal`, a dict or an op id ([core/bench/refine-normals.md](core/bench/refine-normals.md)) | `normal="grown_plane_normal"` |
 | `sfm xform --refine-normals` | the text form ([params.md](params.md#the-text-form)) | `grown_plane_normal,weak_turn_deg=20` |
 
+None of the three lists every setting up front: each lists the ops with what
+they are good for, and gives one op's settings on request, through
+`get_choice_settings`, `normal_op_help` and `--op-help`.
+
 The op id is the one name of a step a caller writes on these surfaces. The
 words a report uses for what a step found, such as an estimate's `kind`
 `"grown_plane"`, and the masked-plane normal's param `start`, whose values are
@@ -298,7 +310,8 @@ on a short track.
 the seoul_bull ground truth and its checked-in photographs, loaded once,
 with the first point that has eight observations evaluated on the bench. It
 checks that the registry lists every op and the family's members in order,
-with consistent ports and params schemas; that each normal op through
+with consistent ports and params schemas; that every member, and every variant
+with settings inside their params, says what it is good for; that each normal op through
 `DynOp` gives the same track and values as its core step called directly,
 the estimate of the expected kind, and values that fit its values schema;
 that a swapped or missing object and a bad, unknown or out-of-range param

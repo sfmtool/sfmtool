@@ -162,6 +162,9 @@ pub struct OpChoiceMember {
     pub label: &'static str,
     /// The op's description, for a tooltip.
     pub doc: &'static str,
+    /// What the op is best at, when it does poorly or refuses, and what it
+    /// costs beside the others, for a reader choosing between them.
+    pub good_for: &'static str,
     /// The schema of the op's params, the value of `"params"`.
     pub params: Schema,
 }
@@ -270,6 +273,11 @@ pub struct Variant {
     pub label: &'static str,
     /// The variant's doc comment, joined and trimmed as a field's is.
     pub doc: &'static str,
+    /// What the variant is best at, when it does poorly, and what it costs
+    /// beside the others, for a reader choosing between them: its
+    /// `#[param(good_for = "…")]`, which the derive requires of a variant
+    /// that has settings; otherwise it can be empty.
+    pub good_for: &'static str,
     /// The variant's fields; empty for a variant that carries none. Each
     /// defaults to its `#[param(default = …)]`, or else to its Rust type's
     /// `Default`.

@@ -94,17 +94,16 @@ impl Schema {
     pub fn check_defaults(&self) -> Result<(), ParamsError>;
     pub fn check_values(&self, value: &Value) -> Result<(), ParamsError>;
     pub fn to_json(&self) -> Value;
-    pub fn to_json_schema(&self) -> Value;
+    pub fn to_json_schema(&self, how: &str) -> Value;
     pub fn parse_text(&self, text: &str) -> Result<Value, ParamsError>;
     pub fn describe_text(&self) -> String;
 }
 
-impl FieldType { pub fn to_json_schema(&self) -> Value; }
+impl FieldType { pub fn to_json_schema(&self, how: &str) -> Value; }
 impl OpChoiceType { pub fn parse_text(&self, text: &str) -> Result<Value, ParamsError>; }
 
-pub fn share_repeated_schemas(schema: &Value) -> Value; // of a JSON Schema
-pub fn brief_descriptions(schema: &Value) -> Value;
-pub fn without_descriptions(schema: &Value) -> Value;
+pub fn choice_settings(settings: &[(&'static str, FieldType)], setting: &str, choice: &str)
+    -> Result<Value, ParamsError>;
 
 pub struct Field {
     pub name: &'static str,
@@ -151,6 +150,7 @@ pub struct OpChoiceMember {
     pub id: &'static str,
     pub label: &'static str,
     pub doc: &'static str,
+    pub good_for: &'static str,
     pub params: Schema,
 }
 
@@ -158,6 +158,7 @@ pub struct Variant {
     pub name: &'static str,
     pub label: &'static str,
     pub doc: &'static str,
+    pub good_for: &'static str,
     pub fields: Schema,
 }
 impl Variant { pub fn default_value(&self) -> Value; }
@@ -310,7 +311,7 @@ assert_eq!(options, SearchOptions { window: 9, min_score: 0.5 });
 let error = SearchOptions::from_value(&json!({ "window": 0 })).unwrap_err();
 assert_eq!(error.to_string(), "`window`: 0 is outside the range 1..=2048");
 
-let input_schema = SearchOptions::schema().to_json_schema();
+let input_schema = SearchOptions::schema().to_json_schema("");
 ```
 
 ## Field types
@@ -395,9 +396,13 @@ field takes:
 | `default = <expr>` | A tagged variant's field only: its default, an expression of the field's Rust type, in place of that type's `Default` (see [Field types](#field-types)). A struct's field takes its default from the struct's `Default`, so `default` on one is a compile error. |
 | `skip` | Not a setting: absent from the schema and from `to_value`, and in `from_value` it keeps its value from `Default`. It takes no other attribute. |
 
-A variant takes `rename` and `label`; its wire name is otherwise the snake
+A variant takes `rename`, `label` and `good_for`; its wire name is otherwise the snake
 case of its Rust name (`GrownPlane` is `grown_plane`, `HTTPServer` is
 `http_server`), and its label that wire name in sentence case.
+`good_for = "…"` says what the variant is best at, when it does poorly and what
+it costs, for a reader choosing between the variants
+([Alternatives](#alternatives-are-listed-and-their-settings-given-on-request)).
+A variant with settings of its own and no `good_for` is a compile error.
 A field's or variant's doc comment becomes its `doc`: the lines joined with
 newlines, each without the space after `///`, and the whole trimmed.
 
@@ -486,21 +491,16 @@ differs from its fields' defaults, which otherwise say the same. An integer has 
 non-finite values is a `oneOf` of that number and the three strings. An enum
 is a string with `enum`; an optional value is a `oneOf` with `{ "type": "null"
 }`; a list is an `array` with `items`, the range carried down to them. A
-tagged variant is a `oneOf` of one object per variant, with `"kind": {
-"const": … }`, `kind` alone `required`, since every field of a variant has a
-default, and its doc as `description`. An op choice is a `oneOf` of one
-object per member, with `"op": { "const": <member id> }` and `"params"` the
-member's params schema, `op` alone `required`, and the member's doc as
-`description`.
-
-Three functions make a JSON Schema smaller for a client that loads it whole.
-`share_repeated_schemas` moves each object schema that occurs more than once
-under the root's `$defs`, and puts `{ "$ref": "#/$defs/<name>" }` in its
-place, beside the `description` and `default` that differ from one use to the
-next; the schema takes the same values. `brief_descriptions` cuts each
-description to its first sentence and drops the Markdown and rustdoc markup,
-and `without_descriptions` leaves every description out. None of them drops a
-setting, a type, a range or a default.
+tagged variant is an object whose `kind`, alone `required`, is a string with
+the variants' names as `enum` and what each is good for as `description`; it
+takes other keys where a variant has settings. An op choice is an object with
+`op`, alone `required`, a string with the members' ids as `enum` and what each
+is good for as `description`, and `params`, an open object. The settings of a
+variant or a member are not in the schema, by the rule below; `how` is the
+sentence, given by the caller, that says how a reader gets them, and it ends
+the description of `params` or of the variant. A value's keys are checked by
+`from_value` all the same, so an open object is refused for a key it does not
+know when it is read.
 
 `Schema::to_json` writes the schema in full, with what JSON Schema has no word
 for (label, unit, quantity, log scale, advanced, show-if), as a list of
@@ -508,11 +508,64 @@ fields: `{ "name", "label", "doc", "type", "default", "unit", "quantity",
 "range", "allow_non_finite", "log_scale", "advanced", "show_if" }`, where
 `show_if`, present only on a field that has one, is `{ "field":
 "localize.sampler", "equals": "nearest" }` or `"equals": null` for the bool
-form, and a variant is `{ "name", "label", "doc" }` (with `"fields"` in a
+form, and a variant is `{ "name", "label", "doc", "good_for" }` (with `"fields"` in a
 tagged variant); an op choice is `{ "type": "op_choice", "family",
-"default", "members": [{ "id", "label", "doc", "fields" }] }`; `type` is the field type as
+"default", "members": [{ "id", "label", "doc", "good_for", "fields" }] }`; `type` is the field type as
 `{ "type": "integer", "min": …, "max": … }`, `{ "type": "float", "width":
 "f32" }`, `{ "type": "list", "item": … }` and so on. Both keep the order the struct declares its fields in.
+
+## Alternatives are listed, and their settings given on request
+
+Where a setting is a choice between alternatives that have settings of their
+own, a tool's schema lists the alternatives with what each is for, and an
+alternative's own settings are given on request. The alternatives are the
+members of an op choice and the variants of a tagged variant. The rule holds
+for every such choice, whatever its size: a reader chooses between
+alternatives first, and needs the settings of only the one chosen, while a
+client loads a tool's schema whole in every session.
+
+What an alternative is for is its **good for** text: what it is best at, when
+it does poorly or refuses, and what it costs beside the others. It is apart
+from `doc`, which says how the alternative works. Its first sentence can stand
+alone, for a place with room for one. It is required: the derive refuses a
+variant that has settings and no `good_for`, and a test in `sfmtool-ops` goes
+through every alternative of the registered ops' params and refuses an empty
+one. It is written once, on the variant or in the op's `OpMeta`
+([ops.md](ops.md)), and every surface reads it from there.
+
+`choice_settings` gives one alternative's settings. `settings` are a tool's
+settings that are choices, `setting` the dotted path of one of them and
+`choice` the alternative's name:
+
+```rust
+let normal = FieldType::OpChoice(TrackNormalFamily::choice_type());
+let reply = choice_settings(&[("normal", normal)], "normal", "grown_plane_normal")?;
+```
+
+The reply is `{ "setting", "choice", "label", "description", "good_for",
+"path", "settings" }`. `path` is where the settings go in the value,
+`normal.params`, and `settings` has one entry per setting, `{ "key", "type",
+"minimum", "maximum", "enum", "default", "unit", "quantity", "description" }`
+with the keys that apply, its `key` dotted below `path` (`fit.localize.resolution`).
+The settings of a group that can be off are listed after it, at the values
+they take when it is on, and say so in `only_when`.
+
+A choice inside the alternative is listed by the same rule: its entry has
+`alternatives`, each `{ "name", "good_for", "setting", "choice" }`, whose
+`setting` and `choice` are the arguments that open it. A nested `choice` names
+each alternative on the way, joined with dots, because a path such as
+`normal.params.fit.localize.window` does not say which op it is under:
+`grown_plane_normal.gaussian`. A `setting` that goes on past the last choice
+to a group, `normal.params.fit`, gives only that group's settings. An unknown
+setting or alternative is refused with the names there are.
+
+Each surface applies the rule in its own form: the MCP tools list the
+alternatives and `get_choice_settings` gives the settings
+([gui/mcp-server.md](gui/mcp-server.md)); `sfm xform`'s help lists the ops and
+`--op-help OP` gives the settings
+([cli/reconstruction/xform/refine-normals-command.md](cli/reconstruction/xform/refine-normals-command.md));
+and a property sheet shows the alternatives as choices and only the selected
+one's rows ([below](#the-property-sheet-model)).
 
 ## The text form
 
@@ -563,7 +616,8 @@ so a range, a type and a name are refused as anywhere else, at the key's path.
 `KEY=DEFAULT  (what it takes, its range, its unit)`, then the first paragraph
 of its doc comment, indented. A line's `KEY=DEFAULT` is itself a pair
 `parse_text` reads, and the keys of a variant's fields say which variant they
-come with. The keys of a group that is off by default are listed at the values
+come with. Under a tagged variant's own line it lists the variants that have
+settings, each with what it is good for. The keys of a group that is off by default are listed at the values
 they take when it is turned on.
 
 ## The property sheet model
@@ -618,7 +672,12 @@ pub enum RowContent {
     OpChoice { choices: Vec<Choice>, selected: Option<usize>, params: Group },
 }
 
-pub struct Choice { pub name: &'static str, pub label: &'static str, pub doc: &'static str }
+pub struct Choice {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub doc: &'static str,
+    pub good_for: &'static str,
+}
 
 pub enum Edit {
     Set(Value),
@@ -653,7 +712,10 @@ rest. A field whose type is another settings struct is a `Group` row with its
 own advanced section. A tagged variant's row has the variant choices, the
 selected one, and the selected variant's fields as a group; an op choice's
 row has the family's members as choices, the selected one, and the selected
-member's params as a group at the path `….params`. An optional
+member's params as a group at the path `….params`; each choice carries what it
+is good for, and only the selected one's settings have rows
+([Alternatives](#alternatives-are-listed-and-their-settings-given-on-request)).
+An optional
 value's row holds, when it is set, the row of its value at the same path,
 since the JSON has no wrapper around it. A list's row holds a row per element,
 labelled `[0]`, `[1]`, … and at paths ending in the index. The row's
@@ -823,9 +885,10 @@ levels deep and under an `Option` and a `Vec`.
 [`tests/text_form.rs`](../crates/sfmtool-params/tests/text_form.rs) reads
 each field type in each of its spellings, an optional group and a variant with
 their keys in any order, an op with its params, and each refusal at its key;
-it checks the description of a small struct against an expected text, that
-`share_repeated_schemas` gives a schema that resolves to the one it was given,
-and what the two description functions leave.
+it checks the description of a small struct against an expected text.
+[`tests/disclose.rs`](../crates/sfmtool-params/tests/disclose.rs) opens each
+kind of alternative with `choice_settings`, a nested one by the arguments the
+reply that lists it gives, and checks each refusal and the names it lists.
 [`tests/sheet.rs`](../crates/sfmtool-params/tests/sheet.rs) builds the
 sheet of a derived struct with a nested group, advanced fields, conditions of
 both forms, an optional value, a list and a tagged variant, and compares its

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use ToolKind::{Save, Write};
+use ToolKind::{Read, Save, Write};
 
 pub(super) fn specs() -> Vec<ToolSpec> {
     vec![
@@ -386,32 +386,85 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "get_choice_settings",
+            description: "The settings of one alternative of a tool's setting. Some settings \
+                          are a choice between alternatives that have settings of their own, \
+                          such as normal of refine_all_normals; that tool's schema lists the \
+                          alternatives with what each is good for, and this gives one \
+                          alternative's settings: key, type, range, default, unit and \
+                          description of each, with path, where they go in the call. A \
+                          setting that is itself such a choice comes with its alternatives, \
+                          each with the setting and choice that open it here. The same in \
+                          every session: it reads nothing of the scene.",
+            kind: Read,
+            category: ToolCategory::Editing,
+            schema: object(
+                &[],
+                &[
+                    (
+                        "tool",
+                        json!({
+                            "type": "string",
+                            "enum": crate::mcp::choices::tools(),
+                            "description": "The tool that takes the setting.",
+                        }),
+                    ),
+                    (
+                        "setting",
+                        json!({
+                            "type": "string",
+                            "description":
+                                "The setting that is the choice, such as \"normal\". Dots name \
+                                 one nested in an alternative, and a path on to a group of \
+                                 settings, such as \"normal.params.fit\", gives only that group.",
+                        }),
+                    ),
+                    (
+                        "choice",
+                        json!({
+                            "type": "string",
+                            "description":
+                                "The alternative, such as \"grown_plane_normal\". For a nested \
+                                 choice, the alternatives on the way to it joined with dots, as \
+                                 the reply that lists it gives them.",
+                        }),
+                    ),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "List the settings of the grown-plane normal",
+                    json!({
+                        "tool": "refine_all_normals",
+                        "setting": "normal",
+                        "choice": "grown_plane_normal",
+                    }),
+                ),
+                example(
+                    "List only the settings of its fit",
+                    json!({
+                        "tool": "refine_all_normals",
+                        "setting": "normal.params.fit",
+                        "choice": "grown_plane_normal",
+                    }),
+                ),
+            ],
+        },
+        ToolSpec {
             name: "refine_all_normals",
             description: "Turn the patch of every finite 3D point of one reconstruction \
                           to the normal that the step normal names finds, as Track \
                           View's button for the step followed by Commit does for one \
                           track with every observation kept. With no normal it is \
                           masked_plane_normal at the settings Track View's Masked Plane \
-                          Normal runs. grown_plane_normal fits one plane to the \
-                          photographs and turns the patch to it whenever a view joined \
-                          unless the turn is large on weak evidence. \
-                          pairwise_flow_normal fits the plane to the optical flow \
-                          between pairs of the views and turns the patch unless the \
-                          pairs are undetermined or unstable; it costs far more per \
-                          point. masked_plane_normal runs the grown-plane normal, then \
-                          fits the plane to only the cells of a square three \
-                          half-extents wide that lie on it, each point with no per-cell \
-                          state, and leaves the normal unchanged only where Grown Plane \
-                          turns nothing and the masked fit stops before its first step; \
-                          where the reconstruction holds patch surfaces, each point it \
-                          turns gets the patch surface it measures, its patch turned to \
+                          Normal runs; the description of op says what each step is good \
+                          for. Where the reconstruction holds patch surfaces, \
+                          masked_plane_normal gives each point it \
+                          turns the patch surface it measures, its patch turned to \
                           that surface's normal at the centre where the surface's slope \
-                          there is significant against its noise, or is left unmeasured \
-                          where it measures none, and where it holds none no surface is \
-                          measured or added. grid_plane_normal fits the plane to the \
-                          nine cells of the patch, and finite_difference_normal fits \
-                          pieces of the patch one by one and takes the plane through \
-                          them. Every step but masked_plane_normal measures no surface, \
+                          there is significant against its noise, or leaves it unmeasured \
+                          where it measures none; where it holds none no surface is \
+                          measured or added. Every step but masked_plane_normal measures no surface, \
                           so where the reconstruction holds patch surfaces each measured \
                           point it answers for, turned or with its normal left \
                           unchanged, is left unmeasured, its patch the flat square of \
@@ -445,7 +498,6 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             schema: normal_step_object(
                 &[],
                 &[("reconstruction_label", edited_label_schema())],
-                false,
                 Some("With no normal, masked_plane_normal at its defaults."),
             ),
             examples: vec![

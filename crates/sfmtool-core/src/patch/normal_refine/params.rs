@@ -33,6 +33,12 @@ pub enum PatchWindow {
     /// baseline).
     Uniform,
     /// Gaussian center weight over the square grid.
+    #[param(
+        good_for = "Scoring the whole square while its centre counts most. The corners still \
+                    count, so a turn of the patch in its own plane changes the score, and a \
+                    view at a grazing angle can bring in what lies past the patch there. It \
+                    reads more samples than gaussian_disk."
+    )]
     Gaussian {
         /// The Gaussian's sigma, in normalized patch coordinates, in which the
         /// patch spans `[-1, 1]` on each axis.
@@ -43,6 +49,12 @@ pub enum PatchWindow {
     /// rotation is exactly free and grazing corners don't leak in.
     /// Recommended default, for a score of renders on the flat square
     /// ([`Self::for_render`]).
+    #[param(
+        good_for = "Comparing views that are turned in the patch's plane or see it at a grazing \
+                    angle: it leaves the corners out, so such a turn changes nothing. The \
+                    choice of every step by default. It does not see content that is only in \
+                    the corners, and it reads the fewest samples of the three."
+    )]
     GaussianDisk {
         /// The Gaussian's sigma, in normalized patch coordinates, in which the
         /// patch spans `[-1, 1]` on each axis.

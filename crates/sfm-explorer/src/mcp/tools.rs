@@ -926,6 +926,19 @@ pub(crate) fn parse(
         "close_index_files" => Command::CloseIndexFiles {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
+        "get_choice_settings" => {
+            let tool = args.required_string("tool")?;
+            let setting = args.required_string("setting")?;
+            let choice = args.required_string("choice")?;
+            // Looked up here so that `sfm explorer-call` refuses a name there
+            // is none of without a viewer.
+            super::choices::get_choice_settings(&tool, &setting, &choice)?;
+            Command::GetChoiceSettings {
+                tool,
+                setting,
+                choice,
+            }
+        }
         "get_background_tasks" => Command::GetBackgroundTasks {
             operation_id: args.optional_u64("operation_id")?,
         },

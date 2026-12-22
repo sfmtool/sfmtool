@@ -207,6 +207,10 @@ pub struct Choice {
     pub label: &'static str,
     /// The variant's doc comment, for a tooltip.
     pub doc: &'static str,
+    /// What the alternative is best at, when it does poorly and what it
+    /// costs, for a reader choosing; empty where the schema states none, as
+    /// it can for a variant with no settings of its own.
+    pub good_for: &'static str,
 }
 
 impl Choice {
@@ -215,6 +219,7 @@ impl Choice {
             name: variant.name,
             label: variant.label,
             doc: variant.doc,
+            good_for: variant.good_for,
         }
     }
 }
@@ -458,6 +463,7 @@ fn build_row(
                     name: member.id,
                     label: member.label,
                     doc: member.doc,
+                    good_for: member.good_for,
                 })
                 .collect();
             let selected = match edit::selected_member(choice, value, &path) {

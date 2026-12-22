@@ -4,24 +4,6 @@ Findings made while making the MCP tools, the Python binding and `sfm xform`
 run the normal ops through `sfmtool-ops`, on branch `normal-ops-surfaces`,
 outside that change.
 
-## Docs
-
-**The docs site's MCP reference generator stops on the normal steps' schemas**
-- Location: `scripts/generate_mcp_reference.py` in
-  [sfmtool/sfmtool.github.io](https://github.com/sfmtool/sfmtool.github.io)
-  (`KEYWORDS`, `check_keywords`, `type_phrase`), which reads the catalog this
-  repository's extension returns from `sfmtool.explorer.tool_catalog()`.
-- Problem: the input schemas of `refine_all_normals` and
-  `fit_bench_track_normal` state their `normal` argument with `oneOf`,
-  `const`, `$defs` and `$ref`. The generator exits with "no rendering for" on
-  a keyword it does not know, so the site's MCP reference cannot be
-  regenerated from a catalog with these two tools until it renders them.
-- Proposed fix: render `$ref` as a link to a list of the shared groups, and
-  `oneOf` over `op` as one table of settings per op. Every later op choice on
-  the wire uses the same schema form, so the generator needs this once.
-- Effort: medium; one script and its generated page.
-- Risk: low; it changes only the docs site.
-
 ## Standards
 
 **The Python optical flow functions take no `progress`**

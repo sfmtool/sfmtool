@@ -56,47 +56,32 @@ fn example(caption: &'static str, arguments: Value) -> ToolExample {
 /// [`object`] of the tool's other properties and it, required unless
 /// `omitted` says what a call without it runs.
 ///
-/// The settings come from the `track_normal` op family's own schema. Its
-/// members end with the same fit, whose schema is most of theirs, so the
-/// repeated parts are written once, under `$defs`. The two tools that take
-/// `normal` cannot share definitions, so only one describes each setting
-/// (`described`), in its first sentence, and the other names the tool that
-/// does; both state every setting with its type, range and default.
+/// It lists the ops of the `track_normal` family with what each is good for,
+/// and not their settings, which `get_choice_settings` gives
+/// (`specs/params.md` § "Alternatives are listed, and their settings given on
+/// request").
 fn normal_step_object(
     optional: &[(&str, Value)],
     required: &[(&str, Value)],
-    described: bool,
     omitted: Option<&str>,
 ) -> Value {
     use sfmtool_ops::TrackNormalFamily;
-    use sfmtool_params::{
-        brief_descriptions, share_repeated_schemas, without_descriptions, FieldType, OpFamily,
-    };
-    let whole = FieldType::OpChoice(TrackNormalFamily::choice_type()).to_json_schema();
-    let mut normal = if described {
-        brief_descriptions(&whole)
-    } else {
-        without_descriptions(&whole)
-    };
-    let mut description = "The normal step: op names it and params sets it. A setting left out of \
-                           params, or params itself, takes the default its schema states."
-        .to_string();
-    if !described {
-        description.push_str(
-            " fit_bench_track_normal's schema describes each setting; they are the same here.",
-        );
-    }
+    use sfmtool_params::{FieldType, OpFamily};
+    let mut normal = FieldType::OpChoice(TrackNormalFamily::choice_type()).to_json_schema(
+        "get_choice_settings lists them: give it this tool's name, setting \"normal\" and \
+         the op's id as choice.",
+    );
+    let mut description = "The normal step: op names it and params sets it.".to_string();
     if let Some(omitted) = omitted {
         description.push(' ');
         description.push_str(omitted);
     }
     normal["description"] = Value::String(description);
     let normal = ("normal", normal);
-    let schema = match omitted {
+    match omitted {
         Some(_) => object(&[optional, &[normal]].concat(), required),
         None => object(optional, &[required, &[normal]].concat()),
-    };
-    share_repeated_schemas(&schema)
+    }
 }
 
 /// An object schema from its optional and required properties.

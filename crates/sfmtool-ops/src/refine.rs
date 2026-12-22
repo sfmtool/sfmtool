@@ -116,6 +116,7 @@ impl Op for RefineAllNormals {
                   `point_indexes` number the input's points; the report's `index` \
                   numbers the output's, which differ where the input has pending \
                   point edits.",
+            good_for: "",
         }
     }
 

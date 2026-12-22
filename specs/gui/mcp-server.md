@@ -124,7 +124,7 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and thirty-three tools. Twenty-eight read -- twenty-seven that answer with JSON, and
+One hundred and thirty-four tools. Twenty-nine read -- twenty-eight that answer with JSON, and
 `screenshot`, which closes the loop by handing back a picture -- ninety-five
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
@@ -244,6 +244,7 @@ spelling").
 | `retriangulate_point` | write | Re-solve one 3D point from its own observations at the poses and lenses the reconstruction holds, by every observation or by the consensus fit (`fit`) |
 | `retriangulate_all_points` | write | Re-solve every 3D point the same way, on a worker thread |
 | `refit_all_points` | write | Fit every 3D point to the render of its reference observation and commit it, as Track View's Fit and Commit do for one track, on a worker thread |
+| `get_choice_settings` | read | The settings of one alternative of a tool's setting that is a choice, such as one op of `normal`: each one's type, range, default, unit and description |
 | `refine_all_normals` | write | Turn every finite 3D point's patch to the normal the step `normal` names finds (masked-plane by default) and commit it, as Track View's button for the step and Commit do for one track, on a worker thread |
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
@@ -357,7 +358,7 @@ spelling").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the twenty-seven reads and `screenshot` carry
+Every tool is annotated: the twenty-eight reads and `screenshot` carry
 `readOnlyHint: true`, the ninety-five writes `destructiveHint: false` (none of
 them deletes or overwrites a file the person made or loses a change no undo
 brings back: `set_window_layout` changes the window and the
@@ -5868,8 +5869,11 @@ value of the `track_normal` op choice ([../ops.md](../ops.md)): `op` is the id
 of a normal op and `params` its settings, each with the name, type, range and
 default of the field of the op's options struct. A setting left out, or
 `params` left out, is the op's default, which is what the op's button and menu
-entry run at. The schema of the argument is generated from the op's own
-([../params.md](../params.md) § "JSON"), and the parse goes through the same
+entry run at. The argument's schema lists the ops with what
+each is good for and leaves out their settings, by the rule in
+[../params.md](../params.md) § "Alternatives are listed, and their settings
+given on request"; `get_choice_settings` gives one op's settings (§
+"`get_choice_settings`"). The parse goes through the op's own
 schema, so a refusal names the setting's path and what it takes, as in
 *"fit_bench_track_normal refuses `normal.params.pieces`: 9 is outside the
 range 2..=8"*.
@@ -5879,13 +5883,52 @@ ids. Settings that are each in range and that the step refuses together, such
 as a first rung whose least angle is over its largest, are refused in the call
 as well, in the step's words.
 
-The five members end in the same fit, so the schema each tool states writes
-the parts that repeat once, under `$defs`, and refers to them with `$ref`.
-Every setting is stated in both tools, with its type, range and default. Only
-`fit_bench_track_normal` describes each setting, in the first sentence of its
-doc comment, and `refine_all_normals`' description of `normal` says so. The
-catalog of every tool is about 345 KB of JSON, of which the two schemas are
-about 56 KB; written out whole, one of them would be about 264 KB.
+The catalog of every tool is about 297 KB of JSON, of which the input schemas
+of the two tools are about 8 KB together.
+
+### `get_choice_settings`
+
+The settings of one **alternative** of a tool's setting that is a choice
+between alternatives with settings of their own, which the tool's schema lists
+without them ([../params.md](../params.md) § "Alternatives are listed, and
+their settings given on request"). The settings it opens are `normal` of
+`refine_all_normals` and of `fit_bench_track_normal`, and the choices inside
+an op's params. It reads nothing of the scene.
+
+```jsonc
+// get_choice_settings { "tool": "refine_all_normals", "setting": "normal",
+//   "choice": "grown_plane_normal" }
+{
+  "tool": "refine_all_normals",
+  "setting": "normal",
+  "choice": "grown_plane_normal",
+  "label": "Grown Plane Normal",
+  "description": "…",                // how it works
+  "good_for": "…",                   // when to choose it, and its cost
+  "path": "normal.params",           // where the settings go in the call
+  "settings": [
+    { "key": "weak_turn_deg",
+      "oneOf": [{ "type": "number", "minimum": 0.0 },
+                { "type": "string", "enum": ["inf", "-inf", "nan"] }],
+      "default": 70.0, "unit": "deg", "description": "…" },
+    { "key": "fit.localize.window", "type": "object",
+      "default": { "kind": "gaussian_disk", "sigma": 0.6 },
+      "description": "…",
+      "alternatives": [
+        { "name": "gaussian", "good_for": "…",
+          "setting": "normal.params.fit.localize.window",
+          "choice": "grown_plane_normal.gaussian" }
+      ] }
+  ]
+}
+```
+
+`tool`, `setting` and `choice` are required. A longer `setting` that names a
+group, such as `normal.params.fit`, gives only that group's settings. The
+reply for a whole op is 37 to 85 KB, the masked plane's the largest, and that
+for the group `fit` 35 KB. A tool with no such setting, a setting or an
+alternative there is none of, is refused with the names there are, by the
+parse, so `sfm explorer-call` refuses it without a viewer.
 
 ### `fill_surface_gaps`
 
@@ -8153,7 +8196,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and thirty-three tools**, twenty-eight of them reads, six of the
+- **The catalog is one hundred and thirty-four tools**, twenty-nine of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

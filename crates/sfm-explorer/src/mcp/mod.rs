@@ -49,6 +49,7 @@ use crate::viewer_3d::Viewer3D;
 mod add_images;
 mod bench;
 mod call_check;
+mod choices;
 mod display;
 mod edit;
 mod fill_surface_gaps;
@@ -907,6 +908,16 @@ pub(crate) enum Command {
     /// Let go of the node's open index files.
     CloseIndexFiles {
         reconstruction_label: String,
+    },
+    /// The settings of one alternative of a tool's setting that is a choice.
+    /// The parse has already looked it up, so it names one there is.
+    GetChoiceSettings {
+        /// The tool that takes the setting.
+        tool: String,
+        /// The dotted path of the setting.
+        setting: String,
+        /// The alternative, after those chosen on the way to it.
+        choice: String,
     },
     /// What each queue is running and what each ran last, or, with an
     /// `operation_id`, what became of that one task.
@@ -2465,6 +2476,11 @@ pub(crate) fn apply_with_window(
         Command::CloseIndexFiles {
             reconstruction_label,
         } => done(bench::close_index_files(state, &reconstruction_label)),
+        Command::GetChoiceSettings {
+            tool,
+            setting,
+            choice,
+        } => done(choices::get_choice_settings(&tool, &setting, &choice)),
         Command::GetBackgroundTasks { operation_id } => {
             done(read::get_background_tasks(state, operation_id))
         }

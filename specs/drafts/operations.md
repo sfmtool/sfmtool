@@ -1099,7 +1099,9 @@ settings:
 - The property sheet shows a combo of the family's registered ops and the
   chosen op's sheet nested below it, and keeps each member's edited values
   when the person switches away and back.
-- MCP's schema gets a `oneOf` keyed on `op`.
+- MCP's schema lists the members' ids with what each is good for, and the
+  read-only tool `get_choice_settings` gives one member's settings
+  ([params.md](../params.md#alternatives-are-listed-and-their-settings-given-on-request)).
 - Python takes a configured op object or a dictionary.
 
 An op choice's value holds only the params it was given
@@ -1109,6 +1111,13 @@ sheet has to keep that: it sends the params the person set, not the whole
 sheet, and its Reset of one param removes the key rather than writing the
 default into it, which is what the sheet model's Reset does today for a row
 under `params`.
+
+**Decided by the maintainer: a surface lists the alternatives and gives one
+alternative's settings only on request.** The rule is for every choice between
+alternatives with settings of their own, tagged variants included, and has no
+size cutoff. The important part of the list is what each alternative is good
+at, so every op of a family and every variant with settings carries a
+**good for** text, apart from its `doc`, and a missing one is an error.
 
 A new member then appears on every surface with no other change. Today
 `RefineNormalsStep` has no `GridPlane` or `FiniteDifference` variant, so
@@ -1512,7 +1521,8 @@ One op at a time, each step leaving every surface working:
    Normals as an op ([ops.md](../ops.md)), with the glossary rows **op**,
    **object type**, **values**, **op family** and **op choice**; and the MCP
    schema and parse, the Python binding and the `xform` step for these ops,
-   which take the op choice with every setting of each member
+   which take the op choice with every setting of each member, list the
+   members with what each is good for and give a member's settings on request
    ([ops.md](../ops.md#the-surfaces)). Left of this
    step: the viewer's sheets for these ops; the `PerPoint` value (the report's
    per-point records are already keyed by point index, so it waits for a

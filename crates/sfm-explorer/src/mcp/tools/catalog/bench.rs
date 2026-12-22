@@ -1473,55 +1473,30 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           masked_plane_normal and finite_difference_normal are Track \
                           View's Grown Plane Normal, Pairwise Flow Normal, Masked Plane \
                           Normal and Finite Diff Normal, at the settings those buttons \
-                          run when params is left out. op \"finite_difference_normal\" \
-                          cuts the patch into square pieces and fits each: with layout \
-                          \"cross\" (the default) a row of pieces pieces through the \
-                          centre along each of the patch's two axes, turning the patch \
-                          to the plane through the two lines their fitted centres lie \
-                          on; with layout \"grid\" a pieces-by-pieces grid tiling the \
-                          whole patch, turning it to the least-squares plane through \
-                          every fitted centre. Neighbouring pieces overlap by \
-                          overlap_fraction of a piece's side, and where the fitted \
-                          centres give only one line the tilt about that line is left as \
-                          it was. op \"grown_plane_normal\" fits one plane to the \
-                          photographs, growing a window from each picked view's keypoint \
-                          to the whole patch and combining the views' planes; it trusts \
-                          the keypoints it is given, so fit the track first where they \
-                          may be off. It turns the patch about its centre whenever a \
-                          view joined, unless the turn is large on weak evidence, and \
-                          moves no keypoint (fit the track afterwards to relocalize them \
-                          against the turned patch), and its report gives the plane's \
-                          sigma along its weakest and strongest directions and says when \
-                          that precision is low. op \"pairwise_flow_normal\" renders the \
-                          photographs on one plane through the point, fits a plane to \
-                          the optical flow between pairs of them over discs of several \
-                          radii, and turns the patch to the plane of the largest disc on \
-                          which the pairs agree, over a few rounds each rendering on the \
-                          plane the last found. It moves no keypoint, and costs a dense \
-                          optical flow per pair per round. Its report gives the rounds \
+                          run when params is left out; no button runs \
+                          grid_plane_normal. The description of op says what each step \
+                          is good for. Every step takes the keypoints it is given and moves \
+                          none, so fit the track first where they may be off, and again \
+                          afterwards to relocalize them against the turned patch. The \
+                          report says what the step found: for grown_plane_normal the \
+                          plane's sigma along its weakest and strongest directions, and \
+                          when that precision is low; for pairwise_flow_normal the rounds \
                           run and, where it turned the patch, the radius chosen and the \
-                          normal's sigma, and says \"normal left unchanged: \
-                          undetermined\" when the photographs do not determine the \
-                          normal and \"normal left unchanged: unstable\" when the pairs \
-                          do not agree. op \"masked_plane_normal\" runs the grown-plane \
-                          normal, then fits a plane to only the cells of a square three \
-                          half-extents wide around the point that lie on that plane, \
-                          round by round up to a round limit, and turns the patch to it. \
-                          It moves no keypoint; a later call on the same track in this \
-                          session starts from the cells the last one left and skips the \
-                          grown-plane stage, unless the call sets grown_plane params. \
-                          Its report gives the Grown Plane stage's turn, the masked \
+                          normal's sigma, and \"normal left unchanged: undetermined\" \
+                          when the photographs do not determine the normal or \"normal \
+                          left unchanged: unstable\" when the pairs do not agree; for \
+                          masked_plane_normal the Grown Plane stage's turn, the masked \
                           fit's outcome and rounds, its sigma along its weakest and \
                           strongest directions, the member cells, the mask's share of \
                           the patch, the share off the plane, and the masked fit's own \
-                          turn. On a reconstruction that holds patch surfaces \
+                          turn. A later masked_plane_normal on the same track in this \
+                          session starts from the cells the last one left and skips the \
+                          grown-plane stage, unless the call sets grown_plane params. \
+                          On a reconstruction that holds patch surfaces \
                           masked_plane_normal also measures the patch's surface, its \
                           report ends with what it measured, and the track carries the \
                           surface (get_bench_track's stage_data.patch_surface) to \
-                          commit_bench_track, which writes it. op \"grid_plane_normal\", \
-                          which no button runs, renders the patch's nine cells in every \
-                          view, fits a plane to where they lie and turns the patch to \
-                          it, over a few renders. Every other op than \
+                          commit_bench_track, which writes it. Every other op than \
                           masked_plane_normal measures no surface: on a track that \
                           carries a measured surface it leaves the patch its flat \
                           square, unmeasured, also where it leaves the normal unchanged, \
@@ -1537,7 +1512,6 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             schema: normal_step_object(
                 &[("track", bench_track_schema())],
                 &[("reconstruction_label", edited_label_schema())],
-                true,
                 None,
             ),
             examples: vec![
