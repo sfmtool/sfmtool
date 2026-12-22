@@ -1,8 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use sfmtool_core::bench::{GrownPlaneNormalOptions, MaskedPlaneNormalOptions};
+use sfmtool_core::bench::MaskedPlaneNormalOptions;
 use sfmtool_ops::{registry, MaskedPlaneNormal};
+use sfmtool_params::serde_json::json;
 
 use super::NormalStep;
 use crate::bench::SplitSettings;
@@ -65,34 +66,21 @@ fn the_buttons_run_the_ops_at_their_defaults() {
         NormalStep::masked_plane(),
         NormalStep::finite_difference(SplitSettings::default()),
     ] {
-        let op = registry::op(step.op).expect("a registered op");
-        assert_eq!(
-            step.params,
-            op.params_schema().default_value(),
-            "{}",
-            step.op
-        );
+        assert!(registry::op(step.op).is_some());
+        assert_eq!(step.params, json!({}), "{}", step.op);
     }
 }
 
-/// Masked Plane Normal starts from the state the last one left unless the
-/// call sets the stage that start skips.
+/// A step made from options gives only the params that differ from their
+/// defaults, so a gesture that sets nothing of the Grown Plane stage does not
+/// make that stage run.
 #[test]
-fn a_call_that_sets_the_grown_plane_stage_does_not_skip_it() {
-    let masked = |options: &MaskedPlaneNormalOptions| NormalStep::of::<MaskedPlaneNormal>(options);
-    assert!(NormalStep::masked_plane().takes_masked_plane_state());
-    assert!(!NormalStep::grown_plane().takes_masked_plane_state());
-    let rounds = MaskedPlaneNormalOptions {
+fn a_step_gives_only_the_params_that_are_not_at_their_defaults() {
+    let step = NormalStep::of::<MaskedPlaneNormal>(&MaskedPlaneNormalOptions {
         max_rounds: 3,
         ..Default::default()
-    };
-    assert!(masked(&rounds).takes_masked_plane_state());
-    let stage = MaskedPlaneNormalOptions {
-        grown_plane: GrownPlaneNormalOptions {
-            spot_window: 9,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    assert!(!masked(&stage).takes_masked_plane_state());
+    });
+    assert_eq!(step.params, json!({ "max_rounds": 3 }));
+    assert!(step.takes_masked_plane_state());
+    assert!(!NormalStep::grown_plane().takes_masked_plane_state());
 }

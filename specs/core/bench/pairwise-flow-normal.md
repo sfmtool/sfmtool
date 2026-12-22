@@ -226,9 +226,10 @@ one with no patch, one at infinity (`NormalError::AtInfinity`) and one with
 fewer than two `in` observations, and `check_views` too few views, as for every
 normal step; an observation naming an image with no view in `images` is
 refused as `EvaluateError::NoView` before any view is read. `check` names the
-first setting the step does not take as
-`NormalError::BadPairwiseFlowOption(name)`, checking in this order: at least
-one round (`rounds`); `max_view_angle_deg` and
+first setting the step does not take, a nested one by its full key, as
+`NormalError::BadPairwiseFlowOption(key)`: every setting outside the range its
+schema states first, and then those the ranges cannot state. The rules are: from
+1 to 1000 rounds (`rounds`); `max_view_angle_deg` and
 `max_normal_from_mean_view_deg` above 0° and at most 90°;
 `min_samples_per_patch` from 2 to `max_samples_per_patch`; a finite
 `crop_half_extents` of at least 1; a finite `min_crop_half_width_px` of at
@@ -244,9 +245,10 @@ tilts alone pass that, as `grid_azimuth_step_deg` otherwise); a finite
 `noise_false_alarm` strictly between 0 and 1; a finite `flow_floor_px` of at
 least 0; `max_sigma_deg` above 0, infinite allowed; finite
 `agreement_sigmas` and `agreement_margin_deg` of at least 0; `max_mean_chi2`
-above 0, infinite allowed; and a read-back fit at a patch resolution from 2 to
-1024, as the grown-plane normal's, refused as `"resolution"`, the binding's
-keyword that sets it. The flow's own settings are checked as
+above 0, infinite allowed; and a read-back fit within the limits every step's
+has ([refine-normals.md](refine-normals.md#the-limits-of-the-settings)), refused
+as `fit.…`. A flow whose settings and `max_crop_samples` together ask for more
+than 10^11 sample reads a pair is refused as `flow`. The flow's own settings are checked as
 `compute_optical_flow` checks them, except against an image's size, and refused
 as `NormalError::Flow`; a flow refusal for a particular crop size, which the
 check cannot foresee, is `NormalError::Flow` from the step. Cancellation through

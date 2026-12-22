@@ -17,6 +17,7 @@ use nalgebra::{Point3, Vector3};
 use rayon::prelude::*;
 
 use crate::camera::sampler::ViewRegions;
+use crate::features::optical_flow::OpticalFlowError;
 use crate::numeric::splitmix64;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
@@ -314,7 +315,11 @@ impl Point<'_, '_> {
             half_width,
             fits: vec![None; options.radii.len()],
         };
-        let Some(flow) = pair_flow(from.0, to.0, &options.flow).map_err(NormalError::Flow)? else {
+        let Some(flow) = pair_flow(from.0, to.0, &options.flow, progress).map_err(|e| match e {
+            OpticalFlowError::Cancelled => NormalError::Cancelled,
+            e => NormalError::Flow(e),
+        })?
+        else {
             return Ok(unread());
         };
         let window = window_side(options.correlation_length_px, &level);

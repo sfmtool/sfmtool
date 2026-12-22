@@ -100,8 +100,8 @@ pub struct PiecewiseParams {
     /// The sub-pixel peak needs a whole-pixel neighbour on each side, so a
     /// cell whose best whole shift lies on the bound is refused as
     /// [`CellStatus::RefusedBound`], and a bound under `1` refuses every cell
-    /// that way.
-    #[param(unit = "px")]
+    /// that way. 0 to 32.
+    #[param(range = 0.0..=32.0, unit = "px")]
     pub cell_shift_bound_px: f32,
     /// A cell whose ZNCC at its optimum is below this is refused as
     /// [`CellStatus::RefusedZncc`]. See [`DEFAULT_MIN_CELL_ZNCC`].

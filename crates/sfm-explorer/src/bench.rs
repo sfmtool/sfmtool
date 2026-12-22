@@ -3172,8 +3172,8 @@ impl AppState {
         let label = label.to_string();
         // Masked Plane Normal starts from the state the track's last one left,
         // where the track is still where that one left it, and replaces it
-        // with the state this one leaves. A step that sets the Grown Plane
-        // stage's params runs that stage, which the state would skip.
+        // with the state this one leaves. The step does not use a state read
+        // with other params, nor one where a Grown Plane param is given.
         let states = self.masked_plane_states.clone();
         let warm_start = step
             .takes_masked_plane_state()

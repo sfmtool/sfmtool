@@ -792,8 +792,9 @@ pub struct GridPlaneNormalOptions {
 }
 
 impl GridPlaneNormalOptions {
-    // NormalError::BadGridPlaneOption("working_resolution") for a side over
-    // 2048, or ("resolution") for a fit.refine.resolution outside 2..=1024;
+    // NormalError::BadGridPlaneOption(key), a setting outside the range its
+    // schema states by its full key: "working_resolution" for a side over
+    // 2048, "fit.refine.resolution" for one outside 2..=1024;
     // grid_plane_normal asks it before reading a view.
     pub fn check(&self) -> Result<(), NormalError>;
 }
@@ -4930,7 +4931,7 @@ unit-tested in `normal.rs` itself.
 - The options' check: a
   `working_resolution` of 2048 and a fit resolution of 1024 pass; a side of
   2049, 2^31 or `u32::MAX` is refused as `working_resolution`, a resolution of
-  0, 1, 1025, 2^31 or `u32::MAX` as `resolution`, and the step refuses a side
+  0, 1, 1025, 2^31 or `u32::MAX` as `fit.refine.resolution`, and the step refuses a side
   of 2^31 before it reads a view.
 
 The loop's rules are unit-tested in `normal/grid_plane/tests.rs` on a state

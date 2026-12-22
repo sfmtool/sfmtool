@@ -20,20 +20,26 @@ use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{OpChoice, OpFamily, ParamField, ParamPath, ParamsError, ValueField};
 
 use super::views_of;
-use crate::helpers::{kernel_err, py_to_json, value_err};
+use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
 
 /// The normal step `value` chooses, `{"op": id, "params": {...}}`, with its
 /// settings checked by their schema and then together by the step itself. An
-/// error names the setting's path under `at`.
+/// error names the choice's own keys under `at` and a setting under
+/// `params_at`.
 fn configured_step(
     value: &Value,
     at: &ParamPath,
+    params_at: &ParamPath,
 ) -> Result<(OpChoice<TrackNormalFamily>, Box<dyn TrackNormal>), OpError> {
     let choice = OpChoice::<TrackNormalFamily>::from_field_value(value, at)?;
-    let step = TrackNormalFamily::build(&choice)?;
+    let member = registry::track_normal_member(choice.op())
+        .expect("an op choice names a member of its family");
+    let step = member
+        .build(choice.given())
+        .map_err(|e| e.under(params_at))?;
     step.check()?;
     Ok((choice, step))
 }
@@ -206,7 +212,8 @@ fn refine_normals(
         Some(choice) => py_to_json(choice, "normal")?,
     };
     // Refuse the settings before the photographs are decoded.
-    let (_, step) = configured_step(&normal, &ParamPath::root().key("normal")).map_err(refusal)?;
+    let at = ParamPath::root().key("normal");
+    let (_, step) = configured_step(&normal, &at, &at.key("params")).map_err(refusal)?;
     let posed = PosedViews::from_reconstruction(recon.inner());
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
@@ -370,6 +377,7 @@ fn normal_error_name(e: &NormalError) -> &'static str {
         NormalError::TooFewObservations(_) => "too_few_observations",
         NormalError::BadPieces(_) => "bad_pieces",
         NormalError::BadOverlap(_) => "bad_overlap",
+        NormalError::BadFiniteDifferenceOption(_) => "bad_finite_difference_option",
         NormalError::TooFewPieces { .. } => "too_few_pieces",
         NormalError::TooFewGridPieces { .. } => "too_few_grid_pieces",
         NormalError::BadGridPlaneOption(_) => "bad_grid_plane_option",
@@ -387,7 +395,7 @@ fn normal_error_name(e: &NormalError) -> &'static str {
 /// Read one normal op and its settings from the text form an ``sfm xform``
 /// option takes, ``[OP][,KEY=VALUE]...``, and return the ``normal`` argument
 /// of :func:`refine_normals` it says, ``{"op": id, "params": {...}}`` with
-/// every setting of the op.
+/// the settings the text gives; the op's defaults are taken for the others.
 ///
 /// ``OP`` is an id of ``NORMAL_OPS``, or left out for the masked-plane normal,
 /// which the empty string names too. ``KEY`` is a setting's name, with dots
@@ -402,11 +410,9 @@ fn parse_normal_text(py: Python<'_>, text: &str) -> PyResult<Py<PyAny>> {
     let value = TrackNormalFamily::choice_type()
         .parse_text(text)
         .map_err(value_err)?;
-    let (choice, _) = configured_step(&value, &ParamPath::root()).map_err(refusal)?;
-    Ok(py
-        .import("json")?
-        .call_method1("loads", (choice.to_field_value().to_string(),))?
-        .unbind())
+    let (choice, _) =
+        configured_step(&value, &ParamPath::root(), &ParamPath::root()).map_err(refusal)?;
+    serde_to_py(py, &json!({ "op": choice.op(), "params": choice.given() }))
 }
 
 /// The settings of the normal op ``op`` as text for a person: its title and

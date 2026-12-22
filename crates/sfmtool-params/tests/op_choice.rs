@@ -89,7 +89,7 @@ fn the_default_is_the_family_s_default_member_at_its_defaults() {
     assert_eq!(options.normal.params(), &json!({ "rounds": 3 }));
     assert_eq!(
         options.to_value(),
-        json!({ "normal": { "op": "flow", "params": { "rounds": 3 } }, "keep_going": false })
+        json!({ "normal": { "op": "flow", "params": {} }, "keep_going": false })
     );
 }
 
@@ -104,10 +104,7 @@ fn the_schema_lists_the_members_with_their_schemas() {
     assert_eq!(choice.default, "flow");
     assert_eq!(choice.ids(), ["grow", "flow"]);
     assert_eq!(choice.member("grow").unwrap().params, GrowOptions::schema());
-    assert_eq!(
-        field.default,
-        json!({ "op": "flow", "params": { "rounds": 3 } })
-    );
+    assert_eq!(field.default, json!({ "op": "flow", "params": {} }));
     schema.check_defaults().unwrap();
     schema.check_conditions().unwrap();
     assert_eq!(
@@ -142,6 +139,26 @@ fn a_value_round_trips_and_missing_params_take_the_member_s_defaults() {
     // A Rust caller builds one with `new`, which checks it the same way.
     let built = OpChoice::<Normals>::new("grow", json!({ "window": 9 })).unwrap();
     assert_eq!(built, options.normal);
+}
+
+/// A param given at its default is told apart from one left out, also in the
+/// value written and read back, for an op that does something else when a
+/// param is given.
+#[test]
+fn a_param_given_at_its_default_is_kept_as_given() {
+    let read = |params: Value| OpChoice::<Normals>::new("grow", params).unwrap();
+    let (given, left_out) = (read(json!({ "window": 7 })), read(json!({})));
+    assert_eq!(given.params(), left_out.params());
+    assert_eq!(given.given(), &json!({ "window": 7 }));
+    assert_eq!(left_out.given(), &json!({}));
+    assert_ne!(given, left_out);
+    let options = RefineOptions {
+        normal: given,
+        ..Default::default()
+    };
+    let again = RefineOptions::from_value(&options.to_value()).unwrap();
+    assert_eq!(again, options);
+    assert_eq!(again.normal.given(), &json!({ "window": 7 }));
 }
 
 #[test]
@@ -204,7 +221,7 @@ fn the_json_schema_is_a_one_of_keyed_on_op() {
                 },
             ],
             "description": "The step each point gets.",
-            "default": { "op": "flow", "params": { "rounds": 3 } },
+            "default": { "op": "flow", "params": {} },
         })
     );
 }
@@ -235,10 +252,7 @@ Keep going: false [hidden]
     // Selecting a member resets the params to that member's defaults.
     let normal = ParamPath::root().key("normal");
     apply_edit(&schema, &mut value, &normal, Edit::SelectOp("grow".into())).unwrap();
-    assert_eq!(
-        value["normal"],
-        json!({ "op": "grow", "params": { "window": 7, "wide": false } })
-    );
+    assert_eq!(value["normal"], json!({ "op": "grow", "params": {} }));
     // Editing a member's param, by its path under `params`.
     let window = normal.key("params").key("window");
     apply_edit(&schema, &mut value, &window, Edit::Set(json!(12))).unwrap();
@@ -257,7 +271,7 @@ Keep going: false
     assert_eq!(value["normal"]["params"]["window"], 12);
     apply_edit(&schema, &mut value, &normal, Edit::SelectOp("flow".into())).unwrap();
     apply_edit(&schema, &mut value, &normal, Edit::SelectOp("grow".into())).unwrap();
-    assert_eq!(value["normal"]["params"]["window"], 7);
+    assert_eq!(value["normal"]["params"], json!({}));
 
     // A param out of its range, an unknown member and an edit of `op` are
     // refused, and the value is left as it was.
@@ -273,7 +287,7 @@ Keep going: false
 
     // A reset of the params gives the member's defaults.
     apply_edit(&schema, &mut value, &normal.key("params"), Edit::Reset).unwrap();
-    assert_eq!(value["normal"]["params"], GrowOptions::default().to_value());
+    assert_eq!(value["normal"]["params"], json!({}));
     // A reset of the whole field gives the family's default member.
     apply_edit(&schema, &mut value, &normal, Edit::Reset).unwrap();
     assert_eq!(value["normal"]["op"], "flow");

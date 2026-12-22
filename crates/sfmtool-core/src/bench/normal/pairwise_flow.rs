@@ -41,8 +41,9 @@ use super::super::evaluate::{check_observation_views, check_views};
 use super::super::fit::FitOptions;
 use super::super::track::EditableTrack;
 use super::{
-    in_views_once, mean_view_direction, normal_preconditions, patch_frame_of, turn_and_read,
-    view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
+    check_ranges, in_views_once, mean_view_direction, normal_preconditions, patch_frame_of,
+    turn_and_read, under, view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
+    MAX_LIST_LEN,
 };
 
 pub(super) mod crops;
@@ -64,11 +65,14 @@ pub use report::{
     PairwiseFlowRound, PairwiseFlowRounds,
 };
 
-/// The most samples along one side of a rendered crop
-/// [`PairwiseFlowNormalOptions::max_crop_samples`] takes: a crop of 4096²
-/// samples is 16 million per view per round, and a pair read on it at level 0
-/// a dense flow of that size, many seconds each.
-const MAX_CROP_SAMPLES: u32 = 4096;
+/// The most work one pair's flow may be, in the sample reads
+/// [`PairwiseFlowNormalOptions::flow_work`] counts: about two and a half times
+/// that of the default flow on a crop of 4,096 samples a side, the largest
+/// [`PairwiseFlowNormalOptions::max_crop_samples`]. Each of the flow's settings
+/// is accepted at its largest value on a default crop or on a smaller one; what
+/// is refused is several large ones together, which would run one pair for
+/// minutes.
+const MAX_FLOW_WORK: f64 = 1.0e11;
 
 /// The most normals the coarse grid each pair's fit starts from may hold,
 /// about 42 times the default grid's 97: each is scored on up to 4,096 of a
@@ -86,7 +90,7 @@ pub struct PairwiseFlowNormalOptions {
     /// How many rounds the step runs, each rendering on the plane the last
     /// found, the first on the given normal. A point with two observations the
     /// step renders, one pair, runs one round. 3.
-    #[param(range = 1..)]
+    #[param(range = 1..=1000)]
     pub rounds: u32,
     /// A view more than this from the round's plane normal, at the point, is
     /// left out of that round, degrees. 80.
@@ -115,11 +119,12 @@ pub struct PairwiseFlowNormalOptions {
     #[param(range = 0.0.., unit = "px")]
     pub min_crop_half_width_px: f64,
     /// The most samples along one side of a rendered crop; past it the grid
-    /// is coarsened. 512.
+    /// is coarsened. 512. At most 4096: a crop of that side is 16 million
+    /// samples per view per round, and a pair's flow on it takes many seconds.
     #[param(range = ..=4096)]
     pub max_crop_samples: u32,
     /// The disc radii the planes are fitted over, in patch half-extents,
-    /// ascending. `[0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12]`.
+    /// ascending, at most 64 of them. `[0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12]`.
     #[param(range = 0.0..)]
     pub radii: Vec<f64>,
     /// The most pairs a round reads. A round with more pairs of rendered
@@ -219,85 +224,64 @@ impl Default for PairwiseFlowNormalOptions {
 
 impl PairwiseFlowNormalOptions {
     /// Whether the settings are ones the step takes, naming the first that
-    /// fails as [`NormalError::BadPairwiseFlowOption`]: at least one round;
-    /// view and normal angles above 0° and at most 90°; finite radii above
-    /// zero (`radii` non-empty and strictly ascending, and `fallback_radius`
-    /// and `single_pair_radius` each one of its entries);
-    /// `min_samples_per_patch` at least 2 and at most `max_samples_per_patch`;
-    /// `crop_half_extents` of at least 1; a finite `min_crop_half_width_px` of
-    /// at least 0; `max_crop_samples` of at least twice
-    /// `min_samples_per_patch` and at most 4,096; `max_pairs` of at least 2,
-    /// the fewest whose agreement can be tested; a grid of tilts from 0° to
-    /// under 90° in finite steps above 0, at azimuth steps above 0° and at
-    /// most 360°, holding at most 4,096 normals (a grid whose tilts alone
-    /// pass that is refused as `grid_tilt_step_deg`, any other as
-    /// `grid_azimuth_step_deg`); a finite positive `tukey_c`; a
-    /// `correlation_length_px` above 0 and at most 16, so the correlated
-    /// square is at most 32 samples a side at a pair's level;
-    /// `noise_false_alarm` strictly between 0 and 1;
-    /// a finite `flow_floor_px` of at least 0; `max_sigma_deg` and
-    /// `max_mean_chi2` above 0 (infinite allowed); finite agreement settings
-    /// of at least 0; and a read-back fit whose sub-pixel kernel runs at a
-    /// patch resolution from 2 to 1024.
+    /// fails as [`NormalError::BadPairwiseFlowOption`] by its key path: every
+    /// setting within the range its schema states; view and normal angles
+    /// above 0°; radii above zero (`radii` non-empty, at most 64 and strictly
+    /// ascending, and `fallback_radius` and `single_pair_radius` each one of
+    /// its entries); `min_samples_per_patch` at most `max_samples_per_patch`;
+    /// `max_crop_samples` of at least twice `min_samples_per_patch`; a grid of
+    /// tilts in steps above 0, at azimuth steps above 0°, holding at most
+    /// 4,096 normals (a grid whose tilts alone pass that is refused as
+    /// `grid_tilt_step_deg`, any other as `grid_azimuth_step_deg`); a positive
+    /// `tukey_c`; a `correlation_length_px` above 0, so with its range the
+    /// correlated square is at most 32 samples a side at a pair's level;
+    /// `noise_false_alarm` above 0; `max_sigma_deg` and `max_mean_chi2` above
+    /// 0 (infinite allowed); the work of one pair's flow, its iterations over
+    /// a crop of `max_crop_samples`, within a bound, refused as `flow`; and a
+    /// [`Self::fit`] whose sizes the kernels can hold together.
     ///
-    /// The flow's settings are checked as the flow checks them, except
-    /// against an image's size, and refused as [`NormalError::Flow`]. A pair
-    /// whose crops at its level are narrower than the flow's `patch_size` is
-    /// not refused here: it has no flow and no fits.
+    /// The flow's scales are checked as the flow checks them, except against
+    /// an image's size, and refused as [`NormalError::Flow`]. A pair whose
+    /// crops at its level are narrower than the flow's `patch_size` is not
+    /// refused here: it has no flow and no fits.
     pub fn check(&self) -> Result<(), NormalError> {
-        let bad = |name| Err(NormalError::BadPairwiseFlowOption(name));
-        let positive = |v: f64| v.is_finite() && v > 0.0;
-        let non_negative = |v: f64| v.is_finite() && v >= 0.0;
-        let angle = |v: f64| v > 0.0 && v <= 90.0;
-        if self.rounds == 0 {
-            return bad("rounds");
-        }
-        if !angle(self.max_view_angle_deg) {
+        check_ranges(self).map_err(NormalError::BadPairwiseFlowOption)?;
+        let bad = |name: &str| Err(NormalError::BadPairwiseFlowOption(name.to_owned()));
+        let positive = |v: f64| v > 0.0;
+        if !positive(self.max_view_angle_deg) {
             return bad("max_view_angle_deg");
         }
-        if !angle(self.max_normal_from_mean_view_deg) {
+        if !positive(self.max_normal_from_mean_view_deg) {
             return bad("max_normal_from_mean_view_deg");
         }
-        if self.min_samples_per_patch < 2 || self.min_samples_per_patch > self.max_samples_per_patch
-        {
+        if self.min_samples_per_patch > self.max_samples_per_patch {
             return bad("min_samples_per_patch");
         }
-        if !(self.crop_half_extents.is_finite() && self.crop_half_extents >= 1.0) {
-            return bad("crop_half_extents");
-        }
-        if !non_negative(self.min_crop_half_width_px) {
-            return bad("min_crop_half_width_px");
-        }
         // Widened, so a `min_samples_per_patch` of 2^31 or more does not wrap.
-        if u64::from(self.max_crop_samples) < 2 * u64::from(self.min_samples_per_patch)
-            || self.max_crop_samples > MAX_CROP_SAMPLES
-        {
+        if u64::from(self.max_crop_samples) < 2 * u64::from(self.min_samples_per_patch) {
             return bad("max_crop_samples");
         }
         if self.radii.is_empty()
+            || self.radii.len() > MAX_LIST_LEN
             || !self.radii.iter().all(|&r| positive(r))
-            || self.radii.windows(2).any(|w| w[0] >= w[1])
+            || !self.radii.windows(2).all(|w| w[0] < w[1])
         {
             return bad("radii");
         }
-        let listed = |r: f64| self.radii.contains(&r);
-        if !(positive(self.fallback_radius) && listed(self.fallback_radius)) {
+        if !self.radii.contains(&self.fallback_radius) {
             return bad("fallback_radius");
         }
-        if !(positive(self.single_pair_radius) && listed(self.single_pair_radius)) {
+        if !self.radii.contains(&self.single_pair_radius) {
             return bad("single_pair_radius");
         }
-        if self.max_pairs < 2 {
-            return bad("max_pairs");
-        }
         self.flow.check_fields().map_err(NormalError::Flow)?;
-        if !(non_negative(self.max_grid_tilt_deg) && self.max_grid_tilt_deg < 90.0) {
-            return bad("max_grid_tilt_deg");
+        if self.flow_work() > MAX_FLOW_WORK {
+            return bad("flow");
         }
         if !positive(self.grid_tilt_step_deg) {
             return bad("grid_tilt_step_deg");
         }
-        if !(self.grid_azimuth_step_deg > 0.0 && self.grid_azimuth_step_deg <= 360.0) {
+        if !positive(self.grid_azimuth_step_deg) {
             return bad("grid_azimuth_step_deg");
         }
         // As `fit::grid_normals` lays the grid out.
@@ -309,34 +293,45 @@ impl PairwiseFlowNormalOptions {
         if 1.0 + tilts * azimuths > MAX_GRID_NORMALS {
             return bad("grid_azimuth_step_deg");
         }
-        if !positive(self.tukey_c) {
-            return bad("tukey_c");
+        for (name, value) in [
+            ("tukey_c", self.tukey_c),
+            ("correlation_length_px", self.correlation_length_px),
+            ("noise_false_alarm", self.noise_false_alarm),
+            ("max_sigma_deg", self.max_sigma_deg),
+            ("max_mean_chi2", self.max_mean_chi2),
+        ] {
+            if !positive(value) {
+                return bad(name);
+            }
         }
-        if !(positive(self.correlation_length_px) && self.correlation_length_px <= 16.0) {
-            return bad("correlation_length_px");
+        self.fit
+            .check_together()
+            .map_err(|key| NormalError::BadPairwiseFlowOption(under("fit", key)))
+    }
+
+    /// About how many sample reads one pair's flow makes at its finest level,
+    /// on a crop of [`Self::max_crop_samples`]: each descent iteration reads
+    /// every patch, and each Jacobi iteration a handful of values per sample.
+    /// A patch wider than the crop has no flow, and so no work.
+    fn flow_work(&self) -> f64 {
+        let flow = &self.flow;
+        if flow.patch_size > self.max_crop_samples {
+            return 0.0;
         }
-        if !(self.noise_false_alarm > 0.0 && self.noise_false_alarm < 1.0) {
-            return bad("noise_false_alarm");
-        }
-        if !non_negative(self.flow_floor_px) {
-            return bad("flow_floor_px");
-        }
-        if self.max_sigma_deg.is_nan() || self.max_sigma_deg <= 0.0 {
-            return bad("max_sigma_deg");
-        }
-        if !non_negative(self.agreement_sigmas) {
-            return bad("agreement_sigmas");
-        }
-        if !non_negative(self.agreement_margin_deg) {
-            return bad("agreement_margin_deg");
-        }
-        if self.max_mean_chi2.is_nan() || self.max_mean_chi2 <= 0.0 {
-            return bad("max_mean_chi2");
-        }
-        if !self.fit.resolution_is_taken() {
-            return bad("resolution");
-        }
-        Ok(())
+        let samples = f64::from(self.max_crop_samples).powi(2);
+        let patches_per_side =
+            f64::from((self.max_crop_samples - flow.patch_size) / flow.patch_stride.max(1) + 1);
+        let descent = f64::from(flow.grad_descent_iterations)
+            * (patches_per_side * f64::from(flow.patch_size)).powi(2);
+        let jacobi = 8.0
+            * f64::from(flow.variational_outer_iterations_base)
+            * f64::from(flow.variational_jacobi_iterations);
+        descent
+            + if flow.variational_refinement {
+                samples * jacobi
+            } else {
+                0.0
+            }
     }
 }
 

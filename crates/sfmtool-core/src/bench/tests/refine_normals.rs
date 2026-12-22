@@ -739,7 +739,9 @@ fn the_run_refuses_a_value_it_cannot_refine() {
     };
     assert!(
         run(&recon, &views, &bad)
-            == RefineNormalsError::BadOption(NormalError::BadGrownPlaneOption("spot_window")),
+            == RefineNormalsError::BadOption(NormalError::BadGrownPlaneOption(
+                "spot_window".into()
+            )),
         "a first window of no samples is refused"
     );
 
@@ -1006,7 +1008,7 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
         )
         .err(),
         Some(RefineNormalsError::BadOption(
-            NormalError::BadPairwiseFlowOption("rounds")
+            NormalError::BadPairwiseFlowOption("rounds".into())
         ))
     );
 }
@@ -1116,6 +1118,7 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
         .half_extent[0];
     let carried = MaskedPlaneNormalOptions {
         warm_start: Some(MaskedPlaneState {
+            reading: MaskedPlaneNormalOptions::default().reading(),
             half_extent: half,
             spacing: 6.0 * half / 48.0,
             side: 48,
@@ -1264,7 +1267,12 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
         .expect("a framed track")
         .squared()
         .half_extent[0];
-    let state = |selected: bool| MaskedPlaneState {
+    let state = |selected: bool, max_height_sigma: f64| MaskedPlaneState {
+        reading: MaskedPlaneNormalOptions {
+            max_height_sigma,
+            ..MaskedPlaneNormalOptions::default()
+        }
+        .reading(),
         half_extent: half,
         spacing: 6.0 * half / 48.0,
         side: 48,
@@ -1274,11 +1282,11 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
         selected: vec![selected; 121],
     };
     let before_a_step = MaskedPlaneNormalOptions {
-        warm_start: Some(state(false)),
+        warm_start: Some(state(false, 0.5)),
         ..MaskedPlaneNormalOptions::default()
     };
     let after_a_step = MaskedPlaneNormalOptions {
-        warm_start: Some(state(true)),
+        warm_start: Some(state(true, 1e-12)),
         max_height_sigma: 1e-12,
         ..MaskedPlaneNormalOptions::default()
     };

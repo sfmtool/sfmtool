@@ -22,6 +22,21 @@ outside that change.
 - Effort: medium; one script and its generated page.
 - Risk: low; it changes only the docs site.
 
+## Standards
+
+**The Python optical flow functions take no `progress`**
+- Location: `crates/sfmtool-py/src/flow/optical.rs`, the functions of
+  `sfmtool.flow` that compute a flow.
+- Problem: a dense flow of a large pair takes longer than a second at the
+  `high_quality` preset, and
+  [`specs/STANDARDS.md`](../specs/STANDARDS.md) asks for a `Progress` on such
+  a function. The Rust functions now take one and stop on a cancel; the
+  bindings pass `Progress::none()`, so Ctrl-C is not seen until they return.
+- Proposed fix: a `progress=None` keyword on each, run through the binding
+  crate's `progress::run` as the bench steps are.
+- Effort: small.
+- Risk: low; the keyword is optional.
+
 ## Hygiene
 
 **Core's typed choice of normal step has no caller outside its tests**

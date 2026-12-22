@@ -58,9 +58,9 @@ pub use grown_plane::{
 };
 pub use masked_plane::{
     masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit,
-    MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneSkipReason,
-    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
-    MASKED_PLANE_NORMAL,
+    MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading, MaskedPlaneShares,
+    MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
+    MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
 };
 pub use pairwise_flow::{
     pairwise_flow_normal, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
@@ -131,7 +131,9 @@ pub enum PieceLayout {
 }
 
 impl FiniteDifferenceOptions {
-    /// Whether the piece count and the overlap are ones the step takes.
+    /// Whether the settings are ones the step takes: the piece count and the
+    /// overlap, every setting within the range its schema states, and a
+    /// [`Self::fit`] whose sizes the kernels can hold together.
     ///
     /// Published so a caller can refuse settings before it decodes the
     /// photographs; [`finite_difference_normal`] asks the same question.
@@ -142,8 +144,29 @@ impl FiniteDifferenceOptions {
         if !(0.0..=MAX_OVERLAP).contains(&self.overlap_fraction) {
             return Err(NormalError::BadOverlap(self.overlap_fraction));
         }
-        Ok(())
+        check_ranges(self).map_err(NormalError::BadFiniteDifferenceOption)?;
+        self.fit
+            .check_together()
+            .map_err(|key| NormalError::BadFiniteDifferenceOption(under("fit", key)))
     }
+}
+
+/// The most elements a list setting of a normal step takes, such as
+/// [`GrownPlaneNormalOptions::window_fractions`]: each one is a fit.
+const MAX_LIST_LEN: usize = 64;
+
+/// Whether every number of `options`, those of its nested settings included,
+/// is within the range its schema states, and finite where it must be; the
+/// error is the key path of the first that is not. The schema holds the one
+/// statement of each limit, so a caller that builds the options in Rust is
+/// refused at the same values as one that sends JSON.
+fn check_ranges<P: Params>(options: &P) -> Result<(), String> {
+    Params::check(options).map_err(|e| e.path().to_string())
+}
+
+/// The key path of `key` in the nested settings `group`.
+fn under(group: &str, key: &str) -> String {
+    format!("{group}.{key}")
 }
 
 /// Why a normal step was refused. Every variant names what did not hold, in
@@ -165,6 +188,9 @@ pub enum NormalError {
     BadPieces(usize),
     /// [`FiniteDifferenceOptions::overlap_fraction`] is outside 0..=[`MAX_OVERLAP`].
     BadOverlap(f64),
+    /// Another [`FiniteDifferenceOptions`] setting, named by its key path, is
+    /// outside what the step takes ([`FiniteDifferenceOptions::check`]).
+    BadFiniteDifferenceOption(String),
     /// Fewer than two pieces fitted along either axis, so no line through
     /// their centres exists.
     TooFewPieces {
@@ -181,18 +207,18 @@ pub enum NormalError {
         /// How many the grid holds.
         of: usize,
     },
-    /// A [`GridPlaneNormalOptions`] setting, named, is outside what the step
+    /// A [`GridPlaneNormalOptions`] setting, named by its key path, is outside what the step
     /// takes ([`GridPlaneNormalOptions::check`]).
-    BadGridPlaneOption(&'static str),
-    /// A [`GrownPlaneNormalOptions`] setting, named, is outside what the step
+    BadGridPlaneOption(String),
+    /// A [`GrownPlaneNormalOptions`] setting, named by its key path, is outside what the step
     /// takes ([`GrownPlaneNormalOptions::check`]).
-    BadGrownPlaneOption(&'static str),
-    /// A [`PairwiseFlowNormalOptions`] setting, named, is outside what the
+    BadGrownPlaneOption(String),
+    /// A [`PairwiseFlowNormalOptions`] setting, named by its key path, is outside what the
     /// pairwise-flow normal takes ([`PairwiseFlowNormalOptions::check`]).
-    BadPairwiseFlowOption(&'static str),
-    /// A [`MaskedPlaneNormalOptions`] setting, named, is outside what the
+    BadPairwiseFlowOption(String),
+    /// A [`MaskedPlaneNormalOptions`] setting, named by its key path, is outside what the
     /// step takes ([`MaskedPlaneNormalOptions::check`]).
-    BadMaskedPlaneOption(&'static str),
+    BadMaskedPlaneOption(String),
     /// The optical flow refused its settings: those of
     /// [`PairwiseFlowNormalOptions::flow`], which no pair of crops could be
     /// read with.
@@ -237,6 +263,12 @@ impl std::fmt::Display for NormalError {
                 o * 100.0,
                 MAX_OVERLAP * 100.0
             ),
+            NormalError::BadFiniteDifferenceOption(name) => {
+                write!(
+                    f,
+                    "the finite difference normal's {name} is outside what it takes"
+                )
+            }
             NormalError::TooFewPieces { u, v } => write!(
                 f,
                 "{u} pieces fitted along u and {v} along v, and a line needs two along one \
@@ -267,7 +299,10 @@ impl std::fmt::Display for NormalError {
                     "the masked plane normal's {name} is outside what it takes"
                 )
             }
-            NormalError::Flow(e) => write!(f, "the optical flow refused its settings: {e}"),
+            NormalError::Flow(e) => write!(
+                f,
+                "the optical flow refused its settings, those under flow: {e}"
+            ),
             NormalError::Tilt(e) => write!(f, "{e}"),
             NormalError::Evaluate(e) => write!(f, "{e}"),
             NormalError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),

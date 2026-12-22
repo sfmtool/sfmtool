@@ -307,7 +307,7 @@ impl Sequence<'_, '_> {
                     shifts,
                     min_coverage: options.min_coverage,
                 };
-                let (q, z, steps) = maximise(&fit, &p, &self.capped_iteration(cap_deg));
+                let (q, z, steps) = maximise(&fit, &p, &self.capped_iteration(cap_deg), progress);
                 let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
                 let more = rounds.after(turn, next - normal);
                 grid_rounds.push(GrownPlaneGridRound {
@@ -887,7 +887,14 @@ impl Sequence<'_, '_> {
     /// first, then for [`SHIFT_ONLY_GRID_ITERATIONS`] iterations over the
     /// whole grid on the robust cell score. The shift reached and its
     /// whole-grid score.
-    fn fit_shift(&self, i: usize, laid: &Laid, tilt: [f64; 2], shift: [f64; 2]) -> ([f64; 2], f64) {
+    fn fit_shift(
+        &self,
+        i: usize,
+        laid: &Laid,
+        tilt: [f64; 2],
+        shift: [f64; 2],
+        progress: &Progress<'_>,
+    ) -> ([f64; 2], f64) {
         let half = self.radii[SHIFT_ONLY_WINDOW.min(self.radii.len() - 1)];
         let render = ViewRender::new(&laid.grid, &self.candidates[i].image);
         let window = self.fit_on(
@@ -896,13 +903,13 @@ impl Sequence<'_, '_> {
             Reading::Window(laid.grid.window(half)),
             Some(tilt),
         );
-        let (q, _, _) = maximise(&window, &shift, &self.iteration);
+        let (q, _, _) = maximise(&window, &shift, &self.iteration, progress);
         let brief = Iteration {
             max_iterations: SHIFT_ONLY_GRID_ITERATIONS,
             ..self.iteration
         };
         let whole = self.fit_on(laid, &render, Reading::Grid, Some(tilt));
-        let (q, z, _) = maximise(&whole, &q, &brief);
+        let (q, z, _) = maximise(&whole, &q, &brief, progress);
         ([q[0], q[1]], z)
     }
 
@@ -920,7 +927,7 @@ impl Sequence<'_, '_> {
         let (laid, own) = self.laid_for(tilt);
         let rows = laid.grid.window(self.radii[0]);
         let z1 = self.spot_zncc(i, &laid, own, &rows, candidate.kp_shift);
-        let (shift, grid_zncc) = self.fit_shift(i, &laid, own, candidate.kp_shift);
+        let (shift, grid_zncc) = self.fit_shift(i, &laid, own, candidate.kp_shift, progress);
         progress_note!(
             phase,
             "image {}: first window ZNCC {z1:.3}, grid ZNCC {grid_zncc:.3}, {}, {} renders",

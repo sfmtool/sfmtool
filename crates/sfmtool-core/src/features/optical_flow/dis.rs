@@ -10,6 +10,7 @@ use super::gpu::GpuFlowContext;
 use super::interp::{densify_flow, sample_bilinear};
 use super::variational::{variational_refine, VariationalParams};
 use super::{DisFlowParams, FlowField, GrayImage};
+use crate::progress::Progress;
 use rayon::prelude::*;
 
 #[cfg(target_arch = "x86_64")]
@@ -37,7 +38,9 @@ pub(crate) struct LevelTiming {
 ///
 /// Takes the current flow estimate and refines it via inverse search on a
 /// regular patch grid, outlier rejection, densification, and optional
-/// variational refinement.
+/// variational refinement. Once `progress` is cancelled the CPU path stops
+/// iterating and leaves a flow the caller, which checks for it, discards.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn refine_flow_at_level(
     ref_image: &GrayImage,
     tgt_image: &GrayImage,
@@ -45,17 +48,7 @@ pub(crate) fn refine_flow_at_level(
     params: &DisFlowParams,
     scale_index: u32,
     gpu: Option<&GpuFlowContext>,
-) -> LevelTiming {
-    refine_flow_at_level_inner(ref_image, tgt_image, flow, params, scale_index, gpu)
-}
-
-fn refine_flow_at_level_inner(
-    ref_image: &GrayImage,
-    tgt_image: &GrayImage,
-    flow: &mut FlowField,
-    params: &DisFlowParams,
-    scale_index: u32,
-    gpu: Option<&GpuFlowContext>,
+    progress: &Progress<'_>,
 ) -> LevelTiming {
     use std::time::Instant;
 
@@ -137,6 +130,13 @@ fn refine_flow_at_level_inner(
     let patches: Vec<PatchResult> = grid
         .par_iter()
         .map(|&(gx, gy, initial_flow)| {
+            if progress.is_cancelled() {
+                return PatchResult {
+                    grid_x: gx,
+                    grid_y: gy,
+                    final_flow: initial_flow,
+                };
+            }
             let mut final_flow = inverse_search(
                 ref_image,
                 tgt_image,
@@ -185,7 +185,7 @@ fn refine_flow_at_level_inner(
                 .saturating_mul(scale_index + 1),
         };
         let t_var = Instant::now();
-        variational_refine(ref_image, tgt_image, flow, &var_params);
+        variational_refine(ref_image, tgt_image, flow, &var_params, progress);
         timing.var_secs = t_var.elapsed().as_secs_f64();
     }
 

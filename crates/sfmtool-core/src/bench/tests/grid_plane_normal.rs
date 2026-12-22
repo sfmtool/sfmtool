@@ -777,7 +777,7 @@ fn the_grid_plane_check_bounds_the_working_grid_and_the_fit_resolution() {
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGridPlaneOption("working_resolution")),
+            Err(NormalError::BadGridPlaneOption("working_resolution".into())),
             "{side}"
         );
     }
@@ -788,7 +788,9 @@ fn the_grid_plane_check_bounds_the_working_grid_and_the_fit_resolution() {
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGridPlaneOption("resolution")),
+            Err(NormalError::BadGridPlaneOption(
+                "fit.localize.resolution".into()
+            )),
             "{resolution}"
         );
     }
@@ -811,6 +813,6 @@ fn the_grid_plane_check_bounds_the_working_grid_and_the_fit_resolution() {
             &Progress::none()
         )
         .err(),
-        Some(NormalError::BadGridPlaneOption("working_resolution"))
+        Some(NormalError::BadGridPlaneOption("working_resolution".into()))
     );
 }

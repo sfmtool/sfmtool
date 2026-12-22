@@ -37,6 +37,7 @@ pub fn compute_optical_flow(
     img_b: &GrayImage,
     params: &DisFlowParams,
     gpu: Option<&gpu::GpuFlowContext>,
+    progress: &Progress<'_>,
 ) -> Result<FlowField, OpticalFlowError>;
 
 pub fn compute_optical_flow_with_init(
@@ -45,6 +46,7 @@ pub fn compute_optical_flow_with_init(
     params: &DisFlowParams,
     initial_flow: &FlowField,
     gpu: Option<&gpu::GpuFlowContext>,
+    progress: &Progress<'_>,
 ) -> Result<FlowField, OpticalFlowError>;
 
 pub fn compose_flow(flow_ab: &FlowField, flow_bc: &FlowField) -> FlowField;
@@ -54,7 +56,10 @@ The image pair must have equal dimensions, and `initial_flow` must have those sa
 dimensions. Every field of `DisFlowParams` has a range, given under
 [Parameters](#parameters), and the functions check the fields against the image
 before any work. A mismatch or an out-of-range field returns an
-`OpticalFlowError` that names it. `None` selects the CPU path. A reusable GPU
+`OpticalFlowError` that names it. `progress` is looked at for a cancel before
+each patch and each variational iteration, on the CPU path, and after each
+pyramid level, and a cancelled call returns `OpticalFlowError::Cancelled`; the
+functions report no phase through it. `None` selects the CPU path. A reusable GPU
 context can be passed when the crate's default `gpu` feature is enabled.
 
 ```rust
@@ -68,11 +73,11 @@ let img_b = GrayImage::new_constant(64, 64, 0.5);
 let img_c = GrayImage::new_constant(64, 64, 0.5);
 let params = DisFlowParams::default_quality();
 
-let flow_ab = compute_optical_flow(&img_a, &img_b, &params, None)?;
-let flow_bc = compute_optical_flow(&img_b, &img_c, &params, None)?;
+let flow_ab = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())?;
+let flow_bc = compute_optical_flow(&img_b, &img_c, &params, None, &Progress::none())?;
 let initial_ac = compose_flow(&flow_ab, &flow_bc);
 let flow_ac =
-    compute_optical_flow_with_init(&img_a, &img_c, &params, &initial_ac, None)?;
+    compute_optical_flow_with_init(&img_a, &img_c, &params, &initial_ac, None, &Progress::none())?;
 assert_eq!((flow_ac.width(), flow_ac.height()), (64, 64));
 ```
 

@@ -463,7 +463,7 @@ fn render_crop(
     // keeps the flow's pyramid from blurring an edge into the crop.
     if on < n {
         // Each row summed and then the row sums, in `f32`: over a crop of at
-        // most `MAX_CROP_SAMPLES` a side the rounding is bounded by about
+        // most 4,096 samples a side the rounding is bounded by about
         // `(rows + columns) · 2⁻²⁴` of the sum, `5 · 10⁻⁴`, and the fill only
         // has to be near the crop's grey.
         let mean = if on == 0 {

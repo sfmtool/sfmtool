@@ -1228,6 +1228,17 @@ class TestMaskedPlaneNormal:
         )
         assert ignored["estimate"]["warm_start"] == "ignored"
         assert "half-extent" in ignored["estimate"]["warm_start_reason"]
+        # A call that reads its cells with another setting does not continue.
+        _, reread = masked_plane_normal(
+            turned,
+            edited,
+            images,
+            start="given",
+            read_half_extents=2.5,
+            warm_start=state,
+        )
+        assert reread["estimate"]["warm_start"] == "ignored"
+        assert "other settings" in reread["estimate"]["warm_start_reason"]
         with pytest.raises(ValueError, match="cell class"):
             masked_plane_normal(
                 turned,

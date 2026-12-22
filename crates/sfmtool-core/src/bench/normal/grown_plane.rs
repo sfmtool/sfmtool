@@ -66,10 +66,10 @@ use super::super::evaluate::{
 use super::super::fit::FitOptions;
 use super::super::steps::tilt_degrees;
 use super::super::track::EditableTrack;
-use super::grid_plane::{working_side, MAX_WORKING_RESOLUTION, MIN_WORKING_RESOLUTION};
+use super::grid_plane::{working_side, MIN_WORKING_RESOLUTION};
 use super::{
-    normal_preconditions, patch_frame_of, turn_and_read, NormalError, NormalEstimate, NormalReport,
-    TurnSurface,
+    check_ranges, normal_preconditions, patch_frame_of, turn_and_read, under, NormalError,
+    NormalEstimate, NormalReport, TurnSurface, MAX_LIST_LEN,
 };
 
 mod combine;
@@ -128,15 +128,18 @@ pub struct GrownPlaneNormalOptions {
     /// Half-widths of the later windows about the same sample, as fractions
     /// of the working grid's side, each rounded to grid px; one no wider than
     /// the first window's half-width is dropped, and `1/2` covers the whole
-    /// grid. `[1/8, 1/5, 1/3, 1/2]`, which is 6, 10, 16, 24 on a 48 grid.
-    #[param(range = 0.0..)]
+    /// grid. `[1/8, 1/5, 1/3, 1/2]`, which is 6, 10, 16, 24 on a 48 grid. At
+    /// most 64 of them.
+    #[param(range = 0.0..=1.0)]
     pub window_fractions: Vec<f64>,
     /// The ZNCC difference noise can produce, `τ`: an estimate's information
     /// about the tilt becomes the covariance `2τ·I⁻¹`. 0.01.
     #[param(range = 0.0..)]
     pub zncc_tolerance: f64,
     /// An estimate agrees when the Mahalanobis distance between its own plane
-    /// and the combined plane, the two covariances added, is at most this. 3.
+    /// and the combined plane, the two covariances added, is at most this;
+    /// infinite tests nothing. 3.
+    #[param(allow_non_finite)]
     pub max_agreement_distance: f64,
     /// The floor every whole-grid score is held to: a view's own score, its
     /// score at the combined plane, a pair's score between its two views and
@@ -145,7 +148,7 @@ pub struct GrownPlaneNormalOptions {
     pub min_held_zncc: f64,
     /// A weakest-direction `σ` above this, degrees, is reported as low
     /// confidence. It does not by itself stop the turn. 3.67.
-    #[param(unit = "deg")]
+    #[param(allow_non_finite, unit = "deg")]
     pub low_confidence_sigma_deg: f64,
     /// The smallest turn, degrees, that must be backed by evidence: a turn
     /// from the starting normal to the combined plane of at least this, with
@@ -193,6 +196,7 @@ pub struct GrownPlaneNormalOptions {
     #[param(range = 0.0..=1.0)]
     pub min_coverage: f64,
     /// The most Levenberg–Marquardt iterations one stage takes. 20.
+    #[param(range = ..=1000)]
     pub max_iterations: u32,
     /// The damping a stage's fit starts from. 1e-3.
     #[param(range = 0.0..)]
@@ -220,7 +224,7 @@ pub struct GrownPlaneNormalOptions {
     #[param(range = 0.0.., unit = "deg")]
     pub min_stage_turn_cap_deg: f64,
     /// The most whole-grid rounds a growth or a pair runs; at least 1. 16.
-    #[param(range = 1..)]
+    #[param(range = 1..=1000)]
     pub max_grid_rounds: u32,
     /// The reading the step ends with, and the reference-view rule's grazing
     /// gate and sampler (`localize`).
@@ -268,24 +272,17 @@ impl GrownPlaneNormalOptions {
     /// within its bounds, a finite rung ratio above 1, a coverage in `0 ..= 1`,
     /// a finite damping of at least zero, a stage turn cap above 0 and under
     /// 90 or infinite, a finite floor on it above 0 and at most the cap, at
-    /// least one whole-grid round, and a fit whose sub-pixel kernel runs at a
-    /// patch resolution from 2 to 1024. The three settings of the turned
-    /// support are checked with it off too. The error names the first setting
-    /// that fails.
+    /// least one whole-grid round, every setting within the range its schema
+    /// states, and a [`Self::fit`] whose sizes the kernels can hold together.
+    /// The three settings of the turned support are checked with it off too.
+    /// The error names the first setting that fails by its key path.
     pub fn check(&self) -> Result<(), NormalError> {
-        let bad = |name| Err(NormalError::BadGrownPlaneOption(name));
-        let positive = |v: f64| v.is_finite() && v > 0.0;
-        if self
-            .working_resolution
-            .is_some_and(|side| side > MAX_WORKING_RESOLUTION)
+        check_ranges(self).map_err(NormalError::BadGrownPlaneOption)?;
+        let bad = |name: &str| Err(NormalError::BadGrownPlaneOption(name.to_owned()));
+        let positive = |v: f64| v > 0.0;
+        if self.window_fractions.len() > MAX_LIST_LEN
+            || !self.window_fractions.iter().all(|&f| positive(f))
         {
-            return bad("working_resolution");
-        }
-        // The working grid is at least the first window wide.
-        if self.spot_window == 0 || self.spot_window > MAX_WORKING_RESOLUTION {
-            return bad("spot_window");
-        }
-        if !self.window_fractions.iter().all(|&f| positive(f)) {
             return bad("window_fractions");
         }
         if !positive(self.zncc_tolerance) {
@@ -294,32 +291,17 @@ impl GrownPlaneNormalOptions {
         if !positive(self.target_sigma_deg) {
             return bad("target_sigma_deg");
         }
-        if self.weak_turn_deg.is_nan() || self.weak_turn_deg < 0.0 {
+        if self.weak_turn_deg.is_nan() {
             return bad("weak_turn_deg");
         }
-        if !(self.min_turn_sigma_ratio.is_finite() && self.min_turn_sigma_ratio >= 0.0) {
-            return bad("min_turn_sigma_ratio");
-        }
-        if self.max_selected_views == 0 {
-            return bad("max_selected_views");
-        }
-        let angle = |v: f64| v.is_finite() && v >= 0.0;
-        if !(angle(self.first_rung_min_deg) && angle(self.first_rung_max_deg))
-            || self.first_rung_min_deg > self.first_rung_max_deg
-        {
+        if self.first_rung_min_deg > self.first_rung_max_deg {
             return bad("first_rung_min_deg");
         }
         if !(self.first_rung_min_deg..=self.first_rung_max_deg).contains(&self.first_rung_deg) {
             return bad("first_rung_deg");
         }
-        if !(self.rung_ratio.is_finite() && self.rung_ratio > 1.0) {
+        if self.rung_ratio <= 1.0 {
             return bad("rung_ratio");
-        }
-        if !(0.0..=1.0).contains(&self.min_coverage) {
-            return bad("min_coverage");
-        }
-        if !(self.initial_damping.is_finite() && self.initial_damping >= 0.0) {
-            return bad("initial_damping");
         }
         let cap = self.stage_turn_cap_deg;
         if !(cap > 0.0 && (cap < 90.0 || cap == f64::INFINITY)) {
@@ -328,13 +310,9 @@ impl GrownPlaneNormalOptions {
         if !positive(self.min_stage_turn_cap_deg) || self.min_stage_turn_cap_deg > cap {
             return bad("min_stage_turn_cap_deg");
         }
-        if self.max_grid_rounds == 0 {
-            return bad("max_grid_rounds");
-        }
-        if !self.fit.resolution_is_taken() {
-            return bad("resolution");
-        }
-        Ok(())
+        self.fit
+            .check_together()
+            .map_err(|key| NormalError::BadGrownPlaneOption(under("fit", key)))
     }
 
     fn iteration(&self) -> Iteration {
@@ -1190,6 +1168,7 @@ pub(super) fn grown_plane_turning(
         record_views(&mut sequence.views, reference, &candidates, &outcome.fates);
         let mut turn = progress.detail_phase("turn");
         progress_note!(turn, "no view joined, normal left unchanged");
+        progress.check_cancel()?;
         reads.check()?;
         return turn_and_read(
             track,
@@ -1228,6 +1207,7 @@ pub(super) fn grown_plane_turning(
             "large turn on weak evidence, {turn_deg:.1}\u{b0} at {:.1}\u{3c3}: normal left unchanged",
             turn_sigma_ratio(turn_deg, weak)
         );
+        progress.check_cancel()?;
         reads.check()?;
         return turn_and_read(
             track,
@@ -1248,6 +1228,7 @@ pub(super) fn grown_plane_turning(
     let finals = state.final_views(tilt, &outcome.fates);
     record_views(&mut sequence.views, reference, &candidates, &finals);
     progress_note!(turn, "turned {turn_deg:.2}\u{b0}, keypoints kept");
+    progress.check_cancel()?;
     reads.check()?;
     turn_and_read(
         track,
@@ -1870,7 +1851,7 @@ impl<'a> Sequence<'_, 'a> {
                 Reading::Window(laid.grid.window(half)),
                 None,
             );
-            let (q, s, taken) = maximise(&fit, &p, &window_iteration);
+            let (q, s, taken) = maximise(&fit, &p, &window_iteration, progress);
             let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
             (normal, p) = (next, q);
             stage_zncc.push(crate::bench::normal::measured(s));
@@ -1921,7 +1902,7 @@ impl<'a> Sequence<'_, 'a> {
             let cap_deg = rounds.cap_deg();
             let render = ViewRender::new(&laid.grid, image);
             let fit = self.fit_on(&laid, &render, Reading::Grid, None);
-            let (q, s, taken) = maximise(&fit, &p, &self.capped_iteration(cap_deg));
+            let (q, s, taken) = maximise(&fit, &p, &self.capped_iteration(cap_deg), progress);
             let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
             let more = rounds.after(turn, next - normal);
             (normal, p, score) = (next, q, s);

@@ -95,6 +95,8 @@ the reconstruction is loaded. The message names the key and points to
   (`` `fit.localize.size`: unknown key; the keys here are … ``);
 - a value of another type or outside the setting's range;
 - a repeated key, and a key with no `=`;
+- a key of the masked-plane normal's `grown_plane` with `start=given`, which
+  runs no such stage and would leave the key unread;
 - settings that are each in range and that the step refuses together, such as
   a `first_rung_min_deg` over the `first_rung_max_deg`.
 

@@ -231,18 +231,16 @@ fn an_op_choice_takes_its_op_and_its_params() {
 
     let choice = Steps::choice_type();
     let read = |text: &str| choice.parse_text(text);
-    let defaults = PartOptions::default().to_value();
-    assert_eq!(
-        read("").unwrap(),
-        json!({ "op": "flow", "params": defaults })
-    );
+    assert_eq!(read("").unwrap(), json!({ "op": "flow", "params": {} }));
     assert_eq!(read("grow").unwrap()["op"], "grow");
     let given = read("grow,window.sigma=1,side=3").unwrap();
     assert_eq!(given["op"], "grow");
     assert_eq!(given["params"]["window"]["sigma"], json!(1.0));
-    let default_op = read("side=3").unwrap();
-    assert_eq!(default_op["op"], "flow");
-    assert_eq!(default_op["params"]["side"], json!(3));
+    // Only the params the text gives, also one given at its default.
+    assert_eq!(
+        read("side=7").unwrap(),
+        json!({ "op": "flow", "params": { "side": 7 } })
+    );
     assert_eq!(
         read("walk,side=3").unwrap_err().to_string(),
         "`op`: unknown op \"walk\"; expected \"grow\" or \"flow\""

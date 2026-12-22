@@ -1102,6 +1102,14 @@ settings:
 - MCP's schema gets a `oneOf` keyed on `op`.
 - Python takes a configured op object or a dictionary.
 
+An op choice's value holds only the params it was given
+([ops.md](../ops.md#params-that-are-given)), and an op may do something else
+where a param is given at its default than where it is left out. A property
+sheet has to keep that: it sends the params the person set, not the whole
+sheet, and its Reset of one param removes the key rather than writing the
+default into it, which is what the sheet model's Reset does today for a row
+under `params`.
+
 A new member then appears on every surface with no other change. Today
 `RefineNormalsStep` has no `GridPlane` or `FiniteDifference` variant, so
 Refine All Normals cannot run those two steps on any surface; as family

@@ -279,7 +279,7 @@ fn test_zero_flow_for_identical_images() {
         variational_refinement: false,
         ..DisFlowParams::fast()
     };
-    refine_flow_at_level(&img, &img, &mut flow, &params, 0, None);
+    refine_flow_at_level(&img, &img, &mut flow, &params, 0, None, &Progress::none());
 
     let mut max_flow = 0.0f32;
     for row in 0..32 {

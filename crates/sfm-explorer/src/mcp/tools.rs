@@ -2448,8 +2448,12 @@ impl Args<'_> {
                 .map_err(|e| refused(&e))?;
         let step = crate::normal_step::NormalStep::from_choice(&choice)
             .ok_or_else(|| refused(&"`normal.op`: not a registered op"))?;
-        step.configured()
-            .map_err(|e| refused(&format!("`normal`: {e}")))?;
+        step.configured().map_err(|e| match e {
+            sfmtool_ops::OpError::Params(e) => {
+                refused(&e.under(&ParamPath::root().key("normal").key("params")))
+            }
+            e => refused(&format!("`normal`: {e}")),
+        })?;
         Ok(step)
     }
 

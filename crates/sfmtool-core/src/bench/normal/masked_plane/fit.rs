@@ -20,6 +20,7 @@ use nalgebra::{DMatrix, DVector, Matrix2};
 use super::super::grown_plane::solve::schur_tilt;
 use super::cells::{quad, Analysis, CellGrid};
 use super::MaskedPlaneNormalOptions;
+use crate::progress::Progress;
 
 /// The tilt fitted to one round's selected cells.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,12 +38,14 @@ pub(super) struct TiltFit {
 }
 
 /// Fit the tilt to the cells `selected` says, over every view that measured
-/// one; `None` where no view did or the normal equations are singular.
+/// one; `None` where no view did or the normal equations are singular, or
+/// where `progress` was cancelled between two of its iterations.
 pub(super) fn fit_tilt(
     analysis: &Analysis,
     selected: &[bool],
     grid: &CellGrid,
     options: &MaskedPlaneNormalOptions,
+    progress: &Progress<'_>,
 ) -> Option<TiltFit> {
     let views = analysis.ok.len();
     let used: Vec<usize> = (0..views)
@@ -78,6 +81,9 @@ pub(super) fn fit_tilt(
     let mut huber = vec![1.0; rows.len()];
     let mut solution = None;
     for _ in 0..options.fit_iterations.max(1) {
+        if progress.is_cancelled() {
+            return None;
+        }
         let mut n = DMatrix::<f64>::zeros(params, params);
         let mut rhs = DVector::<f64>::zeros(params);
         for (r, &(slot, k)) in rows.iter().enumerate() {

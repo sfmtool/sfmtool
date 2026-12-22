@@ -711,6 +711,61 @@ stage's plane, makes a second pass turn less: on seoul_bull v02 point 255,
 passes that turned 15.6° and 3.9° on one grid turn 4.4° and 0.3°
 ([grown-plane-normal-measurements.md](grown-plane-normal-measurements.md#a-working-grid-turned-with-the-plane-2026-11-10)).
 
+### The limits of the settings
+
+A caller of any surface can give any of a step's settings, so a setting that
+sizes a buffer or counts the passes of a loop has an upper limit, stated as the
+range of its field in the options struct. Every surface's schema shows the
+range, and the step's `check` applies it to a Rust caller too, before any
+photograph is read, naming the setting by its full key
+(`fit.evaluate.localize.resolution`). Each limit is well above every value the
+repository's defaults, specs, scripts and tests use, and is chosen by what a
+step does at it:
+
+| Setting | Limit | Default | Why this limit |
+|---|---|---|---|
+| `fit.*.resolution`, the patch grid's side of the reading each step ends with | 1024 | 24, 25 | a view's tile is then about 20 MB; stored bitmaps are tens of samples a side |
+| `working_resolution`, `spot_window` | 2048 | footprint, 7 | twice the largest patch resolution, the side the default rule reaches there |
+| `max_crop_samples` | 4096 | 512 | a pair's two crops and its flow fields are then about a gigabyte |
+| `max_read_samples` | 1024 | 144 | seven times the default side; every view's render is held at once |
+| `cell_side`, `cell_reach` | 64, 32 | 8, 4 | eight times the default; a cell's search costs `(2 · cell_reach + 1)²` reads per sample |
+| `search`, `max_offset_px` | 64 | 6, 2 | a margin rendered around every view's tile |
+| `evaluate.max_seed_offset_px` | 256 | 64 | four times the default, a margin as above |
+| `cell_shift_bound_px` | 32 | 2 | a margin as above, 16 times the default |
+| `evaluate.max_cache_bytes` | 4 GiB | 256 MiB | the budget one evaluation may reserve |
+| `flow.patch_size` | 4096 | 12 | the widest crop; a patch wider than the crop has no flow |
+| `flow.grad_descent_iterations`, `flow.variational_jacobi_iterations` | 256 | 16, 7 | the loops settle in tens of passes |
+| `flow.variational_outer_iterations_base` | 64 | 1 | each pass warps the whole crop |
+| `rounds`, `max_rounds`, `max_grid_rounds`, `fit_iterations`, `max_iterations` of the grown plane, `plane.irls_iters`, `max_gn_steps` | 1000 | 3 to 25 | each loop has a stop of its own, and 1000 passes is far past where it stops |
+| `evaluate.cluster.max_iters`, `rotation_starts` | 10000, 360 | 120, 12 | far past where the loop stops; one start a degree |
+| `line_search_max`, `max_step_halvings` | 64 | 8, 3 | 64 halvings take a step below the precision of an `f64` |
+| `window_fractions`, `radii` | 64 entries | 4, 10 | a stage or a set of fits per entry |
+
+Two pairs of settings are each in range and too large together, so `check`
+refuses them together: a search of `±m` px over a patch grid of side `R` reads
+`(2m + 1)² · R²` samples a view, and `(2m + 1) · R` is at most 2^18, which
+takes the 64 px reach at every resolution; and a pair's flow is held to 10^11
+sample reads, about two and a half times the default flow's on a crop of 4096
+samples a side. An integer setting with no limit is one that selects among the
+views, pairs or cells a track has, is held to another setting, or counts the
+passes of a loop that ends by itself.
+[`normal_setting_limits.rs`](../../../crates/sfmtool-ops/tests/normal_setting_limits.rs)
+goes through every numeric setting of the five ops' schemas: each integer has a
+limit or is on the test's list of those that need none, a value past a limit is
+refused at its key, and each setting a buffer follows runs at its limit.
+
+A cancel is looked for inside every loop that can run long: at every step of
+the grown plane's plane fits and of the sub-pixel refinement, at every
+iteration of the masked plane's tilt fit, and in the optical flow at every
+patch and every iteration ([optical-flow.md](../features/optical-flow.md)).
+Measured on a seoul_bull track of three observations in an optimised build,
+with a cancel sent 0.3 or 1.5 s into the run and one setting at its limit, the
+step returned within 0.1 s for `fit_iterations`, `rounds` and the three
+iteration counts of the flow, 0.3 s for a `flow.patch_size` of 64, and 1.5 to 2.5 s for
+the settings of side 1024 and 2048 (`resolution`, `working_resolution`,
+`spot_window`), whose one render of a view is not interrupted. The other loop
+counts at their limits end by themselves in under 0.4 s.
+
 ### Run time
 
 Measured with the grown plane as the step, in a release build with the
@@ -818,7 +873,9 @@ list of ops or settings: `sfmtool.bench.NORMAL_OPS`, the tuple of the five op
 ids, the default first; `parse_normal_text(text)`, the `normal` dict that the
 text form `[OP][,KEY=VALUE]...` writes
 ([`../../params.md` § "The text form"](../../params.md#the-text-form)), with
-the settings checked as a run checks them; and `normal_op_help(op)`, the text
+the settings checked as a run checks them, its `params` holding only the
+settings the text gives ([`../../ops.md` § "Params that are
+given"](../../ops.md#params-that-are-given)); and `normal_op_help(op)`, the text
 that lists an op's settings.
 
 It returns the new `SfmrReconstruction` and a report dict, as `refit_points`'

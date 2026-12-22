@@ -13,14 +13,14 @@ use std::sync::Arc;
 use sfmtool_core::bench::{
     finite_difference_normal, grid_plane_normal, grown_plane_normal, masked_plane_normal,
     normal_preconditions, pairwise_flow_normal, EditableTrack, FiniteDifferenceOptions,
-    GridPlaneNormalOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalReport,
-    PairwiseFlowNormalOptions, TrackNormal,
+    GridPlaneNormalOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart,
+    NormalReport, PairwiseFlowNormalOptions, TrackNormal,
 };
 use sfmtool_core::EditedReconstruction;
 use sfmtool_params::serde_json::Value;
 use sfmtool_params::{
     OpChoice, OpChoiceMember, OpChoiceType, OpFamily, ParamPath, Params, ParamsError,
-    ParamsErrorKind, PathSegment,
+    ParamsErrorKind,
 };
 use sfmtool_progress::Progress;
 
@@ -102,7 +102,7 @@ impl Ports for TrackOutputs {
 /// Declares the op `$op` for a normal step: its id, title, doc, options
 /// struct and the core function it calls.
 macro_rules! normal_op {
-    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $doc:literal, $options:ty, $step:path) => {
+    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $doc:literal, $options:ty, $step:path $(, $item:item)*) => {
         $(#[$attr])*
         #[derive(Debug, Clone, Copy, Default)]
         pub struct $op;
@@ -113,6 +113,8 @@ macro_rules! normal_op {
             type Inputs = TrackInputs;
             type Outputs = TrackOutputs;
             type Values = NormalReport;
+
+            $($item)*
 
             fn meta() -> OpMeta {
                 OpMeta {
@@ -181,7 +183,31 @@ normal_op!(
     "Masked Plane Normal",
     "Turn the track's patch to the plane fitted to the part of a square three half-extents wide that lies on it, after Grown Plane Normal.",
     MaskedPlaneNormalOptions,
-    masked_plane_normal
+    masked_plane_normal,
+    /// Runs the Grown Plane stage wherever `value` gives a param of
+    /// `grown_plane`, whatever its value, since a skipped stage would ignore
+    /// it. With `start` at `given`, which runs no such stage, such a param is
+    /// refused.
+    fn read_params(value: &Value) -> Result<MaskedPlaneNormalOptions, ParamsError> {
+        let options = MaskedPlaneNormalOptions::from_value(value)?;
+        let given = value
+            .get("grown_plane")
+            .and_then(Value::as_object)
+            .is_some_and(|given| !given.is_empty());
+        if given && options.start == MaskedPlaneStart::Given {
+            return Err(ParamsError::new(
+                ParamPath::root().key("grown_plane"),
+                ParamsErrorKind::NotRead {
+                    reason: "`start` is \"given\", so the Grown Plane stage does not run"
+                        .to_owned(),
+                },
+            ));
+        }
+        Ok(MaskedPlaneNormalOptions {
+            always_grown_plane: given,
+            ..options
+        })
+    }
 );
 
 normal_op!(
@@ -249,7 +275,7 @@ where
     T: Op,
     T::Params: TrackNormal,
 {
-    Ok(Box::new(T::Params::from_value(params)?))
+    Ok(Box::new(T::read_params(params)?))
 }
 
 /// The family of the normal steps as an op choice: `track_normal`, whose
@@ -280,16 +306,9 @@ impl TrackNormalFamily {
                 },
             ))
         })?;
-        member.build(choice.params()).map_err(|e| {
-            let mut path = ParamPath::root().key("params");
-            for segment in e.path().segments() {
-                path = match segment {
-                    PathSegment::Key(key) => path.key(key),
-                    PathSegment::Index(i) => path.index(*i),
-                };
-            }
-            OpError::Params(ParamsError::new(path, e.kind().clone()))
-        })
+        member
+            .build(choice.given())
+            .map_err(|e| OpError::Params(e.under(&ParamPath::root().key("params"))))
     }
 }
 

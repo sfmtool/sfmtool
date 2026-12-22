@@ -179,12 +179,12 @@ impl OpChoiceType {
 }
 
 impl OpChoiceMember {
-    /// The member's value with every param at its default: `{ "op": …,
-    /// "params": {…} }`.
+    /// The member's value with no param given, so each is at its default:
+    /// `{ "op": …, "params": {} }`.
     pub fn default_value(&self) -> Value {
         let mut out = Map::new();
         out.insert("op".to_owned(), Value::String(self.id.to_owned()));
-        out.insert("params".to_owned(), self.params.default_value());
+        out.insert("params".to_owned(), Value::Object(Map::new()));
         Value::Object(out)
     }
 }
@@ -199,8 +199,8 @@ impl FieldType {
     /// for a struct under an `Option` or a `Vec` are its own `Default`'s; and
     /// for an enum or a tagged variant its first variant, with that
     /// variant's field defaults, since such an enum need not implement
-    /// `Default`; and for an op choice its default member at its params'
-    /// defaults.
+    /// `Default`; and for an op choice its default member with no param
+    /// given.
     pub fn default_value(&self) -> Value {
         match self {
             FieldType::Bool => Value::Bool(false),

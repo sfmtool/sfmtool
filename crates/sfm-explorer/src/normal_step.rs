@@ -8,8 +8,8 @@
 //! the background task use for the step.
 
 use sfmtool_core::bench::{
-    EditableTrack, FiniteDifferenceOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions,
-    MaskedPlaneState, NormalError, NormalReport, PieceLayout, TrackNormal,
+    EditableTrack, FiniteDifferenceOptions, MaskedPlaneNormalOptions, MaskedPlaneState,
+    NormalError, NormalReport, PieceLayout, TrackNormal,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
@@ -33,16 +33,21 @@ mod tests;
 pub(crate) struct NormalStep {
     /// The op's id.
     op: &'static str,
-    /// Every param of the op, as its JSON object.
+    /// The params the gesture or the call gives, as a JSON object; the op
+    /// takes its default for the others.
     params: Value,
 }
 
 impl NormalStep {
+    /// The op `T` at `params`, giving the params that are not at their
+    /// defaults.
     pub(crate) fn of<T: Op>(params: &T::Params) -> Self {
-        Self {
-            op: T::ID,
-            params: params.to_value(),
+        let defaults = T::Params::default().to_value();
+        let mut params = params.to_value();
+        if let Value::Object(params) = &mut params {
+            params.retain(|key, value| defaults.get(key) != Some(value));
         }
+        Self { op: T::ID, params }
     }
 
     /// *Grown Plane Normal*, at its defaults.
@@ -73,7 +78,7 @@ impl NormalStep {
         let member = registry::track_normal_member(choice.op())?;
         Some(Self {
             op: member.op.id(),
-            params: choice.params().clone(),
+            params: choice.given().clone(),
         })
     }
 
@@ -140,14 +145,12 @@ impl NormalStep {
         Ok(step)
     }
 
-    /// Whether the step is Masked Plane Normal with the Grown Plane stage at
-    /// its defaults: the step that starts from the per-cell state the track's
-    /// last one left. That start skips the stage, so a call that sets the
-    /// stage's params runs it instead.
+    /// Whether the step is Masked Plane Normal, which can start from the
+    /// per-cell state the track's last one left. The step itself decides
+    /// whether it does: not where a param that reads the cells differs, nor
+    /// where one of the Grown Plane stage is given.
     pub(crate) fn takes_masked_plane_state(&self) -> bool {
         self.op == MaskedPlaneNormal::ID
-            && MaskedPlaneNormalOptions::from_value(&self.params)
-                .is_ok_and(|options| options.grown_plane == GrownPlaneNormalOptions::default())
     }
 
     /// Runs the step on one track, starting from `warm_start` where it is
@@ -166,7 +169,7 @@ impl NormalStep {
         if self.op == MaskedPlaneNormal::ID && warm_start.is_some() {
             let options = MaskedPlaneNormalOptions {
                 warm_start,
-                ..MaskedPlaneNormalOptions::from_value(&self.params)?
+                ..MaskedPlaneNormal::read_params(&self.params)?
             };
             return sfmtool_core::bench::masked_plane_normal(
                 track, edited, views, pool, &options, progress,

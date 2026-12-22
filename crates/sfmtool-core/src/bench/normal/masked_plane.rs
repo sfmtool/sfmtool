@@ -64,8 +64,8 @@ use super::grown_plane::{grown_plane_turning, GrownPlaneNormalOptions};
 use super::pairwise_flow::crops::{render_crops_keeping, Crop, CropGrid};
 use super::pairwise_flow::model::CommonPlane;
 use super::{
-    in_views_once, mean_view_direction, normal_preconditions, patch_frame_of, turn_and_read,
-    view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
+    check_ranges, in_views_once, mean_view_direction, normal_preconditions, patch_frame_of,
+    turn_and_read, under, view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
 };
 
 mod cells;
@@ -79,8 +79,8 @@ mod tests;
 
 pub use report::{
     MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit, MaskedPlaneOutcome,
-    MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState,
-    MaskedPlaneSurface, MaskedPlaneWarmStart,
+    MaskedPlaneReading, MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart,
+    MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 
 use cells::{read_views, summarise, Analysis, CellGrid, ColourCrops, ReferenceCells};
@@ -91,10 +91,6 @@ use fit::{fit_tilt, sigma_along_deg, sigmas_deg, TiltFit};
 /// The step's name, as Track View's entry shows it. One constant, so the
 /// name can change in one place.
 pub const MASKED_PLANE_NORMAL: &str = "Masked Plane Normal";
-
-/// The most samples along one side of the read square
-/// [`MaskedPlaneNormalOptions::max_read_samples`] takes.
-const MAX_READ_SAMPLES: u32 = 1024;
 
 /// How many read samples the default [`MaskedPlaneNormalOptions`] allows per
 /// patch sample along the read square: the default
@@ -181,10 +177,10 @@ pub struct MaskedPlaneNormalOptions {
     #[param(range = 0.0..)]
     pub huber: f64,
     /// The tilt fit's reweighting iterations. 5.
-    #[param(range = 1..)]
+    #[param(range = 1..=1000)]
     pub fit_iterations: u32,
     /// The most rounds. 25.
-    #[param(range = 1..)]
+    #[param(range = 1..=1000)]
     pub max_rounds: u32,
     /// The step taken is this share of the fitted tilt. 0.6.
     #[param(range = 0.0..=1.0)]
@@ -205,6 +201,7 @@ pub struct MaskedPlaneNormalOptions {
     #[param(range = 0.0..)]
     pub read_back_drop: f64,
     /// How many times a step is halved before the plane before it is kept. 3.
+    #[param(range = ..=64)]
     pub max_step_halvings: u32,
     /// A state a call on the same patch left, to start from: the classes
     /// continue the hysteresis and the selected cells are the first round's.
@@ -212,8 +209,19 @@ pub struct MaskedPlaneNormalOptions {
     /// [`MaskedPlaneStart::GrownPlaneFirst`]: the state belongs to the
     /// placement it was left at, which is a masked fit's answer. The caller
     /// passes a state only for the placement it was left at. `None`.
+    ///
+    /// A state read with other settings than these is not used: one whose
+    /// [`MaskedPlaneState::reading`] is not [`Self::reading`].
     #[param(skip)]
     pub warm_start: Option<MaskedPlaneState>,
+    /// Under [`MaskedPlaneStart::GrownPlaneFirst`], run the Grown Plane stage
+    /// also where [`Self::warm_start`] or a measured patch surface would skip
+    /// it, and start from no state. A caller sets it when it was asked for
+    /// that stage by name, as a surface does whose call gives a setting of
+    /// [`Self::grown_plane`]: a skipped stage would ignore the setting.
+    /// `false`.
+    #[param(skip)]
+    pub always_grown_plane: bool,
     /// Whether the masked fit and the texels' membership read a point by
     /// colour where the value's colour test judges every view the step reads
     /// of it, and leave out of the fit a view the test flags over the limit
@@ -262,6 +270,7 @@ impl Default for MaskedPlaneNormalOptions {
             read_back_drop: 0.01,
             max_step_halvings: 3,
             warm_start: None,
+            always_grown_plane: false,
             colour_reading: false,
             fit,
         }
@@ -269,100 +278,115 @@ impl Default for MaskedPlaneNormalOptions {
 }
 
 impl MaskedPlaneNormalOptions {
+    /// The settings the cells are read and classed with, which a per-cell
+    /// state carries so that a call with others does not continue from it.
+    ///
+    /// The other settings do not enter a cell's class: `overlap`, `huber` and
+    /// `fit_iterations` fit the tilt to the classed cells, `max_rounds` to
+    /// `max_step_halvings` step it, `start` and `grown_plane` place the first
+    /// round, and `fit` is the reading after the last. A call that changes
+    /// only those, such as one that allows more rounds, continues.
+    pub fn reading(&self) -> MaskedPlaneReading {
+        // Every field is named, so a new setting is sorted into one side or
+        // the other here before this compiles.
+        let Self {
+            max_views,
+            max_view_angle_deg,
+            read_half_extents,
+            min_read_samples,
+            max_read_samples,
+            cell_side,
+            cell_reach,
+            min_view_zncc,
+            shift_floor_samples,
+            min_cell_coverage,
+            height_sigmas,
+            max_chi2,
+            max_height_sigma,
+            off_parallax_px,
+            hysteresis_sigmas,
+            colour_reading,
+            start: _,
+            grown_plane: _,
+            overlap: _,
+            huber: _,
+            fit_iterations: _,
+            max_rounds: _,
+            damping: _,
+            max_step_deg: _,
+            converged_deg: _,
+            reversal_sigmas: _,
+            read_back_drop: _,
+            max_step_halvings: _,
+            warm_start: _,
+            always_grown_plane: _,
+            fit: _,
+        } = *self;
+        MaskedPlaneReading {
+            max_views,
+            max_view_angle_deg,
+            read_half_extents,
+            min_read_samples,
+            max_read_samples,
+            cell_side,
+            cell_reach,
+            min_view_zncc,
+            shift_floor_samples,
+            min_cell_coverage,
+            height_sigmas,
+            max_chi2,
+            max_height_sigma,
+            off_parallax_px,
+            hysteresis_sigmas,
+            colour_reading,
+        }
+    }
+
     /// Whether the settings are ones the step takes, naming the first that
-    /// fails as [`NormalError::BadMaskedPlaneOption`]: at least two views; a
-    /// view angle above 0° and at most 90°; a read square of at least one
-    /// half-extent, at least two cells and at most 1,024 samples a side; an
-    /// even cell of 2 to 64 samples searched 1 to 32 samples; finite bars of
-    /// at least zero (a coverage and a ZNCC floor of at most 1); an overlap of
-    /// at least 1; a positive Huber constant; at least one fit iteration and
-    /// one round; a damping above 0 and at most 1; positive step and
-    /// convergence angles; and the Grown Plane stage's and the read-back's
-    /// own checks.
+    /// fails as [`NormalError::BadMaskedPlaneOption`] by its key path: every
+    /// setting within the range its schema states; a view angle above 0°; an
+    /// even cell; at least two cells and no more than `max_read_samples` in
+    /// `min_read_samples`; positive χ² and height bars, Huber constant,
+    /// damping, step and convergence angles; under
+    /// [`MaskedPlaneStart::GrownPlaneFirst`] the Grown Plane stage's own
+    /// checks, its settings named under `grown_plane`; and a [`Self::fit`]
+    /// whose sizes the kernels can hold together.
     pub fn check(&self) -> Result<(), NormalError> {
-        let bad = |name| Err(NormalError::BadMaskedPlaneOption(name));
-        let finite_non_negative = |v: f64| v.is_finite() && v >= 0.0;
-        let positive = |v: f64| v.is_finite() && v > 0.0;
-        if self.max_views < 2 {
-            return bad("max_views");
+        check_ranges(self).map_err(NormalError::BadMaskedPlaneOption)?;
+        let bad = |name: &str| Err(NormalError::BadMaskedPlaneOption(name.to_owned()));
+        for (name, value) in [
+            ("max_view_angle_deg", self.max_view_angle_deg),
+            ("max_chi2", self.max_chi2),
+            ("max_height_sigma", self.max_height_sigma),
+            ("huber", self.huber),
+            ("damping", self.damping),
+            ("max_step_deg", self.max_step_deg),
+            ("converged_deg", self.converged_deg),
+        ] {
+            if value <= 0.0 {
+                return bad(name);
+            }
         }
-        if !(self.max_view_angle_deg > 0.0 && self.max_view_angle_deg <= 90.0) {
-            return bad("max_view_angle_deg");
-        }
-        if !(self.read_half_extents.is_finite() && self.read_half_extents >= 1.0) {
-            return bad("read_half_extents");
-        }
-        if self.cell_side < 2 || self.cell_side > 64 || !self.cell_side.is_multiple_of(2) {
+        if !self.cell_side.is_multiple_of(2) {
             return bad("cell_side");
-        }
-        if self.cell_reach == 0 || self.cell_reach > 32 {
-            return bad("cell_reach");
         }
         if self.min_read_samples < 2 * self.cell_side {
             return bad("min_read_samples");
         }
-        if self.max_read_samples < self.min_read_samples || self.max_read_samples > MAX_READ_SAMPLES
-        {
+        if self.max_read_samples < self.min_read_samples {
             return bad("max_read_samples");
         }
-        if !(finite_non_negative(self.min_view_zncc) && self.min_view_zncc <= 1.0) {
-            return bad("min_view_zncc");
-        }
-        if !finite_non_negative(self.shift_floor_samples) {
-            return bad("shift_floor_samples");
-        }
-        if !(finite_non_negative(self.min_cell_coverage) && self.min_cell_coverage <= 1.0) {
-            return bad("min_cell_coverage");
-        }
-        if !finite_non_negative(self.height_sigmas) {
-            return bad("height_sigmas");
-        }
-        if !positive(self.max_chi2) {
-            return bad("max_chi2");
-        }
-        if !positive(self.max_height_sigma) {
-            return bad("max_height_sigma");
-        }
-        if !finite_non_negative(self.off_parallax_px) {
-            return bad("off_parallax_px");
-        }
-        if !finite_non_negative(self.hysteresis_sigmas) {
-            return bad("hysteresis_sigmas");
-        }
-        if !(self.overlap.is_finite() && self.overlap >= 1.0) {
-            return bad("overlap");
-        }
-        if !positive(self.huber) {
-            return bad("huber");
-        }
-        if self.fit_iterations == 0 {
-            return bad("fit_iterations");
-        }
-        if self.max_rounds == 0 {
-            return bad("max_rounds");
-        }
-        if !(self.damping > 0.0 && self.damping <= 1.0) {
-            return bad("damping");
-        }
-        if !(positive(self.max_step_deg) && self.max_step_deg < 90.0) {
-            return bad("max_step_deg");
-        }
-        if !positive(self.converged_deg) {
-            return bad("converged_deg");
-        }
-        if !finite_non_negative(self.reversal_sigmas) {
-            return bad("reversal_sigmas");
-        }
-        if !finite_non_negative(self.read_back_drop) {
-            return bad("read_back_drop");
-        }
         if self.start == MaskedPlaneStart::GrownPlaneFirst {
-            self.grown_plane.check()?;
+            self.grown_plane.check().map_err(|e| match e {
+                NormalError::BadGrownPlaneOption(key) => {
+                    NormalError::BadMaskedPlaneOption(under("grown_plane", &key))
+                }
+                e => e,
+            })?;
         }
-        if !self.fit.resolution_is_taken() {
-            return bad("resolution");
-        }
-        Ok(())
+        self.fit
+            .check_together()
+            .map_err(|key| NormalError::BadMaskedPlaneOption(under("fit", key)))
     }
 }
 
@@ -375,7 +399,8 @@ impl MaskedPlaneNormalOptions {
 /// the normal it leaves the patch at, unless
 /// [`MaskedPlaneNormalOptions::warm_start`] holds a state the step can use,
 /// or the track carries a measured patch surface stated in its own frame,
-/// when the Grown Plane stage is skipped; under [`MaskedPlaneStart::Given`],
+/// when the Grown Plane stage is skipped, though not under
+/// [`MaskedPlaneNormalOptions::always_grown_plane`]; under [`MaskedPlaneStart::Given`],
 /// with that state or with that surface, it starts from the patch's own
 /// normal. The masked fit
 /// reads up to [`MaskedPlaneNormalOptions::max_views`] `in` views, one per
@@ -625,6 +650,7 @@ fn masked_plane(
     // masked fit's reach, would only move it away.
     let grown_plane_skipped = match options.start {
         MaskedPlaneStart::Given => None,
+        MaskedPlaneStart::GrownPlaneFirst if options.always_grown_plane => None,
         MaskedPlaneStart::GrownPlaneFirst
             if options.warm_start.as_ref().is_some_and(|state| {
                 warm_start_fits(state, patch_frame_of(track).half_extent[0], options)
@@ -1145,8 +1171,10 @@ fn observed_images(track: &EditableTrack) -> Vec<surface::ObservedImage> {
 }
 
 /// Whether `state` is one this step can start from on a patch of
-/// `half_extent`: laid for that half-extent, on a grid the step lays with
-/// `options` ([`MaskedPlaneWarmStart::Used`]), or the reason it is not.
+/// `half_extent`: laid for that half-extent, read with the settings of
+/// `options` that read the cells, on a grid the step lays with them, where
+/// the Grown Plane stage did not have to run first
+/// ([`MaskedPlaneWarmStart::Used`]), or the reason it is not.
 fn warm_start_fits(
     state: &MaskedPlaneState,
     half_extent: f64,
@@ -1170,8 +1198,12 @@ fn warm_start_fits(
         )
         .per_side
             == cells;
-    if !same {
+    if options.always_grown_plane && options.start == MaskedPlaneStart::GrownPlaneFirst {
+        MaskedPlaneWarmStart::Ignored("the Grown Plane stage was asked for")
+    } else if !same {
         MaskedPlaneWarmStart::Ignored("it was laid for another half-extent")
+    } else if state.reading != options.reading() {
+        MaskedPlaneWarmStart::Ignored("its cells were read with other settings")
     } else if !fits {
         MaskedPlaneWarmStart::Ignored("its grid is not one this step lays")
     } else {
@@ -1676,9 +1708,10 @@ where
             };
             let count = selected.iter().filter(|&&s| s).count();
             let fit = {
-                let _phase = progress.detail_phase("tilt fit");
-                fit_tilt(&analysis, &selected, grid, options)
+                let phase = progress.detail_phase("tilt fit");
+                fit_tilt(&analysis, &selected, grid, options, &phase)
             };
+            progress.check_cancel()?;
             let Some(fit) = fit.filter(|_| count >= 4) else {
                 fitted.outcome = MaskedPlaneOutcome::TooFewCells;
                 break;
@@ -1735,6 +1768,7 @@ where
             fitted.patch = shares(analysis, &analysis.in_patch);
             fitted.read = shares(analysis, &vec![true; analysis.classes.len()]);
             fitted.state = Some(MaskedPlaneState {
+                reading: options.reading(),
                 half_extent: grid.half_extent,
                 spacing: grid.spacing,
                 side: grid.side as u32,

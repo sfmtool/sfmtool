@@ -345,8 +345,8 @@ pub(crate) fn resolve(
                         Some(op) if op == member.id => default
                             .get("params")
                             .cloned()
-                            .unwrap_or_else(|| member.params.default_value()),
-                        _ => member.params.default_value(),
+                            .unwrap_or_else(|| Value::Object(Map::new())),
+                        _ => Value::Object(Map::new()),
                     }
                 });
                 Target {
@@ -643,15 +643,20 @@ pub(crate) fn checked(
                     },
                 ));
             }
+            // Only the params given are kept: an op may do something else
+            // where a param is given than where it is left out.
             let params = match map.get("params") {
-                Some(params) => checked(
-                    &FieldType::Struct(member.params.clone()),
-                    &Constraints::default(),
-                    params,
-                    None,
-                    &path.key("params"),
-                )?,
-                None => member.params.default_value(),
+                Some(params) => {
+                    let whole = checked(
+                        &FieldType::Struct(member.params.clone()),
+                        &Constraints::default(),
+                        params,
+                        None,
+                        &path.key("params"),
+                    )?;
+                    only_given(&member.params, &whole, params)
+                }
+                None => Value::Object(Map::new()),
             };
             let mut out = Map::new();
             out.insert("op".to_owned(), Value::String(member.id.to_owned()));
@@ -659,6 +664,27 @@ pub(crate) fn checked(
             Ok(Value::Object(out))
         }
     }
+}
+
+/// The keys of `whole`, a checked value of the struct `schema` describes, that
+/// `given`, the value it was checked from, has, at every level of nested
+/// structs.
+fn only_given(schema: &Schema, whole: &Value, given: &Value) -> Value {
+    let (Some(whole), Some(given)) = (whole.as_object(), given.as_object()) else {
+        return whole.clone();
+    };
+    let mut out = Map::new();
+    for field in &schema.fields {
+        let (Some(whole), Some(given)) = (whole.get(field.name), given.get(field.name)) else {
+            continue;
+        };
+        let value = match &field.field_type {
+            FieldType::Struct(inner) => only_given(inner, whole, given),
+            _ => whole.clone(),
+        };
+        out.insert(field.name.to_owned(), value);
+    }
+    Value::Object(out)
 }
 
 fn out_of_range(path: &ParamPath, value: i128, range: Range) -> ParamsError {

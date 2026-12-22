@@ -11,6 +11,7 @@ use super::MaskedPlaneStates;
 /// A state of one cell, told apart by its spacing.
 fn a_state(spacing: f64) -> MaskedPlaneState {
     MaskedPlaneState {
+        reading: Default::default(),
         half_extent: 1.0,
         spacing,
         side: 48,

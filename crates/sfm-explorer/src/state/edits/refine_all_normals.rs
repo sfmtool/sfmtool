@@ -89,6 +89,7 @@ fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
             | NormalError::Flow(_)
             | NormalError::BadPieces(_)
             | NormalError::BadOverlap(_)
+            | NormalError::BadFiniteDifferenceOption(_)
             | NormalError::TooFewPieces { .. }
             | NormalError::TooFewGridPieces { .. },
         ) => (7, "refused by the step's settings"),

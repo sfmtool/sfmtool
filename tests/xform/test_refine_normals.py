@@ -77,10 +77,10 @@ def test_parse_nested_settings():
     transform = parse_refine_normals_params(
         "grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32"
     )
-    expected = parse_normal_text("grown_plane_normal")
-    expected["params"]["weak_turn_deg"] = 20.0
-    expected["params"]["fit"]["localize"]["resolution"] = 32
-    assert transform.normal == expected
+    assert transform.normal == {
+        "op": "grown_plane_normal",
+        "params": {"weak_turn_deg": 20.0, "fit": {"localize": {"resolution": 32}}},
+    }
 
 
 @pytest.mark.parametrize(

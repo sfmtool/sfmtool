@@ -74,6 +74,7 @@ pub trait Op: Send + Sync + 'static {
     type Outputs: Ports;
     type Values: Values;
     fn meta() -> OpMeta;
+    fn read_params(value: &Value) -> Result<Self::Params, ParamsError>; // from_value
     fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
     fn run(inputs: Self::Inputs, params: &Self::Params, ctx: &OpContext<'_>,
         progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
@@ -184,6 +185,23 @@ pub struct RefineAllNormalsOptions {
   `sfmtool_core::bench` and re-exported here
   ([core/bench/refine-normals.md](core/bench/refine-normals.md)).
 
+### Params that are given
+
+Most ops do the same whether a param is left out or given at its default. An op
+for which the two differ overrides `Op::read_params`, which reads its params
+from the JSON the caller gave, where the difference can still be seen; every
+surface reads an op's params through it.
+
+`masked_plane_normal` is the one op that does. Its Grown Plane stage is skipped
+where the track already carries an answer of a masked fit, and a skipped stage
+would ignore a setting of the stage. So where its params give any key of
+`grown_plane`, whatever the value, `read_params` sets
+`MaskedPlaneNormalOptions::always_grown_plane` and the stage runs
+([masked-plane-normal.md](core/bench/masked-plane-normal.md#why-it-is-shaped-this-way)).
+With `start` at `given` no such stage runs, and such a key is refused at
+`grown_plane` with `ParamsErrorKind::NotRead`, as a key under a group that the
+text form turned off is refused.
+
 ### Example
 
 ```rust
@@ -271,6 +289,11 @@ cases made from the schemas, and checks that the two give one value and that
 none is ignored; that an op with no settings is its options struct's default;
 that a nested setting reaches the configured step; and that the old method
 names are refused with the members listed.
+[`tests/normal_setting_limits.rs`](../crates/sfmtool-ops/tests/normal_setting_limits.rs)
+goes through every numeric setting the five schemas list: each integer has a
+limit or is named as one that needs none, a value past a limit is refused at
+its full key, and each setting a buffer's size follows runs at its largest value
+on a short track.
 [`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on
 the seoul_bull ground truth and its checked-in photographs, loaded once,
 with the first point that has eight observations evaluated on the bench. It

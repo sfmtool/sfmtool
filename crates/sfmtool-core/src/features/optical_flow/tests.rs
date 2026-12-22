@@ -76,7 +76,7 @@ fn test_gray_image_from_u8() {
 fn test_identical_images_near_zero_flow() {
     let img = GrayImage::checkerboard(64, 64);
     let params = DisFlowParams::fast();
-    let flow = compute_optical_flow(&img, &img, &params, None).unwrap();
+    let flow = compute_optical_flow(&img, &img, &params, None, &Progress::none()).unwrap();
 
     // Flow should be near zero for identical images
     let mut max_flow = 0.0f32;
@@ -103,7 +103,7 @@ fn test_horizontal_shift() {
         variational_refinement: false,
         ..DisFlowParams::default_quality()
     };
-    let flow = compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
+    let flow = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap();
 
     // Check flow in the center region (away from borders)
     let mut sum_dx = 0.0;
@@ -158,7 +158,7 @@ fn test_odd_size_edge_gets_flow_with_finest_scale_above_zero() {
         coarsest_scale: Some(1),
         ..DisFlowParams::default_quality()
     };
-    let flow = compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
+    let flow = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap();
     assert_eq!((flow.width(), flow.height()), (w, h));
     for row in 0..h {
         assert_eq!(flow.get(w - 1, row), flow.get(w - 2, row), "row {row}");
@@ -204,7 +204,7 @@ fn test_full_resolution_dense_patches_beat_half_resolution() {
             coarsest_scale: Some(1),
             ..DisFlowParams::high_quality()
         };
-        let flow = compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
+        let flow = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap();
         let errors: Vec<f64> = (8..h - 8)
             .flat_map(|row| (8..w - 8).map(move |col| (col, row)))
             .map(|(col, row)| {
@@ -224,7 +224,7 @@ fn test_full_resolution_dense_patches_beat_half_resolution() {
 fn test_invalid_params_return_errors() {
     let img = GrayImage::checkerboard(40, 24);
     let run = |params: DisFlowParams| {
-        compute_optical_flow(&img, &img, &params, None)
+        compute_optical_flow(&img, &img, &params, None, &Progress::none())
             .err()
             .unwrap()
     };
@@ -259,7 +259,7 @@ fn test_invalid_params_return_errors() {
         patch_size: 24,
         ..base()
     };
-    assert!(compute_optical_flow(&img, &img, &params, None).is_ok());
+    assert!(compute_optical_flow(&img, &img, &params, None, &Progress::none()).is_ok());
     for (field, params) in [
         (
             "grad_descent_iterations",
@@ -343,7 +343,7 @@ fn test_invalid_params_return_errors() {
     );
     let other = GrayImage::checkerboard(40, 23);
     assert_eq!(
-        compute_optical_flow(&img, &other, &base(), None)
+        compute_optical_flow(&img, &other, &base(), None, &Progress::none())
             .err()
             .unwrap(),
         OpticalFlowError::ImageSizeMismatch {
@@ -353,7 +353,7 @@ fn test_invalid_params_return_errors() {
     );
     let init = FlowField::new(39, 24);
     assert_eq!(
-        compute_optical_flow_with_init(&img, &img, &base(), &init, None)
+        compute_optical_flow_with_init(&img, &img, &base(), &init, None, &Progress::none())
             .err()
             .unwrap(),
         OpticalFlowError::InitialFlowSizeMismatch {
@@ -377,7 +377,7 @@ fn test_stride_beyond_the_image_places_one_patch_per_axis() {
             coarsest_scale: Some(0),
             ..DisFlowParams::default_quality()
         };
-        compute_optical_flow(&img_a, &img_b, &params, None).unwrap()
+        compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap()
     };
     let max = flow(u32::MAX);
     let one = flow(40);
@@ -513,7 +513,8 @@ fn test_compute_optical_flow_with_init_identical() {
         }
     }
 
-    let flow = compute_optical_flow_with_init(&img, &img, &params, &init, None).unwrap();
+    let flow = compute_optical_flow_with_init(&img, &img, &params, &init, None, &Progress::none())
+        .unwrap();
 
     // Should be near zero (solver corrects the bad init)
     let mut max_flow = 0.0f32;
@@ -550,7 +551,9 @@ fn test_compute_optical_flow_with_init_shift() {
         }
     }
 
-    let flow = compute_optical_flow_with_init(&img_a, &img_b, &params, &init, None).unwrap();
+    let flow =
+        compute_optical_flow_with_init(&img_a, &img_b, &params, &init, None, &Progress::none())
+            .unwrap();
 
     // Check center region
     let mut sum_dx = 0.0;

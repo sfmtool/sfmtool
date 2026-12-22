@@ -919,7 +919,7 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
             &Progress::none()
         )
         .err(),
-        Some(NormalError::BadGrownPlaneOption("zncc_tolerance"))
+        Some(NormalError::BadGrownPlaneOption("zncc_tolerance".into()))
     );
 
     // The weak-turn rule's two settings: a bound of at least zero, infinite
@@ -931,7 +931,7 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("weak_turn_deg")),
+            Err(NormalError::BadGrownPlaneOption("weak_turn_deg".into())),
             "{weak_turn_deg}"
         );
     }
@@ -942,7 +942,9 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("min_turn_sigma_ratio")),
+            Err(NormalError::BadGrownPlaneOption(
+                "min_turn_sigma_ratio".into()
+            )),
             "{min_turn_sigma_ratio}"
         );
     }
@@ -968,7 +970,9 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("first_rung_min_deg")),
+            Err(NormalError::BadGrownPlaneOption(
+                "first_rung_min_deg".into()
+            )),
             "{first_rung_min_deg} {first_rung_max_deg}"
         );
     }
@@ -979,7 +983,7 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("first_rung_deg")),
+            Err(NormalError::BadGrownPlaneOption("first_rung_deg".into())),
             "{first_rung_deg}"
         );
     }
@@ -990,7 +994,7 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("rung_ratio")),
+            Err(NormalError::BadGrownPlaneOption("rung_ratio".into())),
             "{rung_ratio}"
         );
     }
@@ -1003,7 +1007,9 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("resolution")),
+            Err(NormalError::BadGrownPlaneOption(
+                "fit.localize.resolution".into()
+            )),
             "{resolution}"
         );
     }
@@ -1027,7 +1033,9 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("working_resolution")),
+            Err(NormalError::BadGrownPlaneOption(
+                "working_resolution".into()
+            )),
             "{side}"
         );
         let bad = GrownPlaneNormalOptions {
@@ -1036,7 +1044,7 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("spot_window")),
+            Err(NormalError::BadGrownPlaneOption("spot_window".into())),
             "{side}"
         );
     }
@@ -2412,7 +2420,9 @@ fn check_refuses_the_turned_supports_settings_out_of_range() {
             };
             assert_eq!(
                 bad.check(),
-                Err(NormalError::BadGrownPlaneOption("stage_turn_cap_deg")),
+                Err(NormalError::BadGrownPlaneOption(
+                    "stage_turn_cap_deg".into()
+                )),
                 "{stage_turn_cap_deg}"
             );
         }
@@ -2423,7 +2433,9 @@ fn check_refuses_the_turned_supports_settings_out_of_range() {
             };
             assert_eq!(
                 bad.check(),
-                Err(NormalError::BadGrownPlaneOption("min_stage_turn_cap_deg")),
+                Err(NormalError::BadGrownPlaneOption(
+                    "min_stage_turn_cap_deg".into()
+                )),
                 "{min_stage_turn_cap_deg}"
             );
         }
@@ -2433,7 +2445,7 @@ fn check_refuses_the_turned_supports_settings_out_of_range() {
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGrownPlaneOption("max_grid_rounds"))
+            Err(NormalError::BadGrownPlaneOption("max_grid_rounds".into()))
         );
         for (cap, floor) in [(f64::INFINITY, 0.5), (12.0, 12.0), (89.9, 0.01)] {
             let edges = GrownPlaneNormalOptions {

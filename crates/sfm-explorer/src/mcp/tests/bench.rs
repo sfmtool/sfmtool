@@ -2832,6 +2832,15 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
             json!({ "params": {} }),
             format!("`normal`: missing \"op\", which names the op: {ops}"),
         ),
+        // The stage the setting is of does not run, so the setting would be
+        // ignored.
+        (
+            json!({
+                "op": "masked_plane_normal",
+                "params": { "start": "given", "grown_plane": { "spot_window": 7 } },
+            }),
+            "refuses `normal.params.grown_plane`: ".to_string(),
+        ),
         // Each value is in its range, and the step refuses them together.
         (
             json!({
@@ -2957,6 +2966,69 @@ fn fit_bench_track_normal_runs_the_masked_plane() {
         ["last_finished"]
         .clone();
     assert_eq!(task["operation"], json!("Masked plane normal"), "{task}");
+}
+
+/// Called again on the track it turned, `fit_bench_track_normal` with
+/// `masked_plane_normal` continues from the per-cell state it left, and skips
+/// its Grown Plane stage, on a node with patch surfaces and on one without. A
+/// call that gives a setting of that stage, though it is the setting's
+/// default, runs the stage, and one that reads the cells with another setting
+/// does not continue from the state.
+#[test]
+fn a_masked_plane_call_ignores_no_setting_it_is_given() {
+    const CONTINUES: &str = "Grown Plane skipped for the per-cell state given";
+    const FROM_SURFACE: &str = "Grown Plane skipped for the measured patch surface";
+    let recon = crate::state::edits::tests::projected_embedded_demo(12);
+    for surfaces in [true, false] {
+        let recon = if surfaces {
+            recon
+                .to_patch_surfaces(&sfmtool_core::progress::Progress::none())
+                .expect("a framed value")
+        } else {
+            recon.clone()
+        };
+        let (mut state, mut viewer) = benchable_with(recon);
+        on_the_bench(&mut state, &mut viewer);
+        let mut step = |params: serde_json::Value| {
+            worked(
+                &mut state,
+                &mut viewer,
+                "fit_bench_track_normal",
+                json!({
+                    "reconstruction_label": "run_a",
+                    "normal": { "op": "masked_plane_normal", "params": params },
+                }),
+            )["report"]
+                .as_str()
+                .expect("a report")
+                .to_string()
+        };
+        let first = step(json!({}));
+        assert!(!first.contains("Grown Plane skipped"), "{first}");
+        assert_eq!(
+            first.contains("; with a measured patch surface of "),
+            surfaces,
+            "{first}"
+        );
+        let again = step(json!({ "max_rounds": 3 }));
+        assert!(again.contains(CONTINUES), "{surfaces}: {again}");
+        for window in [7, 9] {
+            let stage = step(json!({ "grown_plane": { "spot_window": window } }));
+            assert!(
+                !stage.contains("Grown Plane skipped")
+                    && stage.contains("the Grown Plane stage was asked for"),
+                "{surfaces}, {window}: {stage}"
+            );
+        }
+        // The state is not read, and the placement a measured surface states
+        // is still the one to start from.
+        let read = step(json!({ "read_half_extents": 2.5 }));
+        assert!(
+            !read.contains(CONTINUES) && read.contains("its cells were read with other settings"),
+            "{surfaces}: {read}"
+        );
+        assert_eq!(read.contains(FROM_SURFACE), surfaces, "{read}");
+    }
 }
 
 /// The ellipse along a patch names its unit the way the wire's `_deg` and

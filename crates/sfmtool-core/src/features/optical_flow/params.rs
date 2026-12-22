@@ -15,7 +15,7 @@
 pub struct DisFlowParams {
     /// Patch size (square edge length in pixels), at least 1 and no larger
     /// than the image's width or height. Default: 8.
-    #[param(range = 1.., unit = "px")]
+    #[param(range = 1..=4096, unit = "px")]
     pub patch_size: u32,
     /// Spacing in pixels between the top-left corners of neighbouring patches
     /// on the grid, along both axes; at least 1. The paper's overlap
@@ -23,7 +23,7 @@ pub struct DisFlowParams {
     #[param(range = 1.., unit = "px")]
     pub patch_stride: u32,
     /// Gradient descent iterations per patch, at least 1. Default: 12.
-    #[param(range = 1..)]
+    #[param(range = 1..=256)]
     pub grad_descent_iterations: u32,
     /// Finest pyramid level (0 = full res). If None, `coarsest_scale - 2`
     /// (saturating at 0). Flow is solved down to this level and then
@@ -44,12 +44,12 @@ pub struct DisFlowParams {
     /// or OpenCV's DIS. Jacobi converges slower per iteration than Gauss-Seidel
     /// SOR but each iteration is fully parallelizable (SIMD, multi-core).
     /// Roughly 4/3× the SOR count gives equivalent convergence.
-    #[param(range = 1..)]
+    #[param(range = 1..=256)]
     pub variational_jacobi_iterations: u32,
     /// Variational outer iterations base multiplier, at least 1: level `s`
     /// runs `variational_outer_iterations_base * (s + 1)` outer iterations.
     /// Default: 1.
-    #[param(range = 1..)]
+    #[param(range = 1..=64)]
     pub variational_outer_iterations_base: u32,
     /// Variational smoothness weight (alpha), finite and at least 0. Default: 10.
     #[param(range = 0.0..)]
@@ -272,6 +272,14 @@ pub enum OpticalFlowError {
     /// `finest_scale` and `coarsest_scale` are both given and `finest_scale`
     /// is the larger.
     FinestAboveCoarsest { finest: u32, coarsest: u32 },
+    /// The caller asked the flow to stop.
+    Cancelled,
+}
+
+impl From<crate::progress::Cancelled> for OpticalFlowError {
+    fn from(_: crate::progress::Cancelled) -> Self {
+        Self::Cancelled
+    }
 }
 
 impl std::fmt::Display for OpticalFlowError {
@@ -314,6 +322,7 @@ impl std::fmt::Display for OpticalFlowError {
                 f,
                 "finest_scale {finest} is larger than coarsest_scale {coarsest}"
             ),
+            Self::Cancelled => write!(f, "the flow was cancelled"),
         }
     }
 }

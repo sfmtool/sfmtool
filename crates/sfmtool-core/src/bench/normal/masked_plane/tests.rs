@@ -17,6 +17,7 @@ use super::colour::{self, colour_crop, FlaggedViewPolicy};
 use super::fit::fit_tilt;
 use super::*;
 use crate::features::optical_flow::GrayImage;
+use crate::progress::Progress;
 
 use super::super::pairwise_flow::crops::Crop;
 
@@ -281,7 +282,14 @@ fn the_tilt_fit_recovers_a_tilt_with_offsets_free() {
     // Classes are not what is tested here: fit every cell.
     let a = analyse(&grid, &views);
     let all = vec![true; grid.cells()];
-    let fit = fit_tilt(&a, &all, &grid, &MaskedPlaneNormalOptions::default()).expect("a fit");
+    let fit = fit_tilt(
+        &a,
+        &all,
+        &grid,
+        &MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
+    )
+    .expect("a fit");
     assert!(
         (fit.g[0] - g[0]).abs() < 1e-9 && (fit.g[1] - g[1]).abs() < 1e-9,
         "{:?}",
@@ -300,6 +308,7 @@ fn the_tilt_fit_recovers_a_tilt_with_offsets_free() {
         &all,
         &grid,
         &MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
     )
     .expect("a fit from one other view");
     assert_eq!(two.views, 1);

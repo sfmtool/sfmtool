@@ -676,8 +676,13 @@ def test_params_left_out_are_the_steps_own_defaults():
         return np.asarray(out.normals)[2]
 
     alone = normal_of("grown_plane_normal")
-    full = parse_normal_text("grown_plane_normal")
-    assert full["params"]["fit"]["localize"]["resolution"] == 24
+    full = {
+        "op": "grown_plane_normal",
+        "params": {"fit": {"localize": {"resolution": 24}}, "weak_turn_deg": 70.0},
+    }
+    help_text = normal_op_help("grown_plane_normal")
+    assert "\nfit.localize.resolution=24  " in help_text
+    assert "\nweak_turn_deg=70" in help_text
     for same in ({"op": "grown_plane_normal"}, full):
         np.testing.assert_array_equal(normal_of(same), alone)
     side = {"resolution": 12}
@@ -728,6 +733,23 @@ def _nested_too_deep():
             },
             ValueError,
             "`normal.params.grown_plane.spot_window`",
+        ),
+        (
+            {
+                "op": "masked_plane_normal",
+                "params": {"start": "given", "grown_plane": {"spot_window": 7}},
+            },
+            ValueError,
+            '`normal.params.grown_plane`: not read: `start` is "given"',
+        ),
+        (
+            {
+                "op": "finite_difference_normal",
+                "params": {"fit": {"evaluate": {"localize": {"resolution": 10**6}}}},
+            },
+            ValueError,
+            "`normal.params.fit.evaluate.localize.resolution`: 1000000 is outside the "
+            "range 2..=1024",
         ),
         (
             {
@@ -793,9 +815,14 @@ def test_the_text_form_reads_an_op_and_its_settings():
     read = parse_normal_text(
         "grown_plane_normal,window_fractions=[0.5,1],spot_window=9"
     )
-    assert read["op"] == "grown_plane_normal"
-    assert read["params"]["window_fractions"] == [0.5, 1.0]
-    assert read["params"]["spot_window"] == 9
+    # Only the settings the text gives, one at its default (9) among them.
+    assert read == {
+        "op": "grown_plane_normal",
+        "params": {"window_fractions": [0.5, 1.0], "spot_window": 9},
+    }
+    # A setting the step would leave unread is refused at its key.
+    with pytest.raises(ValueError, match="^`grown_plane`: not read"):
+        parse_normal_text("start=given,grown_plane.spot_window=9")
     # The step's own check of its settings together runs too.
     with pytest.raises(ValueError, match="first_rung_min_deg"):
         parse_normal_text(
@@ -817,7 +844,7 @@ def test_the_text_form_reads_an_op_and_its_settings():
         off = tuple(pair[: -len("=none")] + "." for pair in pairs if "=none" in pair)
         pairs = [pair for pair in pairs if not pair.startswith(off)]
         assert len(pairs) > 40
-        assert parse_normal_text(",".join([op, *pairs])) == parse_normal_text(op)
+        assert parse_normal_text(",".join([op, *pairs]))["op"] == op
     with pytest.raises(ValueError, match="unknown op") as raised:
         normal_op_help("grown_plane")
     assert _OPS_LISTED in str(raised.value)

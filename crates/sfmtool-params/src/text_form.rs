@@ -58,7 +58,40 @@ impl Schema {
     /// );
     /// ```
     pub fn parse_text(&self, text: &str) -> Result<Value, ParamsError> {
-        self.parse_pairs(split(text)?)
+        self.parse_pairs(split(text)?).map(|(value, _)| value)
+    }
+
+    /// As [`Self::parse_text`], but with only the settings `text` gives: each
+    /// key it names, and the whole of an optional group, a tagged variant or
+    /// an op choice it sets a key inside, since those are read whole.
+    fn parse_given_text(&self, text: &str) -> Result<Value, ParamsError> {
+        let (value, given) = self.parse_pairs(split(text)?)?;
+        let root = FieldType::Struct(self.clone());
+        let mut out = Value::Object(Map::new());
+        for path in &given {
+            let mut whole = path.clone();
+            for prefix in prefixes(path) {
+                if !matches!(
+                    resolve(&root, &value, &prefix)?.field_type,
+                    FieldType::Struct(_)
+                ) {
+                    whole = prefix;
+                    break;
+                }
+            }
+            let mut at = &mut out;
+            for segment in whole.segments() {
+                let PathSegment::Key(key) = segment else {
+                    break;
+                };
+                if at.is_null() {
+                    *at = Value::Object(Map::new());
+                }
+                at = &mut at[key.as_str()];
+            }
+            *at = lookup(&value, &whole).cloned().unwrap_or(Value::Null);
+        }
+        Ok(out)
     }
 
     /// Every setting as the text form writes it: a line `KEY=DEFAULT` with
@@ -71,7 +104,8 @@ impl Schema {
         out
     }
 
-    fn parse_pairs(&self, mut pairs: Vec<Pair>) -> Result<Value, ParamsError> {
+    /// The schema's defaults with `pairs` applied, and the paths they give.
+    fn parse_pairs(&self, mut pairs: Vec<Pair>) -> Result<(Value, Vec<ParamPath>), ParamsError> {
         // A group's own value is applied before the values inside it, so the
         // order the pairs are written in does not matter.
         pairs.sort_by_key(|pair| pair.path.segments().len());
@@ -135,14 +169,16 @@ impl Schema {
             };
             apply_edit(self, &mut value, &path, edit)?;
         }
-        Ok(value)
+        Ok((value, given))
     }
 }
 
 impl OpChoiceType {
     /// The op choice `text` writes: `[OP][,KEY=VALUE]…`, the member's id and
     /// then its params as [`Schema::parse_text`] reads them. With no op the
-    /// pairs are the default member's.
+    /// pairs are the default member's. The value's `params` holds the params
+    /// the text gives and no other, which
+    /// [`OpChoice::given`](crate::OpChoice::given) then keeps.
     ///
     /// # Errors
     ///
@@ -171,7 +207,7 @@ impl OpChoiceType {
         })?;
         let mut out = Map::new();
         out.insert("op".to_owned(), Value::String(member.id.to_owned()));
-        out.insert("params".to_owned(), member.params.parse_text(pairs)?);
+        out.insert("params".to_owned(), member.params.parse_given_text(pairs)?);
         Ok(Value::Object(out))
     }
 }

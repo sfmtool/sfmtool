@@ -71,11 +71,12 @@ pub trait Values: ValueField {
 pub trait OpFamily: 'static {
     fn choice_type() -> OpChoiceType;
 }
-pub struct OpChoice<F: OpFamily> { /* op id, params as JSON */ }
+pub struct OpChoice<F: OpFamily> { /* op id, params and given params as JSON */ }
 impl<F: OpFamily> OpChoice<F> {
     pub fn new(op: &str, params: Value) -> Result<Self, ParamsError>;
     pub fn op(&self) -> &str;
-    pub fn params(&self) -> &Value;
+    pub fn params(&self) -> &Value; // every param
+    pub fn given(&self) -> &Value;  // those the value had
 }
 
 pub trait NumericField: ParamField {
@@ -228,6 +229,13 @@ choice (`normal.params.spot_window`), and `params` may be left out. The
 choice holds its params as checked JSON rather than as a typed struct,
 because which struct they are is known only from the id at run time; the
 member turns them into its typed params when it is built.
+
+An op may do something else where a param is given than where it is left out
+([ops.md](ops.md#params-that-are-given)), so a choice keeps the two apart. Its
+JSON value holds only the params it was given, so writing a value and reading it
+back changes nothing, and the default value of a choice is its member with
+`"params": {}`. `OpChoice::given` returns the given params and
+`OpChoice::params` every param, the missing ones at the member's defaults.
 
 **The dynamic value is `serde_json::Value`.** Every surface that takes settings
 from outside Rust speaks JSON or something that maps onto it (MCP, a pipeline
@@ -440,6 +448,9 @@ derive `Params`.
 
 ## Errors
 
+`ParamsError::under` gives the same fault in a value that is part of a larger
+one, its path after the part's.
+
 | `ParamsErrorKind` | When | Example `Display` |
 |-------------------|------|-------------------|
 | `UnknownKey { known }` | an object has a key the schema does not list | `` `fit.max_turn_deg`: unknown key; the keys here are `localize`, `max_turn`, `guard_sigmas` `` |
@@ -452,6 +463,7 @@ derive `Params`.
 | `MissingOp { valid }` | an op choice's object without `"op"` | `` `normal`: missing "op", which names the op: "grown_plane_normal", … `` |
 | `UnknownOp { got, valid }` | an op choice's `"op"` that is not a member of its family | `` `normal.op`: unknown op "guess"; expected "grown_plane_normal", … `` |
 | `CannotEdit { reason }` | a property sheet edit that does not fit the field at its path | `` `weights`: the list has 1 element, so it has no element 3 `` |
+| `NotRead { reason }` | an op is given a param that another param's value makes it ignore | `` `normal.params.grown_plane`: not read: `start` is "given", so the Grown Plane stage does not run `` |
 | `BadText { reason }` | the [text form](#the-text-form) of a value that does not read as `KEY=VALUE` pairs | `` `spot_window`: given twice `` |
 
 An error at the root of the value, such as an array where an object belongs,
@@ -513,7 +525,9 @@ A command line gives a settings value as text: `Schema::parse_text` reads
 grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32
 ```
 
-Both return the JSON value, with every key, that `from_value` takes. With no
+Both return the JSON value that `from_value` takes: a settings struct's with
+every key, and an op choice's with only the params the text gives, as any value
+of an op choice has. With no
 op the pairs are the family's default member's, so the empty text is that
 member at its defaults. The paths of an error under an op choice are relative
 to the member's params, as the keys are, and an op that is no member is
@@ -843,7 +857,8 @@ a NaN), its schema (no default, no range, the `with` field's field type), and
 by path; it checks which structs have a field `kind`, and a `compile_fail`
 example in the derive's docs shows one refused in a variant. [`tests/op_choice.rs`](../crates/sfmtool-params/tests/op_choice.rs)
 holds a family of two members in a settings struct and checks the schema,
-the default, the round trip and a missing `params`, each refusal by path,
+the default, the round trip, a param given at its default told apart from one
+left out, a missing `params`, each refusal by path,
 the JSON Schema, `check_defaults` and `check_conditions` through it, and the
 sheet's text and its edits: selecting a member, editing a member's param,
 a reset of the params and of the choice, and the refused edits.

@@ -3,6 +3,7 @@
 
 use super::super::{FlowField, GrayImage};
 use super::*;
+use crate::progress::Progress;
 
 /// Derive the image subdirectory from the filename (e.g. "seoul_bull_sculpture_08.jpg" -> "seoul_bull_sculpture").
 fn image_subdir(filename: &str) -> &str {
@@ -57,7 +58,9 @@ fn test_gpu_variational_identical_images() {
         ..super::super::DisFlowParams::default_quality()
     };
 
-    let flow = super::super::compute_optical_flow(&img, &img, &params, Some(&gpu)).unwrap();
+    let flow =
+        super::super::compute_optical_flow(&img, &img, &params, Some(&gpu), &Progress::none())
+            .unwrap();
 
     // For identical images, flow should remain near zero
     let mut max_flow = 0.0f32;
@@ -92,9 +95,17 @@ fn test_gpu_vs_cpu_variational() {
         ..super::super::DisFlowParams::default_quality()
     };
 
-    let cpu_flow = super::super::compute_optical_flow(&ref_img, &tgt_img, &params, None).unwrap();
-    let gpu_flow =
-        super::super::compute_optical_flow(&ref_img, &tgt_img, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&ref_img, &tgt_img, &params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow = super::super::compute_optical_flow(
+        &ref_img,
+        &tgt_img,
+        &params,
+        Some(&gpu),
+        &Progress::none(),
+    )
+    .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -140,9 +151,17 @@ fn test_gpu_vs_cpu_full_pipeline_shifted() {
         ..super::super::DisFlowParams::default_quality()
     };
 
-    let cpu_flow = super::super::compute_optical_flow(&ref_img, &tgt_img, &params, None).unwrap();
-    let gpu_flow =
-        super::super::compute_optical_flow(&ref_img, &tgt_img, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&ref_img, &tgt_img, &params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow = super::super::compute_optical_flow(
+        &ref_img,
+        &tgt_img,
+        &params,
+        Some(&gpu),
+        &Progress::none(),
+    )
+    .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -160,8 +179,11 @@ fn test_gpu_vs_cpu_full_pipeline_identical() {
     let img = GrayImage::checkerboard(64, 64);
     let params = super::super::DisFlowParams::default_quality();
 
-    let cpu_flow = super::super::compute_optical_flow(&img, &img, &params, None).unwrap();
-    let gpu_flow = super::super::compute_optical_flow(&img, &img, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&img, &img, &params, None, &Progress::none()).unwrap();
+    let gpu_flow =
+        super::super::compute_optical_flow(&img, &img, &params, Some(&gpu), &Progress::none())
+            .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -183,8 +205,12 @@ fn test_gpu_vs_cpu_seoul_bull_consecutive() {
     let img_b = load_test_image("seoul_bull_sculpture_09.jpg");
     let params = super::super::DisFlowParams::default_quality();
 
-    let cpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-    let gpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), &Progress::none())
+            .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -204,8 +230,12 @@ fn test_gpu_vs_cpu_seoul_bull_wider_baseline() {
     let img_b = load_test_image("seoul_bull_sculpture_08.jpg");
     let params = super::super::DisFlowParams::default_quality();
 
-    let cpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-    let gpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), &Progress::none())
+            .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -225,8 +255,12 @@ fn test_gpu_vs_cpu_seattle_backyard_consecutive() {
     let img_b = load_test_image("seattle_backyard_11.jpg");
     let params = super::super::DisFlowParams::default_quality();
 
-    let cpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-    let gpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), &Progress::none())
+            .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -265,9 +299,17 @@ fn test_gpu_vs_cpu_seattle_backyard_panning_diagnostic() {
             ..super::super::DisFlowParams::default_quality()
         };
 
-        let cpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-        let gpu_flow =
-            super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+        let cpu_flow =
+            super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+                .unwrap();
+        let gpu_flow = super::super::compute_optical_flow(
+            &img_a,
+            &img_b,
+            &params,
+            Some(&gpu),
+            &Progress::none(),
+        )
+        .unwrap();
 
         let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
         eprintln!(
@@ -286,18 +328,34 @@ fn test_gpu_vs_cpu_seattle_backyard_panning_diagnostic() {
             ..super::super::DisFlowParams::default_quality()
         };
 
-        let cpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-        let gpu_flow =
-            super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+        let cpu_flow =
+            super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+                .unwrap();
+        let gpu_flow = super::super::compute_optical_flow(
+            &img_a,
+            &img_b,
+            &params,
+            Some(&gpu),
+            &Progress::none(),
+        )
+        .unwrap();
 
         let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
         eprintln!("  Scales {coarsest}→{stop_scale}: RMSE={rmse:.6}, max_diff={max_diff:.4}");
     }
 
     // Full pipeline — find where the worst pixels are
-    let cpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &base_params, None).unwrap();
-    let gpu_flow =
-        super::super::compute_optical_flow(&img_a, &img_b, &base_params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &base_params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow = super::super::compute_optical_flow(
+        &img_a,
+        &img_b,
+        &base_params,
+        Some(&gpu),
+        &Progress::none(),
+    )
+    .unwrap();
 
     // Find top-5 worst pixels
     let total = cpu_flow.width() as usize * cpu_flow.height() as usize;
@@ -388,9 +446,16 @@ fn test_gpu_vs_cpu_seattle_backyard_panning_diagnostic() {
         ..super::super::DisFlowParams::default_quality()
     };
     let cpu_novar =
-        super::super::compute_optical_flow(&img_a, &img_b, &no_var_params, None).unwrap();
-    let gpu_novar =
-        super::super::compute_optical_flow(&img_a, &img_b, &no_var_params, Some(&gpu)).unwrap();
+        super::super::compute_optical_flow(&img_a, &img_b, &no_var_params, None, &Progress::none())
+            .unwrap();
+    let gpu_novar = super::super::compute_optical_flow(
+        &img_a,
+        &img_b,
+        &no_var_params,
+        Some(&gpu),
+        &Progress::none(),
+    )
+    .unwrap();
     let (rmse_nv, max_nv) = flow_rmse(&cpu_novar, &gpu_novar);
     eprintln!("  Without variational: RMSE={rmse_nv:.6}, max_diff={max_nv:.4}");
 
@@ -403,9 +468,16 @@ fn test_gpu_vs_cpu_seattle_backyard_panning_diagnostic() {
         ..super::super::DisFlowParams::default_quality()
     };
     let cpu_var_flow =
-        super::super::compute_optical_flow(&img_a, &img_b, &var_3_params, None).unwrap();
-    let gpu_var_flow =
-        super::super::compute_optical_flow(&img_a, &img_b, &var_3_params, Some(&gpu)).unwrap();
+        super::super::compute_optical_flow(&img_a, &img_b, &var_3_params, None, &Progress::none())
+            .unwrap();
+    let gpu_var_flow = super::super::compute_optical_flow(
+        &img_a,
+        &img_b,
+        &var_3_params,
+        Some(&gpu),
+        &Progress::none(),
+    )
+    .unwrap();
     let (rmse_v, max_v) = flow_rmse(&cpu_var_flow, &gpu_var_flow);
     eprintln!("  DIS+Variational (3 outer): RMSE={rmse_v:.6}, max_diff={max_v:.4}");
 }
@@ -431,8 +503,12 @@ fn test_gpu_vs_cpu_seattle_backyard_panning() {
     let img_b = load_test_image("seattle_backyard_22.jpg");
     let params = super::super::DisFlowParams::default_quality();
 
-    let cpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-    let gpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), &Progress::none())
+            .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -456,8 +532,11 @@ fn test_gpu_dis_identical_images() {
         ..super::super::DisFlowParams::default_quality()
     };
 
-    let cpu_flow = super::super::compute_optical_flow(&img, &img, &params, None).unwrap();
-    let gpu_flow = super::super::compute_optical_flow(&img, &img, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&img, &img, &params, None, &Progress::none()).unwrap();
+    let gpu_flow =
+        super::super::compute_optical_flow(&img, &img, &params, Some(&gpu), &Progress::none())
+            .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -482,9 +561,17 @@ fn test_gpu_dis_shifted_image() {
         ..super::super::DisFlowParams::default_quality()
     };
 
-    let cpu_flow = super::super::compute_optical_flow(&ref_img, &tgt_img, &params, None).unwrap();
-    let gpu_flow =
-        super::super::compute_optical_flow(&ref_img, &tgt_img, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&ref_img, &tgt_img, &params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow = super::super::compute_optical_flow(
+        &ref_img,
+        &tgt_img,
+        &params,
+        Some(&gpu),
+        &Progress::none(),
+    )
+    .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -507,8 +594,12 @@ fn test_gpu_dis_real_images() {
         ..super::super::DisFlowParams::default_quality()
     };
 
-    let cpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-    let gpu_flow = super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+    let cpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+            .unwrap();
+    let gpu_flow =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), &Progress::none())
+            .unwrap();
 
     let (rmse, max_diff) = flow_rmse(&cpu_flow, &gpu_flow);
     assert!(
@@ -609,8 +700,17 @@ fn bench_gpu_vs_cpu() {
 
         for (preset_name, params) in presets {
             // Warmup
-            let _ = super::super::compute_optical_flow(&img_a, &img_b, params, Some(&gpu)).unwrap();
-            let _ = super::super::compute_optical_flow(&img_a, &img_b, params, None).unwrap();
+            let _ = super::super::compute_optical_flow(
+                &img_a,
+                &img_b,
+                params,
+                Some(&gpu),
+                &Progress::none(),
+            )
+            .unwrap();
+            let _ =
+                super::super::compute_optical_flow(&img_a, &img_b, params, None, &Progress::none())
+                    .unwrap();
 
             let n = 5;
             let mut gpu_times = Vec::new();
@@ -618,13 +718,26 @@ fn bench_gpu_vs_cpu() {
 
             for _ in 0..n {
                 let t = Instant::now();
-                let _ =
-                    super::super::compute_optical_flow(&img_a, &img_b, params, Some(&gpu)).unwrap();
+                let _ = super::super::compute_optical_flow(
+                    &img_a,
+                    &img_b,
+                    params,
+                    Some(&gpu),
+                    &Progress::none(),
+                )
+                .unwrap();
                 gpu_times.push(t.elapsed().as_secs_f64());
             }
             for _ in 0..n {
                 let t = Instant::now();
-                let _ = super::super::compute_optical_flow(&img_a, &img_b, params, None).unwrap();
+                let _ = super::super::compute_optical_flow(
+                    &img_a,
+                    &img_b,
+                    params,
+                    None,
+                    &Progress::none(),
+                )
+                .unwrap();
                 cpu_times.push(t.elapsed().as_secs_f64());
             }
 
@@ -707,8 +820,11 @@ fn test_gpu_dis_stride_beyond_the_image_matches_cpu() {
         gpu_min_pixels: 0,
         ..super::super::DisFlowParams::default_quality()
     };
-    let cpu = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-    let gpu = super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+    let cpu = super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+        .unwrap();
+    let gpu =
+        super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), &Progress::none())
+            .unwrap();
     assert_ne!(cpu.get(0, 0), (0.0, 0.0), "the patch found no flow");
     for row in 0..24 {
         for col in 0..40 {
