@@ -19,7 +19,7 @@ use super::{
     demo_truth, random_model, record_difference, referenced, restricted, settled, synthetic_tiles,
     truth_in_frame, uniform, Photographs, Synthetic, TEXELS,
 };
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::sampler::test_pool;
 use crate::camera::TiledPhotograph;
 use crate::patch::normal_refine::ProjectedImage;
@@ -938,7 +938,7 @@ fn a_texel_over_a_channel_at_0_is_used_and_one_over_a_channel_at_255_is_not() {
                         }
                     }
                 }
-                TiledPhotograph::from_image(ImageU8::new(w, h, 3, data).unwrap())
+                TiledPhotograph::from_image(ImageU8::new(w, h, 3, data).unwrap(), Gamma::SRGB)
             })
             .collect();
         render(recon, &Photographs::new(recon, sources).views(), &options)

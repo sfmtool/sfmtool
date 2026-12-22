@@ -799,15 +799,15 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
     };
     assert_eq!(stops(&with), stops(&without));
     assert_eq!(with.rounds, without.rounds);
-    // 0.087, 0.076 and 0.116 stops, and 2.99, 2.52 and 3.17 stored levels.
-    for (got, want) in (with.held_out_leftover_stops_rgb.iter()).zip([0.087, 0.076, 0.116]) {
+    // 0.087, 0.076 and 0.115 stops, and 3.05, 2.54 and 3.20 stored levels.
+    for (got, want) in (with.held_out_leftover_stops_rgb.iter()).zip([0.087, 0.076, 0.115]) {
         assert!(
             (got - want).abs() < 0.002,
             "{:?}",
             with.held_out_leftover_stops_rgb
         );
     }
-    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([2.99, 2.52, 3.17]) {
+    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([3.05, 2.54, 3.20]) {
         assert!(
             (got - want).abs() < 0.05,
             "{:?}",
