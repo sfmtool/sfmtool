@@ -56,8 +56,9 @@ use sfmtool_core::{EditedReconstruction, Point3D, SfmrReconstruction};
 
 use crate::bench::live::Evaluation;
 use crate::bench::viewed::ViewedTrack;
-use crate::bench::{NormalStep, SplitSettings, ViewOnlyStep};
+use crate::bench::{SplitSettings, ViewOnlyStep};
 use crate::click::RowClick;
+use crate::normal_step::NormalStep;
 use crate::save_patch::{
     SavePatchRequest, LOAD_PATCH_HINT, LOAD_PATCH_LABEL, SAVE_PATCH_HINT, SAVE_PATCH_LABEL,
     SAVE_TRACK_PATCH_HINT,
@@ -995,7 +996,7 @@ impl TrackBody {
                  grid over the whole patch as Layout says, fit each piece, and turn \
                  the patch to the plane through where they land, keeping its centre",
             ) {
-                response.normal = Some(NormalStep::FiniteDifference(self.split_settings));
+                response.normal = Some(NormalStep::finite_difference(self.split_settings));
             }
             self.show_split_settings(ui, refusals.normal.is_some());
             if entry(
@@ -1008,7 +1009,7 @@ impl TrackBody {
                  keypoints: Fit first where they may be off, and after it to \
                  relocalize them on the turned patch",
             ) {
-                response.normal = Some(NormalStep::GrownPlane);
+                response.normal = Some(NormalStep::grown_plane());
             }
             if entry(
                 ui,
@@ -1022,7 +1023,7 @@ impl TrackBody {
                  the pairs do not agree. It costs a dense flow per pair per round, \
                  so it is slower than Grown Plane Normal",
             ) {
-                response.normal = Some(NormalStep::PairwiseFlow);
+                response.normal = Some(NormalStep::pairwise_flow());
             }
             if entry(
                 ui,
@@ -1034,7 +1035,7 @@ impl TrackBody {
                  press on the same track starts from the cells the first one kept and \
                  skips Grown Plane Normal",
             ) {
-                response.normal = Some(NormalStep::MaskedPlane);
+                response.normal = Some(NormalStep::masked_plane());
             }
             if entry(
                 ui,

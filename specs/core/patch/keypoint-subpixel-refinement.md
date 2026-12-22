@@ -534,7 +534,7 @@ Candidate spawning renders the flat square.
 
 **Measured.** On copies of the Seoul bull (v02), Kerry Park (v02), dino and
 Seattle backyard ground truths converted with `--add-patch-bitmaps
---to-patch-surfaces --refine-normals method=masked_plane`, `--refine-keypoints`
+--to-patch-surfaces --refine-normals`, `--refine-keypoints`
 through the surface moves the non-reference keypoints of measured points by
 a median of 0.02 to 0.06 px from where the flat refiner puts them (90th
 percentile 0.10 to 0.27 px), and raises their ZNCC against the stored bitmap,

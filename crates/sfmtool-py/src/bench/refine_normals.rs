@@ -2,50 +2,67 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Python binding for refining the normal of every finite point of a
-//! reconstruction, or of a list of points: the bench's *Masked Plane Normal*,
-//! or the grown-plane or pairwise-flow normal, and *Commit* of each point,
-//! written back as one new value.
+//! reconstruction, or of a list of points: one of the normal ops of
+//! `sfmtool-ops` and *Commit* of each point, written back as one new value;
+//! and what `sfm xform --refine-normals` reads the op's settings and prints
+//! its help from.
 
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use sfmtool_core::bench::{
-    refine_normals as core_refine_normals, MaskedPlaneNormalOptions, MaskedPlaneSurface,
-    NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsOptions, RefineNormalsOutcome,
-    RefineNormalsReport, RefineNormalsStep,
+    refine_normals_by, MaskedPlaneSurface, NormalError, NormalLeftUnchanged, NormalTurned,
+    RefineNormalsOutcome, RefineNormalsReport, TrackNormal,
 };
 use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_ops::{registry, OpError, TrackNormalFamily};
+use sfmtool_params::serde_json::{json, Value};
+use sfmtool_params::{OpChoice, OpFamily, ParamField, ParamPath, ParamsError, ValueField};
 
-use super::normal::GrownPlaneKeywords;
-use super::pairwise_flow_normal::PairwiseFlowKeywords;
 use super::views_of;
-use crate::helpers::kernel_err;
-use crate::helpers::value_err;
+use crate::helpers::{kernel_err, py_to_json, value_err};
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
 
-/// The `method` that runs the masked-plane normal, the default.
-const MASKED_PLANE: &str = "masked_plane";
-/// The `method` that runs the grown-plane normal.
-const GROWN_PLANE: &str = "grown_plane";
-/// The `method` that runs the pairwise-flow normal.
-const PAIRWISE_FLOW: &str = "pairwise_flow";
-/// Every `method` [`refine_normals`] takes, the default first, exported as
-/// ``REFINE_NORMALS_METHODS`` so a caller can refuse another before it
-/// loads anything.
-const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
+/// The normal step `value` chooses, `{"op": id, "params": {...}}`, with its
+/// settings checked by their schema and then together by the step itself. An
+/// error names the setting's path under `at`.
+fn configured_step(
+    value: &Value,
+    at: &ParamPath,
+) -> Result<(OpChoice<TrackNormalFamily>, Box<dyn TrackNormal>), OpError> {
+    let choice = OpChoice::<TrackNormalFamily>::from_field_value(value, at)?;
+    let step = TrackNormalFamily::build(&choice)?;
+    step.check()?;
+    Ok((choice, step))
+}
+
+/// The refusal of a step's settings, without [`OpError`]'s "bad params:".
+fn refusal(e: OpError) -> PyErr {
+    match e {
+        OpError::Params(e) => value_err(e),
+        e => value_err(e),
+    }
+}
 
 /// Turn the patch of every finite point of `recon`, or of every finite point
-/// of ``point_indexes``, to its masked-plane normal, or to its grown-plane
-/// normal with ``method="grown_plane"`` or its pairwise-flow normal with
-/// ``method="pairwise_flow"``, and give back a new reconstruction that holds
-/// the answers.
+/// of ``point_indexes``, to the normal the step ``normal`` finds, the
+/// masked-plane normal by default, and give back a new reconstruction that
+/// holds the answers.
 ///
-/// For each point this does what :func:`masked_plane_normal` (or
-/// :func:`grown_plane_normal` or :func:`pairwise_flow_normal`) and
-/// :func:`commit` do to a track put on the
+/// ``normal`` names the step by its op id, ``"grown_plane_normal"``, or with
+/// its settings as ``{"op": "grown_plane_normal", "params": {"weak_turn_deg":
+/// 20.0, "fit": {"localize": {"resolution": 32}}}}``. ``NORMAL_OPS`` lists the
+/// ids, one per step function of this module: ``masked_plane_normal``,
+/// ``grown_plane_normal``, ``pairwise_flow_normal``, ``grid_plane_normal`` and
+/// ``finite_difference_normal``. A setting left out, or ``params`` left out,
+/// is the step's default, and ``None`` (the default) is
+/// ``"masked_plane_normal"``. ``normal_op_help`` gives an op's settings, with
+/// their types, defaults, units and ranges.
+///
+/// For each point this does what the step's function (:func:`masked_plane_normal`
+/// or another) and :func:`commit` do to a track put on the
 /// bench from that point with every observation ``in`` and pinned: the
 /// step finds a normal from the photographs the point is seen in, the patch
 /// is turned about its centre to face along it, its bitmap is rendered again
@@ -57,7 +74,7 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// its ``materialize``.
 ///
 /// In a reconstruction that holds patch surfaces (``patch_surface_status`` is
-/// not ``None``), ``"masked_plane"`` also measures the patch surface of each
+/// not ``None``), ``"masked_plane_normal"`` also measures the patch surface of each
 /// point it turns: the point is turned to the normal of that surface at its
 /// centre where the surface's slope there is significant against its noise,
 /// and otherwise keeps the masked-plane normal with that slope taken out of
@@ -81,21 +98,12 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// and a point listed twice is refined once.
 ///
 /// ``images`` is one decoded image per image of `recon`, or a prebuilt
-/// :class:`ImagePyramidSet`, as :func:`fit` takes them. ``method`` names the
-/// step: ``"masked_plane"`` (the default), ``"grown_plane"`` or
-/// ``"pairwise_flow"``, the names ``REFINE_NORMALS_METHODS`` lists. The other
-/// keywords are :func:`grown_plane_normal`'s and :func:`pairwise_flow_normal`'s,
-/// with their defaults; ``max_pairs``, ``resolution`` and :func:`fit`'s four
-/// are shared and set the chosen step's, and a keyword only the other step
-/// takes is refused. ``"masked_plane"`` takes :func:`grown_plane_normal`'s
-/// keywords for its Grown Plane stage (:func:`fit`'s four set both stages'
-/// readings) and runs its masked fit at its defaults, each point with no
-/// per-cell state, but for ``colour_reading``, its one keyword of its own:
-/// ``True`` reads a point by colour where the reconstruction's colour test
-/// judges every view the masked-plane normal reads of it, and leaves out of
-/// its fit a view the test flags over the limit (:func:`masked_plane_normal`);
-/// ``None`` (the default) leaves it ``False``, when every point is read by
-/// ZNCC. The other steps refuse it. The pairwise-flow normal costs seconds
+/// :class:`ImagePyramidSet`, as :func:`fit` takes them.
+/// ``masked_plane_normal`` runs each point with no per-cell state. Its
+/// setting ``colour_reading``, off by default, reads a point by colour where
+/// the reconstruction's colour test judges every view the masked-plane normal
+/// reads of it, and leaves out of its fit a view the test flags over the
+/// limit (:func:`masked_plane_normal`). The pairwise-flow normal costs seconds
 /// of one thread per point, the masked-plane normal a few tenths of a
 /// second, against tens of milliseconds for the grown plane. ``progress``, a
 /// :class:`sfmtool.progress.Progress`, receives the phases ``refine normals``
@@ -115,7 +123,7 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// reconstruction (its colour model calibrates no image, it has no inline
 /// keypoints, or its patch frames or colour records cannot be read) and every
 /// view's bits are by its cell shift, and ``None`` for a run that measures no
-/// surface (another method, or a reconstruction that holds no patch surface).
+/// surface (another step, or a reconstruction that holds no patch surface).
 ///
 /// Returns ``(SfmrReconstruction, report)``. The report carries
 /// ``colour_test`` and the counts
@@ -134,7 +142,7 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// and its masked fit stopped before its first step), ``measured_surfaces``
 /// (points the masked-plane normal turned and gave a measured patch surface;
 /// ``0`` in a reconstruction that holds no patch surface),
-/// ``discarded_surfaces`` (measured points the grown-plane or pairwise-flow
+/// ``discarded_surfaces`` (measured points another step than the masked-plane
 /// normal answered for, turned or left unchanged, and wrote unmeasured, on
 /// the flat square of their frame), ``kept`` (points the
 /// step refused or rendered no bitmap for), ``at_infinity`` and
@@ -152,8 +160,11 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// ``low_confidence`` and ``agreement`` (the mean ``grid_zncc`` at the plane
 /// of the views that joined it or had their shift fitted at it, ``None`` when
 /// none has a score), from the pairwise-flow normal ``single_pair``,
-/// ``chosen_radius`` (patch half-extents) and ``sigma_deg``, or from the
-/// masked-plane normal ``grown_plane_turned``, ``masked_outcome`` (the
+/// ``chosen_radius`` (patch half-extents) and ``sigma_deg``, from the
+/// grid-plane normal ``iterations``, ``score_after`` and
+/// ``normal_precision_deg``, from the finite-difference normal ``both_axes``
+/// (whether the pieces gave a line along each axis) and ``off_plane``, or from
+/// the masked-plane normal ``grown_plane_turned``, ``masked_outcome`` (the
 /// masked fit's ``outcome``, as :func:`masked_plane_normal` names it),
 /// ``masked_rounds`` (the masked fit's rounds that stepped; with none the
 /// answer is the Grown Plane stage's, while a fit that stepped and then
@@ -173,281 +184,29 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 ///
 /// Raises ``ValueError`` with the reason when the run as a whole is refused: a
 /// ``sift_files`` reconstruction, one with no patch frames or no posed image,
-/// an unknown ``method``, a keyword the chosen step does not take, a setting
-/// the step does not take, or an index in ``point_indexes`` past the last
-/// point. Raises the exception a signal handler or ``on_event`` raised while
-/// the run went, or ``InterruptedError`` where ``progress`` was cancelled.
+/// a ``normal`` that names no step or sets a setting the step does not have or
+/// does not take, named by its path (``normal.params.fit.localize.resolution``),
+/// or an index in ``point_indexes`` past the last point, and ``TypeError`` for
+/// a value in ``normal`` that has no JSON form. Raises the exception a signal
+/// handler or ``on_event`` raised while the run went, or ``InterruptedError``
+/// where ``progress`` was cancelled.
 #[pyfunction]
-#[pyo3(signature = (
-    recon,
-    images,
-    *,
-    point_indexes = None,
-    method = None,
-    colour_reading = None,
-    resolution = None,
-    working_resolution = None,
-    spot_window = None,
-    window_fractions = None,
-    zncc_tolerance = None,
-    max_agreement_distance = None,
-    min_held_zncc = None,
-    low_confidence_sigma_deg = None,
-    weak_turn_deg = None,
-    min_turn_sigma_ratio = None,
-    max_pairs = None,
-    target_sigma_deg = None,
-    max_selected_views = None,
-    first_rung_deg = None,
-    first_rung_min_deg = None,
-    first_rung_max_deg = None,
-    rung_ratio = None,
-    min_coverage = None,
-    max_iterations = None,
-    initial_damping = None,
-    min_improvement = None,
-    turned_support = None,
-    stage_turn_cap_deg = None,
-    min_stage_turn_cap_deg = None,
-    max_grid_rounds = None,
-    rounds = None,
-    max_view_angle_deg = None,
-    max_normal_from_mean_view_deg = None,
-    fallback_radius = None,
-    min_samples_per_patch = None,
-    max_samples_per_patch = None,
-    crop_half_extents = None,
-    min_crop_half_width_px = None,
-    max_crop_samples = None,
-    radii = None,
-    max_grid_tilt_deg = None,
-    grid_tilt_step_deg = None,
-    grid_azimuth_step_deg = None,
-    tukey_c = None,
-    correlation_length_px = None,
-    noise_false_alarm = None,
-    flow_floor_px = None,
-    max_sigma_deg = None,
-    agreement_sigmas = None,
-    agreement_margin_deg = None,
-    max_mean_chi2 = None,
-    single_pair_radius = None,
-    flow_patch_size = None,
-    flow_patch_stride = None,
-    flow_grad_descent_iterations = None,
-    flow_finest_scale = None,
-    flow_coarsest_scale = None,
-    flow_variational_refinement = None,
-    flow_variational_jacobi_iterations = None,
-    flow_variational_outer_iterations_base = None,
-    flow_variational_alpha = None,
-    flow_variational_gamma = None,
-    flow_variational_delta = None,
-    flow_normalize_patches = None,
-    max_seed_offset_px = None,
-    max_cache_bytes = None,
-    sigma_px = None,
-    depth_likelihood_ratio_threshold = None,
-    progress = None,
-))]
-#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (recon, images, *, point_indexes = None, normal = None, progress = None))]
 fn refine_normals(
     py: Python<'_>,
     recon: &PySfmrReconstruction,
     images: &Bound<'_, PyAny>,
     point_indexes: Option<Vec<u32>>,
-    method: Option<&str>,
-    colour_reading: Option<bool>,
-    resolution: Option<u32>,
-    working_resolution: Option<u32>,
-    spot_window: Option<u32>,
-    window_fractions: Option<Vec<f64>>,
-    zncc_tolerance: Option<f64>,
-    max_agreement_distance: Option<f64>,
-    min_held_zncc: Option<f64>,
-    low_confidence_sigma_deg: Option<f64>,
-    weak_turn_deg: Option<f64>,
-    min_turn_sigma_ratio: Option<f64>,
-    max_pairs: Option<usize>,
-    target_sigma_deg: Option<f64>,
-    max_selected_views: Option<usize>,
-    first_rung_deg: Option<f64>,
-    first_rung_min_deg: Option<f64>,
-    first_rung_max_deg: Option<f64>,
-    rung_ratio: Option<f64>,
-    min_coverage: Option<f64>,
-    max_iterations: Option<u32>,
-    initial_damping: Option<f64>,
-    min_improvement: Option<f64>,
-    turned_support: Option<bool>,
-    stage_turn_cap_deg: Option<f64>,
-    min_stage_turn_cap_deg: Option<f64>,
-    max_grid_rounds: Option<u32>,
-    rounds: Option<u32>,
-    max_view_angle_deg: Option<f64>,
-    max_normal_from_mean_view_deg: Option<f64>,
-    fallback_radius: Option<f64>,
-    min_samples_per_patch: Option<u32>,
-    max_samples_per_patch: Option<u32>,
-    crop_half_extents: Option<f64>,
-    min_crop_half_width_px: Option<f64>,
-    max_crop_samples: Option<u32>,
-    radii: Option<Vec<f64>>,
-    max_grid_tilt_deg: Option<f64>,
-    grid_tilt_step_deg: Option<f64>,
-    grid_azimuth_step_deg: Option<f64>,
-    tukey_c: Option<f64>,
-    correlation_length_px: Option<f64>,
-    noise_false_alarm: Option<f64>,
-    flow_floor_px: Option<f64>,
-    max_sigma_deg: Option<f64>,
-    agreement_sigmas: Option<f64>,
-    agreement_margin_deg: Option<f64>,
-    max_mean_chi2: Option<f64>,
-    single_pair_radius: Option<f64>,
-    flow_patch_size: Option<u32>,
-    flow_patch_stride: Option<u32>,
-    flow_grad_descent_iterations: Option<u32>,
-    flow_finest_scale: Option<u32>,
-    flow_coarsest_scale: Option<u32>,
-    flow_variational_refinement: Option<bool>,
-    flow_variational_jacobi_iterations: Option<u32>,
-    flow_variational_outer_iterations_base: Option<u32>,
-    flow_variational_alpha: Option<f32>,
-    flow_variational_gamma: Option<f32>,
-    flow_variational_delta: Option<f32>,
-    flow_normalize_patches: Option<bool>,
-    max_seed_offset_px: Option<f64>,
-    max_cache_bytes: Option<usize>,
-    sigma_px: Option<f64>,
-    depth_likelihood_ratio_threshold: Option<f64>,
+    normal: Option<&Bound<'_, PyAny>>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PySfmrReconstruction, Py<PyDict>)> {
-    let grown_plane = GrownPlaneKeywords {
-        resolution,
-        working_resolution,
-        spot_window,
-        window_fractions,
-        zncc_tolerance,
-        max_agreement_distance,
-        min_held_zncc,
-        low_confidence_sigma_deg,
-        weak_turn_deg,
-        min_turn_sigma_ratio,
-        max_pairs,
-        target_sigma_deg,
-        max_selected_views,
-        first_rung_deg,
-        first_rung_min_deg,
-        first_rung_max_deg,
-        rung_ratio,
-        min_coverage,
-        max_iterations,
-        initial_damping,
-        min_improvement,
-        turned_support,
-        stage_turn_cap_deg,
-        min_stage_turn_cap_deg,
-        max_grid_rounds,
-        max_seed_offset_px,
-        max_cache_bytes,
-        sigma_px,
-        depth_likelihood_ratio_threshold,
-    };
-    let pairwise_flow = PairwiseFlowKeywords {
-        rounds,
-        max_view_angle_deg,
-        max_normal_from_mean_view_deg,
-        fallback_radius,
-        min_samples_per_patch,
-        max_samples_per_patch,
-        crop_half_extents,
-        min_crop_half_width_px,
-        max_crop_samples,
-        radii,
-        max_grid_tilt_deg,
-        grid_tilt_step_deg,
-        grid_azimuth_step_deg,
-        tukey_c,
-        correlation_length_px,
-        noise_false_alarm,
-        flow_floor_px,
-        max_sigma_deg,
-        agreement_sigmas,
-        agreement_margin_deg,
-        max_mean_chi2,
-        single_pair_radius,
-        flow_patch_size,
-        flow_patch_stride,
-        flow_grad_descent_iterations,
-        flow_finest_scale,
-        flow_coarsest_scale,
-        flow_variational_refinement,
-        flow_variational_jacobi_iterations,
-        flow_variational_outer_iterations_base,
-        flow_variational_alpha,
-        flow_variational_gamma,
-        flow_variational_delta,
-        flow_normalize_patches,
-        max_pairs,
-        resolution,
-        max_seed_offset_px,
-        max_cache_bytes,
-        sigma_px,
-        depth_likelihood_ratio_threshold,
-    };
-    let other = |name: &str, step: &str, method: &str| {
-        PyValueError::new_err(format!(
-            "{name} is a keyword of the {step} normal, and method is {method:?}"
-        ))
-    };
-    // The masked-plane normal's own keyword.
-    let masked_own = colour_reading.map(|_| "colour_reading");
-    let step = match method.unwrap_or(MASKED_PLANE) {
-        GROWN_PLANE => {
-            if let Some(name) = pairwise_flow.first_own_given() {
-                return Err(other(name, "pairwise flow", GROWN_PLANE));
-            }
-            if let Some(name) = masked_own {
-                return Err(other(name, "masked plane", GROWN_PLANE));
-            }
-            RefineNormalsStep::GrownPlane(grown_plane.options())
-        }
-        PAIRWISE_FLOW => {
-            if let Some(name) = grown_plane.first_own_given() {
-                return Err(other(name, "grown plane", PAIRWISE_FLOW));
-            }
-            if let Some(name) = masked_own {
-                return Err(other(name, "masked plane", PAIRWISE_FLOW));
-            }
-            RefineNormalsStep::PairwiseFlow(pairwise_flow.options())
-        }
-        MASKED_PLANE => {
-            if let Some(name) = pairwise_flow.first_own_given() {
-                return Err(other(name, "pairwise flow", MASKED_PLANE));
-            }
-            let grown_plane = grown_plane.options();
-            let d = MaskedPlaneNormalOptions::default();
-            RefineNormalsStep::MaskedPlane(Box::new(MaskedPlaneNormalOptions {
-                fit: grown_plane.fit.clone(),
-                grown_plane,
-                colour_reading: colour_reading.unwrap_or(d.colour_reading),
-                ..d
-            }))
-        }
-        other => {
-            return Err(PyValueError::new_err(format!(
-                "unknown method: {other:?} (expected {})",
-                METHODS.join("|")
-            )))
-        }
+    let normal = match normal {
+        None => OpChoice::<TrackNormalFamily>::default().to_field_value(),
+        Some(id) if id.is_instance_of::<PyString>() => json!({ "op": id.extract::<String>()? }),
+        Some(choice) => py_to_json(choice, "normal")?,
     };
     // Refuse the settings before the photographs are decoded.
-    step.check().map_err(value_err)?;
-    let options = RefineNormalsOptions {
-        step,
-        point_indexes,
-    };
+    let (_, step) = configured_step(&normal, &ParamPath::root().key("normal")).map_err(refusal)?;
     let posed = PosedViews::from_reconstruction(recon.inner());
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
@@ -457,7 +216,14 @@ fn refine_normals(
     let recon = recon.inner();
     let result = run(py, progress.as_deref(), Watch::Polled, |progress| {
         let pool = RegionPool::for_kernel_call();
-        core_refine_normals(recon, &views, &pool, &options, progress)
+        refine_normals_by(
+            recon,
+            &views,
+            &pool,
+            &*step,
+            point_indexes.as_deref(),
+            progress,
+        )
     })?;
     let (next, report) = result.map_err(kernel_err)?;
     let d = report_dict(py, &report)?;
@@ -540,9 +306,6 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
                             p.set_item("included_texels", included_texels)?;
                         }
                     }
-                    // The binding's methods name none of these two steps,
-                    // so no run it makes reports them; written for an
-                    // exhaustive match.
                     NormalTurned::GridPlane {
                         iterations,
                         score_after,
@@ -621,8 +384,76 @@ fn normal_error_name(e: &NormalError) -> &'static str {
     }
 }
 
+/// Read one normal op and its settings from the text form an ``sfm xform``
+/// option takes, ``[OP][,KEY=VALUE]...``, and return the ``normal`` argument
+/// of :func:`refine_normals` it says, ``{"op": id, "params": {...}}`` with
+/// every setting of the op.
+///
+/// ``OP`` is an id of ``NORMAL_OPS``, or left out for the masked-plane normal,
+/// which the empty string names too. ``KEY`` is a setting's name, with dots
+/// for a nested one (``fit.localize.resolution=32``). ``specs/params.md`` §
+/// "The text form" says what a value may be.
+///
+/// Raises ``ValueError`` naming the setting for an unknown op (with the ops
+/// there are), an unknown key (with the keys at its level), a value of the
+/// wrong type or out of its range, and settings the step refuses together.
+#[pyfunction]
+fn parse_normal_text(py: Python<'_>, text: &str) -> PyResult<Py<PyAny>> {
+    let value = TrackNormalFamily::choice_type()
+        .parse_text(text)
+        .map_err(value_err)?;
+    let (choice, _) = configured_step(&value, &ParamPath::root()).map_err(refusal)?;
+    Ok(py
+        .import("json")?
+        .call_method1("loads", (choice.to_field_value().to_string(),))?
+        .unbind())
+}
+
+/// The settings of the normal op ``op`` as text for a person: its title and
+/// what it does, then one entry per setting, ``KEY=DEFAULT``, with what the
+/// setting takes, its unit, its range and what it is. The keys are the ones
+/// :func:`parse_normal_text` reads.
+///
+/// Raises ``ValueError`` listing the ops where ``op`` is none of
+/// ``NORMAL_OPS``.
+#[pyfunction]
+fn normal_op_help(op: &str) -> PyResult<String> {
+    let member = registry::track_normal_member(op).ok_or_else(|| {
+        // The op choice's own refusal, which lists the ops.
+        let refused: Result<OpChoice<TrackNormalFamily>, ParamsError> =
+            OpChoice::from_field_value(&json!({ "op": op }), &ParamPath::root());
+        match refused {
+            Err(e) => value_err(e),
+            Ok(_) => value_err(format!("unknown op {op:?}")),
+        }
+    })?;
+    let meta = member.op.meta();
+    Ok(format!(
+        "{}: {}\n{}\n\n{}",
+        member.op.id(),
+        meta.title,
+        meta.doc,
+        member.op.params_schema().describe_text()
+    ))
+}
+
+/// Every op id [`refine_normals`] takes, the default first.
+fn normal_ops() -> Vec<&'static str> {
+    let default = TrackNormalFamily::choice_type().default;
+    std::iter::once(default)
+        .chain(
+            registry::TRACK_NORMAL
+                .iter()
+                .map(|member| member.op.id())
+                .filter(|id| *id != default),
+        )
+        .collect()
+}
+
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(refine_normals, m)?)?;
-    m.add("REFINE_NORMALS_METHODS", PyTuple::new(m.py(), METHODS)?)?;
+    m.add_function(wrap_pyfunction!(parse_normal_text, m)?)?;
+    m.add_function(wrap_pyfunction!(normal_op_help, m)?)?;
+    m.add("NORMAL_OPS", PyTuple::new(m.py(), normal_ops())?)?;
     Ok(())
 }

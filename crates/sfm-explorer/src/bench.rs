@@ -39,9 +39,8 @@ use std::time::Instant;
 
 use sfmtool_core::bench::{
     self, Bench, BenchItem, ClusterSeed, CreateTrackOptions, EditableTrack, EvaluateOptions,
-    FiniteDifferenceOptions, FitOptions, GeometrySearchOptions, GrownPlaneNormalOptions,
-    ImageDeletion, ItemId, MaskedPlaneNormalOptions, NormalError, NormalEstimate, Observation,
-    ObservationSeed, PairwiseFlowNormalOptions, PieceLayout, Provenance, SearchOptions, Stage,
+    FiniteDifferenceOptions, FitOptions, GeometrySearchOptions, ImageDeletion, ItemId,
+    NormalEstimate, Observation, ObservationSeed, PieceLayout, Provenance, SearchOptions, Stage,
     StageKind, Thresholds, Verdict,
 };
 use sfmtool_core::camera::sampler::RegionPool;
@@ -52,6 +51,7 @@ use sfmtool_core::EditedReconstruction;
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
 use crate::click::{Click, RowClick};
+use crate::normal_step::{is_cancelled, NormalStep};
 use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{note_region_reads, version_before, DECODE_AND_STEP};
@@ -2491,14 +2491,14 @@ impl AppState {
     /// patch to it, on a worker thread.
     ///
     /// The normal steps of `specs/core/bench/editable-track.md` § "Estimating
-    /// the normal" that Track View offers, one per [`NormalStep`]. Each moves
+    /// the normal", as the [`NormalStep`] names one. Each moves
     /// the patch's normal and leaves its centre, and each ends, as a fit does,
     /// with the track read back and its bitmap rendered again.
     ///
     /// **What the track alone decides is decided here**, through
     /// [`sfmtool_core::bench::normal_preconditions`], for the reason
-    /// [`Self::start_bench_fit`] gives, and so are the piece count and the
-    /// overlap, which need no photograph to judge.
+    /// [`Self::start_bench_fit`] gives, and so are the step's params, which
+    /// need no photograph to judge.
     pub(crate) fn start_bench_normal(
         &mut self,
         id: ReconId,
@@ -2524,12 +2524,12 @@ impl AppState {
         step: NormalStep,
     ) -> Result<Option<u64>, String> {
         let (_, _, track) = self.bench_step_target(id, label)?;
-        bench::normal_preconditions(&track)
-            .and_then(|()| step.check())
-            .map_err(|e| format!("Cannot {} {label}: {e}", step.verb()))?;
+        let refused = |e: &dyn std::fmt::Display| format!("Cannot {} {label}: {e}", step.verb());
+        bench::normal_preconditions(&track).map_err(|e| refused(&e))?;
+        step.configured().map_err(|e| refused(&e))?;
+        let operation = step.operation();
         let job = self.bench_normal_job(id, label, step)?;
-        self.start_background_task(step.operation(), id, job)
-            .map(Some)
+        self.start_background_task(operation, id, job).map(Some)
     }
 
     /// Search the node's SIFT index from one observation of the track
@@ -2900,85 +2900,6 @@ impl AppState {
     }
 }
 
-/// Which normal step [`AppState::start_bench_normal`] runs: every one but
-/// `grid_plane_normal`, the nine-cell step, which no viewer surface runs.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum NormalStep {
-    /// *Finite Diff Normal*: pieces of the patch laid out and cut as the
-    /// settings say, a row along each axis with the normal across the two
-    /// lines through them, or a grid over the whole patch with the normal of
-    /// the plane through them.
-    FiniteDifference(SplitSettings),
-    /// *Grown Plane Normal*: the one plane the views agree on, fitted to the
-    /// photographs view by view (`sfmtool_core::bench::grown_plane_normal`).
-    /// Like the other two it turns the patch about its centre and moves no
-    /// keypoint.
-    GrownPlane,
-    /// *Pairwise Flow Normal*: the plane fitted to the optical flow between
-    /// pairs of the views rendered on a common plane, over the largest disc
-    /// on which the pairs agree (`sfmtool_core::bench::pairwise_flow_normal`).
-    /// It too turns the patch about its centre and moves no keypoint.
-    PairwiseFlow,
-    /// *Masked Plane Normal*: Grown Plane Normal first, then a plane fitted
-    /// to only the cells of a square three half-extents wide that lie on it
-    /// (`sfmtool_core::bench::masked_plane_normal`). It starts from the cell
-    /// state the track's last Masked Plane Normal left, while the track still
-    /// has the patch frame that step left it at
-    /// ([`masked_plane_states::MaskedPlaneStates`]). It too turns the patch
-    /// about its centre and moves no keypoint.
-    MaskedPlane,
-}
-
-impl NormalStep {
-    /// The background operation the step runs as.
-    fn operation(&self) -> Operation {
-        match self {
-            NormalStep::FiniteDifference(_) => Operation::BENCH_FINITE_DIFFERENCE_NORMAL,
-            NormalStep::GrownPlane => Operation::BENCH_GROWN_PLANE_NORMAL,
-            NormalStep::PairwiseFlow => Operation::BENCH_PAIRWISE_FLOW_NORMAL,
-            NormalStep::MaskedPlane => Operation::BENCH_MASKED_PLANE_NORMAL,
-        }
-    }
-
-    /// The verb a refusal's sentence is built on: "Cannot {verb} {label}".
-    fn verb(&self) -> &'static str {
-        match self {
-            NormalStep::FiniteDifference(_) => "take the finite-difference normal of",
-            NormalStep::GrownPlane => "take the grown-plane normal of",
-            NormalStep::PairwiseFlow => "take the pairwise-flow normal of",
-            NormalStep::MaskedPlane => "take the masked-plane normal of",
-        }
-    }
-
-    /// The history row the step's version is labelled with.
-    fn version_label(&self, label: &str) -> String {
-        match self {
-            NormalStep::FiniteDifference(split) => {
-                let pieces = split.pieces;
-                let cut = match split.layout {
-                    PieceLayout::Cross => format!("{pieces} pieces along each axis"),
-                    PieceLayout::Grid => format!("{pieces}x{pieces} pieces"),
-                };
-                format!(
-                    "Finite-difference normal of {label} ({cut}, {:.0}% overlap)",
-                    split.overlap_fraction * 100.0
-                )
-            }
-            NormalStep::GrownPlane => format!("Grown-plane normal of {label}"),
-            NormalStep::PairwiseFlow => format!("Pairwise-flow normal of {label}"),
-            NormalStep::MaskedPlane => format!("Masked-plane normal of {label}"),
-        }
-    }
-
-    /// The half of the step's validation that is about its settings.
-    fn check(&self) -> Result<(), bench::NormalError> {
-        match self {
-            NormalStep::FiniteDifference(split) => split.check(),
-            NormalStep::GrownPlane | NormalStep::PairwiseFlow | NormalStep::MaskedPlane => Ok(()),
-        }
-    }
-}
-
 /// How *Finite Diff Normal* lays out and cuts the patch: Track View's
 /// *Layout* choice and its *per axis* and *overlap* boxes.
 ///
@@ -3010,19 +2931,13 @@ impl Default for SplitSettings {
 
 impl SplitSettings {
     /// The core options these settings stand for.
-    fn options(&self) -> FiniteDifferenceOptions {
+    pub(crate) fn options(&self) -> FiniteDifferenceOptions {
         FiniteDifferenceOptions {
             layout: self.layout,
             pieces: self.pieces,
             overlap_fraction: self.overlap_fraction,
             ..FiniteDifferenceOptions::default()
         }
-    }
-
-    /// Core's own judgement of the settings, asked without a photograph: the
-    /// step refuses the same values with the same sentences.
-    fn check(&self) -> Result<(), bench::NormalError> {
-        self.options().check()
     }
 }
 
@@ -3257,12 +3172,13 @@ impl AppState {
         let label = label.to_string();
         // Masked Plane Normal starts from the state the track's last one left,
         // where the track is still where that one left it, and replaces it
-        // with the state this one leaves.
+        // with the state this one leaves. A step that sets the Grown Plane
+        // stage's params runs that stage, which the state would skip.
         let states = self.masked_plane_states.clone();
-        let warm_start = match step {
-            NormalStep::MaskedPlane => states.for_track(id, &label, &track),
-            _ => None,
-        };
+        let warm_start = step
+            .takes_masked_plane_state()
+            .then(|| states.for_track(id, &label, &track))
+            .flatten();
         Ok(Box::new(move |progress| {
             let failed = |e: &dyn std::fmt::Display| {
                 Finished::Failed(format!("Cannot {} {label}: {e}", step.verb()))
@@ -3281,46 +3197,10 @@ impl AppState {
             }
             let views = decoded.views();
             let pool = RegionPool::for_kernel_call();
-            let outcome = match &step {
-                NormalStep::FiniteDifference(split) => bench::finite_difference_normal(
-                    &track,
-                    &edited,
-                    &views,
-                    &pool,
-                    &split.options(),
-                    &p_work,
-                ),
-                NormalStep::GrownPlane => bench::grown_plane_normal(
-                    &track,
-                    &edited,
-                    &views,
-                    &pool,
-                    &GrownPlaneNormalOptions::default(),
-                    &p_work,
-                ),
-                NormalStep::PairwiseFlow => bench::pairwise_flow_normal(
-                    &track,
-                    &edited,
-                    &views,
-                    &pool,
-                    &PairwiseFlowNormalOptions::default(),
-                    &p_work,
-                ),
-                NormalStep::MaskedPlane => bench::masked_plane_normal(
-                    &track,
-                    &edited,
-                    &views,
-                    &pool,
-                    &MaskedPlaneNormalOptions {
-                        warm_start,
-                        ..MaskedPlaneNormalOptions::default()
-                    },
-                    &p_work,
-                ),
-            };
+            let outcome = step.run(&track, &edited, &views, &pool, warm_start, &p_work);
             note_region_reads(&p_work, &pool);
             match outcome {
-                Err(NormalError::Cancelled) => Finished::Cancelled,
+                Err(e) if is_cancelled(&e) => Finished::Cancelled,
                 Err(e) => failed(&e),
                 Ok((turned, report)) => {
                     if let NormalEstimate::MaskedPlane(fit) = &report.estimate {

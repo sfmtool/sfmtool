@@ -2724,13 +2724,11 @@ fn fit_and_set_stage_run_as_background_tasks_and_the_evaluation_follows_them() {
     );
 }
 
-/// `fit_bench_track_normal` with `method` `grown_plane` is Track View's *Grown
+/// `fit_bench_track_normal` with `grown_plane_normal` is Track View's *Grown
 /// Plane Normal*: it runs on a worker under the operation name the panel
-/// shows, and its report names the step and says how many views joined. It
-/// takes no `layout`, `pieces` or `overlap_fraction`, and `photometric`, Track
-/// View's retired *Fit Normal*, is no longer a method.
+/// shows, and its report names the step and says how many views joined.
 #[test]
-fn fit_bench_track_normal_runs_the_grown_plane_and_refuses_what_it_does_not_take() {
+fn fit_bench_track_normal_runs_the_grown_plane() {
     let (mut state, mut viewer) = benchable();
     let item = on_the_bench(&mut state, &mut viewer);
 
@@ -2738,7 +2736,7 @@ fn fit_bench_track_normal_runs_the_grown_plane_and_refuses_what_it_does_not_take
         &mut state,
         &mut viewer,
         "fit_bench_track_normal",
-        json!({ "reconstruction_label": "run_a", "method": "grown_plane" }),
+        json!({ "reconstruction_label": "run_a", "normal": { "op": "grown_plane_normal" } }),
     );
     let report = turned["report"].as_str().expect("a report");
     assert!(
@@ -2750,105 +2748,169 @@ fn fit_bench_track_normal_runs_the_grown_plane_and_refuses_what_it_does_not_take
         ["last_finished"]
         .clone();
     assert_eq!(task["operation"], json!("Grown plane normal"), "{task}");
-
-    for (arguments, says) in [
-        (
-            json!({ "reconstruction_label": "run_a", "method": "grown_plane", "pieces": 3 }),
-            "takes layout, pieces and overlap_fraction only with method finite_difference",
-        ),
-        (
-            json!({ "reconstruction_label": "run_a", "method": "grown_plane",
-                    "overlap_fraction": 0.25 }),
-            "takes layout, pieces and overlap_fraction only with method finite_difference",
-        ),
-        (
-            json!({ "reconstruction_label": "run_a", "method": "grown_plane",
-                    "layout": "grid" }),
-            "takes layout, pieces and overlap_fraction only with method finite_difference",
-        ),
-        (
-            json!({ "reconstruction_label": "run_a", "method": "photometric" }),
-            "the methods are finite_difference, grown_plane, pairwise_flow and masked_plane",
-        ),
-    ] {
-        let map = arguments.as_object().cloned().expect("an object");
-        let refused = tools::parse("fit_bench_track_normal", Some(&map))
-            .err()
-            .unwrap_or_else(|| panic!("{arguments} was accepted"));
-        assert!(refused.to_string().contains(says), "{refused}");
-    }
 }
 
-/// `fit_bench_track_normal` with `method` `finite_difference` is Track View's
-/// *Finite Diff Normal*: `layout` picks the cross or the grid of pieces, and
-/// `overlap_fraction` is a fraction of a piece's side, as the step takes it.
-/// `grid_plane` is no method of the tool, and the percent `overlap_percent`
-/// is no argument of it.
+/// `normal` names one of the five normal ops, with its params at their
+/// defaults or as `params` sets them. The buttons' steps are the same steps,
+/// a nested setting reaches the step's options, and a call that does not fit
+/// is refused at its setting's path, an old method name with the ops there
+/// are.
 #[test]
-fn fit_bench_track_normal_takes_the_finite_difference_layout_and_overlap_fraction() {
-    use crate::bench::{NormalStep, SplitSettings};
+fn fit_bench_track_normal_reads_its_op_and_its_params() {
+    use crate::bench::SplitSettings;
+    use crate::normal_step::NormalStep;
     use sfmtool_core::bench::PieceLayout;
-    let step = |arguments: serde_json::Value| {
-        let map = arguments.as_object().cloned().expect("an object");
-        tools::parse("fit_bench_track_normal", Some(&map))
+    let parse = |normal: serde_json::Value| {
+        let call = json!({ "reconstruction_label": "run_a", "normal": normal });
+        tools::parse("fit_bench_track_normal", call.as_object()).map(|command| match command {
+            Command::FitBenchTrackNormal { step, .. } => step,
+            other => panic!("not a normal step: {other:?}"),
+        })
     };
-    let parsed = step(
-        json!({ "reconstruction_label": "run_a", "method": "finite_difference",
-                              "layout": "grid", "pieces": 3, "overlap_fraction": 0.25 }),
-    )
-    .expect("the grid with a quarter overlap is taken");
-    let Command::FitBenchTrackNormal { step: parsed, .. } = parsed else {
-        panic!("not a normal step: {parsed:?}");
-    };
+    let step = |normal| parse(normal).unwrap_or_else(|e| panic!("{e}"));
+    for (op, button) in [
+        ("grown_plane_normal", NormalStep::grown_plane()),
+        ("pairwise_flow_normal", NormalStep::pairwise_flow()),
+        ("masked_plane_normal", NormalStep::masked_plane()),
+        (
+            "finite_difference_normal",
+            NormalStep::finite_difference(SplitSettings::default()),
+        ),
+    ] {
+        assert_eq!(step(json!({ "op": op })), button);
+        assert_eq!(step(json!({ "op": op, "params": {} })), button);
+    }
     assert_eq!(
-        parsed,
-        NormalStep::FiniteDifference(SplitSettings {
+        step(json!({ "op": "grid_plane_normal" })).noun(),
+        "grid-plane normal"
+    );
+    assert_eq!(
+        step(json!({
+            "op": "finite_difference_normal",
+            "params": { "layout": "grid", "pieces": 3, "overlap_fraction": 0.25 },
+        })),
+        NormalStep::finite_difference(SplitSettings {
             layout: PieceLayout::Grid,
             pieces: 3,
             overlap_fraction: 0.25,
         })
     );
-    let parsed = step(json!({ "reconstruction_label": "run_a", "method": "finite_difference" }))
-        .expect("every setting has a default");
-    let Command::FitBenchTrackNormal { step: parsed, .. } = parsed else {
-        panic!("not a normal step: {parsed:?}");
-    };
-    assert_eq!(
-        parsed,
-        NormalStep::FiniteDifference(SplitSettings::default())
-    );
-    assert_eq!(SplitSettings::default().layout, PieceLayout::Cross);
+    let nested = step(json!({
+        "op": "grown_plane_normal",
+        "params": { "fit": { "localize": { "resolution": 32 } } },
+    }));
+    let configured = nested.configured().expect("the settings are taken");
+    assert_eq!(configured.fit().localize.resolution, 32);
+    assert_eq!(configured.fit().refine.resolution, 24);
 
-    for (arguments, says) in [
+    let ops = "\"grown_plane_normal\", \"pairwise_flow_normal\", \"masked_plane_normal\", \
+               \"grid_plane_normal\" or \"finite_difference_normal\"";
+    let mut refusals =
+        vec![
         (
-            json!({ "reconstruction_label": "run_a", "method": "grid_plane" }),
-            "does not know the method \"grid_plane\" — the methods are finite_difference, \
-             grown_plane, pairwise_flow and masked_plane",
+            json!({ "op": "grown_plane_normal", "params": { "pieces": 3 } }),
+            "refuses `normal.params.pieces`: unknown key; the keys here are `working_resolution`"
+                .to_string(),
         ),
         (
-            json!({ "reconstruction_label": "run_a", "method": "finite_difference",
-                    "layout": "ring" }),
-            "does not know the layout \"ring\" — the layouts are cross and grid",
+            json!({ "op": "finite_difference_normal", "params": { "layout": "ring" } }),
+            "`normal.params.layout`: unknown variant \"ring\"; expected \"cross\" or \"grid\""
+                .to_string(),
         ),
         (
-            json!({ "reconstruction_label": "run_a", "method": "finite_difference",
-                    "overlap_percent": 25 }),
-            "overlap_percent",
+            json!({ "op": "finite_difference_normal", "params": { "pieces": 9 } }),
+            "`normal.params.pieces`: 9 is outside the range 2..=8".to_string(),
+        ),
+        (
+            json!({
+                "op": "masked_plane_normal",
+                "params": { "fit": { "localize": { "resolution": "wide" } } },
+            }),
+            "`normal.params.fit.localize.resolution`: expected an integer".to_string(),
+        ),
+        (
+            json!({ "params": {} }),
+            format!("`normal`: missing \"op\", which names the op: {ops}"),
+        ),
+        // Each value is in its range, and the step refuses them together.
+        (
+            json!({
+                "op": "grown_plane_normal",
+                "params": { "first_rung_min_deg": 30, "first_rung_max_deg": 20 },
+            }),
+            "refuses `normal`: ".to_string(),
+        ),
+        (json!("masked_plane_normal"), "`normal`: expected an object".to_string()),
+    ];
+    for old in [
+        "masked_plane",
+        "grown_plane",
+        "pairwise_flow",
+        "finite_difference",
+    ] {
+        refusals.push((
+            json!({ "op": old }),
+            format!("`normal.op`: unknown op {old:?}; expected {ops}"),
+        ));
+    }
+    for (normal, says) in refusals {
+        let refused = parse(normal.clone())
+            .err()
+            .unwrap_or_else(|| panic!("{normal} was accepted"));
+        assert!(refused.to_string().contains(&says), "{refused}");
+    }
+
+    // The step is required, and `method` is no argument.
+    for (call, says) in [
+        (
+            json!({ "reconstruction_label": "run_a" }),
+            "needs normal, an object {\"op\": ..., \"params\": {...}} whose op is one of \
+             grown_plane_normal, pairwise_flow_normal, masked_plane_normal, grid_plane_normal, \
+             finite_difference_normal.",
+        ),
+        (
+            json!({ "reconstruction_label": "run_a", "method": "grown_plane" }),
+            "has no argument \"method\"",
         ),
     ] {
-        let refused = step(arguments.clone())
+        let refused = tools::parse("fit_bench_track_normal", call.as_object())
             .err()
-            .unwrap_or_else(|| panic!("{arguments} was accepted"));
+            .unwrap_or_else(|| panic!("{call} was accepted"));
         assert!(refused.to_string().contains(says), "{refused}");
     }
 }
 
-/// `fit_bench_track_normal` with `method` `pairwise_flow` is Track View's
+/// *Grid Plane Normal*, which no button runs, runs on a worker under its own
+/// operation name, with the params the call gives it.
+#[test]
+fn fit_bench_track_normal_runs_the_grid_plane() {
+    let (mut state, mut viewer) = benchable();
+    let item = on_the_bench(&mut state, &mut viewer);
+    let turned = worked(
+        &mut state,
+        &mut viewer,
+        "fit_bench_track_normal",
+        json!({
+            "reconstruction_label": "run_a",
+            "normal": { "op": "grid_plane_normal", "params": { "max_iterations": 1 } },
+        }),
+    );
+    let report = turned["report"].as_str().expect("a report");
+    assert!(
+        report.starts_with(&format!("Grid-plane normal of {item}: ")),
+        "{turned}"
+    );
+    let task = call(&mut state, &mut viewer, "get_background_tasks", json!({}))["fast"]
+        ["last_finished"]
+        .clone();
+    assert_eq!(task["operation"], json!("Grid plane normal"), "{task}");
+}
+
+/// `fit_bench_track_normal` with `pairwise_flow_normal` is Track View's
 /// *Pairwise Flow Normal*: it runs on a worker under the operation name the
 /// panel shows, and its report names the step and says how many rounds ran.
-/// Like `grown_plane` it takes no `pieces` or `overlap_fraction`.
 #[test]
-fn fit_bench_track_normal_runs_the_pairwise_flow_and_refuses_pieces() {
+fn fit_bench_track_normal_runs_the_pairwise_flow() {
     let (mut state, mut viewer) = benchable();
     let item = on_the_bench(&mut state, &mut viewer);
 
@@ -2856,7 +2918,7 @@ fn fit_bench_track_normal_runs_the_pairwise_flow_and_refuses_pieces() {
         &mut state,
         &mut viewer,
         "fit_bench_track_normal",
-        json!({ "reconstruction_label": "run_a", "method": "pairwise_flow" }),
+        json!({ "reconstruction_label": "run_a", "normal": { "op": "pairwise_flow_normal" } }),
     );
     let report = turned["report"].as_str().expect("a report");
     assert!(
@@ -2868,31 +2930,14 @@ fn fit_bench_track_normal_runs_the_pairwise_flow_and_refuses_pieces() {
         ["last_finished"]
         .clone();
     assert_eq!(task["operation"], json!("Pairwise flow normal"), "{task}");
-
-    for arguments in [
-        json!({ "reconstruction_label": "run_a", "method": "pairwise_flow", "pieces": 3 }),
-        json!({ "reconstruction_label": "run_a", "method": "pairwise_flow",
-                "overlap_fraction": 0.25 }),
-    ] {
-        let map = arguments.as_object().cloned().expect("an object");
-        let refused = tools::parse("fit_bench_track_normal", Some(&map))
-            .err()
-            .unwrap_or_else(|| panic!("{arguments} was accepted"));
-        assert!(
-            refused.to_string().contains(
-                "takes layout, pieces and overlap_fraction only with method finite_difference"
-            ),
-            "{refused}"
-        );
-    }
 }
 
-/// `fit_bench_track_normal` with `method` `masked_plane` is Track View's
+/// `fit_bench_track_normal` with `masked_plane_normal` is Track View's
 /// *Masked Plane Normal*: it runs on a worker under the operation name the
 /// panel shows, and its report names the step, its Grown Plane stage and its
-/// masked fit. Like `grown_plane` it takes no `pieces` or `overlap_fraction`.
+/// masked fit.
 #[test]
-fn fit_bench_track_normal_runs_the_masked_plane_and_refuses_pieces() {
+fn fit_bench_track_normal_runs_the_masked_plane() {
     let (mut state, mut viewer) = benchable();
     let item = on_the_bench(&mut state, &mut viewer);
 
@@ -2900,7 +2945,7 @@ fn fit_bench_track_normal_runs_the_masked_plane_and_refuses_pieces() {
         &mut state,
         &mut viewer,
         "fit_bench_track_normal",
-        json!({ "reconstruction_label": "run_a", "method": "masked_plane" }),
+        json!({ "reconstruction_label": "run_a", "normal": { "op": "masked_plane_normal" } }),
     );
     let report = turned["report"].as_str().expect("a report");
     assert!(
@@ -2912,23 +2957,6 @@ fn fit_bench_track_normal_runs_the_masked_plane_and_refuses_pieces() {
         ["last_finished"]
         .clone();
     assert_eq!(task["operation"], json!("Masked plane normal"), "{task}");
-
-    for arguments in [
-        json!({ "reconstruction_label": "run_a", "method": "masked_plane", "pieces": 3 }),
-        json!({ "reconstruction_label": "run_a", "method": "masked_plane",
-                "overlap_fraction": 0.25 }),
-    ] {
-        let map = arguments.as_object().cloned().expect("an object");
-        let refused = tools::parse("fit_bench_track_normal", Some(&map))
-            .err()
-            .unwrap_or_else(|| panic!("{arguments} was accepted"));
-        assert!(
-            refused.to_string().contains(
-                "takes layout, pieces and overlap_fraction only with method finite_difference"
-            ),
-            "{refused}"
-        );
-    }
 }
 
 /// The ellipse along a patch names its unit the way the wire's `_deg` and
@@ -4987,7 +5015,7 @@ fn a_sift_files_bench_is_view_only_until_converted_and_rebenched() {
         ),
         (
             "fit_bench_track_normal",
-            json!({ "reconstruction_label": "run_a", "method": "grown_plane" }),
+            json!({ "reconstruction_label": "run_a", "normal": { "op": "grown_plane_normal" } }),
         ),
         (
             "set_bench_track_stage",
@@ -5533,7 +5561,7 @@ fn a_fit_refused_on_a_busy_node_writes_one_row_that_names_the_fit() {
 /// On a node that holds patch surfaces, `get_bench_track`'s
 /// `stage_data.patch_surface` reports the surface a commit writes: the
 /// point's unmeasured surface once it is on the bench, and after
-/// `fit_bench_track_normal` with `method` `masked_plane` the surface the step
+/// `fit_bench_track_normal` with `masked_plane_normal` the surface the step
 /// measured or left unmeasured, which its `report` names; `commit_bench_track`
 /// writes it. On a node without patch surfaces it is `null`, as it is once
 /// the node's surfaces are dropped.
@@ -5570,7 +5598,7 @@ fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
             &mut state,
             &mut viewer,
             "fit_bench_track_normal",
-            json!({ "reconstruction_label": "run_a", "method": "masked_plane" }),
+            json!({ "reconstruction_label": "run_a", "normal": { "op": "masked_plane_normal" } }),
         );
         let report = turned["report"].as_str().expect("a report");
         assert_eq!(report.contains("patch surface"), surfaces, "{report}");
@@ -5621,7 +5649,7 @@ fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
 }
 
 /// On a node that holds patch surfaces, `fit_bench_track_normal` with a
-/// `method` that measures no surface, here `grown_plane`, run on a track that
+/// op that measures no surface, here `grown_plane_normal`, run on a track that
 /// carries a measured surface, leaves the patch its flat square: the `report`
 /// says the measured surface was discarded, `get_bench_track` reports the
 /// surface unmeasured, and `commit_bench_track` writes the point unmeasured
@@ -5641,12 +5669,12 @@ fn a_step_that_measures_no_surface_discards_the_measured_one() {
         .expect("a framed value");
     let (mut state, mut viewer) = benchable_with(recon);
     on_the_bench(&mut state, &mut viewer);
-    let step = |state: &mut AppState, viewer: &mut Viewer3D, method: &str| {
+    let step = |state: &mut AppState, viewer: &mut Viewer3D, op: &str| {
         worked(
             state,
             viewer,
             "fit_bench_track_normal",
-            json!({ "reconstruction_label": "run_a", "method": method }),
+            json!({ "reconstruction_label": "run_a", "normal": { "op": op } }),
         )["report"]
             .as_str()
             .expect("a report")
@@ -5661,14 +5689,14 @@ fn a_step_that_measures_no_surface_discards_the_measured_one() {
         )["stage_data"]["patch_surface"]["status"]
             .clone()
     };
-    let measured = step(&mut state, &mut viewer, "masked_plane");
+    let measured = step(&mut state, &mut viewer, "masked_plane_normal");
     assert!(
         measured.contains("; with a measured patch surface of "),
         "{measured}"
     );
     assert_eq!(status(&mut state, &mut viewer), json!("measured"));
 
-    let flat = step(&mut state, &mut viewer, "grown_plane");
+    let flat = step(&mut state, &mut viewer, "grown_plane_normal");
     assert!(
         flat.contains("; measured patch surface discarded, the patch is its flat square"),
         "{flat}"
@@ -5703,7 +5731,7 @@ fn a_step_that_measures_no_surface_discards_the_measured_one() {
 }
 
 /// On a node that holds patch surfaces and stores patch bitmaps,
-/// `fit_bench_track_normal` with `method` `masked_plane` leaves the track's
+/// `fit_bench_track_normal` with `masked_plane_normal` leaves the track's
 /// bitmap rendered through the surface it measured, and `commit_bench_track`
 /// writes it: the committed point's bitmap carries colour exactly at the
 /// included texels its reference observation sees. `undo` puts the point's
@@ -5727,7 +5755,7 @@ fn a_commit_of_a_measured_surface_writes_the_bitmap_rendered_through_it() {
         &mut state,
         &mut viewer,
         "fit_bench_track_normal",
-        json!({ "reconstruction_label": "run_a", "method": "masked_plane" }),
+        json!({ "reconstruction_label": "run_a", "normal": { "op": "masked_plane_normal" } }),
     );
     let report = turned["report"].as_str().expect("a report");
     assert!(

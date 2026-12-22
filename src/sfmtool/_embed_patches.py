@@ -317,8 +317,16 @@ def _grown_plane_normals(
         refined, report = refine_normals(
             recon,
             pyramids,
-            method="grown_plane",
-            resolution=resolution,
+            normal={
+                "op": "grown_plane_normal",
+                "params": {
+                    "fit": {
+                        "localize": {"resolution": resolution},
+                        "refine": {"resolution": resolution},
+                        "evaluate": {"localize": {"resolution": resolution}},
+                    }
+                },
+            },
             progress=stage,
         )
         if stage is not None:

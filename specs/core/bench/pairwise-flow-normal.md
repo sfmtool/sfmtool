@@ -22,8 +22,9 @@ expensive, one dense flow per pair of photographs per round, and stands beside
 the cheap per-point step, the grown-plane normal
 ([grown-plane-normal.md](grown-plane-normal.md)), which it does not replace.
 Python runs it through `sfmtool.bench.pairwise_flow_normal`; Track View's
-*Pairwise Flow Normal* and the wire's `fit_bench_track_normal` with `method`
-`pairwise_flow` run it at its default options
+*Pairwise Flow Normal* and the wire's `fit_bench_track_normal` with the op
+`pairwise_flow_normal` run it, the button at its default options and the wire
+at those the call gives
 ([../../gui/track-view.md](../../gui/track-view.md) § "The toolbar",
 [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
 `bench::refine_normals` runs it on every finite point of a reconstruction when
@@ -362,8 +363,9 @@ override type (`FlowParamOverrides` in
 [flow/optical.rs](../../../crates/sfmtool-py/src/flow/optical.rs)). The flow
 runs on the CPU, so `gpu_min_pixels` is not a keyword. `fit` is set by
 `resolution` and `fit`'s four keywords, as for the other normal steps.
-`sfmtool.bench.refine_normals` with `method="pairwise_flow"` takes the same
-keywords, through the keyword set the two share (`PairwiseFlowKeywords`)
+`sfmtool.bench.refine_normals` takes the same settings as the params of its
+`normal`, the op `pairwise_flow_normal`, named and nested as the options
+struct names them
 ([refine-normals.md](refine-normals.md) § "Python binding"). A
 keyword left out, or `None`, takes `PairwiseFlowNormalOptions::default()`'s
 value, and a setting `PairwiseFlowNormalOptions::check` refuses raises

@@ -464,13 +464,12 @@ pub(crate) enum Command {
     RefitAllPoints {
         reconstruction_label: String,
     },
-    /// Turn the patch of every finite point of one node to its grown-plane,
-    /// pairwise-flow or masked-plane normal, as Track View's Grown Plane
-    /// Normal, Pairwise Flow Normal or Masked Plane Normal and Commit do for
-    /// one track.
+    /// Turn the patch of every finite point of one node to the normal `step`
+    /// finds, as Track View's button for the step and Commit do for one
+    /// track.
     RefineAllNormals {
         reconstruction_label: String,
-        step: crate::state::edits::RefineAllNormalsStep,
+        step: crate::normal_step::NormalStep,
     },
     /// Add a measured patch between each pair of one node's neighbouring
     /// patch surfaces that look like one surface and overlap little.
@@ -852,7 +851,7 @@ pub(crate) enum Command {
     FitBenchTrackNormal {
         reconstruction_label: String,
         track: Option<String>,
-        step: crate::bench::NormalStep,
+        step: crate::normal_step::NormalStep,
     },
     /// Move the track between its two representations, on a worker.
     SetBenchTrackStage {

@@ -18,9 +18,11 @@ that member's own params.
 The ops are the bench's five normal steps (Grown Plane, Pairwise
 Flow, Masked Plane, Grid Plane and Finite Difference Normal), which make up
 the `track_normal` family, and Refine All Normals, whose params choose one of
-them. No surface is derived from the crate: the viewer, MCP, Python and
-`sfm xform` call core directly. The design in
-[drafts/operations.md](drafts/operations.md) proposes deriving them from it.
+them. The normal ops are what the MCP tools `refine_all_normals` and
+`fit_bench_track_normal`, Python's `sfmtool.bench.refine_normals` and `sfm
+xform --refine-normals` run ([The surfaces](#the-surfaces)). The design in
+[drafts/operations.md](drafts/operations.md) proposes deriving the rest of
+each surface from the crate.
 
 ## Rust API
 
@@ -235,8 +237,40 @@ of the point it replaced, and an added point follows the base's. The op
 returns the output reconstruction and the report, and not the map between the
 two numberings; the draft proposes that the output carry it.
 
+## The surfaces
+
+Three surfaces take a value of the `track_normal` op choice from their caller,
+build the configured step with `TrackNormalFamily::build` and run it through
+`TrackNormal`. The names, types, defaults and ranges of its settings, and the
+refusals, come from the family, so a setting added to a step's options struct
+is a setting on each of them:
+
+| Surface | How the choice is given | An example |
+|---|---|---|
+| MCP: `refine_all_normals`, `fit_bench_track_normal` | the argument `normal`, a JSON object ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "op": "grown_plane_normal", "params": { "weak_turn_deg": 20 } }` |
+| Python: `sfmtool.bench.refine_normals` | the argument `normal`, a dict or an op id ([core/bench/refine-normals.md](core/bench/refine-normals.md)) | `normal="grown_plane_normal"` |
+| `sfm xform --refine-normals` | the text form ([params.md](params.md#the-text-form)) | `grown_plane_normal,weak_turn_deg=20` |
+
+The op id is the one name of a step a caller writes on these surfaces. The
+words a report uses for what a step found, such as an estimate's `kind`
+`"grown_plane"`, and the masked-plane normal's param `start`, whose values are
+`grown_plane` and `given`, are other vocabularies and name no op.
+
+The viewer's buttons and submenu run the same members at their defaults, and
+*Finite Diff Normal* at the settings of its boxes, as `NormalStep`, an op id
+with its params ([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)).
+`NormalStep` also passes the masked-plane normal its `warm_start`, which is no
+param. The five step functions of `sfmtool.bench`, such as
+`grown_plane_normal`, call core and take each setting as a keyword.
+
 ## Testing
 
+[`tests/normal_text_form.rs`](../crates/sfmtool-ops/tests/normal_text_form.rs)
+sets every setting of every member through the text form and through JSON, the
+cases made from the schemas, and checks that the two give one value and that
+none is ignored; that an op with no settings is its options struct's default;
+that a nested setting reaches the configured step; and that the old method
+names are refused with the members listed.
 [`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on
 the seoul_bull ground truth and its checked-in photographs, loaded once,
 with the first point that has eight observations evaluated on the bench. It

@@ -432,8 +432,7 @@ fn pairwise_flow_normal(
 }
 
 /// The pairwise-flow normal's keyword arguments, each `None` where the caller
-/// left it out. [`pairwise_flow_normal`] and the run over every point,
-/// `refine_normals`, take the same ones.
+/// left it out, as [`pairwise_flow_normal`] takes them.
 pub(super) struct PairwiseFlowKeywords {
     pub(super) rounds: Option<u32>,
     pub(super) max_view_angle_deg: Option<f64>,
@@ -554,91 +553,6 @@ impl PairwiseFlowKeywords {
                 None => fit,
             },
         }
-    }
-
-    /// The first keyword given that only the pairwise-flow normal takes, of
-    /// those the grown plane normal does not share, by name.
-    pub(super) fn first_own_given(&self) -> Option<&'static str> {
-        [
-            ("rounds", self.rounds.is_some()),
-            ("max_view_angle_deg", self.max_view_angle_deg.is_some()),
-            (
-                "max_normal_from_mean_view_deg",
-                self.max_normal_from_mean_view_deg.is_some(),
-            ),
-            ("fallback_radius", self.fallback_radius.is_some()),
-            (
-                "min_samples_per_patch",
-                self.min_samples_per_patch.is_some(),
-            ),
-            (
-                "max_samples_per_patch",
-                self.max_samples_per_patch.is_some(),
-            ),
-            ("crop_half_extents", self.crop_half_extents.is_some()),
-            (
-                "min_crop_half_width_px",
-                self.min_crop_half_width_px.is_some(),
-            ),
-            ("max_crop_samples", self.max_crop_samples.is_some()),
-            ("radii", self.radii.is_some()),
-            ("max_grid_tilt_deg", self.max_grid_tilt_deg.is_some()),
-            ("grid_tilt_step_deg", self.grid_tilt_step_deg.is_some()),
-            (
-                "grid_azimuth_step_deg",
-                self.grid_azimuth_step_deg.is_some(),
-            ),
-            ("tukey_c", self.tukey_c.is_some()),
-            (
-                "correlation_length_px",
-                self.correlation_length_px.is_some(),
-            ),
-            ("noise_false_alarm", self.noise_false_alarm.is_some()),
-            ("flow_floor_px", self.flow_floor_px.is_some()),
-            ("max_sigma_deg", self.max_sigma_deg.is_some()),
-            ("agreement_sigmas", self.agreement_sigmas.is_some()),
-            ("agreement_margin_deg", self.agreement_margin_deg.is_some()),
-            ("max_mean_chi2", self.max_mean_chi2.is_some()),
-            ("single_pair_radius", self.single_pair_radius.is_some()),
-            ("flow_patch_size", self.flow_patch_size.is_some()),
-            ("flow_patch_stride", self.flow_patch_stride.is_some()),
-            (
-                "flow_grad_descent_iterations",
-                self.flow_grad_descent_iterations.is_some(),
-            ),
-            ("flow_finest_scale", self.flow_finest_scale.is_some()),
-            ("flow_coarsest_scale", self.flow_coarsest_scale.is_some()),
-            (
-                "flow_variational_refinement",
-                self.flow_variational_refinement.is_some(),
-            ),
-            (
-                "flow_variational_jacobi_iterations",
-                self.flow_variational_jacobi_iterations.is_some(),
-            ),
-            (
-                "flow_variational_outer_iterations_base",
-                self.flow_variational_outer_iterations_base.is_some(),
-            ),
-            (
-                "flow_variational_alpha",
-                self.flow_variational_alpha.is_some(),
-            ),
-            (
-                "flow_variational_gamma",
-                self.flow_variational_gamma.is_some(),
-            ),
-            (
-                "flow_variational_delta",
-                self.flow_variational_delta.is_some(),
-            ),
-            (
-                "flow_normalize_patches",
-                self.flow_normalize_patches.is_some(),
-            ),
-        ]
-        .into_iter()
-        .find_map(|(name, given)| given.then_some(name))
     }
 }
 /// Register the pairwise-flow normal on the `sfmtool.bench` submodule.

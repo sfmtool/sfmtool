@@ -3264,8 +3264,8 @@ grid uses the whole patch and reads every centre together; the cross costs
 nine cells.** It is the estimator
 [piece-gated-grid-normal.md](../../drafts/piece-gated-grid-normal.md) designs
 to replace `PieceLayout::Grid`, and it stands beside that layout until the two
-have been compared. No viewer surface runs it: Track View has no button for it
-and the wire's `fit_bench_track_normal` no `method` for it. The cells are the three-by-three split of the ZNCC grid
+have been compared. Track View has no button for it; the wire's
+`fit_bench_track_normal` runs it as the op `grid_plane_normal`. The cells are the three-by-three split of the ZNCC grid
 (§ "The ZNCC grid") on a working grid of `working_resolution` samples a side.
 The reference is the fit's: the reference the track holds where its row is
 `in` with a keypoint, and otherwise the reference-view rule's pick among the
@@ -3432,8 +3432,8 @@ unchanged as unstable.
 photographs.** [grown-plane-normal.md](grown-plane-normal.md) specifies it,
 with its options, its report, its theory and the measurements behind its
 defaults. It is Track View's *Grown Plane Normal* and the wire's
-`fit_bench_track_normal` with `method` `grown_plane`, both at its default
-options, and it has a Python binding (`sfmtool.bench.grown_plane_normal`).
+`fit_bench_track_normal` with the op `grown_plane_normal`, both at its default
+options where the call gives no params, and it has a Python binding (`sfmtool.bench.grown_plane_normal`).
 `bench::refine_normals` runs it, followed by the commit's record, on every
 finite point of a reconstruction when its options choose it
 ([refine-normals.md](refine-normals.md)), the viewer's *Refine All Normals ▸
@@ -3475,8 +3475,9 @@ every disc it reads the track back at the normal it was given, as
 undetermined or unstable. It reads no reference view and no keypoint. It is
 deliberately expensive. It has a Python binding
 (`sfmtool.bench.pairwise_flow_normal`); it is Track View's *Pairwise Flow
-Normal* and the wire's `fit_bench_track_normal` with `method` `pairwise_flow`,
-both at its default options; and `bench::refine_normals` runs it on every
+Normal* and the wire's `fit_bench_track_normal` with the op
+`pairwise_flow_normal`, both at its default options where the call gives no
+params; and `bench::refine_normals` runs it on every
 finite point when its options choose it as the step
 ([refine-normals.md](refine-normals.md) § "Choosing the step"). The tests it
 does not have yet and the questions still open about it are in
@@ -3499,8 +3500,9 @@ puts the surface on the track it returns, which a commit then writes (§ "The
 patch surface"); `MaskedPlaneFit::surface` says what it measured. In one that
 holds none it measures none. It has a Python binding
 (`sfmtool.bench.masked_plane_normal`); it is Track View's *Masked Plane
-Normal* and the wire's `fit_bench_track_normal` with `method` `masked_plane`,
-both at its default options; and `bench::refine_normals` runs it on every
+Normal* and the wire's `fit_bench_track_normal` with the op
+`masked_plane_normal`, both at its default options where the call gives no
+params; and `bench::refine_normals` runs it on every
 finite point as its default step
 ([refine-normals.md](refine-normals.md) § "Choosing the step").
 

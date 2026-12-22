@@ -1354,7 +1354,7 @@ class TestMaskedPlaneNormal:
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
         run, run_report = refine_normals(
-            recon, images, point_indexes=[PAIRWISE_POINT], method="masked_plane"
+            recon, images, point_indexes=[PAIRWISE_POINT], normal="masked_plane_normal"
         )
         # The run reports the same answer for its colour test as the step.
         assert run_report["colour_test"] == "not_available"
@@ -1406,7 +1406,7 @@ class TestMaskedPlaneNormal:
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
         run, _ = refine_normals(
-            recon, images, point_indexes=[point], method="masked_plane"
+            recon, images, point_indexes=[point], normal="masked_plane_normal"
         )
         bitmap = bench.patch_bitmaps[row]
         np.testing.assert_array_equal(bitmap, run.patch_bitmaps[point])

@@ -12,8 +12,10 @@
 //!
 //! The ops so far are the bench's five normal steps, members of the
 //! [`TrackNormal`] family, and Refine All Normals, whose params choose one of
-//! them by an [`OpChoice`](sfmtool_params::OpChoice). No surface is derived
-//! from them yet. `specs/ops.md` describes the crate.
+//! them by an [`OpChoice`](sfmtool_params::OpChoice). The viewer's MCP tools,
+//! the Python binding `sfmtool.bench.refine_normals` and `sfm xform
+//! --refine-normals` run a member of the family with its params as JSON.
+//! `specs/ops.md` describes the crate.
 //!
 //! # Example
 //!

@@ -330,9 +330,17 @@ def test_embed_patches_normal_step_is_the_grown_plane(default_embed_patches_run)
         # The step is named as the grown plane, which is not the binding's
         # default, and runs at the pipeline's patch resolution, its other
         # settings at their defaults.
-        assert call["kwargs"].keys() <= {"method", "progress", "resolution"}
-        assert call["kwargs"].get("method") == "grown_plane"
-        assert call["kwargs"].get("resolution") == 12
+        assert call["kwargs"].keys() <= {"normal", "progress"}
+        assert call["kwargs"]["normal"] == {
+            "op": "grown_plane_normal",
+            "params": {
+                "fit": {
+                    "localize": {"resolution": 12},
+                    "refine": {"resolution": 12},
+                    "evaluate": {"localize": {"resolution": 12}},
+                }
+            },
+        }
         assert call["turned"] > 0
     # Round 2 reads the compacted tracks, which hold the views view selection
     # added, so they carry more observations than round 1's SIFT tracks.

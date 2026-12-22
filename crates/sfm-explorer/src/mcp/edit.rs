@@ -344,7 +344,7 @@ pub(super) fn refit_all_points(state: &mut AppState, label: &str) -> super::Outc
 pub(super) fn refine_all_normals(
     state: &mut AppState,
     label: &str,
-    step: crate::state::edits::RefineAllNormalsStep,
+    step: crate::normal_step::NormalStep,
 ) -> super::Outcome {
     let id = match resolve_reconstruction(state, Some(label)) {
         Ok(id) => id,

@@ -22,13 +22,13 @@ editable track at the track stage, as the bench's other normal steps do
 ([editable-track.md](editable-track.md) § "Estimating the normal"), and gives
 the track back turned, with a report of both stages. Python runs it through
 `sfmtool.bench.masked_plane_normal`; Track View's *Masked Plane Normal* and the
-wire's `fit_bench_track_normal` with `method` `masked_plane` run it at its
-default options ([../../gui/track-view.md](../../gui/track-view.md) § "The
+wire's `fit_bench_track_normal` with the op `masked_plane_normal` run it, the
+button at its default options and the wire at those the call gives ([../../gui/track-view.md](../../gui/track-view.md) § "The
 toolbar", [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
 it is the default step of `bench::refine_normals`, which runs it on every
 finite point of a reconstruction ([refine-normals.md](refine-normals.md) §
 "Choosing the step") for the viewer's *Refine All Normals ▸ Masked Plane*,
-the wire's `refine_all_normals` with no `method` and `sfm xform
+the wire's `refine_all_normals` with no `normal` and `sfm xform
 --refine-normals`; and it is the normal step of Surface Tiling Mode's sequence
 ([../../gui/track-view.md](../../gui/track-view.md) § "Surface Tiling
 Mode"). Over a reconstruction
@@ -290,11 +290,14 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   calibrated view's bits with the setting on or off (§ "The colour rule").
   Off, the step gives what it gave before the colour reading was built, to
   the bit. `refine_normals` and `fill_surface_gaps` take it in the
-  `MaskedPlaneNormalOptions` they carry, and their Python bindings and the
-  `sfm xform` options `--refine-normals` and `--fill-surface-gaps` as
-  `colour_reading`. The viewer runs the step at its defaults everywhere
+  `MaskedPlaneNormalOptions` they carry. It is the op's param
+  `colour_reading`, which Python's `refine_normals`, `sfm xform
+  --refine-normals` and the wire's `refine_all_normals` and
+  `fit_bench_track_normal` take with the op's others; `fill_surface_gaps`'
+  binding and `--fill-surface-gaps` take it as `colour_reading`. The viewer
+  runs the step at its defaults
   (Track View's press, *Refine All Normals ▸ Masked Plane*, *Fill Surface
-  Gaps* and their wire tools), so it reads by ZNCC.
+  Gaps* and its wire tool), so there it reads by ZNCC.
 - **The colour test is the value's, not an option.** Where the step
   measures a surface it decides a calibrated image's visibility bits by
   colour, against a bar read from the whole reconstruction (§ "The colour
@@ -718,13 +721,13 @@ by being given patch surface columns with every point unmeasured, which
 --to-patch-surfaces` and the viewer's *Convert to Patch Surfaces*, and leaves
 it through `drop_patch_surfaces`
 ([../reconstruction/patch-surface.md](../reconstruction/patch-surface.md)):
-`sfm xform --to-patch-surfaces --refine-normals method=masked_plane` measures
+`sfm xform --to-patch-surfaces --refine-normals` measures
 the surfaces in one command. The callers are Track View's *Masked Plane
-Normal*, the wire's `fit_bench_track_normal` with `method` `masked_plane` and
+Normal*, the wire's `fit_bench_track_normal` with the op `masked_plane_normal` and
 `sfmtool.bench.masked_plane_normal` on the bench, and the viewer's *Refine
-All Normals ▸ Masked Plane*, the wire's `refine_all_normals` with `method`
-`masked_plane`, `sfmtool.bench.refine_normals(method="masked_plane")` and
-`sfm xform --refine-normals method=masked_plane` over a whole
+All Normals ▸ Masked Plane*, the wire's `refine_all_normals`,
+`sfmtool.bench.refine_normals` and `sfm xform --refine-normals`, each at its
+default op, over a whole
 reconstruction. `MaskedPlaneFit::surface` says what the step measured
 (`MaskedPlaneSurface`: `Measured` with its included texels, `NoCellReading`,
 `NoCentreTexel`, `NoIncludedTexel` or `TooFewCells`), `None` over a

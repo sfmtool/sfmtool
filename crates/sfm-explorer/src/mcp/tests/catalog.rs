@@ -514,7 +514,7 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         ),
         (
             "fit_bench_track_normal",
-            json!({ "reconstruction_label": "alpha", "method": "grown_plane" }),
+            json!({ "reconstruction_label": "alpha", "normal": { "op": "grown_plane_normal" } }),
         ),
         (
             "set_bench_track_stage",
@@ -1165,6 +1165,74 @@ fn catalog_descriptions_have_no_runs_of_spaces() {
     }
 }
 
+/// The two tools that take a normal step offer the same settings: every
+/// member of the family, each with the settings its own schema has. The
+/// definitions shared between the members resolve inside each tool's schema,
+/// only `fit_bench_track_normal` describes the settings, and the two together
+/// stay a small part of what every client loads.
+#[test]
+fn the_normal_step_tools_advertise_every_op_and_setting() {
+    /// `schema` with each `$ref` replaced by the definition it names.
+    fn resolved(schema: &Value, defs: &Value) -> Value {
+        match schema {
+            Value::Object(map) => {
+                let mut out = serde_json::Map::new();
+                for (key, value) in map {
+                    if let ("$ref", Value::String(at)) = (key.as_str(), value) {
+                        let name = at.strip_prefix("#/$defs/").expect("a shared definition");
+                        let body = resolved(&defs[name], defs);
+                        out.extend(body.as_object().expect("it is defined").clone());
+                    } else {
+                        out.insert(key.clone(), resolved(value, defs));
+                    }
+                }
+                Value::Object(out)
+            }
+            Value::Array(items) => items.iter().map(|item| resolved(item, defs)).collect(),
+            other => other.clone(),
+        }
+    }
+    let family = sfmtool_ops::registry::TRACK_NORMAL;
+    for (tool, required, bytes) in [
+        ("fit_bench_track_normal", true, 48_000),
+        ("refine_all_normals", false, 24_000),
+    ] {
+        let spec = tools::catalog()
+            .iter()
+            .find(|spec| spec.name == tool)
+            .expect("advertised");
+        let marked = spec.schema["required"]
+            .as_array()
+            .expect("a list")
+            .contains(&json!("normal"));
+        assert_eq!(marked, required, "{tool}");
+        let normal = &spec.schema["properties"]["normal"];
+        let description = normal["description"].as_str().expect("described");
+        assert_eq!(
+            description.contains("With no normal, masked_plane_normal at its defaults"),
+            !required,
+            "{tool}: {description}"
+        );
+        let members = normal["oneOf"].as_array().expect("one of the ops");
+        assert_eq!(members.len(), family.len(), "{tool}");
+        for (member, advertised) in family.iter().zip(members) {
+            assert_eq!(advertised["properties"]["op"]["const"], member.op.id());
+            let own = member.op.params_schema().to_json_schema();
+            assert_eq!(
+                sfmtool_params::without_descriptions(&resolved(
+                    &advertised["properties"]["params"],
+                    &spec.schema["$defs"],
+                )),
+                sfmtool_params::without_descriptions(&own),
+                "{tool} {}",
+                member.op.id()
+            );
+        }
+        let size = spec.schema.to_string().len();
+        assert!(size < bytes, "{tool}'s schema is {size} bytes");
+    }
+}
+
 /// The names are the API, so the vocabulary rule is asserted rather than left
 /// to review: no abbreviation, and no bare `camera` or `image` — the two words
 /// that each name two things.
@@ -1291,7 +1359,7 @@ const BARE_UNIT_NAMES: &[&str] = &[
 ];
 
 /// Every argument name in `schema`: its own properties, and those of every
-/// object nested in them or in an array's items.
+/// object nested in them, in an array's items or in a shared definition.
 fn argument_names(schema: &Value, out: &mut Vec<String>) {
     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
         for (name, nested) in properties {
@@ -1301,6 +1369,9 @@ fn argument_names(schema: &Value, out: &mut Vec<String>) {
     }
     if let Some(items) = schema.get("items") {
         argument_names(items, out);
+    }
+    for shared in schema["$defs"].as_object().into_iter().flatten() {
+        argument_names(shared.1, out);
     }
     for key in ["oneOf", "anyOf", "allOf"] {
         if let Some(branches) = schema.get(key).and_then(Value::as_array) {

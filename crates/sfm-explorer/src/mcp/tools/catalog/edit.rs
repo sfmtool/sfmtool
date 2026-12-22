@@ -387,31 +387,35 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "refine_all_normals",
-            description: "Turn the patch of every finite 3D point of one reconstruction to its \
-                          masked-plane normal (method masked_plane, the default), its \
-                          grown-plane normal (method grown_plane) or its pairwise-flow \
-                          normal (method pairwise_flow), as Track View's Masked Plane Normal, \
-                          Grown Plane Normal or Pairwise Flow Normal followed by Commit does for one \
-                          track with every observation kept, at the options those entries run. \
-                          The grown-plane normal fits one plane to the photographs and turns the \
-                          patch to it whenever a view joined unless the turn is large on weak \
-                          evidence. The pairwise-flow normal fits the plane to the optical flow \
-                          between pairs of the views and turns the patch unless the pairs are \
-                          undetermined or unstable; it costs far more per point. The \
-                          masked-plane normal runs the grown-plane normal, then fits the plane \
-                          to only the cells of a square three half-extents wide that lie on it, \
-                          each point with no per-cell state, and leaves the normal unchanged \
-                          only where Grown Plane turns nothing and the masked fit \
-                          stops before its first step; where the reconstruction holds patch \
-                          surfaces, each point it turns gets the patch surface it measures, its \
-                          patch turned to that surface's normal at the centre where the \
-                          surface's slope there is significant against its noise, or is left \
-                          unmeasured where it measures none, and where it holds none no surface \
-                          is measured or added. The grown-plane and pairwise-flow normals \
-                          measure no surface, so where the reconstruction holds patch \
-                          surfaces each measured point they answer for, turned or with its \
-                          normal left unchanged, is left unmeasured, its patch the flat square \
-                          of its frame. The stored \
+            description: "Turn the patch of every finite 3D point of one reconstruction \
+                          to the normal that the step normal names finds, as Track \
+                          View's button for the step followed by Commit does for one \
+                          track with every observation kept. With no normal it is \
+                          masked_plane_normal at the settings Track View's Masked Plane \
+                          Normal runs. grown_plane_normal fits one plane to the \
+                          photographs and turns the patch to it whenever a view joined \
+                          unless the turn is large on weak evidence. \
+                          pairwise_flow_normal fits the plane to the optical flow \
+                          between pairs of the views and turns the patch unless the \
+                          pairs are undetermined or unstable; it costs far more per \
+                          point. masked_plane_normal runs the grown-plane normal, then \
+                          fits the plane to only the cells of a square three \
+                          half-extents wide that lie on it, each point with no per-cell \
+                          state, and leaves the normal unchanged only where Grown Plane \
+                          turns nothing and the masked fit stops before its first step; \
+                          where the reconstruction holds patch surfaces, each point it \
+                          turns gets the patch surface it measures, its patch turned to \
+                          that surface's normal at the centre where the surface's slope \
+                          there is significant against its noise, or is left unmeasured \
+                          where it measures none, and where it holds none no surface is \
+                          measured or added. grid_plane_normal fits the plane to the \
+                          nine cells of the patch, and finite_difference_normal fits \
+                          pieces of the patch one by one and takes the plane through \
+                          them. Every step but masked_plane_normal measures no surface, \
+                          so where the reconstruction holds patch surfaces each measured \
+                          point it answers for, turned or with its normal left \
+                          unchanged, is left unmeasured, its patch the flat square of \
+                          its frame. The stored \
                           bitmap is rendered again and each observation's readings taken again. \
                           The step trusts \
                           the keypoints it is given, so refit_all_points first where they may \
@@ -438,18 +442,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           posed image.",
             kind: Write,
             category: ToolCategory::Editing,
-            schema: object(
-                &[(
-                    "method",
-                    json!({
-                        "type": "string",
-                        "enum": ["grown_plane", "pairwise_flow", "masked_plane"],
-                        "description": "The normal step each point gets, in \
-                                        fit_bench_track_normal's words for it. Default \
-                                        masked_plane.",
-                    }),
-                )],
+            schema: normal_step_object(
+                &[],
                 &[("reconstruction_label", edited_label_schema())],
+                false,
+                Some("With no normal, masked_plane_normal at its defaults."),
             ),
             examples: vec![
                 example(
@@ -458,7 +455,21 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ),
                 example(
                     "Turn every point's patch to its grown-plane normal",
-                    json!({ "reconstruction_label": DINO, "method": "grown_plane" }),
+                    json!({
+                        "reconstruction_label": DINO,
+                        "normal": { "op": "grown_plane_normal" },
+                    }),
+                ),
+                example(
+                    "Turn them to their masked-plane normals, reading each point by colour \
+                     where the colour test judges its views",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "normal": {
+                            "op": "masked_plane_normal",
+                            "params": { "colour_reading": true },
+                        },
+                    }),
                 ),
             ],
         },
@@ -500,8 +511,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           poses are right. A second run fills no gap the first filled and may \
                           add fill-ins next to the first run's. Needs inline keypoints, a patch \
                           frame per point, at least one posed image and patch surfaces \
-                          (convert_to_patch_surfaces, then refine_all_normals with method \
-                          masked_plane, which measures them); where none is measured the run \
+                          (convert_to_patch_surfaces, then refine_all_normals with its \
+                          default step, masked_plane_normal, which measures them); where none is measured the run \
                           finds no pair.",
             kind: Write,
             category: ToolCategory::Editing,
@@ -1515,8 +1526,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           yet measured, as one version: each point unmeasured, every texel of \
                           its patch square included at height 0 and seen by every observation, \
                           at the stored patch bitmaps' resolution, or 24 without them. Each \
-                          patch is still its flat square, and refine_all_normals with method \
-                          masked_plane then stores the surface it measures for each point it \
+                          patch is still its flat square, and refine_all_normals with its \
+                          default step, masked_plane_normal, then stores the surface it measures for each point it \
                           turns. Every point keeps its index unless a point edit is pending, in \
                           which case the deleted slots close up first, as delete_point \
                           describes. Reads no file. One version, and it runs on a worker \

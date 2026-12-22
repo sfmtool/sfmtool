@@ -161,7 +161,7 @@ fn point_style_row_id(recon: ReconId, style: PointStyle) -> egui::Id {
 }
 
 /// What the Scene panel reports back to `dock.rs`.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct SceneGraphResponse {
     /// An image row was clicked.
     pub(crate) select_image: Option<ImageRef>,
@@ -287,7 +287,7 @@ pub(crate) struct SceneGraphResponse {
     /// every photograph the points observe, so
     /// `AppState::start_refine_all_normals` sends it to a worker after the
     /// frame.
-    pub(crate) refine_all_normals: Option<(ReconId, crate::state::edits::RefineAllNormalsStep)>,
+    pub(crate) refine_all_normals: Option<(ReconId, crate::normal_step::NormalStep)>,
     /// `Fill Surface Gaps` chosen from a reconstruction's context menu: add a
     /// measured patch between each pair of neighbouring patch surfaces that
     /// look like one surface and overlap little, as the node's next version.

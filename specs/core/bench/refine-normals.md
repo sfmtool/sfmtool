@@ -213,6 +213,9 @@ refit, it takes a list of the points to refine (below).
   through that trait, so the grid-plane and finite-difference normals, which
   `RefineNormalsStep` does not name, run as the other three do, and Refine All
   Normals as an op ([`../../ops.md`](../../ops.md)) chooses any of the five.
+  The Python binding, `sfm xform` and the viewer all call `refine_normals_by`
+  with a member of that op's family; `RefineNormalsStep` is the choice a
+  typed Rust caller of `refine_normals` makes.
   `TrackNormal::run` on the masked-plane options ignores `warm_start`, which
   belongs to one patch. The grid-plane normal's undetermined and unstable
   outcomes keep the point as the pairwise-flow normal's do, and the
@@ -297,13 +300,11 @@ from the first one's answers rather than starting each point afresh. Its cost pe
 point is several times the grown plane's and about a tenth of the
 pairwise-flow normal's
 ([`masked-plane-normal.md`](masked-plane-normal.md) § "Implementation
-notes"). The viewer's submenu offers it as *Masked Plane*, the wire as
-`method` `masked_plane`, its default, and `sfm xform` as a bare
-`--refine-normals` or `--refine-normals method=masked_plane`, each at its
-default options. The masked-plane normal's colour reading
-(`MaskedPlaneNormalOptions::colour_reading`, off by default) is the one
-setting of the step a caller other than Rust sets: the Python binding and
-`sfm xform` take it as `colour_reading`, and the viewer keeps it off
+notes"). The viewer's submenu offers it as *Masked Plane*, at its default options. The
+wire's `refine_all_normals`, the Python binding and `sfm xform` run it as the
+op `masked_plane_normal`, their default, with any of its settings. Its colour
+reading is the setting `colour_reading` (off by default), and the viewer's
+entry keeps it off
 ([`masked-plane-normal.md`](masked-plane-normal.md) § "Why it is shaped
 this way"). Patch surfaces are a mode
 of the value: where the value holds them, for each point it turns it also
@@ -329,15 +330,16 @@ median of 1.3 s of one thread per point on kerry_park and 4.4 s on
 dino_dog_toy ([`pairwise-flow-normal.md`](pairwise-flow-normal.md) §
 "Implementation notes"). The viewer's *Refine All Normals* submenu offers
 these two steps at their default options, as its *Grown Plane* and *Pairwise
-Flow* entries and the wire's `method`
-([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md));
-`sfm xform --refine-normals method=grown_plane` runs the grown plane, and
-`--refine-normals method=pairwise_flow` the pairwise-flow normal at its
-default options
+Flow* entries
+([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md)).
+The wire, the Python binding and `sfm xform --refine-normals` run any of the
+five normal ops with any of its settings: `grown_plane_normal`,
+`pairwise_flow_normal`, `masked_plane_normal`, `grid_plane_normal` and
+`finite_difference_normal`
 ([`../../cli/reconstruction/xform/refine-normals-command.md`](../../cli/reconstruction/xform/refine-normals-command.md)).
 
-The grown-plane and pairwise-flow normals measure no patch surface. In a
-value that holds patch surfaces, a measured point either step answers for,
+Every step but the masked-plane normal measures no patch surface. In a
+value that holds patch surfaces, a measured point such a step answers for,
 turned or left unchanged, is written unmeasured, its patch the flat square of
 the frame the step answered with (§ "Writing the answers"), as the bench's
 step leaves it ([editable-track.md](editable-track.md) § "Estimating the
@@ -750,16 +752,12 @@ point (32 finite points), 0.17 s per point against 0.045 s.
 ## Python binding
 
 `sfmtool.bench.refine_normals(recon, images, *, point_indexes=None,
-colour_reading=None, resolution=None, working_resolution=None, ...,
-depth_likelihood_ratio_threshold=None, progress=None)`
+normal=None, progress=None)`
 ([`bench/refine_normals.rs`](../../../crates/sfmtool-py/src/bench/refine_normals.rs))
 takes an `sfmtool.reconstruction.SfmrReconstruction` and `images` as
 `sfmtool.bench.refit_points` does (one decoded image per image, or an
 `ImagePyramidSet`), `point_indexes` as `RefineNormalsOptions::point_indexes`,
-and `sfmtool.bench.grown_plane_normal`'s keyword arguments, each `None` for the
-Rust default, which make up `RefineNormalsOptions::normal`; `resolution`, the
-patch resolution `R` set on its `fit`, counts only where `recon` stores no
-patch bitmaps, such as the values `sfm embed-patches` refines. A caller
+and `normal`, the normal op and its settings (below). A caller
 holding an `EditedReconstruction` folds it first with its `materialize`. A
 setting the step does not take is refused before the photographs are
 decoded. It runs with the GIL released and raises `ValueError` with the
@@ -786,26 +784,42 @@ or every point, those at infinity included. The run goes through
 `progress::run` with `Watch::Polled`, so the handlers run every 50 ms with or
 without a `Progress`.
 
-`method` names the step: `"masked_plane"` (the default), `"grown_plane"` or
-`"pairwise_flow"`, the `kind` each step's report gives its estimate. With
-`"pairwise_flow"` the step's settings are `sfmtool.bench.pairwise_flow_normal`'s
-keyword arguments, the `flow_` ones included and `gpu_min_pixels` not taken
-([`pairwise-flow-normal.md`](pairwise-flow-normal.md) § "Python binding"),
-which make up `RefineNormalsStep::PairwiseFlow`. `max_pairs`, `resolution`
-and `fit`'s four keywords are taken by both steps and set the chosen step's.
-With `"masked_plane"` the grown plane's keywords set the Grown Plane
-stage's options (its `fit` keywords set both stages' readings), the masked
-fit runs at its defaults with no per-cell state but for `colour_reading`
-(`None`, the default, leaves it `False`; `True` sets
-`MaskedPlaneNormalOptions::colour_reading`), and a pairwise-flow keyword
-is refused, as `colour_reading` is with the other two methods.
-A keyword only the other step takes is refused with `ValueError` naming it,
-rather than ignored, and so is an unknown `method`, with a message that lists
-the methods. `sfmtool.bench.REFINE_NORMALS_METHODS` is the tuple of the
-methods the binding takes, `("masked_plane", "grown_plane", "pairwise_flow")`, the default
-first, built from the same constants its parse of `method` matches, so a
-caller such as `sfm xform` can refuse another name before it loads anything
-without keeping a list of its own.
+`normal` is a value of the `track_normal` op choice
+([`../../ops.md`](../../ops.md)): an op id, `"grown_plane_normal"`, or a dict
+of the op and its params:
+
+```python
+out, report = refine_normals(
+    recon,
+    images,
+    normal={
+        "op": "grown_plane_normal",
+        "params": {"weak_turn_deg": 20.0, "fit": {"localize": {"resolution": 32}}},
+    },
+)
+```
+
+A param left out, or `params` left out, is the step's default, and `None`, the
+default, is `"masked_plane_normal"`. The keys are the fields of the step's
+options struct, nested as the struct is, and are read by its schema
+([`../../params.md`](../../params.md)), with numpy scalars and arrays taken as
+their Python values. The patch resolution `R` is three settings,
+`fit.localize.resolution`, `fit.refine.resolution` and
+`fit.evaluate.localize.resolution`, which count only where `recon` stores no
+patch bitmaps; `sfm embed-patches` sets all three. An op that is no member, a
+key the op does not have and a value it does not take raise `ValueError` with
+the setting's path, such as `normal.params.fit.localize.resolution`; a value
+with no JSON form raises `TypeError`. Settings the step refuses together, or
+a non-finite number it does not take, raise `ValueError` in the step's own
+words, which name the setting.
+
+Three more names serve `sfm xform --refine-normals`, so that Python keeps no
+list of ops or settings: `sfmtool.bench.NORMAL_OPS`, the tuple of the five op
+ids, the default first; `parse_normal_text(text)`, the `normal` dict that the
+text form `[OP][,KEY=VALUE]...` writes
+([`../../params.md` § "The text form"](../../params.md#the-text-form)), with
+the settings checked as a run checks them; and `normal_op_help(op)`, the text
+that lists an op's settings.
 
 It returns the new `SfmrReconstruction` and a report dict, as `refit_points`'
 binding does ([`refit-points.md`](refit-points.md) § "Python binding"), with
@@ -822,7 +836,9 @@ of `LeftUnchanged` are outcomes of their own, named as each step's report
 names its outcomes. A turned point's dict adds `turn_deg` and `unchanged`,
 and `joined`, `low_confidence` and `agreement` where the grown plane turned
 it, `single_pair`, `chosen_radius` and `sigma_deg` where the pairwise-flow
-normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
+normal did, `iterations`, `score_after` and `normal_precision_deg` where the
+grid-plane normal did, `both_axes` and `off_plane` where the
+finite-difference normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
 outcome word), `masked_rounds`, `member_cells`, `sigma_deg`,
 `read_by_colour` and `surface`
 (`MaskedPlaneSurface::name`; left out in a value that holds no patch
@@ -941,7 +957,7 @@ on the grown plane normal's synthetic textured plane seen from six views out to
 
 [`tests/rust_bindings/bench/test_refine_normals_rust_bindings.py`](../../../tests/rust_bindings/bench/test_refine_normals_rust_bindings.py)
 checks the binding on the seoul_bull ground truth, with
-`method="grown_plane"` unless a test names another method or none. On every eighth point, a
+`normal="grown_plane_normal"` unless a test names another op or none. On every eighth point, a
 sample with turned, low-confidence, no-view-joined and at-infinity points: no
 position, keypoint or index moves, only the rewritten points' normals change,
 and the input is unchanged; the report's statuses and counts; each turned
@@ -961,24 +977,27 @@ kept (which reported the whole decodes, one for each image) and one message
 saying what the sums are, while a run without detail collects its two stages
 alone and saves a value with the same content hash; that a SIGINT raised from another thread 0.3 s into a
 pairwise-flow run over every point stops it within seconds, before every
-point is counted, and raises what the test's own handler raised; and `method="pairwise_flow"` on seoul_bull v02, where
+point is counted, and raises what the test's own handler raised; and `"pairwise_flow_normal"` on seoul_bull v02, where
 point 2 is turned with the step's numbers and, with the bar on the mean
 viewing direction lowered to 20 degrees, about half its normal's angle from
-that direction, is `"unstable"` and keeps its normal; no method, the
+that direction, is `"unstable"` and keeps its normal; no op, the
 default masked-plane normal,
 on the same point, turned with the masked fit's numbers, no surface measured
 or added, and no other point touched, and on the same file given patch
-surfaces, with a measured patch surface from `method="masked_plane"`, which the returned value holds and a
+surfaces, with a measured patch surface from `"masked_plane_normal"`, which the returned value holds and a
 saved file of it verifies, and which the grown plane run on that value then
 discards, leaving the point unmeasured with every code 0; on that file
 calibrated, point 2 read by ZNCC by default and by colour with
-`colour_reading=True`, its `read_by_colour` saying so and its normal another;
-a flow keyword
-reaching the step (a flow patch wider than every crop makes point 2
-`"undetermined"`), every keyword of the step taken, and an unknown method, a
-keyword of the other step, `colour_reading` with another method than the
-masked plane, and the step's own refusals raised as `ValueError`;
-`REFINE_NORMALS_METHODS` lists the masked plane first.
+its setting `colour_reading` on, its `read_by_colour` saying so and its normal
+another; the grid-plane and finite-difference normals on point 2, with each
+step's own numbers in its status; that an op alone, with no params and with
+every param written out give one normal, and a nested setting another; a flow
+setting reaching the step (a flow patch wider than every crop makes point 2
+`"undetermined"`); the old method names refused with the five ops listed, and
+an unknown key, a wrong type, a value out of range, a value with no JSON form
+and the step's own refusals raised with the setting's path; that the old
+keywords are gone; and that the lines of an op's help, but for those of a group
+that is off, read back through the text form as the op's defaults.
 
 ## Non-goals
 
@@ -986,6 +1005,3 @@ masked plane, and the step's own refusals raised as `ValueError`;
   the cameras are the input; moving the points is
   [`refit-points.md`](refit-points.md)'s refit.
 - **Changing which observations a point has.** Every verdict is pinned `in`.
-- **Choosing among every normal step.** The run uses the masked-plane, the
-  grown-plane or the pairwise-flow normal; the finite-difference and grid-plane normals
-  are per-track bench steps.

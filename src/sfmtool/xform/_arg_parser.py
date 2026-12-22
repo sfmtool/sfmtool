@@ -26,7 +26,6 @@ from pathlib import Path
 import click
 import numpy as np
 
-from .._sfmtool.bench import REFINE_NORMALS_METHODS
 from .._sfmtool.reconstruction import RangeExpr
 from ._colour_model import CALIBRATE_COLOUR_MODEL_IMAGES
 from . import (
@@ -172,60 +171,20 @@ def _take_arg(args: list[str], i: int, option: str) -> tuple[str, int]:
     return args[i], i
 
 
-# The --refine-normals keys: the binding's ``method``, and the masked-plane
-# normal's ``colour_reading``.
-_REFINE_NORMALS_KEYS: dict[str, Callable[[str], object]] = {
-    "method": str,
-    "colour_reading": _parse_bool,
-}
-
-
 def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
-    """Parse a ``--refine-normals`` value: empty, ``method=NAME`` and
-    ``colour_reading=on|off``.
+    """Parse a ``--refine-normals`` value, ``[OP][,KEY=VALUE]...``: a normal op
+    and its settings in the text form of ``specs/params.md``.
 
-    An empty value turns each patch to its masked-plane normal;
-    ``method=grown_plane`` turns it to its grown-plane normal instead, and
-    ``method=pairwise_flow`` to its pairwise-flow normal.
-    ``colour_reading=on`` has the masked-plane normal read a point by colour
-    where the colour test judges its views; the other steps do not take it.
-    The steps take no other settings here, and the photometric search's keys
-    are gone. Blank comma segments are tolerated, as the ``key=value``
-    options tolerate them; any other key, a malformed token, a method that is
-    not one of ``REFINE_NORMALS_METHODS`` and ``colour_reading`` with another
-    method raise ``click.UsageError``.
+    An empty value is the masked-plane normal at its defaults. An unknown op or
+    key, or a value a setting does not take, raises ``click.UsageError`` with
+    the refusal, which names the key.
     """
-    option = "--refine-normals"
-    other = [
-        token.strip()
-        for token in param.split(",")
-        if token.strip() and token.partition("=")[0].strip() not in _REFINE_NORMALS_KEYS
-    ]
-    if other:
-        raise click.UsageError(
-            f"{option} takes only the keys method and colour_reading, and was "
-            f"given '{','.join(other)}'. It turns each patch to its "
-            "masked-plane normal, or with method=grown_plane to its "
-            "grown-plane normal or with method=pairwise_flow to its "
-            "pairwise-flow normal, which take no other settings here; the keys "
-            "of the photometric search it ran before were removed. A turned "
-            "point's bitmap is rendered again where the reconstruction stores "
-            "bitmaps, and --add-patch-bitmaps adds them."
-        )
-    kwargs = _parse_kv_params(param, option, _REFINE_NORMALS_KEYS)
-    method = kwargs.get("method", "masked_plane")
-    if "colour_reading" in kwargs and method != "masked_plane":
-        raise click.UsageError(
-            f"{option} colour_reading is a setting of the masked-plane normal, "
-            f"and method is {method}"
-        )
     try:
-        return RefineNormalsTransform(**kwargs)
-    except ValueError:
+        return RefineNormalsTransform(param)
+    except ValueError as e:
         raise click.UsageError(
-            f"Invalid value for {option} key 'method': '{kwargs['method']}' "
-            f"is not {', '.join(REFINE_NORMALS_METHODS[:-1])} "
-            f"or {REFINE_NORMALS_METHODS[-1]}"
+            f"Invalid value for --refine-normals: {e} "
+            "(`sfm xform --op-help OP` lists an op's settings)"
         )
 
 
@@ -982,10 +941,12 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
 
 # Options of the command that are not ordered transforms, with their value rule.
 # Click supplies their values through ``kwargs``; the walk only steps over them.
-# ``--help``/``-h`` are eager and end the command before the walk runs, but are
-# listed so the table covers every option the command declares.
+# ``--help``/``-h`` and ``--op-help`` are eager and end the command before the
+# walk runs, but are listed so the table covers every option the command
+# declares.
 _GLOBAL_OPTIONS: dict[str, str] = {
     "--max-features": "required",
+    "--op-help": "required",
     "--help": "none",
     "-h": "none",
 }

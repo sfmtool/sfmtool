@@ -20,7 +20,12 @@ import time
 import numpy as np
 import pytest
 
-from sfmtool.bench import REFINE_NORMALS_METHODS, refine_normals
+from sfmtool.bench import (
+    NORMAL_OPS,
+    normal_op_help,
+    parse_normal_text,
+    refine_normals,
+)
 from sfmtool.fileio import read_image_rgb, read_sfmr, verify_sfmr
 from sfmtool.patches import ImagePyramidSet
 from sfmtool.photographs import PhotographCache
@@ -82,7 +87,7 @@ def images(ground_truth):
 
 @pytest.fixture(scope="module")
 def refined(sample, images):
-    return refine_normals(sample, images, method="grown_plane")
+    return refine_normals(sample, images, normal="grown_plane_normal")
 
 
 def test_a_refinement_turns_normals_and_moves_no_point_or_keypoint(sample, refined):
@@ -173,9 +178,8 @@ def test_a_large_turn_on_weak_evidence_keeps_its_normal(sample, images):
     out, report = refine_normals(
         sample,
         images,
-        method="grown_plane",
+        normal={"op": "grown_plane_normal", "params": _WEAK_TURN_OPTIONS},
         point_indexes=[_WEAK_TURN_ROW],
-        **_WEAK_TURN_OPTIONS,
     )
     status = report["points"][_WEAK_TURN_ROW]
     assert set(status) == {
@@ -200,7 +204,7 @@ def test_a_list_of_points_refines_those_and_leaves_the_rest(sample, images, refi
     listed = [int(finite[3]), int(finite[10]), at_infinity, int(finite[3])]
 
     out, report = refine_normals(
-        sample, images, method="grown_plane", point_indexes=listed
+        sample, images, normal="grown_plane_normal", point_indexes=listed
     )
     asked = set(listed)
     assert report["not_asked"] == sample.point_count - len(asked)
@@ -230,20 +234,6 @@ def test_a_list_of_points_refines_those_and_leaves_the_rest(sample, images, refi
 def test_a_run_it_cannot_do_is_refused(ground_truth, images):
     with pytest.raises(ValueError, match="was asked for"):
         refine_normals(ground_truth, images, point_indexes=[ground_truth.point_count])
-    with pytest.raises(ValueError, match="spot_window"):
-        refine_normals(ground_truth, images, spot_window=0)
-    with pytest.raises(ValueError, match="resolution"):
-        refine_normals(ground_truth, images, resolution=1)
-    # A working grid or first window too large to allocate is refused, not a
-    # panic.
-    with pytest.raises(ValueError, match="working_resolution"):
-        refine_normals(ground_truth, images, working_resolution=2**31)
-    with pytest.raises(ValueError, match="spot_window"):
-        refine_normals(ground_truth, images, spot_window=2**31)
-    with pytest.raises(ValueError, match="max_grid_rounds"):
-        refine_normals(ground_truth, images, max_grid_rounds=0)
-    with pytest.raises(ValueError, match="stage_turn_cap_deg"):
-        refine_normals(ground_truth, images, stage_turn_cap_deg=0.0)
     with pytest.raises(ValueError, match="images must be parallel"):
         refine_normals(ground_truth, images[:-1])
 
@@ -284,7 +274,7 @@ def test_the_progress_receives_the_stages_and_the_points_in_order(ground_truth, 
     _, report = refine_normals(
         ground_truth,
         images,
-        method="grown_plane",
+        normal="grown_plane_normal",
         point_indexes=finite[:20].tolist() * 2,
         progress=progress,
     )
@@ -413,7 +403,7 @@ def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
         timer.start()
         with pytest.raises(_Interrupted):
             refine_normals(
-                ground_truth, images, method="pairwise_flow", progress=progress
+                ground_truth, images, normal="pairwise_flow_normal", progress=progress
             )
         elapsed = time.perf_counter() - started
     finally:
@@ -429,7 +419,7 @@ def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
         assert count is None or count.done < ground_truth.point_count
 
 
-def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
+def test_the_pairwise_flow_normal_runs_that_step_and_reports_its_outcomes():
     """On seoul_bull v02 the pairwise-flow normal turns point 2, whose normal
     every round reads about 41 degrees from its mean viewing direction, and
     with the bar on that direction lowered to 20 degrees leaves it unstable."""
@@ -439,7 +429,7 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
 
     out, report = refine_normals(
-        recon, images, method="pairwise_flow", point_indexes=[2]
+        recon, images, normal="pairwise_flow_normal", point_indexes=[2]
     )
     turned = report["points"][2]
     assert set(turned) == {
@@ -476,9 +466,11 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     out, report = refine_normals(
         recon,
         images,
-        method="pairwise_flow",
+        normal={
+            "op": "pairwise_flow_normal",
+            "params": {"max_normal_from_mean_view_deg": 20.0},
+        },
         point_indexes=[2],
-        max_normal_from_mean_view_deg=20.0,
     )
     assert report["points"][2] == {
         "index": 2,
@@ -489,15 +481,16 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     assert report["unstable"] == 1 and report["turned"] == 0
     np.testing.assert_array_equal(np.asarray(out.normals), before)
 
-    # A flow keyword reaches the step: a flow patch wider than every crop
+    # A flow setting reaches the step: a flow patch wider than every crop
     # leaves every pair with no flow, so the normal is undetermined.
     _, report = refine_normals(
         recon,
         images,
-        method="pairwise_flow",
+        normal={
+            "op": "pairwise_flow_normal",
+            "params": {"rounds": 1, "flow": {"patch_size": 4096}},
+        },
         point_indexes=[2],
-        rounds=1,
-        flow_patch_size=4096,
     )
     assert report["points"][2] == {
         "index": 2,
@@ -506,16 +499,10 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     }
     assert report["undetermined"] == 1
 
-    # Every keyword of the step is taken; an empty list refines nothing.
-    _, report = refine_normals(
-        recon, images, method="pairwise_flow", point_indexes=[], **PAIRWISE_DEFAULTS
-    )
-    assert report["not_asked"] == recon.point_count
 
-
-def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
+def test_the_masked_plane_normal_runs_that_step_and_reports_its_outcomes(tmp_path):
     """On seoul_bull v02, which holds no patch surface, the masked-plane
-    normal, the step a run that names no method takes, turns point 2 and reports its Grown Plane stage and its masked fit,
+    normal, the step a run that names none takes, turns point 2 and reports its Grown Plane stage and its masked fit,
     measures no surface and adds none; no other point is touched. Given
     patch surfaces (every point unmeasured), the same run measures point 2's
     surface, which the returned value holds and a saved file of it
@@ -583,7 +570,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
         patch_surface_status=np.zeros(recon.point_count, dtype=np.uint8),
     )
     out, report = refine_normals(
-        surfaced, images, method="masked_plane", point_indexes=[2]
+        surfaced, images, normal="masked_plane_normal", point_indexes=[2]
     )
     turned = report["points"][2]
     assert turned["surface"] == "measured"
@@ -599,7 +586,9 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
 
     # The grown plane normal measures no surface, so it discards the one
     # point 2 holds and leaves the point unmeasured, with the default rows.
-    flat, report = refine_normals(out, images, method="grown_plane", point_indexes=[2])
+    flat, report = refine_normals(
+        out, images, normal="grown_plane_normal", point_indexes=[2]
+    )
     assert report["points"][2]["surface_discarded"] is True
     assert report["discarded_surfaces"] == 1
     assert not np.asarray(flat.patch_surface_status).any()
@@ -613,7 +602,7 @@ def test_method_masked_plane_runs_that_step_and_reports_its_outcomes(tmp_path):
 def test_the_colour_reading_reaches_the_masked_plane_normal():
     """On seoul_bull v02 calibrated, every image of point 2 is calibrated:
     the masked-plane normal reads it by ZNCC by default and by colour with
-    ``colour_reading=True``, and the turned normal differs."""
+    its setting ``colour_reading`` on, and the turned normal differs."""
     recon = SfmrReconstruction.load(
         str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
     )
@@ -621,52 +610,214 @@ def test_the_colour_reading_reaches_the_masked_plane_normal():
     calibrated, _ = recon.calibrate_colour_model(images)
     off, report_off = refine_normals(calibrated, images, point_indexes=[2])
     on, report_on = refine_normals(
-        calibrated, images, point_indexes=[2], colour_reading=True
+        calibrated,
+        images,
+        point_indexes=[2],
+        normal={"op": "masked_plane_normal", "params": {"colour_reading": True}},
     )
     assert report_off["points"][2]["read_by_colour"] is False
     assert report_on["points"][2]["read_by_colour"] is True
     assert not np.array_equal(np.asarray(off.normals)[2], np.asarray(on.normals)[2])
 
 
-def test_a_method_and_its_keywords_are_checked(ground_truth, images):
-    # The methods the binding takes are the ones it lists, the default first,
-    # and the refusal of another names them.
-    assert REFINE_NORMALS_METHODS == ("masked_plane", "grown_plane", "pairwise_flow")
-    with pytest.raises(
-        ValueError,
-        match=r'unknown method: "grid_plane" '
-        r"\(expected masked_plane\|grown_plane\|pairwise_flow\)",
-    ):
-        refine_normals(ground_truth, images, method="grid_plane")
-    # A keyword of the other step is refused rather than ignored.
-    with pytest.raises(ValueError, match="spot_window is a keyword of the grown"):
-        refine_normals(ground_truth, images, method="pairwise_flow", spot_window=3)
-    with pytest.raises(ValueError, match="rounds is a keyword of the pairwise"):
-        refine_normals(ground_truth, images, rounds=1)
-    with pytest.raises(ValueError, match="flow_patch_size is a keyword"):
-        refine_normals(ground_truth, images, method="grown_plane", flow_patch_size=8)
-    # The masked-plane normal's own keyword is refused by the other steps,
-    # whatever its value.
-    for method in ("grown_plane", "pairwise_flow"):
-        for value in (True, False):
-            with pytest.raises(
-                ValueError, match="colour_reading is a keyword of the masked plane"
-            ):
-                refine_normals(
-                    ground_truth, images, method=method, colour_reading=value
-                )
-    # The masked-plane normal takes the grown plane's keywords for its Grown
-    # Plane stage, refuses the pairwise flow's, and checks them.
-    with pytest.raises(ValueError, match="rounds is a keyword of the pairwise"):
-        refine_normals(ground_truth, images, method="masked_plane", rounds=1)
-    with pytest.raises(ValueError, match="spot_window"):
-        refine_normals(ground_truth, images, method="masked_plane", spot_window=0)
-    # The pairwise-flow normal's own check, and the flow's.
-    with pytest.raises(ValueError, match="rounds"):
-        refine_normals(ground_truth, images, method="pairwise_flow", rounds=0)
-    with pytest.raises(ValueError, match="max_pairs"):
-        refine_normals(ground_truth, images, method="pairwise_flow", max_pairs=1)
-    with pytest.raises(ValueError, match="patch_size"):
-        refine_normals(ground_truth, images, method="pairwise_flow", flow_patch_size=0)
-    with pytest.raises(ValueError, match="resolution"):
-        refine_normals(ground_truth, images, method="pairwise_flow", resolution=1)
+def test_the_ops_are_listed_the_default_first():
+    assert NORMAL_OPS == (
+        "masked_plane_normal",
+        "grown_plane_normal",
+        "pairwise_flow_normal",
+        "grid_plane_normal",
+        "finite_difference_normal",
+    )
+
+
+def _point_two():
+    recon = SfmrReconstruction.load(
+        str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
+    )
+    images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
+    return recon, images
+
+
+def test_the_grid_plane_and_finite_difference_normals_run():
+    """The two steps the binding took by no method name turn a point each, and
+    its report has the step's own figures. Point 5 is one whose grid plane
+    holds from one render to the next."""
+    recon, images = _point_two()
+    common = {"index", "outcome", "surface_discarded", "turn_deg", "unchanged"}
+    for point, normal, own in [
+        (
+            5,
+            {"op": "grid_plane_normal", "params": {"max_iterations": np.int64(3)}},
+            {"iterations", "score_after", "normal_precision_deg"},
+        ),
+        (2, "finite_difference_normal", {"both_axes", "off_plane"}),
+    ]:
+        out, report = refine_normals(
+            recon, images, normal=normal, point_indexes=[point]
+        )
+        status = report["points"][point]
+        assert status["outcome"] == "turned", status
+        assert set(status) == common | own
+        assert report["turned"] == report["read"] == 1
+        assert not np.array_equal(
+            np.asarray(out.normals)[point], np.asarray(recon.normals)[point]
+        )
+        if "iterations" in own:
+            assert status["iterations"] <= 3
+
+
+def test_params_left_out_are_the_steps_own_defaults():
+    """The id alone, the id with no settings and the settings written out give
+    the same normal, and a nested setting gives another."""
+    recon, images = _point_two()
+
+    def normal_of(normal):
+        out, _ = refine_normals(recon, images, normal=normal, point_indexes=[2])
+        return np.asarray(out.normals)[2]
+
+    alone = normal_of("grown_plane_normal")
+    full = parse_normal_text("grown_plane_normal")
+    assert full["params"]["fit"]["localize"]["resolution"] == 24
+    for same in ({"op": "grown_plane_normal"}, full):
+        np.testing.assert_array_equal(normal_of(same), alone)
+    side = {"resolution": 12}
+    fit = {"localize": side, "refine": side, "evaluate": {"localize": side}}
+    nested = normal_of({"op": "grown_plane_normal", "params": {"fit": fit}})
+    assert not np.array_equal(nested, alone)
+
+
+_OPS_LISTED = (
+    '"grown_plane_normal", "pairwise_flow_normal", "masked_plane_normal", '
+    '"grid_plane_normal" or "finite_difference_normal"'
+)
+
+
+def _nested_too_deep():
+    value = []
+    value.append(value)
+    return value
+
+
+@pytest.mark.parametrize(
+    "normal, error, says",
+    [
+        *(
+            (
+                old,
+                ValueError,
+                f'`normal.op`: unknown op "{old}"; expected {_OPS_LISTED}',
+            )
+            for old in (
+                "masked_plane",
+                "grown_plane",
+                "pairwise_flow",
+                "finite_difference",
+            )
+        ),
+        ({"params": {}}, ValueError, '`normal`: missing "op"'),
+        (7, ValueError, "`normal`: expected an object"),
+        (
+            {"op": "grown_plane_normal", "params": {"rounds": 1}},
+            ValueError,
+            "`normal.params.rounds`: unknown key; the keys here are",
+        ),
+        (
+            {
+                "op": "masked_plane_normal",
+                "params": {"grown_plane": {"spot_window": 0}},
+            },
+            ValueError,
+            "`normal.params.grown_plane.spot_window`",
+        ),
+        (
+            {
+                "op": "grown_plane_normal",
+                "params": {"fit": {"localize": {"resolution": "wide"}}},
+            },
+            ValueError,
+            "`normal.params.fit.localize.resolution`: expected an integer",
+        ),
+        (
+            {"op": "grown_plane_normal", "params": {"working_resolution": 2**31}},
+            ValueError,
+            "working_resolution",
+        ),
+        (
+            {"op": "pairwise_flow_normal", "params": {"max_pairs": 1}},
+            ValueError,
+            "max_pairs",
+        ),
+        (
+            {"op": "pairwise_flow_normal", "params": {"flow": {"patch_size": 0}}},
+            ValueError,
+            "patch_size",
+        ),
+        (
+            {"op": "grown_plane_normal", "params": {"weak_turn_deg": float("nan")}},
+            ValueError,
+            "the grown plane normal's weak_turn_deg",
+        ),
+        (
+            {"op": "grown_plane_normal", "params": {"weak_turn_deg": 2**70}},
+            ValueError,
+            "`normal.params.weak_turn_deg`",
+        ),
+        ({"op": object()}, TypeError, "`normal.op` is a object"),
+        ({1: 2}, TypeError, "`normal` has the key 1"),
+        (
+            {"op": "pairwise_flow_normal", "params": {"radii": _nested_too_deep()}},
+            ValueError,
+            "levels deep",
+        ),
+    ],
+)
+def test_a_step_or_setting_it_does_not_take_is_refused_by_path(
+    ground_truth, images, normal, error, says
+):
+    with pytest.raises(error) as raised:
+        refine_normals(ground_truth, images, normal=normal)
+    assert says in str(raised.value)
+
+
+@pytest.mark.parametrize("keyword", ["method", "resolution", "colour_reading"])
+def test_the_step_keywords_are_gone(ground_truth, images, keyword):
+    with pytest.raises(TypeError, match=keyword):
+        refine_normals(ground_truth, images, **{keyword: None})
+
+
+def test_the_text_form_reads_an_op_and_its_settings():
+    """The two helpers the command line reads an op through; the text form
+    itself is tested over every setting in Rust
+    (``crates/sfmtool-ops/tests/normal_text_form.rs``)."""
+    assert parse_normal_text("")["op"] == NORMAL_OPS[0]
+    read = parse_normal_text(
+        "grown_plane_normal,window_fractions=[0.5,1],spot_window=9"
+    )
+    assert read["op"] == "grown_plane_normal"
+    assert read["params"]["window_fractions"] == [0.5, 1.0]
+    assert read["params"]["spot_window"] == 9
+    # The step's own check of its settings together runs too.
+    with pytest.raises(ValueError, match="first_rung_min_deg"):
+        parse_normal_text(
+            "grown_plane_normal,first_rung_min_deg=30,first_rung_max_deg=20"
+        )
+
+    for op in NORMAL_OPS:
+        text = normal_op_help(op)
+        assert text.startswith(f"{op}: ")
+        # Every key it lists, at the default it lists, is read back.
+        pairs = [
+            line.split("  (")[0]
+            for line in text.splitlines()
+            if "=" in line.split("  (")[0]
+            and not line.startswith(" ")
+            and "with " not in line
+        ]
+        # The keys of a group that is off by default are listed too.
+        off = tuple(pair[: -len("=none")] + "." for pair in pairs if "=none" in pair)
+        pairs = [pair for pair in pairs if not pair.startswith(off)]
+        assert len(pairs) > 40
+        assert parse_normal_text(",".join([op, *pairs])) == parse_normal_text(op)
+    with pytest.raises(ValueError, match="unknown op") as raised:
+        normal_op_help("grown_plane")
+    assert _OPS_LISTED in str(raised.value)

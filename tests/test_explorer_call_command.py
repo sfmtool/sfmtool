@@ -333,6 +333,45 @@ def test_a_bad_argument_is_refused_with_the_viewer_s_own_message():
     assert result.output == f"Error: {expected}\n"
 
 
+def _normal_call(op, **params):
+    normal = {"op": op, "params": params}
+    return json.dumps({"reconstruction_label": "a", "normal": normal})
+
+
+def test_a_nested_setting_of_a_normal_step_is_checked_and_sent():
+    """The check reads the step's settings as the viewer does, at any depth,
+    though the advertised schema states them through shared definitions."""
+    given = _normal_call("grown_plane_normal", fit={"localize": {"resolution": 32}})
+    with _FakeViewer() as viewer:
+        result = _run(["--mcp", str(viewer.port), "refine_all_normals", given])
+    assert result.exit_code == 0, result.output
+    assert viewer.calls == [("refine_all_normals", json.loads(given))]
+
+
+@pytest.mark.parametrize(
+    "arguments, says",
+    [
+        (
+            _normal_call("grown_plane_normal", fit={"localize": {"size": 32}}),
+            "refuses `normal.params.fit.localize.size`: unknown key",
+        ),
+        (
+            _normal_call("grown_plane"),
+            'refuses `normal.op`: unknown op "grown_plane"; expected '
+            '"grown_plane_normal"',
+        ),
+        (
+            json.dumps({"reconstruction_label": "a", "method": "grown_plane"}),
+            'has no argument "method"',
+        ),
+    ],
+)
+def test_a_normal_step_that_does_not_fit_is_refused_by_path(arguments, says):
+    result = _run(["--mcp", str(_closed_port()), "refine_all_normals", arguments])
+    assert result.exit_code == 1, result.output
+    assert says in result.output
+
+
 def test_args_that_are_not_a_json_object_are_refused():
     result = _run(["get_scene", "[1]"])
     assert result.exit_code == 1

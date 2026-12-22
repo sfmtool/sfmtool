@@ -1,13 +1,12 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Refine All Normals: every finite point of a node turned to its grown-plane,
-//! pairwise-flow or masked-plane normal, as Track View's *Grown Plane
-//! Normal*, *Pairwise Flow Normal* or *Masked Plane Normal* and *Commit* do
+//! Refine All Normals: every finite point of a node turned to the normal a
+//! [`NormalStep`] finds, as Track View's button for the step and *Commit* do
 //! for one track with every observation kept, as one version.
 //!
 //! See `specs/gui/edits/refine-all-normals.md`. The mechanism is
-//! [`refine_normals`](sfmtool_core::bench::refine_normals()); what the viewer
+//! [`refine_normals_by`]; what the viewer
 //! adds is the gate the menu entry, the wire and the job share
 //! ([`refine_refusal`]), the photographs read through the photograph cache on
 //! the worker, the fold of the overlay in front of the run, and the Action
@@ -15,10 +14,9 @@
 //! entry's gate order, its choice of photographs and its counting words
 //! ([`super::refit_all_points`]).
 
-use sfmtool_core::bench::normal::{GrownPlaneNormalOptions, PairwiseFlowNormalOptions};
 use sfmtool_core::bench::{
-    refine_normals, MaskedPlaneColourTest, NormalError, RefineNormalsError, RefineNormalsOptions,
-    RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
+    refine_normals_by, MaskedPlaneColourTest, NormalError, RefineNormalsError,
+    RefineNormalsOutcome, RefineNormalsReport,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::SfmrReconstruction;
@@ -27,51 +25,12 @@ use super::refit_all_points::{counted, observed_images, whole_value_bench_refusa
 use crate::action_log::Kind;
 use crate::background::{Finished, Job, Operation};
 use crate::document::PointMap;
+use crate::normal_step::NormalStep;
 use crate::scene::ReconId;
 use crate::state::{AppState, NOT_LOADED};
 
 #[cfg(test)]
 mod tests;
-
-/// Which normal step Refine All Normals runs on every point: the entries of
-/// its submenu, and the wire's `method`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RefineAllNormalsStep {
-    /// *Grown Plane*: the grown-plane normal at the options Track View's
-    /// *Grown Plane Normal* runs.
-    GrownPlane,
-    /// *Pairwise Flow*: the pairwise-flow normal at the options Track View's
-    /// *Pairwise Flow Normal* runs, seconds per point.
-    PairwiseFlow,
-    /// *Masked Plane*: the masked-plane normal at the options Track View's
-    /// *Masked Plane Normal* runs, each point with no per-cell state, a few
-    /// tenths of a second per point. The wire's default.
-    MaskedPlane,
-}
-
-impl RefineAllNormalsStep {
-    /// The core step, at its default options.
-    fn core_step(self) -> RefineNormalsStep {
-        match self {
-            RefineAllNormalsStep::GrownPlane => {
-                RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions::default())
-            }
-            RefineAllNormalsStep::PairwiseFlow => {
-                RefineNormalsStep::PairwiseFlow(PairwiseFlowNormalOptions::default())
-            }
-            RefineAllNormalsStep::MaskedPlane => RefineNormalsStep::MaskedPlane(Box::default()),
-        }
-    }
-
-    /// The step's name in the version label: the glossary's noun for it.
-    fn noun(self) -> &'static str {
-        match self {
-            RefineAllNormalsStep::GrownPlane => "grown-plane normal",
-            RefineAllNormalsStep::PairwiseFlow => "pairwise-flow normal",
-            RefineAllNormalsStep::MaskedPlane => "masked-plane normal",
-        }
-    }
-}
 
 /// Why the normals of every point of `node` cannot be refined, or `None`
 /// when they can.
@@ -118,9 +77,10 @@ fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
         // of a value comes onto its track at the track stage.
         Some(NormalError::AtInfinity) => (5, "at infinity"),
         Some(NormalError::ClusterStage) => (6, "at the cluster stage"),
-        // The run checks the step's options once, up front, and runs no
-        // piece step; the pairwise-flow normal's optical flow can still
-        // refuse its settings for one point's crops. A cancel ends the run.
+        // The run checks the step's options once, up front; the
+        // pairwise-flow normal's optical flow can still refuse its settings
+        // for one point's crops, and the finite-difference normal a point
+        // with too few pieces fitted. A cancel ends the run.
         Some(
             NormalError::BadGrownPlaneOption(_)
             | NormalError::BadGridPlaneOption(_)
@@ -295,7 +255,7 @@ impl AppState {
     pub(crate) fn start_refine_all_normals(
         &mut self,
         id: ReconId,
-        step: RefineAllNormalsStep,
+        step: NormalStep,
     ) -> Result<Option<u64>, String> {
         let outcome = match self.refine_all_normals_job(id, step) {
             Ok(job) => self
@@ -321,7 +281,7 @@ impl AppState {
     pub(crate) fn refine_all_normals_job(
         &self,
         id: ReconId,
-        step: RefineAllNormalsStep,
+        step: NormalStep,
     ) -> Result<Job, String> {
         let label = self
             .node(id)
@@ -332,6 +292,9 @@ impl AppState {
         if let Some(why) = self.refine_refusal(id) {
             return Err(format!("Refine all normals of {label} refused: {why}"));
         }
+        let configured = step
+            .configured()
+            .map_err(|e| format!("Refine all normals of {label} refused: {e}"))?;
         let edited = self
             .node(id)
             .expect("just resolved")
@@ -370,12 +333,8 @@ impl AppState {
             };
 
             let views = decoded.views();
-            let options = RefineNormalsOptions {
-                step: step.core_step(),
-                ..Default::default()
-            };
             let pool = RegionPool::for_kernel_call();
-            let refined = refine_normals(source, &views, &pool, &options, &p_refine);
+            let refined = refine_normals_by(source, &views, &pool, &*configured, None, &p_refine);
             super::note_region_reads(&p_refine, &pool);
             let (next, report) = match refined {
                 Ok(refined) => refined,

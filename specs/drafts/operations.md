@@ -16,7 +16,10 @@ field type, also in [params.md](../params.md); and the crate `sfmtool-ops`,
 described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
 and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
 family of the five normal ops, and Refine All Normals as an op whose params
-choose a member. No surface is derived from it yet; nothing else in it is
+choose a member; and the normal family on three surfaces, whose settings and
+refusals come from the family's schema: the MCP tools `refine_all_normals`
+and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
+--refine-normals`. Nothing else in it is
 built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
@@ -40,7 +43,13 @@ its input's stored state; a pipeline step records every param's value and
 source; a value that a run can leave null binds to a required field only
 with a fallback, and is otherwise refused before the run; and a value the
 earlier step did not produce although its schema says it always does is an
-error before the step that binds it runs. Decided by the maintainer:
+error before the step that binds it runs. Decided by the maintainer as well:
+an op's id is its one name on every surface, so the old method names
+(`masked_plane` and the others) went at once, with no alias; one MCP tool
+takes an op choice as a parameter, rather than one tool per member; and the
+command line can set every param of an op, in the text form
+[params.md](../params.md#the-text-form) describes, rather than leaving
+settings to a pipeline file. The maintainer decided one name too:
 **field type** names what the schema says a param or value field holds,
 and the **field type system** is the set of field types and the rules that
 check a value against its field. Following from that name rather than
@@ -73,7 +82,11 @@ Refine All Normals is the worked example. It turns the patch of every finite
 point to the normal one of the bench's normal steps finds
 ([core/bench/refine-normals.md](../core/bench/refine-normals.md),
 [gui/edits/refine-all-normals.md](../gui/edits/refine-all-normals.md)). It is
-stated in all these places:
+stated in the places below, as they stood before any surface was derived. The
+rows of the Python binding, the `sfm xform` step and flags, the MCP catalog
+and the MCP parse no longer restate the settings: they take them from the
+`track_normal` family's schema ([ops.md](../ops.md#the-surfaces)). The rest of
+each row still stands.
 
 | Layer | Where | What it restates |
 |-------|-------|------------------|
@@ -90,15 +103,18 @@ stated in all these places:
 | MCP log | [`mcp/logged.rs`](../../crates/sfm-explorer/src/mcp/logged.rs) | three `match` arms: the wire name, the label the call targets, and the Action Log kind |
 | Scene tree | [`scene_graph/menus.rs`](../../crates/sfm-explorer/src/scene_graph/menus.rs) | `show_refine_normals_entry`: the greyed entry with the refusal as its hover text, or a submenu of the three steps with a hover sentence for each |
 
-Each surface exposes a different part of the settings:
+Each surface exposed a different part of the settings:
 
-- **Core** takes the whole of each step's options struct and `point_indexes`.
-- **The Python binding** takes `method`, `point_indexes`, `colour_reading`
+- **Core** took the whole of each step's options struct and `point_indexes`.
+- **The Python binding** took `method`, `point_indexes`, `colour_reading`
   and the Grown Plane and Pairwise Flow options flattened into one keyword
-  list; the masked fit itself runs at its defaults.
-- **`sfm xform`** takes `method` and `colour_reading` and nothing else.
-- **MCP** takes `method` only.
+  list; the masked fit itself ran at its defaults.
+- **`sfm xform`** took `method` and `colour_reading` and nothing else.
+- **MCP** took `method` only.
 - **The viewer** offers each step at its defaults, one submenu entry per step.
+
+Core, Python, `sfm xform` and MCP now take every setting of each of the five
+normal ops.
 
 No viewer surface edits the settings of Refine All Normals or of the three
 steps it can run. The only normal-step settings the viewer edits at all are
@@ -1372,10 +1388,6 @@ does not change.
 
 ## Open questions
 
-- **Wire names.** Today `method: "masked_plane"`; as op ids the names would
-  be `masked_plane_normal` and so on. Either keep the old names as aliases
-  for one release or switch at once, and record the choice in
-  [GLOSSARY.md](../GLOSSARY.md).
 - **The locks of Build SIFT Files and Build Index Files.** Both lock their
   node though their output is files. Neither
   [gui/background-tasks.md](../gui/background-tasks.md) nor
@@ -1402,14 +1414,15 @@ does not change.
   two ops, or give each a `Replaces` port of a new object type for the
   node's attached file set (its `.sift` files, its index and its
   cluster-patches file), which states the reason in the type. Not decided.
-- **How the CLI spells an op choice.** Nested flags with `--param`, a call
-  syntax such as `--refine-normals normal=masked_plane_normal(...)`, or
-  settings only through a pipeline file. The maintainer leans to a pipeline
-  file for settings and flags that name an op only. A binding has the same
-  question: one option is `KEY=@STEP.FIELD` in a step's `key=value` list, a
+- **How the CLI spells a binding.** An op choice and its settings are the text
+  form `[OP][,KEY=VALUE]...` ([params.md](../params.md#the-text-form)), which
+  sets every param. How a pair says that its value comes from an earlier step
+  is open: one option is `KEY=@STEP.FIELD`, a
   shorthand that compiles to `{ "from": "STEP.FIELD" }`, with `STEP` the
   earlier step's `id`. A field whose field type is `Path` takes no `@`
   value ([Paths](#paths)), so that no path that works today stops working.
+  A string field that starts with `@` needs a rule as well; `"@…"`, the JSON
+  spelling the text form already reads, is one.
 - **Staleness of measured object state.** How an op knows that object state
   derived from a measurement, such as the stored colour test, still
   describes its input, and what an op that changes the input does with it:
@@ -1483,15 +1496,17 @@ One op at a time, each step leaving every surface working:
    Track View for the normal buttons and in a Refine All Normals dialog.
    These are also the first values: the derive on `NormalReport` and
    `RefineNormalsReport`, the per-point turn as a `PerPoint` value, and one
-   narrative in place of the three summary sentences. Built so far, in
-   Rust only: the `Values` derive on both reports and every type inside
+   narrative in place of the three summary sentences. Built so far: the
+   `Values` derive on both reports and every type inside
    them, the op choice field type with its schema, JSON Schema and sheet
    edits, and `sfmtool-ops` with `ObjectType`, ports, `Op`, `DynOp`, the
    registry, the `TrackNormal` family and its five ops, and Refine All
    Normals as an op ([ops.md](../ops.md)), with the glossary rows **op**,
-   **object type**, **values**, **op family** and **op choice**. Left of this
-   step: the MCP schema and parse, the Python binding, the `xform` step and
-   the viewer's sheets for these ops; the `PerPoint` value (the report's
+   **object type**, **values**, **op family** and **op choice**; and the MCP
+   schema and parse, the Python binding and the `xform` step for these ops,
+   which take the op choice with every setting of each member
+   ([ops.md](../ops.md#the-surfaces)). Left of this
+   step: the viewer's sheets for these ops; the `PerPoint` value (the report's
    per-point records are already keyed by point index, so it waits for a
    surface that reads one); the narrative; the masked plane's `warm_start`
    as an optional input port; and the facts, the index map Refine All

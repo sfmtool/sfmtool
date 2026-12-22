@@ -925,7 +925,7 @@ pub(crate) use inconsistent_colour::{
     CLEAR_INCONSISTENT_COLOUR_OPERATION,
 };
 pub(crate) use patch_surfaces::{drop_patch_surfaces_refusal, to_patch_surfaces_refusal};
-pub(crate) use refine_all_normals::{refine_refusal, RefineAllNormalsStep};
+pub(crate) use refine_all_normals::refine_refusal;
 pub(crate) use refit_all_points::refit_refusal;
 pub(crate) use retriangulate_fit::{
     ConsensusFound, RetriangulateFit, ALL_OBSERVATIONS_LABEL, CONSENSUS_LABEL,

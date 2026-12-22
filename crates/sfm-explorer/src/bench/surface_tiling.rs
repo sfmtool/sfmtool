@@ -43,8 +43,9 @@ use sfmtool_core::bench::{EditableTrack, ItemId, StageKind, Verdict};
 use crate::action_log::Kind;
 use crate::background::TaskState;
 use crate::bench::live::Evaluation;
-use crate::bench::{FocusedItem, NormalStep, PatchEdit};
+use crate::bench::{FocusedItem, PatchEdit};
 use crate::document::VersionSerial;
+use crate::normal_step::NormalStep;
 use crate::scene::ReconId;
 use crate::state::AppState;
 
@@ -61,7 +62,7 @@ enum TilingStep {
     /// ([`AppState::start_bench_geometry_search`]), from [`search_row`].
     SearchGeometry,
     /// Track View's *Masked Plane Normal* ([`AppState::start_bench_normal`]
-    /// with [`NormalStep::MaskedPlane`]), at its default options and with the
+    /// with [`NormalStep::masked_plane`]), at its default options and with the
     /// per-cell state the button would pass.
     MaskedPlaneNormal,
     /// Track View's *Commit* ([`AppState::commit_bench_track`]).
@@ -506,7 +507,7 @@ impl AppState {
                 }
             }
             TilingStep::MaskedPlaneNormal => {
-                self.start_bench_normal(id, &label, NormalStep::MaskedPlane)
+                self.start_bench_normal(id, &label, NormalStep::masked_plane())
             }
             TilingStep::Commit => {
                 match self.commit_bench_track(id, &label) {
