@@ -278,7 +278,8 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
 - **The colour reading is a setting, off by default.**
   `MaskedPlaneNormalOptions::colour_reading` turns it on (§ "The colour
   reading"). Measured on calibrated copies of four inputs, it measured 6% to
-  20% fewer surfaces than the ZNCC reading, explained held-out views about
+  20% fewer surfaces than the ZNCC reading (with a pixel at `0` clipped; 3% to
+  19% on four ground truths without that), explained held-out views about
   as well on the points both measure, was less stable when a view was
   taken out, and took 1.8 to 3 times the step's time
   ([masked-plane-colour-rule-measurements.md § The fit read by colour](masked-plane-colour-rule-measurements.md#the-fit-read-by-colour)).
@@ -562,8 +563,9 @@ colours are not consistent, and the colour model is what makes them so.
   the sample's place in the photograph, encoded to stored levels and not
   clamped, as that step takes a tile. A sample is **read** where it is on
   the photograph. A sample under which a photograph pixel is clipped (a
-  channel at `0` or `255`) is read too, and compared as it is: with every
-  such sample left out, most cells of some views have nothing to search
+  channel at `255`) is read too, and compared as it is: with every
+  such sample left out, most cells of some views had nothing to search when
+  a channel at `0` clipped a pixel too
   ([masked-plane-colour-rule-measurements.md § What the colour reading changes in a run](masked-plane-colour-rule-measurements.md#what-the-colour-reading-changes-in-a-run)).
   The cell's test below does not count such a sample, as the colour test
   reads no clipped texel. The two crops of a pair are matched in blur before they are

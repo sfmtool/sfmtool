@@ -15,12 +15,15 @@ the colour reading
 what it changes in a run against the fit read by ZNCC, how many views it
 leaves out, a cross-validation on held-out views, what it costs, and that
 the setting that turns it on, off by default, leaves the step as it was
-when off.
+when off, and what reading a photograph pixel at `0` changes, with the setting
+on and off.
 
 All but that last section are of 2026-12-17, on the branch that added the rule, cut from
 `main` at `42d9bdcb8`, on copies of the files under `test-data/images/` in a
 scratch directory. *Before* is the extension built at `42d9bdcb8`, and
 *after* the one built on the branch; both ran on the same input files.
+Every measurement but those of [A pixel at 0 read](#a-pixel-at-0-read) was
+made with a pixel at `0` clipped as well.
 
 | Name | Input |
 |---|---|
@@ -530,3 +533,55 @@ hash.
 before the colour reading was built, and with it on what the colour
 reading wrote, on both inputs; the measured points are those of the
 sections above.
+
+### A pixel at 0 read
+
+*Question:* what changes when a photograph pixel is clipped only at `255`,
+where it was clipped at `0` as well? The colour test reads no texel over a
+clipped pixel, and the cell's test of the colour reading does not count a
+clipped sample
+([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)).
+Every measurement above was made with a pixel at `0` clipped.
+
+Measured on 2026-12-22 on copies of bull v02, the seattle ground truth,
+kerry_park's second ground truth and the dino ground truth, each calibrated
+at the defaults by the build that then ran the step, given patch surfaces by
+`to_patch_surfaces`, and run through `refine_normals(method="masked_plane")`.
+*Before* is the build at `62ba56c19`. A bit is `0` at every
+excluded texel, so the bits at the surface's own texels are counted apart.
+The last three rows of each half are over the points measured by both, and
+each cell is before → after.
+
+| | bull v02 | seattle | kerry_park v02 | dino |
+|---|---|---|---|---|
+| **`colour_reading` on**: measured points | 213 → 217 | 265 → 269 | 283 → 285 | 1,074 → 1,076 |
+| bits `0`, of every texel of every view | 17,876 → 16,012 | 137,109 → 68,848 | 70,214 → 55,788 | 239,530 → 218,898 |
+| excluded texels, counted once per point | 4,233 → 3,242 | 21,069 → 5,925 | 7,994 → 6,404 | 18,220 → 16,243 |
+| bits `0` at included texels | 3,039 → 3,522 | 18,346 → 24,343 | 16,672 → 15,981 | 68,442 → 69,779 |
+| **`colour_reading` off**: measured points | 245 → 245 | 278 → 278 | 354 → 354 | 1,237 → 1,237 |
+| bits `0`, of every texel of every view | 31,178 → 31,177 | 66,309 → 68,636 | 84,919 → 85,126 | 293,229 → 285,756 |
+| excluded texels, counted once per point | 7,887 → 7,887 | 6,390 → 6,390 | 11,676 → 11,676 | 3,613 → 3,613 |
+| bits `0` at included texels | 2,985 → 2,984 | 19,482 → 21,809 | 12,990 → 13,197 | 268,311 → 260,838 |
+
+*Result:* with the colour reading on, seattle's `0` bits fall by half because
+its surfaces grow, not because the views are judged to see more of them: the
+excluded texels fall to 28% of what they were. On lawn whose blue is `0` most
+samples were not counted, and a surface could keep as few as four of its 576
+texels. At the texels a surface includes, more bits are cleared than before.
+With the reading off no surface changes, only the bits the colour test clears.
+
+*By eye*, with the reading on. The views whose bits change by eight or more,
+at points measured by both, number 1,380 on seattle and 248 on bull. In 24 of
+each drawn at random (seed 20261222), a change is for the better where the
+patch or the view regains texels that look like the same surface in the other
+views, and for the worse where it loses them:
+
+| | better | worse | neither |
+|---|---|---|---|
+| seattle | 16 | 4 | 4 |
+| bull v02 | 13 | 4 | 7 |
+
+Of the 12 points of each with the most changed bits in one view, seattle's are
+all better, lawn whose surface held 4 to 77 texels and now holds 530 or
+more, and bull's are five better, three worse and four neither. The worst is
+bull's point 213, a striped cloth, whose excluded texels rise from 58 to 380.

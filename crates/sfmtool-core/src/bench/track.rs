@@ -460,7 +460,7 @@ pub struct TrackMeasurement {
     /// the tile could not be rendered.
     pub coverage: Option<f64>,
     /// The **clipped share**: the share of the photograph's own pixels inside
-    /// the tile's outline that are `0` or `255` in any colour channel
+    /// the tile's outline that are `255` in any colour channel
     /// ([`clipped_share`](crate::patch::reference_view::clipped_share)).
     /// `None` wherever the tile could not be rendered or no sample of it lands
     /// on the photograph.

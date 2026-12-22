@@ -257,6 +257,17 @@ key it does not define, so a version 21 file it read under version 20's
 rules would be refused for its key rather than as a newer file; and a
 version 20 reader that skipped the key would drop the test on a re-save.
 
+The `clipped` text of the `model` object changed in place while version 21
+was current: before, it named a photograph pixel of `0` as well as one of
+`255`. A reader compares the text with the one it knows, so it refuses a
+version 19, 20 or 21 file that holds the earlier text. No release writes
+those versions and no file under `test-data/` holds a `colour_model/`
+section, so the change keeps version 21
+([format-versions.md](format-versions.md#when-a-formats-version-changes));
+the refused files are ones development builds wrote. `sfm ws upgrade` does
+not convert such a file and counts it as already current; calibrate its
+reconstruction again from a copy without the colour model.
+
 ## Coordinate System Conventions
 
 All geometric data in a `.sfmr` file — camera poses, 3D point positions,
@@ -4025,7 +4036,7 @@ version 21 file it has exactly these seven keys:
         "definition": "log2_response = b*q^2, the same for R, G and B, q = max(min(m, covered_level) - 128, 0) / 127, m the largest of the pixel's three stored 8-bit values, covered_level per camera" }
     ],
     "recentring": "a joint calibration leaves the mean exposure_offset 0 and the mean channel_offset 0 per channel over the calibrated images of each connected set; a later change that calibrates, adds or removes images changes no other record, so the means over the calibrated images of a file need not be 0",
-    "clipped": "a calibration leaves out of its fit every sample with a photograph pixel of 0 or 255 in any channel under the sample's footprint"
+    "clipped": "a calibration leaves out of its fit every sample with a photograph pixel of 255 in any channel under the sample's footprint"
   },
   "image_status_names": ["not_calibrated", "calibrated"],
   "camera_response_status_names": ["not_calibrated", "calibrated"],
@@ -4199,7 +4210,7 @@ the flat patch square otherwise, with the `sampler` of `options`. Each
 texel is taken into the common colour space through the model, then
 encoded back to stored levels with the sRGB encode (the inverse of the
 decode), not clamped. A texel is read where the tile holds data, no
-photograph pixel under it is 0 or 255 in any channel, and, on a measured
+photograph pixel under it is 255 in any channel, and, on a measured
 surface, the camera sees it. Differences are taken in three planes of the
 colour `(R, G, B)` in stored levels: the level `Y = (R + G + B) / √3` and
 the chroma planes `C1 = (R − B) / √2` and `C2 = (R − 2G + B) / √6`.

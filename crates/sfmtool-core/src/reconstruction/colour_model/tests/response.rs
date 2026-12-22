@@ -778,7 +778,7 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
     let response = with.model.response()[0];
     assert!(!response.calibrated && response.coefficient == 0.0);
     assert!(with.camera_response_reasons[0].is_some());
-    assert_eq!(response.covered_level, 208.0);
+    assert_eq!(response.covered_level, 207.0);
     assert!(with.converged);
     // The model and the figures in stops are those of the calibration with
     // no response term, to the bit.
@@ -799,15 +799,15 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
     };
     assert_eq!(stops(&with), stops(&without));
     assert_eq!(with.rounds, without.rounds);
-    // 0.086, 0.075 and 0.113 stops, and 3.06, 2.52 and 3.15 stored levels.
-    for (got, want) in (with.held_out_leftover_stops_rgb.iter()).zip([0.086, 0.075, 0.113]) {
+    // 0.087, 0.076 and 0.115 stops, and 3.05, 2.54 and 3.20 stored levels.
+    for (got, want) in (with.held_out_leftover_stops_rgb.iter()).zip([0.087, 0.076, 0.115]) {
         assert!(
             (got - want).abs() < 0.002,
             "{:?}",
             with.held_out_leftover_stops_rgb
         );
     }
-    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([3.06, 2.52, 3.15]) {
+    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([3.05, 2.54, 3.20]) {
         assert!(
             (got - want).abs() < 0.05,
             "{:?}",

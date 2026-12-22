@@ -198,3 +198,17 @@ colour where the colour model calibrates its views, on the branch
   > calibration's and from the glossary's clipped share, which the specs
   > would have to say. No choice changes the `255` texels, most of the loss
   > on dino and kerry._
+  >
+  > _Status (2026-12-22): **Partially done** — choice (c), by the maintainer's
+  > decision: a pixel is clipped only at `255`, for the colour test, the
+  > calibration, the masked-plane normal's crops and the reference view's
+  > clipped share alike, branch `fix-1220-42-zero-is-not-clipped`. The
+  > figures before and after are in
+  > [clear-inconsistent-colour-measurements.md](../specs/core/reconstruction/clear-inconsistent-colour-measurements.md#a-pixel-at-0-read),
+  > [masked-plane-colour-rule-measurements.md](../specs/core/bench/masked-plane-colour-rule-measurements.md#a-pixel-at-0-read)
+  > and [reference-view.md](../specs/core/patch/reference-view.md#a-pixel-at-0-not-clipped).
+  > The fall in the bits the masked-plane normal clears on seattle is mostly
+  > texels that its surfaces no longer exclude. Still open: on dino the
+  > colour test's expected error is too small for dark colours (5 to 6% of
+  > the texels read before this change with no channel over 32 are over the
+  > bar, against 0.26% of all)._

@@ -74,8 +74,8 @@ pub const COLOUR_MODEL_RECENTRING: &str =
      of a file need not be 0";
 /// `colour_model/metadata.json`'s `model.clipped`.
 pub const COLOUR_MODEL_CLIPPED: &str =
-    "a calibration leaves out of its fit every sample with a photograph pixel of 0 or 255 in \
-     any channel under the sample's footprint";
+    "a calibration leaves out of its fit every sample with a photograph pixel of 255 in any \
+     channel under the sample's footprint";
 
 /// The four kinds of content `colour_model/metadata.json`'s `applied_to`
 /// names, in the order a writer states them. Each is `false` in a file of

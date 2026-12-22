@@ -79,7 +79,7 @@ impl PyOrientedPatch {
     ///     samples that carry image data; ``sampler`` the sampler's name;
     ///     ``coverage`` the share of valid samples (with ``surface``, of the
     ///     samples at included texels); ``clipped_share`` the share
-    ///     of the photograph's pixels inside the tile's outline that are 0 or
+    ///     of the photograph's pixels inside the tile's outline that are
     ///     255 in any colour channel (``None`` when no sample lands on the
     ///     photograph); ``viewing_angle_deg`` and ``tilt_direction_deg``, the
     ///     angle between the patch's normal and the direction to the camera

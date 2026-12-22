@@ -108,23 +108,24 @@ fn blocked_state() -> (AppState, ReconId) {
     (state, id)
 }
 
-/// The calibrated demo's state with both views of some of the points seen
-/// only in photographs 0 and 1 painted over, grey in one and green in the
-/// other, so that a run retires both views of one of them and drops it.
+/// The calibrated demo's state with both views of one point seen only in
+/// photographs 0 and 1 painted over, grey in one and green in the other, so
+/// that a run retires a view of it and drops the point. One point and no more: the
+/// demo has no near-identical pairs, so the step reads its bar from every
+/// view, and more painted views than this raise the bar over themselves.
 fn dropping_state() -> (AppState, ReconId) {
     let recon = demo();
     let set = &recon.point_set;
-    let both: Vec<u32> = (0..recon.point_count() as u32)
-        .filter(|&p| {
+    let both = (0..recon.point_count() as u32)
+        .find(|&p| {
             let rows = set.observation_offsets[p as usize]..set.observation_offsets[p as usize + 1];
             let images: Vec<u32> = set.tracks[rows].iter().map(|t| t.image_index).collect();
             images == [0, 1] || images == [1, 0]
         })
-        .take(6)
-        .collect();
+        .expect("a point photographs 0 and 1 alone see");
     let (state, id) = colour_state_of(recon.clone());
-    state.insert_photograph(id, 0, painted(recon, 0, |p| both.contains(&p), [250; 3]));
-    state.insert_photograph(id, 1, painted(recon, 1, |p| both.contains(&p), [0, 250, 0]));
+    state.insert_photograph(id, 0, painted(recon, 0, |p| p == both, [250; 3]));
+    state.insert_photograph(id, 1, painted(recon, 1, |p| p == both, [0, 250, 0]));
     (state, id)
 }
 

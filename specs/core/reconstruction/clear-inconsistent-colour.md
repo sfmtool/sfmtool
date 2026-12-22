@@ -197,9 +197,12 @@ A judged view is rendered at its stored keypoint, at the patch resolution,
 through the point's measured surface where it has one and on the flat square
 otherwise, and taken into the common colour space by the colour model
 (`tile_in_common_colour`). A texel is **read** in a view where its tile
-carries data, no photograph pixel under it is clipped (the calibration's
-rule, per view), and, for a measured point, the stored surface's geometry
-lets the camera see it. The visibility bits the view holds are not read.
+carries data, no photograph pixel under it is clipped (a channel at `255`;
+the calibration's rule, per view), and, for a measured point, the stored surface's geometry
+lets the camera see it. The visibility bits the view holds are not read. A
+pixel with a channel at `0` is read
+([colour-model.md § What is used](colour-model.md#what-is-used), under
+"Clipping").
 
 ## The statistic
 

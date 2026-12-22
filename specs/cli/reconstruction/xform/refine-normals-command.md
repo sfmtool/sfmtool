@@ -50,8 +50,9 @@ image the colour model calibrates is read by colour, and a view the colour
 test flags over the limit is left out of its fit
 ([masked-plane-normal.md § The colour reading](../../../core/bench/masked-plane-normal.md#the-colour-reading)).
 It is off by default because, measured on four calibrated inputs, it
-measured 6% to 20% fewer surfaces and took 1.8 to 3 times as long. The
-steps' other settings are those of Track View's *Masked Plane Normal*,
+measured 6% to 20% fewer surfaces and took 1.8 to 3 times as long. That was
+measured with a pixel at `0` clipped; without that it measures 3% to 19%
+fewer on four ground truths. The steps' other settings are those of Track View's *Masked Plane Normal*,
 *Grown Plane Normal* and *Pairwise Flow Normal*, and none is exposed here.
 
 The steps differ in cost. The masked-plane normal, the default, costs
