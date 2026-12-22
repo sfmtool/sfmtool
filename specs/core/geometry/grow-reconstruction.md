@@ -149,16 +149,11 @@ what makes verification meaningful for an image whose observations are
 mostly wrong matches: its consensus clusters are promoted whole into the
 adjustment set and its non-consensus observations quarantined out of it,
 so the adjustment measures the registration claim rather than the junk.
-The verification adjustment's guard spares the image's observations
-(`PointSubsetAdjustmentOptions::guard_spared`): an image with no P3P
-consensus is posed by the neighbour-initialised fallback, on the test data's
-tracks with keypoints moved at a median residual of 18 to 50 px, where a
-guard of 20σ, a few pixels, would leave its observations out of every solve
-and the adjustment could not move it. Nothing else spares them: they are
-solved at the loss scale of the others, and the passes set aside those that
-still disagree once the image has moved, so an image whose pose is wrong is
-not held in by its own observations
-([bundle-adjustment-measurements.md § Growth on the passes](bundle-adjustment-measurements.md#growth-on-the-passes)).
+An image with no P3P consensus is posed by the neighbour-initialised fallback,
+on the test data's tracks with keypoints moved at a median residual of 18 to
+50 px, and the verification adjustment can move it because every growth
+adjustment's guard spares the nearest half of each image's observations
+([below](#bounded-adjustments)).
 A rejected force-accept restores the poses, the points, the
 adjustment-set mask and the adjustment cadence exactly as they were — the
 verification adjustment leaves nothing behind — and the image stays
@@ -184,7 +179,48 @@ again through the observations that agree before the first solve
 the noise level the passes read their loss and guard in is the tracks' and
 not the mismatches'
 ([bundle-adjustment-measurements.md § Growth on the passes](bundle-adjustment-measurements.md#growth-on-the-passes)).
-It runs
+
+The reconstruction is partial during growth, and σ, read over the images that
+already fit, is a tenth or two of a pixel, so two bounds the passes read in
+units of σ are widened for growth's adjustments, by rules with no fixed
+number of pixels:
+
+- **The guard spares the nearest half of each posed image's observations**
+  (`GROW_SPARED_FRACTION`, 0.5, through
+  `PointSubsetAdjustmentOptions::guard_spared`): those whose residuals at the
+  start are no more than the median of the image's own, points at infinity
+  among them. An image can start an adjustment tens of pixels off: a
+  force-accepted one posed by the fallback, or one whose camera is misplaced
+  and joined to the rest by a few points, whose residuals are large and all
+  point one way. A guard of 20σ, a few pixels, would leave all its
+  observations out of every solve, and they are the evidence that brings it
+  in; the passes' resection of stuck images does not stand in for them where
+  fewer than 12 observations are left to find a consensus among. The bound
+  is the image's own because no bound in pixels fits both an image a pixel
+  off and one a hundred off. The farther half is not spared, because most of
+  an image's mismatches are in it, and a solve over mismatches 100 px off
+  pulls the image's pose toward them; it passes the guard on a later pass
+  once the image has moved to where it fits. For an image that fits, the
+  nearest half is under the guard anyway, and the rule changes nothing.
+- **The set-aside floor** (`AdjustmentPassesOptions::set_aside_floor_fraction`,
+  [bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)) is a
+  sixtieth of the image's larger dimension
+  (`GROW_SET_ASIDE_FLOOR_FRACTION`), 8 px on an image 480 px across and
+  about 270 px on one of 200 megapixels: the mismatch and track tests set
+  aside nothing nearer. Without it 5σ, under a pixel, sets aside good
+  observations of images not yet at their poses, and the images added after
+  them are placed by fewer. The floor does not widen the guard: an
+  observation over 20σ that is not among its image's nearest half stays out of
+  that solve, though it is not set aside.
+
+Nothing else exempts these observations: they are solved at the loss scale of
+the others, and the passes set aside those that still disagree by more than
+the floor once the image has moved, so an image whose pose is wrong is not
+held in by its own observations. The finishing adjustment has neither rule.
+Both are measured, with what they cost
+([bundle-adjustment-measurements.md § Growth's guard and set-aside floor](bundle-adjustment-measurements.md#growths-guard-and-set-aside-floor)).
+
+A growth adjustment runs
 over the observations the adjustment-set mask keeps (its `candidates`) in the
 cameras below (its `images`), with no cap and a minimum track length of 1, so
 that the point subset is every such observation of a placed cluster. Its
@@ -301,18 +337,29 @@ following the geometry submodule's conventions.
 - Gates: images with junk-dominated observations are deferred, then
   force-accepted only when verification passes; a rejected force-accept
   leaves poses, structure and the adjustment set unchanged.
-- The verification adjustment's rule, through the growth adjustment: on the
+- What the guard's sparing does, through the adjustment step: on the
   synthetic orbit, an image turned 1.5° from its pose, about 18 px, with the
   passes' resection kept from running, ends within 0.05° of its pose
   relative to the first image and with nine tenths
   of its observations within a pixel when the guard spares its observations,
   and stays more than 1.4° off with none within a pixel when it does not.
-- The force-accept passes the sparing to that adjustment: on the synthetic
+- The observations spared are the nearest half of each posed image's own, a
+  direction's among them, with none of an un-posed image or an unplaced
+  point, checked on an image a few pixels off and one 60 to 90 px off.
+- In one growth adjustment from the true state, an observation 3 px off,
+  between 5σ and the guard, pulls its point; with no set-aside floor it is set
+  aside and does not.
+- A misplaced seed image with good keypoints and 10 observations, turned 1°,
+  2° or 6° from its pose, comes back within 0.3° of it with every image
+  registered; without the sparing it stays off.
+- A force-accept's adjustment spares the image too: on the synthetic
   orbit, an image at a neighbour's centre, turned 8° from it, with 10 good
   observations and 12 mismatches 50 to 120 px off, has no P3P consensus and
-  is deferred, and growth brings it in by the force-accept, within 0.1° of its
-  pose relative to the first image and with every good observation within a
-  pixel; without the sparing growth leaves it out.
+  is deferred, and over 8 consecutive captures growth brings it in by the
+  force-accept, within 0.1° of its pose relative to the first image and with
+  every good observation within a pixel, on at least 6, and never keeps it 1°
+  off. With the guard sparing all of its observations it is brought in on 3,
+  and with none spared on none.
 - Degenerate inputs (no seed poses, no triangulable clusters, all images
   below `min_obs`) return the input state with empty growth, not an error.
 - The crossing: on the synthetic orbit with a far field 10⁶ units out, every

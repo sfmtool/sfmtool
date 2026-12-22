@@ -188,8 +188,8 @@ observation of the caller's, marks the observations every solve's guard
 spares (`bundle_adjust_in_passes`' `guard_spared`, renumbered to the chosen
 observations): a chosen observation it marks is solved over however far its
 start is, and is tested by the steps as any other. `grow_reconstruction`
-spares a force-accepted image's observations in its verification adjustment
-this way. When the passes end:
+spares the nearest half of each image's observations in its growth
+adjustments this way. When the passes end:
 
 - an observation still set aside as a mismatch stays among those the
   adjustment was given, keeps its residual norm at the adjusted state, and is
@@ -277,9 +277,9 @@ tests below, the passes took 0.02 to 0.5 s against 0.04 to 0.8 s for the
 default trim schedule the step ran before them (§ "Measurements").
 
 `grow_reconstruction`'s growth adjustments and its finishing adjustment are
-this step in passes, at most three in a growth adjustment and the passes'
-defaults in the finishing one, with a force-accepted image's observations
-spared by the guard in its verification adjustment
+this step in passes, at the passes' defaults in the finishing one, and in a
+growth adjustment at most three, with the nearest half of each image's
+observations spared by the guard and a set-aside floor
 ([grow-reconstruction.md](grow-reconstruction.md) § "Bounded adjustments",
 § "Finishing").
 
