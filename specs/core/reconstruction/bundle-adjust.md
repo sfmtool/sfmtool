@@ -880,9 +880,11 @@ always a wrong point: where the cameras are misplaced, the points that disagree
 with them are the evidence of it. A person or a script reads the list and
 selects or deletes the points as a step of its own.
 
-A listed point took no part in the final solve, while the cameras may have
-moved, so its input coordinate is no longer where it stood relative to them. It
-is therefore placed in the frame of the adjusted cameras, in this order:
+The final solve left a listed point out, or solved it at a place its
+observations do not fit and the decisions after the solve set it aside. The
+cameras may have moved, so its input coordinate is no longer where it stood
+relative to them. It is therefore placed in the frame of the adjusted cameras,
+in this order:
 
 1. **Moved with its cameras.** Each camera that observes the point carries it at
    the place it had in that camera's own frame, `X_i = q₁⁻¹·(q₀·X + t₀ − t₁)`
@@ -1257,18 +1259,18 @@ fixture needs no pixels, because the adjustment reads none. What it pins:
 - The points that do not fit (`tests/kept_points.rs`), each listed and each
   value holding every point and track row it went in with: a point whose every
   sighting is scattered, its stored error the RMS of its sightings at the place
-  stored and no worse than at its input coordinate, the poses those of the
-  adjustment without it; a point and a bearing with one sighting, below the
+  stored and no worse than at its input coordinate, with the crossing on and
+  off, the poses those of the adjustment without it; a point and a bearing with one sighting, below the
   track test's `min_track`, keeping their place in the frame of the camera that
   sees them; a bearing that has a depth, set aside with the crossing off, kept a
   bearing; a point with one sighting and no finite coordinate becoming the
-  direction of its ray; and a held point behind every camera listed, not moved,
+  direction of its ray, or, ranged, standing on its ray at its distance; and a held point behind every camera listed, not moved,
   and storing an error of 0.
 - Two groups of cameras joined only by a few established points close to one
   line, one group turned 8° about it, and new points in front of the line seen
   by both, their errors a median of 9 px and to one side per group: with the passes at
-  their defaults the new points are set aside and the group stays misplaced,
-  with one solve over every observation the group turns back to within a
+  their defaults the new points are set aside, re-triangulated to under half
+  their errors at the start, and the group stays misplaced, with one solve over every observation the group turns back to within a
   quarter of the turn, and no point is lost either way.
 - A patch frame scaling by the same ratio its placement distance did.
 - Every refusal, by its own variant.

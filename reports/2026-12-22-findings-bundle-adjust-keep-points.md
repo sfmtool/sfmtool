@@ -15,8 +15,9 @@ point, on the branch `bundle-adjust-keep-points`. They are outside that change.
 - Problem: the passes measure their noise level from the points that already
   fit, so where the cameras are misplaced they set aside the observations that
   show it. On an early solve of a 143-image capture with 16,218 observations,
-  322 were more than 20 px off at the start. The default passes, at a noise
-  level of 0.32 px, left 331 more than 20 px off and set 1,390 aside; one solve
+  322 were more than 20 px off at the start. With the focal, the distortion and
+  each image's principal point and rolling shutter released, the default passes,
+  at a noise level of 0.32 px, left 331 more than 20 px off and set 1,390 aside; one solve
   over every observation left 10. On a later state of the same solve the counts
   are 245 at the start, 306 with the passes and 15 with one solve. The viewer
   now starts with the passes' decision steps off for this reason, but a caller

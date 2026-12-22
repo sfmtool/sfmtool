@@ -722,14 +722,16 @@ impl ImageAdjustmentParameter {
 /// held point comes back exactly as it went in.
 ///
 /// **No point and no observation is removed.** A point the passes still set
-/// aside when they end took no part in the final solve, and neither did one
-/// left with no finite coordinate or no valid residual. Each is listed in
+/// aside when they end was left out of the final solve or set aside by the
+/// decisions after it, and one left with no finite coordinate or no valid
+/// residual was not fitted by it. Each is listed in
 /// [`BundleAdjustPasses::points_set_aside`] and kept with its whole track:
 /// re-triangulated from its observations in the fitting images at the final
 /// poses, or, where that gives no place or a worse one, at its input
 /// coordinate moved with the cameras that observe it. Its stored error is its
-/// RMS residual there, so it shows how badly the point fits. The passes set no held
-/// or ranged point aside, though its observations may be set aside one by one.
+/// RMS residual there, so it shows how badly the point fits. The passes set no
+/// held or ranged point aside, though its observations may be set aside one by
+/// one.
 /// An observation the passes set aside stays in its track.
 ///
 /// The patch frame of a point that moved is **rescaled** by the ratio of its

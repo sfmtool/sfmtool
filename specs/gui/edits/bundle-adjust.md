@@ -206,13 +206,15 @@ observations the solve keeps.
   cameras stay where they are. That is the case of an early solve, and of
   points added by hand to join two weakly connected groups of cameras. On an
   early solve of a 143-image capture, patches laid by hand joined two such
-  groups, their observations a median 8 px off, in one direction per
-  photograph, against a noise level of 0.32 px over the established points.
-  With the steps on, 90 points were set aside and 200 of the patches'
-  397 observations were left to the points still in the solve, after 89 s. With them off, the
-  patches' errors fell from a median and 90th percentile of 8.1 and 22 px to
-  2.5 and 5.1 px, the other points' from 0.82 and 2.9 px to 0.75 and 2.3 px, in
-  10 s. Hence the default. Its cost is that a bad observation moves the cameras
+  groups, their observations a median 8 px off, leaning to one side in each
+  photograph. The focal, the distortion and each image's principal point and
+  rolling shutter were released. With the steps on, the passes ended at a noise
+  level of 0.32 px with 62 points set aside, 322 of the patches' 479
+  observations still in the solve, and the patches' errors at a median and 90th
+  percentile of 1.8 and 87 px, from 8.1 and 22 px at the start. With them off,
+  the patches' errors fell to 1.9 and 4.4 px and the other points' from 0.78
+  and 2.7 px to 0.56 and 1.8 px, in about a fifth of the time. Hence the
+  default. Its cost is that a bad observation moves the cameras
   too, so the checkbox is worth ticking once the cameras have come right
   ([The checkbox on the test data](#the-checkbox-on-the-test-data)).
 

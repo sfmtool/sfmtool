@@ -6,7 +6,7 @@
 //! shows it does not fit.
 
 use super::*;
-use sfmtool_sfmr_format::POINT_CONSTRAINT_HELD;
+use sfmtool_sfmr_format::{POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED};
 
 /// `point` in the frame of image `i`, a position or a rotated direction.
 fn in_camera(recon: &SfmrReconstruction, i: usize, point: usize) -> Vector3<f64> {
@@ -111,7 +111,7 @@ fn a_bearing_with_one_sighting_keeps_its_direction_in_its_camera() {
 }
 
 #[test]
-fn a_point_whose_every_sighting_is_scattered_is_kept_where_its_rays_come_closest() {
+fn a_point_whose_every_sighting_is_scattered_is_kept_no_worse_than_where_it_was() {
     // Every sighting of point 7 scattered far from where any one place would
     // put it: the track test sets the point aside and no re-triangulation
     // brings it back.
@@ -138,7 +138,18 @@ fn a_point_whose_every_sighting_is_scattered_is_kept_where_its_rays_come_closest
     assert!(error > 40.0, "{error}");
     // No worse than its input coordinate moved with the cameras: the cameras
     // move by hundredths of a unit here, so the input's own error stands for
-    // it to within a pixel.
+    // it to within a pixel. With the crossing off, the re-triangulation gives
+    // the place its rays come closest whatever its error is, which is worse
+    // here, so the point keeps the moved coordinate.
+    assert!(error < rms(&source, 7) + 1.0, "{error}");
+    let options = BundleAdjustOptions {
+        free_points: FreePointPolicy::NO_CROSS,
+        ..BundleAdjustOptions::default()
+    };
+    let (no_cross, report) =
+        bundle_adjust(&source, &options, &Progress::none()).expect("well posed");
+    assert_eq!(report.passes.points_set_aside, [7], "{:?}", report.passes);
+    let error = rms(&no_cross, 7);
     assert!(error < rms(&source, 7) + 1.0, "{error}");
     // The rest of the answer is the one the point was never in.
     let without = {
@@ -191,6 +202,26 @@ fn a_point_with_no_finite_coordinate_and_one_sighting_becomes_its_ray() {
     let point = &out.point_set.points[5];
     assert_eq!(point.w, 0.0);
     assert!((point.position.coords.norm() - 1.0).abs() < 1e-9);
+    assert!(rms(&out, 5) < 1e-3, "{}", rms(&out, 5));
+}
+
+#[test]
+fn a_ranged_point_with_no_finite_coordinate_stands_on_its_ray_at_its_distance() {
+    let mut source = with_one_sighting(perturbed(), 5);
+    let i = first_image(&source, 5);
+    let mut columns = PointConstraintColumns::all_free(POINTS);
+    columns.point_constraints[5] = POINT_CONSTRAINT_RANGED;
+    columns.constraint_distances[5] = 3.0;
+    columns.constraint_reference_images[5] = i as u32;
+    source.point_set.point_constraints = Some(columns);
+    source.point_set.points[5].position = Point3::new(f64::NAN, 0.0, 1.0);
+    let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
+        .expect("well posed");
+    assert_eq!(report.passes.points_set_aside, [5]);
+    assert_nothing_removed(&source, &out);
+    assert_eq!(out.point_set.points[5].w, 1.0);
+    let distance = in_camera(&out, i, 5).norm();
+    assert!((distance - 3.0).abs() < 1e-9, "{distance}");
     assert!(rms(&out, 5) < 1e-3, "{}", rms(&out, 5));
 }
 
@@ -423,6 +454,13 @@ fn new_points_that_bridge_a_misplaced_group_are_never_lost_and_can_pull_it_back(
     for &p in &passes.points_set_aside {
         let error = with_steps.point_set.points[p].rms_reprojection_error;
         assert!(error > 1.0, "point {p} stores {error}");
+        // Re-triangulated from its own sightings at the cameras' final poses,
+        // which fits them better than its input place, between the two groups'.
+        assert!(
+            f64::from(error) < 0.5 * rms(&source, p),
+            "point {p} stores {error}, from {}",
+            rms(&source, p)
+        );
     }
 
     // One solve over every observation pulls the group back.
