@@ -1078,10 +1078,8 @@ pub(crate) fn image_adjustments_json(
 /// The `passes` object of a `bundle_adjust` reply: whether the decision steps
 /// ran, how the passes ended and at what noise level, and every observation
 /// and point they left set aside and every image they left stuck or
-/// unconstrained. An observation names its image and its point's index in
-/// the version the call pushed, `null` where that point is one the
-/// adjustment deleted; a set-aside point, which the adjustment deletes, is
-/// named by its index in the version before.
+/// unconstrained. The version the call pushed holds every one, and each index
+/// is an index in it.
 fn passes_json(passes: &crate::state::edits::AdjustedPasses) -> serde_json::Value {
     json!({
         "decision_steps": passes.decision_steps,

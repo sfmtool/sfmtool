@@ -407,3 +407,16 @@ def test_passes_line_says_how_the_passes_ended_and_what_they_set_aside():
         "Passes stopped at the pass limit after 1 pass at no noise level: "
         "2 observations and 1 points set aside, 0 images stuck, 1 unconstrained"
     )
+
+
+def test_points_set_aside_line_lists_the_points_by_index():
+    """The xform line names each point the adjustment set aside and kept, up to
+    50 of them, and nothing is printed for none."""
+    from sfmtool.xform._bundle_adjust import format_points_set_aside
+
+    assert format_points_set_aside(np.array([], dtype=np.int64)) is None
+    assert (
+        format_points_set_aside(np.array([12, 40]))
+        == "Points set aside and kept, by index: 12, 40"
+    )
+    assert format_points_set_aside(np.arange(53)).endswith(", 48, 49 and 3 more")

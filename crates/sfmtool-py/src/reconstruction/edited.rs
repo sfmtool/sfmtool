@@ -999,7 +999,7 @@ impl PyEditedReconstruction {
     ///
     /// Returns:
     ///     ``(EditedReconstruction, report)``. The report carries ``images``,
-    ///     ``points``, ``observations``, ``points_deleted``,
+    ///     ``points``, ``observations``,
     ///     ``median_residual_before``, ``median_residual_after`` and
     ///     ``cameras``, a list with one dict per camera in the solve, in
     ///     camera index order: ``camera`` (its index), ``images`` (the
@@ -1065,10 +1065,13 @@ impl PyEditedReconstruction {
     ///     (``int64``: the image index and track row of each of its image and
     ///     observation entries), ``set_aside`` (the track rows of the
     ///     observations still set aside, which stay in their tracks),
-    ///     ``points_set_aside`` (the points still set aside, which the
-    ///     returned value does not hold), ``stuck`` and ``unconstrained``
-    ///     (image indexes). Indexes are this value's: a point follows the
-    ///     deletions through ``RowMap``.
+    ///     ``points_set_aside`` (the points the answer does not fit: those
+    ///     still set aside, and any with no valid residual), ``stuck`` and
+    ///     ``unconstrained`` (image indexes). The adjustment removes no point
+    ///     and no observation, so every index means the same in this value,
+    ///     materialised, and in the returned one, which holds each point of
+    ///     ``points_set_aside`` with its whole track, at the place its
+    ///     observations put it under the adjusted cameras.
     ///     Raises ``ValueError`` with the reason when the adjustment is
     ///     refused.
     ///
@@ -1149,7 +1152,6 @@ impl PyEditedReconstruction {
         d.set_item("images", report.images)?;
         d.set_item("points", report.points)?;
         d.set_item("observations", report.observations)?;
-        d.set_item("points_deleted", report.points_deleted)?;
         d.set_item("median_residual_before", report.median_residual_before)?;
         d.set_item("median_residual_after", report.median_residual_after)?;
         let cameras = PyList::empty(py);

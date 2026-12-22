@@ -516,9 +516,9 @@ the reconstruction's images and track rows, and the lists, in the
 reconstruction's own image, point and track-row indexes. A race's two solves
 are plain solves over the passes' final inclusion, after the passes have run
 with the raced cameras' rates held at zero. The points still set aside when the passes end
-are removed, as step 5 of
-[bundle-adjust.md](../core/reconstruction/bundle-adjust.md#5-the-points-that-do-not-come-back)
-removes the points the solve cannot support today, and the report lists them.
+are kept and listed in the report, placed as step 5 of
+[bundle-adjust.md](../core/reconstruction/bundle-adjust.md#5-the-points-that-do-not-fit)
+says.
 The set-aside observations stay in their tracks, as trimmed ones do today.
 
 ## Callers and migration
@@ -526,8 +526,8 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 | Caller | Today | Would call |
 |--------|-------|------------|
 | The reconstruction-level adjustment, `sfmtool_core::bundle_adjust` | built (step 3a): `bundle_adjust_in_passes` by default, each race's two solves being `bundle_adjust_solve` over the passes' final inclusion; no schedule (step 4a) | — |
-| The viewer's Bundle Adjust dialog ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md), [bundle_adjust_prompt.rs](../../crates/sfm-explorer/src/bundle_adjust_prompt.rs)) | built (step 3b): the passes, with the checkbox *Set aside observations and points that do not fit* for the decision steps, off being one pass of the plain solve whose steps decide nothing (`passes_options`); the Action Log entry counts the set-aside observations and points and the stuck and unconstrained images, and its breakdown lists them ([state/edits/bundle_adjust_passes.rs](../../crates/sfm-explorer/src/state/edits/bundle_adjust_passes.rs)) | — |
-| The MCP tool `bundle_adjust` ([mcp/tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs)) | built (step 3b): `decision_steps` in place of `schedule`, which is refused by name as an unknown argument, and the lists in the reply's `passes` | — |
+| The viewer's Bundle Adjust dialog ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md), [bundle_adjust_prompt.rs](../../crates/sfm-explorer/src/bundle_adjust_prompt.rs)) | built (step 3b): the passes, with the checkbox *Set aside observations and points that do not fit* for the decision steps, cleared by default, off being one pass of the plain solve whose steps decide nothing (`passes_options`); the Action Log entry counts the set-aside observations and points and the stuck and unconstrained images, and its breakdown lists them ([state/edits/bundle_adjust_passes.rs](../../crates/sfm-explorer/src/state/edits/bundle_adjust_passes.rs)) | — |
+| The MCP tool `bundle_adjust` ([mcp/tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs)) | built (step 3b): `decision_steps`, `false` by default, in place of `schedule`, which is refused by name as an unknown argument, and the lists in the reply's `passes` | — |
 | `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | built (step 3a): `EditedReconstruction.bundle_adjust` at the default passes, printing σ and the counts. The pycolmap path is unchanged | — |
 | The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | built (step 4a): `sfmtool.geometry.bundle_adjust`, the kernel under a schedule, removed, with `bundle_adjust_solve` and `bundle_adjust_in_passes` bound in its place; the other three run the passes, take their settings as `passes=`, and take no `schedule`, `min_track` or `inlier_px` | — |
 | The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | built (step 3c-i): the passes over the point subset by default, the points they do not name excluded and those out of the solve at the end unplaced, and the inlier count within the passes' inlier test, 5σ at the adjusted state, at several focals at the smallest σ of the focals; no schedule (step 4a) | — |

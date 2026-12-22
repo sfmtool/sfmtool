@@ -390,15 +390,12 @@ pub struct BundleAdjustReport {
     pub points: usize,
     /// Observations that went into the solve.
     pub observations: usize,
-    /// Points the solve left unsupported, which the result does not hold.
-    pub points_deleted: usize,
     /// Median unweighted reprojection residual before the solve, in pixels,
-    /// over the finite residuals of the observations of the points that
-    /// survived: where points were deleted, fewer observations than went into
-    /// the solve.
+    /// over the finite residuals of every observation that went into it, those
+    /// the passes set aside and those of the points that did not fit
+    /// ([`BundleAdjustPasses::points_set_aside`]) included.
     pub median_residual_before: f64,
-    /// The same median after it, over the same observations, which are the
-    /// population the value that comes back describes.
+    /// The same median at the value that comes back.
     pub median_residual_after: f64,
     /// One entry per camera in the solve, in camera index order.
     pub cameras: Vec<CameraAdjustment>,
@@ -428,9 +425,9 @@ pub struct BundleAdjustReport {
 
 /// What the adjustment in passes did and decided, in the reconstruction's own
 /// indexes: an image is its index in the image set, a point its index in the
-/// input's point set, and an observation its row in the input's tracks. A
-/// caller follows a point through the deletions by `RowMap::by_scan` over the
-/// input and the output.
+/// point set, and an observation its row in the tracks. The adjustment removes
+/// none of the three, so an index names the same thing in the input and in the
+/// value returned.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BundleAdjustPasses {
     /// The capture's noise level at the state written back, px: the median
@@ -459,9 +456,13 @@ pub struct BundleAdjustPasses {
     /// The track rows of the observations still set aside as mismatches.
     /// They stay in their tracks.
     pub set_aside: Vec<usize>,
-    /// The points still set aside when the passes ended, which the output
-    /// does not hold: each is among [`BundleAdjustReport::points_deleted`].
-    /// A held or ranged point is never among them.
+    /// The points the answer does not fit, ascending: those still set aside
+    /// when the passes ended, and any whose coordinate the solves left not
+    /// finite or none of whose observations has a valid residual at the
+    /// answer. The value returned holds each with its whole track, so a caller
+    /// can select or delete them as a step of its own. The passes set no held
+    /// or ranged point aside, so one is listed only for having no valid
+    /// residual.
     pub points_set_aside: Vec<usize>,
     /// The images classed stuck when the passes ended.
     pub stuck: Vec<usize>,
@@ -720,15 +721,16 @@ impl ImageAdjustmentParameter {
 /// [`PointConstraintColumns`](super::data::PointConstraintColumns) state, so a
 /// held point comes back exactly as it went in.
 ///
-/// A point the solve leaves unsupported -- its position non-finite, or every one
-/// of its observations invalid at the final state -- is **deleted** from the
-/// result, because a point no observation can still be reconciled with is a
-/// claim about the scene with nothing behind it. So is a point the passes
-/// still set aside when they end ([`BundleAdjustPasses::points_set_aside`]),
-/// which is never a held or ranged point: the track test does not set one
-/// aside, though its observations may be set aside one by one. An
-/// observation the passes set aside
-/// stays in its track.
+/// **No point and no observation is removed.** A point the passes still set
+/// aside when they end took no part in the final solve, and neither did one
+/// left with no finite coordinate or no valid residual. Each is listed in
+/// [`BundleAdjustPasses::points_set_aside`] and kept with its whole track:
+/// re-triangulated from its observations in the fitting images at the final
+/// poses, or, where that gives no place or a worse one, at its input
+/// coordinate moved with the cameras that observe it. Its stored error is its
+/// RMS residual there, so it shows how badly the point fits. The passes set no held
+/// or ranged point aside, though its observations may be set aside one by one.
+/// An observation the passes set aside stays in its track.
 ///
 /// The patch frame of a point that moved is **rescaled** by the ratio of its
 /// placement distances, so the patch keeps the angular size it had; the bitmap,
@@ -1334,6 +1336,7 @@ pub fn bundle_adjust(
         }
         (state, last.expect("at least one race"))
     };
+    let mut state = state;
     // The passes' last solve is already counted in their total; a race's
     // winner is not.
     if !races.is_empty() {
@@ -1342,13 +1345,6 @@ pub fn bundle_adjust(
             total[1] += m[1];
         }
     }
-    let SolveState {
-        quats,
-        trans,
-        mut points,
-        cameras: state_cameras,
-        ..
-    } = state;
     let (median_after, measured) = median_finite(&solved.residual_norms);
     progress_info!(
         solve,
@@ -1363,15 +1359,15 @@ pub fn bundle_adjust(
         return Err(BundleAdjustError::Cancelled);
     }
     // Every residual infinite is the kernel's degenerate exit, which passes the
-    // state through: read as a per-point verdict it would delete the whole
-    // point set, so it is the call's refusal instead.
+    // state through: nothing was solved, so it is the call's refusal.
     if solved.residual_norms.iter().all(|r| !r.is_finite()) {
         return Err(degenerate);
     }
     // What the passes decided, in the reconstruction's indexes, with the
     // noise level at the state written back over the set they ended with.
-    let passes_report = {
-        let resolution = state_cameras
+    let mut passes_report = {
+        let resolution = state
+            .cameras
             .iter()
             .map(camera_keypoint_resolution_px)
             .fold(f64::from(f32::EPSILON), f64::max);
@@ -1410,6 +1406,46 @@ pub fn bundle_adjust(
         passes_report.unconstrained.len(),
     );
 
+    let write_back = p_write.phase("write back");
+    // The points the answer does not fit are kept, so each needs a place in
+    // the frame of the adjusted cameras: those the passes left set aside, and
+    // any with no finite coordinate or no valid residual. A held or ranged
+    // point's place is the caller's, so only a coordinate that is not finite
+    // moves it.
+    let constrained = |p: usize| {
+        constraints
+            .as_ref()
+            .is_some_and(|c| c.constraint[p] != PointConstraint::Free)
+    };
+    let mut residuals_after = solved.residual_norms.clone();
+    let mut unfitted = in_solve.clone();
+    for (&p, r) in obs_pt.iter().zip(&residuals_after) {
+        if r.is_finite() {
+            unfitted[p as usize] = false;
+        }
+    }
+    for &p in &passes_report.points_set_aside {
+        unfitted[p] = true;
+    }
+    let mut replaced: Vec<bool> = (0..n_pt)
+        .map(|p| {
+            in_solve[p]
+                && (!state.points[p].iter().all(|c| c.is_finite())
+                    || (unfitted[p] && !constrained(p)))
+        })
+        .collect();
+    if replaced.contains(&true) {
+        problem.place_points(
+            &start,
+            &mut state,
+            &releases,
+            &scanlines,
+            &passes_report.inclusion,
+            &replaced,
+            &write_back,
+        );
+    }
+    let mut does_not_fit = replaced.clone();
     // A ranged point at a finite distance that took no part
     // in the final solve, every observation of it set aside, was left where an
     // earlier state put it while its reference cameras moved. It is rebuilt
@@ -1418,14 +1454,32 @@ pub fn bundle_adjust(
     // reference origin, `X = O + r·(X − O)/‖X − O‖`. A held point owns no
     // parameters and is returned exactly as it went in.
     if let (Some(cons), Some(last)) = (constraints.as_ref(), solved.final_round.as_ref()) {
-        rebuild_ranged_out_of_solve(cons, &last.kept, &obs_pt, &quats, &trans, &mut points);
+        for p in rebuild_ranged_out_of_solve(
+            cons,
+            &last.kept,
+            &obs_pt,
+            &state.quats,
+            &state.trans,
+            &mut state.points,
+        ) {
+            replaced[p] = true;
+        }
     }
-    let _write_back = p_write.phase("write back");
+    // The residuals of the points just placed, at where they now stand; every
+    // other observation keeps the one the solve returned.
+    if replaced.contains(&true) {
+        let placed = problem.measure(&state, &releases, &scanlines);
+        for (k, &p) in obs_pt.iter().enumerate() {
+            if replaced[p as usize] {
+                residuals_after[k] = placed[k];
+            }
+        }
+    }
     // ── Writing the answer back ───────────────────────────────────────────
     let mut out = recon.clone_for_edit();
     for (slot, &i) in posed.iter().enumerate() {
-        out.image_set.images[i].quaternion_wxyz = quats[slot];
-        out.image_set.images[i].translation_xyz = trans[slot];
+        out.image_set.images[i].quaternion_wxyz = state.quats[slot];
+        out.image_set.images[i].translation_xyz = state.trans[slot];
     }
     // Each camera in the solve takes the one the kernel returned, which is
     // itself at its solved focal where its focal was released, with its solved
@@ -1489,11 +1543,10 @@ pub fn bundle_adjust(
         })
         .collect();
 
-    // Each point's own residuals, for the stored error column and for the
-    // verdict on whether anything still sees it.
+    // Each point's own residuals, for the stored error column.
     let mut squares = vec![0.0f64; n_pt];
     let mut counts = vec![0usize; n_pt];
-    for (k, &r) in solved.residual_norms.iter().enumerate() {
+    for (k, &r) in residuals_after.iter().enumerate() {
         if r.is_finite() {
             let p = obs_pt[k] as usize;
             squares[p] += r * r;
@@ -1501,43 +1554,22 @@ pub fn bundle_adjust(
         }
     }
 
-    let mut keep = vec![true; n_pt];
-    let mut points_deleted = 0usize;
     // The frame rescale measures "before" against the input's poses and
     // "after" against the output's; each centroid is taken once, not per point.
     let centroid_before = recon.image_set.camera_centroid();
     let centroid_after = out.image_set.camera_centroid();
-    let set_aside_points: &[usize] = &passes_report.points_set_aside;
-    // A held or ranged point is the caller's: the track test never sets one
-    // aside, and were one listed it would still not be deleted here.
-    let constrained = |p: usize| {
-        constraints
-            .as_ref()
-            .is_some_and(|c| c.constraint[p] != PointConstraint::Free)
-    };
-    for &p in set_aside_points {
-        if constrained(p) {
-            continue;
-        }
-        keep[p] = false;
-        points_deleted += 1;
-    }
     // The points whose representation the value returned holds differs from
     // the input's, each way: the crossings over the whole adjustment, every
     // pass's solve, re-triangulation and race included.
     let (mut to_finite, mut to_direction) = (0usize, 0usize);
     for p in 0..n_pt {
-        if !in_solve[p] || !keep[p] {
+        if !in_solve[p] {
             continue;
         }
-        let row = points[p];
-        if !row.iter().all(|c| c.is_finite()) || counts[p] == 0 {
-            keep[p] = false;
-            points_deleted += 1;
-            continue;
-        }
+        does_not_fit[p] |= counts[p] == 0;
+        let row = state.points[p];
         let was_at_infinity = recon.point_set.points[p].is_at_infinity();
-        let now_at_infinity = solved.point_at_infinity[p];
+        let now_at_infinity = state.is_dir[p];
         to_finite += usize::from(was_at_infinity && !now_at_infinity);
         to_direction += usize::from(!was_at_infinity && now_at_infinity);
         let before_position = recon.point_set.points[p].position;
@@ -1553,13 +1585,19 @@ pub fn bundle_adjust(
         let point = &mut out.point_set.points[p];
         point.position = after_position;
         point.w = if now_at_infinity { 0.0 } else { 1.0 };
-        point.rms_reprojection_error = (squares[p] / counts[p] as f64).sqrt() as f32;
+        // A point with no observation that projects stores 0, as the format
+        // states.
+        point.rms_reprojection_error = if counts[p] == 0 {
+            0.0
+        } else {
+            (squares[p] / counts[p] as f64).sqrt() as f32
+        };
     }
+    passes_report.points_set_aside = (0..n_pt).filter(|&p| does_not_fit[p]).collect();
 
     // A moved point's patch is carried by the rule (kept, resampled into its
     // new frame or left unmeasured); a point the solve left where it was keeps
-    // its rows. Before the filter, which moves the rows of the points it
-    // keeps.
+    // its rows.
     out.point_set
         .carry_patch_surface_in_place(
             &recon.point_set,
@@ -1567,11 +1605,6 @@ pub fn bundle_adjust(
             &p_write,
         )
         .map_err(|_| BundleAdjustError::Cancelled)?;
-    let mut out = if points_deleted > 0 {
-        out.filter_points_by_mask(&keep)
-    } else {
-        out
-    };
     out.rebuild_derived_fields();
     // A point that crossed changed the count of points at infinity, which the
     // metadata states as well as the point set.
@@ -1581,9 +1614,8 @@ pub fn bundle_adjust(
         images: posed.len(),
         points: points_in_solve,
         observations: uv.len(),
-        points_deleted,
-        median_residual_before: median_residual(&before, &obs_pt, &keep),
-        median_residual_after: median_residual(&solved.residual_norms, &obs_pt, &keep),
+        median_residual_before: median_before,
+        median_residual_after: median_finite(&residuals_after).0,
         cameras: camera_reports,
         // The last solve's decision with the whole adjustment's counts: a
         // point that crossed in one pass and back in a later one is in
@@ -1666,7 +1698,8 @@ fn passes_in_reconstruction(
 /// distance about its reference origin, the mean of its reference cameras'
 /// centres, each counted once, as the kernel reads a ranged point's incoming
 /// position. A row
-/// that sits at the origin has no direction and is left as it is.
+/// that sits at the origin has no direction and is left as it is. Returns the
+/// points rebuilt.
 fn rebuild_ranged_out_of_solve(
     cons: &PointConstraints,
     kept: &[usize],
@@ -1674,7 +1707,8 @@ fn rebuild_ranged_out_of_solve(
     quats: &[UnitQuaternion<f64>],
     trans: &[Vector3<f64>],
     points: &mut [[f64; 3]],
-) {
+) -> Vec<usize> {
+    let mut rebuilt_points = Vec::new();
     let mut solved = vec![false; points.len()];
     for &k in kept {
         solved[obs_pt[k] as usize] = true;
@@ -1706,7 +1740,9 @@ fn rebuild_ranged_out_of_solve(
         }
         let rebuilt = origin + offset * (distance / norm);
         *row = [rebuilt.x, rebuilt.y, rebuilt.z];
+        rebuilt_points.push(p);
     }
+    rebuilt_points
 }
 
 /// A scanlines setting in prose: `rows` or `columns`.
@@ -2328,34 +2364,7 @@ pub fn patch_frame_factor(
     (factor.is_finite() && factor != 1.0).then_some(factor)
 }
 
-/// The median of the finite residuals of the points `keep` marks.
-///
-/// Over the survivors rather than over every row, because the deleted points'
-/// observations describe geometry the value that comes back does not hold, and
-/// a median that counted them would be reporting on a different reconstruction
-/// from the one the caller now has.
-fn median_residual(residuals: &[f64], obs_pt: &[u32], keep: &[bool]) -> f64 {
-    let mut kept: Vec<f64> = residuals
-        .iter()
-        .zip(obs_pt)
-        .filter(|(r, &p)| r.is_finite() && keep[p as usize])
-        .map(|(&r, _)| r)
-        .collect();
-    if kept.is_empty() {
-        return f64::NAN;
-    }
-    median_in_place(&mut kept)
-}
-
 /// The median of the residuals that projected, and how many did.
-///
-/// Deliberately not [`median_residual`], which is the report's figure and is
-/// restricted to the points the solve kept: that population is not known until
-/// the solve has finished, so a "before" measured over it could not be reported
-/// while the stage that measured it was still open. This is over everything
-/// that projected, which is what makes the before and after lines an operation
-/// reports comparable with each other. Both say what they counted, so a reader
-/// can see when they and the report are answering over different populations.
 fn median_finite(residuals: &[f64]) -> (f64, usize) {
     let mut finite: Vec<f64> = residuals
         .iter()
@@ -2369,6 +2378,7 @@ fn median_finite(residuals: &[f64]) -> (f64, usize) {
     (median_in_place(&mut finite), measured)
 }
 
+mod placement;
 mod race;
 pub use race::ScanlinesEarlyStopOptions;
 

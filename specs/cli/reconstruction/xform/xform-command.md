@@ -607,16 +607,19 @@ the answer and what they left set aside, `Passes settled after 3 passes at a
 noise level of 0.077 px: 43 observations and 5 points set aside, 0 images
 stuck, 0 unconstrained` (`stopped at the pass limit` where they ran out;
 `format_passes` in
-[`_bundle_adjust.py`](../../../../src/sfmtool/xform/_bundle_adjust.py)),
-deletes the points still set aside and keeps the set-aside observations in
-their tracks. It solves every free point in inverse
+[`_bundle_adjust.py`](../../../../src/sfmtool/xform/_bundle_adjust.py)). It
+removes nothing: the set-aside observations stay in their tracks, and the points
+still set aside are kept, placed among the adjusted cameras
+([`../../../core/reconstruction/bundle-adjust.md § 5`](../../../core/reconstruction/bundle-adjust.md#5-the-points-that-do-not-fit)),
+and listed on a line of their own, `Points set aside and kept, by index: 12,
+40, 97`, up to 50 of them and then how many more, where
+`--filter-by-reprojection-error` can remove those that fit badly as a step of its own. It solves every free point in inverse
 depth and stores it as a position or a direction by the storage decision at the
 end of each solve
 ([`../../../core/geometry/bundle-adjustment.md`](../../../core/geometry/bundle-adjustment.md)
 § "Free points: inverse depth and the storage decision"), so a point at infinity
 whose rays carry a depth comes back finite and a finite point whose rays carry
-none comes back at infinity; it deletes the points the solve leaves
-unsupported, and rescales patch frames with their depth, as the viewer's Bundle
+none comes back at infinity; and it rescales patch frames with their depth, as the viewer's Bundle
 Adjust does. It prints the median residual before and after, each camera's
 focal change and what was released, and what the decision did over the
 whole adjustment of the passes, the counts being the points that come back in the other
@@ -786,8 +789,8 @@ patch frames carried through unchanged — note that the patch `(u, v)` frames a
 COLMAP's adjustment refuses a point with fewer than two observations, which an
 image filter such as `--include-range` routinely leaves behind, so the pycolmap
 path first deletes every such point and prints how many: `Deleted 12 point(s)
-with fewer than two observations`. sfmtool's path needs no such step, since its
-solve deletes a point with too few observations as one it leaves unsupported.
+with fewer than two observations`. sfmtool's path needs no such step: it keeps a
+point with one observation at its place in the frame of the camera that sees it.
 
 #### `--refine-normals [method=masked_plane|grown_plane|pairwise_flow]`
 

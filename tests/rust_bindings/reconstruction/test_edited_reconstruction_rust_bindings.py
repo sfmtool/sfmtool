@@ -386,7 +386,11 @@ class TestBundleAdjust:
 
         value = after.materialize()[0]
         assert value.image_count == before.image_count
-        assert value.point_count == before.point_count - report["points_deleted"]
+        assert value.point_count == before.point_count
+        np.testing.assert_array_equal(
+            value.track_point_indexes, before.track_point_indexes
+        )
+        assert "points_deleted" not in report
         assert not np.array_equal(value.translations, before.translations), (
             "the adjustment moved nothing"
         )
@@ -415,15 +419,14 @@ class TestBundleAdjust:
         }
         assert decision["decided"] and decision["sigma_px"] > 0.0
         # The counts are the points stored in the other representation, so
-        # with nothing deleted they move the infinity count by their difference.
+        # they move the infinity count by their difference.
         value = after.materialize()[0]
-        if report["points_deleted"] == 0:
-            assert (
-                int(value.point_is_at_infinity.sum())
-                == int(before.point_is_at_infinity.sum())
-                + decision["to_direction"]
-                - decision["to_finite"]
-            )
+        assert (
+            int(value.point_is_at_infinity.sum())
+            == int(before.point_is_at_infinity.sum())
+            + decision["to_direction"]
+            - decision["to_finite"]
+        )
 
         _, kept = embedded.bundle_adjust(free_points_cross=False)
         assert kept["free_point_decision"] is None
@@ -891,11 +894,14 @@ class TestSwitchCameraModel:
             passes["points_set_aside"],
             np.flatnonzero(passes["inclusion"].points == 1),
         )
-        # The points still set aside are the ones the value no longer holds.
-        assert report["points_deleted"] >= len(passes["points_set_aside"])
-        assert adjusted.materialize()[0].point_count == (
-            value.point_count - report["points_deleted"]
+        # The points still set aside are kept with their tracks, at finite
+        # coordinates.
+        result = adjusted.materialize()[0]
+        assert result.point_count == value.point_count
+        np.testing.assert_array_equal(
+            result.track_point_indexes, value.track_point_indexes
         )
+        assert np.isfinite(result.positions).all()
         for key in ("set_aside", "points_set_aside", "stuck", "unconstrained"):
             assert passes[key].dtype == np.int64
         for pass_ in passes["passes"]:

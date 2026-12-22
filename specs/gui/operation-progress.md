@@ -717,8 +717,7 @@ and with detail on, a bundle adjustment reads as a transcript:
             94.4 s   12.1 s       linearise x180
            201.7 s   26.4 s       normal equations x180
                       1.7 s       damping ladder x180
-                              • median 0.318 px over 198 328 observations
-                              ! 3 points left unsupported and were dropped
+                              • median 0.318 px over 198 331 observations
                      71.3 ms  write back
                     302.1 ms  push version
                       8.4 ms  elsewhere

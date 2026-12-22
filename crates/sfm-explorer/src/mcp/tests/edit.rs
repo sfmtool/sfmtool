@@ -1025,7 +1025,7 @@ fn bundle_adjust_parses_its_camera_entries() {
     }
 }
 
-/// `decision_steps` is on unless the call clears it, and `schedule`, which is
+/// `decision_steps` is off unless the call sets it, as the dialog opens, and `schedule`, which is
 /// not an argument of the tool, is refused by name rather than ignored.
 #[test]
 fn bundle_adjust_parses_its_decision_steps() {
@@ -1040,8 +1040,8 @@ fn bundle_adjust_parses_its_decision_steps() {
             _ => panic!("not a bundle_adjust"),
         })
     };
-    assert!(parse(json!({})).expect("well formed"));
-    assert!(!parse(json!({ "decision_steps": false })).expect("well formed"));
+    assert!(!parse(json!({})).expect("well formed"));
+    assert!(parse(json!({ "decision_steps": true })).expect("well formed"));
     let error = parse(json!({ "decision_steps": "off" })).expect_err("refused at the parse");
     assert!(error.0.contains("decision_steps"), "{error}");
     let error = parse(json!({ "schedule": [[null, 1000]] })).expect_err("refused at the parse");
@@ -1150,8 +1150,8 @@ fn bundle_adjust_reports_the_per_image_spread() {
 }
 
 /// The reply's `passes` says how the passes ended and lists what they set
-/// aside; with the decision steps cleared it is one solve, the entry says so,
-/// and the dialog opens on the node with them cleared.
+/// aside; with the decision steps off, the default, it is one solve, the entry
+/// says so, and the dialog opens on the node as its last adjustment ran.
 #[test]
 fn bundle_adjust_answers_with_its_passes() {
     let (mut state, mut viewer) = editable();
@@ -1159,7 +1159,7 @@ fn bundle_adjust_answers_with_its_passes() {
     let reply = adjusted(
         &mut state,
         &mut viewer,
-        json!({ "reconstruction_label": "run_a" }),
+        json!({ "reconstruction_label": "run_a", "decision_steps": true }),
     );
     let passes = &reply["passes"];
     assert_eq!(passes["decision_steps"], true, "{reply}");
@@ -1180,10 +1180,15 @@ fn bundle_adjust_answers_with_its_passes() {
     let report = reply["report"].as_str().expect("a report");
     assert!(report.contains(" at a noise level of "), "{report}");
 
+    let id = state.scene[0].id;
+    state.open_bundle_adjust(id);
+    assert_eq!(state.bundle_adjust_prompt.decision_steps_box(), Some(true));
+    state.bundle_adjust_prompt = Default::default();
+
     let reply = adjusted(
         &mut state,
         &mut viewer,
-        json!({ "reconstruction_label": "run_a", "decision_steps": false }),
+        json!({ "reconstruction_label": "run_a" }),
     );
     let passes = &reply["passes"];
     assert_eq!(passes["decision_steps"], false, "{reply}");
@@ -1197,7 +1202,6 @@ fn bundle_adjust_answers_with_its_passes() {
         "{report}"
     );
 
-    let id = state.scene[0].id;
     state.open_bundle_adjust(id);
     assert_eq!(state.bundle_adjust_prompt.decision_steps_box(), Some(false));
 }
@@ -3549,7 +3553,7 @@ fn the_editing_defaults_are_what_the_schemas_say() {
             rolling_shutter_scanlines: None,
             cameras: Vec::new(),
             free_points_cross: true,
-            decision_steps: true,
+            decision_steps: false,
             image_prior: Default::default(),
         }
     );
@@ -3574,7 +3578,7 @@ fn the_editing_defaults_are_what_the_schemas_say() {
             rolling_shutter_scanlines: None,
             cameras: Vec::new(),
             free_points_cross: true,
-            decision_steps: true,
+            decision_steps: false,
             image_prior: Default::default(),
         }
     );
@@ -3595,7 +3599,7 @@ fn the_editing_defaults_are_what_the_schemas_say() {
             rolling_shutter_scanlines: None,
             cameras: Vec::new(),
             free_points_cross: true,
-            decision_steps: true,
+            decision_steps: false,
             image_prior: Default::default(),
         }
     );
@@ -3616,7 +3620,7 @@ fn the_editing_defaults_are_what_the_schemas_say() {
             rolling_shutter_scanlines: None,
             cameras: Vec::new(),
             free_points_cross: false,
-            decision_steps: true,
+            decision_steps: false,
             image_prior: Default::default(),
         }
     );

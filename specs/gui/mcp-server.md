@@ -4794,7 +4794,7 @@ The two bulk edits.
 //                 "release_image_rolling_shutter": true, "rolling_shutter_scanlines": "UNKNOWN" }
 // bundle_adjust { "reconstruction_label": "seoul_bull", "free_points_cross": false }
 // bundle_adjust { "reconstruction_label": "dino_dog_toy", "release_focal": true,
-//                 "decision_steps": false }
+//                 "decision_steps": true }
 ```
 
 `resect_camera_image` is the resection landed as the node's next
@@ -4902,13 +4902,17 @@ dialog's crossing checkbox: by default every free point is solved in inverse
 depth and stored as a position or a direction by the storage decision at the end
 of the solve, and `false` keeps each point in the representation it has.
 `decision_steps` is the dialog's **Set aside observations and points that do
-not fit**: `true`, the default, runs the adjustment in passes at their
+not fit**: `false`, the default, as the dialog opens on a node not yet
+adjusted, runs one solve over every
+observation, close to least squares; `true` runs the adjustment in passes at their
 defaults, which between solves set aside the observations and the points that
 do not fit at the noise level the residuals measure, take back those that fit
-again and re-pose a stuck image; `false` runs one solve over every
-observation, close to least squares
-([edits/bundle-adjust.md](edits/bundle-adjust.md) § "Mechanism"). An omitted
-`decision_steps` is `true`, not the setting the dialog last ran on the node,
+again and re-pose a stuck image
+([edits/bundle-adjust.md](edits/bundle-adjust.md) § "Mechanism"). `true` is for
+cameras already close to right and some bad observations, since where cameras
+are misplaced the observations that show it are set aside as bad
+([edits/bundle-adjust.md](edits/bundle-adjust.md) § "The dialog"). An omitted
+`decision_steps` is `false`, not the setting the dialog last ran on the node,
 so a call says the same thing whatever was run before it; a run from the wire
 is remembered for the dialog all the same. The tool takes no `schedule`: the
 adjustment runs no trim schedule, and a call that names one is refused by
@@ -4956,19 +4960,18 @@ breakdown shows up to 50 of:
   "passes": 3,
   "sigma_px": 0.142,                   // null where none was measured
   "set_aside_observations": [          // in the input's track order
-    { "image_index": 3, "point_index": 17 },  // the point's index in the version pushed
-    { "image_index": 5, "point_index": null } // its point was deleted
+    { "image_index": 3, "point_index": 17 },
+    { "image_index": 5, "point_index": 12 }
   ],
-  "set_aside_points": [12, 40],        // deleted; their indexes in the version before
+  "set_aside_points": [12, 40],
   "stuck_images": [41],
   "unconstrained_images": [0]
 }
 ```
 
-A set-aside observation stays in its track, so its point's index is the one
-`get_point` and `select_point` take after the call; a set-aside point is
-deleted, so its index is the version before's, which `undo` returns to. The
-image indexes do not move.
+The version pushed holds every one of them: a set-aside observation stays in
+its track and a set-aside point is kept, so each index is the one `get_point`,
+`select_point` and `delete_points` take after the call.
 
 A run in which some camera released a per-image parameter answers with
 `image_adjustments` beside the version and the report, one row per such camera,
@@ -8431,7 +8434,7 @@ Other candidates, in rough order of value:
 | `bundle_adjust` `image_prior` | each camera's widths derived from the solve, loose 0.1 and floor 0.001, and 0.01 and 0.0001 for the radial correction and the rates | The core function's `ImagePriorOptions::default()`; the dialog has no control for it. |
 | `bundle_adjust` `cameras` | empty, every camera takes the call's defaults | An entry's left-out field takes the call's default, so an entry states only what differs. |
 | `bundle_adjust` `free_points_cross` | `true`, free points cross | The core function's default, `FreePointPolicy::CROSS`; `false` is the dialog's crossing checkbox cleared. |
-| `bundle_adjust` `decision_steps` | `true`, the adjustment in passes at their defaults | Not the setting the dialog last ran on the node; `false` is one solve over every observation. |
+| `bundle_adjust` `decision_steps` | `false`, one solve over every observation | The dialog's checkbox on a node not yet adjusted, and not the setting it last ran there; `true` is the adjustment in passes at their defaults. |
 | `switch_camera_model` `camera_model` | the camera's own model | Which makes the call a refit of a spline camera's spline. |
 | `switch_camera_model` `coeff_count` | the camera's own count for its own spline model, else `8` (`DEFAULT_COEFF_COUNT`) | A refit changes only what it names. |
 | `switch_camera_model` `spline_domain_deg` | the camera's own domain end in a refit, else the far image corner | Kept exactly, not taken through degrees and back. |

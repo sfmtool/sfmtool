@@ -1233,7 +1233,6 @@ fn a_headless_bundle_adjustment_records_its_stages_and_the_kernels() {
             "decide inclusion",
             "Resect stuck images",
             "write back",
-            "row map",
             "push version",
         ],
         "{:?}",

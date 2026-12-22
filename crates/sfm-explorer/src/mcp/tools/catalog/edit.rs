@@ -991,15 +991,15 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           is solved in inverse depth and stored as a position or a direction by \
                           the point-or-bearing test at the end of the solve, and the report says \
                           at what noise level and how many crossed each way; \
-                          free_points_cross: false keeps each point as it is. By default the \
-                          adjustment runs in passes, which between solves set aside the \
-                          observations and the points that do not fit at the noise level the \
-                          residuals measure, take back those that fit again and re-pose a stuck \
-                          image; the points still set aside are deleted. decision_steps: false \
-                          runs one solve over every observation instead, close to least \
-                          squares. The reply's passes says how the passes ended, the noise \
-                          level, and lists the observations and points set aside and the \
-                          stuck and unconstrained images.",
+                          free_points_cross: false keeps each point as it is. By default \
+                          the adjustment is one solve over every observation, close to least \
+                          squares. decision_steps: true runs it in passes instead, which \
+                          between solves set aside the observations and the points that do not \
+                          fit at the noise level the residuals measure, take back those that \
+                          fit again and re-pose a stuck image. No point is deleted either way. \
+                          The reply's passes says how the passes ended, the noise level, and \
+                          lists the observations and points set aside, all of them kept, and \
+                          the stuck and unconstrained images.",
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(
@@ -1140,11 +1140,14 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                              adjustment runs in passes, each measuring the noise of the \
                              residuals, setting aside the observations and the points that do \
                              not fit at it, taking back those that fit again and re-posing an \
-                             image the solve left stuck, until the decisions settle. Defaults \
-                             to true. false runs one solve over every observation under a loss \
-                             scale far wider than the residuals, close to least squares, which \
-                             keeps the observations of distant points on a reconstruction \
-                             whose bad observations have already been removed.",
+                             image the solve left stuck, until the decisions settle. What is \
+                             set aside is kept and listed in the reply. Defaults to false, one \
+                             solve over every observation under a loss scale far wider than \
+                             the residuals, close to least squares. Send true when the cameras \
+                             are already close to right and some observations are bad; leave \
+                             it false when cameras may be misplaced, as in an early solve or \
+                             after adding points that join two groups of cameras, since the \
+                             points that show the error would be set aside as bad.",
                         ),
                     ),
                     (

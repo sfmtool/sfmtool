@@ -713,6 +713,7 @@ pub fn bundle_adjust_in_passes(
                 obs_pt,
                 &cons,
                 &inclusion,
+                &set_aside_points(&inclusion),
                 free_points.cross.then(|| {
                     (options.mismatch.set_aside_sigmas * solve_sigma).min(INVALID_RESIDUAL)
                 }),
@@ -1029,16 +1030,110 @@ fn residuals_through(
         .collect()
 }
 
-/// Re-triangulates each point `inclusion` sets aside as
-/// [`PointInclusion::Inconsistent`] from its observations in the data in
-/// fitting images, by the kernel's re-estimation (`reestimate_points`), and
-/// returns the points whose row or representation changed.
+/// Per point, whether `inclusion` sets it aside as
+/// [`PointInclusion::Inconsistent`].
+fn set_aside_points(inclusion: &Inclusion) -> Vec<bool> {
+    inclusion
+        .points
+        .iter()
+        .map(|&p| p == PointInclusion::Inconsistent)
+        .collect()
+}
+
+/// Re-triangulates the points `targets` marks at the state given, as the
+/// passes re-triangulate the points they set aside: from each one's
+/// observations in fitting images of `inclusion`, writing only their rows and
+/// representations. A point with fewer than two such observations keeps the
+/// row it had.
+///
+/// With `cross` on, a free point takes whichever of its row, the place its
+/// rays come closest and its mean ray has the lowest squared residual, an
+/// observation that does not project costing `INVALID_RESIDUAL`; the passes
+/// cap that cost at their mismatch bound, which would tie every place of a
+/// point that fits nowhere. With it off, a point keeps its representation.
+/// The reconstruction-level adjustment places the points the passes left set
+/// aside with it, at the poses it ended at.
+///
+/// # Errors
+///
+/// The [`BaInputError`] [`bundle_adjust_solve`] returns for the same arrays,
+/// and [`InclusionInputError`] for an `inclusion` or `targets` not as long as
+/// what it is parallel to.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn retriangulate_points_at(
+    cameras: &BaCameras<'_>,
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    points: &mut [[f64; 3]],
+    is_dir: &mut Vec<bool>,
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    constraints: Option<&PointConstraints>,
+    inclusion: &Inclusion,
+    targets: &[bool],
+    cross: bool,
+    min_track: usize,
+    progress: &Progress<'_>,
+) -> Result<(), AdjustmentPassesError> {
+    let (n_img, n_pt) = (quats.len(), points.len());
+    let (cons, dirs) = check_inputs(
+        cameras,
+        n_img,
+        trans.len(),
+        n_pt,
+        uv,
+        obs_img,
+        obs_pt,
+        Some(is_dir),
+        constraints,
+        None,
+        false,
+    )?;
+    check_len(
+        "inclusion.observations",
+        inclusion.observations.len(),
+        "obs_img",
+        obs_img.len(),
+    )?;
+    check_len("inclusion.images", inclusion.images.len(), "quats", n_img)?;
+    check_len("targets", targets.len(), "points", n_pt)?;
+    *is_dir = dirs;
+    let intrinsics = ImageIntrinsicsList::new(
+        cameras.cameras,
+        &*cameras.image_camera,
+        cameras.image_adjustments.as_deref().unwrap_or_default(),
+        cameras.rolling_shutter_scanlines.unwrap_or_default(),
+    );
+    retriangulate_set_aside(
+        &intrinsics,
+        quats,
+        trans,
+        points,
+        is_dir,
+        uv,
+        obs_img,
+        obs_pt,
+        &cons,
+        inclusion,
+        targets,
+        cross.then_some(INVALID_RESIDUAL),
+        min_track,
+        progress,
+    );
+    Ok(())
+}
+
+/// Re-triangulates each point `set_aside` marks from its observations in the
+/// data in fitting images, by the kernel's re-estimation
+/// (`reestimate_points`), and returns the points whose row or representation
+/// changed.
 ///
 /// The observations read are those the caller has not excluded, the set-aside
 /// mismatches among them, of an image classed fitting: a stuck or
 /// unconstrained image's pose is not one to place a point by. A point whose
 /// new row is not finite, as with fewer than two such observations, keeps the
-/// row it had. Only the set-aside points are written: the operation runs on a
+/// row it had. Only the marked points are written: the operation runs on a
 /// copy of the rows, so no point in the solve moves. `cross_trim` and
 /// `min_track` are the operation's own: the bound a free point's change of
 /// representation is costed at, `None` with the crossing off, and the count
@@ -1055,20 +1150,19 @@ fn retriangulate_set_aside(
     obs_pt: &[u32],
     cons: &Constraints,
     inclusion: &Inclusion,
+    set_aside: &[bool],
     cross_trim: Option<f64>,
     min_track: usize,
     progress: &Progress<'_>,
 ) -> Vec<usize> {
-    let targets: Vec<usize> = (0..points.len())
-        .filter(|&p| inclusion.points[p] == PointInclusion::Inconsistent)
-        .collect();
+    let targets: Vec<usize> = (0..points.len()).filter(|&p| set_aside[p]).collect();
     if targets.is_empty() {
         return Vec::new();
     }
     let _phase = progress.phase("re-triangulate set-aside points");
     let read: Vec<usize> = (0..obs_img.len())
         .filter(|&o| {
-            inclusion.points[obs_pt[o] as usize] == PointInclusion::Inconsistent
+            set_aside[obs_pt[o] as usize]
                 && inclusion.observations[o] != ObservationInclusion::Excluded
                 && inclusion.images[obs_img[o] as usize] == ImageClass::Fitting
         })
