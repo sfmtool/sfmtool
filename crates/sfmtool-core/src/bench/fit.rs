@@ -24,6 +24,7 @@ use std::collections::HashMap;
 
 use nalgebra::Point3;
 use ndarray::Array3;
+use sfmtool_params::Params;
 
 use crate::camera::sampler::{RegionPool, ViewRegions};
 use crate::camera::PhotographReadError;
@@ -63,7 +64,7 @@ use super::track::{EditableTrack, Stage, StageKind, TrackPayload, Verdict};
 /// [`Thresholds`](super::track::Thresholds) are not here for the same reason
 /// they are not in [`EvaluateOptions`] -- a bar the person moved paints
 /// verdicts and must not change what the numbers under the painting are.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Params)]
 pub struct FitOptions {
     /// The discrete localization kernel.
     ///
@@ -92,6 +93,7 @@ pub struct FitOptions {
     /// is not a bar a verdict is painted from: it is what the lens, the poses
     /// and the keypoints are worth, and moving it changes which representation
     /// the geometry earns rather than which sightings are kept.
+    #[param(unit = "px")]
     pub sigma_px: Option<f64>,
     /// The threshold the classification judges the depth score, the midpoint
     /// bound and the point fit's likelihood ratio against.

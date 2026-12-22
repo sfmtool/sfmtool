@@ -10,7 +10,7 @@
 use crate::patch::normal_refine::{PatchWindow, SamplerChoice};
 
 /// How each view's shift grid is traversed when it is aligned to the template.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, sfmtool_params::Params)]
 pub enum SearchStrategy {
     /// Score every cell of the `(2·margin+1) × (2·margin+1)` shift grid via
     /// the hand-rolled SIMD SAXPY accumulator (`compute_channel_grids`), then
@@ -47,7 +47,7 @@ pub enum SearchStrategy {
 /// The render/window knobs take the same defaults as view selection's
 /// [`ViewSelectParams`](crate::patch::view_selection::ViewSelectParams), so the
 /// template is built on the same conventions as selection's reference.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct KeypointLocalizeParams {
     /// The reach of each view's search around its starting keypoint, in
     /// patch-grid px: the context tile is rendered this much larger than the
@@ -55,11 +55,13 @@ pub struct KeypointLocalizeParams {
     /// The search made again at a found keypoint past 1 grid px (rendered
     /// through the patch slid onto it, over `±2` grid px) takes its peak only
     /// within the same `±search` of the start, so no view reaches further.
+    #[param(unit = "px")]
     pub search: f64,
     /// Drop a view whose keypoint sits more than this many *source-image*
     /// pixels from the point's projection `project_i(X_p)` (an absolute
     /// distance, not the move from the starting keypoint). Never applied to the
     /// reference observation, which is not moved.
+    #[param(unit = "px")]
     pub max_shift_px: f64,
     /// Drop a view whose blur-matched score against the template falls below
     /// this fraction of the median over the point's other views (the reference
@@ -67,11 +69,13 @@ pub struct KeypointLocalizeParams {
     /// score is read at the keypoint the alignment placed the view at
     /// ([`KeypointLocalization::blur_matched_zncc`]). `0.0` (or a non-finite
     /// value) disables it exactly.
+    #[param(allow_non_finite)]
     pub min_relative_zncc: f64,
     /// Drop a view whose blur-matched score against the template
     /// ([`KeypointLocalization::blur_matched_zncc`]) is finite and **below
     /// this absolute floor**, however many views remain. `0.0` (or a
     /// non-finite value) disables it exactly.
+    #[param(allow_non_finite)]
     pub min_absolute_zncc: f64,
     /// Drop a view whose **own** rendered core tile does not pin a 2D position:
     /// its [ZNCC self-similarity radius](crate::patch::self_similarity), how far
@@ -90,6 +94,7 @@ pub struct KeypointLocalizeParams {
     /// (`3`), which stands for "that far or further", so a bar at or above it
     /// turns nothing out. `0.0` (or a non-finite value) disables the gate
     /// exactly. See [`Self::admits_member_zncc_self_similarity_radius`].
+    #[param(allow_non_finite, unit = "px")]
     pub max_member_zncc_self_similarity_radius: f64,
     /// Grazing cutoff: drop a view whose viewing ray is near-parallel to the
     /// patch plane (`|d̂ · n̂|` below this), where the in-plane anchor is

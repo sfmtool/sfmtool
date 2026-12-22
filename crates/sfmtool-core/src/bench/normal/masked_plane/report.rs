@@ -10,7 +10,7 @@ use crate::reconstruction::edited::BaseColourTest;
 
 /// Where [`masked_plane_normal`](super::masked_plane_normal)'s masked fit
 /// starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, sfmtool_params::Params)]
 pub enum MaskedPlaneStart {
     /// Grown Plane Normal first, at its options, and the masked fit from the
     /// normal it leaves the patch at: the masked fit refines from its start,
@@ -20,6 +20,7 @@ pub enum MaskedPlaneStart {
     /// Plane stage is skipped ([`MaskedPlaneFit::grown_plane_skipped`],
     /// [`MaskedPlaneSkipReason`]).
     #[default]
+    #[param(rename = "grown_plane")]
     GrownPlaneFirst,
     /// The masked fit alone, from the normal the patch is given.
     Given,

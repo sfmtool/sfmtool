@@ -16,7 +16,7 @@ use crate::patch::reference_view::ReferenceViewOptions;
 /// [`KeypointLocalizeParams`](crate::patch::keypoint_localize::KeypointLocalizeParams)
 /// so the template is built on the same conventions as the discrete search that
 /// typically seeds this refiner.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct KeypointSubpixelParams {
     /// The `R×R` patch grid the template and per-view ECC are scored on.
     pub resolution: u32,
@@ -42,10 +42,12 @@ pub struct KeypointSubpixelParams {
     pub max_gn_steps: u32,
     /// Stop a view's GN solve once the accepted step magnitude falls below this
     /// many patch-grid px.
+    #[param(unit = "px")]
     pub convergence_px: f64,
     /// Maximum total per-view drift from the seed, in patch-grid px. A step that
     /// would carry `|δ − δ_seed|` past this is rejected (keeps the local-refiner
     /// contract; the seed must already be in the basin).
+    #[param(unit = "px")]
     pub max_offset_px: f64,
     /// Backtracking line-search shrink factor (`0 < γ < 1`) and attempt cap: a
     /// rejected step is retried at `γ·step`, up to [`line_search_max`](Self::line_search_max).

@@ -9,8 +9,8 @@ the `xform` step specs such as
 [cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
 Built so far: the `sfmtool-params` crate and its `Params` derive, with the
 field types from bool to tagged variant and the property sheet model,
-described in the standing spec [params.md](../params.md); nothing else in it
-is built. Decided by the
+described in the standing spec [params.md](../params.md), and the derive on
+the five normal steps' settings structs in core; nothing else in it is built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
 callers, the viewer's MCP endpoint, Python and `sfm xform`, and the viewer)
@@ -119,8 +119,9 @@ same for settings, and an op layer above core that uses it.
 The crate and its derive are built, and [params.md](../params.md) describes
 them: the `ParamField` and `Params` traits, the schema, the field types from
 bool to tagged variant, the attributes, the errors, the JSON Schema output
-and the property sheet model below. The derive on core's `*Options` structs
-and the other field types are not built yet.
+and the property sheet model below. The derive is on the five normal steps'
+`*Options` structs in core and every settings type inside them; the derive on
+core's other `*Options` structs and the other field types are not built yet.
 
 `sfmtool-params` is a crate placed as low as `sfmtool-progress`: it depends on
 `std` and `serde_json` and on no sfmtool crate, so the format crates, core and
@@ -1440,9 +1441,10 @@ One op at a time, each step leaving every surface working:
    ([Field types](#field-types)). The rows record *kind* as the word not to
    use for either, since the Action Log `Kind`, a tagged variant's `"kind"`
    tag and the glossary's measurement **kind** already use it. The step goes
-   in three parts: the crate and its derive with the glossary rows, and the
-   property sheet model, which are built ([params.md](../params.md)); and the
-   derive on the normal steps' `*Options` structs. The **object type** row,
+   in three parts, all built: the crate and its derive with the glossary
+   rows, the property sheet model ([params.md](../params.md)), and the derive
+   on the normal steps' `*Options` structs and every settings type inside
+   them. The **object type** row,
    what an object on a port is (`ObjectType`), with *kind* as the word not
    to use for it either, waits for step 2, since nothing has that type
    before then.

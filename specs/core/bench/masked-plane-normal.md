@@ -223,6 +223,10 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   `MaskedPlaneNormalOptions::check` refuses, named as
   `NormalError::BadMaskedPlaneOption`, with the Grown Plane stage's own check
   (`BadGrownPlaneOption`) under `GrownPlaneFirst`.
+- **The settings derive `Params`**: `MaskedPlaneNormalOptions` and every
+  settings type inside it have a schema, JSON conversion and range checks
+  ([params.md](../../params.md)). `warm_start` is per-track state, not a
+  setting, so the schema leaves it out.
 - **The Grown Plane stage is inside the step**, not a call the caller makes
   first, so one press, one version and one Action Log row cover both, and the
   track is turned once, from the normal it was given to the answer. Its whole

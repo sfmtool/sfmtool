@@ -99,7 +99,7 @@ pub fn open_localizer() -> KeypointLocalizeParams {
 /// The track's [`Thresholds`](super::track::Thresholds) are **not** here on
 /// purpose: a bar the person moved paints verdicts, and it must not change what
 /// the numbers under the painting are.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct EvaluateOptions {
     /// The cluster stage's refinement kernel.
     ///
@@ -127,6 +127,7 @@ pub struct EvaluateOptions {
     /// carrying [`Unmeasured::SeedTooFar`]. Defaults to
     /// [`DEFAULT_MAX_SEED_OFFSET_PX`]; why the bound exists and why it is 64 is
     /// in `specs/core/bench/editable-track.md` § "Evaluating".
+    #[param(unit = "px")]
     pub max_seed_offset_px: f64,
     /// The most memory one round's per-view tiles may take together, in bytes.
     ///
@@ -137,6 +138,7 @@ pub struct EvaluateOptions {
     /// sentence the person reads rather than an allocator abort that takes the
     /// window with it. The default is 256 MiB, which is a couple of hundred
     /// views at the offset bound and thousands at the default search radius.
+    #[param(unit = "bytes")]
     pub max_cache_bytes: usize,
     /// The reference-view rule's options, with which the evaluation picks
     /// the reference view among the `in` rows.

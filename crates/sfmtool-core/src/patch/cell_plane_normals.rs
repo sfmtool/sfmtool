@@ -42,7 +42,7 @@ use crate::patch::cell_plane_fit::{fit_cell_plane, CellRay, PosedView};
 use crate::patch::normal_refine::grid_cell_centres;
 
 /// Tuning for [`cell_plane_normals`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, sfmtool_params::Params)]
 pub struct CellPlaneParams {
     /// Also triangulate cells the refinement stored as `refused_outlier`: their
     /// displacement was measured and passed the ZNCC and curvature bars, but the
@@ -53,15 +53,18 @@ pub struct CellPlaneParams {
     pub min_rays: usize,
     /// A cell whose widest pair of rays subtends less than this, in degrees, is
     /// not triangulated: its depth is not pinned.
+    #[param(unit = "deg")]
     pub min_triangulation_angle_deg: f64,
     /// Precision of a measured cell shift, in grid px. A ray's pixel noise is
     /// at least this shift mapped into its member's image,
     /// `cell_shift_precision_grid_px · (patch_size / R) · ‖S‖` with `‖S‖`
     /// the largest singular value of the member's stored shape, and a cell's
     /// residual is floored at the root mean square of its rays' floors.
+    #[param(unit = "px")]
     pub cell_shift_precision_grid_px: f64,
     /// Absolute floor on a cell's ray-intersection residual, in pixels, under
     /// the floor that [`Self::cell_shift_precision_grid_px`] sets.
+    #[param(unit = "px")]
     pub ray_noise_floor_px: f64,
     /// Number of IRLS passes before the final plane solve.
     pub irls_iters: u32,

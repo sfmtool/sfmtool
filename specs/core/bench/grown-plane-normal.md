@@ -329,7 +329,9 @@ turns the patch with `tilt_patch`, which moves no keypoint, and reads the track
 back through `turn_and_read` in
 [bench/normal.rs](../../../crates/sfmtool-core/src/bench/normal.rs), so a
 caller can swap one step for another and compare `NormalReport`s. The settings
-are `*Options` because a caller chooses them.
+are `*Options` because a caller chooses them. `GrownPlaneNormalOptions` and
+every settings type inside it derive `Params`, which gives them a schema, JSON
+conversion and range checks ([params.md](../../params.md)).
 
 The report is per observation because a wrong normal is diagnosed by asking
 which views were picked, which joined and from which plane, and why the others

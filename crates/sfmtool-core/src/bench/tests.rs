@@ -21,6 +21,7 @@ mod masked_plane_normal;
 mod masked_plane_surface;
 mod measurement;
 mod normal;
+mod normal_params;
 mod observation_readings;
 mod pairwise_flow_normal;
 mod reference_view;
