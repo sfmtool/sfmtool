@@ -743,7 +743,7 @@ A run whose single point could hold more than 4 GiB is refused before it
 starts any (`RefineNormalsError::TooLarge`), naming the setting most of the
 bytes follow. That figure is fixed, so whether a run is refused does not depend
 on the machine. `fit.refine.resolution` of 1024 is refused this way for the
-grown plane, whose grid is then up to 2048 samples a side. Where the
+grown plane, whose grid would then be up to 2048 samples a side. Where the
 resolution is that of the value's stored bitmaps, the setting named is
 `working_resolution` for a grid it can make smaller, and otherwise
 `patch_bitmap_resolution`, which is the value's and no setting's.
@@ -781,7 +781,7 @@ step does at it:
 | `evaluate.max_seed_offset_px` | 256 | 64 | four times the default, a margin as above |
 | `cell_shift_bound_px` | 32 | 2 | a margin as above, 16 times the default |
 | `evaluate.max_cache_bytes` | 4 GiB | 256 MiB | the budget one evaluation may reserve |
-| `flow.patch_size` | 4096 | 12 | the widest crop; a patch wider than the crop has no flow |
+| `flow.patch_size` | 4096 | 12 | the flow's own limit, which holds for whole photographs too; a patch wider than the crop, at most 1024 samples, has no flow |
 | `flow.grad_descent_iterations`, `flow.variational_jacobi_iterations` | 256 | 16, 7 | the loops settle in tens of passes |
 | `flow.variational_outer_iterations_base` | 64 | 1 | each pass warps the whole crop |
 | `rounds`, `max_rounds`, `max_grid_rounds`, `fit_iterations`, `max_iterations` of the grown plane, `plane.irls_iters`, `max_gn_steps` | 1000 | 3 to 25 | each loop has a stop of its own, and 1000 passes is far past where it stops |
@@ -805,17 +805,26 @@ refused at its key, and each setting a buffer follows runs at its limit.
 The limits hold for one point. How many points a run works on at once follows
 from what they hold (§ [Memory](#memory)).
 
-A cancel is looked for inside every loop that can run long: at every step of
-the grown plane's plane fits and of the sub-pixel refinement, at every
+A cancel is looked for inside every loop that can run long: at every view
+whose tile is rendered or read for the reference view, at every step of the
+grown plane's plane fits, at every 16,384 samples of its renders and at every
+step of the sub-pixel refinement, at every
 iteration of the masked plane's tilt fit, and in the optical flow at every
 patch and every iteration ([optical-flow.md](../features/optical-flow.md)).
 Measured on a seoul_bull track of three observations in an optimised build,
 with a cancel sent 0.3 or 1.5 s into the run and one setting at its limit, the
 step returned within 0.1 s for `fit_iterations`, `rounds` and the three
-iteration counts of the flow, 0.3 s for a `flow.patch_size` of 64, and 1.5 to 2.5 s for
-the settings of side 1024 and 2048 (`resolution`, `working_resolution`,
-`spot_window`), whose one render of a view is not interrupted. The other loop
-counts at their limits end by themselves in under 0.4 s.
+iteration counts of the flow, and 0.3 s for a `flow.patch_size` of 64. The
+other loop counts at their limits end by themselves in under 0.4 s.
+
+The settings that size a grid take longest on a track of many observations.
+Measured on the point of seoul_bull's v01 ground truth that most photographs
+show, 11 of them, on a machine of 32 threads that other work kept about 85%
+busy, with a cancel sent 0.5, 1, 2, 4 or 7 s into the run, the call returned
+within 0.7 s for each of the grown plane's `spot_window` of 512 and
+`fit.refine.resolution` of 800, the grid plane's `fit.refine.resolution` of
+1024 and the finite differences' `fit.localize.resolution` of 1024. A run
+over all 280 points, cancelled after 5 s, returned within 0.4 s.
 
 ### Run time
 

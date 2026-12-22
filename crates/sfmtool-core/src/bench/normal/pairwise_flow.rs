@@ -66,8 +66,8 @@ pub use report::{
 };
 
 /// The most work one pair's flow may be, in the sample reads
-/// [`PairwiseFlowNormalOptions::flow_work`] counts: about two and a half times
-/// that of the default flow on a crop of 4,096 samples a side, the largest
+/// [`PairwiseFlowNormalOptions::flow_work`] counts: about 40 times
+/// that of the default flow on a crop of 1,024 samples a side, the largest
 /// [`PairwiseFlowNormalOptions::max_crop_samples`]. Each of the flow's settings
 /// is accepted at its largest value on a default crop or on a smaller one; what
 /// is refused is several large ones together, which would run one pair for

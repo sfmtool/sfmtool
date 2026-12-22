@@ -306,6 +306,10 @@ goes through every numeric setting the five schemas list: each integer has a
 limit or is named as one that needs none, a value past a limit is refused at
 its full key, and each setting a buffer's size follows runs at its largest value
 on a short track.
+[`tests/normal_working_memory.rs`](../crates/sfmtool-ops/tests/normal_working_memory.rs)
+counts what each step holds on a track of 11 observations and checks it
+against the bound a run over many points keeps to
+([refine-normals.md](core/bench/refine-normals.md#memory)).
 [`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on
 the seoul_bull ground truth and its checked-in photographs, loaded once,
 with the first point that has eight observations evaluated on the bench. It

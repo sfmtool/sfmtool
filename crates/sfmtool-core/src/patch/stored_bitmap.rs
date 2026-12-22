@@ -435,6 +435,7 @@ pub fn render_reference<'r, 's>(
     let resolution = resolution.max(2) as usize;
     let mut tiles: Vec<ViewTile> = Vec::with_capacity(patch_views.len());
     for (k, ((v, view_regions), &kp)) in patch_views.iter_mut().zip(keypoints).enumerate() {
+        progress.check_cancel().map_err(PhotographReadError::from)?;
         tiles.push(render_observation_tile(
             patch,
             surface(k),
@@ -446,7 +447,13 @@ pub fn render_reference<'r, 's>(
             progress,
         )?);
     }
-    let semi_axes: Vec<Option<TileSemiAxes>> = tiles.iter().map(tile_semi_axes).collect();
+    // A large tile's render and its self-similarity each take a fraction of a
+    // second, so a cancel is looked for at each.
+    let mut semi_axes: Vec<Option<TileSemiAxes>> = Vec::with_capacity(tiles.len());
+    for tile in &tiles {
+        progress.check_cancel().map_err(PhotographReadError::from)?;
+        semi_axes.push(tile_semi_axes(tile));
+    }
     let refs: Vec<&ViewTile> = tiles.iter().collect();
     let reading = read_track(
         patch,

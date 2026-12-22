@@ -863,7 +863,7 @@ fn finite_difference_normal(
 ///     edited: The reconstruction the track belongs to.
 ///     images: The photographs, as :func:`fit` takes them.
 ///     working_resolution: The side of the working grid in samples, at most
-///         2048. ``None`` (the default) follows the reference view's
+///         512. ``None`` (the default) follows the reference view's
 ///         footprint of the patch, about one sample per photograph pixel,
 ///         clamped to ``R`` to ``2R`` for ``R`` the bitmap's resolution.
 ///     cell_shift_bound_px: The bound of each cell's shift search, grid px of
@@ -1081,7 +1081,7 @@ fn grid_plane_normal(
 ///         that stores them is worked at theirs.
 ///     working_resolution: :func:`grid_plane_normal`'s.
 ///     spot_window: The side of the first window, centred on the working
-///         grid's centre, in samples (default 7, 1 to 2048).
+///         grid's centre, in samples (default 7, 1 to 512).
 ///     window_fractions: The later windows' half-widths as fractions of the
 ///         grid's side (default ``[1/8, 1/5, 1/3, 1/2]``, ``1/2`` covering
 ///         the whole grid).

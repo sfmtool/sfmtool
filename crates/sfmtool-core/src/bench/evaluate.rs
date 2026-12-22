@@ -1813,6 +1813,7 @@ fn evaluate_track(
     {
         let mut phase = progress.phase("self-similarity");
         for i in evaluated(track) {
+            phase.check_cancel()?;
             let observation = &track.observations[i];
             let view = &images[observation.image as usize];
             let mut measurement = observation.track.clone().unwrap_or_default();

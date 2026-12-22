@@ -169,7 +169,6 @@ fn a_point_holds_no_more_than_its_step_says() {
     for (id, params) in &runs {
         let step = configured(id, params);
         let pool = RegionPool::for_kernel_call();
-        let start = std::time::Instant::now();
         let before = HELD.load(Ordering::Relaxed);
         MOST.store(before, Ordering::Relaxed);
         let answer = step.run(track, &edited, &views, &pool, &Progress::none());
@@ -181,12 +180,6 @@ fn a_point_holds_no_more_than_its_step_says() {
         let threads = pool.capacity() / REGION_POOL_BYTES_PER_THREAD;
         let said = memory.per_point + threads * memory.per_thread;
         let regions = pool.stats().peak_bytes;
-        println!(
-            "{id} {params}: held {held} less {regions}, said {} + {}, {:?}",
-            memory.per_point,
-            memory.per_thread,
-            start.elapsed()
-        );
         assert!(
             held.saturating_sub(regions) <= said,
             "{id} {params}: held {held}, said {said}"
