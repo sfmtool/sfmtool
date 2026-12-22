@@ -283,7 +283,7 @@ def test_refine_renders_a_point_left_unturned_as_the_run_left_it(measured, monke
             {"index": p, "outcome": "none_joined", "surface_discarded": True},
             {"index": kept, "outcome": "none_joined", "surface_discarded": False},
         ]
-        return left, {"points": points, "mean_agreement": float("nan")}
+        return left, {"points": points, "mean_agreement": None}
 
     monkeypatch.setattr(bench, "refine_normals", stand_in)
     engine = _engine(recon)

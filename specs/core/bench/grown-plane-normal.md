@@ -195,13 +195,13 @@ pub enum GrownPlaneView {
     /// WeakTurn), and grid_zncc at the final plane, equal to held_zncc.
     Joined {
         shift: [f64; 2],
-        grid_zncc: f64,
+        grid_zncc: Option<f64>,
         distance: Option<f64>,
         held_zncc: Option<f64>,
     },
     /// Not picked: its shift alone fitted at the final plane from its
     /// keypoint-implied shift, and its score there.
-    ShiftOnly { shift: [f64; 2], grid_zncc: f64 },
+    ShiftOnly { shift: [f64; 2], grid_zncc: Option<f64> },
     /// reason NoKeypoint: no keypoint-implied shift, never grown.
     LeftOut { reason: GrownPlaneRefusal, distance: Option<f64>, held_zncc: Option<f64> },
     /// Not in, a second row in one image, no reference, or not picked by a
@@ -223,7 +223,7 @@ pub struct GrownPlaneTry {
     pub attempts: Vec<GrownPlaneAttempt>,  // from the combined plane, then from the starting plane
     pub outcome: GrownPlaneTryOutcome,     // a joint growth: Matched only when taken
     pub combined_normal: Option<[f64; 3]>, // the picks' plane after this pick; None when left out
-    pub combined_sigma_deg: f64,
+    pub combined_sigma_deg: Option<f64>,  // None when combined_normal is None
 }
 
 /// A joint growth's second view.
@@ -234,11 +234,11 @@ pub struct GrownPlanePartner { pub observation: usize, pub image: u32, pub angle
 /// means of its two views'.
 pub struct GrownPlaneAttempt {
     pub tilt_start: GrownPlaneTiltStart, // the plane its windows started from
-    pub stage_zncc: Vec<f64>,   // stage 1 at the keypoint-implied shift, each later window, the last round's robust score
+    pub stage_zncc: Vec<Option<f64>>, // stage 1 at the keypoint-implied shift, each later window, the last round's robust score; None: no score read
     pub shift: [f64; 2],        // the pick's for a joint growth
     pub normal: [f64; 3],       // the view's own plane
-    pub grid_zncc: f64,         // on the grid laid at that plane; NaN when it stopped early
-    pub sigma_deg: f64,         // its own weakest σ; NaN when it stopped early
+    pub grid_zncc: Option<f64>, // on the grid laid at that plane; None when it stopped early
+    pub sigma_deg: Option<f64>, // its own weakest σ; None when it stopped early
     pub refusal: Option<GrownPlaneRefusal>, // UnderFloor or StoppedEarly; TooFar for a joint growth the too-far check refused
     pub stage_turn_deg: Vec<f64>, // each fitted window stage's turn, as far as the growth ran
     pub grid_rounds: Vec<GrownPlaneGridRound>, // empty when it stopped early; one with turned_support off
@@ -254,7 +254,7 @@ pub struct GrownPlanePair {
     pub angle_deg: f64,               // between the two views, from the patch centre
     pub normal: [f64; 3],             // the pair's own plane
     pub relative_shift: [f64; 2],     // the second view's shift against the first's
-    pub zncc: f64,                    // the robust score between the two renders, on the grid laid at its plane
+    pub zncc: Option<f64>,            // the robust score between the two renders, on the grid laid at its plane
     pub sigma_deg: f64,
     pub distance: Option<f64>,        // from the combined plane; None when refused under the floor
     pub refusal: Option<GrownPlaneRefusal>,
@@ -265,7 +265,7 @@ pub struct GrownPlanePair {
 pub struct GrownPlaneGridRound {
     pub cap_deg: f64,   // the cap it was fitted under; infinite with no cap
     pub turn_deg: f64,  // from the plane it began at to the plane it ended at
-    pub zncc: f64,      // its robust score there, on its own grid
+    pub zncc: Option<f64>, // its robust score there, on its own grid
 }
 
 /// One view the selection picked.
@@ -274,12 +274,12 @@ pub struct GrownPlanePick {
     pub image: u32,
     pub angle_deg: f64,
     pub offset_direction: [f64; 2],   // in the starting frame's (u, v)
-    pub scale_px: f64,                // photograph px per scene unit at the anchor
-    pub predicted_weak: f64,          // smallest eigenvalue predicted with it; NaN in the first rung
+    pub scale_px: Option<f64>,        // photograph px per scene unit at the anchor; None: it does not project
+    pub predicted_weak: Option<f64>,  // smallest eigenvalue predicted with it; None in the first rung
     pub matched: bool,
     pub rung: u32,                    // the selection's rung, the first 0
     pub partner: Option<usize>,       // the other view of its joint growth; None when grown alone
-    pub sigma_after_deg: f64,         // NaN when not matched
+    pub sigma_after_deg: Option<f64>, // None when not matched
 }
 
 pub struct GrownPlanePrecision {
@@ -302,10 +302,10 @@ pub fn grown_plane_normal(
 
 `GrownPlaneSequence::agreement()` is how well the views agree at the final
 plane: the mean `grid_zncc` of the views that joined it (`Joined`) or had their
-shift fitted at it (`ShiftOnly`), a `NaN` score left out; the reference has no
-score of its own and does not count. It is `NaN` when no view has a score, as
-when no view joined. Under `WeakTurn` it is the joined views' mean at the plane
-found and not turned to, since no view has its shift fitted then.
+shift fitted at it (`ShiftOnly`), a view with no score left out; the reference
+has no score of its own and does not count. It is `None` when no view has a
+score, as when no view joined. Under `WeakTurn` it is the joined views' mean at
+the plane found and not turned to, since no view has its shift fitted then.
 `bench::refine_normals` reports it per point and its mean over the turned
 points. `turn_sigma_ratio()` is the turn over `precision.sigma_weak_deg`, 0
 where that σ is not finite and `None` when no view joined, the quantity the
@@ -699,7 +699,7 @@ fitted on (index 2 of `stage_zncc`, whose index 0 is the first window's
 unfitted score), whose ZNCC is under `min_held_zncc` less 0.25, so under 0.25 at
 the defaults. It is refused there (`StoppedEarly`) with no later window, no
 whole-grid stage and no information read: its `stage_zncc` ends at the stage it
-stopped at, and its `grid_zncc` and `sigma_deg` are `NaN`. It is otherwise
+stopped at, and its `grid_zncc` and `sigma_deg` are `None`. It is otherwise
 treated as a growth refused under the floor. The first fitted window is not
 judged, because its score is often low on a growth that passes. The margin is
 set so that almost no growth that passes the floor has a window stage under it:
@@ -1724,7 +1724,7 @@ the scenes with up to six views that need every view picked set a target σ of
 - **A growth stopped early:** a first-rung pick alone in its range, seeing
   unrelated texture, stops
   at a window stage under 0.25, from index 2 of `stage_zncc` on and before the
-  whole-grid stage, with `grid_zncc` and `sigma_deg` `NaN`, and is left out as
+  whole-grid stage, with `grid_zncc` and `sigma_deg` `None`, and is left out as
   `StoppedEarly`; every view that passes is grown through every stage.
 - **The shift-only fit on keypoints off the content** by 1.5 px along each axis
   finds the shift that carries the patch to the content, within 0.5 px, and
@@ -1732,8 +1732,8 @@ the scenes with up to six views that need every view picked set a target σ of
 - **A flat wall:** no view joins, the outcome is `NoneJoined`, the normal and
   every keypoint are left as given, and no plane, turn or precision is reported.
 - **The agreement** is the mean score of the joined and shift-only views, the
-  reference, the views left out and a `NaN` score not counted, and `NaN` with
-  no score.
+  reference, the views left out and a view with no score not counted, and
+  `None` with no score.
 - **Refusals:** a bearing is refused as `AtInfinity`, an observation naming an
   image with no view as `NoView`, a ZNCC tolerance of 0 as
   `BadGrownPlaneOption`, and a cancelled `Progress` as `Cancelled`; `check`

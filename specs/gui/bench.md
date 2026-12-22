@@ -1878,9 +1878,10 @@ when the focused item was already what the call asked for.
 // fit_bench_track           { "reconstruction_label": "bull" }
 // fit_bench_track_normal    { "reconstruction_label": "bull",
 //                             "method": "finite_difference", "pieces": 3,
-//                             "overlap_percent": 25 }
+//                             "overlap_fraction": 0.25 }
 // fit_bench_track_normal    { "reconstruction_label": "bull",
-//                             "method": "grid_plane", "pieces": 3 }
+//                             "method": "finite_difference", "layout": "grid",
+//                             "pieces": 3 }
 // fit_bench_track_normal    { "reconstruction_label": "bull", "method": "grown_plane" }
 // set_bench_track_stage        { "reconstruction_label": "bull", "stage": "track" }
 // select_bench_observations    { "reconstruction_label": "bull", "observations": [3, 5, 8] }

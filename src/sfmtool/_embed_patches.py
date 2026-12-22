@@ -323,7 +323,7 @@ def _grown_plane_normals(
         )
         if stage is not None:
             agreement = report["mean_agreement"]
-            agreement_text = "n/a" if np.isnan(agreement) else f"{agreement:.2f}"
+            agreement_text = "n/a" if agreement is None else f"{agreement:.2f}"
             stage.note(
                 f"{label}: turned {report['turned']} of {report['read']} normals "
                 f"(mean agreement {agreement_text}); left unchanged: "

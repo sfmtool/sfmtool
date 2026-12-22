@@ -78,7 +78,7 @@ pub const MIN_PIECES: usize = 2;
 /// grows, so past this a piece holds too little of the patch to localize.
 pub const MAX_PIECES: usize = 8;
 
-/// The largest overlap [`FiniteDifferenceOptions::overlap`] takes. At 1 every
+/// The largest overlap [`FiniteDifferenceOptions::overlap_fraction`] takes. At 1 every
 /// piece would be the same piece.
 pub const MAX_OVERLAP: f64 = 0.9;
 
@@ -101,7 +101,7 @@ pub struct FiniteDifferenceOptions {
     /// How much two neighbouring pieces overlap, as a fraction of a piece's
     /// side, from 0 to [`MAX_OVERLAP`].
     #[param(range = 0.0..=0.9)]
-    pub overlap: f64,
+    pub overlap_fraction: f64,
     /// The fit each piece is given, and the reading the step ends with.
     #[param(advanced)]
     pub fit: FitOptions,
@@ -112,7 +112,7 @@ impl Default for FiniteDifferenceOptions {
         Self {
             layout: PieceLayout::Cross,
             pieces: 2,
-            overlap: 0.0,
+            overlap_fraction: 0.0,
             fit: FitOptions::default(),
         }
     }
@@ -139,8 +139,8 @@ impl FiniteDifferenceOptions {
         if !(MIN_PIECES..=MAX_PIECES).contains(&self.pieces) {
             return Err(NormalError::BadPieces(self.pieces));
         }
-        if !(0.0..=MAX_OVERLAP).contains(&self.overlap) {
-            return Err(NormalError::BadOverlap(self.overlap));
+        if !(0.0..=MAX_OVERLAP).contains(&self.overlap_fraction) {
+            return Err(NormalError::BadOverlap(self.overlap_fraction));
         }
         Ok(())
     }
@@ -163,7 +163,7 @@ pub enum NormalError {
     /// [`FiniteDifferenceOptions::pieces`] is outside
     /// [`MIN_PIECES`]..=[`MAX_PIECES`].
     BadPieces(usize),
-    /// [`FiniteDifferenceOptions::overlap`] is outside 0..=[`MAX_OVERLAP`].
+    /// [`FiniteDifferenceOptions::overlap_fraction`] is outside 0..=[`MAX_OVERLAP`].
     BadOverlap(f64),
     /// Fewer than two pieces fitted along either axis, so no line through
     /// their centres exists.
@@ -330,7 +330,7 @@ pub enum NormalEstimate {
         both_axes: bool,
     },
     /// [`finite_difference_normal`]'s pieces, in a [`PieceLayout::Grid`].
-    GridPlane {
+    FiniteDifferenceGrid {
         /// How many pieces were cut along each axis, `pieces × pieces` in all.
         pieces: usize,
         /// How many of them fitted.
@@ -341,8 +341,8 @@ pub enum NormalEstimate {
         both_axes: bool,
         /// The rms distance of the fitted centres from their plane, in the
         /// patch's half-lengths: how flat the surface under the patch is.
-        /// `NaN` when the centres fixed no plane.
-        off_plane: f64,
+        /// `None` when the centres fixed no plane.
+        off_plane: Option<f64>,
     },
     /// [`grid_plane_normal`]'s cells.
     GridPlaneCells(Box<GridPlaneCells>),
@@ -391,7 +391,7 @@ impl std::fmt::Display for NormalReport {
                     write!(f, ", one axis fixed")?;
                 }
             }
-            &NormalEstimate::GridPlane {
+            &NormalEstimate::FiniteDifferenceGrid {
                 pieces,
                 fitted,
                 both_axes,
@@ -402,10 +402,10 @@ impl std::fmt::Display for NormalReport {
                     "{pieces}x{pieces} pieces, {fitted} of {} fitted",
                     pieces * pieces
                 )?;
-                if both_axes {
-                    write!(f, ", rms {off_plane:.3} half-lengths off their plane")?;
-                } else {
+                if !both_axes {
                     write!(f, ", one axis fixed")?;
+                } else if let Some(off_plane) = off_plane {
+                    write!(f, ", rms {off_plane:.3} half-lengths off their plane")?;
                 }
             }
             NormalEstimate::GridPlaneCells(cells) => write!(f, "{cells}")?,
@@ -464,7 +464,7 @@ pub fn normal_preconditions(track: &EditableTrack) -> Result<(), NormalError> {
 ///
 /// The patch is cut, along each of its two in-plane axes, into
 /// [`FiniteDifferenceOptions::pieces`] square pieces that together span its
-/// side, neighbours overlapping by [`FiniteDifferenceOptions::overlap`] of a
+/// side, neighbours overlapping by [`FiniteDifferenceOptions::overlap_fraction`] of a
 /// piece's side. Each piece is a copy of the track resized and slid along the
 /// plane, and is given a [`fit`], which moves it along the sightings' rays to
 /// where the photographs put it. The fitted centres along one axis lie on the
@@ -493,7 +493,7 @@ pub fn normal_preconditions(track: &EditableTrack) -> Result<(), NormalError> {
 /// #     edited: &sfmtool_core::EditedReconstruction,
 /// #     images: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
-/// let options = FiniteDifferenceOptions { pieces: 3, overlap: 0.25, ..Default::default() };
+/// let options = FiniteDifferenceOptions { pieces: 3, overlap_fraction: 0.25, ..Default::default() };
 /// let (turned, report) = finite_difference_normal(
 ///     track,
 ///     edited,
@@ -521,8 +521,11 @@ pub fn finite_difference_normal(
     options.check()?;
     let patch_frame = patch_frame_of(track);
     let was = patch_frame.normal();
-    let (piece_half, offsets) =
-        piece_layout(patch_frame.half_extent[0], options.pieces, options.overlap);
+    let (piece_half, offsets) = piece_layout(
+        patch_frame.half_extent[0],
+        options.pieces,
+        options.overlap_fraction,
+    );
     let pieces = Pieces {
         track,
         edited,
@@ -668,22 +671,18 @@ fn grid_normal(
     // The spreads are variances, so the angle test reads their square roots.
     let both_axes = (middle / most).max(0.0).sqrt() >= MIN_LINE_SINE;
     let (normal, off_plane) = if both_axes {
-        let off = if half > 0.0 {
-            least.max(0.0).sqrt() / half
-        } else {
-            f64::NAN
-        };
+        let off = (half > 0.0).then(|| least.max(0.0).sqrt() / half);
         (spread.directions[0], off)
     } else {
         let line = spread.directions[2];
         (
             perpendicular_part(pieces.was, line).unwrap_or(pieces.was),
-            f64::NAN,
+            None,
         )
     };
     Ok((
         normal,
-        NormalEstimate::GridPlane {
+        NormalEstimate::FiniteDifferenceGrid {
             pieces: pieces.options.pieces,
             fitted: centres.len(),
             both_axes,
@@ -839,6 +838,20 @@ fn spread_of(points: &[Point3<f64>]) -> Option<Spread> {
 fn principal_direction(points: &[Point3<f64>]) -> Option<Vector3<f64>> {
     let spread = spread_of(points)?;
     (spread.values[2] > 0.0).then_some(spread.directions[2])
+}
+
+/// `value` as a report states it: `None` where the step left it unmeasured,
+/// which the step's own arithmetic marks with `NaN`. A report never carries
+/// `NaN` for "not measured", so that Python reads `None` and a JSON writer
+/// `null`.
+pub(crate) fn measured(value: f64) -> Option<f64> {
+    (!value.is_nan()).then_some(value)
+}
+
+/// [`measured`] for a vector of `N` numbers measured together: `None` where
+/// any of them is `NaN`.
+pub(crate) fn measured_all<const N: usize>(values: [f64; N]) -> Option<[f64; N]> {
+    values.iter().all(|v| !v.is_nan()).then_some(values)
 }
 
 /// `normal` with its component along the unit `line` removed, normalized: the

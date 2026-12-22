@@ -90,7 +90,7 @@ impl<'a> Sequence<'_, 'a> {
             .map(|(&k, &s)| self.spot_zncc(k, &laid, t0, &rows, s))
             .sum::<f64>()
             / 2.0;
-        let mut stage_zncc = vec![z1];
+        let mut stage_zncc = vec![crate::bench::normal::measured(z1)];
         let mut stage_turn_deg = Vec::new();
         let window_iteration = self.capped_iteration(options.stage_turn_cap_deg);
         let shifts_of = |p: &[f64]| ([p[2], p[3]], [p[4], p[5]]);
@@ -118,7 +118,7 @@ impl<'a> Sequence<'_, 'a> {
             let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
             (normal, p) = (next, q);
             let s = s / 2.0;
-            stage_zncc.push(s);
+            stage_zncc.push(crate::bench::normal::measured(s));
             stage_turn_deg.push(turn);
             progress_note!(
                 stage,
@@ -146,8 +146,8 @@ impl<'a> Sequence<'_, 'a> {
                 stage_zncc,
                 shift: s0,
                 normal: normal.into(),
-                grid_zncc: f64::NAN,
-                sigma_deg: f64::NAN,
+                grid_zncc: None,
+                sigma_deg: None,
                 refusal: Some(GrownPlaneRefusal::StoppedEarly),
                 stage_turn_deg,
                 grid_rounds: Vec::new(),
@@ -211,7 +211,7 @@ impl<'a> Sequence<'_, 'a> {
             grid_rounds.push(GrownPlaneGridRound {
                 cap_deg,
                 turn_deg: turn,
-                zncc: last_score,
+                zncc: crate::bench::normal::measured(last_score),
             });
             progress_note!(
                 stage,
@@ -225,7 +225,7 @@ impl<'a> Sequence<'_, 'a> {
             }
             growth.check_cancel()?;
         }
-        stage_zncc.push(last_score);
+        stage_zncc.push(crate::bench::normal::measured(last_score));
 
         // Judged on the grid laid at its plane, at no tilt, with the turned
         // support; on the starting grid at its tilt without it.
@@ -283,8 +283,8 @@ impl<'a> Sequence<'_, 'a> {
             stage_zncc,
             shift: s0,
             normal: normal.into(),
-            grid_zncc: score,
-            sigma_deg: sigma,
+            grid_zncc: crate::bench::normal::measured(score),
+            sigma_deg: crate::bench::normal::measured(sigma),
             refusal,
             stage_turn_deg,
             grid_rounds,
@@ -353,8 +353,8 @@ fn note_growth(growth: &mut Phase<'_>, attempt: &GrownPlaneAttempt, renders: u64
         *growth,
         "joint, {}: first window mean ZNCC {:.3}, grid mean ZNCC {:.3}, {}, {renders} renders, {templates} template renders",
         tilt_start_word(attempt.tilt_start),
-        attempt.stage_zncc[0],
-        attempt.grid_zncc,
+        attempt.stage_zncc[0].unwrap_or(f64::NAN),
+        attempt.grid_zncc.unwrap_or(f64::NAN),
         verdict_words(attempt.refusal)
     );
 }

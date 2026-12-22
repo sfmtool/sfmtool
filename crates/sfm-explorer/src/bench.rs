@@ -2900,15 +2900,15 @@ impl AppState {
     }
 }
 
-/// Which of the five normal steps [`AppState::start_bench_normal`] runs.
+/// Which normal step [`AppState::start_bench_normal`] runs: every one but
+/// `grid_plane_normal`, the nine-cell step, which no viewer surface runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum NormalStep {
-    /// *Finite Diff Normal*: a row of pieces along each axis, cut as the
-    /// settings say, and the normal across the two lines through them.
+    /// *Finite Diff Normal*: pieces of the patch laid out and cut as the
+    /// settings say, a row along each axis with the normal across the two
+    /// lines through them, or a grid over the whole patch with the normal of
+    /// the plane through them.
     FiniteDifference(SplitSettings),
-    /// *Grid Plane Normal*: a grid of pieces over the whole patch, cut as the
-    /// settings say, and the normal of the plane through them.
-    GridPlane(SplitSettings),
     /// *Grown Plane Normal*: the one plane the views agree on, fitted to the
     /// photographs view by view (`sfmtool_core::bench::grown_plane_normal`).
     /// Like the other two it turns the patch about its centre and moves no
@@ -2934,7 +2934,6 @@ impl NormalStep {
     fn operation(&self) -> Operation {
         match self {
             NormalStep::FiniteDifference(_) => Operation::BENCH_FINITE_DIFFERENCE_NORMAL,
-            NormalStep::GridPlane(_) => Operation::BENCH_GRID_PLANE_NORMAL,
             NormalStep::GrownPlane => Operation::BENCH_GROWN_PLANE_NORMAL,
             NormalStep::PairwiseFlow => Operation::BENCH_PAIRWISE_FLOW_NORMAL,
             NormalStep::MaskedPlane => Operation::BENCH_MASKED_PLANE_NORMAL,
@@ -2945,7 +2944,6 @@ impl NormalStep {
     fn verb(&self) -> &'static str {
         match self {
             NormalStep::FiniteDifference(_) => "take the finite-difference normal of",
-            NormalStep::GridPlane(_) => "take the grid-plane normal of",
             NormalStep::GrownPlane => "take the grown-plane normal of",
             NormalStep::PairwiseFlow => "take the pairwise-flow normal of",
             NormalStep::MaskedPlane => "take the masked-plane normal of",
@@ -2955,14 +2953,17 @@ impl NormalStep {
     /// The history row the step's version is labelled with.
     fn version_label(&self, label: &str) -> String {
         match self {
-            NormalStep::FiniteDifference(split) => format!(
-                "Finite-difference normal of {label} ({} pieces along each axis, {:.0}% overlap)",
-                split.pieces, split.overlap_percent
-            ),
-            NormalStep::GridPlane(split) => format!(
-                "Grid-plane normal of {label} ({}x{} pieces, {:.0}% overlap)",
-                split.pieces, split.pieces, split.overlap_percent
-            ),
+            NormalStep::FiniteDifference(split) => {
+                let pieces = split.pieces;
+                let cut = match split.layout {
+                    PieceLayout::Cross => format!("{pieces} pieces along each axis"),
+                    PieceLayout::Grid => format!("{pieces}x{pieces} pieces"),
+                };
+                format!(
+                    "Finite-difference normal of {label} ({cut}, {:.0}% overlap)",
+                    split.overlap_fraction * 100.0
+                )
+            }
             NormalStep::GrownPlane => format!("Grown-plane normal of {label}"),
             NormalStep::PairwiseFlow => format!("Pairwise-flow normal of {label}"),
             NormalStep::MaskedPlane => format!("Masked-plane normal of {label}"),
@@ -2972,42 +2973,48 @@ impl NormalStep {
     /// The half of the step's validation that is about its settings.
     fn check(&self) -> Result<(), bench::NormalError> {
         match self {
-            NormalStep::FiniteDifference(split) | NormalStep::GridPlane(split) => split.check(),
+            NormalStep::FiniteDifference(split) => split.check(),
             NormalStep::GrownPlane | NormalStep::PairwiseFlow | NormalStep::MaskedPlane => Ok(()),
         }
     }
 }
 
-/// How *Finite Diff Normal* and *Grid Plane Normal* cut the patch: Track
-/// View's *per axis* and *overlap* boxes.
+/// How *Finite Diff Normal* lays out and cuts the patch: Track View's
+/// *Layout* choice and its *per axis* and *overlap* boxes.
 ///
 /// A tool setting, like *Lock*: it says what the next press will do rather
 /// than anything about the track, so changing it is no step and pushes no
 /// version.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SplitSettings {
+    /// Where the pieces go: a row along each axis, or a grid over the patch.
+    pub(crate) layout: PieceLayout,
     /// How many pieces along each of the patch's in-plane axes.
     pub(crate) pieces: usize,
-    /// How much neighbouring pieces overlap, in percent of a piece's side.
-    pub(crate) overlap_percent: f64,
+    /// How much neighbouring pieces overlap, as a fraction of a piece's
+    /// side: [`FiniteDifferenceOptions::overlap_fraction`]. The *overlap* box
+    /// shows and edits it as a percent.
+    pub(crate) overlap_fraction: f64,
 }
 
 impl Default for SplitSettings {
     fn default() -> Self {
+        let defaults = FiniteDifferenceOptions::default();
         Self {
-            pieces: bench::normal::MIN_PIECES,
-            overlap_percent: 0.0,
+            layout: defaults.layout,
+            pieces: defaults.pieces,
+            overlap_fraction: defaults.overlap_fraction,
         }
     }
 }
 
 impl SplitSettings {
     /// The core options these settings stand for.
-    fn options(&self, layout: PieceLayout) -> FiniteDifferenceOptions {
+    fn options(&self) -> FiniteDifferenceOptions {
         FiniteDifferenceOptions {
-            layout,
+            layout: self.layout,
             pieces: self.pieces,
-            overlap: self.overlap_percent / 100.0,
+            overlap_fraction: self.overlap_fraction,
             ..FiniteDifferenceOptions::default()
         }
     }
@@ -3015,7 +3022,7 @@ impl SplitSettings {
     /// Core's own judgement of the settings, asked without a photograph: the
     /// step refuses the same values with the same sentences.
     fn check(&self) -> Result<(), bench::NormalError> {
-        self.options(PieceLayout::Cross).check()
+        self.options().check()
     }
 }
 
@@ -3280,15 +3287,7 @@ impl AppState {
                     &edited,
                     &views,
                     &pool,
-                    &split.options(PieceLayout::Cross),
-                    &p_work,
-                ),
-                NormalStep::GridPlane(split) => bench::finite_difference_normal(
-                    &track,
-                    &edited,
-                    &views,
-                    &pool,
-                    &split.options(PieceLayout::Grid),
+                    &split.options(),
                     &p_work,
                 ),
                 NormalStep::GrownPlane => bench::grown_plane_normal(

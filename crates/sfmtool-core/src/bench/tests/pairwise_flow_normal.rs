@@ -207,7 +207,7 @@ fn describe(rounds: &PairwiseFlowRounds) -> String {
         );
         for r in &round.radii {
             s += &format!(
-                "  r {} fitted {} determined {} combined {} chi2 {:.2} sigma {:.2}\n",
+                "  r {} fitted {} determined {} combined {} chi2 {:?} sigma {:?}\n",
                 r.radius,
                 r.pairs_fitted,
                 r.pairs_determined,
@@ -482,7 +482,7 @@ fn a_crease_through_the_point_is_turned_near_its_bisector_at_a_small_radius() {
         .radii
         .iter()
         .filter(|r| r.radius > chosen && r.pairs_determined >= 2)
-        .map(|r| r.mean_chi2)
+        .map(|r| r.mean_chi2.expect("two determined pairs have a chi2"))
         .collect();
     assert!(beyond.len() >= 2, "{detail}");
     assert!(beyond.iter().all(|&c| c > 2.0), "{detail}");

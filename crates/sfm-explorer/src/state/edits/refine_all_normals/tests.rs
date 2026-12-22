@@ -237,7 +237,7 @@ fn the_entry_counts_what_happened_to_each_point() {
         by: NormalTurned::GrownPlane {
             joined: 3,
             low_confidence,
-            agreement: 0.8,
+            agreement: Some(0.8),
         },
     };
     let outcomes = [
@@ -246,12 +246,12 @@ fn the_entry_counts_what_happened_to_each_point() {
         turned(2.0, false, true),
         RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined),
         RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::WeakTurn {
-            turn_deg: 80.0,
-            agreement: 0.7,
+            turn_deg: Some(80.0),
+            agreement: Some(0.7),
         }),
         RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::WeakTurn {
-            turn_deg: 75.0,
-            agreement: 0.7,
+            turn_deg: Some(75.0),
+            agreement: Some(0.7),
         }),
         RefineNormalsOutcome::NotRefined(NormalError::TooFewObservations(1)),
         RefineNormalsOutcome::NoBitmap,
@@ -340,8 +340,8 @@ fn the_entry_names_the_pairwise_flow_outcomes() {
         unchanged: false,
         by: NormalTurned::PairwiseFlow {
             single_pair,
-            chosen_radius: 1.0,
-            sigma_deg: 2.0,
+            chosen_radius: Some(1.0),
+            sigma_deg: Some(2.0),
         },
     };
     let outcomes = [
@@ -389,7 +389,7 @@ fn the_entry_names_the_masked_plane_outcomes() {
             outcome,
             masked_rounds,
             member_cells: 120,
-            sigma_deg: 0.5,
+            sigma_deg: Some(0.5),
             surface,
             read_by_colour: false,
         },

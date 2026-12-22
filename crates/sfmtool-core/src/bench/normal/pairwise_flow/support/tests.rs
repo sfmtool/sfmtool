@@ -45,7 +45,7 @@ fn the_combination_weights_the_pairs_near_the_medoid_by_their_sigma() {
     let expected = 0.5 / 2.25;
     let tilt = normal.x.atan2(normal.z).to_degrees();
     assert!((tilt - expected).abs() < 1e-3, "{tilt}");
-    assert!((c.sigma_deg - (1.0f64 / 2.25).sqrt()).abs() < 1e-12);
+    assert!((c.sigma_deg.unwrap() - (1.0f64 / 2.25).sqrt()).abs() < 1e-12);
     // χ² over the four determined pairs, the one left out of the mean
     // included.
     let chi2 = [(1.0, 1.0), (-1.0, 1.0), (2.0, 2.0), (40.0, 2.0)]
@@ -53,7 +53,8 @@ fn the_combination_weights_the_pairs_near_the_medoid_by_their_sigma() {
         .map(|&(t, s): &(f64, f64)| ((t - expected) / s).powi(2))
         .sum::<f64>()
         / 4.0;
-    assert!((c.mean_chi2 - chi2).abs() < 1e-6 * chi2, "{}", c.mean_chi2);
+    let mean_chi2 = c.mean_chi2.unwrap();
+    assert!((mean_chi2 - chi2).abs() < 1e-6 * chi2, "{mean_chi2}");
 }
 
 #[test]
@@ -61,11 +62,11 @@ fn one_determined_pair_has_a_normal_and_no_chi2() {
     let fits = vec![Some((off_z(3.0), 2.0)), Some((off_z(0.0), 30.0)), None];
     let c = combine(&fits, 10.0, &options());
     assert!(angle_deg(c.normal.unwrap(), off_z(3.0)) < 1e-9);
-    assert!((c.sigma_deg - 2.0).abs() < 1e-12);
-    assert!(c.mean_chi2.is_nan());
+    assert!((c.sigma_deg.unwrap() - 2.0).abs() < 1e-12);
+    assert_eq!(c.mean_chi2, None);
     let none = combine(&[None, Some((off_z(0.0), 30.0))], 10.0, &options());
     assert_eq!(none.normal, None);
-    assert!(none.sigma_deg.is_nan() && none.mean_chi2.is_nan());
+    assert_eq!((none.sigma_deg, none.mean_chi2), (None, None));
 }
 
 /// The combinations of `per_radius`, each a list of pair fits.

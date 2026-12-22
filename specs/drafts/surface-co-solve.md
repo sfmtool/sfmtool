@@ -112,7 +112,7 @@ sightings.
 
 Three estimators can be tried by hand on one track in SfM Explorer: Track View's
 *Finite Diff Normal* is the split patch, generalised to a chosen number of pieces
-along both axes with a chosen overlap, *Grid Plane Normal* fits a grid of
+along both axes with a chosen overlap, or, with its Grid layout, a grid of
 such pieces over the whole patch and a plane through them, and *Grown Plane
 Normal* fits one plane to the photographs view by view
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §

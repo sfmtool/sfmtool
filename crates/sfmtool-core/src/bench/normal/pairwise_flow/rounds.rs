@@ -175,9 +175,9 @@ impl Point<'_, '_> {
                 let angle = match centres {
                     [Some(ca), Some(cb)] => {
                         let x = self.point.coords;
-                        angle_deg((ca - x).normalize(), (cb - x).normalize())
+                        Some(angle_deg((ca - x).normalize(), (cb - x).normalize()))
                     }
-                    _ => f64::NAN,
+                    _ => None,
                 };
                 PairwiseFlowPair {
                     observations: [obs_a, obs_b],
@@ -222,8 +222,8 @@ impl Point<'_, '_> {
             .collect();
         let round = PairwiseFlowRound {
             plane_normal: plane.into(),
-            sample_spacing: grid.map_or(f64::NAN, |g| g.plane.spacing),
-            samples_per_patch: grid.map_or(f64::NAN, |g| g.samples_per_patch),
+            sample_spacing: grid.map(|g| g.plane.spacing),
+            samples_per_patch: grid.map(|g| g.samples_per_patch),
             crop_half_width: grid.map_or(0, |g| g.half_width),
             crops: crop_rows,
             pairs: pair_rows,

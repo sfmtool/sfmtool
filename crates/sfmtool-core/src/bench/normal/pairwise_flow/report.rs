@@ -41,11 +41,11 @@ pub struct PairwiseFlowRound {
     /// The unit normal of the plane the crops were rendered on, facing the
     /// point's views.
     pub plane_normal: [f64; 3],
-    /// Scene units per grid sample; `NaN` where no view saw the plane.
-    pub sample_spacing: f64,
+    /// Scene units per grid sample; `None` where no view saw the plane.
+    pub sample_spacing: Option<f64>,
     /// Grid samples along one side of the patch: by the rule, or fewer where
-    /// the crop cap coarsened the grid; `NaN` where no view saw the plane.
-    pub samples_per_patch: f64,
+    /// the crop cap coarsened the grid; `None` where no view saw the plane.
+    pub samples_per_patch: Option<f64>,
     /// The rendered crops' half-width, grid samples; 0 where no view saw the
     /// plane.
     pub crop_half_width: u32,
@@ -149,8 +149,9 @@ pub struct PairwiseFlowPair {
     pub observations: [usize; 2],
     /// Their images.
     pub images: [u32; 2],
-    /// Degrees between the two views, from the point.
-    pub angle_deg: f64,
+    /// Degrees between the two views, from the point; `None` where either
+    /// crop has no centre.
+    pub angle_deg: Option<f64>,
     /// The level of the crops' pyramids the pair is read at.
     pub level: u32,
     /// The half-width of the square read, samples at that level.
@@ -198,11 +199,11 @@ pub struct PairwiseFlowRadius {
     /// The combined normal, facing the point's views; `None`: no determined
     /// pair.
     pub normal: Option<[f64; 3]>,
-    /// The combined normal's σ, degrees; `NaN` where there is none.
-    pub sigma_deg: f64,
+    /// The combined normal's σ, degrees; `None` where there is none.
+    pub sigma_deg: Option<f64>,
     /// The mean χ² of the determined pairs' normals against the combined
-    /// one; `NaN` with fewer than two.
-    pub mean_chi2: f64,
+    /// one; `None` with fewer than two.
+    pub mean_chi2: Option<f64>,
     /// Pairs with a fit at this radius.
     pub pairs_fitted: usize,
     /// Pairs whose fit is determined.
@@ -249,9 +250,12 @@ impl std::fmt::Display for PairwiseFlowRounds {
                 if let Some((r, row)) = chosen {
                     write!(
                         f,
-                        "; {} of {pairs} pairs agree at {r} half-extents (\u{3c7}\u{b2} {:.1})",
-                        row.pairs_combined, row.mean_chi2
+                        "; {} of {pairs} pairs agree at {r} half-extents",
+                        row.pairs_combined
                     )?;
+                    if let Some(chi2) = row.mean_chi2 {
+                        write!(f, " (\u{3c7}\u{b2} {chi2:.1})")?;
+                    }
                 }
                 if let Some(sigma) = self.sigma_deg {
                     write!(f, ", \u{3c3} {sigma:.2}\u{b0}")?;
@@ -288,14 +292,14 @@ impl std::fmt::Display for PairwiseFlowRounds {
                         let least = last
                             .radii
                             .iter()
-                            .filter(|row| row.pairs_determined >= 2 && !row.mean_chi2.is_nan())
-                            .min_by(|a, b| a.mean_chi2.total_cmp(&b.mean_chi2));
+                            .filter(|row| row.pairs_determined >= 2)
+                            .filter_map(|row| Some((row.mean_chi2?, row.radius)))
+                            .min_by(|a, b| a.0.total_cmp(&b.0));
                         match least {
-                            Some(row) => write!(
+                            Some((chi2, radius)) => write!(
                                 f,
-                                ", no radius where they agree (least \u{3c7}\u{b2} {:.1} at {} \
-                                 half-extents)",
-                                row.mean_chi2, row.radius
+                                ", no radius where they agree (least \u{3c7}\u{b2} {chi2:.1} at \
+                                 {radius} half-extents)"
                             )?,
                             None => write!(f, ", no radius where they agree")?,
                         }

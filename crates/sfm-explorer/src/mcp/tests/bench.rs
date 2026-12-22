@@ -2727,8 +2727,8 @@ fn fit_and_set_stage_run_as_background_tasks_and_the_evaluation_follows_them() {
 /// `fit_bench_track_normal` with `method` `grown_plane` is Track View's *Grown
 /// Plane Normal*: it runs on a worker under the operation name the panel
 /// shows, and its report names the step and says how many views joined. It
-/// takes no `pieces` or `overlap_percent`, and `photometric`, Track View's
-/// retired *Fit Normal*, is no longer a method.
+/// takes no `layout`, `pieces` or `overlap_fraction`, and `photometric`, Track
+/// View's retired *Fit Normal*, is no longer a method.
 #[test]
 fn fit_bench_track_normal_runs_the_grown_plane_and_refuses_what_it_does_not_take() {
     let (mut state, mut viewer) = benchable();
@@ -2754,17 +2754,21 @@ fn fit_bench_track_normal_runs_the_grown_plane_and_refuses_what_it_does_not_take
     for (arguments, says) in [
         (
             json!({ "reconstruction_label": "run_a", "method": "grown_plane", "pieces": 3 }),
-            "takes pieces and overlap_percent only with method finite_difference or grid_plane",
+            "takes layout, pieces and overlap_fraction only with method finite_difference",
         ),
         (
             json!({ "reconstruction_label": "run_a", "method": "grown_plane",
-                    "overlap_percent": 25 }),
-            "takes pieces and overlap_percent only with method finite_difference or grid_plane",
+                    "overlap_fraction": 0.25 }),
+            "takes layout, pieces and overlap_fraction only with method finite_difference",
+        ),
+        (
+            json!({ "reconstruction_label": "run_a", "method": "grown_plane",
+                    "layout": "grid" }),
+            "takes layout, pieces and overlap_fraction only with method finite_difference",
         ),
         (
             json!({ "reconstruction_label": "run_a", "method": "photometric" }),
-            "the methods are finite_difference, grid_plane, grown_plane, pairwise_flow and \
-             masked_plane",
+            "the methods are finite_difference, grown_plane, pairwise_flow and masked_plane",
         ),
     ] {
         let map = arguments.as_object().cloned().expect("an object");
@@ -2775,10 +2779,74 @@ fn fit_bench_track_normal_runs_the_grown_plane_and_refuses_what_it_does_not_take
     }
 }
 
+/// `fit_bench_track_normal` with `method` `finite_difference` is Track View's
+/// *Finite Diff Normal*: `layout` picks the cross or the grid of pieces, and
+/// `overlap_fraction` is a fraction of a piece's side, as the step takes it.
+/// `grid_plane` is no method of the tool, and the percent `overlap_percent`
+/// is no argument of it.
+#[test]
+fn fit_bench_track_normal_takes_the_finite_difference_layout_and_overlap_fraction() {
+    use crate::bench::{NormalStep, SplitSettings};
+    use sfmtool_core::bench::PieceLayout;
+    let step = |arguments: serde_json::Value| {
+        let map = arguments.as_object().cloned().expect("an object");
+        tools::parse("fit_bench_track_normal", Some(&map))
+    };
+    let parsed = step(
+        json!({ "reconstruction_label": "run_a", "method": "finite_difference",
+                              "layout": "grid", "pieces": 3, "overlap_fraction": 0.25 }),
+    )
+    .expect("the grid with a quarter overlap is taken");
+    let Command::FitBenchTrackNormal { step: parsed, .. } = parsed else {
+        panic!("not a normal step: {parsed:?}");
+    };
+    assert_eq!(
+        parsed,
+        NormalStep::FiniteDifference(SplitSettings {
+            layout: PieceLayout::Grid,
+            pieces: 3,
+            overlap_fraction: 0.25,
+        })
+    );
+    let parsed = step(json!({ "reconstruction_label": "run_a", "method": "finite_difference" }))
+        .expect("every setting has a default");
+    let Command::FitBenchTrackNormal { step: parsed, .. } = parsed else {
+        panic!("not a normal step: {parsed:?}");
+    };
+    assert_eq!(
+        parsed,
+        NormalStep::FiniteDifference(SplitSettings::default())
+    );
+    assert_eq!(SplitSettings::default().layout, PieceLayout::Cross);
+
+    for (arguments, says) in [
+        (
+            json!({ "reconstruction_label": "run_a", "method": "grid_plane" }),
+            "does not know the method \"grid_plane\" — the methods are finite_difference, \
+             grown_plane, pairwise_flow and masked_plane",
+        ),
+        (
+            json!({ "reconstruction_label": "run_a", "method": "finite_difference",
+                    "layout": "ring" }),
+            "does not know the layout \"ring\" — the layouts are cross and grid",
+        ),
+        (
+            json!({ "reconstruction_label": "run_a", "method": "finite_difference",
+                    "overlap_percent": 25 }),
+            "overlap_percent",
+        ),
+    ] {
+        let refused = step(arguments.clone())
+            .err()
+            .unwrap_or_else(|| panic!("{arguments} was accepted"));
+        assert!(refused.to_string().contains(says), "{refused}");
+    }
+}
+
 /// `fit_bench_track_normal` with `method` `pairwise_flow` is Track View's
 /// *Pairwise Flow Normal*: it runs on a worker under the operation name the
 /// panel shows, and its report names the step and says how many rounds ran.
-/// Like `grown_plane` it takes no `pieces` or `overlap_percent`.
+/// Like `grown_plane` it takes no `pieces` or `overlap_fraction`.
 #[test]
 fn fit_bench_track_normal_runs_the_pairwise_flow_and_refuses_pieces() {
     let (mut state, mut viewer) = benchable();
@@ -2804,7 +2872,7 @@ fn fit_bench_track_normal_runs_the_pairwise_flow_and_refuses_pieces() {
     for arguments in [
         json!({ "reconstruction_label": "run_a", "method": "pairwise_flow", "pieces": 3 }),
         json!({ "reconstruction_label": "run_a", "method": "pairwise_flow",
-                "overlap_percent": 25 }),
+                "overlap_fraction": 0.25 }),
     ] {
         let map = arguments.as_object().cloned().expect("an object");
         let refused = tools::parse("fit_bench_track_normal", Some(&map))
@@ -2812,7 +2880,7 @@ fn fit_bench_track_normal_runs_the_pairwise_flow_and_refuses_pieces() {
             .unwrap_or_else(|| panic!("{arguments} was accepted"));
         assert!(
             refused.to_string().contains(
-                "takes pieces and overlap_percent only with method finite_difference or grid_plane"
+                "takes layout, pieces and overlap_fraction only with method finite_difference"
             ),
             "{refused}"
         );
@@ -2822,7 +2890,7 @@ fn fit_bench_track_normal_runs_the_pairwise_flow_and_refuses_pieces() {
 /// `fit_bench_track_normal` with `method` `masked_plane` is Track View's
 /// *Masked Plane Normal*: it runs on a worker under the operation name the
 /// panel shows, and its report names the step, its Grown Plane stage and its
-/// masked fit. Like `grown_plane` it takes no `pieces` or `overlap_percent`.
+/// masked fit. Like `grown_plane` it takes no `pieces` or `overlap_fraction`.
 #[test]
 fn fit_bench_track_normal_runs_the_masked_plane_and_refuses_pieces() {
     let (mut state, mut viewer) = benchable();
@@ -2848,7 +2916,7 @@ fn fit_bench_track_normal_runs_the_masked_plane_and_refuses_pieces() {
     for arguments in [
         json!({ "reconstruction_label": "run_a", "method": "masked_plane", "pieces": 3 }),
         json!({ "reconstruction_label": "run_a", "method": "masked_plane",
-                "overlap_percent": 25 }),
+                "overlap_fraction": 0.25 }),
     ] {
         let map = arguments.as_object().cloned().expect("an object");
         let refused = tools::parse("fit_bench_track_normal", Some(&map))
@@ -2856,7 +2924,7 @@ fn fit_bench_track_normal_runs_the_masked_plane_and_refuses_pieces() {
             .unwrap_or_else(|| panic!("{arguments} was accepted"));
         assert!(
             refused.to_string().contains(
-                "takes pieces and overlap_percent only with method finite_difference or grid_plane"
+                "takes layout, pieces and overlap_fraction only with method finite_difference"
             ),
             "{refused}"
         );

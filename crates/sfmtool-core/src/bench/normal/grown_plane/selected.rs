@@ -206,7 +206,7 @@ impl Sequence<'_, '_> {
             attempts: judged.into_iter().map(|j| j.grown.attempt).collect(),
             outcome,
             combined_normal: None,
-            combined_sigma_deg: f64::NAN,
+            combined_sigma_deg: None,
         });
         Ok(result)
     }
@@ -313,7 +313,7 @@ impl Sequence<'_, '_> {
                 grid_rounds.push(GrownPlaneGridRound {
                     cap_deg,
                     turn_deg: turn,
-                    zncc: z,
+                    zncc: crate::bench::normal::measured(z),
                 });
                 (normal, p, zncc, taken) = (next, q, z, taken + steps);
                 if !more {
@@ -389,7 +389,7 @@ impl Sequence<'_, '_> {
                 angle_deg: deg,
                 normal: normal.into(),
                 relative_shift: [p[2], p[3]],
-                zncc,
+                zncc: crate::bench::normal::measured(zncc),
                 sigma_deg: sigma,
                 distance: None,
                 refusal: refused,
@@ -641,12 +641,12 @@ impl Sequence<'_, '_> {
             image: candidate.image_index,
             angle_deg: candidate.angle_deg,
             offset_direction: candidate.offset_direction,
-            scale_px: candidate.scale_px,
-            predicted_weak,
+            scale_px: crate::bench::normal::measured(candidate.scale_px),
+            predicted_weak: crate::bench::normal::measured(predicted_weak),
             matched: ok,
             rung,
             partner: None,
-            sigma_after_deg: sigma_after,
+            sigma_after_deg: crate::bench::normal::measured(sigma_after),
         });
         Ok(sigma_after <= options.target_sigma_deg)
     }
@@ -680,7 +680,7 @@ impl Sequence<'_, '_> {
         let sigma = combined.sigma_weak_deg(&self.start.grid.start, self.options.zncc_tolerance);
         if let (Some(t), Some(entry)) = (combined.tilt, trace.get_mut(try_index)) {
             entry.combined_normal = Some(self.start.grid.plane_normal(t).into());
-            entry.combined_sigma_deg = sigma;
+            entry.combined_sigma_deg = crate::bench::normal::measured(sigma);
         }
         sigma
     }
@@ -820,7 +820,7 @@ impl Sequence<'_, '_> {
             attempts: grown.into_iter().map(|g| g.attempt).collect(),
             outcome,
             combined_normal: None,
-            combined_sigma_deg: f64::NAN,
+            combined_sigma_deg: None,
         });
         let joint_try = trace.len() - 1;
 
@@ -869,12 +869,12 @@ impl Sequence<'_, '_> {
                     image: c.image_index,
                     angle_deg: c.angle_deg,
                     offset_direction: c.offset_direction,
-                    scale_px: c.scale_px,
-                    predicted_weak,
+                    scale_px: crate::bench::normal::measured(c.scale_px),
+                    predicted_weak: crate::bench::normal::measured(predicted_weak),
                     matched: ok,
                     rung,
                     partner: Some(other.row),
-                    sigma_after_deg: sigma,
+                    sigma_after_deg: crate::bench::normal::measured(sigma),
                 });
             }
             matched[k] = Some(result);

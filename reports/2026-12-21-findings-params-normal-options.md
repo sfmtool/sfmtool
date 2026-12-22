@@ -28,6 +28,12 @@ outside that change.
 - Effort: small to decide; small to change the tool and its tests.
 - Risk: low; the MCP tool's callers are agents reading its schema.
 
+> _Status (2026-12-21): **Done** — the maintainer chose a fraction named
+> `overlap_fraction` everywhere: `FiniteDifferenceOptions::overlap_fraction`
+> and its schema name, the Python keyword and the `fit_bench_track_normal`
+> argument, with Track View's box still showing a percent over the fraction
+> `SplitSettings` holds, branch `normal-step-naming`._
+
 **"Grid plane" names two different steps**
 - Location: `crates/sfm-explorer/src/bench.rs` (`NormalStep::GridPlane`, which
   runs `finite_difference_normal` with `PieceLayout::Grid`),
@@ -44,6 +50,15 @@ outside that change.
   `specs/GLOSSARY.md`.
 - Effort: small to decide; medium to rename on the surfaces that change.
 - Risk: medium; a renamed method changes what scripts and agents call.
+
+> _Status (2026-12-21): **Done** — *grid plane* names the nine-cell step
+> alone. Finite Difference with the grid layout is `finite_difference` with
+> `layout` `"grid"` everywhere: Track View has one *Finite Diff Normal* button
+> with a *Layout* choice and one background operation, the wire's `method`
+> `grid_plane` is refused as unknown and `finite_difference` takes `layout`,
+> the report variant is `NormalEstimate::FiniteDifferenceGrid`, and Python's
+> `kind` is `"finite_difference"` with `layout`. The glossary row says so.
+> Branch `normal-step-naming`._
 
 **A normal step's own `check` refuses values its schema takes**
 - Location: the `check` methods of `GrownPlaneNormalOptions`,

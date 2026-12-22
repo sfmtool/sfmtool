@@ -587,12 +587,13 @@ camera JSON, where the object is itself the camera ([../GLOSSARY.md](../GLOSSARY
 #### `<quantity>_<unit>`, never a bare unit
 
 An argument that carries a unit names the quantity first and the unit second:
-`yaw_deg`, `fov_short_axis_deg`, `radius_px`, `overlap_percent`, and the spins'
-`angle_deg`. A bare `degrees` says how the number is measured but not what it
-measures. The catalog test asserts that no argument, at the top level or in a
-nested object, is named only for a unit (`degrees`, `radians`, `pixels`, `px`,
-`meters`, `seconds`, `percent` and their other spellings, `units` and
-`scene_units`).
+`yaw_deg`, `fov_short_axis_deg`, `radius_px`, and the spins' `angle_deg`. A
+bare `degrees` says how the number is measured but not what it measures. The
+catalog test asserts that no argument, at the top level or in a nested object,
+is named only for a unit (`degrees`, `radians`, `pixels`, `px`, `meters`,
+`seconds`, `percent` and their other spellings, `units` and `scene_units`). A
+proportion is a fraction, not a percent, named `<quantity>_fraction`:
+`overlap_fraction`, `footprint_fraction`.
 
 #### `quaternion_wxyz` for a pose, `rotation_wxyz` for a transform
 
@@ -6500,12 +6501,15 @@ reprojection noise; a reconstruction holding no finite point measures none, and
 a fit or upgrade there without it fails, saying so.
 
 **`fit_bench_track_normal` turns the patch and keeps its centre.** It is Track
-View's *Finite Diff Normal*, *Grid Plane Normal*, *Grown Plane Normal*,
-*Pairwise Flow Normal* and *Masked Plane Normal*, chosen by the required
-`method`: `finite_difference`, `grid_plane`, `grown_plane`, `pairwise_flow` or
-`masked_plane`. The two piece methods take `pieces` (default 2) and
-`overlap_percent` (default 0), and the other three refuse either. `grown_plane`
-runs `grown_plane_normal` at its default options; like the piece methods it
+View's *Finite Diff Normal*, *Grown Plane Normal*, *Pairwise Flow Normal* and
+*Masked Plane Normal*, chosen by the required `method`: `finite_difference`,
+`grown_plane`, `pairwise_flow` or `masked_plane`. Any other method, such as
+`grid_plane`, is refused with a sentence naming the four; no method runs the
+nine-cell `grid_plane_normal`. `finite_difference` takes `layout` (`cross`,
+the default, or `grid`, Track View's *Layout* choice), `pieces` (default 2)
+and `overlap_fraction`, a fraction of a piece's side from 0 to 0.9 (default
+0), and the other three refuse all three. `grown_plane` runs
+`grown_plane_normal` at its default options; like `finite_difference` it
 moves no keypoint, so a `fit_bench_track` after it relocalizes the keypoints
 on the turned patch, and its `report` gives the plane's σ along its weakest and strongest directions
 and says *low confidence* when that precision is low, as Track View's Action
@@ -6533,13 +6537,12 @@ writes ([track-view.md](track-view.md) § "The toolbar"). It is refused in
 the call, before a photograph is
 read, at the cluster stage, with no patch yet, at infinity and with fewer than
 two `in` observations, in a sentence that starts *"Cannot take the
-finite-difference normal of …"*, *"Cannot take the grid-plane normal of …"*,
-*"Cannot take the grown-plane normal of …"*, *"Cannot take the pairwise-flow
+finite-difference normal of …"*, *"Cannot take the grown-plane normal of …"*, *"Cannot take the pairwise-flow
 normal of …"* or *"Cannot take the masked-plane normal of …"*. It runs on a worker and answers in the two levels `fit_bench_track`
 does: inside the reply window, an edit's reply (`serial`, `cursor`, `label`,
 `dirty`, `report`, `changed`), and after it a `running: true` handle whose
-`operation` is `Finite difference normal`, `Grid plane normal`, `Grown plane
-normal`, `Pairwise flow normal` or `Masked plane normal`.
+`operation` is `Finite difference normal`, `Grown plane normal`, `Pairwise
+flow normal` or `Masked plane normal`.
 Like the other bench steps that run on a worker, the reply carries no `item`.
 
 **A fit's sentence names the representation the rays earned.** Finite or at

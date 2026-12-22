@@ -139,9 +139,9 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// the flat square of their frame), ``kept`` (points the
 /// step refused or rendered no bitmap for), ``at_infinity`` and
 /// ``not_asked``;
-/// ``median_turn_deg`` (over the turned points; ``nan`` where none was
+/// ``median_turn_deg`` (over the turned points; ``None`` where none was
 /// turned); ``mean_agreement`` (over the points the grown plane turned with
-/// an agreement; ``nan`` where there are none); and ``points``, a list with
+/// an agreement; ``None`` where there are none); and ``points``, a list with
 /// one dict per point in index order. Each has ``index`` and ``outcome``:
 /// ``"turned"``, ``"none_joined"``, ``"weak_turn"``, ``"undetermined"``,
 /// ``"unstable"``, ``"no_masked_fit"``, ``"not_refined"``, ``"no_bitmap"``, ``"at_infinity"`` or
@@ -150,7 +150,7 @@ const METHODS: [&str; 3] = [MASKED_PLANE, GROWN_PLANE, PAIRWISE_FLOW];
 /// ``unchanged``, and
 /// from the grown plane ``joined`` (the views that joined the plane),
 /// ``low_confidence`` and ``agreement`` (the mean ``grid_zncc`` at the plane
-/// of the views that joined it or had their shift fitted at it, ``nan`` when
+/// of the views that joined it or had their shift fitted at it, ``None`` when
 /// none has a score), from the pairwise-flow normal ``single_pair``,
 /// ``chosen_radius`` (patch half-extents) and ``sigma_deg``, or from the
 /// masked-plane normal ``grown_plane_turned``, ``masked_outcome`` (the

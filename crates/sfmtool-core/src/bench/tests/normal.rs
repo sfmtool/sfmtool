@@ -74,7 +74,7 @@ fn finite_difference_normal_turns_a_tilted_patch_back_toward_the_plane() {
     for (pieces, overlap) in [(2, 0.0), (3, 0.5)] {
         let options = FiniteDifferenceOptions {
             pieces,
-            overlap,
+            overlap_fraction: overlap,
             ..Default::default()
         };
         let (turned, report) = finite_difference_normal(
@@ -116,7 +116,7 @@ fn a_grid_of_pieces_turns_a_tilted_patch_back_toward_the_plane() {
         let options = FiniteDifferenceOptions {
             layout: PieceLayout::Grid,
             pieces,
-            overlap,
+            overlap_fraction: overlap,
             ..Default::default()
         };
         let (turned, report) = finite_difference_normal(
@@ -133,7 +133,7 @@ fn a_grid_of_pieces_turns_a_tilted_patch_back_toward_the_plane() {
             after < before / 2.0,
             "{pieces}x{pieces}, {overlap}: {before:.1} -> {after:.1}: {report}"
         );
-        let NormalEstimate::GridPlane {
+        let NormalEstimate::FiniteDifferenceGrid {
             pieces: cut,
             fitted,
             both_axes,
@@ -143,7 +143,9 @@ fn a_grid_of_pieces_turns_a_tilted_patch_back_toward_the_plane() {
             panic!("a grid estimate: {report}");
         };
         assert_eq!((cut, fitted, both_axes), (pieces, pieces * pieces, true));
-        // The scene is a plane, so the centres lie close to one.
+        // The scene is a plane, so the centres lie close to one, and with
+        // both axes fixed the flatness is measured.
+        let off_plane = off_plane.expect("both axes fixed a plane");
         assert!(off_plane < 0.1, "{off_plane}");
         assert!(report
             .to_string()
@@ -182,7 +184,7 @@ fn the_normal_steps_refuse_what_the_track_alone_rules_out() {
     ] {
         let options = FiniteDifferenceOptions {
             pieces,
-            overlap,
+            overlap_fraction: overlap,
             ..Default::default()
         };
         assert_eq!(

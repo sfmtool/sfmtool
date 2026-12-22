@@ -142,9 +142,9 @@ pub enum NormalTurned {
         /// How well the views agree at the plane the step found
         /// ([`GrownPlaneSequence::agreement`](super::GrownPlaneSequence::agreement)):
         /// the mean robust grid ZNCC of the views that joined it or had their
-        /// shift fitted at it, the reference not counted; `NaN` when none has
+        /// shift fitted at it, the reference not counted; `None` when none has
         /// a score.
-        agreement: f64,
+        agreement: Option<f64>,
     },
     /// The pairwise-flow normal turned the patch
     /// ([`PairwiseFlowOutcome::Turned`] or [`PairwiseFlowOutcome::SinglePair`]).
@@ -152,10 +152,12 @@ pub enum NormalTurned {
         /// The point has one pair, read with no agreement to test
         /// ([`PairwiseFlowOutcome::SinglePair`]).
         single_pair: bool,
-        /// The radius the answer was read at, in patch half-extents.
-        chosen_radius: f64,
-        /// The answer's `σ` along its largest axis, degrees.
-        sigma_deg: f64,
+        /// The radius the answer was read at, in patch half-extents; `None`
+        /// where the step reported none.
+        chosen_radius: Option<f64>,
+        /// The answer's `σ` along its largest axis, degrees; `None` where the
+        /// step reported none.
+        sigma_deg: Option<f64>,
     },
     /// The masked-plane normal turned the patch: by its Grown Plane stage, its
     /// masked fit, or both.
@@ -172,9 +174,9 @@ pub enum NormalTurned {
         masked_rounds: u32,
         /// The member cells the last fitted round read; 0 with no fit.
         member_cells: usize,
-        /// The masked fit's `σ` along its weakest direction, degrees; `NaN`
+        /// The masked fit's `σ` along its weakest direction, degrees; `None`
         /// with no fit.
-        sigma_deg: f64,
+        sigma_deg: Option<f64>,
         /// The patch surface it measured, in a value that holds patch
         /// surfaces; `None` in one that holds none, where no surface is
         /// measured.
@@ -196,14 +198,15 @@ pub enum NormalLeftUnchanged {
     /// A view joined, but the turn is a large one on weak evidence
     /// ([`GrownPlaneOutcome::WeakTurn`]).
     WeakTurn {
-        /// The turn the step would have made, degrees.
-        turn_deg: f64,
+        /// The turn the step would have made, degrees; `None` where the step
+        /// reported none.
+        turn_deg: Option<f64>,
         /// The joined views' mean robust grid ZNCC at the plane found and not
         /// turned to
         /// ([`GrownPlaneSequence::agreement`](super::GrownPlaneSequence::agreement)):
         /// how well they agree on that plane, not on the normal the point
-        /// keeps.
-        agreement: f64,
+        /// keeps; `None` when no view has a score.
+        agreement: Option<f64>,
     },
     /// The pairwise-flow normal found too little evidence about the tilt
     /// ([`PairwiseFlowOutcome::Undetermined`]).
@@ -489,9 +492,9 @@ impl RefineNormalsReport {
         self.count(|o| matches!(o, RefineNormalsOutcome::NotRefined(e) if is(e)))
     }
 
-    /// The median turn of the turned points, degrees; `NaN` where none was
+    /// The median turn of the turned points, degrees; `None` where none was
     /// turned.
-    pub fn median_turn_deg(&self) -> f64 {
+    pub fn median_turn_deg(&self) -> Option<f64> {
         let mut turns: Vec<f64> = self
             .points
             .iter()
@@ -500,19 +503,15 @@ impl RefineNormalsReport {
                 _ => None,
             })
             .collect();
-        if turns.is_empty() {
-            f64::NAN
-        } else {
-            median_in_place(&mut turns)
-        }
+        (!turns.is_empty()).then(|| median_in_place(&mut turns))
     }
 
     /// The mean agreement of the points the grown plane normal turned, a
-    /// `NaN` agreement left out; `NaN` where no turned point has one. A point
+    /// point with no agreement left out; `None` where no turned point has one. A point
     /// left unchanged on a large turn on weak evidence does not count: its
     /// agreement is at a plane the run did not write. The pairwise-flow
     /// normal scores no agreement, so a run of it has none.
-    pub fn mean_agreement(&self) -> f64 {
+    pub fn mean_agreement(&self) -> Option<f64> {
         let (sum, n) = self
             .points
             .iter()
@@ -520,15 +519,11 @@ impl RefineNormalsReport {
                 RefineNormalsOutcome::Turned {
                     by: NormalTurned::GrownPlane { agreement, .. },
                     ..
-                } if !agreement.is_nan() => Some(agreement),
+                } => agreement,
                 _ => None,
             })
             .fold((0.0, 0usize), |(sum, n), z| (sum + z, n + 1));
-        if n == 0 {
-            f64::NAN
-        } else {
-            sum / n as f64
-        }
+        (n > 0).then(|| sum / n as f64)
     }
 
     /// How many statuses `keep` accepts.
@@ -1208,7 +1203,7 @@ fn refine_one(
         NormalEstimate::GrownPlane(sequence) => match sequence.outcome {
             GrownPlaneOutcome::NoneJoined => Err(NormalLeftUnchanged::NoneJoined),
             GrownPlaneOutcome::WeakTurn => Err(NormalLeftUnchanged::WeakTurn {
-                turn_deg: sequence.turn_deg.unwrap_or(f64::NAN),
+                turn_deg: sequence.turn_deg,
                 agreement: sequence.agreement(),
             }),
             GrownPlaneOutcome::Turned => Ok(NormalTurned::GrownPlane {
@@ -1223,8 +1218,8 @@ fn refine_one(
             PairwiseFlowOutcome::Turned | PairwiseFlowOutcome::SinglePair => {
                 Ok(NormalTurned::PairwiseFlow {
                     single_pair: rounds.outcome == PairwiseFlowOutcome::SinglePair,
-                    chosen_radius: rounds.chosen_radius.unwrap_or(f64::NAN),
-                    sigma_deg: rounds.sigma_deg.unwrap_or(f64::NAN),
+                    chosen_radius: rounds.chosen_radius,
+                    sigma_deg: rounds.sigma_deg,
                 })
             }
         },

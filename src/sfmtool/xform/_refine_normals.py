@@ -11,8 +11,6 @@ removes no point and moves no centre and no keypoint. See
 ``specs/core/bench/refine-normals.md``.
 """
 
-import math
-
 from .._progress import _poll_count
 from .._sfmtool.bench import REFINE_NORMALS_METHODS
 from .._sfmtool.reconstruction import SfmrReconstruction
@@ -129,7 +127,7 @@ def _summary(report: dict, method: str) -> str:
     else:
         if report["turned"]:
             agreement = report["mean_agreement"]
-            agreement_text = "n/a" if math.isnan(agreement) else f"{agreement:.2f}"
+            agreement_text = "n/a" if agreement is None else f"{agreement:.2f}"
             line += (
                 f" (median turn {report['median_turn_deg']:.1f}°, "
                 f"mean agreement {agreement_text}; "
