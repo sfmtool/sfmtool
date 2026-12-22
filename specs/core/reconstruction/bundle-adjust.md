@@ -229,19 +229,11 @@ pub enum BundleAdjustError {
     DistortionNotReleasable { camera: usize, camera_model: &'static str },
     NoPosedImages,
     NoObservations,
-    EmptySchedule,
     Passes(AdjustmentPassesError),                        // a setting of options.passes
-    ScheduleTrim { round: usize, trim_px: f64 },          // round counted from 1
-    ScheduleLossScale { round: usize, loss_scale: f64 },
     Constraints(PointConstraintsError),
     Cancelled,
     Degenerate { observations: usize, min_obs: usize },
 }
-
-/// Whether the staged kernel runs `schedule` as a solve: `EmptySchedule`,
-/// `ScheduleTrim`, `ScheduleLossScale`, or `Ok`. No adjustment of a
-/// reconstruction runs a schedule; the check stays with the schedule's types.
-pub fn check_schedule(schedule: &[BaSchedule]) -> Result<(), BundleAdjustError>;
 
 /// Whether the kernel's analytic focal column is exact for this camera.
 pub fn focal_is_releasable(camera: &CameraIntrinsics) -> bool;
@@ -272,15 +264,13 @@ rest of the toolkit runs. So `releases` is the first field and the rest are
 the passes' own measured defaults, stated rather than hidden so a caller that
 does need to change a setting can.
 
-**No schedule.** The adjustment is the passes, with no option for the
-staged kernel under a trim schedule that every adjustment ran before them
-([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-§ "Steps", step 4a). The passes' iteration budget and degenerate floor are
-`passes.max_iters` and `passes.min_obs`, and the track test's minimum is
-`passes.tracks.min_track`, so no setting sits beside the passes'.
-`check_schedule` and the three schedule refusals remain with the schedule's
-types, which the staged kernel still takes, and no path of this function
-reaches them.
+**No schedule.** The adjustment is the passes, with no option for a trim
+schedule of rounds, which every adjustment ran before them and which the
+kernel no longer has
+([../geometry/bundle-adjustment.md § The passes](../geometry/bundle-adjustment.md#the-passes)).
+The passes' iteration budget and degenerate floor are `passes.max_iters` and
+`passes.min_obs`, and the track test's minimum is `passes.tracks.min_track`,
+so no setting sits beside the passes'.
 
 **The report carries the passes' decisions in the reconstruction's
 indexes.** `report.passes` says how the passes ended, the noise level at the
@@ -601,12 +591,11 @@ for a consumer that drops an image.
 
 ### 3. The runs
 
-The **first** run measures: it runs the kernel over
-an **empty** schedule, with the crossing off, which executes no round, decides
-nothing and reports the residuals at the state it was handed: the "before"
-median is then measured by the same projection the "after" one is, through the
-same camera model, rather than by a second spelling of the reprojection in this
-module. It reads the value as it holds it, so the "before" median describes the
+The **first** run measures: the kernel's `residual_norms_at` reads the
+residuals at the state it is handed, as a solve reads them at its start with
+nothing released, and moves nothing: the "before" median is then measured by
+the same projection the "after" one is, through the same camera model, rather
+than by a second spelling of the reprojection in this module. It reads the value as it holds it, so the "before" median describes the
 input value. The rest are the adjustment: the passes, whose last solve is the
 answer, and after them, where a camera's scanlines are unknown, the races of
 [The rolling-shutter scanlines](#the-rolling-shutter-scanlines), whose last
@@ -953,12 +942,13 @@ pub fn patch_frame_factor(
 ## Implementation notes
 
 **The "before" residuals come from the kernel, not from a second projection.**
-Running the kernel over an empty schedule is the whole of it: the staged loop
-iterates the schedule, so with no rounds it falls straight through to the final
-residual pass. That pass is model-aware in ways a re-implementation here would
-have to copy exactly -- the ray-path in-front measure, the invalid-observation
-sentinel, the direction rows projecting through rotation alone -- and a copy
-would drift.
+`residual_norms_at` reads them through the projection the kernel's solve reads
+its residuals through, each camera as the solve hands it on with nothing
+released, the direction rows normalized and a ranged point's representation
+taken from its distance. That projection is model-aware in ways a
+re-implementation here would have to copy exactly -- the ray-path in-front
+measure, the invalid-observation sentinel, the direction rows projecting
+through rotation alone -- and a copy would drift.
 
 **Points not in the solve are not candidates for deletion.** The deletion rule
 reads a point's residuals, and a point no posed image observes has none; treating

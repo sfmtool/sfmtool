@@ -8,8 +8,8 @@
 
 use super::*;
 
-/// [`run_bspline`] with the focal and the spline released under the default
-/// schedule and the trend regularization `trend`.
+/// [`run_bspline`] with the focal and the spline released by one plain solve
+/// and the trend regularization `trend`.
 fn run_trend(s: &mut Scene, trend: Option<SplineTrendOptions>) -> BundleAdjustment {
     run_trend_result(s, trend).unwrap()
 }
@@ -23,7 +23,7 @@ fn run_trend_result(
         bspline_trend: trend,
         ..BaCameras::shared(&s.cam, s.quats.len())
     };
-    bundle_adjust(
+    solve_every(
         &cameras,
         &mut s.quats,
         &mut s.trans,
@@ -45,10 +45,7 @@ fn run_trend_result(
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE,
-        60,
-        2,
-        12,
+        &settings(),
         &Progress::none(),
     )
 }
@@ -115,7 +112,7 @@ fn trend_tail_fixture_measurement() {
         for &salt in &seeds {
             let s = tail_scene(n_pt as usize, salt);
             let last_span = outermost_rho(&s) > TAIL_LAST_SPAN;
-            let held = run_bspline(&mut s.clone(), false, false, &DEFAULT_SCHEDULE);
+            let held = run_bspline(&mut s.clone(), false, false, &settings());
             let before = median_residual(&held);
             for (name, trend) in &variants {
                 let trend = *trend;
@@ -272,7 +269,7 @@ fn the_reach_target_reads_the_farthest_observation() {
 /// A spline release of `s` with the focal held, one plain least-squares
 /// round, and the trend regularization `trend`.
 fn run_reach(s: &mut Scene, trend: Option<SplineTrendOptions>) -> BundleAdjustment {
-    bundle_adjust(
+    solve_every(
         &BaCameras {
             bspline_trend: trend,
             ..BaCameras::shared(&s.cam, s.quats.len())
@@ -297,13 +294,7 @@ fn run_reach(s: &mut Scene, trend: Option<SplineTrendOptions>) -> BundleAdjustme
         false,
         false,
         None,
-        &[BaSchedule {
-            trim_px: 1e6,
-            loss_scale: 1e4,
-        }],
-        60,
-        2,
-        12,
+        &settings_at(1e4, 1e6),
         &Progress::none(),
     )
     .unwrap()
@@ -425,7 +416,7 @@ fn noisy_recovery_measurement() {
             let (mut s, _) = make_fisheye_scene_for(sfmtool_fisheye(ff, &PLANTED_BSPLINE), 8, 140);
             s.cam = sfmtool_fisheye(ff, &[0.0; 8]);
             add_noise(&mut s, noise, seed);
-            let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, trend);
+            let out = run_bspline_trend(&mut s, false, true, &settings(), trend);
             fish(
                 "fisheye_planted",
                 seed,
@@ -439,7 +430,7 @@ fn noisy_recovery_measurement() {
             s.cam = sfmtool_fisheye(124.0, &[0.0; 8]);
             scale_structure(&mut s, 124.0 / ff);
             add_noise(&mut s, noise, seed);
-            let out = run_bspline_trend(&mut s, true, true, &DEFAULT_SCHEDULE, trend);
+            let out = run_bspline_trend(&mut s, true, true, &settings(), trend);
             fish(
                 "fisheye_f_spline",
                 seed,
@@ -451,8 +442,7 @@ fn noisy_recovery_measurement() {
             );
             let (mut s, mask, _) = fisheye_direction_scene();
             add_noise(&mut s, noise, seed);
-            let out =
-                run_bspline_masked_trend(&mut s, &mask, false, true, &DEFAULT_SCHEDULE, trend);
+            let out = run_bspline_masked_trend(&mut s, &mask, false, true, &settings(), trend);
             fish(
                 "fisheye_directions",
                 seed,
@@ -466,7 +456,7 @@ fn noisy_recovery_measurement() {
                 make_pinhole_scene_for(sfmtool_pinhole(fp, &PLANTED_PINHOLE_BSPLINE), 10, 500);
             s.cam = sfmtool_pinhole(fp, &[0.0; 6]);
             add_noise(&mut s, noise, seed);
-            let out = run_bspline_trend(&mut s, false, true, &DEFAULT_SCHEDULE, trend);
+            let out = run_bspline_trend(&mut s, false, true, &settings(), trend);
             pin(
                 "pinhole_planted",
                 seed,
@@ -481,7 +471,7 @@ fn noisy_recovery_measurement() {
             s.cam = sfmtool_pinhole(238.0, &[0.0; 6]);
             scale_structure(&mut s, 238.0 / fp);
             add_noise(&mut s, noise, seed);
-            let out = run_bspline_trend(&mut s, true, true, &DEFAULT_SCHEDULE, trend);
+            let out = run_bspline_trend(&mut s, true, true, &settings(), trend);
             pin(
                 "pinhole_f_spline",
                 seed,
@@ -493,8 +483,7 @@ fn noisy_recovery_measurement() {
             );
             let (mut s, mask, _) = pinhole_direction_scene();
             add_noise(&mut s, noise, seed);
-            let out =
-                run_bspline_masked_trend(&mut s, &mask, false, true, &DEFAULT_SCHEDULE, trend);
+            let out = run_bspline_masked_trend(&mut s, &mask, false, true, &settings(), trend);
             pin(
                 "pinhole_directions",
                 seed,

@@ -518,30 +518,31 @@ one.
 
 ## Callers and their settings
 
-- **Bundle adjustment, inter-round re-estimation.** `marks` on with the
-  round's direction mask, `few = absent`, every other rule off: a direction is
-  the mean back-rotated ray, a finite track is the midpoint, and a track with
-  one observation is NaN in either family. The adjustment's trim, not this
-  operation, decides what a behind point means.
+- **Bundle adjustment, re-estimation of set-aside points between solves.**
+  `marks` on with the points' direction mask, `few = absent`, every other
+  rule off: a direction is the mean back-rotated ray, a finite track is the
+  midpoint, and a track with one observation is NaN in either family. The
+  adjustment's decision steps, not this operation, decide what a behind point
+  means.
 
   With the adjustment's free points solved in inverse depth, the call turns
   `cheirality` on and runs twice, once with every free point unmarked and once
   with every free point marked, so each free track has a midpoint (its mean ray
   where the midpoint lands behind an observing camera) and a mean ray. The
-  adjustment starts the next round from whichever of those two and the state
-  the last round left fits the track best, the squared residuals capped at the
-  next round's trim; a state in the other representation is taken only when
-  at least `min_track` of the track's observations reproject under that trim
-  from it. A track with no estimate takes its midpoint, or its mean ray where
-  that costs less, with no such guard. That is a starting value: the next round's solve moves the point's
-  inverse depth from there, and its representation is decided at the end of
-  the solve. The adjustment carries
-  a ranged point through the `distance` rule at the origin its reference
-  resolves to at the round's poses, and holds a held point's estimate back. See
+  adjustment starts the next solve from whichever of those two and the state
+  the last solve left fits the track best, the squared residuals capped at the
+  passes' mismatch bound; a state in the other representation is taken only
+  when at least the track test's `min_track` of the track's observations
+  reproject under that bound from it. A track with no estimate takes its
+  midpoint, or its mean ray where that costs less, with no such condition.
+  That is a starting value: the next solve moves the point's inverse depth
+  from there, and its representation is decided at the end of that solve. The
+  adjustment carries a ranged point through the `distance` rule at the origin
+  its reference resolves to at the current poses, and holds a held point's estimate back. See
   "Free points: inverse depth and the storage decision" in
   [bundle-adjustment.md](../geometry/bundle-adjustment.md).
 
-  The adjustment holds no copy of the arithmetic: its round is this call. The
+  The adjustment holds no copy of the arithmetic: its re-estimation is this call. The
   grouping the call builds is a STABLE sort of the track index, so a track
   accumulates its observations in the order the caller listed them, and the
   adjustment's re-estimation is defined by the observation order it was handed
@@ -846,10 +847,10 @@ over the observations given, beside `pruned`, and the census carries
   same rays. A shorter track is decided by `few`, whose off position is
   `absent`, so the solve has nothing to compare against there.
 - **Adjustment parity.** The bundle adjustment's re-estimation is this call
-  with the adjustment's settings, so its staged-loop outputs are a function of
-  the observation arrays it is given: two runs on the same arrays agree bit for
-  bit, and a track's estimate reads its own observations in the listed order
-  whatever else the list holds.
+  with the adjustment's settings, so its outputs between solves are a
+  function of the observation arrays it is given: two runs on the same arrays
+  agree bit for bit, and a track's estimate reads its own observations in the
+  listed order whatever else the list holds.
 - **Rule order.** A track that is both thin and behind reads `thin`; a track
   under the bar with a behind camera reads `behind`; a marked track is never
   solved even when its rays cross.
