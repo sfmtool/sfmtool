@@ -56,8 +56,7 @@ not inflate; none is known.
 real capture, do the fill-ins it measures from scratch land on the surface
 their neighbours describe, and what does a run cost?
 
-**The measurement** (2026-12-08, at the change that added
-`bench::fill_surface_gaps`). A scratch copy of
+**The measurement** (2026-12-21, on the tree at #1794). A scratch copy of
 `test-data/images/dino_dog_toy`, 85 photographs of 2040 × 1536 px:
 
 ```bash
@@ -65,92 +64,155 @@ sfm xform dino_dog_toy_ground_truth_v01.sfmr dino_gt_surf.sfmr \
     --to-patch-surfaces --refine-normals
 ```
 
-gives 1,243 points, 1,239 of them with a measured patch surface. Then
+gives 1,243 points, 1,237 of them with a measured patch surface. Then
 `sfmtool.bench.fill_surface_gaps(recon, ImagePyramidSet.read(recon))` at its
-defaults, on 8 threads of a machine shared with other work.
+defaults, on the default pool of a 32-thread machine shared with other work.
+The photographs are out of core, so every kernel reads them from their
+mipmap ([`mipmaps.md`](../camera/mipmaps.md)).
 [`scripts/fill_surface_gaps_measurements.py`](../../../scripts/fill_surface_gaps_measurements.py)
 makes the copy, runs these steps and prints the tables of this section and
 of § "A second run" when given `dino --work DIR`, and with
-`--site-search-time` also the timing run of § "Time". The tables here are
-of the tree at #1549; a run on a later tree prints that tree's figures,
-which move with the normal refinement and the bench steps.
+`--site-search-time` also the timing run of § "Time". Two runs printed the
+same tables. A run on a later tree prints that tree's figures, which move
+with the normal refinement, the bench steps and how the photographs are
+read; § "What moved the figures since #1549" says which changes moved them
+from the first measurement.
 
 | | |
 |---|---|
-| Candidate pairs | 3,594 |
-| Refused: dissimilar size / too close / too few shared images / too few edge texels | 238 / 362 / 182 / 0 |
-| Refused: depth edge / crease | 427 / 30 |
-| Refused: covered / next to a site | 476 / 887 |
+| Candidate pairs | 3,583 |
+| Refused: dissimilar size / too close / too few shared images / too few edge texels | 230 / 360 / 182 / 0 |
+| Refused: depth edge / crease | 431 / 33 |
+| Refused: covered / next to a site | 467 / 888 |
 | Sites | 992 |
-| Fill-ins written | 930 |
-| Dropped: too few views / not converged / mask too small | 53 / 5 / 4 |
+| Fill-ins written | 900 |
+| Dropped: too few views / not converged / mask too small | 61 / 28 / 3 |
 
-Of the 930 fill-ins, every one overlaps both neighbours, by at least 8
+Of the 900 fill-ins, every one overlaps both neighbours, by at least 8
 texels on each side:
 
 | | |
 |---|---|
-| `\|parallax_px\|` over the 1,860 sides, median / 90th percentile | 0.067 / 0.203 px |
-| `\|z\|`, median / 90th / 99th percentile / largest | 0.47 / 1.43 / 3.60 / 19.0 |
-| Sides over `\|z\| = 3` | 1.7% |
-| Fill-ins within `\|z\| ≤ 3` of both neighbours / over on one side / on both | 902 / 24 / 4 |
+| `\|parallax_px\|` over the 1,800 sides, median / 90th percentile | 0.073 / 0.277 px |
+| `\|z\|`, median / 90th / 99th percentile / largest | 0.52 / 1.96 / 5.16 / 13.8 |
+| Sides over `\|z\| = 3` | 3.9% |
+| Fill-ins within `\|z\| ≤ 3` of both neighbours / over on one side / on both | 851 / 28 / 21 |
 | Observations per fill-in, median | 20, 4 of them added by the geometry search |
-| Centre's distance from its placed position, median / 90th percentile | 0.021 / 0.069 half-extents |
+| Centre's distance from its placed position, median / 90th percentile | 0.023 / 0.068 half-extents |
 | Share of texels included, median | 1.00 |
 
 **What it decided.**
 
 - **The rule finds sites on real relief.** More than a quarter of the
-  candidate pairs are sites, and the two line-up tests refuse 457 pairs,
-  427 of them as depth edges.
+  candidate pairs are sites, and the two line-up tests refuse 464 pairs,
+  431 of them as depth edges.
 - **A fill-in measured from the mean viewing direction lands on its
-  neighbours' surface.** 97% agree with both neighbours within three
+  neighbours' surface.** 94.6% agree with both neighbours within three
   standard deviations, and the median distance between a fill-in's surface
-  and a neighbour's is 0.067 px of parallax, under the keypoint noise. The
-  median `|z|` of 0.47 against the 0.67 a unit Gaussian gives says the
+  and a neighbour's is 0.073 px of parallax, under the keypoint noise. The
+  median `|z|` of 0.52 against the 0.67 a unit Gaussian gives says the
   default noise of 0.1 px is a little above this capture's.
 - **A fill-in stays where it was placed**: the 90th percentile of its
   movement is 0.07 half-extents, far inside the gap of its site, so the
   on-its-site test drops none here.
 - **The fill-ins that disagree are few and specific**, which is what makes a
-  list sorted by `worst_abs_z` worth reading: 28 of the 930 are over
-  `|z| = 3` on a side. The worst is between points 124 and 125, 2.7 px from
-  both on the side their normals point away from (`z` −19.0 and −18.6), which
-  points at the fill-in and not at a neighbour; the next is between 1110 and
-  1112, 1.5 px from one and 1.0 px from the other.
+  list sorted by `worst_abs_z` worth reading: 49 of the 900 are over
+  `|z| = 3` on a side, 21 of them on both. The worst is between points 1128
+  and 1131, 1.3 and 2.0 px from them on the side their normals point to
+  (`z` 9.1 and 13.8), and the next between 217 and 218, 1.3 and 1.6 px from
+  them on the same side (`z` 9.4 and 11.4): a fill-in off both neighbours
+  the same way points at the fill-in and not at a neighbour.
+- **28 fill-ins are dropped as not converged**, against 5 at #1549: fill-ins
+  that `max_fits` stops before they settle, as § "What moved the figures
+  since #1549" says.
 
 ### Time
 
-The site search took 0.1 s of the run: measured as a run with
-`keypoint_sigma_px = 1e-6`, which refuses every pair that reaches the
-depth-edge test and so measures no fill-in. The whole run took 170 s of wall
-time for 992 sites, at most 1.4 core-seconds per site; the machine was
-shared with other work, so this is an upper bound. The cost is the
-bench steps', and the masked-plane normal's most of all
-([`masked-plane-normal.md`](masked-plane-normal.md)).
+Measured at #1549, on 8 threads. The site search took 0.1 s of the run:
+measured as a run with `keypoint_sigma_px = 1e-6`, which refuses every pair
+that reaches the depth-edge test and so measures no fill-in. The whole run
+took 170 s of wall time for 992 sites, at most 1.4 core-seconds per site;
+the machine was shared with other work, so this is an upper bound. The cost
+is the bench steps', and the masked-plane normal's most of all
+([`masked-plane-normal.md`](masked-plane-normal.md)). At #1794 the run took
+111 s and 130 s of wall time in two runs on the default pool of 32 threads,
+on a machine shared with other work, and the site search under 0.05 s.
+
+### What moved the figures since #1549
+
+The first measurement, at #1549 (2026-12-08), read 1,239 measured surfaces,
+3,594 candidate pairs and 992 sites, and wrote 930 fill-ins, dropping 53 for
+too few views, 5 as not converged and 4 for a small mask; 97.0% agreed with
+both neighbours within `|z| ≤ 3`, 1.7% of the sides were over it, and the
+`|z|` 90th and 99th percentiles were 1.43 and 3.60. Two changes since moved
+the figures, found by running the script on builds of single trees, with the
+photographs held in core where the row says so (a build with
+`OUT_OF_CORE_LONG_SIDE` raised past their size):
+
+| Tree | Measured surfaces | Pairs / sites | Written | Dropped: too few views / not converged / mask too small | Within `\|z\| ≤ 3` of both | Sides over `\|z\| = 3` |
+|---|---|---|---|---|---|---|
+| #1549 | 1,239 | 3,594 / 992 | 930 | 53 / 5 / 4 | 902 (97.0%) | 1.7% |
+| before #1621, in core | 1,239 | 3,594 / 992 | 930 | 53 / 5 / 4 | 902 (97.0%) | 1.7% |
+| #1621, in core | 1,239 | 3,594 / 992 | 905 | 55 / 31 / 1 | 865 (95.6%) | 3.1% |
+| #1794, in core | 1,239 | 3,594 / 992 | 904 | 56 / 31 / 1 | 864 (95.5%) | 3.1% |
+| #1794, from the mipmaps | 1,237 | 3,583 / 992 | 900 | 61 / 28 / 3 | 851 (94.6%) | 3.9% |
+
+- **#1621** scores a measured surface by its mask and places a view of a
+  measured surface that is not flat by the step through the surface alone,
+  which moves it at most one grid px per fit
+  ([`patch-keypoint-localization.md`](../patch/patch-keypoint-localization.md)
+  § "Through a measured patch surface"). It moved the fill-ins and not the
+  site search: the input and the refusals are those of #1549. A fill-in
+  whose views must move further than one grid px takes more fits to settle,
+  and `max_fits` stays 3, so 31 drop as not converged. On the tree at #1794
+  read in core, 23 of those 31 moved the centre by 0.05 to 0.09 half-extents
+  in their third fit, against the 0.05 of `settled_half_extents`, and
+  `max_fits` 5 drops 4 as not converged and 8 none, writing 931 and 935
+  fill-ins, with 3.3% of the sides over `|z| = 3` in both runs. So the
+  larger share of sides over `|z| = 3` comes from how #1621 places and
+  scores a fill-in's views, and not from the fill-ins it drops as not
+  converged; which of its two parts gives it was not separated.
+- **#1575** reads every photograph with a side over 1536 px from its mipmap.
+  The dino photographs are not region-readable, so a kernel reads their
+  level 0 from the mipmap's JPEG copy at quality 95, and their other levels
+  from its lossy files, where #1549 read them in core from the decode
+  ([`mipmaps.md`](../camera/mipmaps.md) § "Readers that decode the original
+  whole"). It moved the input as well as the fill-ins: `--refine-normals`
+  measures 1,237 surfaces, not 1,239, and the site search's counts change
+  with them.
+
+The changes between #1621 and #1794 moved the run read in core by one
+fill-in and one drop, which was not traced further.
+
+Neither is a regression of the operation: each is a change made on
+purpose, for reasons its spec gives, and 94.6% of the fill-ins still agree
+with both neighbours. Of the figures they moved, the count of fill-ins
+dropped as not converged is the one a setting of this operation decides:
+the default `max_fits`, chosen when every fit searched each view.
 
 ### A second run
 
 **The question.** What does a run over the first run's answer add?
 
-**The measurement.** The same call on the 2,173 points the first run
-returned.
+**The measurement.** The same call on the 2,143 points the first run
+returned, on the tree at #1794 (at #1549 a second run had 13,905 pairs, 244
+sites and 183 fill-ins, 179 of them within `|z| ≤ 3` of both neighbours).
 
 | | |
 |---|---|
-| Candidate pairs | 13,905 |
-| Refused as covered | 7,829 |
-| Sites | 244 |
-| Sites of the first run among them, of its 930 filled | 0 |
-| Sites the first run dropped, tried again, of its 62 | 61, of which 1 written and 60 dropped again (52 for too few views) |
-| Fill-ins written | 183 |
-| Between an input patch and a fill-in / two fill-ins / two input patches | 135 / 43 / 5 |
-| Fill-ins within `\|z\| ≤ 3` of both neighbours | 179 |
+| Candidate pairs | 13,499 |
+| Refused as covered | 7,501 |
+| Sites | 273 |
+| Sites of the first run among them, of its 900 filled | 0 |
+| Sites the first run dropped, tried again, of its 92 | 84, of which 1 written and 83 dropped again (57 for too few views) |
+| Fill-ins written | 189 |
+| Between an input patch and a fill-in / two fill-ins / two input patches | 143 / 43 / 3 |
+| Fill-ins within `\|z\| ≤ 3` of both neighbours | 176 |
 
-**What it decided.** No gap is filled twice: none of the first run's 930
+**What it decided.** No gap is filled twice: none of the first run's 900
 filled pairs is a site again. A second run is not empty, though. Its new
 fill-ins are mostly between a patch and the fill-in beside it, pairs that are
-`min_separation` apart or a little more, and 60 of its 61 drops are sites
+`min_separation` apart or a little more, and 83 of its 84 drops are sites
 the first run had dropped already. The spec's § "A second run" states this
 as the operation's behaviour, and the operation leaves repeating to its
 callers: `sfm xform --fill-surface-gaps` runs one pass each time it is given
