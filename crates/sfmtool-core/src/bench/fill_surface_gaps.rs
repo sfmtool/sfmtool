@@ -115,7 +115,12 @@ pub struct FillSurfaceGapsOptions {
     /// one texel of a 24-texel patch is wide.
     pub settled_half_extents: f64,
     /// The most fits run after the normal step while the centre still moves.
-    /// `3` by default.
+    /// `8` by default: a fit places a view of a measured surface that is not
+    /// flat by the step through the surface alone, which moves it at most one
+    /// grid px, so a fill-in whose views must move further takes several fits
+    /// to settle. On the dino ground truth 3 fits leave 28 fill-ins of 992
+    /// sites unsettled and 8 leave 3
+    /// (`specs/core/bench/fill-surface-gaps-measurements.md`).
     pub max_fits: u32,
     /// The masked-plane normal each fill-in is measured with. Its `fit` is
     /// the fit and evaluation options of every other step of the measurement,
@@ -139,7 +144,7 @@ impl Default for FillSurfaceGapsOptions {
             min_views: 3,
             min_included_share: 0.5,
             settled_half_extents: 0.05,
-            max_fits: 3,
+            max_fits: 8,
             masked_plane: MaskedPlaneNormalOptions::default(),
             geometry_search: GeometrySearchOptions::default(),
         }

@@ -439,7 +439,16 @@ the run.
 
 **Settled.** 0.05 half-extents is under one texel of a 24-texel patch, 0.083
 half-extents wide, so the texels of the surface stay within a texel of where
-the fit that follows the normal step leaves the patch.
+the fit that follows the normal step leaves the patch. A fit places a view of
+a measured surface that is not flat by the step through the surface alone,
+which moves it at most one grid px
+([`patch-keypoint-localization.md`](../patch/patch-keypoint-localization.md)
+§ "Through a measured patch surface"), so a fill-in whose views must move
+further takes several fits to settle. `max_fits` is 8 for that reason: on the
+dino ground truth 3 fits leave 28 fill-ins unsettled and 8 leave 3
+([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
+§ "How many fits"). A fill-in that settles sooner stops there, so a larger
+`max_fits` changes no fill-in that a smaller one writes.
 
 **Mask.** A fill-in overlaps both neighbours only where its surface reaches
 both halves of its square, so one that includes under half of its texels can
@@ -520,8 +529,8 @@ A later run can still add points, at other places:
   as those on opposite sides of a square of four patches, whose midpoint is
   the square's centre.
 
-On the dino ground truth the first run wrote 900 fill-ins and a second run
-over its answer 189 more, none at a site of the first
+On the dino ground truth the first run wrote 924 fill-ins and a second run
+over its answer 192 more, none at a site of the first
 ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
 § "A second run"). Runs repeated until one adds no point leave every pair of
 neighbouring patches closer than `min_separation`, covered, or refused.
@@ -610,7 +619,7 @@ Defined by `impl Default for FillSurfaceGapsOptions`.
 | `min_views` | `3` | Observations a fill-in needs, or its site's shared images where fewer. |
 | `min_included_share` | `0.5` | Share of its texels a fill-in's measured surface must include. |
 | `settled_half_extents` | `0.05` | Movement of the centre by one fit under which it has settled. |
-| `max_fits` | `3` | Most fits after the normal step. |
+| `max_fits` | `8` | Most fits after the normal step (§ "Acceptance", "Settled"). |
 | `masked_plane` | `MaskedPlaneNormalOptions::default()` | The normal step, and through its `fit` the fit and evaluation options of every step. `warm_start` is not read. Its `colour_reading` is off by default, so a fill-in is read by ZNCC ([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)). |
 | `geometry_search` | `GeometrySearchOptions::default()` | The search for more images. |
 
@@ -642,7 +651,7 @@ parallel loop, and read the run's cancel flag. A cancelled run returns
 message: the fill-ins written, the sites, the pairs, and how many fill-ins
 agree with both neighbours.
 
-Measured on the dino ground truth, a fill-in costs at most 1.4 seconds of
+Measured on the dino ground truth at `max_fits` 3, a fill-in costs at most 1.4 seconds of
 one core, and the site search is 0.1 s of a run of three minutes
 ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
 § "The dino ground truth").
@@ -722,6 +731,9 @@ photograph, and only a site's fill-in is measured:
 - points at infinity are no pair, are counted, and are left as they were;
 - a fill-in is dropped as not converged, with too few views, and with too
   small a mask;
+- a fill-in on a bumped, tilted surface that settles in its fourth fit is
+  written at the default `max_fits`, on that surface, and dropped as not
+  converged at three;
 - every whole-run refusal and every setting `check` refuses;
 - a photograph that cannot be read fails the run;
 - the stages, the counts, and cancellation before and during the run.

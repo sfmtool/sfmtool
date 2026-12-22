@@ -170,10 +170,10 @@ fill-in and inside the steps that measure one
 
 The site search reads no photograph and is a fraction of a second. Each site's
 fill-in is a track measured on the bench: at most 1.4 seconds of one core on
-the dino ground truth, whose 992 sites took 170 s on 8 threads
+the dino ground truth, whose 992 sites took 170 s on 8 threads at `max_fits` 3
 ([../../core/bench/fill-surface-gaps-measurements.md](../../core/bench/fill-surface-gaps-measurements.md)
 § "The dino ground truth"). In the viewer, in a release build on a 32-thread
-machine, the run over the seoul_bull `_v02` ground truth, 54 sites, took 1.2
+machine, the run over the seoul_bull `_v02` ground truth, 54 sites, took 0.9
 s, all but a few milliseconds of it in `measure fill-ins`. The bar counts the sites as they finish, and the cancel
 flag is read inside each site's steps, so a cancel is answered within one
 site's measurement.
@@ -215,13 +215,14 @@ seoul_bull `_v02` ground truth after `Convert to Patch Surfaces` and `Refine
 All Normals ▸ Masked Plane`:
 
 ```text
-Filled the surface gaps of seoul_bull: 43 fill-ins written at 54 sites of 596
-pairs, 39 of them agreeing with both neighbours within 3 sigma, 11 sites
-dropped (4 not converged, 7 too few views), 542 pairs refused (129 dissimilar
-size, 128 too close, 35 too few shared images, 4 too few edge texels, 78 depth
-edge, 75 crease, 80 covered, 13 next to site), 1 point at infinity skipped, 29
-points with no measured patch surface, worst agreement: point 309 at 5.9
-sigma, point 278 at 4.2 sigma, point 314 at 3.9 sigma (v2 → v3)
+Filled the surface gaps of seoul_bull: 45 fill-ins written at 54 sites of 596
+pairs, 39 of them agreeing with both neighbours within 3 sigma, 9 sites
+dropped (1 not converged, 7 too few views, 1 mask too small), 542 pairs
+refused (129 dissimilar size, 128 too close, 35 too few shared images, 4 too
+few edge texels, 78 depth edge, 75 crease, 80 covered, 13 next to site), 1
+point at infinity skipped, 29 points with no measured patch surface, worst
+agreement: point 302 at 19.7 sigma, point 285 at 9.2 sigma, point 311 at 6.4
+sigma (v2 → v3)
 ```
 
 In order: the counts of the core run's closing message (the fill-ins written,
