@@ -61,6 +61,20 @@ class TestKdForestBuild:
         with pytest.raises(TypeError, match="uint8"):
             KdForest(pts)
 
+    @pytest.mark.parametrize(
+        ("shape", "kwargs", "match"),
+        [
+            ((1, 65536), {}, r"^dim .* from 1 to 65535, got 65536$"),
+            ((3, 0), {}, r"^dim .* from 1 to 65535, got 0$"),
+            ((4, 2), {"num_trees": 0}, "^num_trees must be at least 1, got 0$"),
+            ((4, 2), {"num_trees": 1025}, "^num_trees must be at most 1024, got 1025$"),
+            ((4, 2), {"leaf_size": 0}, "^leaf_size must be at least 1, got 0$"),
+        ],
+    )
+    def test_bad_input_raises_value_error(self, shape, kwargs, match):
+        with pytest.raises(ValueError, match=match):
+            KdForest(np.zeros(shape, dtype=np.uint8), **kwargs)
+
     def test_presets(self):
         pts = _random_descriptors(50, 32, 4)
         for preset in ("balanced", "fast", "accurate"):
@@ -214,6 +228,25 @@ class TestKdForestQuery:
         forest = KdForest(pts)
         with pytest.raises(ValueError, match="does not match forest dim"):
             forest.query(_random_descriptors(5, 16, 16))
+
+    def test_a_wrong_width_is_refused_with_no_queries(self):
+        """An array of no queries holds the right number of values whatever
+        its width, so only the shape says the width is wrong."""
+        forest = KdForest(_random_descriptors(20, 32, 15))
+        with pytest.raises(ValueError, match="does not match forest dim"):
+            forest.query(np.empty((0, 16), dtype=np.uint8))
+
+    @pytest.mark.parametrize("k", [2**62, 2**64 - 1])
+    def test_a_result_table_no_memory_holds_raises_value_error(self, k):
+        pts = _random_descriptors(20, 16, 50)
+        with pytest.raises(ValueError, match="^k is too large: 2 rows of"):
+            KdForest(pts).query(pts[:2], k=k)
+
+    @pytest.mark.parametrize("max_dist", [-1.0, float("nan")])
+    def test_a_cutoff_that_is_no_distance_raises_value_error(self, max_dist):
+        pts = _random_descriptors(20, 16, 51)
+        with pytest.raises(ValueError, match="^max_dist must be at least 0"):
+            KdForest(pts).query(pts[:2], max_dist=max_dist)
 
     def test_query_counts_its_descriptors(self):
         pts = _random_descriptors(200, 16, 40)

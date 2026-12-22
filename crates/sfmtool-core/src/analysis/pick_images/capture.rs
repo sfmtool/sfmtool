@@ -14,7 +14,7 @@ use sfmtool_sift_format::SiftError;
 use super::frame_pair::{FramePairError, FramePairOptions};
 use super::source::FrameSourceError;
 use crate::camera::CameraIntrinsics;
-use crate::features::kdforest::KdForestParams;
+use crate::features::kdforest::{KdForestError, KdForestParams};
 
 /// Where one image of a capture is and where its `.sift` file goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,22 +163,16 @@ impl PickImagesOptions {
                 "must be at least 1, since a step is measured from the matches, got 0".to_string(),
             ));
         }
-        let nested = |prefix: &str, e: FramePairError| match e {
-            FramePairError::Options { name, reason } => PickImagesError::Options {
-                name: if name.starts_with("forest.") {
-                    name.to_string()
-                } else {
-                    format!("{prefix}{name}")
-                },
-                reason,
-            },
-            other => PickImagesError::Options {
-                name: prefix.trim_end_matches('.').to_string(),
-                reason: other.to_string(),
-            },
-        };
-        super::frame_pair::validate_forest(&self.forest).map_err(|e| nested("forest.", e))?;
-        self.pair.validate().map_err(|e| nested("pair.", e))
+        self.forest.validate().map_err(|e| match e {
+            KdForestError::InvalidInput { name, reason } => {
+                options(&format!("forest.{name}"), reason)
+            }
+            KdForestError::Cancelled => PickImagesError::Cancelled,
+        })?;
+        self.pair.validate().map_err(|e| match e {
+            FramePairError::Options { name, reason } => options(&format!("pair.{name}"), reason),
+            other => options("pair", other.to_string()),
+        })
     }
 }
 

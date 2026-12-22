@@ -63,7 +63,7 @@ fn recall_at_1(
     let hits = queries
         .chunks(dim)
         .filter(|q| {
-            let got = forest.search(q, 1, budget, None);
+            let got = forest.search(q, 1, budget, None).unwrap();
             let exact = brute_force_min_distsq(points, dim, q) as f32;
             !got.is_empty() && (got[0].dist_sq - exact).abs() <= 1.0
         })
@@ -92,7 +92,7 @@ fn single_leaf_search_is_exact() {
 
     let queries = random_u8(50, dim, 99);
     for q in queries.chunks(dim) {
-        let nbrs = forest.search(q, 1, n, None);
+        let nbrs = forest.search(q, 1, n, None).unwrap();
         assert_eq!(nbrs.len(), 1);
         let exact = brute_force_min_distsq(&points, dim, q) as f32;
         assert_eq!(nbrs[0].dist_sq, exact);
@@ -154,12 +154,12 @@ fn reported_distance_matches_brute_force() {
     let forest = KdForestU8::build(&points, n, dim, params, &Progress::none())
         .expect("nothing asked it to stop");
     let q = &points[10 * dim..11 * dim]; // a query equal to an indexed point
-    let nbrs = forest.search(q, 1, n, None);
+    let nbrs = forest.search(q, 1, n, None).unwrap();
     assert_eq!(nbrs[0].index, 10);
     assert_eq!(nbrs[0].dist_sq, 0.0);
 
     let q2 = random_u8(1, dim, 17);
-    let nbrs2 = forest.search(&q2, 1, n, None);
+    let nbrs2 = forest.search(&q2, 1, n, None).unwrap();
     let expected = descriptor_distance_l2_squared(
         &q2,
         &points[nbrs2[0].index as usize * dim..(nbrs2[0].index as usize + 1) * dim],
@@ -268,7 +268,7 @@ fn max_dist_cutoff_respected() {
 
     let query = vec![0u8; dim];
     // Radius that only reaches the near cluster (dist to near ~ sqrt(8)).
-    let nbrs = forest.search(&query, 20, n, Some(10.0));
+    let nbrs = forest.search(&query, 20, n, Some(10.0)).unwrap();
     assert!(!nbrs.is_empty());
     for nb in &nbrs {
         assert!(nb.index < 10, "cutoff admitted a far-cluster point");
@@ -293,12 +293,12 @@ fn max_dist_excludes_points_just_past_the_cutoff() {
     )
     .expect("nothing asked it to stop");
     let query = vec![0u8; dim];
-    let nbrs = forest.search(&query, 2, 2, Some(2.5));
+    let nbrs = forest.search(&query, 2, 2, Some(2.5)).unwrap();
     assert_eq!(nbrs.len(), 1);
     assert_eq!(nbrs[0].index, 0);
     assert_eq!(nbrs[0].dist_sq, 6.0);
     // A cutoff of exactly sqrt(7) admits the squared distance 7.
-    let nbrs = forest.search(&query, 2, 2, Some(7f32.sqrt()));
+    let nbrs = forest.search(&query, 2, 2, Some(7f32.sqrt())).unwrap();
     assert_eq!(nbrs.len(), 2);
 }
 
@@ -315,7 +315,7 @@ fn fewer_than_k_padding() {
     )
     .expect("nothing asked it to stop");
     // Ask for more neighbors than exist.
-    let nbrs = forest.search(&[0, 0, 0, 0], 5, 100, None);
+    let nbrs = forest.search(&[0, 0, 0, 0], 5, 100, None).unwrap();
     assert_eq!(nbrs.len(), 2);
     // Batch form pads with u32::MAX.
     let batch = forest
@@ -365,12 +365,15 @@ fn empty_and_zero_k() {
     let forest = KdForestU8::build(&[], 0, dim, KdForestParams::balanced(), &Progress::none())
         .expect("nothing asked it to stop");
     assert!(forest.is_empty());
-    assert!(forest.search(&[0, 0, 0, 0], 1, 10, None).is_empty());
+    assert!(forest
+        .search(&[0, 0, 0, 0], 1, 10, None)
+        .unwrap()
+        .is_empty());
 
     let pts = vec![1u8, 2, 3, 4];
     let f2 = KdForestU8::build(&pts, 1, dim, KdForestParams::balanced(), &Progress::none())
         .expect("nothing asked it to stop");
-    assert!(f2.search(&[1, 2, 3, 4], 0, 10, None).is_empty());
+    assert!(f2.search(&[1, 2, 3, 4], 0, 10, None).unwrap().is_empty());
 }
 
 #[test]
@@ -427,7 +430,7 @@ fn f32_forest_basic() {
         &Progress::none(),
     )
     .expect("nothing asked it to stop");
-    let nbrs = forest.search(&[0.1, 0.1, 0.0], 2, 64, None);
+    let nbrs = forest.search(&[0.1, 0.1, 0.0], 2, 64, None).unwrap();
     assert_eq!(nbrs[0].index, 0);
     assert_eq!(nbrs[1].index, 3);
     assert!(nbrs[0].dist_sq < nbrs[1].dist_sq);
@@ -465,7 +468,7 @@ fn f32_single_leaf_is_exact() {
                     .sum::<f32>()
             })
             .fold(f32::INFINITY, f32::min);
-        let nbrs = forest.search(q, 1, n, None);
+        let nbrs = forest.search(q, 1, n, None).unwrap();
         assert!((nbrs[0].dist_sq - exact).abs() <= 1e-4 * exact.max(1.0));
     }
 }
@@ -491,7 +494,9 @@ fn f32_max_dist_cutoff() {
         &Progress::none(),
     )
     .expect("nothing asked it to stop");
-    let nbrs = forest.search(&[0.0, 0.0, 0.0, 0.0], 20, n, Some(1.0));
+    let nbrs = forest
+        .search(&[0.0, 0.0, 0.0, 0.0], 20, n, Some(1.0))
+        .unwrap();
     assert!(!nbrs.is_empty());
     for nb in &nbrs {
         assert!(nb.index < 8, "cutoff admitted a far-cluster point");
@@ -611,7 +616,7 @@ fn a_reporting_build_climbs_to_the_end_and_builds_the_same_forest() {
 /// missing the trees that had not finished is not a forest.
 #[test]
 fn a_build_that_is_asked_to_stop_hands_back_nothing() {
-    use crate::progress::{Cancelled, Progress};
+    use crate::progress::Progress;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let dim = 16;
@@ -625,7 +630,7 @@ fn a_build_that_is_asked_to_stop_hands_back_nothing() {
         KdForestParams::balanced(),
         &Progress::none().cancelled_by(&flag),
     );
-    assert_eq!(stopped.err(), Some(Cancelled));
+    assert_eq!(stopped.err(), Some(KdForestError::Cancelled));
 
     // And the same flag unset builds the forest, so what stopped it was the
     // flag rather than the arguments.
@@ -646,7 +651,7 @@ fn a_build_that_is_asked_to_stop_hands_back_nothing() {
 /// `Cancelled` and no table when asked to.
 #[test]
 fn an_ordered_batch_counts_its_queries_and_stops_when_asked() {
-    use crate::progress::{Cancelled, Event, Progress};
+    use crate::progress::{Event, Progress};
     use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
@@ -699,7 +704,7 @@ fn an_ordered_batch_counts_its_queries_and_stops_when_asked() {
         order,
         &Progress::none().cancelled_by(&flag),
     );
-    assert_eq!(stopped.err(), Some(Cancelled));
+    assert_eq!(stopped.err(), Some(KdForestError::Cancelled));
 }
 
 /// Both unordered batches count their answered queries up to the whole batch,
@@ -707,7 +712,7 @@ fn an_ordered_batch_counts_its_queries_and_stops_when_asked() {
 /// `Cancelled` and no table when asked to.
 #[test]
 fn the_unordered_batches_count_their_queries_and_stop_when_asked() {
-    use crate::progress::{Cancelled, Event, Progress};
+    use crate::progress::{Event, Progress};
     use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
@@ -753,11 +758,11 @@ fn the_unordered_batches_count_their_queries_and_stop_when_asked() {
         forest
             .search_batch_with_distances(&points, n, 2, 64, None, stopped)
             .err(),
-        Some(Cancelled)
+        Some(KdForestError::Cancelled)
     );
     assert_eq!(
         forest.search_batch(&points, n, 2, 64, None, stopped).err(),
-        Some(Cancelled)
+        Some(KdForestError::Cancelled)
     );
 }
 
@@ -765,7 +770,7 @@ fn the_unordered_batches_count_their_queries_and_stop_when_asked() {
 /// in increasing order, and stops with `Cancelled` when asked to.
 #[test]
 fn calibration_counts_its_passes_and_stops_when_asked() {
-    use crate::progress::{Cancelled, Event, Progress};
+    use crate::progress::{Event, Progress};
     use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
@@ -817,6 +822,246 @@ fn calibration_counts_its_passes_and_stops_when_asked() {
         forest
             .calibrate_max_leaf_checks(&sample, &exact, 0.9, &Progress::none().cancelled_by(&flag))
             .err(),
-        Some(Cancelled)
+        Some(KdForestError::Cancelled)
     );
+}
+
+// ── Refused input ───────────────────────────────────────────────────────
+
+/// The argument an error names and its reason, for a call that refused its
+/// input.
+fn refused<T>(result: Result<T, KdForestError>) -> (&'static str, String) {
+    match result.err() {
+        Some(KdForestError::InvalidInput { name, reason }) => (name, reason),
+        other => panic!("expected refused input, got {other:?}"),
+    }
+}
+
+/// Four points of dimension 2 in two trees.
+fn small_forest() -> KdForestU8 {
+    let params = KdForestParams {
+        num_trees: 2,
+        ..KdForestParams::balanced()
+    };
+    KdForestU8::build(&[0, 0, 1, 1, 2, 2, 9, 9], 4, 2, params, &Progress::none()).unwrap()
+}
+
+#[test]
+fn a_build_refuses_each_bad_argument() {
+    let balanced = KdForestParams::balanced();
+    let build = |points: &[u8], n, dim, params| {
+        refused(KdForestU8::build(points, n, dim, params, &Progress::none()))
+    };
+    let wide = u16::MAX as usize + 1;
+    assert_eq!(
+        build(&[0; 7], 4, 2, balanced),
+        (
+            "points",
+            "must hold 4 rows of 2 values, got 7 values".into()
+        )
+    );
+    assert_eq!(
+        build(&[], (u32::MAX as usize) + 1, 2, balanced).0,
+        "n_points"
+    );
+    for dim in [0, wide] {
+        let (name, reason) = build(&vec![0; dim], 1, dim, balanced);
+        assert_eq!(name, "dim");
+        assert!(
+            reason.ends_with(&format!("from 1 to 65535, got {dim}")),
+            "{reason}"
+        );
+    }
+    for (name, params) in [
+        (
+            "num_trees",
+            KdForestParams {
+                num_trees: 0,
+                ..balanced
+            },
+        ),
+        (
+            "split_dim_candidates",
+            KdForestParams {
+                split_dim_candidates: 0,
+                ..balanced
+            },
+        ),
+        (
+            "leaf_size",
+            KdForestParams {
+                leaf_size: 0,
+                ..balanced
+            },
+        ),
+        (
+            "num_trees",
+            KdForestParams {
+                num_trees: KdForestParams::MAX_NUM_TREES + 1,
+                ..balanced
+            },
+        ),
+    ] {
+        assert_eq!(build(&[0; 8], 4, 2, params).0, name);
+        assert_eq!(refused(params.validate()).0, name);
+    }
+    // The most trees there may be, and the widest dimension, build.
+    let most = KdForestParams {
+        num_trees: KdForestParams::MAX_NUM_TREES,
+        ..balanced
+    };
+    let forest = KdForestU8::build(&[0; 8], 4, 2, most, &Progress::none()).unwrap();
+    assert_eq!(forest.num_trees(), KdForestParams::MAX_NUM_TREES);
+    let widest = u16::MAX as usize;
+    assert!(KdForestU8::build(&vec![0; widest], 1, widest, balanced, &Progress::none()).is_ok());
+}
+
+/// Every search refuses a wrong query length and a cutoff that is no distance,
+/// and the batches a `k` whose table no memory holds, which a single search
+/// answers with the points there are.
+#[test]
+fn a_search_refuses_each_bad_argument() {
+    let forest = small_forest();
+    let none = &Progress::none();
+    let batch = |queries: &[u8], n, k, max_dist| {
+        let with_distances =
+            refused(forest.search_batch_with_distances(queries, n, k, 8, max_dist, none));
+        let ordered = forest.search_batch_with_distances_ordered(
+            queries,
+            n,
+            k,
+            8,
+            max_dist,
+            &(0..n as u32).collect::<Vec<_>>(),
+            none,
+        );
+        assert_eq!(refused(ordered), with_distances);
+        assert_eq!(
+            refused(forest.search_batch(queries, n, k, 8, max_dist, none)),
+            with_distances
+        );
+        with_distances
+    };
+    assert_eq!(
+        batch(&[0; 5], 3, 1, None),
+        (
+            "queries",
+            "must hold 3 rows of 2 values, got 5 values".into()
+        )
+    );
+    assert_eq!(refused(forest.search(&[0; 3], 1, 8, None)).0, "query");
+    // The first overflows the product with the two queries, the second the
+    // bytes of the table.
+    for k in [usize::MAX, usize::MAX / 4] {
+        assert_eq!(batch(&[0; 4], 2, k, None).0, "k");
+        assert_eq!(forest.search(&[0, 0], k, 8, None).unwrap().len(), 4);
+    }
+    for max_dist in [-1.0, f32::NAN] {
+        assert_eq!(batch(&[0; 4], 2, 1, Some(max_dist)).0, "max_dist");
+        assert_eq!(
+            refused(forest.search(&[0, 0], 1, 8, Some(max_dist))).0,
+            "max_dist"
+        );
+    }
+}
+
+#[test]
+fn an_order_that_is_no_permutation_is_refused() {
+    let forest = small_forest();
+    let queries = [0u8, 0, 2, 2, 9, 9];
+    let search = |order: &[u32]| {
+        forest.search_batch_with_distances_ordered(
+            &queries,
+            3,
+            1,
+            8,
+            None,
+            order,
+            &Progress::none(),
+        )
+    };
+    for (order, what) in [
+        (&[0, 1][..], "has 2 entries"),
+        (&[0, 1, 3], "entry 2 is 3"),
+        (&[0, 1, 0], "entry 2 repeats 0"),
+    ] {
+        assert_eq!(
+            refused(search(order)),
+            (
+                "order",
+                format!("must be a permutation of 0..3, but {what}")
+            )
+        );
+    }
+    assert_eq!(search(&[2, 0, 1]).unwrap().0, [0, 2, 3]);
+}
+
+#[test]
+fn a_tree_past_the_last_is_refused() {
+    let forest = small_forest();
+    assert_eq!(forest.tree_leaves(1).unwrap().0.len(), 4);
+    assert_eq!(
+        refused(forest.tree_leaves(2)),
+        (
+            "tree",
+            "is out of range: the forest has 2 trees, got 2".into()
+        )
+    );
+}
+
+#[test]
+fn a_calibration_refuses_each_bad_argument() {
+    let forest = small_forest();
+    let calibrate = |sample: &[u8], exact: &[u32], target| {
+        refused(forest.calibrate_max_leaf_checks(sample, exact, target, &Progress::none())).0
+    };
+    assert_eq!(calibrate(&[0; 3], &[0, 1], 0.9), "sample_queries");
+    assert_eq!(calibrate(&[0; 4], &[0, 4], 0.9), "exact_nn");
+    for target in [-0.1, 1.1, f64::NAN] {
+        assert_eq!(calibrate(&[0; 4], &[0, 1], target), "target_precision");
+    }
+}
+
+/// A NaN or infinite coordinate has no place in the distance order, so an
+/// `f32` build and every search refuse it.
+#[test]
+fn f32_coordinates_that_are_not_finite_are_refused() {
+    let none = &Progress::none();
+    let params = KdForestParams::balanced();
+    let forest = KdForestF32::build(&[0.0, 0.0, 1.0, 1.0], 2, 2, params, none).unwrap();
+    for bad in [f32::NAN, f32::INFINITY] {
+        let values = [0.0, 0.0, 1.0, bad];
+        assert_eq!(
+            refused(KdForestF32::build(&values, 2, 2, params, none)),
+            ("points", format!("must be finite, but value 3 is {bad}"))
+        );
+        assert_eq!(
+            refused(forest.search_batch(&values, 2, 1, 8, None, none)).0,
+            "queries"
+        );
+        assert_eq!(refused(forest.search(&values[2..], 1, 8, None)).0, "query");
+        let calibrated = forest.calibrate_max_leaf_checks(&values, &[0, 1], 0.9, none);
+        assert_eq!(refused(calibrated).0, "sample_queries");
+    }
+}
+
+/// Behind [`NeighborIndex`] refused input and a cancel stay two errors, as
+/// they are for the file-backed forest.
+#[test]
+fn the_index_error_tells_refused_input_from_a_cancel() {
+    use std::sync::atomic::AtomicBool;
+
+    let forest = small_forest();
+    let index: &dyn NeighborIndex<u8> = &forest;
+    let refused = index.search_batch_with_distances(&[0; 3], 1, 1, 8, None, &Progress::none());
+    match refused.unwrap_err() {
+        KdfError::InvalidQuery(why) => {
+            assert_eq!(why, "queries must hold 1 rows of 2 values, got 3 values")
+        }
+        other => panic!("{other:?}"),
+    }
+    let flag = AtomicBool::new(true);
+    let progress = Progress::none().cancelled_by(&flag);
+    let stopped = index.search_batch_with_distances(&[0; 2], 1, 1, 8, None, &progress);
+    assert!(matches!(stopped, Err(KdfError::Cancelled(_))));
 }

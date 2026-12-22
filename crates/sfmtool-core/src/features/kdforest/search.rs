@@ -30,6 +30,7 @@ use std::collections::BinaryHeap;
 
 use super::build::Node;
 use super::distance::ForestScalar;
+use super::error::{check_query, KdForestError};
 
 /// How many rows ahead the leaf scan prefetches (see [`prefetch_row`]).
 ///
@@ -257,14 +258,19 @@ impl<S: ForestScalar> super::KdForest<S> {
     /// is an optional Euclidean cutoff (`None` = unbounded). Results are sorted
     /// by ascending distance; fewer than `k` may be returned. The search is
     /// approximate (see the bound note in `descend`).
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// [`KdForestError::InvalidInput`] when `query` does not hold `dim` values
+    /// or holds a NaN or infinite one, or `max_dist` is negative or NaN.
     pub fn search(
         &self,
         query: &[S],
         k: usize,
         max_leaf_checks: usize,
         max_dist: Option<f32>,
-    ) -> Vec<Neighbor> {
+    ) -> Result<Vec<Neighbor>, KdForestError> {
+        check_query(query, self.dim, max_dist)?;
         let mut scratch = SearchScratch::new(self.n_points);
         let mut stats = QueryStats::default();
         self.run_query(
@@ -275,13 +281,16 @@ impl<S: ForestScalar> super::KdForest<S> {
             &mut scratch,
             &mut stats,
         );
-        scratch.result.to_neighbors()
+        Ok(scratch.result.to_neighbors())
     }
 
     /// Run one query, leaving the results in `scratch.result` and per-query
     /// counters in `stats`. The batch path supplies one reused scratch per
     /// rayon worker and reads the results via
     /// [`SearchScratch::write_results_into`].
+    ///
+    /// The caller has checked the query, one at a time or as a batch, so
+    /// nothing is checked per query here.
     pub(super) fn run_query(
         &self,
         query: &[S],
@@ -291,10 +300,13 @@ impl<S: ForestScalar> super::KdForest<S> {
         scratch: &mut SearchScratch<S>,
         stats: &mut QueryStats,
     ) {
-        assert_eq!(query.len(), self.dim, "query length must equal dim");
+        debug_assert_eq!(query.len(), self.dim, "the caller checks the query");
+        // No query has more neighbours than there are points, and the result
+        // set reserves room for `k` of them.
+        let k = k.min(self.n_points);
         let cutoff = max_dist.map(S::cutoff_sq).unwrap_or(S::MAX_DIST);
         scratch.reset(k, cutoff);
-        if k == 0 || self.n_points == 0 {
+        if k == 0 {
             return;
         }
 

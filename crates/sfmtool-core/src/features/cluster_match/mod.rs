@@ -31,7 +31,9 @@ use std::borrow::Cow;
 use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
 use rayon::prelude::*;
 
-use crate::features::kdforest::{KdForestParams, KdForestU8, KdfError, LazyKdForestU8};
+use crate::features::kdforest::{
+    KdForestError, KdForestParams, KdForestU8, KdfError, LazyKdForestU8,
+};
 use crate::progress::{Cancelled, Progress};
 
 /// Env-gated stage timing for the matcher. Enabled by setting
@@ -133,6 +135,9 @@ pub enum ClusterMatchError {
         image: u32,
         feature: u32,
     },
+    /// The forest over the corpus refused its input: a forest parameter
+    /// out of range, or a descriptor width it cannot index.
+    Forest(KdForestError),
     /// The `progress` the matcher was given was cancelled.
     Cancelled,
 }
@@ -140,6 +145,15 @@ pub enum ClusterMatchError {
 impl From<Cancelled> for ClusterMatchError {
     fn from(_: Cancelled) -> Self {
         Self::Cancelled
+    }
+}
+
+impl From<KdForestError> for ClusterMatchError {
+    fn from(error: KdForestError) -> Self {
+        match error {
+            KdForestError::Cancelled => Self::Cancelled,
+            error => Self::Forest(error),
+        }
     }
 }
 
@@ -185,6 +199,7 @@ impl std::fmt::Display for ClusterMatchError {
                 f,
                 "cluster member {member} (image {image}, feature {feature}) is out of range"
             ),
+            Self::Forest(error) => error.fmt(f),
             Self::Cancelled => write!(f, "the cluster matching was cancelled"),
         }
     }

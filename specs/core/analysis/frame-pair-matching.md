@@ -86,17 +86,18 @@ impl EssentialSplitOptions {
 }
 
 pub enum FramePairError {
-    /// An option out of range: a ratio outside `(0, 1]`, a forest parameter
-    /// of 0, which the forest's build asserts against, or an essential split
+    /// An option out of range: a ratio outside `(0, 1]` or an essential split
     /// option out of range (`essential_split.camera` for a focal length that
     /// is not positive and finite, a principal point that is not finite or
     /// rolling-shutter rates the camera cannot apply).
     Options { name: &'static str, reason: String },
     /// The descriptors are not `128 × positions_xy.len()` bytes, a position
-    /// is not finite, there are more features than a forest indexes
-    /// (`u32::MAX`), or a `.sift` file's features and metadata disagree on
+    /// is not finite, or a `.sift` file's features and metadata disagree on
     /// the count.
     FeatureArrays { reason: String },
+    /// The forest over the descriptors refused its input: a forest parameter
+    /// out of range, or more features than a forest indexes (`u32::MAX`).
+    Forest(KdForestError),
     /// A width or height of 0.
     ImageSize { width: u32, height: u32 },
     /// The two frames' images differ in size.
@@ -165,9 +166,9 @@ between pairs.
 caller that matches two frames on its own has no capture, no file and no walk,
 and an error type naming them would describe failures that call cannot have. A
 larger operation wraps `FramePairError` with the frames it was raised for.
-Every way the caller's input could make a kernel panic is a variant: the forest
-build asserts on its lengths and its parameters, so `FrameFeatures::new`
-checks them first
+Every way the caller's input can be bad is a variant. `FrameFeatures::new`
+checks the positions, descriptors and image size it is given, and what the
+forest's build refuses, such as a `num_trees` of 0, is `Forest`
 ([STANDARDS.md § Caller input never panics](../../STANDARDS.md#caller-input-never-panics)).
 
 **The frames must be the same size.** The step is measured in percent of the

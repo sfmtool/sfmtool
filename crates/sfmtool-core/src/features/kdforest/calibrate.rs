@@ -13,8 +13,9 @@
 //! Specified in `specs/core/features/randomized-kdtree-forest.md`.
 
 use super::distance::ForestScalar;
+use super::error::{check_finite, check_rows, KdForestError};
 use super::KdForest;
-use crate::progress::{Cancelled, Progress};
+use crate::progress::Progress;
 
 impl<S: ForestScalar> KdForest<S> {
     /// Smallest `max_leaf_checks` reaching `target_precision` on the sample.
@@ -38,21 +39,38 @@ impl<S: ForestScalar> KdForest<S> {
     ///
     /// # Errors
     ///
-    /// [`Cancelled`] when the flag on `progress` is set.
+    /// [`KdForestError::InvalidInput`] when `sample_queries` does not hold
+    /// `exact_nn.len() * dim` values or holds a NaN or infinite coordinate,
+    /// `target_precision` is outside `[0, 1]` or NaN, or an entry of `exact_nn`
+    /// is not a point of the forest.
+    ///
+    /// [`KdForestError::Cancelled`] when the flag on `progress` is set.
     pub fn calibrate_max_leaf_checks(
         &self,
         sample_queries: &[S],
         exact_nn: &[u32],
         target_precision: f64,
         progress: &Progress<'_>,
-    ) -> Result<usize, Cancelled> {
+    ) -> Result<usize, KdForestError> {
         let n_queries = exact_nn.len();
-        assert_eq!(
-            sample_queries.len(),
-            n_queries * self.dim,
-            "sample_queries length must be n_queries * dim"
-        );
-        if n_queries == 0 || self.n_points == 0 {
+        check_rows("sample_queries", sample_queries.len(), n_queries, self.dim)?;
+        check_finite("sample_queries", sample_queries)?;
+        if !(0.0..=1.0).contains(&target_precision) {
+            return Err(KdForestError::invalid(
+                "target_precision",
+                format!("must be in [0, 1], got {target_precision}"),
+            ));
+        }
+        if let Some(i) = exact_nn.iter().position(|&nn| nn as usize >= self.n_points) {
+            return Err(KdForestError::invalid(
+                "exact_nn",
+                format!(
+                    "must hold point indices below {}, but entry {i} is {}",
+                    self.n_points, exact_nn[i]
+                ),
+            ));
+        }
+        if n_queries == 0 {
             return Ok(1);
         }
 
@@ -60,7 +78,7 @@ impl<S: ForestScalar> KdForest<S> {
         let most_passes = 1 + u64::from(usize::BITS - self.n_points.leading_zeros());
         let quiet = progress.silenced();
         let mut passes = 0u64;
-        let mut measure = |budget: usize| -> Result<f64, Cancelled> {
+        let mut measure = |budget: usize| -> Result<f64, KdForestError> {
             let found = self.search_batch(sample_queries, n_queries, 1, budget, None, &quiet)?;
             let hits = (0..n_queries).filter(|&i| found[i] == exact_nn[i]).count();
             passes += 1;

@@ -22,6 +22,7 @@ type QueueEntry<D> = (Reverse<D>, u32, u32, u32, u32);
 
 use super::build::{Node, Tree};
 use super::distance::ForestScalar;
+use super::error::{check_max_dist, check_order, check_queries, check_query, padded_tables};
 use super::search::Checked;
 use super::KdForestParams;
 use super::{KdForest, Neighbor, BATCH_REPORT_EVERY};
@@ -501,6 +502,7 @@ where
         max_leaf_checks: usize,
         max_dist: Option<f32>,
     ) -> Result<(Vec<Neighbor>, LazyQueryStats), KdfError> {
+        check_query(query, self.dim(), max_dist)?;
         let mut scratch = self.new_scratch();
         let stats = self.search_into(query, k, max_leaf_checks, max_dist, &mut scratch)?;
         Ok((scratch.result.neighbors(), stats))
@@ -518,6 +520,8 @@ where
     /// sets, priority queue and descriptor buffer are all short-lived and all
     /// the same size every time, so a batch that reallocates them per query
     /// spends most of its time in the allocator.
+    ///
+    /// The caller has checked the query.
     fn search_into(
         &self,
         query: &[S],
@@ -526,10 +530,12 @@ where
         max_dist: Option<f32>,
         scratch: &mut LazySearchScratch<S>,
     ) -> Result<LazyQueryStats, KdfError> {
-        validate_query(query, self.dim(), max_dist)?;
         let cutoff = max_dist.map(S::cutoff_sq).unwrap_or(S::MAX_DIST);
+        // No query has more neighbours than there are features, and the result
+        // set reserves room for `k` of them.
+        let k = k.min(self.len());
         scratch.reset(k, cutoff);
-        if k == 0 || self.is_empty() {
+        if k == 0 {
             return Ok(LazyQueryStats::default());
         }
         let mut search = Search::<S> {
@@ -581,7 +587,8 @@ where
     /// # Errors
     ///
     /// [`KdfError::InvalidQuery`] for queries of the wrong shape or with a
-    /// non-finite coordinate, or a negative or NaN `max_dist`; an I/O or
+    /// non-finite coordinate, a negative or NaN `max_dist`, or a `k` whose
+    /// `n_queries * k` results cannot be allocated; an I/O or
     /// format error from the file; and [`KdfError::Cancelled`] when the flag
     /// on `progress` is set, with no partly filled table handed back.
     pub fn search_batch_with_distances(
@@ -621,40 +628,10 @@ where
         order: &[u32],
         progress: &Progress<'_>,
     ) -> Result<(Vec<u32>, Vec<f32>), KdfError> {
-        if order.len() != n_queries {
-            return Err(KdfError::InvalidQuery(format!(
-                "order has {} entries, expected {n_queries}",
-                order.len()
-            )));
-        }
-        let mut seen = vec![false; n_queries];
-        for &row in order {
-            let entry = seen
-                .get_mut(row as usize)
-                .ok_or_else(|| KdfError::InvalidQuery("order is out of range".into()))?;
-            if std::mem::replace(entry, true) {
-                return Err(KdfError::InvalidQuery("order repeats a row".into()));
-            }
-        }
-        let expected = n_queries
-            .checked_mul(self.dim())
-            .ok_or_else(|| KdfError::InvalidQuery("query shape overflow".into()))?;
-        if queries.len() != expected {
-            return Err(KdfError::InvalidQuery(format!(
-                "queries contain {} scalars, expected {expected}",
-                queries.len()
-            )));
-        }
-        let width = k
-            .checked_mul(n_queries)
-            .ok_or_else(|| KdfError::ResourceLimit("batch output shape overflow".into()))?;
-        let mut indices = vec![u32::MAX; width];
-        let mut distances = vec![f32::INFINITY; width];
-
+        check_order(order, n_queries)?;
+        check_queries(queries, n_queries, self.dim(), max_dist)?;
+        let (mut indices, mut distances) = padded_tables(n_queries, k)?;
         if k == 0 {
-            for query in queries.chunks(self.dim()) {
-                validate_query(query, self.dim(), max_dist)?;
-            }
             return Ok((indices, distances));
         }
         let dim = self.dim();
@@ -720,19 +697,8 @@ where
     ) -> Result<(Vec<u32>, Vec<f32>), KdfError> {
         let mut order = self.file.storage_order();
         let n = self.len();
-        let width = n
-            .checked_mul(k)
-            .ok_or_else(|| KdfError::ResourceLimit("batch output shape overflow".into()))?;
-        let mut indices = vec![u32::MAX; width];
-        let mut distances = vec![f32::INFINITY; width];
-
-        if let Some(v) = max_dist {
-            if v.is_nan() || v < 0.0 {
-                return Err(KdfError::InvalidQuery(
-                    "max_dist must be nonnegative and not NaN".into(),
-                ));
-            }
-        }
+        check_max_dist(max_dist)?;
+        let (mut indices, mut distances) = padded_tables(n, k)?;
         if k == 0 {
             return Ok((indices, distances));
         }
@@ -747,6 +713,7 @@ where
                     |(scratch, query), (at, (out_idx, out_dist))| {
                         progress.check_cancel()?;
                         self.file.vector_into(order[at], query)?;
+                        check_query(query, self.dim(), max_dist)?;
                         self.search_into(query, k, max_leaf_checks, max_dist, scratch)?;
                         scratch.result.write_results(out_idx, out_dist);
                         answered.answered(at);
@@ -780,31 +747,9 @@ where
         max_dist: Option<f32>,
         progress: &Progress<'_>,
     ) -> Result<(Vec<u32>, Vec<f32>, LazyQueryStats), KdfError> {
-        let expected = n_queries
-            .checked_mul(self.dim())
-            .ok_or_else(|| KdfError::InvalidQuery("query shape overflow".into()))?;
-        if queries.len() != expected {
-            return Err(KdfError::InvalidQuery(format!(
-                "queries contain {} scalars, expected {expected}",
-                queries.len()
-            )));
-        }
-        if let Some(v) = max_dist {
-            if v.is_nan() || v < 0.0 {
-                return Err(KdfError::InvalidQuery(
-                    "max_dist must be nonnegative and not NaN".into(),
-                ));
-            }
-        }
-        let width = n_queries
-            .checked_mul(k)
-            .ok_or_else(|| KdfError::ResourceLimit("batch output shape overflow".into()))?;
-        let mut indices = vec![u32::MAX; width];
-        let mut distances = vec![f32::INFINITY; width];
+        check_queries(queries, n_queries, self.dim(), max_dist)?;
+        let (mut indices, mut distances) = padded_tables(n_queries, k)?;
         if k == 0 {
-            for query in queries.chunks(self.dim()) {
-                validate_query(query, self.dim(), max_dist)?;
-            }
             return Ok((indices, distances, LazyQueryStats::default()));
         }
         let answered = AnsweredQueries::new(progress, n_queries);
@@ -850,32 +795,6 @@ fn scatter_result_rows(indices: &mut [u32], distances: &mut [f32], k: usize, ord
             order.swap(at, to);
         }
     }
-}
-
-fn validate_query<S: KdfScalar>(
-    query: &[S],
-    dim: usize,
-    max_dist: Option<f32>,
-) -> Result<(), KdfError> {
-    if query.len() != dim {
-        return Err(KdfError::InvalidQuery(format!(
-            "query dimension {} does not equal {dim}",
-            query.len()
-        )));
-    }
-    if query.iter().any(|&x| !x.is_finite()) {
-        return Err(KdfError::InvalidQuery(
-            "query contains a non-finite coordinate".into(),
-        ));
-    }
-    if let Some(v) = max_dist {
-        if v.is_nan() || v < 0.0 {
-            return Err(KdfError::InvalidQuery(
-                "max_dist must be nonnegative and not NaN".into(),
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// Per-worker reusable scratch for the file-backed query path.

@@ -206,6 +206,12 @@ class TestValidation:
         with pytest.raises(ValueError, match="at least 1"):
             background_floor_clusters(corpus, image_starts, d=0)
 
+    @pytest.mark.parametrize("num_trees", [0, 1025])
+    def test_a_tree_count_out_of_range_raises(self, num_trees):
+        corpus, image_starts = _planted_corpus()
+        with pytest.raises(ValueError, match=f"^num_trees must be .* {num_trees}$"):
+            background_floor_clusters(corpus, image_starts, num_trees=num_trees)
+
     def test_bad_offsets_raise(self):
         corpus, _ = _planted_corpus()
         bad = np.asarray([0, len(corpus) // 2], dtype=np.uint32)

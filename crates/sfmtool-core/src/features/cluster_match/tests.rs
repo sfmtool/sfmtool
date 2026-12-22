@@ -286,6 +286,27 @@ fn validation_errors() {
     }
 }
 
+/// What the forest refuses reaches the matcher's caller as an error.
+#[test]
+fn input_the_forest_refuses_is_an_error() {
+    let corpus = [0u8; 12];
+    let match_with = |shape: (usize, usize), num_trees| {
+        let mut params = BackgroundFloorParams {
+            d: 1,
+            ..BackgroundFloorParams::default()
+        };
+        params.forest.num_trees = num_trees;
+        let view = ArrayView2::from_shape(shape, &corpus[..shape.0 * shape.1]).unwrap();
+        let starts = [0, 1, shape.0 as u32];
+        match background_floor_clusters(view, &starts, &params, &Progress::none()) {
+            Err(ClusterMatchError::Forest(KdForestError::InvalidInput { name, .. })) => name,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(match_with((3, 4), 0), "num_trees");
+    assert_eq!(match_with((3, 0), 1), "dim");
+}
+
 /// Two images of two rows each, so `image_starts = [0, 2, 4]`.
 fn two_image_corpus() -> (Vec<u8>, Vec<u32>) {
     let corpus: Vec<u8> = (0..4 * DIM).map(|i| (i % 251) as u8).collect();

@@ -56,6 +56,10 @@ pub trait ForestScalar: Copy + Send + Sync + PartialEq + 'static {
 
     /// Widen a coordinate to `f64` for variance estimation.
     fn to_f64(self) -> f64;
+
+    /// Index of the first value that is NaN or infinite, which the forest
+    /// cannot order. `None` without a scan for an integer scalar.
+    fn first_non_finite(values: &[Self]) -> Option<usize>;
 }
 
 // ── u8 descriptors (integer squared-L2) ─────────────────────────────────────
@@ -102,6 +106,11 @@ impl ForestScalar for u8 {
     #[inline]
     fn to_f64(self) -> f64 {
         self as f64
+    }
+
+    #[inline]
+    fn first_non_finite(_values: &[u8]) -> Option<usize> {
+        None
     }
 }
 
@@ -183,6 +192,11 @@ impl ForestScalar for f32 {
     #[inline]
     fn to_f64(self) -> f64 {
         self as f64
+    }
+
+    #[inline]
+    fn first_non_finite(values: &[f32]) -> Option<usize> {
+        values.iter().position(|v| !v.is_finite())
     }
 }
 

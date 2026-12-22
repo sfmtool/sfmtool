@@ -23,8 +23,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rayon::prelude::*;
 use sfmtool_archive_io::parse_hash_bytes;
 use sfmtool_core::features::kdforest::{
-    FeatureGeometry, FeatureOrigin, KdForestParams, KdForestU8, KdfError, KdfOpenOptions,
-    KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions, LazyKdForestU8,
+    FeatureGeometry, FeatureOrigin, KdForestError, KdForestParams, KdForestU8, KdfError,
+    KdfOpenOptions, KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions,
+    LazyKdForestU8,
 };
 use sfmtool_core::progress::Progress;
 use sfmtool_core::{progress_note, SfmrReconstruction};
@@ -477,7 +478,8 @@ pub(crate) fn build_index(plan: BuildPlan, progress: &Progress<'_>) -> Result<Bu
             &phase,
         ) {
             Ok(forest) => forest,
-            Err(_) => return Err(Stopped::Cancelled),
+            Err(KdForestError::Cancelled) => return Err(Stopped::Cancelled),
+            Err(e) => return Err(Stopped::Failed(format!("Cannot build the forest: {e}"))),
         }
     };
     // The forest keeps its own copy of the descriptors, so from here the corpus

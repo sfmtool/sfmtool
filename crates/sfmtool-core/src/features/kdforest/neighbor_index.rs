@@ -29,6 +29,9 @@ pub trait NeighborIndex<S: ForestScalar> {
     ///
     /// Both forests report the count of `descriptor` queries answered through
     /// `progress` and return [`KdfError::Cancelled`] when it is cancelled.
+    /// Both return [`KdfError::InvalidQuery`] for `queries` of the wrong
+    /// length or with a non-finite coordinate, a `max_dist` that is negative
+    /// or NaN, and a `k` whose results cannot be allocated.
     fn search_batch_with_distances(
         &self,
         queries: &[S],
@@ -45,7 +48,8 @@ pub trait NeighborIndex<S: ForestScalar> {
 }
 
 /// The resident forest fails at either operation only for what the caller
-/// asked: a feature ID out of range, or a cancel of the batch's `progress`.
+/// asked: a query or feature ID it cannot use, or a cancel of the batch's
+/// `progress`.
 /// Every other error a caller has to handle comes from the file-backed path.
 impl<S: ForestScalar> NeighborIndex<S> for KdForest<S> {
     fn dim(&self) -> usize {

@@ -712,6 +712,13 @@ def test_a_query_of_the_wrong_width_is_refused(tmp_path):
         lazy.query(np.zeros((2, _DIM + 1), dtype=np.uint8))
 
 
+def test_a_result_table_no_memory_holds_is_refused(tmp_path):
+    forest = _forest(_descriptors())
+    lazy = LazyKdForest(str(_export(tmp_path, forest, "corpus", {})))
+    with pytest.raises(ValueError, match="k is too large"):
+        lazy.query(np.zeros((2, _DIM), dtype=np.uint8), k=2**62)
+
+
 def test_a_query_of_the_wrong_dtype_is_refused(tmp_path):
     forest = _forest(_descriptors())
     lazy = LazyKdForest(str(_export(tmp_path, forest, "corpus", {})))
@@ -784,7 +791,7 @@ def test_leaf_layout_describes_every_leaf(tmp_path):
 
 def test_leaf_layout_rejects_a_tree_that_does_not_exist(tmp_path):
     forest = _forest(_descriptors(), num_trees=2)
-    with pytest.raises(IndexError, match="out of range"):
+    with pytest.raises(IndexError, match="^tree is out of range: .* 2 trees, got 2$"):
         forest.leaf_layout(2)
 
 
