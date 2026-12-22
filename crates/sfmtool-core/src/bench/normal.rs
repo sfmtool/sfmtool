@@ -278,6 +278,18 @@ impl std::fmt::Display for NormalError {
 
 impl std::error::Error for NormalError {}
 
+/// As a value, a refusal is its sentence: the reason a point was not
+/// refined, as a report of many points carries it.
+impl sfmtool_params::ValueField for NormalError {
+    fn field_type() -> sfmtool_params::FieldType {
+        sfmtool_params::FieldType::String
+    }
+
+    fn to_field_value(&self) -> sfmtool_params::serde_json::Value {
+        sfmtool_params::serde_json::Value::String(self.to_string())
+    }
+}
+
 impl From<Cancelled> for NormalError {
     fn from(_: Cancelled) -> Self {
         NormalError::Cancelled
@@ -314,7 +326,7 @@ impl From<TrackEditError> for NormalError {
 }
 
 /// Where the normal a step turned the patch to came from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub enum NormalEstimate {
     /// [`finite_difference_normal`]'s pieces, in a [`PieceLayout::Cross`].
     FiniteDifference {
@@ -355,7 +367,7 @@ pub enum NormalEstimate {
 }
 
 /// What one normal step did.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct NormalReport {
     /// Where the normal came from.
     pub estimate: NormalEstimate,
@@ -425,6 +437,193 @@ impl std::fmt::Display for NormalReport {
             )?;
         }
         Ok(())
+    }
+}
+
+/// A configured normal step: one of the bench's normal steps together with
+/// its settings, called through one object-safe interface.
+///
+/// Each step's `*Options` struct implements it, so a caller that holds a
+/// `&dyn TrackNormal` runs whichever step it was given with the settings it
+/// was given. [`refine_normals_by`](super::refine_normals_by) takes one, and
+/// the `sfmtool-ops` crate builds one from an op choice of its
+/// `track_normal` family. The trait lives here rather than in that crate
+/// because the loop that calls it, Refine All Normals, is core's.
+///
+/// # Example
+///
+/// ```no_run
+/// # use sfmtool_core::bench::{GrownPlaneNormalOptions, TrackNormal};
+/// # use sfmtool_core::progress::Progress;
+/// # fn run(
+/// #     track: &sfmtool_core::bench::EditableTrack,
+/// #     edited: &sfmtool_core::EditedReconstruction,
+/// #     images: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// let step: Box<dyn TrackNormal> = Box::new(GrownPlaneNormalOptions::default());
+/// step.check()?;
+/// let pool = sfmtool_core::camera::sampler::RegionPool::for_kernel_call();
+/// let (turned, report) = step.run(track, edited, images, &pool, &Progress::none())?;
+/// # let _ = (turned, report);
+/// # Ok(())
+/// # }
+/// ```
+pub trait TrackNormal: std::fmt::Debug + Send + Sync {
+    /// Turn `track`'s patch to the step's normal, as the step's own function
+    /// does ([`grown_plane_normal`] and the others) with these settings.
+    fn run(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError>;
+
+    /// Whether the step takes these settings, by the step's own check, which
+    /// reads no photograph.
+    fn check(&self) -> Result<(), NormalError>;
+
+    /// The fit the step renders and reads the turned track with.
+    fn fit(&self) -> &FitOptions;
+
+    /// Whether the step measures a patch surface in a value that holds patch
+    /// surfaces: only the masked-plane normal does.
+    fn measures_patch_surfaces(&self) -> bool {
+        false
+    }
+
+    /// Whether the step reads a point by colour where the value's colour
+    /// test judges its views: the masked-plane normal's
+    /// [`MaskedPlaneNormalOptions::colour_reading`].
+    fn colour_reading(&self) -> bool {
+        false
+    }
+}
+
+impl TrackNormal for FiniteDifferenceOptions {
+    fn run(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError> {
+        finite_difference_normal(track, edited, images, pool, self, progress)
+    }
+
+    fn check(&self) -> Result<(), NormalError> {
+        FiniteDifferenceOptions::check(self)
+    }
+
+    fn fit(&self) -> &FitOptions {
+        &self.fit
+    }
+}
+
+impl TrackNormal for GridPlaneNormalOptions {
+    fn run(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError> {
+        grid_plane_normal(track, edited, images, pool, self, progress)
+    }
+
+    fn check(&self) -> Result<(), NormalError> {
+        GridPlaneNormalOptions::check(self)
+    }
+
+    fn fit(&self) -> &FitOptions {
+        &self.fit
+    }
+}
+
+impl TrackNormal for GrownPlaneNormalOptions {
+    fn run(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError> {
+        grown_plane_normal(track, edited, images, pool, self, progress)
+    }
+
+    fn check(&self) -> Result<(), NormalError> {
+        GrownPlaneNormalOptions::check(self)
+    }
+
+    fn fit(&self) -> &FitOptions {
+        &self.fit
+    }
+}
+
+impl TrackNormal for PairwiseFlowNormalOptions {
+    fn run(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError> {
+        pairwise_flow_normal(track, edited, images, pool, self, progress)
+    }
+
+    fn check(&self) -> Result<(), NormalError> {
+        PairwiseFlowNormalOptions::check(self)
+    }
+
+    fn fit(&self) -> &FitOptions {
+        &self.fit
+    }
+}
+
+/// Runs with no per-cell state: [`MaskedPlaneNormalOptions::warm_start`] is
+/// not read, since a state belongs to one patch and a caller of the trait,
+/// such as Refine All Normals, runs the step on patches it was not left at.
+/// Track View, which passes a state for the patch it was left at, calls
+/// [`masked_plane_normal`] directly.
+impl TrackNormal for MaskedPlaneNormalOptions {
+    fn run(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError> {
+        if self.warm_start.is_some() {
+            let cold = MaskedPlaneNormalOptions {
+                warm_start: None,
+                ..self.clone()
+            };
+            masked_plane_normal(track, edited, images, pool, &cold, progress)
+        } else {
+            masked_plane_normal(track, edited, images, pool, self, progress)
+        }
+    }
+
+    fn check(&self) -> Result<(), NormalError> {
+        MaskedPlaneNormalOptions::check(self)
+    }
+
+    fn fit(&self) -> &FitOptions {
+        &self.fit
+    }
+
+    fn measures_patch_surfaces(&self) -> bool {
+        true
+    }
+
+    fn colour_reading(&self) -> bool {
+        self.colour_reading
     }
 }
 

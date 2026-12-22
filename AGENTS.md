@@ -177,7 +177,7 @@ empty-handed". Name the thing and say what it does.
     `inspect --strips` (surfel strip rendering, NCC scoring, montage layout)
   - `xform/` — reconstruction transforms (align, filter, rotate, scale, translate, bundle-adjust, …)
   - `visualization/` — colormap, heatmap, discontinuity display
-- `crates/` — Cargo workspace, 14 crates:
+- `crates/` — Cargo workspace, 15 crates:
   - `sfmtool-progress` — the `Progress` parameter a long call reports its
     phases, messages, counts and fraction through and is cancelled by. Its own
     crate, std-only, so the format crates report through the same type
@@ -186,10 +186,11 @@ empty-handed". Name the thing and say what it does.
     name, doc comment, field type, default, unit and range), its conversion
     to and from a JSON value and its range checks, read by the `Params`
     derive, and the property sheet model a form of the settings is drawn
-    from. Depends only on `std` and `serde_json`, so any crate can
+    from; also the `Values` derive a report's schema comes from, and the op
+    choice field type. Depends only on `std` and `serde_json`, so any crate can
     describe its settings with it (`specs/params.md`)
-  - `sfmtool-params-derive` — the proc-macro crate of `#[derive(Params)]`,
-    which `sfmtool-params` re-exports
+  - `sfmtool-params-derive` — the proc-macro crate of `#[derive(Params)]`
+    and `#[derive(Values)]`, which `sfmtool-params` re-exports
   - `sfmtool-sift-format`, `sfmtool-matches-format`, `sfmtool-sfmr-format`,
     `sfmtool-camrig-format`, `sfmtool-kdf-format` — on-disk formats (all ZIP + zstd)
   - `sfmtool-archive-io` — the ZIP + zstd container primitives those five share
@@ -201,6 +202,10 @@ empty-handed". Name the thing and say what it does.
     archive
   - `sfmtool-colmap` — COLMAP binary + SQLite interop
   - `sfmtool-core` — algorithms: camera, alignment, distortion, epipolar, matching, frustum, optical flow, transforms, spatial indexing
+  - `sfmtool-ops` — operations defined once: each op's params, ports and
+    values, the type-erased `DynOp` a surface calls, and the registry of ops
+    and op families; so far the five bench normal steps and Refine All
+    Normals. Above core; no surface calls it yet (`specs/ops.md`)
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title
     "SfM Explorer", or "SfM Explorer - <file>.sfmr" once a file is loaded
   - `sfmtool-py` — PyO3 bindings, compiled as `sfmtool._sfmtool`; also carries

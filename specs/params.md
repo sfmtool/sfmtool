@@ -12,17 +12,24 @@ converts to and from a JSON value; and it checks its own ranges, with errors
 that name the field by its path. The crate also holds the **property sheet
 model**, the rows a form of the settings shows, built from a schema and a
 value with no widget toolkit in it, and the edits a form applies back to the
-value. The crate is the first part of the
+value. The same schema language describes what an operation reports: a
+struct that derives `Values` has a schema of its fields and writes itself as
+JSON, with no default and no range, since a measurement is reported as it
+came out. And a field of field type **op choice** chooses one op of a family
+together with that op's params. The crate is the first part of the
 operations design in [drafts/operations.md](drafts/operations.md), which
 proposes building every surface of an operation from one definition; this
-spec describes what is built, and that draft the rest.
+spec describes what is built, [ops.md](ops.md) the ops built on it, and that
+draft the rest.
 
 The crate depends on `std` and `serde_json` and on no sfmtool crate, as
 [`sfmtool-progress`](../crates/sfmtool-progress/src/lib.rs) does not, so that
 the format crates, `sfmtool-core` and everything above can describe their
-settings with it. `sfmtool-core` derives it on the five normal steps'
-settings structs and every settings type inside them; no surface reads
-their schemas yet.
+settings with it. `sfmtool-core` derives `Params` on the five normal steps'
+settings structs and every settings type inside them, and `Values` on their
+report, `NormalReport`, and Refine All Normals' report, with every type
+inside them; [`sfmtool-ops`](ops.md) reads both, and no surface reads them
+yet.
 
 ## Rust API
 
@@ -34,10 +41,13 @@ also re-exports `serde_json`, so a caller and the derive's expansion name the
 same `Value`.
 
 ```rust
-pub trait ParamField: Sized {
+pub trait ValueField {
     fn field_type() -> FieldType;
-    fn field_type_from(defaults: &Self) -> FieldType;
     fn to_field_value(&self) -> Value;
+}
+
+pub trait ParamField: ValueField + Sized {
+    fn field_type_from(defaults: &Self) -> FieldType;
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError>;
     fn update_from_field_value(&mut self, value: &Value, path: &ParamPath)
         -> Result<(), ParamsError>;
@@ -53,6 +63,21 @@ pub trait Params: ParamField + Default {
     fn check(&self) -> Result<(), ParamsError>;
 }
 
+pub trait Values: ValueField {
+    fn schema() -> Schema;
+    fn to_value(&self) -> Value;
+}
+
+pub trait OpFamily: 'static {
+    fn choice_type() -> OpChoiceType;
+}
+pub struct OpChoice<F: OpFamily> { /* op id, params as JSON */ }
+impl<F: OpFamily> OpChoice<F> {
+    pub fn new(op: &str, params: Value) -> Result<Self, ParamsError>;
+    pub fn op(&self) -> &str;
+    pub fn params(&self) -> &Value;
+}
+
 pub trait NumericField: ParamField {
     const FINITE_BOUNDS: (f64, f64);
     const INTEGER_BOUNDS: Option<(i128, i128)>;
@@ -66,6 +91,7 @@ impl Schema {
     pub fn default_value(&self) -> Value;
     pub fn check_conditions(&self) -> Result<(), ConditionError>;
     pub fn check_defaults(&self) -> Result<(), ParamsError>;
+    pub fn check_values(&self, value: &Value) -> Result<(), ParamsError>;
     pub fn to_json(&self) -> Value;
     pub fn to_json_schema(&self) -> Value;
 }
@@ -98,8 +124,25 @@ pub enum FieldType {
     Optional(Box<FieldType>),
     List(Box<FieldType>),
     TaggedVariant { variants: Vec<Variant> },
+    OpChoice(OpChoiceType),
 }
 impl FieldType { pub fn default_value(&self) -> Value; }
+
+pub struct OpChoiceType {
+    pub family: &'static str,
+    pub default: &'static str,
+    pub members: Vec<OpChoiceMember>,
+}
+impl OpChoiceType {
+    pub fn member(&self, id: &str) -> Option<&OpChoiceMember>;
+    pub fn ids(&self) -> Vec<&'static str>;
+}
+pub struct OpChoiceMember {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub doc: &'static str,
+    pub params: Schema,
+}
 
 pub struct Variant {
     pub name: &'static str,
@@ -122,7 +165,8 @@ pub struct ParamPath { /* segments */ }
 pub enum PathSegment { Key(String), Index(usize) }
 #[non_exhaustive]
 pub enum ParamsErrorKind { UnknownKey { .. }, WrongType { .. }, OutOfRange { .. },
-    NotFinite { .. }, UnknownVariant { .. }, MissingKind { .. }, CannotEdit { .. } }
+    NotFinite { .. }, UnknownVariant { .. }, MissingKind { .. }, MissingKey,
+    MissingOp { .. }, UnknownOp { .. }, CannotEdit { .. } }
 ```
 
 The property sheet model's interface is in
@@ -131,13 +175,50 @@ The property sheet model's interface is in
 **Two traits, because a field is not always a struct.** `ParamField` is what
 the Rust type of a field implements: `bool`, the integer types (`u8` to `u64`,
 `usize`, `i8` to `i64`, `isize`), `f32`, `f64`, `String`, `Option<T>`,
-`Vec<T>`, and any type that derives `Params`. Dispatch is by this trait, so a
+`Vec<T>`, `OpChoice<F>`, and any type that derives `Params`. Dispatch is by this trait, so a
 field whose type is another settings struct needs no attribute to be shown as
 a group: its field type is `Struct` because its type implements `ParamField`
 that way. `Params` is the whole settings struct, the thing a caller converts
 and checks. Its methods are named apart from `ParamField`'s (`to_value`
 against `to_field_value`) because a struct implements both, and two methods
 of one name would make every call ambiguous.
+
+**Writing a field is apart from reading one.** `ValueField` is the half of
+`ParamField` that describes and writes a field: its field type and its JSON
+value. `ParamField` adds reading the value back, a default to read it onto,
+and the range check. A report's fields implement `ValueField` only, since a
+report is never read back from JSON and has no meaningful default; besides
+every `ParamField` type, `ValueField` is implemented by `&str`, `Box<T>` and
+`[T; N]` (a list), which reports hold, and by any type that derives
+`Values`. A type outside the crate whose JSON form is not its Rust form
+implements `ValueField` by hand: core's `NormalError` is a string, its
+sentence.
+
+**A report is values, not params.** `Values` is to a report what `Params` is
+to settings: the schema of its fields and `to_value`. Its schema states no
+default (each field's `default` is `null`) and no range, and every float may
+be non-finite, because a measured value must be reported as the run measured
+it, not refused for leaving a range; a number the run can leave unmeasured is
+an `Option`, `null` on the wire, and a list whose entries can be missing is a
+list of optional values. `Schema::check_values` checks a value against such a
+schema: every field present, with no key the schema lacks, each of its field
+type, an enum or variant name one of the schema's, and `null` only in an
+optional field. A test of a report calls it on what the report writes, as a
+test of settings calls `check_defaults`.
+
+**An op choice carries its member's params.** `OpChoice<F>`'s value is `{
+"op": <member id>, "params": { … } }`, the id of one member of the op family
+`F` and that member's params. The family is a type implementing `OpFamily`,
+whose `choice_type` lists the members with the schema of each one's params:
+the crate knows no op, so the registry of ops, in `sfmtool-ops`, supplies the
+members when the schema is built ([ops.md](ops.md)). Reading a choice checks
+the id against the members and the params against the member's schema, as
+`from_value` reads a struct: a missing key takes the member's default, an
+unknown key or a value out of range is refused with its path under the
+choice (`normal.params.spot_window`), and `params` may be left out. The
+choice holds its params as checked JSON rather than as a typed struct,
+because which struct they are is known only from the id at run time; the
+member turns them into its typed params when it is built.
 
 **The dynamic value is `serde_json::Value`.** Every surface that takes settings
 from outside Rust speaks JSON or something that maps onto it (MCP, a pipeline
@@ -233,7 +314,8 @@ is stored as the Rust type holds it. The field types and their JSON form:
 | `Struct(schema)` | a struct deriving `Params` | an object, one key per field |
 | `Optional(item)` | `Option<T>` | `null`, or the item |
 | `List(item)` | `Vec<T>` | a list |
-| `TaggedVariant { variants }` | an enum deriving `Params` with a variant that carries named fields | `{ "kind": <variant wire name>, …fields }` |
+| `TaggedVariant { variants }` | an enum deriving `Params` with a variant that carries named fields, or deriving `Values` with a variant that carries data | `{ "kind": <variant wire name>, …fields }` |
+| `OpChoice(choice)` | `OpChoice<F>` | `{ "op": <member id>, "params": { …the member's params } }` |
 
 A tagged variant's field has a default, since a property sheet needs one to
 fill a variant's fields when the variant is switched: a value that leaves the
@@ -269,9 +351,12 @@ builds it there; and for an enum or a tagged variant its first variant, with
 that variant's field defaults, since such an enum need not implement
 `Default` when it is not a variant's field.
 
-`FieldType` is `#[non_exhaustive]`. The draft's other field types, an op
-choice, an element reference, a path and the geometric types, are added with
-the first operation that needs one
+An op choice's default is the family's default member with that member's
+defaults.
+
+`FieldType` is `#[non_exhaustive]`. The draft's other field types, an
+element reference, a path and the geometric types, are added with the first
+operation that needs one
 ([drafts/operations.md § Field types](drafts/operations.md#field-types)).
 
 ## Attributes
@@ -313,6 +398,25 @@ of its type `Option<f32>`", and `range = 300..` on a `u8` likewise. The
 derive needs `Default` on a struct;
 without it the expansion does not compile.
 
+`#[derive(Values)]` reads `#[value(…)]` attributes, of which a field takes
+`rename`, `label`, `unit`, `quantity`, `advanced`, `skip` and `with = path`,
+and a variant `rename` and `label`. `with` names a function from a reference
+to the field to a type that implements `ValueField`, for a field whose Rust
+type implements none: core writes a `nalgebra` vector as `[x, y, z]` with it.
+A `skip` field is not a value, for what a report carries that no surface
+shows, such as a per-cell state or a raster. Beside unit variants and
+variants with named fields, a values enum takes a variant with one unnamed
+field: its value is the field's struct fields after `kind`, or, where the
+field is not a struct, `kind` and a field `value`, so `Refused(&'static str)`
+writes `{ "kind": "refused", "value": "…" }`. A struct there with a field
+whose wire name is `kind` would overwrite the tag, so it does not compile: the
+macro does not see the struct's fields, and a const assertion the expansion
+emits per such variant reads whether the struct has one from a hidden const of
+`ValueField`, which both derives set. The derive takes no `range`,
+`default`, `show_if`, `log_scale` or `allow_non_finite`, and refuses each as
+an unknown attribute, since a report has no default and no range and every
+float may be non-finite.
+
 **A float is finite unless the field says otherwise.** `check` refuses an
 infinite or NaN float in a field without `allow_non_finite`. Where it is
 allowed, the range holds for finite values only. Some core settings hold an
@@ -335,6 +439,9 @@ derive `Params`.
 | `NotFinite { value }` | infinity or NaN where the field takes finite numbers only | `` `fit.max_turn`: inf is not finite, and this field takes only finite numbers `` |
 | `UnknownVariant { got, valid }` | a name that is not one of the enum's | `` `fit.localize.sampler`: unknown variant "cubic"; expected "bilinear", "nearest" or "lanczos3" `` |
 | `MissingKind { valid }` | a tagged variant's object without `"kind"` | `` `starts[1]`: missing "kind", which names the variant: "here", "at_pixel" or "ring" `` |
+| `MissingKey` | `Schema::check_values` finds a field missing from a report's value | `` `outcome`: missing, and the schema says it is always written `` |
+| `MissingOp { valid }` | an op choice's object without `"op"` | `` `normal`: missing "op", which names the op: "grown_plane_normal", … `` |
+| `UnknownOp { got, valid }` | an op choice's `"op"` that is not a member of its family | `` `normal.op`: unknown op "guess"; expected "grown_plane_normal", … `` |
 | `CannotEdit { reason }` | a property sheet edit that does not fit the field at its path | `` `weights`: the list has 1 element, so it has no element 3 `` |
 
 An error at the root of the value, such as an array where an object belongs,
@@ -357,7 +464,10 @@ is a string with `enum`; an optional value is a `oneOf` with `{ "type": "null"
 }`; a list is an `array` with `items`, the range carried down to them. A
 tagged variant is a `oneOf` of one object per variant, with `"kind": {
 "const": … }`, `kind` alone `required`, since every field of a variant has a
-default, and its doc as `description`.
+default, and its doc as `description`. An op choice is a `oneOf` of one
+object per member, with `"op": { "const": <member id> }` and `"params"` the
+member's params schema, `op` alone `required`, and the member's doc as
+`description`.
 
 `Schema::to_json` writes the schema in full, with what JSON Schema has no word
 for (label, unit, quantity, log scale, advanced, show-if), as a list of
@@ -366,7 +476,8 @@ fields: `{ "name", "label", "doc", "type", "default", "unit", "quantity",
 `show_if`, present only on a field that has one, is `{ "field":
 "localize.sampler", "equals": "nearest" }` or `"equals": null` for the bool
 form, and a variant is `{ "name", "label", "doc" }` (with `"fields"` in a
-tagged variant); `type` is the field type as
+tagged variant); an op choice is `{ "type": "op_choice", "family",
+"default", "members": [{ "id", "label", "doc", "fields" }] }`; `type` is the field type as
 `{ "type": "integer", "min": …, "max": … }`, `{ "type": "float", "width":
 "f32" }`, `{ "type": "list", "item": … }` and so on. Both keep the order the struct declares its fields in.
 
@@ -419,6 +530,7 @@ pub enum RowContent {
     Optional { inner: Option<Box<Row>> },
     List { elements: Vec<Row> },
     Variant { choices: Vec<Choice>, selected: Option<usize>, fields: Group },
+    OpChoice { choices: Vec<Choice>, selected: Option<usize>, params: Group },
 }
 
 pub struct Choice { pub name: &'static str, pub label: &'static str, pub doc: &'static str }
@@ -427,6 +539,7 @@ pub enum Edit {
     Set(Value),
     Reset,
     SelectVariant(String),
+    SelectOp(String),
     SetPresent(bool),
     AddElement,
     RemoveElement(usize),
@@ -453,7 +566,9 @@ fields in declaration order, with the fields marked `advanced` in the group's
 `advanced` list, which a renderer shows in a collapsed section after the
 rest. A field whose type is another settings struct is a `Group` row with its
 own advanced section. A tagged variant's row has the variant choices, the
-selected one, and the selected variant's fields as a group. An optional
+selected one, and the selected variant's fields as a group; an op choice's
+row has the family's members as choices, the selected one, and the selected
+member's params as a group at the path `….params`. An optional
 value's row holds, when it is set, the row of its value at the same path,
 since the JSON has no wrapper around it. A list's row holds a row per element,
 labelled `[0]`, `[1]`, … and at paths ending in the index. The row's
@@ -488,7 +603,13 @@ a struct's object changes only the keys it names, and a tagged variant's
 object takes its missing fields' defaults. `Reset` sets the field, or a whole
 group, to its default. `SelectVariant` replaces a tagged variant's fields
 with the new variant's defaults, and keeps them when the variant is the one
-the value has. `SetPresent(true)` sets an unset optional to its item type's
+the value has. `SelectOp` does the same for an op choice: another member's
+id sets `op` and resets `params` to that member's defaults, the id it has
+keeps them, and an unknown id is refused with the path `….op`; `op` is
+changed only by `SelectOp`, so a `Set` on it is refused. The draft's sheet
+also keeps each member's edited params when a person switches away and back;
+that memory is a renderer's, since the value holds one member's params.
+`SetPresent(true)` sets an unset optional to its item type's
 `default_value`, as `from_value` builds a struct under an `Option` from its
 own `Default`; `SetPresent(false)` clears it to `null`. `AddElement` appends
 the item type's `default_value`; `RemoveElement` removes by index.
@@ -633,6 +754,19 @@ of the Rust types directly, and the sheet on schemas built by hand, for a
 condition naming a missing sibling that the derive would refuse. The derive
 crate's unit tests call its expansion on bad attributes, malformed `show_if`
 conditions among them, and check each compile error's message; the errors that depend on
-a field's Rust type are trait bounds only the compiler reports, and no test
-compiles a failing crate, since the workspace has no compile-fail test
-harness.
+a field's Rust type are trait bounds and const assertions only the compiler
+reports, and of these only the `kind` field of a variant's struct is tested,
+by a doc test.
+[`tests/values.rs`](../crates/sfmtool-params/tests/values.rs) derives
+`Values` on a report with a unit enum, a tagged variant with a boxed struct
+variant and a string variant, `with`, `skip` and a list of optional numbers,
+and checks the JSON it writes (`null` for a missing measurement, `"nan"` for
+a NaN), its schema (no default, no range, the `with` field's field type), and
+`check_values` on what it writes and on values that do not fit, each refused
+by path; it checks which structs have a field `kind`, and a `compile_fail`
+example in the derive's docs shows one refused in a variant. [`tests/op_choice.rs`](../crates/sfmtool-params/tests/op_choice.rs)
+holds a family of two members in a settings struct and checks the schema,
+the default, the round trip and a missing `params`, each refusal by path,
+the JSON Schema, `check_defaults` and `check_conditions` through it, and the
+sheet's text and its edits: selecting a member, editing a member's param,
+a reset of the params and of the choice, and the refused edits.

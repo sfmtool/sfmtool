@@ -1,7 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `#[derive(Params)]`, re-exported by `sfmtool-params`, which documents it.
+//! `#[derive(Params)]` and `#[derive(Values)]`, re-exported by
+//! `sfmtool-params`, which documents them.
 //!
 //! The expansion names the library as `::sfmtool_params` and reaches its
 //! helpers through `::sfmtool_params::__private`. Every fault in the input,
@@ -19,12 +20,23 @@ mod expand;
 #[cfg(test)]
 mod tests;
 
-/// Implements `sfmtool_params::Params` and `ParamField` for a struct, or
-/// `ParamField` for an enum. See the re-export in `sfmtool-params`.
+/// Implements `sfmtool_params::Params`, `ParamField` and `ValueField` for a
+/// struct, or `ParamField` and `ValueField` for an enum. See the re-export in
+/// `sfmtool-params`.
 #[proc_macro_derive(Params, attributes(param))]
 pub fn derive_params(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     expand::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Implements `sfmtool_params::Values` and `ValueField` for a struct, or
+/// `ValueField` for an enum. See the re-export in `sfmtool-params`.
+#[proc_macro_derive(Values, attributes(value))]
+pub fn derive_values(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    expand::expand_values(&input)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

@@ -392,7 +392,7 @@ fn localize_error(e: LocalizeError) -> EvaluateError {
 /// The counts are of every observation of the track, whatever its verdict: an
 /// evaluation reads the `out` ones too, so a refusal is shown beside the number
 /// it would have been judged on.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct EvaluateReport {
     /// The stage it ran at.
     pub stage: StageKind,
@@ -424,6 +424,7 @@ pub struct EvaluateReport {
     /// At the track stage, where the track's point stands: what the reading was
     /// made against, rather than anything this step computed. A unit bearing
     /// direction when [`Self::at_infinity`], and a world point otherwise.
+    #[value(with = crate::bench::value_forms::optional_point3)]
     pub position: Option<Point3<f64>>,
     /// At the track stage, whether the track's patch is a bearing (`w == 0`).
     ///

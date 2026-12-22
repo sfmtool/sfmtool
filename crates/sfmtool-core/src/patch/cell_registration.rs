@@ -64,7 +64,7 @@ const MIN_RESIDUAL_SCALE_PX: f64 = 0.1;
 /// [`member_cell_data`](crate::patch::cluster_refine::member_cell_data)
 /// stores them as.
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, sfmtool_params::Values)]
 pub enum CellStatus {
     /// The cell's shift was measured and the robust affine fit over the
     /// member's cells gave it weight.

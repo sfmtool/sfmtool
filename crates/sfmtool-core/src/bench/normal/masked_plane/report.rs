@@ -30,7 +30,7 @@ pub enum MaskedPlaneStart {
 /// [`MaskedPlaneStart::GrownPlaneFirst`]: the masked fit continues from the
 /// patch's own frame, and the stage, which brings a far start within the
 /// masked fit's reach, would only move it away.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum MaskedPlaneSkipReason {
     /// A per-cell state the step could use was given
     /// ([`MaskedPlaneWarmStart::Used`]).
@@ -87,7 +87,7 @@ impl MaskedPlaneCellClass {
 }
 
 /// How the masked fit ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum MaskedPlaneOutcome {
     /// A round's fitted tilt was under
     /// [`MaskedPlaneNormalOptions::converged_deg`](super::MaskedPlaneNormalOptions::converged_deg);
@@ -177,7 +177,7 @@ pub struct MaskedPlaneState {
 }
 
 /// What became of a state given to start from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub enum MaskedPlaneWarmStart {
     /// None was given.
     NotGiven,
@@ -191,7 +191,7 @@ pub enum MaskedPlaneWarmStart {
 /// How much of a square the cells of each class cover: shares of the
 /// square's cells the reference sees. A report holds none where the
 /// reference sees no cell of the square.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub struct MaskedPlaneShares {
     pub member: f64,
     pub off: f64,
@@ -205,7 +205,7 @@ pub struct MaskedPlaneShares {
 /// turned, in a value that holds patch surfaces. A measured surface is the
 /// patch's measured patch surface; every other patch it turned is
 /// unmeasured, with the default rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum MaskedPlaneSurface {
     /// The patch holds a measured patch surface.
     Measured {
@@ -255,7 +255,7 @@ impl MaskedPlaneSurface {
 
 /// What [`masked_plane_normal`](super::masked_plane_normal) did, carried by
 /// [`NormalEstimate::MaskedPlane`](super::super::NormalEstimate::MaskedPlane).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct MaskedPlaneFit {
     /// Where the masked fit started.
     pub start: MaskedPlaneStart,
@@ -321,7 +321,9 @@ pub struct MaskedPlaneFit {
     /// What became of a state given to start from.
     pub warm_start: MaskedPlaneWarmStart,
     /// The state this call leaves, for the next to start from; `None` where
-    /// no round read the plane.
+    /// no round read the plane. Not a value: a per-cell array that only a
+    /// next call of the step reads back, as its warm start.
+    #[value(skip)]
     pub state: Option<MaskedPlaneState>,
     /// What the step measured of the patch surface, in a value that holds
     /// patch surfaces; `None` in one that holds none, where it measures no
@@ -347,7 +349,7 @@ pub struct MaskedPlaneFit {
 
 /// Whether the masked-plane normal decided a measured surface's visibility
 /// bits by the colour test of the value it ran on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum MaskedPlaneColourTest {
     /// The value's colour test was applied: a view it judges has its bits
     /// decided by colour, and every other view by its cell shift.

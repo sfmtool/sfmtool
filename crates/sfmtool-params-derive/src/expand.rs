@@ -12,7 +12,7 @@ use syn::{Data, DeriveInput, Fields, Ident, Type};
 
 use crate::attrs::{
     docs, field_attrs, no_container_attrs, sentence_case, snake_case, variant_attrs, FieldAttrs,
-    LimitLit, RangeAttr,
+    LimitLit, Mode, RangeAttr,
 };
 
 /// One named field, read.
@@ -28,29 +28,50 @@ struct FieldInfo {
     show_if_bool: Option<Type>,
 }
 
+/// `#[derive(Params)]`.
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
-    no_container_attrs(&input.attrs)?;
+    expand_mode(input, Mode::Params)
+}
+
+/// `#[derive(Values)]`.
+pub(crate) fn expand_values(input: &DeriveInput) -> syn::Result<TokenStream> {
+    expand_mode(input, Mode::Values)
+}
+
+fn derive_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Params => "Params",
+        Mode::Values => "Values",
+    }
+}
+
+fn expand_mode(input: &DeriveInput, mode: Mode) -> syn::Result<TokenStream> {
+    no_container_attrs(&input.attrs, mode)?;
+    let name = derive_name(mode);
     if !input.generics.params.is_empty() || input.generics.where_clause.is_some() {
         return Err(syn::Error::new(
             input.generics.span(),
-            "`Params` does not support generic types",
+            format!("`{name}` does not support generic types"),
         ));
     }
     match &input.data {
         Data::Struct(data) => match &data.fields {
             Fields::Named(named) => {
-                let fields = read_fields(named.named.iter(), None)?;
-                Ok(expand_struct(&input.ident, &fields))
+                let fields = read_fields(named.named.iter(), None, mode)?;
+                Ok(match mode {
+                    Mode::Params => expand_struct(&input.ident, &fields),
+                    Mode::Values => expand_values_struct(&input.ident, &fields),
+                })
             }
             _ => Err(syn::Error::new(
                 input.ident.span(),
-                "`Params` needs a struct with named fields",
+                format!("`{name}` needs a struct with named fields"),
             )),
         },
-        Data::Enum(data) => expand_enum(input, data),
+        Data::Enum(data) => expand_enum(input, data, mode),
         Data::Union(_) => Err(syn::Error::new(
             input.ident.span(),
-            "`Params` does not support unions",
+            format!("`{name}` does not support unions"),
         )),
     }
 }
@@ -66,12 +87,13 @@ fn unraw(ident: &Ident) -> String {
 fn read_fields<'a>(
     fields: impl Iterator<Item = &'a syn::Field>,
     reserved: Option<&str>,
+    mode: Mode,
 ) -> syn::Result<Vec<FieldInfo>> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for field in fields {
         let ident = field.ident.clone().expect("named fields have names");
-        let attrs = field_attrs(&field.attrs)?;
+        let attrs = field_attrs(&field.attrs, mode)?;
         let name = attrs.rename.clone().unwrap_or_else(|| unraw(&ident));
         if !attrs.skip {
             if Some(name.as_str()) == reserved {
@@ -271,8 +293,13 @@ fn show_if_tokens(field: &FieldInfo) -> TokenStream {
 }
 
 /// The `Field` of the schema, with `field_type` and `default` the tokens of
-/// its field type and its default.
-fn field_tokens(field: &FieldInfo, field_type: TokenStream, default: TokenStream) -> TokenStream {
+/// its field type and its default. A value field's floats may be non-finite.
+fn field_tokens(
+    field: &FieldInfo,
+    field_type: TokenStream,
+    default: TokenStream,
+    mode: Mode,
+) -> TokenStream {
     let name = &field.name;
     let label = &field.label;
     let doc = &field.doc;
@@ -280,7 +307,7 @@ fn field_tokens(field: &FieldInfo, field_type: TokenStream, default: TokenStream
     let unit = option_tokens(field.attrs.unit.as_ref().map(|u| quote!(#u)));
     let quantity = option_tokens(field.attrs.quantity.as_ref().map(|q| quote!(#q)));
     let range = range_tokens(field);
-    let allow_non_finite = field.attrs.allow_non_finite.is_some();
+    let allow_non_finite = mode == Mode::Values || field.attrs.allow_non_finite.is_some();
     let log_scale = field.attrs.log_scale.is_some();
     let advanced = field.attrs.advanced;
     let checks = type_checks(field);
@@ -308,13 +335,15 @@ fn field_tokens(field: &FieldInfo, field_type: TokenStream, default: TokenStream
 fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
     let settings: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
     let names: Vec<&String> = settings.iter().map(|f| &f.name).collect();
+    let has_kind_field = settings.iter().any(|f| f.name == "kind");
 
     let schema_fields = settings.iter().map(|f| {
         let member = &f.ident;
         field_tokens(
             f,
             quote!(::sfmtool_params::ParamField::field_type_from(&defaults.#member)),
-            quote!(::sfmtool_params::ParamField::to_field_value(&defaults.#member)),
+            quote!(::sfmtool_params::ValueField::to_field_value(&defaults.#member)),
+            Mode::Params,
         )
     });
     let to_value = settings.iter().map(|f| {
@@ -322,7 +351,7 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
         quote! {
             map.insert(
                 ::std::string::String::from(#name),
-                ::sfmtool_params::ParamField::to_field_value(&self.#member),
+                ::sfmtool_params::ValueField::to_field_value(&self.#member),
             );
         }
     });
@@ -344,21 +373,27 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
 
     quote! {
         #[automatically_derived]
-        impl ::sfmtool_params::ParamField for #ident {
+        impl ::sfmtool_params::ValueField for #ident {
+            const IS_STRUCT: bool = true;
+            const HAS_KIND_FIELD: bool = #has_kind_field;
+
             fn field_type() -> ::sfmtool_params::FieldType {
                 ::sfmtool_params::FieldType::Struct(<Self as ::sfmtool_params::Params>::schema())
-            }
-
-            fn field_type_from(defaults: &Self) -> ::sfmtool_params::FieldType {
-                ::sfmtool_params::FieldType::Struct(
-                    <Self as ::sfmtool_params::Params>::schema_from(defaults),
-                )
             }
 
             fn to_field_value(&self) -> ::sfmtool_params::__private::JsonValue {
                 let mut map = ::sfmtool_params::__private::JsonMap::new();
                 #(#to_value)*
                 ::sfmtool_params::__private::JsonValue::Object(map)
+            }
+        }
+
+        #[automatically_derived]
+        impl ::sfmtool_params::ParamField for #ident {
+            fn field_type_from(defaults: &Self) -> ::sfmtool_params::FieldType {
+                ::sfmtool_params::FieldType::Struct(
+                    <Self as ::sfmtool_params::Params>::schema_from(defaults),
+                )
             }
 
             fn from_field_value(
@@ -413,27 +448,107 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
     }
 }
 
+/// A value field's field type, read from its Rust type or, with `with`,
+/// from the type its function returns.
+fn value_field_type(field: &FieldInfo) -> TokenStream {
+    let ty = &field.ty;
+    match &field.attrs.with {
+        Some(with) => quote! {
+            ::sfmtool_params::__private::field_type_of_return::<#ty, _>(#with)
+        },
+        None => quote!(<#ty as ::sfmtool_params::ValueField>::field_type()),
+    }
+}
+
+/// A value field's JSON value, from `access`, a reference to the field.
+fn value_field_value(field: &FieldInfo, access: TokenStream) -> TokenStream {
+    match &field.attrs.with {
+        Some(with) => quote! {
+            ::sfmtool_params::ValueField::to_field_value(&(#with)(#access))
+        },
+        None => quote!(::sfmtool_params::ValueField::to_field_value(#access)),
+    }
+}
+
+fn expand_values_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
+    let values: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
+    let has_kind_field = values.iter().any(|f| f.name == "kind");
+    let schema_fields = values.iter().map(|f| {
+        field_tokens(
+            f,
+            value_field_type(f),
+            quote!(::sfmtool_params::__private::JsonValue::Null),
+            Mode::Values,
+        )
+    });
+    let to_value = values.iter().map(|f| {
+        let (member, name) = (&f.ident, &f.name);
+        let value = value_field_value(f, quote!(&self.#member));
+        quote! {
+            map.insert(::std::string::String::from(#name), #value);
+        }
+    });
+    quote! {
+        #[automatically_derived]
+        impl ::sfmtool_params::ValueField for #ident {
+            const IS_STRUCT: bool = true;
+            const HAS_KIND_FIELD: bool = #has_kind_field;
+
+            fn field_type() -> ::sfmtool_params::FieldType {
+                ::sfmtool_params::FieldType::Struct(<Self as ::sfmtool_params::Values>::schema())
+            }
+
+            fn to_field_value(&self) -> ::sfmtool_params::__private::JsonValue {
+                let mut map = ::sfmtool_params::__private::JsonMap::new();
+                #(#to_value)*
+                ::sfmtool_params::__private::JsonValue::Object(map)
+            }
+        }
+
+        #[automatically_derived]
+        impl ::sfmtool_params::Values for #ident {
+            fn schema() -> ::sfmtool_params::Schema {
+                ::sfmtool_params::Schema {
+                    fields: ::std::vec![#(#schema_fields),*],
+                }
+            }
+        }
+    }
+}
+
+/// What a variant carries.
+enum VariantShape {
+    /// Nothing.
+    Unit,
+    /// Named fields.
+    Named(Vec<FieldInfo>),
+    /// One unnamed field, which only a values enum takes.
+    Newtype(Type),
+}
+
 /// One variant, read.
 struct VariantInfo {
     ident: Ident,
     name: String,
     label: String,
     doc: String,
-    /// `None` for a unit variant.
-    fields: Option<Vec<FieldInfo>>,
+    shape: VariantShape,
 }
 
-fn expand_enum(input: &DeriveInput, data: &syn::DataEnum) -> syn::Result<TokenStream> {
+fn expand_enum(input: &DeriveInput, data: &syn::DataEnum, mode: Mode) -> syn::Result<TokenStream> {
     if data.variants.is_empty() {
         return Err(syn::Error::new(
             input.ident.span(),
-            "`Params` needs an enum with at least one variant",
+            format!(
+                "`{}` needs an enum with at least one variant",
+                derive_name(mode)
+            ),
         ));
     }
     let mut seen = HashSet::new();
     let mut variants = Vec::new();
     for variant in &data.variants {
-        let attrs = variant_attrs(&variant.attrs)?;
+        let attrs = variant_attrs(&variant.attrs, mode)?;
         let name = attrs
             .rename
             .unwrap_or_else(|| snake_case(&unraw(&variant.ident)));
@@ -444,38 +559,63 @@ fn expand_enum(input: &DeriveInput, data: &syn::DataEnum) -> syn::Result<TokenSt
                 format!("two variants have the wire name `{name}`"),
             ));
         }
-        let fields = match &variant.fields {
-            Fields::Unit => None,
-            Fields::Named(named) => Some(read_fields(named.named.iter(), Some("kind"))?),
-            Fields::Unnamed(_) => return Err(syn::Error::new(
-                variant.span(),
-                "`Params` takes unit variants and variants with named fields, not tuple variants",
-            )),
+        let shape = match &variant.fields {
+            Fields::Unit => VariantShape::Unit,
+            Fields::Named(named) => {
+                VariantShape::Named(read_fields(named.named.iter(), Some("kind"), mode)?)
+            }
+            Fields::Unnamed(unnamed) if mode == Mode::Values && unnamed.unnamed.len() == 1 => {
+                VariantShape::Newtype(unnamed.unnamed[0].ty.clone())
+            }
+            Fields::Unnamed(_) => {
+                return Err(syn::Error::new(
+                    variant.span(),
+                    match mode {
+                        Mode::Params => {
+                            "`Params` takes unit variants and variants with named fields, not \
+                             tuple variants"
+                        }
+                        Mode::Values => {
+                            "`Values` takes unit variants, variants with named fields and \
+                             variants with one unnamed field"
+                        }
+                    },
+                ))
+            }
         };
         variants.push(VariantInfo {
             ident: variant.ident.clone(),
             name,
             label,
             doc: docs(&variant.attrs),
-            fields,
+            shape,
         });
     }
     let ident = &input.ident;
-    if variants.iter().all(|v| v.fields.is_none()) {
-        Ok(expand_unit_enum(ident, &variants))
-    } else {
-        Ok(expand_tagged(ident, &variants))
-    }
+    let unit = variants
+        .iter()
+        .all(|v| matches!(v.shape, VariantShape::Unit));
+    Ok(match (unit, mode) {
+        (true, Mode::Params) => {
+            let mut out = expand_unit_enum_value(ident, &variants);
+            out.extend(expand_unit_enum_param(ident, &variants));
+            out
+        }
+        (true, Mode::Values) => expand_unit_enum_value(ident, &variants),
+        (false, Mode::Params) => expand_tagged(ident, &variants),
+        (false, Mode::Values) => expand_values_tagged(ident, &variants),
+    })
 }
 
-fn expand_unit_enum(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
+/// A unit enum's `ValueField`: its field type and its JSON value.
+fn expand_unit_enum_value(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
     let names: Vec<&String> = variants.iter().map(|v| &v.name).collect();
     let idents: Vec<&Ident> = variants.iter().map(|v| &v.ident).collect();
     let labels: Vec<&String> = variants.iter().map(|v| &v.label).collect();
     let docs: Vec<&String> = variants.iter().map(|v| &v.doc).collect();
     quote! {
         #[automatically_derived]
-        impl ::sfmtool_params::ParamField for #ident {
+        impl ::sfmtool_params::ValueField for #ident {
             fn field_type() -> ::sfmtool_params::FieldType {
                 ::sfmtool_params::FieldType::Enum {
                     variants: ::std::vec![#(
@@ -495,7 +635,17 @@ fn expand_unit_enum(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                 };
                 ::sfmtool_params::__private::JsonValue::String(::std::string::String::from(name))
             }
+        }
+    }
+}
 
+/// A unit enum's `ParamField`: reading its name back.
+fn expand_unit_enum_param(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
+    let names: Vec<&String> = variants.iter().map(|v| &v.name).collect();
+    let idents: Vec<&Ident> = variants.iter().map(|v| &v.ident).collect();
+    quote! {
+        #[automatically_derived]
+        impl ::sfmtool_params::ParamField for #ident {
             fn from_field_value(
                 value: &::sfmtool_params::__private::JsonValue,
                 path: &::sfmtool_params::ParamPath,
@@ -547,27 +697,30 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
     for variant in variants {
         let (v_ident, v_name, v_label, v_doc) =
             (&variant.ident, &variant.name, &variant.label, &variant.doc);
-        let Some(fields) = &variant.fields else {
-            schema_variants.push(quote! {
-                ::sfmtool_params::Variant {
-                    name: #v_name,
-                    label: #v_label,
-                    doc: #v_doc,
-                    fields: ::sfmtool_params::Schema::default(),
-                }
-            });
-            to_arms.push(quote!(Self::#v_ident => {
+        let fields = match &variant.shape {
+            VariantShape::Named(fields) => fields,
+            VariantShape::Unit | VariantShape::Newtype(_) => {
+                schema_variants.push(quote! {
+                    ::sfmtool_params::Variant {
+                        name: #v_name,
+                        label: #v_label,
+                        doc: #v_doc,
+                        fields: ::sfmtool_params::Schema::default(),
+                    }
+                });
+                to_arms.push(quote!(Self::#v_ident => {
                 map.insert(
                     ::std::string::String::from("kind"),
                     ::sfmtool_params::__private::JsonValue::String(::std::string::String::from(#v_name)),
                 );
             }));
-            from_arms.push(quote!(#v_name => {
-                ::sfmtool_params::__private::refuse_unknown_keys(map, path, &["kind"])?;
-                ::core::result::Result::Ok(Self::#v_ident)
-            }));
-            check_arms.push(quote!(Self::#v_ident => {}));
-            continue;
+                from_arms.push(quote!(#v_name => {
+                    ::sfmtool_params::__private::refuse_unknown_keys(map, path, &["kind"])?;
+                    ::core::result::Result::Ok(Self::#v_ident)
+                }));
+                check_arms.push(quote!(Self::#v_ident => {}));
+                continue;
+            }
         };
         let settings: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
         let keys: Vec<&String> = settings.iter().map(|f| &f.name).collect();
@@ -576,8 +729,9 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
             let default = variant_field_default(f);
             field_tokens(
                 f,
-                quote!(<#ty as ::sfmtool_params::ParamField>::field_type()),
-                quote!(::sfmtool_params::ParamField::to_field_value(&#default)),
+                quote!(<#ty as ::sfmtool_params::ValueField>::field_type()),
+                quote!(::sfmtool_params::ValueField::to_field_value(&#default)),
+                Mode::Params,
             )
         });
         schema_variants.push(quote! {
@@ -613,7 +767,7 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                 #(
                     map.insert(
                         ::std::string::String::from(#keys),
-                        ::sfmtool_params::ParamField::to_field_value(#setting_locals),
+                        ::sfmtool_params::ValueField::to_field_value(#setting_locals),
                     );
                 )*
             }
@@ -657,7 +811,7 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
 
     quote! {
         #[automatically_derived]
-        impl ::sfmtool_params::ParamField for #ident {
+        impl ::sfmtool_params::ValueField for #ident {
             fn field_type() -> ::sfmtool_params::FieldType {
                 ::sfmtool_params::FieldType::TaggedVariant {
                     variants: ::std::vec![#(#schema_variants),*],
@@ -671,7 +825,10 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                 }
                 ::sfmtool_params::__private::JsonValue::Object(map)
             }
+        }
 
+        #[automatically_derived]
+        impl ::sfmtool_params::ParamField for #ident {
             fn from_field_value(
                 value: &::sfmtool_params::__private::JsonValue,
                 path: &::sfmtool_params::ParamPath,
@@ -696,6 +853,121 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                     #(#check_arms)*
                 }
                 ::core::result::Result::Ok(())
+            }
+        }
+    }
+}
+
+/// A values enum with a variant that carries data: a tagged variant, its
+/// variants with named fields written as a params tagged variant's are, and
+/// a variant with one unnamed field taking that field's struct fields, or a
+/// field `value` where it is not a struct. The macro does not see that
+/// struct's fields, so a const assertion refuses one with a field `kind`,
+/// which would overwrite the tag.
+fn expand_values_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
+    let mut schema_variants = Vec::new();
+    let mut to_arms = Vec::new();
+    let mut kind_checks = TokenStream::new();
+    for variant in variants {
+        let (v_ident, v_name, v_label, v_doc) =
+            (&variant.ident, &variant.name, &variant.label, &variant.doc);
+        let kind = quote! {
+            map.insert(
+                ::std::string::String::from("kind"),
+                ::sfmtool_params::__private::JsonValue::String(::std::string::String::from(#v_name)),
+            );
+        };
+        match &variant.shape {
+            VariantShape::Unit => {
+                schema_variants.push(quote! {
+                    ::sfmtool_params::Variant {
+                        name: #v_name,
+                        label: #v_label,
+                        doc: #v_doc,
+                        fields: ::sfmtool_params::Schema::default(),
+                    }
+                });
+                to_arms.push(quote!(Self::#v_ident => { #kind }));
+            }
+            VariantShape::Newtype(ty) => {
+                let message = format!(
+                    "the struct in variant `{v_ident}` has a field named `kind`, which would overwrite the variant's `kind` tag"
+                );
+                kind_checks.extend(quote_spanned! {ty.span()=>
+                    const _: () = ::core::assert!(
+                        !<#ty as ::sfmtool_params::ValueField>::HAS_KIND_FIELD,
+                        #message
+                    );
+                });
+                schema_variants.push(quote! {
+                    ::sfmtool_params::Variant {
+                        name: #v_name,
+                        label: #v_label,
+                        doc: #v_doc,
+                        fields: ::sfmtool_params::__private::newtype_fields::<#ty>(),
+                    }
+                });
+                to_arms.push(quote! {
+                    Self::#v_ident(inner) => {
+                        ::sfmtool_params::__private::newtype_value::<#ty>(&mut map, #v_name, inner);
+                    }
+                });
+            }
+            VariantShape::Named(fields) => {
+                let values: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
+                let schema_fields = values.iter().map(|f| {
+                    field_tokens(
+                        f,
+                        value_field_type(f),
+                        quote!(::sfmtool_params::__private::JsonValue::Null),
+                        Mode::Values,
+                    )
+                });
+                schema_variants.push(quote! {
+                    ::sfmtool_params::Variant {
+                        name: #v_name,
+                        label: #v_label,
+                        doc: #v_doc,
+                        fields: ::sfmtool_params::Schema {
+                            fields: ::std::vec![#(#schema_fields),*],
+                        },
+                    }
+                });
+                let locals: Vec<Ident> = (0..values.len())
+                    .map(|i| format_ident!("field_{}", i))
+                    .collect();
+                let members: Vec<&Ident> = values.iter().map(|f| &f.ident).collect();
+                let inserts = values.iter().zip(&locals).map(|(f, local)| {
+                    let name = &f.name;
+                    let value = value_field_value(f, quote!(#local));
+                    quote!(map.insert(::std::string::String::from(#name), #value);)
+                });
+                to_arms.push(quote! {
+                    Self::#v_ident { #(#members: #locals,)* .. } => {
+                        #kind
+                        #(#inserts)*
+                    }
+                });
+            }
+        }
+    }
+    quote! {
+        #kind_checks
+
+        #[automatically_derived]
+        impl ::sfmtool_params::ValueField for #ident {
+            fn field_type() -> ::sfmtool_params::FieldType {
+                ::sfmtool_params::FieldType::TaggedVariant {
+                    variants: ::std::vec![#(#schema_variants),*],
+                }
+            }
+
+            fn to_field_value(&self) -> ::sfmtool_params::__private::JsonValue {
+                let mut map = ::sfmtool_params::__private::JsonMap::new();
+                match self {
+                    #(#to_arms)*
+                }
+                ::sfmtool_params::__private::JsonValue::Object(map)
             }
         }
     }

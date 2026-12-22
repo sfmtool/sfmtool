@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::{
     Constraints, FieldType, Limit, ParamField, ParamPath, ParamsError, ParamsErrorKind, Range,
+    ValueField,
 };
 
 fn root() -> ParamPath {

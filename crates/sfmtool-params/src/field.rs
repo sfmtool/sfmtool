@@ -9,33 +9,58 @@ use serde_json::Value;
 use crate::error::{describe, ParamPath, ParamsError, ParamsErrorKind};
 use crate::schema::{Constraints, FieldType, FloatWidth, Limit, Range, Schema};
 
-/// A Rust type that can be the type of a settings field: it has a
-/// [`FieldType`], converts to and from a JSON value, and checks itself
-/// against a field's [`Constraints`].
+/// A Rust type that a schema can describe and write as JSON: the part of a
+/// field that a settings field and a value field share.
 ///
 /// Implemented here for `bool`, the integer types, `f32`, `f64`, `String`,
-/// `Option<T>` and `Vec<T>`, and by `#[derive(Params)]` for a struct or an
-/// enum. The method names differ from [`Params`]'s so that a struct, which
-/// implements both, has no two methods of one name.
-pub trait ParamField: Sized {
+/// `&str`, `Option<T>`, `Vec<T>`, `Box<T>` and `[T; N]`, by
+/// `#[derive(Params)]` for a settings struct or enum, and by
+/// `#[derive(Values)]` for a type a run reports. A settings field's Rust type
+/// also implements [`ParamField`], which reads and checks a value; a value
+/// field's need not, since a value is only written.
+pub trait ValueField {
+    /// Whether [`field_type`](Self::field_type) is a
+    /// [`FieldType::Struct`], which the derives set; read where a value is
+    /// written without building its schema.
+    #[doc(hidden)]
+    const IS_STRUCT: bool = false;
+
+    /// Whether this type is a struct with a field whose wire name is `kind`,
+    /// which the derives set. The `Values` derive refuses such a struct as a
+    /// variant's unnamed field, where that field would overwrite the
+    /// variant's `"kind"` tag.
+    #[doc(hidden)]
+    const HAS_KIND_FIELD: bool = false;
+
     /// What the schema says a field of this type holds.
     fn field_type() -> FieldType;
 
+    /// The value as JSON. A non-finite float is the string `"inf"`, `"-inf"`
+    /// or `"nan"`, and a `None` is `null`.
+    fn to_field_value(&self) -> Value;
+}
+
+/// A Rust type that can be the type of a settings field: it has a
+/// [`FieldType`] and a JSON form ([`ValueField`]), reads itself from a JSON
+/// value, and checks itself against a field's [`Constraints`].
+///
+/// Implemented here for `bool`, the integer types, `f32`, `f64`, `String`,
+/// `Option<T>` and `Vec<T>`, for [`OpChoice`](crate::OpChoice), and by
+/// `#[derive(Params)]` for a struct or an enum. The method names differ from
+/// [`Params`]'s so that a struct, which implements both, has no two methods
+/// of one name.
+pub trait ParamField: ValueField + Sized {
     /// The field type of a field whose default is `defaults`. For a struct,
     /// its fields' defaults are read from `defaults`, since
     /// [`update_from_field_value`](Self::update_from_field_value) keeps them
     /// when a partial object leaves them out; every other type gives
-    /// [`field_type`](Self::field_type), so a struct under an `Option` or a
-    /// `Vec`, which is built from its own `Default`, keeps that type's
+    /// [`field_type`](ValueField::field_type), so a struct under an `Option`
+    /// or a `Vec`, which is built from its own `Default`, keeps that type's
     /// defaults.
     fn field_type_from(defaults: &Self) -> FieldType {
         let _ = defaults;
-        Self::field_type()
+        <Self as ValueField>::field_type()
     }
-
-    /// The value as JSON. A non-finite float is the string `"inf"`, `"-inf"`
-    /// or `"nan"`.
-    fn to_field_value(&self) -> Value;
 
     /// The value a JSON value holds, at `path` in the whole value. This reads
     /// the value's form only: the type, the keys, an integer that fits the
@@ -142,7 +167,7 @@ fn out_of_range(path: &ParamPath, value: String, range: Range) -> ParamsError {
     ParamsError::new(path.clone(), ParamsErrorKind::OutOfRange { value, range })
 }
 
-impl ParamField for bool {
+impl ValueField for bool {
     fn field_type() -> FieldType {
         FieldType::Bool
     }
@@ -150,7 +175,9 @@ impl ParamField for bool {
     fn to_field_value(&self) -> Value {
         Value::Bool(*self)
     }
+}
 
+impl ParamField for bool {
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
         value
             .as_bool()
@@ -162,7 +189,7 @@ impl ParamField for bool {
     }
 }
 
-impl ParamField for String {
+impl ValueField for String {
     fn field_type() -> FieldType {
         FieldType::String
     }
@@ -170,7 +197,9 @@ impl ParamField for String {
     fn to_field_value(&self) -> Value {
         Value::String(self.clone())
     }
+}
 
+impl ParamField for String {
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
         value
             .as_str()
@@ -223,7 +252,7 @@ pub(crate) fn integer_of(
 
 macro_rules! integer_field {
     ($($t:ty),*) => {$(
-        impl ParamField for $t {
+        impl ValueField for $t {
             fn field_type() -> FieldType {
                 FieldType::Integer {
                     min: <$t>::MIN as i128,
@@ -234,7 +263,9 @@ macro_rules! integer_field {
             fn to_field_value(&self) -> Value {
                 Value::from(*self)
             }
+        }
 
+        impl ParamField for $t {
             fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
                 let i = integer_of(value, path, <$t>::MIN as i128, <$t>::MAX as i128)?;
                 // Exact: `integer_of` checked that `i` is in the type's range.
@@ -311,7 +342,7 @@ fn check_float(x: f64, constraints: &Constraints, path: &ParamPath) -> Result<()
     }
 }
 
-impl ParamField for f64 {
+impl ValueField for f64 {
     fn field_type() -> FieldType {
         FieldType::Float {
             width: FloatWidth::F64,
@@ -321,7 +352,9 @@ impl ParamField for f64 {
     fn to_field_value(&self) -> Value {
         float_value(*self)
     }
+}
 
+impl ParamField for f64 {
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
         float_of(value, path)
     }
@@ -331,7 +364,7 @@ impl ParamField for f64 {
     }
 }
 
-impl ParamField for f32 {
+impl ValueField for f32 {
     fn field_type() -> FieldType {
         FieldType::Float {
             width: FloatWidth::F32,
@@ -347,7 +380,9 @@ impl ParamField for f32 {
             float_value(f64::from(*self))
         }
     }
+}
 
+impl ParamField for f32 {
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
         let x = float_of(value, path)?;
         let narrowed = x as f32;
@@ -391,7 +426,7 @@ impl NumericField for f32 {
 impl FloatField for f64 {}
 impl FloatField for f32 {}
 
-impl<T: ParamField> ParamField for Option<T> {
+impl<T: ValueField> ValueField for Option<T> {
     fn field_type() -> FieldType {
         FieldType::Optional(Box::new(T::field_type()))
     }
@@ -402,7 +437,9 @@ impl<T: ParamField> ParamField for Option<T> {
             None => Value::Null,
         }
     }
+}
 
+impl<T: ParamField> ParamField for Option<T> {
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
         match value {
             Value::Null => Ok(None),
@@ -418,15 +455,17 @@ impl<T: ParamField> ParamField for Option<T> {
     }
 }
 
-impl<T: ParamField> ParamField for Vec<T> {
+impl<T: ValueField> ValueField for Vec<T> {
     fn field_type() -> FieldType {
         FieldType::List(Box::new(T::field_type()))
     }
 
     fn to_field_value(&self) -> Value {
-        Value::Array(self.iter().map(ParamField::to_field_value).collect())
+        Value::Array(self.iter().map(ValueField::to_field_value).collect())
     }
+}
 
+impl<T: ParamField> ParamField for Vec<T> {
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
         let Value::Array(items) = value else {
             return Err(wrong_type(path, "a list", value));
@@ -465,3 +504,59 @@ impl<T: NumericField> NumericField for Vec<T> {
 
 impl<T: FloatField> FloatField for Option<T> {}
 impl<T: FloatField> FloatField for Vec<T> {}
+
+impl ValueField for &str {
+    fn field_type() -> FieldType {
+        FieldType::String
+    }
+
+    fn to_field_value(&self) -> Value {
+        Value::String((*self).to_owned())
+    }
+}
+
+impl<T: ValueField> ValueField for Box<T> {
+    const IS_STRUCT: bool = T::IS_STRUCT;
+    const HAS_KIND_FIELD: bool = T::HAS_KIND_FIELD;
+
+    fn field_type() -> FieldType {
+        T::field_type()
+    }
+
+    fn to_field_value(&self) -> Value {
+        (**self).to_field_value()
+    }
+}
+
+/// A fixed-size array is a list: the schema does not state its length.
+impl<T: ValueField, const N: usize> ValueField for [T; N] {
+    fn field_type() -> FieldType {
+        FieldType::List(Box::new(T::field_type()))
+    }
+
+    fn to_field_value(&self) -> Value {
+        Value::Array(self.iter().map(ValueField::to_field_value).collect())
+    }
+}
+
+/// What a run reports: a struct that `#[derive(Values)]` describes, whose
+/// fields are an operation's **values**.
+///
+/// A values struct is described in the schema language of a settings struct
+/// and written by the same JSON writer, but it is never read back from JSON
+/// and has no default, so it needs no `Default` and no [`ParamField`]. Its
+/// schema states no default (each field's [`Field::default`](crate::Field)
+/// is `null`) and no range, and every float in it may be non-finite: a
+/// measured value is reported as it was measured, never refused for leaving a
+/// range. A value a run can leave unmeasured is an `Option`, `null` on the
+/// wire. [`Schema::check_values`](crate::Schema::check_values) checks a
+/// written value against the schema's form.
+pub trait Values: ValueField {
+    /// The struct's fields, with their field types, units and docs.
+    fn schema() -> Schema;
+
+    /// The value as a JSON object, one key per field the schema lists.
+    fn to_value(&self) -> Value {
+        self.to_field_value()
+    }
+}

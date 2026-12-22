@@ -5,7 +5,9 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::schema::{Constraints, Field, FieldType, FloatWidth, Limit, Range, Schema, Variant};
+use crate::schema::{
+    Constraints, Field, FieldType, FloatWidth, Limit, OpChoiceMember, Range, Schema, Variant,
+};
 
 /// The strings a non-finite float is written as.
 const NON_FINITE: [&str; 3] = ["inf", "-inf", "nan"];
@@ -24,7 +26,8 @@ impl Schema {
     /// doc comments, `default`, `enum`, `const`, `minimum`, `maximum`,
     /// `exclusiveMaximum`, `items` and `oneOf`. No property is required,
     /// since each has a default; a tagged variant's object requires only
-    /// `kind`.
+    /// `kind`, and an op choice's, a `oneOf` of one object per member, only
+    /// `op`.
     pub fn to_json_schema(&self) -> Value {
         Value::Object(object_schema(self))
     }
@@ -107,6 +110,23 @@ impl FieldType {
                             "label": v.label,
                             "doc": v.doc,
                             "fields": v.fields.to_json(),
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            }),
+            FieldType::OpChoice(choice) => json!({
+                "type": "op_choice",
+                "family": choice.family,
+                "default": choice.default,
+                "members": choice
+                    .members
+                    .iter()
+                    .map(|m| {
+                        json!({
+                            "id": m.id,
+                            "label": m.label,
+                            "doc": m.doc,
+                            "fields": m.params.to_json(),
                         })
                     })
                     .collect::<Vec<_>>(),
@@ -220,8 +240,33 @@ fn type_schema(field_type: &FieldType, constraints: &Constraints) -> Map<String,
             let one_of: Vec<Value> = variants.iter().map(variant_schema).collect();
             out.insert("oneOf".into(), Value::Array(one_of));
         }
+        FieldType::OpChoice(choice) => {
+            let one_of: Vec<Value> = choice.members.iter().map(member_schema).collect();
+            out.insert("oneOf".into(), Value::Array(one_of));
+        }
     }
     out
+}
+
+/// One member of an op choice: an object of its `op`, a constant, and its
+/// `params`, the member's own object schema. Only `op` is required, since
+/// every param has a default.
+fn member_schema(member: &OpChoiceMember) -> Value {
+    let mut properties = Map::new();
+    properties.insert("op".into(), json!({ "const": member.id }));
+    properties.insert(
+        "params".into(),
+        Value::Object(object_schema(&member.params)),
+    );
+    let mut out = Map::new();
+    out.insert("type".into(), json!("object"));
+    out.insert("properties".into(), Value::Object(properties));
+    out.insert("additionalProperties".into(), json!(false));
+    out.insert("required".into(), json!(["op"]));
+    if !member.doc.is_empty() {
+        out.insert("description".into(), json!(member.doc));
+    }
+    Value::Object(out)
 }
 
 fn variant_schema(variant: &Variant) -> Value {

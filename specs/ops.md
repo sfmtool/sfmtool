@@ -1,0 +1,260 @@
+# Operations defined once: `sfmtool-ops`
+
+An operation, or **op**, is one thing a person or a program can do to a
+reconstruction or to a track on the bench, such as turning a track's patch to
+the normal the photographs show. Each surface of the project (Rust callers,
+the viewer, its MCP endpoint, Python and `sfm xform`) needs the same facts
+about it: what it is called, what settings it takes, which objects it reads
+and writes, and what it reports. `sfmtool-ops` states those facts once per
+op, in Rust. An op has an id and a title, **params** (a settings struct whose
+schema `sfmtool-params` describes, [params.md](params.md)), **ports** (the
+objects it reads and writes, each of a declared **object type**) and
+**values** (what its run measured, in the same schema language), and every
+op can be run through one type-erased interface that takes its objects and
+JSON params and returns its objects and JSON values. A registry lists every
+op, and an op **family** lets a param choose any member of the family with
+that member's own params.
+
+The ops are the bench's five normal steps (Grown Plane, Pairwise
+Flow, Masked Plane, Grid Plane and Finite Difference Normal), which make up
+the `track_normal` family, and Refine All Normals, whose params choose one of
+them. No surface is derived from the crate: the viewer, MCP, Python and
+`sfm xform` call core directly. The design in
+[drafts/operations.md](drafts/operations.md) proposes deriving them from it.
+
+## Rust API
+
+The crate is [`crates/sfmtool-ops`](../crates/sfmtool-ops/src/lib.rs). It
+depends on `sfmtool-core`, `sfmtool-params` and `sfmtool-progress`, and
+nothing in the workspace below it depends on it.
+
+```rust
+pub enum ObjectType { Reconstruction, Track }
+impl ObjectType { pub fn name(self) -> &'static str; } // "reconstruction", "track"
+
+pub trait Object: Any + Send + Sync { const TYPE: ObjectType; }
+// EditedReconstruction is a Reconstruction, EditableTrack a Track.
+
+#[derive(Clone)]
+pub struct ObjectValue { /* object type, Arc<dyn Any + Send + Sync> */ }
+impl ObjectValue {
+    pub fn new<T: Object>(object: T) -> Self;
+    pub fn from_arc<T: Object>(object: Arc<T>) -> Self;
+    pub fn object_type(&self) -> ObjectType;
+    pub fn get<T: Object>(&self) -> Option<&T>;
+    pub fn get_arc<T: Object>(&self) -> Option<Arc<T>>;
+}
+
+pub struct Port {
+    pub name: &'static str,
+    pub object_type: ObjectType,
+    pub doc: &'static str,
+    pub role: Option<PortRole>, // None on an input
+}
+pub enum PortRole { Replaces(&'static str), New }
+
+pub trait Ports: Sized {
+    const PORTS: &'static [Port];
+    fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError>;
+    fn into_objects(self) -> Vec<ObjectValue>;
+}
+
+pub struct OpMeta { pub title: &'static str, pub doc: &'static str }
+pub struct OpContext<'a> {
+    pub images: &'a [ProjectedImage<'a>], // one per image of the reconstruction
+    pub pool: &'a RegionPool,
+}
+
+pub trait Op: Send + Sync + 'static {
+    const ID: &'static str;
+    type Params: Params;
+    type Inputs: Ports;
+    type Outputs: Ports;
+    type Values: Values;
+    fn meta() -> OpMeta;
+    fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
+    fn run(inputs: Self::Inputs, params: &Self::Params, ctx: &OpContext<'_>,
+        progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
+}
+
+pub trait DynOp: Send + Sync { // implemented for every Op
+    fn id(&self) -> &'static str;
+    fn meta(&self) -> OpMeta;
+    fn params_schema(&self) -> Schema;
+    fn values_schema(&self) -> Schema;
+    fn inputs(&self) -> &'static [Port];
+    fn outputs(&self) -> &'static [Port];
+    fn check(&self, inputs: &[ObjectValue], params: &Value) -> Result<(), OpError>;
+    fn run(&self, inputs: &[ObjectValue], params: &Value, ctx: &OpContext<'_>,
+        progress: &Progress<'_>) -> Result<DynRun, OpError>;
+}
+pub struct DynRun { pub outputs: Vec<ObjectValue>, pub values: Value }
+
+#[non_exhaustive]
+pub enum OpError {
+    Params(ParamsError),
+    PortCount { expected: usize, got: usize },
+    WrongObjectType { port: &'static str, expected: ObjectType, got: ObjectType },
+    NoSuchPoint { path: ParamPath, port: &'static str, point: u32 },
+    Normal(NormalError),
+    RefineNormals(RefineNormalsError),
+}
+
+pub mod registry {
+    pub static OPS: &[&dyn DynOp];
+    pub static TRACK_NORMAL: &[TrackNormalMember];
+    pub fn op(id: &str) -> Option<&'static dyn DynOp>;
+    pub fn track_normal_member(id: &str) -> Option<&'static TrackNormalMember>;
+}
+
+pub use sfmtool_core::bench::TrackNormal; // the family's trait
+pub struct TrackNormalFamily; // OpFamily "track_normal", default masked_plane_normal
+impl TrackNormalFamily {
+    pub fn build(choice: &OpChoice<Self>) -> Result<Box<dyn TrackNormal>, OpError>;
+}
+pub struct TrackNormalMember { pub op: &'static dyn DynOp, /* build */ }
+impl TrackNormalMember {
+    pub const fn of<T: Op>(op: &'static T) -> Self where T::Params: TrackNormal;
+    pub fn build(&self, params: &Value) -> Result<Box<dyn TrackNormal>, ParamsError>;
+}
+
+// The ops: unit structs.
+pub struct GrownPlaneNormal;      // grown_plane_normal
+pub struct PairwiseFlowNormal;    // pairwise_flow_normal
+pub struct MaskedPlaneNormal;     // masked_plane_normal
+pub struct GridPlaneNormal;       // grid_plane_normal
+pub struct FiniteDifferenceNormal; // finite_difference_normal
+pub struct RefineAllNormals;      // refine_all_normals
+
+pub struct TrackInputs { pub track: Arc<EditableTrack>, pub reconstruction: Arc<EditedReconstruction> }
+pub struct TrackOutputs { pub track: Arc<EditableTrack> } // Replaces("track")
+pub struct ReconstructionPorts { pub reconstruction: Arc<EditedReconstruction> }
+pub struct RefinedReconstruction { pub reconstruction: Arc<EditedReconstruction> } // Replaces("reconstruction")
+
+#[derive(Params)]
+pub struct RefineAllNormalsOptions {
+    pub normal: OpChoice<TrackNormalFamily>,
+    #[param(advanced)]
+    pub point_indexes: Option<Vec<u32>>,
+}
+```
+
+### Why it is shaped this way
+
+- **`Op` is typed, `DynOp` is not.** An op's params, ports and values are
+  associated types, so a Rust caller passes and receives the real structs.
+  Associated types and a `const ID` make `Op` not object-safe, so the
+  registry holds `DynOp`, which a blanket impl gives every `Op`. A surface
+  goes through `DynOp`: it reads the params from JSON with
+  `Params::from_value`, downcasts each object to its port's Rust type, runs
+  the op's `check` and then `run`, and writes the values with
+  `Values::to_value`. A wrong count of objects, an object of another type, or
+  a param of the wrong type, out of range or unknown is an `OpError`, never a
+  panic; a params error carries the param's path (`normal.params.spot_window`)
+  and an object error the port's name. An index in a param that names no
+  point of the input is `OpError::NoSuchPoint`, with both.
+- **Ports are declared statically.** `Ports::PORTS` is a constant slice, so a
+  surface lists an op's ports without running it, and `PortRole` says what an
+  output is: `Replaces(input)` for the next version of that input, which the
+  viewer would push as a version of the input's node, and `New` for a new
+  object. A report is not a port; it is the op's values.
+- **`ObjectType` is closed.** Every object type lives in this workspace, so
+  a surface matches on it exhaustively and a new type shows every place that
+  has to handle it. An `ObjectValue` holds its object behind an `Arc<dyn Any>`
+  and its type beside it; the `Object` trait ties each Rust type to its
+  object type, so `ObjectValue::new` cannot mislabel one.
+- **The photographs and the region pool come in `OpContext`.** The normal
+  steps borrow each image's camera, pose and decoded photograph as a
+  `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the images
+  are not a port: the caller decodes them and passes them with the run.
+  The draft proposes an `ImageSet` port in their place.
+- **A family is registered by hand.** Whether a type implements a trait
+  cannot be asked at run time, so `registry::TRACK_NORMAL` lists the members
+  of the `track_normal` family beside `registry::OPS`. A member is an op
+  whose params implement `TrackNormal`; `TrackNormalMember::build` reads its
+  params from JSON into that struct and boxes it as a `dyn TrackNormal`, the
+  configured op. `TrackNormalFamily` implements `OpFamily`, so the op
+  choice's schema lists the members from the registry, each with its own
+  params schema.
+- **`TrackNormal` is core's.** Core's Refine All Normals loop,
+  `refine_normals_by`, runs whichever step it is given through the trait,
+  and core cannot depend on this crate, so the trait is defined in
+  `sfmtool_core::bench` and re-exported here
+  ([core/bench/refine-normals.md](core/bench/refine-normals.md)).
+
+### Example
+
+```rust
+use sfmtool_ops::{registry, ObjectValue, OpContext};
+use sfmtool_params::serde_json::json;
+use sfmtool_progress::Progress;
+
+let ctx = OpContext { images: &views, pool: &pool };
+let refine = registry::op("refine_all_normals").expect("registered");
+let run = refine.run(
+    &[ObjectValue::new(edited)],
+    &json!({ "normal": { "op": "grid_plane_normal", "params": { "max_iterations": 4 } } }),
+    &ctx,
+    &Progress::none(),
+)?;
+let next = run.outputs[0].get::<EditedReconstruction>().expect("a reconstruction");
+println!("{}", run.values["points"][0]["outcome"]["kind"]);
+```
+
+## The ops
+
+**The normal steps.** Each of the five reads a track and the reconstruction
+the track was put on the bench from, and writes the turned track, which
+replaces its input track. Its params are the step's own options struct
+(`GrownPlaneNormalOptions` and the others, which derive `Params` in core), and
+its values are the step's `NormalReport`, which derives `Values`. Its check is
+the steps' shared precondition on the track (`normal_preconditions`: a track
+at the track stage with a finite patch frame and two `in` observations) and
+the step's own check of its options; its run calls the core step function.
+The masked-plane normal's `warm_start` is no param, so through `DynOp` it is
+always `None`; a typed caller that sets it gives the step its state.
+
+**Refine All Normals.** It reads a reconstruction and writes the next version
+of it. Its params are `normal`, an op choice of the `track_normal` family
+whose default is the masked-plane normal at its defaults, as
+`RefineNormalsOptions::default()` is, and `point_indexes`, the points to
+refine, `None` for every finite point. Its check builds the chosen member and
+runs the member's check, and refuses a `point_indexes` entry that names no
+live point of the input: one deleted or replaced, or past the last. Its run
+makes the same check of `point_indexes`, materialises a reconstruction with
+pending point edits, runs `refine_normals_by` with the member, and writes a
+reconstruction with no edits. Its values are core's `RefineNormalsReport`.
+
+The input's points and the output's are numbered separately. `point_indexes`
+are indexes into the input as it is given, pending edits included, and the
+run maps them to the materialised rows with the `RowMap` that
+`EditedReconstruction::materialize` returns. The report's per-point `index`
+is the index in the output. The two agree for an input with no pending edits;
+otherwise a deletion moves the later points down, a replacement takes the row
+of the point it replaced, and an added point follows the base's. The op
+returns the output reconstruction and the report, and not the map between the
+two numberings; the draft proposes that the output carry it.
+
+## Testing
+
+[`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on
+the seoul_bull ground truth and its checked-in photographs, loaded once,
+with the first point that has eight observations evaluated on the bench. It
+checks that the registry lists every op and the family's members in order,
+with consistent ports and params schemas; that each normal op through
+`DynOp` gives the same track and values as its core step called directly,
+the estimate of the expected kind, and values that fit its values schema;
+that a swapped or missing object and a bad, unknown or out-of-range param
+are refused by port or by path, on a normal op and on Refine All Normals;
+that Refine All Normals' op choice lists the five members with their schemas
+and defaults to the masked plane; that Refine All Normals through the typed
+op and through `DynOp` gives, for three points, the report and normals of
+`refine_normals` for the three steps `RefineNormalsStep` names and of
+`refine_normals_by` for the other two, the grid plane at settings that turn a
+point; that on an input with deleted, replaced and added points it refines
+the points at the asked indexes of the input, found again in the output by
+position, and reports them by the output's indexes; that its check and its
+run refuse a deleted, a replaced and an out-of-range index; and that the
+reports' schemas state
+no default and no range and write `null` for a measurement the run did not
+make.

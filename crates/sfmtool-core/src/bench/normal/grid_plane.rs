@@ -218,7 +218,7 @@ pub enum GridPlaneAcceptance {
 
 /// One render of [`grid_plane_normal`]'s loop and the turn its cells asked
 /// for: the loop's trace, in render order.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct GridPlaneIteration {
     /// The acceptance score at this render; `None` when no view scored.
     pub score: Option<f64>,
@@ -255,7 +255,7 @@ pub struct GridPlaneIteration {
 /// [`GridPlaneNormalOptions::update_tolerance_px`] before the patch frame it turned
 /// to; otherwise the render at the patch frame the loop had reached, which the step
 /// does not keep (see [`GridPlaneOutcome`]).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct GridPlaneCells {
     /// Which axes of the normal the cells fixed.
     pub determinacy: NormalDeterminacy,
@@ -309,7 +309,10 @@ pub struct GridPlaneCells {
     /// Every render of the loop, in order.
     pub trace: Vec<GridPlaneIteration>,
     /// What the step read and decided at every render, with
-    /// [`GridPlaneNormalOptions::record_detail`]; `None` without it.
+    /// [`GridPlaneNormalOptions::record_detail`]; `None` without it. Not a
+    /// value: its tiles and per-cell, per-view rasters are read as numpy
+    /// arrays by the diagnostics that ask for them, not shown or bound.
+    #[value(skip)]
     pub detail: Option<Box<GridPlaneDetail>>,
 }
 
@@ -319,7 +322,7 @@ pub struct GridPlaneCells {
 /// Only [`Self::Turned`] moves the normal. The other two leave the track at
 /// the normal it was given, not at a patch frame part way along the loop, and the
 /// step still reads the track back and returns it: neither is a refusal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum GridPlaneOutcome {
     /// The loop converged ([`LoopStop::Converged`]) with at least one axis
     /// fixed, and the patch was turned: to the plane's normal under both

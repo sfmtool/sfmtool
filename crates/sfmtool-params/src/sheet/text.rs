@@ -16,7 +16,8 @@ impl Sheet {
     /// rows, its advanced rows under an `Advanced` line, a set optional as
     /// its value and an unset one as `not set`, a tagged variant as its
     /// variant's name above its fields, a list as its length above its
-    /// elements. A row not at its default ends in ` [changed]` (a list
+    /// elements, an op choice as its member's id above its params. A row not
+    /// at its default ends in ` [changed]` (a list
     /// element, which has none, never does), a hidden row
     /// in ` [hidden]`, and a row with a problem in ` [! problem]`; the
     /// problems no row holds follow the rows, each on a line led by `! `.
@@ -61,6 +62,9 @@ fn write_row(out: &mut String, shown: &Row, outer: &Row, depth: usize) {
         }
         RowContent::Variant {
             choices, selected, ..
+        }
+        | RowContent::OpChoice {
+            choices, selected, ..
         } => match selected {
             Some(i) if *i < choices.len() => {
                 let _ = write!(head, ": {}", choices[*i].name);
@@ -85,9 +89,9 @@ fn write_row(out: &mut String, shown: &Row, outer: &Row, depth: usize) {
     }
     line(out, depth, &head);
     match &shown.content {
-        RowContent::Group(group) | RowContent::Variant { fields: group, .. } => {
-            write_group(out, group, depth + 1)
-        }
+        RowContent::Group(group)
+        | RowContent::Variant { fields: group, .. }
+        | RowContent::OpChoice { params: group, .. } => write_group(out, group, depth + 1),
         RowContent::List { elements } => {
             for element in elements {
                 write_row(out, element, element, depth + 1);

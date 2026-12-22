@@ -60,4 +60,13 @@ schema of a settings struct (each field's wire name, doc comment, field type,
 default, unit and range), its conversion to and from JSON, its checks with
 errors that name the field by its path, the JSON Schema an MCP tool
 publishes, and the property sheet model, the rows a form of the settings
-shows and the edits it applies to the value. It is the built part of [drafts/operations.md](drafts/operations.md).
+shows and the edits it applies to the value, the `Values` derive a report's
+schema comes from, and the op choice field type. It is a built part of
+[drafts/operations.md](drafts/operations.md).
+
+[ops.md](ops.md) describes `sfmtool-ops`: an operation defined once, with
+its params, its ports and their object types, and its values; the
+type-erased `DynOp` every surface would call; the registry of ops and of op
+families; and the ops built so far, the five bench normal steps and Refine
+All Normals, which chooses one of them. It is a built part of
+[drafts/operations.md](drafts/operations.md).

@@ -110,6 +110,21 @@ pub enum ParamsErrorKind {
         /// The variant names `"kind"` can take.
         valid: Vec<&'static str>,
     },
+    /// A key a values schema lists is missing from a written value
+    /// ([`Schema::check_values`](crate::Schema::check_values)).
+    MissingKey,
+    /// An op choice's object without its `"op"` key.
+    MissingOp {
+        /// The member ids `"op"` can take.
+        valid: Vec<&'static str>,
+    },
+    /// An op id that is not a member of the op choice's family.
+    UnknownOp {
+        /// The id given.
+        got: String,
+        /// The family's member ids, in order.
+        valid: Vec<&'static str>,
+    },
     /// A property sheet edit that does not fit the field at its path: a
     /// list edit on a field that is not a list, an index past the list's
     /// end, a path into an optional value that is not set.
@@ -209,6 +224,17 @@ impl fmt::Display for ParamsError {
                 "missing \"kind\", which names the variant: {}",
                 quoted_list(valid)
             ),
+            ParamsErrorKind::MissingKey => {
+                write!(f, "missing, and the schema says it is always written")
+            }
+            ParamsErrorKind::MissingOp { valid } => write!(
+                f,
+                "missing \"op\", which names the op: {}",
+                quoted_list(valid)
+            ),
+            ParamsErrorKind::UnknownOp { got, valid } => {
+                write!(f, "unknown op {got:?}; expected {}", quoted_list(valid))
+            }
             ParamsErrorKind::CannotEdit { reason } => write!(f, "{reason}"),
         }
     }

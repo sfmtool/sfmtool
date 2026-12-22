@@ -7,6 +7,24 @@ use proc_macro2::Span;
 use syn::spanned::Spanned;
 use syn::{Attribute, Expr, ExprLit, Lit, LitStr, RangeLimits, UnOp};
 
+/// Which derive is reading: `Params`, whose attribute is `#[param(…)]`, or
+/// `Values`, whose attribute is `#[value(…)]` and takes fewer keys.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Params,
+    Values,
+}
+
+impl Mode {
+    /// The helper attribute the derive reads.
+    pub(crate) fn attr(self) -> &'static str {
+        match self {
+            Mode::Params => "param",
+            Mode::Values => "value",
+        }
+    }
+}
+
 /// The attributes a field takes, as `#[param(…)]` gives them.
 #[derive(Default)]
 pub(crate) struct FieldAttrs {
@@ -22,6 +40,9 @@ pub(crate) struct FieldAttrs {
     pub(crate) show_if: Option<ShowIfAttr>,
     /// `default = <expr>`, which only a tagged variant's field takes.
     pub(crate) default: Option<Expr>,
+    /// `with = path`, which only a value field takes: a function from a
+    /// reference to the field to a value the schema describes.
+    pub(crate) with: Option<syn::Path>,
 }
 
 /// `show_if = "field"` or `show_if = "field == value"`, parsed.
@@ -70,20 +91,29 @@ pub(crate) struct RangeAttr {
 const FIELD_KEYS: &str = "`range`, `unit`, `quantity`, `log_scale`, `advanced`, \
      `allow_non_finite`, `rename`, `label`, `show_if`, `default` or `skip`";
 
+const VALUE_FIELD_KEYS: &str =
+    "`rename`, `label`, `unit`, `quantity`, `advanced`, `skip` or `with`";
+
+/// The keys a value field takes; a value has no default, no range, no
+/// condition and no display scale.
+const VALUE_KEYS: [&str; 7] = [
+    "rename", "label", "unit", "quantity", "advanced", "skip", "with",
+];
+
 fn duplicate(span: Span, key: &str) -> syn::Error {
     syn::Error::new(span, format!("`{key}` is given twice"))
 }
 
-fn is_param(attr: &Attribute) -> bool {
-    attr.path().is_ident("param")
+fn is_mode_attr(attr: &Attribute, mode: Mode) -> bool {
+    attr.path().is_ident(mode.attr())
 }
 
-/// A field's `#[param(…)]` attributes.
-pub(crate) fn field_attrs(attrs: &[Attribute]) -> syn::Result<FieldAttrs> {
+/// A field's `#[param(…)]` or `#[value(…)]` attributes.
+pub(crate) fn field_attrs(attrs: &[Attribute], mode: Mode) -> syn::Result<FieldAttrs> {
     let mut out = FieldAttrs::default();
     let mut skip_span = None;
     let mut others = None;
-    for attr in attrs.iter().filter(|a| is_param(a)) {
+    for attr in attrs.iter().filter(|a| is_mode_attr(a, mode)) {
         attr.parse_nested_meta(|meta| {
             let span = meta.path.span();
             let key = meta
@@ -94,7 +124,18 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> syn::Result<FieldAttrs> {
             if key != "skip" {
                 others.get_or_insert(span);
             }
+            if mode == Mode::Values && !VALUE_KEYS.contains(&key.as_str()) {
+                return Err(meta.error(format!(
+                    "unknown `value` attribute; a value field takes {VALUE_FIELD_KEYS}"
+                )));
+            }
             match key.as_str() {
+                "with" if mode == Mode::Values => {
+                    if out.with.is_some() {
+                        return Err(duplicate(span, "with"));
+                    }
+                    out.with = Some(meta.value()?.parse::<syn::Path>()?);
+                }
                 "rename" => {
                     if out.rename.is_some() {
                         return Err(duplicate(span, "rename"));
@@ -169,19 +210,24 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> syn::Result<FieldAttrs> {
         })?;
     }
     if let (Some(skip), Some(_)) = (skip_span, others) {
-        return Err(syn::Error::new(
-            skip,
-            "a `skip` field is not a setting, so it takes no other `param` attribute",
-        ));
+        let message = match mode {
+            Mode::Params => {
+                "a `skip` field is not a setting, so it takes no other `param` attribute"
+            }
+            Mode::Values => "a `skip` field is not a value, so it takes no other `value` attribute",
+        };
+        return Err(syn::Error::new(skip, message));
     }
     out.skip = skip_span.is_some();
     Ok(out)
 }
 
-/// A variant's `#[param(…)]` attributes: `rename` and `label`.
-pub(crate) fn variant_attrs(attrs: &[Attribute]) -> syn::Result<VariantAttrs> {
+/// A variant's `#[param(…)]` or `#[value(…)]` attributes: `rename` and
+/// `label`.
+pub(crate) fn variant_attrs(attrs: &[Attribute], mode: Mode) -> syn::Result<VariantAttrs> {
     let mut out = VariantAttrs::default();
-    for attr in attrs.iter().filter(|a| is_param(a)) {
+    let name = mode.attr();
+    for attr in attrs.iter().filter(|a| is_mode_attr(a, mode)) {
         attr.parse_nested_meta(|meta| {
             let span = meta.path.span();
             if meta.path.is_ident("rename") {
@@ -199,9 +245,9 @@ pub(crate) fn variant_attrs(attrs: &[Attribute]) -> syn::Result<VariantAttrs> {
                 }
                 out.label = Some(lit.value());
             } else {
-                return Err(
-                    meta.error("a variant takes only the `param` attributes `rename` and `label`")
-                );
+                return Err(meta.error(format!(
+                    "a variant takes only the `{name}` attributes `rename` and `label`"
+                )));
             }
             Ok(())
         })?;
@@ -209,12 +255,15 @@ pub(crate) fn variant_attrs(attrs: &[Attribute]) -> syn::Result<VariantAttrs> {
     Ok(out)
 }
 
-/// Refuses `#[param]` on the struct or enum itself.
-pub(crate) fn no_container_attrs(attrs: &[Attribute]) -> syn::Result<()> {
-    match attrs.iter().find(|a| is_param(a)) {
+/// Refuses `#[param]` or `#[value]` on the struct or enum itself.
+pub(crate) fn no_container_attrs(attrs: &[Attribute], mode: Mode) -> syn::Result<()> {
+    match attrs.iter().find(|a| is_mode_attr(a, mode)) {
         Some(attr) => Err(syn::Error::new(
             attr.span(),
-            "`#[param]` goes on a field or a variant, not on the type",
+            format!(
+                "`#[{}]` goes on a field or a variant, not on the type",
+                mode.attr()
+            ),
         )),
         None => Ok(()),
     }

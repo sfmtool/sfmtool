@@ -2235,7 +2235,7 @@ fn pointed_at(
 }
 
 /// The observation a tilt stopped [`MAX_TILT_DEG`] short of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub struct TiltStop {
     /// The observation, by its position in the track's list.
     pub observation: usize,
@@ -2249,7 +2249,7 @@ pub struct TiltStop {
 /// name. What was asked for and what happened are separate fields here, because
 /// the two part company whenever an observation's own view of the patch cuts
 /// the turn short, and a caller has to be able to say so.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub struct TiltReport {
     /// How far the patch turned, in degrees, and never negative: a rotation's
     /// angle is read about its own axis, and the axis is chosen by the turn.
@@ -2257,8 +2257,10 @@ pub struct TiltReport {
     /// The outward normal the caller asked for, as a unit vector. Reported
     /// whether or not it was reached, so a stopped tilt can name what it was
     /// aimed at and a no-effect sentence what was meant.
+    #[value(with = crate::bench::value_forms::vector3)]
     pub asked: Vector3<f64>,
     /// The outward normal the patch now shows.
+    #[value(with = crate::bench::value_forms::vector3)]
     pub normal: Vector3<f64>,
     /// The observation whose [`MAX_TILT_DEG`] cap stopped the turn short, or
     /// `None` for a turn that reached `asked`.

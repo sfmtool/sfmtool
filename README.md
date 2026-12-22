@@ -77,7 +77,7 @@ pixi run test
 crates/
   sfmtool-progress/           Progress reporting and cancellation for long calls
   sfmtool-params/             Schemas, JSON conversion and checks of settings structs
-  sfmtool-params-derive/      The Params derive of sfmtool-params
+  sfmtool-params-derive/      The Params and Values derives of sfmtool-params
   sfmtool-archive-io/         Shared ZIP + zstd container primitives
   sfmtool-sfmr-format/        .sfmr reconstruction file I/O
   sfmtool-sift-format/        SIFT feature file I/O
@@ -87,6 +87,7 @@ crates/
   sfmtool-sfmr-patch-format/  .sfmr-patch.json one-point patch file I/O
   sfmtool-colmap/             COLMAP integration
   sfmtool-core/               Core project functionality
+  sfmtool-ops/                Operations: each op's params, ports and values, defined once
   sfm-explorer/               SfM Explorer GUI
   sfmtool-py/                 Python bindings
 ```

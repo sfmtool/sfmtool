@@ -348,7 +348,7 @@ impl GrownPlaneNormalOptions {
 }
 
 /// How [`grown_plane_normal`] ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum GrownPlaneOutcome {
     /// A view joined and the patch was turned to the combined plane.
     Turned,
@@ -364,7 +364,7 @@ pub enum GrownPlaneOutcome {
 }
 
 /// Which plane a growth's windows started from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum GrownPlaneTiltStart {
     /// The starting plane, `(a, b) = (0, 0)`.
     Starting,
@@ -373,7 +373,7 @@ pub enum GrownPlaneTiltStart {
 }
 
 /// Why a view's growth, a view or a pair was not kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum GrownPlaneRefusal {
     /// Its own robust grid score (a pair's: the score between its two views)
     /// is under [`GrownPlaneNormalOptions::min_held_zncc`].
@@ -402,7 +402,7 @@ pub enum GrownPlaneRefusal {
 /// partner jointly against it, and how it was judged. For a joint growth
 /// each score in `stage_zncc`, `grid_rounds` and `grid_zncc` is the mean of
 /// the two views' scores against the reference.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlaneAttempt {
     /// Which plane the windows started from.
     pub tilt_start: GrownPlaneTiltStart,
@@ -458,7 +458,7 @@ pub struct GrownPlaneAttempt {
 
 /// The second view of a joint growth: the view of the pick's rung grown
 /// together with it against the reference.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlanePartner {
     pub observation: usize,
     pub image: u32,
@@ -467,7 +467,7 @@ pub struct GrownPlanePartner {
 }
 
 /// One whole-grid round of a growth or a pair.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlaneGridRound {
     /// The cap it was fitted under, degrees; infinite with no cap.
     pub cap_deg: f64,
@@ -480,7 +480,7 @@ pub struct GrownPlaneGridRound {
 }
 
 /// What became of one try of a view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum GrownPlaneTryOutcome {
     /// A growth passed the floor on its own, and its plane goes to the
     /// combination, which decides whether it is kept.
@@ -491,7 +491,7 @@ pub enum GrownPlaneTryOutcome {
 
 /// One try of one view, or of a pick and its partner grown jointly, and the
 /// combined plane after it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlaneTry {
     /// The observation tried; the pick's for a joint growth.
     pub observation: usize,
@@ -522,7 +522,7 @@ pub struct GrownPlaneTry {
 }
 
 /// One pair of kept views matched against each other.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlanePair {
     /// The two observations, the first rendered at its held shift and the
     /// second at its held shift plus `relative_shift`.
@@ -555,7 +555,7 @@ pub struct GrownPlanePair {
 }
 
 /// One view the selection picked, and why.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlanePick {
     pub observation: usize,
     pub image: u32,
@@ -587,7 +587,7 @@ pub struct GrownPlanePick {
 }
 
 /// What the step made of one observation of the track.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub enum GrownPlaneView {
     /// The reference.
     Reference,
@@ -632,7 +632,7 @@ pub enum GrownPlaneView {
 }
 
 /// How precisely the kept estimates determine the plane.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlanePrecision {
     /// `σ` along the plane's weakest and strongest directions, degrees, from
     /// every kept estimate's information summed, each read at its own plane,
@@ -653,7 +653,7 @@ pub struct GrownPlanePrecision {
 }
 
 /// What [`grown_plane_normal`] did, carried by [`NormalEstimate::GrownPlane`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlaneSequence {
     /// The reference observation; `None` when the reference-view rule found
     /// none, and then nothing was tried.

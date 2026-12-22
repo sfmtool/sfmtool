@@ -130,6 +130,63 @@ pub enum FieldType {
         /// The variants, in declaration order.
         variants: Vec<Variant>,
     },
+    /// An op of a family together with that op's own params, written as
+    /// `{ "op": <member id>, "params": {…} }`: the field type of
+    /// [`OpChoice`](crate::OpChoice).
+    OpChoice(OpChoiceType),
+}
+
+/// What an [`FieldType::OpChoice`] field offers: the members of one op
+/// family, each with the schema of its params, and the member a new value
+/// names.
+///
+/// This crate knows no op. A family's members are supplied, with their
+/// schemas, by the [`OpFamily`](crate::OpFamily) the field names, which the
+/// registry of ops implements.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpChoiceType {
+    /// The family's name, such as `"track_normal"`.
+    pub family: &'static str,
+    /// The id of the member a new value names.
+    pub default: &'static str,
+    /// The members, in the order the family lists them.
+    pub members: Vec<OpChoiceMember>,
+}
+
+/// One op an [`OpChoiceType`] offers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpChoiceMember {
+    /// The op's id, the value of `"op"`.
+    pub id: &'static str,
+    /// The name a property sheet shows: the op's title.
+    pub label: &'static str,
+    /// The op's description, for a tooltip.
+    pub doc: &'static str,
+    /// The schema of the op's params, the value of `"params"`.
+    pub params: Schema,
+}
+
+impl OpChoiceType {
+    /// The member with id `id`.
+    pub fn member(&self, id: &str) -> Option<&OpChoiceMember> {
+        self.members.iter().find(|member| member.id == id)
+    }
+
+    /// The member ids, in order.
+    pub fn ids(&self) -> Vec<&'static str> {
+        self.members.iter().map(|member| member.id).collect()
+    }
+}
+
+impl OpChoiceMember {
+    /// The member's value with every param at its default: `{ "op": …,
+    /// "params": {…} }`.
+    pub fn default_value(&self) -> Value {
+        let mut out = Map::new();
+        out.insert("op".to_owned(), Value::String(self.id.to_owned()));
+        out.insert("params".to_owned(), self.params.default_value());
+        Value::Object(out)
+    }
 }
 
 impl FieldType {
@@ -142,7 +199,8 @@ impl FieldType {
     /// for a struct under an `Option` or a `Vec` are its own `Default`'s; and
     /// for an enum or a tagged variant its first variant, with that
     /// variant's field defaults, since such an enum need not implement
-    /// `Default`.
+    /// `Default`; and for an op choice its default member at its params'
+    /// defaults.
     pub fn default_value(&self) -> Value {
         match self {
             FieldType::Bool => Value::Bool(false),
@@ -160,6 +218,10 @@ impl FieldType {
             FieldType::TaggedVariant { variants } => {
                 variants.first().map_or(Value::Null, Variant::default_value)
             }
+            FieldType::OpChoice(choice) => choice
+                .member(choice.default)
+                .or(choice.members.first())
+                .map_or(Value::Null, OpChoiceMember::default_value),
         }
     }
 }
