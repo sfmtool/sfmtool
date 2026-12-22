@@ -612,7 +612,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                             "minimum": 0,
                             "description":
                                 "Most fits of a fill-in after its normal is measured. Defaults to \
-                                 3; at least 1.",
+                                 8; at least 1.",
                         }),
                     ),
                 ],

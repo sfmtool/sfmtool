@@ -120,7 +120,7 @@ from ..xform._arg_parser import (
         "key=value params: keypoint_sigma_px=0.1, noise_bar_sigmas=3, "
         "max_size_ratio=1.5, min_separation=1.5, max_separation=3, "
         "min_shared_share=0.5, max_slope_difference=0.39, min_views=3, "
-        "min_included_share=0.5, settled_half_extents=0.05 and max_fits=3 by "
+        "min_included_share=0.5, settled_half_extents=0.05 and max_fits=8 by "
         "default; colour_reading=off by default, the masked-plane normal's "
         "setting as --refine-normals takes it; and report=PATH, which writes "
         "the run's report as JSON. "

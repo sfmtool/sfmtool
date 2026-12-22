@@ -5907,7 +5907,7 @@ run's report beside the sentence:
 ```jsonc
 { "reconstruction_label": "seoul_bull", "serial": "v3", "cursor": "v3",
   "label": "Filled the surface gaps of seoul_bull", "dirty": true,
-  "report": "Filled the surface gaps of seoul_bull: 43 fill-ins written at 54 sites of 596 pairs, … (v2 → v3)",
+  "report": "Filled the surface gaps of seoul_bull: 45 fill-ins written at 54 sites of 596 pairs, … (v2 → v3)",
   "changed": true,
   "fill_surface_gaps": { /* what get_fill_surface_gaps_report returns at its defaults */ } }
 ```
@@ -5961,28 +5961,28 @@ was added"). It is implemented in
   "refusals": { "dissimilar_size": 129, "too_close": 128, "too_few_shared_images": 35,
                 "too_few_edge_texels": 4, "depth_edge": 78, "crease": 75,
                 "covered": 80, "next_to_site": 13 },
-  "sites": 54, "accepted": 43, "dropped": 11,
-  "drops": { "step": 0, "no_finite_position": 0, "not_converged": 4, "too_few_views": 7,
-             "not_localizable": 0, "mask_too_small": 0, "moved_off_site": 0 },
+  "sites": 54, "accepted": 45, "dropped": 9,
+  "drops": { "step": 0, "no_finite_position": 0, "not_converged": 1, "too_few_views": 7,
+             "not_localizable": 0, "mask_too_small": 1, "moved_off_site": 0 },
   "agreeing_with_both": 39,
-  "fill_ins_at_cursor": 42,        // one was deleted since
+  "fill_ins_at_cursor": 44,        // one was deleted since
   "offset": 0, "limit": 50,
   "fill_ins": [
-    { "point": 278, "point_id": "pt3d_4d6408f2_278",
-      "neighbours": [4, 36],       // null for one deleted since
-      "centre": [-0.6147284531674072, 0.5309755666665705, 0.2807686259678252],
-      "half_extent": 0.06556464990894795, "gap_px": 0.00881823,
+    { "point": 302, "point_id": "pt3d_6e010380_302",
+      "neighbours": [15, 273],     // null for one deleted since
+      "centre": [-0.3030676532166041, 0.4224108905274734, 0.5872853500149535],
+      "half_extent": 0.13194704816769284, "gap_px": 0.18532638,
       "views": 7, "added_by_search": 1,
-      "included_share": 0.9913194, "moved_half_extents": 0.22588018,
-      "agreement": [ { "parallax_px": -0.03307904, "z": -0.2337247, "texels": 298 },
-                     { "parallax_px": 0.5987251, "z": 4.2325926, "texels": 203 } ],
-      "worst_abs_z": 4.2325926 }
+      "included_share": 0.9548611, "moved_half_extents": 0.66154253,
+      "agreement": [ { "parallax_px": -2.79517, "z": -19.74054, "texels": 199 },
+                     { "parallax_px": -2.3904784, "z": -16.886177, "texels": 209 } ],
+      "worst_abs_z": 19.74054 }
     /* … */ ],
   "dropped_sites": [               // only with include_dropped
-    { "neighbours": [163, 164],
-      "centre": [-0.2518604763045874, 0.9501345950426319, 0.020280298539370283],
-      "half_extent": 0.154407873938276, "gap_px": 0.036113176, "outcome": "not_converged",
-      "reason": "the fit did not settle: its last run moved the centre by 0.531 half-extents" } ] }
+    { "neighbours": [252, 254],
+      "centre": [-7.460255059607481, -6.41190693848793, 0.4657057290044675],
+      "half_extent": 0.3090535736212012, "gap_px": 0.08597842, "outcome": "not_converged",
+      "reason": "the fit did not settle: its last run moved the centre by 0.149 half-extents" } ] }
 ```
 
 - **The counts are the run's** and do not change with the cursor, under the
