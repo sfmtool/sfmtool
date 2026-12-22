@@ -1905,7 +1905,9 @@ These runs decided the move of the rotation initialisation's finishing
 adjustment to the passes at their defaults, with the consensus start
 ([rotation-init.md § 4](rotation-init.md#4-translation-growth)). They were
 taken on the committed code, its schedule reached through
-`RotationInitOptions::schedule`, on the scenes of the table above:
+`RotationInitOptions::schedule`, an option step 4a of
+[../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
+removed, on the scenes of the table above:
 `far_field_scene` with 130 near and 160 far clusters and 0.2 px of noise,
 scene seeds 11 to 16, the same seeds of the moved keypoints, `min_images` 2
 and `max_images` 40, in a release build. Times are the best of three calls. These runs read the
@@ -2150,8 +2152,8 @@ finishing adjustment the default passes, both with the consensus start at
 the lower quartile's bound, and a force-accept's verification adjustment
 spares the new image's observations from the guard
 (`PointSubsetAdjustmentOptions::guard_spared`). They were taken on the
-committed code, the schedule reached through `GrowOptions::schedule`, in a
-release build, with the harnesses of § "The consensus start's bound from the
+committed code, the schedule reached through `GrowOptions::schedule`, an
+option step 4a removed, in a release build, with the harnesses of § "The consensus start's bound from the
 lower quartile" above. Times are one run of each unless a table says
 otherwise.
 
@@ -2264,5 +2266,5 @@ the schedule does, with errors close to the schedule's but on the seoul bull
 median centre error, 18.2 mm against 7.4 mm. By tracks the passes hold fewer
 images within 5° on the seoul bull solve file alone, 181 against 210, and
 more on seattle, 557 against 529. Growth
-runs on the passes, with the schedule reachable through
-`GrowOptions::schedule` until step 4 drops it.
+runs on the passes; `GrowOptions::schedule`, which reached the schedule for
+these runs, went in step 4a.

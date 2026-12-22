@@ -5010,7 +5010,7 @@ and carries no such field otherwise:
 
 A race whose trailing solve was stopped has `"stopped_early": true` and a
 `stop` of the solve stopped, the round and the iteration, each counted from 1,
-the gap there, and the winner's cost at the end of its schedule; its
+the gap there, and the winner's cost at the end of its solve; its
 `rows_cost` and `columns_cost` are then the two solves' costs at the stop, over
 the `observations` both rounds kept, in units of `sigma_px` squared, the mean
 of the two round-start noise levels squared

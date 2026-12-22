@@ -25,7 +25,7 @@ use pyo3::types::{PyDict, PyDictMethods, PyList};
 
 use sfmtool_core::geometry::batch_resection::ResectOptions;
 use sfmtool_core::geometry::{
-    resect_image_in_place, BaSchedule, FreePointPolicy, ResectImageOptions, ResectInPlaceError,
+    resect_image_in_place, FreePointPolicy, ResectImageOptions, ResectInPlaceError,
     DEFAULT_MAX_CLUSTER_RESIDUAL_PX,
 };
 use sfmtool_core::progress::Progress;
@@ -974,25 +974,14 @@ impl PyEditedReconstruction {
     ///         image uses is ignored. Every refusal ``opt_f`` and
     ///         ``opt_distortion`` raise applies to each entry and names the
     ///         camera; a list whose length is not the camera count raises.
-    ///     schedule: ``None`` (the default) runs the adjustment in passes
-    ///         (``geometry.bundle_adjust_in_passes``). ``[(trim_px,
-    ///         loss_scale), ...]`` runs the staged kernel over those rounds
-    ///         instead, as every adjustment did before the passes; the
-    ///         kernel's default is ``[(50, 5), (12, 2), (4, 1)]``.
-    ///     passes: The passes' settings, a dict whose keys are
-    ///         ``geometry.bundle_adjust_in_passes``' keyword arguments
-    ///         ``loss_scale_sigmas``, ``guard_sigmas``, ``noise``,
-    ///         ``classes``, ``resection``, ``mismatch``, ``tracks``,
-    ///         ``max_passes``, ``settled_fraction``, ``settled_sigma_fall`` and
-    ///         ``consensus_start``, a missing key at its default. Raises
-    ///         ``ValueError`` beside a ``schedule``.
-    ///     max_iters: LM iteration budget of each solve, or of each round of
-    ///         a schedule (default 60).
-    ///     min_track: Under a ``schedule``, the trim survivors a point needs
-    ///         to stay in a round's solve (default 2); a point that falls
-    ///         below it is deleted. Raises ``ValueError`` without one: the
-    ///         passes' track test takes ``passes={"tracks": {"min_track":
-    ///         n}}``.
+    ///     passes: The settings of the adjustment in passes
+    ///         (``geometry.bundle_adjust_in_passes``), a dict whose keys are
+    ///         its keyword arguments ``loss_scale_sigmas``, ``guard_sigmas``,
+    ///         ``noise``, ``classes``, ``resection``, ``mismatch``,
+    ///         ``tracks``, ``max_passes``, ``settled_fraction``,
+    ///         ``settled_sigma_fall`` and ``consensus_start``, a missing key at
+    ///         its default.
+    ///     max_iters: LM iteration budget of each solve (default 60).
     ///     min_obs: Below this many observations to solve over a solve exits
     ///         degenerate, which this call raises on rather than handing back
     ///         an unsolved value (default 12).
@@ -1002,8 +991,8 @@ impl PyEditedReconstruction {
     ///         in the representation it has.
     ///     bspline_trend: The support weight ``κ`` of the trend
     ///         regularization of a released spline (default ``0.01``, the
-    ///         kernel's default setting), as ``geometry.bundle_adjust`` takes
-    ///         it: a weakly supported coefficient is placed on a global trend
+    ///         kernel's default setting), as ``geometry.bundle_adjust_solve``
+    ///         takes it: a weakly supported coefficient is placed on a global trend
     ///         the supported coefficients decide, and an ``SFMTOOL_FISHEYE``
     ///         map is kept reaching its farthest observation. ``None`` turns
     ///         it off.
@@ -1035,7 +1024,7 @@ impl PyEditedReconstruction {
     ///     the stop, a dict of ``stopped`` (``"ROWS"`` or ``"COLUMNS"``),
     ///     ``round`` and ``iteration`` (each counted from 1), ``gap`` (the
     ///     trailing cost less the leading one there) and ``winner_cost`` (the
-    ///     winner's cost at the end of its schedule, in units of the noise level
+    ///     winner's cost at the end of its solve, in units of the noise level
     ///     of its own final round squared); otherwise ``None``) and
     ///     ``image_adjustments``: ``None`` where the camera released nothing
     ///     per image, and otherwise a dict of ``images``, ``focal_mean`` and
@@ -1055,21 +1044,17 @@ impl PyEditedReconstruction {
     ///     ``principal_point_released`` are true where the per-image release
     ///     of the kind was. It also carries
     ///     ``free_point_decision``, the last solve's storage decision as
-    ///     ``geometry.bundle_adjust`` reports it (``sigma_px``,
+    ///     ``geometry.bundle_adjust_solve`` reports it (``sigma_px``,
     ///     ``observation_count``, ``outlier_count``, ``decided``,
     ///     ``converged``, ``to_finite``, ``to_direction``, ``unscored``),
-    ///     its ``to_finite`` and ``to_direction`` under the passes the points
-    ///     the returned value holds in the other representation from this
-    ///     one's, over the whole adjustment, and under a ``schedule`` the
-    ///     kernel's last solve's, or
-    ///     ``None`` with ``free_points_cross=False``, and ``rounds``, one dict
-    ///     per round of the solve whose result is returned, as
-    ///     ``geometry.bundle_adjust`` reports it (``end``,
+    ///     its ``to_finite`` and ``to_direction`` the points the returned
+    ///     value holds in the other representation from this one's, over the
+    ///     whole adjustment, or ``None`` with ``free_points_cross=False``,
+    ///     and ``rounds``, one dict per round of the solve whose result is
+    ///     returned, as ``geometry.bundle_adjust_solve`` reports it (``end``,
     ///     ``kept_observations``, ``sigma_px``, ``start_cost``, ``cost``): the
     ///     last scanlines race's winner where a race ran, else the last
-    ///     pass's solve, else the ``schedule``'s,
-    ///     and ``passes``: ``None`` under a ``schedule``, and otherwise a dict
-    ///     of ``sigma_px`` (the noise level at the value returned, or
+    ///     pass's solve, and ``passes``, a dict of ``sigma_px`` (the noise level at the value returned, or
     ///     ``None``), ``end`` (``"settled"`` or ``"pass_limit"``),
     ///     ``consensus_start`` (as ``geometry.bundle_adjust_in_passes`` reports
     ///     it, its ``set_aside`` as track rows, or ``None``), ``passes``
@@ -1092,7 +1077,7 @@ impl PyEditedReconstruction {
     /// camera, ``switch_camera_model`` to its own spline model with
     /// ``coeff_count`` and ``spline_domain_deg``.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (*, opt_f=false, opt_distortion=false, opt_pp=false, opt_image_f=false, opt_image_pp=false, opt_image_radial_bspline=false, opt_image_rolling_shutter=false, image_prior=None, releases=None, schedule=None, passes=None, max_iters=60, min_track=None, min_obs=12, free_points_cross=true, bspline_trend=Some(sfmtool_core::geometry::SplineTrendOptions::default().support_weight)))]
+    #[pyo3(signature = (*, opt_f=false, opt_distortion=false, opt_pp=false, opt_image_f=false, opt_image_pp=false, opt_image_radial_bspline=false, opt_image_rolling_shutter=false, image_prior=None, releases=None, passes=None, max_iters=60, min_obs=12, free_points_cross=true, bspline_trend=Some(sfmtool_core::geometry::SplineTrendOptions::default().support_weight)))]
     fn bundle_adjust(
         &self,
         py: Python<'_>,
@@ -1105,10 +1090,8 @@ impl PyEditedReconstruction {
         opt_image_rolling_shutter: bool,
         image_prior: Option<Bound<'_, PyDict>>,
         releases: Option<Vec<Bound<'_, PyDict>>>,
-        schedule: Option<Vec<(f64, f64)>>,
         passes: Option<Bound<'_, PyDict>>,
         max_iters: usize,
-        min_track: Option<usize>,
         min_obs: usize,
         free_points_cross: bool,
         bspline_trend: Option<f64>,
@@ -1138,38 +1121,14 @@ impl PyEditedReconstruction {
                 Vec::new(),
             ),
         };
-        if schedule.is_some() && passes.is_some() {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "passes are the settings of the adjustment in passes, which a schedule \
-                 replaces; give one or the other",
-            ));
-        }
-        if schedule.is_none() && min_track.is_some() {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "min_track is the schedule's; the passes' track test takes \
-                 passes={'tracks': {'min_track': n}}",
-            ));
-        }
         let options = BundleAdjustOptions {
             releases,
             rolling_shutter_scanlines,
-            schedule: schedule.map(|rounds| {
-                rounds
-                    .into_iter()
-                    .map(|(trim_px, loss_scale)| BaSchedule {
-                        trim_px,
-                        loss_scale,
-                    })
-                    .collect()
-            }),
             passes: crate::geometry::bundle_adjust_in_passes::passes_options_from_py(
                 passes.as_ref(),
                 max_iters,
                 min_obs,
             )?,
-            max_iters,
-            min_track: min_track.unwrap_or(BundleAdjustOptions::default().min_track),
-            min_obs,
             free_points: FreePointPolicy {
                 cross: free_points_cross,
             },
@@ -1248,7 +1207,7 @@ impl PyEditedReconstruction {
             "rounds",
             crate::geometry::bundle_adjust::rounds_to_py(py, &report.rounds)?,
         )?;
-        d.set_item("passes", passes_report_to_py(py, report.passes.as_ref())?)?;
+        d.set_item("passes", passes_report_to_py(py, &report.passes)?)?;
         Ok((
             PyEditedReconstruction {
                 inner: EditedReconstruction::new(Arc::new(next)),
@@ -1332,19 +1291,15 @@ fn row_map_forward(map: &RowMap, index_bound: u32) -> Vec<i64> {
         .collect()
 }
 
-/// What the passes did, as the dict the report carries, or ``None`` under a
-/// schedule.
+/// What the passes did, as the dict the report carries.
 fn passes_report_to_py<'py>(
     py: Python<'py>,
-    passes: Option<&sfmtool_core::BundleAdjustPasses>,
-) -> PyResult<Bound<'py, PyAny>> {
+    passes: &sfmtool_core::BundleAdjustPasses,
+) -> PyResult<Bound<'py, PyDict>> {
     use crate::geometry::bundle_adjust_in_passes::{
         consensus_start_to_py, pass_to_py, passes_end_name,
     };
     use crate::geometry::bundle_adjust_inclusion::{indexes_to_py, PyInclusion};
-    let Some(passes) = passes else {
-        return Ok(py.None().into_bound(py));
-    };
     let d = PyDict::new(py);
     d.set_item("sigma_px", passes.sigma_px)?;
     d.set_item("end", passes_end_name(passes.end))?;
@@ -1376,7 +1331,7 @@ fn passes_report_to_py<'py>(
     )?;
     d.set_item("stuck", indexes_to_py(py, &passes.stuck))?;
     d.set_item("unconstrained", indexes_to_py(py, &passes.unconstrained))?;
-    Ok(d.into_any())
+    Ok(d)
 }
 
 /// What a per-image release did to one camera's images, as the dict the report

@@ -11,9 +11,7 @@
 //! points and the observation pixels the passes take, runs them (and, for each
 //! camera whose rolling-shutter scanlines are not known, a plain solve with
 //! each setting after them), and writes the answer back into a value of the
-//! same shape. An explicit schedule runs the staged kernel
-//! [`crate::geometry::bundle_adjust()`] instead, until the callers that name
-//! one have moved to the passes.
+//! same shape.
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
@@ -42,20 +40,10 @@ use crate::progress::Progress;
 use crate::progress_info;
 use sfmtool_sfmr_format::{NO_REFERENCE_IMAGE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED};
 
-/// LM iteration budget per round of a schedule, the kernel's own default.
-const DEFAULT_MAX_ITERS: usize = 60;
-/// Trim survivors a point needs to stay in a schedule's round, the kernel's
-/// own default.
-const DEFAULT_MIN_TRACK: usize = 2;
-/// Trim survivors below which a schedule's round exits degenerate, the
-/// kernel's own default.
-const DEFAULT_MIN_OBS: usize = 12;
-
 /// What the adjustment is allowed to move, and how hard it tries.
 ///
 /// The defaults hold every camera and run the adjustment in passes at the
-/// passes' own defaults ([`AdjustmentPassesOptions::default`]), the
-/// adjustment the rest of the toolkit is moving to.
+/// passes' own defaults ([`AdjustmentPassesOptions::default`]).
 #[derive(Debug, Clone)]
 pub struct BundleAdjustOptions {
     /// What each camera may release, one entry per camera in the
@@ -67,31 +55,10 @@ pub struct BundleAdjustOptions {
     /// release, and why, is in `specs/core/reconstruction/bundle-adjust.md`
     /// § "Why it is shaped this way".
     pub releases: Vec<CameraRelease>,
-    /// `None`, the default: the adjustment in passes, under [`Self::passes`].
-    /// `Some`: the staged kernel under this trim schedule, `(trim_px,
-    /// loss_scale)` per round, as every adjustment ran before the passes; it
-    /// stays while the binding `EditedReconstruction.bundle_adjust` takes a
-    /// schedule, and goes with the schedule's types. Each round's `trim_px` is a positive
-    /// number of pixels or `f64::INFINITY`, which trims nothing on the
-    /// residual, and its `loss_scale` a positive finite number of pixels;
-    /// [`check_schedule`] says which round breaks that.
-    pub schedule: Option<Vec<BaSchedule>>,
-    /// The settings of the passes, read where [`Self::schedule`] is `None`:
-    /// each solve's loss scale, guard, iteration budget and degenerate exit,
-    /// the decision steps' settings, and when the passes stop. Their defaults
-    /// are measured.
+    /// The settings of the passes: each solve's loss scale, guard, iteration
+    /// budget and degenerate exit, the decision steps' settings, and when the
+    /// passes stop. Their defaults are measured.
     pub passes: AdjustmentPassesOptions,
-    /// LM iteration budget per round of [`Self::schedule`]; the passes take
-    /// theirs from [`AdjustmentPassesOptions::max_iters`].
-    pub max_iters: usize,
-    /// Trim survivors a point needs to stay in a round of [`Self::schedule`].
-    /// A point that falls below it is dropped from the result. The passes'
-    /// track test has its own, [`AdjustmentPassesOptions::tracks`].
-    pub min_track: usize,
-    /// Trim survivors below which a round of [`Self::schedule`] exits
-    /// degenerate, which this call refuses; the passes take theirs from
-    /// [`AdjustmentPassesOptions::min_obs`].
-    pub min_obs: usize,
     /// Whether free points cross between a position and a direction. The
     /// default, [`FreePointPolicy::CROSS`], solves every free point in inverse
     /// depth and stores it as the storage decision at the end of the solve
@@ -187,11 +154,7 @@ impl Default for BundleAdjustOptions {
         Self {
             releases: Vec::new(),
             rolling_shutter_scanlines: Vec::new(),
-            schedule: None,
             passes: AdjustmentPassesOptions::default(),
-            max_iters: DEFAULT_MAX_ITERS,
-            min_track: DEFAULT_MIN_TRACK,
-            min_obs: DEFAULT_MIN_OBS,
             free_points: FreePointPolicy::default(),
             image_prior: ImagePriorOptions::default(),
             scanlines_early_stop: ScanlinesEarlyStopOptions::default(),
@@ -212,13 +175,13 @@ impl BundleAdjustOptions {
     }
 }
 
-/// Whether `schedule` is one [`bundle_adjust`] runs: at least one round, each
-/// with a trim that is a positive number of pixels or `f64::INFINITY` and a
-/// loss scale that is a positive finite number of pixels.
+/// Whether `schedule` is one the staged kernel
+/// [`crate::geometry::bundle_adjust()`] runs as a solve: at least one round,
+/// each with a trim that is a positive number of pixels or `f64::INFINITY` and
+/// a loss scale that is a positive finite number of pixels.
 ///
-/// The adjustment asks it first, and a caller that takes a schedule as input
-/// asks it before starting one, so both refuse the same schedules in the
-/// same words. A NaN in either field is
+/// No adjustment of a reconstruction runs a schedule; the check stays with
+/// the schedule's types until they go. A NaN in either field is
 /// refused: it compares false against everything, so a NaN trim would trim
 /// every observation and a NaN loss scale would make every cost NaN.
 pub fn check_schedule(schedule: &[BaSchedule]) -> Result<(), BundleAdjustError> {
@@ -314,7 +277,8 @@ pub enum BundleAdjustError {
     NoPosedImages,
     /// No observation of a live point falls in a posed image.
     NoObservations,
-    /// The schedule has no rounds, so there is nothing to run.
+    /// [`check_schedule`]: the schedule has no rounds, so there is nothing
+    /// to run.
     EmptySchedule,
     /// A setting of [`BundleAdjustOptions::passes`] is out of its range.
     Passes(AdjustmentPassesError),
@@ -324,14 +288,16 @@ pub enum BundleAdjustError {
         /// The weight given.
         support_weight: f64,
     },
-    /// A round's trim is not a positive number of pixels or `f64::INFINITY`.
+    /// [`check_schedule`]: a round's trim is not a positive number of pixels
+    /// or `f64::INFINITY`.
     ScheduleTrim {
         /// The round, counted from 1.
         round: usize,
         /// Its trim.
         trim_px: f64,
     },
-    /// A round's loss scale is not a positive finite number of pixels.
+    /// [`check_schedule`]: a round's loss scale is not a positive finite
+    /// number of pixels.
     ScheduleLossScale {
         /// The round, counted from 1.
         round: usize,
@@ -345,14 +311,12 @@ pub enum BundleAdjustError {
     /// solved state to write back.
     Cancelled,
     /// A solve exited degenerate: fewer than `min_obs` observations were left
-    /// to solve over, after a round's trim or the passes' decisions, or the
-    /// passes found no residual to measure the noise over, and nothing was
-    /// solved.
+    /// to solve over after the passes' decisions, or the passes found no
+    /// residual to measure the noise over, and nothing was solved.
     Degenerate {
         /// How many observations went in.
         observations: usize,
-        /// The floor they had to keep: [`BundleAdjustOptions::min_obs`] under
-        /// a schedule, [`AdjustmentPassesOptions::min_obs`] under the passes.
+        /// The floor they had to keep, [`AdjustmentPassesOptions::min_obs`].
         min_obs: usize,
     },
 }
@@ -502,30 +466,26 @@ pub struct BundleAdjustReport {
     pub cameras: Vec<CameraAdjustment>,
     /// The storage decision of the free points: the noise level the last
     /// solve decided them at, whether its final round converged and
-    /// `unscored`, from that solve. Under the passes, `to_finite` and
-    /// `to_direction` count the points the returned value holds in the other
-    /// representation from the input's, over the whole adjustment (every
-    /// pass's solve, the passes' re-triangulation and a race), so that a
-    /// point that crossed in one pass and back in a later one counts in
-    /// neither. Under an explicit [`BundleAdjustOptions::schedule`] they are
-    /// the kernel's last solve's, as it reported them. `None` under
+    /// `unscored`, from that solve. `to_finite` and `to_direction` count the
+    /// points the returned value holds in the other representation from the
+    /// input's, over the whole adjustment (every pass's solve, the passes'
+    /// re-triangulation and a race), so that a point that crossed in one pass
+    /// and back in a later one counts in neither. `None` under
     /// [`FreePointPolicy::NO_CROSS`].
     pub free_point_decision: Option<FreePointDecision>,
     /// Each round of the solve whose result is written back
     /// ([`BundleAdjustment::rounds`]): the observations it kept, the noise
     /// level it weighed its per-image prior at, its cost at its start and at
     /// its end, and how it ended. That solve is the last scanlines race's
-    /// winner where a race ran, and otherwise the last pass's under the
-    /// passes, whose first round's `start_cost` and last round's `cost` are
-    /// then the last [`PassReport::start_cost`] and [`PassReport::cost`], or
-    /// the one solve of an explicit [`BundleAdjustOptions::schedule`]. Each
+    /// winner where a race ran, and otherwise the last pass's, whose first
+    /// round's `start_cost` and last round's `cost` are then the last
+    /// [`PassReport::start_cost`] and [`PassReport::cost`]. Each
     /// round's costs are over its own kept observations at its own loss
     /// scale, so the first round's `start_cost` and the last round's `cost`
     /// compare as one cost only where the solve ran one round.
     pub rounds: Vec<RoundReport>,
-    /// What the passes did and decided; `None` under an explicit
-    /// [`BundleAdjustOptions::schedule`].
-    pub passes: Option<BundleAdjustPasses>,
+    /// What the passes did and decided.
+    pub passes: BundleAdjustPasses,
 }
 
 /// What the adjustment in passes did and decided, in the reconstruction's own
@@ -651,11 +611,11 @@ pub struct ScanlinesRace {
     /// The noise level the costs are in units of, px: the pooled `σ_n`, or at
     /// a stop the root of the mean of the two round-start noise levels squared.
     pub sigma_px: f64,
-    /// Whether the trailing solve was stopped before the end of its schedule:
+    /// Whether the trailing solve was stopped before its end:
     /// [`Self::stop`] is `Some`.
     pub stopped_early: bool,
     /// Where the trailing solve was stopped, and the winner's cost at the end;
-    /// `None` when both solves ran their whole schedule.
+    /// `None` when both solves ran to their end.
     pub stop: Option<ScanlinesStop>,
 }
 
@@ -666,9 +626,8 @@ pub struct ScanlinesStop {
     /// The setting of the solve that was stopped, the one not chosen.
     pub stopped: RollingShutterScanlines,
     /// The round it was stopped in, counted from 1, as the kernel runs the
-    /// solve: a round of the schedule, or under the passes 1 or, the second
-    /// run of a derived prior, 2 (a one-round schedule with a derived prior
-    /// runs as two).
+    /// solve: 1, or 2 where the per-image prior is derived, which runs the
+    /// solve's one round a second time under the derived widths.
     pub round: usize,
     /// The iterations each solve had run in that round at the pair the rule
     /// fired at, counted from 1; a solve that had finished the round sooner
@@ -677,7 +636,7 @@ pub struct ScanlinesStop {
     /// The gap `D` there, the trailing cost less the leading one, in units of
     /// [`ScanlinesRace::sigma_px`] squared.
     pub gap: f64,
-    /// The winner's cost at the end of its schedule, measured as the race
+    /// The winner's cost at the end of its solve, measured as the race
     /// measures one solve's cost when the other has none: over the
     /// observations its final round kept, each at its final state, in units
     /// of the `σ_n²` of its own residuals there. It compares with neither cost
@@ -801,9 +760,7 @@ impl ImageAdjustmentParameter {
 /// against the observations that carry a pixel, by the adjustment in passes,
 /// [`crate::geometry::bundle_adjust_in_passes`], which decides between its
 /// solves which observations and points take part and which images are stuck
-/// ([`BundleAdjustReport::passes`]); an explicit
-/// [`BundleAdjustOptions::schedule`] runs the staged robust solve in
-/// [`crate::geometry::bundle_adjust()`] instead. A camera that releases its
+/// ([`BundleAdjustReport::passes`]). A camera that releases its
 /// images' rolling-shutter rates solves them on the scanlines
 /// [`BundleAdjustOptions::rolling_shutter_scanlines`] chooses; where they are
 /// [`RollingShutterScanlinesChoice::Unknown`], the passes run with its rates
@@ -812,8 +769,7 @@ impl ImageAdjustmentParameter {
 /// cannot plausibly catch up ([`BundleAdjustOptions::scanlines_early_stop`]),
 /// and the lower cost is kept, one camera at a time in camera index order,
 /// each race starting from the previous winner's state; the setting kept is
-/// written into the camera ([`CameraAdjustment::scanlines_race`]). Under a
-/// schedule each solve of a race is the kernel over the schedule. The posed images may be taken through
+/// written into the camera ([`CameraAdjustment::scanlines_race`]). The posed images may be taken through
 /// any number of the image set's cameras; each keeps its own lens in the solve, and a
 /// camera no posed image uses is not in it and comes back as it went in. A free
 /// point goes in as the position or the direction it is and, under the default
@@ -832,9 +788,8 @@ impl ImageAdjustmentParameter {
 /// claim about the scene with nothing behind it. So is a point the passes
 /// still set aside when they end ([`BundleAdjustPasses::points_set_aside`]),
 /// which is never a held or ranged point: the track test does not set one
-/// aside, though its observations may be set aside one by one,
-/// and, under a schedule, a track the trim wears below
-/// [`BundleAdjustOptions::min_track`]. An observation the passes set aside
+/// aside, though its observations may be set aside one by one. An
+/// observation the passes set aside
 /// stays in its track.
 ///
 /// The patch frame of a point that moved is **rescaled** by the ratio of its
@@ -877,10 +832,7 @@ pub fn bundle_adjust(
     options: &BundleAdjustOptions,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, BundleAdjustReport), BundleAdjustError> {
-    match &options.schedule {
-        Some(schedule) => check_schedule(schedule)?,
-        None => options.passes.check().map_err(BundleAdjustError::Passes)?,
-    }
+    options.passes.check().map_err(BundleAdjustError::Passes)?;
     if let Some(trend) = options.bspline_trend {
         if !(trend.support_weight.is_finite() && trend.support_weight > 0.0) {
             return Err(BundleAdjustError::SplineTrendWeight {
@@ -1186,14 +1138,13 @@ pub fn bundle_adjust(
         .iter()
         .map(|&i| image_set.images[i].intrinsic_adjustment)
         .collect();
-    let (_, before) = problem.run(
+    let before = problem.measure(
         &SolveState {
             adjustments: original_adjustments,
             ..start.clone()
         },
         &releases,
         &stored_scanlines,
-        false,
         &residuals,
     );
     let (median_before, measured) = median_finite(&before.residual_norms);
@@ -1208,30 +1159,23 @@ pub fn bundle_adjust(
     // summed over the solves the answer descends from.
     let mut moved_radial = vec![[0.0f64; 2]; used.len()];
     let mut scanlines_races: Vec<Option<ScanlinesRace>> = vec![None; used.len()];
-    // Under the passes the floor of each solve is the passes' own.
-    let min_obs = match options.schedule {
-        Some(_) => options.min_obs,
-        None => options.passes.min_obs,
-    };
     let degenerate = BundleAdjustError::Degenerate {
         observations: uv.len(),
-        min_obs,
+        min_obs: options.passes.min_obs,
     };
     // The passes take most of the solve's share, and the races after them the
-    // rest; under a schedule the races, or the one solve, take all of it.
-    let weights = match (&options.schedule, races.is_empty()) {
-        (None, false) => [0.75, 0.25],
-        (None, true) => [1.0, 0.0],
-        (Some(_), _) => [0.0, 1.0],
+    // rest.
+    let weights = if races.is_empty() {
+        [1.0, 0.0]
+    } else {
+        [0.75, 0.25]
     };
     let [p_passes, p_races] = solve.split(weights);
-    let mut state = start;
-    // Under the passes: the passes first, over every observation in a posed
-    // image, with the rates of each camera a race decides held at zero, as a
-    // race holds those of the cameras not yet raced. A point no posed image
-    // observes is excluded, so that no step decides on it.
-    let mut passes_run: Option<(AdjustmentPasses, BundleAdjustment)> = None;
-    if options.schedule.is_none() {
+    // The passes first, over every observation in a posed image, with the
+    // rates of each camera a race decides held at zero, as a race holds those
+    // of the cameras not yet raced. A point no posed image observes is
+    // excluded, so that no step decides on it.
+    let (state, passes, last) = {
         let held: Vec<CameraRelease> = releases
             .iter()
             .enumerate()
@@ -1254,7 +1198,7 @@ pub fn bundle_adjust(
                 .collect(),
             images: vec![ImageClass::Fitting; posed.len()],
         };
-        let (next, passes) = problem.run_passes(&state, &held, &scanlines, inclusion, &p_passes);
+        let (next, passes) = problem.run_passes(&start, &held, &scanlines, inclusion, &p_passes);
         // Passes that settle before their limit leave the rest of their share
         // unreported; the bar moves to its end.
         p_passes.set_fraction(1.0);
@@ -1269,24 +1213,19 @@ pub fn bundle_adjust(
             total[0] += m[0];
             total[1] += m[1];
         }
-        state = next;
-        passes_run = Some((passes, last));
-    }
+        (next, passes, last)
+    };
     let (state, solved) = if races.is_empty() {
-        match passes_run.as_ref() {
-            Some((_, last)) => (state, last.clone()),
-            None => problem.run(&state, &releases, &scanlines, true, &p_races),
-        }
+        (state, last)
     } else {
         // One race per camera whose scanlines are unknown, in camera index
         // order: two solves from one state, each with the raced camera's rates
         // on one setting, the cameras not yet raced holding theirs at zero.
         // The winner's state is where the next race starts, and the last
-        // winner is the answer. Under the passes each solve is the plain solve
-        // over the passes' final inclusion, at the noise level their last
-        // decisions read and at the loss scale and guard the next pass would
-        // run, so both solves of a race run over one set from one state; under
-        // a schedule it is the kernel over the schedule.
+        // winner is the answer. Each solve is the plain solve over the passes'
+        // final inclusion, at the noise level their last decisions read and at
+        // the loss scale and guard the next pass would run, so both solves of
+        // a race run over one set from one state.
         // One share per race: under the early stop the race's two solves run
         // at once and report over the same share.
         let parts: Vec<Progress<'_>> = p_races.split_evenly(races.len()).collect();
@@ -1295,29 +1234,18 @@ pub fn bundle_adjust(
         // releases its camera's rates per image, so the prior is derived unless
         // it is fixed.
         let derived = options.image_prior.fixed.is_none();
-        let (race_max_iters, rounds) = match &options.schedule {
-            Some(schedule) => (options.max_iters, rounds_run(schedule.len(), derived)),
-            None => (options.passes.max_iters, rounds_run(1, derived)),
-        };
-        let over = match &passes_run {
-            Some((passes, _)) => {
-                let sigma = passes
-                    .passes
-                    .last()
-                    .and_then(|pass| pass.sigma_px)
-                    .ok_or(degenerate.clone())?;
-                let included = passes
-                    .inclusion
-                    .included_observations(&obs_pt)
-                    .expect("the passes' inclusion describes the observations");
-                Some((
-                    included,
-                    sigma,
-                    options.passes.solve_options(passes.passes.len()),
-                ))
-            }
-            None => None,
-        };
+        let (race_max_iters, rounds) = (options.passes.max_iters, rounds_run(1, derived));
+        let sigma = passes
+            .passes
+            .last()
+            .and_then(|pass| pass.sigma_px)
+            .ok_or(degenerate.clone())?;
+        let included = passes
+            .inclusion
+            .included_observations(&obs_pt)
+            .expect("the passes' inclusion describes the observations");
+        let solve_options = options.passes.solve_options(passes.passes.len());
+        let mut state = state;
         let mut last: Option<BundleAdjustment> = None;
         for (r, &j) in races.iter().enumerate() {
             let narrowed: Vec<CameraRelease> = releases
@@ -1332,18 +1260,15 @@ pub fn bundle_adjust(
             let run_one = |setting: RollingShutterScanlines, p: &Progress<'_>| {
                 let mut settings = scanlines.clone();
                 settings[j] = Some(setting);
-                match &over {
-                    Some((included, sigma, solve_options)) => problem.solve_over(
-                        &state,
-                        &narrowed,
-                        &settings,
-                        included,
-                        *sigma,
-                        solve_options,
-                        p,
-                    ),
-                    None => problem.run(&state, &narrowed, &settings, true, p),
-                }
+                problem.solve_over(
+                    &state,
+                    &narrowed,
+                    &settings,
+                    &included,
+                    sigma,
+                    &solve_options,
+                    p,
+                )
             };
             let ([mut rows, mut columns], stop) = if early_stop.enabled {
                 race::race(&parts[r], early_stop, race_max_iters, rounds, run_one)
@@ -1473,8 +1398,8 @@ pub fn bundle_adjust(
         (state, last.expect("at least one race"))
     };
     // The passes' last solve is already counted in their total; a race's
-    // winner, or the one solve of a schedule, is not.
-    if passes_run.is_none() || !races.is_empty() {
+    // winner is not.
+    if !races.is_empty() {
         for (total, m) in moved_radial.iter_mut().zip(&solved.moved_radial_bspline) {
             total[0] += m[0];
             total[1] += m[1];
@@ -1508,7 +1433,7 @@ pub fn bundle_adjust(
     }
     // What the passes decided, in the reconstruction's indexes, with the
     // noise level at the state written back over the set they ended with.
-    let passes_report = passes_run.map(|(passes, _)| {
+    let passes_report = {
         let resolution = state_cameras
             .iter()
             .map(camera_keypoint_resolution_px)
@@ -1529,38 +1454,34 @@ pub fn bundle_adjust(
         .expect("the passes' inclusion describes the observations")
         .sigma_px;
         passes_in_reconstruction(passes, sigma_px, &posed, &obs_row)
-    });
-    if let Some(passes) = &passes_report {
-        progress_info!(
-            progress,
-            "the passes ended {} after {} passes at a noise level of {}; {} observations \
-             and {} points set aside, {} images stuck, {} unconstrained",
-            match passes.end {
-                PassesEnd::Settled => "settled",
-                _ => "at the pass limit",
-            },
-            passes.passes.len(),
-            passes
-                .sigma_px
-                .map_or_else(|| "none".to_string(), |s| format!("{s:.3} px")),
-            passes.set_aside.len(),
-            passes.points_set_aside.len(),
-            passes.stuck.len(),
-            passes.unconstrained.len(),
-        );
-    }
+    };
+    progress_info!(
+        progress,
+        "the passes ended {} after {} passes at a noise level of {}; {} observations \
+         and {} points set aside, {} images stuck, {} unconstrained",
+        match passes_report.end {
+            PassesEnd::Settled => "settled",
+            _ => "at the pass limit",
+        },
+        passes_report.passes.len(),
+        passes_report
+            .sigma_px
+            .map_or_else(|| "none".to_string(), |s| format!("{s:.3} px")),
+        passes_report.set_aside.len(),
+        passes_report.points_set_aside.len(),
+        passes_report.stuck.len(),
+        passes_report.unconstrained.len(),
+    );
 
-    // Under the passes, a ranged point at a finite distance that took no part
+    // A ranged point at a finite distance that took no part
     // in the final solve, every observation of it set aside, was left where an
     // earlier state put it while its reference cameras moved. It is rebuilt
     // from the final poses as the kernel reads a ranged point at the start of
     // a round: its row snapped onto the sphere of its distance about its
     // reference origin, `X = O + r·(X − O)/‖X − O‖`. A held point owns no
     // parameters and is returned exactly as it went in.
-    if passes_report.is_some() {
-        if let (Some(cons), Some(last)) = (constraints.as_ref(), solved.final_round.as_ref()) {
-            rebuild_ranged_out_of_solve(cons, &last.kept, &obs_pt, &quats, &trans, &mut points);
-        }
+    if let (Some(cons), Some(last)) = (constraints.as_ref(), solved.final_round.as_ref()) {
+        rebuild_ranged_out_of_solve(cons, &last.kept, &obs_pt, &quats, &trans, &mut points);
     }
     let _write_back = p_write.phase("write back");
     // ── Writing the answer back ───────────────────────────────────────────
@@ -1649,9 +1570,7 @@ pub fn bundle_adjust(
     // "after" against the output's; each centroid is taken once, not per point.
     let centroid_before = recon.image_set.camera_centroid();
     let centroid_after = out.image_set.camera_centroid();
-    let set_aside_points: &[usize] = passes_report
-        .as_ref()
-        .map_or(&[], |passes| &passes.points_set_aside);
+    let set_aside_points: &[usize] = &passes_report.points_set_aside;
     // A held or ranged point is the caller's: the track test never sets one
     // aside, and were one listed it would still not be deleted here.
     let constrained = |p: usize| {
@@ -1729,21 +1648,16 @@ pub fn bundle_adjust(
         median_residual_before: median_residual(&before.residual_norms, &obs_pt, &keep),
         median_residual_after: median_residual(&solved.residual_norms, &obs_pt, &keep),
         cameras: camera_reports,
-        // Under the passes, the last solve's decision with the whole
-        // adjustment's counts: a point that crossed in one pass and back in a
-        // later one is in neither, as the value shows it unchanged. Under a
-        // schedule, the kernel's last solve's decision as it reported it.
-        free_point_decision: if passes_report.is_some() {
-            solved
-                .free_point_decision
-                .map(|decision| FreePointDecision {
-                    to_finite,
-                    to_direction,
-                    ..decision
-                })
-        } else {
-            solved.free_point_decision
-        },
+        // The last solve's decision with the whole adjustment's counts: a
+        // point that crossed in one pass and back in a later one is in
+        // neither, as the value shows it unchanged.
+        free_point_decision: solved
+            .free_point_decision
+            .map(|decision| FreePointDecision {
+                to_finite,
+                to_direction,
+                ..decision
+            }),
         rounds: solved.rounds.clone(),
         passes: passes_report,
     };
@@ -1924,7 +1838,7 @@ impl Problem<'_> {
     /// `scanlines` its images' rates are read on, from `inclusion`, and return
     /// the state their last solve ended at with what they did. Every kernel
     /// flag is on, each camera's own release narrowing them, as in
-    /// [`Self::run`].
+    /// [`Self::solve_over`].
     fn run_passes(
         &self,
         state: &SolveState,
@@ -1962,7 +1876,7 @@ impl Problem<'_> {
             &options.passes,
             progress,
         )
-        // The arrays are the kernel's, consistent as in `run`; the inclusion
+        // The arrays are the kernel's, consistent as in `measure`; the inclusion
         // is built over them, and `bundle_adjust` checked the passes'
         // settings before gathering anything.
         .expect("the gathered input of the passes is consistent");
@@ -2028,23 +1942,20 @@ impl Problem<'_> {
         (next, result)
     }
 
-    /// Run the kernel from `state` with each camera's `releases` and the
-    /// `scanlines` its images' rates are read on, under the options'
-    /// schedule, and return the state it ended at with its result. With
-    /// `solve` off it runs an empty schedule with every release flag off and
-    /// the crossing off, which only measures the residuals at `state`.
-    fn run(
+    /// The residuals at `state`, with each camera's `releases` and the
+    /// `scanlines` its images' rates are read on: the kernel over an empty
+    /// schedule, which runs no round and moves nothing, with every release
+    /// flag off and the crossing off.
+    fn measure(
         &self,
         state: &SolveState,
         releases: &[CameraRelease],
         scanlines: &[Option<RollingShutterScanlines>],
-        solve: bool,
         progress: &Progress<'_>,
-    ) -> (SolveState, BundleAdjustment) {
-        let options = self.options;
+    ) -> BundleAdjustment {
         let ba_cameras = self.cameras(state, releases, scanlines);
         let mut next = state.clone();
-        let result = crate::geometry::bundle_adjust::bundle_adjust(
+        crate::geometry::bundle_adjust::bundle_adjust(
             &ba_cameras,
             &mut next.quats,
             &mut next.trans,
@@ -2054,48 +1965,31 @@ impl Problem<'_> {
             self.obs_pt,
             Some(&state.is_dir),
             self.constraints,
-            // An empty schedule runs no round and decides nothing; the policy
-            // is stated off so that the measuring run only measures.
-            if solve {
-                options.free_points
-            } else {
-                FreePointPolicy::NO_CROSS
-            },
+            FreePointPolicy::NO_CROSS,
             None,
             DEFAULT_PROTECTED_LOSS_SCALE,
-            // Every kernel flag on, and each camera's own release narrowing
-            // them: the checks in `bundle_adjust` leave only releases its
-            // model admits, so the kernel frees exactly what the report says
-            // it did. `k1` and the spline live on different models, and the
-            // kernel decides each per camera.
-            solve,
-            solve,
-            solve,
-            solve,
-            solve,
-            solve,
-            solve,
-            solve,
-            solve.then_some(&options.image_prior),
-            match (&options.schedule, solve) {
-                (Some(schedule), true) => schedule,
-                _ => &[],
-            },
-            options.max_iters,
-            options.min_track,
-            options.min_obs,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            &[],
+            // A round's iteration budget, track floor and degenerate floor:
+            // read by no round, since none runs.
+            0,
+            0,
+            0,
             progress,
         )
         // Every array here is gathered from one reconstruction, whose image
-        // set holds only adjustments its cameras can take, and the checks in
-        // `bundle_adjust` above leave only releases each camera's model
-        // admits, with a scanlines setting for every camera releasing its
-        // rates. So the kernel has nothing to refuse.
-        .expect("the gathered kernel input is consistent");
-        next.is_dir.clone_from(&result.point_at_infinity);
-        next.cameras.clone_from(&result.cameras);
-        next.adjustments.clone_from(&result.image_adjustments);
-        (next, result)
+        // set holds only adjustments its cameras can take, with a scanlines
+        // setting for every camera releasing its rates. So the kernel has
+        // nothing to refuse.
+        .expect("the gathered kernel input is consistent")
     }
 }
 

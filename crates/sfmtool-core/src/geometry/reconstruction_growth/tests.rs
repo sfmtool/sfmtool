@@ -685,35 +685,6 @@ fn ba_window_at_or_above_posed_reproduces_unbounded() {
     assert_growth_bits_eq(&unbounded, &windowed);
 }
 
-/// `GrowOptions::schedule` runs every adjustment under the staged kernel's
-/// schedules, as growth ran before the passes: it still grows the orbit at the
-/// passes' accuracy, and its answer is not the passes', so the option reaches
-/// the adjustments.
-#[test]
-fn the_schedule_option_grows_the_orbit_on_the_staged_kernel() {
-    let mut rng = Lcg(7);
-    let scene = orbit_scene(16, 240, 0.2, 0.4, &mut rng);
-    let scheduled = grow(
-        &scene,
-        &test_cam(F0),
-        3,
-        &GrowOptions {
-            schedule: true,
-            ..Default::default()
-        },
-    );
-    assert!(
-        scheduled.posed.iter().all(|&p| p),
-        "posed {:?}",
-        scheduled.posed
-    );
-    let (max_c, max_r) = camera_errors(&scene, &scheduled);
-    assert!(max_c < 0.02, "center error {max_c} of spread");
-    assert!(max_r < 0.5, "rotation error {max_r} deg");
-    let passes = grow(&scene, &test_cam(F0), 3, &GrowOptions::default());
-    assert_ne!(scheduled.focal.to_bits(), passes.focal.to_bits());
-}
-
 #[test]
 fn bounded_window_still_registers_full_orbit() {
     let mut rng = Lcg(7);
@@ -923,7 +894,6 @@ fn the_guard_sparing_a_new_image_lets_the_adjustment_bring_it_in() {
             vec![true; n_img],
             &PointOrder::Rank(vec![0.0; scene.world.len()]),
             CameraRelease::HELD,
-            None,
             passes.clone(),
             FreePointPolicy::default(),
             guard_spared,

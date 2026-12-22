@@ -31,9 +31,9 @@ use nalgebra::{Matrix3, Point3, Rotation3, UnitQuaternion, Vector3};
 use crate::analysis::reprojection_noise::camera_keypoint_resolution_px;
 use crate::camera::CameraModel;
 use crate::geometry::bundle_adjust::{
-    bundle_adjust, bundle_adjust_in_passes, median_noise, AdjustmentPassesError,
-    AdjustmentPassesOptions, BaCameras, BaSchedule, FreePointPolicy, Inclusion,
-    ObservationInclusion, PointInclusion, DEFAULT_PROTECTED_LOSS_SCALE,
+    bundle_adjust_in_passes, median_noise, AdjustmentPassesError, AdjustmentPassesOptions,
+    BaCameras, FreePointPolicy, Inclusion, ObservationInclusion, PointInclusion,
+    DEFAULT_PROTECTED_LOSS_SCALE,
 };
 use crate::geometry::resect_translation::resect_translation;
 use crate::geometry::rotation_only::{
@@ -43,7 +43,6 @@ use crate::geometry::rotation_only::{
 };
 use crate::progress::{Cancelled, Progress};
 use crate::progress_note;
-use crate::reconstruction::bundle_adjust::check_schedule;
 use crate::reconstruction::triangulation::{triangulate_batch, Triangulation};
 use crate::CameraIntrinsics;
 
@@ -58,14 +57,6 @@ const GROW_MIN_POINTS: usize = 12;
 const RESECT_MAX_ERROR_PX: f64 = 8.0;
 /// Survivor floor for the rotation-locked resection.
 const RESECT_MIN_INLIERS: usize = 10;
-/// LM iteration budget per round of the finishing adjustment under
-/// [`RotationInitOptions::schedule`].
-const BA_MAX_ITERS: usize = 60;
-/// Trim survivors a point needs to stay in a round of
-/// [`RotationInitOptions::schedule`].
-const BA_MIN_TRACK: usize = 2;
-/// Degenerate floor of a round of [`RotationInitOptions::schedule`].
-const BA_MIN_OBS: usize = 12;
 
 /// Default of [`RotationInitOptions::min_images`].
 pub const DEFAULT_MIN_IMAGES: usize = 8;
@@ -96,18 +87,9 @@ pub struct RotationInitOptions {
     /// Core size budget: the translation growth stops once this many images
     /// are posed. At least 2.
     pub max_images: usize,
-    /// `None`, the default: the finishing adjustment is the adjustment in
-    /// passes ([`bundle_adjust_in_passes`]) under [`Self::passes`]. `Some`:
-    /// the staged kernel ([`bundle_adjust`]) under this trim schedule, as the
-    /// finishing adjustment ran before the passes, with each image's
-    /// observations counted as inliers under its last trim; it stays while
-    /// the schedule's types do, and goes with them. At
-    /// least one round, each with a trim that is a positive number of pixels
-    /// or infinity and a positive finite loss scale.
-    pub schedule: Option<Vec<BaSchedule>>,
-    /// The settings of the passes, read where [`Self::schedule`] is `None`.
-    /// The inlier fractions read their inlier test,
-    /// `passes.classes.inlier_sigmas`.
+    /// The settings of the finishing adjustment, the adjustment in passes
+    /// ([`bundle_adjust_in_passes`]). The inlier fractions read their inlier
+    /// test, `passes.classes.inlier_sigmas`.
     pub passes: AdjustmentPassesOptions,
 }
 
@@ -120,7 +102,6 @@ impl Default for RotationInitOptions {
             seed: 0,
             min_images: DEFAULT_MIN_IMAGES,
             max_images: DEFAULT_MAX_IMAGES,
-            schedule: None,
             passes: AdjustmentPassesOptions::default(),
         }
     }
@@ -259,10 +240,6 @@ pub enum RotationInitError {
         /// The entries asked for.
         count: usize,
     },
-    /// `options.schedule` is one the staged kernel refuses: empty, or a round
-    /// whose trim or loss scale is out of range
-    /// (`reconstruction::bundle_adjust::check_schedule`'s reason).
-    Schedule(String),
     /// A setting of `options.passes` is out of its range.
     Passes(AdjustmentPassesError),
     /// The caller cancelled the `Progress`.
@@ -311,7 +288,6 @@ impl std::fmt::Display for RotationInitError {
             Self::OutOfMemory { what, count } => {
                 write!(f, "could not allocate {what} for {count} entries")
             }
-            Self::Schedule(reason) => write!(f, "{reason}"),
             Self::Passes(e) => write!(f, "the passes' settings: {e}"),
             Self::Cancelled => write!(f, "the call was cancelled"),
         }
@@ -345,8 +321,7 @@ pub struct RotationInit {
     /// observations that are inliers of the finishing adjustment: kept by the
     /// passes, of a point they kept, with a residual within their inlier test
     /// (`passes.classes.inlier_sigmas` times the noise level the adjusted
-    /// state measures), or under [`RotationInitOptions::schedule`] with a
-    /// residual below its last trim.
+    /// state measures).
     pub inlier_fractions: Vec<f64>,
 }
 
@@ -559,9 +534,8 @@ fn retriangulate_posed(
 /// `width × height` and the focal `f0` (typically a focal-vote consensus),
 /// with the principal point at the image centre. `options` holds the
 /// homography RANSAC seed, the component-size floor and core size budget,
-/// and the finishing adjustment's settings: the adjustment in passes by
-/// default, the staged kernel under an explicit schedule; same inputs and
-/// options give bit-identical output.
+/// and the settings of the finishing adjustment, the adjustment in passes;
+/// same inputs and options give bit-identical output.
 ///
 /// Every image is modelled as a distortion-free `SimplePinhole` at `f0`, so
 /// the positions must be pinhole pixels: distorted input gives wrong poses
@@ -579,8 +553,8 @@ fn retriangulate_posed(
 /// candidate pairs tried, unit `pair`), `Rotation averaging` (a count of
 /// sweeps, unit `sweep`), `Seed baseline`, `Translation growth` (a count of
 /// posed images, unit `image`) and `Finishing adjustment` (the passes'
-/// consensus start, passes and their solves' rounds and iterations, or under a
-/// schedule its rounds and iterations). It is also how the call is asked to
+/// consensus start, passes and their solves' rounds and iterations). It is
+/// also how the call is asked to
 /// stop, which it is every 65,536 observations of the pair table, before each
 /// pair, each sweep, each resection and inside the adjustment.
 ///
@@ -594,9 +568,8 @@ fn retriangulate_posed(
 /// position is not finite, or an image index is at or above
 /// [`MAX_ROTATION_IMAGES`](crate::geometry::rotation_only::MAX_ROTATION_IMAGES);
 /// [`RotationInitError::OutOfMemory`] when the point table cannot be
-/// allocated; [`RotationInitError::Schedule`] and
-/// [`RotationInitError::Passes`], before anything is computed, for an
-/// `options.schedule` or `options.passes` setting out of range;
+/// allocated; [`RotationInitError::Passes`], before anything is computed, for
+/// an `options.passes` setting out of range;
 /// [`RotationInitError::Cancelled`] when `progress` was cancelled.
 #[allow(clippy::too_many_arguments)]
 pub fn rotation_init(
@@ -613,7 +586,6 @@ pub fn rotation_init(
         seed,
         min_images,
         max_images,
-        ref schedule,
         ref passes,
     } = *options;
     let n_obs = cluster_indexes.len();
@@ -643,12 +615,7 @@ pub fn rotation_init(
             cluster: max_cluster,
         });
     }
-    match schedule {
-        Some(schedule) => {
-            check_schedule(schedule).map_err(|e| RotationInitError::Schedule(e.to_string()))?
-        }
-        None => passes.check().map_err(RotationInitError::Passes)?,
-    }
+    passes.check().map_err(RotationInitError::Passes)?;
     let n_pts = max_cluster as usize + 1;
     progress.check_cancel()?;
     let pp = [width as f64 / 2.0, height as f64 / 2.0];
@@ -846,160 +813,120 @@ pub fn rotation_init(
     let finish_phase = finish_progress.phase("Finishing adjustment");
     let cameras = BaCameras::shared(&cam, quats.len());
     // Per observation, whether it counts toward its image's inlier fraction.
-    let (point_at_infinity, inlier) = match schedule {
-        Some(schedule) => {
-            let ba = bundle_adjust(
-                &cameras,
-                &mut quats,
-                &mut trans,
-                &mut points,
-                &uv,
-                &obs_img,
-                &obs_pt,
-                Some(&far_mask),
-                None,
-                FreePointPolicy::default(),
-                None,
-                DEFAULT_PROTECTED_LOSS_SCALE,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                None,
-                schedule,
-                BA_MAX_ITERS,
-                BA_MIN_TRACK,
-                BA_MIN_OBS,
-                &finish_phase,
-            )
-            // One `SimplePinhole` built above, observations gathered from the
-            // posed images over `points`, and a schedule checked on entry, so
-            // the kernel has nothing to refuse.
-            .expect("the gathered kernel input is consistent");
-            // Surviving the last trim gate; the schedule is not empty.
-            let final_trim = schedule.last().map_or(f64::INFINITY, |s| s.trim_px);
-            let inlier: Vec<bool> = ba.residual_norms.iter().map(|&r| r < final_trim).collect();
-            (ba.point_at_infinity, inlier)
+    let (point_at_infinity, inlier) = {
+        // A far-field cluster starts as the direction of its observed rays
+        // in the world. The kernel reads a marked row as a direction, and
+        // the midpoint the growth triangulated is near the cameras or
+        // behind them for rays this close to parallel, so read as a
+        // direction from the world origin it can miss every observation,
+        // and the passes do not re-triangulate a point in the solve.
+        let mut far_rays = vec![Vector3::zeros(); n_pts];
+        for (k, &cid) in obs_pt.iter().enumerate() {
+            if far_mask[cid as usize] {
+                let i = obs_img[k] as usize;
+                if let Some(d) = cam.pixel_to_ray(uv[k][0], uv[k][1]) {
+                    far_rays[cid as usize] += quats[i].inverse() * Vector3::from(d);
+                }
+            }
         }
-        None => {
-            // A far-field cluster starts as the direction of its observed rays
-            // in the world. The kernel reads a marked row as a direction, and
-            // the midpoint the growth triangulated is near the cameras or
-            // behind them for rays this close to parallel, so read as a
-            // direction from the world origin it can miss every observation;
-            // the schedule's re-triangulation rounds replaced it, and the
-            // passes do not re-triangulate a point in the solve.
-            let mut far_rays = vec![Vector3::zeros(); n_pts];
-            for (k, &cid) in obs_pt.iter().enumerate() {
-                if far_mask[cid as usize] {
-                    let i = obs_img[k] as usize;
-                    if let Some(d) = cam.pixel_to_ray(uv[k][0], uv[k][1]) {
-                        far_rays[cid as usize] += quats[i].inverse() * Vector3::from(d);
-                    }
-                }
+        for (cid, ray) in far_rays.iter().enumerate() {
+            if far_mask[cid] {
+                let norm = ray.norm();
+                points[cid] = if norm > 0.0 {
+                    [ray.x / norm, ray.y / norm, ray.z / norm]
+                } else {
+                    [f64::NAN; 3]
+                };
             }
-            for (cid, ray) in far_rays.iter().enumerate() {
-                if far_mask[cid] {
-                    let norm = ray.norm();
-                    points[cid] = if norm > 0.0 {
-                        [ray.x / norm, ray.y / norm, ray.z / norm]
-                    } else {
-                        [f64::NAN; 3]
-                    };
-                }
-            }
-            // A point no posed image observes, or one the growth could not
-            // place (seen in fewer than two posed images), takes no part, so
-            // no step tests it.
-            let mut inclusion = Inclusion::everything(uv.len(), n_pts, quats.len());
-            let mut observed = vec![false; n_pts];
-            for &p in &obs_pt {
-                observed[p as usize] = true;
-            }
-            for (p, entry) in inclusion.points.iter_mut().enumerate() {
-                if !observed[p] || !points[p][0].is_finite() {
-                    *entry = PointInclusion::Excluded;
-                }
-            }
-            let run = bundle_adjust_in_passes(
-                &cameras,
-                &mut quats,
-                &mut trans,
-                &mut points,
-                &uv,
-                &obs_img,
-                &obs_pt,
-                Some(&far_mask),
-                None,
-                FreePointPolicy::default(),
-                None,
-                DEFAULT_PROTECTED_LOSS_SCALE,
-                None,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
-                None,
-                inclusion,
-                passes,
-                &finish_phase,
-            )
-            // The same input as the kernel's, with settings checked on entry,
-            // so the passes have nothing to refuse.
-            .expect("the gathered passes input is consistent");
-            let (mut point_at_infinity, norms): (Vec<bool>, Vec<f64>) = match run.solve {
-                Some(solve) => (
-                    solve.point_at_infinity,
-                    solve
-                        .residual_norms
-                        .iter()
-                        .map(|&r| if r.is_nan() { f64::INFINITY } else { r })
-                        .collect(),
-                ),
-                // No solve ran: the start had no residual to measure the
-                // noise over, or the call was cancelled before the first.
-                None => (far_mask.clone(), vec![f64::INFINITY; uv.len()]),
-            };
-            // A point the passes left set aside is not supported by its
-            // observations, and comes back unplaced.
-            for (p, entry) in run.inclusion.points.iter().enumerate() {
-                if *entry == PointInclusion::Inconsistent {
-                    points[p] = [f64::NAN; 3];
-                    point_at_infinity[p] = false;
-                }
-            }
-            // An inlier is an observation the passes kept, of a point they
-            // kept, within their inlier test at the noise level the adjusted
-            // state measures.
-            let resolution = camera_keypoint_resolution_px(&cam).max(f64::from(f32::EPSILON));
-            let sigma_px = median_noise(
-                &norms,
-                &obs_img,
-                &obs_pt,
-                &run.inclusion,
-                resolution,
-                &passes.noise,
-            )
-            .expect("the passes' inclusion describes the observations")
-            .sigma_px;
-            let bound = sigma_px.map_or(0.0, |s| passes.classes.inlier_sigmas * s);
-            let inlier: Vec<bool> = (0..uv.len())
-                .map(|o| {
-                    run.inclusion.observations[o] == ObservationInclusion::Included
-                        && run.inclusion.points[obs_pt[o] as usize] == PointInclusion::Included
-                        && norms[o] < bound
-                })
-                .collect();
-            (point_at_infinity, inlier)
         }
+        // A point no posed image observes, or one the growth could not
+        // place (seen in fewer than two posed images), takes no part, so
+        // no step tests it.
+        let mut inclusion = Inclusion::everything(uv.len(), n_pts, quats.len());
+        let mut observed = vec![false; n_pts];
+        for &p in &obs_pt {
+            observed[p as usize] = true;
+        }
+        for (p, entry) in inclusion.points.iter_mut().enumerate() {
+            if !observed[p] || !points[p][0].is_finite() {
+                *entry = PointInclusion::Excluded;
+            }
+        }
+        let run = bundle_adjust_in_passes(
+            &cameras,
+            &mut quats,
+            &mut trans,
+            &mut points,
+            &uv,
+            &obs_img,
+            &obs_pt,
+            Some(&far_mask),
+            None,
+            FreePointPolicy::default(),
+            None,
+            DEFAULT_PROTECTED_LOSS_SCALE,
+            None,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            inclusion,
+            passes,
+            &finish_phase,
+        )
+        // One `SimplePinhole` built above, observations gathered from the
+        // posed images over `points`, and settings checked on entry, so the
+        // passes have nothing to refuse.
+        .expect("the gathered passes input is consistent");
+        let (mut point_at_infinity, norms): (Vec<bool>, Vec<f64>) = match run.solve {
+            Some(solve) => (
+                solve.point_at_infinity,
+                solve
+                    .residual_norms
+                    .iter()
+                    .map(|&r| if r.is_nan() { f64::INFINITY } else { r })
+                    .collect(),
+            ),
+            // No solve ran: the start had no residual to measure the
+            // noise over, or the call was cancelled before the first.
+            None => (far_mask.clone(), vec![f64::INFINITY; uv.len()]),
+        };
+        // A point the passes left set aside is not supported by its
+        // observations, and comes back unplaced.
+        for (p, entry) in run.inclusion.points.iter().enumerate() {
+            if *entry == PointInclusion::Inconsistent {
+                points[p] = [f64::NAN; 3];
+                point_at_infinity[p] = false;
+            }
+        }
+        // An inlier is an observation the passes kept, of a point they
+        // kept, within their inlier test at the noise level the adjusted
+        // state measures.
+        let resolution = camera_keypoint_resolution_px(&cam).max(f64::from(f32::EPSILON));
+        let sigma_px = median_noise(
+            &norms,
+            &obs_img,
+            &obs_pt,
+            &run.inclusion,
+            resolution,
+            &passes.noise,
+        )
+        .expect("the passes' inclusion describes the observations")
+        .sigma_px;
+        let bound = sigma_px.map_or(0.0, |s| passes.classes.inlier_sigmas * s);
+        let inlier: Vec<bool> = (0..uv.len())
+            .map(|o| {
+                run.inclusion.observations[o] == ObservationInclusion::Included
+                    && run.inclusion.points[obs_pt[o] as usize] == PointInclusion::Included
+                    && norms[o] < bound
+            })
+            .collect();
+        (point_at_infinity, inlier)
     };
     drop(finish_phase);
     // A cancelled adjustment returns the state it reached; the call reports

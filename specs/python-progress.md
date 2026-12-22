@@ -641,7 +641,7 @@ checks what the submodule registers.
 
 - **The long bindings that take no `progress`.** A binding of a long
   function that passes `Progress::none()` to its core call, such as
-  `bundle_adjust`, takes no `progress`.
+  `EditedReconstruction.bundle_adjust`, takes no `progress`.
   [STANDARDS.md § "Long-running functions take a Progress"](STANDARDS.md#long-running-functions-take-a-progress)
   asks each to take one, each in a change of its own, and the hygiene audit
   counts them.

@@ -375,20 +375,17 @@ fn adjust_at_focal(
 ///
 /// The results are in the order of `cameras`. The cameras are evaluated in
 /// parallel, and each result is the one the camera gives when it is evaluated
-/// alone, but for its inlier count under the passes: it does not depend on
+/// alone, but for its inlier count: it does not depend on
 /// the other cameras or on the number of threads. The inlier denominator is
 /// the same for every camera, since it reads no point, no pose and no camera.
-/// Under the passes every camera's inliers are counted at one bound, the
-/// passes' inlier test (`passes.classes.inlier_sigmas`) times the smallest
+/// Every camera's inliers are counted at one bound, the passes' inlier test (`passes.classes.inlier_sigmas`) times the smallest
 /// noise level any camera's adjustment ended at
 /// ([`PointSubsetPasses::sigma_px`](super::PointSubsetPasses::sigma_px)),
 /// since a focal that fits worse measures a larger noise level and
 /// would be counted under a looser bound of its own. The count, the fraction
 /// and [`PointSubsetAdjustment::inlier_bound_px`] are then those of the
 /// cameras evaluated together, and every other number is the camera's own.
-/// Under an explicit schedule each count is under `inlier_px`, as
-/// [`bundle_adjust_point_subset`] makes it. Either way the inlier fractions
-/// of the results compare.
+/// The inlier fractions of the results therefore compare.
 ///
 /// `progress` reports two phases, `Select reference observations` and
 /// `Adjust at each focal`, the second with a count of the focals finished,
@@ -615,20 +612,18 @@ pub fn bundle_adjust_point_subset_at_focals(
         at_focals.push(result?);
     }
     progress.check_cancel()?;
-    // Under the passes every focal is counted at one bound: the inlier test
-    // at the smallest noise level any focal's adjustment ended at, the one
-    // that fits the observations best. Each focal's own noise level grows
-    // with its misfit, so a count at its own bound would score a wrong focal
-    // under a looser bound and the fractions would not compare.
-    if options.schedule.is_none() {
-        let sigma = at_focals
-            .iter()
-            .filter_map(|r| r.adjustment.passes.as_ref().and_then(|p| p.sigma_px))
-            .reduce(f64::min);
-        let bound = sigma.map(|s| options.passes.classes.inlier_sigmas * s);
-        for r in &mut at_focals {
-            count_inliers(&mut r.adjustment, bound);
-        }
+    // Every focal is counted at one bound: the inlier test at the smallest
+    // noise level any focal's adjustment ended at, the one that fits the
+    // observations best. Each focal's own noise level grows with its misfit,
+    // so a count at its own bound would score a wrong focal under a looser
+    // bound and the fractions would not compare.
+    let sigma = at_focals
+        .iter()
+        .filter_map(|r| r.adjustment.passes.sigma_px)
+        .reduce(f64::min);
+    let bound = sigma.map(|s| options.passes.classes.inlier_sigmas * s);
+    for r in &mut at_focals {
+        count_inliers(&mut r.adjustment, bound);
     }
     Ok(at_focals)
 }

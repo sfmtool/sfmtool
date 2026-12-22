@@ -386,7 +386,7 @@ def test_free_point_decision_line_names_the_unscored_points():
 
 def test_passes_line_says_how_the_passes_ended_and_what_they_set_aside():
     """The xform line names how the passes ended, the noise level and the
-    counts of what they set aside, and is absent under a schedule."""
+    counts of what they set aside."""
     from sfmtool.xform._bundle_adjust import format_passes
 
     passes = {
@@ -407,4 +407,3 @@ def test_passes_line_says_how_the_passes_ended_and_what_they_set_aside():
         "Passes stopped at the pass limit after 1 pass at no noise level: "
         "2 observations and 1 points set aside, 0 images stuck, 1 unconstrained"
     )
-    assert format_passes(None) is None

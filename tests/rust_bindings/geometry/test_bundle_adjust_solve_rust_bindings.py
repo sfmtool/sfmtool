@@ -17,7 +17,6 @@ import pytest
 from sfmtool.geometry import (
     CameraIntrinsics,
     Inclusion,
-    bundle_adjust,
     bundle_adjust_solve,
 )
 from sfmtool.progress import Progress
@@ -169,32 +168,13 @@ def _bits(a):
     return np.ascontiguousarray(a).tobytes()
 
 
-def test_everything_included_is_the_one_round_kernel_bit_for_bit():
-    """With every observation included and no guard, the plain solve is the
-    kernel's one-round schedule ``(inf, loss_scale_sigmas * sigma_px)`` at a
-    ``min_track`` of one, on every output, as the Rust parity test asserts."""
+def test_everything_included_solves_over_every_observation():
+    """With every observation included and no guard, the plain solve runs one
+    round over every observation and moves the state."""
     s = scene()
     perturb(s)
     solve = _solve(s, sigma_px=0.25, loss_scale_sigmas=4.0)
-    kernel = bundle_adjust(
-        *args(s), schedule=[(np.inf, 0.25 * 4.0)], min_track=1, max_iters=60
-    )
-    for key in (
-        "quaternions_wxyz",
-        "translations",
-        "points",
-        "residual_norms",
-        "point_at_infinity",
-        "image_adjustments",
-        "image_radial_bspline_adjustments",
-        "image_rolling_shutter_rates",
-    ):
-        assert _bits(solve[key]) == _bits(kernel[key]), key
-    assert solve["cameras"][0].to_dict() == kernel["cameras"][0].to_dict()
-    assert solve["free_point_decision"] == kernel["free_point_decision"]
-    assert solve["rounds"] == kernel["rounds"]
-    assert solve["image_priors"] == kernel["image_priors"]
-    # The solve moved the state, so the comparison compares a solve.
+    assert len(solve["rounds"]) == 1
     assert not np.array_equal(solve["quaternions_wxyz"], s["quats"])
     # Every observation projects, so the solve ran over every one.
     assert np.array_equal(solve["kept"], np.arange(len(s["uv"])))

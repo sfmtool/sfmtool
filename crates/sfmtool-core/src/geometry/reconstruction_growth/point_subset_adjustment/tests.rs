@@ -8,7 +8,6 @@ use nalgebra::{Matrix3, Rotation3};
 
 use super::*;
 use crate::camera::CameraModel;
-use crate::geometry::bundle_adjust::DEFAULT_SCHEDULE;
 use crate::progress::Event;
 
 /// Two errors are the same: the error holds the selection's, which has no
@@ -170,15 +169,6 @@ fn options() -> PointSubsetAdjustmentOptions<'static> {
     }
 }
 
-/// [`options`] under the kernel's default schedule and a 2 px inlier bound.
-fn scheduled() -> PointSubsetAdjustmentOptions<'static> {
-    PointSubsetAdjustmentOptions {
-        schedule: Some(&DEFAULT_SCHEDULE),
-        inlier_px: 2.0,
-        ..options()
-    }
-}
-
 fn adjust(
     s: &mut Scene,
     camera: &CameraIntrinsics,
@@ -294,118 +284,8 @@ fn denominator(
     .count()
 }
 
-/// Under an explicit schedule the function gives what its parts give when
-/// called one after the other: the point subset of the placed candidates,
-/// the kernel on those observations, the inliers among the kernel's
-/// residuals, and the reference selection's size.
-#[test]
-fn under_a_schedule_the_adjustment_is_the_selection_then_the_kernel() {
-    let (mut s, candidates) = scene_with_unplaced_points();
-    let n_obs = s.uv.len();
-    let cam = pinhole(F0);
-    let (order, subset, opts) = (rank(), caps(), scheduled());
-
-    let mut expected = s.clone();
-    let keep = given_rows(&s, &candidates, &order, &subset);
-    let rows: Vec<usize> = (0..n_obs).filter(|&k| keep[k]).collect();
-    let ba = bundle_adjust(
-        &BaCameras::shared(&cam, N_IMG),
-        &mut expected.quaternions,
-        &mut expected.translations,
-        &mut expected.points,
-        &rows.iter().map(|&k| s.uv[k]).collect::<Vec<_>>(),
-        &rows.iter().map(|&k| s.image_indexes[k]).collect::<Vec<_>>(),
-        &rows.iter().map(|&k| s.point_indexes[k]).collect::<Vec<_>>(),
-        Some(&s.at_infinity),
-        None,
-        opts.free_points,
-        None,
-        DEFAULT_PROTECTED_LOSS_SCALE,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        None,
-        &DEFAULT_SCHEDULE,
-        opts.max_iters,
-        opts.min_track,
-        opts.min_obs,
-        &Progress::none(),
-    )
-    .unwrap();
-    let denominator = denominator(&s, &candidates, &order, &subset);
-
-    let start = s.clone();
-    let before = state_bits(&s);
-    let out = adjust(&mut s, &cam, Some(&candidates), &order, &subset, &opts).unwrap();
-
-    // The caps bound the selection, and it leaves out image 5, the unplaced
-    // points and the observations that are not candidates.
-    assert_eq!(out.observation_in_adjustment, keep);
-    let kept = rows.len();
-    assert!(kept > 60 && kept <= 5 * 30, "{kept}");
-    assert!(rows.iter().all(|&k| s.image_indexes[k] != 5));
-    // The adjustment moved the state, to the bits of the kernel's own.
-    assert_ne!(state_bits(&s), before);
-    assert_eq!(state_bits(&s), state_bits(&expected));
-    assert_eq!(out.camera, cam);
-    let mut norms = vec![f64::INFINITY; n_obs];
-    for (&k, &norm) in rows.iter().zip(&ba.residual_norms) {
-        norms[k] = norm;
-    }
-    assert_eq!(
-        out.residual_norms
-            .iter()
-            .map(|x| x.to_bits())
-            .collect::<Vec<_>>(),
-        norms.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
-    );
-    let inliers = ba.residual_norms.iter().filter(|&&r| r < 2.0).count();
-    // With 0.2 px of noise nearly every adjusted observation is an inlier.
-    assert!(inliers > kept * 9 / 10 && inliers <= kept, "{inliers}");
-    assert_eq!(out.inlier_count, inliers);
-    // The reference selection counts unplaced points' observations and
-    // single-observation tracks, so it is larger than the adjustment's.
-    assert!(denominator > kept, "{denominator} against {kept}");
-    assert_eq!(out.inlier_denominator, denominator);
-    assert_eq!(
-        out.inlier_fraction.to_bits(),
-        (inliers as f64 / denominator as f64).to_bits()
-    );
-    assert!(out.free_point_decision.is_none());
-    assert_eq!(out.inlier_bound_px, Some(2.0));
-    assert!(out.passes.is_none());
-
-    // The bound is strict and is the caller's: at the median residual norm,
-    // the observation that has it is not an inlier and half the others are.
-    let mut sorted = ba.residual_norms.clone();
-    sorted.sort_by(f64::total_cmp);
-    let bound = sorted[kept / 2];
-    let below = sorted.iter().filter(|&&r| r < bound).count();
-    assert!(below > kept / 3 && below < sorted.iter().filter(|&&r| r <= bound).count());
-    let mut again = start;
-    let at_median = PointSubsetAdjustmentOptions {
-        inlier_px: bound,
-        ..opts
-    };
-    let out = adjust(
-        &mut again,
-        &cam,
-        Some(&candidates),
-        &order,
-        &subset,
-        &at_median,
-    )
-    .unwrap();
-    assert_eq!(out.inlier_count, below);
-}
-
-/// By default the function gives what its parts give when called one after
-/// the other: the point subset of the placed candidates, the adjustment in
+/// The function gives what its parts give when called one after the other:
+/// the point subset of the placed candidates, the adjustment in
 /// passes on those observations with every point they do not name excluded,
 /// every point out of the solve at the end unplaced, and the inliers within
 /// the passes' inlier test at the noise level the adjusted state measures.
@@ -521,7 +401,7 @@ fn the_adjustment_is_the_selection_then_the_passes() {
     assert_eq!(out.inlier_denominator, denominator);
     // With 0.2 px of noise nearly every adjusted observation is an inlier.
     assert!(inliers > rows.len() * 9 / 10, "{inliers} of {}", rows.len());
-    let passes = out.passes.as_ref().unwrap();
+    let passes = &out.passes;
     assert_eq!(passes.sigma_px, Some(sigma));
     assert_eq!(passes.end, run.end);
     assert_eq!(passes.passes.len(), run.passes.len());
@@ -751,46 +631,7 @@ fn refused_input_is_an_error_and_moves_nothing() {
         length("point_at_infinity", N_PT - 1, "points", N_PT)
     );
 
-    assert!(matches!(
-        with_options(PointSubsetAdjustmentOptions {
-            schedule: Some(&[]),
-            ..opts.clone()
-        }),
-        E::Schedule(_)
-    ));
-    let nan_trim = [BaSchedule {
-        trim_px: f64::NAN,
-        loss_scale: 1.0,
-    }];
-    assert!(matches!(
-        with_options(PointSubsetAdjustmentOptions {
-            schedule: Some(&nan_trim),
-            ..opts.clone()
-        }),
-        E::Schedule(_)
-    ));
-    let infinite_loss = [BaSchedule {
-        trim_px: 4.0,
-        loss_scale: f64::INFINITY,
-    }];
-    assert!(matches!(
-        with_options(PointSubsetAdjustmentOptions {
-            schedule: Some(&infinite_loss),
-            ..opts.clone()
-        }),
-        E::Schedule(_)
-    ));
-    for inlier_px in [f64::NAN, 0.0, -1.0] {
-        assert!(matches!(
-            with_options(PointSubsetAdjustmentOptions {
-                inlier_px,
-                ..scheduled()
-            }),
-            E::InlierBound { .. }
-        ));
-    }
-    // The passes' own settings, each refused before anything moves; the
-    // schedule's inlier bound is not read under them.
+    // The passes' own settings, each refused before anything moves.
     assert_err!(
         with_options(PointSubsetAdjustmentOptions {
             passes: AdjustmentPassesOptions {
@@ -815,19 +656,6 @@ fn refused_input_is_an_error_and_moves_nothing() {
         }),
         E::Passes(AdjustmentPassesError::Solve(_))
     ));
-    let mut s = base.clone();
-    assert!(adjust(
-        &mut s,
-        &cam,
-        None,
-        &order,
-        &subset,
-        &PointSubsetAdjustmentOptions {
-            inlier_px: f64::NAN,
-            ..opts.clone()
-        }
-    )
-    .is_ok());
 
     // Releases: a per-image one, a focal the model's column is not exact
     // for, and a distortion the model does not have.
@@ -1061,7 +889,7 @@ fn it_reports_its_phases_and_stops_when_cancelled() {
         ]
     );
     // Each selection's three phases, the consensus start's, and one per pass.
-    let passes = out.passes.as_ref().unwrap().passes.len();
+    let passes = out.passes.passes.len();
     assert!(passes > 0);
     assert_eq!(
         entered.iter().filter(|(_, depth)| *depth == 1).count(),

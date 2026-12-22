@@ -592,7 +592,7 @@ pub fn decide_tracks<'py>(
     changes_to_py(py, next, &out.set_aside, &out.readmitted)
 }
 
-/// The dict of one plain solve: the kernel binding's, with ``kept``, the
+/// The dict of one plain solve: [`adjustment_to_py`]'s, with ``kept``, the
 /// observations the solve ran over as int64 indexes, or ``None`` where it
 /// ran no round.
 pub(crate) fn solve_to_py<'py>(
@@ -609,37 +609,118 @@ pub(crate) fn solve_to_py<'py>(
 }
 
 /// One robust Levenberg–Marquardt solve over the observations ``included``
-/// marks, with no schedule (``specs/core/geometry/bundle-adjustment.md``
-/// § "The plain solve").
+/// marks (``specs/core/geometry/bundle-adjustment.md`` § "The plain solve"),
+/// for images taken through one or more cameras.
 ///
-/// The solve runs at a soft-L1 loss scale of ``loss_scale_sigmas *
-/// sigma_px`` pixels. It trims nothing, drops no point for a short track and
-/// re-triangulates nothing. Its one inclusion decision is the guard: an
-/// included observation whose residual at the start is at or over
-/// ``guard_sigmas * sigma_px`` is left out (none with the default +inf). An
-/// observation with no valid residual at the start is left out as the
-/// kernel's trim leaves it out. With every observation included and no guard
-/// it is ``bundle_adjust`` with ``schedule=[(inf, loss_scale_sigmas *
-/// sigma_px)]`` and ``min_track=1``, bit for bit, wherever the per-image
-/// prior widths are not derived.
+/// Jointly refines world-to-camera poses, world points, and optionally each
+/// camera's focal length, distortion and principal point and each image's
+/// intrinsic adjustment, by minimizing soft-L1 pixel reprojection error
+/// (canonical frame; the camera looks along −Z). Every observation is read
+/// through the camera of its own image. The solve runs at a soft-L1 loss
+/// scale of ``loss_scale_sigmas * sigma_px`` pixels. It trims nothing, drops
+/// no point for a short track and re-triangulates nothing. Its one inclusion
+/// decision is the guard: an included observation whose residual at the
+/// start is at or over ``guard_sigmas * sigma_px`` is left out (none with the
+/// default +inf). An observation with no valid residual at the start is left
+/// out.
 ///
 /// Args:
-///     cameras, image_camera, quaternions_wxyz, translations, points, uv,
-///         obs_image, obs_point: As ``bundle_adjust``.
+///     cameras: Sequence of ``CameraIntrinsics``, one per camera (each
+///         carries its own initial focal). Must not be empty.
+///     image_camera: (n_img,) uint32 index into ``cameras`` of the camera that
+///         took each image.
+///     quaternions_wxyz: (n_img, 4) world-to-camera rotations (WXYZ).
+///     translations: (n_img, 3) world-to-camera translations.
+///     points: (n_pt, 3) world points; NaN rows are allowed.
+///     uv: (n_obs, 2) observed pixels.
+///     obs_image: (n_obs,) uint32 image index per observation.
+///     obs_point: (n_obs,) uint32 point index per observation.
 ///     included: (n_obs,) bool, the observations to solve over, such as
 ///         ``Inclusion.included_observations(obs_point)``.
 ///     sigma_px: The noise level the loss scale and the guard are read in,
 ///         px; positive and finite.
 ///     loss_scale_sigmas: The soft-L1 loss scale in units of ``sigma_px``;
 ///         positive and finite.
-///     point_at_infinity, held, distance, distance_from, free_points_cross,
-///         protected, protected_loss_scale, opt_f, opt_k1, opt_bspline,
-///         opt_pp, opt_image_f, opt_image_pp, opt_image_radial_bspline,
-///         opt_image_rolling_shutter, image_adjustments,
-///         image_radial_bspline_adjustments, image_rolling_shutter_rates,
-///         rolling_shutter_scanlines, image_prior, bspline_trend,
-///         bspline_trend_cubic: As ``bundle_adjust``. A protected
-///         observation passes the guard, where it is included.
+///     point_at_infinity: Optional (n_pt,) bool mask; a marked row of
+///         ``points`` is a world-frame direction. Absent and all-``False``
+///         agree bit for bit.
+///     held: Optional (n_pt,) bool mask of held points, whose coordinates
+///         come back exactly as they went in.
+///     distance: Optional (n_pt,) float64 distances of ranged points: a
+///         strictly positive world-unit distance, ``+inf`` for a direction,
+///         ``NaN`` where the point is not ranged. Held and ranged are
+///         exclusive on one point.
+///     distance_from: Optional (n_pt,) sequence; each entry is an image index,
+///         or a sequence of image indices whose camera centres are averaged,
+///         with ``-1`` (or an empty sequence) for none. A finite ``distance``
+///         requires one; ``+inf`` and ``NaN`` rows ignore it.
+///     free_points_cross: Let each free point come back as a position or a
+///         direction, whichever the solve decides (default True). ``False``
+///         keeps each free point in the representation it is handed in.
+///     protected: Optional (n_obs,) bool mask of protected observations,
+///         which pass the guard where they are included and take the loss
+///         scale ``protected_loss_scale`` times the solve's.
+///     protected_loss_scale: Multiplier on the solve's loss scale for
+///         protected observations (default 3.0; positive and finite).
+///     opt_f: Release each camera's focal. Every camera must be
+///         SIMPLE_PINHOLE, EQUIDISTANT_FISHEYE, SIMPLE_RADIAL_FISHEYE,
+///         SFMTOOL_FISHEYE or SFMTOOL_PINHOLE.
+///     opt_k1: Release each camera's radial coefficient. Every camera must be
+///         SIMPLE_RADIAL_FISHEYE.
+///     opt_bspline: Release each camera's radial spline coefficients. Every
+///         camera must be SFMTOOL_FISHEYE or SFMTOOL_PINHOLE with a defined
+///         spline (at least two coefficients and a positive
+///         ``bspline_theta_max`` / ``bspline_rho_max``). Exclusive with
+///         ``opt_k1``.
+///     opt_pp: Release each camera's principal point, on any model.
+///     opt_image_f: Release each image's focal scale, on the models ``opt_f``
+///         admits. The images' mean scale, the geometric mean of
+///         ``1 + focal``, is moved into the camera's focal after the solve.
+///     opt_image_pp: Release each image's principal-point offset, on any
+///         model. The images' mean offset is moved into the camera's
+///         principal point after the solve.
+///     opt_image_radial_bspline: Release each image's radial correction.
+///         Every camera must be SFMTOOL_PINHOLE with a positive, finite
+///         ``bspline_rho_max`` and a spline that is empty or has at least two
+///         coefficients. The images' mean correction is moved into the
+///         camera's spline after the solve.
+///     opt_image_rolling_shutter: Release each image's rolling-shutter rates.
+///         Every camera must be SFMTOOL_PINHOLE and have a
+///         ``rolling_shutter_scanlines`` entry. The mean of the camera's
+///         images' rates keeps its starting value.
+///     image_adjustments: Optional (n_img, 3) float64 array of each image's
+///         intrinsic adjustment, ``[focal, a_x, a_y]``: the focal scale (the
+///         image's focal is the camera's times ``1 + focal``) and the
+///         principal-point offset in units of the image's short side. Held
+///         unless a per-image release moves it; absent is every image read
+///         through its camera exactly.
+///     image_radial_bspline_adjustments: Optional (n_img, 2) float64 array of
+///         each image's radial correction ``[e_0, e_1]``, the coefficients of
+///         the two-coefficient basis on its camera's spline domain, in units of
+///         the normalized radius; absent is zero for every image. Held unless
+///         ``opt_image_radial_bspline`` moves it.
+///     image_rolling_shutter_rates: Optional (n_img, 3) float64 array of each
+///         image's rolling-shutter rates ``[wx, wy, wz]``, in radians per
+///         short side of readout; absent is zero for every image. Held unless
+///         ``opt_image_rolling_shutter`` moves it.
+///     rolling_shutter_scanlines: Optional sequence with one entry per camera,
+///         ``"ROWS"``, ``"COLUMNS"`` or ``None``: what each camera's images'
+///         rates are read on. A camera whose images have non-zero rates, or
+///         that releases them, needs one; for any other camera it is not
+///         read.
+///     bspline_trend: The support weight ``κ`` of the trend regularization of
+///         a released spline (positive and finite, default ``0.01``); ``None``
+///         turns it off.
+///     bspline_trend_cubic: Whether the trend carries the ``τ³`` term (default
+///         ``True``); read only with ``bspline_trend``.
+///     image_prior: Optional dict choosing the widths of the prior on a
+///         per-image release: ``loose`` and ``floor`` (each a dict of
+///         ``focal``, ``principal_point``, ``radial_bspline`` and
+///         ``rolling_shutter``, defaults 0.1, 0.1, 0.01 and 0.01 loose and
+///         0.001, 0.001, 1e-4 and 1e-4 floor; the focal's of
+///         ``log(1 + focal)``, read as a fraction), and ``fixed`` (such a
+///         dict, or ``None`` to derive the widths from the solve, the
+///         default).
 ///     guard_spared: Optional (n_obs,) bool; an included observation it marks
 ///         passes the guard, and is left out only where it cannot take part:
 ///         its residual is not valid, or its point is not finite, does not
@@ -656,17 +737,66 @@ pub(crate) fn solve_to_py<'py>(
 ///         call. The GIL is released while it runs.
 ///
 /// Returns:
-///     The dict ``bundle_adjust`` returns, with ``kept``: the observations
-///     the solve ran over, the given set less the guard's and those with no
-///     valid residual, as int64 indexes in increasing order, or ``None``
-///     where it ran no round. ``residual_norms`` covers every observation,
-///     included or not, at the state returned. No argument is changed.
+///     A dict ``{"cameras", "quaternions_wxyz" (n_img, 4), "translations"
+///     (n_img, 3), "points" (n_pt, 3), "residual_norms" (n_obs,),
+///     "point_at_infinity" (n_pt,), "free_point_decision", "image_adjustments"
+///     (n_img, 3), "image_priors", "rounds", "kept"}``. ``cameras`` holds one
+///     ``CameraIntrinsics`` per input camera, in order, with its released
+///     parameters replaced by the solved ones. ``point_at_infinity`` is
+///     ``True`` where the returned row is a direction and ``False`` where it
+///     is a position. ``free_point_decision`` is ``None`` with
+///     ``free_points_cross=False`` or on a degenerate exit, and otherwise a
+///     dict with keys ``sigma_px`` (or ``None``), ``observation_count``,
+///     ``outlier_count``, ``decided``, ``converged``, ``to_finite``,
+///     ``to_direction`` and ``unscored``. ``residual_norms`` are unweighted
+///     reprojection norms at the final state for every observation, included
+///     or not, ``+inf`` where the point is non-finite, behind the camera or
+///     outside the model domain.
+///     ``image_adjustments`` (n_img, 3), ``image_radial_bspline_adjustments``
+///     (n_img, 2) and ``image_rolling_shutter_rates`` (n_img, 3) are every
+///     image's adjustment after the solve, in the inputs' layouts.
+///     ``image_priors`` holds one entry per camera: ``None`` where the camera
+///     released nothing per image, and otherwise a dict of ``widths`` (the
+///     widths the final round ran under, ``NaN`` for a parameter not released
+///     per image), ``derived`` and ``spread`` (the last derivation's spread
+///     before it was clamped, ``NaN`` where nothing was derived), each widths
+///     dict holding ``focal``, ``principal_point``, ``radial_bspline`` and
+///     ``rolling_shutter``. ``rounds`` holds one dict per round that ran, in
+///     order (one, or two where a per-image prior is derived, which runs the
+///     round a second time under the derived widths): ``end``, how it ended (``"converged"``,
+///     ``"settled_at_guard"``, the poses and points settled with a camera's
+///     distortion held at its step guard, or ``"stopped"``, the iteration
+///     budget ran out), ``kept_observations``, the observations it solved
+///     over, ``sigma_px``, the noise level it weighed its per-image prior
+///     at in px (``None`` where no camera releases a per-image parameter),
+///     and ``start_cost`` and ``cost``, the cost its damping ladder compared
+///     before its first iteration and at its end, in px² (the robust data
+///     cost over the kept observations at the round's loss scale, with the
+///     per-image prior and the splines' penalty).
+///     ``kept`` holds the observations the solve ran over, the given set less
+///     the guard's and those with no valid residual, as int64 indexes in
+///     increasing order, or ``None`` where it ran no round. No argument is
+///     changed.
 ///
 /// Raises:
-///     ValueError: For what ``bundle_adjust`` refuses, an ``included`` or
-///         ``guard_spared`` not as long as ``obs_image``, a ``sigma_px``, ``loss_scale_sigmas`` or
-///         loss scale that is not positive and finite, and a
-///         ``guard_sigmas`` that is not positive.
+///     ValueError: On a shape mismatch, an empty ``cameras``,
+///         an index out of range in ``image_camera``, ``obs_image`` or
+///         ``obs_point``, a malformed ``distance_from`` entry, a release some
+///         camera's model does not admit, ``opt_k1`` with ``opt_bspline``,
+///         ``image_adjustments``, ``image_radial_bspline_adjustments`` or
+///         ``image_rolling_shutter_rates`` of the wrong shape,
+///         ``rolling_shutter_scanlines`` of the wrong length or with an entry
+///         other than ``"ROWS"``, ``"COLUMNS"`` or ``None``, an image
+///         correction its camera cannot take (non-finite, on another model,
+///         or rates on a camera with no scanlines setting), an ``image_prior`` with an
+///         unknown key or a width that is not positive and finite, a
+///         ``protected_loss_scale`` that is not positive and finite, or
+///         a point constraint the kernel refuses (held and ranged together, a
+///         non-positive distance, a finite distance with no origin, an origin
+///         past the image set), an ``included`` or ``guard_spared`` not as
+///         long as ``obs_image``, a ``sigma_px`` or ``loss_scale_sigmas`` that
+///         is not positive and finite, or a ``guard_sigmas`` that is not
+///         positive.
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
 ///     or ``progress``'s ``on_event`` raised while the call ran, which
 ///     stops it.

@@ -54,7 +54,6 @@ _EXPECTED_FUNCTIONS = (
     "ray_rotation_edges",
     "average_rotations",
     "fit_rotation_only",
-    "bundle_adjust",
     "bundle_adjust_solve",
     "median_noise",
     "classify_images",

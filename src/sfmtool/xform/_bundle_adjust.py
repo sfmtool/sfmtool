@@ -137,17 +137,15 @@ def format_scanlines(camera: dict) -> str | None:
     )
 
 
-def format_passes(passes: dict | None) -> str | None:
+def format_passes(passes: dict) -> str:
     """One line saying how the adjustment in passes ended and what it set
-    aside, or ``None`` when the adjustment ran a schedule.
+    aside.
 
     ``Passes settled after 3 passes at a noise level of 0.104 px: 12
     observations and 2 points set aside, 0 images stuck, 0 unconstrained``;
     ``stopped at the pass limit`` in place of ``settled`` when the passes ran
     out, and ``no noise level`` when none was measured.
     """
-    if passes is None:
-        return None
     end = "settled" if passes["end"] == "settled" else "stopped at the pass limit"
     sigma = passes["sigma_px"]
     level = "no noise level" if sigma is None else f"a noise level of {sigma:.3f} px"
@@ -374,9 +372,7 @@ class BundleAdjustTransform:
             f"{report['median_residual_before']:.3f} -> "
             f"{report['median_residual_after']:.3f} px"
         )
-        line = format_passes(report["passes"])
-        if line:
-            print(f"    {line}")
+        print(f"    {format_passes(report['passes'])}")
         line = format_free_point_decision(report["free_point_decision"])
         if line:
             print(f"    {line}")

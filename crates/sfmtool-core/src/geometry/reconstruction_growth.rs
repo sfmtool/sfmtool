@@ -60,8 +60,7 @@ use nalgebra::{Point3, Quaternion, UnitQuaternion, Vector3};
 use crate::features::cluster_match::covisibility::ClusterCovisibility;
 use crate::geometry::absolute_pose::{estimate_absolute_pose, AbsolutePoseOptions};
 use crate::geometry::bundle_adjust::{
-    focal_is_releasable, AdjustmentPassesOptions, BaSchedule, CameraRelease, FreePointPolicy,
-    DEFAULT_SCHEDULE,
+    focal_is_releasable, AdjustmentPassesOptions, CameraRelease, FreePointPolicy,
 };
 use crate::geometry::pose_refine::refine_absolute_pose;
 use crate::geometry::pose_residual::pose_residual_norm;
@@ -107,26 +106,6 @@ pub(crate) use steps::{gather_rows, inlier_fraction_within};
 /// The passes each growth adjustment runs at most; the finishing adjustment
 /// runs the passes' default.
 const GROW_MAX_PASSES: usize = 3;
-/// The growth adjustments' staged schedule under [`GrowOptions::schedule`]
-/// (the finishing adjustment's is [`DEFAULT_SCHEDULE`]).
-const GROW_SCHEDULE: [BaSchedule; 2] = [
-    BaSchedule {
-        trim_px: 30.0,
-        loss_scale: 3.0,
-    },
-    BaSchedule {
-        trim_px: 8.0,
-        loss_scale: 1.5,
-    },
-];
-/// LM iteration budget per round of [`GrowOptions::schedule`].
-const BA_MAX_ITERS: usize = 60;
-/// Trim survivors a point needs to stay in a round of
-/// [`GrowOptions::schedule`].
-const BA_MIN_TRACK: usize = 2;
-/// Degenerate floor for a round of [`GrowOptions::schedule`] (state passes
-/// through below it).
-const BA_MIN_OBS: usize = 12;
 /// Pixel inlier bound for the P3P RANSAC, converted to an angular threshold
 /// via the camera's mean focal length.
 const P3P_MAX_ERROR_PX: f64 = 4.0;
@@ -185,13 +164,6 @@ pub struct GrowOptions {
     /// stored so as a position again, when later rays give it one);
     /// [`FreePointPolicy::NO_CROSS`] keeps every triangulated point a position.
     pub free_points: FreePointPolicy,
-    /// `false`, the default: every adjustment runs in passes
-    /// ([`bundle_adjust_point_subset`] at its default), at most three in a
-    /// growth adjustment and at the passes' defaults in the finishing one.
-    /// `true`: the staged kernel under growth's two-round schedule and, for
-    /// the finishing adjustment, the kernel's default schedule, as growth ran
-    /// before the passes. It stays while the schedule's types do.
-    pub schedule: bool,
 }
 
 impl Default for GrowOptions {
@@ -204,7 +176,6 @@ impl Default for GrowOptions {
             accept_gate: 0.35,
             seed: 0,
             free_points: FreePointPolicy::default(),
-            schedule: false,
         }
     }
 }
@@ -1276,8 +1247,8 @@ const CONSISTENT_BA_INPUT: &str = "the adjustment's input is consistent";
 
 /// One of growth's adjustments: [`bundle_adjust_point_subset`] over every
 /// observation the adjustment-set mask `ba_mask` keeps of a placed cluster in
-/// `images`, in passes under `passes` with its guard sparing `guard_spared`,
-/// or under `schedule` where it is `Some`. The point subset runs with no cap
+/// `images`, in passes under `passes` with its guard sparing `guard_spared`.
+/// The point subset runs with no cap
 /// and a minimum track length of 1, so it keeps every such observation and
 /// its order decides nothing.
 ///
@@ -1299,7 +1270,6 @@ fn adjust_images(
     images: Vec<bool>,
     equal_rank: &PointOrder,
     release: CameraRelease,
-    schedule: Option<&[BaSchedule]>,
     passes: AdjustmentPassesOptions,
     free_points: FreePointPolicy,
     guard_spared: Option<&[bool]>,
@@ -1326,13 +1296,8 @@ fn adjust_images(
         &PointSubsetAdjustmentOptions {
             release,
             free_points,
-            schedule,
             passes,
             guard_spared,
-            max_iters: BA_MAX_ITERS,
-            min_track: BA_MIN_TRACK,
-            min_obs: BA_MIN_OBS,
-            inlier_px: INLIER_PX,
         },
         progress,
     );
@@ -1386,7 +1351,6 @@ fn run_grow_ba(
         images,
         equal_rank,
         CameraRelease::HELD,
-        options.schedule.then_some(&GROW_SCHEDULE[..]),
         AdjustmentPassesOptions {
             max_passes: GROW_MAX_PASSES,
             ..AdjustmentPassesOptions::default()
@@ -1507,7 +1471,6 @@ fn finish(
         sub,
         &inp.equal_rank,
         release,
-        inp.options.schedule.then_some(&DEFAULT_SCHEDULE[..]),
         AdjustmentPassesOptions::default(),
         inp.options.free_points,
         None,

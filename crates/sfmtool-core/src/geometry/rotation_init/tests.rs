@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use super::*;
-use crate::geometry::bundle_adjust::DEFAULT_SCHEDULE;
 use crate::geometry::rotation_only::test_scenes::{
     aligned_rotation_errors, far_field_scene, rx, ry, similarity_residuals, test_cam, Lcg, Pose,
     Scene, F0, H, W,
@@ -302,27 +301,17 @@ fn adjustment_phases(scene: &Scene, options: &RotationInitOptions) -> Vec<String
         .collect()
 }
 
-/// By default the finishing adjustment is the adjustment in passes, which
-/// opens the consensus start, then a phase per pass with its solve's rounds
-/// and its decisions; an explicit schedule runs the staged kernel, which
-/// opens only its rounds.
+/// The finishing adjustment is the adjustment in passes, which opens the
+/// consensus start, then a phase per pass with its solve's rounds and its
+/// decisions.
 #[test]
-fn the_default_finishing_adjustment_runs_the_passes() {
+fn the_finishing_adjustment_runs_the_passes() {
     let mut rng = Lcg(11);
     let scene = far_field_scene(10, 130, 160, 0.2, &mut rng);
     let passes = adjustment_phases(&scene, &options(0, 8, 14));
     assert_eq!(passes.first().map(String::as_str), Some("consensus start"));
     assert!(passes.iter().any(|p| p == "pass"), "{passes:?}");
     assert!(passes.iter().any(|p| p == "decide inclusion"), "{passes:?}");
-    let schedule = adjustment_phases(
-        &scene,
-        &RotationInitOptions {
-            schedule: Some(DEFAULT_SCHEDULE.to_vec()),
-            ..options(0, 8, 14)
-        },
-    );
-    assert!(!schedule.is_empty(), "{schedule:?}");
-    assert!(schedule.iter().all(|p| p == "round"), "{schedule:?}");
 }
 
 /// A core of only the seed pair, with 10% of the keypoints moved to random
@@ -628,20 +617,6 @@ fn input_errors_name_the_input() {
             call(&[0, 0], &[0, 1], &[[0.0; 2]; 2], F0, &options(0, 8, 1)),
             RotationInitError::MaxImages { value: 1 },
             "max_images is 1, and must be at least 2",
-        ),
-        (
-            call(
-                &[0, 0],
-                &[0, 1],
-                &[[0.0; 2]; 2],
-                F0,
-                &RotationInitOptions {
-                    schedule: Some(Vec::new()),
-                    ..Default::default()
-                },
-            ),
-            RotationInitError::Schedule("the schedule has no rounds to run".to_string()),
-            "the schedule has no rounds to run",
         ),
         (
             call(

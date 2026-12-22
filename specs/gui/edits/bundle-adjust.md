@@ -236,8 +236,8 @@ choices are `rolling_shutter_scanlines`, one entry per camera of the image
 set: the row's choice for a camera whose rolling shutter the row releases, and
 `None` for every other camera. The prior on the per-image releases is the
 core function's default, derived from the solve. The crossing checkbox is
-`free_points`. The viewer names no `schedule`, so the core function runs the
-adjustment in passes, under `passes`, which the decision steps' checkbox
+`free_points`. The core function runs the adjustment in passes, under
+`passes`, which the decision steps' checkbox
 chooses in `AppState::start_bundle_adjust`, through `passes_options` in
 [bundle_adjust_prompt.rs](../../../crates/sfm-explorer/src/bundle_adjust_prompt.rs).
 Ticked, it is `AdjustmentPassesOptions::default()`. Cleared, it is one pass
@@ -254,10 +254,9 @@ is shorter than the passes' would be. The track test's `min_track`
 stays at 2, so a point with one valid observation, which the solve cannot
 place, is still set aside and deleted. The consensus start does not run,
 since its bound is the mismatch test's, which is infinite. The passes then
-settle after that pass. The switch is expressed through the passes rather than a schedule so
-that both settings run one function and report through one
-`BundleAdjustPasses`, and the viewer runs nothing the schedule's removal
-would take away. The passes' iteration budget and degenerate floor are their
+settle after that pass. The switch is expressed through the passes, so that
+both settings run one function and report through one `BundleAdjustPasses`.
+The passes' iteration budget and degenerate floor are their
 defaults.
 
 The job hands these to `sfmtool_core::bundle_adjust` with its own `Progress`,
@@ -383,7 +382,7 @@ with rows, 17506.1 with columns (gap 953.4 over 24918 observations)`, from the
 race's `stop` and its `rows_cost` and `columns_cost`, which at a stop are the
 two costs at that pair, in units of the mean of the two round-start noise
 levels squared, so they compare with each other. The winner's cost at the end
-of its schedule (`stop.winner_cost`) is not in the clause: it is in units of
+of its solve (`stop.winner_cost`) is not in the clause: it is in units of
 the winner's own final noise level squared, so it compares with neither cost
 at the stop nor with an unstopped race's costs. `, camera 1 rolling shutter on
 columns` over several cameras. The

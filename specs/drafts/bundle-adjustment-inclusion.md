@@ -41,8 +41,14 @@ adjustment sparing the new image's observations from the guard, specified in
 [core/geometry/grow-reconstruction.md](../core/geometry/grow-reconstruction.md)
 and measured in
 [bundle-adjustment-measurements.md § Growth on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-on-the-passes).
-The schedule's removal, the fourth step, is not built. The measurements below
-are taken; the rest of the interface is a proposal shaped by them.
+The first half of the schedule's removal, step 4a, which takes the schedule
+out of every caller and every binding, is built: the callers' specs above
+describe them with no schedule, and
+[bundle-adjustment.md § Bindings](../core/geometry/bundle-adjustment.md#bindings)
+the plain solve's binding in place of the kernel's. Its second half, step 4b,
+which removes the schedule's types from the kernel, is not built. The
+measurements below are taken; the rest of the interface is a proposal shaped
+by them.
 
 A bundle adjustment moves camera poses and 3D points until the points project
 as closely as they can onto the pixels where they were observed. Before it can
@@ -501,11 +507,9 @@ select each. A count alone says that something is wrong but not where.
 Built in step 3a
 ([core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md)):
 `BundleAdjustOptions` gains `passes: AdjustmentPassesOptions`, and its
-`schedule` becomes an `Option`, `None` by default, which runs the passes;
-`Some` runs the kernel under the schedule given, for the Python binding,
-and the option goes, with `max_iters`, `min_track` and
-`min_obs`, which only the kernel reads, in step 4. `BundleAdjustReport` gains
-`passes: Option<BundleAdjustPasses>`: σ at the answer, how the passes ended,
+`schedule` became an `Option`, `None` by default, which ran the passes; step
+4a removed it, with `max_iters`, `min_track` and `min_obs`, which only the
+kernel read. `BundleAdjustReport` gains `passes: BundleAdjustPasses`: σ at the answer, how the passes ended,
 each pass's report, the final `Inclusion` with the maps from its entries to
 the reconstruction's images and track rows, and the lists, in the
 reconstruction's own image, point and track-row indexes. A race's two solves
@@ -520,24 +524,26 @@ The set-aside observations stay in their tracks, as trimmed ones do today.
 
 | Caller | Today | Would call |
 |--------|-------|------------|
-| The reconstruction-level adjustment, `sfmtool_core::bundle_adjust` | built (step 3a): `bundle_adjust_in_passes` by default, each race's two solves being `bundle_adjust_solve` over the passes' final inclusion; the kernel under an explicit `BundleAdjustOptions::schedule` | — |
+| The reconstruction-level adjustment, `sfmtool_core::bundle_adjust` | built (step 3a): `bundle_adjust_in_passes` by default, each race's two solves being `bundle_adjust_solve` over the passes' final inclusion; no schedule (step 4a) | — |
 | The viewer's Bundle Adjust dialog ([gui/edits/bundle-adjust.md](../gui/edits/bundle-adjust.md), [bundle_adjust_prompt.rs](../../crates/sfm-explorer/src/bundle_adjust_prompt.rs)) | built (step 3b): the passes, with the checkbox *Set aside observations and points that do not fit* for the decision steps, off being one pass of the plain solve whose steps decide nothing (`passes_options`); the Action Log entry counts the set-aside observations and points and the stuck and unconstrained images, and its breakdown lists them ([state/edits/bundle_adjust_passes.rs](../../crates/sfm-explorer/src/state/edits/bundle_adjust_passes.rs)) | — |
 | The MCP tool `bundle_adjust` ([mcp/tools.rs](../../crates/sfm-explorer/src/mcp/tools.rs)) | built (step 3b): `decision_steps` in place of `schedule`, which is refused by name as an unknown argument, and the lists in the reply's `passes` | — |
 | `sfm xform --bundle-adjust`, sfmtool path ([_bundle_adjust.py](../../src/sfmtool/xform/_bundle_adjust.py), [xform-command.md](../cli/reconstruction/xform/xform-command.md)) | built (step 3a): `EditedReconstruction.bundle_adjust` at the default passes, printing σ and the counts. The pycolmap path is unchanged | — |
-| The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | a `schedule` argument; `EditedReconstruction.bundle_adjust` (step 3a) and the two point-subset bindings (step 3c-i) run the passes by default and take their settings as `passes=` | `bundle_adjust_solve` and `bundle_adjust_in_passes` bound beside them, then the `schedule` argument removed |
-| The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | built (step 3c-i): the passes over the point subset by default, the points they do not name excluded and those out of the solve at the end unplaced, and the inlier count within the passes' inlier test, 5σ at the adjusted state, at several focals at the smallest σ of the focals; the kernel and `inlier_px` (3 px) under an explicit `PointSubsetAdjustmentOptions::schedule` | — |
-| Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | built (step 3c-ii): the adjustment step in passes, at most three (`GROW_MAX_PASSES`) in each growth adjustment and the default passes in the finishing adjustment, with the consensus start; a force-accept's verification adjustment spares the new image's observations from the guard (`PointSubsetAdjustmentOptions::guard_spared`, § "Early in growth"); `GROW_SCHEDULE` and `DEFAULT_SCHEDULE` under an explicit `GrowOptions::schedule`, which the binding does not take | — |
-| The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | built (step 3c-ii): the passes at their defaults, with the consensus start, the far-field clusters started at the direction of their observed rays, the points the passes set aside unplaced, and each image's observations counted within the passes' inlier test, 5σ at the adjusted state; the kernel and the count under its last trim under an explicit `RotationInitOptions::schedule` | — |
+| The bindings `sfmtool.geometry.bundle_adjust`, `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and `bundle_adjust_point_subset_at_focals` | built (step 4a): `sfmtool.geometry.bundle_adjust`, the kernel under a schedule, removed, with `bundle_adjust_solve` and `bundle_adjust_in_passes` bound in its place; the other three run the passes, take their settings as `passes=`, and take no `schedule`, `min_track` or `inlier_px` | — |
+| The adjustment step, `bundle_adjust_point_subset`, and `bundle_adjust_point_subset_at_focals` ([point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md)) | built (step 3c-i): the passes over the point subset by default, the points they do not name excluded and those out of the solve at the end unplaced, and the inlier count within the passes' inlier test, 5σ at the adjusted state, at several focals at the smallest σ of the focals; no schedule (step 4a) | — |
+| Growth's adjustments and finishing adjustment, `grow_reconstruction` ([grow-reconstruction.md](../core/geometry/grow-reconstruction.md)) | built (step 3c-ii): the adjustment step in passes, at most three (`GROW_MAX_PASSES`) in each growth adjustment and the default passes in the finishing adjustment, with the consensus start; a force-accept's verification adjustment spares the new image's observations from the guard (`PointSubsetAdjustmentOptions::guard_spared`, § "Early in growth"); no schedule (step 4a) | — |
+| The rotation initialisation's finishing adjustment, `rotation_init` ([rotation-init.md](../core/geometry/rotation-init.md)) | built (step 3c-ii): the passes at their defaults, with the consensus start, the far-field clusters started at the direction of their observed rays, the points the passes set aside unplaced, and each image's observations counted within the passes' inlier test, 5σ at the adjusted state; no schedule (step 4a) | — |
 | [examples/scanlines_race.rs](../../crates/sfmtool-core/examples/scanlines_race.rs) and [scripts/scanlines_race_early_stop.py](../../scripts/scanlines_race_early_stop.py) | built (step 3c-ii): `--solve passes`, the default, runs the passes and each race's solves over their final inclusion; `--solve plain` is one pass of the plain solve whose steps decide nothing, at 8000σ with no guard; the script names the solve where it named the schedule | — |
 
 The measurements' scripts are not in the repository, so none of them is a
 caller to migrate.
 
-**What happens to the schedule's types.** `BaSchedule`, `DEFAULT_SCHEDULE`,
-`GROW_SCHEDULE`, `check_schedule` and the refusals `EmptySchedule`,
-`ScheduleTrim` and `ScheduleLossScale` remain while any caller runs the
-schedule, and are deleted in the last step, with the kernel's `schedule` and
-`min_track` arguments. The trim and loss scale in pixels become
+**What happens to the schedule's types.** `GROW_SCHEDULE`, growth's own
+schedule, went with `GrowOptions::schedule` in step 4a, since nothing else
+read it. `BaSchedule`, `DEFAULT_SCHEDULE`, `check_schedule` and the refusals
+`EmptySchedule`, `ScheduleTrim` and `ScheduleLossScale` remain after step 4a
+with the kernel's `schedule` argument, which only the plain solve's one round
+and the kernel's own tests pass, and are deleted in step 4b, with the
+kernel's `schedule` and `min_track` arguments. The trim and loss scale in pixels become
 `guard_sigmas` and `loss_scale_sigmas`, checked as positive (the guard may be
 infinite) by the options' own refusals.
 
@@ -866,32 +872,41 @@ capture's own precision.
          schedules under an explicit `GrowOptions::schedule`
          ([core/geometry/grow-reconstruction.md](../core/geometry/grow-reconstruction.md),
          [bundle-adjustment-measurements.md § Growth on the passes](../core/geometry/bundle-adjustment-measurements.md#growth-on-the-passes)).
-4. **Drop the schedule**, now that growth runs the passes. It deletes `BaSchedule`, `DEFAULT_SCHEDULE`, `GROW_SCHEDULE`,
-   `check_schedule`, the refusals `EmptySchedule`, `ScheduleTrim` and
-   `ScheduleLossScale`, and the kernel's `schedule` and `min_track` arguments;
-   `BundleAdjustOptions::schedule` with `max_iters`, `min_track` and
-   `min_obs`, which only the kernel reads; `PointSubsetAdjustmentOptions::schedule`
-   with `max_iters`, `min_track`, `min_obs` and `inlier_px`, and the step's
-   `Schedule` and `InlierBound` refusals; the `schedule` argument of the
-   bindings `sfmtool.geometry.bundle_adjust`,
-   `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and
-   `bundle_adjust_point_subset_at_focals`, and the binding's default-schedule
-   helper; `RotationInitOptions::schedule`, with the rotation
-   initialisation's `BA_MAX_ITERS`, `BA_MIN_TRACK` and `BA_MIN_OBS`, which
-   only its schedule reads, and its `Schedule` refusal; `GrowOptions::schedule`,
-   with growth's `BA_MAX_ITERS`, `BA_MIN_TRACK` and `BA_MIN_OBS`, which only
-   its schedule reads; the one-round `BaSchedule` through which `bundle_adjust_solve`
-   reaches the staged loop, which then takes its guard and loss scale
-   directly; and the tests that pass a schedule: the kernel's own, in
-   `geometry/bundle_adjust/tests.rs` and its `tests/` modules (`solve.rs`,
-   whose parity test is against a one-round schedule, `per_image.rs`,
-   `per_image/corrections.rs` and `trend.rs`), the passes' comparison with
-   the default schedule in `inclusion/passes/tests.rs`, the rotation
-   initialisation's comparisons with the schedule in
-   `rotation_init/tests.rs`, those in
-   `reconstruction/bundle_adjust/tests.rs` and `tests/corrections.rs`, the
-   adjustment step's and its form at several focals', the Python tests of
-   those bindings, and the Python tests of `bundle_adjust_solve` and
-   `bundle_adjust_in_passes` that compare with the `bundle_adjust` binding's
-   schedule, and the test of `GrowOptions::schedule`. No caller runs a schedule by
-   default; each runs it only when asked.
+4. **Drop the schedule**, now that growth runs the passes, in two halves:
+   1. *From the callers and the bindings* (4a). Built:
+      `BundleAdjustOptions::schedule` with `max_iters`, `min_track` and
+      `min_obs`, which only the kernel read, and `BundleAdjustReport::passes`
+      no longer an `Option`; `PointSubsetAdjustmentOptions::schedule` with
+      `max_iters`, `min_track`, `min_obs` and `inlier_px`, the step's
+      `Schedule` and `InlierBound` refusals, and `PointSubsetAdjustment::passes`
+      no longer an `Option`; `RotationInitOptions::schedule`, with the
+      rotation initialisation's `BA_MAX_ITERS`, `BA_MIN_TRACK` and
+      `BA_MIN_OBS` and its `Schedule` refusal; `GrowOptions::schedule`, with
+      growth's `BA_MAX_ITERS`, `BA_MIN_TRACK`, `BA_MIN_OBS` and
+      `GROW_SCHEDULE`; the binding `sfmtool.geometry.bundle_adjust`, which was
+      the kernel under a schedule, and its default-schedule helper, its
+      argument readers kept for `bundle_adjust_solve` and
+      `bundle_adjust_in_passes`; the `schedule` argument of
+      `EditedReconstruction.bundle_adjust`, `bundle_adjust_point_subset` and
+      `bundle_adjust_point_subset_at_focals`, with their `min_track` and the
+      point-subset bindings' `inlier_px`; and the callers' tests of the
+      schedule. A caller's test that compared with the schedule to pin
+      something the passes also do asserts it through the passes or the plain
+      solve instead
+      ([core/reconstruction/bundle-adjust.md](../core/reconstruction/bundle-adjust.md),
+      [core/geometry/point-subset-adjustment.md](../core/geometry/point-subset-adjustment.md),
+      [core/geometry/rotation-init.md](../core/geometry/rotation-init.md),
+      [core/geometry/grow-reconstruction.md](../core/geometry/grow-reconstruction.md),
+      [bundle-adjustment.md § Bindings](../core/geometry/bundle-adjustment.md#bindings)).
+   2. *From the kernel* (4b). Not built. It deletes `BaSchedule`,
+      `DEFAULT_SCHEDULE`, `check_schedule`, the refusals `EmptySchedule`,
+      `ScheduleTrim` and `ScheduleLossScale`, and the kernel's `schedule` and
+      `min_track` arguments; the one-round `BaSchedule` through which
+      `bundle_adjust_solve` reaches the staged loop, which then takes its
+      guard and loss scale directly, and the empty schedule the
+      reconstruction-level adjustment measures its "before" residuals with;
+      and the kernel's own tests that pass a schedule, in
+      `geometry/bundle_adjust/tests.rs` and its `tests/` modules (`solve.rs`,
+      whose parity test is against a one-round schedule, `per_image.rs`,
+      `per_image/corrections.rs` and `trend.rs`), and the passes' comparison
+      with the default schedule in `inclusion/passes/tests.rs`.

@@ -61,10 +61,9 @@ image's pose to the correspondences the steps gather. The adjustment step is
 built on `select_point_subset_of_tracks`
 ([point-subset.md](../reconstruction/point-subset.md)) and on the adjustment in
 passes `bundle_adjust_in_passes`
-([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)), or
-under an explicit schedule the kernel `bundle_adjust`; a loop that needs what
-the step does not offer, such as point constraints or protected observations,
-calls those itself. `bundle_adjust_point_subset_at_focals`
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)); a loop
+that needs what the step does not offer, such as point constraints or
+protected observations, calls the passes itself. `bundle_adjust_point_subset_at_focals`
 is built on the adjustment step and on `triangulate_points_from_observations`
 ([triangulation-rules.md](../reconstruction/triangulation-rules.md)).
 

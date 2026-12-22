@@ -111,11 +111,6 @@ consensus start keeps every rotation within 0.04°, where the passes without
 it turned one core's images by up to 13°
 ([bundle-adjustment-measurements.md § The rotation initialisation on the passes](bundle-adjustment-measurements.md#the-rotation-initialisation-on-the-passes),
 § [The consensus start's bound from the lower quartile](bundle-adjustment-measurements.md#the-consensus-starts-bound-from-the-lower-quartile)).
-`RotationInitOptions::schedule`, `None` by default, runs the staged kernel
-under the schedule it gives instead, as the finishing adjustment ran before
-the passes; it remains until the schedule's types are removed
-([../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-step 4).
 
 That adjustment starts the far field at infinity, over a mask the kernel
 builds itself as the deduplicated union of the H-inlier clusters of the
@@ -130,14 +125,14 @@ translation column. Each starts at the mean of its observed rays turned
 into the world by the posed rotations: the midpoint the growth triangulated
 for rays this close to parallel lies near the cameras or behind them, and
 read as a direction from the world origin it can miss every observation.
-The schedule's re-triangulation rounds replaced such a row; the passes do
+The staged kernel's re-triangulation rounds, which the finishing adjustment
+ran under a schedule before the passes, replaced such a row; the passes do
 not re-triangulate a point in the solve, and from the midpoints they left
 every image of 4 of 12 clean far-field cores classed stuck, with half the
 points set aside, and turned the contaminated seed pairs by 5° to 43° from
 a σ of 60 to 210 px at the start. A cluster the
 growth left unplaced, seen in fewer than two posed images, and one no posed
-image sees take no part in the passes. Under a schedule the far clusters
-start from the midpoints, as before. The adjustment runs with the default crossing
+image sees take no part in the passes. The adjustment runs with the default crossing
 ([bundle-adjustment.md](bundle-adjustment.md) § "Free points: inverse depth
 and the storage decision"), so at its end every point, far-field or not, is
 stored as a position or a direction by what its rays support at the noise the
@@ -154,8 +149,7 @@ rows are unit world-frame directions as the finishing adjustment stored them,
 and each posed image's inlier fraction: the share of its observations that
 the passes kept, of a point they kept, with a residual within their inlier
 test (`passes.classes.inlier_sigmas`, 5, times the noise level σ the
-adjusted state measures), or under a schedule the share with a residual
-below its last trim. A point the passes leave set aside as inconsistent with
+adjusted state measures). A point the passes leave set aside as inconsistent with
 its observations comes back unplaced (`NaN`). The far-field mask the
 adjustment starts from is internal.
 
@@ -190,8 +184,6 @@ anything:
   row, by the largest cluster index, so the cap keeps that table at most three
   GiB, and it allocates the table with `try_reserve_exact`, refusing with
   `OutOfMemory { what, count }` when the allocation fails;
-- `Schedule(reason)`: `options.schedule` is one the staged kernel refuses,
-  empty or with a round whose trim or loss scale is out of range;
 - `Passes(AdjustmentPassesError)`: a setting of `options.passes` is out of
   its range, as `AdjustmentPassesOptions::check` finds it.
 
@@ -215,7 +207,7 @@ each a phase at the depth of the `Progress` it was given:
 | `Rotation averaging` | 0.01 | a count of sweeps, unit `sweep`, of at most 20 | before each sweep |
 | `Seed baseline` | 0.01 | nothing | no |
 | `Translation growth` | 0.01 | a count of posed images, unit `image`, from 2 to `min(max_images, component size)`, and a note of the images posed | before each resection |
-| `Finishing adjustment` | 0.82 | the passes' phases: the consensus start, then a phase per pass with its solve's rounds and iterations (under a schedule, a phase per round and its iterations) | before each pass, between rounds and iterations, and inside each damping-ladder rung |
+| `Finishing adjustment` | 0.82 | the passes' phases: the consensus start, then a phase per pass with its solve's rounds and iterations | before each pass, between rounds and iterations, and inside each damping-ladder rung |
 
 The shares are the stages' parts of a run on a synthetic far-field capture
 of 24 images, as § "Cost" gives them; within the rotation edges the pair
@@ -249,17 +241,16 @@ It builds on the rotation-only start's `covisible_image_pairs`,
 `average_rotations` ([rotation-only-start.md](rotation-only-start.md)),
 rotation-locked resection
 ([rotation-locked-resection.md](rotation-locked-resection.md)), and the
-adjustment in passes, or the staged kernel under an explicit schedule
-([bundle-adjustment.md](bundle-adjustment.md)).
+adjustment in passes
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)).
 
 ```rust
 // sfmtool_core::geometry::rotation_init
 pub struct RotationInitOptions {
-    pub seed: u64,                         // default 0
-    pub min_images: usize,                 // DEFAULT_MIN_IMAGES = 8
-    pub max_images: usize,                 // DEFAULT_MAX_IMAGES = 14
-    pub schedule: Option<Vec<BaSchedule>>, // None: the passes
-    pub passes: AdjustmentPassesOptions,   // the passes' defaults
+    pub seed: u64,                       // default 0
+    pub min_images: usize,               // DEFAULT_MIN_IMAGES = 8
+    pub max_images: usize,               // DEFAULT_MAX_IMAGES = 14
+    pub passes: AdjustmentPassesOptions, // the passes' defaults
 }
 
 pub enum RotationInitOutcome {
@@ -281,11 +272,10 @@ pub fn rotation_init(
 
 The observations, image size and focal describe the capture and have no
 default, so they stay arguments. `RotationInitOptions` holds the caller's
-choices of how the call runs, and its `Default` holds the values above. The
-`schedule` and `passes` fields follow the other callers of the adjustment
-during the move to the passes (`BundleAdjustOptions`,
-`PointSubsetAdjustmentOptions`): `None` runs the passes and `Some` the
-kernel. The binding keeps `seed`, `min_images` and `max_images` as keyword
+choices of how the call runs, and its `Default` holds the values above.
+`passes` holds the finishing adjustment's settings, as it does in the other
+callers of the adjustment (`BundleAdjustOptions`,
+`PointSubsetAdjustmentOptions`). The binding keeps `seed`, `min_images` and `max_images` as keyword
 arguments with the same defaults, and runs the finishing adjustment at its
 default, the passes.
 
@@ -345,8 +335,7 @@ the kernel under `progress` through `progress::run`, with the GIL released.
   at the start of the growth and of the adjustment give `Cancelled`, and
   `InterruptedError` through the binding.
 - Determinism under a fixed seed; binding parity.
-- The default finishing adjustment opens the passes' phases and an explicit
-  schedule the kernel's rounds; a core of only the seed pair with 10% of the
+- The finishing adjustment opens the passes' phases; a core of only the seed pair with 10% of the
   keypoints moved to random pixels ends within 0.05° of the pair's relative
   rotation, with more than 0.3 of each image's observations inliers and
   every point it places within 3 px of its observations, the points the

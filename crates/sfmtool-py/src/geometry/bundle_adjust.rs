@@ -1,10 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Binding for the staged bundle adjustment
-//! ([`sfmtool_core::geometry::bundle_adjust()`]), and the readers of the
-//! arguments and the writer of the result it shares with the plain solve and
-//! the passes (`bundle_adjust_inclusion.rs`, `bundle_adjust_in_passes.rs`).
+//! The readers of a bundle adjustment's arguments and the writer of its
+//! result, which the bindings of the plain solve and the passes share
+//! (`bundle_adjust_inclusion.rs`, `bundle_adjust_in_passes.rs`).
 
 use nalgebra::{Quaternion, UnitQuaternion, Vector3};
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
@@ -15,12 +14,10 @@ use sfmtool_core::camera::{
     CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingShutterScanlines,
 };
 use sfmtool_core::geometry::{
-    bundle_adjust as core_bundle_adjust, BaCameras, BaSchedule, BundleAdjustment,
-    DistanceReference, FreePointDecision, FreePointPolicy, ImagePrior, ImagePriorOptions,
-    ImagePriorWidths, PointConstraints, RoundEnd, RoundReport, SplineTrendOptions,
-    DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
+    BaCameras, BundleAdjustment, DistanceReference, FreePointDecision, ImagePrior,
+    ImagePriorOptions, ImagePriorWidths, PointConstraints, RoundEnd, RoundReport,
+    SplineTrendOptions,
 };
-use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::bundle_adjust::focal_is_releasable;
 
 use crate::geometry::camera_intrinsics::parse_scanlines;
@@ -229,15 +226,6 @@ fn check_releases(
         }
     }
     Ok(())
-}
-
-/// The default schedule, `DEFAULT_SCHEDULE`, as the `(trim_px, loss_scale)`
-/// pairs the binding's `schedule` argument takes.
-fn default_schedule() -> Vec<(f64, f64)> {
-    DEFAULT_SCHEDULE
-        .iter()
-        .map(|round| (round.trim_px, round.loss_scale))
-        .collect()
 }
 
 /// The poses, points and observations an adjustment binding takes, read from
@@ -555,338 +543,6 @@ pub(crate) fn spline_trend(support_weight: Option<f64>, cubic: bool) -> Option<S
     })
 }
 
-/// Staged bundle adjustment for images taken through one or more cameras.
-///
-/// Jointly refines world-to-camera poses, world points, and optionally each
-/// camera's focal length, distortion and principal point by minimizing soft-L1 pixel
-/// reprojection error over a trim schedule with inter-round retriangulation
-/// (canonical frame; the camera looks along −Z). Every observation is read
-/// through the camera of its own image. The algorithm, and the reasons behind
-/// each option, are in ``specs/core/geometry/bundle-adjustment.md``.
-///
-/// Args:
-///     cameras: Sequence of ``CameraIntrinsics``, one per camera (each
-///         carries its own initial focal). Must not be empty.
-///     image_camera: (n_img,) uint32 index into ``cameras`` of the camera that
-///         took each image.
-///     quaternions_wxyz: (n_img, 4) world-to-camera rotations (WXYZ).
-///     translations: (n_img, 3) world-to-camera translations.
-///     points: (n_pt, 3) world points; NaN rows are allowed.
-///     uv: (n_obs, 2) observed pixels.
-///     obs_image: (n_obs,) uint32 image index per observation.
-///     obs_point: (n_obs,) uint32 point index per observation.
-///     point_at_infinity: Optional (n_pt,) bool mask; a marked row of
-///         ``points`` is a world-frame direction. Absent and all-``False``
-///         agree bit for bit.
-///     held: Optional (n_pt,) bool mask of held points, whose coordinates
-///         come back exactly as they went in.
-///     distance: Optional (n_pt,) float64 distances of ranged points: a
-///         strictly positive world-unit distance, ``+inf`` for a direction,
-///         ``NaN`` where the point is not ranged. Held and ranged are
-///         exclusive on one point.
-///     distance_from: Optional (n_pt,) sequence; each entry is an image index,
-///         or a sequence of image indices whose camera centres are averaged,
-///         with ``-1`` (or an empty sequence) for none. A finite ``distance``
-///         requires one; ``+inf`` and ``NaN`` rows ignore it.
-///     free_points_cross: Let each free point come back as a position or a
-///         direction, whichever the solve decides (default True). ``False``
-///         keeps each free point in the representation it is handed in.
-///     protected: Optional (n_obs,) bool mask of protected observations, which
-///         no trim gate removes and which take the loss scale
-///         ``protected_loss_scale * loss_scale``.
-///     protected_loss_scale: Multiplier on each stage's loss scale for
-///         protected observations (default 3.0; positive and finite).
-///     opt_f: Release each camera's focal. Every camera must be
-///         SIMPLE_PINHOLE, EQUIDISTANT_FISHEYE, SIMPLE_RADIAL_FISHEYE,
-///         SFMTOOL_FISHEYE or SFMTOOL_PINHOLE.
-///     opt_k1: Release each camera's radial coefficient. Every camera must be
-///         SIMPLE_RADIAL_FISHEYE.
-///     opt_bspline: Release each camera's radial spline coefficients. Every
-///         camera must be SFMTOOL_FISHEYE or SFMTOOL_PINHOLE with a defined
-///         spline (at least two coefficients and a positive
-///         ``bspline_theta_max`` / ``bspline_rho_max``). Exclusive with
-///         ``opt_k1``.
-///     opt_pp: Release each camera's principal point, on any model.
-///     opt_image_f: Release each image's focal scale, on the models ``opt_f``
-///         admits. The images' mean scale, the geometric mean of
-///         ``1 + focal``, is moved into the camera's focal after every round.
-///     opt_image_pp: Release each image's principal-point offset, on any
-///         model. The images' mean offset is moved into the camera's
-///         principal point after every round.
-///     opt_image_radial_bspline: Release each image's radial correction.
-///         Every camera must be SFMTOOL_PINHOLE with a positive, finite
-///         ``bspline_rho_max`` and a spline that is empty or has at least two
-///         coefficients. The images' mean correction is moved into the
-///         camera's spline after every round.
-///     opt_image_rolling_shutter: Release each image's rolling-shutter rates.
-///         Every camera must be SFMTOOL_PINHOLE and have a
-///         ``rolling_shutter_scanlines`` entry. The mean of the camera's
-///         images' rates keeps its starting value.
-///     image_adjustments: Optional (n_img, 3) float64 array of each image's
-///         intrinsic adjustment, ``[focal, a_x, a_y]``: the focal scale (the
-///         image's focal is the camera's times ``1 + focal``) and the
-///         principal-point offset in units of the image's short side. Held
-///         unless a per-image release moves it; absent is every image read
-///         through its camera exactly.
-///     image_radial_bspline_adjustments: Optional (n_img, 2) float64 array of
-///         each image's radial correction ``[e_0, e_1]``, the coefficients of
-///         the two-coefficient basis on its camera's spline domain, in units of
-///         the normalized radius; absent is zero for every image. Held unless
-///         ``opt_image_radial_bspline`` moves it.
-///     image_rolling_shutter_rates: Optional (n_img, 3) float64 array of each
-///         image's rolling-shutter rates ``[wx, wy, wz]``, in radians per
-///         short side of readout; absent is zero for every image. Held unless
-///         ``opt_image_rolling_shutter`` moves it.
-///     rolling_shutter_scanlines: Optional sequence with one entry per camera,
-///         ``"ROWS"``, ``"COLUMNS"`` or ``None``: what each camera's images'
-///         rates are read on. A camera whose images have non-zero rates, or
-///         that releases them, needs one; for any other camera it is not
-///         read.
-///     bspline_trend: The support weight ``κ`` of the trend regularization of
-///         a released spline (positive and finite, default ``0.01``); ``None``
-///         turns it off.
-///     bspline_trend_cubic: Whether the trend carries the ``τ³`` term (default
-///         ``True``); read only with ``bspline_trend``.
-///     image_prior: Optional dict choosing the widths of the prior on a
-///         per-image release: ``loose`` and ``floor`` (each a dict of
-///         ``focal``, ``principal_point``, ``radial_bspline`` and
-///         ``rolling_shutter``, defaults 0.1, 0.1, 0.01 and 0.01 loose and
-///         0.001, 0.001, 1e-4 and 1e-4 floor; the focal's of
-///         ``log(1 + focal)``, read as a fraction), and ``fixed`` (such a
-///         dict, or ``None`` to derive the widths from the solve, the
-///         default).
-///     schedule: [(trim_px, loss_scale), ...] staged rounds
-///         (default [(50, 5), (12, 2), (4, 1)]); must not be empty.
-///     max_iters: LM iteration budget per round (default 60).
-///     min_track: Trim survivors a point needs to stay in a solve (default 2).
-///     min_obs: Below this many trim survivors the round exits degenerate:
-///         state passes through, all residual norms +inf (default 12).
-///
-/// Returns:
-///     A dict ``{"cameras", "quaternions_wxyz" (n_img, 4), "translations"
-///     (n_img, 3), "points" (n_pt, 3), "residual_norms" (n_obs,),
-///     "point_at_infinity" (n_pt,), "free_point_decision", "image_adjustments"
-///     (n_img, 3), "image_priors", "rounds"}``. ``cameras`` holds one
-///     ``CameraIntrinsics`` per input camera, in order, with its released
-///     parameters replaced by the solved ones. ``point_at_infinity`` is
-///     ``True`` where the returned row is a direction and ``False`` where it
-///     is a position. ``free_point_decision`` is ``None`` with
-///     ``free_points_cross=False`` or on a degenerate exit, and otherwise a
-///     dict with keys ``sigma_px`` (or ``None``), ``observation_count``,
-///     ``outlier_count``, ``decided``, ``converged``, ``to_finite``,
-///     ``to_direction`` and ``unscored``. ``residual_norms`` are unweighted
-///     reprojection norms at the final state, ``+inf`` where the point is
-///     non-finite, behind the camera or outside the model domain.
-///     ``image_adjustments`` (n_img, 3), ``image_radial_bspline_adjustments``
-///     (n_img, 2) and ``image_rolling_shutter_rates`` (n_img, 3) are every
-///     image's adjustment after the solve, in the inputs' layouts.
-///     ``image_priors`` holds one entry per camera: ``None`` where the camera
-///     released nothing per image, and otherwise a dict of ``widths`` (the
-///     widths the final round ran under, ``NaN`` for a parameter not released
-///     per image), ``derived`` and ``spread`` (the last derivation's spread
-///     before it was clamped, ``NaN`` where nothing was derived), each widths
-///     dict holding ``focal``, ``principal_point``, ``radial_bspline`` and
-///     ``rolling_shutter``. ``rounds`` holds one dict per round that ran its
-///     solve, in schedule order: ``end``, how it ended (``"converged"``,
-///     ``"settled_at_guard"``, the poses and points settled with a camera's
-///     distortion held at its step guard, or ``"stopped"``, the iteration
-///     budget ran out), ``kept_observations``, the observations its trim
-///     kept, ``sigma_px``, the noise level it weighed its per-image prior
-///     at in px (``None`` where no camera releases a per-image parameter),
-///     and ``start_cost`` and ``cost``, the cost its damping ladder compared
-///     before its first iteration and at its end, in px² (the robust data
-///     cost over the kept observations at the round's loss scale, with the
-///     per-image prior and the splines' penalty).
-///
-/// Raises:
-///     ValueError: On a shape mismatch, an empty ``cameras`` or ``schedule``,
-///         an index out of range in ``image_camera``, ``obs_image`` or
-///         ``obs_point``, a malformed ``distance_from`` entry, a release some
-///         camera's model does not admit, ``opt_k1`` with ``opt_bspline``,
-///         ``image_adjustments``, ``image_radial_bspline_adjustments`` or
-///         ``image_rolling_shutter_rates`` of the wrong shape,
-///         ``rolling_shutter_scanlines`` of the wrong length or with an entry
-///         other than ``"ROWS"``, ``"COLUMNS"`` or ``None``, an image
-///         correction its camera cannot take (non-finite, on another model,
-///         or rates on a camera with no scanlines setting), an ``image_prior`` with an
-///         unknown key or a width that is not positive and finite, a
-///         ``protected_loss_scale`` that is not positive and finite, or
-///         a point constraint the kernel refuses (held and ranged together, a
-///         non-positive distance, a finite distance with no origin, an origin
-///         past the image set).
-#[pyfunction]
-#[pyo3(signature = (
-    cameras,
-    image_camera,
-    quaternions_wxyz,
-    translations,
-    points,
-    uv,
-    obs_image,
-    obs_point,
-    point_at_infinity=None,
-    held=None,
-    distance=None,
-    distance_from=None,
-    free_points_cross=true,
-    protected=None,
-    protected_loss_scale=DEFAULT_PROTECTED_LOSS_SCALE,
-    opt_f=false,
-    opt_k1=false,
-    opt_bspline=false,
-    opt_pp=false,
-    opt_image_f=false,
-    opt_image_pp=false,
-    image_adjustments=None,
-    image_prior=None,
-    schedule=default_schedule(),
-    max_iters=60,
-    min_track=2,
-    min_obs=12,
-    opt_image_radial_bspline=false,
-    opt_image_rolling_shutter=false,
-    image_radial_bspline_adjustments=None,
-    image_rolling_shutter_rates=None,
-    rolling_shutter_scanlines=None,
-    bspline_trend=Some(SplineTrendOptions::default().support_weight),
-    bspline_trend_cubic=true,
-))]
-#[allow(clippy::too_many_arguments)]
-pub fn bundle_adjust<'py>(
-    py: Python<'py>,
-    cameras: Vec<PyRef<'_, PyCameraIntrinsics>>,
-    image_camera: PyReadonlyArray1<'py, u32>,
-    quaternions_wxyz: PyReadonlyArray2<'py, f64>,
-    translations: PyReadonlyArray2<'py, f64>,
-    points: PyReadonlyArray2<'py, f64>,
-    uv: PyReadonlyArray2<'py, f64>,
-    obs_image: PyReadonlyArray1<'py, u32>,
-    obs_point: PyReadonlyArray1<'py, u32>,
-    point_at_infinity: Option<PyReadonlyArray1<'py, bool>>,
-    held: Option<PyReadonlyArray1<'py, bool>>,
-    distance: Option<PyReadonlyArray1<'py, f64>>,
-    distance_from: Option<Bound<'py, PyAny>>,
-    free_points_cross: bool,
-    protected: Option<PyReadonlyArray1<'py, bool>>,
-    protected_loss_scale: f64,
-    opt_f: bool,
-    opt_k1: bool,
-    opt_bspline: bool,
-    opt_pp: bool,
-    opt_image_f: bool,
-    opt_image_pp: bool,
-    image_adjustments: Option<PyReadonlyArray2<'py, f64>>,
-    image_prior: Option<Bound<'py, PyDict>>,
-    schedule: Vec<(f64, f64)>,
-    max_iters: usize,
-    min_track: usize,
-    min_obs: usize,
-    opt_image_radial_bspline: bool,
-    opt_image_rolling_shutter: bool,
-    image_radial_bspline_adjustments: Option<PyReadonlyArray2<'py, f64>>,
-    image_rolling_shutter_rates: Option<PyReadonlyArray2<'py, f64>>,
-    rolling_shutter_scanlines: Option<Vec<Option<String>>>,
-    bspline_trend: Option<f64>,
-    bspline_trend_cubic: bool,
-) -> PyResult<Bound<'py, PyDict>> {
-    let SceneArgs {
-        mut quats,
-        mut trans,
-        points: mut pts,
-        uv: uv_rows,
-        obs_image: oi,
-        obs_point: op,
-    } = read_scene(
-        &quaternions_wxyz,
-        &translations,
-        &points,
-        &uv,
-        &obs_image,
-        &obs_point,
-    )?;
-    if schedule.is_empty() {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "schedule must have at least one (trim_px, loss_scale) round",
-        ));
-    }
-    let releases = Releases {
-        f: opt_f,
-        k1: opt_k1,
-        bspline: opt_bspline,
-        pp: opt_pp,
-        image_f: opt_image_f,
-        image_pp: opt_image_pp,
-        image_radial_bspline: opt_image_radial_bspline,
-        image_rolling_shutter: opt_image_rolling_shutter,
-    };
-    let cams = read_cameras(
-        &cameras,
-        &image_camera,
-        image_adjustments.as_ref(),
-        image_radial_bspline_adjustments.as_ref(),
-        image_rolling_shutter_rates.as_ref(),
-        rolling_shutter_scanlines.as_deref(),
-        quats.len(),
-        Some(&releases),
-    )?;
-    let prior = image_prior_from_py(image_prior.as_ref())?;
-    let point_args = read_points(
-        pts.len(),
-        quats.len(),
-        oi.len(),
-        point_at_infinity.as_ref(),
-        held.as_ref(),
-        distance.as_ref(),
-        distance_from.as_ref(),
-        protected.as_ref(),
-        protected_loss_scale,
-    )?;
-    let free_points = FreePointPolicy {
-        cross: free_points_cross,
-    };
-    let stages: Vec<BaSchedule> = schedule
-        .iter()
-        .map(|&(trim_px, loss_scale)| BaSchedule {
-            trim_px,
-            loss_scale,
-        })
-        .collect();
-    let trend = spline_trend(bspline_trend, bspline_trend_cubic);
-
-    let out = py.detach(|| {
-        core_bundle_adjust(
-            &cams.ba_cameras(trend),
-            &mut quats,
-            &mut trans,
-            &mut pts,
-            &uv_rows,
-            &oi,
-            &op,
-            point_args.point_at_infinity.as_deref(),
-            point_args.constraints.as_ref(),
-            free_points,
-            point_args.protected.as_deref(),
-            protected_loss_scale,
-            releases.f,
-            releases.k1,
-            releases.bspline,
-            releases.pp,
-            releases.image_f,
-            releases.image_pp,
-            releases.image_radial_bspline,
-            releases.image_rolling_shutter,
-            Some(&prior),
-            &stages,
-            max_iters,
-            min_track,
-            min_obs,
-            &Progress::none(),
-        )
-    });
-    let out = out.map_err(value_err)?;
-    adjustment_to_py(py, out, &quats, &trans, &pts)
-}
-
 /// The dict the kernel binding, the plain solve's and the passes' return for
 /// one solve: its cameras, the poses and points it ended at, and the kernel's
 /// `BundleAdjustment` fields `cameras`, `residual_norms`, `point_at_infinity`,
@@ -1122,9 +778,4 @@ pub(crate) fn free_point_decision_to_py<'py>(
     d.set_item("to_direction", c.to_direction)?;
     d.set_item("unscored", c.unscored)?;
     Ok(d.into_any())
-}
-
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(pyo3::wrap_pyfunction!(bundle_adjust, m)?)?;
-    Ok(())
 }

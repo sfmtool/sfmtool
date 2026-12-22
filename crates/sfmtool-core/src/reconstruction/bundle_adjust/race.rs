@@ -36,7 +36,7 @@ use crate::progress_note;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScanlinesEarlyStopOptions {
     /// Whether the rule runs. Off, the two solves run one after the other,
-    /// each to the end of its schedule, and the final costs decide.
+    /// each to its end, and the final costs decide.
     pub enabled: bool,
     /// The gap `D`, in units of `σ̄²`, that the trailing solve must trail by.
     pub gap_threshold: f64,
@@ -69,7 +69,7 @@ pub(super) const SETTINGS: [RollingShutterScanlines; 2] = [
     RollingShutterScanlines::Columns,
 ];
 
-/// One schedule round of one solve, as its `Progress` reported it.
+/// One round of one solve, as its `Progress` reported it.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct RoundTrace {
     /// The observations its trim kept.
@@ -164,7 +164,7 @@ pub(super) struct EarlyStopRule {
 }
 
 impl EarlyStopRule {
-    /// The rule for a schedule of `rounds` rounds (as the kernel runs it) at
+    /// The rule for a solve of `rounds` rounds (as the kernel runs it) at
     /// `max_iters` iterations per round.
     pub fn new(options: ScanlinesEarlyStopOptions, max_iters: usize, rounds: usize) -> Self {
         Self {
@@ -654,7 +654,7 @@ mod tests {
             .advance(&traces)
             .expect("fires");
         assert_eq!(stop.iteration, 3);
-        // Two more rounds in the schedule add 10 iterations each to every
+        // Two more rounds in the solve add 10 iterations each to every
         // budget, which then exceeds the gap again.
         assert!(EarlyStopRule::new(options(100.0, 3), 10, 3)
             .advance(&traces)
