@@ -444,8 +444,8 @@ impl PyImagePyramid {
     /// Anisotropically resample a warp map through this prebuilt pyramid.
     ///
     /// Equivalent to :meth:`WarpMap.remap_aniso` at its default ``gamma``, but
-    /// reuses the pyramid instead of rebuilding it. Computes the warp map's Jacobian SVD if not already
-    /// present.
+    /// reuses the pyramid instead of rebuilding it. Computes the warp map's
+    /// Jacobian SVD if not already present.
     ///
     /// Args:
     ///     warp_map: The WarpMap to resample through.
