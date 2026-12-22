@@ -58,5 +58,6 @@ cancels, and how a binding runs its call under one.
 [params.md](params.md) describes `sfmtool-params` and its `Params` derive: the
 schema of a settings struct (each field's wire name, doc comment, field type,
 default, unit and range), its conversion to and from JSON, its checks with
-errors that name the field by its path, and the JSON Schema an MCP tool
-publishes. It is the built part of [drafts/operations.md](drafts/operations.md).
+errors that name the field by its path, the JSON Schema an MCP tool
+publishes, and the property sheet model, the rows a form of the settings
+shows and the edits it applies to the value. It is the built part of [drafts/operations.md](drafts/operations.md).

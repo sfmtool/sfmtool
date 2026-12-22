@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The fields of a settings struct, in declaration order. A field marked
 /// `#[param(skip)]` is not among them.
@@ -29,15 +29,19 @@ pub struct Field {
     /// The key the field has in a JSON value: the Rust field name, or its
     /// `#[param(rename = "…")]`.
     pub name: &'static str,
+    /// The name a property sheet shows: the field's `#[param(label = "…")]`,
+    /// or its wire name in sentence case (`spot_window` is "Spot window").
+    pub label: &'static str,
     /// The field's `///` doc comment, its lines joined with newlines and the
     /// whole trimmed; empty when it has none.
     pub doc: &'static str,
     /// What the field holds.
     pub field_type: FieldType,
-    /// The field's value in the struct's `Default`, as JSON. `None` for a
-    /// field of a tagged variant's variant, which has no default and must be
-    /// given.
-    pub default: Option<Value>,
+    /// The value a value missing this field takes, as JSON: the field's value
+    /// in the struct's `Default`, and for a field of a tagged variant's
+    /// variant, its `#[param(default = …)]` or else its Rust type's
+    /// `Default`.
+    pub default: Value,
     /// The unit of a number, such as `"px"` or `"deg"`.
     pub unit: Option<&'static str>,
     /// What a number measures, where two quantities share a unit.
@@ -53,6 +57,24 @@ pub struct Field {
     /// Whether the field is shown in the collapsed section of a property
     /// sheet.
     pub advanced: bool,
+    /// The condition under which a property sheet shows the field, from
+    /// `#[param(show_if = "…")]`; `None` shows it always.
+    pub show_if: Option<ShowIf>,
+}
+
+/// When a property sheet shows a field: when another field of the same
+/// struct, or a field inside one of its struct fields, has a given value.
+/// [`Schema::check_conditions`] checks that the field it names exists and
+/// can hold the value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShowIf {
+    /// The field the condition reads, as wire names from the struct that
+    /// holds the shown field: `["fit", "sampler"]` for `fit.sampler`.
+    pub field: &'static [&'static str],
+    /// `None`: shown when that field, a bool, is `true`. `Some(v)`: shown
+    /// when that field's wire value is `v`: an enum's variant name, a tagged
+    /// variant's `kind`, or a string.
+    pub equals: Option<&'static str>,
 }
 
 impl Field {
@@ -84,7 +106,11 @@ pub enum FieldType {
     },
     /// A floating-point number. On the wire a non-finite one is one of the
     /// strings `"inf"`, `"-inf"` and `"nan"`, which JSON numbers cannot hold.
-    Float,
+    Float {
+        /// The precision of its Rust type, which a value set from outside
+        /// Rust is rounded to.
+        width: FloatWidth,
+    },
     /// A string.
     String,
     /// One of a list of names, written as the name.
@@ -106,16 +132,85 @@ pub enum FieldType {
     },
 }
 
+impl FieldType {
+    /// The value a new value of this field type starts from: what a property
+    /// sheet gives a list element it adds or an optional value it sets
+    /// ([`Edit::AddElement`](crate::Edit::AddElement),
+    /// [`Edit::SetPresent`](crate::Edit::SetPresent)). `false`, `0` (or the
+    /// type's bound nearest it), `0.0`, `""`, `null` and `[]` for the types
+    /// that have them, as Rust's `Default` gives; a struct's defaults, which
+    /// for a struct under an `Option` or a `Vec` are its own `Default`'s; and
+    /// for an enum or a tagged variant its first variant, with that
+    /// variant's field defaults, since such an enum need not implement
+    /// `Default`.
+    pub fn default_value(&self) -> Value {
+        match self {
+            FieldType::Bool => Value::Bool(false),
+            FieldType::Integer { min, max } => {
+                crate::json::integer_value(0i128.max(*min).min(*max))
+            }
+            FieldType::Float { .. } => Value::from(0.0),
+            FieldType::String => Value::String(String::new()),
+            FieldType::Enum { variants } => variants
+                .first()
+                .map_or(Value::Null, |v| Value::String(v.name.to_owned())),
+            FieldType::Struct(schema) => schema.default_value(),
+            FieldType::Optional(_) => Value::Null,
+            FieldType::List(_) => Value::Array(Vec::new()),
+            FieldType::TaggedVariant { variants } => {
+                variants.first().map_or(Value::Null, Variant::default_value)
+            }
+        }
+    }
+}
+
+impl Schema {
+    /// An object of every field's default, in declaration order.
+    pub fn default_value(&self) -> Value {
+        let mut out = Map::new();
+        for field in &self.fields {
+            out.insert(field.name.to_owned(), field.default.clone());
+        }
+        Value::Object(out)
+    }
+}
+
+impl Variant {
+    /// The variant's value with each field at its default: `{ "kind": …,
+    /// …fields }`.
+    pub fn default_value(&self) -> Value {
+        let mut out = Map::new();
+        out.insert("kind".to_owned(), Value::String(self.name.to_owned()));
+        for field in &self.fields.fields {
+            out.insert(field.name.to_owned(), field.default.clone());
+        }
+        Value::Object(out)
+    }
+}
+
+/// The precision of a [`FieldType::Float`]: its Rust type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatWidth {
+    /// `f32`.
+    F32,
+    /// `f64`.
+    F64,
+}
+
 /// A variant of an [`FieldType::Enum`] or a [`FieldType::TaggedVariant`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Variant {
     /// The variant's wire name: snake case of the Rust name, or its
     /// `#[param(rename = "…")]`.
     pub name: &'static str,
+    /// The name a property sheet shows: the variant's `#[param(label =
+    /// "…")]`, or its wire name in sentence case.
+    pub label: &'static str,
     /// The variant's doc comment, joined and trimmed as a field's is.
     pub doc: &'static str,
-    /// The variant's fields; empty for a variant that carries none. None of
-    /// them has a default.
+    /// The variant's fields; empty for a variant that carries none. Each
+    /// defaults to its `#[param(default = …)]`, or else to its Rust type's
+    /// `Default`.
     pub fields: Schema,
 }
 
@@ -129,7 +224,7 @@ pub enum Limit {
 }
 
 impl Limit {
-    fn as_f64(self) -> f64 {
+    pub(crate) fn as_f64(self) -> f64 {
         match self {
             Limit::Integer(i) => i as f64,
             Limit::Float(x) => x,

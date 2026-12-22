@@ -224,8 +224,10 @@ fn every_error_says_what_was_wrong() {
         "`a`: missing \"kind\", which names the variant: \"x\""
     );
     assert_eq!(
-        at(ParamsErrorKind::MissingField),
-        "`a`: missing, and this variant's fields have no default"
+        at(ParamsErrorKind::CannotEdit {
+            reason: "the list has 2 elements".to_owned()
+        }),
+        "`a`: the list has 2 elements"
     );
 }
 

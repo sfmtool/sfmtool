@@ -7,7 +7,7 @@
 use serde_json::Value;
 
 use crate::error::{describe, ParamPath, ParamsError, ParamsErrorKind};
-use crate::schema::{Constraints, FieldType, Limit, Range, Schema};
+use crate::schema::{Constraints, FieldType, FloatWidth, Limit, Range, Schema};
 
 /// A Rust type that can be the type of a settings field: it has a
 /// [`FieldType`], converts to and from a JSON value, and checks itself
@@ -107,6 +107,14 @@ pub trait Params: ParamField + Default {
     message = "`{Self}` is not a number, so its field takes no `range` or `log_scale`"
 )]
 pub trait NumericField: ParamField {
+    /// The smallest and largest finite values of the type, as `f64`: the
+    /// bounds a float `range` limit must be within.
+    const FINITE_BOUNDS: (f64, f64);
+
+    /// An integer type's smallest and largest values, exactly; `None` for a
+    /// float type, whose integer limits are read as floats.
+    const INTEGER_BOUNDS: Option<(i128, i128)>;
+
     /// The range limit an integer literal in `range = …` gives a field of
     /// this type: an integer one for an integer field, a float one for a
     /// float field.
@@ -120,7 +128,7 @@ pub trait NumericField: ParamField {
 )]
 pub trait FloatField: NumericField {}
 
-fn wrong_type(path: &ParamPath, expected: &str, value: &Value) -> ParamsError {
+pub(crate) fn wrong_type(path: &ParamPath, expected: &str, value: &Value) -> ParamsError {
     ParamsError::new(
         path.clone(),
         ParamsErrorKind::WrongType {
@@ -177,7 +185,12 @@ impl ParamField for String {
 
 /// The whole number a JSON number holds, if it is from `min` to `max`. A
 /// float with no fraction counts, as JSON Schema's `integer` counts it.
-fn integer_of(value: &Value, path: &ParamPath, min: i128, max: i128) -> Result<i128, ParamsError> {
+pub(crate) fn integer_of(
+    value: &Value,
+    path: &ParamPath,
+    min: i128,
+    max: i128,
+) -> Result<i128, ParamsError> {
     let Value::Number(n) = value else {
         return Err(wrong_type(path, "an integer", value));
     };
@@ -239,6 +252,9 @@ macro_rules! integer_field {
         }
 
         impl NumericField for $t {
+            const FINITE_BOUNDS: (f64, f64) = (<$t>::MIN as f64, <$t>::MAX as f64);
+            const INTEGER_BOUNDS: Option<(i128, i128)> = Some((<$t>::MIN as i128, <$t>::MAX as i128));
+
             fn limit_from_int(value: i128) -> Limit {
                 Limit::Integer(value)
             }
@@ -297,7 +313,9 @@ fn check_float(x: f64, constraints: &Constraints, path: &ParamPath) -> Result<()
 
 impl ParamField for f64 {
     fn field_type() -> FieldType {
-        FieldType::Float
+        FieldType::Float {
+            width: FloatWidth::F64,
+        }
     }
 
     fn to_field_value(&self) -> Value {
@@ -315,7 +333,9 @@ impl ParamField for f64 {
 
 impl ParamField for f32 {
     fn field_type() -> FieldType {
-        FieldType::Float
+        FieldType::Float {
+            width: FloatWidth::F32,
+        }
     }
 
     /// Through the shortest decimal that reads back as this `f32`, so `0.1`
@@ -351,12 +371,18 @@ impl ParamField for f32 {
 }
 
 impl NumericField for f64 {
+    const FINITE_BOUNDS: (f64, f64) = (f64::MIN, f64::MAX);
+    const INTEGER_BOUNDS: Option<(i128, i128)> = None;
+
     fn limit_from_int(value: i128) -> Limit {
         Limit::Float(value as f64)
     }
 }
 
 impl NumericField for f32 {
+    const FINITE_BOUNDS: (f64, f64) = (f32::MIN as f64, f32::MAX as f64);
+    const INTEGER_BOUNDS: Option<(i128, i128)> = None;
+
     fn limit_from_int(value: i128) -> Limit {
         Limit::Float(value as f64)
     }
@@ -420,12 +446,18 @@ impl<T: ParamField> ParamField for Vec<T> {
 }
 
 impl<T: NumericField> NumericField for Option<T> {
+    const FINITE_BOUNDS: (f64, f64) = T::FINITE_BOUNDS;
+    const INTEGER_BOUNDS: Option<(i128, i128)> = T::INTEGER_BOUNDS;
+
     fn limit_from_int(value: i128) -> Limit {
         T::limit_from_int(value)
     }
 }
 
 impl<T: NumericField> NumericField for Vec<T> {
+    const FINITE_BOUNDS: (f64, f64) = T::FINITE_BOUNDS;
+    const INTEGER_BOUNDS: Option<(i128, i128)> = T::INTEGER_BOUNDS;
+
     fn limit_from_int(value: i128) -> Limit {
         T::limit_from_int(value)
     }

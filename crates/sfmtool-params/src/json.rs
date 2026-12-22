@@ -5,7 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::schema::{Constraints, Field, FieldType, Limit, Range, Schema, Variant};
+use crate::schema::{Constraints, Field, FieldType, FloatWidth, Limit, Range, Schema, Variant};
 
 /// The strings a non-finite float is written as.
 const NON_FINITE: [&str; 3] = ["inf", "-inf", "nan"];
@@ -23,8 +23,8 @@ impl Schema {
     /// `properties`, `additionalProperties: false`, `description` from the
     /// doc comments, `default`, `enum`, `const`, `minimum`, `maximum`,
     /// `exclusiveMaximum`, `items` and `oneOf`. No property is required,
-    /// since each has a default; a tagged variant's fields are, since they
-    /// have none.
+    /// since each has a default; a tagged variant's object requires only
+    /// `kind`.
     pub fn to_json_schema(&self) -> Value {
         Value::Object(object_schema(self))
     }
@@ -35,11 +35,10 @@ impl Field {
     pub fn to_json(&self) -> Value {
         let mut out = Map::new();
         out.insert("name".into(), json!(self.name));
+        out.insert("label".into(), json!(self.label));
         out.insert("doc".into(), json!(self.doc));
         out.insert("type".into(), self.field_type.to_json());
-        if let Some(default) = &self.default {
-            out.insert("default".into(), default.clone());
-        }
+        out.insert("default".into(), self.default.clone());
         if let Some(unit) = self.unit {
             out.insert("unit".into(), json!(unit));
         }
@@ -59,6 +58,12 @@ impl Field {
         out.insert("allow_non_finite".into(), json!(self.allow_non_finite));
         out.insert("log_scale".into(), json!(self.log_scale));
         out.insert("advanced".into(), json!(self.advanced));
+        if let Some(show_if) = self.show_if {
+            out.insert(
+                "show_if".into(),
+                json!({ "field": show_if.field.join("."), "equals": show_if.equals }),
+            );
+        }
         Value::Object(out)
     }
 }
@@ -74,13 +79,19 @@ impl FieldType {
                 "min": integer_value(*min),
                 "max": integer_value(*max),
             }),
-            FieldType::Float => json!({ "type": "float" }),
+            FieldType::Float { width } => json!({
+                "type": "float",
+                "width": match width {
+                    FloatWidth::F32 => "f32",
+                    FloatWidth::F64 => "f64",
+                },
+            }),
             FieldType::String => json!({ "type": "string" }),
             FieldType::Enum { variants } => json!({
                 "type": "enum",
                 "variants": variants
                     .iter()
-                    .map(|v| json!({ "name": v.name, "doc": v.doc }))
+                    .map(|v| json!({ "name": v.name, "label": v.label, "doc": v.doc }))
                     .collect::<Vec<_>>(),
             }),
             FieldType::Struct(schema) => json!({ "type": "struct", "fields": schema.to_json() }),
@@ -90,7 +101,14 @@ impl FieldType {
                 "type": "tagged_variant",
                 "variants": variants
                     .iter()
-                    .map(|v| json!({ "name": v.name, "doc": v.doc, "fields": v.fields.to_json() }))
+                    .map(|v| {
+                        json!({
+                            "name": v.name,
+                            "label": v.label,
+                            "doc": v.doc,
+                            "fields": v.fields.to_json(),
+                        })
+                    })
                     .collect::<Vec<_>>(),
             }),
         }
@@ -98,7 +116,7 @@ impl FieldType {
 }
 
 /// An integer as a JSON number, exact where `i64` or `u64` holds it.
-fn integer_value(i: i128) -> Value {
+pub(crate) fn integer_value(i: i128) -> Value {
     if let Ok(i) = i64::try_from(i) {
         Value::from(i)
     } else if let Ok(u) = u64::try_from(i) {
@@ -133,9 +151,7 @@ fn field_schema(field: &Field) -> Map<String, Value> {
     if !field.doc.is_empty() {
         out.insert("description".into(), json!(field.doc));
     }
-    if let Some(default) = &field.default {
-        out.insert("default".into(), default.clone());
-    }
+    out.insert("default".into(), field.default.clone());
     out
 }
 
@@ -153,7 +169,7 @@ fn type_schema(field_type: &FieldType, constraints: &Constraints) -> Map<String,
             out.insert("minimum".into(), integer_value(lo));
             out.insert("maximum".into(), integer_value(hi));
         }
-        FieldType::Float => {
+        FieldType::Float { .. } => {
             let mut number = Map::new();
             number.insert("type".into(), json!("number"));
             if let Some(range) = constraints.range {
@@ -216,13 +232,8 @@ fn variant_schema(variant: &Variant) -> Value {
         with_kind.append(properties);
         *properties = with_kind;
     }
-    let mut required = vec![json!("kind")];
-    for field in &variant.fields.fields {
-        if field.default.is_none() {
-            required.push(json!(field.name));
-        }
-    }
-    out.insert("required".into(), Value::Array(required));
+    // Every field of a variant has a default, so only `kind` is required.
+    out.insert("required".into(), json!(["kind"]));
     if !variant.doc.is_empty() {
         out.insert("description".into(), json!(variant.doc));
     }
@@ -231,7 +242,7 @@ fn variant_schema(variant: &Variant) -> Value {
 
 /// The inclusive integer bounds of a field: its Rust type's, narrowed by
 /// its range.
-fn integer_bounds(min: i128, max: i128, range: Option<Range>) -> (i128, i128) {
+pub(crate) fn integer_bounds(min: i128, max: i128, range: Option<Range>) -> (i128, i128) {
     let Some(range) = range else {
         return (min, max);
     };

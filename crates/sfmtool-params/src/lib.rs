@@ -53,12 +53,15 @@ mod error;
 mod field;
 mod json;
 mod schema;
+mod sheet;
 #[cfg(test)]
 mod tests;
 
 pub use error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 pub use field::{FloatField, NumericField, ParamField, Params};
-pub use schema::{Constraints, Field, FieldType, Limit, Range, Schema, Variant};
+pub use schema::{
+    Constraints, Field, FieldType, FloatWidth, Limit, Range, Schema, ShowIf, Variant,
+};
 /// The JSON crate whose `Value` this crate converts to and from, so that a
 /// caller and the derive's expansion name the same version of it.
 pub use serde_json;
@@ -75,9 +78,13 @@ pub use serde_json;
 ///
 /// A field takes `#[param(…)]` with any of `range = a..=b` (or `a..b`, `a..`,
 /// `..b`, `..=b`), `unit = "…"`, `quantity = "…"`, `log_scale`, `advanced`,
-/// `allow_non_finite`, `rename = "…"` and `skip`; a variant takes `rename`.
-/// See `specs/params.md` § "Attributes".
+/// `allow_non_finite`, `rename = "…"`, `label = "…"`, `show_if = "field"` or
+/// `show_if = "field == value"`, and `skip`; a tagged variant's field also
+/// takes `default = <expr>`, and a variant takes `rename` and `label`. A
+/// tagged variant's field without `default` has a type that implements
+/// `Default`, which gives the field its default. See `specs/params.md` § "Attributes".
 pub use sfmtool_params_derive::Params;
+pub use sheet::{apply_edit, Choice, ConditionError, Edit, Group, Row, RowContent, Sheet};
 
 /// Helpers the derive's expansion calls. Not part of the interface.
 #[doc(hidden)]
@@ -175,15 +182,34 @@ pub mod __private {
         }
     }
 
-    /// The value of a tagged variant's field, which has no default.
-    pub fn required<'a>(
-        map: &'a Map<String, Value>,
-        key: &'static str,
-        path: &ParamPath,
-    ) -> Result<&'a Value, ParamsError> {
-        map.get(key)
-            .ok_or_else(|| ParamsError::new(path.key(key), ParamsErrorKind::MissingField))
+    /// The default of a tagged variant's field: its Rust type's `Default`.
+    pub fn variant_field_default<T: VariantField>() -> T {
+        T::default()
     }
+
+    /// A tagged variant's field type: one with a `Default`, which the field
+    /// takes when a value leaves it out and when a property sheet switches
+    /// to the variant.
+    #[diagnostic::on_unimplemented(
+        message = "`{Self}` has no `Default`, which a tagged variant's field needs: \
+                   it is the field's default",
+        note = "a unit enum gets one with `#[derive(Default)]` and `#[default]` on a variant"
+    )]
+    pub trait VariantField: Default {}
+
+    impl<T: Default> VariantField for T {}
+
+    /// A field that a bool-form `show_if = "field"` names.
+    #[diagnostic::on_unimplemented(
+        message = "`{Self}` is not a bool, so `show_if = \"field\"` cannot name it; \
+                   use `show_if = \"field == value\"`"
+    )]
+    pub trait BoolField {}
+
+    impl BoolField for bool {}
+
+    /// Compiles only for a bool: the field a bool-form `show_if` names.
+    pub fn require_bool<T: BoolField>() {}
 
     /// An integer range limit for a field of type `T`.
     pub fn int_limit<T: NumericField>(value: i128) -> Limit {
@@ -193,6 +219,21 @@ pub mod __private {
     /// A floating range limit, which only a floating field takes.
     pub fn float_limit<T: FloatField>(value: f64) -> Limit {
         Limit::Float(value)
+    }
+
+    /// Whether an integer `range` limit is a value of a field of type `T`:
+    /// within an integer type's bounds, or a float type's finite values.
+    pub const fn int_limit_fits<T: NumericField>(value: i128) -> bool {
+        match T::INTEGER_BOUNDS {
+            Some((min, max)) => min <= value && value <= max,
+            None => float_limit_fits::<T>(value as f64),
+        }
+    }
+
+    /// Whether a float `range` limit is within a field of type `T`'s finite
+    /// values.
+    pub const fn float_limit_fits<T: NumericField>(value: f64) -> bool {
+        T::FINITE_BOUNDS.0 <= value && value <= T::FINITE_BOUNDS.1
     }
 
     /// Compiles only for a numeric field: `log_scale` needs one.

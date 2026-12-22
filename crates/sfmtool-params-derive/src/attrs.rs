@@ -18,6 +18,27 @@ pub(crate) struct FieldAttrs {
     pub(crate) advanced: bool,
     pub(crate) allow_non_finite: Option<Span>,
     pub(crate) skip: bool,
+    pub(crate) label: Option<String>,
+    pub(crate) show_if: Option<ShowIfAttr>,
+    /// `default = <expr>`, which only a tagged variant's field takes.
+    pub(crate) default: Option<Expr>,
+}
+
+/// `show_if = "field"` or `show_if = "field == value"`, parsed.
+pub(crate) struct ShowIfAttr {
+    pub(crate) span: Span,
+    /// The wire names from the struct that holds the field to the field the
+    /// condition reads: `["fit", "sampler"]` for `"fit.sampler == nearest"`.
+    pub(crate) path: Vec<String>,
+    /// The value after `==`, or `None` for the bool form.
+    pub(crate) equals: Option<String>,
+}
+
+/// The attributes a variant takes.
+#[derive(Default)]
+pub(crate) struct VariantAttrs {
+    pub(crate) rename: Option<String>,
+    pub(crate) label: Option<String>,
 }
 
 /// One end of a range as written.
@@ -46,8 +67,8 @@ pub(crate) struct RangeAttr {
     pub(crate) float: bool,
 }
 
-const FIELD_KEYS: &str =
-    "`range`, `unit`, `quantity`, `log_scale`, `advanced`, `allow_non_finite`, `rename` or `skip`";
+const FIELD_KEYS: &str = "`range`, `unit`, `quantity`, `log_scale`, `advanced`, \
+     `allow_non_finite`, `rename`, `label`, `show_if`, `default` or `skip`";
 
 fn duplicate(span: Span, key: &str) -> syn::Error {
     syn::Error::new(span, format!("`{key}` is given twice"))
@@ -80,11 +101,11 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> syn::Result<FieldAttrs> {
                     }
                     out.rename = Some(wire_name(&meta.value()?.parse::<LitStr>()?)?);
                 }
-                "unit" | "quantity" => {
-                    let slot = if key == "unit" {
-                        &mut out.unit
-                    } else {
-                        &mut out.quantity
+                "unit" | "quantity" | "label" => {
+                    let slot = match key.as_str() {
+                        "unit" => &mut out.unit,
+                        "quantity" => &mut out.quantity,
+                        _ => &mut out.label,
                     };
                     if slot.is_some() {
                         return Err(duplicate(span, &key));
@@ -101,6 +122,18 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> syn::Result<FieldAttrs> {
                     }
                     let expr = meta.value()?.parse::<Expr>()?;
                     out.range = Some(range_attr(&expr)?);
+                }
+                "default" => {
+                    if out.default.is_some() {
+                        return Err(duplicate(span, "default"));
+                    }
+                    out.default = Some(meta.value()?.parse::<Expr>()?);
+                }
+                "show_if" => {
+                    if out.show_if.is_some() {
+                        return Err(duplicate(span, "show_if"));
+                    }
+                    out.show_if = Some(show_if_attr(&meta.value()?.parse::<LitStr>()?)?);
                 }
                 "log_scale" => {
                     if out.log_scale.is_some() {
@@ -145,22 +178,35 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> syn::Result<FieldAttrs> {
     Ok(out)
 }
 
-/// A variant's `#[param(rename = "…")]`, the only attribute it takes.
-pub(crate) fn variant_rename(attrs: &[Attribute]) -> syn::Result<Option<String>> {
-    let mut rename = None;
+/// A variant's `#[param(…)]` attributes: `rename` and `label`.
+pub(crate) fn variant_attrs(attrs: &[Attribute]) -> syn::Result<VariantAttrs> {
+    let mut out = VariantAttrs::default();
     for attr in attrs.iter().filter(|a| is_param(a)) {
         attr.parse_nested_meta(|meta| {
-            if !meta.path.is_ident("rename") {
-                return Err(meta.error("a variant takes only the `param` attribute `rename`"));
+            let span = meta.path.span();
+            if meta.path.is_ident("rename") {
+                if out.rename.is_some() {
+                    return Err(duplicate(span, "rename"));
+                }
+                out.rename = Some(wire_name(&meta.value()?.parse::<LitStr>()?)?);
+            } else if meta.path.is_ident("label") {
+                if out.label.is_some() {
+                    return Err(duplicate(span, "label"));
+                }
+                let lit = meta.value()?.parse::<LitStr>()?;
+                if lit.value().is_empty() {
+                    return Err(syn::Error::new(lit.span(), "`label` is empty"));
+                }
+                out.label = Some(lit.value());
+            } else {
+                return Err(
+                    meta.error("a variant takes only the `param` attributes `rename` and `label`")
+                );
             }
-            if rename.is_some() {
-                return Err(duplicate(meta.path.span(), "rename"));
-            }
-            rename = Some(wire_name(&meta.value()?.parse::<LitStr>()?)?);
             Ok(())
         })?;
     }
-    Ok(rename)
+    Ok(out)
 }
 
 /// Refuses `#[param]` on the struct or enum itself.
@@ -180,6 +226,48 @@ fn wire_name(lit: &LitStr) -> syn::Result<String> {
         return Err(syn::Error::new(lit.span(), "`rename` is empty"));
     }
     Ok(name)
+}
+
+/// Whether `text` can be one name of a `show_if` path or its value: not
+/// empty, and no whitespace, `.`, `=`, `!` or quote in it.
+fn is_condition_word(text: &str) -> bool {
+    !text.is_empty()
+        && !text
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '.' | '=' | '!' | '"' | '\''))
+}
+
+/// `show_if = "a.b"` or `show_if = "a.b == value"`.
+fn show_if_attr(lit: &LitStr) -> syn::Result<ShowIfAttr> {
+    let text = lit.value();
+    let malformed = || {
+        syn::Error::new(
+            lit.span(),
+            format!(
+                "`show_if` takes \"field\" (a bool field) or \"field == value\", the field \
+                 a sibling's wire name or a dotted path into a sibling struct; got {text:?}"
+            ),
+        )
+    };
+    let (field, equals) = match text.split_once("==") {
+        Some((field, value)) => (field.trim(), Some(value.trim())),
+        None => (text.trim(), None),
+    };
+    let path: Vec<String> = field
+        .split('.')
+        .map(|name| name.trim().to_owned())
+        .collect();
+    if !path.iter().all(|name| is_condition_word(name)) {
+        return Err(malformed());
+    }
+    if equals.is_some_and(|value| !is_condition_word(value)) {
+        return Err(malformed());
+    }
+    Ok(ShowIfAttr {
+        span: lit.span(),
+        path,
+        equals: equals.map(str::to_owned),
+    })
 }
 
 fn limit_lit(expr: &Expr) -> syn::Result<LimitLit> {
@@ -263,6 +351,18 @@ pub(crate) fn docs(attrs: &[Attribute]) -> String {
         .map(|line| line.strip_prefix(' ').unwrap_or(&line).to_owned())
         .collect();
     lines.join("\n").trim().to_owned()
+}
+
+/// The label a field or variant has without `label`: its wire name in
+/// sentence case, `_` read as a space and the first letter a capital
+/// (`spot_window` is "Spot window").
+pub(crate) fn sentence_case(wire_name: &str) -> String {
+    let words = wire_name.replace('_', " ");
+    let mut chars = words.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
 }
 
 /// Snake case of a Rust type or variant name: `GrownPlane` is

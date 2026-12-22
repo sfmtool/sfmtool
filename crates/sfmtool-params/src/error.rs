@@ -110,8 +110,13 @@ pub enum ParamsErrorKind {
         /// The variant names `"kind"` can take.
         valid: Vec<&'static str>,
     },
-    /// A tagged variant's field, which has no default, is missing.
-    MissingField,
+    /// A property sheet edit that does not fit the field at its path: a
+    /// list edit on a field that is not a list, an index past the list's
+    /// end, a path into an optional value that is not set.
+    CannotEdit {
+        /// Why, in words: "the list has 2 elements".
+        reason: String,
+    },
 }
 
 /// A settings value that does not fit its schema: the field's path and what
@@ -204,9 +209,7 @@ impl fmt::Display for ParamsError {
                 "missing \"kind\", which names the variant: {}",
                 quoted_list(valid)
             ),
-            ParamsErrorKind::MissingField => {
-                write!(f, "missing, and this variant's fields have no default")
-            }
+            ParamsErrorKind::CannotEdit { reason } => write!(f, "{reason}"),
         }
     }
 }
