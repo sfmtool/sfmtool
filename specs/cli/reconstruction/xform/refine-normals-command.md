@@ -5,7 +5,7 @@ embedded-patches reconstruction to the normal that a normal op finds, the
 masked-plane normal by default: the grown-plane
 normal, one plane fitted, view by view, to the photographs the point is seen
 in, followed by the plane fitted to only the parts of a square three patch
-half-extents wide that lie on it
+widths across that lie on it
 ([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)); a
 point that already holds a measured patch surface skips the grown-plane normal
 and continues from its own frame, whatever produced that surface, unless the

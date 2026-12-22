@@ -232,8 +232,9 @@ enum SamplerChoiceWire {
         good_for = "Tracks whose views differ in angle and distance: a view that sees the patch \
                     compressed along one direction keeps its detail along the other, where \
                     bilinear_mip would blur it, and every other view renders as bilinear_mip \
-                    does. Only the views it moves to anisotropic sampling cost more. The fixed \
-                    samplers are for comparison runs."
+                    does. Only the views it moves to anisotropic sampling can cost more. The \
+                    fixed samplers are for comparison runs and for a caller that needs one \
+                    sampler for every view."
     )]
     PerView {
         /// The rule's threshold `a`: a view moves to the anisotropic sampler

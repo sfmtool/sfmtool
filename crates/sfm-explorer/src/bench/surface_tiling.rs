@@ -92,7 +92,7 @@ impl TilingStep {
 /// it where they agree. Masked Plane Normal's Grown Plane stage grows each
 /// view's window from that view's keypoint, so it comes after that Fit; its
 /// masked fit then renders the chosen `in` sightings on the plane over a
-/// square three half-extents wide, and the step turns the patch about its
+/// square three patch widths across, and the step turns the patch about its
 /// centre to the plane the cells on it give, keeping every keypoint, or leaves
 /// it as it was when neither stage finds a plane. The second Fit relocalizes the sightings
 /// on the turned patch, so the geometry search projects into every camera a

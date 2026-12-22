@@ -1030,7 +1030,7 @@ impl TrackBody {
                 MASKED_PLANE_NORMAL_LABEL,
                 refusals.normal.clone(),
                 "Run Grown Plane Normal, then fit a plane to only the cells of a square \
-                 three half-extents wide around the point that lie on that plane, and \
+                 three patch widths across around the point that lie on that plane, and \
                  turn the patch to it, keeping its centre and every keypoint. A second \
                  press on the same track starts from the cells the first one kept and \
                  skips Grown Plane Normal",

@@ -1267,7 +1267,7 @@ pairs agree at 1.5 half-extents (χ² 1.4), σ 1.83°, turned 12.3°, …`.
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md))
 at its default options, and the boxes do not apply to it. It runs Grown Plane
 Normal first, then renders every chosen `in` view on that plane over a square
-three patch half-extents wide, classes small cells of the square by whether the
+three patch widths across, classes small cells of the square by whether the
 views agree on one height for them near the plane, and fits the plane to the
 member cells connected to the centre, round by round, turning the patch to
 where the rounds end. It reads no keypoint and moves no sighting. Its version is
@@ -1553,7 +1553,7 @@ reach the sequence. Its Grown Plane stage grows each view's window from the
 view's keypoint, so it comes after the first *Fit*, which has triangulated
 the point where the sightings agree and placed each sighting on the moved
 patch; its masked fit then renders the chosen `in` sightings on the plane
-over a square three half-extents wide. It turns the patch about its centre
+over a square three patch widths across. It turns the patch about its centre
 and moves no sighting (*Masked Plane Normal* under § "The toolbar"), and the
 *Fit* after it localizes each sighting from where it is, so it relocalizes
 every sighting on the turned patch. The first run comes before the search,

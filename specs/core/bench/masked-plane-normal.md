@@ -784,7 +784,7 @@ the plane, there are no cells, and the point is stored unmeasured
 
 ### Which cells are the surface
 
-The whole read square, three patch half-extents to a side, is used to decide
+The whole read square, three patch widths to a side, is used to decide
 which cells are the patch's surface, so that a part of the patch's square
 reached around an occluder through the square's outer cells counts as the
 same surface; only the patch's own square is sampled into texels.

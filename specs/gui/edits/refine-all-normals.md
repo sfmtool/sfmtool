@@ -78,7 +78,7 @@ That of `Masked Plane` names the masked-plane normal and Track View's Masked
 Plane Normal, and ends:
 
 > It runs Grown Plane, then fits a plane to only the parts of a square three
-> patch half-extents wide that lie on it, so it takes several times longer
+> patch widths across that lie on it, so it takes several times longer
 > than Grown Plane. Where the reconstruction holds patch surfaces, it also
 > stores the surface it measures there with each point.
 

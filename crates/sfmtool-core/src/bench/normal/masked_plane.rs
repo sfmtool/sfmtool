@@ -391,7 +391,7 @@ impl MaskedPlaneNormalOptions {
 }
 
 /// Turn the track's patch to the plane fitted to the part of a square three
-/// half-extents wide that lies on it, after Grown Plane Normal.
+/// patch widths across that lies on it, after Grown Plane Normal.
 ///
 /// Under [`MaskedPlaneStart::GrownPlaneFirst`] (the default) the track is
 /// first given [`grown_plane_normal`](super::grown_plane_normal) at

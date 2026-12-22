@@ -190,7 +190,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 }
 
 /// Turn a track-stage `track`'s patch to the plane fitted to the cells of a
-/// square three half-extents wide that lie on it: by default after Grown
+/// square three patch widths across that lie on it: by default after Grown
 /// Plane Normal (``start="grown_plane"``), or from the given normal alone
 /// (``start="given"``).
 ///

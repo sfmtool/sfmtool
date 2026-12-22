@@ -794,7 +794,7 @@ solve deletes a point with too few observations as one it leaves unsupported.
 Turns each finite point's patch to the normal that the op `OP` finds. With no
 `OP` it is `masked_plane_normal`, the grown-plane
 normal (one plane fitted to the photographs the point is seen in) followed by
-the plane fitted to only the parts of a square three patch half-extents wide
+the plane fitted to only the parts of a square three patch widths across
 that lie on it, as the viewer's *Refine All Normals ▸ Masked Plane* does, a
 few tenths of a second of one thread per point, leaving the point count,
 positions, keypoints, poses and cameras unchanged; a point that already holds

@@ -5807,7 +5807,7 @@ at infinity are skipped
 step is `masked_plane_normal` at its defaults.
 
 - `masked_plane_normal`, the submenu's *Masked Plane*: the grown-plane normal, then
-  the plane fitted to only the cells of a square three patch half-extents wide
+  the plane fitted to only the cells of a square three patch widths across
   that lie on it, each point with no per-cell state; the normal is left
   unchanged only where Grown Plane turns nothing and the masked fit stops
   before its first step. Where the reconstruction holds patch surfaces, each
@@ -6595,7 +6595,7 @@ the pairs agree at, or the one pair it read, with the normal's σ, or *normal
 left unchanged: undetermined* or *normal left unchanged: unstable*, as Track
 View's Action Log row does.
 `masked_plane_normal` runs Grown Plane Normal, then the plane fitted to the member
-cells of a square three half-extents wide around the point, round by round.
+cells of a square three patch widths across around the point, round by round.
 It reads no keypoint and moves none. A later call on the same track in the
 session starts from the per-cell state the last one left, and skips the
 Grown Plane stage, while the track still has the patch frame that call left

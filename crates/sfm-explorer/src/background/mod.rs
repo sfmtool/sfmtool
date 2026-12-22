@@ -709,7 +709,7 @@ impl Operation {
     };
 
     /// One bench track's patch turned by Grown Plane Normal and then to the
-    /// plane fitted to only the cells of a square three half-extents wide that
+    /// plane fitted to only the cells of a square three patch widths across that
     /// lie on it (`sfmtool_core::bench::masked_plane_normal`).
     ///
     /// Cancellable on either side of the decode and inside the step, which

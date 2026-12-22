@@ -195,9 +195,9 @@ normal_op!(
     MaskedPlaneNormal,
     "masked_plane_normal",
     "Masked Plane Normal",
-    "Turn the track's patch to the plane fitted to the part of a square three half-extents wide that lies on it, after Grown Plane Normal.",
+    "Turn the track's patch to the plane fitted to the part of a square three patch widths across that lies on it, after Grown Plane Normal.",
     "A precise normal over a whole reconstruction, and measuring patch surfaces, which no \
-     other op does. It reads a square three patch half-extents wide, which holds more \
+     other op does. It reads a square three times as wide as the patch, which holds more \
      texture and parallax than the patch, and leaves out the parts that are not on the \
      patch's plane, so it suits a patch beside an edge or in front of another surface. It \
      refines a start within about 10 degrees, which is why it runs Grown Plane Normal \
@@ -242,10 +242,10 @@ normal_op!(
     "Turn the track's patch to the plane through its cells.",
     "Small corrections to a normal that is already nearly right. It measures the patch's \
      nine cells in each view, refuses a cell it cannot trust, and keeps a turn only where \
-     the views agree no worse after it. From a start far off, or in views far apart, the \
-     cells move past its search bound and it leaves the normal as it was: started from the \
-     mean viewing direction, it turned 3% and 7% of the points of two ground truths. Cost: \
-     the lowest, a few milliseconds per point.",
+     the views agree no worse after it. It often leaves the normal as it was: started from \
+     the mean viewing direction, it turned 3% and 7% of the points of two ground truths. \
+     About half were left because the views agreed less after the turn, and 35% and 43% \
+     because the cells fixed no tilt. Cost: the lowest, a few milliseconds per point.",
     GridPlaneNormalOptions,
     grid_plane_normal
 );
@@ -261,9 +261,10 @@ normal_op!(
      own: a piece that is small, or over flat or repeating texture, lands at an arbitrary \
      depth, and no piece is weighed or rejected. It turns the patch whenever enough pieces \
      fit, even away from a normal that was right, and refuses the track where too few do. \
-     From a start far off it came nearer the surface than Grid Plane Normal and less near \
-     than Grown Plane Normal. Cost: one point fit per piece, between Grid Plane Normal and \
-     Grown Plane Normal.",
+     With layout grid at 2 pieces a side, from a start far off, it came nearer the surface \
+     than Grid Plane Normal and less near than Grown Plane Normal, at a cost between \
+     theirs; the default layout, cross, was not in that measurement. Cost: one point fit \
+     per piece.",
     FiniteDifferenceOptions,
     finite_difference_normal
 );
