@@ -2409,6 +2409,14 @@ file at 10% and 20%; on it at 30%, on seattle at 30% and on the seoul bull
 solve file at 30% growth registers more wrong images than *before*, 131
 against 49, with the 30 more right ones.
 
+**The arc captures.** Those of § "Growth on the passes", 14 images on an arc of
+180° or 360° about a cylinder of 120 points, a point seen within the cone of
+cos 0.4 (20 draws of each arc) or by every image (10 of each), with 30% of
+keypoints moved: 60 draws. A draw is right where every image registers and the
+median rotation error is under 1°. Sparing half of every image is right on 42
+draws, *before* on 38, with no draw right only before; the schedule is right on
+31. Every image registers on 60, 56 and 49 draws.
+
 **Clean starts.** No keypoint moved; every design registers every image. Each
 cell is the median centre error, then the median and worst rotation error.
 
