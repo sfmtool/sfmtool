@@ -176,16 +176,16 @@ converged, and 12 gave the same as 8.
 
 ### Time
 
-Measured at #1549, on 8 threads, at `max_fits` 3. The site search took 0.1 s of the run:
-measured as a run with `keypoint_sigma_px = 1e-6`, which refuses every pair
-that reaches the depth-edge test and so measures no fill-in. The whole run
-took 170 s of wall time for 992 sites, at most 1.4 core-seconds per site;
-the machine was shared with other work, so this is an upper bound. The cost
-is the bench steps', and the masked-plane normal's most of all
+Measured at #1549, on 8 threads, at `max_fits` 3. The site search took 0.1 s
+of the run: measured as a run with `keypoint_sigma_px = 1e-6`, which refuses
+every pair that reaches the depth-edge test and so measures no fill-in. The
+whole run took 170 s of wall time for 992 sites, at most 1.4 core-seconds per
+site; the machine was shared with other work, so this is an upper bound. The
+cost is the bench steps', and the masked-plane normal's most of all
 ([`masked-plane-normal.md`](masked-plane-normal.md)). At #1794, also at
-`max_fits` 3, the run took
-111 s and 130 s of wall time in two runs on the default pool of 32 threads,
-on a machine shared with other work, and the site search under 0.05 s.
+`max_fits` 3, the run took 111 s and 130 s of wall time in two runs on the
+default pool of 32 threads, on a machine shared with other work, and the site
+search under 0.05 s.
 
 ### What moved the figures since #1549
 
@@ -195,9 +195,8 @@ too few views, 5 as not converged and 4 for a small mask; 97.0% agreed with
 both neighbours within `|z| ≤ 3`, 1.7% of the sides were over it, and the
 `|z|` 90th and 99th percentiles were 1.43 and 3.60. Two changes since moved
 the figures, found by running the script on builds of single trees, each at
-its default `max_fits` of 3, with the
-photographs held in core where the row says so (a build with
-`OUT_OF_CORE_LONG_SIDE` raised past their size):
+its default `max_fits` of 3, with the photographs held in core where the row
+says so (a build with `OUT_OF_CORE_LONG_SIDE` raised past their size):
 
 | Tree | Measured surfaces | Pairs / sites | Written | Dropped: too few views / not converged / mask too small | Within `\|z\| ≤ 3` of both | Sides over `\|z\| = 3` |
 |---|---|---|---|---|---|---|
@@ -212,16 +211,16 @@ photographs held in core where the row says so (a build with
   which moves it at most one grid px per fit
   ([`patch-keypoint-localization.md`](../patch/patch-keypoint-localization.md)
   § "Through a measured patch surface"). It moved the fill-ins and not the
-  site search: the input and the refusals are those of #1549. A fill-in
-  whose views must move further than one grid px takes more fits to settle,
-  and `max_fits` was 3 in these runs, so 31 drop as not converged. On the tree at #1794
-  read in core, 23 of those 31 moved the centre by 0.05 to 0.09 half-extents
-  in their third fit, against the 0.05 of `settled_half_extents`, and
-  `max_fits` 5 drops 4 as not converged and 8 none, writing 931 and 935
-  fill-ins, with 3.3% of the sides over `|z| = 3` in both runs. So the
-  larger share of sides over `|z| = 3` comes from how #1621 places and
-  scores a fill-in's views, and not from the fill-ins it drops as not
-  converged; which of its two parts gives it was not separated.
+  site search: the input and the refusals are those of #1549. A fill-in whose
+  views must move further than one grid px takes more fits to settle, and
+  `max_fits` was 3 in these runs, so 31 drop as not converged. On the tree at
+  #1794 read in core, 23 of those 31 moved the centre by 0.05 to 0.09
+  half-extents in their third fit, against the 0.05 of `settled_half_extents`,
+  and `max_fits` 5 drops 4 as not converged and 8 none, writing 931 and 935
+  fill-ins, with 3.3% of the sides over `|z| = 3` in both runs. So the larger
+  share of sides over `|z| = 3` comes from how #1621 places and scores a
+  fill-in's views, and not from the fill-ins it drops as not converged; which
+  of its two parts gives it was not separated.
 - **#1575** reads every photograph with a side over 1536 px from its mipmap.
   The dino photographs are not region-readable, so a kernel reads their
   level 0 from the mipmap's JPEG copy at quality 95, and their other levels

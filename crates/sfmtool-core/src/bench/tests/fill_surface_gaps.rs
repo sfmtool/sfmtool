@@ -5,7 +5,9 @@
 //! at it from 25 degrees off its normal: which pairs of patches are sites
 //! and which are refused and why, the fill-in a site gets and how it agrees
 //! with its neighbours, a second run, the thread count, points at infinity,
-//! the drops, a fill-in slow to settle, the refusals of a whole run, the stages and cancellation.
+//! the drops, a fill-in slow to settle (on a bumped, tilted surface of its
+//! own, seen by six cameras), the refusals of a whole run, the stages and
+//! cancellation.
 //!
 //! The patches are set by hand on the plane, each with a flat measured
 //! surface, so a test of the site rule states its geometry exactly and reads
@@ -718,9 +720,10 @@ fn a_fill_in_that_fails_acceptance_is_dropped_with_its_reason() {
 /// surface is written at the default `max_fits`, on the surface the
 /// photographs show, and three fits drop it as not converged. The surface is
 /// a plane tilted 35 degrees from the neighbours' with a low bump at the gap,
-/// and the neighbours stand a fifth of a half-extent behind it. The four fits
-/// move the centre by 0.48, 0.17, 0.12 and 0.004 half-extents, none of them
-/// near the 0.05 that settles it.
+/// and at the middle of the gap the neighbours' plane is a fifth of a
+/// half-extent behind the tilted plane. The four fits move the centre by
+/// 0.48, 0.17, 0.12 and 0.004 half-extents, none of them near the 0.05 that
+/// settles it.
 #[test]
 fn a_fill_in_that_settles_in_its_fourth_fit_is_written() {
     // How far the surface stands in front of the plane `z = PLANE_Z`.

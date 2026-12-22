@@ -174,9 +174,9 @@ the dino ground truth, whose 992 sites took 170 s on 8 threads at `max_fits` 3
 ([../../core/bench/fill-surface-gaps-measurements.md](../../core/bench/fill-surface-gaps-measurements.md)
 § "The dino ground truth"). In the viewer, in a release build on a 32-thread
 machine, the run over the seoul_bull `_v02` ground truth, 54 sites, took 0.9
-s, all but a few milliseconds of it in `measure fill-ins`. The bar counts the sites as they finish, and the cancel
-flag is read inside each site's steps, so a cancel is answered within one
-site's measurement.
+s, all but a few milliseconds of it in `measure fill-ins`. The bar counts the
+sites as they finish, and the cancel flag is read inside each site's steps, so
+a cancel is answered within one site's measurement.
 
 ---
 

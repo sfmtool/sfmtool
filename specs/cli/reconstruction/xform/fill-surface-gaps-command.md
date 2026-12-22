@@ -233,8 +233,8 @@ prints `Aborted!`, exits with status 1 and writes neither the output nor the
 report.
 
 On the dino ground truth a run at `max_fits` 3 took 170 s for its 992 sites on
-8 threads, at
-most 1.4 core-seconds per site, of which the site search was 0.1 s
+8 threads, at most 1.4 core-seconds per site, of which the site search was
+0.1 s
 ([fill-surface-gaps-measurements.md](../../../core/bench/fill-surface-gaps-measurements.md)
 § "The dino ground truth").
 

@@ -448,7 +448,10 @@ further takes several fits to settle. `max_fits` is 8 for that reason: on the
 dino ground truth 3 fits leave 28 fill-ins unsettled and 8 leave 3
 ([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
 § "How many fits"). A fill-in that settles sooner stops there, so a larger
-`max_fits` changes no fill-in that a smaller one writes.
+`max_fits` changes no fill-in that a smaller one writes. Settling does not
+show that a fill-in is on the surface: those that need more than 3 fits
+disagree with their neighbours more often than the others (the same section),
+which the report's agreement shows and no acceptance test reads.
 
 **Mask.** A fill-in overlaps both neighbours only where its surface reaches
 both halves of its square, so one that includes under half of its texels can
@@ -651,10 +654,10 @@ parallel loop, and read the run's cancel flag. A cancelled run returns
 message: the fill-ins written, the sites, the pairs, and how many fill-ins
 agree with both neighbours.
 
-Measured on the dino ground truth at `max_fits` 3, a fill-in costs at most 1.4 seconds of
-one core, and the site search is 0.1 s of a run of three minutes
-([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md)
-§ "The dino ground truth").
+Measured on the dino ground truth at `max_fits` 3, a fill-in costs at most 1.4
+seconds of one core, and the site search is 0.1 s of a run of three minutes
+([`fill-surface-gaps-measurements.md`](fill-surface-gaps-measurements.md) §
+"The dino ground truth").
 
 ## Python binding
 
