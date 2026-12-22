@@ -169,8 +169,8 @@ described by a schema") says this, and reads the `*Options` row's "not
 #[derive(Debug, Clone, Params)]
 pub struct GrownPlaneNormalOptions {
     /// Side of the first window, grid px, centred on the grid's centre
-    /// sample, from 1 to 2048. 7.
-    #[param(range = 1..=2048)]
+    /// sample, from 1 to 512. 7.
+    #[param(range = 1..=512)]
     pub spot_window: u32,
     /// A weakest-direction `σ` above this, degrees, is reported as low
     /// confidence. 3.67.

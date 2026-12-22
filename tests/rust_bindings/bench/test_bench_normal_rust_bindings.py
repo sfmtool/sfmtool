@@ -282,10 +282,10 @@ class TestGridPlaneNormal:
         with pytest.raises(ValueError, match="acceptance"):
             grid_plane_normal(fitted, edited, images, acceptance="always")
 
-    def test_a_working_grid_past_2048_is_refused(self, fitted, edited, images):
+    def test_a_working_grid_past_512_is_refused(self, fitted, edited, images):
         # Refused rather than allocated, up to a side whose sizes would
         # overflow.
-        for side in (2049, 2**31):
+        for side in (513, 2**31):
             with pytest.raises(ValueError, match="working_resolution"):
                 grid_plane_normal(fitted, edited, images, working_resolution=side)
 
@@ -672,7 +672,7 @@ class TestGrownPlaneNormal:
             # than allocated.
             ("resolution", 1025),
             ("resolution", 2**31),
-            # Past 2048, the working grid and the first window, which the
+            # Past 512, the working grid and the first window, which the
             # grid is at least as wide as.
             ("working_resolution", 513),
             ("working_resolution", 2**31),
