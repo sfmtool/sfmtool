@@ -805,7 +805,7 @@ fn the_stored_bitmap_render_refuses_views_and_keypoints_that_do_not_fit() {
 }
 
 #[test]
-fn the_bitmap_scores_refuse_a_bitmap_or_tile_of_the_wrong_size() {
+fn scoring_against_the_bitmap_refuses_a_bitmap_or_tile_of_the_wrong_size() {
     let scene = Scene::new();
     let views = scene.views();
     let none = Progress::none();

@@ -991,7 +991,7 @@ fn render_and_score(
         return Ok(next);
     }
     let mut cleared = track.clone();
-    clear_bitmap_scores(&mut cleared, Unmeasured::NoBitmap);
+    clear_row_scores(&mut cleared, Unmeasured::NoBitmap);
     // A bitmap for judging, or one pending this render, is not kept where
     // the render gives none: the rows are then judged against a new bitmap
     // for judging rather than the one this render was to replace.
@@ -1057,7 +1057,7 @@ fn bitmap_from_tile_of(
 /// pixel goes with them. A row the localizer read says
 /// `reason`: [`Unmeasured::NoBitmap`] where the bitmap was dropped,
 /// [`Unmeasured::BitmapPending`] where it is kept until the render.
-pub(super) fn clear_bitmap_scores(track: &mut EditableTrack, reason: Unmeasured) {
+pub(super) fn clear_row_scores(track: &mut EditableTrack, reason: Unmeasured) {
     for observation in &mut track.observations {
         if let Some(m) = observation.track.as_mut() {
             m.plain_zncc = None;
@@ -2741,7 +2741,7 @@ pub(super) fn restate_reference_view(track: &mut EditableTrack) {
         dropped = had && payload.bitmap.is_none();
     }
     if dropped {
-        clear_bitmap_scores(track, Unmeasured::NoBitmap);
+        clear_row_scores(track, Unmeasured::NoBitmap);
     }
     let mut rows = Vec::new();
     for (i, observation) in track.observations.iter_mut().enumerate() {

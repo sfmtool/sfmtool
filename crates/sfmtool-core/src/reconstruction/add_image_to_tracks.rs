@@ -1082,7 +1082,7 @@ impl Context<'_, '_> {
             return Ok(out);
         };
         out.pair_zncc = score.pair_zncc;
-        let (references_z, z, reading, reading_options) = self.bitmap_scores(
+        let (references_z, z, reading, reading_options) = self.score_against_template(
             pi,
             &patch,
             &local,
@@ -1122,7 +1122,7 @@ impl Context<'_, '_> {
     /// visibility row the new observation gets). `regions` is parallel to
     /// `local`; a read that fails is returned as its error.
     #[allow(clippy::too_many_arguments)]
-    fn bitmap_scores(
+    fn score_against_template(
         &self,
         point: usize,
         patch: &OrientedPatch,
