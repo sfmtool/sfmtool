@@ -72,7 +72,8 @@ pub enum AffineRefit {
 /// carrying wrong candidates is far lower than the cost of missing the image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConstellationParams {
-    /// Neighbours retrieved per constellation feature.
+    /// Neighbours retrieved per constellation feature, at most
+    /// [`MAX_NEIGHBORS`](super::MAX_NEIGHBORS).
     pub k: usize,
     /// Per-query budget of distance evaluations in the forest traversal.
     pub max_leaf_checks: usize,

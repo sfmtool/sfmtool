@@ -32,7 +32,7 @@ use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
 use rayon::prelude::*;
 
 use crate::features::kdforest::{
-    KdForestError, KdForestParams, KdForestU8, KdfError, LazyKdForestU8,
+    KdForestError, KdForestParams, KdForestU8, KdfError, LazyKdForestU8, MAX_NEIGHBORS,
 };
 use crate::progress::{Cancelled, Progress};
 
@@ -51,7 +51,7 @@ static CLUSTER_TIMING: std::sync::LazyLock<bool> =
 #[derive(Clone, Debug)]
 pub struct BackgroundFloorParams {
     /// Background rank: the `d`-th-nearest distance is the background floor
-    /// `B_i = dist[i, d]`. Default 10.
+    /// `B_i = dist[i, d]`. At most [`MAX_D`](Self::MAX_D). Default 10.
     pub d: usize,
     /// Radius multiplier: keep neighbours within `alpha * B_i`. Default 0.8.
     pub alpha: f32,
@@ -59,6 +59,12 @@ pub struct BackgroundFloorParams {
     pub min_size: usize,
     /// Index build + per-query search budget. Default `KdForestParams::accurate()`.
     pub forest: KdForestParams,
+}
+
+impl BackgroundFloorParams {
+    /// The largest background rank: the k-NN query is `d + 1` wide, and a
+    /// batch search returns at most [`MAX_NEIGHBORS`] neighbours per query.
+    pub const MAX_D: usize = MAX_NEIGHBORS - 1;
 }
 
 impl Default for BackgroundFloorParams {
@@ -113,6 +119,8 @@ pub enum ClusterMatchError {
     EmptyCorpus,
     /// The corpus has too few descriptors for the background rank to exist.
     CorpusSmallerThanFloor { n: usize, d: usize },
+    /// `d` is more than [`BackgroundFloorParams::MAX_D`].
+    FloorRankTooLarge { d: usize },
     /// `image_starts` is not a valid CSR offset array over the corpus.
     BadOffsets { n: usize },
     /// A neighbour index is neither a corpus row nor the padding sentinel.
@@ -164,6 +172,11 @@ impl std::fmt::Display for ClusterMatchError {
             Self::CorpusSmallerThanFloor { n, d } => write!(
                 f,
                 "corpus has {n} descriptors; need more than d ({d}) for the floor"
+            ),
+            Self::FloorRankTooLarge { d } => write!(
+                f,
+                "d (background rank) must be at most {}, got {d}",
+                BackgroundFloorParams::MAX_D
             ),
             Self::BadOffsets { n } => write!(
                 f,
@@ -368,6 +381,9 @@ fn validate_floor_corpus(
 ) -> Result<(), ClusterMatchError> {
     if n == 0 {
         return Err(ClusterMatchError::EmptyCorpus);
+    }
+    if params.d > BackgroundFloorParams::MAX_D {
+        return Err(ClusterMatchError::FloorRankTooLarge { d: params.d });
     }
     if n <= params.d {
         return Err(ClusterMatchError::CorpusSmallerThanFloor { n, d: params.d });

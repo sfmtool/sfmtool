@@ -96,7 +96,7 @@ pub enum FramePairError {
     /// the count.
     FeatureArrays { reason: String },
     /// The forest over the descriptors refused its input: a forest parameter
-    /// out of range, or more features than a forest indexes (`u32::MAX`).
+    /// out of range, or more features than a forest indexes (`i32::MAX`).
     Forest(KdForestError),
     /// A width or height of 0.
     ImageSize { width: u32, height: u32 },

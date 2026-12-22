@@ -512,7 +512,7 @@ their keyword defaults, so there is one copy of each number.
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
-| `k` | `32` | Neighbours retrieved per constellation feature. |
+| `k` | `32` | Neighbours retrieved per constellation feature, at most `MAX_NEIGHBORS` (1024). |
 | `max_leaf_checks` | `512` | Per-query budget of distance evaluations in the forest traversal. |
 | `threshold_px` | `8.0` | Reprojection distance, in the candidate image's pixels, within which a correspondence agrees with a model. |
 | `iterations` | `200` | Three-point samples drawn per candidate image. |

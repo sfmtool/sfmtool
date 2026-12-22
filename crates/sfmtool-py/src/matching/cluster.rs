@@ -78,7 +78,8 @@ fn extract_corpus<'py>(
 ///     path: A `.kdf` written from the forest to match against.
 ///     image_starts: (n_images + 1,) uint32 CSR offsets over the corpus, in the
 ///         same feature-ID order the `.kdf` was written from.
-///     d: Background rank; the k-NN query width is d + 1 (default 10).
+///     d: Background rank, from 1 to 1023; the k-NN query width is d + 1
+///         (default 10).
 ///     alpha: Keep cross-image neighbours within alpha * floor (default 0.8).
 ///     min_size: Record a cluster only if it spans >= this many images.
 ///     max_leaf_checks: Per-query budget. A `.kdf` stores no build-time default,
@@ -91,7 +92,8 @@ fn extract_corpus<'py>(
 ///     `background_floor_clusters`.
 ///
 /// Raises:
-///     ValueError: The inputs disagree with each other.
+///     ValueError: `d` is not from 1 to 1023, or the inputs disagree with each
+///         other.
 ///     OSError: The file is malformed or damaged.
 #[pyfunction]
 #[pyo3(signature = (path, image_starts, d=10, alpha=0.8, min_size=2,
@@ -177,8 +179,8 @@ pub fn background_floor_clusters_kdf(
 ///         concatenated image by image.
 ///     image_starts: (n_images + 1,) uint32 CSR offsets; image i owns rows
 ///         ``image_starts[i]:image_starts[i+1]``.
-///     d: Background rank; the d-th-nearest distance is the floor (default 10).
-///         The k-NN query width is derived as d + 1.
+///     d: Background rank, from 1 to 1023; the d-th-nearest distance is the
+///         floor (default 10). The k-NN query width is derived as d + 1.
 ///     alpha: Keep cross-image neighbours within alpha * floor (default 0.8).
 ///     min_size: Record a cluster only if it spans >= this many images
 ///         (default 2).
@@ -200,7 +202,9 @@ pub fn background_floor_clusters_kdf(
 ///     - member_features: (M,) uint32 member feature index (.sift row).
 ///
 /// Raises:
-///     ValueError: The inputs disagree with each other or with the corpus.
+///     ValueError: `d` is not from 1 to 1023, the preset is unknown,
+///         `leaf_size` is 0, `num_trees` is not from 1 to 1024, or the inputs
+///         disagree with each other or with the corpus.
 ///     InterruptedError: The progress was cancelled.
 #[pyfunction]
 #[pyo3(signature = (descriptors, image_starts, d=10, alpha=0.8, min_size=2,

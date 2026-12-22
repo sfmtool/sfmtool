@@ -31,7 +31,9 @@ pub trait NeighborIndex<S: ForestScalar> {
     /// `progress` and return [`KdfError::Cancelled`] when it is cancelled.
     /// Both return [`KdfError::InvalidQuery`] for `queries` of the wrong
     /// length or with a non-finite coordinate, a `max_dist` that is negative
-    /// or NaN, and a `k` whose results cannot be allocated.
+    /// or NaN, and a `k` that is more than
+    /// [`MAX_NEIGHBORS`](super::MAX_NEIGHBORS) or whose results cannot be
+    /// allocated.
     fn search_batch_with_distances(
         &self,
         queries: &[S],

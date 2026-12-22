@@ -135,8 +135,9 @@ returns a `LazySearchScratch`, the per-worker queue, dedup sets and buffers that
 the batch calls allocate once per worker rather than once per query.
 
 Queries of the wrong length or with a non-finite value, a `max_dist` that is
-negative or NaN, and a `k` whose `n_queries * k` results cannot be allocated
-are `KdfError::InvalidQuery`, from the checks the in-memory forest makes
+negative or NaN, and a batch's `k` that is more than `MAX_NEIGHBORS` (1024) or
+whose `n_queries * k` results cannot be allocated are
+`KdfError::InvalidQuery`, from the checks the in-memory forest makes
 ([randomized-kdtree-forest.md](randomized-kdtree-forest.md#rust-api)).
 
 `KdForest::read_kdf` rebuilds a full in-memory forest from the file without

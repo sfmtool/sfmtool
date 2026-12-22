@@ -861,8 +861,12 @@ fn a_build_refuses_each_bad_argument() {
         )
     );
     assert_eq!(
-        build(&[], (u32::MAX as usize) + 1, 2, balanced).0,
-        "n_points"
+        build(&[], 1 << 31, 2, balanced),
+        (
+            "n_points",
+            "must be at most 2147483647, the most a tree's u32 indexes allow, got 2147483648"
+                .into()
+        )
     );
     for dim in [0, wide] {
         let (name, reason) = build(&vec![0; dim], 1, dim, balanced);
@@ -917,8 +921,8 @@ fn a_build_refuses_each_bad_argument() {
 }
 
 /// Every search refuses a wrong query length and a cutoff that is no distance,
-/// and the batches a `k` whose table no memory holds, which a single search
-/// answers with the points there are.
+/// and the batches a `k` above the limit, which a single search answers with the
+/// points there are.
 #[test]
 fn a_search_refuses_each_bad_argument() {
     let forest = small_forest();
@@ -950,12 +954,17 @@ fn a_search_refuses_each_bad_argument() {
         )
     );
     assert_eq!(refused(forest.search(&[0; 3], 1, 8, None)).0, "query");
-    // The first overflows the product with the two queries, the second the
-    // bytes of the table.
-    for k in [usize::MAX, usize::MAX / 4] {
-        assert_eq!(batch(&[0; 4], 2, k, None).0, "k");
+    for k in [MAX_NEIGHBORS + 1, usize::MAX] {
+        assert_eq!(
+            batch(&[0; 4], 2, k, None),
+            ("k", format!("must be at most 1024, got {k}"))
+        );
         assert_eq!(forest.search(&[0, 0], k, 8, None).unwrap().len(), 4);
     }
+    let (ids, _) = forest
+        .search_batch_with_distances(&[0; 4], 2, MAX_NEIGHBORS, 8, None, none)
+        .unwrap();
+    assert_eq!(ids.len(), 2 * MAX_NEIGHBORS);
     for max_dist in [-1.0, f32::NAN] {
         assert_eq!(batch(&[0; 4], 2, 1, Some(max_dist)).0, "max_dist");
         assert_eq!(

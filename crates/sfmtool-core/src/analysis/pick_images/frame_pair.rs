@@ -64,7 +64,7 @@ impl FrameFeatures {
     /// [`FramePairError::FeatureArrays`] when `descriptors` is not
     /// `128 × positions_xy.len()` bytes or a position is not finite, and
     /// [`FramePairError::Forest`] for a forest parameter out of range or
-    /// more features than a forest indexes (`u32::MAX`).
+    /// more features than a forest indexes (`i32::MAX`).
     pub fn new(
         positions_xy: Vec<[f32; 2]>,
         descriptors: Vec<u8>,

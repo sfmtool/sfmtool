@@ -236,11 +236,16 @@ class TestKdForestQuery:
         with pytest.raises(ValueError, match="does not match forest dim"):
             forest.query(np.empty((0, 16), dtype=np.uint8))
 
-    @pytest.mark.parametrize("k", [2**62, 2**64 - 1])
-    def test_a_result_table_no_memory_holds_raises_value_error(self, k):
+    @pytest.mark.parametrize("k", [1025, 2**64 - 1])
+    def test_k_above_the_limit_raises_value_error(self, k):
         pts = _random_descriptors(20, 16, 50)
-        with pytest.raises(ValueError, match="^k is too large: 2 rows of"):
+        with pytest.raises(ValueError, match=f"^k must be at most 1024, got {k}$"):
             KdForest(pts).query(pts[:2], k=k)
+
+    def test_k_at_the_limit_is_answered(self):
+        pts = _random_descriptors(20, 16, 50)
+        idx, _ = KdForest(pts).query(pts[:2], k=1024)
+        assert idx.shape == (2, 1024)
 
     @pytest.mark.parametrize("max_dist", [-1.0, float("nan")])
     def test_a_cutoff_that_is_no_distance_raises_value_error(self, max_dist):

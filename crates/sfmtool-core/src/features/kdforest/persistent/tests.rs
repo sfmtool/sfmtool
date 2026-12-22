@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use crate::features::kdforest::KdForestParams;
+use crate::features::kdforest::{KdForestParams, MAX_NEIGHBORS};
 
 fn options() -> KdfOpenOptions {
     KdfOpenOptions {
@@ -84,30 +84,39 @@ fn shared_reads_preserve_ties_and_reject_invalid_schedules() {
         .unwrap(),
         expected
     );
+    // With `k = 0` no row is moved, so a repeat that got past the check fails
+    // here rather than sending the in-place reordering round forever.
     for order in [&[0, 0, 2][..], &[0, 1, 3][..]] {
-        assert!(lazy
-            .search_batch_with_distances_ordered(
-                &queries,
-                3,
-                5,
-                128,
-                None,
-                order,
-                &Progress::none()
-            )
-            .is_err());
+        match lazy.search_batch_with_distances_ordered(
+            &queries,
+            3,
+            0,
+            128,
+            None,
+            order,
+            &Progress::none(),
+        ) {
+            Err(KdfError::InvalidQuery(why)) => {
+                assert!(why.starts_with("order must be a permutation"), "{why}")
+            }
+            other => panic!("{other:?}"),
+        }
     }
-    // A result table no memory holds is refused by every batch, and a single
-    // search answers with the features there are.
-    let k = usize::MAX / 4;
+    // A `k` above the limit is refused by every batch, and a single search
+    // answers with the features there are.
     let progress = &Progress::none();
+    let (ids, _) = lazy
+        .search_batch_with_distances(&queries, 3, MAX_NEIGHBORS, 128, None, progress)
+        .unwrap();
+    assert_eq!(ids.len(), 3 * MAX_NEIGHBORS);
+    let k = MAX_NEIGHBORS + 1;
     for result in [
         lazy.search_batch_with_distances(&queries, 3, k, 128, None, progress),
         lazy.search_batch_with_distances_ordered(&queries, 3, k, 128, None, &[2, 0, 1], progress),
         lazy.self_join_with_distances(k, 128, None, progress),
     ] {
         match result.unwrap_err() {
-            KdfError::InvalidQuery(why) => assert!(why.starts_with("k is too large"), "{why}"),
+            KdfError::InvalidQuery(why) => assert_eq!(why, "k must be at most 1024, got 1025"),
             other => panic!("{other:?}"),
         }
     }
@@ -338,6 +347,21 @@ fn f32_signed_zero_and_cutoff_match_eager() {
             let queries = [0.0, 0.0, f32::NAN, 0.0];
             assert!(matches!(
                 lazy.search_batch_with_distances(&queries, 2, k, 1, None, &Progress::none()),
+                Err(KdfError::InvalidQuery(_))
+            ));
+        }
+        // The ordered batch refuses a NaN and a missing value.
+        for queries in [&[0.0, 0.0, f32::NAN, 0.0][..], &[0.0; 3]] {
+            assert!(matches!(
+                lazy.search_batch_with_distances_ordered(
+                    queries,
+                    2,
+                    1,
+                    1,
+                    None,
+                    &[1, 0],
+                    &Progress::none()
+                ),
                 Err(KdfError::InvalidQuery(_))
             ));
         }

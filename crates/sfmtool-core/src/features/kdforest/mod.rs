@@ -98,6 +98,15 @@ const BATCH_REPORT_EVERY: usize = 1024;
 static KDFOREST_STATS: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var_os("SFMTOOL_KDFOREST_STATS").is_some());
 
+/// The most neighbours a batch search returns for each query, in memory and
+/// file-backed.
+///
+/// A batch allocates and fills `n_queries * k` slots of 8 bytes however few
+/// points there are, so a `k` given by mistake would use up the machine's
+/// memory. A single search has no such limit, as it holds no more neighbours
+/// than there are points.
+pub const MAX_NEIGHBORS: usize = 1024;
+
 /// Tunable parameters for a [`KdForest`].
 ///
 /// Defaults follow Muja & Lowe (2009); `max_leaf_checks` is the precision/speed
@@ -106,8 +115,9 @@ static KDFOREST_STATS: std::sync::LazyLock<bool> =
 #[derive(Clone, Copy, Debug)]
 pub struct KdForestParams {
     /// `T`: number of independent randomized trees. More trees raise precision
-    /// (gains saturate around ~20 in the paper) at linear memory cost. From 1
-    /// to [`MAX_NUM_TREES`](Self::MAX_NUM_TREES).
+    /// (gains saturate around ~20 in the paper) at linear memory cost. A
+    /// build takes from 1 to [`MAX_NUM_TREES`](Self::MAX_NUM_TREES); a `.kdf`
+    /// file with more is still read.
     pub num_trees: usize,
     /// Number of top-variance dimensions the split axis is drawn from at random
     /// (the paper's `D`). Its fixed `D = 5` works well across datasets.
@@ -128,7 +138,8 @@ impl Default for KdForestParams {
 }
 
 impl KdForestParams {
-    /// The most trees a forest may have.
+    /// The most trees [`KdForest::build`] makes. A `.kdf` file with more is
+    /// still read.
     ///
     /// Every tree holds an ID for each point as well as its nodes, so a build
     /// allocates in proportion to `num_trees` however few points there are,
@@ -234,7 +245,7 @@ impl<S: ForestScalar> KdForest<S> {
     ///
     /// [`KdForestError::InvalidInput`] when `points` does not hold
     /// `n_points * dim` values, `dim` is not in `1..=u16::MAX`, `n_points` is
-    /// more than `u32::MAX`, a coordinate is NaN or infinite, which would
+    /// more than `i32::MAX`, a coordinate is NaN or infinite, which would
     /// corrupt the distance ordering (see [`OrdF32`]), or `params` is refused
     /// by [`KdForestParams::validate`].
     ///
@@ -268,12 +279,15 @@ impl<S: ForestScalar> KdForest<S> {
                 ),
             ));
         }
-        if n_points > u32::MAX as usize {
+        // A tree's build indexes its nodes, up to `2 * n_points - 1` of them,
+        // and its variance-sample positions, 100 for each node of more than
+        // 100 points, with a u32. Both counts fit up to this many points.
+        if n_points > i32::MAX as usize {
             return Err(KdForestError::invalid(
                 "n_points",
                 format!(
-                    "must be at most {}, since a point ID is a u32, got {n_points}",
-                    u32::MAX
+                    "must be at most {}, the most a tree's u32 indexes allow, got {n_points}",
+                    i32::MAX
                 ),
             ));
         }
@@ -352,8 +366,8 @@ impl<S: ForestScalar> KdForest<S> {
     ///
     /// [`KdForestError::InvalidInput`] when `queries` does not hold
     /// `n_queries * dim` values or holds a NaN or infinite coordinate,
-    /// `max_dist` is negative or NaN, or `k` is so large that the
-    /// `n_queries * k` results cannot be allocated.
+    /// `max_dist` is negative or NaN, or `k` is more than [`MAX_NEIGHBORS`]
+    /// or its `n_queries * k` results cannot be allocated.
     ///
     /// [`KdForestError::Cancelled`] when the flag on `progress` is set.
     /// Nothing is handed back then, since a partly filled table is not the

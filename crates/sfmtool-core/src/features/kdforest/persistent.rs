@@ -587,7 +587,8 @@ where
     /// # Errors
     ///
     /// [`KdfError::InvalidQuery`] for queries of the wrong shape or with a
-    /// non-finite coordinate, a negative or NaN `max_dist`, or a `k` whose
+    /// non-finite coordinate, a negative or NaN `max_dist`, or a `k` that
+    /// is more than [`MAX_NEIGHBORS`](super::MAX_NEIGHBORS) or whose
     /// `n_queries * k` results cannot be allocated; an I/O or
     /// format error from the file; and [`KdfError::Cancelled`] when the flag
     /// on `progress` is set, with no partly filled table handed back.
@@ -688,6 +689,9 @@ where
     /// queries, so a join over forty million descriptors sends tens of
     /// thousands of reports rather than forty million. The answers are the
     /// same either way.
+    ///
+    /// A `k` of more than [`MAX_NEIGHBORS`](super::MAX_NEIGHBORS), or whose
+    /// `n * k` results cannot be allocated, is [`KdfError::InvalidQuery`].
     pub fn self_join_with_distances(
         &self,
         k: usize,

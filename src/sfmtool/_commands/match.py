@@ -143,7 +143,7 @@ def _reject_stray_mode_options(selected: str) -> None:
     type=click.IntRange(min=1),
     default=10,
     help="Background rank for --cluster: the d-th-nearest distance sets the "
-    "floor. Default: 10.",
+    "floor. At most 1023. Default: 10.",
 )
 @click.option(
     "--cluster-preset",

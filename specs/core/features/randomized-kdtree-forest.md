@@ -76,6 +76,8 @@ pub struct KdForestParams {
     pub max_leaf_checks: usize,      // L_max, the default search budget
     pub seed: u64,
 }
+pub const MAX_NEIGHBORS: usize = 1024; // the largest `k` of a batch search
+
 impl KdForestParams {
     pub const MAX_NUM_TREES: usize = 1024;
     pub fn balanced() -> Self; // also `Default`: T = 4, L_max = 128
@@ -202,13 +204,13 @@ Why it has this shape:
   | Refused by | `name` | Refused when |
   |------------|--------|--------------|
   | `build` | `dim` | not from 1 to `u16::MAX`, the type of a stored split dimension |
-  | `build` | `n_points` | more than `u32::MAX`, the type of a point ID |
+  | `build` | `n_points` | more than `i32::MAX`; the build indexes a tree's nodes, about twice as many as its points, and its variance samples with a `u32` |
   | `build` | `points` | not `n_points * dim` values, or one is not finite |
   | `build`, `validate` | `num_trees` | 0, or more than `MAX_NUM_TREES` |
   | `build`, `validate` | `split_dim_candidates`, `leaf_size` | 0 |
   | the searches | `query` or `queries` | the wrong number of values, or one is not finite |
   | the searches | `max_dist` | negative or NaN |
-  | the batch searches | `k` | the `n_queries * k` results cannot be allocated |
+  | the batch searches | `k` | more than `MAX_NEIGHBORS`, or the `n_queries * k` results cannot be allocated |
   | the ordered batch | `order` | not a permutation of `0..n_queries` |
   | `tree_leaves` | `tree` | not below `num_trees()` |
   | calibration | `sample_queries` | the wrong number of values, or one is not finite |
@@ -218,7 +220,14 @@ Why it has this shape:
   `MAX_NUM_TREES` exists because every tree stores an ID for each point and
   its own nodes, so a build allocates in proportion to `num_trees` however few
   points there are. It is far above the roughly 20 trees at which precision
-  stops gaining.
+  stops gaining. It limits what `build` makes: a `.kdf` file with more trees is
+  still read.
+
+  `MAX_NEIGHBORS` exists for the same reason: a batch allocates and fills
+  `n_queries * k` slots of 8 bytes however few points there are. It covers
+  every batch of both forests and the file-backed self-join. A single
+  `search` takes any `k`, since it holds no more neighbours than there are
+  points.
 
   A batch is checked once, in front of its searches, and nothing is checked
   per query. A `u8` coordinate is always finite, so only an `f32` forest

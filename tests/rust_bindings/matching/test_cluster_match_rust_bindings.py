@@ -206,6 +206,13 @@ class TestValidation:
         with pytest.raises(ValueError, match="at least 1"):
             background_floor_clusters(corpus, image_starts, d=0)
 
+    def test_a_d_above_the_limit_raises(self):
+        corpus, image_starts = _planted_corpus()
+        with pytest.raises(
+            ValueError, match=r"^d \(background rank\) .* 1023, got 1024$"
+        ):
+            background_floor_clusters(corpus, image_starts, d=1024)
+
     @pytest.mark.parametrize("num_trees", [0, 1025])
     def test_a_tree_count_out_of_range_raises(self, num_trees):
         corpus, image_starts = _planted_corpus()

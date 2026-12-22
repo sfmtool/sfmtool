@@ -270,6 +270,24 @@ fn validation_errors() {
         ClusterMatchError::CorpusSmallerThanFloor { n: 10, d: params.d }
     );
 
+    // The k-NN query is one wider than d, so d stops one short of its limit.
+    for (d, want) in [
+        (1024, ClusterMatchError::FloorRankTooLarge { d: 1024 }),
+        (
+            1023,
+            ClusterMatchError::CorpusSmallerThanFloor { n: 10, d: 1023 },
+        ),
+    ] {
+        let params = BackgroundFloorParams {
+            d,
+            ..BackgroundFloorParams::default()
+        };
+        assert_eq!(
+            background_floor_clusters(view, &[0, 5, 10], &params, &Progress::none()).unwrap_err(),
+            want
+        );
+    }
+
     let (corpus, _) = synthetic_corpus(3);
     let n = corpus.len() / DIM;
     let view = corpus_view(&corpus);

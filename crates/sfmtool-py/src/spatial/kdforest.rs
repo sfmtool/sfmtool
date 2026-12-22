@@ -231,7 +231,8 @@ impl PyKdForest {
     ///
     /// Args:
     ///     descriptors: (M, D) uint8 array; D must match the forest's dim.
-    ///     k: Number of neighbors per query (default 2, for the ratio test).
+    ///     k: Number of neighbors per query, at most 1024 (default 2, for the
+    ///         ratio test).
     ///     max_leaf_checks: Per-query budget; None uses the build-time default.
     ///     max_dist: Optional Euclidean distance cutoff (None = unbounded).
     ///     progress: Optional `sfmtool.progress.Progress`. The count of
@@ -248,7 +249,8 @@ impl PyKdForest {
     /// Raises:
     ///     TypeError: `descriptors` is not a 2D uint8 array.
     ///     ValueError: `descriptors` is not D wide, `max_dist` is negative or
-    ///         NaN, or the (M, k) results are too large to allocate.
+    ///         NaN, `k` is above 1024, or the (M, k) results cannot be
+    ///         allocated.
     ///     InterruptedError: the progress was cancelled.
     #[pyo3(signature = (descriptors, k=2, max_leaf_checks=None, max_dist=None, progress=None))]
     fn query<'py>(

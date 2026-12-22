@@ -7,7 +7,7 @@
 //! and carries what they raise as [`KdfError::InvalidQuery`].
 
 use super::distance::ForestScalar;
-use super::KdfError;
+use super::{KdfError, MAX_NEIGHBORS};
 use crate::progress::Cancelled;
 
 /// Why a [`KdForest`](super::KdForest) was not built or gave no answer.
@@ -145,11 +145,18 @@ pub(super) fn check_order(order: &[u32], n_queries: usize) -> Result<(), KdFores
 }
 
 /// The `n_queries * k` index and squared-distance tables a batch fills, all
-/// padding, or an error naming `k` when they cannot be allocated.
+/// padding, or an error naming `k` when it is more than [`MAX_NEIGHBORS`] or
+/// the tables cannot be allocated.
 pub(super) fn padded_tables(
     n_queries: usize,
     k: usize,
 ) -> Result<(Vec<u32>, Vec<f32>), KdForestError> {
+    if k > MAX_NEIGHBORS {
+        return Err(KdForestError::invalid(
+            "k",
+            format!("must be at most {MAX_NEIGHBORS}, got {k}"),
+        ));
+    }
     let too_large = || {
         KdForestError::invalid(
             "k",

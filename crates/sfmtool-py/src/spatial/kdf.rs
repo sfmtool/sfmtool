@@ -164,7 +164,8 @@ impl PyLazyKdForest {
     ///
     /// Args:
     ///     descriptors: (M, D) uint8 array; D must match the file's dim.
-    ///     k: Neighbors per query (default 2, for the ratio test).
+    ///     k: Neighbors per query, at most 1024 (default 2, for the ratio
+    ///         test).
     ///     max_leaf_checks: Per-query leaf budget (default 128). Unlike the
     ///         eager forest, a `.kdf` stores no build-time default to fall back
     ///         on, so this is always the caller's choice.
@@ -178,6 +179,10 @@ impl PyLazyKdForest {
     ///     unfilled slots, matching `KdForest.query`.
     ///
     /// Raises:
+    ///     TypeError: `descriptors` is not a 2D uint8 array.
+    ///     ValueError: `descriptors` is not D wide, `max_dist` is negative or
+    ///         NaN, `k` is above 1024, or the (M, k) results cannot be
+    ///         allocated.
     ///     OSError: A chunk this query reached is damaged. Opening validates
     ///         structure but decodes nothing, so this is the first point a
     ///         corrupt payload can surface.
@@ -213,7 +218,7 @@ impl PyLazyKdForest {
     ///     that `io_stats` reports across the same call.
     ///
     /// Raises:
-    ///     OSError: as `query`.
+    ///     TypeError, ValueError, OSError: as `query`.
     ///     InterruptedError: the progress was cancelled.
     #[pyo3(signature = (descriptors, k=2, max_leaf_checks=128, max_dist=None, progress=None))]
     fn query_with_stats<'py>(
@@ -383,8 +388,9 @@ impl PyLazyKdForest {
     ///     center: The (x, y) pixel the patch is about, when there is one. It is
     ///         what `refit="center_weighted"` weighs distances from; without it
     ///         that mode fits as `"least_squares"`.
-    ///     k: Neighbours per constellation feature, far above a matcher's,
-    ///         because the right image only has to be among the candidates.
+    ///     k: Neighbours per constellation feature, at most 1024. The default
+    ///         is far above a matcher's, because the right image only has to
+    ///         be among the candidates.
     ///     max_leaf_checks: Per-query leaf budget.
     ///     threshold_px: RANSAC inlier distance in the candidate's pixels.
     ///     iterations: Three-point samples drawn per candidate image.
@@ -424,8 +430,9 @@ impl PyLazyKdForest {
     ///
     /// Raises:
     ///     TypeError: `positions` is not a float32 array.
-    ///     ValueError: The arrays disagree, or the file carries no SIFT
-    ///         sources, so its features have no image or geometry.
+    ///     ValueError: The arrays disagree, `k` is above 1024, or the file
+    ///         carries no SIFT sources, so its features have no image or
+    ///         geometry.
     ///     InterruptedError: `progress` was cancelled.
     #[pyo3(signature = (positions, *, descriptors=None, feature_ids=None, image_index=None,
                         center=None, k=DEFAULTS.k, max_leaf_checks=DEFAULTS.max_leaf_checks,
@@ -517,6 +524,7 @@ impl PyLazyKdForest {
     ///     returns.
     ///
     /// Raises:
+    ///     ValueError: `k` is above 1024.
     ///     InterruptedError: `progress` was cancelled.
     #[pyo3(signature = (sift_path, center, radius, *, image_index=None,
                         k=DEFAULTS.k, max_leaf_checks=DEFAULTS.max_leaf_checks,
