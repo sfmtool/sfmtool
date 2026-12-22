@@ -1025,8 +1025,9 @@ fn bundle_adjust_parses_its_camera_entries() {
     }
 }
 
-/// `decision_steps` is off unless the call sets it, as the dialog opens, and `schedule`, which is
-/// not an argument of the tool, is refused by name rather than ignored.
+/// `decision_steps` is off unless the call sets it, as the dialog opens, and
+/// `schedule`, which is not an argument of the tool, is refused by name rather
+/// than ignored.
 #[test]
 fn bundle_adjust_parses_its_decision_steps() {
     let parse = |extra: Value| {
