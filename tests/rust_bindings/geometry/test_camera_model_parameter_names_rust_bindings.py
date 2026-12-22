@@ -176,9 +176,9 @@ def test_a_spline_camera_names_its_coefficients_by_index():
 
 
 def test_colmap_models_in_colmap_id_order():
-    """COLMAP's models, by COLMAP model ID, are the registry's fixed-arity models
-    but the two COLMAP does not have; the `--camera-model` vocabulary is exactly
-    these."""
+    """The COLMAP models `sfmtool-colmap` translates, by COLMAP model ID, are the
+    registry's fixed-arity models except the two its table does not hold; the
+    `--camera-model` vocabulary is exactly these."""
     assert COLMAP_CAMERA_MODEL_NAMES == (
         "SIMPLE_PINHOLE",
         "PINHOLE",
@@ -192,10 +192,12 @@ def test_colmap_models_in_colmap_id_order():
         "THIN_PRISM_FISHEYE",
         "RAD_TAN_THIN_PRISM_FISHEYE",
     )
-    not_in_colmap = {"EQUIRECTANGULAR", "EQUIDISTANT_FISHEYE"}
+    # COLMAP's own EQUIRECTANGULAR has other parameters (the image's width and
+    # height), and EQUIDISTANT_FISHEYE is written as SIMPLE_RADIAL_FISHEYE.
+    not_in_table = {"EQUIRECTANGULAR", "EQUIDISTANT_FISHEYE"}
     assert (
         set(COLMAP_CAMERA_MODEL_NAMES)
-        == set(camera_model_parameter_names()) - not_in_colmap
+        == set(camera_model_parameter_names()) - not_in_table
     )
     assert CAMERA_MODEL_NAMES == COLMAP_CAMERA_MODEL_NAMES
 

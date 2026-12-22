@@ -246,8 +246,8 @@ the refusal on write of every other model COLMAP has no entry for,
 between two external conventions, not a restatement of this one, and it is
 specified in [colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).
 
-The same crate also keeps a copy of the parameter names of COLMAP's 11 models:
-the `CAMERA_MODELS` table in
+The same crate also keeps a copy of the parameter names of the 11 COLMAP models
+it translates: the `CAMERA_MODELS` table in
 [types.rs](../../../crates/sfmtool-colmap/src/colmap_io/types.rs), which lists
 each model's names in the order of COLMAP's positional parameter array. It is
 written by hand because `sfmtool-colmap` does not depend on `sfmtool-core`, so
@@ -257,11 +257,11 @@ do, from Python, where both crates are loaded:
 
 - `test_colmap_models_in_colmap_id_order` checks that the table's models are
   the registry's fixed-arity models except `EQUIRECTANGULAR` and
-  `EQUIDISTANT_FISHEYE`.
+  `EQUIDISTANT_FISHEYE`, which the table does not hold.
 - `test_colmap_parameter_array_is_in_the_registry_s_order` writes a camera of
   each of those models and reads the parameter array from the bytes of
   `cameras.bin`, so it fails when a name is added, removed, renamed or moved in
   one list and not the other.
 
-A registry entry of a COLMAP model therefore declares its parameters in
+A registry entry of one of those 11 models therefore declares its parameters in
 COLMAP's order.
