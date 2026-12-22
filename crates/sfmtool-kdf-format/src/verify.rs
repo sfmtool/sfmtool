@@ -17,10 +17,15 @@ use crate::{DecodedNode, KdfError, KdfFile, KdfOpenOptions, KdfScalar, Verificat
 /// digests it records: an `InvalidFormat`, `ShapeMismatch` or `Integrity`
 /// failure, which includes a version this build no longer reads. The checks
 /// are those of [`verify_kdf_counts`] under [`KdfOpenOptions::default`], which
-/// stop at the first failure, so the list holds at most one reason.
+/// stop at the first failure, so the list holds at most one reason. `progress`
+/// receives what [`verify_kdf_counts`] reports, and a cancel is an error,
+/// [`KdfError::Cancelled`], rather than a verdict.
 ///
 /// ```no_run
-/// let (valid, errors) = sfmtool_kdf_format::verify_kdf("corpus.kdf".as_ref())?;
+/// use sfmtool_progress::Progress;
+///
+/// let (valid, errors) =
+///     sfmtool_kdf_format::verify_kdf("corpus.kdf".as_ref(), &Progress::none())?;
 /// if !valid {
 ///     eprintln!("corpus.kdf is damaged: {}", errors.join("; "));
 /// }
@@ -33,13 +38,15 @@ use crate::{DecodedNode, KdfError, KdfFile, KdfOpenOptions, KdfScalar, Verificat
 /// holds a zstd frame that does not decode, whether a single-frame entry or
 /// one block of a corpus (`Io`), is not a ZIP archive or holds JSON that does
 /// not parse (`Zip`, `Json`), or needs more memory than the default limits
-/// allow (`ResourceLimit`).
-pub fn verify_kdf(path: &Path) -> Result<(bool, Vec<String>), KdfError> {
+/// allow (`ResourceLimit`); `Cancelled` when `progress` is cancelled.
+pub fn verify_kdf(path: &Path, progress: &Progress<'_>) -> Result<(bool, Vec<String>), KdfError> {
     let checked = read_metadata_only(path)
         .and_then(|metadata| stored_scalar_type(&metadata))
         .and_then(|scalar| match scalar {
-            StoredScalar::U8 => verify_kdf_counts::<u8>(path, KdfOpenOptions::default()),
-            StoredScalar::F32 => verify_kdf_counts::<f32>(path, KdfOpenOptions::default()),
+            StoredScalar::U8 => verify_kdf_counts::<u8>(path, KdfOpenOptions::default(), progress),
+            StoredScalar::F32 => {
+                verify_kdf_counts::<f32>(path, KdfOpenOptions::default(), progress)
+            }
         });
     match checked {
         Ok(_) => Ok((true, Vec::new())),
@@ -64,14 +71,23 @@ pub fn verify_kdf(path: &Path) -> Result<(bool, Vec<String>), KdfError> {
 ///
 /// Ordinary reading checks neither, so a file that has never been through here
 /// is a file whose blocks have only ever been checked for shape.
+///
+/// Each check has half of `progress`, an even split rather than a measured one:
+/// the digests report the count of blocks read, as `block`, and the forest's
+/// structure the count of trees walked, as `tree`. A cancel stops either
+/// before its next block or leaf, with [`KdfError::Cancelled`].
 pub fn verify_kdf_counts<S: KdfScalar>(
     path: &Path,
     options: KdfOpenOptions,
+    progress: &Progress<'_>,
 ) -> Result<Verification, KdfError> {
+    let [digests, structure] = progress.split([1.0, 1.0]);
     let file = KdfFile::<S>::open(path, options)?;
-    file.verify_content()?;
+    file.verify_content(&digests)?;
     let mut reference: Option<Vec<S>> = None;
     let mut chunk_addresses = HashSet::new();
+    let trees = file.tree_count() as u64;
+    structure.count(0, Some(trees), "tree");
     for ti in 0..file.tree_count() {
         let mut seen_nodes = HashSet::new();
         let mut seen_features = vec![false; file.len()];
@@ -111,6 +127,7 @@ pub fn verify_kdf_counts<S: KdfScalar>(
                     stack.push((left, lc));
                 }
                 DecodedNode::Leaf { .. } => {
+                    structure.check_cancel()?;
                     let leaf = file.leaf(ti as u32, address)?;
                     for &id in &leaf.feature_ids {
                         let Some(mark) = seen_features.get_mut(id as usize) else {
@@ -159,6 +176,7 @@ pub fn verify_kdf_counts<S: KdfScalar>(
         } else {
             reference = Some(vectors);
         }
+        structure.count(ti as u64 + 1, Some(trees), "tree");
     }
     let origin_blocks = file
         .metadata()
@@ -182,6 +200,7 @@ pub fn verify_kdf_counts<S: KdfScalar>(
         .div_ceil(file.metadata().descriptor_block_rows as usize);
     let geometry_blocks = if file.has_feature_geometry() {
         for block in 0..descriptor_blocks {
+            structure.check_cancel()?;
             file.feature_geometry_block(block as u32)?;
         }
         descriptor_blocks
