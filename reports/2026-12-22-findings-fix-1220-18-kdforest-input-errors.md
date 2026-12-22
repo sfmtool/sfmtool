@@ -15,7 +15,7 @@ were found by reading the code, not by running it.
 
 **Let a cancel stop the constellation query's RANSAC loop**
 - Location: `crates/sfmtool-core/src/features/kdforest/constellation.rs` (`fit_affine_ransac`, and the loop over candidate images that calls it).
-- Problem: `ConstellationParams::iterations` has no upper limit, and `fit_affine_ransac` runs all of them without reading the cancel flag; the flag is read only between candidate images. A large `iterations`, which Python can pass to `constellation_query` and `constellation_at_pixel`, runs for as long as it takes on one image, and neither a cancelled `progress` nor Ctrl+C stops it ([Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress)).
-- Proposed fix: pass the fit's `Progress` to `fit_affine_ransac` and check it for a cancel once every few hundred iterations, or refuse an `iterations` above a documented maximum.
+- Problem: `ConstellationParams::iterations` has no upper limit, and `fit_affine_ransac` runs all of them without reading the cancel flag; the flag is read only between candidate images. A large `iterations`, which Python can pass to `constellation_query`, `constellation_at_pixel` and `sfmtool.bench.search_descriptors` (which takes no `progress`), runs for as long as it takes on one image, and neither a cancelled `progress` nor Ctrl+C stops it ([Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress)).
+- Proposed fix: pass the fit's `Progress` to `fit_affine_ransac` and check it for a cancel once every few hundred iterations, and refuse an `iterations` above a documented maximum, which also covers `search_descriptors`.
 - Effort: small.
 - Risk: low — the default is 200 iterations, and the check draws nothing from the RNG, so results do not change.
