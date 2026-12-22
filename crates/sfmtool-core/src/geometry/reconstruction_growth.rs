@@ -65,7 +65,7 @@ use crate::geometry::bundle_adjust::{
 use crate::geometry::pose_refine::refine_absolute_pose;
 use crate::geometry::pose_residual::pose_residual_norm;
 use crate::geometry::resect_pose::{PoseResection, ResectPoseOptions};
-use crate::numeric::{median, splitmix64};
+use crate::numeric::{median, quantile_in_place, splitmix64};
 use crate::progress::{Cancelled, Progress};
 use crate::progress_note;
 use crate::reconstruction::point_subset::{PointOrder, PointSubsetOptions};
@@ -106,6 +106,14 @@ pub(crate) use steps::{gather_rows, inlier_fraction_within};
 /// The passes each growth adjustment runs at most; the finishing adjustment
 /// runs the passes' default.
 const GROW_MAX_PASSES: usize = 3;
+/// The share of each posed image's own observations, its nearest at the poses
+/// the growth adjustment starts from, that the adjustment's guard spares
+/// ([`nearest_observations`]).
+const GROW_SPARED_FRACTION: f64 = 0.5;
+/// The set-aside floor of each growth adjustment
+/// ([`AdjustmentPassesOptions::set_aside_floor_fraction`]): 8 px on an image
+/// 480 px across.
+const GROW_SET_ASIDE_FLOOR_FRACTION: f64 = 1.0 / 60.0;
 /// Pixel inlier bound for the P3P RANSAC, converted to an angular threshold
 /// via the camera's mean focal length.
 const P3P_MAX_ERROR_PX: f64 = 4.0;
@@ -704,7 +712,7 @@ pub fn grow_reconstruction(
             let registered = st.resect_most_correspondences_first(&inp, ba_every, &phase)?;
             if registered.limit_reached {
                 st.since_ba = 0;
-                st.run_ba(&inp, None, &phase)?;
+                st.run_ba(&inp, &phase)?;
                 continue;
             }
             // No candidate clears the floor. With no image left to resect
@@ -726,7 +734,7 @@ pub fn grow_reconstruction(
             if !st.blocked.is_empty() && st.ba_retry {
                 st.ba_retry = false;
                 st.blocked.clear();
-                st.run_ba(&inp, None, &phase)?;
+                st.run_ba(&inp, &phase)?;
                 st.since_ba = 0;
                 continue;
             }
@@ -886,18 +894,13 @@ impl GrowState {
     }
 
     /// One growth adjustment over the current state, in a phase of
-    /// `progress`, its guard sparing the observations `guard_spared` marks.
+    /// `progress`.
     ///
     /// # Errors
     ///
     /// [`Cancelled`] when `progress` was cancelled before the adjustment
     /// returned; the state is then the one the stopped adjustment reached.
-    fn run_ba(
-        &mut self,
-        inp: &GrowInputs,
-        guard_spared: Option<&[bool]>,
-        progress: &Progress<'_>,
-    ) -> Result<(), Cancelled> {
+    fn run_ba(&mut self, inp: &GrowInputs, progress: &Progress<'_>) -> Result<(), Cancelled> {
         // The adjustment reports its fraction inside the share of the range
         // that registering the next image covers.
         let n_posed = self.posed_order.len();
@@ -923,7 +926,6 @@ impl GrowState {
             &inp.equal_rank,
             inp.options,
             &mut self.ba_calls,
-            guard_spared,
             &phase,
         );
         drop(phase);
@@ -1164,15 +1166,7 @@ fn force_accept(
             st.ba_mask[k] = true;
         }
     }
-    // The guard spares the image's own observations: posed by the fallback
-    // its residuals can start tens of pixels off, where a guard in units of
-    // the noise would leave them all out and the adjustment could not bring
-    // the image in. No step spares them.
-    let mut guard_spared = vec![false; cluster_indexes.len()];
-    for &k in &inp.image_obs[j] {
-        guard_spared[k] = true;
-    }
-    st.run_ba(inp, Some(&guard_spared), progress)?;
+    st.run_ba(inp, progress)?;
     st.since_ba = 0;
 
     let inl_after = image_inlier_fraction(
@@ -1308,6 +1302,58 @@ fn adjust_images(
     }
 }
 
+/// Per observation, whether it is among the nearest `fraction` of its image's
+/// own: its residual at the poses and points given is no more than that
+/// quantile of the residuals the image's observations of placed clusters have.
+/// The bound is each image's own, so an image whose residuals are all large
+/// and point one way, as a misplaced camera's do, keeps its nearest ones,
+/// while the farther ones, where most of an image's mismatches are, are not
+/// marked. A position and a direction count alike, a residual that is not
+/// valid counts as `+∞`, and no observation of an image not `posed` is marked.
+#[allow(clippy::too_many_arguments)]
+fn nearest_observations(
+    camera: &CameraIntrinsics,
+    cluster_indexes: &[u32],
+    image_indexes: &[u32],
+    positions_xy: &[[f64; 2]],
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    points: &[[f64; 3]],
+    is_dir: &[bool],
+    posed: &[bool],
+    fraction: f64,
+) -> Vec<bool> {
+    // `None` for an observation that is not read.
+    let norms: Vec<Option<f64>> = cluster_indexes
+        .iter()
+        .zip(image_indexes)
+        .zip(positions_xy)
+        .map(|((&c, &i), uv)| {
+            let (c, i) = (c as usize, i as usize);
+            (posed[i] && points[c][0].is_finite()).then(|| {
+                pose_residual_norm(camera, &quats[i], &trans[i], &points[c], is_dir[c], uv)
+                    .unwrap_or(f64::INFINITY)
+            })
+        })
+        .collect();
+    let mut of_image: Vec<Vec<f64>> = vec![Vec::new(); posed.len()];
+    for (norm, &i) in norms.iter().zip(image_indexes) {
+        of_image[i as usize].extend(*norm);
+    }
+    let bounds: Vec<Option<f64>> = of_image
+        .iter_mut()
+        .map(|own| (!own.is_empty()).then(|| quantile_in_place(own, fraction)))
+        .collect();
+    norms
+        .iter()
+        .zip(image_indexes)
+        .map(|(norm, &i)| {
+            norm.zip(bounds[i as usize])
+                .is_some_and(|(norm, bound)| norm <= bound)
+        })
+        .collect()
+}
+
 /// One bounded growth adjustment + the full-set refill.
 ///
 /// # Errors
@@ -1331,13 +1377,27 @@ fn run_grow_ba(
     equal_rank: &PointOrder,
     options: &GrowOptions,
     ba_calls: &mut usize,
-    guard_spared: Option<&[bool]>,
     progress: &Progress<'_>,
 ) -> Result<(), Cancelled> {
     *ba_calls += 1;
     // The frontier window or the anchor subset, or every posed camera.
     let images = grow_ba_window(posed, posed_order, covis, options, *ba_calls)
         .unwrap_or_else(|| posed.to_vec());
+    // An image can start an adjustment tens of pixels off, a force-accepted
+    // one above all, and a guard in units of the noise would then leave out
+    // every observation that could bring it in.
+    let guard_spared = nearest_observations(
+        camera,
+        cluster_indexes,
+        image_indexes,
+        positions_xy,
+        quats,
+        trans,
+        points,
+        is_dir,
+        posed,
+        GROW_SPARED_FRACTION,
+    );
     let adjusted = adjust_images(
         camera,
         cluster_indexes,
@@ -1353,10 +1413,11 @@ fn run_grow_ba(
         CameraRelease::HELD,
         AdjustmentPassesOptions {
             max_passes: GROW_MAX_PASSES,
+            set_aside_floor_fraction: GROW_SET_ASIDE_FLOOR_FRACTION,
             ..AdjustmentPassesOptions::default()
         },
         options.free_points,
-        guard_spared,
+        Some(&guard_spared),
         progress,
     )?;
     is_dir.copy_from_slice(&adjusted.point_at_infinity);

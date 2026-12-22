@@ -23,8 +23,8 @@ use super::resection::resect_stuck_images_except;
 use super::{
     bundle_adjust_solve, check_len, classify_images, decide_mismatches, decide_tracks,
     median_noise, BundleSolveOptions, ImageClass, ImageClassOptions, Inclusion,
-    InclusionInputError, MedianNoiseOptions, MismatchOptions, ObservationInclusion, PointInclusion,
-    StuckResection, StuckResectionOptions, TrackOptions,
+    InclusionInputError, MedianNoise, MedianNoiseOptions, MismatchOptions, ObservationInclusion,
+    PointInclusion, StuckResection, StuckResectionOptions, TrackOptions,
 };
 use crate::analysis::reprojection_noise::camera_keypoint_resolution_px;
 use crate::camera::intrinsics::{ImageIntrinsicsList, IntrinsicAdjustment};
@@ -93,6 +93,20 @@ pub struct AdjustmentPassesOptions {
     pub resection: StuckResectionOptions,
     /// The mismatch test's settings.
     pub mismatch: MismatchOptions,
+    /// The least the mismatch test's and the track test's bounds may be in an
+    /// image, as a share of the larger dimension of the image's camera: an
+    /// observation is set aside only over the larger of this many pixels and
+    /// `mismatch.set_aside_sigmas · max(σ_image, σ)`, and counts as consistent
+    /// with its point within the larger of it and `tracks.inlier_sigmas`
+    /// times the same σ. The re-admission bounds rise in the same proportion.
+    /// 0 by default, no floor. For a caller whose reconstruction is still
+    /// partial, whose σ, read over the images that already fit, understates
+    /// how far the good observations of the others are off. It is a share of
+    /// the image rather than a count of pixels so that the decisions do not
+    /// depend on the resolution of the capture, and each image's own, so a
+    /// solve may mix sizes. The consensus start does not read it. In
+    /// `[0, 1]`.
+    pub set_aside_floor_fraction: f64,
     /// The track test's settings. Its `min_track` is also the count of
     /// observations under the mismatch bound a set-aside point's
     /// re-triangulation needs to change its representation.
@@ -137,6 +151,7 @@ impl Default for AdjustmentPassesOptions {
             classes: ImageClassOptions::default(),
             resection: StuckResectionOptions::default(),
             mismatch: MismatchOptions::default(),
+            set_aside_floor_fraction: 0.0,
             tracks: TrackOptions::default(),
             max_passes: 8,
             settled_fraction: 0.003,
@@ -196,6 +211,13 @@ impl AdjustmentPassesOptions {
                 setting: "max_passes",
                 value: 0.0,
                 requirement: "at least 1",
+            });
+        }
+        if !(0.0..=1.0).contains(&self.set_aside_floor_fraction) {
+            return Err(AdjustmentPassesError::Setting {
+                setting: "set_aside_floor_fraction",
+                value: self.set_aside_floor_fraction,
+                requirement: "in [0, 1]",
             });
         }
         if !(0.0..=1.0).contains(&self.settled_fraction) {
@@ -561,6 +583,14 @@ pub fn bundle_adjust_in_passes(
         .fold(f64::from(f32::EPSILON), f64::max);
     let image_camera: &[u32] = &cameras.image_camera;
     let scanlines = cameras.rolling_shutter_scanlines.unwrap_or_default();
+    // The set-aside floor of each image, px.
+    let set_aside_floor_px: Vec<f64> = image_camera
+        .iter()
+        .map(|&c| {
+            let camera = &cameras.cameras[c as usize];
+            options.set_aside_floor_fraction * f64::from(camera.width.max(camera.height))
+        })
+        .collect();
 
     let mut inclusion = inclusion;
     // The observations in the data, which no step changes: the denominator of
@@ -831,7 +861,11 @@ pub fn bundle_adjust_in_passes(
             obs_img,
             obs_pt,
             protected,
-            &noise,
+            &noise_with_floor(
+                &noise,
+                options.mismatch.set_aside_sigmas,
+                &set_aside_floor_px,
+            ),
             &mut inclusion,
             &options.mismatch,
         )?;
@@ -841,7 +875,7 @@ pub fn bundle_adjust_in_passes(
             obs_pt,
             protected,
             constrained.as_deref(),
-            &noise,
+            &noise_with_floor(&noise, options.tracks.inlier_sigmas, &set_aside_floor_px),
             &mut inclusion,
             &options.tracks,
         )?;
@@ -947,6 +981,18 @@ fn pass_cameras<'a>(
         rolling_shutter_scanlines: cameras.rolling_shutter_scanlines,
         bspline_trend: cameras.bspline_trend,
     }
+}
+
+/// `noise` with each image's σ raised where a bound of `sigmas` times it would
+/// be under the image's entry of `floor_px`, so that the bound is the floor
+/// and a bound at fewer σ keeps its proportion to it. The capture's σ is as it
+/// was.
+fn noise_with_floor(noise: &MedianNoise, sigmas: f64, floor_px: &[f64]) -> MedianNoise {
+    let mut floored = noise.clone();
+    for (sigma, floor) in floored.image_sigma_px.iter_mut().zip(floor_px) {
+        *sigma = sigma.map(|s| s.max(floor / sigmas));
+    }
+    floored
 }
 
 /// The images classed stuck and unconstrained, written to the report.

@@ -978,7 +978,7 @@ impl PyEditedReconstruction {
     ///         (``geometry.bundle_adjust_in_passes``), a dict whose keys are
     ///         its keyword arguments ``loss_scale_sigmas``, ``guard_sigmas``,
     ///         ``noise``, ``classes``, ``resection``, ``mismatch``,
-    ///         ``tracks``, ``max_passes``, ``settled_fraction``,
+    ///         ``set_aside_floor_fraction``, ``tracks``, ``max_passes``, ``settled_fraction``,
     ///         ``settled_sigma_fall`` and ``consensus_start``, a missing key at
     ///         its default.
     ///     max_iters: LM iteration budget of each solve (default 60).
