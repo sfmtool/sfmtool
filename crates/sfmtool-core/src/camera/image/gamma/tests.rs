@@ -22,10 +22,21 @@ fn gammas() -> [Gamma; 8] {
     ]
 }
 
-/// The one pixel four grey values reduce to.
-fn reduced(values: [u8; 4], gamma: Gamma) -> u8 {
-    let image = ImageU8::new(2, 2, 1, values.to_vec()).unwrap();
-    image.downsample_2x(gamma).data()[0]
+/// The one pixel each four grey values reduce to, all of them blocks of one
+/// image, since a gamma's tables are made once an image.
+fn reduced(blocks: &[[u8; 4]], gamma: Gamma) -> Vec<u8> {
+    let top = blocks.iter().flat_map(|v| [v[0], v[1]]);
+    let bottom = blocks.iter().flat_map(|v| [v[2], v[3]]);
+    let width = 2 * blocks.len() as u32;
+    let image = ImageU8::new(width, 2, 1, top.chain(bottom).collect()).unwrap();
+    image.downsample_2x(gamma).data().to_vec()
+}
+
+/// Four values for each pair of values.
+fn fours() -> Vec<[u8; 4]> {
+    (0..=255u8)
+        .flat_map(|a| (0..=255u8).map(move |b| [a, b, b ^ 0x55, a.wrapping_add(b)]))
+        .collect()
 }
 
 #[test]
@@ -62,9 +73,9 @@ fn a_black_and_white_checkerboard_is_half_the_light() {
 #[test]
 fn a_constant_area_keeps_its_value_at_every_gamma() {
     for gamma in gammas() {
-        for v in 0..=255 {
-            assert_eq!(reduced([v; 4], gamma), v, "{gamma}");
-        }
+        let values: Vec<u8> = (0..=255).collect();
+        let blocks: Vec<[u8; 4]> = values.iter().map(|&v| [v; 4]).collect();
+        assert_eq!(reduced(&blocks, gamma), values, "{gamma}");
     }
 }
 
@@ -90,28 +101,26 @@ fn a_mean_is_the_nearest_stored_value_to_the_mean_light() {
         }
     };
     for gamma in gammas() {
-        for a in 0..=255 {
-            for b in a..=255 {
-                let light = (3.0 * decode(gamma, a) + decode(gamma, b)) / 4.0;
-                let exact = encode(gamma, light);
-                let got = reduced([a, a, b, a], gamma);
-                assert!(
-                    (f64::from(got) - exact).abs() <= 0.5 + 1e-4,
-                    "{gamma}: {a}, {a}, {b}, {a} gave {got}, and the light is stored as {exact}"
-                );
-            }
+        let blocks: Vec<[u8; 4]> = (0..=255u8)
+            .flat_map(|a| (a..=255).map(move |b| [a, a, b, a]))
+            .collect();
+        for (v, got) in blocks.iter().zip(reduced(&blocks, gamma)) {
+            let light = (3.0 * decode(gamma, v[0]) + decode(gamma, v[2])) / 4.0;
+            let exact = encode(gamma, light);
+            assert!(
+                (f64::from(got) - exact).abs() <= 0.5 + 1e-4,
+                "{gamma}: {v:?} gave {got}, and the light is stored as {exact}"
+            );
         }
     }
 }
 
 #[test]
 fn a_gamma_of_1_is_the_rounded_mean_of_the_stored_values() {
-    for a in 0..=255u8 {
-        for b in 0..=255u8 {
-            let v = [a, b, b ^ 0x55, a.wrapping_add(b)];
-            let sum: u32 = v.iter().map(|&v| u32::from(v)).sum();
-            assert_eq!(u32::from(reduced(v, power(1.0))), (sum + 2) / 4, "{v:?}");
-        }
+    let blocks = fours();
+    for (v, got) in blocks.iter().zip(reduced(&blocks, power(1.0))) {
+        let sum: u32 = v.iter().map(|&v| u32::from(v)).sum();
+        assert_eq!(u32::from(got), (sum + 2) / 4, "{v:?}");
     }
 }
 
@@ -153,15 +162,12 @@ fn a_gamma_has_one_written_form() {
 /// So a photograph turned or mirrored has its levels turned or mirrored.
 #[test]
 fn a_mean_does_not_depend_on_the_order_of_the_four() {
+    let blocks = fours();
     for gamma in gammas() {
-        for a in 0..=255u8 {
-            for b in 0..=255u8 {
-                let (c, d) = (b ^ 0x55, a.wrapping_add(b));
-                let mean = reduced([a, b, c, d], gamma);
-                for order in [[b, a, d, c], [c, a, d, b], [d, c, b, a], [a, c, b, d]] {
-                    assert_eq!(reduced(order, gamma), mean, "{gamma}: {order:?}");
-                }
-            }
+        let means = reduced(&blocks, gamma);
+        for order in [[1, 0, 3, 2], [2, 0, 3, 1], [3, 2, 1, 0], [0, 2, 1, 3]] {
+            let reordered: Vec<[u8; 4]> = blocks.iter().map(|v| order.map(|i| v[i])).collect();
+            assert!(reduced(&reordered, gamma) == means, "{gamma}: {order:?}");
         }
     }
 }
