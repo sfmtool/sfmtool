@@ -5885,7 +5885,7 @@ Every setting is stated in both tools, with its type, range and default. Only
 `fit_bench_track_normal` describes each setting, in the first sentence of its
 doc comment, and `refine_all_normals`' description of `normal` says so. The
 catalog of every tool is about 345 KB of JSON, of which the two schemas are
-about 63 KB; written out whole, one of them would be about 264 KB.
+about 56 KB; written out whole, one of them would be about 264 KB.
 
 ### `fill_surface_gaps`
 

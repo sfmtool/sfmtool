@@ -159,10 +159,9 @@ naming every image some live point observes; on the worker it
    that cannot be read **fails the run** with *"Cannot read <image>."*, pushing
    no version;
 2. **folds the overlay in** where it is not empty, in a `materialise` phase;
-3. calls [`bench::refine_normals`](../../core/bench/refine-normals.md) on that
-   value with `RefineNormalsOptions::step` set to the chosen step at its
-   default options, `RefineNormalsStep::GrownPlane`,
-   `RefineNormalsStep::PairwiseFlow` or `RefineNormalsStep::MaskedPlane`, the
+3. calls [`bench::refine_normals_by`](../../core/bench/refine-normals.md) on that
+   value with the configured step of the `NormalStep`, which for a menu entry
+   is the chosen step at its default options, the
    options Track View's *Grown Plane Normal*, *Pairwise Flow Normal* and
    *Masked Plane Normal* run, and whose stages (`refine normals` and
    `write back`, with `colour test` before them where the masked-plane

@@ -5648,7 +5648,7 @@ fn the_masked_plane_reports_and_commits_the_patch_surface_it_measures() {
     }
 }
 
-/// On a node that holds patch surfaces, `fit_bench_track_normal` with a
+/// On a node that holds patch surfaces, `fit_bench_track_normal` with an
 /// op that measures no surface, here `grown_plane_normal`, run on a track that
 /// carries a measured surface, leaves the patch its flat square: the `report`
 /// says the measured surface was discarded, `get_bench_track` reports the
