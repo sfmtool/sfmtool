@@ -367,9 +367,11 @@ def test_a_nested_setting_of_a_normal_step_is_checked_and_sent():
     ],
 )
 def test_a_normal_step_that_does_not_fit_is_refused_by_path(arguments, says):
-    result = _run(["--mcp", str(_closed_port()), "refine_all_normals", arguments])
+    with _FakeViewer() as viewer:
+        result = _run(["--mcp", str(viewer.port), "refine_all_normals", arguments])
     assert result.exit_code == 1, result.output
     assert says in result.output
+    assert viewer.calls == []
 
 
 def test_args_that_are_not_a_json_object_are_refused():
