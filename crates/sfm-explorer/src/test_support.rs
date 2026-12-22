@@ -187,6 +187,15 @@ pub(crate) fn geometry(position: Option<[i32; 2]>, size: Option<[u32; 2]>) -> Wi
     }
 }
 
+/// An egui context with the style the viewer's own context starts with
+/// (`style::install`), for a test whose panel depends on it, such as the
+/// Track Table's, which relies on scroll areas not rubber-banding.
+pub(crate) fn viewer_context() -> egui::Context {
+    let ctx = egui::Context::default();
+    crate::style::install(&ctx);
+    ctx
+}
+
 /// Run one egui frame headlessly and discard its output.
 ///
 /// The wrapper exists for the discarding: since epaint 0.36 a

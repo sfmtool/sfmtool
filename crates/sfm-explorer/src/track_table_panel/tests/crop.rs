@@ -20,7 +20,7 @@ use crate::background::{Finished, Operation};
 use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::state::edits::tests::projected_embedded_demo;
 use crate::state::AppState;
-use crate::test_support::{painted_text_rects, painted_texts, run_frame_headless};
+use crate::test_support::{painted_text_rects, painted_texts, run_frame_headless, viewer_context};
 
 /// How many points the fixture holds: enough that a short window shows a few
 /// rows and a scroll passes through many.
@@ -186,7 +186,7 @@ impl Clock {
 
 /// A panel drawn in a window `height` high, its table job run, and drawn again.
 fn shown(state: &mut AppState, height: f32, clock: &mut Clock) -> (egui::Context, TrackTablePanel) {
-    let ctx = egui::Context::default();
+    let ctx = viewer_context();
     let mut panel = TrackTablePanel::new();
     run_frame_headless(&ctx, at(height, clock.tick()), |ui| panel.show(ui, state));
     state.settle_track_table_columns();

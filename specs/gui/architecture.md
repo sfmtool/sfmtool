@@ -240,6 +240,7 @@ is prepended the same way rather than declaring those values again. See
 | `colormap.rs` | The two color ramps — `ERROR_COLORMAP` and `QUALITY_COLORMAP` — one `ramp(value, vmin, vmax, &Colormap)` that samples either, and the colorbar legend the heatmap overlays draw. |
 | `context_menu.rs` | `on_secondary_click(&response)`, the builder every context menu in the window is opened with. It is `egui::Popup::context_menu` restricted to `clicked_by(Secondary)`, since egui's own builder also opens on a long touch, and on Windows the left mouse button reaches egui as a touch contact, so a left press rested for 0.8 s would otherwise put the menu up. `on_secondary_click_where(&response, here)` is its form for a widget that hit-tests its own parts, such as the Image Browser strip, and `once_decided(&response, open, at)` its form for the 3D view's menu, which opens at the click's place once the pick at the click's pixel is read back. Its module documentation gives the reason in full. |
 | `fonts.rs` | The viewer's fonts: egui's bundled `FontDefinitions` with Hack added as the proportional family's last face, installed on the egui context when it is made; `fonts/system.rs` adds faces the operating system has for Han, Kana and Hangul once text needs them, after checking each file with skrifa, the font parser egui uses. See § "Fonts" below. |
+| `style.rs` | The style the egui context starts with, installed on it when it is made: egui's default, with the rubber band of every scroll area turned off. See § "Style" below. |
 | `metrics.rs` | Triangulation numerics: per-observation reprojection error and ray angle, whole-track condition number and inverse-depth z-score, and the widest pairwise ray angle. At the crate root because three surfaces quote the same numbers — Track View's table, the Image Detail overlay's heatmaps, and the MCP `get_point` tool. |
 | `texture.rs` | `thumbnail_color_image`, which expands one display thumbnail, 3-channel RGB, into the RGBA `egui::ColorImage` the Image Browser uploads, reading the extent off the thumbnail rather than assuming the 128-pixel edge the `.sfmr` format stores, and `rgb_to_color_image` under it. Image Detail's photograph tiles, which have one to four channels, are converted by `texture_image` in `image_detail/photograph_tiles.rs`. |
 | `widget_name.rs` | `set_widget_name(&response, name)`, which gives a control its own AccessKit label: a control that no visible text names, such as a number box followed only by a unit, and a button that shows only a glyph. A control with a label beside it is linked to that label with `Response::labelled_by` instead. The rule for how each is worded, and the name `get_widgets` lists it under, is in [mcp-server.md](mcp-server.md) § "`get_widgets`". |
@@ -495,6 +496,27 @@ The 3D scene renders to an offscreen texture, which is then displayed as an
 egui `Image` filling the central panel. egui renders its own UI (menu bar,
 overlays, controls) on top. This avoids the complexity of mixing egui and wgpu
 render passes.
+
+### Style
+
+The egui context starts with egui's default style, in both its dark and its
+light theme, with one change (`style.rs`): no scroll area rubber-bands. egui
+rubber-bands a scroll area dragged or coasting past its end, letting the
+content follow with resistance and springing it back when let go. It does so
+for a drag on the content, which a scroll area takes as a scroll by default
+once egui has seen a touch screen, and for a trackpad wheel. On Windows the
+viewer's left mouse button reaches egui as a touch contact (see `context_menu.rs`
+in § "Module Responsibilities"), so with the rubber band on, a left drag on
+the content of any scroll area would stretch it past its end. With it off, a
+scroll area stops at its ends, and an offset a panel sets past the end of its
+content, as the Track Table does when it scales its offset to a new row height
+([track-table.md](track-table.md)) and Track View does on every frame
+([track-view.md](track-view.md)), is clamped to that end on the same frame.
+
+The rest of egui's default style is kept, including the spacing egui 0.37
+made roomier (`button_padding`, `interact_size.y` and `item_spacing.y`). A
+panel that has to fit a line at the default window size sets narrower spacing
+on its own `Ui`, as the Scene panel and the Background Tasks panel do.
 
 ### Fonts
 
