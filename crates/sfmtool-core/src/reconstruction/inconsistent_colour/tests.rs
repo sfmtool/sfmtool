@@ -1534,6 +1534,34 @@ fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
 }
 
 #[test]
+fn the_step_gives_the_same_result_on_one_thread_as_on_four() {
+    // The scene's five-view points, with a cover over a view so that views
+    // are flagged and retired, cleared on a pool of one thread and on one of
+    // four. The model stores no test, so each run reads the noise floors,
+    // the null views of the near-identical pairs and the bars itself.
+    let recon = demo();
+    assert!(recon.colour_model().colour_test().is_none());
+    let pixels = with_cover(OTHER_ROW, 235);
+    let run_on = |threads: usize| {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        pool.install(|| run(recon, &pixels, &wide()))
+    };
+    let (cleared, report) = run_on(1);
+    let (cleared_4, report_4) = run_on(4);
+    assert!(report.counts.retired > 0 && report.null == NullSource::NearIdenticalPairs);
+    // `{:?}` compares a NaN in the report as equal to itself.
+    assert_eq!(format!("{report:?}"), format!("{report_4:?}"));
+    assert_eq!(cleared.point_set.tracks, cleared_4.point_set.tracks);
+    assert_eq!(
+        cleared.point_set.reference_observations,
+        cleared_4.point_set.reference_observations
+    );
+}
+
+#[test]
 fn a_second_run_on_a_result_with_no_view_retired_makes_the_same_decisions_and_changes_nothing() {
     let recon = measured();
     let options = wide_keeping();
