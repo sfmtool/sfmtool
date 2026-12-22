@@ -64,8 +64,9 @@ fn refusal(e: OpError) -> PyErr {
 /// ``grown_plane_normal``, ``pairwise_flow_normal``, ``grid_plane_normal`` and
 /// ``finite_difference_normal``. A setting left out, or ``params`` left out,
 /// is the step's default, and ``None`` (the default) is
-/// ``"masked_plane_normal"``. ``normal_op_help`` gives an op's settings, with
-/// their types, defaults, units and ranges.
+/// ``"masked_plane_normal"``. ``normal_op_help()`` says what each op is good
+/// for, and ``normal_op_help(op)`` gives an op's settings, with their types,
+/// defaults, units and ranges.
 ///
 /// For each point this does what the step's function (:func:`masked_plane_normal`
 /// or another) and :func:`commit` do to a track put on the
@@ -415,15 +416,31 @@ fn parse_normal_text(py: Python<'_>, text: &str) -> PyResult<Py<PyAny>> {
     serde_to_py(py, &json!({ "op": choice.op(), "params": choice.given() }))
 }
 
-/// The settings of the normal op ``op`` as text for a person: its title and
-/// what it does, then one entry per setting, ``KEY=DEFAULT``, with what the
-/// setting takes, its unit, its range and what it is. The keys are the ones
+/// What the normal ops are good for, or one op's settings, as text for a
+/// person.
+///
+/// With no ``op``, one paragraph per op of ``NORMAL_OPS``: its id and what it
+/// is best at, when it does poorly and what it costs, so that one can be
+/// chosen. With ``op``, that op's title, what it does and what it is good
+/// for, then one entry per setting, ``KEY=DEFAULT``, with what the setting
+/// takes, its unit, its range and what it is. The keys are the ones
 /// :func:`parse_normal_text` reads.
 ///
 /// Raises ``ValueError`` listing the ops where ``op`` is none of
 /// ``NORMAL_OPS``.
 #[pyfunction]
-fn normal_op_help(op: &str) -> PyResult<String> {
+#[pyo3(signature = (op=None))]
+fn normal_op_help(op: Option<&str>) -> PyResult<String> {
+    let Some(op) = op else {
+        let mut paragraphs = Vec::new();
+        for (i, id) in normal_ops().into_iter().enumerate() {
+            if let Some(member) = registry::track_normal_member(id) {
+                let default = if i == 0 { " (the default)" } else { "" };
+                paragraphs.push(format!("{id}{default}: {}", member.op.meta().good_for));
+            }
+        }
+        return Ok(paragraphs.join("\n\n"));
+    };
     let member = registry::track_normal_member(op).ok_or_else(|| {
         // The op choice's own refusal, which lists the ops.
         let refused: Result<OpChoice<TrackNormalFamily>, ParamsError> =
@@ -435,10 +452,11 @@ fn normal_op_help(op: &str) -> PyResult<String> {
     })?;
     let meta = member.op.meta();
     Ok(format!(
-        "{}: {}\n{}\n\n{}",
+        "{}: {}\n{}\n\nGood for: {}\n\n{}",
         member.op.id(),
         meta.title,
         meta.doc,
+        meta.good_for,
         member.op.params_schema().describe_text()
     ))
 }

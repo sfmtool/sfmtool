@@ -875,8 +875,9 @@ text form `[OP][,KEY=VALUE]...` writes
 ([`../../params.md` § "The text form"](../../params.md#the-text-form)), with
 the settings checked as a run checks them, its `params` holding only the
 settings the text gives ([`../../ops.md` § "Params that are
-given"](../../ops.md#params-that-are-given)); and `normal_op_help(op)`, the text
-that lists an op's settings.
+given"](../../ops.md#params-that-are-given)); and `normal_op_help(op=None)`, a
+text for a person: without an op, a paragraph per op with what it is good for,
+and with one, that op's title, what it does and is good for, and its settings.
 
 It returns the new `SfmrReconstruction` and a report dict, as `refit_points`'
 binding does ([`refit-points.md`](refit-points.md) § "Python binding"), with

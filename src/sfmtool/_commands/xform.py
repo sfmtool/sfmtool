@@ -6,6 +6,7 @@
 import click
 
 from .._cli_utils import timed_command
+from .._sfmtool.bench import normal_op_help
 from ._sfmr_path import check_sfmr_path
 from ..xform import apply_transforms
 from ..xform._arg_parser import (
@@ -21,8 +22,6 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     """Print what the op ``op`` does and its settings, and exit."""
     if op is None or ctx.resilient_parsing:
         return
-    from .._sfmtool.bench import normal_op_help
-
     try:
         text = normal_op_help(op)
     except ValueError as e:
@@ -96,22 +95,16 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     multiple=True,
     metavar="[OP][,KEY=VALUE]...",
     help=(
-        "Turn each finite point's patch to the normal that OP finds. "
-        "masked_plane_normal, the default, runs the grown-plane normal, then "
-        "fits the plane to only the parts of a square three patch half-extents "
-        "wide that lie on it, a few tenths of a second of one thread per point; "
-        "a point that already holds a measured patch surface skips the "
-        "grown-plane normal and continues from its own frame, and in a "
-        "reconstruction that holds patch surfaces each turned point gets the "
-        "patch surface it measures. grown_plane_normal fits one plane to the "
-        "photographs the point is seen in, tens of milliseconds per point. "
-        "pairwise_flow_normal fits it to the optical flow between pairs of the "
-        "point's views, seconds of one thread per point. grid_plane_normal fits "
-        "it to the nine cells of the patch, and finite_difference_normal to "
-        "pieces of the patch fitted one by one. KEY=VALUE sets a setting of OP, "
-        "with dots for a nested one, as in "
+        "Turn each finite point's patch to the normal that OP finds, "
+        "masked_plane_normal where none is named. KEY=VALUE sets a setting of "
+        "OP, with dots for a nested one, as in "
         "'grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32'; "
-        "--op-help OP lists them. The masked-plane normal's 'colour_reading=on' "
+        "--op-help OP lists them. What each OP is good for:\n\n"
+        + normal_op_help()
+        + "\n\nIn a reconstruction that holds patch surfaces, each point "
+        "masked_plane_normal turns gets the patch surface it measures, and a "
+        "point that already holds one skips the grown-plane normal and "
+        "continues from its own frame. Its 'colour_reading=on' "
         "reads a point by colour, through the colour model, where every "
         "view is of a calibrated image, leaving out of its fit a view whose "
         "colour is inconsistent over too much of the surface; off by default, "
@@ -131,8 +124,8 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     is_eager=True,
     callback=_print_op_help,
     help=(
-        "Print the settings of an op, such as grown_plane_normal, with their "
-        "defaults, units and ranges, and exit."
+        "Print what an op, such as grown_plane_normal, is good for, and its "
+        "settings with their defaults, units and ranges, and exit."
     ),
 )
 @click.option(
@@ -566,7 +559,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     Optimization:
       --bundle-adjust [PARAMS]            Apply bundle adjustment (cameras=, cross=, principal_point=, image_*=, scanlines=, trend=)
       --refine-normals [OP][,KEY=VAL...]  Turn each patch to the normal OP finds (reads source images); OP is masked_plane_normal (the default), grown_plane_normal, pairwise_flow_normal, grid_plane_normal or finite_difference_normal
-      --op-help OP                        List the settings of OP, its KEY=VAL pairs, and exit
+      --op-help OP                        Say what OP is good for, list its KEY=VAL settings, and exit
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)
       --fill-surface-gaps [PARAMS]        Add a measured patch between neighbouring patch surfaces (reads source images)

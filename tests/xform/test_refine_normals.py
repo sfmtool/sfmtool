@@ -134,7 +134,7 @@ def test_cli_old_method_is_rejected_before_loading(seoul_bull_workspace):
 
 def test_cli_op_help_prints_an_ops_settings_and_exits():
     """``--op-help`` needs no paths, and the command's own help names it and
-    every op."""
+    says what every op is good for."""
     shown = CliRunner().invoke(main, ["xform", "--op-help", "grown_plane_normal"])
     assert shown.exit_code == 0, shown.output
     assert shown.output == normal_op_help("grown_plane_normal")
@@ -147,8 +147,11 @@ def test_cli_op_help_prints_an_ops_settings_and_exits():
 
     text = CliRunner().invoke(main, ["xform", "--help"]).output
     assert "--op-help OP" in text
-    for op in NORMAL_OPS:
-        assert op in text
+    # The help is wrapped to the terminal, also after a hyphen, so it is
+    # compared without its white space.
+    letters = "".join(text.split())
+    for paragraph in normal_op_help().split("\n\n"):
+        assert "".join(paragraph.split()) in letters
 
 
 # ── The summary line ────────────────────────────────────────────────────────

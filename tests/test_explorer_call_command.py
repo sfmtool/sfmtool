@@ -340,7 +340,7 @@ def _normal_call(op, **params):
 
 def test_a_nested_setting_of_a_normal_step_is_checked_and_sent():
     """The check reads the step's settings as the viewer does, at any depth,
-    though the advertised schema states them through shared definitions."""
+    though the advertised schema leaves them to ``get_choice_settings``."""
     given = _normal_call("grown_plane_normal", fit={"localize": {"resolution": 32}})
     with _FakeViewer() as viewer:
         result = _run(["--mcp", str(viewer.port), "refine_all_normals", given])
@@ -372,6 +372,16 @@ def test_a_normal_step_that_does_not_fit_is_refused_by_path(arguments, says):
     assert result.exit_code == 1, result.output
     assert says in result.output
     assert viewer.calls == []
+
+
+def test_get_choice_settings_refuses_an_unknown_name_without_a_viewer():
+    arguments = {"tool": "refine_all_normals", "setting": "normal", "choice": "grown"}
+    result = _run(
+        ["--mcp", str(_closed_port()), "get_choice_settings", json.dumps(arguments)]
+    )
+    assert result.exit_code == 1, result.output
+    assert '`normal.op`: unknown op "grown"' in result.output
+    assert '"grown_plane_normal"' in result.output
 
 
 def test_args_that_are_not_a_json_object_are_refused():

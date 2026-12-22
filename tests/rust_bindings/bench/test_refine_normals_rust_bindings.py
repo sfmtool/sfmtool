@@ -845,6 +845,14 @@ def test_the_text_form_reads_an_op_and_its_settings():
         pairs = [pair for pair in pairs if not pair.startswith(off)]
         assert len(pairs) > 40
         assert parse_normal_text(",".join([op, *pairs]))["op"] == op
+    # With no op, a paragraph for each one, what its own help calls good for.
+    paragraphs = normal_op_help().split("\n\n")
+    assert len(paragraphs) == len(NORMAL_OPS)
+    for op, paragraph in zip(NORMAL_OPS, paragraphs):
+        named, good_for = paragraph.split(": ", 1)
+        assert named == op + (" (the default)" if op == NORMAL_OPS[0] else "")
+        assert good_for
+        assert f"\nGood for: {good_for}\n" in normal_op_help(op)
     with pytest.raises(ValueError, match="unknown op") as raised:
         normal_op_help("grown_plane")
     assert _OPS_LISTED in str(raised.value)
