@@ -73,7 +73,8 @@ def init_workspace(
     ``image_to_gray`` object, with a new ``feature_prefix_dir`` named from
     them, and the ``mipmap_options`` object of
     ``sfmtool.workspace.new_workspace_mipmap_options``, the JPEG qualities
-    of its mip level files. An existing
+    of its mip level files and the gamma its photographs' reduced levels are
+    averaged through. An existing
     file is replaced; its folder and the named image lists file stay on disk.
     The ``sfmtool`` tool's file is written by
     ``sfmtool.workspace.write_sfmtool_workspace_marker``.

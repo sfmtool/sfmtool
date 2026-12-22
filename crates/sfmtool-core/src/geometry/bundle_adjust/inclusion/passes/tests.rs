@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The passes on small synthetic scenes whose poses and points are known: a
-//! stuck image the schedule leaves stuck is brought back, a gross outlier
+//! stuck image one solve leaves stuck is brought back, a gross outlier
 //! image does not drag the rest, injected mismatches are set aside and kept
 //! out, a misplaced point is re-triangulated and re-admitted, a converged
 //! scene is left where it is, the passes do not settle before the last loss
@@ -15,9 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::camera::CameraModel;
-use crate::geometry::bundle_adjust::{
-    bundle_adjust, StuckResectionEnd, DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
-};
+use crate::geometry::bundle_adjust::{StuckResectionEnd, DEFAULT_PROTECTED_LOSS_SCALE};
 use crate::progress::Event;
 
 mod consensus_start;
@@ -255,10 +253,11 @@ fn passes_without_consensus_start(s: &mut Scene) -> AdjustmentPasses {
     .unwrap()
 }
 
-/// The kernel's default schedule on `s` from its state.
-fn default_schedule(s: &mut Scene) {
+/// One plain solve over every observation of `s` from its state, at the
+/// noise level `sigma_px` and with `options`.
+fn one_solve(s: &mut Scene, sigma_px: f64, options: &BundleSolveOptions) {
     let cam = s.cam.clone();
-    bundle_adjust(
+    bundle_adjust_solve(
         &BaCameras::shared(&cam, N_IMG),
         &mut s.quats,
         &mut s.trans,
@@ -267,10 +266,13 @@ fn default_schedule(s: &mut Scene) {
         &s.obs_img,
         &s.obs_pt,
         Some(&s.at_infinity),
+        &vec![true; s.uv.len()],
+        sigma_px,
         None,
         FreePointPolicy::default(),
         None,
         DEFAULT_PROTECTED_LOSS_SCALE,
+        None,
         false,
         false,
         false,
@@ -280,10 +282,7 @@ fn default_schedule(s: &mut Scene) {
         false,
         false,
         None,
-        &DEFAULT_SCHEDULE,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap();
@@ -343,22 +342,35 @@ fn bits(s: &Scene) -> Vec<u64> {
     out
 }
 
-/// An image 20° and 1.4 scene units off, which the default schedule trims
-/// every observation of and leaves where it was, is classed stuck by the
-/// first pass, resected by the second and solved with the rest, and the
+/// An image 20° and 1.4 scene units off, which the first pass's solve on its
+/// own (its loss scale and guard at the first pass's σ) leaves where it was,
+/// since the guard sets aside every observation of it, is classed stuck by
+/// the first pass, resected by the second and solved with the rest, and the
 /// passes settle on the answer the scene gives from its true state.
 #[test]
-fn a_stuck_image_the_schedule_leaves_stuck_is_brought_back() {
+fn a_stuck_image_one_solve_leaves_stuck_is_brought_back() {
     let mut start = Scene::new();
     start.perturb();
     start.displace(4);
 
-    let mut schedule = start.clone();
-    default_schedule(&mut schedule);
-    assert!(schedule.rotation_error_deg(4..5) > 19.0);
-
     let mut s = start.clone();
     let out = passes(&mut s);
+
+    let mut once = start.clone();
+    one_solve(
+        &mut once,
+        out.passes[0].solve_sigma_px,
+        &BundleSolveOptions {
+            guard_sigmas: AdjustmentPassesOptions::default().guard_sigmas,
+            ..BundleSolveOptions::new(DEFAULT_PASS_LOSS_SCALE_SIGMAS[0])
+        },
+    );
+    assert!(
+        once.rotation_error_deg(4..5) > 19.0,
+        "{}",
+        once.rotation_error_deg(4..5)
+    );
+
     assert_eq!(out.end, PassesEnd::Settled);
     assert_eq!(out.passes[0].stuck, [4]);
     assert!(out.passes[0].resected.is_empty());
@@ -433,36 +445,11 @@ fn a_gross_outlier_image_does_not_drag_the_rest() {
 
     // One solve over everything, at the last pass's loss scale.
     let mut everything = start.clone();
-    let cam = everything.cam.clone();
-    bundle_adjust_solve(
-        &BaCameras::shared(&cam, N_IMG),
-        &mut everything.quats,
-        &mut everything.trans,
-        &mut everything.points,
-        &everything.uv,
-        &everything.obs_img,
-        &everything.obs_pt,
-        Some(&everything.at_infinity),
-        &vec![true; everything.uv.len()],
+    one_solve(
+        &mut everything,
         last.solve_sigma_px,
-        None,
-        FreePointPolicy::default(),
-        None,
-        DEFAULT_PROTECTED_LOSS_SCALE,
-        None,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        None,
         &BundleSolveOptions::new(8.0),
-        &Progress::none(),
-    )
-    .unwrap();
+    );
     assert!(everything.rotation_error_deg(others()) > 0.3);
 }
 

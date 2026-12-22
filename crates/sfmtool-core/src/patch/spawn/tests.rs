@@ -4,7 +4,7 @@
 use nalgebra::{Point3, Vector3};
 
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
 
@@ -94,7 +94,11 @@ impl Scene {
                 .collect(),
             sources: centers
                 .iter()
-                .map(|c| in_memory(ImageU8Pyramid::build(&render_plane_view(*c), 5).unwrap()))
+                .map(|c| {
+                    in_memory(
+                        ImageU8Pyramid::build(&render_plane_view(*c), 5, Gamma::SRGB).unwrap(),
+                    )
+                })
                 .collect(),
         }
     }

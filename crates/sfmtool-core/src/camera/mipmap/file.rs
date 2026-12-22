@@ -13,7 +13,7 @@ use super::tile::{
     DECODED_ON_THE_CALLING_THREAD,
 };
 use super::{MipmapError, PyramidLayout};
-use crate::camera::image::{ImageEncodeOptions, ImageU8, JpegChroma};
+use crate::camera::image::{Gamma, ImageEncodeOptions, ImageU8, JpegChroma};
 
 /// What a mip level file must say to be current for one photograph and
 /// level, so far as the file alone can tell: test 1 and the file's part of
@@ -33,12 +33,14 @@ pub struct ExpectedMipLevel {
     pub height: u32,
     /// The quality in the file's name.
     pub jpeg_quality: u8,
+    /// The gamma in the file's name; `None` for level 0.
+    pub gamma: Option<Gamma>,
 }
 
 impl ExpectedMipLevel {
     /// What the mip level file of `level` of the photograph at `source` with
-    /// `layout` must say, at the quality the layout's options give that
-    /// level. `None` for an in-core layout, which has no mip level files.
+    /// `layout` must say, at the quality and gamma the layout's options
+    /// give that level. `None` for an in-core layout, which has no mip level files.
     pub fn new(layout: &PyramidLayout, source: &str, level: usize) -> Option<Self> {
         let options = layout.options().filter(|_| layout.is_out_of_core())?;
         let (width, height) = layout.level_size(level);
@@ -51,6 +53,7 @@ impl ExpectedMipLevel {
             width,
             height,
             jpeg_quality: options.quality_for_level(level),
+            gamma: options.gamma_for_level(level),
         })
     }
 }
@@ -179,6 +182,16 @@ impl MipLevelFile {
             return Err(format!(
                 "its record says quality {} and its name quality {}",
                 record.jpeg_quality, expected.jpeg_quality
+            ));
+        }
+        if record.gamma != expected.gamma {
+            let named = |gamma: Option<Gamma>| {
+                gamma.map_or("no gamma".to_string(), |gamma| format!("gamma {gamma}"))
+            };
+            return Err(format!(
+                "its record says {} and its name {}",
+                named(record.gamma),
+                named(expected.gamma)
             ));
         }
         let Some(frame) = &header.frame else {

@@ -19,7 +19,7 @@ use super::solve::{
     tilt_information, JointFit, Objective, PairFit, Reading, ViewFit,
 };
 use crate::bench::tests::scene::{texture, Scene, PLANE_Z, WORLD};
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::sampler::RegionPool;
 use crate::camera::{CameraIntrinsics, CameraModel};
 use crate::patch::cloud::OrientedPatch;
@@ -509,7 +509,7 @@ fn the_sampler_gradient_is_the_derivative_of_its_value_at_the_edge() {
         .collect();
     let image = ImageU8::new(w, h, 2, data).unwrap();
     let source = crate::camera::TiledPhotograph::cut(
-        &crate::camera::image::ImageU8Pyramid::build(&image, 2).unwrap(),
+        &crate::camera::image::ImageU8Pyramid::build(&image, 2, Gamma::SRGB).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let camera = camera("pinhole");
@@ -653,7 +653,7 @@ fn the_sobel_read_is_a_bilinear_read_of_the_sobel_images() {
     }
     // The ramp, channel 1: 3 per px in x and 7 in y.
     let source = crate::camera::TiledPhotograph::cut(
-        &crate::camera::image::ImageU8Pyramid::build(&image, 1).unwrap(),
+        &crate::camera::image::ImageU8Pyramid::build(&image, 1, Gamma::SRGB).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let camera = camera("pinhole");

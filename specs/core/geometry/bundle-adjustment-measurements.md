@@ -1,4 +1,4 @@
-# Staged Bundle Adjustment Measurements
+# Bundle Adjustment Measurements
 
 This file records the measurements behind the free-point choices of
 [bundle-adjustment.md](bundle-adjustment.md#free-points-inverse-depth-and-the-storage-decision),
@@ -26,6 +26,15 @@ dino and Kerry Park reconstructions and ground truths and on synthetic scenes,
 and they bear on where the decision is read, on the anchor, on what `converged`
 reports, and on cost. Starts are named by the perturbation of the poses (for
 example "1° and 5%", of the camera extents) and the keypoint noise added.
+
+Most sections were measured before the passes, when the adjustment ran in
+rounds under a trim schedule: before each round it left out the observations
+whose residual was over the round's trim, and every round after the first
+re-triangulated the points. *The default schedule* is the one it ran by
+default, a 50 px trim at a 5 px loss scale, then 12 px at 2 px, then 4 px at
+1 px, and a round written `[(12, 2)]` is one round at a 12 px trim and a 2 px
+loss scale. The kernel no longer has a schedule; the sections describe the
+runs as they were taken.
 
 ## The crossing between rounds
 

@@ -26,7 +26,7 @@ use super::build::Make;
 use super::files::{is_out_of_core, Failure, Tier, Unmapped};
 use super::{
     answer_of, has_key, whole_decode_bytes, Asked, GetError, Got, Making, PhotographCache, Share,
-    Slot,
+    Slot, WorkspaceSetting,
 };
 use crate::camera::image::{ImageU8, ImageU8Pyramid};
 use crate::camera::mipmap::PyramidLayout;
@@ -265,14 +265,21 @@ pub(super) fn check_keys(
 }
 
 impl PhotographCache {
-    /// The layout of a `width` x `height` photograph as the cache cuts its
-    /// tiles: in core, of [`ImageU8Pyramid::full_levels`] depth.
-    pub(super) fn layout_for(&self, width: u32, height: u32) -> PyramidLayout {
+    /// The layout of a `width` x `height` photograph read under `setting` as
+    /// the cache cuts its tiles: in core, of [`ImageU8Pyramid::full_levels`]
+    /// depth, its levels averaged through the setting's gamma.
+    pub(super) fn layout_for(
+        &self,
+        width: u32,
+        height: u32,
+        setting: &WorkspaceSetting,
+    ) -> PyramidLayout {
         PyramidLayout::in_memory(
             width,
             height,
             ImageU8Pyramid::full_levels(width, height),
             self.shared.options.tile_size,
+            setting.gamma(),
         )
     }
 
@@ -370,7 +377,8 @@ impl PhotographCache {
         let layout = match self.header(path, &setting) {
             Err(e) => PeekedLayout::Unreadable(e),
             Ok((width, height)) => {
-                let in_core = || PeekedLayout::Known(Arc::new(self.layout_for(width, height)));
+                let in_core =
+                    || PeekedLayout::Known(Arc::new(self.layout_for(width, height, &setting)));
                 if !is_out_of_core(&setting, width, height) {
                     in_core()
                 } else if self.shared.options.budget_bytes == 0 {
@@ -741,7 +749,7 @@ impl PhotographCache {
         let size = self.header(path, setting);
         let mut share = Share::None;
         if let Ok((width, height)) = size {
-            check_keys(path, &self.layout_for(width, height), keys)?;
+            check_keys(path, &self.layout_for(width, height, setting), keys)?;
             match self.try_reserve_build(whole_decode_bytes(width, height)) {
                 Some(reservation) => share = Share::Own(reservation),
                 None => return Ok(TryDecode::Busy),

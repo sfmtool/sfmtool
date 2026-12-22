@@ -9,6 +9,7 @@ use super::super::tests::{
 };
 use super::super::{PeekedPhotograph, PhotographCacheOptions, SlotEvent};
 use super::*;
+use crate::camera::image::Gamma;
 use crate::camera::tiled_photograph::cut_image;
 
 const GIB: u64 = 1 << 30;
@@ -485,7 +486,7 @@ fn a_panel_decode_that_loses_the_slot_gives_its_reservation_back() {
                 if made {
                     // Another caller's decode has kept every tile.
                     let image = ImageU8::new(16, 16, 3, vec![9; 16 * 16 * 3]).unwrap();
-                    let cut = cut_image(image, 16);
+                    let cut = cut_image(image, 16, Gamma::SRGB);
                     let mut inner = cache.lock();
                     let _ = cache.store(&mut inner, &watched, &slot, Ok(cut), Asked::Every);
                 } else {
@@ -610,7 +611,7 @@ fn a_cancelled_decode_answers_cancelled_and_leaves_nothing_behind() {
             cache.get_level(path, 1, progress).map(|_| ())
         }),
         ("view_region_pyramid", |cache, path, progress| {
-            let layout = PyramidLayout::in_memory(16, 16, 5, 16);
+            let layout = PyramidLayout::in_memory(16, 16, 5, 16, Gamma::SRGB);
             let mut regions = LevelRegions::new(&layout);
             regions.set_region(
                 0,
@@ -654,7 +655,7 @@ fn a_cancelled_decode_answers_cancelled_and_leaves_nothing_behind() {
 /// The bytes of the tiles `keys` of the photograph at `path` cut at
 /// `tile_size` px, each with its border, as the cache keeps them.
 fn bytes_of_tiles(path: &Path, tile_size: u32, keys: &[TileKey]) -> u64 {
-    let cut = cut_image(ImageU8::read_rgb(path).unwrap(), tile_size);
+    let cut = cut_image(ImageU8::read_rgb(path).unwrap(), tile_size, Gamma::SRGB);
     keys.iter()
         .map(|key| cut.tiles[key].pixels.data().len() as u64)
         .sum()
@@ -669,7 +670,7 @@ fn bytes_of_tiles(path: &Path, tile_size: u32, keys: &[TileKey]) -> u64 {
 fn a_one_tile_request_decodes_once_and_its_other_tiles_go_first() {
     let dir = tempfile::tempdir().unwrap();
     let [a, b, c] = ["a.png", "b.png", "c.png"].map(|name| write_png(dir.path(), name, 70, 50));
-    let layout = PyramidLayout::in_memory(70, 50, 6, 16);
+    let layout = PyramidLayout::in_memory(70, 50, 6, 16, Gamma::SRGB);
     let keys = every_key(&layout);
     let whole = bytes_of_tiles(&a, 16, &keys);
     let (ka, ka_read, kb) = (key(0, 0, 0), key(1, 1, 1), key(0, 4, 3));
@@ -731,7 +732,7 @@ fn a_one_tile_request_decodes_once_and_its_other_tiles_go_first() {
 fn a_tile_evicted_and_asked_for_again_decodes_the_photograph_again() {
     let dir = tempfile::tempdir().unwrap();
     let [a, b] = ["a.png", "b.png"].map(|name| write_png(dir.path(), name, 70, 50));
-    let layout = PyramidLayout::in_memory(70, 50, 6, 16);
+    let layout = PyramidLayout::in_memory(70, 50, 6, 16, Gamma::SRGB);
     let whole = bytes_of_tiles(&a, 16, &every_key(&layout));
     let cache = cache_of(whole + whole / 2, 16);
     cache.get(&a, &Progress::none()).unwrap();
@@ -774,7 +775,7 @@ fn under_a_small_budget_a_panels_request_is_answered_its_tiles() {
     let dir = tempfile::tempdir().unwrap();
     let path = write_png(dir.path(), "p.png", 70, 50);
     let level_0 = 70 * 50 * 3;
-    let layout = PyramidLayout::in_memory(70, 50, 6, 16);
+    let layout = PyramidLayout::in_memory(70, 50, 6, 16, Gamma::SRGB);
     let keys: Vec<TileKey> = every_key(&layout)
         .into_iter()
         .filter(|k| k.level == 0)

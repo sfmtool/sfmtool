@@ -129,24 +129,29 @@ carry the `image_to_gray` object
 | `feature_prefix_dir` | string | Relative path to the features subdirectory, including a content hash of the tool configuration |
 
 The file `sfm ws init` writes has one more key, after `feature_prefix_dir`: a
-`mipmap_options` object, the JPEG qualities of the workspace's mipmaps, the
-stored reduced copies of its photographs with a side over 1536 px and no side of
-1 px, read and validated by `read_mipmap_options`
+`mipmap_options` object: the JPEG qualities of the workspace's mipmaps, the
+stored reduced copies of its photographs with a side over 1536 px and no side
+of 1 px, and the gamma the reduced levels of every photograph are averaged
+through, `"sRGB"` or a number from 1 to 3 for a power law. It is read and
+validated by `read_mipmap_options`
 ([mipmaps.md](../core/camera/mipmaps.md#the-workspace-setting)):
 
 ```json
 "mipmap_options": {
   "jpeg_quality": 95,
-  "full_resolution_jpeg_quality": 95
+  "full_resolution_jpeg_quality": 95,
+  "gamma": "sRGB"
 }
 ```
 
 `sfm ws init` writes it with these values for every feature tool, so the
-qualities a workspace's mip level files are made at are stated in its file.
+settings a workspace's mip level files are made at are stated in its file.
 The key is optional: a file without it, such as one made before `sfm ws init`
-wrote it, has these same qualities, and its out-of-core photographs are read
-from mipmaps as every workspace's are; `sfm ws upgrade` leaves it absent.
-`sfm undistort` writes the source workspace's qualities, the default ones when
+wrote it, has these same settings, and its out-of-core photographs are read
+from mipmaps as every workspace's are; `sfm ws upgrade` leaves it absent. An
+object holds both qualities; one without `gamma` has `"sRGB"`, and
+`sfm ws upgrade` leaves that key absent too.
+`sfm undistort` writes the source workspace's settings, the default ones when
 the source has no object, into the workspace it writes
 ([undistort-command.md](../cli/image-processing/undistort-command.md#workspace-config-sfm-workspacejson)).
 

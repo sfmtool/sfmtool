@@ -4,7 +4,8 @@
 //! Image containers shared across the crate: [`ImageU8`], a packed `u8` image
 //! with 1, 3 or 4 interleaved channels, read from and written to image files;
 //! [`ImageU8Pyramid`], a stack of
-//! successive 2x box-filtered downsamples of one; and [`ImageF32WithGrad`], a
+//! successive 2x box-filtered downsamples of one, averaged in linear light
+//! through a [`Gamma`]; and [`ImageF32WithGrad`], a
 //! float image carrying its per-channel `x` and `y` gradients. The resampling
 //! functions in [`remap`](super::remap) read and write them, and the patch,
 //! spherical-tile, bench and photograph-cache code hold them.
@@ -17,9 +18,11 @@
 //! in `specs/core/camera/reading-and-writing-images.md`.
 
 pub mod area_resize;
+pub mod gamma;
 pub mod hdr_to_srgb;
 mod regions;
 
+pub use gamma::{Gamma, InvalidGamma};
 pub use regions::{PyramidLevel, PyramidRegionsError};
 
 /// The JPEG quality a caller of [`ImageU8::write`] passes when it has no
@@ -439,42 +442,33 @@ impl ImageU8 {
         Some(self.data[idx])
     }
 
-    /// Downsample by 2x using a box filter (2x2 average).
+    /// Downsample by 2x using a box filter: each output pixel is the mean
+    /// light of the four input pixels under it, their stored values read and
+    /// the mean stored through `gamma`, rounded to the nearest value. An odd
+    /// last row or column is dropped.
     ///
-    /// Each output pixel is the average of the four corresponding input pixels.
-    /// Operates independently per channel.
-    pub fn downsample_2x(&self) -> Self {
-        let out_w = self.width / 2;
-        let out_h = self.height / 2;
+    /// Each channel is averaged on its own. The fourth of 4 channels is
+    /// alpha, which is not light, so its stored values are averaged whatever
+    /// the gamma; every other channel is light, a one-channel image's
+    /// included. An area of one value keeps it at every gamma.
+    pub fn downsample_2x(&self, gamma: Gamma) -> Self {
+        let mut out = Self::from_channels(self.width / 2, self.height / 2, self.channels);
         let c = self.channels as usize;
         let in_stride = self.width as usize * c;
-        let out_stride = out_w as usize * c;
-        let mut out_data = vec![0u8; (out_w as usize) * (out_h as usize) * c];
-
-        for oy in 0..out_h as usize {
-            let iy = oy * 2;
-            let row0 = &self.data[iy * in_stride..][..in_stride];
-            let row1 = &self.data[(iy + 1) * in_stride..][..in_stride];
-            let out_row = &mut out_data[oy * out_stride..][..out_stride];
-
-            for ox in 0..out_w as usize {
-                let ix = ox * 2;
-                for ch in 0..c {
-                    let v00 = row0[ix * c + ch] as u16;
-                    let v10 = row0[(ix + 1) * c + ch] as u16;
-                    let v01 = row1[ix * c + ch] as u16;
-                    let v11 = row1[(ix + 1) * c + ch] as u16;
-                    out_row[ox * c + ch] = ((v00 + v10 + v01 + v11 + 2) / 4) as u8;
-                }
-            }
+        let out_stride = out.width as usize * c;
+        if out.data.is_empty() {
+            return out;
         }
-
-        Self {
-            width: out_w,
-            height: out_h,
-            channels: self.channels,
-            data: out_data,
+        let filter = gamma.box_filter();
+        for (out_row, rows) in out
+            .data
+            .chunks_exact_mut(out_stride)
+            .zip(self.data.chunks_exact(2 * in_stride))
+        {
+            let (row0, row1) = rows.split_at(in_stride);
+            filter.reduce_row(row0, row1, c, out_row);
         }
+        out
     }
 }
 
@@ -937,11 +931,16 @@ impl ImageU8Pyramid {
 
     /// Build a pyramid from a full-resolution image.
     ///
-    /// Level 0 is a copy of the input. Each subsequent level is 2x downsampled
-    /// using a box filter. The pyramid has `num_levels` entries total, or
-    /// fewer where a level would be less than one pixel wide or high;
-    /// [`ImageU8PyramidError::NoLevels`] when `num_levels` is 0.
-    pub fn build(image: &ImageU8, num_levels: usize) -> Result<Self, ImageU8PyramidError> {
+    /// Level 0 is a copy of the input. Each subsequent level is
+    /// [`ImageU8::downsample_2x`] of the one before, through `gamma`. The
+    /// pyramid has `num_levels` entries total, or fewer where a level would be
+    /// less than one pixel wide or high; [`ImageU8PyramidError::NoLevels`] when
+    /// `num_levels` is 0.
+    pub fn build(
+        image: &ImageU8,
+        num_levels: usize,
+        gamma: Gamma,
+    ) -> Result<Self, ImageU8PyramidError> {
         Self::from_image(
             ImageU8::new(
                 image.width,
@@ -951,6 +950,7 @@ impl ImageU8Pyramid {
             )
             .expect("the data holds one byte per channel of every pixel"),
             num_levels,
+            gamma,
         )
     }
 
@@ -964,7 +964,11 @@ impl ImageU8Pyramid {
     /// share one downsample loop and cannot disagree about a level.
     ///
     /// Returns [`ImageU8PyramidError::NoLevels`] when `num_levels` is 0.
-    pub fn from_image(image: ImageU8, num_levels: usize) -> Result<Self, ImageU8PyramidError> {
+    pub fn from_image(
+        image: ImageU8,
+        num_levels: usize,
+        gamma: Gamma,
+    ) -> Result<Self, ImageU8PyramidError> {
         if num_levels == 0 {
             return Err(ImageU8PyramidError::NoLevels);
         }
@@ -977,7 +981,7 @@ impl ImageU8Pyramid {
             if prev.width < 2 || prev.height < 2 {
                 break;
             }
-            levels.push(prev.downsample_2x());
+            levels.push(prev.downsample_2x(gamma));
         }
 
         Ok(Self::whole(levels))

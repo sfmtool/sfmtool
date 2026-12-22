@@ -176,7 +176,8 @@ fn a_textured_plane_started_off_its_normal_is_turned_onto_it() {
             assert_eq!(cells.stop, LoopStop::Converged, "{case}: {report}");
             assert_eq!(cells.outcome, GridPlaneOutcome::Turned, "{case}");
             assert!(cells.score_after >= cells.score_before, "{case}: {report}");
-            assert!(cells.plane_rms.is_finite() && cells.plane_offset.is_finite());
+            assert!(cells.plane_rms.is_some_and(f64::is_finite));
+            assert!(cells.plane_offset.is_some_and(f64::is_finite));
             // The centre does not move, and the track is read back.
             assert!((patch_frame_of(&turned).center - WORLD).norm() < 1e-9);
             assert!(turned.track().expect("track stage").bitmap.is_some());
@@ -398,7 +399,8 @@ fn flat_texture_throughout_fixes_no_axis_and_turns_nothing() {
     let cells = cells_of(&report);
     assert_eq!(cells.determinacy, NormalDeterminacy::None);
     assert_eq!(cells.cell_rays, [0; 9]);
-    assert!(cells.plane_offset.is_nan());
+    assert_eq!(cells.plane_offset, None);
+    assert_eq!(cells.plane_rms, None);
     for &row in &track.in_observations() {
         assert_eq!(cells.view_cells[row], [CellStatus::RefusedCurvature; 9]);
     }
@@ -516,31 +518,37 @@ fn the_report_carries_the_baseline_the_precision_and_the_trace() {
     assert_eq!(cells.outcome, GridPlaneOutcome::Turned, "{report}");
 
     let expected = widest_angle(&CENTERS, WORLD);
+    let baseline = cells.view_baseline_deg.expect("three views fix a baseline");
     assert!(
-        (cells.view_baseline_deg - expected).abs() < 1e-9,
-        "{} against {expected}",
-        cells.view_baseline_deg
+        (baseline - expected).abs() < 1e-9,
+        "{baseline} against {expected}"
     );
-    assert!(
-        cells.normal_precision_deg.is_finite() && cells.normal_precision_deg < 2.0,
-        "{}",
-        cells.normal_precision_deg
-    );
+    let precision = cells
+        .normal_precision_deg
+        .expect("a fixed plane's precision");
+    assert!(precision.is_finite() && precision < 2.0, "{precision}");
 
     assert_eq!(cells.trace.len(), cells.iterations as usize);
     assert_eq!(cells.trace[0].score, cells.score_before);
     for (k, entry) in cells.trace.iter().enumerate() {
         assert_eq!(entry.determinacy, NormalDeterminacy::BothAxes, "render {k}");
         assert_eq!(entry.in_plane, 9, "render {k}");
-        assert!(entry.normal_precision_deg.is_finite(), "render {k}");
+        assert!(
+            entry.normal_precision_deg.is_some_and(f64::is_finite),
+            "render {k}"
+        );
         assert!(!entry.gated);
         assert!(entry.proposed_normal.is_some(), "render {k}");
-        assert!(entry.largest_move_px.is_finite(), "render {k}");
+        assert!(
+            entry.largest_move_px.is_some_and(f64::is_finite),
+            "render {k}"
+        );
         assert!(entry.taken, "every turn of a converged loop is taken");
     }
     let last = cells.trace.last().expect("one render at least");
     assert!(
-        last.largest_move_px <= f64::from(GridPlaneNormalOptions::default().update_tolerance_px)
+        last.largest_move_px.expect("a measured move")
+            <= f64::from(GridPlaneNormalOptions::default().update_tolerance_px)
     );
     let reached = Vector3::from(last.proposed_normal.unwrap());
     assert!(degrees(reached, report.tilt.normal) < 1e-9);
@@ -564,7 +572,13 @@ fn a_narrow_baseline_predicts_a_wider_precision() {
     };
     let (wide, wide_baseline) = first_precision(&Scene::new());
     let (narrow, narrow_baseline) = first_precision(&Scene::from_centers(&narrow_centers, PLANE_Z));
-    assert!((narrow_baseline / wide_baseline - 0.25).abs() < 0.01);
+    let (wide, narrow) = (
+        wide.expect("a wide precision"),
+        narrow.expect("a narrow precision"),
+    );
+    let ratio =
+        narrow_baseline.expect("a narrow baseline") / wide_baseline.expect("a wide baseline");
+    assert!((ratio - 0.25).abs() < 0.01);
     assert!(wide.is_finite() && narrow.is_finite(), "{wide} {narrow}");
     assert!(narrow > 2.0 * wide, "{narrow} against {wide}");
 }
@@ -696,8 +710,9 @@ fn the_detail_record_follows_the_trace() {
                 assert_eq!(cell.status, CellStatus::Fitted, "render {k}");
                 assert!(cell.fit_weight > 0.0);
                 let whole = cell.whole_shift.expect("a searched cell");
-                assert!((cell.shift[0] - whole[0] as f64).abs() <= 0.5);
-                assert!((cell.shift[1] - whole[1] as f64).abs() <= 0.5);
+                let shift = cell.shift.expect("a fitted cell's shift");
+                assert!((shift[0] - whole[0] as f64).abs() <= 0.5);
+                assert!((shift[1] - whole[1] as f64).abs() <= 0.5);
             }
         }
         let in_plane = render
@@ -717,7 +732,7 @@ fn the_detail_record_follows_the_trace() {
         }
         assert_eq!(render.plane.determinacy, entry.determinacy);
         let proposed = Vector3::from(entry.proposed_normal.expect("a proposed turn"));
-        let plane = Vector3::from(render.plane.normal);
+        let plane = Vector3::from(render.plane.normal.expect("a fixed plane"));
         assert!(
             degrees(proposed, plane).min(degrees(proposed, -plane)) < 1e-6,
             "render {k}"

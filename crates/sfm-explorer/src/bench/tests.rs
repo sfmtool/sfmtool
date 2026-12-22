@@ -1787,13 +1787,14 @@ fn a_descriptor_search_with_no_index_is_refused_before_the_worker() {
 /// On the demo scene, a ground point that four cameras see, its patch turned
 /// 15 degrees off the ground. The grown plane turns it back onto the ground,
 /// to within half a degree, pushes one version, and its Action Log row names
-/// the step and says how many views joined. The finite difference and the
-/// grid plane each push one version labelled with the settings they were
+/// the step and says how many views joined. Finite Diff Normal, in its cross
+/// and its grid layout, pushes one version labelled with the settings it was
 /// pressed at. Settings core would refuse are refused before a task starts.
 /// How close each estimate comes over other surfaces is core's to test.
 #[test]
 fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
     use super::{NormalStep, SplitSettings};
+    use sfmtool_core::bench::PieceLayout;
     let (mut state, id, label, truth) = scene_bench_with_turned_normal(scene_ground_point(), 15.0);
     let start = degrees_between(bench_normal(&state, id, &label), truth);
     assert!(
@@ -1839,18 +1840,23 @@ fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
         "the grown plane left the normal {off} degrees off the ground"
     );
 
-    let settings = SplitSettings {
+    let cross = SplitSettings {
+        layout: PieceLayout::Cross,
         pieces: 3,
-        overlap_percent: 25.0,
+        overlap_fraction: 0.25,
+    };
+    let grid = SplitSettings {
+        layout: PieceLayout::Grid,
+        ..cross
     };
     for (step, expected) in [
         (
-            NormalStep::FiniteDifference(settings),
+            NormalStep::FiniteDifference(cross),
             format!("Finite-difference normal of {label} (3 pieces along each axis, 25% overlap)"),
         ),
         (
-            NormalStep::GridPlane(settings),
-            format!("Grid-plane normal of {label} (3x3 pieces, 25% overlap)"),
+            NormalStep::FiniteDifference(grid),
+            format!("Finite-difference normal of {label} (3x3 pieces, 25% overlap)"),
         ),
     ] {
         state.action_log.clear();
@@ -1880,7 +1886,7 @@ fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
         &label,
         NormalStep::FiniteDifference(SplitSettings {
             pieces: 1,
-            overlap_percent: 0.0,
+            ..SplitSettings::default()
         }),
     );
     assert!(

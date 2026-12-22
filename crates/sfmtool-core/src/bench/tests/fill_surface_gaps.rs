@@ -5,7 +5,9 @@
 //! at it from 25 degrees off its normal: which pairs of patches are sites
 //! and which are refused and why, the fill-in a site gets and how it agrees
 //! with its neighbours, a second run, the thread count, points at infinity,
-//! the drops, the refusals of a whole run, the stages and cancellation.
+//! the drops, a fill-in slow to settle (on a bumped, tilted surface of its
+//! own, seen by six cameras), the refusals of a whole run, the stages and
+//! cancellation.
 //!
 //! The patches are set by hand on the plane, each with a flat measured
 //! surface, so a test of the site rule states its geometry exactly and reads
@@ -712,6 +714,69 @@ fn a_fill_in_that_fails_acceptance_is_dropped_with_its_reason() {
     // At the default share the same fill-in is written.
     let (_, report) = run_with(&quarter, &recon, &FillSurfaceGapsOptions::default());
     assert_eq!(report.accepted(), 1, "{report:?}");
+}
+
+/// A fill-in whose views need four fits to reach their places on its measured
+/// surface is written at the default `max_fits`, on the surface the
+/// photographs show, and three fits drop it as not converged. The surface is
+/// a plane tilted 35 degrees from the neighbours' with a low bump at the gap,
+/// and at the middle of the gap the neighbours' plane is a fifth of a
+/// half-extent behind the tilted plane. The four fits move the centre by
+/// 0.48, 0.17, 0.12 and 0.004 half-extents, none of them near the 0.05 that
+/// settles it.
+#[test]
+fn a_fill_in_that_settles_in_its_fourth_fit_is_written() {
+    // How far the surface stands in front of the plane `z = PLANE_Z`.
+    let height = |x: f64, y: f64| 0.7 * x + 0.05 * (-(x * x + y * y) / (2.0 * HALF * HALF)).exp();
+    let azimuths: Vec<f64> = (0..6).map(|k| 60.0 * f64::from(k)).collect();
+    let scene = Scene::looking_at(
+        &centres(normal(), 30.0, &azimuths, DISTANCE),
+        WORLD,
+        camera(),
+        |c, d| {
+            let (cv, dv) = (Vector3::from(c), Vector3::from(d));
+            let at = |t: f64| cv + dv * t - WORLD.coords;
+            // The ray meets the surface once between these two distances.
+            let (mut near, mut far) = (0.5 * DISTANCE, 1.5 * DISTANCE);
+            for _ in 0..40 {
+                let middle = 0.5 * (near + far);
+                let p = at(middle);
+                if p.z + height(p.x, p.y) < 0.0 {
+                    near = middle;
+                } else {
+                    far = middle;
+                }
+            }
+            let p = at(far);
+            128.0
+                + super::pairwise_flow_normal::texture(p.x, p.y, 30.0, 2.75)
+                + super::pairwise_flow_normal::grain(c, d, 2.0)
+        },
+    );
+    let behind = |x: f64| {
+        let mut t = tile(x);
+        t.centre.z += 0.2 * HALF;
+        t.images = (0..6).collect();
+        t
+    };
+    let recon = value_of(&scene, &[behind(-HALF), behind(HALF)]);
+
+    let (out, report) = run_with(&scene, &recon, &FillSurfaceGapsOptions::default());
+    assert_eq!(report.accepted(), 1, "{report:?}");
+    assert_counts_add_up(&report);
+    let p = out.point_set.points[2].position - WORLD;
+    let off = (p.z + height(p.x, p.y)) / HALF;
+    assert!(off.abs() < 0.1, "{off}");
+
+    let (_, report) = run_with(
+        &scene,
+        &recon,
+        &FillSurfaceGapsOptions {
+            max_fits: 3,
+            ..FillSurfaceGapsOptions::default()
+        },
+    );
+    assert_eq!(report.dropped_as("not_converged"), 1, "{report:?}");
 }
 
 /// The run refuses a value it cannot fill, and a setting it does not take.

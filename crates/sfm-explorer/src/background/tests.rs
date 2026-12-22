@@ -723,7 +723,6 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Pairwise flow normal", Fast, true, false),
         ("Masked plane normal", Fast, true, false),
         ("Finite difference normal", Fast, true, false),
-        ("Grid plane normal", Fast, true, false),
         ("Search descriptors", Fast, true, false),
         ("Geometry search", Fast, true, false),
         ("Create track at pixel", Fast, true, false),
@@ -1235,8 +1234,7 @@ fn real_task(operation: Operation) -> RealTask {
         | "Grown plane normal"
         | "Pairwise flow normal"
         | "Masked plane normal"
-        | "Finite difference normal"
-        | "Grid plane normal" => {
+        | "Finite difference normal" => {
             let (mut state, id) = crate::bench::tests::state();
             let label = crate::bench::tests::put_on_bench(&mut state, id);
             let job = match operation.name {
@@ -1253,9 +1251,6 @@ fn real_task(operation: Operation) -> RealTask {
                     &label,
                     NormalStep::FiniteDifference(Default::default()),
                 ),
-                "Grid plane normal" => {
-                    state.bench_normal_job(id, &label, NormalStep::GridPlane(Default::default()))
-                }
                 _ => state.bench_stage_job(id, &label, StageKind::Cluster, None),
             }
             .expect("the fixture's track is readable");

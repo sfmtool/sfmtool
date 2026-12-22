@@ -5,7 +5,7 @@
 //! levels its mipmap stores.
 
 use super::{MipmapOptions, MAX_JPEG_SIDE, OUT_OF_CORE_LONG_SIDE};
-use crate::camera::image::ImageU8Pyramid;
+use crate::camera::image::{Gamma, ImageU8Pyramid};
 
 /// Whether a photograph of `width` x `height` in a workspace is out of core:
 /// a side is over [`OUT_OF_CORE_LONG_SIDE`] and both sides are at least 2 px,
@@ -33,6 +33,7 @@ pub struct PyramidLayout {
     stored_levels: usize,
     tile_size: u32,
     options: Option<MipmapOptions>,
+    gamma: Gamma,
 }
 
 impl PyramidLayout {
@@ -75,13 +76,21 @@ impl PyramidLayout {
             stored_levels,
             tile_size,
             options: options.copied(),
+            gamma: options.map_or(Gamma::SRGB, |options| options.gamma),
         })
     }
 
     /// The layout of a pyramid held in memory, with `levels` levels of a
     /// `width` x `height` level 0 and tiles of `tile_size` px (a size of 0 is
-    /// taken as 1): in core, so no level is stored.
-    pub(crate) fn in_memory(width: u32, height: u32, levels: usize, tile_size: u32) -> Self {
+    /// taken as 1), its reduced levels averaged through `gamma`: in core, so
+    /// no level is stored.
+    pub(crate) fn in_memory(
+        width: u32,
+        height: u32,
+        levels: usize,
+        tile_size: u32,
+        gamma: Gamma,
+    ) -> Self {
         Self {
             width,
             height,
@@ -89,6 +98,7 @@ impl PyramidLayout {
             stored_levels: 0,
             tile_size: tile_size.max(1),
             options: None,
+            gamma,
         }
     }
 
@@ -127,6 +137,14 @@ impl PyramidLayout {
         self.options.as_ref()
     }
 
+    /// The gamma the reduced levels are averaged through: the workspace's,
+    /// and sRGB for a photograph in no workspace. Two layouts of one
+    /// photograph that differ in it are not equal, since their levels hold
+    /// other pixels.
+    pub fn gamma(&self) -> Gamma {
+        self.gamma
+    }
+
     /// The photograph tile size the layout was made with.
     pub fn tile_size(&self) -> u32 {
         self.tile_size
@@ -147,6 +165,7 @@ mod tests {
     const OPTIONS: MipmapOptions = MipmapOptions {
         jpeg_quality: 95,
         full_resolution_jpeg_quality: 95,
+        gamma: Gamma::SRGB,
     };
 
     fn layout(width: u32, height: u32) -> PyramidLayout {

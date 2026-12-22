@@ -195,21 +195,21 @@ def _overview_rows(
     return rows
 
 
-def _refine_listed(recon: _SolveStrips, pids: list[int], label: str) -> float:
+def _refine_listed(recon: _SolveStrips, pids: list[int], label: str) -> float | None:
     """Turn ``recon``'s listed points to their grown-plane normals and return
-    the mean agreement, ``nan`` when there is none. When the run refuses the
+    the mean agreement, ``None`` when there is none. When the run refuses the
     reconstruction, say why and keep its stored normals."""
     if not pids:
-        return float("nan")
+        return None
     try:
         return recon.refine(pids)
     except ValueError as e:
         print(f"  --strips: kept the {label} normals as stored ({e})")
-        return float("nan")
+        return None
 
 
-def _agreement_text(agreement: float) -> str:
-    return "n/a" if np.isnan(agreement) else f"{agreement:.2f}"
+def _agreement_text(agreement: float | None) -> str:
+    return "n/a" if agreement is None else f"{agreement:.2f}"
 
 
 def render_comparison_strips(

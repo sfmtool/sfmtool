@@ -980,7 +980,9 @@ fn an_export_makes_a_missing_mipmap_and_reads_the_thumbnail_from_it() {
     let made = build_web_export(&recon, &options, &photographs, &Progress::none()).unwrap();
     assert_eq!(made.report.thumbnails.photographs, paths.len());
     for path in &paths {
-        let level_1 = mipmap_location(path).unwrap().level_path(1, 95);
+        let level_1 = mipmap_location(path)
+            .unwrap()
+            .level_path(1, &crate::workspace::NEW_WORKSPACE_MIPMAP_OPTIONS);
         assert!(level_1.is_file(), "{} has no mipmap", path.display());
     }
     assert_eq!(photographs.stats().mipmaps_made, paths.len() as u64);

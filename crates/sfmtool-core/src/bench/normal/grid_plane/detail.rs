@@ -121,12 +121,12 @@ pub struct GridPlaneViewCell {
     /// did not run to its end (the template is flat or partly off its
     /// photograph, or a sample the search needs is missing).
     pub whole_shift: Option<[i64; 2]>,
-    /// The sub-pixel shift, grid px; `NaN` where no peak was fitted.
-    pub shift: [f64; 2],
+    /// The sub-pixel shift, grid px; `None` where no peak was fitted.
+    pub shift: Option<[f64; 2]>,
     /// The ZNCC at the optimum: the sub-pixel peak's, or the best whole
-    /// shift's where the cell was refused before a peak was fitted; `NaN`
+    /// shift's where the cell was refused before a peak was fitted; `None`
     /// where the search did not run to its end.
-    pub zncc: f64,
+    pub zncc: Option<f64>,
     /// The peak's curvature along its flattest direction, ZNCC per grid px²;
     /// `0` where no peak was fitted.
     pub curvature: f64,
@@ -171,19 +171,19 @@ pub struct GridPlaneCell {
     pub rays: Vec<GridPlaneRay>,
     /// What became of the cell.
     pub status: CellPlaneStatus,
-    /// The triangulated position, world frame; `NaN` where it was not
+    /// The triangulated position, world frame; `None` where it was not
     /// triangulated.
-    pub position: [f64; 3],
-    /// The ray-intersection residual, pixels, before any floor; `NaN` where
+    pub position: Option<[f64; 3]>,
+    /// The ray-intersection residual, pixels, before any floor; `None` where
     /// not triangulated.
-    pub residual_px: f64,
+    pub residual_px: Option<f64>,
     /// `σ`, pixels: the residual floored at the root mean square of the rays'
     /// floors and at the kernel's absolute floor; the position's covariance
-    /// is scaled by `σ²`. `NaN` where not triangulated.
-    pub sigma_px: f64,
+    /// is scaled by `σ²`. `None` where not triangulated.
+    pub sigma_px: Option<f64>,
     /// The position's variance along the normal the final weights were
-    /// computed with, scene units squared; `NaN` where no plane was fitted.
-    pub normal_variance: f64,
+    /// computed with, scene units squared; `None` where no plane was fitted.
+    pub normal_variance: Option<f64>,
     /// The inverse of that variance; `0` where no plane was fitted.
     pub precision_weight: f64,
     /// The cell's Tukey weight after the last IRLS round; `0` where no plane
@@ -214,32 +214,33 @@ pub struct GridPlaneRay {
 /// The plane through one render's cells.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GridPlanePlane {
-    /// The weighted centroid of the cells, world frame; `NaN` when no plane
+    /// The weighted centroid of the cells, world frame; `None` when no plane
     /// was fitted.
-    pub centroid: [f64; 3],
+    pub centroid: Option<[f64; 3]>,
     /// The least-variance direction of the weighted cells, facing the
-    /// cameras, whether or not the verdict fixes it; `NaN` when no plane was
+    /// cameras, whether or not the verdict fixes it; `None` when no plane was
     /// fitted.
-    pub fitted_normal: [f64; 3],
+    pub fitted_normal: Option<[f64; 3]>,
     /// The normal the verdict gives: the fitted normal under both axes, the
     /// one perpendicular to the cells' line and closest to the mean viewing
-    /// direction under one; `NaN` under none.
-    pub normal: [f64; 3],
+    /// direction under one; `None` under none.
+    pub normal: Option<[f64; 3]>,
     /// Which axes of the normal the cells fixed, with the free axis under
     /// one.
     pub determinacy: NormalDeterminacy,
     /// The eigenvalues, ascending, of the live cells' equal-weight scatter
     /// projected onto the fitted plane, scene units squared; the verdict
-    /// reads their last two.
-    pub scatter_eigenvalues: [f64; 3],
-    /// `λ_mid / λ_max` of that scatter; `NaN` when no plane was fitted.
-    pub anisotropy: f64,
-    /// `(Σw)² / Σw²` over the weighted cells; `NaN` when no plane was fitted.
-    pub n_eff: f64,
-    /// The weighted rms distance of the cells from the plane, scene units.
-    pub plane_rms: f64,
+    /// reads their last two; `None` when no plane was fitted.
+    pub scatter_eigenvalues: Option<[f64; 3]>,
+    /// `λ_mid / λ_max` of that scatter; `None` when no plane was fitted.
+    pub anisotropy: Option<f64>,
+    /// `(Σw)² / Σw²` over the weighted cells; `None` when no plane was fitted.
+    pub n_eff: Option<f64>,
+    /// The weighted rms distance of the cells from the plane, scene units;
+    /// `None` when no plane was fitted.
+    pub plane_rms: Option<f64>,
     /// The predicted precision of the normal, degrees, along the weaker and
-    /// the stronger in-plane axis of the weighted scatter; `NaN` under no
-    /// axis fixed.
-    pub precision_deg: [f64; 2],
+    /// the stronger in-plane axis of the weighted scatter; each `None` where
+    /// the scatter does not fix it, both under no axis fixed.
+    pub precision_deg: [Option<f64>; 2],
 }

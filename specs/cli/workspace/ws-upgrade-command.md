@@ -113,11 +113,11 @@ The command then runs these phases in order.
      ([kdf-file-format.md § Version 3 → Version 4](../../formats/kdf-file-format.md#version-3--version-4)).
 
 The workspace files, the `.sift` files, the named image lists file and every
-other file are left as they are: the readers read every version of them that
-a version 2 workspace holds. A workspace file without `mipmap_options` is
-left without it, since such a workspace has the default qualities, and one
-with it keeps it, the retired `out_of_core_long_side` key included, which is
-read with no effect
+other file are left as they are: the readers read every version of them that a
+version 2 workspace holds. A workspace file without `mipmap_options` is left
+without it, since such a workspace has the default settings, and one with it
+keeps it as it is, without a `gamma` if it has none, the retired
+`out_of_core_long_side` key included, which is read with no effect
 ([workspace.md § File Format](../../workspace/workspace.md#file-format)).
 
 ### What is not converted

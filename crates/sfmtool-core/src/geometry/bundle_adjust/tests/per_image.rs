@@ -150,7 +150,7 @@ fn run_image(
     start_adj: &[IntrinsicAdjustment],
     release: CameraRelease,
     prior: Option<&ImagePriorOptions>,
-    schedule: &[BaSchedule],
+    options: impl Into<Adjust>,
 ) -> BundleAdjustment {
     let n_img = s.quats.len();
     let adjustments: Vec<IntrinsicAdjustment> = if start_adj.is_empty() {
@@ -159,7 +159,7 @@ fn run_image(
         start_adj.to_vec()
     };
     let releases = [release];
-    bundle_adjust(
+    solve_every(
         &BaCameras {
             cameras: std::slice::from_ref(start),
             image_camera: Cow::Owned(vec![0; n_img]),
@@ -188,10 +188,7 @@ fn run_image(
         false,
         false,
         prior,
-        schedule,
-        60,
-        2,
-        12,
+        options,
         &Progress::none(),
     )
     .unwrap()
@@ -411,7 +408,7 @@ fn planted_per_image_adjustments_are_recovered_about_their_mean() {
     let mut s = per_image_scene(&truth, n_img, 400, &planted, 0.0, 21, |_| 100);
     perturb_poses(&mut s);
     let start = wide_pinhole(320.0, 240.0);
-    let out = run_image(&mut s, &start, &[], IMAGE_BOTH, None, &DEFAULT_SCHEDULE);
+    let out = run_image(&mut s, &start, &[], IMAGE_BOTH, None, &staged());
     let n = n_img as f64;
     let scale = (planted.iter().map(|a| a.focal.ln_1p()).sum::<f64>() / n).exp();
     let mean = |k: usize| planted.iter().map(|a| a.principal_point[k]).sum::<f64>() / n;
@@ -496,7 +493,7 @@ fn the_derived_width_recovers_a_planted_spread() {
         &[],
         IMAGE_PP,
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let width = pp_width(&out);
     assert!(
@@ -518,44 +515,18 @@ fn the_derived_width_recovers_a_planted_spread() {
 fn the_derived_width_holds_when_each_image_is_barely_determined() {
     // Each image sees 25 points with 0.7 px of noise, so the variance of its
     // offset is comparable to the planted spread's square. Undoing the prior's
-    // pull and subtracting the noise recovers the spread, and deriving again
-    // on the same observations round after round does not run it down.
+    // pull and subtracting the noise recovers the spread.
     let truth = wide_pinhole(326.0, 236.0);
     let planted = principal_point_draws(40, 0.004);
     let tau = principal_point_spread(&planted);
     let mut s = per_image_scene(&truth, 40, 400, &planted, 0.7, 21, |_| 25);
     perturb_poses(&mut s);
     let start = wide_pinhole(320.0, 240.0);
-    let round = BaSchedule {
-        trim_px: f64::INFINITY,
-        loss_scale: 1.0,
-    };
-    let widths: Vec<f64> = [2usize, 4, 6]
-        .iter()
-        .map(|&rounds| {
-            let out = run_image(
-                &mut s.clone(),
-                &start,
-                &[],
-                IMAGE_PP,
-                None,
-                &vec![round; rounds],
-            );
-            pp_width(&out)
-        })
-        .collect();
+    let width = pp_width(&run_image(&mut s, &start, &[], IMAGE_PP, None, &settings()));
     assert!(
-        (0.7 * tau..1.4 * tau).contains(&widths[0]),
-        "derived width {} after one derivation, planted spread {tau}",
-        widths[0]
+        (0.7 * tau..1.4 * tau).contains(&width),
+        "derived width {width}, planted spread {tau}"
     );
-    for w in &widths[1..] {
-        assert!(
-            (w / widths[0] - 1.0).abs() < 0.05,
-            "the width moved from {} to {w} over later rounds",
-            widths[0]
-        );
-    }
 }
 
 #[test]
@@ -570,14 +541,7 @@ fn an_image_with_few_observations_does_not_inflate_the_width() {
     let base_width = {
         let mut s = per_image_scene(&truth, 40, 400, &planted, 0.5, 101, |_| 60);
         perturb_poses(&mut s);
-        pp_width(&run_image(
-            &mut s,
-            &start,
-            &[],
-            IMAGE_PP,
-            None,
-            &DEFAULT_SCHEDULE,
-        ))
+        pp_width(&run_image(&mut s, &start, &[], IMAGE_PP, None, &staged()))
     };
     planted.push(IntrinsicAdjustment {
         focal: 0.0,
@@ -593,7 +557,7 @@ fn an_image_with_few_observations_does_not_inflate_the_width() {
         }
     });
     perturb_poses(&mut s);
-    let out = run_image(&mut s, &start, &[], IMAGE_PP, None, &DEFAULT_SCHEDULE);
+    let out = run_image(&mut s, &start, &[], IMAGE_PP, None, &staged());
     let width = pp_width(&out);
     assert!(
         (width / base_width - 1.0).abs() < 0.15,
@@ -615,7 +579,7 @@ fn a_camera_whose_images_do_not_vary_derives_the_floor() {
         &[],
         IMAGE_PP,
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let floor = ImagePriorOptions::default().floor.principal_point;
     assert_eq!(pp_width(&out), floor);
@@ -643,7 +607,7 @@ fn fixed_widths_are_used_as_given() {
         &[],
         IMAGE_BOTH,
         Some(&options),
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let prior = out.image_priors[0].unwrap();
     assert_eq!(prior.widths.focal, fixed.focal);
@@ -682,10 +646,7 @@ fn a_narrow_prior_leaves_the_images_mean_free() {
         &[],
         IMAGE_PP,
         Some(&options),
-        &[BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 1.0,
-        }],
+        &settings(),
     );
     let (cx, cy) = out.cameras[0].principal_point();
     assert!(
@@ -722,17 +683,7 @@ fn a_narrow_focal_prior_leaves_the_images_mean_free() {
         }),
         ..ImagePriorOptions::default()
     };
-    let out = run_image(
-        &mut s,
-        &truth,
-        &[],
-        IMAGE_F,
-        Some(&options),
-        &[BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 1.0,
-        }],
-    );
+    let out = run_image(&mut s, &truth, &[], IMAGE_F, Some(&options), &settings());
     let f = out.cameras[0].focal_lengths().0;
     let want = truth.focal_lengths().0 * 1.03;
     assert!(
@@ -768,7 +719,7 @@ fn the_derived_focal_width_recovers_a_planted_spread() {
         &[],
         IMAGE_F,
         None,
-        &DEFAULT_SCHEDULE,
+        &settings(),
     );
     let prior = out.image_priors[0].expect("a per-image release");
     let width = prior.widths.focal;
@@ -781,9 +732,9 @@ fn the_derived_focal_width_recovers_a_planted_spread() {
 }
 
 #[test]
-fn a_one_round_schedule_derives_once() {
-    // A single round runs a second time under widths derived from the first,
-    // so its prior is derived and the spread it came from is reported.
+fn a_derived_prior_is_derived_once() {
+    // The solve's round runs a second time under widths derived from the
+    // first, so its prior is derived and the spread it came from is reported.
     let truth = wide_pinhole(326.0, 236.0);
     let planted = principal_point_draws(12, 0.004);
     let mut s = per_image_scene(&truth, 12, 300, &planted, 0.3, 21, |_| 60);
@@ -793,10 +744,7 @@ fn a_one_round_schedule_derives_once() {
         &[],
         IMAGE_PP,
         None,
-        &[BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 1.0,
-        }],
+        &settings(),
     );
     let prior = out.image_priors[0].unwrap();
     assert!(prior.derived);
@@ -841,14 +789,7 @@ fn an_image_outside_the_solve_keeps_its_intrinsics_through_the_recentring() {
     let mut start_adj = vec![IntrinsicAdjustment::default(); 13];
     start_adj[12] = outside;
     let before = start.with_adjustment(&outside, None);
-    let out = run_image(
-        &mut s,
-        &start,
-        &start_adj,
-        IMAGE_BOTH,
-        None,
-        &DEFAULT_SCHEDULE,
-    );
+    let out = run_image(&mut s, &start, &start_adj, IMAGE_BOTH, None, &settings());
     assert_ne!(out.cameras[0].principal_point(), start.principal_point());
     assert_ne!(out.cameras[0].focal_lengths(), start.focal_lengths());
     let after = out.cameras[0].with_adjustment(&out.image_adjustments[12], None);
@@ -876,8 +817,8 @@ fn the_shared_and_per_image_release_of_one_kind_is_the_per_image_release() {
     };
     let mut a = scene.clone();
     let mut b = scene.clone();
-    let out_a = run_image(&mut a, &start, &[], IMAGE_BOTH, None, &DEFAULT_SCHEDULE);
-    let out_b = run_image(&mut b, &start, &[], both, None, &DEFAULT_SCHEDULE);
+    let out_a = run_image(&mut a, &start, &[], IMAGE_BOTH, None, &settings());
+    let out_b = run_image(&mut b, &start, &[], both, None, &settings());
     assert_bitwise_equal(&a, &out_a, &b, &out_b);
     assert_eq!(out_a.cameras, out_b.cameras);
     assert_eq!(out_a.image_adjustments, out_b.image_adjustments);
@@ -902,8 +843,8 @@ fn per_image_flags_with_nothing_released_per_image_change_nothing() {
     };
     let mut a = scene.clone();
     let mut b = scene.clone();
-    let out_a = run_image(&mut a, &start, &[], shared, None, &DEFAULT_SCHEDULE);
-    let out_b = run_pp(&mut b, &start, true, true, &DEFAULT_SCHEDULE);
+    let out_a = run_image(&mut a, &start, &[], shared, None, &settings());
+    let out_b = run_pp(&mut b, &start, true, true, &settings());
     assert_bitwise_equal(&a, &out_a, &b, &out_b);
     assert_eq!(out_a.cameras, out_b.cameras);
     assert_eq!(out_a.image_priors, vec![None]);
@@ -958,10 +899,7 @@ fn an_image_principal_point_pulled_off_the_image_stays_on_it() {
         &start_adj,
         IMAGE_PP,
         Some(&options),
-        &[BaSchedule {
-            trim_px: f64::INFINITY,
-            loss_scale: 10.0,
-        }],
+        &settings_at(10.0, f64::INFINITY),
     );
     for (i, a) in out.image_adjustments.iter().enumerate() {
         let (cx, cy) = out.cameras[0].with_adjustment(a, None).principal_point();

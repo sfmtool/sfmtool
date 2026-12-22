@@ -4265,7 +4265,7 @@ fn an_observation_naming_an_image_with_no_view_is_refused() {
 /// than panicking where the kernels compare the views' renders.
 #[test]
 fn photographs_of_different_channel_counts_are_refused() {
-    use crate::camera::image::{ImageU8, ImageU8Pyramid};
+    use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
     use crate::camera::{TiledPhotograph, PHOTOGRAPH_TILE_SIZE};
 
     let scene = Scene::new();
@@ -4290,7 +4290,7 @@ fn photographs_of_different_channel_counts_are_refused() {
             assert_eq!(level.channels(), 1, "the scene's photographs are grey");
             let rgb: Vec<u8> = level.data().iter().flat_map(|&v| [v, v, v]).collect();
             let image = ImageU8::new(level.width(), level.height(), 3, rgb).unwrap();
-            let pyramid = ImageU8Pyramid::build(&image, 4).unwrap();
+            let pyramid = ImageU8Pyramid::build(&image, 4, Gamma::SRGB).unwrap();
             Arc::new(TiledPhotograph::cut(&pyramid, PHOTOGRAPH_TILE_SIZE))
         })
         .collect();

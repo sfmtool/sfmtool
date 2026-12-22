@@ -10,7 +10,7 @@ use super::super::tests::{default_demo_scene, reference_trace};
 use super::super::texture::Surface;
 use super::super::DemoSceneOptions;
 use super::*;
-use crate::camera::image::ImageU8;
+use crate::camera::image::{Gamma, ImageU8};
 use crate::reconstruction::measurement_endpoint::resolve_distance_measurements;
 
 /// The surface a point of the demo scene lies on, by its position: the
@@ -440,7 +440,7 @@ fn the_thumbnails_readings_and_bitmaps_are_those_of_the_written_files_decoded_ag
             Some(readings),
             "image {i}"
         );
-        decoded.push(TiledPhotograph::from_image(photograph));
+        decoded.push(TiledPhotograph::from_image(photograph, Gamma::SRGB));
     }
 
     // The bitmaps rendered again from the decoded files, from the stored

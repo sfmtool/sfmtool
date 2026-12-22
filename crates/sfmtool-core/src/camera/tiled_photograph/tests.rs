@@ -128,15 +128,16 @@ fn a_photograph_from_an_image_holds_every_tile_of_its_pyramid() {
     // Three 512 px tiles across and two down at level 0, the last of each
     // partial at the right and bottom edges.
     let image = photograph(1037, 555);
-    let pyramid = ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(1037, 555)).unwrap();
-    let source = TiledPhotograph::from_image(image);
+    let pyramid =
+        ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(1037, 555), Gamma::SRGB).unwrap();
+    let source = TiledPhotograph::from_image(image, Gamma::SRGB);
     assert_holds_the_pyramid(&source, &pyramid, PHOTOGRAPH_TILE_SIZE);
     // Cut again at 16 px, from the 512 px tiles, as the tests cut small
     // tiles so that a small image crosses many of them.
     let small = photograph(203, 150);
     let small_pyramid =
-        ImageU8Pyramid::build(&small, ImageU8Pyramid::full_levels(203, 150)).unwrap();
-    let cut_again = TiledPhotograph::from_image(small).with_tile_size(16);
+        ImageU8Pyramid::build(&small, ImageU8Pyramid::full_levels(203, 150), Gamma::SRGB).unwrap();
+    let cut_again = TiledPhotograph::from_image(small, Gamma::SRGB).with_tile_size(16);
     assert_holds_the_pyramid(&cut_again, &small_pyramid, 16);
 }
 
@@ -159,9 +160,10 @@ fn from_image_cuts_the_tiles_of_the_whole_pyramid_level_by_level() {
         (33, 1030),
     ] {
         let image = photograph(w, h);
-        let pyramid = ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(w, h)).unwrap();
+        let pyramid =
+            ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(w, h), Gamma::SRGB).unwrap();
         let whole = TiledPhotograph::cut(&pyramid, PHOTOGRAPH_TILE_SIZE);
-        let source = TiledPhotograph::from_image(image);
+        let source = TiledPhotograph::from_image(image, Gamma::SRGB);
         assert_eq!(source.layout().levels(), pyramid.num_levels(), "{w} x {h}");
         assert_eq!(source.channels(), whole.channels());
         assert!(source.every && whole.every, "both hold every tile");
@@ -176,11 +178,12 @@ fn from_image_cuts_the_tiles_of_the_whole_pyramid_level_by_level() {
     }
     for (w, h) in [(37, 23), (64, 48), (3, 9)] {
         let image = photograph(w, h);
-        let pyramid = ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(w, h)).unwrap();
+        let pyramid =
+            ImageU8Pyramid::build(&image, ImageU8Pyramid::full_levels(w, h), Gamma::SRGB).unwrap();
         for ts in [1, 2, 7, 16] {
             let whole = TiledPhotograph::cut(&pyramid, ts);
             let copy = ImageU8::new(w, h, 3, image.data().to_vec()).unwrap();
-            let cut = cut_image(copy, ts);
+            let cut = cut_image(copy, ts, Gamma::SRGB);
             assert_eq!(
                 cut.layout.levels(),
                 pyramid.num_levels(),

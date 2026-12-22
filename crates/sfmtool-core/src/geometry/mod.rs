@@ -39,17 +39,17 @@ pub use batch_resection::{
     resect_images_batch, BatchResection, BatchResectionError, ResectOptions, MAX_RESECTION_IMAGES,
 };
 pub use bundle_adjust::{
-    bundle_adjust, bundle_adjust_in_passes, bundle_adjust_solve, classify_images,
-    decide_mismatches, decide_tracks, median_noise, resect_stuck_images, AdjustmentPasses,
-    AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaInputError, BaSchedule,
-    BundleAdjustment, BundleSolveOptions, CameraRelease, ConsensusStart, DistanceReference,
-    FreePointDecision, FreePointPolicy, ImageClass, ImageClassOptions, ImageClassification,
-    ImagePrior, ImagePriorOptions, ImagePriorWidths, Inclusion, InclusionInputError, MedianNoise,
-    MedianNoiseOptions, MismatchOptions, MismatchReport, ObservationInclusion, PassReport,
-    PassesEnd, PointConstraint, PointConstraints, PointConstraintsError, PointInclusion, RoundEnd,
-    RoundReport, SplineTrendOptions, StuckResection, StuckResectionEnd, StuckResectionOptions,
-    TrackOptions, TrackReport, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,
-    DEFAULT_PASS_LOSS_SCALE_SIGMAS, DEFAULT_PROTECTED_LOSS_SCALE, DEFAULT_SCHEDULE,
+    bundle_adjust_in_passes, bundle_adjust_solve, classify_images, decide_mismatches,
+    decide_tracks, median_noise, resect_stuck_images, AdjustmentPasses, AdjustmentPassesError,
+    AdjustmentPassesOptions, BaCameras, BaInputError, BundleAdjustment, BundleSolveOptions,
+    CameraRelease, ConsensusStart, DistanceReference, FreePointDecision, FreePointPolicy,
+    ImageClass, ImageClassOptions, ImageClassification, ImagePrior, ImagePriorOptions,
+    ImagePriorWidths, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
+    MismatchOptions, MismatchReport, ObservationInclusion, PassReport, PassesEnd, PointConstraint,
+    PointConstraints, PointConstraintsError, PointInclusion, RoundEnd, RoundReport,
+    SplineTrendOptions, StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions,
+    TrackReport, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,
+    DEFAULT_PASS_LOSS_SCALE_SIGMAS, DEFAULT_PROTECTED_LOSS_SCALE,
 };
 pub use estimate_intrinsics::{
     escalation_reasons, estimate_intrinsics, ColumnPolicy, EscalationReason, IntrinsicsEstimate,

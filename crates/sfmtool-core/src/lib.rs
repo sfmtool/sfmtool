@@ -57,7 +57,7 @@ pub use camera::{Camera, CameraIntrinsics, CameraModel, IntrinsicAdjustment};
 pub use geometry::{RigidTransform, RotQuaternion, Se3Transform};
 pub use progress::Progress;
 /// The reconstruction-level bundle adjustment, which is a different function
-/// from the array kernel [`geometry::bundle_adjust()`] it runs: it takes a
+/// from the array kernel's [`geometry::bundle_adjust_solve()`] it runs: it takes a
 /// reconstruction value and hands back another one.
 pub use reconstruction::{
     bundle_adjust, BundleAdjustError, BundleAdjustOptions, BundleAdjustPasses, BundleAdjustReport,

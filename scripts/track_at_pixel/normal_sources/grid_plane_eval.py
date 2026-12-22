@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Compare the cell-registered and grown-plane normals with today's Grid Plane Normal.
+"""Compare the cell-registered, grown-plane and grid-layout finite-difference normals.
 
 At each finite ground-truth point seen in two or more images, the point is put
 on the bench at its ground-truth position, sightings and half-extent, its patch
@@ -10,9 +10,10 @@ and fitted once with the bench ``fit``. From that one fitted track two steps,
 or three, are run:
 
 - ``old``: ``finite_difference_normal`` with ``layout="grid"``, 2x2 pieces and
-  no overlap, Track View's default Grid Plane Normal (``--old-pieces`` sets the
-  pieces per axis); ``--also-old-pieces N``, repeated, runs it again at ``N``
-  pieces per axis into ``old{N}_*`` fields beside the ``old_*`` ones;
+  no overlap, Track View's Finite Diff Normal with the Grid layout
+  (``--old-pieces`` sets the pieces per axis); ``--also-old-pieces N``,
+  repeated, runs it again at ``N`` pieces per axis into ``old{N}_*`` fields
+  beside the ``old_*`` ones;
 - ``new``: ``grid_plane_normal`` at its defaults, or with the keywords
   ``--new-opt`` gives;
 - ``grown``, with ``--grown``: ``grown_plane_normal`` at its defaults, or with
@@ -154,13 +155,18 @@ def write_cameras(ds, prepared, out):
 
 
 def run_old(row, prefix, track, edited, ds, pieces, to_cam, gt):
-    """Today's Grid Plane Normal at ``pieces`` per axis into ``{prefix}_*``."""
+    """Finite Diff Normal, Grid layout, at ``pieces`` per axis into ``{prefix}_*``."""
     from sfmtool import bench as B
 
     t0 = time.perf_counter()
     try:
         old, report = B.finite_difference_normal(
-            track, edited, ds.pyramids, layout="grid", pieces=pieces, overlap=0.0
+            track,
+            edited,
+            ds.pyramids,
+            layout="grid",
+            pieces=pieces,
+            overlap_fraction=0.0,
         )
         row[f"{prefix}_ms"] = 1000 * (time.perf_counter() - t0)
         est = report["estimate"]
@@ -401,7 +407,7 @@ def run_grown(row, track, edited, ds, grown_options, to_cam, gt):
                 "attempts": [
                     {
                         "tilt_start": a["tilt_start"],
-                        "stage_zncc": a["stage_zncc"].tolist(),
+                        "stage_zncc": list(a["stage_zncc"]),
                         "shift": a["shift"].tolist(),
                         "own_deg": error(a["normal"]),
                         "grid_zncc": a["grid_zncc"],
@@ -638,7 +644,7 @@ def main():
         "--old-pieces",
         type=int,
         default=2,
-        help="pieces per axis of today's Grid Plane Normal in the old_* fields",
+        help="pieces per axis of the grid-layout Finite Diff Normal in the old_* fields",
     )
     ap.add_argument(
         "--also-old-pieces",

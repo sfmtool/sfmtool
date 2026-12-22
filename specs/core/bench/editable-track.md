@@ -755,7 +755,7 @@ pub fn finite_difference_normal(
     edited: &EditedReconstruction,
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
-    options: &FiniteDifferenceOptions, // layout, pieces (2..=8), overlap (0..=0.9), the fit
+    options: &FiniteDifferenceOptions, // layout, pieces (2..=8), overlap_fraction (0..=0.9), the fit
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError>;
 
@@ -802,13 +802,13 @@ pub enum GridPlaneAcceptance { WindowedZncc, None }
 
 // One render of the loop, in the report's trace.
 pub struct GridPlaneIteration {
-    pub score: f64,                           // acceptance score at this render
+    pub score: Option<f64>,                   // acceptance score at this render; None: no view scored
     pub determinacy: NormalDeterminacy,
     pub in_plane: usize,
-    pub normal_precision_deg: f64,            // the plane's predicted precision
+    pub normal_precision_deg: Option<f64>,    // the plane's predicted precision; None: no axis fixed
     pub gated: bool,                          // the precision gate stopped its turn
     pub proposed_normal: Option<[f64; 3]>,    // the normal its turn reaches
-    pub largest_move_px: f64,                 // grid px, NaN with no turn
+    pub largest_move_px: Option<f64>,         // grid px, None with no turn
     pub taken: bool,                          // whether the loop took the turn
 }
 
@@ -819,16 +819,16 @@ pub struct GridPlaneCells {
     pub cell_rays: [u32; 9],
     pub cell_weight: [f64; 9],
     pub view_cells: Vec<[CellStatus; 9]>,     // per observation, each cell's registration status
-    pub plane_rms: f64,                       // scene units
-    pub plane_offset: f64,                    // plane from the centre along the normal, scene units
+    pub plane_rms: Option<f64>,               // scene units; None: no plane
+    pub plane_offset: Option<f64>,            // plane from the centre along the normal, scene units; None: no plane
     pub working_resolution: u32,              // the grid side every render was made on
     pub iterations: u8,                       // renders made
     pub stop: LoopStop,                       // the piecewise loop's stop reasons
-    pub score_before: f64,                    // acceptance score at the start
-    pub score_after: f64,                     // and at the last render kept
+    pub score_before: Option<f64>,            // acceptance score at the start; None: no view scored
+    pub score_after: Option<f64>,             // and at the last render kept
     pub outcome: GridPlaneOutcome,            // Turned, Undetermined or Unstable
-    pub normal_precision_deg: f64,            // the last kept render's plane's
-    pub view_baseline_deg: f64,               // widest angle between two `in` sightings
+    pub normal_precision_deg: Option<f64>,    // the last kept render's plane's
+    pub view_baseline_deg: Option<f64>,       // widest angle between two `in` sightings; None with fewer than two
     pub trace: Vec<GridPlaneIteration>,       // every render, in order
     pub detail: Option<Box<GridPlaneDetail>>, // with record_detail; None without
 }
@@ -873,8 +873,8 @@ pub struct GridPlaneView {
 
 pub struct GridPlaneViewCell {
     pub whole_shift: Option<[i64; 2]>,        // best whole shift; None: the search did not finish
-    pub shift: [f64; 2],                      // sub-pixel, NaN with no peak
-    pub zncc: f64,
+    pub shift: Option<[f64; 2]>,              // sub-pixel, None with no peak
+    pub zncc: Option<f64>,                    // None: the search did not run to its end
     pub curvature: f64,
     pub reading: CellStatus,                  // from the cell's own reading
     pub status: CellStatus,                   // after the view's affine fit
@@ -890,10 +890,10 @@ pub struct GridPlaneViewFit {
 pub struct GridPlaneCell {
     pub rays: Vec<GridPlaneRay>,              // the reference's, then each view's, in row order
     pub status: CellPlaneStatus,
-    pub position: [f64; 3],
-    pub residual_px: f64,
-    pub sigma_px: f64,                        // the residual, floored
-    pub normal_variance: f64,                 // along the normal the weights were computed with
+    pub position: Option<[f64; 3]>,           // None: the cell was not positioned, as are the next three
+    pub residual_px: Option<f64>,
+    pub sigma_px: Option<f64>,                // the residual, floored
+    pub normal_variance: Option<f64>,         // along the normal the weights were computed with
     pub precision_weight: f64,                // its inverse
     pub tukey_weight: f64,
     pub weight: f64,                          // precision × Tukey
@@ -909,15 +909,15 @@ pub struct GridPlaneRay {
 }
 
 pub struct GridPlanePlane {
-    pub centroid: [f64; 3],
-    pub fitted_normal: [f64; 3],              // least-variance direction, whatever the verdict
-    pub normal: [f64; 3],                     // the verdict's normal, NaN under none
+    pub centroid: Option<[f64; 3]>,           // None here and below: no cell was positioned
+    pub fitted_normal: Option<[f64; 3]>,      // least-variance direction, whatever the verdict
+    pub normal: Option<[f64; 3]>,             // the verdict's normal, None under none
     pub determinacy: NormalDeterminacy,       // with the free axis under one
-    pub scatter_eigenvalues: [f64; 3],        // ascending, the in-plane scatter the verdict reads
-    pub anisotropy: f64,
-    pub n_eff: f64,
-    pub plane_rms: f64,
-    pub precision_deg: [f64; 2],              // weaker and stronger in-plane axis
+    pub scatter_eigenvalues: Option<[f64; 3]>, // ascending, the in-plane scatter the verdict reads
+    pub anisotropy: Option<f64>,
+    pub n_eff: Option<f64>,
+    pub plane_rms: Option<f64>,
+    pub precision_deg: [Option<f64>; 2],      // weaker and stronger in-plane axis
 }
 
 /// The localizer with every per-view gate off, which is what both steps run.
@@ -3228,10 +3228,10 @@ which the masked plane then replaces (§ "The patch surface").
 
 **`finite_difference_normal` reads the normal from where smaller pieces fit.**
 Along each of the patch's two in-plane axes it places `pieces` square pieces
-that together span the patch's side, neighbours overlapping by `overlap` of a
-piece's side: with side `s = 2h / (n - (n - 1) overlap)` for half-length `h` and
-`n` pieces, the pieces start `s (1 - overlap)` apart, so two pieces with no
-overlap are the halves of the patch at `±h/2`. Each piece is the track resized
+that together span the patch's side, neighbours overlapping by
+`overlap_fraction` `f` of a piece's side: with side `s = 2h / (n - (n - 1) f)`
+for half-length `h` and `n` pieces, the pieces start `s (1 - f)` apart, so two
+pieces with no overlap are the halves of the patch at `±h/2`. Each piece is the track resized
 about its centre and slid along the plane, and is given a `fit`, which moves it
 along its sightings' rays to where the photographs place it. A piece whose fit
 fails or lands at infinity is left out. The fitted centres along one axis lie
@@ -3247,9 +3247,13 @@ That is `PieceLayout::Cross`, a row of pieces through the centre on each axis,
 `2 pieces` fits in all. `PieceLayout::Grid` places the same offsets on both
 axes at once, `pieces × pieces` pieces tiling the whole patch, fits every one,
 and takes the normal of the least-squares plane through their fitted centres:
-the direction the centres spread in least. `NormalEstimate::GridPlane` reports
-how many fitted and the rms distance of the centres from that plane, in the
-patch's half-lengths, which says how flat the surface under the patch is.
+the direction the centres spread in least. `NormalEstimate::FiniteDifferenceGrid`
+reports how many fitted and the rms distance of the centres from that plane, in
+the patch's half-lengths, which says how flat the surface under the patch is,
+`None` where the centres fixed no plane. The two layouts are one step, the
+finite-difference normal, and Track View's *Finite Diff Normal* runs either,
+by its *Layout* choice; the name *grid plane* belongs to `grid_plane_normal`
+alone.
 Where the centres' middle spread is under about ten degrees' worth of their
 largest, they lie along a line, and the one-line rule above applies. With
 fewer than two fitted centres the step is refused as `TooFewGridPieces`. The
@@ -3260,8 +3264,8 @@ grid uses the whole patch and reads every centre together; the cross costs
 nine cells.** It is the estimator
 [piece-gated-grid-normal.md](../../drafts/piece-gated-grid-normal.md) designs
 to replace `PieceLayout::Grid`, and it stands beside that layout until the two
-have been compared; Track View's *Grid Plane Normal* and the wire still run
-`PieceLayout::Grid`. The cells are the three-by-three split of the ZNCC grid
+have been compared. No viewer surface runs it: Track View has no button for it
+and the wire's `fit_bench_track_normal` no `method` for it. The cells are the three-by-three split of the ZNCC grid
 (§ "The ZNCC grid") on a working grid of `working_resolution` samples a side.
 The reference is the fit's: the reference the track holds where its row is
 `in` with a keypoint, and otherwise the reference-view rule's pick among the
@@ -4317,9 +4321,10 @@ track, the reconstruction and `images` the way `fit` does, with `fit`'s four
 keywords for the reading they end with (and, for `finite_difference_normal`,
 the pieces' fits).
 `finite_difference_normal` takes `layout` (`"cross"`, the default, or
-`"grid"`), `pieces` (default 2) and `overlap` as a fraction (default 0), and
-refuses bad settings before it reads a photograph; Track View's Grid Plane
-Normal is `layout="grid", pieces=2, overlap=0.0`. `grid_plane_normal` takes
+`"grid"`), `pieces` (default 2) and `overlap_fraction` (default 0), and
+refuses bad settings before it reads a photograph; Track View's Finite Diff
+Normal at its defaults with the Grid layout is `layout="grid", pieces=2,
+overlap_fraction=0.0`. `grid_plane_normal` takes
 `working_resolution`, `cell_shift_bound_px`, `min_cell_zncc`,
 `min_cell_curvature`, `update_tolerance_px` and `max_iterations`, each
 defaulting to `GridPlaneNormalOptions::default()`'s when `None` and refused,
@@ -4331,8 +4336,10 @@ as the word `"windowed_zncc"` (the default) or `"none"`, and
 report)`, the report carrying `normal` (the one the patch now shows), `tilt`
 (as `tilt_patch` reports it), `evaluate` (the reading's report), `text` (the
 `NormalReport` sentence) and `estimate`, a dict whose `kind` names the
-`NormalEstimate`: `"finite_difference"` with `pieces`, `u`, `v` and `both_axes`; `"grid_plane"`
-(`PieceLayout::Grid`) with `pieces`, `fitted`, `both_axes` and `off_plane`;
+`NormalEstimate`: `"finite_difference"` with the `layout` it ran with, and
+under `"cross"` `pieces`, `u`, `v` and `both_axes`, under `"grid"` `pieces`,
+`fitted`, `both_axes` and `off_plane` (`None` where the centres fixed no
+plane);
 and `"grid_plane_cells"` (`grid_plane_normal`) with `outcome` (`"turned"`,
 `"undetermined"` or `"unstable"`), `stop` (`"not_run"`, `"converged"`,
 `"cap"`, `"rejected"`, `"oscillation"` or `"measured"`), `determinacy`
@@ -4344,9 +4351,9 @@ lists of the `.matches` cell-status words, `"fitted"`, `"refused_curvature"`,
 `"refused_zncc"`, `"not_attempted"`, `"refused_bound"`, `"refused_outlier"`),
 `plane_rms`, `plane_offset`, `working_resolution`, `iterations`,
 `score_before`, `score_after`, `normal_precision_deg`, `view_baseline_deg`
-and `trace`, a list of dicts with `score`, `determinacy`, `in_plane`,
+(each of these six `None` where the step left it unmeasured) and `trace`, a list of dicts with `score`, `determinacy`, `in_plane`,
 `normal_precision_deg`, `gated`, `proposed_normal` (an array or `None`),
-`largest_move_px` and `taken`. `grid_plane_normal(..., record_detail=True)`
+`largest_move_px` (`None` with no turn) and `taken`. `grid_plane_normal(..., record_detail=True)`
 adds `detail` to that estimate, a list of one dict per render: the layout
 (`working_resolution`, `margin`, `reach`, `cell_bounds`, `cell_centres` as
 `(3, 3, 2)`), `patch_frame` (`center`, `u_axis`, `v_axis`, `normal`,
@@ -4354,16 +4361,18 @@ adds `detail` to that estimate, a list of one dict per render: the layout
 `(R, R, channels)` float32 array, `NaN` off the photograph), `views` (each
 with `observation`, `image`, `tile` of side `R + 2 margin`, `score`,
 `whole_shift` and `shift` as `(3, 3, 2)` arrays, `NaN` where not read,
-`zncc`, `curvature` and `fit_weight` as `(3, 3)` arrays, `reading` and
+`zncc` (`NaN` where not read), `curvature` and `fit_weight` as `(3, 3)` arrays, `reading` and
 `status` as `[row][col]` registration words, and `fit`, `None` or `model`
 (`"affine"`, `"similarity"` or `"shift"`) with `a` and `b`), `cells`
 (`status` words, `position` `(3, 3, 3)`, and `(3, 3)` arrays `residual_px`,
 `sigma_px`, `normal_variance`, `precision_weight`, `tukey_weight`, `weight`
-and `ray_count`), `rays` (one row per ray: `cell`, `observation`, `image`,
+and `ray_count`, a cell left unpositioned `NaN` in `position`, `residual_px`,
+`sigma_px` and `normal_variance`, as a numpy array holds no `None`), `rays` (one row per ray: `cell`, `observation`, `image`,
 `pixel` `(n, 2)`, `origin` and `direction` `(n, 3)`, `floor_px`) and `plane`
 (`centroid`, `fitted_normal`, `normal`, `determinacy`, `free_axis`,
-`scatter_eigenvalues`, `anisotropy`, `n_eff`, `plane_rms`, `precision_deg`
-`(2,)`, and the render's trace entry: `score`, `normal_precision_deg`,
+`scatter_eigenvalues`, `anisotropy`, `n_eff`, `plane_rms`, each `None` where
+no cell was positioned, `precision_deg`, a list of two numbers each `None`
+where unmeasured, and the render's trace entry: `score`, `normal_precision_deg`,
 `gated`, `proposed_normal`, `largest_move_px` and `taken`).
 
 `grown_plane_normal` takes every `GrownPlaneNormalOptions` setting as a
@@ -4376,7 +4385,7 @@ list of ints), `outcome` (`"turned"`, `"none_joined"` or `"weak_turn"`),
 `normal` (an array, the plane found under `"weak_turn"` too, or `None` when
 no view joined), `turn_deg` and `turn_sigma_ratio` (the turn to that plane
 and its ratio to `sigma_weak_deg`, or `None`), `agreement`
-(`GrownPlaneSequence::agreement`, `NaN` when no view has a score),
+(`GrownPlaneSequence::agreement`, `None` when no view has a score),
 `precision` (`None`, or `sigma_weak_deg`, `sigma_strong_deg`,
 `discounted_sigma_weak_deg`, `discounted_sigma_strong_deg` and
 `low_confidence`), `turned`, `joined`, `left_out`, `shift_only`, `matched`,
@@ -4389,17 +4398,17 @@ one dict per observation whose `kind` names the `GrownPlaneView`:
 `"no_keypoint"`), `distance` and `held_zncc`; and `"not_attempted"`. `trace` holds one dict per try with
 `observation`, `image`, `angle_deg`, `outcome` (`"matched"` or
 `"left_out"`), `combined_normal`, `combined_sigma_deg` and `attempts`, each
-with `stage_zncc` (a float64 array), `shift`, `normal`,
-`grid_zncc`, `sigma_deg` (both `NaN` for a growth that stopped early at a
+with `stage_zncc` (a list, `None` for a stage that read no score), `shift`,
+`normal`, `grid_zncc`, `sigma_deg` (both `None` for a growth that stopped early at a
 window stage), `refusal` (`None`, `"under_floor"` or `"stopped_early"`),
 `tilt_start` (`"starting"` or `"combined"`, the plane the growth started
 from), `stage_turn_deg` (a float64 array, each fitted window stage's turn,
 degrees) and `grid_rounds` (one dict per whole-grid round, with `cap_deg`,
 infinite with no cap, `turn_deg` and `zncc`). `picks` holds one dict per pick of the selection, with
 `observation`, `image`, `angle_deg`, `offset_direction`, `scale_px`,
-`predicted_weak` (`NaN` for a pick of the first rung, made by angle alone),
+`predicted_weak` (`None` for a pick of the first rung, made by angle alone),
 `matched`, `rung` (the selection's rung, from 0) and
-`sigma_after_deg` (`NaN` when not matched); `pairs` one per pair of
+`sigma_after_deg` (`None` when not matched); `pairs` one per pair of
 views matched against each other, with `observations`, `images`,
 `angle_deg`, `normal`, `relative_shift`, `zncc`, `sigma_deg`, `distance`,
 `kept`, `refusal` (`None`, a `reason` word or `"view_left_out"`) and

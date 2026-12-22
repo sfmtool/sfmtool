@@ -210,10 +210,10 @@ report, its observations renumbered to the caller's rows. A cancelled call
 returns `Cancelled`; a degenerate one returns its state with every residual
 norm `+∞` and no inlier.
 
-The step has no option for the staged kernel under a trim schedule, which it
-ran beside the passes until
+The step has no option for a trim schedule, which it ran beside the passes
+until
 [../../drafts/bundle-adjustment-inclusion.md](../../drafts/bundle-adjustment-inclusion.md)
-§ "Steps" step 4a. The passes' iteration budget, degenerate floor and track
+§ "Steps" step 4a and which the kernel no longer has. The passes' iteration budget, degenerate floor and track
 minimum are `passes.max_iters`, `passes.min_obs` and
 `passes.tracks.min_track`; the selection's `min_track_length` is a different
 quantity, the observations a point is selected with.
@@ -274,7 +274,7 @@ stopped, the poses and points are the state it had reached. The bindings raise
 selections are linear in the observations, so the cost is the adjustment's:
 on the seoul bull, Kerry Park and dino ground truths under the caps of the
 tests below, the passes took 0.02 to 0.5 s against 0.04 to 0.8 s for the
-default schedule (§ "Measurements").
+default trim schedule the step ran before them (§ "Measurements").
 
 `grow_reconstruction`'s growth adjustments and its finishing adjustment are
 this step in passes, at most three in a growth adjustment and the passes'

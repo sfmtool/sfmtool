@@ -16,7 +16,6 @@ source is prepared is described in ``specs/cli/reconstruction/inspect-command.md
 
 from __future__ import annotations
 
-import math
 import re
 from pathlib import Path
 
@@ -124,7 +123,7 @@ def _prepare_from_sift(
         print(f"  --strips: kept the stored normals ({e})")
         return emb, images
     agreement = report["mean_agreement"]
-    agreement_text = "n/a" if math.isnan(agreement) else f"{agreement:.2f}"
+    agreement_text = "n/a" if agreement is None else f"{agreement:.2f}"
     print(
         f"  --strips: turned {report['turned']} of {report['read']} normals, "
         f"mean agreement {agreement_text}"

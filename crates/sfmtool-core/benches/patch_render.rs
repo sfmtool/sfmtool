@@ -20,7 +20,7 @@
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use nalgebra::{Point3, Vector3};
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use sfmtool_core::camera::remap::{remap_aniso_with_pyramid, remap_bilinear, sample_bilinear_u8};
 use sfmtool_core::camera::WarpMap;
 use sfmtool_core::geometry::RigidTransform;
@@ -226,7 +226,7 @@ fn bench_primitives(crit: &mut Criterion) {
     let patch = tilted_patch();
     let image = render_view([0.3, 0.1, 0.0]);
     let max_levels = ((IMG_H.min(IMG_W) as f32).log2().floor() as usize).max(1) + 1;
-    let pyramid = ImageU8Pyramid::build(&image, max_levels).unwrap();
+    let pyramid = ImageU8Pyramid::build(&image, max_levels, Gamma::SRGB).unwrap();
 
     let mut group = crit.benchmark_group("patch_render");
     for &res in &[8u32, 16, 24, 32] {

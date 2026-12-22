@@ -223,6 +223,11 @@ fn a_photograph_over_the_threshold_is_read_from_its_mipmap_at_the_workspace_s_qu
         // not region-readable, so level 0 is stored too.
         assert_eq!(layout.stored_levels(), 2);
         let location = crate::camera::mipmap::mipmap_location(&over).unwrap();
+        let options = MipmapOptions {
+            jpeg_quality: level_quality,
+            full_resolution_jpeg_quality: full_quality,
+            gamma: Gamma::SRGB,
+        };
         let mut written: Vec<PathBuf> = std::fs::read_dir(location.dir())
             .unwrap()
             .map(|e| e.unwrap().path())
@@ -232,11 +237,92 @@ fn a_photograph_over_the_threshold_is_read_from_its_mipmap_at_the_workspace_s_qu
         assert_eq!(
             written,
             [
-                location.level_path(0, full_quality),
-                location.level_path(1, level_quality),
-                location.level_path(2, level_quality),
+                location.level_path(0, &options),
+                location.level_path(1, &options),
+                location.level_path(2, &options),
             ],
             "{text}"
         );
+    }
+}
+
+/// Photographs in core and out of core are averaged through one gamma, their
+/// workspace's, and one in no workspace through sRGB: every reduced level in
+/// core, and out of core level 1's file, to its JPEG loss, and the levels made
+/// in memory from level `K`'s. A change of the gamma is a change of the setting: the
+/// next `get` averages anew, and a photograph answered before is refused a
+/// tile the cache no longer keeps.
+#[test]
+fn both_tiers_average_through_the_workspace_s_gamma() {
+    /// Each level's one grey value; the photographs are fine checkerboards,
+    /// so every reduced level is constant.
+    fn grey(photograph: &TiledPhotograph, level: usize) -> u8 {
+        let (x1, y1) = photograph.layout().level_size(level);
+        let (x0, y0) = (0, 0);
+        let rect = LevelRect { x0, y0, x1, y1 };
+        let read =
+            read_source_rect(photograph, test_pool(), level, rect, &Progress::none()).unwrap();
+        let image = read.image();
+        assert!(image.data().iter().all(|&v| v == image.data()[0]));
+        image.data()[0]
+    }
+    let checkerboard = |path: &Path, width: u32| {
+        let mut image = ImageU8::from_channels(width, 16, 3);
+        for (i, pixel) in image
+            .data_mut()
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
+            let (x, y) = (i as u32 % width, i as u32 / width);
+            pixel.fill(if (x + y) % 2 == 0 { 0 } else { 255 });
+        }
+        let png = crate::camera::mipmap::test_support::encode_png(&image);
+        std::fs::write(path, png).unwrap();
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let small = dir.path().join("small.png");
+    let large = dir.path().join("large.png");
+    let outside = elsewhere.path().join("outside.png");
+    checkerboard(&small, 64);
+    checkerboard(&large, 1600);
+    checkerboard(&outside, 64);
+    let cache = PhotographCache::new(with_budget(GIB));
+    let get = |path: &Path| cache.get(path, &Progress::none()).unwrap();
+
+    let mut before: Option<Arc<TiledPhotograph>> = None;
+    for (seconds, gamma, half) in [(1, "\"sRGB\"", 188), (2, "1", 128), (3, "2.0", 180)] {
+        let text = format!(
+            r#"{{"mipmap_options": {{"jpeg_quality": 95,
+            "full_resolution_jpeg_quality": 95, "gamma": {gamma}}}}}"#
+        );
+        write_workspace(dir.path(), &text, seconds);
+        let (in_core, out_of_core) = (get(&small), get(&large));
+        assert!(!in_core.layout().is_out_of_core());
+        assert!(out_of_core.layout().is_out_of_core());
+        for photograph in [&in_core, &out_of_core] {
+            let layout = photograph.layout();
+            assert_eq!(
+                layout.gamma().to_string(),
+                gamma.trim_matches('"').trim_end_matches(".0")
+            );
+            for level in 1..layout.levels() {
+                assert_eq!(grey(photograph, level), half, "{gamma} level {level}");
+            }
+        }
+        cache.request_layout(&small, &Progress::none()).unwrap();
+        match cache.layout(&small) {
+            PeekedLayout::Known(layout) => assert_eq!(*layout, *in_core.layout()),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(grey(&get(&outside), 1), 188);
+        if let Some(before) = before.replace(in_core) {
+            match level_0(&before) {
+                Err(PhotographReadError::Changed { path }) => assert_eq!(path, small),
+                other => panic!("{:?}", other.map(|_| ())),
+            }
+        }
     }
 }

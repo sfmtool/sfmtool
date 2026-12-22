@@ -94,7 +94,9 @@ def test_check_build_check_and_prune(tmp_path, monkeypatch):
     ]
     level_files = sorted((root / ".sfm-mipmaps" / "images").iterdir())
     assert [p.name for p in level_files] == [
-        f"big.png-mip{level}-q95.jpg" for level in (0, 1, 2)
+        "big.png-mip0-q95.jpg",
+        "big.png-mip1-q95-gsRGB.jpg",
+        "big.png-mip2-q95-gsRGB.jpg",
     ]
 
     result = _mipmaps("--check", ".")
@@ -153,27 +155,29 @@ def test_the_check_s_dry_run_prune_reports_through_the_check_s_progress(
 
 
 @pytest.mark.parametrize(
-    "mipmap_options, level_quality, full_quality",
+    "mipmap_options, level_quality, full_quality, gamma",
     [
-        (None, 95, 95),
+        (None, 95, 95, "sRGB"),
         (
             {
                 "out_of_core_long_side": 4096,
                 "jpeg_quality": 80,
                 "full_resolution_jpeg_quality": 90,
+                "gamma": 2.2,
             },
             80,
             90,
+            "2.2",
         ),
     ],
     ids=["without-the-object", "with-the-retired-threshold"],
 )
-def test_the_workspace_s_qualities_name_the_files_and_the_threshold_is_1536(
-    tmp_path, monkeypatch, mipmap_options, level_quality, full_quality
+def test_the_workspace_s_options_name_the_files_and_the_threshold_is_1536(
+    tmp_path, monkeypatch, mipmap_options, level_quality, full_quality, gamma
 ):
-    """A workspace without `mipmap_options` makes its mipmaps at the default
-    qualities, and one whose object holds the retired threshold of 4096 still
-    puts the 1600 px photograph out of core, at the object's qualities. Once
+    """A workspace without `mipmap_options` makes its mipmaps with the default
+    options, and one whose object holds the retired threshold of 4096 still
+    puts the 1600 px photograph out of core, with the object's options. Once
     the qualities change, a prune deletes the files of the old ones."""
     root = tmp_path / "ws"
     _workspace(root, mipmap_options)
@@ -188,8 +192,8 @@ def test_the_workspace_s_qualities_name_the_files_and_the_threshold_is_1536(
     level_files = sorted((root / ".sfm-mipmaps" / "images").iterdir())
     assert [p.name for p in level_files] == [
         "big.png-mip0-q%d.jpg" % full_quality,
-        "big.png-mip1-q%d.jpg" % level_quality,
-        "big.png-mip2-q%d.jpg" % level_quality,
+        "big.png-mip1-q%d-g%s.jpg" % (level_quality, gamma),
+        "big.png-mip2-q%d-g%s.jpg" % (level_quality, gamma),
     ]
 
     other = {"jpeg_quality": 70, "full_resolution_jpeg_quality": 70}

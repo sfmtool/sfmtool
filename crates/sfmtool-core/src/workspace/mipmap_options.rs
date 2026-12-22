@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The `mipmap_options` object of a workspace's `.sfm-workspace.json`, which
-//! sets the JPEG qualities of the workspace's mip level files:
+//! sets the JPEG qualities of the workspace's mip level files and the gamma its
+//! photographs' reduced levels are averaged through:
 //! [`read_mipmap_options`] reads it, and [`mipmap_options_json`] writes it.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::camera::image::Gamma;
 use crate::camera::mipmap::MipmapOptions;
 
 use super::WORKSPACE_FILE_NAME;
@@ -51,13 +53,14 @@ impl fmt::Display for WorkspaceConfigError {
 
 impl std::error::Error for WorkspaceConfigError {}
 
-/// The `mipmap_options` a new workspace records, and those of a workspace
-/// whose file has no `mipmap_options`: every mip level file is encoded at
-/// quality 95. The reasons are in `specs/core/camera/mipmaps.md` § "The
-/// workspace setting".
+/// The `mipmap_options` a new workspace records, and those of a workspace whose
+/// file has no `mipmap_options`: every mip level file is encoded at quality 95
+/// and levels are averaged through sRGB. The reasons are in
+/// `specs/core/camera/mipmaps.md` § "The workspace setting".
 pub const NEW_WORKSPACE_MIPMAP_OPTIONS: MipmapOptions = MipmapOptions {
     jpeg_quality: 95,
     full_resolution_jpeg_quality: 95,
+    gamma: Gamma::SRGB,
 };
 
 /// `options` as the `mipmap_options` object of `.sfm-workspace.json` holds
@@ -69,13 +72,16 @@ pub const NEW_WORKSPACE_MIPMAP_OPTIONS: MipmapOptions = MipmapOptions {
 /// let object = mipmap_options_json(&NEW_WORKSPACE_MIPMAP_OPTIONS);
 /// assert_eq!(
 ///     object,
-///     serde_json::json!({"jpeg_quality": 95, "full_resolution_jpeg_quality": 95})
+///     serde_json::json!({
+///         "jpeg_quality": 95, "full_resolution_jpeg_quality": 95, "gamma": "sRGB",
+///     })
 /// );
 /// ```
 pub fn mipmap_options_json(options: &MipmapOptions) -> serde_json::Value {
     serde_json::json!({
         "jpeg_quality": options.jpeg_quality,
         "full_resolution_jpeg_quality": options.full_resolution_jpeg_quality,
+        "gamma": options.gamma,
     })
 }
 
@@ -99,11 +105,15 @@ impl fmt::Display for InvalidMipmapOptions {
 
 impl std::error::Error for InvalidMipmapOptions {}
 
-/// The keys of `mipmap_options`, each with its smallest and largest value.
-const KEYS: [(&str, u64, u64); 2] = [
+/// The quality keys of `mipmap_options`, each with its smallest and largest
+/// value.
+const QUALITY_KEYS: [(&str, u64, u64); 2] = [
     ("jpeg_quality", 1, 100),
     ("full_resolution_jpeg_quality", 1, 100),
 ];
+
+/// The key of the gamma, `"sRGB"` or a number, sRGB when it is absent.
+const GAMMA_KEY: &str = "gamma";
 
 /// The retired key that set the out-of-core threshold, which development
 /// builds wrote; it is read with no effect, whatever its value, since the
@@ -113,12 +123,14 @@ const RETIRED_KEY: &str = "out_of_core_long_side";
 /// The `mipmap_options` of `<root>/.sfm-workspace.json`:
 /// [`NEW_WORKSPACE_MIPMAP_OPTIONS`] when the file has no `mipmap_options`.
 ///
-/// The object holds the two keys of [`MipmapOptions`], each a JSON integer
-/// from 1 to 100, and may also hold the retired `out_of_core_long_side`,
-/// which is ignored whatever its value. A missing key, an unknown key, a
-/// value that is not a JSON integer (`95.0`, `"95"`, `true`) or one out of
-/// range is an error naming the file, the key and the value, as is a file
-/// that cannot be read or parsed.
+/// The object holds the two qualities of [`MipmapOptions`], each a JSON
+/// integer from 1 to 100, and may hold `gamma`, the string `"sRGB"` or a
+/// number from 1 to 3 ([`Gamma`]), which is sRGB when absent. It may also
+/// hold the retired `out_of_core_long_side`, which is ignored whatever its
+/// value. A missing quality, an unknown key, a quality that is not a JSON
+/// integer (`95.0`, `"95"`, `true`) or is out of range, or any other `gamma`
+/// is an error naming the file, the key and the value, as is a file that
+/// cannot be read or parsed.
 ///
 /// ```
 /// use sfmtool_core::workspace::{read_mipmap_options, NEW_WORKSPACE_MIPMAP_OPTIONS};
@@ -130,11 +142,12 @@ const RETIRED_KEY: &str = "out_of_core_long_side";
 /// std::fs::write(
 ///     &file,
 ///     r#"{"version": 2, "mipmap_options": {"out_of_core_long_side": 4096,
-///         "jpeg_quality": 80, "full_resolution_jpeg_quality": 98}}"#,
+///         "jpeg_quality": 80, "full_resolution_jpeg_quality": 98, "gamma": 2.2}}"#,
 /// )
 /// .unwrap();
 /// let options = read_mipmap_options(root.path()).unwrap();
 /// assert_eq!((options.jpeg_quality, options.full_resolution_jpeg_quality), (80, 98));
+/// assert_eq!(options.gamma.as_power(), Some(2.2));
 /// ```
 pub fn read_mipmap_options(root: &Path) -> Result<MipmapOptions, WorkspaceConfigError> {
     let path = root.join(WORKSPACE_FILE_NAME);
@@ -166,8 +179,8 @@ pub fn read_mipmap_options(root: &Path) -> Result<MipmapOptions, WorkspaceConfig
 }
 
 /// The options a `mipmap_options` object holds, checked as
-/// [`read_mipmap_options`] checks the file's: the two keys of
-/// [`MipmapOptions`], each a JSON integer from 1 to 100, and the retired
+/// [`read_mipmap_options`] checks the file's: the two qualities, each a JSON
+/// integer from 1 to 100, `gamma`, which may be absent, and the retired
 /// `out_of_core_long_side` ignored.
 ///
 /// ```
@@ -189,19 +202,19 @@ pub fn parse_mipmap_options(
     let Some(object) = value.as_object() else {
         return Err(invalid(None, format!("is {value}, not a JSON object")));
     };
-    if let Some(unknown) = object
-        .keys()
-        .find(|k| *k != RETIRED_KEY && !KEYS.iter().any(|(name, _, _)| name == k))
-    {
+    if let Some(unknown) = object.keys().find(|k| {
+        ![RETIRED_KEY, GAMMA_KEY].contains(&k.as_str())
+            && !QUALITY_KEYS.iter().any(|(name, _, _)| name == k)
+    }) {
         return Err(invalid(
             Some(unknown.clone()),
-            "is not a key of mipmap_options, whose keys are jpeg_quality and \
-             full_resolution_jpeg_quality"
+            "is not a key of mipmap_options, whose keys are jpeg_quality, \
+             full_resolution_jpeg_quality and gamma"
                 .to_string(),
         ));
     }
     let mut values = [0u64; 2];
-    for ((name, min, max), out) in KEYS.iter().zip(values.iter_mut()) {
+    for ((name, min, max), out) in QUALITY_KEYS.iter().zip(values.iter_mut()) {
         let Some(v) = object.get(*name) else {
             return Err(invalid(Some(name.to_string()), "is missing".to_string()));
         };
@@ -217,9 +230,15 @@ pub fn parse_mipmap_options(
             }
         }
     }
+    let gamma = match object.get(GAMMA_KEY) {
+        None => Gamma::SRGB,
+        Some(v) => Gamma::try_from(v.clone())
+            .map_err(|e| invalid(Some(GAMMA_KEY.to_string()), e.to_string()))?,
+    };
     Ok(MipmapOptions {
         jpeg_quality: values[0] as u8,
         full_resolution_jpeg_quality: values[1] as u8,
+        gamma,
     })
 }
 
@@ -249,7 +268,8 @@ mod tests {
             NEW_WORKSPACE_MIPMAP_OPTIONS,
             MipmapOptions {
                 jpeg_quality: 95,
-                full_resolution_jpeg_quality: 95
+                full_resolution_jpeg_quality: 95,
+                gamma: Gamma::SRGB,
             }
         );
     }
@@ -262,11 +282,38 @@ mod tests {
             options,
             MipmapOptions {
                 jpeg_quality: 90,
-                full_resolution_jpeg_quality: 98
-            }
+                full_resolution_jpeg_quality: 98,
+                gamma: Gamma::SRGB,
+            },
+            "an object without `gamma` has sRGB"
         );
         assert_eq!(options.quality_for_level(0), 98);
         assert_eq!(options.quality_for_level(3), 90);
+    }
+
+    #[test]
+    fn a_gamma_is_srgb_or_a_number_and_is_written_back() {
+        for (written, gamma) in [
+            ("\"sRGB\"", Gamma::SRGB),
+            ("2.2", Gamma::power(2.2).unwrap()),
+            ("2", Gamma::power(2.0).unwrap()),
+            ("2.0", Gamma::power(2.0).unwrap()),
+            ("1", Gamma::power(1.0).unwrap()),
+            ("3.0", Gamma::power(3.0).unwrap()),
+        ] {
+            let options = with_options(&format!(
+                r#"{{"jpeg_quality": 90, "full_resolution_jpeg_quality": 98,
+                    "gamma": {written}}}"#
+            ))
+            .unwrap();
+            assert_eq!(options.gamma, gamma, "{written}");
+            assert_eq!(options.gamma_for_level(0), None);
+            assert_eq!(options.gamma_for_level(1), Some(gamma));
+            assert_eq!(
+                parse_mipmap_options(&mipmap_options_json(&options)).unwrap(),
+                options
+            );
+        }
     }
 
     #[test]
@@ -281,7 +328,8 @@ mod tests {
                 options,
                 MipmapOptions {
                     jpeg_quality: 90,
-                    full_resolution_jpeg_quality: 98
+                    full_resolution_jpeg_quality: 98,
+                    gamma: Gamma::SRGB,
                 },
                 "{threshold}"
             );
@@ -293,6 +341,7 @@ mod tests {
         let good = [
             ("jpeg_quality", "95"),
             ("full_resolution_jpeg_quality", "95"),
+            ("gamma", "2.2"),
         ];
         let object = |replace: &str, value: Option<&str>, extra: &str| {
             let members: Vec<String> = good
@@ -349,6 +398,17 @@ mod tests {
                 "full_resolution_jpeg_quality",
                 "is 101",
             ),
+            (
+                object("gamma", Some("\"srgb\""), ""),
+                "gamma",
+                "is \"srgb\"",
+            ),
+            (object("gamma", Some("\"2.2\""), ""), "gamma", "is \"2.2\""),
+            (object("gamma", Some("0.45"), ""), "gamma", "is 0.45"),
+            (object("gamma", Some("3.01"), ""), "gamma", "is 3.01"),
+            (object("gamma", Some("-2"), ""), "gamma", "is -2"),
+            (object("gamma", Some("null"), ""), "gamma", "is null"),
+            (object("gamma", Some("true"), ""), "gamma", "is true"),
         ] {
             let e = with_options(&options).unwrap_err();
             let message = e.to_string();

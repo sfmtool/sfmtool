@@ -1824,11 +1824,12 @@ leave out a group of photographs, in one pass or two; then the images.
   its vignetting holds zero coefficients. The **candidate terms** are the
   vignetting of every candidate camera and the response of every camera
   that passed the response's conditions 1 and 2 (below). They are fitted on
-  every point, and then `JACKKNIFE_GROUPS` (8) times more, each time with
-  the views of one group of photographs left out: the delete-a-group
+  every point, and then once more for each of the `JACKKNIFE_GROUPS` (8)
+  groups of photographs, with the group's views left out: the delete-a-group
   jackknife that the response's condition 3 describes, read for both terms
-  from the same fits. Camera `k`'s curve is read from them at its covered
-  radius `R_k`, as one value per channel:
+  from the same fits. A camera of eight photographs or fewer has each of
+  them in a group of its own. Camera `k`'s curve is read from them at its
+  covered radius `R_k`, as one value per channel:
 
   ```
   v_k = (log2 v_k,R(R_k), log2 v_k,G(R_k), log2 v_k,B(R_k))    in the fit on every point
@@ -1893,6 +1894,51 @@ leave out a group of photographs, in one pass or two; then the images.
     of `G` independent draws has `n = G − 1`, which gives the scaling and
     the degrees of freedom above. With eight groups a curve is kept where
     `F_k` is at least 5.41, which is `T²` of 22.7.
+  - **Why the factor `(G − 1) / G`, and what it needs of the groups.** Take
+    a value that is the mean `x̄` of one normal reading `x_g` from each of
+    `G` photographs, the readings independent and of one distribution. The
+    refit without photograph `g` gives
+    `v_g = (G x̄ − x_g) / (G − 1)`, so `v_g − v̄ = −(x_g − x̄) / (G − 1)`
+    and `S = Σ_g (x_g − x̄)(x_g − x̄)ᵀ / (G (G − 1))`: the sample covariance
+    of the photographs over `G`, which is the usual estimate of the
+    covariance of their mean, has `G − 1` degrees of freedom and is
+    independent of the mean. So for a mean, with a group per photograph,
+    `F_k` has the `F(3, G − 3)` distribution exactly for every `G` of 4 or
+    more, and the response's `b_k / se(b_k)` has Student's distribution
+    with `G − 1` degrees of freedom. The same holds of groups of equal size,
+    with `x_g` a group's mean. Where group `g` holds `m_g` of `N`
+    photographs,
+    `v_g − x̄ = −m_g (x_g − x̄) / (N − m_g)`: a larger group moves its refit
+    further, and the distribution holds only roughly. A fitted curve is not
+    a mean, and its photographs do not determine it equally, so there it is
+    an approximation too, measured below.
+  - **Why a small camera is not hashed.** A hash puts few photographs in
+    fewer groups than there are photographs, of unequal sizes: images 0 to 5
+    are in five of the eight and images 0 to 7 in six, two groups holding
+    two. That loses degrees of freedom which a refit per photograph has, and
+    can put a camera under the four groups below: images 0, 1, 7, 16 and 21
+    are in two. Measured on 2026-12-21 on synthetic tiles, 400 captures for
+    each count of photographs, 120 points of up to four views, each
+    photograph with a falloff of its own whose standard deviation is about
+    0.11 stops at the corner in each channel, so that the curve of the
+    capture is noise shared by a whole photograph's views: with no falloff
+    common to the photographs a curve is kept in 4.0% to 6.0% of the
+    captures of 4, 5, 6, 7 and 8 photographs, about the 5% the bar states.
+    That rate is of independent photographs at that setting's noise per view,
+    and it depends on the noise: at 0.02 stops per view it is 6.5%, 7.0%,
+    7.0% and 9.3% for 4, 5, 6 and 8 photographs, and 10.3% for 12, which are
+    hashed.
+    With a common falloff of −0.4 stops it is kept in 26%, 70%, 96%, 99% and
+    99.8% of them, where the hash keeps it in 26%, 70%, 79%, 97% and 97%. On
+    subsets of the checked-in ground truths (30 of six photographs of
+    `seattle_backyard`, whose curve is large) a curve is kept in 21 where
+    the hash keeps 11, every one nearer the curve of the whole file than
+    zero is. On subsets of five, six and eight photographs of
+    `seoul_bull_sculpture`, `dino_dog_toy` and `kerry_park`, whose curves
+    are small, a group per photograph keeps 37 of 315 and the hash 32, and
+    some of the curves each keeps (21 and 15) are farther from the whole
+    file's than zero is: few photographs do not determine a small curve, and
+    `p` does not say that the one kept is the lens's.
   - **`p` is a nominal figure.** The refits are not independent draws,
     eight groups leave five degrees of freedom, and the jackknife varies
     the photographs but not the points: `dino_dog_toy`'s ground truth and
@@ -1902,16 +1948,27 @@ leave out a group of photographs, in one pass or two; then the images.
     lens has no falloff. A determined curve is also not shown to be the
     lens's: `dino_dog_toy`'s solve file keeps a curve of −0.62 stops in
     blue and 0.00 in red.
+  - **Consecutive photographs share errors.** The jackknife takes the
+    photographs' errors as independent. Consecutive photographs of one part
+    of a scene share errors, which no refit shows, so the standard errors are
+    then too small, for a camera of any size. Measured on 2026-12-22 on
+    subsets of the four checked-in ground truths, testing each subset's curve
+    against the whole file's with the subset's own covariance, where a
+    correct test rejects 5%: for 5, 6 and 8 photographs it rejects about 10%
+    of 506 subsets drawn at random and about 17% of 510 consecutive runs, and
+    for 12 photographs, which are hashed, about 14% and 26% of 170 each. Part
+    of the difference in the runs can be a real difference between the views
+    rather than an error too small.
   - **A camera in few groups.** A camera whose used views are in fewer than
     `VIGNETTING_JACKKNIFE_MIN_GROUPS` (4) groups has infinite standard
     errors, `F_k = 0` and `p_k = 1`, and is `NotDetermined`: three refits
     or fewer give a covariance of rank two at most. Four groups leave one
     degree of freedom, and a curve is then kept only at `F_k` of 216 or
-    more; five leave two, and the bar is 19.2. So a camera of four or five
-    photographs keeps only a very large curve, and one of three or fewer
-    keeps none. With two degrees of freedom `F_k` also moves by a factor
-    of two or more with small changes of the photographs (the demo scene,
-    below).
+    more; five leave two, and the bar is 19.2; six, 9.28; seven, 6.59. So a
+    camera of four or five photographs keeps only a curve that is large
+    against its spread, and one of three or fewer keeps none. With two
+    degrees of freedom `F_k` also moves by a factor of two or more with
+    small changes of the photographs (the demo scene, below).
   - **A covariance with no inverse.** `S` is inverted through its
     eigenvalues, each held to at least `1e-12` of the largest, so a
     direction the refits do not vary along counts as varying a millionth
@@ -2038,8 +2095,8 @@ leave out a group of photographs, in one pass or two; then the images.
      with.
   3. **Distinguishable from the sRGB curve.** The candidate terms (the
      vignetting bullet above) are fitted on every point, and then
-     `JACKKNIFE_GROUPS` (8) times more, each time with the views of
-     one group of photographs left out: a **delete-a-group jackknife over
+     once more for each of the `JACKKNIFE_GROUPS` (8) groups of photographs,
+     with the group's views left out: a **delete-a-group jackknife over
      groups of photographs**. These fits must meet their tolerance and stay
      increasing as the half fits must (`NotConverged`, `NotIncreasing`),
      counting the fit on every point and each refit that leaves out a group
@@ -2054,9 +2111,22 @@ leave out a group of photographs, in one pass or two; then the images.
      threshold, where `b_k` is not finite or `se(b_k)` is `NaN`, as it is
      where a refit's coefficient is not finite. Failing, the reason is
      `NotDetermined`, with `z_k`, the threshold and `se(b_k)`.
-     - Each image is in one of eight groups, `splitmix64` of its index
-       modulo 8, so the grouping is the same on every run and follows no
-       pattern in the order of the images.
+     - Each image is in one of eight groups. A camera's **photographs**
+       here are its images with a used view: an image that is not posed, or
+       whose observations are all left out ([What is used](#what-is-used)),
+       is in no count of them. A camera with eight photographs or fewer has
+       each of them in a group of its own, which is a
+       **delete-one-photograph jackknife**. A photograph of a camera with
+       more is in the group `splitmix64` of its index modulo 8, which
+       follows no pattern in the order of the images. Both are the same on
+       every run.
+     - The photographs of the cameras with eight or fewer take the groups
+       in turn, camera by camera and each camera's in the order of the
+       images, going on from one camera to the next. So the eight groups
+       serve every camera, there are never more than eight refits, and a
+       refit leaves out as few photographs of those cameras as it can: with
+       cameras of three and five photographs, one. A refit can leave out a
+       photograph of several cameras at once, as a hashed group does.
      - For each group `g` the terms are fitted again with every view of the
        group's images left out. A point keeps its other views, each with
        its own texels, and a point left with fewer than two gives no row.
@@ -2070,11 +2140,19 @@ leave out a group of photographs, in one pass or two; then the images.
      - With `b_g` camera `k`'s coefficient in refit `g`, over the `G` groups
        that hold a used view of the camera, and `b̄` their mean,
        `se(b_k) = sqrt((G − 1) / G · Σ_g (b_g − b̄)²)`, in the coefficient's
-       unit, stops at stored value 255.
+       unit, stops at stored value 255. `G` is the camera's own count, of
+       groups that hold a photograph of it: a refit that leaves out only
+       other cameras' photographs is not in its sum, its minimum or its
+       degrees of freedom.
      - A camera whose used views are in fewer than
        `RESPONSE_JACKKNIFE_MIN_GROUPS` (3) groups has an infinite standard
        error, and so `z_k = 0`: one or two refits give at most one
        difference, too few to read a spread from.
+     - The threshold on `z_k` does not depend on `G`. By Student's
+       distribution with `G − 1` degrees of freedom, a coefficient whose
+       true value is zero reaches it with a probability of 2.0% for eight
+       groups, 3.0% for six, 4.0% for five, 5.8% for four and 9.5% for
+       three. Condition 2 refuses some of those first.
 
      These are the fits the vignetting is judged on, so they run whether or
      not a camera passed conditions 1 and 2; where none did they hold no
@@ -2109,21 +2187,21 @@ leave out a group of photographs, in one pass or two; then the images.
   against its own standard error, and not a value tuned to the checked-in
   files. The measurement supports it: with a refit per photograph (a delete-one-photograph
   jackknife, run as a measurement on 2026-12-15 and not by the
-  calibration), every camera of the eight checked-in reconstructions has a
-  `z` at or below 1.81 or at or above 5.48, so no verdict there turns on
-  the threshold's value between the two. The test it replaced compared the
-  standard error of the curve at the covered level with the smallest
-  channel's held-out leftover in stops. The leftover is a per-view scatter,
-  which shrinks as the points get better, and the standard error a
-  per-photograph one, which does not, so the verdict moved with the
-  quality of the points (it refused `dino_dog_toy`'s solve file and kept
-  its ground truth, whose curves and standard errors are alike) and with
-  the grouping (`kerry_park`'s two ground truths, which sat at that bar,
-  got different verdicts under the default grouping).
-  Under `z ≥ 3`, seven of the eight files get the same verdict under each
-  of seven groupings (the default and six other hashes of the image index);
-  the eighth, `seoul_bull_sculpture`'s solve file, has a `z` of 1.5 to 3.3
-  across them (the table below).
+  calibration, which groups the photographs of these cameras by the hash),
+  every camera of the eight checked-in reconstructions has a `z` at or below
+  1.81 or at or above 5.48, so no verdict there turns on the threshold's
+  value between the two. The test it replaced compared the standard error of
+  the curve at the covered level with the smallest channel's held-out
+  leftover in stops. The leftover is a per-view scatter, which shrinks as
+  the points get better, and the standard error a per-photograph one, which
+  does not, so the verdict moved with the quality of the points (it refused
+  `dino_dog_toy`'s solve file and kept its ground truth, whose curves and
+  standard errors are alike) and with the grouping (`kerry_park`'s two
+  ground truths, which sat at that bar, got different verdicts under the
+  default grouping). Under `z ≥ 3`, seven of the eight files get the same
+  verdict under each of seven groupings (the default and six other hashes of
+  the image index); the eighth, `seoul_bull_sculpture`'s solve file, has a
+  `z` of 1.5 to 3.3 across them (the table below).
 
   A camera whose response is not calibrated holds a coefficient of `0` and
   its covered level, and `camera_response_reasons` says why
@@ -2549,7 +2627,9 @@ the model takes it as exact.
   deviation over the seven splits, −0.08 ± 0.02 stored levels in green,
   +0.02 ± 0.04 in red and −0.004 ± 0.02 in blue, which is why the condition
   does not count channels.
-- **Grouping by image index splits a rig's simultaneous frames.** On
+- **Grouping by image index splits a rig's simultaneous frames.** (A
+  camera of eight photographs or fewer is not grouped by a hash, and its
+  frames can fall in one group with another camera's or not.) On
   `kerry_park` the left and right photographs taken at one moment are two
   images whose indexes hash to their own groups, so a refit leaves one out
   and keeps the other. Where the two share an error (one exposure decision,
@@ -2928,21 +3008,20 @@ more between sets of runs.
   read of the spread with no model, whose figure in stored levels nothing
   uses, takes none. The calibration runs the pair of half fits with the
   responses where some camera has data for one. The fit of the candidate
-  terms on every point and the refits of the jackknife, eight where every
-  group holds a used view, run in every calibration that has a used view,
-  whether or not a response is a candidate, since they judge every
-  camera's vignetting as well ([What is kept](#what-is-kept)); a fit with a
-  response takes more rounds ([The fit](#the-fit)), and a refit starts from
-  the fit on every point and takes two to seven rounds on the checked-in
-  datasets. With the photographs decoded beforehand, rendering the tiles
-  and calibrating takes 13.5 s on `dino_dog_toy`'s ground truth and
-  4.8 s on `kerry_park`'s second, whose passes hold the responses, and
+  terms on every point and the refits of the jackknife, one per group that
+  holds a used view and so eight at most, run in every calibration that has
+  a used view, whether or not a response is a candidate, since they judge
+  every camera's vignetting as well ([What is kept](#what-is-kept)); a fit
+  with a response takes more rounds ([The fit](#the-fit)), and a refit
+  starts from the fit on every point and takes two to seven rounds on the
+  checked-in datasets. With the photographs decoded beforehand, rendering
+  the tiles and calibrating takes 13.5 s on `dino_dog_toy`'s ground truth
+  and 4.8 s on `kerry_park`'s second, whose passes hold the responses, and
   1.3 s on `seattle_backyard`'s ground truth and 0.53 s on
-  `seoul_bull_sculpture`'s first, whose responses are refused by
-  condition 2, so that only the pair of half fits holds one; each runs 13
-  fits (each the best of three runs, measured on 2026-12-17; three such
-  sets of runs gave 13.5 to 13.8 s, 4.8 to 4.9 s, 1.26 to 1.32 s and 0.53
-  to 0.55 s).
+  `seoul_bull_sculpture`'s first, whose responses are refused by condition
+  2, so that only the pair of half fits holds one; each runs 13 fits (each
+  the best of three runs, measured on 2026-12-17; three such sets of runs
+  gave 13.5 to 13.8 s, 4.8 to 4.9 s, 1.26 to 1.32 s and 0.53 to 0.55 s).
 - **What a view's own texels cost.** In the same sets of runs the
   calibration that read every view on the texels all the views of its
   point see took 12.9 to 13.0 s on `dino_dog_toy`'s ground truth, 5% less,
@@ -3012,8 +3091,9 @@ camera of the checked-in reconstructions that reaches it, and the covered
 level is a quantile of whole stored values, which is whole or between two
 whole values. A response's standard error is taken in `f64` from the
 refits' `f32` coefficients, `z` is the `f32` quotient of the coefficient
-and it, and the grouping of the photographs is a hash of each image's
-index, so none of it depends on the order in which anything runs.
+and it, and the grouping of the photographs is read from the images'
+indexes, their cameras and which of them have a used view, so none of it
+depends on the order in which anything runs.
 
 The gain of a view is `f32` arithmetic: a ratio of two sums of one product
 per texel. A sum's rounding is bounded by the term count times `6e-8` of its
@@ -3254,11 +3334,11 @@ holds the response, from the curve to the calibration that decides it:
   with the default cap, calibrated with `max_rounds` 2: the response
   `NotConverged` and not calibrated, and the fit on every point ending on
   its two rounds with `converged` false.
-- **Too few groups of photographs**: twenty-five images stored through a
-  shoulder of 3 stops at 255, those of camera 1 being the ones in two of
-  the eight groups, so that camera, which passes the half fits, has an
+- **Too few photographs**: twenty-five images stored through a
+  shoulder of 3 stops at 255, two of them of camera 1, so that camera, which
+  passes the half fits, has an
   infinite standard error, a `z` of 0 and its response `NotDetermined`,
-  while camera 0, in the other six groups, has a finite standard error and
+  while camera 0, of the other twenty-three, has a finite standard error and
   keeps its response. One image has a single view and is not calibrated,
   so the model is fitted after the two passes, with the images kept, and
   `judged_fit_returned` is false: 27 fits in all. **A model's fit with a
@@ -3309,8 +3389,25 @@ holds the rule that keeps a camera's vignetting, and the passes:
   the truth's and equal, to the bit, to the returned model's curve at the
   covered radius, with `judged_fit_returned` true, the fit on every point
   not run again.
+- **The groups of the photographs** (`jackknife_groups`): one camera of one
+  to eight photographs in as many groups, where the hash of the indexes
+  puts six in five and eight in six; nine and twenty-four in the groups
+  their indexes hash to; a camera of twelve images of which eight have a
+  used view, those eight in eight groups; and cameras of three, five and
+  ten photographs, the first two in eight groups between them and the third
+  hashed.
+- **A small camera beside a larger one**: camera 1 took five of twenty-four
+  photographs, whose indexes hash to two groups. Both cameras keep their
+  vignetting and their response, in one pass of eight refits, and each
+  camera's `p` is the upper tail of its `F` with its own count of refits,
+  2 degrees of freedom for camera 1 and 4 for camera 0, whose nineteen
+  photographs are in seven groups.
+- **The standard errors of a small camera**: six photographs of one camera,
+  whose standard errors are within 2%, and `F` within 20%, of those worked
+  out from six calibrations of the tiles without one photograph, each run on
+  its own.
 - **The second pass**: the two cameras of the response's test of too few
-  groups, with every image seen often. Camera 1's vignetting is
+  photographs, with every image seen often. Camera 1's vignetting is
   `NotDetermined` with infinite standard errors, `F` of `0` and `p` of `1`,
   the curve judged for it reported all the same; camera 0 keeps both terms,
   `keep_passes` is 2, the model returned is the second pass's fit on every
@@ -3332,7 +3429,7 @@ holds the rule that keeps a camera's vignetting, and the passes:
   pass's fit on every point, to the bit, and the value judged is the one
   the calibration that fits no response judges under the same cap, in its
   one pass.
-- **The demo scene** as it is, with five photographs in five groups: the
+- **The demo scene** as it is, with five photographs, a group each: the
   vignetting kept exactly where the reported `p` is under the bar, `p` the
   upper tail of the reported `F` with 3 and 2 degrees of freedom, the
   reason carrying the reported figures, and the model's curve the value

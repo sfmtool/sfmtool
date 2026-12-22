@@ -245,8 +245,7 @@ fn refine_summary(report: &RefineNormalsReport) -> String {
             counted(at_infinity, "point at infinity", "points at infinity")
         ));
     }
-    let median = report.median_turn_deg();
-    if median.is_finite() {
+    if let Some(median) = report.median_turn_deg() {
         text.push_str(&format!(", median turn {median:.1}\u{b0}"));
     }
     text.push_str(colour_test_clause(report.colour_test));

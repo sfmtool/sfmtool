@@ -462,7 +462,7 @@ def test_method_pairwise_flow_runs_that_step_and_reports_its_outcomes():
     assert report["undetermined"] == report["single_pair"] == 0
     assert report["none_joined"] == report["weak_turn"] == 0
     assert report["low_confidence"] == 0
-    assert np.isnan(report["mean_agreement"])
+    assert report["mean_agreement"] is None
     before = np.asarray(recon.normals)
     after = np.asarray(out.normals)
     assert not np.allclose(after[2], before[2])

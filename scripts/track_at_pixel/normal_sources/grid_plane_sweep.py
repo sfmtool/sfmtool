@@ -9,7 +9,7 @@
 ``DATASET_DIR`` holds one subdirectory per variant, each with the one
 ``*.jsonl`` that ``grid_plane_eval.py --out`` wrote for it; the variant's name
 is its directory's. Every run is from the same fitted mean-view starts, so the
-start and today's Grid Plane Normal are read from the first variant: the
+start and the grid-layout Finite Diff Normal are read from the first variant: the
 ``old_*`` fields, run at 2x2 pieces, and the ``old3_*`` fields, at 3x3, where
 the runs carried them (``grid_plane_eval.py --also-old-pieces 3``); a column
 for 3x3 reads ``-`` where they did not.

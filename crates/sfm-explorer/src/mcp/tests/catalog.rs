@@ -1214,7 +1214,7 @@ fn the_wire_vocabulary_holds_across_the_catalog() {
         }
         // An argument that carries a unit names its quantity and then the
         // unit, `<quantity>_<unit>` (`yaw_deg`, `radius_px`,
-        // `overlap_percent`), so a unit is never an argument's whole name,
+        // `fov_short_axis_deg`), so a unit is never an argument's whole name,
         // at the top level or in a nested object.
         let mut every_argument = Vec::new();
         argument_names(&spec.schema, &mut every_argument);

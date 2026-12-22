@@ -451,7 +451,7 @@ fn builds_behind_a_blocked_mipmap_directory_stay_within_the_budget() {
         col: 1,
         row: 0,
     };
-    let in_core = cut_image(ImageU8::read_rgb(&paths[0]).unwrap(), TILE).tiles;
+    let in_core = cut_image(ImageU8::read_rgb(&paths[0]).unwrap(), TILE, Gamma::SRGB).tiles;
     let Ok(TryDecode::Decoded(tiles)) =
         cache.try_decode_tiles(&paths[0], &[key], &Progress::none())
     else {
@@ -529,7 +529,7 @@ fn under_a_budget_of_0_a_panel_reads_a_build_held_in_memory_in_core() {
         PeekedLayout::Known(layout) => assert!(!layout.is_out_of_core()),
         other => panic!("{other:?}"),
     }
-    let in_core = cut_image(ImageU8::read_rgb(path).unwrap(), TILE).tiles;
+    let in_core = cut_image(ImageU8::read_rgb(path).unwrap(), TILE, Gamma::SRGB).tiles;
     for ask in 0..3 {
         let Ok(TryDecode::Decoded(tiles)) = cache.try_decode_tiles(path, &[key], &Progress::none())
         else {

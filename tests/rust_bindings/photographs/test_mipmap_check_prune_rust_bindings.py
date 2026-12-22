@@ -67,8 +67,8 @@ def test_prune_mipmaps_deletes_an_orphan_and_a_dry_run_does_not(tmp_path):
     big, _ = _workspace(tmp_path)
     PhotographCache(budget_bytes=0).build_mipmaps([big])
     mipmaps = tmp_path / ".sfm-mipmaps"
-    orphan = mipmaps / "gone.png-mip1-q95.jpg"
-    orphan.write_bytes((mipmaps / "big.png-mip1-q95.jpg").read_bytes())
+    orphan = mipmaps / "gone.png-mip1-q95-gsRGB.jpg"
+    orphan.write_bytes((mipmaps / "big.png-mip1-q95-gsRGB.jpg").read_bytes())
 
     dry = prune_mipmaps([tmp_path], dry_run=True)
     assert dry["orphans"] == [(orphan, "its photograph gone.png no longer exists")]
@@ -79,7 +79,9 @@ def test_prune_mipmaps_deletes_an_orphan_and_a_dry_run_does_not(tmp_path):
     assert report["orphans"] == dry["orphans"]
     assert not orphan.exists()
     assert report["kept"] == [
-        mipmaps / f"big.png-mip{level}-q95.jpg" for level in (0, 1, 2)
+        mipmaps / "big.png-mip0-q95.jpg",
+        mipmaps / "big.png-mip1-q95-gsRGB.jpg",
+        mipmaps / "big.png-mip2-q95-gsRGB.jpg",
     ]
     assert report["other_files"] == [mipmaps / "CACHEDIR.TAG"]
     assert (report["links"], report["failed"], report["outside_workspaces"]) == (

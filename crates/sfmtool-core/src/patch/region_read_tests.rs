@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use ndarray::{Array2, Array3};
 
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::{RegionPool, RegionPoolStats, SamplerChoice, ViewRegions};
 use crate::camera::{PhotographReadError, TileKey, TiledPhotograph};
 use crate::geometry::RigidTransform;
@@ -95,7 +95,7 @@ impl Truth {
             .map(|path| {
                 let image = ImageU8::read_rgb(path).expect("every photograph is checked in");
                 let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-                Arc::new(ImageU8Pyramid::from_image(image, levels).unwrap())
+                Arc::new(ImageU8Pyramid::from_image(image, levels, Gamma::SRGB).unwrap())
             })
             .collect();
         let whole = pyramids

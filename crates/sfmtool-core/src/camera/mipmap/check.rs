@@ -128,7 +128,7 @@ fn check_one(path: &Path, tile_size: u32, progress: &Progress<'_>) -> Found {
     let (Some(location), Some(options)) = (location, layout.options()) else {
         return Found::InCore;
     };
-    let coarsest = location.level_path(layout.stored_levels(), options.jpeg_quality);
+    let coarsest = location.level_path(layout.stored_levels(), options);
     if std::fs::symlink_metadata(&coarsest).is_err() {
         return Found::Missing;
     }

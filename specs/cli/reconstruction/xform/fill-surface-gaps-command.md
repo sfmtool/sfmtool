@@ -37,7 +37,7 @@ report.
 | `min_views` | `3` | Observations a fill-in needs to be written, or its site's shared images where those are fewer. |
 | `min_included_share` | `0.5` | Share of its texels a fill-in's measured surface must include. |
 | `settled_half_extents` | `0.05` | How far one fit may move a fill-in's centre for it to count as settled, in half-extents. |
-| `max_fits` | `3` | Most fits of a fill-in after its normal is measured. |
+| `max_fits` | `8` | Most fits of a fill-in after its normal is measured. |
 | `colour_reading` | `off` | A boolean (`on`, `off`, `true`, `false`, `yes`, `no`, `1` or `0`). The masked-plane normal's colour reading, as `--refine-normals` takes it: on, a fill-in whose every view is of an image the colour model calibrates is read by colour, and a view the colour test flags over the limit is left out of its fit ([masked-plane-normal.md § The colour reading](../../../core/bench/masked-plane-normal.md#the-colour-reading)). |
 | `report` | none | A path. The step writes the run's report there as JSON (§ "The report file"). |
 
@@ -156,13 +156,13 @@ truth after `--to-patch-surfaces --refine-normals`, with
     ...done (0.0s)
   30 sites of 555 pairs
   measure fill-ins...
-    ...done (1.4s)
+    ...done (0.7s)
   30 sites
   write back...
     ...done (0.0s)
-  23 fill-ins written at 30 sites of 555 pairs; 20 agree with both neighbours within 3 sigma
+  26 fill-ins written at 30 sites of 555 pairs; 19 agree with both neighbours within 3 sigma
   Pairs refused: 135 dissimilar size, 128 too close, 33 too few shared images, 6 too few edge texels, 85 depth edge, 71 crease, 57 covered, 10 next to site
-  Sites dropped: 4 not converged, 2 too few views, 1 mask too small
+  Sites dropped: 1 not converged, 2 too few views, 1 mask too small
   Points that are no neighbour: 14 at infinity, 27 with no measured patch surface
   Report of 30 sites written to: fill-ins.json
 ```
@@ -232,8 +232,9 @@ binding"), the `KeyboardInterrupt` they raise ends the step, and `sfm xform`
 prints `Aborted!`, exits with status 1 and writes neither the output nor the
 report.
 
-On the dino ground truth a run took 170 s for its 992 sites on 8 threads, at
-most 1.4 core-seconds per site, of which the site search was 0.1 s
+On the dino ground truth a run at `max_fits` 3 took 170 s for its 992 sites on
+8 threads, at most 1.4 core-seconds per site, of which the site search was
+0.1 s
 ([fill-surface-gaps-measurements.md](../../../core/bench/fill-surface-gaps-measurements.md)
 § "The dino ground truth").
 

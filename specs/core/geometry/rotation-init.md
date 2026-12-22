@@ -125,8 +125,8 @@ translation column. Each starts at the mean of its observed rays turned
 into the world by the posed rotations: the midpoint the growth triangulated
 for rays this close to parallel lies near the cameras or behind them, and
 read as a direction from the world origin it can miss every observation.
-The staged kernel's re-triangulation rounds, which the finishing adjustment
-ran under a schedule before the passes, replaced such a row; the passes do
+The trim schedule's re-triangulation between rounds, which the finishing
+adjustment ran before the passes, replaced such a row; the passes do
 not re-triangulate a point in the solve, and from the midpoints they left
 every image of 4 of 12 clean far-field cores classed stuck, with half the
 points set aside, and turned the contaminated seed pairs by 5° to 43° from

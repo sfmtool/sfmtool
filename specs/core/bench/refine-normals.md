@@ -113,14 +113,14 @@ pub enum RefineNormalsOutcome {
 }
 
 pub enum NormalTurned {
-    GrownPlane { joined: usize, low_confidence: bool, agreement: f64 },
-    PairwiseFlow { single_pair: bool, chosen_radius: f64, sigma_deg: f64 },
+    GrownPlane { joined: usize, low_confidence: bool, agreement: Option<f64> },
+    PairwiseFlow { single_pair: bool, chosen_radius: Option<f64>, sigma_deg: Option<f64> },
     MaskedPlane {
         grown_plane_turned: bool,
         outcome: MaskedPlaneOutcome,
         masked_rounds: u32, // the masked fit's rounds that stepped
         member_cells: usize,
-        sigma_deg: f64,
+        sigma_deg: Option<f64>, // None with no masked fit
         surface: Option<MaskedPlaneSurface>, // None: the value holds no patch surface
         read_by_colour: bool, // the masked fit read the point by colour
     },
@@ -142,7 +142,7 @@ impl MaskedPlaneSurface {
 
 pub enum NormalLeftUnchanged {
     NoneJoined,                                 // the grown plane's
-    WeakTurn { turn_deg: f64, agreement: f64 }, // the grown plane's
+    WeakTurn { turn_deg: Option<f64>, agreement: Option<f64> }, // the grown plane's
     Undetermined,                               // the pairwise-flow normal's
     Unstable,                                   // the pairwise-flow normal's
     NoMaskedFit,                                // the masked-plane normal's
@@ -383,15 +383,15 @@ value that holds no patch surface), `discarded_surfaces` (the points whose
 `surface_discarded` is set), `none_joined`, `weak_turn`,
 `undetermined`, `unstable`, `no_masked_fit`, `kept`
 (`NotRefined` and `NoBitmap`), `at_infinity`, `not_asked`, `with_error(is)`,
-`median_turn_deg` (over every turned point, whichever step turned it; `NaN` where none
+`median_turn_deg` (over every turned point, whichever step turned it; `None` where none
 was turned) and `mean_agreement`.
 
 **The agreement** of a point is the mean robust grid ZNCC (`grid_zncc`) of
 the views that joined the plane (`GrownPlaneView::Joined`) or had their shift
 alone fitted at it (`GrownPlaneView::ShiftOnly`), each read against the
 reference at the final plane, as `GrownPlaneSequence::agreement` computes it.
-A view whose score is `NaN` is left out, and the agreement is `NaN` when no
-view has a score. The reference view has no `grid_zncc` of its own, since it
+A view with no score is left out, and the agreement is `None` when no view
+has a score. The reference view has no `grid_zncc` of its own, since it
 is what every other view is scored against, so it does not count; a view left
 out does not count either, since it is not in the plane. A shift-only view
 does count, its score under the floor or not: it is a view of the point the
@@ -400,11 +400,11 @@ the plane. The step computes no score at the starting normal, so there is no
 before-and-after difference. Under `WeakTurn` no view has its shift fitted,
 so the agreement is the joined views' alone.
 
-`mean_agreement` is the mean of the turned points' agreements, a `NaN` one
-left out, and `NaN` where no turned point has one. A `WeakTurn` point does
+`mean_agreement` is the mean of the turned points' agreements, a point with
+none left out, and `None` where no turned point has one. A `WeakTurn` point does
 not count: its agreement is at a plane the run did not write, and the mean is
 meant to describe the normals the run wrote. The pairwise-flow normal scores
-no agreement, so a run of it has a `NaN` mean.
+no agreement, so a run of it has no mean (`None`).
 
 `RefineNormalsError` refuses the run as a whole, before anything is copied:
 `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ViewsMissing` and
@@ -842,7 +842,7 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   the textured plane to within 2 degrees, its record the one the bench's
   `pairwise_flow_normal` and `commit` write for that point alone, with no
   single pair, a chosen radius among the step's radii and a `σ` under its
-  bar, no low confidence count and a `NaN` mean agreement; a setting the step
+  bar, no low confidence count and no mean agreement; a setting the step
   does not take refuses the run with the step's `NormalError`.
 - **Undetermined and unstable points**: with the pairwise-flow normal on the
   flat wall every point asked for is `Undetermined`, and on the textured
@@ -887,11 +887,12 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   bitmaps, colours, keypoints and readings.
 - **The agreement**: each of the three points turned on the textured plane has
   an agreement over 0.5 and at most 1, and `mean_agreement` is their mean; on
-  the flat wall no point is turned and `mean_agreement` is `NaN`.
+  the flat wall no point is turned and `mean_agreement` is `None`.
   `GrownPlaneSequence::agreement`'s own tests, in
   [`bench/tests/grown_plane_normal.rs`](../../../crates/sfmtool-core/src/bench/tests/grown_plane_normal.rs),
   check that it averages the joined and shift-only views, the reference, the
-  views left out and a `NaN` score not counted, that it is `NaN` with no score,
+  views left out and a view with no score not counted, that it is `None` with
+  no score,
   and that it is the joined views' alone under `WeakTurn`.
 
 [`tests/rust_bindings/bench/test_refine_normals_rust_bindings.py`](../../../tests/rust_bindings/bench/test_refine_normals_rust_bindings.py)

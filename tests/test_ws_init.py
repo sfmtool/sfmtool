@@ -147,7 +147,7 @@ def test_init_writes_version_2(tmp_path: Path):
 @pytest.mark.parametrize("tool", ["sfmtool", "colmap", "opencv"])
 def test_init_writes_the_mipmap_options(tmp_path: Path, tool):
     """Every tool's new workspace records the qualities of its mip level
-    files, 95, and no threshold, the object written after the folder's name,
+    files, 95, the gamma sRGB and no threshold, the object written after the folder's name,
     and the command says so."""
     from sfmtool.workspace import new_workspace_mipmap_options
 
@@ -159,13 +159,14 @@ def test_init_writes_the_mipmap_options(tmp_path: Path, tool):
     expected = {
         "jpeg_quality": 95,
         "full_resolution_jpeg_quality": 95,
+        "gamma": "sRGB",
     }
     assert list(config.items())[-1] == ("mipmap_options", expected)
     assert list(config["mipmap_options"]) == list(expected)
     assert new_workspace_mipmap_options() == expected
     assert (
         "  mipmap_options: mip level files at JPEG quality 95 (95 at full "
-        "resolution)" in result.output
+        "resolution), levels averaged at gamma sRGB\n" in result.output
     )
 
 
@@ -255,6 +256,7 @@ def _python_written_marker(max_num_features=None, image_to_gray=None) -> dict:
         "mipmap_options": {
             "jpeg_quality": 95,
             "full_resolution_jpeg_quality": 95,
+            "gamma": "sRGB",
         },
     }
 

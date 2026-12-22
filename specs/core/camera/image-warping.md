@@ -683,7 +683,8 @@ region — no tangential over-blur.
 /// the mapping is non-compressive.
 ///
 /// `max_anisotropy` caps the number of samples along the major axis (default 16).
-pub fn remap_aniso(src: &ImageU8, map: &WarpMap, max_anisotropy: u32)
+/// `gamma` is the transfer function the pyramid's levels are averaged through.
+pub fn remap_aniso(src: &ImageU8, map: &WarpMap, max_anisotropy: u32, gamma: Gamma)
     -> Result<ImageU8, RemapError>;
 
 pub enum RemapError {
@@ -727,13 +728,13 @@ by the rule in § "Choosing the sampler per view".
 
 #### Pyramid Construction
 
-The pyramid for `ImageU8` (`ImageU8Pyramid`) is built by repeated 2×2 box-filter
-downsample-by-2 (`ImageU8::downsample_2x`): each pixel of a level is the
-rounded mean of four pixels of the level below, channel by channel, and an odd
-last row or column is dropped. There is no Gaussian blur. This is a separate
-implementation from the optical flow `ImagePyramid` (which operates on
-`GrayImage`, f32 single-channel). A photograph's pyramid has
-`ImageU8Pyramid::full_levels(width, height)` levels,
+The pyramid for `ImageU8` (`ImageU8Pyramid`) is built by repeated 2×2
+box-filter downsample-by-2 (`ImageU8::downsample_2x`): each pixel of a level is
+the mean light of four pixels of the level below, channel by channel (§
+"Averaging in linear light"), and an odd last row or column is dropped. There
+is no Gaussian blur. This is a separate implementation from the optical flow
+`ImagePyramid` (which operates on `GrayImage`, f32 single-channel). A
+photograph's pyramid has `ImageU8Pyramid::full_levels(width, height)` levels,
 `floor(log2(min(width, height))) + 1` and at least two, down to one or two
 pixels on the short side: 12 for 3840×2160, 9 for 270×480. Every pyramid built
 from a photograph for the kernels has that depth, whether the photograph cache
@@ -741,8 +742,8 @@ built it (SfM Explorer, `sfm web-export`) or a command or binding did, so a
 kernel clamps its level at the top only where a view shrinks the whole
 photograph to about one pixel.
 
-`ImageU8Pyramid::build(image, num_levels)` copies the image to level 0, and
-`ImageU8Pyramid::from_image(image, num_levels)` takes it over as level 0; both
+`ImageU8Pyramid::build(image, num_levels, gamma)` copies the image to level 0, and
+`ImageU8Pyramid::from_image(image, num_levels, gamma)` takes it over as level 0; both
 stop early where a level would be less than one pixel on a side, and both
 return `ImageU8PyramidError::NoLevels` for `num_levels` 0, since a pyramid
 holds at least the image itself.
@@ -751,6 +752,77 @@ This filtering is primarily useful for undistorting fisheye images where the
 periphery represents a much larger field of view per pixel than the center. For
 standard perspective cameras with mild radial distortion, `remap_bilinear` alone
 is usually sufficient.
+
+#### Averaging in linear light
+
+A stored 8-bit value is not proportional to light: it is the light through a
+transfer function, which gives dark tones more of the 256 codes. A camera
+farther away averages the light a surface sends to one of its pixels, so a
+reduced level that stands for that view is averaged the same way. The mean of
+the stored values is darker wherever the four differ, since the transfer
+function from light to stored value is concave: four pixels, two black and two
+white, hold half the light of white, which sRGB stores as 188, where the mean
+of the stored values is 128. A comparison of a near view's reduced level with
+a far view's sharp one would read that difference as a change in the surface.
+
+```rust
+/// sRGB, or the power law `light = stored^power`.
+pub struct Gamma(/* … */);
+impl Gamma {
+    pub const SRGB: Self;
+    pub const MIN_POWER: f64; // 1
+    pub const MAX_POWER: f64; // 3
+    /// `None` for a power outside `MIN_POWER ..= MAX_POWER`.
+    pub fn power(power: f64) -> Option<Self>;
+    pub fn as_power(&self) -> Option<f64>; // None for sRGB
+}
+impl Display for Gamma; // "sRGB", "2.2", "2": one spelling for each gamma
+
+impl ImageU8 {
+    pub fn downsample_2x(&self, gamma: Gamma) -> Self;
+}
+```
+
+```rust
+let half = checkerboard.downsample_2x(Gamma::SRGB);
+```
+
+[camera/image/gamma.rs](../../../crates/sfmtool-core/src/camera/image/gamma.rs)
+holds the type and the average. Every function that makes a level takes the
+gamma as an argument with no default, so a caller has to say which one its
+image is stored through. A photograph of a workspace has the `gamma` of the
+workspace's `mipmap_options`
+([mipmaps.md § "The workspace setting"](mipmaps.md#the-workspace-setting)),
+in core and out of core, and when `sfm undistort` warps it; a photograph in no
+workspace is averaged through sRGB. An array a Python binding is handed names
+no workspace: `WarpMap.remap_aniso` takes its `gamma`, `"sRGB"` by default, and
+the other bindings average it through sRGB.
+
+- **The powers accepted are 1 to 3.** 1 averages the stored values as they
+  are. No image is stored through a power below 1, and such a number is most
+  likely the inverse, 0.45 for 1/2.2. The largest a video standard names is
+  2.8, in ITU-R BT.470.
+- **Alpha is averaged as stored.** The fourth channel of a 4-channel image is
+  a coverage, not light, so its reduced value is the rounded mean of the four.
+  Every other channel, the one of a grey image included, is light.
+- **Rounding.** The result is the stored value nearest the mean light, "near"
+  measured in stored values: the code changes at the light of `code + 1/2`.
+  So four equal pixels give their own value at every gamma, and an area of one
+  value keeps it at every level. At power 1 the average is the integer mean
+  with an exact half rounded up.
+- **The cost is table lookups.** The light of each of the 256 stored values is
+  a table, and the sum of four is stored through a table indexed by the
+  exponent and the first 8 mantissa bits of the sum, then one comparison with
+  the next code's threshold. A table indexed evenly in light would need far
+  more entries, since sRGB's darkest codes are 1/3295 of the light apart. A
+  bucket of the floating-point index is 1/256 of its value wide at most, and
+  consecutive thresholds are farther apart than that for sRGB and for every
+  power accepted, so one comparison is enough.
+- **The sum is exact.** The light of a value is computed to `f32` precision,
+  far finer than the 4e-3 of itself between thresholds, and four of them are
+  summed in `f64`, which holds the sum without rounding. A sum in `f32` rounds
+  by the order of its terms, and a sum beside a threshold would then give a
+  photograph and its copy turned by 90° levels one grey level apart.
 
 ### Choosing the sampler per view
 
@@ -1121,7 +1193,7 @@ same = WarpMap.from_numpy(map_x, map_y)
 
 # Apply to an image (numpy u8 array, HxW or HxWxC)
 undistorted = warp.remap_bilinear(image)
-undistorted = warp.remap_aniso(image, max_anisotropy=16)
+undistorted = warp.remap_aniso(image, max_anisotropy=16, gamma="sRGB")
 
 # Many maps through one source image, without rebuilding its pyramid
 pyramid = ImagePyramid(image)
@@ -1141,13 +1213,13 @@ warp.height  # int
 | `WarpMap.from_numpy(map_x, map_y)` | `WarpMap::new` |
 | `warp.to_numpy()` | the map's `(x, y)` pairs, split |
 | `warp.remap_bilinear(image, *, image_index=None)` | `remap_bilinear`, or `render_source_tile` for an `ImagePyramidSet` |
-| `warp.remap_aniso(image, max_anisotropy=16)` | `remap_aniso` |
-| `ImagePyramid(image)`, `.num_levels` | `ImageU8Pyramid::build` at `full_levels` |
+| `warp.remap_aniso(image, max_anisotropy=16, *, gamma="sRGB")` | `remap_aniso`; `gamma` is `"sRGB"` or a number from 1 to 3, read as the key of `mipmap_options` is, and any other value raises `ValueError` |
+| `ImagePyramid(image)`, `.num_levels` | `ImageU8Pyramid::build` at `full_levels` with `Gamma::SRGB` |
 | `pyramid.remap_aniso(warp_map, max_anisotropy=16)` | `remap_aniso_with_pyramid` |
 
-Every argument but `surface` and `image_index` may be passed by position or by
-keyword. The SVD has no binding of its own: both `remap_aniso` methods compute
-the map's SVD on their first call and keep it on the map.
+Every argument but `surface`, `image_index` and `gamma` may be passed by
+position or by keyword. The SVD has no binding of its own: both `remap_aniso`
+methods compute the map's SVD on their first call and keep it on the map.
 
 The `to_numpy()` method returns two separate arrays matching OpenCV's `cv2.remap`
 convention, so a caller can resample with `cv2.remap()` instead of the Rust
@@ -1178,6 +1250,7 @@ In `sfmtool-core`:
 crates/sfmtool-core/src/camera/
 ├── warp_map.rs          # WarpMap struct, its constructors, Jacobian estimation
 ├── image.rs             # ImageU8, ImageU8Pyramid, ImageF32WithGrad
+├── image/gamma.rs       # Gamma, the average of a pyramid's levels in linear light
 ├── remap.rs             # remap_bilinear(), remap_aniso() and variants
 ├── remap/aniso_avx2.rs  # the AVX2 kernel of remap_aniso_with_pyramid()
 ├── remap/texels.rs      # how a sampler reads a level: whole, a held rectangle, or tiles
@@ -1224,6 +1297,13 @@ method on `CameraModel` in `crates/sfmtool-core/src/camera/distortion.rs`.
   (`equirectangular_ray_to_pixel_always_valid`).
 - **Equirectangular**: `pixel_to_ray` → `ray_to_pixel` recovers the pixel
   (`equirectangular_round_trip`).
+
+`camera/image/gamma/tests.rs` tests the average of a pyramid's levels: a black
+and white checkerboard at every level for sRGB and powers 1, 2 and 2.2; four
+equal pixels of each of the 256 values keeping it at eight gammas; means of
+every pair of values against the nearest stored value computed in `f64`; power
+1 equal to the rounded integer mean; the same mean for the four in any of five
+orders; alpha averaged as stored; and the one written form of each gamma.
 
 `camera/warp_map/tests.rs` tests the map:
 

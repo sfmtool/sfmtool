@@ -410,21 +410,23 @@ pub struct GrownPlaneAttempt {
     /// shift, each later window's ZNCC after its fit, and the whole grid's
     /// robust score after the last fit, the last round's.
     /// A growth that stopped early ([`GrownPlaneRefusal::StoppedEarly`])
-    /// ends at the window stage it stopped at, with no whole-grid score.
-    pub stage_zncc: Vec<f64>,
+    /// ends at the window stage it stopped at, with no whole-grid score. An
+    /// entry is `None` where the stage read no score.
+    pub stage_zncc: Vec<Option<f64>>,
     /// The shift the growth ended at, image px.
     pub shift: [f64; 2],
     /// The outward normal of the plane the growth ended at, world frame.
     pub normal: [f64; 3],
-    /// The robust grid score there; `NaN` for a growth that stopped early.
+    /// The robust grid score there; `None` for a growth that stopped early,
+    /// or where no score was read.
     /// With [`GrownPlaneNormalOptions::turned_support`] it is read on the
     /// grid laid at that plane, and so can differ slightly from the last
     /// entry of `stage_zncc`; with it off the two are equal.
-    pub grid_zncc: f64,
+    pub grid_zncc: Option<f64>,
     /// `σ` along its own plane's weakest direction, degrees, from its own
     /// information at its own plane and shift, in that plane's own angular
-    /// frame; `NaN` for a growth that stopped early.
-    pub sigma_deg: f64,
+    /// frame; `None` for a growth that stopped early.
+    pub sigma_deg: Option<f64>,
     /// Why it was refused, [`GrownPlaneRefusal::UnderFloor`] or
     /// [`GrownPlaneRefusal::StoppedEarly`], or for a joint growth
     /// [`GrownPlaneRefusal::TooFar`] when a view's own plane is too far from
@@ -472,8 +474,9 @@ pub struct GrownPlaneGridRound {
     /// The angle from the plane it began at to the plane it ended at,
     /// degrees.
     pub turn_deg: f64,
-    /// Its robust score there, read on its own grid.
-    pub zncc: f64,
+    /// Its robust score there, read on its own grid; `None` where no score
+    /// was read.
+    pub zncc: Option<f64>,
 }
 
 /// What became of one try of a view.
@@ -514,8 +517,8 @@ pub struct GrownPlaneTry {
     pub combined_normal: Option<[f64; 3]>,
     /// `σ` along that plane's weakest direction after the try, degrees, in
     /// that plane's own angular frame;
-    /// `NaN` where `combined_normal` is `None`.
-    pub combined_sigma_deg: f64,
+    /// `None` where `combined_normal` is `None`.
+    pub combined_sigma_deg: Option<f64>,
 }
 
 /// One pair of kept views matched against each other.
@@ -535,8 +538,9 @@ pub struct GrownPlanePair {
     pub relative_shift: [f64; 2],
     /// The robust score between the two views' renders at the pair's plane,
     /// on the grid laid there with
-    /// [`GrownPlaneNormalOptions::turned_support`].
-    pub zncc: f64,
+    /// [`GrownPlaneNormalOptions::turned_support`]; `None` where no score was
+    /// read.
+    pub zncc: Option<f64>,
     /// `σ` along the pair's plane's weakest direction, degrees, in that
     /// plane's own angular frame.
     pub sigma_deg: f64,
@@ -561,12 +565,13 @@ pub struct GrownPlanePick {
     /// patch frame's `(u, v)`, along which its predicted information lies.
     pub offset_direction: [f64; 2],
     /// Its photograph px per scene unit at the anchor, the square root of
-    /// the projection's area scale there.
-    pub scale_px: f64,
+    /// the projection's area scale there; `None` where the anchor does not
+    /// project.
+    pub scale_px: Option<f64>,
     /// The smallest eigenvalue of the information predicted with it added to
-    /// that measured so far, in the measured information's units; `NaN` for
+    /// that measured so far, in the measured information's units; `None` for
     /// a pick of the first rung, made by angle alone.
-    pub predicted_weak: f64,
+    pub predicted_weak: Option<f64>,
     /// Whether its growth passed the floor.
     pub matched: bool,
     /// The selection's rung it was picked for, the first `0`, counting every
@@ -576,9 +581,9 @@ pub struct GrownPlanePick {
     /// partner of a pick or the pick of a partner; `None` for a view grown
     /// alone.
     pub partner: Option<usize>,
-    /// The combined plane's weakest `σ` after it, degrees; `NaN` when it was
+    /// The combined plane's weakest `σ` after it, degrees; `None` when it was
     /// not matched.
-    pub sigma_after_deg: f64,
+    pub sigma_after_deg: Option<f64>,
 }
 
 /// What the step made of one observation of the track.
@@ -598,7 +603,7 @@ pub enum GrownPlaneView {
     /// is not written to the keypoint.
     Joined {
         shift: [f64; 2],
-        grid_zncc: f64,
+        grid_zncc: Option<f64>,
         distance: Option<f64>,
         held_zncc: Option<f64>,
     },
@@ -608,7 +613,10 @@ pub enum GrownPlaneView {
     /// `grid_zncc` is its score there, which
     /// [`GrownPlaneNormalOptions::min_held_zncc`] is the floor for. Its
     /// keypoint is not written.
-    ShiftOnly { shift: [f64; 2], grid_zncc: f64 },
+    ShiftOnly {
+        shift: [f64; 2],
+        grid_zncc: Option<f64>,
+    },
     /// Left out, with the refusal, distance and held score that left it out:
     /// [`GrownPlaneRefusal::NoKeypoint`] for a view with no keypoint-implied
     /// shift, under every outcome.
@@ -714,28 +722,23 @@ impl GrownPlaneSequence {
     /// How well the views agree at the final plane: the mean `grid_zncc` of
     /// the views that joined it ([`GrownPlaneView::Joined`]) or had their
     /// shift fitted at it ([`GrownPlaneView::ShiftOnly`]), each a robust grid
-    /// score against the reference, with a `NaN` score left out. The
-    /// reference has no score of its own and does not count. `NaN` when no
-    /// view has a score, as when no view joined.
+    /// score against the reference, with a view that read no score left out.
+    /// The reference has no score of its own and does not count. `None` when
+    /// no view has a score, as when no view joined.
     ///
     /// Under [`GrownPlaneOutcome::WeakTurn`] it is the joined views' mean at
     /// the plane found and not turned to, and no view has its shift fitted.
-    pub fn agreement(&self) -> f64 {
+    pub fn agreement(&self) -> Option<f64> {
         let (sum, n) = self
             .views
             .iter()
             .filter_map(|v| match v {
                 GrownPlaneView::Joined { grid_zncc, .. }
-                | GrownPlaneView::ShiftOnly { grid_zncc, .. } => Some(*grid_zncc),
+                | GrownPlaneView::ShiftOnly { grid_zncc, .. } => *grid_zncc,
                 _ => None,
             })
-            .filter(|z| !z.is_nan())
             .fold((0.0, 0usize), |(sum, n), z| (sum + z, n + 1));
-        if n == 0 {
-            f64::NAN
-        } else {
-            sum / n as f64
-        }
+        (n > 0).then(|| sum / n as f64)
     }
 
     /// Whether the step turned the patch: some view joined, and the turn
@@ -1283,13 +1286,13 @@ fn record_views(
                     (true, Some((_, shift))) => shift,
                     _ => estimate.shift,
                 }),
-                grid_zncc: held.unwrap_or(f64::NAN),
+                grid_zncc: *held,
                 distance: *distance,
                 held_zncc: *held,
             },
             Fate::ShiftOnly { shift, grid_zncc } => GrownPlaneView::ShiftOnly {
                 shift: *shift,
-                grid_zncc: *grid_zncc,
+                grid_zncc: crate::bench::normal::measured(*grid_zncc),
             },
             Fate::LeftOut {
                 reason,
@@ -1754,8 +1757,8 @@ impl<'a> Sequence<'_, 'a> {
             growth,
             "{}: first window ZNCC {:.3}, grid ZNCC {:.3}, {}, {} renders, {} template renders",
             tilt_start_word(attempt.tilt_start),
-            attempt.stage_zncc[0],
-            attempt.grid_zncc,
+            attempt.stage_zncc[0].unwrap_or(f64::NAN),
+            attempt.grid_zncc.unwrap_or(f64::NAN),
             verdict_words(attempt.refusal),
             image.renders() - renders_before,
             self.reference.renders() - templates_before
@@ -1798,15 +1801,17 @@ impl<'a> Sequence<'_, 'a> {
         )[0];
         let attempt = &mut grown.attempt;
         if let Some(score) = score {
-            attempt.grid_zncc = score;
+            attempt.grid_zncc = crate::bench::normal::measured(score);
         }
-        attempt.sigma_deg = sigma;
-        attempt.refusal = (attempt.grid_zncc.is_nan() || attempt.grid_zncc < options.min_held_zncc)
+        attempt.sigma_deg = crate::bench::normal::measured(sigma);
+        attempt.refusal = attempt
+            .grid_zncc
+            .is_none_or(|z| z < options.min_held_zncc)
             .then_some(GrownPlaneRefusal::UnderFloor);
         progress_note!(
             phase,
             "grid ZNCC {:.3}, \u{3c3} {sigma:.2}\u{b0}: {}, {} renders",
-            attempt.grid_zncc,
+            attempt.grid_zncc.unwrap_or(f64::NAN),
             verdict_words(attempt.refusal),
             image.renders() - renders_before
         );
@@ -1847,7 +1852,7 @@ impl<'a> Sequence<'_, 'a> {
         } else {
             laid.grid.plane_normal(t0)
         };
-        let mut stage_zncc = vec![z1];
+        let mut stage_zncc = vec![crate::bench::normal::measured(z1)];
         let mut stage_turn_deg = Vec::new();
         let window_iteration = self.capped_iteration(self.options.stage_turn_cap_deg);
         for &half in &self.radii[1..] {
@@ -1868,7 +1873,7 @@ impl<'a> Sequence<'_, 'a> {
             let (q, s, taken) = maximise(&fit, &p, &window_iteration);
             let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
             (normal, p) = (next, q);
-            stage_zncc.push(s);
+            stage_zncc.push(crate::bench::normal::measured(s));
             stage_turn_deg.push(turn);
             progress_note!(
                 stage,
@@ -1890,8 +1895,8 @@ impl<'a> Sequence<'_, 'a> {
                         stage_zncc,
                         shift: [p[2], p[3]],
                         normal: normal.into(),
-                        grid_zncc: f64::NAN,
-                        sigma_deg: f64::NAN,
+                        grid_zncc: None,
+                        sigma_deg: None,
                         refusal: Some(GrownPlaneRefusal::StoppedEarly),
                         stage_turn_deg,
                         grid_rounds: Vec::new(),
@@ -1923,7 +1928,7 @@ impl<'a> Sequence<'_, 'a> {
             grid_rounds.push(GrownPlaneGridRound {
                 cap_deg,
                 turn_deg: turn,
-                zncc: s,
+                zncc: crate::bench::normal::measured(s),
             });
             progress_note!(
                 stage,
@@ -1937,7 +1942,7 @@ impl<'a> Sequence<'_, 'a> {
             }
             progress.check_cancel()?;
         }
-        stage_zncc.push(score);
+        stage_zncc.push(crate::bench::normal::measured(score));
         let tilt = if turned {
             self.start_tilt(normal)
         } else {
@@ -1951,8 +1956,8 @@ impl<'a> Sequence<'_, 'a> {
                 stage_zncc,
                 shift: [p[2], p[3]],
                 normal: normal.into(),
-                grid_zncc: score,
-                sigma_deg: f64::NAN,
+                grid_zncc: crate::bench::normal::measured(score),
+                sigma_deg: None,
                 refusal: None,
                 stage_turn_deg,
                 grid_rounds,

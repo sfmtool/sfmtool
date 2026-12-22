@@ -9,7 +9,7 @@
 
 use nalgebra::{Matrix3, Point3, Vector3};
 
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::{RigidTransform, RotQuaternion};
 use crate::patch::normal_refine::ProjectedImage;
@@ -173,7 +173,7 @@ impl Scene {
             let image = ImageU8::new(IMAGE_SIDE, IMAGE_SIDE, 1, data)
                 .expect("the data holds one byte per channel of every pixel");
             sources.push(TiledPhotograph::cut(
-                &ImageU8Pyramid::build(&image, 4).expect("4 levels is at least 1"),
+                &ImageU8Pyramid::build(&image, 4, Gamma::SRGB).expect("4 levels is at least 1"),
                 crate::camera::PHOTOGRAPH_TILE_SIZE,
             ));
             poses.push(pose);

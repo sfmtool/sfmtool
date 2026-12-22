@@ -58,8 +58,8 @@ use super::super::fit::{FitOptions, MAX_FIT_RESOLUTION};
 use super::super::steps::tilt_patch;
 use super::super::track::EditableTrack;
 use super::{
-    normal_preconditions, patch_frame_of, perpendicular_part, turn_and_read, NormalError,
-    NormalEstimate, NormalReport, TurnSurface,
+    measured, measured_all, normal_preconditions, patch_frame_of, perpendicular_part,
+    turn_and_read, NormalError, NormalEstimate, NormalReport, TurnSurface,
 };
 
 mod detail;
@@ -220,8 +220,8 @@ pub enum GridPlaneAcceptance {
 /// for: the loop's trace, in render order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridPlaneIteration {
-    /// The acceptance score at this render; `NaN` when no view scored.
-    pub score: f64,
+    /// The acceptance score at this render; `None` when no view scored.
+    pub score: Option<f64>,
     /// Which axes of the normal this render's cells fixed.
     pub determinacy: NormalDeterminacy,
     /// How many cells the plane fit gave weight.
@@ -230,8 +230,8 @@ pub struct GridPlaneIteration {
     /// `σ = 1 / √(Σⱼ wⱼ (dⱼ · e)²)` along the plane's weaker in-plane axis `e`
     /// under [`NormalDeterminacy::BothAxes`], and along the line the cells
     /// lie on, the one axis they fix, under [`NormalDeterminacy::OneAxis`];
-    /// `NaN` under [`NormalDeterminacy::None`].
-    pub normal_precision_deg: f64,
+    /// `None` under [`NormalDeterminacy::None`].
+    pub normal_precision_deg: Option<f64>,
     /// Whether [`GridPlaneNormalOptions::max_normal_precision_deg`] stopped
     /// this render's turn from being proposed.
     pub gated: bool,
@@ -239,9 +239,9 @@ pub struct GridPlaneIteration {
     /// when this render proposed no turn (no axis fixed, gated, or the loop
     /// stopped at this render before proposing).
     pub proposed_normal: Option<[f64; 3]>,
-    /// The farthest the proposed turn moves a cell centre, grid px; `NaN`
+    /// The farthest the proposed turn moves a cell centre, grid px; `None`
     /// with no turn.
-    pub largest_move_px: f64,
+    pub largest_move_px: Option<f64>,
     /// Whether the loop took the proposed turn: under the tolerance, or
     /// rendered and kept. A turn taken in a loop that does not end
     /// [`LoopStop::Converged`] is still not applied to the track (see
@@ -274,12 +274,12 @@ pub struct GridPlaneCells {
     /// rendered reads [`CellStatus::NotAttempted`] throughout.
     pub view_cells: Vec<[CellStatus; 9]>,
     /// The weighted rms distance of the cells from their plane, scene units;
-    /// `NaN` when no plane was fitted.
-    pub plane_rms: f64,
+    /// `None` when no plane was fitted.
+    pub plane_rms: Option<f64>,
     /// Signed distance of the fitted plane from the patch centre along the
-    /// fitted normal, scene units; `NaN` when the cells fixed no axis. The
+    /// fitted normal, scene units; `None` when the cells fixed no axis. The
     /// step does not move the centre.
-    pub plane_offset: f64,
+    pub plane_offset: Option<f64>,
     /// The side of the working grid every render was made on, in samples.
     pub working_resolution: u32,
     /// The renders the loop made.
@@ -292,20 +292,20 @@ pub struct GridPlaneCells {
     /// The acceptance score at the patch frame the step started from: the mean over
     /// the non-reference views of the windowed ZNCC of each view's tile against
     /// the reference's render, with the cluster refinement's default window.
-    /// `NaN` when no view scored.
-    pub score_before: f64,
+    /// `None` when no view scored.
+    pub score_before: Option<f64>,
     /// The acceptance score at the last render the loop kept, the render the
-    /// other readings are of.
-    pub score_after: f64,
+    /// other readings are of; `None` when no view scored.
+    pub score_after: Option<f64>,
     /// Whether the step turned the patch, and if not, why not.
     pub outcome: GridPlaneOutcome,
     /// The predicted precision of the last kept render's plane, degrees, as
     /// [`GridPlaneIteration::normal_precision_deg`].
-    pub normal_precision_deg: f64,
+    pub normal_precision_deg: Option<f64>,
     /// The views' baseline: the largest angle between two of the rendered
     /// `in` sightings' directions from the patch centre at the starting
-    /// patch frame, degrees; `NaN` with fewer than two.
-    pub view_baseline_deg: f64,
+    /// patch frame, degrees; `None` with fewer than two.
+    pub view_baseline_deg: Option<f64>,
     /// Every render of the loop, in order.
     pub trace: Vec<GridPlaneIteration>,
     /// What the step read and decided at every render, with
@@ -366,11 +366,12 @@ impl std::fmt::Display for GridPlaneCells {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} of 9 cells in the plane", self.in_plane())?;
         match self.determinacy {
-            NormalDeterminacy::BothAxes => write!(
-                f,
-                ", both axes fixed, rms {:.4} off the plane",
-                self.plane_rms
-            )?,
+            NormalDeterminacy::BothAxes => {
+                write!(f, ", both axes fixed")?;
+                if let Some(rms) = self.plane_rms {
+                    write!(f, ", rms {rms:.4} off the plane")?;
+                }
+            }
             NormalDeterminacy::OneAxis { .. } => write!(f, ", one axis fixed")?,
             NormalDeterminacy::None => write!(f, ", no axis fixed")?,
         }
@@ -496,13 +497,13 @@ pub fn grid_plane_normal(
                     renders.borrow_mut().push(*render);
                 }
                 trace.borrow_mut().push(GridPlaneIteration {
-                    score: m.score,
+                    score: measured(m.score),
                     determinacy: m.plane.determinacy,
                     in_plane: in_plane_count(&m.plane),
-                    normal_precision_deg: m.precision_deg,
+                    normal_precision_deg: measured(m.precision_deg),
                     gated: false,
                     proposed_normal: None,
-                    largest_move_px: f64::NAN,
+                    largest_move_px: None,
                     taken: false,
                 });
                 Ok::<_, NormalError>(m)
@@ -515,7 +516,7 @@ pub fn grid_plane_normal(
                 match &proposal {
                     Proposal::Turn { normal, moved, .. } => {
                         entry.proposed_normal = Some(*normal);
-                        entry.largest_move_px = *moved;
+                        entry.largest_move_px = measured(*moved);
                     }
                     Proposal::Gated => entry.gated = true,
                     Proposal::Nothing => {}
@@ -561,16 +562,16 @@ pub fn grid_plane_normal(
         cell_rays: measured.plane.cell_rays,
         cell_weight: measured.plane.cell_weight,
         view_cells: measured.view_cells.clone(),
-        plane_rms: measured.plane.plane_rms,
+        plane_rms: measured_plane_rms(&measured.plane),
         plane_offset: plane_offset(&measured.plane, &kept),
         working_resolution: cells.layout.resolution as u32,
         iterations: end.iterations,
         stop: end.stop,
-        score_before: end.start_score,
-        score_after: measured.score,
+        score_before: self::measured(end.start_score),
+        score_after: self::measured(measured.score),
         outcome,
-        normal_precision_deg: measured.precision_deg,
-        view_baseline_deg: cells.baseline_deg,
+        normal_precision_deg: self::measured(measured.precision_deg),
+        view_baseline_deg: self::measured(cells.baseline_deg),
         trace,
         detail,
     };
@@ -677,7 +678,7 @@ impl Measurement {
             NormalDeterminacy::None => f64::NAN,
         };
         if let Some(record) = record.as_deref_mut() {
-            record.plane.precision_deg = [weak, strong];
+            record.plane.precision_deg = [measured(weak), measured(strong)];
         }
         Measurement {
             plane,
@@ -1242,14 +1243,13 @@ fn cell_ray(
 /// and a plane with nothing fitted. The trace entry is filled in when the loop
 /// ends.
 fn empty_render(patch_frame: &OrientedPatch) -> GridPlaneRender {
-    let nan3 = [f64::NAN; 3];
     let cell = GridPlaneCell {
         rays: Vec::new(),
         status: CellPlaneStatus::TooFewRays,
-        position: nan3,
-        residual_px: f64::NAN,
-        sigma_px: f64::NAN,
-        normal_variance: f64::NAN,
+        position: None,
+        residual_px: None,
+        sigma_px: None,
+        normal_variance: None,
         precision_weight: 0.0,
         tukey_weight: 0.0,
         weight: 0.0,
@@ -1266,24 +1266,24 @@ fn empty_render(patch_frame: &OrientedPatch) -> GridPlaneRender {
         views: Vec::new(),
         cells: std::array::from_fn(|_| cell.clone()),
         plane: GridPlanePlane {
-            centroid: nan3,
-            fitted_normal: nan3,
-            normal: nan3,
+            centroid: None,
+            fitted_normal: None,
+            normal: None,
             determinacy: NormalDeterminacy::None,
-            scatter_eigenvalues: nan3,
-            anisotropy: f64::NAN,
-            n_eff: f64::NAN,
-            plane_rms: f64::NAN,
-            precision_deg: [f64::NAN; 2],
+            scatter_eigenvalues: None,
+            anisotropy: None,
+            n_eff: None,
+            plane_rms: None,
+            precision_deg: [None; 2],
         },
         iteration: GridPlaneIteration {
-            score: f64::NAN,
+            score: None,
             determinacy: NormalDeterminacy::None,
             in_plane: 0,
-            normal_precision_deg: f64::NAN,
+            normal_precision_deg: None,
             gated: false,
             proposed_normal: None,
-            largest_move_px: f64::NAN,
+            largest_move_px: None,
             taken: false,
         },
     }
@@ -1326,8 +1326,8 @@ fn view_record(
         let reading = readings[row][col];
         GridPlaneViewCell {
             whole_shift: reading.whole_shift,
-            shift: reading.shift,
-            zncc: reading.zncc,
+            shift: measured_all(reading.shift),
+            zncc: measured(reading.zncc),
             curvature: reading.curvature,
             reading: reading.status,
             status: statuses[row][col],
@@ -1357,23 +1357,23 @@ fn view_record(
 fn record_plane(record: &mut GridPlaneRender, plane: &CellPlaneNormal, fitted: &CellPlaneRecord) {
     for (k, cell) in record.cells.iter_mut().enumerate() {
         cell.status = plane.cell_status[k];
-        cell.position = plane.cell_positions[k];
-        cell.residual_px = plane.cell_residual_px[k];
-        cell.sigma_px = fitted.sigma_px[k];
-        cell.normal_variance = fitted.normal_variance[k];
+        cell.position = measured_all(plane.cell_positions[k]);
+        cell.residual_px = measured(plane.cell_residual_px[k]);
+        cell.sigma_px = measured(fitted.sigma_px[k]);
+        cell.normal_variance = measured(fitted.normal_variance[k]);
         cell.precision_weight = fitted.precision_weight[k];
         cell.tukey_weight = fitted.tukey_weight[k];
         cell.weight = plane.cell_weight[k];
     }
     record.plane = GridPlanePlane {
-        centroid: fitted.centroid,
-        fitted_normal: fitted.fitted_normal,
-        normal: plane.normal,
+        centroid: measured_all(fitted.centroid),
+        fitted_normal: measured_all(fitted.fitted_normal),
+        normal: measured_all(plane.normal),
         determinacy: plane.determinacy,
-        scatter_eigenvalues: fitted.scatter_eigenvalues,
-        anisotropy: plane.anisotropy,
-        n_eff: plane.n_eff,
-        plane_rms: plane.plane_rms,
+        scatter_eigenvalues: measured_all(fitted.scatter_eigenvalues),
+        anisotropy: measured(plane.anisotropy),
+        n_eff: measured(plane.n_eff),
+        plane_rms: measured_plane_rms(plane),
         precision_deg: record.plane.precision_deg,
     };
 }
@@ -1444,11 +1444,17 @@ fn tile_zncc(
     (scored > 0).then(|| sum / scored as f64)
 }
 
+/// `plane`'s weighted rms distance of the cells from it, `None` where no plane
+/// was fitted.
+fn measured_plane_rms(plane: &CellPlaneNormal) -> Option<f64> {
+    measured(plane.plane_rms)
+}
+
 /// The signed distance of `plane`'s weighted cell centroid from `patch_frame`'s
-/// centre along its normal; `NaN` when the cells fixed no axis.
-fn plane_offset(plane: &CellPlaneNormal, patch_frame: &OrientedPatch) -> f64 {
+/// centre along its normal; `None` when the cells fixed no axis.
+fn plane_offset(plane: &CellPlaneNormal, patch_frame: &OrientedPatch) -> Option<f64> {
     if plane.determinacy == NormalDeterminacy::None {
-        return f64::NAN;
+        return None;
     }
     let normal = Vector3::from(plane.normal);
     let (mut centroid, mut total) = (Vector3::zeros(), 0.0);
@@ -1459,9 +1465,9 @@ fn plane_offset(plane: &CellPlaneNormal, patch_frame: &OrientedPatch) -> f64 {
         }
     }
     if total.is_nan() || total <= 0.0 {
-        return f64::NAN;
+        return None;
     }
-    (centroid / total - patch_frame.center.coords).dot(&normal)
+    measured((centroid / total - patch_frame.center.coords).dot(&normal))
 }
 
 /// How [`turn_loop`] ended.

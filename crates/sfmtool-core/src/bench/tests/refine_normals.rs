@@ -172,7 +172,10 @@ fn every_finite_point_is_turned_onto_the_plane_as_the_bench_turns_and_commits_it
     assert_eq!(report.turned(), 3, "{report:?}");
     assert_eq!(report.unchanged(), 0, "{report:?}");
     assert_eq!(report.at_infinity(), 0, "{report:?}");
-    assert!(report.median_turn_deg() > 20.0, "{report:?}");
+    assert!(
+        report.median_turn_deg().is_some_and(|t| t > 20.0),
+        "{report:?}"
+    );
     // The patches turned and no keypoint moved.
     assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
 
@@ -256,7 +259,10 @@ fn keypoints_off_their_content_stay_where_they_were_given_through_two_runs() {
     let recon = nudged(&tilted_value(&scene, &three_points(), 25.0), [0.6, -0.4]);
     let (first, report) = refine_over(&scene, &recon);
     assert_eq!(report.turned(), 3, "{report:?}");
-    assert!(report.median_turn_deg() > 20.0, "{report:?}");
+    assert!(
+        report.median_turn_deg().is_some_and(|t| t > 20.0),
+        "{report:?}"
+    );
     assert_eq!(
         first.point_set.keypoints_xy(),
         recon.point_set.keypoints_xy()
@@ -339,7 +345,7 @@ fn a_flat_wall_turns_nothing_and_every_point_keeps_its_columns() {
     assert_eq!(report.turned(), 0, "{report:?}");
     assert_eq!(report.none_joined(), 3, "{report:?}");
     assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
-    assert!(report.median_turn_deg().is_nan());
+    assert_eq!(report.median_turn_deg(), None);
     for p in 0..3u32 {
         assert_eq!(
             outcome_of(&report, p),
@@ -842,7 +848,7 @@ fn an_empty_list_refines_nothing_and_returns_the_value_as_it_was() {
     .expect("the run refines");
     assert_eq!(report.not_asked(), 3, "{report:?}");
     assert_eq!(report.read(), 0, "{report:?}");
-    assert!(report.mean_agreement().is_nan());
+    assert_eq!(report.mean_agreement(), None);
     assert_eq!(
         out.content_xxh128().expect("hashes").content_xxh128,
         recon.content_xxh128().expect("hashes").content_xxh128
@@ -866,6 +872,7 @@ fn a_turned_point_reports_how_well_its_views_agree_at_the_plane() {
             panic!("point {p} turned: {report:?}");
         };
         // The textured plane seen at its own plane: the views agree well.
+        let agreement = agreement.expect("joined views have scores");
         assert!(
             agreement > 0.5 && agreement <= 1.0,
             "point {p}: {agreement}"
@@ -873,13 +880,14 @@ fn a_turned_point_reports_how_well_its_views_agree_at_the_plane() {
         agreements.push(agreement);
     }
     let mean = agreements.iter().sum::<f64>() / 3.0;
-    assert!((report.mean_agreement() - mean).abs() < 1e-12);
+    let reported = report.mean_agreement().expect("turned points' agreement");
+    assert!((reported - mean).abs() < 1e-12);
 
     // No point turned on a flat wall, so there is no agreement to average.
     let wall = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
     let (_, report) = refine_over(&wall, &tilted_value(&wall, &three_points(), 15.0));
     assert_eq!(report.none_joined(), 3, "{report:?}");
-    assert!(report.mean_agreement().is_nan());
+    assert_eq!(report.mean_agreement(), None);
 }
 
 // ---- The pairwise-flow normal as the step ------------------------------------
@@ -921,8 +929,11 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
     assert_eq!(report.turned(), 1, "{report:?}");
     assert_eq!(report.single_pair(), 0, "{report:?}");
     assert_eq!(report.low_confidence(), 0, "{report:?}");
-    assert!(report.mean_agreement().is_nan(), "{report:?}");
-    assert!(report.median_turn_deg() > 20.0, "{report:?}");
+    assert_eq!(report.mean_agreement(), None, "{report:?}");
+    assert!(
+        report.median_turn_deg().is_some_and(|t| t > 20.0),
+        "{report:?}"
+    );
     assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
     let edited = EditedReconstruction::new(Arc::new(recon.clone()));
     let p = 0;
@@ -940,9 +951,10 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
         panic!("point {p} turned by the pairwise-flow normal: {report:?}");
     };
     assert!(!single_pair && !unchanged, "point {p}");
+    let chosen_radius = chosen_radius.expect("a turned point's radius");
     assert!(step.radii.contains(&chosen_radius), "point {p}");
     assert!(
-        sigma_deg > 0.0 && sigma_deg <= step.max_sigma_deg,
+        sigma_deg.is_some_and(|s| s > 0.0 && s <= step.max_sigma_deg),
         "point {p}"
     );
     let after = degrees(frame_normal(&out, p), truth());
@@ -1156,7 +1168,7 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
         panic!("point {p} turned by the masked-plane normal: {report:?}");
     };
     assert!(grown_plane_turned && outcome.converged(), "{outcome:?}");
-    assert!(member_cells >= 4 && sigma_deg > 0.0 && sigma_deg < 2.0);
+    assert!(member_cells >= 4 && sigma_deg.is_some_and(|s| s > 0.0 && s < 2.0));
     let after = degrees(frame_normal(&out, p), truth());
     assert!(after < 2.0, "point {p}: {after}° off");
     // A value with no patch surface measures none and gains none.

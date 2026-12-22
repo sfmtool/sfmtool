@@ -95,10 +95,10 @@ Each surface exposes a different part of the settings:
 
 No viewer surface edits the settings of Refine All Normals or of the three
 steps it can run. The only normal-step settings the viewer edits at all are
-Track View's two boxes, *pieces per axis* and *piece overlap (%)*, which
-*Finite Diff Normal* and *Grid Plane Normal* read
+Track View's *Layout* choice and its two boxes, *pieces per axis* and *piece
+overlap (%)*, which *Finite Diff Normal* reads
 ([`track_view/body/mod.rs`](../../crates/sfm-explorer/src/track_view/body/mod.rs)),
-and those were written by hand for those two buttons.
+and those were written by hand for that button.
 
 The same pattern repeats for every whole-reconstruction viewer edit. Thirteen
 `AppState::*_job` methods in
@@ -451,8 +451,16 @@ report struct, gives that struct's schema. The schema of a param and of a
 value carries its unit and, where two different quantities share a unit,
 the quantity it is, and it says which values are optional: a value that a
 run can leave null, such as a calibration's colour test where none was read
-([The colour steps' values](#the-colour-steps-values)). A pipeline's check
-reads both ([Pipelines](#pipelines)). The `Op` trait's `type Values` is
+([The colour steps' values](#the-colour-steps-values)). A number a run can
+leave unmeasured is an `Option` in the report struct, `None` in Python and
+`null` on the wire, never `NaN`: the normal steps' reports already hold
+theirs that way (`NormalEstimate::FiniteDifferenceGrid`'s `off_plane`, the
+grid-plane step's scores and plane, the grown plane's `agreement()`, the
+pairwise-flow normal's `sigma_deg` and `mean_chi2` with no combined normal,
+`RefineNormalsReport::mean_agreement`), so the derive placed on them in step
+2 writes no `"nan"`. A `NaN` stays only where it is a computed value, or a
+missing sample in a raster or per-cell array that numpy carries as a float
+array. A pipeline's check reads both ([Pipelines](#pipelines)). The `Op` trait's `type Values` is
 bound to such a struct ([The `Op` trait](#the-op-trait)), and `DynOp::run`
 returns the values as the dynamic JSON-like value beside the output objects.
 
@@ -1175,7 +1183,7 @@ share one), and the job builders of the other tasks, are removed.
 |-----------|--------|
 | Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Refit All Points, Refine All Normals, Fill Surface Gaps, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (16) | ops whose output `Replaces` the reconstruction; slow cost class |
 | Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
-| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal, Finite Difference Normal, Grid Plane Normal (5) | the same, and exactly the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
+| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal, Finite Difference Normal (4) | the same, and with `grid_plane_normal`, which no constant runs, the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
 | Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |

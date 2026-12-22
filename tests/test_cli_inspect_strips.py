@@ -331,7 +331,7 @@ class TestStripsConversionSize:
 
         def record(value, images, **kwargs):
             seen["recon"] = value
-            return value, {"points": [], "mean_agreement": float("nan")}
+            return value, {"points": [], "mean_agreement": None}
 
         monkeypatch.setattr(bench, "refine_normals", record)
         engine.refine([0])

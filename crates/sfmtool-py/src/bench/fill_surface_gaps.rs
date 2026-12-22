@@ -58,7 +58,7 @@ use crate::PySfmrReconstruction;
 /// ``max_size_ratio`` 1.5, ``min_separation`` 1.5, ``max_separation`` 3,
 /// ``min_shared_share`` 0.5, ``max_slope_difference`` 0.39, ``min_views`` 3,
 /// ``min_included_share`` 0.5, ``settled_half_extents`` 0.05, ``max_fits``
-/// 3). ``colour_reading`` is :func:`masked_plane_normal`'s, ``False`` by
+/// 8). ``colour_reading`` is :func:`masked_plane_normal`'s, ``False`` by
 /// default: ``True`` reads a fill-in by colour where the colour test judges
 /// every view the masked-plane normal reads of it, and leaves out of its fit
 /// a view the test flags over the limit.

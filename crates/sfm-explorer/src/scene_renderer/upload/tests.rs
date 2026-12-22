@@ -40,7 +40,7 @@ use crate::state::{
     display_layout, display_level, photograph_path, DisplayLayout, DisplayLevel,
     PhotographRequests, PhotographSource,
 };
-use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, PyramidLayout};
 
 // ── Fixtures ────────────────────────────────────────────────────────────
@@ -1697,6 +1697,7 @@ fn pyramid_of(width: u32, height: u32) -> Arc<ImageU8Pyramid> {
         ImageU8Pyramid::from_image(
             ImageU8::new(width, height, 3, data).unwrap(),
             ImageU8Pyramid::full_levels(width, height),
+            Gamma::SRGB,
         )
         .unwrap(),
     )

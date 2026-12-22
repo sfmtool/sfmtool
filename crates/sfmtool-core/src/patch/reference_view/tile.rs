@@ -420,13 +420,13 @@ fn tile_outline(map: &WarpMap) -> Vec<[f64; 2]> {
 /// centre, and then the pixels under its points are read instead.
 ///
 /// ```
-/// use sfmtool_core::camera::image::{ImageU8, ImageU8Pyramid};
+/// use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 /// use sfmtool_core::patch::reference_view::clipped_share;
 ///
 /// // A 10 x 10 grey photograph whose left half is blown out to 255.
 /// let data: Vec<u8> = (0..100).map(|i| if i % 10 < 5 { 255 } else { 128 }).collect();
 /// let image = ImageU8::new(10, 10, 1, data).expect("100 bytes for 10 x 10 x 1");
-/// let pyramid = ImageU8Pyramid::build(&image, 1).expect("1 level is at least 1");
+/// let pyramid = ImageU8Pyramid::build(&image, 1, Gamma::SRGB).expect("1 level is at least 1");
 /// let square = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
 /// assert_eq!(clipped_share(&pyramid, &square), Some(0.5));
 /// ```

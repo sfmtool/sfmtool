@@ -34,7 +34,8 @@ const DEFAULT_MARKER: &str = r#"{
   "feature_prefix_dir": "features/sift-sfmtool-fc19c88d9c98d94ebff1b97f2a345bb6",
   "mipmap_options": {
     "jpeg_quality": 95,
-    "full_resolution_jpeg_quality": 95
+    "full_resolution_jpeg_quality": 95,
+    "gamma": "sRGB"
   }
 }"#;
 
@@ -68,7 +69,8 @@ const CUSTOM_MARKER: &str = r#"{
   "feature_prefix_dir": "features/sift-sfmtool-3c0cb5ee50910f836de546984da60395",
   "mipmap_options": {
     "jpeg_quality": 95,
-    "full_resolution_jpeg_quality": 95
+    "full_resolution_jpeg_quality": 95,
+    "gamma": "sRGB"
   }
 }"#;
 
@@ -114,6 +116,7 @@ fn a_new_workspace_reads_back_the_new_workspace_mipmap_options() {
         crate::camera::mipmap::MipmapOptions {
             jpeg_quality: 95,
             full_resolution_jpeg_quality: 95,
+            gamma: crate::camera::image::Gamma::SRGB,
         }
     );
 }

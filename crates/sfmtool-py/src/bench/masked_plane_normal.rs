@@ -144,8 +144,14 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
     d.set_item("noise_scale", fit.noise_scale)?;
     d.set_item("fit_views", fit.fit_views)?;
     d.set_item("member_cells", fit.member_cells)?;
-    d.set_item("patch", shares_dict(py, &fit.patch)?)?;
-    d.set_item("read", shares_dict(py, &fit.read)?)?;
+    d.set_item(
+        "patch",
+        fit.patch.as_ref().map(|s| shares_dict(py, s)).transpose()?,
+    )?;
+    d.set_item(
+        "read",
+        fit.read.as_ref().map(|s| shares_dict(py, s)).transpose()?,
+    )?;
     d.set_item("renders", fit.renders)?;
     d.set_item("samples", fit.samples)?;
     let (warm, why) = match &fit.warm_start {
@@ -229,15 +235,17 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// ``None``), ``grown_plane_skipped`` (why the stage was skipped,
 /// ``"per_cell_state"`` or ``"measured_surface"``, or ``None`` where it was
 /// not), ``start_normal`` (where the masked fit started), ``reference``
-/// and ``views`` (observations), ``side``, ``spacing`` and
-/// ``cells_per_side``, ``outcome`` (``"converged"``,
+/// and ``views`` (observations), ``side``, ``spacing`` (``None`` where no
+/// view saw the plane) and ``cells_per_side``, ``outcome`` (``"converged"``,
 /// ``"converged_reversal"``, ``"converged_read_back"``, ``"max_rounds"``,
 /// ``"too_few_cells"`` or ``"no_reference"``), ``converged``, ``rounds``,
 /// ``steps_deg``, ``normal``, ``masked_turn_deg``, ``sigma_weak_deg`` and
-/// ``sigma_strong_deg``, ``chi2_per_dof``, ``fit_views``, ``member_cells``,
+/// ``sigma_strong_deg``, ``chi2_per_dof`` and ``noise_scale`` (each ``None``
+/// with no fit), ``fit_views``, ``member_cells``,
 /// ``patch`` and ``read`` (the shares of ``member``, ``off``,
 /// ``no_height``, ``unknown`` and ``mask`` over the patch's square and the
-/// read square), ``renders`` and ``samples``, ``warm_start`` (``"not_given"``,
+/// read square, each ``None`` where the reference sees no cell of it, as
+/// with no fit), ``renders`` and ``samples``, ``warm_start`` (``"not_given"``,
 /// ``"used"`` or ``"ignored"``) with ``warm_start_reason``, and ``state``
 /// (``half_extent``, ``spacing``, ``side``, ``cells_per_side``, ``classes``
 /// as words, ``heights`` in half-extents and ``selected``, row-major), or

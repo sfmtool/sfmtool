@@ -7,7 +7,7 @@ use nalgebra::{Matrix3, Point3, Vector3};
 use ndarray::Array3;
 
 use super::*;
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::{Sampler, SamplerChoice};
 use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
 use crate::geometry::RigidTransform;
@@ -86,7 +86,12 @@ fn grey(width: u32, height: u32, value: impl Fn(u32, u32) -> u8) -> ImageU8Pyram
         .flat_map(|y| (0..width).map(move |x| (x, y)))
         .map(|(x, y)| value(x, y))
         .collect();
-    ImageU8Pyramid::build(&ImageU8::new(width, height, 1, data).unwrap(), 1).unwrap()
+    ImageU8Pyramid::build(
+        &ImageU8::new(width, height, 1, data).unwrap(),
+        1,
+        Gamma::SRGB,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -125,7 +130,8 @@ fn a_colour_pixel_is_clipped_when_any_of_its_three_channels_is_at_255() {
     // One pixel per kind: none at a limit, red at 255, blue at 255, blue at
     // 0, all at 0.
     let data = vec![10, 20, 30, 255, 20, 30, 10, 20, 255, 10, 20, 0, 0, 0, 0];
-    let pyramid = ImageU8Pyramid::build(&ImageU8::new(5, 1, 3, data).unwrap(), 1).unwrap();
+    let pyramid =
+        ImageU8Pyramid::build(&ImageU8::new(5, 1, 3, data).unwrap(), 1, Gamma::SRGB).unwrap();
     let all = [[0.0, 0.0], [5.0, 0.0], [5.0, 1.0], [0.0, 1.0]];
     let share = clipped_share(&pyramid, &all).unwrap();
     assert!((share - 2.0 / 5.0).abs() < 1e-12);
@@ -205,7 +211,7 @@ fn the_clipped_share_over_tiles_equals_it_over_the_whole_level() {
             .flat_map(|y| (0..100u32).map(move |x| (x, y)))
             .flat_map(|(x, y)| [100, value(x, y), value(y, x)])
             .collect();
-        ImageU8Pyramid::build(&ImageU8::new(100, 70, 3, data).unwrap(), 1).unwrap()
+        ImageU8Pyramid::build(&ImageU8::new(100, 70, 3, data).unwrap(), 1, Gamma::SRGB).unwrap()
     };
     // Outlines across tile edges (32 and 64 on each axis), along a tile
     // edge's pixel centres, off each of the image's edges, concave,
@@ -343,7 +349,7 @@ fn a_grey_and_alpha_photograph_renders_grey_and_opaque_alpha() {
         .flat_map(|y| (0..64u32).flat_map(move |x| [value(x, y), 7]))
         .collect();
     let two = TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&ImageU8::new(64, 64, 2, data).unwrap(), 1).unwrap(),
+        &ImageU8Pyramid::build(&ImageU8::new(64, 64, 2, data).unwrap(), 1, Gamma::SRGB).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     );
     let mut patch = OrientedPatch::from_center_normal(
@@ -607,7 +613,7 @@ fn colour_photograph(
     }
     let image = ImageU8::new(camera.width, camera.height, 3, data).unwrap();
     TiledPhotograph::cut(
-        &ImageU8Pyramid::build(&image, 4).unwrap(),
+        &ImageU8Pyramid::build(&image, 4, Gamma::SRGB).unwrap(),
         crate::camera::PHOTOGRAPH_TILE_SIZE,
     )
 }
@@ -1557,7 +1563,7 @@ fn clipped_samples_are_those_with_a_clipped_pixel_under_their_footprint() {
             .collect(),
     )
     .unwrap();
-    let source = TiledPhotograph::from_image(image);
+    let source = TiledPhotograph::from_image(image, Gamma::SRGB);
     let clipped = |positions: &[Option<[f32; 2]>], jacobian| {
         source_clipped_samples(&source, positions, jacobian, &Progress::none()).unwrap()
     };

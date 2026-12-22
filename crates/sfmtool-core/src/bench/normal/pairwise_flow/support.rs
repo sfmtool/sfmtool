@@ -36,12 +36,12 @@ pub(crate) struct Combination {
     /// The σ-weighted mean of the pairs within the agreement window of the
     /// medoid; `None` where no pair is determined.
     pub(crate) normal: Option<Vector3<f64>>,
-    /// Its σ, the inverse square root of the summed weights, degrees; `NaN`
+    /// Its σ, the inverse square root of the summed weights, degrees; `None`
     /// where there is none.
-    pub(crate) sigma_deg: f64,
+    pub(crate) sigma_deg: Option<f64>,
     /// The mean over the determined pairs of their angle from the combined
-    /// normal over their σ, squared; `NaN` with fewer than two.
-    pub(crate) mean_chi2: f64,
+    /// normal over their σ, squared; `None` with fewer than two.
+    pub(crate) mean_chi2: Option<f64>,
     /// Pairs with a fit.
     pub(crate) fitted: usize,
     /// Pairs whose σ is at most the bar.
@@ -90,8 +90,8 @@ pub(crate) fn combine(
     let mut combined = vec![false; fits.len()];
     let none = |combined| Combination {
         normal: None,
-        sigma_deg: f64::NAN,
-        mean_chi2: f64::NAN,
+        sigma_deg: None,
+        mean_chi2: None,
         fitted,
         determined: determined.clone(),
         combined,
@@ -131,18 +131,16 @@ pub(crate) fn combine(
         return none(combined);
     }
     let normal = sum.normalize();
-    let mean_chi2 = if chosen.len() >= 2 {
+    let mean_chi2 = (chosen.len() >= 2).then(|| {
         chosen
             .iter()
             .map(|&(_, (n, sigma))| (angle_deg(n, normal) / sigma).powi(2))
             .sum::<f64>()
             / chosen.len() as f64
-    } else {
-        f64::NAN
-    };
+    });
     Combination {
         normal: Some(normal),
-        sigma_deg: (1.0 / weight).sqrt(),
+        sigma_deg: Some((1.0 / weight).sqrt()),
         mean_chi2,
         fitted,
         determined,
@@ -175,7 +173,7 @@ pub(crate) fn choose_support(combinations: &[Combination], max_mean_chi2: f64) -
             continue;
         }
         any = true;
-        if c.mean_chi2 <= max_mean_chi2 {
+        if c.mean_chi2.is_some_and(|chi2| chi2 <= max_mean_chi2) {
             chosen = Some(k);
         }
     }
@@ -277,7 +275,8 @@ pub(crate) fn decide(
                 Support::Chosen(k) => {
                     let c = &combinations[k];
                     let normal = c.normal.expect("a chosen radius has a combined normal");
-                    return answer(k, normal, c.sigma_deg, PairwiseFlowOutcome::Turned);
+                    let sigma = c.sigma_deg.expect("a combined normal has a sigma");
+                    return answer(k, normal, sigma, PairwiseFlowOutcome::Turned);
                 }
                 Support::Undetermined => PairwiseFlowOutcome::Undetermined,
                 Support::Unstable => PairwiseFlowOutcome::Unstable,

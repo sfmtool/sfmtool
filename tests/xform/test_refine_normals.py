@@ -205,8 +205,8 @@ def _report(**counts) -> dict:
         "kept": 0,
         "at_infinity": 0,
         "not_asked": 0,
-        "median_turn_deg": float("nan"),
-        "mean_agreement": float("nan"),
+        "median_turn_deg": None,
+        "mean_agreement": None,
         "points": [],
     }
     report.update(counts)
@@ -232,6 +232,19 @@ def test_summary_reports_counts_median_turn_and_mean_agreement():
         "168 low-confidence); left unchanged: 2 no view joined, "
         "6 large turn on weak evidence, 0 refused or with no bitmap; "
         "14 at infinity skipped"
+    )
+
+
+def test_summary_says_n_a_for_a_turned_run_with_no_agreement():
+    # A run whose turned points have no agreement reports it as None, not NaN.
+    line = _summary(
+        _report(read=2, turned=2, median_turn_deg=4.0, mean_agreement=None),
+        "grown_plane",
+    )
+    assert line == (
+        "  Turned 2 of 2 normals (median turn 4.0°, mean agreement n/a; "
+        "0 low-confidence); left unchanged: 0 no view joined, "
+        "0 large turn on weak evidence, 0 refused or with no bitmap"
     )
 
 
@@ -262,7 +275,10 @@ def test_summary_counts_the_measured_surfaces_discarded():
         "0 large turn on weak evidence, 0 refused or with no bitmap; "
         "4 measured patch surfaces discarded; 1 at infinity skipped"
     )
-    one = _summary(_report(read=1, turned=1, discarded_surfaces=1), "grown_plane")
+    one = _summary(
+        _report(read=1, turned=1, median_turn_deg=2.0, discarded_surfaces=1),
+        "grown_plane",
+    )
     assert one.endswith("; 1 measured patch surface discarded")
 
 

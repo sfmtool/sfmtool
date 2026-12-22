@@ -616,9 +616,9 @@ fn write_sfmtool_workspace_marker_py(
 }
 
 /// The ``mipmap_options`` object a new workspace records, as a dict with its
-/// keys in the order they are written: ``jpeg_quality`` 95 and
-/// ``full_resolution_jpeg_quality`` 95. A workspace whose file has no
-/// ``mipmap_options`` has these qualities too.
+/// keys in the order they are written: ``jpeg_quality`` 95,
+/// ``full_resolution_jpeg_quality`` 95 and ``gamma`` ``"sRGB"``. A workspace
+/// whose file has no ``mipmap_options`` has these options too.
 ///
 /// ``sfmtool_workspace_marker`` writes it for the ``sfmtool`` tool, and
 /// ``init_workspace`` writes it for the ``colmap`` and ``opencv`` tools. A new
@@ -640,6 +640,10 @@ fn mipmap_options_dict<'py>(
         "full_resolution_jpeg_quality",
         options.full_resolution_jpeg_quality,
     )?;
+    match options.gamma.as_power() {
+        Some(power) => dict.set_item("gamma", power)?,
+        None => dict.set_item("gamma", options.gamma.to_string())?,
+    }
     Ok(dict)
 }
 
@@ -658,8 +662,10 @@ fn workspace_config_err(e: WorkspaceConfigError) -> PyErr {
 ///
 /// The object is checked as every reader checks it: the keys
 /// ``jpeg_quality`` and ``full_resolution_jpeg_quality``, each a JSON integer
-/// from 1 to 100, and no other but the retired ``out_of_core_long_side``,
-/// which is ignored whatever its value. See ``specs/core/camera/mipmaps.md``
+/// from 1 to 100; optionally ``gamma``, the string ``"sRGB"`` or a number from
+/// 1 to 3, which the answer holds as ``"sRGB"`` when the object does not; and
+/// no other but the retired ``out_of_core_long_side``, which is ignored
+/// whatever its value. See ``specs/core/camera/mipmaps.md``
 /// § "The workspace setting".
 ///
 /// Raises:

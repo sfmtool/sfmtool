@@ -249,7 +249,11 @@ class TestGridPlaneNormal:
             plane = render["plane"]
             assert plane["determinacy"] == entry["determinacy"]
             assert plane["taken"] == entry["taken"]
-            assert plane["precision_deg"].shape == (2,)
+            # Weaker and stronger axis, each None where unmeasured.
+            assert len(plane["precision_deg"]) == 2
+            assert all(
+                p is None or isinstance(p, float) for p in plane["precision_deg"]
+            )
             if entry["proposed_normal"] is not None:
                 np.testing.assert_array_equal(
                     plane["proposed_normal"], entry["proposed_normal"]
@@ -370,12 +374,12 @@ class TestGrownPlaneNormal:
         scores = [
             v["grid_zncc"]
             for v in views
-            if v["kind"] in ("joined", "shift_only") and not np.isnan(v["grid_zncc"])
+            if v["kind"] in ("joined", "shift_only") and v["grid_zncc"] is not None
         ]
         if scores:
             assert seq["agreement"] == pytest.approx(np.mean(scores))
         else:
-            assert np.isnan(seq["agreement"])
+            assert seq["agreement"] is None
         # Every view grown against the reference was picked, and every view
         # picked was grown.
         assert {p["observation"] for p in seq["picks"]} == tried
@@ -404,7 +408,11 @@ class TestGrownPlaneNormal:
             # keypoint-implied shift, with no search.
             assert 1 <= len(entry["attempts"]) <= 2
             for attempt in entry["attempts"]:
-                assert attempt["stage_zncc"].dtype == np.float64
+                # One score per stage, None where a stage read none.
+                assert isinstance(attempt["stage_zncc"], list)
+                assert all(
+                    z is None or isinstance(z, float) for z in attempt["stage_zncc"]
+                )
                 assert attempt["shift"].shape == (2,)
                 assert np.linalg.norm(attempt["normal"]) == pytest.approx(1.0)
                 assert attempt["refusal"] in {
@@ -436,6 +444,10 @@ class TestGrownPlaneNormal:
                     1 if stopped else 2
                 )
                 assert (stopped) == (not attempt["grid_rounds"])
+                # A growth stopped early read no whole-grid score and no σ.
+                if stopped:
+                    assert attempt["grid_zncc"] is None
+                    assert attempt["sigma_deg"] is None
                 for r in attempt["grid_rounds"]:
                     assert set(r) == GRID_ROUND_KEYS
                     assert r["turn_deg"] <= r["cap_deg"] + 1e-6
@@ -462,6 +474,9 @@ class TestGrownPlaneNormal:
             assert isinstance(pick["rung"], int)
             assert pick["offset_direction"].shape == (2,)
             assert isinstance(pick["matched"], bool)
+            # A pick not matched has no σ after it.
+            if not pick["matched"]:
+                assert pick["sigma_after_deg"] is None
         assert seq["pairs_kept"] == sum(p["kept"] for p in seq["pairs"])
         for pair in seq["pairs"]:
             assert set(pair) == {
@@ -783,25 +798,39 @@ def _assert_same(a, b):
 
 
 class TestFiniteDifferenceNormal:
-    def test_the_grid_layout_is_todays_grid_plane_normal(self, fitted, edited, images):
+    def test_the_grid_layout_reports_its_layout(self, fitted, edited, images):
         turned, report = finite_difference_normal(
-            fitted, edited, images, layout="grid", pieces=2, overlap=0.0
+            fitted, edited, images, layout="grid", pieces=2, overlap_fraction=0.0
         )
         _check_common(report, fitted, turned)
         estimate = report["estimate"]
-        assert estimate["kind"] == "grid_plane"
+        assert estimate["kind"] == "finite_difference"
+        assert estimate["layout"] == "grid"
+        assert set(estimate) == {
+            "kind",
+            "layout",
+            "pieces",
+            "fitted",
+            "both_axes",
+            "off_plane",
+        }
         assert estimate["pieces"] == 2
         assert 2 <= estimate["fitted"] <= 4
         assert isinstance(estimate["both_axes"], bool)
-        assert isinstance(estimate["off_plane"], float)
+        # Measured where the centres fixed a plane, None where they did not.
+        if estimate["both_axes"]:
+            assert isinstance(estimate["off_plane"], float)
+        else:
+            assert estimate["off_plane"] is None
 
     def test_the_default_layout_is_the_cross(self, fitted, edited, images):
         turned, report = finite_difference_normal(fitted, edited, images)
         _check_common(report, fitted, turned)
         estimate = report["estimate"]
         assert estimate["kind"] == "finite_difference"
+        assert estimate["layout"] == "cross"
         assert estimate["pieces"] == 2
-        assert set(estimate) == {"kind", "pieces", "u", "v", "both_axes"}
+        assert set(estimate) == {"kind", "layout", "pieces", "u", "v", "both_axes"}
 
     def test_bad_settings_are_refused(self, fitted, edited, images):
         with pytest.raises(ValueError, match="layout"):
@@ -809,7 +838,10 @@ class TestFiniteDifferenceNormal:
         with pytest.raises(ValueError, match="pieces"):
             finite_difference_normal(fitted, edited, images, pieces=1)
         with pytest.raises(ValueError, match="overlap"):
-            finite_difference_normal(fitted, edited, images, overlap=0.95)
+            finite_difference_normal(fitted, edited, images, overlap_fraction=0.95)
+        # The fraction is the only spelling: the old keyword is gone.
+        with pytest.raises(TypeError, match="overlap"):
+            finite_difference_normal(fitted, edited, images, overlap=0.25)
 
 
 # Every keyword of ``pairwise_flow_normal`` but the fit's, at the Rust default.

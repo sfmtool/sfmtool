@@ -250,7 +250,8 @@ fn a_textured_plane_started_far_off_is_turned_onto_it() {
         } = view
         {
             // The score at the final plane is the last held score.
-            assert_eq!(Some(*grid_zncc), *held_zncc, "row {row}");
+            assert_eq!(*grid_zncc, *held_zncc, "row {row}");
+            assert!(grid_zncc.is_some(), "row {row}");
             // Each keypoint is at the point's projection, so the fit's shift
             // is near zero.
             assert!(distance_px(*shift, [0.0; 2]) < 0.5, "row {row}: {shift:?}");
@@ -385,7 +386,7 @@ fn a_large_turn_on_weak_evidence_keeps_the_start() {
     assert!(ratio < options.min_turn_sigma_ratio, "{report}");
     assert_eq!(sequence.joined(), centres.len() - 1, "{report}");
     // The agreement is the joined views' at the plane found, not turned to.
-    let agreement = sequence.agreement();
+    let agreement = sequence.agreement().expect("the joined views' scores");
     assert!(agreement > 0.5 && agreement <= 1.0, "{report}");
     assert!(!sequence.picks.is_empty());
     assert_eq!(
@@ -622,7 +623,10 @@ fn the_keypoint_implied_shift_takes_the_right_peak_on_repeating_texture() {
         assert_eq!(entry.outcome, GrownPlaneTryOutcome::Matched, "{entry:#?}");
         assert_eq!(entry.attempts.len(), 1, "{entry:#?}");
         // Stage 1 reads the window at the implied shift.
-        assert!(entry.attempts[0].stage_zncc[0].is_finite(), "{entry:#?}");
+        assert!(
+            entry.attempts[0].stage_zncc[0].is_some_and(f64::is_finite),
+            "{entry:#?}"
+        );
     }
     assert!(worst < 0.75, "{worst:.2} px: {sequence:#?}");
 
@@ -814,7 +818,8 @@ fn a_shift_only_fit_keeps_the_keypoint_implied_shift() {
     assert_eq!(picked(&report), picked(&before));
     match &sequence.views[off] {
         GrownPlaneView::ShiftOnly { shift, grid_zncc } => {
-            assert!(*grid_zncc < options.min_held_zncc, "{grid_zncc}");
+            let grid_zncc = grid_zncc.expect("a scored view");
+            assert!(grid_zncc < options.min_held_zncc, "{grid_zncc}");
             // The shift is read from the view's keypoint, where the patch
             // slid onto it is centred, so the content sits at minus the
             // keypoint's offset. The fit stays nearer the keypoint.
@@ -1429,7 +1434,11 @@ fn the_selection_reaches_the_target_sigma_matching_few_views() {
     );
     assert_eq!(sequence.picks.len(), sequence.matched());
     let last = sequence.picks.last().expect("a pick");
-    assert!(last.sigma_after_deg <= target, "{:#?}", sequence.picks);
+    assert!(
+        last.sigma_after_deg.is_some_and(|s| s <= target),
+        "{:#?}",
+        sequence.picks
+    );
     // Two joint growths: the first rung's, 10 to 20 degrees, from the
     // starting plane, and then the widest ring's, the last rung, from the
     // combined plane.
@@ -1471,7 +1480,10 @@ fn the_selection_reaches_the_target_sigma_matching_few_views() {
     );
     for (row, view) in sequence.views.iter().enumerate() {
         if let GrownPlaneView::ShiftOnly { shift, grid_zncc } = view {
-            assert!(*grid_zncc >= options.min_held_zncc, "row {row}: {view:?}");
+            assert!(
+                grid_zncc.is_some_and(|z| z >= options.min_held_zncc),
+                "row {row}: {view:?}"
+            );
             assert!(distance_px(*shift, [0.0; 2]) < 0.5, "row {row}: {shift:?}");
         }
     }
@@ -1926,8 +1938,11 @@ fn a_growth_that_cannot_reach_the_floor_stops_early() {
         );
         let n = attempt.stage_zncc.len();
         assert!((3..stages).contains(&n), "{entry:#?}");
-        assert!(attempt.stage_zncc[n - 1] < 0.25, "{entry:#?}");
-        assert!(attempt.grid_zncc.is_nan() && attempt.sigma_deg.is_nan());
+        assert!(
+            attempt.stage_zncc[n - 1].is_some_and(|z| z < 0.25),
+            "{entry:#?}"
+        );
+        assert_eq!((attempt.grid_zncc, attempt.sigma_deg), (None, None));
     }
     assert!(
         matches!(
@@ -1944,7 +1959,7 @@ fn a_growth_that_cannot_reach_the_floor_stops_early() {
         let attempt = t.attempts.last().expect("a growth");
         assert!(attempt.refusal.is_none(), "{t:#?}");
         assert_eq!(attempt.stage_zncc.len(), stages, "{t:#?}");
-        assert!(attempt.grid_zncc >= 0.5, "{t:#?}");
+        assert!(attempt.grid_zncc.is_some_and(|z| z >= 0.5), "{t:#?}");
     }
     let after = degrees(patch_frame_of(&turned).normal(), truth());
     assert!(after < 1.0, "{after:.3}: {report}");
@@ -1995,7 +2010,7 @@ fn the_shift_only_fit_finds_the_shift_to_the_content_and_keeps_the_keypoints() {
             let truth = scene.project(track.observations[row].image as usize, WORLD);
             let given = keypoint_of(&track, row).expect("a keypoint before the step");
             assert!(distance_px(given, truth) > 2.0);
-            assert!(*grid_zncc >= 0.5, "row {row}: {view:?}");
+            assert!(grid_zncc.is_some_and(|z| z >= 0.5), "row {row}: {view:?}");
             // The shift carries the patch from the keypoint to the content.
             let to_content = [truth[0] - given[0], truth[1] - given[1]];
             assert!(
@@ -2017,18 +2032,19 @@ fn the_shift_only_fit_finds_the_shift_to_the_content_and_keeps_the_keypoints() {
         .iter()
         .filter_map(|v| match v {
             GrownPlaneView::Joined { grid_zncc, .. }
-            | GrownPlaneView::ShiftOnly { grid_zncc, .. } => Some(*grid_zncc),
+            | GrownPlaneView::ShiftOnly { grid_zncc, .. } => *grid_zncc,
             _ => None,
         })
         .collect();
     assert_eq!(scores.len(), sequence.joined() + shift_only);
     let mean = scores.iter().sum::<f64>() / scores.len() as f64;
-    assert!((sequence.agreement() - mean).abs() < 1e-12, "{report}");
+    let agreement = sequence.agreement().expect("scored views");
+    assert!((agreement - mean).abs() < 1e-12, "{report}");
 }
 
 /// The agreement is the mean score of the joined and shift-only views, the
-/// reference and the views left out not counted and a `NaN` score left out;
-/// with no score it is `NaN`.
+/// reference and the views left out not counted and a view with no score
+/// left out; with no score it is `None`.
 #[test]
 fn the_agreement_averages_the_scored_views_only() {
     let sequence = |views: Vec<GrownPlaneView>| GrownPlaneSequence {
@@ -2044,11 +2060,11 @@ fn the_agreement_averages_the_scored_views_only() {
         turn_deg: None,
         precision: None,
     };
-    let joined = |z: f64| GrownPlaneView::Joined {
+    let joined = |z: Option<f64>| GrownPlaneView::Joined {
         shift: [0.0; 2],
         grid_zncc: z,
         distance: None,
-        held_zncc: Some(z),
+        held_zncc: z,
     };
     let left_out = GrownPlaneView::LeftOut {
         reason: GrownPlaneRefusal::UnderFloor,
@@ -2057,23 +2073,24 @@ fn the_agreement_averages_the_scored_views_only() {
     };
     let scored = sequence(vec![
         GrownPlaneView::Reference,
-        joined(0.9),
+        joined(Some(0.9)),
         GrownPlaneView::ShiftOnly {
             shift: [0.0; 2],
-            grid_zncc: 0.6,
+            grid_zncc: Some(0.6),
         },
-        joined(f64::NAN),
+        joined(None),
         left_out.clone(),
         GrownPlaneView::NotAttempted,
     ]);
-    assert!((scored.agreement() - 0.75).abs() < 1e-12);
+    let agreement = scored.agreement().expect("two scored views");
+    assert!((agreement - 0.75).abs() < 1e-12, "{agreement}");
     let none = sequence(vec![
         GrownPlaneView::Reference,
         left_out,
         GrownPlaneView::NotAttempted,
     ]);
-    assert!(none.agreement().is_nan());
-    assert!(sequence(Vec::new()).agreement().is_nan());
+    assert_eq!(none.agreement(), None);
+    assert_eq!(sequence(Vec::new()).agreement(), None);
 }
 
 /// Six views of the textured plane out to 40 degrees, placed so that every
@@ -2253,7 +2270,7 @@ fn sigma_does_not_depend_on_the_starting_normal() {
             .iter()
             .find(|t| t.image == image)
             .and_then(|t| t.attempts.last())
-            .map(|a| a.sigma_deg)
+            .and_then(|a| a.sigma_deg)
     };
     assert_eq!(far_sequence.trace.len(), near_sequence.trace.len());
     for t in &near_sequence.trace {

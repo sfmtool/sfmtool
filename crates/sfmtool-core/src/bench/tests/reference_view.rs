@@ -17,7 +17,7 @@ use crate::bench::{
     CreateTrackOptions, EditableTrack, EvaluateOptions, FitOptions, Provenance, StageKind,
     TrackEditError, Unmeasured, Verdict,
 };
-use crate::camera::image::{ImageU8, ImageU8Pyramid};
+use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::render_tile;
 use crate::camera::sampler::RegionPool;
 use crate::camera::warp_map::patch_grid_jacobian;
@@ -97,7 +97,7 @@ impl GroundTruth {
     fn pyramid(&self, i: usize) -> ImageU8Pyramid {
         let image = ImageU8::read_rgb(&self.paths[i]).expect("every photograph is checked in");
         let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
-        ImageU8Pyramid::from_image(image, levels).unwrap()
+        ImageU8Pyramid::from_image(image, levels, Gamma::SRGB).unwrap()
     }
 
     pub(super) fn views(&self) -> Vec<ProjectedImage<'_>> {

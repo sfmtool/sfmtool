@@ -141,9 +141,11 @@ usernames, and host them on the fork.
 its build live in
 [sfmtool/sfmtool.github.io](https://github.com/sfmtool/sfmtool.github.io),
 usually checked out beside this one as `../sfmtool.github.io`, and are served at
-<https://sfmtool.github.io/>. A change to a docs page, with its screenshots,
-goes in a PR to that repository, not to this one. When a change here alters
-what a docs page says or shows, open that PR as well.
+<https://sfmtool.github.io/>. The site describes the released version of
+sfmtool. When a change here alters what a docs page should say or show, open no
+PR there for it: the site is updated for the release that contains the change.
+A correction to a page that is wrong about the released version, with its
+screenshots, goes in a PR to that repository, not to this one.
 
 ### Writing style
 
