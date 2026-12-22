@@ -129,27 +129,50 @@ colour where the colour model calibrates its views, on the branch
   *Better or worse.* At the newly flagged texels the difference is mostly in
   the channels that are not at `0`: red or green differs from the median of
   the other views by over 10 levels at 92% of them on seattle, 89% on kerry
-  and 71% on dino, and blue alone does at 7%, 10% and 8%. So most are real
-  differences between the photographs, not made by reading the `0`. In 64
-  random draws of flagged views on seattle and dino that were looked at, they are mostly
-  dark edges displaced by relief, shading that turns with the view and
-  uneven grass, much like the flags beside them; few are plainly an
-  occluder. Most extend a view already flagged (66% on seattle, 76% on
-  dino). Not judged: whether dropping 16,133 flags on dino, which follow
-  from the higher bar and minimum region, is right, since no dataset has
-  labelled occluders; and why dino's near-identical pairs disagree at 4.3%
-  of the newly read texels. That comes from 176 of the 1,047 pairs with such
-  texels; 871 have none over the bar.
+  and 71% on dino, and blue alone does at 7%, 10% and 8%. At the newly read
+  texels that are not flagged the same holds at 25%, 41% and 27%. So most of
+  these flags are not made by the channel at `0`; that does not show that
+  they are occluders or changes in the scene. The flags gained on texels
+  read today, over half of all those gained on seattle and dino, were not
+  tested this way. In 64 random draws of flagged views on seattle and dino
+  that were looked at, they are mostly dark edges displaced by relief,
+  shading that turns with the view and uneven grass, much like the flags
+  beside them; few are plainly an occluder. Most extend a view already
+  flagged (66% on seattle, 76% on dino). Not judged: whether dropping 16,133
+  flags on dino is right, since no dataset has labelled occluders.
+
+  *Why dino's near-identical pairs disagree at 4.3% of the newly read
+  texels.* They do so mostly at nearly black texels: 189 of the 1,047 pairs
+  with newly read texels have one over today's bar, and ten points hold most
+  of them. The two views differ there by a median of 4 / 3 / 6 levels, and
+  red or green by over 10 levels at only 18%. Dark texels read today are
+  over the bar too often as well: 5 to 6% of those with no channel over 32,
+  where 0.26% of all are. So the expected error is too small for dark
+  colours on dino, and reading a `0` adds more of them. Those texels alone
+  raise the bar: without them it would be 6.22, not 6.49. Of the newly read
+  texels that are flagged on dino, 84% have no channel over 48, against 3%
+  of the other flagged texels.
 
   Reading a `0` only where no channel of the pixel is over 32 was measured
   too, for the colour test only: it reads 51,187 of seattle's 203,533 texels
   and moves dino's bar as far (6.44), so it gives less for the same cost.
 
+  The opposite rule, a `0` read only where another channel of the pixel is
+  over 32, reads 150,721 of seattle's 203,533 texels (bar 10.98, 356 views
+  flagged, none retired). On dino it moves the bar to 6.31, keeps the
+  minimum region at 17, flags 1,929 views, retires 417 and drops 4,024
+  flags rather than 16,133. Bull's bar rises to 61.6 with 46 views flagged;
+  kerry's is 94.1 with 99 flagged and 6 retired. The 32 is a trial value; 48
+  gives similar results on seattle and dino.
+
   *The masked-plane normal.* With the setting off, reading a `0` for the
   colour test leaves the measured points as they are (278 on seattle, 245 on
   bull) and clears 2,629 visibility bits more on seattle, of 1.3 million,
   and one more on bull. With `colour_reading` on it measures 268 points of
-  seattle for 265, and 213 of bull either way.
+  seattle for 265, and 213 of bull either way. The bits cleared fall,
+  though: on the points measured both ways, from 137,055 to 74,357 on
+  seattle and from 18,447 to 12,208 on bull. With `colour_reading` off they
+  are 63,005 and 23,551 on the same points. Which is right was not judged.
 
   *The figures above, measured again.* The step with `colour_reading` on
   measures 265 surfaces of seattle's 281, not 261, and 224, not 220, with no
@@ -160,16 +183,18 @@ colour where the colour model calibrates its views, on the branch
   > _Status (2026-12-22): **Needs decision** — measured, no behaviour
   > changed, branch `fix-1220-17-clipped-pixel-count`. The choices: (a) leave
   > the rule as it is; (b) read a pixel at `0` for the colour test only, with
-  > `255` still clipped; (c) read it for the colour test and the calibration.
-  > Recommended: (b). It gives the colour test the 14.9% of seattle's texels
-  > it does not read, where 454 of 2,377 views lose over a quarter; the
-  > newly read texels of near-identical pairs are over the bar at 0.4% to
-  > 0.5% on three datasets; and most new flags are differences in channels
-  > that are not at `0`. Its cost is on dino, where the bar rises 4% and 16
-  > fewer views are retired, and whether that is better was not judged. (c)
-  > improves the calibration on seattle alone (12 points more, a spread 2 to
-  > 6% lower) and leaves the other three as good or slightly worse, so it is
-  > not worth moving every record for. (b) makes the clipped-pixel rule of
-  > the colour test differ from the calibration's and from the glossary's
-  > clipped share, which the specs would have to say. No choice changes the
-  > `255` texels, most of the loss on dino and kerry._
+  > `255` still clipped; (c) read it for the colour test and the calibration;
+  > (d) as (b), but only where another channel is over 32. Recommended: (d),
+  > once its effect on the bits the masked-plane normal clears is judged;
+  > until then (a). Only seattle gains much: 14.9% of its texels are unread
+  > for a `0`, and (d) reads three quarters of them. Under (b), newly read
+  > texels of near-identical pairs are over today's bar at 0.4% to 0.5% on
+  > three datasets and 4.3% on dino, where 0.2% to 0.3% of the texels read
+  > today are; dino's dark texels raise its bar 4%, which drops 16,133 flags
+  > and retires 16 fewer views. (c) improves the calibration on seattle alone
+  > (12 points more, a spread 2 to 6% lower) and leaves the other three as
+  > good or slightly worse, so it is not worth moving every record for. (b)
+  > and (d) make the clipped-pixel rule of the colour test differ from the
+  > calibration's and from the glossary's clipped share, which the specs
+  > would have to say. No choice changes the `255` texels, most of the loss
+  > on dino and kerry._
