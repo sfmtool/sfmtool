@@ -793,8 +793,10 @@ gamma as an argument with no default, so a caller has to say which one its
 image is stored through. A photograph of a workspace has the `gamma` of the
 workspace's `mipmap_options`
 ([mipmaps.md § "The workspace setting"](mipmaps.md#the-workspace-setting)),
-in core and out of core; a photograph in no workspace, and an array a Python
-binding is handed, is averaged through sRGB.
+in core and out of core, and when `sfm undistort` warps it; a photograph in no
+workspace is averaged through sRGB. An array a Python binding is handed names
+no workspace: `WarpMap.remap_aniso` takes its `gamma`, `"sRGB"` by default, and
+the other bindings average it through sRGB.
 
 - **The powers accepted are 1 to 3.** 1 averages the stored values as they
   are. No image is stored through a power below 1, and such a number is most
@@ -1191,7 +1193,7 @@ same = WarpMap.from_numpy(map_x, map_y)
 
 # Apply to an image (numpy u8 array, HxW or HxWxC)
 undistorted = warp.remap_bilinear(image)
-undistorted = warp.remap_aniso(image, max_anisotropy=16)  # pyramid averaged through sRGB
+undistorted = warp.remap_aniso(image, max_anisotropy=16, gamma="sRGB")
 
 # Many maps through one source image, without rebuilding its pyramid
 pyramid = ImagePyramid(image)
@@ -1211,13 +1213,13 @@ warp.height  # int
 | `WarpMap.from_numpy(map_x, map_y)` | `WarpMap::new` |
 | `warp.to_numpy()` | the map's `(x, y)` pairs, split |
 | `warp.remap_bilinear(image, *, image_index=None)` | `remap_bilinear`, or `render_source_tile` for an `ImagePyramidSet` |
-| `warp.remap_aniso(image, max_anisotropy=16)` | `remap_aniso` with `Gamma::SRGB` |
+| `warp.remap_aniso(image, max_anisotropy=16, *, gamma="sRGB")` | `remap_aniso`; `gamma` is `"sRGB"` or a number from 1 to 3, read as the key of `mipmap_options` is, and any other value raises `ValueError` |
 | `ImagePyramid(image)`, `.num_levels` | `ImageU8Pyramid::build` at `full_levels` with `Gamma::SRGB` |
 | `pyramid.remap_aniso(warp_map, max_anisotropy=16)` | `remap_aniso_with_pyramid` |
 
-Every argument but `surface` and `image_index` may be passed by position or by
-keyword. The SVD has no binding of its own: both `remap_aniso` methods compute
-the map's SVD on their first call and keep it on the map.
+Every argument but `surface`, `image_index` and `gamma` may be passed by
+position or by keyword. The SVD has no binding of its own: both `remap_aniso`
+methods compute the map's SVD on their first call and keep it on the map.
 
 The `to_numpy()` method returns two separate arrays matching OpenCV's `cv2.remap`
 convention, so a caller can resample with `cv2.remap()` instead of the Rust

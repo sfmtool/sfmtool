@@ -309,7 +309,8 @@ def undistort_reconstruction_images(
     workspace_dir = Path(recon.workspace_dir)
     require_version_2_workspace(workspace_dir)
     # The output workspace keeps the source's mipmap_options, the defaults
-    # when the source has none; read, and checked, before any work.
+    # when the source has none; read, and checked, before any work. The aniso
+    # filter averages the pyramid of each source image through their gamma.
     mipmap_options = read_mipmap_options(workspace_dir)
 
     recon = materialize_infinity_for_export(recon, "Undistortion")
@@ -430,7 +431,7 @@ def undistort_reconstruction_images(
 
             # Step 1: Warp the image
             if resampling_filter == "aniso":
-                undistorted = warp.remap_aniso(image)
+                undistorted = warp.remap_aniso(image, gamma=mipmap_options["gamma"])
             else:
                 undistorted = warp.remap_bilinear(image)
 

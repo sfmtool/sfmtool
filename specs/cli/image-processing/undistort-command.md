@@ -54,7 +54,10 @@ less for mild distortion.
 ### `--filter`
 
 - `aniso` — anisotropic resampling; slower but reduces aliasing where the warp
-  compresses the source (typical at fisheye image edges).
+  compresses the source (typical at fisheye image edges). It reads a pyramid of
+  the source image, whose levels are averaged through the `gamma` of the source
+  workspace's `mipmap_options`
+  ([image-warping.md § "Averaging in linear light"](../../core/camera/image-warping.md#averaging-in-linear-light)).
 - `bilinear` — plain bilinear; faster but can alias near image edges.
 
 ## Output Layout
@@ -130,9 +133,8 @@ has none, so the output's mip level files are made at the source's settings
 and the output's file states them
 ([mipmaps.md § "The workspace setting"](../../core/camera/mipmaps.md#the-workspace-setting)).
 A retired `out_of_core_long_side` in the source's object is not copied.
-The gamma is for the levels the output's readers make: the undistortion itself
-warps each image as an array, and the pyramid of its `aniso` filter is averaged
-through sRGB whatever the source's `gamma`.
+The `aniso` filter averages the pyramid of each source image through the same
+gamma.
 The source's object is read, and checked, through `read_mipmap_options`
 before any image is undistorted, so an invalid one stops the command first.
 

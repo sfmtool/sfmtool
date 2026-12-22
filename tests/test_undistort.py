@@ -25,6 +25,7 @@ from sfmtool.fileio import (
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.sift.file import get_sift_path_for_image
 from sfmtool.fileio import SiftFile
+from sfmtool.flow import WarpMap
 from sfmtool._undistort_images import (
     _features_in_frame,
     undistort_reconstruction_images,
@@ -1093,3 +1094,56 @@ def test_undistorting_a_16_bit_png_writes_8_bits(seoul_bull_workspace, tmp_path)
     # 40000 / 65535 of full scale is 156 at 8 bits.
     middle = written[h // 4 : 3 * h // 4, w // 4 : 3 * w // 4]
     assert (np.abs(middle.astype(int) - 156) <= 1).all()
+
+
+def test_the_aniso_filter_averages_through_the_source_workspace_s_gamma(
+    seoul_bull_workspace, tmp_path
+):
+    """Each photograph's pyramid is averaged through the `gamma` of the source
+    workspace's `mipmap_options`, sRGB when the object has none. Image 0 is a
+    fine checkerboard, and its camera a barrel lens whose outside fit shrinks
+    the photograph, so the filter reads reduced levels: through sRGB they are
+    brighter than the mean of the stored values, which gamma 1 keeps."""
+    h, w = _source_shape(seoul_bull_workspace, 0)
+    rows, cols = np.indices((h, w))
+    checker = np.where((rows + cols) % 2 == 0, 0, 255).astype(np.uint8)
+    checker = np.repeat(checker[..., None], 3, axis=2)
+    sfmr = _as_png(seoul_bull_workspace, 0, checker)
+    data = read_sfmr(sfmr)
+    camera = type(data["cameras"][0]).from_dict(
+        {
+            "model": "SIMPLE_RADIAL",
+            "width": w,
+            "height": h,
+            "parameters": {
+                "focal_length": 350.0,
+                "principal_point_x": w / 2,
+                "principal_point_y": h / 2,
+                "radial_distortion_k1": -0.2,
+            },
+        }
+    )
+    data["cameras"] = [camera]
+    write_sfmr(sfmr, data)
+    warp = WarpMap.from_cameras(src=camera, dst=camera.best_fit_outside_pinhole(w, h))
+
+    config_path = seoul_bull_workspace.parent / ".sfm-workspace.json"
+    config = json.loads(config_path.read_text())
+    means = {}
+    for name, gamma in [("absent", None), ("srgb", "sRGB"), ("one", 1)]:
+        options = {"jpeg_quality": 95, "full_resolution_jpeg_quality": 95}
+        if gamma is not None:
+            options["gamma"] = gamma
+        config["mipmap_options"] = options
+        config_path.write_text(json.dumps(config))
+        recon, output_dir, _, _ = _run_undistort(
+            sfmr, tmp_path / name, fit="outside", images=[0]
+        )
+        written = read_image_rgb(output_dir / recon.image_names[0])
+        np.testing.assert_array_equal(
+            written, warp.remap_aniso(checker, gamma=gamma or "sRGB")
+        )
+        means[name] = written[h // 4 : 3 * h // 4, w // 4 : 3 * w // 4].mean()
+    assert means["absent"] == means["srgb"]
+    assert abs(means["one"] - 127.5) < 1
+    assert means["srgb"] - means["one"] > 3
