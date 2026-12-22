@@ -311,23 +311,11 @@ fn a_flow_past_i32_reads_the_clamped_target() {
         (f32::MAX, f32::MIN),
     ] {
         for (px, py) in [(0, 0), (9, 5)] {
-            let run = |f: fn(
-                &GrayImage,
-                &[f32],
-                f32,
-                &[f32],
-                &[f32],
-                u32,
-                u32,
-                usize,
-                (f32, f32),
-                bool,
-            ) -> (f32, f32)| {
-                f(&tgt, values, 0.5, values, values, px, py, ps, u, false)
-            };
-            let got = run(compute_iteration);
+            let got = compute_iteration(&tgt, values, 0.5, values, values, px, py, ps, u, false);
+            let scalar =
+                compute_iteration_scalar(&tgt, values, 0.5, values, values, px, py, ps, u, false);
             assert!(got.0.is_finite(), "{u:?}: {got:?}");
-            assert_eq!(got, run(compute_iteration_scalar), "{u:?} at ({px}, {py})");
+            assert_eq!(got, scalar, "{u:?} at ({px}, {py})");
         }
     }
 }
