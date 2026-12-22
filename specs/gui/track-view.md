@@ -1097,8 +1097,9 @@ second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
 Mode") and *Rename*, which opens a field in place and commits on Enter. In a
 narrow panel each row wraps onto further lines, every button, the *Layout*
 choice and each box moving to the next line whole and on its own, and every
-line keeps one height. Each
-track step is enabled, or greyed with a hover text naming what is missing, and
+line keeps one height. Below a panel width of about 270 px, where the longest
+button labels no longer fit on a line, those labels wrap inside their buttons.
+Each track step is enabled, or greyed with a hover text naming what is missing, and
 the refusal is the core step's own sentence asked of the very track the button
 would act on, so the button and the step cannot disagree. The patch-file
 entries are greyed by their own checks, described below.

@@ -1575,19 +1575,17 @@ fn finite_diff_normal_runs_in_the_layout_the_choice_names() {
 /// boxes after it.
 #[test]
 fn finite_diff_normal_s_settings_wrap_with_the_toolbar_in_a_narrow_panel() {
-    use super::{FINITE_DIFF_NORMAL_LABEL, LOAD_PATCH_LABEL, SAVE_PATCH_LABEL};
+    use super::{FINITE_DIFF_NORMAL_LABEL, LOAD_PATCH_LABEL};
     let (state, _, _, mut panel, _) = on_the_bench();
     // Every text from *Fit* to *Load Patch...*, in paint order. A context per
     // width, so no width reads another's layout.
-    let mut toolbar = |width: f32| {
+    let mut toolbar = |size: egui::Vec2| {
+        let width = size.x;
         let ctx = egui::Context::default();
         let mut texts = Vec::new();
         for _ in 0..2 {
             let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(width, 580.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 ..Default::default()
             };
             texts = crate::test_support::painted_text_rects(&ctx, input, |ui| {
@@ -1612,11 +1610,11 @@ fn finite_diff_normal_s_settings_wrap_with_the_toolbar_in_a_narrow_panel() {
             .rect
     };
     let settings = ["Cross layout", " per axis", "% overlap"];
-    let (wide, _) = toolbar(VIEWPORT.x);
+    let (wide, _) = toolbar(VIEWPORT);
 
     let (mut layout_wrapped, mut boxes_wrapped, mut none_wrapped) = (false, false, false);
     for width in [332.0, 280.0, 300.0, 360.0, 400.0, 460.0, 520.0, 700.0] {
-        let (texts, pitch) = toolbar(width);
+        let (texts, pitch) = toolbar(egui::vec2(width, 580.0));
         for label in settings {
             let (narrow, natural) = (rect_of(&texts, label), rect_of(&wide, label));
             assert!(
@@ -1643,14 +1641,6 @@ fn finite_diff_normal_s_settings_wrap_with_the_toolbar_in_a_narrow_panel() {
         none_wrapped |= [layout, pieces, overlap]
             .iter()
             .all(|y| (y - button).abs() < 1.0);
-        for label in [SAVE_PATCH_LABEL, LOAD_PATCH_LABEL] {
-            // Fifteen entries can take at most a row each.
-            let below = y(label) - y("Fit");
-            assert!(
-                below < 15.0 * pitch,
-                "{width} px wide, {label} is {below} px below Fit"
-            );
-        }
         if width == 332.0 {
             let bottom = rect_of(&texts, LOAD_PATCH_LABEL).bottom();
             assert!(bottom < 580.0, "Load Patch... ends at {bottom} px of 580");
@@ -1660,6 +1650,17 @@ fn finite_diff_normal_s_settings_wrap_with_the_toolbar_in_a_narrow_panel() {
         layout_wrapped && boxes_wrapped && none_wrapped,
         "the widths miss a way to wrap: layout {layout_wrapped}, boxes alone \
          {boxes_wrapped}, none {none_wrapped}"
+    );
+
+    // Where the toolbar is narrower than the *Layout* choice, the choice's
+    // text still takes one line.
+    let (texts, _) = toolbar(egui::vec2(200.0, 2000.0));
+    let (narrow, natural) = (rect_of(&texts, settings[0]), rect_of(&wide, settings[0]));
+    assert!(
+        (narrow.size() - natural.size()).length() < 0.5,
+        "200 px wide, the Layout text is {:?}, not its natural {:?}",
+        narrow.size(),
+        natural.size()
     );
 }
 

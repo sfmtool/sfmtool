@@ -1125,7 +1125,7 @@ impl TrackBody {
         let choice = ui.add_enabled(!greyed, |ui: &mut egui::Ui| {
             egui::ComboBox::from_id_salt("finite_difference_layout")
                 .selected_text(format!("{} layout", piece_layout_text(*layout)))
-                // Its natural width, so it wraps to the next row whole.
+                // On one line even where the toolbar is narrower than it.
                 .wrap_mode(egui::TextWrapMode::Extend)
                 .show_ui(ui, |ui| {
                     for option in [PieceLayout::Cross, PieceLayout::Grid] {
