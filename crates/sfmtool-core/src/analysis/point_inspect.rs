@@ -13,6 +13,7 @@
 use nalgebra::{Point3, Vector3};
 
 use crate::analysis::infinity::camera_extents;
+use crate::progress::Progress;
 use crate::reconstruction::triangulation::{
     depth_uncertainty_batch, is_finite, triangulate_batch, BearingScore, PointBearingFit,
     PointBearingFitOptions, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
@@ -108,7 +109,7 @@ impl SfmrReconstruction {
         for obs in observations {
             wanted[obs.image_index as usize] = true;
         }
-        let pixels = self.observation_pixels(&wanted)?;
+        let pixels = self.observation_pixels(&wanted, &Progress::none())?;
 
         let mut dirs: Vec<Vector3<f64>> = Vec::with_capacity(observations.len());
         let mut centers: Vec<Point3<f64>> = Vec::with_capacity(observations.len());

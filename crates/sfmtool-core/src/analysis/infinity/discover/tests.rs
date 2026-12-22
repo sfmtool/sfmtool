@@ -508,3 +508,42 @@ fn a_cancelled_search_reads_nothing() {
         "{err:?}"
     );
 }
+
+/// A search that measures the noise level does it in the first tenth of the
+/// range, so the search's own phases start with the bar short of full.
+#[test]
+fn a_search_measures_the_noise_in_a_share_of_its_progress_of_its_own() {
+    use crate::progress::Event;
+    use std::sync::Mutex;
+    let recon = crate::analysis::reprojection_noise::tests::noisy_demo(20, [0.5, 0.5], 18);
+    let dir = tempfile::tempdir().unwrap();
+    let sift_only = crate::analysis::reprojection_noise::tests::as_sift_only(&recon, &dir);
+    let last = Mutex::new(0.0f32);
+    let entered = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| match event {
+        Event::Fraction { of_whole } => *last.lock().unwrap() = of_whole,
+        Event::Enter { phase, .. } => entered
+            .lock()
+            .unwrap()
+            .push((phase.to_string(), *last.lock().unwrap())),
+        _ => {}
+    };
+    sift_only
+        .find_points_at_infinity(0.5, 200.0, 0.8, 2, None, None, &Progress::to(&sink))
+        .expect("a search");
+    let entered = entered.into_inner().unwrap();
+    let names: Vec<&str> = entered.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "measuring noise",
+            "read pixels",
+            "residuals",
+            "reading keypoints",
+            "clustering directions",
+            "deciding tracks"
+        ]
+    );
+    let (_, at) = &entered[3];
+    assert!(*at <= 0.1 + 1e-6, "reading keypoints entered at {at}");
+}

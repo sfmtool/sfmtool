@@ -59,8 +59,10 @@ impl SfmrReconstruction {
     /// changed points are seen in. A value with no repeat observation comes
     /// back as it is, content hashes included, and reads no file.
     ///
-    /// `progress` is how the call is asked to stop; a cancel is read between
-    /// stages. Pass `&Progress::none()` to report nothing and never stop.
+    /// `progress` receives a count of the `images` whose `.sift` file is read,
+    /// where the pixels come from `.sift` files, and is how the call is asked
+    /// to stop; a cancel is read between stages and before each read. Pass
+    /// `&Progress::none()` to report nothing and never stop.
     ///
     /// # Example
     ///
@@ -124,7 +126,7 @@ impl SfmrReconstruction {
                 images[observation.image_index as usize] = true;
             }
         }
-        let pixels = self.observation_pixels(&images)?;
+        let pixels = self.observation_pixels(&images, progress)?;
         progress.check_cancel()?;
 
         let intrinsics = self.image_set.all_image_intrinsics();

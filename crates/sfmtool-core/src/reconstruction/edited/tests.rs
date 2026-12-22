@@ -1336,3 +1336,36 @@ fn a_cancelled_median_noise_is_reported_and_not_kept() {
         Some(sigma)
     );
 }
+
+// ── The base's reprojection noise ───────────────────────────────────────
+
+/// A measurement of the base's reprojection noise that is cancelled reports
+/// the cancel and keeps nothing, so the next call measures; one that
+/// completes is kept, and a later call reads it without measuring, cancelled
+/// or not.
+#[test]
+fn a_cancelled_reprojection_noise_is_reported_and_not_kept() {
+    use std::sync::atomic::AtomicBool;
+    let recon = crate::analysis::reprojection_noise::tests::noisy_demo(50, [0.5, 0.5], 16);
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let flag = AtomicBool::new(true);
+    let cancelled = Progress::none().cancelled_by(&flag);
+
+    assert_eq!(
+        edited.base_reprojection_noise_px(&cancelled),
+        Err(Cancelled)
+    );
+    assert_eq!(edited.base_measures.noise_px.get(), None);
+
+    let sigma = edited
+        .base_reprojection_noise_px(&Progress::none())
+        .expect("not cancelled")
+        .expect("the demo has finite points");
+    assert_eq!(edited.base_measures.noise_px.get(), Some(&Ok(sigma)));
+    // A version sharing the base reads what was kept, without measuring.
+    let version = edited.clone();
+    assert_eq!(
+        version.base_reprojection_noise_px(&cancelled),
+        Ok(Ok(sigma))
+    );
+}

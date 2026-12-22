@@ -196,13 +196,22 @@ def test_find_decides_on_the_point_or_bearing_test(seoul_bull_workspace):
         0.5, 300.0, 0.8, 2, max_features=1500, progress=Progress(on_event=events.append)
     )
 
-    # The progress receives the three phases in order, and a count of the
-    # images read that climbs to every image.
+    # The progress receives the noise measurement and the three phases in
+    # order, and a count of the images read that climbs to every image.
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
-    assert entered == ["reading keypoints", "clustering directions", "deciding tracks"]
+    assert entered == [
+        "measuring noise",
+        "read pixels",
+        "residuals",
+        "reading keypoints",
+        "clustering directions",
+        "deciding tracks",
+    ]
     counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
     n_images = original.image_count
-    assert counts == [(i, n_images, "images") for i in range(n_images + 1)]
+    assert [c for c in counts if c[2] == "images"] == [
+        (i, n_images, "images") for i in range(n_images + 1)
+    ]
 
     assert summary["sigma_px"] == pytest.approx(original.reprojection_noise_px())
     assert summary["noise"]["observation_count"] > 0

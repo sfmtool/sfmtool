@@ -326,7 +326,10 @@ impl TrackRays {
 /// #     images: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
 /// #     edited: &sfmtool_core::EditedReconstruction,
 /// # ) -> Result<(), String> {
-/// let sigma_px = edited.base_reprojection_noise_px()?;
+/// use sfmtool_core::progress::Progress;
+/// let sigma_px = edited
+///     .base_reprojection_noise_px(&Progress::none())
+///     .map_err(|e| e.to_string())??;
 /// let rays = TrackRays::of_sightings(sightings, images, sigma_px);
 /// if let Some(call) = classify_track_rays(
 ///     &rays,

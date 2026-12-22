@@ -24,6 +24,7 @@ use ndarray::Array2;
 use sfmtool_sfmr_format::SfmrError;
 
 use crate::camera::CameraIntrinsics;
+use crate::progress::Progress;
 
 use super::{ReconstructionError, SfmrReconstruction};
 
@@ -148,9 +149,15 @@ impl SfmrReconstruction {
     /// indexes name, read only for the images where `images[i]` is true; the
     /// rows of the other images, and of a feature index past the end of its
     /// file, are NaN. `images` has one entry per image.
+    ///
+    /// Where it reads `.sift` files it reports through `progress` a count of
+    /// the `images` read, from none up to all of them, and reads the cancel
+    /// flag before each, returning [`ReconstructionError::Cancelled`]. The
+    /// inline column reports nothing.
     pub(crate) fn observation_pixels(
         &self,
         images: &[bool],
+        progress: &Progress<'_>,
     ) -> Result<Cow<'_, Array2<f32>>, ReconstructionError> {
         if let Some(inline) = self.keypoints_xy() {
             return Ok(Cow::Borrowed(inline));
@@ -164,12 +171,17 @@ impl SfmrReconstruction {
         for obs in tracks {
             observed[obs.image_index as usize] = true;
         }
+        let read: Vec<usize> = (0..observed.len())
+            .filter(|&image| observed[image] && images.get(image).copied().unwrap_or(false))
+            .collect();
+        let total = read.len() as u64;
         let mut positions: Vec<Option<Vec<[f32; 2]>>> = vec![None; observed.len()];
-        for (image, slot) in positions.iter_mut().enumerate() {
-            if observed[image] && images.get(image).copied().unwrap_or(false) {
-                *slot = Some(self.tracked_sift_positions(image)?);
-            }
+        for (done, &image) in read.iter().enumerate() {
+            progress.check_cancel()?;
+            progress.count(done as u64, Some(total), "images");
+            positions[image] = Some(self.tracked_sift_positions(image)?);
         }
+        progress.count(total, Some(total), "images");
         for (row, (obs, &feature)) in tracks.iter().zip(feature_indexes).enumerate() {
             if let Some(xy) = positions[obs.image_index as usize]
                 .as_ref()
@@ -323,7 +335,7 @@ impl SfmrReconstruction {
                 images[observation.image_index as usize] = true;
             }
         }
-        let pixels = self.observation_pixels(&images)?;
+        let pixels = self.observation_pixels(&images, &Progress::none())?;
         let intrinsics = self.image_set.all_image_intrinsics();
         let errors: Vec<(usize, f32)> = points
             .iter()

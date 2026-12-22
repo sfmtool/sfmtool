@@ -18,7 +18,7 @@ use ndarray::Array2;
 
 use crate::geometry::bundle_adjust::{median_noise, Inclusion, MedianNoiseOptions};
 use crate::numeric::median_in_place;
-use crate::progress::Progress;
+use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::data::observation_reprojection_residual;
 use crate::reconstruction::triangulation::observed_ray;
 use crate::reconstruction::{ReconstructionError, SfmrReconstruction};
@@ -44,9 +44,15 @@ use crate::reconstruction::{ReconstructionError, SfmrReconstruction};
 /// noise level" for the comparison with other estimators.
 pub const OUTLIER_GATE: f64 = 30.0;
 
-/// How many observations [`SfmrReconstruction::median_noise_px`] measures
-/// between two reads of its cancel flag.
+/// How many observations [`SfmrReconstruction::median_noise_px`] and
+/// [`SfmrReconstruction::reprojection_noise`] measure between two reads of
+/// their cancel flag.
 pub const MEDIAN_NOISE_BLOCK: usize = 65_536;
+
+/// The shares of a noise measurement's progress range given to reading the
+/// pixels and to measuring the residuals: the `.sift` reads, where there are
+/// any, are what takes the time.
+const READ_AND_MEASURE: [f32; 2] = [0.8, 0.2];
 
 /// `1 / Φ⁻¹(3/4)`: the median absolute value of a zero-mean Gaussian sample
 /// times this is its standard deviation.
@@ -108,12 +114,28 @@ impl SfmrReconstruction {
     /// image's intrinsics, its camera's with the image's intrinsic adjustment
     /// applied, and its residual counts toward its camera's spread and level.
     ///
+    /// The call is linear in the observations, and reads the `.sift` file of
+    /// every image that observes a finite point where there is no inline
+    /// column, so it reports through `progress`: a `read pixels` phase,
+    /// counting the `images` whose `.sift` file it reads, then a `residuals`
+    /// phase counting the `observations`, each in a share of `progress`'s
+    /// range of its own. It reads the cancel flag before each phase, before
+    /// each `.sift` read and between blocks of [`MEDIAN_NOISE_BLOCK`]
+    /// observations.
+    ///
+    /// # Errors
+    ///
+    /// [`ReconstructionError::SiftRead`] where a `.sift` file the pixels come
+    /// from cannot be read, and [`ReconstructionError::Cancelled`] where
+    /// `progress` was cancelled.
+    ///
     /// # Example
     ///
     /// ```no_run
+    /// use sfmtool_core::progress::Progress;
     /// use sfmtool_core::SfmrReconstruction;
     /// # fn run(recon: &SfmrReconstruction) -> Result<(), Box<dyn std::error::Error>> {
-    /// let noise = recon.reprojection_noise()?;
+    /// let noise = recon.reprojection_noise(&Progress::none())?;
     /// if let Some(sigma) = noise.sigma_px {
     ///     println!(
     ///         "{sigma:.3} px over {} observations, {} excluded as outliers",
@@ -123,9 +145,17 @@ impl SfmrReconstruction {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn reprojection_noise(&self) -> Result<ReprojectionNoise, ReconstructionError> {
-        let pixels = self.observation_pixels(&self.finite_observing_images())?;
-        Ok(self.reprojection_noise_from_pixels(&pixels))
+    pub fn reprojection_noise(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<ReprojectionNoise, ReconstructionError> {
+        progress.check_cancel()?;
+        let [p_read, p_measure] = progress.split(READ_AND_MEASURE);
+        let pixels = {
+            let phase = p_read.phase("read pixels");
+            self.observation_pixels(&self.finite_observing_images(), &phase)?
+        };
+        self.reprojection_noise_from_pixels(&pixels, &p_measure)
     }
 
     /// One flag per image: whether it observes a finite point, which is whether
@@ -145,17 +175,29 @@ impl SfmrReconstruction {
     /// [`Self::reprojection_noise`] considers, before the outlier gate, from
     /// pixels already read by `observation_pixels` for at least
     /// [`Self::finite_observing_images`].
+    ///
+    /// Reports a `residuals` phase through `progress`, counting the
+    /// observations, and reads the cancel flag before it and between blocks
+    /// of [`MEDIAN_NOISE_BLOCK`] observations.
     pub(crate) fn finite_observation_residuals(
         &self,
         pixels: &Array2<f32>,
-    ) -> Vec<ObservationResidual> {
+        progress: &Progress<'_>,
+    ) -> Result<Vec<ObservationResidual>, Cancelled> {
+        progress.check_cancel()?;
+        let _phase = progress.phase("residuals");
         let images = &self.image_set.images;
         let points = &self.point_set.points;
         // Each residual is read through its image's intrinsics, and counted
         // with the other residuals of its image's camera.
         let intrinsics = self.image_set.all_image_intrinsics();
+        let total = self.point_set.tracks.len() as u64;
         let mut out = Vec::new();
         for (row, obs) in self.point_set.tracks.iter().enumerate() {
+            if row % MEDIAN_NOISE_BLOCK == 0 {
+                progress.check_cancel()?;
+                progress.count(row as u64, Some(total), "observations");
+            }
             let point = &points[obs.point_index as usize];
             if point.is_at_infinity() {
                 continue;
@@ -191,13 +233,20 @@ impl SfmrReconstruction {
                 residual,
             });
         }
-        out
+        progress.count(total, Some(total), "observations");
+        Ok(out)
     }
 
     /// [`Self::reprojection_noise`] from pixels already read by
-    /// `observation_pixels` for at least [`Self::finite_observing_images`].
-    pub(crate) fn reprojection_noise_from_pixels(&self, pixels: &Array2<f32>) -> ReprojectionNoise {
-        let residuals = self.finite_observation_residuals(pixels);
+    /// `observation_pixels` for at least [`Self::finite_observing_images`],
+    /// reporting through `progress` as [`Self::finite_observation_residuals`]
+    /// does.
+    pub(crate) fn reprojection_noise_from_pixels(
+        &self,
+        pixels: &Array2<f32>,
+        progress: &Progress<'_>,
+    ) -> Result<ReprojectionNoise, ReconstructionError> {
+        let residuals = self.finite_observation_residuals(pixels, progress)?;
         let mut noise =
             gated_reprojection_noise(&residuals, self.image_set.cameras.len(), OUTLIER_GATE);
         // Keypoints at the exact projections of their points measure round-off,
@@ -211,14 +260,20 @@ impl SfmrReconstruction {
             *sigma = sigma.map(|s| s.max(camera_keypoint_resolution_px(camera)));
         }
         noise.sigma_px = noise.sigma_px.map(|s| s.max(keypoint_resolution_px(self)));
-        noise
+        Ok(noise)
     }
 
     /// [`Self::reprojection_noise`]'s overall `sigma_px`: the RMS per-axis
     /// reprojection residual in pixels over the observations of finite points,
     /// outliers left out, or `None` when there are none.
-    pub fn reprojection_noise_px(&self) -> Result<Option<f64>, ReconstructionError> {
-        Ok(self.reprojection_noise()?.sigma_px)
+    ///
+    /// Reports through `progress`, and returns its errors, as
+    /// [`Self::reprojection_noise`] does.
+    pub fn reprojection_noise_px(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<Option<f64>, ReconstructionError> {
+        Ok(self.reprojection_noise(progress)?.sigma_px)
     }
 
     /// The **median noise** of the reconstruction as it stands: the capture's
@@ -241,9 +296,11 @@ impl SfmrReconstruction {
     /// carries the column, and otherwise its `.sift` feature's position, read
     /// from the workspace. The call is linear in the observations, and reads
     /// every `.sift` file where there is no inline column, so it reports
-    /// through `progress`: a `read pixels` phase, then a `residuals` phase
-    /// counting the observations, and it reads the cancel flag before each
-    /// and between blocks of [`MEDIAN_NOISE_BLOCK`] observations.
+    /// through `progress` as [`Self::reprojection_noise`] does: a `read
+    /// pixels` phase counting the `images` read, then a `residuals` phase
+    /// counting the `observations`, each in a share of the range of its own,
+    /// and it reads the cancel flag before each phase, before each `.sift`
+    /// read and between blocks of [`MEDIAN_NOISE_BLOCK`] observations.
     ///
     /// # Errors
     ///
@@ -269,12 +326,13 @@ impl SfmrReconstruction {
     ) -> Result<Option<f64>, ReconstructionError> {
         let n_img = self.image_set.images.len();
         progress.check_cancel()?;
+        let [p_read, p_measure] = progress.split(READ_AND_MEASURE);
         let pixels = {
-            let _phase = progress.phase("read pixels");
-            self.observation_pixels(&vec![true; n_img])?
+            let phase = p_read.phase("read pixels");
+            self.observation_pixels(&vec![true; n_img], &phase)?
         };
-        progress.check_cancel()?;
-        let _phase = progress.phase("residuals");
+        p_measure.check_cancel()?;
+        let progress = p_measure.phase("residuals");
         let images = &self.image_set.images;
         let points = &self.point_set.points;
         let tracks = &self.point_set.tracks;

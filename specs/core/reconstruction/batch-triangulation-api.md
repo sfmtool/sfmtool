@@ -672,9 +672,19 @@ pub struct ReprojectionNoise {
 }
 
 impl SfmrReconstruction {
-    pub fn reprojection_noise(&self) -> Result<ReprojectionNoise, ReconstructionError>;
-    /// reprojection_noise()?.sigma_px.
-    pub fn reprojection_noise_px(&self) -> Result<Option<f64>, ReconstructionError>;
+    /// Phases `read pixels`, with a count of the `images` whose .sift file is
+    /// read, then `residuals` with a count of `observations`, in 0.8 and 0.2
+    /// of the range; ReconstructionError::Cancelled where `progress` was
+    /// cancelled, read before each .sift read and between blocks of residuals.
+    pub fn reprojection_noise(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<ReprojectionNoise, ReconstructionError>;
+    /// reprojection_noise(progress)?.sigma_px.
+    pub fn reprojection_noise_px(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<Option<f64>, ReconstructionError>;
 }
 
 /// The finest pixel coordinate an f32 keypoint states in any camera; every
@@ -683,7 +693,7 @@ pub fn keypoint_resolution_px(recon: &SfmrReconstruction) -> f64;
 ```
 
 ```rust
-let noise = recon.reprojection_noise()?;
+let noise = recon.reprojection_noise(&Progress::none())?;
 let sigma_px = noise.sigma_px.expect("a finite point with observations");
 println!("{sigma_px:.4} px, {} outliers left out", noise.outlier_count);
 ```
@@ -970,9 +980,10 @@ fit = fit_point_and_bearing_batch(dirs, centers, offsets, weights,
 #   inverse_depth, point (M,3; NaN where inverse_depth is 0), point_cost,
 #   depth_likelihood_ratio (M,), in_front_of_all_cameras (M,) bool, num_views (M,) int64
 
-recon.reprojection_noise_px()  # float or None
-recon.reprojection_noise()     # sigma_px, observation_count, outlier_count,
-                               # per_camera_sigma_px (C,), per_camera_observation_count (C,)
+recon.reprojection_noise_px(*, progress=None)  # float or None
+recon.reprojection_noise(*, progress=None)     # sigma_px, observation_count, outlier_count,
+                                               # per_camera_sigma_px (C,),
+                                               # per_camera_observation_count (C,)
 out = recon.point_or_bearing_scores(point_indexes=None, sigma_px=None, fit=False,
                                     threshold=25.0, soft_l1_scale=None,
                                     max_iterations=20)
