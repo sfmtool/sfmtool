@@ -977,7 +977,7 @@ byte-for-byte test above is what keeps the two writers in agreement.
   contents, the up-to-date skip, progress, cancellation and error order, and
   on synthetic photographs in temporary workspaces the mipmaps: made for a
   photograph over 1536 px and not for one at it, with no phase of the build
-  reported, at the default qualities in a workspace without
+  reported, at the default settings in a workspace without
   `mipmap_options`; and a warning
   naming each image, with its `.sift` still written, for an invalid object; the
   PyO3 test `tests/rust_bindings/sift/test_build_sift_files_rust_bindings.py`

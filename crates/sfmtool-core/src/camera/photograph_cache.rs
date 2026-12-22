@@ -457,7 +457,8 @@ struct WorkspaceSetting {
 impl WorkspaceSetting {
     /// The gamma the photograph's reduced levels are averaged through: its
     /// workspace's, and sRGB outside every workspace. A photograph whose
-    /// workspace file is invalid is refused before a level of it is made.
+    /// workspace file is invalid is refused before it is decoded, so sRGB
+    /// there is only for pixels a caller hands [`PhotographCache::insert`].
     fn gamma(&self) -> Gamma {
         match &self.options {
             Ok(Some(options)) => options.gamma,

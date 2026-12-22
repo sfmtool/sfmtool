@@ -23,3 +23,10 @@ light, through the `gamma` of the workspace's `mipmap_options`, on branch
 - Proposed fix: decide per group. Measure first for the anisotropic sampler and the blur matching, whose brightness readings the darkening biases; leave SIFT and the optical flow as they are.
 - Effort: medium for the samplers (their AVX2 twin and gradients included), small for each blur.
 - Risk: medium: every kernel's scores move, and a decode per tap costs time in the hottest loops.
+
+**`sfm undistort` resamples a workspace's photographs through sRGB whatever the workspace's `gamma` (needs decision)**
+- Location: the `warp.remap_aniso(image)` call in `src/sfmtool/_undistort_images.py`, and `PyWarpMap::remap_aniso` and `PyImagePyramid::new` in `crates/sfmtool-py/src/flow/warp.rs`, which pass `Gamma::SRGB`.
+- Problem: with `--filter aniso` the command averages each photograph's pyramid through sRGB, because the binding is handed an array and takes no gamma, although the command has already read the source workspace's `mipmap_options`. A workspace that sets another `gamma` has it applied to every level the photograph cache makes and not to this one. `specs/cli/image-processing/undistort-command.md` says so. The two agree at the default; at `gamma` 1 they differ wherever there is texture.
+- Proposed fix: decide whether `gamma` covers this pyramid. If it does, give `WarpMap.remap_aniso` and `ImagePyramid` a keyword `gamma`, `"sRGB"` by default, and have the command pass the source workspace's.
+- Effort: small.
+- Risk: low: the default output is unchanged.

@@ -161,7 +161,7 @@ def image_files_to_sift_files(
 
     Once the files are written, it makes the mipmaps of the out-of-core
     photographs among the images it extracted, those with a side over 1536
-    px and no side of 1 px, at the qualities of the workspace's
+    px and no side of 1 px, at the settings of the workspace's
     ``mipmap_options``, through one ``sfmtool.photographs.PhotographCache``; a
     photograph whose mipmap could not be made is a warning, and its ``.sift``
     file is still written.
