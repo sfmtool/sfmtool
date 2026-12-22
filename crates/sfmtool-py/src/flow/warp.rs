@@ -344,9 +344,9 @@ impl PyWarpMap {
     /// Apply the warp map with anisotropic filtering.
     ///
     /// Builds a box-filtered pyramid, its levels averaged in linear light
-    /// through sRGB (a fourth channel, alpha, as stored), and takes multiple samples along the
-    /// major axis of compression to reduce aliasing. Call this instead
-    /// of remap_bilinear when undistorting fisheye images.
+    /// through sRGB (a fourth channel, alpha, as stored), and takes multiple
+    /// samples along the major axis of compression to reduce aliasing. Call
+    /// this instead of remap_bilinear when undistorting fisheye images.
     ///
     /// Args:
     ///     image: Input image as HxWxC or HxW numpy uint8 array.

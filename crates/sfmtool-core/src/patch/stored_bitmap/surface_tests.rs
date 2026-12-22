@@ -641,7 +641,7 @@ fn a_patch_at_infinity_leaves_out_only_its_excluded_and_unseen_texels() {
 
 /// The scores leave out the stored bitmap's texels without colour: where the
 /// reference does not see a block of texels, a photograph of another
-/// observation that differs only under that block, more than a texel inside
+/// observation that differs only under that block, a texel and a half inside
 /// it, scores the same against the bitmap, through `bitmap_planes` and
 /// `stored_bitmap_planes` alike, while its own ellipse reads the difference.
 #[test]
@@ -662,11 +662,12 @@ fn scores_leave_out_the_texels_the_bitmap_has_no_colour_at() {
         assert_eq!(bitmap[4 * k + 3] == 0, in_block(k), "texel {k}");
     }
     // The block covers s in [-0.625, 0.125] and t in [-0.125, 0.625]; the
-    // stain covers it less a texel (about 5 px in the photograph) on every
-    // side, so no counted texel's sampler footprint reaches it.
+    // stain covers it less a texel and a half (6 px or more in the
+    // photograph) on every side, so no counted texel's sampler footprint
+    // reaches it.
     let stained = |x: f64, y: f64| {
         let (s, t) = (x / E, -y / E);
-        (-0.5..=0.0).contains(&s) && (0.0..=0.5).contains(&t)
+        (-0.4375..=-0.0625).contains(&s) && (0.0625..=0.4375).contains(&t)
     };
     let pose = looking_at_patch(OTHERS[0]);
     let clean = observation_tile(&scene.photograph(&pose), &pose, Some(&surface));
@@ -676,6 +677,10 @@ fn scores_leave_out_the_texels_the_bitmap_has_no_colour_at() {
         Some(&surface),
     );
     assert_ne!(clean.samples, dirty.samples, "the stain is in the tile");
+    for k in (0..R * R).filter(|&k| !in_block(k)) {
+        let at = [k / R, k % R, 0];
+        assert_eq!(clean.samples[at], dirty.samples[at], "texel {k}");
+    }
     let stored = ndarray::Array3::from_shape_vec((R, R, 4), bitmap.clone()).unwrap();
     let window = crate::patch::member_coherence::MemberCoherenceParams::default().window;
     for planes in [

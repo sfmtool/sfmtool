@@ -189,9 +189,9 @@ def mipmaps(paths, check, prune):
 
     In a workspace, a photograph with a side over 1536 px and no side of 1 px
     is out of core, and its reduced levels are read from mip level files
-    under .sfm-mipmaps/ at the workspace root, encoded at the JPEG qualities
-    and averaged through the gamma of the workspace's mipmap_options. The command makes the mipmap of each
-    out-of-core photograph among the images under PATHS (the .png, .jpg,
+    under .sfm-mipmaps/ at the workspace root, averaged through the gamma and
+    encoded at the JPEG qualities of the workspace's mipmap_options. The
+    command makes the mipmap of each out-of-core photograph among the images under PATHS (the .png, .jpg,
     .jpeg, .tif, .tiff and .bmp files sfm sift takes) whose mip level files
     are missing or stale. A photograph in core is read no further than its
     header.
@@ -201,8 +201,8 @@ def mipmaps(paths, check, prune):
 
     --prune instead deletes the orphan files of the part of each workspace's
     mipmap directory that mirrors PATHS: mip level files whose photograph no
-    longer exists, is in core or has changed, those of a quality the
-    workspace no longer sets, and temporary files a build left over an hour
+    longer exists, is in core or has changed, those of a quality
+    or gamma the workspace no longer sets, and temporary files a build left over an hour
     ago. It deletes nothing else, and enters no link.
 
     Example usage:

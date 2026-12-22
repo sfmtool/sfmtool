@@ -53,10 +53,10 @@ impl fmt::Display for WorkspaceConfigError {
 
 impl std::error::Error for WorkspaceConfigError {}
 
-/// The `mipmap_options` a new workspace records, and those of a workspace
-/// whose file has no `mipmap_options`: every mip level file is encoded at
-/// quality 95 and levels are averaged through sRGB. The reasons are in `specs/core/camera/mipmaps.md` § "The
-/// workspace setting".
+/// The `mipmap_options` a new workspace records, and those of a workspace whose
+/// file has no `mipmap_options`: every mip level file is encoded at quality 95
+/// and levels are averaged through sRGB. The reasons are in
+/// `specs/core/camera/mipmaps.md` § "The workspace setting".
 pub const NEW_WORKSPACE_MIPMAP_OPTIONS: MipmapOptions = MipmapOptions {
     jpeg_quality: 95,
     full_resolution_jpeg_quality: 95,

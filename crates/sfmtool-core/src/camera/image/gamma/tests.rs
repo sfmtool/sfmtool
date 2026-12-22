@@ -149,3 +149,19 @@ fn a_gamma_has_one_written_form() {
         assert_eq!(Gamma::from_written(other), None, "{other}");
     }
 }
+
+/// So a photograph turned or mirrored has its levels turned or mirrored.
+#[test]
+fn a_mean_does_not_depend_on_the_order_of_the_four() {
+    for gamma in gammas() {
+        for a in 0..=255u8 {
+            for b in 0..=255u8 {
+                let (c, d) = (b ^ 0x55, a.wrapping_add(b));
+                let mean = reduced([a, b, c, d], gamma);
+                for order in [[b, a, d, c], [c, a, d, b], [d, c, b, a], [a, c, b, d]] {
+                    assert_eq!(reduced(order, gamma), mean, "{gamma}: {order:?}");
+                }
+            }
+        }
+    }
+}

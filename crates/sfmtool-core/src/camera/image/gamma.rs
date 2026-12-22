@@ -235,20 +235,26 @@ fn reduce_channels(
     }
 }
 
-/// The bits of an `f32` below the first 8 of its mantissa: a **bucket** is
+/// The bits of an `f64` below the first 8 of its mantissa: a **bucket** is
 /// the floats equal but for these.
-const BUCKET_SHIFT: u32 = f32::MANTISSA_DIGITS - 1 - 8;
+const BUCKET_SHIFT: u32 = f64::MANTISSA_DIGITS - 1 - 8;
 
 /// The tables of the average in linear light, for sums of the light of four
 /// stored values, which run from 0 to 4.
+///
+/// The sum is exact, so it does not depend on the order of the four and a
+/// photograph turned or mirrored has its levels turned or mirrored: a light
+/// is an `f32`'s value of at least `255^-3`, above `2^-24`, or 0, so a sum
+/// is a multiple of `2^-47` up to 4, within the 53 bits of an `f64` and not
+/// within the 24 of an `f32`.
 struct LinearTables {
     /// The light of each stored value.
-    light: [f32; 256],
+    light: [f64; 256],
     /// `next[code]`: the smallest sum stored as more than `code`, four times
     /// the light of `code + 1/2`; infinite for 255.
-    next: [f32; 256],
+    next: [f64; 256],
     /// The bucket of `codes[0]`, the one before the smallest nonzero light's.
-    first_bucket: u32,
+    first_bucket: u64,
     /// The code of the smallest sum of each bucket up to 4's. The first
     /// bucket's is 0, and a sum of 0 is looked up there.
     ///
@@ -261,10 +267,10 @@ struct LinearTables {
 
 impl LinearTables {
     fn new(gamma: Gamma) -> Self {
-        let light: [f32; 256] = std::array::from_fn(|v| gamma.decode(v as f32));
-        let next: [f32; 256] = std::array::from_fn(|code| match code {
-            255 => f32::INFINITY,
-            _ => 4.0 * gamma.decode(code as f32 + 0.5),
+        let light: [f64; 256] = std::array::from_fn(|v| f64::from(gamma.decode(v as f32)));
+        let next: [f64; 256] = std::array::from_fn(|code| match code {
+            255 => f64::INFINITY,
+            _ => 4.0 * f64::from(gamma.decode(code as f32 + 0.5)),
         });
         let first_bucket = (light[1].to_bits() >> BUCKET_SHIFT) - 1;
         let last_bucket = (4.0 * light[255]).to_bits() >> BUCKET_SHIFT;
@@ -272,7 +278,7 @@ impl LinearTables {
         let codes = (first_bucket..=last_bucket)
             .map(|bucket| {
                 if bucket > first_bucket {
-                    let smallest = f32::from_bits(bucket << BUCKET_SHIFT);
+                    let smallest = f64::from_bits(bucket << BUCKET_SHIFT);
                     while smallest >= next[usize::from(code)] {
                         code += 1;
                     }

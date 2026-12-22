@@ -11,7 +11,8 @@ level**, numbered as the pyramid's levels are (level 0 full resolution, level
 `l` reduced by `2^l`), and the file holding it is a **mip level file**. Every
 photograph in a workspace with a side over 1536 px and no side of 1 px is
 **out of core** and has one; the `mipmap_options` object of the workspace's `.sfm-workspace.json`
-sets the JPEG qualities of its files.
+sets the JPEG qualities of its files and the **gamma** the reduced levels are
+averaged through.
 
 This spec describes the files: which photographs have them, their names and
 contents, how they are made, when they are current, and how a rectangle of
@@ -32,7 +33,7 @@ way, and with `--check` reports which are missing or stale through
 through `prune_mipmaps`
 ([ws-mipmaps-command.md](../../cli/workspace/ws-mipmaps-command.md)).
 `sfm ws init` writes `mipmap_options` into every new workspace, and a
-workspace whose file has none uses the same qualities
+workspace whose file has none uses the same settings
 ([§ "The workspace setting"](#the-workspace-setting)).
 § "Measurements" has the measurements behind the choices below.
 
@@ -51,17 +52,24 @@ pub const PHOTOGRAPH_TILE_SIZE: u32 = 512;
 pub const MIPMAP_RESTART_INTERVAL_MCUS: u16 = 16;
 pub const MAX_REGION_INTERVAL_WIDTH: u32 = 1024;
 
-/// A workspace's `mipmap_options`; both fields are required in the object.
-pub struct MipmapOptions { pub jpeg_quality: u8, pub full_resolution_jpeg_quality: u8 }
+/// A workspace's `mipmap_options`; the object must hold both qualities, and
+/// one without `gamma` has `Gamma::SRGB`.
+pub struct MipmapOptions { pub jpeg_quality: u8, pub full_resolution_jpeg_quality: u8,
+                           pub gamma: Gamma }
+impl MipmapOptions {
+    pub fn quality_for_level(&self, level: usize) -> u8;
+    /// `None` for level 0, whose pixels no gamma changes.
+    pub fn gamma_for_level(&self, level: usize) -> Option<Gamma>;
+}
 
 /// `sfmtool_core::workspace`: the object in `<root>/.sfm-workspace.json`,
 /// `NEW_WORKSPACE_MIPMAP_OPTIONS` when the file has none, an error naming
 /// file, key and value.
 pub fn read_mipmap_options(root: &Path) -> Result<MipmapOptions, WorkspaceConfigError>;
 
-/// `sfmtool_core::workspace`: the object a new workspace records (95 and
-/// 95), which a workspace without the object also has, and an object as the
-/// file holds it, which `read_mipmap_options` reads back.
+/// `sfmtool_core::workspace`: the object a new workspace records (95, 95
+/// and sRGB), which a workspace without the object also has, and an object as
+/// the file holds it, which `read_mipmap_options` reads back.
 pub const NEW_WORKSPACE_MIPMAP_OPTIONS: MipmapOptions;
 pub fn mipmap_options_json(options: &MipmapOptions) -> serde_json::Value;
 
@@ -76,6 +84,7 @@ impl PyramidLayout {
     pub fn levels(&self) -> usize;
     pub fn level_size(&self, level: usize) -> (u32, u32);
     pub fn stored_levels(&self) -> usize; // 0 in core
+    pub fn gamma(&self) -> Gamma; // the options', sRGB without any
     pub fn is_out_of_core(&self) -> bool;
     pub fn tiles(&self, level: usize) -> (u32, u32);
 }
@@ -91,7 +100,7 @@ pub fn region_layout(bytes: &[u8]) -> Result<RegionLayout, NotRegionReadable>;
 /// The workspace root, relative path and directory of a photograph's files;
 /// `None` outside every workspace.
 pub fn mipmap_location(photograph: &Path) -> Option<MipmapLocation>;
-impl MipmapLocation { pub fn level_path(&self, level: usize, quality: u8) -> PathBuf; /* … */ }
+impl MipmapLocation { pub fn level_path(&self, level: usize, options: &MipmapOptions) -> PathBuf; /* … */ }
 
 /// Make the mipmap from one decode, writing what can be written, telling
 /// `on_level` each level as it is encoded, the coarsest first.
@@ -165,6 +174,10 @@ Why it is shaped this way:
   next check that needs the hash reads the original from the start.
 - **No builder object.** `build_mipmaps` is a function: the photograph cache
   calls it in a path's slot, so only one build per path and cache runs.
+- **A layout holds its gamma.** Every maker of a photograph's levels has its
+  layout, so the levels of one photograph cannot be averaged through two
+  gammas, and two layouts that differ only in gamma are not equal, so a tile
+  of one is never taken for a tile of the other.
 - **A file is read and indexed once, then decoded a rectangle at a time.**
   `MipLevelFile` and `OriginalRegions` hold the bytes and the restart index,
   so each tile costs only the intervals it needs; the photograph cache keeps
@@ -187,7 +200,7 @@ a current mipmap.
 
 ```rust
 let expected = ExpectedMipLevel::new(&layout, location.relative(), 1).expect("out of core");
-let file = MipLevelFile::open(&location.level_path(1, options.jpeg_quality), &expected)?;
+let file = MipLevelFile::open(&location.level_path(1, options), &expected)?;
 let (width, height) = layout.level_size(1);
 let tile = file.decode_region(0, 0, 513.min(width), 513.min(height))?;
 ```
@@ -326,19 +339,28 @@ of input.
 ## Names
 
 ```
-<root>/.sfm-mipmaps/<parent of relative path>/<file name>-mip<l>-q<quality>.jpg
+<root>/.sfm-mipmaps/<parent of relative path>/<file name>-mip<l>-q<quality>-g<gamma>.jpg
+<root>/.sfm-mipmaps/<parent of relative path>/<file name>-mip0-q<quality>.jpg
 ```
 
 The root is the closest ancestor holding `.sfm-workspace.json`
 (`find_workspace_for_path`, which does not resolve links), and the relative
 path is the photograph's path below it. `<file name>` is the original's whole
 file name in its own case, extension included, as `.sift` file names take it
-(`IMG_0001.JPG-mip1-q95.jpg`, `a.b.png-mip2-q95.jpg`, `README-mip1-q95.jpg`),
-so `x.jpg` and `x.png` beside each other have different files. The number
+(`IMG_0001.JPG-mip1-q95-gsRGB.jpg`, `a.b.png-mip2-q95-g2.2.jpg`,
+`README-mip0-q95.jpg`), so `x.jpg` and `x.png` beside each other have different files. The number
 after `mip` is the level; `quality` is the file's JPEG quality in decimal,
 `full_resolution_jpeg_quality` for `-mip0` and `jpeg_quality` for the rest.
-A file at another quality is another file, so changing a quality makes new
-names and leaves the old files current for a change back. The threshold, the
+`<gamma>` is the gamma a reduced level was averaged through, `sRGB` or the
+power as the shortest decimal that reads back to it (`2.2`, and `2` for 2 and
+for 2.0), so each gamma has one spelling. `-mip0` is the photograph at its own
+size, which no average made, so its name has no gamma. A file at another
+quality or gamma is another file, so changing a setting makes new names and
+leaves the old files current for a change back, and changing the gamma keeps
+`-mip0`, the largest file. A reduced level whose name gives no gamma,
+`<file name>-mip1-q95.jpg`, was averaged from the stored values by an earlier
+version of sfmtool: no reader opens it, and `sfm ws mipmaps --prune` deletes
+it. The threshold, the
 tile size and the restart interval are not in the name: none changes a file's
 content.
 
@@ -363,6 +385,7 @@ zero byte, and a JSON object:
 | `region_readable_original` | the region test's answer |
 | `stored_levels` | `K` |
 | `jpeg_quality` | the quality it is encoded at, equal to the one in its name |
+| `gamma` | the gamma a reduced level was averaged through, `"sRGB"` or a number, equal to the one in its name; `-mip0`'s record has no such field |
 | `components`, `restart_interval_mcus` | 1 or 3, and 16 |
 | `encoder`, `sfmtool_version` | what wrote it |
 
@@ -378,39 +401,53 @@ nothing outside sfmtool reads the record, so it has no format crate and no
 ```json
 "mipmap_options": {
   "jpeg_quality": 95,
-  "full_resolution_jpeg_quality": 95
+  "full_resolution_jpeg_quality": 95,
+  "gamma": "sRGB"
 }
 ```
 
-The object sets the JPEG qualities of a workspace's mip level files; it does
-not decide whether the workspace has mipmaps, which every workspace has. When
-the object is present it holds both keys, each a JSON integer from 1 to 100.
-A missing key, an unknown key, a value that is not a JSON integer (`95.0`,
-`"95"`, `true`) or one out of range is a `WorkspaceConfigError` from
-`read_mipmap_options` that names the file, the key and the value. The one
-other key it may hold is the retired `out_of_core_long_side`, the threshold
-that development builds wrote into the object; it is read without error and
-with no effect, whatever its value, and nothing writes it. A workspace whose
-file has no object has the qualities `NEW_WORKSPACE_MIPMAP_OPTIONS` holds,
-those above. The photograph cache reads the object once per workspace root
-and again when the file changes, and refuses every photograph of a workspace
-whose object is invalid until the file is fixed
-([photograph-cache.md § "A changed file and remembered failures"](photograph-cache.md#a-changed-file-and-remembered-failures)).
+The object sets the JPEG qualities of a workspace's mip level files and the
+gamma of its photographs' reduced levels; it does not decide whether the
+workspace has mipmaps, which every workspace has.
+
+- `jpeg_quality` and `full_resolution_jpeg_quality` are each a JSON integer
+  from 1 to 100, and an object holds both.
+- `gamma` is the transfer function every reduced level is averaged through,
+  that of an in-core photograph as well as an out-of-core one: the string
+  `"sRGB"`, or a JSON number `g` from 1 to 3, the power law `light =
+  stored^g`, `1` averaging the stored values as they are
+  ([image-warping.md § "Averaging in linear light"](image-warping.md#averaging-in-linear-light)).
+  `2` and `2.0` are the same gamma. An object without the key has `"sRGB"`.
+
+A missing quality, an unknown key, a quality that is not a JSON integer
+(`95.0`, `"95"`, `true`) or is out of range, or any other `gamma` (`"srgb"`,
+`"2.2"`, `0.45`, `null`) is a `WorkspaceConfigError` from `read_mipmap_options`
+that names the file, the key and the value. The one other key it may hold is
+the retired `out_of_core_long_side`, the threshold that development builds
+wrote into the object; it is read without error and with no effect, whatever
+its value, and nothing writes it. A workspace whose file has no object has the
+settings `NEW_WORKSPACE_MIPMAP_OPTIONS` holds, those above. A photograph in no
+workspace is averaged through sRGB. The photograph cache reads the object once
+per workspace root and again when the file changes, and refuses every
+photograph of a workspace whose object is invalid until the file is fixed
+([photograph-cache.md § "A changed file and remembered
+failures"](photograph-cache.md#a-changed-file-and-remembered-failures)).
 
 `sfm ws init` writes the object above, `NEW_WORKSPACE_MIPMAP_OPTIONS`, into
 every new workspace, after `feature_prefix_dir`, for each feature tool
 ([ws-init-command.md](../../cli/workspace/ws-init-command.md#persisted-settings)),
-and `sfm undistort` writes its source workspace's qualities into the workspace
-it writes, so the qualities a workspace's mip level files are made at are
-stated in its file. Quality 95 re-encoded the full-resolution copies of two
+and `sfm undistort` writes its source workspace's settings into the workspace
+it writes, so the settings a workspace's mip level files are made at are stated
+in its file. Quality 95 re-encoded the full-resolution copies of two
 200-megapixel JPEG originals closest to the originals among the qualities
 measured (0.07 to 0.09 grey levels on average; other originals come out
-further, § "Measurements"), and no quality depends on the original's format;
-a workspace of PNG or TIFF photographs can set `full_resolution_jpeg_quality`
+further, § "Measurements"), and no quality depends on the original's format; a
+workspace of PNG or TIFF photographs can set `full_resolution_jpeg_quality`
 higher itself, after which `sfm ws mipmaps --prune` deletes the files made at
-the old quality. A workspace that keeps the values in its own file keeps them
-when these defaults change, so its kernels read the same pixels; one without
-the object takes the defaults of the build that reads it.
+the old quality, as it does after a change of `gamma`. A workspace that keeps
+the values in its own file keeps them when these defaults change, so its
+kernels read the same pixels; one without the object takes the defaults of the
+build that reads it.
 
 ## How a mipmap is made
 
@@ -420,8 +457,8 @@ refused without being read whole or decoded. It then reads the original once,
 decodes it with the decoder every reader uses (`ImageU8::decode_rgb` of the
 bytes, equal to `read_rgb` of the file) unless the caller passes the decode,
 refuses a decode that is not the header's size, runs the region test on the
-same bytes, and makes levels 1 to `K` by `downsample_2x`, each from the exact
-level above it in memory. Each level is encoded on its own, coarsest first, and
+same bytes, and makes levels 1 to `K` by `downsample_2x` through the options' gamma, each from
+the exact level above it in memory. Each level is encoded on its own, coarsest first, and
 `-mip0` from the decode last, since it is the largest. Every file therefore
 carries one JPEG loss, any level can be made again alone to the same bytes,
 and the reduced levels are the same whether or not the original is
@@ -460,7 +497,7 @@ process renaming over it.
 
 **The in-memory equivalent.** When the files cannot be written (a read-only or
 blocked mipmap directory, a full disk), the build's `files` are the pixels the
-files would have held, at the workspace's qualities, so a reader can decode
+files would have held, at the workspace's settings, so a reader can decode
 them rather than reading the exact levels for one photograph and the JPEG ones
 for another. The same original and build give the same bytes, so a reader that
 has dropped them makes them again rather than keep them for its life
@@ -475,8 +512,9 @@ and the first test it failed. The tests run in this order, except that test
 1's indexing of the scan runs after the parts of tests 2 and 3 that the
 file's own record answers:
 
-1. It reads as a JPEG with a record of a known version, the record's `level`
-   and `jpeg_quality` equal those in its name, its frame is the record's
+1. It reads as a JPEG with a record of a known version, the record's `level`,
+   `jpeg_quality` and `gamma` equal those in its name (no `gamma` for
+   `-mip0`), its frame is the record's
    `width` x `height` at 4:4:4 or grey with the record's restart interval,
    which is at most 16 MCUs (128 px, so every frame a read decodes is decoded
    on the calling thread, § "Strips no wider than 128 px"), and its scan
@@ -500,8 +538,8 @@ file's own record answers:
 6. When the records say the original is not region-readable, its `-mip0` is
    present and current.
 
-The quality is not compared with the workspace's setting: only names of the
-current setting are opened. Nor is the threshold: a mipmap whose photograph is
+The quality and the gamma are not compared with the workspace's setting: only
+names of the current setting are opened. Nor is the threshold: a mipmap whose photograph is
 still out of core stays current whatever threshold its record names. Nor are
 `encoder` and `sfmtool_version`, which are in the record for diagnosis: a
 newer `jpeg-encoder` never rewrites a current file, so a workspace's files can
@@ -730,10 +768,10 @@ grey levels:
 
 | Dataset | Photographs | Level 0, from `-mip0` | Level 1, from `-mip1` |
 |---------|-------------|-----------------------|-----------------------|
-| `seoul_bull_sculpture` | 17 of 270 x 480 | 18.8%, 0.21, 15 | 82.2%, 2.11, 21 |
-| `dino_dog_toy` | 85 of 2040 x 1536 | 18.3%, 0.23, 19 | 61.4%, 1.04, 15 |
-| `kerry_park` | 48 of 480 x 480 | 48.5%, 0.83, 16 | 61.4%, 1.15, 15 |
-| `seattle_backyard` | 26 of 360 x 640 | 75.5%, 1.70, 24 | 80.4%, 2.11, 24 |
+| `seoul_bull_sculpture` | 17 of 270 x 480 | 18.8%, 0.21, 15 | 82.1%, 2.11, 23 |
+| `dino_dog_toy` | 85 of 2040 x 1536 | 18.3%, 0.23, 19 | 61.5%, 1.05, 15 |
+| `kerry_park` | 48 of 480 x 480 | 48.5%, 0.83, 16 | 61.5%, 1.15, 18 |
+| `seattle_backyard` | 26 of 360 x 640 | 75.5%, 1.70, 24 | 80.3%, 2.11, 24 |
 
 So a reader of an out-of-core photograph gets level 0 within 0.2 to 1.7 grey
 levels on average and level 1 within 1.0 to 2.1, with single values up to 24
@@ -790,7 +828,8 @@ JPEG; two builds giving the same bytes; each staleness case, made by writing
 the record directly so it runs on any file system, including the three
 case-only `source` cases, and the remake; a check cancelled in its phase
 `hash original` answering `Cancelled` and keeping no hash, the next check
-hashing the original to the end; a quality change and back; a record
+hashing the original to the end; a quality change and back; a gamma change
+making every reduced level again, leaving `-mip0` as it was, and back; a record
 of another threshold, rewritten to 64, still current; the tier decided by
 the threshold and the workspace, a 1536 x 8 photograph in core and an 8 x
 1537 one out of core at qualities 95 in a workspace without the object, and
@@ -828,6 +867,7 @@ panic. [layout.rs](../../../crates/sfmtool-core/src/camera/mipmap/layout.rs) the
 levels by size and the tier at 1536 and 1537 px on each side and at 1 and
 2 px on the short side, and
 [mipmap_options.rs](../../../crates/sfmtool-core/src/workspace/mipmap_options.rs)
-each invalid `mipmap_options`, a file without the object read as qualities
-95, and the retired `out_of_core_long_side` read with no effect whatever its
+each invalid `mipmap_options`, a gamma in both forms read and written back, a
+file without the object read as qualities 95 and sRGB, an object without
+`gamma` read as sRGB, and the retired `out_of_core_long_side` read with no effect whatever its
 value.

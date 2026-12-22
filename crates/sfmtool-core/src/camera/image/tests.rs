@@ -80,7 +80,7 @@ fn test_downsample_2x_single_channel() {
             130, 140, 150, 160,
         ];
     let img = ImageU8::new(4, 4, 1, data).unwrap();
-    let down = img.downsample_2x(Gamma::SRGB);
+    let down = img.downsample_2x(Gamma::power(1.0).unwrap());
     assert_eq!(down.width(), 2);
     assert_eq!(down.height(), 2);
 
@@ -103,7 +103,7 @@ fn test_downsample_2x_rgb() {
             70, 80, 90,  100, 110, 120,
         ];
     let img = ImageU8::new(2, 2, 3, data).unwrap();
-    let down = img.downsample_2x(Gamma::SRGB);
+    let down = img.downsample_2x(Gamma::power(1.0).unwrap());
     assert_eq!(down.width(), 1);
     assert_eq!(down.height(), 1);
 

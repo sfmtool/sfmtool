@@ -188,7 +188,7 @@ fn each_entry_has_the_depth_of_its_own_size() {
 ///
 /// The photograph is a checkerboard of 32 px squares. Level 5 resolves it, one
 /// square to a pixel, so it reads 0 or 255; level 6 averages two squares of
-/// each colour into every pixel, so it reads 127 or 128. Each output pixel
+/// each colour into every pixel, half the light, so it reads sRGB's 188. Each output pixel
 /// samples the centre of a level-5 pixel, 64 photograph pixels from the next.
 #[test]
 fn a_view_shrunk_64_times_reads_level_6() {
@@ -229,10 +229,7 @@ fn a_view_shrunk_64_times_reads_level_6() {
         for row in 0..side {
             for col in 0..side {
                 let value = out.get_pixel(col, row, 0).unwrap();
-                assert!(
-                    (127..=128).contains(&value),
-                    "{name} ({col}, {row}) read {value}, not level 6's grey"
-                );
+                assert_eq!(value, 188, "{name} ({col}, {row}) is not level 6's grey");
             }
         }
     }

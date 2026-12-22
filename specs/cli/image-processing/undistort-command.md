@@ -103,7 +103,8 @@ written as a 3-channel image
   "feature_prefix_dir": "features/sift-sfmtool-undistort-{hash}",
   "mipmap_options": {
     "jpeg_quality": 95,
-    "full_resolution_jpeg_quality": 95
+    "full_resolution_jpeg_quality": 95,
+    "gamma": "sRGB"
   }
 }
 ```
@@ -122,12 +123,16 @@ the source's own top-level object, else its `gray_formula` as
 folder is named over the whole `feature_options`, so undistorting again writes a
 new folder beside any older output.
 
-`mipmap_options` holds the source workspace's two qualities, those of its
-object when the source's `.sfm-workspace.json` has one and the default 95 and
-95 when it has none, so the output's mip level files are made at the
-source's qualities and the output's file states them
+`mipmap_options` holds the source workspace's two qualities and gamma, those
+of its object when the source's `.sfm-workspace.json` has one, with `"sRGB"`
+when the object has no `gamma`, and the default 95, 95 and `"sRGB"` when it
+has none, so the output's mip level files are made at the source's settings
+and the output's file states them
 ([mipmaps.md § "The workspace setting"](../../core/camera/mipmaps.md#the-workspace-setting)).
 A retired `out_of_core_long_side` in the source's object is not copied.
+The gamma is for the levels the output's readers make: the undistortion itself
+warps each image as an array, and the pyramid of its `aniso` filter is averaged
+through sRGB whatever the source's `gamma`.
 The source's object is read, and checked, through `read_mipmap_options`
 before any image is undistorted, so an invalid one stops the command first.
 

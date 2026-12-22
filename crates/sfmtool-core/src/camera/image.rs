@@ -932,9 +932,10 @@ impl ImageU8Pyramid {
     /// Build a pyramid from a full-resolution image.
     ///
     /// Level 0 is a copy of the input. Each subsequent level is
-    /// [`ImageU8::downsample_2x`] of the one before, through `gamma`. The pyramid has `num_levels` entries total, or
-    /// fewer where a level would be less than one pixel wide or high;
-    /// [`ImageU8PyramidError::NoLevels`] when `num_levels` is 0.
+    /// [`ImageU8::downsample_2x`] of the one before, through `gamma`. The
+    /// pyramid has `num_levels` entries total, or fewer where a level would be
+    /// less than one pixel wide or high; [`ImageU8PyramidError::NoLevels`] when
+    /// `num_levels` is 0.
     pub fn build(
         image: &ImageU8,
         num_levels: usize,

@@ -5,7 +5,8 @@ large photographs. A photograph in a workspace with a side over 1536 px and
 no side of 1 px is **out of core**: its reduced levels, and its full-resolution
 copy when the original cannot be read a rectangle at a time, are JPEG **mip
 level files** under the workspace's **mipmap directory**, `.sfm-mipmaps/`,
-encoded at the JPEG qualities of the workspace's `mipmap_options`
+averaged through the gamma and encoded at the JPEG qualities of the
+workspace's `mipmap_options`
 ([mipmaps.md](../../core/camera/mipmaps.md)). `sfm sift --extract`, the
 viewer and every reader of the photograph cache make the mipmaps they need;
 this command makes them for the photographs under its paths at once, which is
@@ -17,10 +18,10 @@ nothing; with `--prune` it deletes the orphan files.
 Every workspace has mipmaps. `sfm ws init` writes `mipmap_options` into every
 new workspace ([ws-init-command.md](ws-init-command.md#persisted-settings)),
 and a workspace whose file has none, such as one made before `sfm ws init`
-wrote it, uses the same qualities, 95 and 95
+wrote it, uses the same settings, qualities 95 and 95 and gamma `"sRGB"`
 ([mipmaps.md § "The workspace setting"](../../core/camera/mipmaps.md#the-workspace-setting)).
-To change a workspace's qualities, edit the object in its file; `--prune`
-then deletes the files made at the old ones.
+To change a workspace's qualities or gamma, edit the object in its file;
+`--prune` then deletes the files made at the old ones.
 
 ## Command Syntax
 
@@ -96,8 +97,11 @@ below it. A path in no workspace and with no workspace below it has nothing
 to prune and is a warning.
 
 A file found there is judged by its name first. A name that is not a mip
-level file's, `<photograph>-mip<l>-q<quality>.jpg` with the level and the
-quality (1 to 100) written in decimal without a leading zero, nor a build's
+level file's, `<photograph>-mip<l>-q<quality>-g<gamma>.jpg` with the level and
+the quality (1 to 100) written in decimal without a leading zero and the gamma
+as `sRGB` or a number from 1 to 3 in its one spelling, or the same without
+`-g<gamma>`, as every `-mip0` is named and as earlier versions named the
+reduced levels, nor a build's
 temporary file's, `.<mip level file name>.<process id>-<count>.tmp`, is left
 as it is, as is `CACHEDIR.TAG`. A mip level file is an **orphan** when, in
 this order:
@@ -105,17 +109,19 @@ this order:
 1. its quality is not the one the workspace's `mipmap_options` give its
    level (`full_resolution_jpeg_quality` for `-mip0`, `jpeg_quality`
    otherwise, 95 for both in a workspace whose file has no object);
-2. its photograph, the file at the path the mipmap directory mirrors with
+2. it is a reduced level and its gamma is not the workspace's, or its name
+   gives none, as an earlier version of sfmtool wrote it;
+3. its photograph, the file at the path the mipmap directory mirrors with
    the name before `-mip`, no longer exists, or is not a file;
-3. its photograph is in core, or is too large to be read;
-4. its photograph's mipmap is kept elsewhere, in the mipmap directory of a
+4. its photograph is in core, or is too large to be read;
+5. its photograph's mipmap is kept elsewhere, in the mipmap directory of a
    workspace nested in this one;
-5. its level is over the number of levels the photograph's mipmap stores;
-6. it is not current for its photograph: its frame or record fails test 1,
+6. its level is over the number of levels the photograph's mipmap stores;
+7. it is not current for its photograph: its frame or record fails test 1,
    its record names another original or one that has changed (tests 2 to 4
    of [when a mip level file is current](../../core/camera/mipmaps.md#when-a-mip-level-file-is-current)),
    or it records another number of stored levels;
-7. it is a `-mip0` whose record says the original is region-readable, so the
+8. it is a `-mip0` whose record says the original is region-readable, so the
    mipmap has no `-mip0`.
 
 A temporary file is an orphan when it is more than an hour old by its
@@ -173,12 +179,12 @@ Current mipmaps: 1 / 3 out-of-core image(s)
 Missing mipmaps: 1
   images/IMG_0004.JPG
 Stale mipmaps: 1
-  images/IMG_0002.JPG: IMG_0002.JPG-mip1-q95.jpg is not current: it was made from an original of 965409 bytes, and this one has 911263
+  images/IMG_0002.JPG: IMG_0002.JPG-mip1-q95-gsRGB.jpg is not current: it was made from an original of 965409 bytes, and this one has 911263
 Orphan files --prune would delete: 4
   .sfm-mipmaps/images/IMG_0002.JPG-mip0-q95.jpg: it is not current: it was made from an original of 965409 bytes, and this one has 911263
-  .sfm-mipmaps/images/IMG_0002.JPG-mip1-q95.jpg: it is not current: it was made from an original of 965409 bytes, and this one has 911263
+  .sfm-mipmaps/images/IMG_0002.JPG-mip1-q95-gsRGB.jpg: it is not current: it was made from an original of 965409 bytes, and this one has 911263
   .sfm-mipmaps/images/IMG_0003.JPG-mip0-q95.jpg: its photograph images/IMG_0003.JPG no longer exists
-  .sfm-mipmaps/images/IMG_0003.JPG-mip1-q95.jpg: its photograph images/IMG_0003.JPG no longer exists
+  .sfm-mipmaps/images/IMG_0003.JPG-mip1-q95-gsRGB.jpg: its photograph images/IMG_0003.JPG no longer exists
 ```
 
 The files of a stale mipmap that fail a test on their own are orphans too,
@@ -200,7 +206,7 @@ it kept:
 ```
 Deleted 2 orphan file(s):
   .sfm-mipmaps/images/IMG_0003.JPG-mip0-q95.jpg: its photograph images/IMG_0003.JPG no longer exists
-  .sfm-mipmaps/images/IMG_0003.JPG-mip1-q95.jpg: its photograph images/IMG_0003.JPG no longer exists
+  .sfm-mipmaps/images/IMG_0003.JPG-mip1-q95-gsRGB.jpg: its photograph images/IMG_0003.JPG no longer exists
 Kept 4 mip level file(s).
 ```
 
@@ -286,7 +292,8 @@ of `images` arriving in order from four workers through a sink that holds an
 earlier count longer than a later one.
 [prune/tests.rs](../../../crates/sfmtool-core/src/camera/mipmap/prune/tests.rs)
 builds a workspace holding every kind of orphan (a deleted photograph's
-files, a changed photograph's, another quality, a level past the coarsest, a
+files, a changed photograph's, another quality, another gamma, a reduced
+level whose name gives no gamma, a level past the coarsest, a
 `-mip0` beside a region-readable original, an in-core photograph's, an old
 temporary file) beside current files, a stopped build's current finer files,
 a new temporary file, files whose names are not a mip level file's, and a file

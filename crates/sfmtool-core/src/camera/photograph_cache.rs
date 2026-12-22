@@ -441,8 +441,9 @@ fn unreadable(path: &Path, e: ::image::ImageError) -> GetError {
 
 /// The workspace setting a photograph is read under: its workspace root and
 /// that root's `mipmap_options`, which give the qualities of its mip level
-/// files and the gamma its reduced levels are averaged through. A slot records the setting it was made under and is made again when
-/// the setting changes, as it is when the photograph's file changes.
+/// files and the gamma its reduced levels are averaged through. A slot records
+/// the setting it was made under and is made again when the setting changes, as
+/// it is when the photograph's file changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WorkspaceSetting {
     /// The photograph's workspace root, found when the slot was made; `None`

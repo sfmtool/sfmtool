@@ -264,11 +264,11 @@ pub(crate) fn cut_image(image: ImageU8, tile_size: u32, gamma: Gamma) -> CutImag
 /// Level `level + 1` of `layout`'s pyramid, made from the tiles of level
 /// `level` in `tiles` as [`ImageU8::downsample_2x`] makes it from the whole
 /// level through the layout's gamma, bit for bit: each output pixel is the
-/// average of the 2 x 2 block at twice its position. The block's top-left pixel lies in one tile's
-/// core, and the rest of it in that core or the tile's one-pixel border,
-/// which holds the neighbouring tiles' pixels; it never reaches past the
-/// level, since `downsample_2x` drops an odd last row and column. So any
-/// tile size, odd ones included, gives the same pixels.
+/// average of the 2 x 2 block at twice its position. The block's top-left pixel
+/// lies in one tile's core, and the rest of it in that core or the tile's
+/// one-pixel border, which holds the neighbouring tiles' pixels; it never
+/// reaches past the level, since `downsample_2x` drops an odd last row and
+/// column. So any tile size, odd ones included, gives the same pixels.
 fn downsample_tiles(
     layout: &PyramidLayout,
     level: usize,
@@ -319,8 +319,8 @@ impl TiledPhotograph {
     /// Every photograph tile of the image's pyramid of
     /// [`ImageU8Pyramid::full_levels`] depth, the pyramid
     /// [`ImageU8Pyramid::from_image`] builds through `gamma`, cut at
-    /// [`PHOTOGRAPH_TILE_SIZE`] and held. A read gives the values the whole pyramid gives, bit for
-    /// bit.
+    /// [`PHOTOGRAPH_TILE_SIZE`] and held. A read gives the values the whole
+    /// pyramid gives, bit for bit.
     ///
     /// The pyramid is never held whole: each level is cut and dropped, and
     /// the next made from its tiles as [`ImageU8::downsample_2x`] makes it

@@ -60,7 +60,8 @@ pub struct TileKey { pub level: u8, pub col: u32, pub row: u32 }
 /// `pixels`, the core with a one-pixel border.
 pub struct PhotographTile { pub key: TileKey, pub origin: [u32; 2], pub size: [u32; 2], pub pixels: ImageU8 }
 impl TiledPhotograph {
-    pub fn from_image(image: ImageU8) -> Self;              // every tile of its full-depth pyramid
+    /// Every tile of its full-depth pyramid, averaged through `gamma`.
+    pub fn from_image(image: ImageU8, gamma: Gamma) -> Self;
     /// The photograph tiles `tiles` of `layout`'s photograph, held, and no
     /// other pixel; refuses no tiles, tiles of different channels and a tile
     /// the layout does not have or place as the tile says.
@@ -282,9 +283,9 @@ crate-private, the one place all four kernels take it from.
 
 ```rust
 use sfmtool_core::camera::sampler::{render_source_tile, RegionPool, Sampler, ViewRegions};
-use sfmtool_core::camera::TiledPhotograph;
+use sfmtool_core::camera::{Gamma, TiledPhotograph};
 
-let source = TiledPhotograph::from_image(image);
+let source = TiledPhotograph::from_image(image, Gamma::SRGB);
 let pool = RegionPool::for_kernel_call();
 let mut view = ViewRegions::new(&source, &pool);
 let tile = render_source_tile(&mut view, &mut map, Sampler::Anisotropic, progress)?;
@@ -523,31 +524,31 @@ again of those and the read runs; a photograph of no tiles is refused, since
 its channels are its tiles', so a caller that does not know the tiles a read
 needs yet makes one of the coarsest level's first tile.
 
-**Photographs in memory.** `from_image` holds every tile, each with its
-border, at `PHOTOGRAPH_TILE_SIZE`, of the image's pyramid of
+**Photographs in memory.** `from_image` holds every tile, each with its border,
+at `PHOTOGRAPH_TILE_SIZE`, of the image's pyramid of
 `ImageU8Pyramid::full_levels` depth, the pyramid `ImageU8Pyramid::from_image`
 builds, so a read gives the pyramid's values bit for bit; the Python bindings
-make every photograph they are handed this way. It never holds the pyramid
-whole: it cuts a level, drops it and makes the next from the tiles just
-cut, with the 2×2 box filter of `downsample_2x`, which reads a tile's core and
-its one-pixel border and so gives the level's pixels bit for bit at any tile
-size, stopping where `ImageU8Pyramid::from_image` stops, so at its peak it
-holds the image and its level-0 tiles, about 2.0 times the image's bytes.
-Building the pyramid and then cutting it would hold the pyramid and all its
-tiles, about 2.67 times; the bindings make the photographs of many images at
-once on the rayon pool, so the difference decides their peak memory. The
-photograph cache cuts each decode the same way, at its own tile size, keeps
-the tiles, and answers a photograph that reads them through the cache, or,
-under a budget of 0, one that holds every tile of the decode
-([photograph-cache.md](photograph-cache.md)). A tile is cut with its border
-by one clamped copy, the columns that need no clamping copied as one span a
-row. The layout has the pyramid's own levels, each level 0's size halved,
-and no stored level. The tests cut tiles of 32 px, cutting a photograph
-again at that size, and cut a pyramid of fewer levels than the full depth
-that a test builds with the test-only `TiledPhotograph::cut`, which cuts the
-tiles of a pyramid already built; a test of a read that lacks pixels makes
-the photograph of some of those tiles with `from_tiles`, which refuses the
-read with `NeedsTiles`.
+make every photograph they are handed as an array this way, through sRGB. It
+never holds the pyramid whole: it cuts a level, drops it and makes the next
+from the tiles just cut, with the 2×2 box filter of `downsample_2x` through the
+same gamma, which reads a tile's core and its one-pixel border and so gives the
+level's pixels bit for bit at any tile size, stopping where
+`ImageU8Pyramid::from_image` stops, so at its peak it holds the image and its
+level-0 tiles, about 2.0 times the image's bytes. Building the pyramid and then
+cutting it would hold the pyramid and all its tiles, about 2.67 times; the
+bindings make the photographs of many images at once on the rayon pool, so the
+difference decides their peak memory. The photograph cache cuts each decode the
+same way, at its own tile size, keeps the tiles, and answers a photograph that
+reads them through the cache, or, under a budget of 0, one that holds every
+tile of the decode ([photograph-cache.md](photograph-cache.md)). A tile is cut
+with its border by one clamped copy, the columns that need no clamping copied
+as one span a row. The layout has the pyramid's own levels, each level 0's size
+halved, and no stored level. The tests cut tiles of 32 px, cutting a photograph
+again at that size, and cut a pyramid of fewer levels than the full depth that
+a test builds with the test-only `TiledPhotograph::cut`, which cuts the tiles
+of a pyramid already built; a test of a read that lacks pixels makes the
+photograph of some of those tiles with `from_tiles`, which refuses the read
+with `NeedsTiles`.
 
 **What a read costs.** `required_regions` walks a map of more than 2048
 texels on the rayon pool, row by row, as the render does, and on the
