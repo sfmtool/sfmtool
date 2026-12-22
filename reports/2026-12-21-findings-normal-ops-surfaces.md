@@ -4,7 +4,7 @@ Findings made while making the MCP tools, the Python binding and `sfm xform`
 run the normal ops through `sfmtool-ops`, on branch `normal-ops-surfaces`,
 outside that change.
 
-## Standards
+## Hygiene
 
 **The Python optical flow functions take no `progress`**
 - Location: `crates/sfmtool-py/src/flow/optical.rs`, the functions of
@@ -18,8 +18,6 @@ outside that change.
   crate's `progress::run` as the bench steps are.
 - Effort: small.
 - Risk: low; the keyword is optional.
-
-## Hygiene
 
 **Core's typed choice of normal step has no caller outside its tests**
 - Location: `crates/sfmtool-core/src/bench/refine_normals.rs`

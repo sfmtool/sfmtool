@@ -1239,6 +1239,9 @@ class TestMaskedPlaneNormal:
         )
         assert reread["estimate"]["warm_start"] == "ignored"
         assert "other settings" in reread["estimate"]["warm_start_reason"]
+        unread = {key: value for key, value in state.items() if key != "reading"}
+        with pytest.raises(ValueError, match='no "reading"'):
+            masked_plane_normal(turned, edited, images, warm_start=unread)
         with pytest.raises(ValueError, match="cell class"):
             masked_plane_normal(
                 turned,

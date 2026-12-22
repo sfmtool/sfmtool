@@ -177,7 +177,8 @@ pub enum PathSegment { Key(String), Index(usize) }
 #[non_exhaustive]
 pub enum ParamsErrorKind { UnknownKey { .. }, WrongType { .. }, OutOfRange { .. },
     NotFinite { .. }, UnknownVariant { .. }, MissingKind { .. }, MissingKey,
-    MissingOp { .. }, UnknownOp { .. }, CannotEdit { .. }, BadText { .. } }
+    MissingOp { .. }, UnknownOp { .. }, NotRead { .. }, CannotEdit { .. },
+    BadText { .. } }
 ```
 
 The property sheet model's interface is in

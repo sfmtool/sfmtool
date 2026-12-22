@@ -36,8 +36,8 @@ class RefineNormalsTransform:
     reads_photographs = True
 
     def __init__(self, normal: str = ""):
-        # `{"op": ..., "params": {...}}` with every setting, as the binding
-        # takes it.
+        # `{"op": ..., "params": {...}}` with the settings the text gives, as
+        # the binding takes it.
         self.normal = parse_normal_text(normal)
         op = self.normal["op"]
         given = [part for part in (p.strip() for p in normal.split(",")) if part]
