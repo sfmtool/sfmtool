@@ -31,6 +31,9 @@ outside that change.
   specs).
 - Risk: low; it adds a surface and changes none.
 
+> _Status (2026-12-22): **Superseded** — the maintainer decided to remove the
+> nine-cell Grid Plane step, so there is no step to offer, branch `remove-grid-and-fd-normals`._
+
 ## Spec
 
 **The operations draft's table of constants leaves out Retriangulate All Points (consensus)**
@@ -47,6 +50,10 @@ outside that change.
   row and make its count 17.
 - Effort: small.
 - Risk: none; a draft table.
+
+> _Status (2026-12-22): **Done** — the table names Retriangulate All Points
+> (consensus) in its first row, and the sentence and the counts say 36, the
+> number `ALL` holds without the finite difference normal, branch `remove-grid-and-fd-normals`._
 
 **Raster and per-cell arrays in the normal reports still mark a missing sample with `NaN`**
 - Location: `crates/sfmtool-core/src/bench/normal/grid_plane/detail.rs`
@@ -70,3 +77,7 @@ outside that change.
   reports.
 - Effort: small to decide.
 - Risk: low.
+
+> _Status (2026-12-22): **Partially done** — the grid-plane detail record and
+> the arrays the binding built from it went with that step. Still open:
+> `MaskedPlaneState::heights`, branch `remove-grid-and-fd-normals`._
