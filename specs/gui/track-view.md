@@ -659,6 +659,15 @@ kept rows; and the angle and the two diagnostics are computed from the rays of
 the kept rows' cameras to the position, and left out where the track has no
 position yet. A cluster has no position and shows none of them.
 
+The toolbar is below this header, and an evaluation changes the counts and the
+readings, so in Edited mode each keeps a fixed width: the counts and the track
+length that of the track's row count in every number, the error that of
+`000.00px`, the angle that of `000.0°`, `depth z` that of `00000.0` and `cond`
+that of `00000`. A short value is therefore followed by a gap, and on a finite
+track a diagnostic that is not defined leaves its place empty. A value longer
+than its place takes the width it needs. The Viewed header's readings are the
+point's own, which no evaluation changes, and take only the width they need.
+
 The metrics are [metrics.rs](../../crates/sfm-explorer/src/metrics.rs), at the
 crate root, because the Image Detail overlay and `get_point` read the same numbers.
 The summary is computed once per key and cached on the body, since the
@@ -1099,6 +1108,18 @@ narrow panel each row wraps onto further lines, every button
 and each box moving to the next line whole and on its own, and every
 line keeps one height. Below a panel width of about 270 px, where the longest
 button labels no longer fit on a line, those labels wrap inside their buttons.
+
+**The entries do not move when an evaluation lands**, at any panel width. That
+happens at any moment after an edit, and an entry that moved then would leave a
+click aimed at it to its neighbour. *Evaluated* and *Evaluating…* are drawn in
+a slot of one size, the wider state's in the current font; the header's
+readings keep their widths (§ "The header"); and the cluster stage's headline
+keeps the height of its longest form, *no template cut yet*, when the evaluation
+cuts the template. No entry's label or presence depends on the evaluation. A
+sentence saying why the track cannot be evaluated, or why the evaluation
+failed, takes the width it needs, and a reading too long for its place can
+still wrap the header onto another line.
+
 Each track step is enabled, or greyed with a hover text naming what is missing, and
 the refusal is the core step's own sentence asked of the very track the button
 would act on, so the button and the step cannot disagree. The patch-file
@@ -3091,7 +3112,10 @@ texels, so their geometry is checked without reading pixels off the screen.
     toolbar and the Status cells as the evaluation runs, lands and runs again,
     with core's refusal sentence for a bearing that has no patch frame; each
     normal entry asking for its own step and *Normal With Settings...*, after
-    them, for the dialog and no step, all four greyed at the cluster stage; no item
+    them, for the dialog and no step, all four greyed at the cluster stage;
+    every entry of both rows at the same place, with the same widget id, before
+    and after an evaluation lands, at both stages and at panel widths from 280
+    to 1300 points; no item
     tabs, other items on the bench appearing nowhere in what the panel drew;
     *Lock* starting ticked and toggling with no version and no gesture
     reported, greyed at the cluster stage, where a click leaves it as it was;
@@ -3099,7 +3123,9 @@ texels, so their geometry is checked without reading pixels off the screen.
     ticked by a click while the mode is on with a hover saying so, and left
     ticked, and clearable again, when the mode is cleared.
     With no item focused, Edited mode draws nothing.
-  - § "The header": the counts of kept, `out` and pinned rows, the Point ID
+  - § "The header": the summary's height the same for a bench track's short,
+    absent and long readings at every width; the counts of kept, `out` and
+    pinned rows, the Point ID
     printed once beside a renamed label, the index of a point that is gone,
     the ID the copy button copies, the `Bearing (...)` and `Position (` lines
     with the infinity mark on a bearing alone, and the track's own patch slot:
