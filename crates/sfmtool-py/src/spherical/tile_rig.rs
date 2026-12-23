@@ -59,6 +59,13 @@ impl PySphericalTileRig {
     ///     relax_cutoff_multiplier: Relaxer neighbour cutoff (default 5.0).
     ///     seed: Optional u64 seed for the relaxer's random initialisation.
     ///         When set, the entire rig is reproducible.
+    ///
+    /// Raises:
+    ///     ValueError: If ``n`` is below 2 or over 16777216, ``arc_per_pixel``
+    ///         is not finite and positive, ``overlap_factor`` is not finite or
+    ///         is below 1, ``centre`` is not finite, ``relax_step_size`` is not
+    ///         finite or too large to step by, or ``relax_cutoff_multiplier``
+    ///         is NaN.
     #[new]
     #[pyo3(signature = (
         n,

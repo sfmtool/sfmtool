@@ -98,6 +98,13 @@ The scheme, concretely (not Fibonacci-lattice or icosahedral):
   deterministic, so seeding the initialization makes the whole pipeline
   reproducible.
 
+The three functions return a `SpherePointsError` for input they cannot use:
+more than `MAX_SPHERE_POINTS` (2²⁴) points, a coordinate array whose length is
+not a multiple of three, a point whose length is zero or not finite, a
+`step_size` that is not finite or whose step overflows when squared, and a
+`cutoff_multiplier` that is NaN. The points given to `relax_sphere_points` must
+be of unit length. The Python bindings raise the error as a `ValueError`.
+
 ### Sizing parameters
 
 A `SphericalTileRig` is fully described by three knobs:
@@ -245,7 +252,7 @@ pub struct SphericalTileRigParams {
     pub relax: Option<RelaxConfig>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum SphericalTileRigError {
     /// `n < 2`.
     TooFewTiles,
@@ -255,6 +262,11 @@ pub enum SphericalTileRigError {
     InvalidOverlapFactor,
     /// `centre` contains a non-finite component.
     InvalidCentre,
+    /// The look directions could not be made: `n` exceeds
+    /// `MAX_SPHERE_POINTS`, or a setting of `relax` is refused.
+    Directions(SpherePointsError),
+    /// A part handed to `from_parts` is inconsistent.
+    InvalidParts(String),
 }
 
 impl SphericalTileRig {

@@ -57,6 +57,298 @@ pub const CG_TOL: f64 = 1e-12;
 /// reading is the rows themselves rather than a fit of them.
 pub const MIN_TIED_ROWS: usize = 3;
 
+/// The most frames [`average_translations`] and [`direction_reading`] take.
+///
+/// The form is dense: `9 n^2` `f64`s, which is 1.2 GB at this bound, and its
+/// decomposition holds two more matrices of that size and takes time in
+/// `n^3`.
+pub const MAX_AVERAGING_FRAMES: usize = 4096;
+
+/// The most edges [`relative_lengths`] takes: every pair of
+/// [`MAX_AVERAGING_FRAMES`] frames.
+///
+/// It allocates per edge, whether or not a row names the edge.
+pub const MAX_LENGTH_EDGES: usize = MAX_AVERAGING_FRAMES * (MAX_AVERAGING_FRAMES - 1) / 2;
+
+/// How far the norm of a direction or a ray may be from one. A direction comes
+/// out of a null-space read and a ray out of a camera model, both in `f64`, so
+/// they are unit to round-off; anything past this is a caller mistake rather
+/// than arithmetic.
+const UNIT_TOL: f64 = 1e-9;
+
+/// Whether `norm` is that of a unit vector, to [`UNIT_TOL`]. False for NaN.
+fn is_unit(norm: f64) -> bool {
+    (norm - 1.0).abs() <= UNIT_TOL
+}
+
+/// What the operations of this module refuse.
+///
+/// Not `Eq`: some variants hold the `f64` they refuse.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TranslationAveragingError {
+    /// An array does not hold one entry per edge, row or ray.
+    Length {
+        /// The array whose length is wrong.
+        array: &'static str,
+        /// Its length.
+        len: usize,
+        /// What it holds one entry for: `edge`, `row` or `ray`.
+        per: &'static str,
+        /// How many of those there are.
+        expected: usize,
+    },
+    /// An array does not hold three components per edge or ray.
+    TriplesLength {
+        /// The array whose length is wrong.
+        array: &'static str,
+        /// Its length.
+        len: usize,
+        /// What it holds three components for: `edge` or `ray`.
+        per: &'static str,
+        /// How many of those there are.
+        expected: usize,
+    },
+    /// The length of `centres` is not a multiple of three.
+    CentresNotTriples {
+        /// `centres.len()`.
+        len: usize,
+    },
+    /// `n_frames` exceeds [`MAX_AVERAGING_FRAMES`].
+    TooManyFrames {
+        /// Its value.
+        n_frames: usize,
+    },
+    /// `n_edges` exceeds [`MAX_LENGTH_EDGES`].
+    TooManyEdges {
+        /// Its value.
+        n_edges: usize,
+    },
+    /// [`average_translations`] was asked for no rounds.
+    NoRounds,
+    /// An edge names a frame at or past `n_frames`.
+    EdgeFrame {
+        /// The first such edge.
+        edge: usize,
+        /// The frame it names.
+        frame: u32,
+        /// The number of frames.
+        n_frames: usize,
+    },
+    /// An edge joins a frame to itself.
+    SelfEdge {
+        /// The first such edge.
+        edge: usize,
+        /// The frame.
+        frame: u32,
+    },
+    /// A direction is not of unit length.
+    DirectionNotUnit {
+        /// The first such edge.
+        edge: usize,
+        /// The direction's norm.
+        norm: f64,
+    },
+    /// A direction weight is negative, NaN or infinite.
+    Weight {
+        /// The first such edge.
+        edge: usize,
+        /// The weight.
+        weight: f64,
+    },
+    /// The weights, lengths or length weights are so large that the form built
+    /// from them overflows.
+    FormOverflow,
+    /// The lengths or length weights are so small that the products that
+    /// eliminate the scale from the form underflow, which would leave the form
+    /// without the elimination.
+    LengthsUnderflow,
+    /// The form is finite, but its decomposition or the centres read off it are
+    /// not: the weights, lengths and length weights are too large, too small
+    /// or too far apart in size.
+    SolveNotFinite,
+    /// A depth row names an edge at or past `n_edges`.
+    EdgeOfRow {
+        /// The first such row.
+        row: usize,
+        /// The edge it names.
+        edge: u32,
+        /// The number of edges.
+        n_edges: usize,
+    },
+    /// A depth is not finite and positive.
+    Depth {
+        /// The first such row.
+        row: usize,
+        /// The depth.
+        depth: f64,
+    },
+    /// A ray names a frame that `centres` does not hold.
+    FrameOfRay {
+        /// The first such ray.
+        ray: usize,
+        /// The frame it names.
+        frame: u32,
+        /// The number of centres.
+        n_frames: usize,
+    },
+    /// A ray of a point that two or more rays see is not of unit length.
+    RayNotUnit {
+        /// The ray.
+        ray: usize,
+        /// Its norm.
+        norm: f64,
+    },
+    /// A ray of a point that two or more rays see comes from a frame whose
+    /// centre has a coordinate that is NaN or infinite.
+    NonFiniteCentre {
+        /// The frame.
+        frame: u32,
+        /// The ray.
+        ray: usize,
+    },
+    /// `angular_bound` is NaN.
+    AngularBound,
+}
+
+impl std::fmt::Display for TranslationAveragingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Length {
+                array,
+                len,
+                per,
+                expected,
+            } => write!(
+                f,
+                "{array} must have one entry per {per}, got {len} for {expected} {per}s"
+            ),
+            Self::TriplesLength {
+                array,
+                len,
+                per,
+                expected,
+            } => write!(
+                f,
+                "{array} must hold three components per {per}, got {len} values for \
+                 {expected} {per}s"
+            ),
+            Self::CentresNotTriples { len } => write!(
+                f,
+                "centres must hold three components per frame, got {len} values"
+            ),
+            Self::TooManyFrames { n_frames } => write!(
+                f,
+                "n_frames = {n_frames} exceeds the {MAX_AVERAGING_FRAMES} frames the dense \
+                 solve takes"
+            ),
+            Self::TooManyEdges { n_edges } => write!(
+                f,
+                "n_edges = {n_edges} exceeds {MAX_LENGTH_EDGES}, every pair of \
+                 {MAX_AVERAGING_FRAMES} frames"
+            ),
+            Self::NoRounds => write!(f, "rounds must be at least one"),
+            Self::EdgeFrame {
+                edge,
+                frame,
+                n_frames,
+            } => write!(
+                f,
+                "edge index {frame} at row {edge} is outside n_frames = {n_frames}"
+            ),
+            Self::SelfEdge { edge, frame } => {
+                write!(f, "edge row {edge} joins frame {frame} to itself")
+            }
+            Self::DirectionNotUnit { edge, norm } => {
+                write!(f, "direction row {edge} has norm {norm}, which is not unit")
+            }
+            Self::Weight { edge, weight } => {
+                write!(f, "weights[{edge}] = {weight} is negative or not finite")
+            }
+            Self::FormOverflow => write!(
+                f,
+                "the weights, lengths or length_weights are too large: the form built from \
+                 them overflows"
+            ),
+            Self::LengthsUnderflow => write!(
+                f,
+                "the lengths or length_weights are too small: the products that eliminate \
+                 the scale of the lengths underflow"
+            ),
+            Self::SolveNotFinite => write!(
+                f,
+                "the weights, lengths or length_weights are too large, too small or too far \
+                 apart in size: the solve gives values that are not finite"
+            ),
+            Self::EdgeOfRow { row, edge, n_edges } => {
+                write!(f, "edge_of_row[{row}] = {edge} is outside [0, {n_edges})")
+            }
+            Self::Depth { row, depth } => {
+                write!(
+                    f,
+                    "depth_of_row[{row}] = {depth} is not finite and positive"
+                )
+            }
+            Self::FrameOfRay {
+                ray,
+                frame,
+                n_frames,
+            } => write!(
+                f,
+                "frame_of_ray[{ray}] = {frame} is outside [0, {n_frames})"
+            ),
+            Self::RayNotUnit { ray, norm } => {
+                write!(f, "rays_world row {ray} has norm {norm}, which is not unit")
+            }
+            Self::NonFiniteCentre { frame, ray } => write!(
+                f,
+                "centres row {frame}, which ray {ray} is seen from, has a coordinate that is \
+                 not finite"
+            ),
+            Self::AngularBound => write!(f, "angular_bound is NaN"),
+        }
+    }
+}
+
+impl std::error::Error for TranslationAveragingError {}
+
+/// Refuse an `array` that does not hold one entry for each of `expected`
+/// things of the kind `per` names.
+fn check_length(
+    array: &'static str,
+    len: usize,
+    per: &'static str,
+    expected: usize,
+) -> Result<(), TranslationAveragingError> {
+    if len != expected {
+        return Err(TranslationAveragingError::Length {
+            array,
+            len,
+            per,
+            expected,
+        });
+    }
+    Ok(())
+}
+
+/// Refuse an `array` that does not hold three components for each of
+/// `expected` things of the kind `per` names.
+fn check_triples(
+    array: &'static str,
+    len: usize,
+    per: &'static str,
+    expected: usize,
+) -> Result<(), TranslationAveragingError> {
+    if !len.is_multiple_of(3) || len / 3 != expected {
+        return Err(TranslationAveragingError::TriplesLength {
+            array,
+            len,
+            per,
+            expected,
+        });
+    }
+    Ok(())
+}
+
 /// What the form read of the graph, whichever reading was taken.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AveragingCensus {
@@ -90,6 +382,24 @@ pub struct AveragingCensus {
     pub solved: bool,
 }
 
+impl AveragingCensus {
+    /// The census of a form with no frames in it.
+    fn empty() -> Self {
+        Self {
+            lam_max: 0.0,
+            lam1_rel: f64::NAN,
+            lam2_rel: f64::NAN,
+            gap: f64::NAN,
+            n_null: 0,
+            n_loose: 0,
+            n_free: 0,
+            read_off_null: false,
+            n_lengths: 0,
+            solved: false,
+        }
+    }
+}
+
 /// The centres, what each edge did at them, and the census.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TranslationAveraging {
@@ -118,15 +428,17 @@ pub struct TranslationGraph<'a> {
     /// Unit direction from the first centre to the second, three components
     /// per edge.
     pub directions: &'a [f64],
-    /// How far each direction is trusted, `n_edge` entries.
+    /// How far each direction is trusted, `n_edge` entries, each finite and not
+    /// negative.
     pub weights: &'a [f64],
     /// Relative baseline length per edge on one common scale, `NaN` where the
     /// edge states none. `None` is no length anywhere.
     pub lengths: Option<&'a [f64]>,
-    /// How far each length is trusted; an entry at or below zero states no
-    /// length. `None` is no length anywhere.
+    /// How far each length is trusted; an entry that is NaN, or at or below
+    /// zero, states no length. `None` is no length anywhere.
     pub length_weights: Option<&'a [f64]>,
-    /// How many frames the edge indices address.
+    /// How many frames the edge indices address, at most
+    /// [`MAX_AVERAGING_FRAMES`].
     pub n_frames: usize,
 }
 
@@ -136,25 +448,60 @@ impl TranslationGraph<'_> {
         self.edge_i.len()
     }
 
-    /// The per-edge directions as vectors, and the checks every caller shares.
-    fn unpack(&self) -> Vec<Vector3<f64>> {
+    /// The per-edge directions as vectors, once the frame count, the edges,
+    /// the directions and the weights pass the checks both callers share.
+    fn unpack(&self) -> Result<Vec<Vector3<f64>>, TranslationAveragingError> {
+        let n_frames = self.n_frames;
+        if n_frames > MAX_AVERAGING_FRAMES {
+            return Err(TranslationAveragingError::TooManyFrames { n_frames });
+        }
         let m = self.n_edges();
-        assert_eq!(self.edge_j.len(), m, "edge_i and edge_j length mismatch");
-        assert_eq!(
-            self.directions.len(),
-            3 * m,
-            "directions must be n_edge * 3"
-        );
-        assert_eq!(self.weights.len(), m, "weights must be one per edge");
-        (0..m)
-            .map(|e| {
-                Vector3::new(
-                    self.directions[3 * e],
-                    self.directions[3 * e + 1],
-                    self.directions[3 * e + 2],
-                )
-            })
-            .collect()
+        check_length("edge_j", self.edge_j.len(), "edge", m)?;
+        check_triples("directions", self.directions.len(), "edge", m)?;
+        check_length("weights", self.weights.len(), "edge", m)?;
+        let mut out = Vec::with_capacity(m);
+        for (edge, (&i, &j)) in self.edge_i.iter().zip(self.edge_j).enumerate() {
+            for frame in [i, j] {
+                if frame as usize >= n_frames {
+                    return Err(TranslationAveragingError::EdgeFrame {
+                        edge,
+                        frame,
+                        n_frames,
+                    });
+                }
+            }
+            if i == j {
+                return Err(TranslationAveragingError::SelfEdge { edge, frame: i });
+            }
+            let d = Vector3::new(
+                self.directions[3 * edge],
+                self.directions[3 * edge + 1],
+                self.directions[3 * edge + 2],
+            );
+            let norm = d.norm();
+            if !is_unit(norm) {
+                return Err(TranslationAveragingError::DirectionNotUnit { edge, norm });
+            }
+            let weight = self.weights[edge];
+            if !weight.is_finite() || weight < 0.0 {
+                return Err(TranslationAveragingError::Weight { edge, weight });
+            }
+            out.push(d);
+        }
+        Ok(out)
+    }
+
+    /// Refuse lengths or length weights that are not one per edge.
+    fn check_lengths(&self) -> Result<(), TranslationAveragingError> {
+        for (array, values) in [
+            ("lengths", self.lengths),
+            ("length_weights", self.length_weights),
+        ] {
+            if let Some(v) = values {
+                check_length(array, v.len(), "edge", self.n_edges())?;
+            }
+        }
+        Ok(())
     }
 
     /// The length statements, already zeroed where an edge states none, and
@@ -189,12 +536,29 @@ impl TranslationGraph<'_> {
 /// graph, so an edge stops carrying the solve when it is worse than the
 /// graph's own typical edge. Reweighting never raises a weight above the one
 /// the caller passed.
-pub fn average_translations(graph: TranslationGraph<'_>, rounds: usize) -> TranslationAveraging {
+///
+/// # Errors
+///
+/// [`TranslationAveragingError`]: `TooManyFrames`; `Length` or `TriplesLength`
+/// when an array does not match `edge_i`; `EdgeFrame`, `SelfEdge`,
+/// `DirectionNotUnit` or `Weight` for the first edge that has one; `NoRounds`
+/// when `rounds` is zero; and `FormOverflow`, `LengthsUnderflow` or
+/// `SolveNotFinite` for magnitudes the arithmetic cannot carry. A graph that
+/// states no baseline is not an error: it comes back with
+/// [`AveragingCensus::solved`] false.
+pub fn average_translations(
+    graph: TranslationGraph<'_>,
+    rounds: usize,
+) -> Result<TranslationAveraging, TranslationAveragingError> {
     let n = graph.n_frames;
     let m = graph.n_edges();
-    let d = graph.unpack();
+    let d = graph.unpack()?;
     let ii: Vec<usize> = graph.edge_i.iter().map(|&v| v as usize).collect();
     let jj: Vec<usize> = graph.edge_j.iter().map(|&v| v as usize).collect();
+    graph.check_lengths()?;
+    if rounds == 0 {
+        return Err(TranslationAveragingError::NoRounds);
+    }
     let (ell, base_a, stated) = graph.stated_lengths();
     let base_w: Vec<f64> = graph.weights.to_vec();
     let any_stated = stated.iter().any(|&s| s);
@@ -206,35 +570,27 @@ pub fn average_translations(graph: TranslationGraph<'_>, rounds: usize) -> Trans
     let mut centres = vec![[0.0f64; 3]; n];
     let mut lambda = vec![0.0f64; m];
     let mut residual = vec![0.0f64; m];
-    let mut census = AveragingCensus {
-        lam_max: 0.0,
-        lam1_rel: f64::NAN,
-        lam2_rel: f64::NAN,
-        gap: f64::NAN,
-        n_null: 0,
-        n_loose: 0,
-        n_free: 0,
-        read_off_null: false,
-        n_lengths,
-        solved: false,
-    };
+    let mut census = AveragingCensus::empty();
 
     for _round in 0..rounds {
-        let (big, vec) = assemble(n, &ii, &jj, &d, &w, &a, &ell);
-        let (x, read) = spectrum(&big, &vec, n);
+        let (big, vec) = assemble(n, &ii, &jj, &d, &w, &a, &ell)?;
+        let (x, read) = spectrum(&big, &vec, n)?;
         census = AveragingCensus {
             n_lengths,
             solved: false,
             ..read
         };
         let along = vec.dot(&x);
-        if !along.is_finite() || along == 0.0 {
-            return TranslationAveraging {
+        if !along.is_finite() {
+            return Err(TranslationAveragingError::SolveNotFinite);
+        }
+        if along == 0.0 {
+            return Ok(TranslationAveraging {
                 centres: Vec::new(),
                 lambda: Vec::new(),
                 residual: Vec::new(),
                 census,
-            };
+            });
         }
         census.solved = true;
 
@@ -268,6 +624,10 @@ pub fn average_translations(graph: TranslationGraph<'_>, rounds: usize) -> Trans
             lambda[e] = lam;
             residual[e] = (b - d[e] * lam).norm();
         }
+        let mut read = centres.iter().flatten().chain(&lambda).chain(&residual);
+        if !read.all(|v| v.is_finite()) {
+            return Err(TranslationAveragingError::SolveNotFinite);
+        }
 
         let floor = median_floor(&residual);
         for e in 0..m {
@@ -300,21 +660,12 @@ pub fn average_translations(graph: TranslationGraph<'_>, rounds: usize) -> Trans
         }
     }
 
-    if !census.solved {
-        // No round ran, so nothing was read and nothing is stated.
-        return TranslationAveraging {
-            centres: Vec::new(),
-            lambda: Vec::new(),
-            residual: Vec::new(),
-            census,
-        };
-    }
-    TranslationAveraging {
+    Ok(TranslationAveraging {
         centres,
         lambda,
         residual,
         census,
-    }
+    })
 }
 
 /// What the DIRECTIONS alone determine, before any length is read in.
@@ -325,16 +676,22 @@ pub fn average_translations(graph: TranslationGraph<'_>, rounds: usize) -> Trans
 /// which is a property of the capture rather than of a solve, and it is what
 /// tells a colinear path (`n_free > 0`) from a general one. Any length the
 /// graph carries is ignored.
-pub fn direction_reading(graph: TranslationGraph<'_>) -> AveragingCensus {
+///
+/// # Errors
+///
+/// As [`average_translations`], apart from the lengths and the rounds.
+pub fn direction_reading(
+    graph: TranslationGraph<'_>,
+) -> Result<AveragingCensus, TranslationAveragingError> {
     let n = graph.n_frames;
     let m = graph.n_edges();
-    let d = graph.unpack();
+    let d = graph.unpack()?;
     let ii: Vec<usize> = graph.edge_i.iter().map(|&v| v as usize).collect();
     let jj: Vec<usize> = graph.edge_j.iter().map(|&v| v as usize).collect();
     let zero = vec![0.0; m];
-    let (big, vec) = assemble(n, &ii, &jj, &d, graph.weights, &zero, &zero);
-    let (_x, read) = spectrum(&big, &vec, n);
-    read
+    let (big, vec) = assemble(n, &ii, &jj, &d, graph.weights, &zero, &zero)?;
+    let (_x, read) = spectrum(&big, &vec, n)?;
+    Ok(read)
 }
 
 /// The graph's own scale for a reweighting: the median of the residuals, or
@@ -361,6 +718,11 @@ fn median_floor(values: &[f64]) -> f64 {
 /// still a gauge. The shift gauge is applied by lifting the three translation
 /// directions out of the spectrum, so the null space read below is never the
 /// trivial one.
+///
+/// A form that is not finite is refused, since its decomposition would read as
+/// a graph that states nothing. So are products of the elimination that leave
+/// the range of a normal `f64`: an infinite or vanished `quad` would drop the
+/// elimination from a form that is itself finite.
 fn assemble(
     n: usize,
     ii: &[usize],
@@ -369,7 +731,7 @@ fn assemble(
     w: &[f64],
     a: &[f64],
     lengths: &[f64],
-) -> (DMatrix<f64>, DVector<f64>) {
+) -> Result<(DMatrix<f64>, DVector<f64>), TranslationAveragingError> {
     let dim = 3 * n;
     let mut big = DMatrix::<f64>::zeros(dim, dim);
     let mut vec = DVector::<f64>::zeros(dim);
@@ -399,6 +761,16 @@ fn assemble(
     let quad: f64 = (0..ii.len())
         .map(|e| a[e] * (lengths[e] * lengths[e]))
         .sum();
+    if !quad.is_finite() {
+        return Err(TranslationAveragingError::FormOverflow);
+    }
+    let widest = (0..ii.len())
+        .map(|e| (a[e] * lengths[e]).abs())
+        .fold(0.0f64, f64::max);
+    let some_length = (0..ii.len()).any(|e| a[e] > 0.0 && lengths[e] != 0.0);
+    if some_length && quad.min(widest * widest) < f64::MIN_POSITIVE {
+        return Err(TranslationAveragingError::LengthsUnderflow);
+    }
     if quad > 0.0 {
         for p in 0..dim {
             for q in 0..dim {
@@ -417,7 +789,10 @@ fn assemble(
             }
         }
     }
-    (big, vec)
+    if !big.iter().chain(vec.iter()).all(|v| v.is_finite()) {
+        return Err(TranslationAveragingError::FormOverflow);
+    }
+    Ok((big, vec))
 }
 
 /// The form's own reading of what it determines, and the centres it states.
@@ -429,13 +804,25 @@ fn assemble(
 /// carry. The null space is only the constellation when the WHOLE of it is
 /// shared: one dimension no frame owns half of. Anything else is a frame free
 /// to slide, and there the answer is the range solution.
+///
+/// A finite form can still have a decomposition that is not finite, where its
+/// entries are far apart in size; that is refused before anything orders the
+/// eigenvalues.
 fn spectrum(
     big: &DMatrix<f64>,
     vec: &DVector<f64>,
     n_frames: usize,
-) -> (DVector<f64>, AveragingCensus) {
+) -> Result<(DVector<f64>, AveragingCensus), TranslationAveragingError> {
     let dim = big.nrows();
+    if dim == 0 {
+        // The decomposition takes no empty matrix.
+        return Ok((DVector::zeros(0), AveragingCensus::empty()));
+    }
     let eig = SymmetricEigen::new(big.clone());
+    let mut parts = eig.eigenvalues.iter().chain(eig.eigenvectors.iter());
+    if !parts.all(|v| v.is_finite()) {
+        return Err(TranslationAveragingError::SolveNotFinite);
+    }
     let mut order: Vec<usize> = (0..dim).collect();
     order.sort_by(|&p, &q| {
         eig.eigenvalues[p]
@@ -520,7 +907,7 @@ fn spectrum(
         n_lengths: 0,
         solved: false,
     };
-    (x, census)
+    Ok((x, census))
 }
 
 // ── Relative lengths ──────────────────────────────────────────────────────
@@ -535,15 +922,16 @@ fn spectrum(
 /// caller supplies them already filtered.
 #[derive(Debug, Clone, Copy)]
 pub struct DepthRows<'a> {
-    /// Which edge each row came from.
+    /// Which edge each row came from, below `n_edges`.
     pub edge_of_row: &'a [u32],
     /// Which frame each row's depth was read from.
     pub frame_of_row: &'a [u32],
     /// Which point each row saw.
     pub point_of_row: &'a [u32],
-    /// The depth itself, in units of its own edge's baseline.
+    /// The depth itself, in units of its own edge's baseline: finite and
+    /// positive.
     pub depth_of_row: &'a [f64],
-    /// How many edges the rows index.
+    /// How many edges the rows index, at most [`MAX_LENGTH_EDGES`].
     pub n_edges: usize,
 }
 
@@ -732,31 +1120,44 @@ fn conjugate_gradient(
 /// `NaN` so that a centre solve constrains its direction only. Rows are
 /// reweighted by their own absolute residual against the graph's median for
 /// `rounds` rounds, so a wild depth stops carrying the fit.
-pub fn relative_lengths(rows: DepthRows<'_>, rounds: usize, min_tied: usize) -> RelativeLengths {
+///
+/// # Errors
+///
+/// [`TranslationAveragingError`]: `TooManyEdges`; `Length` when an array does
+/// not match `edge_of_row`; and `EdgeOfRow` or `Depth` for the first row that
+/// has one.
+pub fn relative_lengths(
+    rows: DepthRows<'_>,
+    rounds: usize,
+    min_tied: usize,
+) -> Result<RelativeLengths, TranslationAveragingError> {
     let n_row = rows.edge_of_row.len();
-    assert_eq!(
-        rows.frame_of_row.len(),
-        n_row,
-        "frame_of_row length mismatch"
-    );
-    assert_eq!(
-        rows.point_of_row.len(),
-        n_row,
-        "point_of_row length mismatch"
-    );
-    assert_eq!(
-        rows.depth_of_row.len(),
-        n_row,
-        "depth_of_row length mismatch"
-    );
     let n_edge = rows.n_edges;
+    if n_edge > MAX_LENGTH_EDGES {
+        return Err(TranslationAveragingError::TooManyEdges { n_edges: n_edge });
+    }
+    check_length("frame_of_row", rows.frame_of_row.len(), "row", n_row)?;
+    check_length("point_of_row", rows.point_of_row.len(), "row", n_row)?;
+    check_length("depth_of_row", rows.depth_of_row.len(), "row", n_row)?;
+    for (row, (&edge, &depth)) in rows.edge_of_row.iter().zip(rows.depth_of_row).enumerate() {
+        if edge as usize >= n_edge {
+            return Err(TranslationAveragingError::EdgeOfRow {
+                row,
+                edge,
+                n_edges: n_edge,
+            });
+        }
+        if !depth.is_finite() || depth <= 0.0 {
+            return Err(TranslationAveragingError::Depth { row, depth });
+        }
+    }
     let mut out = RelativeLengths {
         lengths: vec![f64::NAN; n_edge],
         scatter: vec![f64::NAN; n_edge],
         n_tied: vec![0i64; n_edge],
     };
     if n_row == 0 {
-        return out;
+        return Ok(out);
     }
 
     let ee_all: Vec<usize> = rows.edge_of_row.iter().map(|&v| v as usize).collect();
@@ -783,9 +1184,9 @@ pub fn relative_lengths(rows: DepthRows<'_>, rounds: usize, min_tied: usize) -> 
             out.n_tied[ee_all[r]] += 1;
         }
     }
-    let has: Vec<bool> = out.n_tied.iter().map(|&t| t >= min_tied as i64).collect();
+    let has: Vec<bool> = out.n_tied.iter().map(|&t| t as usize >= min_tied).collect();
     if !ee_all.iter().any(|&e| has[e]) {
-        return out;
+        return Ok(out);
     }
 
     let mut ee: Vec<usize> = Vec::new();
@@ -832,7 +1233,7 @@ pub fn relative_lengths(rows: DepthRows<'_>, rounds: usize, min_tied: usize) -> 
             out.lengths[e] = x[e].exp();
         }
     }
-    out
+    Ok(out)
 }
 
 // ── Orientation ───────────────────────────────────────────────────────────
@@ -891,18 +1292,39 @@ pub struct OrientationReading {
 ///
 /// The reading is exactly antisymmetric under `c -> -c`, so one pass describes
 /// both orientations.
-pub fn orientation_reading(rays: OrientationRays<'_>, angular_bound: f64) -> OrientationReading {
+///
+/// # Errors
+///
+/// [`TranslationAveragingError`]: `Length` or `TriplesLength` when an array
+/// does not match `point_of_ray`; `CentresNotTriples`; `FrameOfRay` for the
+/// first ray whose frame has no centre; `AngularBound`; and `RayNotUnit` or
+/// `NonFiniteCentre` among the rays the reading uses, those of the points two
+/// or more rays see.
+pub fn orientation_reading(
+    rays: OrientationRays<'_>,
+    angular_bound: f64,
+) -> Result<OrientationReading, TranslationAveragingError> {
     let n_ray = rays.point_of_ray.len();
-    assert_eq!(
-        rays.frame_of_ray.len(),
-        n_ray,
-        "frame_of_ray length mismatch"
-    );
-    assert_eq!(
-        rays.rays_world.len(),
-        3 * n_ray,
-        "rays_world must be n_ray * 3"
-    );
+    check_length("frame_of_ray", rays.frame_of_ray.len(), "ray", n_ray)?;
+    check_triples("rays_world", rays.rays_world.len(), "ray", n_ray)?;
+    if !rays.centres.len().is_multiple_of(3) {
+        return Err(TranslationAveragingError::CentresNotTriples {
+            len: rays.centres.len(),
+        });
+    }
+    let n_frames = rays.centres.len() / 3;
+    for (ray, &frame) in rays.frame_of_ray.iter().enumerate() {
+        if frame as usize >= n_frames {
+            return Err(TranslationAveragingError::FrameOfRay {
+                ray,
+                frame,
+                n_frames,
+            });
+        }
+    }
+    if angular_bound.is_nan() {
+        return Err(TranslationAveragingError::AngularBound);
+    }
 
     // Points are grouped in first-appearance order, and each point's rays keep
     // the caller's own row order, so every reduction is sequential in it.
@@ -926,17 +1348,27 @@ pub fn orientation_reading(rays: OrientationRays<'_>, angular_bound: f64) -> Ori
         }
         offsets.push(dirs.len());
         for &r in rowset {
-            dirs.push(Vector3::new(
+            let dir = Vector3::new(
                 rays.rays_world[3 * r],
                 rays.rays_world[3 * r + 1],
                 rays.rays_world[3 * r + 2],
-            ));
-            let f = rays.frame_of_ray[r] as usize;
-            cs.push(Point3::new(
+            );
+            let norm = dir.norm();
+            if !is_unit(norm) {
+                return Err(TranslationAveragingError::RayNotUnit { ray: r, norm });
+            }
+            let frame = rays.frame_of_ray[r];
+            let f = frame as usize;
+            let centre = Point3::new(
                 rays.centres[3 * f],
                 rays.centres[3 * f + 1],
                 rays.centres[3 * f + 2],
-            ));
+            );
+            if !centre.iter().all(|v| v.is_finite()) {
+                return Err(TranslationAveragingError::NonFiniteCentre { frame, ray: r });
+            }
+            dirs.push(dir);
+            cs.push(centre);
         }
     }
     offsets.push(dirs.len());
@@ -972,7 +1404,7 @@ pub fn orientation_reading(rays: OrientationRays<'_>, angular_bound: f64) -> Ori
         }
     }
     let obs_frac = obs_front as f64 / obs_total.max(1) as f64;
-    OrientationReading {
+    Ok(OrientationReading {
         angw,
         obs_front,
         obs_total,
@@ -982,7 +1414,7 @@ pub fn orientation_reading(rays: OrientationRays<'_>, angular_bound: f64) -> Ori
         points,
         thin,
         behind,
-    }
+    })
 }
 
 #[cfg(test)]
