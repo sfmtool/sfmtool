@@ -1039,6 +1039,7 @@ pub struct AdjustmentPassesOptions {
     pub classes: ImageClassOptions,
     pub resection: StuckResectionOptions,
     pub mismatch: MismatchOptions,
+    pub set_aside_floor_fraction: f64, // the least the mismatch and track bounds may be, of the image's larger dimension (0)
     pub tracks: TrackOptions,
     pub max_passes: usize,           // (8)
     pub settled_fraction: f64,       // (0.003)
@@ -1133,7 +1134,8 @@ pub fn bundle_adjust_in_passes(
    `loss_scale_sigmas[k] · σ`, the last entry past the end, and a guard of
    `guard_sigmas · σ`, which the observations `guard_spared` marks pass;
 5. measures σ again at the solve's residuals, classifies the images, and tests
-   the mismatches and the tracks.
+   the mismatches and the tracks, at bounds no less than the set-aside floor
+   (below).
 
 The steps that move the state, the resection and the re-triangulation, come
 before the solve, and the decisions after it move nothing, so the state
@@ -1254,10 +1256,35 @@ that its start puts far off, the whole image where its pose is wrong.
 `guard_spared` is passed to every solve and read by its guard alone: the
 consensus start, the classes and the mismatch and track tests do not read
 it, so a spared observation is set aside and re-admitted as any other. It
-is for a caller that has just posed an image the rest of the capture has not
-seen, and wants the solve to move that image in: growth's force-accept
-spares the image's observations in its verification adjustment
-([grow-reconstruction.md](grow-reconstruction.md#next-best-view-growth)).
+is for a caller whose start may hold an image far from its true pose, and that
+wants the solve to move that image in: every growth adjustment spares the
+nearest half of each image's own observations
+([grow-reconstruction.md](grow-reconstruction.md#bounded-adjustments)).
+
+**The set-aside floor.** With `set_aside_floor_fraction` over 0, the mismatch
+test's bound in an image is the larger of `mismatch.set_aside_sigmas ·
+max(σ_image, σ)` and that share of the larger dimension of the image's camera,
+in pixels, and the track test's the larger of `tracks.inlier_sigmas ·
+max(σ_image, σ)` and the same floor. Where the floor binds, each re-admission
+bound keeps its proportion to its set-aside bound, 0.8 at the defaults, so
+the margin that keeps an observation from changing side stays. The default
+is 0, no floor. It is for a caller whose reconstruction is still partial: σ
+is read over the images that already fit, so while the others are being
+brought in it understates how far their good observations are off, and a
+bound in units of it alone sets those observations aside. The floor is a
+share of the image and not a count of pixels, so that the decisions are the
+same at every resolution of a capture: with the image, its noise and its
+errors four times the size, every residual and every bound is four times as
+large. It is not an angle through the lens, because what it is weighed
+against is a mismatch, whose keypoint can be anywhere in the frame: the chance
+that a mismatch falls under the floor is the floor's area over the frame's,
+the same for a telephoto, a wide lens and a fisheye, where a fixed angle
+would cover a different share of each frame. Each image's floor is read in its
+own camera, so a solve may mix image sizes. The consensus start, the image
+classes, the guard and the re-triangulation of set-aside points do not read
+it, so an observation the consensus start sets aside comes back only under the
+re-admission bound, 0.8 of the floor. Growth's adjustments set it
+([grow-reconstruction.md](grow-reconstruction.md#bounded-adjustments)).
 
 **Re-triangulating set-aside points.** A point set aside takes no part in the
 solve, so nothing else moves it, and its residuals on the next pass would be
@@ -1360,8 +1387,9 @@ solve's alone would miss the earlier passes' moves.
 not positive (`Solve`, as `SolveSetting` and `GuardSigmas`), an `inclusion`
 whose `observations`, `points` or `images` are not as long as `obs_img`,
 `points` or `quats` and a step's setting out of range (`Inclusion`), and an
-empty `loss_scale_sigmas`, a `max_passes` of 0, or a `settled_fraction` or
-`settled_sigma_fall` outside `[0, 1]` (`Setting`). A residual norm the solve returns as `NaN`, as a
+empty `loss_scale_sigmas`, a `max_passes` of 0, or a
+`set_aside_floor_fraction`, `settled_fraction` or `settled_sigma_fall` outside
+`[0, 1]` (`Setting`). A residual norm the solve returns as `NaN`, as a
 `NaN` pixel gives, is read as `+∞` by the steps rather than refused.
 
 ```rust
@@ -2776,8 +2804,9 @@ bundle_adjust_in_passes(
     point_at_infinity=None, ...,              # bundle_adjust_solve's, guard_spared
     loss_scale_sigmas=[40.0, 16.0, 8.0], guard_sigmas=20.0, max_iters=60,
     min_obs=12, noise=None, classes=None, resection=None, mismatch=None,
-    tracks=None, max_passes=8, settled_fraction=0.003,
-    settled_sigma_fall=0.1, consensus_start=True, progress=None,
+    set_aside_floor_fraction=0.0, tracks=None, max_passes=8,
+    settled_fraction=0.003, settled_sigma_fall=0.1, consensus_start=True,
+    progress=None,
 ) -> {"solve", "consensus_start", "inclusion", "passes", "end"}
 ```
 
@@ -3321,8 +3350,16 @@ as re-admitting a point with no estimate, runs the passes.
     the second pass begins, the state and inclusion are those of one pass.
   - One thread and three give the same state, reports and inclusion bit for
     bit, with an image resected.
+  - Twelve observations moved 7.5 px and twelve moved 20 px are all set aside
+    with no set-aside floor, and only those moved 20 px at a floor of a
+    sixtieth of the image, 10.7 px, and nothing else. With the pixels and the
+    camera of every other image four times the size the same twelve are set
+    aside, though 7.5 px is 30 px there. With the whole capture 4 and 32
+    times the size they are the same twelve again, where a floor of 10.7 px at
+    4 times the size sets others aside too
+    ([passes/tests/set_aside_floor.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/passes/tests/set_aside_floor.rs)).
   - Each refusal of the inclusion's lengths, a pass setting (with
-    `settled_sigma_fall`), a step setting (with `keep_fraction`) and the
+    `set_aside_floor_fraction` and `settled_sigma_fall`), a step setting (with `keep_fraction`) and the
     solve's input comes before anything moves.
   - Through the binding, on the seoul bull ground truth `_v02` with its own
     pixels, every image but the first turned 0.2° and three turned 20° and

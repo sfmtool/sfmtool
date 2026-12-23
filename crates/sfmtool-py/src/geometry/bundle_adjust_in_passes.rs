@@ -259,8 +259,8 @@ pub(crate) fn passes_options_from_py(
         "passes",
         dict,
         "'loss_scale_sigmas', 'guard_sigmas', 'noise', 'classes', 'resection', \
-         'mismatch', 'tracks', 'max_passes', 'settled_fraction', 'settled_sigma_fall' and \
-         'consensus_start'",
+         'mismatch', 'set_aside_floor_fraction', 'tracks', 'max_passes', 'settled_fraction', \
+         'settled_sigma_fall' and 'consensus_start'",
         |k, v| {
             let step = || -> PyResult<Option<Bound<'_, PyDict>>> {
                 if v.is_none() {
@@ -276,6 +276,7 @@ pub(crate) fn passes_options_from_py(
                 "classes" => o.classes = class_options(step()?.as_ref())?,
                 "resection" => o.resection = resection_options(step()?.as_ref())?,
                 "mismatch" => o.mismatch = mismatch_options(step()?.as_ref())?,
+                "set_aside_floor_fraction" => o.set_aside_floor_fraction = v.extract()?,
                 "tracks" => o.tracks = track_options(step()?.as_ref())?,
                 "max_passes" => o.max_passes = v.extract()?,
                 "settled_fraction" => o.settled_fraction = v.extract()?,
@@ -525,6 +526,11 @@ pub fn resect_stuck_images<'py>(
 ///         ``set_aside_sigmas`` and ``readmit_sigmas``.
 ///     tracks: Optional dict of ``decide_tracks``'s settings, ``min_track``,
 ///         ``inlier_sigmas`` and ``readmit_sigmas``.
+///     set_aside_floor_fraction: The least the mismatch test's and the track
+///         test's bounds may be in an image, as a share of the larger
+///         dimension of its camera: neither test sets aside an observation
+///         under that many pixels however small σ is. The consensus start
+///         does not read it (default 0, no floor; in [0, 1]).
 ///     max_passes: The most passes that run (default 8).
 ///     settled_fraction: A pass that changes no more than this share of the
 ///         observations in the data, resects no image and classes none newly
@@ -575,8 +581,8 @@ pub fn resect_stuck_images<'py>(
 ///         not as long as the observations, points and images, an option
 ///         dict with an unknown key or a value of the wrong type, a step's
 ///         setting out of its range, an empty ``loss_scale_sigmas``, a
-///         ``max_passes`` of 0, and a ``settled_fraction`` or
-///         ``settled_sigma_fall`` outside [0, 1].
+///         ``max_passes`` of 0, and a ``set_aside_floor_fraction``,
+///         ``settled_fraction`` or ``settled_sigma_fall`` outside [0, 1].
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
 ///     or ``progress``'s ``on_event`` raised while the call ran, which
 ///     stops it.
@@ -628,6 +634,7 @@ pub fn resect_stuck_images<'py>(
     resection = None,
     mismatch = None,
     tracks = None,
+    set_aside_floor_fraction = AdjustmentPassesOptions::default().set_aside_floor_fraction,
     max_passes = AdjustmentPassesOptions::default().max_passes,
     settled_fraction = AdjustmentPassesOptions::default().settled_fraction,
     settled_sigma_fall = AdjustmentPassesOptions::default().settled_sigma_fall,
@@ -678,6 +685,7 @@ pub fn bundle_adjust_in_passes<'py>(
     resection: Option<Bound<'py, PyDict>>,
     mismatch: Option<Bound<'py, PyDict>>,
     tracks: Option<Bound<'py, PyDict>>,
+    set_aside_floor_fraction: f64,
     max_passes: usize,
     settled_fraction: f64,
     settled_sigma_fall: f64,
@@ -746,6 +754,7 @@ pub fn bundle_adjust_in_passes<'py>(
         resection: resection_options(resection.as_ref())?,
         mismatch: mismatch_options(mismatch.as_ref())?,
         tracks: track_options(tracks.as_ref())?,
+        set_aside_floor_fraction,
         max_passes,
         settled_fraction,
         settled_sigma_fall,

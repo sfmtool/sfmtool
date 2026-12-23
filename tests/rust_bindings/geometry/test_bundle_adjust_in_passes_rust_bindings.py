@@ -169,10 +169,27 @@ def test_nothing_to_measure_ends_degenerate_with_no_solve():
     assert out["inclusion"] == nothing
 
 
+def test_the_set_aside_floor_keeps_the_observations_under_it():
+    """Observations moved 6 px are mismatches at the default bound, 5σ, and
+    stay in the solve under a floor of a sixtieth of the image."""
+    s = scene()
+    moved = 7 + 122 * np.arange(8)
+    s["uv"][moved] += [6.0, 0.0]
+
+    def set_aside(**kwargs):
+        out = bundle_adjust_in_passes(*args(s), **kwargs)
+        return np.flatnonzero(out["inclusion"].observations).tolist()
+
+    assert set_aside() == moved.tolist()
+    assert set_aside(set_aside_floor_fraction=1.0 / 60.0) == []
+
+
 def test_the_passes_refuse_bad_input():
     s = scene(n_pt=40)
     cases = [
         ({"max_passes": 0}, "max_passes"),
+        ({"set_aside_floor_fraction": -0.1}, "set_aside_floor_fraction"),
+        ({"set_aside_floor_fraction": 1.5}, "set_aside_floor_fraction"),
         ({"settled_fraction": 2.0}, "settled_fraction"),
         ({"settled_sigma_fall": -0.1}, "settled_sigma_fall"),
         ({"resection": {"keep_fraction": 1.5}}, "keep_fraction"),

@@ -12,7 +12,8 @@ elimination and Cholesky factorization that replaced that elimination and
 LU. Later sections measure the defaults of the passes and the decision steps
 that decide inclusion between solves, the callers moved to the passes, and
 the consensus start that holds the passes from a start placed through
-mismatches.
+mismatches, and the last section the guard's sparing and the set-aside floor
+of growth's adjustments.
 Under `FreePointPolicy::CROSS` the bundle adjustment solves every free point in
 inverse depth and decides once, at the end of the solve, whether it is stored as
 a position or as a direction, by the point-or-bearing test at the noise level
@@ -2160,8 +2161,9 @@ each growth adjustment runs at most three passes (`GROW_MAX_PASSES`), the
 finishing adjustment the default passes, both with the consensus start at
 the lower quartile's bound, and a force-accept's verification adjustment
 spares the new image's observations from the guard
-(`PointSubsetAdjustmentOptions::guard_spared`). They were taken on the
-committed code, the schedule reached through `GrowOptions::schedule`, an
+(`PointSubsetAdjustmentOptions::guard_spared`), all of them; § "Growth's guard
+and set-aside floor" below measures the rules that replaced that one. The runs
+were taken on the committed code, the schedule reached through `GrowOptions::schedule`, an
 option step 4a removed, in a release build, with the harnesses of § "The consensus start's bound from the
 lower quartile" above. Times are one run of each unless a table says
 otherwise.
@@ -2277,3 +2279,197 @@ images within 5° on the seoul bull solve file alone, 181 against 210, and
 more on seattle, 557 against 529. Growth
 runs on the passes; `GrowOptions::schedule`, which reached the schedule for
 these runs, went in step 4a.
+
+## Growth's guard and set-aside floor
+
+These runs decided the two rules each growth adjustment has besides the
+passes' defaults
+([grow-reconstruction.md § Bounded adjustments](grow-reconstruction.md#bounded-adjustments)):
+its guard spares the nearest half of each posed image's own observations, and
+its mismatch and track tests have a set-aside floor of a sixtieth of the
+image's larger dimension. The section above left growth on the passes behind
+the schedule on the seoul bull solve file's tracks. On further draws of those
+tracks the gap was systematic: over 80 draws at 10% of keypoints moved and 80
+at 20%, growth on the passes held 1156 and 583 images within 5° against the
+schedule's 1308 and 891. Two bounds in units of a σ of about 0.15 px caused it.
+A force-accept's verification adjustment spared all the new image's
+observations, its mismatches 100 px off among them, and those pulled its pose;
+and the mismatch test, at 5σ, set aside good observations of images not yet at
+their poses.
+
+The designs compared, all in one build:
+
+- **Before**: the guard spares all the observations of a force-accepted image
+  and none elsewhere; no floor.
+- **Guard floor**: no observation is spared; every growth adjustment's guard is
+  at least a sixteenth of the image, 30 px on 480, and the set-aside floor is
+  on.
+- **Half, new image**: the guard spares the nearest half of a force-accepted
+  image's observations; the set-aside floor is on.
+- **Half, every image**: the rules growth has.
+- **No floor**: the same without the set-aside floor.
+
+The schedule's figures are those of the runs taken before it was removed; the
+build's *before* gives the same results as the passes' runs beside them on
+all 13 draws compared.
+
+**A misplaced camera.** Synthetic orbits of 12 images around 240 points, 800 px
+images at a focal of 700 px, 0.2 px of noise. An image is brought in where it
+ends within 0.5° and 0.1 of its true pose (the orbit's radius is 10) and
+every other image within 0.5°.
+
+*A misplaced seed.* Growth from three seeds, one of them turned by 0.5° to 4°
+or shifted by 0.1 to 1.5, its keypoints good but all but some of its
+observations removed; 20 draws of each of four turns and four shifts. Each
+cell is the draws of 80 that bring it in.
+
+| Observations left, displacement | Before | Guard floor | Half, new image | Half, every image | No floor |
+|---|---|---|---|---|---|
+| 10, turned | 8 | 80 | 12 | 80 | 80 |
+| 10, shifted | 8 | 44 | 7 | 77 | 77 |
+| 16, turned | 75 | 80 | 75 | 80 | 80 |
+| 16, shifted | 79 | 79 | 79 | 80 | 80 |
+| 30, turned | 79 | 80 | 78 | 80 | 80 |
+| 30, shifted | 79 | 80 | 80 | 80 | 80 |
+| 60, turned | 80 | 80 | 80 | 80 | 80 |
+| 60, shifted | 77 | 80 | 79 | 80 | 80 |
+
+With 10 observations the passes' resection has too few for a consensus of 12,
+and a guard that spares nothing leaves out all of them, though they are good
+and point one way. A guard floor in pixels brings in the image only while its
+residuals are under the floor: of the shifts of 0.8 it brings in 4 of 20 and
+of 1.5 none.
+
+*One growth adjustment by itself*, from the true state but for one image with
+10, 16 or 30 good observations, turned by 1°, 3° or 8° or shifted by 0.2, 0.6
+or 1.5: 720 runs as an ordinary adjustment and the same 720 as the
+verification of that image. With 16 or 30 observations every design brings it
+in on every run, the passes' resection helping. With 10 the runs of 240 are:
+
+| Adjustment | Before | Guard floor | Half, new image | Half, every image |
+|---|---|---|---|---|
+| Ordinary | 0 | 128 | 0 | 240 |
+| Verification | 240 | 128 | 240 | 240 |
+
+*A force-accepted image with mismatches.* The capture of growth's test of the
+force-accept: an image at a neighbour's centre, turned from it, with 10 good
+observations and mismatches displaced from their features; 40 draws a row.
+Each cell is the draws that keep it at its true pose; no design kept it at a
+wrong one.
+
+| Turn, mismatches, their distance | Before | Guard floor | Half, new image | Half, every image | No floor |
+|---|---|---|---|---|---|
+| 4°, 12, 20 to 60 px | 23 | 22 | 37 | 36 | 38 |
+| 4°, 12, 50 to 120 px | 13 | 37 | 38 | 38 | 38 |
+| 8°, 12, 20 to 60 px | 24 | 20 | 38 | 38 | 38 |
+| 8°, 12, 50 to 120 px | 15 | 37 | 34 | 34 | 36 |
+| 12°, 12, 20 to 60 px | 23 | 19 | 33 | 32 | 34 |
+| 12°, 12, 50 to 120 px | 14 | 27 | 28 | 26 | 28 |
+| 8°, 4, 20 to 60 px | 39 | 39 | 39 | 39 | 39 |
+| 8°, 4, 50 to 120 px | 39 | 40 | 39 | 39 | 39 |
+| All 320 | 190 | 241 | 286 | 282 | 290 |
+
+**The scale of the image.** The same orbit with 20% of keypoints moved, the
+poses turned by up to 0.4° and the points moved by 0.03, over one growth
+adjustment of three passes, on 12 draws; then the same with the image, the
+focal and every pixel 4 and 24 times as large. About 210 of some 1000
+observations are set aside with the floor. With the floor a sixtieth of the
+image the set differs from the original size's by at most one observation,
+which sits at a bound. With a floor of 13.3 px at every size, what a sixtieth is at the
+original, it differs by up to 78 observations at 4 times the size and by up
+to 94 at 24 times, where the floor is under 5σ and does nothing. With no floor
+it does not differ. Growth as a whole still depends on the scale through its
+resections, whose bounds are 3 and 4 px at every size.
+
+**The test data's tracks.** The harness of § "Growth on the passes", on draws
+not used there. Each cell is the images registered within 5° of the ground
+truth, and after it those registered but further off.
+
+| Tracks, moved, draws | Schedule | Before | Guard floor | Half, new image | Half, every image | No floor |
+|---|---|---|---|---|---|---|
+| seoul bull solve file, 10%, 30 | 500, 1 | 421, 63 | 471, 22 | 493, 17 | 487, 17 | 439, 65 |
+| seoul bull solve file, 20%, 30 | 326, 68 | 224, 74 | 370, 38 | 435, 35 | 454, 22 | 342, 64 |
+| seoul bull solve file, 30%, 30 | 150, 78 | 189, 49 | 187, 121 | 178, 152 | 219, 131 | 231, 42 |
+| seoul bull `_v01`, 30%, 20 | 118, 148 | 116, 162 | 240, 86 | 170, 167 | 201, 129 | 195, 118 |
+| seattle `_v01`, 20%, 10 | 252, 4 | 256, 4 | 260, 0 | 259, 1 | 260, 0 | 259, 1 |
+| seattle `_v01`, 30%, 20 | 366, 79 | 433, 59 | 507, 2 | 492, 18 | 492, 18 | 500, 3 |
+| Kerry Park camera 0, 20%, 10 | 240, 0 | 240, 0 | 240, 0 | 240, 0 | 240, 0 | 240, 0 |
+| Kerry Park camera 0, 30%, 20 | 414, 38 | 353, 127 | 431, 48 | 408, 72 | 408, 71 | 408, 72 |
+| dino `_v01`, 30%, 3 | 252, 0 | 255, 0 | 255, 0 | 255, 0 | 255, 0 | 255, 0 |
+| All 173 | 2618, 416 | 2487, 538 | 2961, 317 | 2930, 462 | 3016, 388 | 2869, 365 |
+
+Draw by draw, sparing half of every image holds more images within 5° than
+*before* on 82 draws and fewer on 14, than the schedule on 84 and 21, than the
+guard floor on 31 and 23, than sparing the new image alone on 27 and 15, and
+than no floor on 41 and 22 (p = 0.02 by a sign test). The guard floor holds
+fewer images that are wrong, 317 against 388; it is not used because it fails
+on the misplaced camera above. The floor's gain is on the seoul bull solve
+file at 10% and 20%; on it at 30%, on seattle at 30% and on the seoul bull
+`_v01` the runs without a floor register fewer wrong images. On the seoul bull
+solve file at 30% growth registers more wrong images than *before*, 131
+against 49, with the 30 more right ones. Most of them are in draws that fail as
+a whole: 102 of the 131 are in 8 draws with no image within 5°, against 36 of
+the 49 in 4 such draws *before*.
+
+*Before* and sparing half of every image were run again on draws used in none
+of the comparisons above or in choosing between the designs. Each cell is the
+images within 5°, and after it those registered but further off.
+
+| Tracks, moved, draws | Before | Half, every image |
+|---|---|---|
+| seoul bull solve file, 10%, 60 | 886, 72 | 983, 17 |
+| seoul bull solve file, 20%, 60 | 472, 158 | 808, 121 |
+| seoul bull solve file, 30%, 60 | 261, 257 | 428, 254 |
+| seoul bull `_v01`, 30%, 20 | 107, 174 | 294, 40 |
+| seattle `_v01`, 30%, 20 | 436, 58 | 503, 13 |
+| Kerry Park camera 0, 30%, 20 | 314, 164 | 452, 26 |
+| All 240 | 2476, 883 | 3468, 471 |
+
+On these draws of the seoul bull solve file at 30% the count of wrong images
+does not rise.
+
+**The arc captures.** Those of § "Growth on the passes", 14 images on an arc of
+180° or 360° about a cylinder of 120 points, a point seen within the cone of
+cos 0.4 (20 draws of each arc) or by every image (10 of each), with 30% of
+keypoints moved: 60 draws. A draw is right where every image registers and the
+median rotation error is under 1°. Sparing half of every image is right on 42
+draws, *before* on 38, with no draw right only before; the schedule is right on
+31. Every image registers on 60, 56 and 49 draws.
+
+**Clean starts.** No keypoint moved; every design registers every image. Each
+cell is the median centre error, then the median and worst rotation error.
+
+| Tracks | Schedule | Before and no floor | Half, every image |
+|---|---|---|---|
+| seoul bull `_v01` | 5.2 mm, 0.14°, 0.42° | 9.1 mm, 0.49°, 1.36° | 5.7 mm, 0.27°, 0.64° |
+| seoul bull `_v02` | 20.7 mm, 0.32°, 1.26° | 22.2 mm, 0.31°, 1.30° | 21.5 mm, 0.32°, 1.31° |
+| seoul bull solve file | 43.5 mm, 1.81°, 3.10° | 43.7 mm, 1.48°, 3.54° | 25.5 mm, 1.63°, 2.96° |
+| seattle `_v01` | 13.3 mm, 0.98°, 1.32° | 13.2 mm, 0.76°, 1.10° | 12.7 mm, 0.84°, 1.22° |
+| seattle solve file | 13.3 mm, 1.42°, 1.83° | 12.9 mm, 1.48°, 1.81° | 13.4 mm, 1.45°, 1.82° |
+| Kerry Park `_v02`, camera 0 | 23.3 mm, 0.03°, 0.16° | 23.2 mm, 0.05°, 0.14° | 39.1 mm, 0.08°, 0.18° |
+| Kerry Park `_v02`, camera 1 | 7.4 mm, 0.02°, 0.22° | 18.2 mm, 0.11°, 0.28° | 14.7 mm, 0.10°, 0.27° |
+| dino `_v01` | 5.6 mm, 0.66°, 1.35° | 5.8 mm, 0.70°, 1.44° | 5.8 mm, 0.68°, 1.37° |
+| dino solve file | 5.3 mm, 1.09°, 2.07° | 5.7 mm, 1.04°, 2.08° | 5.3 mm, 1.07°, 2.07° |
+
+On the dino `_v01` the run without a floor differs from *before* by 0.1 mm and
+0.04°. Kerry Park camera 0 ends further off with the floor, 39.1 mm against
+23.2 mm. The answer on these tracks varies by about as much as the two differ,
+so the same tracks were varied in four ways, 60 times each, and grown both
+ways. The figures are the medians over the 60 of the median centre error, the
+median of the paired differences with its 95% bootstrap interval, and the runs
+in which the floor's is the larger.
+
+| Tracks grown | Before | Half, every image | Paired difference | Larger |
+|---|---|---|---|---|
+| each of two disjoint random halves of the tracks, averaged | 32.0 mm | 33.0 mm | +0.8 mm (0.0 to 1.4) | 37 of 60 |
+| as many tracks as there are, drawn with replacement | 34.3 mm | 35.1 mm | +1.2 mm (0.0 to 3.0) | 38 of 60 |
+| a random 90% of the tracks | 31.2 mm | 39.2 mm | +5.9 mm (2.4 to 8.6) | 47 of 60 |
+| every keypoint moved by a further 0.05 px per axis | 29.2 mm | 35.8 mm | +0.2 mm (-0.5 to 2.3) | 32 of 60 |
+
+The two halves' answers differ from each other by a median of 53.1 mm *before*
+and 52.3 mm with the floor, root mean square over the images. The 23.2 mm is
+near the lower end of the range *before* gives when the tracks vary, 21.4 to
+46.2 mm between the 10th and 90th percentiles of the draws with replacement,
+where the floor gives 24.1 to 48.9 mm. So the floor costs about 1 mm in 33 on
+tracks like these, about 6 mm on this file's own when a tenth of them is left
+out, and most of the 15.9 mm between the two single runs is variation.
