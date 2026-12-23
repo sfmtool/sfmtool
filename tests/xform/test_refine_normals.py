@@ -152,6 +152,12 @@ def test_cli_op_help_prints_an_ops_settings_and_exits():
     letters = "".join(text.split())
     for paragraph in normal_op_help().split("\n\n"):
         assert "".join(paragraph.split()) in letters
+    # What a person copies is printed whole on one line.
+    for example in (
+        "'grown_plane_normal,weak_turn_deg=20'",
+        "'fit.localize.resolution=32'",
+    ):
+        assert example in text
 
 
 # ── The summary line ────────────────────────────────────────────────────────
