@@ -354,6 +354,13 @@ pub struct ColourCalibrationRecord {
     pub held_out_leftover_common_stops: f32,
     /// The chromatic part of the held-out leftover.
     pub held_out_leftover_chromatic_stops: f32,
+    /// The variance the errors of the half fits' image records add to a
+    /// held-out residual, over the residual's variance without them. A
+    /// leftover over the square root of one plus this is the leftover with
+    /// that part taken out. Finite and not negative. `None` where the
+    /// calibration did not measure it, which is what a file older than
+    /// [`crate::COLOUR_TEST_FORMAT_VERSION`] reads as.
+    pub held_out_record_variance_ratio: Option<f32>,
     /// The settings the calibration ran with.
     pub options: StoredColourCalibrationOptions,
     /// The colour test the calibration read from the reconstruction through
@@ -650,6 +657,9 @@ impl ColourModelColumns {
             if let Some(levels) = &mut record.held_out_leftover_levels_rgb {
                 levels.iter_mut().for_each(number);
             }
+            if let Some(ratio) = &mut record.held_out_record_variance_ratio {
+                number(ratio);
+            }
             number(&mut record.options.tolerance_stops);
             if let Some(threshold) = &mut record.options.anisotropic_threshold {
                 *threshold += 0.0;
@@ -729,6 +739,7 @@ impl ColourModelColumns {
                 "held_out_leftover_common_stops": record.held_out_leftover_common_stops,
                 "held_out_leftover_chromatic_stops": record.held_out_leftover_chromatic_stops,
                 "held_out_leftover_levels_rgb": record.held_out_leftover_levels_rgb,
+                "held_out_record_variance_ratio": record.held_out_record_variance_ratio,
                 "options": {
                     "min_observations": record.options.min_observations,
                     "min_texels": record.options.min_texels,
@@ -910,8 +921,9 @@ fn three_floats(what: &str, value: &Value) -> Result<[f32; 3], String> {
 /// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] has no
 /// `held_out_leftover_levels_rgb` key and reads with that leftover not
 /// measured, and a file older than [`crate::COLOUR_TEST_FORMAT_VERSION`] has
-/// no `colour_test` key and reads with no colour test stored. The values are
-/// checked by [`validate_colour_model`].
+/// neither a `colour_test` nor a `held_out_record_variance_ratio` key and
+/// reads with no colour test stored and that ratio not measured. The values
+/// are checked by [`validate_colour_model`].
 fn parse_calibration(
     value: &Value,
     version: u32,
@@ -948,6 +960,7 @@ fn parse_calibration(
             }
             if with_test {
                 keys.push("colour_test");
+                keys.push("held_out_record_variance_ratio");
             }
             let object = exact_object(&what, value, &keys)?;
             let colour_test = match object.get("colour_test") {
@@ -979,6 +992,13 @@ fn parse_calibration(
                     three_floats(&format!("{what}.held_out_leftover_levels_rgb"), levels).map_err(
                         |why| format!("{why}, or null where the leftover was not measured"),
                     )?,
+                ),
+            };
+            let ratio = match object.get("held_out_record_variance_ratio") {
+                None | Some(Value::Null) => None,
+                Some(ratio) => Some(
+                    float(&format!("{what}.held_out_record_variance_ratio"), ratio)
+                        .map_err(|why| format!("{why}, or null where it was not measured"))?,
                 ),
             };
             let options_what = format!("{what}.options");
@@ -1013,6 +1033,7 @@ fn parse_calibration(
                     &format!("{what}.held_out_leftover_chromatic_stops"),
                     &object["held_out_leftover_chromatic_stops"],
                 )?,
+                held_out_record_variance_ratio: ratio,
                 options: StoredColourCalibrationOptions {
                     min_observations: small("min_observations")?,
                     min_texels: small("min_texels")?,
@@ -1605,6 +1626,14 @@ pub fn validate_colour_model(
                      leftover is a finite number of stored levels, 0 or more, with 0 stored as +0"
                 ));
             }
+        }
+    }
+    if let Some(ratio) = record.held_out_record_variance_ratio {
+        if !(ratio.is_finite() && ratio >= 0.0 && has_canonical_bits(ratio)) {
+            return Err(format!(
+                "{what}.held_out_record_variance_ratio is {ratio}; it is a finite number, 0 or \
+                 more, with 0 stored as +0"
+            ));
         }
     }
     let options = &record.options;

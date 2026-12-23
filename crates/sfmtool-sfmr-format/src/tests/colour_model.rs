@@ -43,6 +43,7 @@ fn calibrated_model() -> ColourModelColumns {
             held_out_leftover_levels_rgb: Some([5.52, 5.45, 6.16]),
             held_out_leftover_common_stops: 0.084,
             held_out_leftover_chromatic_stops: 0.048,
+            held_out_record_variance_ratio: Some(0.0275),
             options: StoredColourCalibrationOptions {
                 min_observations: 3,
                 min_texels: 20,
@@ -338,7 +339,7 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
     let base = written(tmp.path(), "base.sfmr", Some(calibrated_model()));
     let base_hash = read_sfmr_content_hash(&base).unwrap();
     type Change = fn(&mut ColourModelColumns);
-    let changes: [(&str, Change); 22] = [
+    let changes: [(&str, Change); 24] = [
         ("exposure", |m| m.image_exposure_offsets[0] = 0.5),
         ("channel offsets", |m| {
             m.image_channel_offsets_rgb[[2, 0]] = -0.25;
@@ -378,6 +379,18 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
         }),
         ("leftover in stored levels not measured", |m| {
             m.calibration.as_mut().unwrap().held_out_leftover_levels_rgb = None
+        }),
+        ("record variance ratio", |m| {
+            m.calibration
+                .as_mut()
+                .unwrap()
+                .held_out_record_variance_ratio = Some(0.028)
+        }),
+        ("record variance ratio not measured", |m| {
+            m.calibration
+                .as_mut()
+                .unwrap()
+                .held_out_record_variance_ratio = None
         }),
         ("connected sets", |m| {
             m.calibration.as_mut().unwrap().image_connected_sets[2] = 1
@@ -486,7 +499,7 @@ fn a_corrupted_colour_model_entry_fails_its_section_hash() {
 #[test]
 fn the_writer_refuses_a_model_the_format_does_not_allow() {
     type Change = fn(&mut ColourModelColumns);
-    let cases: [(&str, Change, &str); 36] = [
+    let cases: [(&str, Change, &str); 38] = [
         (
             "exposure shape",
             |m| m.image_exposure_offsets = Array1::zeros(4),
@@ -650,6 +663,26 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
                     Some([f32::NAN, 5.45, 6.16])
             },
             "calibration.held_out_leftover_levels_rgb[0] is NaN",
+        ),
+        (
+            "a negative record variance ratio",
+            |m| {
+                m.calibration
+                    .as_mut()
+                    .unwrap()
+                    .held_out_record_variance_ratio = Some(-0.5)
+            },
+            "calibration.held_out_record_variance_ratio is -0.5; it is a finite number",
+        ),
+        (
+            "a record variance ratio that is NaN",
+            |m| {
+                m.calibration
+                    .as_mut()
+                    .unwrap()
+                    .held_out_record_variance_ratio = Some(f32::NAN)
+            },
+            "calibration.held_out_record_variance_ratio is NaN",
         ),
         (
             "no calibration with calibrated images",
@@ -830,7 +863,7 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
     let tmp = tempfile::tempdir().unwrap();
     let good = written(tmp.path(), "good.sfmr", Some(calibrated_model()));
     type Edit = fn(&mut serde_json::Value);
-    let cases: [(Edit, &str); 25] = [
+    let cases: [(Edit, &str); 27] = [
         (
             |m| m["extra"] = 1.into(),
             "colour_model/metadata.json has the key extra, which the format does not define",
@@ -921,6 +954,20 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
                     .remove("held_out_leftover_levels_rgb");
             },
             "calibration has no held_out_leftover_levels_rgb",
+        ),
+        (
+            |m| m["calibration"]["held_out_record_variance_ratio"] = "0.1".into(),
+            "calibration.held_out_record_variance_ratio is \"0.1\", not a number, or null \
+             where it was not measured",
+        ),
+        (
+            |m| {
+                m["calibration"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("held_out_record_variance_ratio");
+            },
+            "calibration has no held_out_record_variance_ratio",
         ),
         (
             |m| m["applied_to"]["visibility_bits"] = true.into(),
@@ -1114,7 +1161,7 @@ fn edit_json(raw: &[u8], f: &dyn Fn(&mut serde_json::Value)) -> Vec<u8> {
 /// `entries` of a file of the current version, edited into what a writer of
 /// version 20 wrote for the same model: `metadata.json` at version 20, and
 /// the calibration of `colour_model/metadata.json`, where it has one,
-/// without `colour_test`.
+/// without `colour_test` and `held_out_record_variance_ratio`.
 fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     entries
         .into_iter()
@@ -1123,7 +1170,9 @@ fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
                 "metadata.json.zst" => edit_json(&raw, &|m| m["version"] = 20.into()),
                 "colour_model/metadata.json.zst" => edit_json(&raw, &|m| {
                     if let Some(calibration) = m["calibration"].as_object_mut() {
-                        assert!(calibration.remove("colour_test").is_some());
+                        for key in ["colour_test", "held_out_record_variance_ratio"] {
+                            assert!(calibration.remove(key).is_some());
+                        }
                     }
                 }),
                 _ => raw,
@@ -1189,6 +1238,7 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_the_current_v
     let record = expected.calibration.as_mut().unwrap();
     record.held_out_leftover_levels_rgb = None;
     record.colour_test = None;
+    record.held_out_record_variance_ratio = None;
     let model = loaded.colour_model.clone().unwrap();
     assert_eq!(model, expected);
     assert_eq!(model.camera_response_q2.to_vec(), vec![0.0]);
@@ -1573,8 +1623,8 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
         read_sfmr_content_hash(&plus).unwrap().content_xxh128
     );
 
-    // So is a `-0` response coefficient, covered level or leftover in stored
-    // levels, which `validate_colour_model` refuses as given.
+    // So is a `-0` response coefficient, covered level, leftover in stored
+    // levels or record variance ratio, which `validate_colour_model` refuses as given.
     let mut zero = calibrated_model();
     zero.camera_response_q2[0] = 0.0;
     zero.camera_response_covered_levels[0] = 0.0;
@@ -1582,9 +1632,13 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
         .as_mut()
         .unwrap()
         .held_out_leftover_levels_rgb = Some([0.0, 5.45, 6.16]);
+    zero.calibration
+        .as_mut()
+        .unwrap()
+        .held_out_record_variance_ratio = Some(0.0);
     let zero_plus = written(tmp.path(), "zero_plus.sfmr", Some(zero.clone()));
     type Negate = fn(&mut ColourModelColumns);
-    let negations: [(Negate, &str); 3] = [
+    let negations: [(Negate, &str); 4] = [
         (
             |m| m.camera_response_q2[0] = -0.0,
             "colour_model/camera_response_q2 holds -0 or a NaN of another bit pattern than \
@@ -1602,6 +1656,16 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
             },
             "calibration.held_out_leftover_levels_rgb[0] is -0; a held-out leftover is a \
              finite number of stored levels, 0 or more, with 0 stored as +0",
+        ),
+        (
+            |m| {
+                m.calibration
+                    .as_mut()
+                    .unwrap()
+                    .held_out_record_variance_ratio = Some(-0.0)
+            },
+            "calibration.held_out_record_variance_ratio is -0; it is a finite number, 0 or \
+             more, with 0 stored as +0",
         ),
     ];
     for (negate, expected) in negations {
@@ -1744,15 +1808,17 @@ fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version(
     super::write_restamped(&v20_entries, &v20);
     assert_eq!(verify_sfmr(&v20).unwrap(), (true, vec![]));
 
-    // Everything as stored, and no colour test.
+    // Everything as stored, no colour test, and no record variance ratio.
     let mut loaded = read_sfmr(&v20).unwrap();
     assert_eq!(loaded.metadata.version, 20);
     let mut expected = calibrated_model();
-    expected.calibration.as_mut().unwrap().colour_test = None;
+    let record = expected.calibration.as_mut().unwrap();
+    record.colour_test = None;
+    record.held_out_record_variance_ratio = None;
     assert_eq!(loaded.colour_model, Some(expected.clone()));
 
     // Saved again, it is a file of the current version whose calibration
-    // states `colour_test` as `null`.
+    // states both as `null`.
     let saved = tmp.path().join("from_v20.sfmr");
     write_sfmr(&saved, &mut loaded).unwrap();
     assert_eq!(
@@ -1763,18 +1829,23 @@ fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version(
         stored_metadata(&saved)["calibration"]["colour_test"],
         serde_json::Value::Null
     );
+    assert_eq!(
+        stored_metadata(&saved)["calibration"]["held_out_record_variance_ratio"],
+        serde_json::Value::Null
+    );
     assert_eq!(read_sfmr(&saved).unwrap().colour_model, Some(expected));
     assert_eq!(verify_sfmr(&saved).unwrap(), (true, vec![]));
 
-    // A version 20 file carrying a `colour_test` key, null or not, is
-    // refused by the reader and the verifier; a version 21 file without the
-    // key is too.
-    let carrying: [(&str, serde_json::Value, u32); 3] = [
-        ("carrying", serde_json::to_value(1).unwrap(), 20),
-        ("carrying_null", serde_json::Value::Null, 20),
-        ("lacking", serde_json::Value::Bool(false), 21),
+    // A version 20 file carrying either key, null or not, is refused by the
+    // reader and the verifier; a version 21 file without them is too.
+    let ratio = "held_out_record_variance_ratio";
+    let carrying: [(&str, &str, serde_json::Value, u32); 4] = [
+        ("carrying", "colour_test", 1.into(), 20),
+        ("carrying_null", "colour_test", serde_json::Value::Null, 20),
+        ("carrying_ratio", ratio, serde_json::Value::Null, 20),
+        ("lacking", "colour_test", serde_json::Value::Null, 21),
     ];
-    for (name, test, version) in carrying {
+    for (name, key, value, version) in carrying {
         let path = tmp.path().join(format!("{name}.sfmr"));
         let entries: Vec<(String, Vec<u8>)> = v20_entries
             .iter()
@@ -1783,10 +1854,7 @@ fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version(
                 let raw = match entry.as_str() {
                     "metadata.json.zst" => edit_json(&raw, &|m| m["version"] = version.into()),
                     "colour_model/metadata.json.zst" if version == 20 => {
-                        let test = test.clone();
-                        edit_json(&raw, &move |m| {
-                            m["calibration"]["colour_test"] = test.clone();
-                        })
+                        edit_json(&raw, &|m| m["calibration"][key] = value.clone())
                     }
                     _ => raw,
                 };
@@ -1795,15 +1863,15 @@ fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version(
             .collect();
         super::write_restamped(&entries, &path);
         let expected = if version == 20 {
-            "calibration has the key colour_test, which the format does not define"
+            format!("calibration has the key {key}, which the format does not define")
         } else {
-            "calibration has no colour_test"
+            format!("calibration has no {key}")
         };
         let message = read_error(&path);
-        assert!(message.contains(expected), "{name}: {message}");
+        assert!(message.contains(&expected), "{name}: {message}");
         let (ok, errors) = verify_sfmr(&path).unwrap();
         assert!(
-            !ok && errors.iter().any(|e| e.contains(expected)),
+            !ok && errors.iter().any(|e| e.contains(&expected)),
             "{name}: {errors:?}"
         );
     }

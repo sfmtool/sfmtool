@@ -737,6 +737,55 @@ fn the_calibration_recovers_a_known_model_up_to_the_gauge() {
 }
 
 #[test]
+fn the_record_variance_ratio_is_the_part_of_the_leftover_the_half_fits_records_add() {
+    // Twelve images, each view off by an error of 0.1 stops per channel of
+    // its own. With 600 points a half fit has 200 views of an image, and its
+    // record's error adds a two-hundredth to a residual's variance; with 18
+    // it has six or so, and the error adds a sixth or more.
+    let truth = random_model(12, 0.4, 0.05, vec![CameraVignetting::default()], 5);
+    let image_cameras = vec![0u32; 12];
+    let calibrated = |points: usize, seed: u64| {
+        let spec = Synthetic {
+            image_sets: vec![(0..12).collect()],
+            image_cameras: image_cameras.clone(),
+            points,
+            views: 8,
+            noise_stops: 0.1,
+            wrong_surface_share: 0.0,
+            max_radius: 1.0,
+            seed,
+        };
+        let options = ColourCalibrationOptions::default();
+        calibrate_tiles(&synthetic_tiles(&truth, &spec), &image_cameras, 1, &options)
+    };
+    let variances = |c: &ColourCalibration| {
+        [
+            c.held_out_leftover_common_stops,
+            c.held_out_leftover_chromatic_stops,
+        ]
+        .map(|stops| stops * stops)
+    };
+    let many = calibrated(600, 1);
+    let ratio = many.held_out_record_variance_ratio;
+    assert!((0.0048..0.0054).contains(&ratio), "{ratio}");
+    let few: Vec<ColourCalibration> = (0..40).map(|seed| calibrated(18, 100 + seed)).collect();
+    let mean =
+        |of: &dyn Fn(&ColourCalibration) -> f32| few.iter().map(of).sum::<f32>() / few.len() as f32;
+    let ratio = mean(&|c| c.held_out_record_variance_ratio);
+    assert!((0.165..0.21).contains(&ratio), "{ratio}");
+    // Over many such calibrations the leftover's variance is 1.26 times that
+    // of records known exactly, and 1.06 times once the ratio is taken out
+    // of it: the fits are less exact than the mean of their views is.
+    for (part, known) in variances(&many).into_iter().enumerate() {
+        let whole = mean(&|c| variances(c)[part]) / known;
+        let without =
+            mean(&|c| variances(c)[part] / (1.0 + c.held_out_record_variance_ratio)) / known;
+        assert!(whole > 1.2, "part {part}: {whole}");
+        assert!((0.9..1.13).contains(&without), "part {part}: {without}");
+    }
+}
+
+#[test]
 fn each_connected_set_is_recentred_and_an_image_the_data_do_not_determine_is_not_calibrated() {
     // Images 0 to 5 and 6 to 11 share no point. Image 12 is observed by one
     // point only. Image 13 is observed by twelve, each time at another

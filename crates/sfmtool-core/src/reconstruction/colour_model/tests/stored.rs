@@ -123,6 +123,7 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         held_out_leftover_common_stops: 0.085,
         held_out_leftover_chromatic_stops: 0.05,
         held_out_leftover_levels_rgb: [3.1, 2.6, 3.2],
+        held_out_record_variance_ratio: 0.08,
         uncorrected_spread_stops_rgb: [0.2; 3],
         // The image left not calibrated has a standard error the test on
         // it failed; the stored model keeps none for it.
@@ -160,6 +161,7 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
     assert_eq!(record.held_out_leftover_stops_rgb, [0.09, 0.08, 0.11]);
     assert_eq!(record.held_out_leftover_common_stops, 0.085);
     assert_eq!(record.held_out_leftover_chromatic_stops, 0.05);
+    assert_eq!(record.held_out_record_variance_ratio, Some(0.08));
     // The options as a file records them: the default sampler is the
     // sampler rule, with its threshold.
     let options = ColourCalibrationOptions::default();

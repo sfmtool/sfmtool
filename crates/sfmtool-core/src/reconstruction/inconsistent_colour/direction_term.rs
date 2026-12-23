@@ -116,6 +116,9 @@ pub(super) struct DirectionReading {
     pub gain: f64,
     /// The variance of that gain from its own texels' noise, in stops².
     pub noise2: f64,
+    /// The variance of the error of the exposure offset of the view's image,
+    /// which is part of the gain, in stops².
+    pub record2: f64,
 }
 
 impl DirectionReading {
@@ -126,7 +129,19 @@ impl DirectionReading {
             direction: Vector3::from(view.direction_in_patch.map(f64::from)),
             gain: f64::from(gain.gain),
             noise2: f64::from(gain.noise2(noise_factor)),
+            record2: f64::from(view.record_variance.exposure),
         }
+    }
+
+    /// The variance of the gain about its point's level and term, given that
+    /// of the view's own brightness, `leftover_variance`.
+    ///
+    /// The error of the image's record is a term of its own, so that the
+    /// leftover fitted beside it holds none of it: the expected error of a
+    /// comparison adds that error to the leftover
+    /// (`statistic::expected_variance`).
+    fn variance(&self, leftover_variance: f64) -> f64 {
+        leftover_variance + self.noise2 + self.record2
     }
 }
 
@@ -138,7 +153,8 @@ pub(super) struct DirectionTermModel {
     /// The variance of each coefficient between points, about zero, stops².
     pub coefficient_variance: f64,
     /// The variance of a view's brightness about its point's level and
-    /// term, beyond the noise of its reading, stops².
+    /// term, beyond the noise of its reading and the error of its image's
+    /// record, stops².
     pub leftover_variance: f64,
     /// `leftover_variance` over the same variance read with no term.
     pub leftover_share: f64,
@@ -335,13 +351,13 @@ impl Fits {
 /// The weight of a view in a fit before the biweight's: one over the variance
 /// of its gain about the point's level and term.
 fn fit_weight(view: &DirectionReading, leftover_variance: f64) -> f64 {
-    1.0 / (leftover_variance + view.noise2).max(MIN_LEFTOVER_VARIANCE)
+    1.0 / view.variance(leftover_variance).max(MIN_LEFTOVER_VARIANCE)
 }
 
 /// The level and coefficients of a point from `views`, without the view
 /// `skip`: the minima of the biweight costs of the residuals plus `|β|²` over
 /// `coefficient_variance`, each residual over the square root of
-/// `leftover_variance` plus its view's noise. `None` with no view.
+/// `leftover_variance` plus its view's noise and record error. `None` with no view.
 ///
 /// The cost has several minima where a view differs from the rest, and the
 /// reweighting finds the one its start leads to. It is run from every view,
@@ -468,7 +484,7 @@ fn left_out_errors(
                 .filter_map(|j| {
                     let fit = fit_views(views, Some(j), leftover_variance, coefficient_variance)?;
                     let (gain, variance) = fit.predict(&views[j].direction, coefficient_variance);
-                    let expected = leftover_variance + views[j].noise2 + variance;
+                    let expected = views[j].variance(leftover_variance) + variance;
                     Some((views[j].gain - gain).powi(2) / expected)
                 })
                 .collect()
@@ -551,8 +567,8 @@ impl DirectionTermModel {
     /// Two variances are read, each at the other's last value. The
     /// **leftover** is the variance at which the squared error of each view
     /// against the fit to its point's other views, over the variance
-    /// expected of that error (the leftover, the noise of the view's gain
-    /// and the prediction's own), has the median of a χ² of one degree of
+    /// expected of that error (the leftover, the noise of the view's gain,
+    /// its image's record error and the prediction's own), has the median of a χ² of one degree of
     /// freedom. The **spread of the coefficients** is the variance at which
     /// the squares of the points' coefficients, fitted with no shrinkage,
     /// over that variance plus each one's error's, have that median. Both
