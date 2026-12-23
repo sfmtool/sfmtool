@@ -294,6 +294,8 @@ pub enum Limit {
 }
 
 impl Limit {
+    /// The limit as a float, rounded where an integer has more digits than an
+    /// `f64` holds.
     pub fn as_f64(self) -> f64 {
         match self {
             Limit::Integer(i) => i as f64,
