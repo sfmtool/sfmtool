@@ -13,6 +13,7 @@
 
 mod bulk_budget;
 mod delete_image;
+mod expand_track_views;
 mod fill_surface_gaps;
 mod grown_plane_normal;
 mod masked_plane_colour;

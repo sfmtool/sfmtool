@@ -9,6 +9,7 @@
 //! list.
 
 use crate::dyn_op::DynOp;
+use crate::expand::ExpandAllTrackViews;
 use crate::normal::{GrownPlaneNormal, MaskedPlaneNormal, PairwiseFlowNormal, TrackNormalMember};
 use crate::refine::RefineAllNormals;
 
@@ -18,6 +19,7 @@ pub static OPS: &[&dyn DynOp] = &[
     &PairwiseFlowNormal,
     &MaskedPlaneNormal,
     &RefineAllNormals,
+    &ExpandAllTrackViews,
 ];
 
 /// The members of the [`TrackNormal`](crate::TrackNormal) family, the

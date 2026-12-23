@@ -11,8 +11,9 @@
 //! lists for every op.
 //!
 //! The ops so far are the bench's three normal steps, members of the
-//! [`TrackNormal`] family, and Refine All Normals, whose params choose one of
-//! them by an [`OpChoice`](sfmtool_params::OpChoice). The viewer's MCP tools,
+//! [`TrackNormal`] family, Refine All Normals, whose params choose one of
+//! them by an [`OpChoice`](sfmtool_params::OpChoice), and Expand All Track
+//! Views, which no surface runs yet. The viewer's MCP tools,
 //! the Python binding `sfmtool.bench.refine_normals` and `sfm xform
 //! --refine-normals` run a member of the family with its params as JSON.
 //! `specs/ops.md` describes the crate.
@@ -42,6 +43,7 @@
 
 mod dyn_op;
 mod error;
+mod expand;
 mod normal;
 mod object;
 mod op;
@@ -51,6 +53,7 @@ pub mod registry;
 
 pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;
+pub use expand::{ExpandAllTrackViews, ExpandTrackViewsInputs, ExpandTrackViewsOutputs};
 pub use normal::{
     GrownPlaneNormal, MaskedPlaneNormal, PairwiseFlowNormal, TrackInputs, TrackNormalFamily,
     TrackNormalMember, TrackOutputs,

@@ -16,8 +16,10 @@ normal steps' reports and Refine All Normals' report, and the op choice
 field type, also in [params.md](../params.md); and the crate `sfmtool-ops`,
 described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
 and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
-family of the three normal ops, and Refine All Normals as an op whose params
-choose a member; and the normal family on three surfaces, whose settings and
+family of the three normal ops, Refine All Normals as an op whose params
+choose a member, and beside it Expand All Track Views, an op that adds to each
+point's track observations in the images that see its patch, which is on no
+surface yet; and the normal family on three surfaces, whose settings and
 refusals come from the family's schema: the MCP tools `refine_all_normals`
 and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
@@ -1524,7 +1526,17 @@ One op at a time, each step leaving every surface working:
    Normals' output carries, and the `ImageSet` port, in place of the
    photographs `OpContext` passes today.
 3. Evaluate the schema, the sheet and the registration tests on that one
-   family before moving any further op.
+   family before moving any further op. This step is about moving ops that
+   exist: it does not hold back an op that is new. The maintainer has decided
+   to add one new op before this evaluation is made, Expand All Track Views
+   (`expand_all_track_views`, [ops.md](../ops.md)), the whole-reconstruction
+   form of Track View's Geometry Search, which no surface had. It is built
+   as an op from the start, in `sfmtool-ops` over the core function
+   `bench::expand_track_views`
+   ([core/bench/expand-track-views.md](../core/bench/expand-track-views.md)),
+   with its params and values derived, and it is on no surface yet. Its
+   params hold one group of settings per source of views, each with its own
+   switch, and the one source built is the geometry.
 4. Move the viewer's background queues onto `DynOp`
    ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
    This need not wait for every op: an adapter, a `DynOp` that wraps an
