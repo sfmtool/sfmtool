@@ -11,3 +11,10 @@ property sheet and the Refine All Normals settings dialog.
 - Proposed fix: put the per-image boxes on two rows, or scroll the grid sideways, within the window's width, with a headless test at 1280 by 720 that every control's rectangle is inside the window.
 - Effort: small.
 - Risk: low.
+
+**Turning on *Working resolution* starts it at 0, which runs on a grid of 7 samples**
+- Location: `new_value` in `crates/sfmtool-params/src/sheet/edit.rs` (what `Edit::SetPresent(true)` gives), and `working_resolution` in `crates/sfmtool-core/src/bench/normal/grown_plane.rs`, whose range is `..=512`.
+- Problem: an optional number that is turned on starts at 0, or at the nearest value its range allows. For `working_resolution` 0 is allowed: `GrownPlaneNormalOptions::check` takes it and the step raises it to `spot_window`, 7 samples by default, where an unset value gives 24 to 48 at the default fit resolution. In the Refine All Normals dialog a person who ticks the box and types no number can press `Run` and gets normals from a grid that coarse, with no message. The schema holds nothing better to start from: the default is unset and the range has no lower limit.
+- Proposed fix: a `param` attribute that gives the value an optional field starts at when it is turned on, checked against the range at compile time, used by `new_value`, and set to 48 for `working_resolution`.
+- Effort: small.
+- Risk: low.
