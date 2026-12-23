@@ -8,7 +8,7 @@
 //! *which* images to keep rather than *how covisible* they are. See
 //! `specs/core/features/covisibility-selection.md`.
 
-use super::ClusterCovisibility;
+use super::{ClusterCovisibility, CovisibilityError};
 use crate::numeric::median_in_place;
 
 impl ClusterCovisibility {
@@ -68,8 +68,15 @@ impl ClusterCovisibility {
     /// falls in the band `[tau/8, tau)` — images above the band duplicate a
     /// kept viewpoint, images below it are disconnected from the skeleton.
     /// The first swept image is always kept.
-    pub fn thin(&self, tau: f64) -> Vec<u32> {
-        self.thin_in_order(&self.sweep_order(), tau)
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::NonFiniteTau`] when `tau` is NaN or infinite.
+    pub fn thin(&self, tau: f64) -> Result<Vec<u32>, CovisibilityError> {
+        if !tau.is_finite() {
+            return Err(CovisibilityError::NonFiniteTau { tau });
+        }
+        Ok(self.thin_in_order(&self.sweep_order(), tau))
     }
 
     /// Thin to approximately `target` images: bisect `tau` over
@@ -122,17 +129,22 @@ impl ClusterCovisibility {
 
     /// Fraction of all images sharing at least `min_shared` clusters with at
     /// least one image of `images` (subset members count as reached). An
-    /// empty subset reaches nothing (`0.0`). Panics if any index is out of
-    /// range.
-    pub fn reach(&self, images: &[u32], min_shared: u32) -> f64 {
+    /// empty subset reaches nothing (`0.0`).
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ImageIndexOutOfRange`] when an image of `images`
+    /// is out of range.
+    pub fn reach(&self, images: &[u32], min_shared: u32) -> Result<f64, CovisibilityError> {
         let n = self.num_images;
-        if images.is_empty() || n == 0 {
-            return 0.0;
+        if images.is_empty() {
+            return Ok(0.0);
         }
         let mut connected = vec![false; n];
         for &s in images {
-            assert!((s as usize) < n, "subset image index out of range");
-            connected[s as usize] = true;
+            *connected
+                .get_mut(s as usize)
+                .ok_or_else(|| self.out_of_range(s))? = true;
         }
         for (i, slot) in connected.iter_mut().enumerate() {
             *slot = *slot
@@ -140,6 +152,6 @@ impl ClusterCovisibility {
                     .iter()
                     .any(|&s| self.counts[i * n + s as usize] >= min_shared);
         }
-        connected.iter().filter(|&&c| c).count() as f64 / n as f64
+        Ok(connected.iter().filter(|&&c| c).count() as f64 / n as f64)
     }
 }

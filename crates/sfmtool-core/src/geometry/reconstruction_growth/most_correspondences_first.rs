@@ -389,6 +389,9 @@ fn gather_for_resection(
 /// they share with `image` (ties by index, an image sharing none left out);
 /// when that leaves none, as without `covisibility`, the pose of the posed
 /// image with the lowest index. None when `max` is 0.
+///
+/// `image` is below `posed.len()`, and `covisibility` covers that many
+/// images.
 pub(super) fn init_poses(
     covisibility: Option<&ClusterCovisibility>,
     image: usize,
@@ -406,6 +409,7 @@ pub(super) fn init_poses(
     let mut chosen: Vec<u32> = match covisibility {
         Some(c) => c
             .rank_by_covisibility(image as u32, &posed_images)
+            .expect("the matrix covers the images posed has an entry for")
             .into_iter()
             .take(max)
             .collect(),

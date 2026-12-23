@@ -133,6 +133,10 @@ cap — with per-image queries:
 - per-pair lookup, `pair_magnitude(i, j)` and `pair_vector(i, j)`, and the
   row walks `neighbors_magnitude(i)` / `neighbors_vector(i)`.
 
+Each query returns `CovisibilityError::ImageIndexOutOfRange` for an image the
+neighborhood does not cover. A per-pair lookup answers `None` for two images
+it covers that share no cluster.
+
 **Orientation.** The magnitude is a distance and does not care which
 member of a pair came first; the vector does, and the substrate keys it
 to the image indexes. A pair is stored under its ascending key
@@ -164,7 +168,12 @@ vector)` with `i < j` — so each emitted vector is oriented `i → j` — and
 pipeline. `from_arrays` takes the vector column as an option: it reads
 each row's vector in that row's own `i → j` sense and re-orients it onto
 the key, and `None` (the magnitude-only serialization the verification
-kernels feed it) leaves every vector zero. The round trip is on the
+kernels feed it) leaves every vector zero. It holds two row offsets per image
+and no dense array, so it covers more images than `from_clusters`: up to
+`MAX_NEIGHBORHOOD_IMAGES`, which is the `MAX_RESECTION_IMAGES` the kernels put
+on their image indexes. A larger `num_images` is
+`CovisibilityError::TooManyNeighborhoodImages`, returned before the offsets are
+allocated. The round trip is on the
 neighborhood alone — the `ClusterCovisibility` it was built from is not
 recoverable from those arrays, and the kernels only ever need the
 neighborhood.

@@ -219,6 +219,7 @@ fn shared_rows(lists: &[Vec<(u32, usize)>], a: usize, b: usize) -> Vec<(usize, u
 /// Registered `nearest` neighbours of `subject`: partners at or above the
 /// shared-cluster floor with a registered pose, sorted by ascending mean
 /// displacement magnitude (ties: ascending index), truncated to `k`.
+/// `subject` is an image `neighborhood` covers.
 fn nearest_registered(
     neighborhood: &DisplacementNeighborhood,
     subject: u32,
@@ -228,6 +229,7 @@ fn nearest_registered(
 ) -> Vec<u32> {
     let mut ranked: Vec<(f64, u32)> = neighborhood
         .neighbors_magnitude(subject)
+        .expect("verify_poses refuses a neighborhood that does not cover the registered images")
         // The substrate can cover images past the last one the observations
         // and the poses name; such a partner has no pose.
         .filter(|&(j, shared, _)| {

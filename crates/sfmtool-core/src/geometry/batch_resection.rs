@@ -525,6 +525,7 @@ pub(crate) fn resect_checked_images(
             let inits: Vec<(UnitQuaternion<f64>, Vector3<f64>)> = match &covis {
                 Some(c) => c
                     .rank_by_covisibility(j, &posed_idx)
+                    .expect("the matrix covers the n_img images j and posed_idx index")
                     .into_iter()
                     .take(BATCH_FALLBACK_INITS)
                     .map(|n| (posed_quats[n as usize], posed_trans[n as usize]))

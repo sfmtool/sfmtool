@@ -20,6 +20,7 @@
 
 use std::borrow::Cow;
 
+use ndarray::Array2;
 use sfmtool_matches_format::{ClusterMemberStatus, MatchesData};
 
 use crate::geometry::focal_vote::contiguous;
@@ -30,24 +31,37 @@ use crate::geometry::focal_vote::contiguous;
 /// "Complexity and bounds".
 pub const MAX_DENSE_IMAGES: usize = 4096;
 
-/// Errors from [`ClusterCovisibility::from_clusters`] input validation, plus
-/// the one property of a `.matches` file [`ClusterCovisibility::from_matches`]
-/// refuses.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What building or querying a [`ClusterCovisibility`] or a
+/// [`DisplacementNeighborhood`] refuses.
+///
+/// Not `Eq`: [`Self::NonFiniteTau`] holds the `f64` it refuses.
+#[derive(Debug, Clone, PartialEq)]
 pub enum CovisibilityError {
     /// [`ClusterCovisibility::from_matches`]: the file stores the pairwise
     /// backbone, so it holds no clusters to count.
     NoClusters,
     /// `num_images` exceeds [`MAX_DENSE_IMAGES`].
     TooManyImages { num_images: usize },
+    /// [`DisplacementNeighborhood::from_arrays`]: `num_images` exceeds
+    /// [`MAX_NEIGHBORHOOD_IMAGES`].
+    TooManyNeighborhoodImages { num_images: usize },
     /// `cluster_starts` is not a valid CSR offset array over the members.
     BadClusterStarts { m: usize },
     /// `member_accepted` is not parallel to `member_images`.
     MaskNotParallel { members: usize, mask: usize },
     /// `positions_xy` is not parallel to `member_images`.
     PositionsNotParallel { members: usize, positions: usize },
-    /// A member's image index is out of range.
+    /// [`ClusterCovisibility::from_matches`]: the file's member positions
+    /// have `width` columns rather than two.
+    PositionsWidth { width: usize },
+    /// An image index, of a cluster member, a pair or a query, is
+    /// `num_images` or more.
     ImageIndexOutOfRange { index: u32, num_images: usize },
+    /// [`ClusterCovisibility::next_seed_image_group`]: `excluded` does not
+    /// hold one entry per image.
+    ExcludedMaskLength { len: usize, num_images: usize },
+    /// [`ClusterCovisibility::thin`]: `tau` is NaN or infinite.
+    NonFiniteTau { tau: f64 },
     /// [`DisplacementNeighborhood::from_arrays`]: the pair arrays do not share
     /// one length (the vector column is `None` when it was not supplied).
     PairArraysNotParallel {
@@ -75,7 +89,15 @@ impl std::fmt::Display for CovisibilityError {
                 "num_images ({num_images}) exceeds the dense covisibility bound \
                  ({MAX_DENSE_IMAGES}); the dense u32 matrix would need {} MB — a sparse \
                  backend is required beyond this",
-                4 * num_images * num_images / (1024 * 1024),
+                // `4·N²` bytes over `2^20`, in an order `u128` holds for every
+                // `usize`.
+                (*num_images as u128).pow(2) / (1024 * 1024 / 4),
+            ),
+            Self::TooManyNeighborhoodImages { num_images } => write!(
+                f,
+                "num_images ({num_images}) exceeds the bound on a displacement neighborhood \
+                 ({MAX_NEIGHBORHOOD_IMAGES}), so an image index must be below \
+                 {MAX_NEIGHBORHOOD_IMAGES}"
             ),
             Self::BadClusterStarts { m } => write!(
                 f,
@@ -90,10 +112,20 @@ impl std::fmt::Display for CovisibilityError {
                 f,
                 "positions_xy ({positions}) must be parallel to member_images ({members})"
             ),
+            Self::PositionsWidth { width } => write!(
+                f,
+                "member positions must have 2 columns, x and y, and have {width}"
+            ),
             Self::ImageIndexOutOfRange { index, num_images } => write!(
                 f,
-                "member image index {index} is out of range for {num_images} images"
+                "image index {index} is out of range for {num_images} images"
             ),
+            Self::ExcludedMaskLength { len, num_images } => write!(
+                f,
+                "the excluded mask has {len} entries, and must have one for each of the \
+                 {num_images} images"
+            ),
+            Self::NonFiniteTau { tau } => write!(f, "tau must be finite, got {tau}"),
             Self::PairArraysNotParallel {
                 i,
                 j,
@@ -221,6 +253,10 @@ impl ClusterCovisibility {
     ///
     /// Displacement queries stay unavailable; see
     /// [`Self::from_clusters_with_positions`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_clusters_with_positions`] without positions.
     pub fn from_clusters(
         cluster_starts: &[u32],
         member_images: &[u32],
@@ -255,6 +291,18 @@ impl ClusterCovisibility {
     /// skipped, not resampled), and the pair's Euclidean position distance
     /// accumulates into its image pair's mean. The shared-cluster counts are
     /// unchanged by `positions_xy`.
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::TooManyImages`] when `num_images` is above
+    /// [`MAX_DENSE_IMAGES`], [`CovisibilityError::BadClusterStarts`] when
+    /// `cluster_starts` is not a CSR offset array over the members,
+    /// [`CovisibilityError::MaskNotParallel`] or
+    /// [`CovisibilityError::PositionsNotParallel`] when that array is not as
+    /// long as `member_images`, and
+    /// [`CovisibilityError::ImageIndexOutOfRange`] for a member image index
+    /// of `num_images` or more. All are checked before the matrix is
+    /// allocated.
     pub fn from_clusters_with_positions(
         cluster_starts: &[u32],
         member_images: &[u32],
@@ -414,6 +462,13 @@ impl ClusterCovisibility {
     /// `read_matches` opens carries positions; only a [`MatchesData`] built in
     /// memory without them leaves those queries unavailable.
     ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::NoClusters`] when the file stores the pairwise
+    /// backbone, [`CovisibilityError::PositionsWidth`] when its member
+    /// positions do not have two columns, and what
+    /// [`Self::from_clusters_with_positions`] refuses in its arrays.
+    ///
     /// ```no_run
     /// use sfmtool_core::features::cluster_match::covisibility::ClusterCovisibility;
     ///
@@ -438,17 +493,11 @@ impl ClusterCovisibility {
                 })
                 .collect()
         });
-        // The kernel takes the file's own `f32` pairs, so a standard-layout
-        // `(M, 2)` array is borrowed as `M` consecutive pairs rather than
-        // copied.
-        let positions: Option<Cow<'_, [[f32; 2]]>> =
-            clusters
-                .member_positions
-                .as_ref()
-                .map(|p| match p.as_slice() {
-                    Some(flat) => Cow::Borrowed(flat.as_chunks::<2>().0),
-                    None => Cow::Owned(p.rows().into_iter().map(|r| [r[0], r[1]]).collect()),
-                });
+        let positions = clusters
+            .member_positions
+            .as_ref()
+            .map(position_pairs)
+            .transpose()?;
         Self::from_clusters_with_positions(
             &contiguous(&clusters.cluster_starts),
             &contiguous(&clusters.member_images),
@@ -464,36 +513,55 @@ impl ClusterCovisibility {
         self.num_images
     }
 
-    /// Shared-cluster count for the pair `(i, j)`. Zero on the diagonal.
-    /// Panics if either index is out of range.
-    pub fn count(&self, i: u32, j: u32) -> u32 {
-        assert!((i as usize) < self.num_images && (j as usize) < self.num_images);
-        self.counts[i as usize * self.num_images + j as usize]
+    /// Row-major `(num_images, num_images)` shared-cluster counts.
+    pub fn counts(&self) -> &[u32] {
+        &self.counts
     }
 
-    /// Image `i`'s row of counts (length [`Self::num_images`]). Panics if
-    /// `i` is out of range.
-    pub fn row(&self, i: u32) -> &[u32] {
-        let i = i as usize;
-        assert!(i < self.num_images);
-        &self.counts[i * self.num_images..(i + 1) * self.num_images]
+    /// Shared-cluster count for the pair `(i, j)`: zero on the diagonal,
+    /// `None` when either index is out of range.
+    pub fn count(&self, i: u32, j: u32) -> Option<u32> {
+        self.row(i)?.get(j as usize).copied()
+    }
+
+    /// Image `i`'s row of counts (length [`Self::num_images`]), or `None`
+    /// when `i` is out of range.
+    pub fn row(&self, i: u32) -> Option<&[u32]> {
+        let (i, n) = (i as usize, self.num_images);
+        (i < n).then(|| &self.counts[i * n..(i + 1) * n])
+    }
+
+    /// The error for `index` when it is not below [`Self::num_images`].
+    fn out_of_range(&self, index: u32) -> CovisibilityError {
+        CovisibilityError::ImageIndexOutOfRange {
+            index,
+            num_images: self.num_images,
+        }
     }
 
     /// `candidates` reordered by descending covisibility with `image` (ties:
-    /// ascending index); zero-covisibility candidates are dropped. Panics if
-    /// `image` or any candidate is out of range.
-    pub fn rank_by_covisibility(&self, image: u32, candidates: &[u32]) -> Vec<u32> {
-        let row = self.row(image);
-        let mut ranked: Vec<u32> = candidates
-            .iter()
-            .copied()
-            .filter(|&c| {
-                assert!((c as usize) < self.num_images);
-                row[c as usize] > 0
-            })
-            .collect();
+    /// ascending index); zero-covisibility candidates are dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ImageIndexOutOfRange`] when `image` or a
+    /// candidate is out of range.
+    pub fn rank_by_covisibility(
+        &self,
+        image: u32,
+        candidates: &[u32],
+    ) -> Result<Vec<u32>, CovisibilityError> {
+        let row = self.row(image).ok_or_else(|| self.out_of_range(image))?;
+        let mut ranked: Vec<u32> = Vec::new();
+        for &c in candidates {
+            match row.get(c as usize) {
+                None => return Err(self.out_of_range(c)),
+                Some(0) => {}
+                Some(_) => ranked.push(c),
+            }
+        }
         ranked.sort_unstable_by(|&a, &b| row[b as usize].cmp(&row[a as usize]).then(a.cmp(&b)));
-        ranked
+        Ok(ranked)
     }
 
     /// Row-major `(num_images, num_images)` mean *sampled* feature
@@ -541,21 +609,36 @@ impl ClusterCovisibility {
     /// counts and displacements (see [`SeedImageGroup`]). `None` when the
     /// strongest remaining edge is below `min_shared` (or no edge remains).
     ///
-    /// This is the single implementation the borrowing [`SeedImageGroups`]
-    /// iterator and external lazy iterators (e.g. the Python binding, which
-    /// cannot hold a Rust borrow) both drive; `excluded` must have
-    /// [`Self::num_images`] entries. Panics otherwise.
+    /// The borrowing [`SeedImageGroups`] iterator and external lazy iterators
+    /// (e.g. the Python binding, which cannot hold a Rust borrow) run the
+    /// same step.
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ExcludedMaskLength`] when `excluded` does not
+    /// have [`Self::num_images`] entries.
     pub fn next_seed_image_group(
+        &self,
+        excluded: &mut [bool],
+        params: &SeedImageGroupParams,
+    ) -> Result<Option<SeedImageGroup>, CovisibilityError> {
+        if excluded.len() != self.num_images {
+            return Err(CovisibilityError::ExcludedMaskLength {
+                len: excluded.len(),
+                num_images: self.num_images,
+            });
+        }
+        Ok(self.seed_image_group_step(excluded, params))
+    }
+
+    /// [`Self::next_seed_image_group`] on a mask known to have
+    /// [`Self::num_images`] entries.
+    fn seed_image_group_step(
         &self,
         excluded: &mut [bool],
         params: &SeedImageGroupParams,
     ) -> Option<SeedImageGroup> {
         let n = self.num_images;
-        assert_eq!(
-            excluded.len(),
-            n,
-            "excluded mask must have num_images entries"
-        );
 
         // 1. Strongest remaining edge; strict > with ascending (i, j)
         //    iteration keeps the lexicographically smallest tie.
@@ -634,11 +717,9 @@ impl ClusterCovisibility {
                     // narrowing to the reported `f32` width happens here.
                     // `group` is sorted, so `ia < ib` is the pair's own key
                     // and the vector's orientation needs no adjustment.
-                    mags.push(nb.pair_magnitude(ia, ib).map_or(0.0, |(_, d)| d as f32));
-                    vecs.push(
-                        nb.pair_vector(ia, ib)
-                            .map_or([0.0, 0.0], |(_, [dx, dy])| [dx as f32, dy as f32]),
-                    );
+                    let (d, [dx, dy]) = nb.pair_means(ia, ib).unwrap_or((0.0, [0.0, 0.0]));
+                    mags.push(d as f32);
+                    vecs.push([dx as f32, dy as f32]);
                 }
             }
         }
@@ -652,6 +733,20 @@ impl ClusterCovisibility {
             pair_displacement_vector: pair_vector,
         })
     }
+}
+
+/// An `(M, 2)` position array as the `f32` pairs the kernel takes: a
+/// standard-layout array is borrowed as `M` consecutive pairs rather than
+/// copied. `Err` when it does not have two columns.
+fn position_pairs(positions: &Array2<f32>) -> Result<Cow<'_, [[f32; 2]]>, CovisibilityError> {
+    let width = positions.ncols();
+    if width != 2 {
+        return Err(CovisibilityError::PositionsWidth { width });
+    }
+    Ok(match positions.as_slice() {
+        Some(flat) => Cow::Borrowed(flat.as_chunks::<2>().0),
+        None => Cow::Owned(positions.rows().into_iter().map(|r| [r[0], r[1]]).collect()),
+    })
 }
 
 /// Lazy seed-group iterator. Borrows the matrix; the only state is the
@@ -668,7 +763,7 @@ impl Iterator for SeedImageGroups<'_> {
 
     fn next(&mut self) -> Option<SeedImageGroup> {
         self.covis
-            .next_seed_image_group(&mut self.excluded, &self.params)
+            .seed_image_group_step(&mut self.excluded, &self.params)
     }
 }
 
@@ -676,8 +771,8 @@ mod displacement;
 mod prof;
 mod selection;
 
-pub use displacement::DisplacementNeighborhood;
 use displacement::DisplacementTables;
+pub use displacement::{DisplacementNeighborhood, MAX_NEIGHBORHOOD_IMAGES};
 
 #[cfg(test)]
 mod tests;

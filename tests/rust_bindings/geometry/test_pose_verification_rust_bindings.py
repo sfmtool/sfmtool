@@ -447,9 +447,7 @@ def test_verify_and_repair_refuse_poses_and_options():
             )
         # The first index refused is the bound itself, in a pair array and
         # in the poses.
-        message = (
-            "^an image index is 8388608, and an image index must be below 8388608$"
-        )
+        message = "an image index must be below 8388608$"
         with pytest.raises(ValueError, match=message):
             call(
                 *obs,

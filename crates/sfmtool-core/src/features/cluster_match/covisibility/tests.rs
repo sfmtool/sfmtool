@@ -23,18 +23,19 @@ fn counts_symmetric_zero_diagonal() {
     let cov =
         ClusterCovisibility::from_clusters(&[0, 3, 5, 6], &[0, 1, 2, 0, 2, 1], None, 4).unwrap();
     assert_eq!(cov.num_images(), 4);
-    assert_eq!(cov.count(0, 1), 1);
-    assert_eq!(cov.count(0, 2), 2);
-    assert_eq!(cov.count(1, 2), 1);
+    assert_eq!(cov.count(0, 1), Some(1));
+    assert_eq!(cov.count(0, 2), Some(2));
+    assert_eq!(cov.count(1, 2), Some(1));
     for i in 0..4 {
-        assert_eq!(cov.count(i, i), 0);
+        assert_eq!(cov.count(i, i), Some(0));
         for j in 0..4 {
             assert_eq!(cov.count(i, j), cov.count(j, i));
         }
         // Image 3 appears in no cluster.
-        assert_eq!(cov.count(i, 3), 0);
+        assert_eq!(cov.count(i, 3), Some(0));
     }
-    assert_eq!(cov.row(0), &[0, 1, 2, 0]);
+    assert_eq!(cov.row(0), Some(&[0, 1, 2, 0][..]));
+    assert_eq!(cov.counts()[..8], [0, 1, 2, 0, 1, 0, 1, 0]);
 }
 
 #[test]
@@ -48,23 +49,23 @@ fn mask_restricts_members() {
         3,
     )
     .unwrap();
-    assert_eq!(cov.count(0, 1), 1);
-    assert_eq!(cov.count(0, 2), 1);
-    assert_eq!(cov.count(1, 2), 0);
+    assert_eq!(cov.count(0, 1), Some(1));
+    assert_eq!(cov.count(0, 2), Some(1));
+    assert_eq!(cov.count(1, 2), Some(0));
 }
 
 #[test]
 fn duplicate_images_in_cluster_count_once() {
     // Two members in image 0 within one cluster: still one vote for (0,1).
     let cov = ClusterCovisibility::from_clusters(&[0, 3], &[0, 0, 1], None, 2).unwrap();
-    assert_eq!(cov.count(0, 1), 1);
+    assert_eq!(cov.count(0, 1), Some(1));
 }
 
 #[test]
 fn masked_span_below_two_contributes_nothing() {
     let cov =
         ClusterCovisibility::from_clusters(&[0, 2], &[0, 1], Some(&[true, false]), 2).unwrap();
-    assert_eq!(cov.count(0, 1), 0);
+    assert_eq!(cov.count(0, 1), Some(0));
 }
 
 #[test]
@@ -117,9 +118,12 @@ fn rank_by_covisibility_orders_and_drops_zeros() {
     let cov = from_edges(5, &[(0, 1, 3), (0, 2, 7), (0, 3, 3)]);
     // Descending count; the 3-count tie (1 vs 3) resolves ascending;
     // zero-covisibility candidate 4 is dropped.
-    assert_eq!(cov.rank_by_covisibility(0, &[4, 3, 2, 1]), vec![2, 1, 3]);
+    assert_eq!(
+        cov.rank_by_covisibility(0, &[4, 3, 2, 1]).unwrap(),
+        vec![2, 1, 3]
+    );
     // The image itself has zero self-covisibility and is dropped.
-    assert_eq!(cov.rank_by_covisibility(0, &[0, 2]), vec![2]);
+    assert_eq!(cov.rank_by_covisibility(0, &[0, 2]).unwrap(), vec![2]);
 }
 
 /// The image lists of a seed-group run, for the expectations that predate
@@ -200,12 +204,12 @@ fn seed_pair_is_the_groups_maximum_shared_pair() {
         let (i, j) = g.seed_pair;
         assert!(i < j, "seed pair is ordered");
         assert!(g.images.contains(&i) && g.images.contains(&j));
-        assert_eq!(cov.count(i, j), g.seed_shared);
+        assert_eq!(cov.count(i, j), Some(g.seed_shared));
         assert!(g.seed_shared >= params.min_shared);
         for a in 0..g.images.len() {
             for b in (a + 1)..g.images.len() {
                 assert!(
-                    cov.count(g.images[a], g.images[b]) <= g.seed_shared,
+                    cov.count(g.images[a], g.images[b]).unwrap() <= g.seed_shared,
                     "pair ({}, {}) exceeds the seed edge",
                     g.images[a],
                     g.images[b]
@@ -263,7 +267,7 @@ fn pair_shared_is_the_condensed_upper_triangle() {
         for b in (a + 1)..g.images.len() {
             let (x, y) = (g.images[a], g.images[b]);
             assert_eq!(
-                g.pair_shared[condensed_index(&g.images, x, y)],
+                Some(g.pair_shared[condensed_index(&g.images, x, y)]),
                 cov.count(x, y),
                 "pair ({x}, {y})"
             );
@@ -330,8 +334,8 @@ fn pair_displacement_magnitude_reads_the_neighborhood() {
     for a in 0..g.images.len() {
         for b in (a + 1)..g.images.len() {
             let (x, y) = (g.images[a], g.images[b]);
-            let (shared, mean) = nb.pair_magnitude(x, y).expect("realized pair");
-            let (shared_v, [dx, dy]) = nb.pair_vector(x, y).expect("realized pair");
+            let (shared, mean) = nb.pair_magnitude(x, y).unwrap().expect("realized pair");
+            let (shared_v, [dx, dy]) = nb.pair_vector(x, y).unwrap().expect("realized pair");
             // The reported width is `f32`: the neighborhood's `f64` mean
             // rounded once, so the comparison is exact against `mean as f32`.
             let at = condensed_index(&g.images, x, y);
@@ -356,8 +360,8 @@ fn pair_displacement_magnitude_reads_zero_for_an_unrealized_pair() {
     assert_eq!(g.images, vec![0, 1, 2]);
     assert_eq!(g.pair_shared, vec![5, 0, 0]);
     let nb = cov.displacement_neighborhood().expect("positioned build");
-    assert_eq!(nb.pair_magnitude(0, 2), None);
-    assert_eq!(nb.pair_vector(0, 2), None);
+    assert_eq!(nb.pair_magnitude(0, 2).unwrap(), None);
+    assert_eq!(nb.pair_vector(0, 2).unwrap(), None);
     assert_eq!(g.pair_displacement_magnitude, Some(vec![4.0, 0.0, 0.0]));
     assert_eq!(
         g.pair_displacement_vector,
@@ -560,8 +564,8 @@ fn displacement_exact_on_forced_two_member_samples() {
         }
     }
     // Positions leave the shared-cluster counts unchanged.
-    assert_eq!(cov.count(0, 1), 2);
-    assert_eq!(cov.count(0, 2), 1);
+    assert_eq!(cov.count(0, 1), Some(2));
+    assert_eq!(cov.count(0, 2), Some(1));
 }
 
 #[test]
@@ -676,11 +680,11 @@ fn thin_reproduces_band_selection_on_chain() {
     let cov = chain8();
     // Band [8, 64): adjacent images (64) duplicate, distance-2 (32)
     // stays linked — a stride-2 skeleton.
-    assert_eq!(cov.thin(64.0), vec![0, 2, 4, 6]);
+    assert_eq!(cov.thin(64.0).unwrap(), vec![0, 2, 4, 6]);
     // Band [16, 128): every image keeps its adjacent link.
-    assert_eq!(cov.thin(128.0), vec![0, 1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(cov.thin(128.0).unwrap(), vec![0, 1, 2, 3, 4, 5, 6, 7]);
     // A tau below every count keeps only the first swept image.
-    assert_eq!(cov.thin(0.5), vec![0]);
+    assert_eq!(cov.thin(0.5).unwrap(), vec![0]);
 }
 
 #[test]
@@ -691,10 +695,10 @@ fn thin_sweeps_in_decreasing_isolation_with_positions() {
     // through (1,2)=3. Construction order would keep only image 0.
     let edges = [(0, 1, 10, 1.0), (0, 2, 10, 2.0), (1, 2, 3, 9.0)];
     let cov = from_positioned_edges(3, &edges);
-    assert_eq!(cov.thin(8.0), vec![1, 2]);
+    assert_eq!(cov.thin(8.0).unwrap(), vec![1, 2]);
     // The no-positions fallback sweeps construction order.
     let unpositioned = from_edges(3, &[(0, 1, 10), (0, 2, 10), (1, 2, 3)]);
-    assert_eq!(unpositioned.thin(8.0), vec![0]);
+    assert_eq!(unpositioned.thin(8.0).unwrap(), vec![0]);
 }
 
 #[test]
@@ -721,10 +725,10 @@ fn thin_is_permutation_invariant_with_positions() {
         .collect();
     let cov_p = from_positioned_edges(4, &permuted_edges);
     for tau in [2.0, 8.0, 16.0, 32.0, 64.0] {
-        let base = cov.thin(tau);
+        let base = cov.thin(tau).unwrap();
         let mut mapped: Vec<u32> = base.iter().map(|&i| perm[i as usize]).collect();
         mapped.sort_unstable();
-        assert_eq!(cov_p.thin(tau), mapped, "tau = {tau}");
+        assert_eq!(cov_p.thin(tau).unwrap(), mapped, "tau = {tau}");
     }
 }
 
@@ -746,21 +750,21 @@ fn thin_to_hits_requested_sizes() {
 fn reach_exact_fractions() {
     // 5 images; image 4 shares nothing.
     let cov = from_edges(5, &[(0, 1, 8), (1, 2, 7), (0, 3, 9)]);
-    assert_eq!(cov.reach(&[0], 8), 3.0 / 5.0); // 0 (member), 1, 3
-    assert_eq!(cov.reach(&[1], 8), 2.0 / 5.0); // 1 (member), 0
-    assert_eq!(cov.reach(&[], 8), 0.0);
+    assert_eq!(cov.reach(&[0], 8).unwrap(), 3.0 / 5.0); // 0 (member), 1, 3
+    assert_eq!(cov.reach(&[1], 8).unwrap(), 2.0 / 5.0); // 1 (member), 0
+    assert_eq!(cov.reach(&[], 8).unwrap(), 0.0);
     // A member counts as reached even with zero covisibility.
-    assert_eq!(cov.reach(&[4], 8), 1.0 / 5.0);
+    assert_eq!(cov.reach(&[4], 8).unwrap(), 1.0 / 5.0);
     // The whole set reaches everything.
-    assert_eq!(cov.reach(&[0, 1, 2, 3, 4], 8), 1.0);
+    assert_eq!(cov.reach(&[0, 1, 2, 3, 4], 8).unwrap(), 1.0);
 }
 
 #[test]
 fn reach_respects_min_shared_boundary() {
     let cov = from_edges(5, &[(0, 1, 8), (1, 2, 7), (0, 3, 9)]);
     // Exactly at the bar counts; one below does not.
-    assert_eq!(cov.reach(&[1], 7), 3.0 / 5.0); // adds image 2 (7 >= 7)
-    assert_eq!(cov.reach(&[0], 9), 2.0 / 5.0); // drops image 1 (8 < 9)
+    assert_eq!(cov.reach(&[1], 7).unwrap(), 3.0 / 5.0); // adds image 2 (7 >= 7)
+    assert_eq!(cov.reach(&[0], 9).unwrap(), 2.0 / 5.0); // drops image 1 (8 < 9)
 }
 
 // ── Displacement neighborhood (specs/core/geometry/pose-verification.md) ────────
@@ -876,14 +880,22 @@ fn neighborhood_exact_against_dense_reference() {
             let realized = i != j && shared[i as usize][j as usize] > 0;
             let expected =
                 realized.then(|| (shared[i as usize][j as usize], mean[i as usize][j as usize]));
-            assert_eq!(nb.pair_magnitude(i, j), expected, "pair ({i}, {j})");
+            assert_eq!(
+                nb.pair_magnitude(i, j).unwrap(),
+                expected,
+                "pair ({i}, {j})"
+            );
             let expected_v = realized.then(|| {
                 (
                     shared[i as usize][j as usize],
                     mean_vector[i as usize][j as usize],
                 )
             });
-            assert_eq!(nb.pair_vector(i, j), expected_v, "vector ({i}, {j})");
+            assert_eq!(
+                nb.pair_vector(i, j).unwrap(),
+                expected_v,
+                "vector ({i}, {j})"
+            );
         }
     }
     // Shared counts agree with the dense ClusterCovisibility matrix.
@@ -891,7 +903,7 @@ fn neighborhood_exact_against_dense_reference() {
     for i in 0..4u32 {
         for j in 0..4u32 {
             assert_eq!(
-                nb.pair_magnitude(i, j).map(|(s, _)| s).unwrap_or(0),
+                Some(nb.pair_magnitude(i, j).unwrap().map_or(0, |(s, _)| s)),
                 cov.count(i, j),
                 "count ({i}, {j})"
             );
@@ -914,14 +926,22 @@ fn neighborhood_nearest_farthest_exact() {
                 .collect();
             cands.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             let want_near: Vec<u32> = cands.iter().map(|&(_, j)| j).collect();
-            assert_eq!(nb.nearest(i, 4, min_shared), want_near, "nearest({i})");
+            assert_eq!(
+                nb.nearest(i, 4, min_shared).unwrap(),
+                want_near,
+                "nearest({i})"
+            );
             let mut cands_far = cands.clone();
             cands_far.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
             let want_far: Vec<u32> = cands_far.iter().map(|&(_, j)| j).collect();
-            assert_eq!(nb.farthest(i, 4, min_shared), want_far, "farthest({i})");
+            assert_eq!(
+                nb.farthest(i, 4, min_shared).unwrap(),
+                want_far,
+                "farthest({i})"
+            );
             // Truncation to k.
             assert_eq!(
-                nb.nearest(i, 1, min_shared),
+                nb.nearest(i, 1, min_shared).unwrap(),
                 want_near[..1.min(want_near.len())]
             );
         }
@@ -935,22 +955,30 @@ fn neighborhood_honors_mask() {
         .unwrap();
     // Cluster 4's image-3 member is masked, so pair (0, 3) loses its only
     // vote; pair (2, 3) from cluster 3 survives.
-    assert_eq!(nb.pair_magnitude(0, 3), None);
-    assert!(nb.pair_magnitude(2, 3).is_some());
+    assert_eq!(nb.pair_magnitude(0, 3).unwrap(), None);
+    assert!(nb.pair_magnitude(2, 3).unwrap().is_some());
     let (shared, mean, mean_vector) = dense_reference(&starts, &images, &positions, Some(&mask), 4);
     for i in 0..4u32 {
         for j in 0..4u32 {
             let realized = i != j && shared[i as usize][j as usize] > 0;
             let expected =
                 realized.then(|| (shared[i as usize][j as usize], mean[i as usize][j as usize]));
-            assert_eq!(nb.pair_magnitude(i, j), expected, "pair ({i}, {j})");
+            assert_eq!(
+                nb.pair_magnitude(i, j).unwrap(),
+                expected,
+                "pair ({i}, {j})"
+            );
             let expected_v = realized.then(|| {
                 (
                     shared[i as usize][j as usize],
                     mean_vector[i as usize][j as usize],
                 )
             });
-            assert_eq!(nb.pair_vector(i, j), expected_v, "vector ({i}, {j})");
+            assert_eq!(
+                nb.pair_vector(i, j).unwrap(),
+                expected_v,
+                "vector ({i}, {j})"
+            );
         }
     }
 }
@@ -962,7 +990,7 @@ fn neighborhood_duplicate_image_members_count_once_but_displace() {
     let (starts, images, positions, _) = small_scene();
     let nb =
         DisplacementNeighborhood::from_clusters(&starts, &images, None, 4, &positions).unwrap();
-    let (s, d) = nb.pair_magnitude(1, 2).unwrap();
+    let (s, d) = nb.pair_magnitude(1, 2).unwrap().unwrap();
     assert_eq!(s, 2); // clusters 0 and 2
                       // Cluster 0 contributes |p1 - p2|; cluster 2 contributes
                       // |p5 - p7| and |p6 - p7| (members 5, 6 in image 1; 7 in image 2).
@@ -993,22 +1021,22 @@ fn neighborhood_vector_is_oriented_by_image_order() {
     ];
     let nb =
         DisplacementNeighborhood::from_clusters(&starts, &images, None, 2, &positions).unwrap();
-    assert_eq!(nb.pair_vector(0, 1), Some((2, [10.0, 4.0])));
+    assert_eq!(nb.pair_vector(0, 1).unwrap(), Some((2, [10.0, 4.0])));
     // The pair key's orientation, not the caller's: (1, 0) answers the same.
-    assert_eq!(nb.pair_vector(1, 0), Some((2, [10.0, 4.0])));
+    assert_eq!(nb.pair_vector(1, 0).unwrap(), Some((2, [10.0, 4.0])));
     // Both CSR rows carry the key-oriented vector, including the row whose
     // partner sits below it.
     assert_eq!(
-        nb.neighbors_vector(0).collect::<Vec<_>>(),
+        nb.neighbors_vector(0).unwrap().collect::<Vec<_>>(),
         vec![(1, 2, [10.0, 4.0])]
     );
     assert_eq!(
-        nb.neighbors_vector(1).collect::<Vec<_>>(),
+        nb.neighbors_vector(1).unwrap().collect::<Vec<_>>(),
         vec![(0, 2, [10.0, 4.0])]
     );
     // The magnitude is member-order free and unchanged by any of this.
     let d = f64::hypot(10.0, 4.0);
-    assert_eq!(nb.pair_magnitude(0, 1), Some((2, d)));
+    assert_eq!(nb.pair_magnitude(0, 1).unwrap(), Some((2, d)));
     // The serialization emits the vector in its `i → j` sense.
     let (pi, pj, _, mag, vecs) = nb.to_arrays();
     assert_eq!((pi, pj), (vec![0], vec![1]));
@@ -1031,8 +1059,8 @@ fn neighborhood_vector_cancels_where_the_magnitude_does_not() {
     ];
     let nb =
         DisplacementNeighborhood::from_clusters(&starts, &images, None, 2, &positions).unwrap();
-    assert_eq!(nb.pair_vector(0, 1), Some((2, [0.0, 0.0])));
-    assert_eq!(nb.pair_magnitude(0, 1), Some((2, 10.0)));
+    assert_eq!(nb.pair_vector(0, 1).unwrap(), Some((2, [0.0, 0.0])));
+    assert_eq!(nb.pair_magnitude(0, 1).unwrap(), Some((2, 10.0)));
 }
 
 #[test]
@@ -1120,6 +1148,175 @@ fn neighborhood_from_arrays_validation() {
             num_images: 3
         })
     );
+}
+
+// ── Input the queries refuse (specs/STANDARDS.md, "Caller input never panics") ──
+
+/// The first index past `n` images and the largest a `u32` holds.
+fn past(n: usize) -> [u32; 2] {
+    [n as u32, u32::MAX]
+}
+
+#[test]
+fn count_and_row_have_no_answer_past_the_images() {
+    let cov = from_edges(3, &[(0, 1, 2), (1, 2, 5)]);
+    for bad in past(3) {
+        assert_eq!(cov.count(bad, 0), None);
+        // Row 0 is followed by row 1 in the matrix, so an unchecked column
+        // would read a count of another image.
+        assert_eq!(cov.count(0, bad), None);
+        assert_eq!(cov.row(bad), None);
+    }
+    assert_eq!(cov.count(1, 2), Some(5));
+}
+
+#[test]
+fn queries_refuse_an_image_index_past_the_images() {
+    let (starts, images, positions, _) = small_scene();
+    let cov = ClusterCovisibility::from_clusters_with_positions(
+        &starts,
+        &images,
+        None,
+        4,
+        Some(&positions),
+        0,
+    )
+    .unwrap();
+    let nb = cov.displacement_neighborhood().unwrap();
+    for index in past(4) {
+        let refused = CovisibilityError::ImageIndexOutOfRange {
+            index,
+            num_images: 4,
+        };
+        let errors = [
+            cov.rank_by_covisibility(index, &[0]).unwrap_err(),
+            cov.rank_by_covisibility(0, &[1, index]).unwrap_err(),
+            cov.reach(&[0, index], 1).unwrap_err(),
+            nb.pair_magnitude(index, 0).unwrap_err(),
+            nb.pair_magnitude(0, index).unwrap_err(),
+            nb.pair_vector(index, 0).unwrap_err(),
+            nb.pair_vector(0, index).unwrap_err(),
+            nb.neighbors_magnitude(index).err().unwrap(),
+            nb.neighbors_vector(index).err().unwrap(),
+            nb.nearest(index, 1, 1).unwrap_err(),
+            nb.farthest(index, 1, 1).unwrap_err(),
+        ];
+        for (k, error) in errors.iter().enumerate() {
+            assert_eq!(*error, refused, "query {k}");
+        }
+        assert_eq!(
+            refused.to_string(),
+            format!("image index {index} is out of range for 4 images")
+        );
+    }
+    // A matrix with no images reaches nothing from an empty subset, and has
+    // no image a subset could name.
+    let empty = ClusterCovisibility::from_clusters(&[0], &[], None, 0).unwrap();
+    assert_eq!(empty.reach(&[], 1), Ok(0.0));
+    assert_eq!(
+        empty.reach(&[0], 1),
+        Err(CovisibilityError::ImageIndexOutOfRange {
+            index: 0,
+            num_images: 0
+        })
+    );
+}
+
+#[test]
+fn next_seed_image_group_refuses_a_mask_of_another_length() {
+    let cov = from_edges(3, &[(0, 1, 9)]);
+    let params = SeedImageGroupParams::default();
+    for len in [2, 4] {
+        let mut excluded = vec![false; len];
+        let error = cov
+            .next_seed_image_group(&mut excluded, &params)
+            .unwrap_err();
+        assert_eq!(
+            error,
+            CovisibilityError::ExcludedMaskLength { len, num_images: 3 }
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "the excluded mask has {len} entries, and must have one for each of the 3 images"
+            )
+        );
+        assert_eq!(excluded, vec![false; len]);
+    }
+    let mut excluded = vec![false; 3];
+    let group = cov
+        .next_seed_image_group(&mut excluded, &params)
+        .unwrap()
+        .unwrap();
+    assert_eq!(group.images, vec![0, 1]);
+    assert_eq!(excluded, vec![true, true, false]);
+    assert_eq!(cov.next_seed_image_group(&mut excluded, &params), Ok(None));
+}
+
+#[test]
+fn thin_refuses_a_tau_that_is_not_finite() {
+    let cov = chain8();
+    for tau in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let error = cov.thin(tau).unwrap_err();
+        assert!(matches!(error, CovisibilityError::NonFiniteTau { .. }));
+        assert_eq!(error.to_string(), format!("tau must be finite, got {tau}"));
+    }
+}
+
+/// `from_arrays` refuses the image count before it allocates the row offsets,
+/// so the counts here cost nothing: `usize::MAX` would overflow the offsets'
+/// length and `1 << 40` would ask for 8 TiB.
+#[test]
+fn neighborhood_from_arrays_refuses_too_many_images() {
+    for num_images in [MAX_NEIGHBORHOOD_IMAGES + 1, 1 << 40, usize::MAX] {
+        assert_eq!(
+            DisplacementNeighborhood::from_arrays(&[], &[], &[], &[], None, num_images),
+            Err(CovisibilityError::TooManyNeighborhoodImages { num_images })
+        );
+    }
+    assert_eq!(
+        CovisibilityError::TooManyNeighborhoodImages {
+            num_images: 8_388_609
+        }
+        .to_string(),
+        "num_images (8388609) exceeds the bound on a displacement neighborhood (8388608), \
+         so an image index must be below 8388608"
+    );
+    // The reload is sparse, so it covers more images than the dense matrix.
+    let n = MAX_DENSE_IMAGES + 2;
+    let nb = DisplacementNeighborhood::from_arrays(&[0], &[n as u32 - 1], &[3], &[1.5], None, n)
+        .unwrap();
+    assert_eq!(nb.pair_magnitude(n as u32 - 1, 0), Ok(Some((3, 1.5))));
+}
+
+#[test]
+fn too_many_images_message_has_the_matrix_size_at_any_count() {
+    let mb = |num_images| CovisibilityError::TooManyImages { num_images }.to_string();
+    assert!(mb(5000).contains("would need 95 MB"), "{}", mb(5000));
+    // 4·(2⁶⁴ − 1)² bytes is past `u128`; the message's own order is not.
+    let largest = mb(usize::MAX);
+    if usize::BITS == 64 {
+        assert!(
+            largest.contains("would need 1298074214633706906991886593949696 MB"),
+            "{largest}"
+        );
+    }
+}
+
+#[test]
+fn position_pairs_needs_two_columns() {
+    use ndarray::{s, Array2};
+    let wide = Array2::from_shape_fn((3, 4), |(r, c)| (10 * r + c) as f32);
+    let pairs = [[0.0, 2.0], [10.0, 12.0], [20.0, 22.0]];
+    // Every second column: not contiguous, so the pairs are gathered.
+    let gathered = position_pairs(&wide.slice_move(s![.., ..;2])).map(Cow::into_owned);
+    assert_eq!(gathered, Ok(pairs.to_vec()));
+    for width in [0, 1, 3] {
+        assert_eq!(
+            position_pairs(&Array2::zeros((4, width))),
+            Err(CovisibilityError::PositionsWidth { width })
+        );
+    }
 }
 
 /// A fleet-shaped synthetic scene: `n_clusters` band-diagonal clusters over
@@ -1263,7 +1460,7 @@ fn neighborhood_matches_hashmap_reference_at_scale() {
                 })
                 .collect();
             want_row.sort_unstable_by_key(|&(j, _, _)| j);
-            let got: Vec<(u32, u32, f64)> = nb.neighbors_magnitude(i).collect();
+            let got: Vec<(u32, u32, f64)> = nb.neighbors_magnitude(i).unwrap().collect();
             assert_eq!(got.len(), want_row.len(), "{arm}: row {i} length");
             for (g, w) in got.iter().zip(&want_row) {
                 assert_eq!((g.0, g.1), (w.0, w.1), "{arm}: row {i} entry");

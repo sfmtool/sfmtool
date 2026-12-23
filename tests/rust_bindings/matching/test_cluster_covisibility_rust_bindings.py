@@ -461,6 +461,10 @@ class TestValidation:
         images = np.array([], dtype=np.uint32)
         with pytest.raises(ValueError, match="dense covisibility bound"):
             ClusterCovisibility.from_arrays(starts, images, 5000)
+        # The largest count a ``usize`` holds: refused before anything is
+        # allocated, with a size in the message that does not overflow.
+        with pytest.raises(ValueError, match="would need 1298074214633706906"):
+            ClusterCovisibility.from_arrays(starts, images, 2**64 - 1)
 
 
 # ── Queries ───────────────────────────────────────────────────────────────
@@ -480,7 +484,10 @@ class TestRankByCovisibility:
         with pytest.raises(ValueError, match="out of range"):
             cov.rank_by_covisibility(N_IMAGES, np.array([0], dtype=np.uint32))
         with pytest.raises(ValueError, match="out of range"):
-            cov.rank_by_covisibility(0, np.array([N_IMAGES], dtype=np.uint32))
+            cov.rank_by_covisibility(0, np.array([1, N_IMAGES], dtype=np.uint32))
+        message = "^image index 4294967295 is out of range for 4 images$"
+        with pytest.raises(ValueError, match=message):
+            cov.rank_by_covisibility(2**32 - 1, np.array([0], dtype=np.uint32))
 
 
 class TestSeedImageGroups:
@@ -975,7 +982,11 @@ class TestDisplacementNeighborhood:
         with pytest.raises(ValueError, match="out of range"):
             cov.pair_magnitude(0, 4)
         with pytest.raises(ValueError, match="out of range"):
+            cov.pair_magnitude(4, 0)
+        with pytest.raises(ValueError, match="out of range"):
             cov.pair_vector(0, 4)
+        with pytest.raises(ValueError, match="out of range"):
+            cov.pair_vector(4, 0)
 
 
 class TestThin:
@@ -1029,8 +1040,9 @@ class TestThin:
 
     def test_non_finite_tau_raises(self):
         cov = _chain8()
-        with pytest.raises(ValueError, match="finite"):
-            cov.thin(float("nan"))
+        for tau in (float("nan"), float("inf"), float("-inf")):
+            with pytest.raises(ValueError, match="^tau must be finite"):
+                cov.thin(tau)
 
 
 class TestThinTo:
@@ -1072,4 +1084,4 @@ class TestReach:
     def test_out_of_range_raises(self):
         cov = self._cov()
         with pytest.raises(ValueError, match="out of range"):
-            cov.reach(np.array([5], dtype=np.uint32))
+            cov.reach(np.array([0, 5], dtype=np.uint32))

@@ -108,8 +108,8 @@ thread. Construction is serial.
 Storage is dense row-major `u32`, `4·N²` bytes, and it is what limits the
 number of images: ~25 MB at N = 2,500 images, ~400 MB at N = 10,000.
 Construction returns an error above `MAX_DENSE_IMAGES = 4096` (64 MB dense).
-The public API does not expose the dense storage (see below), so a sparse
-backend could replace it without changing callers. Long videos, the capture
+A sparse backend would have to replace the queries that return dense slices
+(`counts`, `row` and the displacement tables). Long videos, the capture
 style that produces such N, have banded covisibility, which a sparse matrix
 stores in memory proportional to the band rather than to `N²`.
 
@@ -164,8 +164,10 @@ impl ClusterCovisibility {
     ) -> Result<Self, CovisibilityError>;
 
     pub fn num_images(&self) -> usize;
-    pub fn count(&self, i: u32, j: u32) -> u32;
-    pub fn row(&self, i: u32) -> &[u32];
+    pub fn counts(&self) -> &[u32]; // row-major n×n
+    /// `None` for an index the matrix does not cover.
+    pub fn count(&self, i: u32, j: u32) -> Option<u32>;
+    pub fn row(&self, i: u32) -> Option<&[u32]>;
 
     /// Lazy iterator of greedy mutually-covisible groups of images; see
     /// Seed-group algorithm.  Each `next()` computes one group; consumers
@@ -176,18 +178,24 @@ impl ClusterCovisibility {
     ) -> SeedImageGroups<'_>;
 
     /// One step of the seed-group algorithm against a caller-held
-    /// excluded-image mask (`num_images` entries); marks the yielded group
-    /// excluded. The iterator above and the Python binding, which cannot
-    /// hold a Rust borrow, both drive this one implementation.
+    /// excluded-image mask; marks the yielded group excluded. For a caller
+    /// that cannot hold a Rust borrow, such as the Python binding; it runs
+    /// the same step as the iterator above. Errors if the mask does not have
+    /// `num_images` entries.
     pub fn next_seed_image_group(
         &self,
         excluded: &mut [bool],
         params: &SeedImageGroupParams,
-    ) -> Option<SeedImageGroup>;
+    ) -> Result<Option<SeedImageGroup>, CovisibilityError>;
 
     /// `candidates` reordered by descending covisibility with `image`
     /// (ties: ascending index); zero-covisibility candidates are dropped.
-    pub fn rank_by_covisibility(&self, image: u32, candidates: &[u32]) -> Vec<u32>;
+    /// Errors if `image` or a candidate is out of range.
+    pub fn rank_by_covisibility(
+        &self,
+        image: u32,
+        candidates: &[u32],
+    ) -> Result<Vec<u32>, CovisibilityError>;
 
     /// The sparse per-pair displacement substrate (pose-verification.md);
     /// `None` when the matrix was built without positions.
@@ -383,7 +391,7 @@ use `read_matches` + numpy + `from_arrays`.
   (`resect_images_batch`) orders its fallback pose seeds with
   `rank_by_covisibility`; the cluster census
   ([cluster-census.md](../analysis/cluster-census.md)) builds its viewpoint
-  groups from `count`; pose verification
+  groups from `row`; pose verification
   ([pose-verification.md](../geometry/pose-verification.md)) works on the
   `DisplacementNeighborhood` a positioned build holds. The seed-group
   iterator has no consumer outside its tests and its binding.
