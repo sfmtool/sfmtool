@@ -1480,35 +1480,23 @@ fn the_toolbar_saves_the_focused_track_and_loads_into_this_bench() {
     assert_eq!(response.load_patch, Some(id));
 }
 
-/// The toolbar's normal entries are *Finite Diff Normal*, *Grown Plane
-/// Normal*, *Pairwise Flow Normal* and *Masked Plane Normal*; the photometric
-/// *Fit Normal* and a separate *Grid Plane Normal*, now Finite Diff Normal's
-/// Grid layout, are not offered. A click on *Grown Plane Normal*,
-/// *Pairwise Flow Normal* or *Masked Plane Normal* asks the dock for that step,
-/// which takes no *per axis* or *overlap* setting, and pushes no version
-/// itself.
+/// The toolbar's normal entries are *Grown Plane Normal*, *Pairwise Flow
+/// Normal* and *Masked Plane Normal*, and no other. A click on one asks the
+/// dock for that step and pushes no version itself.
 #[test]
-fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() {
+fn the_toolbar_offers_three_normal_steps_and_each_asks_for_its_own() {
     use crate::normal_step::NormalStep;
     let (state, id, _, mut panel, ctx) = on_the_bench();
     let texts = painted(&mut panel, &ctx, &state, Vec::new());
-    for label in [
-        super::FINITE_DIFF_NORMAL_LABEL,
-        super::GROWN_PLANE_NORMAL_LABEL,
-        super::PAIRWISE_FLOW_NORMAL_LABEL,
-        super::MASKED_PLANE_NORMAL_LABEL,
-    ] {
-        assert!(
-            texts.iter().any(|t| t == label),
-            "{label} is not drawn: {texts:?}"
-        );
-    }
-    for gone in ["Fit Normal", "Grid Plane Normal"] {
-        assert!(
-            !texts.iter().any(|t| t == gone),
-            "{gone} is still drawn: {texts:?}"
-        );
-    }
+    let offered: Vec<&String> = texts.iter().filter(|t| t.ends_with(" Normal")).collect();
+    assert_eq!(
+        offered,
+        [
+            super::GROWN_PLANE_NORMAL_LABEL,
+            super::PAIRWISE_FLOW_NORMAL_LABEL,
+            super::MASKED_PLANE_NORMAL_LABEL,
+        ]
+    );
 
     let versions = state.node(id).expect("loaded").history.versions().len();
     for (label, step) in [
@@ -1530,62 +1518,17 @@ fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() 
     }
 }
 
-/// *Finite Diff Normal* runs in the layout the *Layout* choice beside it
-/// names: picking *Grid* there makes the next click ask for the grid of
-/// pieces. The *overlap* box shows the settings' fraction as a percent, and
-/// the click carries the fraction.
+/// In a narrow panel each of the toolbar's entries wraps whole onto the next
+/// row, its text at its natural width on one line, and every row keeps its
+/// height.
 #[test]
-fn finite_diff_normal_runs_in_the_layout_the_choice_names() {
-    use crate::bench::SplitSettings;
-    use crate::normal_step::NormalStep;
-    use sfmtool_core::bench::PieceLayout;
-    let (state, _, _, mut panel, ctx) = on_the_bench();
-    panel.split_settings.overlap_fraction = 0.25;
-    let texts = painted(&mut panel, &ctx, &state, Vec::new());
-    assert!(
-        texts.iter().any(|t| t == "Cross layout"),
-        "the layout is not drawn: {texts:?}"
-    );
-    // The box paints its value and its suffix as two texts.
-    assert!(
-        texts
-            .windows(2)
-            .any(|w| w[0] == "25" && w[1] == "% overlap"),
-        "the overlap is not drawn as 25%: {texts:?}"
-    );
-
-    let at = menu_entry_pos(&mut panel, &ctx, &state, "Cross layout");
-    at_pointer(&mut panel, &ctx, &state, at, true);
-    let at = menu_entry_pos(&mut panel, &ctx, &state, "Grid");
-    at_pointer(&mut panel, &ctx, &state, at, true);
-    assert_eq!(panel.split_settings.layout, PieceLayout::Grid);
-
-    let at = menu_entry_pos(&mut panel, &ctx, &state, super::FINITE_DIFF_NORMAL_LABEL);
-    let response = at_pointer(&mut panel, &ctx, &state, at, true);
-    assert_eq!(
-        response.normal,
-        Some(NormalStep::finite_difference(SplitSettings {
-            layout: PieceLayout::Grid,
-            pieces: 2,
-            overlap_fraction: 0.25,
-        }))
-    );
-}
-
-/// In a narrow panel each of *Finite Diff Normal*'s settings wraps onto the
-/// next toolbar row as the buttons do, at its natural width on one line, and
-/// every toolbar row keeps its height. The widths run from one that
-/// just fits the widest button to one that fits the settings beside their own,
-/// and between them only the boxes wrap, or the *Layout* choice wraps with the
-/// boxes after it.
-#[test]
-fn finite_diff_normal_s_settings_wrap_with_the_toolbar_in_a_narrow_panel() {
-    use super::{FINITE_DIFF_NORMAL_LABEL, LOAD_PATCH_LABEL};
+fn the_toolbar_wraps_whole_entries_in_a_narrow_panel() {
+    use super::LOAD_PATCH_LABEL;
+    use crate::test_support::PaintedText;
     let (state, _, _, mut panel, _) = on_the_bench();
     // Every text from *Fit* to *Load Patch...*, in paint order. A context per
     // width, so no width reads another's layout.
     let mut toolbar = |size: egui::Vec2| {
-        let width = size.x;
         let ctx = egui::Context::default();
         let mut texts = Vec::new();
         for _ in 0..2 {
@@ -1601,36 +1544,36 @@ fn finite_diff_normal_s_settings_wrap_with_the_toolbar_in_a_narrow_panel() {
             texts
                 .iter()
                 .position(|t| t.text == label)
-                .unwrap_or_else(|| panic!("{label} is not drawn {width} px wide: {texts:?}"))
+                .unwrap_or_else(|| panic!("{label} is not drawn {} px wide: {texts:?}", size.x))
         };
         let shown = texts[at("Fit")..=at(LOAD_PATCH_LABEL)].to_vec();
         let spacing = ctx.global_style().spacing.clone();
         (shown, spacing.interact_size.y + spacing.item_spacing.y)
     };
-    let rect_of = |texts: &[crate::test_support::PaintedText], label: &str| {
-        texts
-            .iter()
-            .find(|t| t.text == label)
-            .unwrap_or_else(|| panic!("{label} is not in the toolbar: {texts:?}"))
-            .rect
+    let row = |text: &PaintedText| text.rect.center().y;
+    let rows = |texts: &[PaintedText]| {
+        let steps = texts.windows(2);
+        1 + steps.filter(|p| row(&p[1]) - row(&p[0]) > 1.0).count()
     };
-    let settings = ["Cross layout", " per axis", "% overlap"];
     let (wide, _) = toolbar(VIEWPORT);
+    assert!(wide.len() > 8, "{wide:?}");
 
-    let (mut layout_wrapped, mut boxes_wrapped, mut none_wrapped) = (false, false, false);
-    for width in [332.0, 280.0, 300.0, 360.0, 400.0, 460.0, 520.0, 700.0] {
+    let mut row_counts = Vec::new();
+    for width in [280.0, 332.0, 400.0, 520.0, 700.0] {
         let (texts, pitch) = toolbar(egui::vec2(width, 580.0));
-        for label in settings {
-            let (narrow, natural) = (rect_of(&texts, label), rect_of(&wide, label));
+        assert_eq!(texts.len(), wide.len(), "{width} px wide: {texts:?}");
+        for (narrow, natural) in texts.iter().zip(&wide) {
+            assert_eq!(narrow.text, natural.text);
             assert!(
-                (narrow.size() - natural.size()).length() < 0.5,
-                "{width} px wide, {label:?} is {:?}, not its natural {:?}",
-                narrow.size(),
-                natural.size()
+                (narrow.rect.size() - natural.rect.size()).length() < 0.5,
+                "{width} px wide, {:?} is {:?}, not its natural {:?}",
+                narrow.text,
+                narrow.rect.size(),
+                natural.rect.size()
             );
         }
         for pair in texts.windows(2) {
-            let step = pair[1].rect.center().y - pair[0].rect.center().y;
+            let step = row(&pair[1]) - row(&pair[0]);
             assert!(
                 step.abs() < 1.0 || (step - pitch).abs() < 1.0,
                 "{width} px wide, {:?} is {step} px below {:?}, where rows are {pitch} px apart",
@@ -1638,41 +1581,20 @@ fn finite_diff_normal_s_settings_wrap_with_the_toolbar_in_a_narrow_panel() {
                 pair[0].text
             );
         }
-        let y = |label: &str| rect_of(&texts, label).center().y;
-        let button = y(FINITE_DIFF_NORMAL_LABEL);
-        let [layout, pieces, overlap] = settings.map(y);
-        layout_wrapped |= layout > button + 1.0;
-        boxes_wrapped |= (layout - button).abs() < 1.0 && overlap > button + 1.0;
-        none_wrapped |= [layout, pieces, overlap]
-            .iter()
-            .all(|y| (y - button).abs() < 1.0);
-        if width == 332.0 {
-            let bottom = rect_of(&texts, LOAD_PATCH_LABEL).bottom();
-            assert!(bottom < 580.0, "Load Patch... ends at {bottom} px of 580");
-        }
+        let bottom = texts.last().expect("Load Patch...").rect.bottom();
+        assert!(bottom < 580.0, "Load Patch... ends at {bottom} px of 580");
+        row_counts.push(rows(&texts));
     }
     assert!(
-        layout_wrapped && boxes_wrapped && none_wrapped,
-        "the widths miss a way to wrap: layout {layout_wrapped}, boxes alone \
-         {boxes_wrapped}, none {none_wrapped}"
-    );
-
-    // Where the toolbar is narrower than the *Layout* choice, the choice's
-    // text still takes one line.
-    let (texts, _) = toolbar(egui::vec2(200.0, 2000.0));
-    let (narrow, natural) = (rect_of(&texts, settings[0]), rect_of(&wide, settings[0]));
-    assert!(
-        (narrow.size() - natural.size()).length() < 0.5,
-        "200 px wide, the Layout text is {:?}, not its natural {:?}",
-        narrow.size(),
-        natural.size()
+        row_counts.windows(2).all(|w| w[0] >= w[1]) && row_counts[0] > row_counts[4],
+        "a narrower panel has more rows: {row_counts:?}"
     );
 }
 
-/// *Finite Diff Normal*'s three settings are greyed with it: enabled at the
-/// track stage and disabled at the cluster stage, each under its own name.
+/// The three normal steps are enabled at the track stage and greyed at the
+/// cluster stage, which has no patch to turn.
 #[test]
-fn finite_diff_normal_s_settings_are_greyed_with_the_button() {
+fn the_normal_steps_are_greyed_at_the_cluster_stage() {
     let (mut state, id, label, mut panel, ctx) = on_the_bench();
     ctx.enable_accesskit();
     let mut enabled = |state: &AppState| {
@@ -1686,10 +1608,9 @@ fn finite_diff_normal_s_settings_are_greyed_with_the_button() {
             .expect("AccessKit is on")
             .nodes;
         [
-            super::FINITE_DIFF_NORMAL_LABEL,
-            super::LAYOUT_NAME,
-            super::PIECES_NAME,
-            super::OVERLAP_NAME,
+            super::GROWN_PLANE_NORMAL_LABEL,
+            super::PAIRWISE_FLOW_NORMAL_LABEL,
+            super::MASKED_PLANE_NORMAL_LABEL,
         ]
         .map(|name| {
             let node = nodes.iter().find(|(_, node)| node.label() == Some(name));
@@ -1697,12 +1618,12 @@ fn finite_diff_normal_s_settings_are_greyed_with_the_button() {
             !node.is_disabled()
         })
     };
-    assert_eq!(enabled(&state), [true; 4]);
+    assert_eq!(enabled(&state), [true; 3]);
     state
         .start_bench_stage(id, &label, StageKind::Cluster)
         .expect("a track with a patch frame downgrades");
     state.finish_background_tasks();
-    assert_eq!(enabled(&state), [false; 4]);
+    assert_eq!(enabled(&state), [false; 3]);
 }
 
 /// While an evaluation of the track's current inputs is on its way the rows do

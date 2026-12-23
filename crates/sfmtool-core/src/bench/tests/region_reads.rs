@@ -15,8 +15,7 @@ use super::grown_plane_normal::{camera, textured_plane};
 use super::scene::{fixture_of, Scene, WORLD};
 use super::*;
 use crate::bench::{
-    grid_plane_normal, grown_plane_normal, pairwise_flow_normal, GridPlaneNormalOptions,
-    GrownPlaneNormalOptions, PairwiseFlowNormalOptions,
+    grown_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions, PairwiseFlowNormalOptions,
 };
 use crate::camera::TileKey;
 use crate::camera::{PhotographReadError, TiledPhotograph};
@@ -182,23 +181,6 @@ fn the_grown_plane_normal_is_the_same_on_every_read_path() {
             &Progress::none(),
         )
         .expect("the step runs on a finite track")
-    });
-}
-
-#[test]
-fn the_grid_plane_normal_is_the_same_on_every_read_path() {
-    let edited = edited_of(&Scene::new(), 0.4);
-    let track = tilted_track(&edited);
-    assert_the_same_on_every_path(Scene::new, |scene, pool| {
-        grid_plane_normal(
-            &track,
-            &edited,
-            &scene.views(),
-            pool,
-            &GridPlaneNormalOptions::default(),
-            &Progress::none(),
-        )
-        .expect("the step runs on a finite track with three views")
     });
 }
 

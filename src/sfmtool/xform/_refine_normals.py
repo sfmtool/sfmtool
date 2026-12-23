@@ -85,7 +85,6 @@ def _summary(report: dict, op: str) -> str:
     step discarded are counted where there are any.
     """
     line = f"  Turned {report['turned']} of {report['read']} normals"
-    separator = ", "
     if op == "masked_plane_normal":
         if report["turned"]:
             # A point reports its surface only where the reconstruction
@@ -114,7 +113,7 @@ def _summary(report: dict, op: str) -> str:
             f"; left unchanged: {report['undetermined']} undetermined, "
             f"{report['unstable']} unstable"
         )
-    elif op == "grown_plane_normal":
+    else:
         if report["turned"]:
             agreement = report["mean_agreement"]
             agreement_text = "n/a" if agreement is None else f"{agreement:.2f}"
@@ -127,19 +126,7 @@ def _summary(report: dict, op: str) -> str:
             f"; left unchanged: {report['none_joined']} no view joined, "
             f"{report['weak_turn']} large turn on weak evidence"
         )
-    else:
-        if report["turned"]:
-            line += f" (median turn {report['median_turn_deg']:.1f}°)"
-        line += "; left unchanged: "
-        if op == "grid_plane_normal":
-            line += (
-                f"{report['undetermined']} undetermined, {report['unstable']} unstable"
-            )
-        else:
-            # The finite-difference normal turns every point it does not
-            # refuse, so it has no reasons of its own.
-            separator = ""
-    line += f"{separator}{report['kept']} refused or with no bitmap"
+    line += f", {report['kept']} refused or with no bitmap"
     discarded = report["discarded_surfaces"]
     if discarded:
         # Only the masked-plane normal measures a surface, so a measured point

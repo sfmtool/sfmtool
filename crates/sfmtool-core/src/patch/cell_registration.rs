@@ -65,7 +65,7 @@ const MIN_RESIDUAL_SCALE_PX: f64 = 0.1;
 /// [`member_cell_data`](crate::patch::cluster_refine::member_cell_data)
 /// stores them as.
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug, sfmtool_params::Values)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CellStatus {
     /// The cell's shift was measured and the robust affine fit over the
     /// member's cells gave it weight.
@@ -175,15 +175,15 @@ pub(crate) struct CellTemplate {
 }
 
 /// The reference's samples over each of the nine cells.
-pub(crate) struct CellTemplates {
-    pub(crate) cells: [[CellTemplate; 3]; 3],
+pub(in crate::patch) struct CellTemplates {
+    pub(in crate::patch) cells: [[CellTemplate; 3]; 3],
 }
 
 impl CellTemplates {
     /// Cut the nine cells out of the reference's samples over the whole
     /// square: `channels` planes of `R×R` samples one after the other, each
     /// row-major, non-finite where a sample could not be read.
-    pub(crate) fn from_planes(
+    pub(in crate::patch) fn from_planes(
         square_samples: &[f32],
         channels: usize,
         layout: &CellLayout,
@@ -877,7 +877,7 @@ pub(crate) fn search_window(
 
 /// [`read_cell`] for each of the nine cells, `[row][col]` from the top-left. A
 /// cancel leaves the cells not yet read [`CellStatus::NotAttempted`].
-pub(crate) fn read_cells(
+pub(in crate::patch) fn read_cells(
     templates: &CellTemplates,
     src_channels: &[usize],
     patch: &WorkingPatch,
@@ -903,9 +903,9 @@ pub(crate) fn read_cells(
 
 /// The affine update `c ↦ A·c + b` in centred grid coordinates.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Update {
-    pub(crate) a: [[f64; 2]; 2],
-    pub(crate) b: [f64; 2],
+pub(in crate::patch) struct Update {
+    pub(in crate::patch) a: [[f64; 2]; 2],
+    pub(in crate::patch) b: [f64; 2],
 }
 
 impl Update {
@@ -921,7 +921,7 @@ impl Update {
 /// Which model the update was fitted with, by the survivors' count and
 /// spread.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum UpdateModel {
+pub(in crate::patch) enum UpdateModel {
     Affine,
     Similarity,
     Shift,
@@ -1107,20 +1107,23 @@ pub(in crate::patch) fn fit_update_robust(
 
 /// One render's readings with the update fitted to them.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Pass {
+pub(in crate::patch) struct Pass {
     pub(in crate::patch) readings: [[CellReading; 3]; 3],
-    pub(crate) update: Update,
-    pub(crate) model: UpdateModel,
+    pub(in crate::patch) update: Update,
+    pub(in crate::patch) model: UpdateModel,
     /// Each cell's weight in the update's last fit: `0` for a cell that was
     /// not fitted, or that the robust fit refused.
-    pub(crate) weights: [[f64; 3]; 3],
+    pub(in crate::patch) weights: [[f64; 3]; 3],
 }
 
 /// Fit the update to one render's readings: the cells whose status is
 /// [`CellStatus::Fitted`] are the correspondences, each weighted by its
 /// peak's curvature, and [`fit_update_robust`] fits them. `None` when no cell
 /// survived or the fit failed.
-pub(crate) fn fit_pass(readings: [[CellReading; 3]; 3], layout: &CellLayout) -> Option<Pass> {
+pub(in crate::patch) fn fit_pass(
+    readings: [[CellReading; 3]; 3],
+    layout: &CellLayout,
+) -> Option<Pass> {
     let fitted: Vec<(usize, usize)> = (0..9)
         .map(|i| (i / 3, i % 3))
         .filter(|&(r, c)| readings[r][c].status == CellStatus::Fitted)

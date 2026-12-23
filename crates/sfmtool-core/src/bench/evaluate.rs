@@ -753,11 +753,11 @@ fn evaluate_keeping_tiles(
 /// What a caller runs after a step that dropped the bitmap or unpinned the
 /// reference row: SfM Explorer's live evaluation after every step, Track at
 /// Pixel's reading after it moves the patch, and the end of every normal step
-/// ([`finite_difference_normal`](super::normal::finite_difference_normal) and
-/// the others). The render reuses the tile the
-/// reading already made of the row rendered from, where it is on the bitmap's
-/// grid with the render's sampler, and the scores are read off the reading's
-/// tiles; otherwise the render and the scoring run as their own calls.
+/// ([`grown_plane_normal`](super::normal::grown_plane_normal) and the others).
+/// The render reuses the tile the reading already made of the row rendered
+/// from, where it is on the bitmap's grid with the render's sampler, and the
+/// scores are read off the reading's tiles; otherwise the render and the
+/// scoring run as their own calls.
 ///
 /// A cluster and a track with no patch come back as [`evaluate`] returns them.
 /// [`EvaluateReport::turned_in`] and [`EvaluateReport::turned_out`] count the

@@ -224,7 +224,7 @@ pub(super) fn rounds_dict<'py>(
 /// they set that reading.
 ///
 /// Returns ``(EditableTrack, report)``, the report described under
-/// :func:`grid_plane_normal`. Here ``estimate`` has ``kind``
+/// :func:`grown_plane_normal`. Here ``estimate`` has ``kind``
 /// ``"pairwise_flow"`` and carries ``outcome`` (the last round's:
 /// ``"turned"``, ``"single_pair"``, ``"undetermined"`` or ``"unstable"``),
 /// ``chosen_radius``, ``normal`` (facing as the given normal faces),

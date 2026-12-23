@@ -1469,13 +1469,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "fit_bench_track_normal",
             description: "Estimate which way a track-stage bench track's patch faces and \
                           turn it there, keeping its centre, by the step that normal \
-                          names. grown_plane_normal, pairwise_flow_normal, \
-                          masked_plane_normal and finite_difference_normal are Track \
-                          View's Grown Plane Normal, Pairwise Flow Normal, Masked Plane \
-                          Normal and Finite Diff Normal, at the settings those buttons \
-                          run when params is left out; no button runs \
-                          grid_plane_normal. The description of op says what each step \
-                          is good for. Every step takes the keypoints it is given and moves \
+                          names. grown_plane_normal, pairwise_flow_normal and \
+                          masked_plane_normal are Track View's Grown Plane Normal, \
+                          Pairwise Flow Normal and Masked Plane Normal, at the settings \
+                          those buttons run when params is left out. The description of op \
+                          says what each step is good for. Every step takes the keypoints it is given and moves \
                           none, so fit the track first where they may be off, and again \
                           afterwards to relocalize them against the turned patch. The \
                           report says what the step found: for grown_plane_normal the \
@@ -1524,13 +1522,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 ),
                 example(
-                    "Turn it to the plane through a 3 by 3 grid of fitted pieces that overlap by a quarter",
+                    "Turn it to the plane its views' optical flow agrees on, in one round",
                     json!({
                         "reconstruction_label": DINO,
                         "track": "nose",
                         "normal": {
-                            "op": "finite_difference_normal",
-                            "params": { "layout": "grid", "pieces": 3, "overlap_fraction": 0.25 },
+                            "op": "pairwise_flow_normal",
+                            "params": { "rounds": 1 },
                         },
                     }),
                 ),

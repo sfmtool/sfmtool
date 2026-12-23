@@ -56,7 +56,7 @@ use sfmtool_core::{EditedReconstruction, Point3D, SfmrReconstruction};
 
 use crate::bench::live::Evaluation;
 use crate::bench::viewed::ViewedTrack;
-use crate::bench::{SplitSettings, ViewOnlyStep};
+use crate::bench::ViewOnlyStep;
 use crate::click::RowClick;
 use crate::normal_step::NormalStep;
 use crate::save_patch::{
@@ -201,9 +201,8 @@ pub(crate) struct TrackBodyResponse {
     pub(crate) rename: Option<(String, String)>,
     /// *Fit*.
     pub(crate) fit: bool,
-    /// *Finite Diff Normal*, *Grown Plane Normal*, *Pairwise Flow Normal* or
-    /// *Masked Plane Normal*, carrying which, and for the first the *Layout*,
-    /// *per axis* and *overlap* settings it was pressed at.
+    /// *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane Normal*,
+    /// carrying which.
     pub(crate) normal: Option<NormalStep>,
     /// The *Stage* toggle, carrying the stage it asks for.
     pub(crate) set_stage: Option<StageKind>,
@@ -502,10 +501,6 @@ pub(crate) struct TrackBody {
     /// handles at the track stage is a move of the patch that the mode's
     /// sequence follows. Clearing the mode leaves it ticked.
     lock: bool,
-    /// How *Finite Diff Normal* lays out and cuts the patch: the *Layout*
-    /// choice and the *per axis* and *overlap* boxes beside it. A tool setting
-    /// for the reason [`TrackBody::lock`] is, kept for the session.
-    split_settings: SplitSettings,
     /// Whether Surface Tiling Mode is on: the *Surface Tiling Mode* box.
     /// *Duplicate* then also hands the copy's verdicts back to the thresholds
     /// and drops the observations they leave `out`, and a move of the patch by
@@ -628,7 +623,6 @@ impl TrackBody {
             build_refusal: None,
             evaluation: Evaluation::Evaluating,
             lock: true,
-            split_settings: SplitSettings::default(),
             surface_tiling: false,
             scroll_offset: egui::Vec2::ZERO,
             sort: table::TableSort::default(),
@@ -990,17 +984,6 @@ impl TrackBody {
             }
             if entry(
                 ui,
-                FINITE_DIFF_NORMAL_LABEL,
-                refusals.normal.clone(),
-                "Cut the patch into smaller pieces, a row along each of its axes or a \
-                 grid over the whole patch as Layout says, fit each piece, and turn \
-                 the patch to the plane through where they land, keeping its centre",
-            ) {
-                response.normal = Some(NormalStep::finite_difference(self.split_settings));
-            }
-            self.show_split_settings(ui, refusals.normal.is_some());
-            if entry(
-                ui,
                 GROWN_PLANE_NORMAL_LABEL,
                 refusals.normal.clone(),
                 "Fit one plane to the photographs, growing a window from each \
@@ -1104,74 +1087,6 @@ impl TrackBody {
             self.show_surface_tiling(ui, state, id, label, response);
             self.show_rename(ui, label, housekeeping, response);
         });
-    }
-
-    /// The *Layout* choice and the *per axis* and *overlap* boxes that say how
-    /// *Finite Diff Normal* lays out and cuts the patch. Greyed with the
-    /// buttons, since they say nothing while those cannot run.
-    ///
-    /// The *overlap* box shows and edits a percent, and the settings hold the
-    /// fraction the step takes.
-    fn show_split_settings(&mut self, ui: &mut egui::Ui, greyed: bool) {
-        use sfmtool_core::bench::normal::{MAX_OVERLAP, MAX_PIECES, MIN_PIECES};
-        use sfmtool_core::bench::PieceLayout;
-        // Each widget is greyed on its own rather than the three in one
-        // `add_enabled_ui`. That lays them out in a child ui, which has only
-        // the width left on the toolbar's row: they stack in it, and the
-        // stack's height becomes that of every wrapped row after it.
-        //
-        // Each box is named for what it sets, since the text that says so is
-        // a suffix inside its value.
-        let layout = &mut self.split_settings.layout;
-        let choice = ui.add_enabled(!greyed, |ui: &mut egui::Ui| {
-            egui::ComboBox::from_id_salt("finite_difference_layout")
-                .selected_text(format!("{} layout", piece_layout_text(*layout)))
-                // On one line even where the toolbar is narrower than it.
-                .wrap_mode(egui::TextWrapMode::Extend)
-                .show_ui(ui, |ui| {
-                    for option in [PieceLayout::Cross, PieceLayout::Grid] {
-                        ui.selectable_value(layout, option, piece_layout_text(option));
-                    }
-                })
-                .response
-        });
-        set_widget_name(&choice, LAYOUT_NAME);
-        choice.on_hover_text(
-            "Where Finite Diff Normal puts its pieces: Cross, a row through the \
-             centre along each axis, turning the patch to the plane through the \
-             two lines; Grid, a grid tiling the whole patch, turning it to the \
-             plane through every fitted piece",
-        );
-        let pieces = ui.add_enabled(
-            !greyed,
-            egui::DragValue::new(&mut self.split_settings.pieces)
-                .range(MIN_PIECES..=MAX_PIECES)
-                .suffix(" per axis"),
-        );
-        set_widget_name(&pieces, PIECES_NAME);
-        pieces.on_hover_text(
-            "How many pieces the patch is cut into along each of its two axes: a row \
-             of that many along each axis for the Cross layout, a grid of that many \
-             by that many for the Grid layout",
-        );
-        let fraction = &mut self.split_settings.overlap_fraction;
-        let overlap = ui.add_enabled(
-            !greyed,
-            egui::DragValue::from_get_set(|percent| {
-                if let Some(percent) = percent {
-                    // The clamp keeps the range's end, whose percent
-                    // rounds a hair over it, the step's own limit.
-                    *fraction = (percent / 100.0).clamp(0.0, MAX_OVERLAP);
-                }
-                *fraction * 100.0
-            })
-            .range(0.0..=MAX_OVERLAP * 100.0)
-            .speed(1.0)
-            .max_decimals(0)
-            .suffix("% overlap"),
-        );
-        set_widget_name(&overlap, OVERLAP_NAME);
-        overlap.on_hover_text("How much neighbouring pieces overlap, as a share of a piece's side");
     }
 
     /// The *Lock* box: whether dragging a sighting's dot in Image Detail moves
@@ -2755,24 +2670,6 @@ const MIN_ZNCC_MIDDLE_TIP: &str = "The lowest middle ZNCC a sighting may have, r
     centred square half the patch's width. A row whose middle ZNCC is under it is painted out. \
     0 turns the bar off.";
 
-/// The name of the box for how many pieces the patch is cut into along each
-/// axis.
-const PIECES_NAME: &str = "pieces per axis";
-
-/// The name of the box for how much neighbouring pieces overlap.
-const OVERLAP_NAME: &str = "piece overlap (%)";
-
-/// The name of the choice of where *Finite Diff Normal* puts its pieces.
-const LAYOUT_NAME: &str = "piece layout";
-
-/// The word the *Layout* choice shows for `layout`.
-fn piece_layout_text(layout: sfmtool_core::bench::PieceLayout) -> &'static str {
-    match layout {
-        sfmtool_core::bench::PieceLayout::Cross => "Cross",
-        sfmtool_core::bench::PieceLayout::Grid => "Grid",
-    }
-}
-
 /// The name of the field *Rename* opens.
 const RENAME_NAME: &str = "item name";
 
@@ -2966,10 +2863,6 @@ const ACCEPT_WALK_LABEL: &str = "Accept walk";
 /// A track-stage row's menu entry, which makes the row the track's reference,
 /// the row its patch bitmap is rendered from, and pins it.
 const SET_REFERENCE_LABEL: &str = "Set as reference";
-
-/// The toolbar entry that turns the patch to the plane its fitted pieces lie
-/// on, in the layout the *Layout* choice beside it names.
-const FINITE_DIFF_NORMAL_LABEL: &str = "Finite Diff Normal";
 
 /// The toolbar entry that turns the patch to the one plane its views agree
 /// on, fitted to the photographs view by view.

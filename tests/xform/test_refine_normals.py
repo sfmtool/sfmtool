@@ -97,7 +97,7 @@ def test_parse_nested_settings():
         ("colour_reading=maybe", "`colour_reading`: expected on or off"),
         ("colour_reading=on,colour_reading=off", "`colour_reading`: given twice"),
         ("colour_reading=on,rounds", "`rounds`: no value"),
-        ("finite_difference_normal,pieces=9", "`pieces`: 9 is outside the range"),
+        ("pairwise_flow_normal,rounds=0", "`rounds`: 0 is outside the range"),
     ],
 )
 def test_a_value_it_cannot_take_is_a_usage_error_naming_the_key(param, says):
@@ -346,32 +346,6 @@ def test_masked_plane_summary_reports_its_own_outcomes():
         "  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit; "
         "14 with a measured patch surface; 2 read by colour); "
         "left unchanged: 1 with no plane found, 2 refused or with no bitmap"
-    )
-
-
-@pytest.mark.parametrize(
-    "op, reasons",
-    [
-        ("grid_plane_normal", "2 undetermined, 3 unstable, "),
-        # It turns every point it does not refuse.
-        ("finite_difference_normal", ""),
-    ],
-)
-def test_the_piece_and_cell_steps_report_their_counts(op, reasons):
-    line = _summary(
-        _report(
-            read=10,
-            turned=4,
-            undetermined=2,
-            unstable=3,
-            kept=1,
-            median_turn_deg=2.04,
-        ),
-        op,
-    )
-    assert line == (
-        "  Turned 4 of 10 normals (median turn 2.0°); "
-        f"left unchanged: {reasons}1 refused or with no bitmap"
     )
 
 

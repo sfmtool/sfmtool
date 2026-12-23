@@ -625,8 +625,6 @@ def test_the_ops_are_listed_the_default_first():
         "masked_plane_normal",
         "grown_plane_normal",
         "pairwise_flow_normal",
-        "grid_plane_normal",
-        "finite_difference_normal",
     )
 
 
@@ -636,31 +634,6 @@ def _point_two():
     )
     images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
     return recon, images
-
-
-def test_the_grid_plane_and_finite_difference_normals_run():
-    """The two steps the binding took by no method name turn points, and the
-    report has the step's own figures for each. Which points the grid plane
-    turns depends on the last bits of the renders, so the test runs over all of
-    them: under noise of one level it turned 17 to 22 of the 274."""
-    recon, images = _point_two()
-    common = {"index", "outcome", "surface_discarded", "turn_deg", "unchanged"}
-    for normal, own in [
-        (
-            {"op": "grid_plane_normal", "params": {"max_iterations": np.int64(3)}},
-            {"iterations", "score_after", "normal_precision_deg"},
-        ),
-        ("finite_difference_normal", {"both_axes", "off_plane"}),
-    ]:
-        out, report = refine_normals(recon, images, normal=normal)
-        turned = [p for p in report["points"] if p and p["outcome"] == "turned"]
-        assert report["turned"] == len(turned) > 0
-        before, after = np.asarray(recon.normals), np.asarray(out.normals)
-        for status in turned:
-            assert set(status) == common | own
-            assert not np.array_equal(after[status["index"]], before[status["index"]])
-            if "iterations" in own:
-                assert status["iterations"] <= 3
 
 
 def test_params_left_out_are_the_steps_own_defaults():
@@ -688,10 +661,7 @@ def test_params_left_out_are_the_steps_own_defaults():
     assert not np.array_equal(nested, alone)
 
 
-_OPS_LISTED = (
-    '"grown_plane_normal", "pairwise_flow_normal", "masked_plane_normal", '
-    '"grid_plane_normal" or "finite_difference_normal"'
-)
+_OPS_LISTED = '"grown_plane_normal", "pairwise_flow_normal" or "masked_plane_normal"'
 
 
 def _nested_too_deep():
@@ -713,7 +683,6 @@ def _nested_too_deep():
                 "masked_plane",
                 "grown_plane",
                 "pairwise_flow",
-                "finite_difference",
             )
         ),
         ({"params": {}}, ValueError, '`normal`: missing "op"'),
@@ -741,7 +710,7 @@ def _nested_too_deep():
         ),
         (
             {
-                "op": "finite_difference_normal",
+                "op": "pairwise_flow_normal",
                 "params": {"fit": {"evaluate": {"localize": {"resolution": 10**6}}}},
             },
             ValueError,

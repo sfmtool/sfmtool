@@ -43,7 +43,7 @@ const EPS_STALL: f64 = 1e-300;
 const EPS_SPREAD: f64 = 1e-300;
 
 /// One posed image's camera and pose, unpacked.
-pub(crate) struct PosedView<'a> {
+pub(in crate::patch) struct PosedView<'a> {
     camera: &'a CameraIntrinsics,
     /// `world_from_cam` rotation.
     r_wc: Matrix3<f64>,
@@ -55,7 +55,7 @@ pub(crate) struct PosedView<'a> {
 impl<'a> PosedView<'a> {
     /// The view of an image taken with `camera` at the `cam_from_world` pose
     /// `pose`.
-    pub(crate) fn new(camera: &'a CameraIntrinsics, pose: &RigidTransform) -> Self {
+    pub(in crate::patch) fn new(camera: &'a CameraIntrinsics, pose: &RigidTransform) -> Self {
         let r_cw = pose.to_rotation_matrix();
         let r_wc = r_cw.transpose();
         let centre = -(r_wc * pose.translation);
@@ -70,7 +70,7 @@ impl<'a> PosedView<'a> {
 
     /// The world ray through `pixel` of this view, with pixel-noise floor
     /// `floor_px`; `None` when the camera model returns no finite direction.
-    pub(crate) fn ray_through(&self, pixel: [f64; 2], floor_px: f64) -> Option<CellRay> {
+    pub(in crate::patch) fn ray_through(&self, pixel: [f64; 2], floor_px: f64) -> Option<CellRay> {
         let d = self.camera.pixel_to_ray(pixel[0], pixel[1])?;
         let d = self.r_wc * Vector3::new(d[0], d[1], d[2]);
         let len = d.norm();
@@ -87,8 +87,7 @@ impl<'a> PosedView<'a> {
 }
 
 /// One cell's sighting in one view.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct CellRay {
+pub(in crate::patch) struct CellRay {
     origin: Vector3<f64>,
     dir: Vector3<f64>,
     focal_px: f64,
@@ -97,71 +96,9 @@ pub(crate) struct CellRay {
     floor_px: f64,
 }
 
-impl CellRay {
-    /// The camera centre the ray leaves from, world frame.
-    pub(crate) fn origin(&self) -> [f64; 3] {
-        self.origin.into()
-    }
-
-    /// The ray's unit direction, world frame.
-    pub(crate) fn direction(&self) -> [f64; 3] {
-        self.dir.into()
-    }
-
-    /// The ray's pixel-noise floor, in its view's pixels.
-    pub(crate) fn floor_px(&self) -> f64 {
-        self.floor_px
-    }
-}
-
-/// What [`fit_cell_plane_recorded`] keeps of the fit beyond
-/// [`CellPlaneNormal`]: the numbers the cells' weights and the verdict were
-/// made from. `NaN` (or `0` for a weight) wherever the fit did not reach the
-/// value.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CellPlaneRecord {
-    /// Each cell's `σ`, pixels: its ray-intersection residual floored at the
-    /// root mean square of its rays' floors and at
-    /// [`CellPlaneParams::ray_noise_floor_px`].
-    pub(crate) sigma_px: [f64; 9],
-    /// Each cell's position variance along the normal its final weight was
-    /// computed with, scene units squared.
-    pub(crate) normal_variance: [f64; 9],
-    /// Each cell's precision weight, the inverse of that variance; `0` where
-    /// the variance is not positive and finite.
-    pub(crate) precision_weight: [f64; 9],
-    /// Each cell's Tukey weight after the last IRLS round.
-    pub(crate) tukey_weight: [f64; 9],
-    /// The weighted centroid of the cells, world frame.
-    pub(crate) centroid: [f64; 3],
-    /// The least-variance direction of the weighted cells, sign-aligned to
-    /// the view direction, whatever the verdict.
-    pub(crate) fitted_normal: [f64; 3],
-    /// The eigenvalues, ascending, of the live cells' equal-weight scatter
-    /// projected onto the fitted plane, which the verdict reads.
-    pub(crate) scatter_eigenvalues: [f64; 3],
-}
-
-impl CellPlaneRecord {
-    /// Nothing recorded: every reading `NaN`, every weight `0`.
-    pub(crate) fn empty() -> Self {
-        Self {
-            sigma_px: [f64::NAN; 9],
-            normal_variance: [f64::NAN; 9],
-            precision_weight: [0.0; 9],
-            tukey_weight: [0.0; 9],
-            centroid: [f64::NAN; 3],
-            fitted_normal: [f64::NAN; 3],
-            scatter_eigenvalues: [f64::NAN; 3],
-        }
-    }
-}
-
 /// A triangulated cell.
 struct CellPoint {
     position: Vector3<f64>,
-    /// The `σ` the covariance was scaled by, pixels.
-    sigma_px: f64,
     /// Position covariance, scene units squared.
     cov: Matrix3<f64>,
     /// Sum of unit directions from the point to the rays' cameras.
@@ -177,24 +114,11 @@ struct CellPoint {
 /// fitted and they read `Positioned`; otherwise each reads `InPlane` or
 /// `PlaneOutlier` by its final weight, and the normal and its
 /// [`NormalDeterminacy`] are set as [`CellPlaneNormal`] describes.
-pub(crate) fn fit_cell_plane(
+pub(in crate::patch) fn fit_cell_plane(
     cell_rays: &[Vec<CellRay>; 9],
     params: &CellPlaneParams,
-) -> CellPlaneNormal {
-    fit_cell_plane_recorded(cell_rays, params, None)
-}
-
-/// [`fit_cell_plane`], also filling `record`, where given, with the numbers
-/// the weights and the verdict were made from.
-pub(crate) fn fit_cell_plane_recorded(
-    cell_rays: &[Vec<CellRay>; 9],
-    params: &CellPlaneParams,
-    mut record: Option<&mut CellPlaneRecord>,
 ) -> CellPlaneNormal {
     let mut out = CellPlaneNormal::empty();
-    if let Some(record) = record.as_deref_mut() {
-        *record = CellPlaneRecord::empty();
-    }
 
     // ── Triangulation per cell ───────────────────────────────────────────
     let mut points: [Option<CellPoint>; 9] = Default::default();
@@ -205,9 +129,6 @@ pub(crate) fn fit_cell_plane_recorded(
                 out.cell_positions[j] = point.position.into();
                 out.cell_residual_px[j] = residual_px;
                 out.cell_status[j] = CellPlaneStatus::Positioned;
-                if let Some(record) = record.as_deref_mut() {
-                    record.sigma_px[j] = point.sigma_px;
-                }
                 points[j] = Some(point);
             }
             Err(status) => out.cell_status[j] = status,
@@ -268,21 +189,9 @@ pub(crate) fn fit_cell_plane_recorded(
         robust = next;
     }
     let weights = combined_weights(&pts, &normal, &robust);
-    if let Some(record) = record.as_deref_mut() {
-        for (i, &j) in positioned.iter().enumerate() {
-            let var = normal_variance(pts[i], &normal);
-            record.normal_variance[j] = var;
-            record.precision_weight[j] = precision_weight(var);
-            record.tukey_weight[j] = robust[i];
-        }
-    }
     let (centroid, mut normal) = weighted_plane(&pts, &weights);
     if normal.dot(&view_dir) < 0.0 {
         normal = -normal;
-    }
-    if let Some(record) = record.as_deref_mut() {
-        record.centroid = centroid.into();
-        record.fitted_normal = normal.into();
     }
 
     let sum_w: f64 = weights.iter().sum();
@@ -311,11 +220,8 @@ pub(crate) fn fit_cell_plane_recorded(
         };
     }
 
-    let (anisotropy, scatter, verdict) = determinacy(&pts, &weights, &normal, &view_dir, params);
+    let (anisotropy, verdict) = determinacy(&pts, &weights, &normal, &view_dir, params);
     out.anisotropy = anisotropy;
-    if let Some(record) = record {
-        record.scatter_eigenvalues = scatter;
-    }
     if let Some((normal, determinacy)) = verdict {
         out.normal = normal;
         out.determinacy = determinacy;
@@ -323,60 +229,11 @@ pub(crate) fn fit_cell_plane_recorded(
     out
 }
 
-/// The precision the plane fit's weights predict for `plane`'s normal, in
-/// degrees, along its weaker and its stronger in-plane axis: `σ = 1 / √(Σⱼ
-/// wⱼ (dⱼ · e)²)` over the live cells (those with a positive
-/// [`CellPlaneNormal::cell_weight`]), with `dⱼ` a cell's offset from the
-/// weighted centroid and `e` the in-plane axis, as the precision gate draft
-/// (`specs/drafts/cell-plane-normal-precision-gate.md`) defines it.
-///
-/// The weights are the inverse of each cell's variance along the normal times
-/// its Tukey weight, so `Σⱼ wⱼ (dⱼ · e)²` is the weighted scatter's eigenvalue
-/// along `e`, and its inverse square root the standard deviation of the
-/// normal's tilt along `e`, in radians. The axes are the eigenvectors of that
-/// scatter, whose least is the fitted normal. Both are `NaN` where the cells
-/// fixed no axis or the scatter has no spread along the axis.
-pub(crate) fn normal_precision_deg(plane: &CellPlaneNormal) -> [f64; 2] {
-    if plane.determinacy == NormalDeterminacy::None {
-        return [f64::NAN; 2];
-    }
-    let live: Vec<(Vector3<f64>, f64)> = plane
-        .cell_positions
-        .iter()
-        .zip(&plane.cell_weight)
-        .filter(|(_, &w)| w > 0.0 && w.is_finite())
-        .map(|(p, &w)| (Vector3::from(*p), w))
-        .collect();
-    let sum_w: f64 = live.iter().map(|(_, w)| w).sum();
-    if live.is_empty() || sum_w.is_nan() || sum_w <= 0.0 {
-        return [f64::NAN; 2];
-    }
-    let centroid = live.iter().map(|(p, w)| *w * p).sum::<Vector3<f64>>() / sum_w;
-    let mut scatter = Matrix3::zeros();
-    for (p, w) in &live {
-        let d = p - centroid;
-        scatter += *w * (d * d.transpose());
-    }
-    let (evals, _) = sorted_eigen(&scatter);
-    let sigma = |lambda: f64| {
-        if lambda > EPS_SPREAD && lambda.is_finite() {
-            (1.0 / lambda.sqrt()).to_degrees()
-        } else {
-            f64::NAN
-        }
-    };
-    [sigma(evals[1]), sigma(evals[2])]
-}
-
-/// A normal with which of its axes the cells fix.
-type Verdict = ([f64; 3], NormalDeterminacy);
-
 /// Which axes of the fitted `normal` the cells fix, from the spread within
 /// the plane of the live cells, those with a positive `weights` entry.
 ///
 /// Returns the anisotropy `λ_mid / λ_max` of that spread (`0` without any),
-/// the spread's eigenvalues in ascending order, and the normal with its
-/// verdict: `None` with fewer than
+/// and the normal with its verdict: `None` with fewer than
 /// [`CellPlaneParams::min_cells`] live cells or no spread, both axes when the
 /// anisotropy reaches [`CellPlaneParams::det_aniso`], and otherwise one axis,
 /// the line the cells lie along, with the normal perpendicular to it and
@@ -387,7 +244,7 @@ fn determinacy(
     normal: &Vector3<f64>,
     view_dir: &Vector3<f64>,
     params: &CellPlaneParams,
-) -> (f64, [f64; 3], Option<Verdict>) {
+) -> (f64, Option<([f64; 3], NormalDeterminacy)>) {
     // A cell is live when the robust fit gives it any weight. Its precision
     // does not enter: a two-ray cell is as much a sample of where the surface
     // is as a five-ray one, and the precision already sets how hard each
@@ -414,12 +271,11 @@ fn determinacy(
         0.0
     };
     if live.len() < params.min_cells || evals[2] <= EPS_SPREAD {
-        return (anisotropy, evals, None);
+        return (anisotropy, None);
     }
     if anisotropy >= params.det_aniso {
         return (
             anisotropy,
-            evals,
             Some(((*normal).into(), NormalDeterminacy::BothAxes)),
         );
     }
@@ -433,7 +289,6 @@ fn determinacy(
     let n = n / n.norm();
     (
         anisotropy,
-        evals,
         Some((
             n.into(),
             NormalDeterminacy::OneAxis {
@@ -505,7 +360,6 @@ fn triangulate(
     Ok((
         CellPoint {
             position: x,
-            sigma_px: sigma,
             cov: (sigma * sigma) * info_inv,
             toward_cameras: toward,
         },
@@ -542,7 +396,7 @@ fn combined_weights(pts: &[&CellPoint], normal: &Vector3<f64>, robust: &[f64]) -
     pts.iter()
         .zip(robust)
         .map(|(p, &rob)| {
-            let var = normal_variance(p, normal);
+            let var = normal.dot(&(p.cov * normal));
             if var > 0.0 && var.is_finite() {
                 rob / var
             } else {
@@ -550,21 +404,6 @@ fn combined_weights(pts: &[&CellPoint], normal: &Vector3<f64>, robust: &[f64]) -
             }
         })
         .collect()
-}
-
-/// A cell's position variance along `normal`, scene units squared.
-fn normal_variance(p: &CellPoint, normal: &Vector3<f64>) -> f64 {
-    normal.dot(&(p.cov * normal))
-}
-
-/// The precision weight of a variance along the normal: its inverse, `0`
-/// where it is not positive and finite.
-fn precision_weight(var: f64) -> f64 {
-    if var > 0.0 && var.is_finite() {
-        1.0 / var
-    } else {
-        0.0
-    }
 }
 
 /// The weighted centroid and least-variance direction of the points.

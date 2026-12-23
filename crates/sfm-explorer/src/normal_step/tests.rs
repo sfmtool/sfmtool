@@ -6,7 +6,6 @@ use sfmtool_ops::{registry, MaskedPlaneNormal};
 use sfmtool_params::serde_json::json;
 
 use super::NormalStep;
-use crate::bench::SplitSettings;
 
 /// Every member of the family has its own names and its own operation, in the
 /// words the Action Log and the version labels have used for the steps.
@@ -34,16 +33,6 @@ fn every_member_of_the_family_has_its_names_and_its_operation() {
                 "Masked-plane normal of a",
                 "Masked plane normal",
             ),
-            "grid_plane_normal" => (
-                "grid-plane normal",
-                "Grid-plane normal of a",
-                "Grid plane normal",
-            ),
-            "finite_difference_normal" => (
-                "finite-difference normal",
-                "Finite-difference normal of a (2 pieces along each axis, 0% overlap)",
-                "Finite difference normal",
-            ),
             other => panic!("{other} has no names here; add them"),
         };
         assert_eq!(step.noun(), noun);
@@ -64,7 +53,6 @@ fn the_buttons_run_the_ops_at_their_defaults() {
         NormalStep::grown_plane(),
         NormalStep::pairwise_flow(),
         NormalStep::masked_plane(),
-        NormalStep::finite_difference(SplitSettings::default()),
     ] {
         assert!(registry::op(step.op).is_some());
         assert_eq!(step.params, json!({}), "{}", step.op);

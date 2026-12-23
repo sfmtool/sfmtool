@@ -191,8 +191,6 @@ fn a_point_holds_no_more_than_its_step_says() {
         ("grown_plane_normal", json!({})),
         ("pairwise_flow_normal", json!({ "rounds": 1 })),
         ("masked_plane_normal", json!({})),
-        ("grid_plane_normal", json!({})),
-        ("finite_difference_normal", json!({})),
         // Crops as large as the setting lets them be, and a pair for each thread.
         (
             "pairwise_flow_normal",
@@ -204,17 +202,12 @@ fn a_point_holds_no_more_than_its_step_says() {
             "grown_plane_normal",
             json!({ "fit": { "refine": { "resolution": 64 } } }),
         ),
-        ("grid_plane_normal", json!({ "working_resolution": 256 })),
         (
-            "grid_plane_normal",
+            "grown_plane_normal",
             json!({ "fit": { "evaluate": evaluate } }),
         ),
         (
-            "grid_plane_normal",
-            json!({ "fit": { "refine": { "resolution": 128 } } }),
-        ),
-        (
-            "finite_difference_normal",
+            "grown_plane_normal",
             json!({ "fit": { "localize": { "resolution": 128 } } }),
         ),
         (
@@ -240,15 +233,6 @@ fn a_point_holds_no_more_than_its_step_says() {
             small_cells(json!({ "max_views": 2 })),
         ),
         (
-            "grid_plane_normal",
-            json!({ "record_detail": true, "working_resolution": 256, "acceptance": "none",
-                "update_tolerance_px": 0.0 }),
-        ),
-        (
-            "grid_plane_normal",
-            json!({ "working_resolution": 32, "cell_shift_bound_px": 32.0 }),
-        ),
-        (
             "grown_plane_normal",
             json!({ "max_grid_rounds": 255, "max_selected_views": 64 }),
         ),
@@ -257,7 +241,7 @@ fn a_point_holds_no_more_than_its_step_says() {
     // as the reconstruction's own cached readings, is not counted.
     let by_colour = ("masked_plane_normal", json!({ "colour_reading": true }));
     // The pairwise flow's first run leaves the same with less to read.
-    let first = [0, 2, 3, 4, 5].map(|k| &runs[k]);
+    let first = [0, 2, 3].map(|k| &runs[k]);
     for ((id, params), (track, edited)) in (first.into_iter())
         .map(|run| (run, (&track, &edited)))
         .chain([
@@ -323,7 +307,7 @@ fn a_point_holds_no_more_than_its_step_says() {
     // machine; a run at a limit holds no more than its budget, or is refused
     // naming the setting.
     let gib = 1u64 << 30;
-    for (id, _) in &runs[..5] {
+    for (id, _) in &runs[..3] {
         let memory = configured(id, &json!({})).working_memory(SIZES);
         for threads in [1, 16, 64, 512] {
             assert_eq!(memory.points_at_once(threads), threads, "{id} on {threads}");
@@ -342,13 +326,7 @@ fn a_point_holds_no_more_than_its_step_says() {
             r("refine"),
             Some("fit.refine.resolution"),
         ),
-        (
-            "grid_plane_normal",
-            json!({ "working_resolution": 512 }),
-            None,
-        ),
-        ("grid_plane_normal", r("refine"), None),
-        ("grid_plane_normal", r("localize"), None),
+        ("grown_plane_normal", r("localize"), None),
         (
             "pairwise_flow_normal",
             json!({ "max_crop_samples": 1024 }),
@@ -369,7 +347,8 @@ fn a_point_holds_no_more_than_its_step_says() {
             json!({ "grown_plane": r("refine") }),
             Some("grown_plane.fit.refine.resolution"),
         ),
-        ("finite_difference_normal", r("localize"), None),
+        ("pairwise_flow_normal", r("refine"), None),
+        ("pairwise_flow_normal", r("localize"), None),
     ] {
         let memory = configured(id, &params).working_memory(SIZES);
         let refusal = (!memory.fits()).then_some(&memory.cause);
@@ -389,7 +368,7 @@ fn a_point_holds_no_more_than_its_step_says() {
             "masked_plane_normal",
             Some("grown_plane.working_resolution"),
         ),
-        ("finite_difference_normal", None),
+        ("pairwise_flow_normal", None),
     ] {
         let resolution = if instead.is_some() { 2048 } else { 8192 };
         let memory = configured(id, &json!({})).working_memory(WorkingSizes {

@@ -2750,16 +2750,15 @@ fn fit_bench_track_normal_runs_the_grown_plane() {
     assert_eq!(task["operation"], json!("Grown plane normal"), "{task}");
 }
 
-/// `normal` names one of the five normal ops, with its params at their
+/// `normal` names one of the three normal ops, with its params at their
 /// defaults or as `params` sets them. The buttons' steps are the same steps,
 /// a nested setting reaches the step's options, and a call that does not fit
 /// is refused at its setting's path, an old method name with the ops there
 /// are.
 #[test]
 fn fit_bench_track_normal_reads_its_op_and_its_params() {
-    use crate::bench::SplitSettings;
     use crate::normal_step::NormalStep;
-    use sfmtool_core::bench::PieceLayout;
+    use sfmtool_core::bench::PairwiseFlowNormalOptions;
     let parse = |normal: serde_json::Value| {
         let call = json!({ "reconstruction_label": "run_a", "normal": normal });
         tools::parse("fit_bench_track_normal", call.as_object()).map(|command| match command {
@@ -2772,27 +2771,19 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
         ("grown_plane_normal", NormalStep::grown_plane()),
         ("pairwise_flow_normal", NormalStep::pairwise_flow()),
         ("masked_plane_normal", NormalStep::masked_plane()),
-        (
-            "finite_difference_normal",
-            NormalStep::finite_difference(SplitSettings::default()),
-        ),
     ] {
         assert_eq!(step(json!({ "op": op })), button);
         assert_eq!(step(json!({ "op": op, "params": {} })), button);
     }
     assert_eq!(
-        step(json!({ "op": "grid_plane_normal" })).noun(),
-        "grid-plane normal"
-    );
-    assert_eq!(
         step(json!({
-            "op": "finite_difference_normal",
-            "params": { "layout": "grid", "pieces": 3, "overlap_fraction": 0.25 },
+            "op": "pairwise_flow_normal",
+            "params": { "rounds": 2, "radii": [1.0, 2.0] },
         })),
-        NormalStep::finite_difference(SplitSettings {
-            layout: PieceLayout::Grid,
-            pieces: 3,
-            overlap_fraction: 0.25,
+        NormalStep::of::<sfmtool_ops::PairwiseFlowNormal>(&PairwiseFlowNormalOptions {
+            rounds: 2,
+            radii: vec![1.0, 2.0],
+            ..Default::default()
         })
     );
     let nested = step(json!({
@@ -2803,23 +2794,21 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
     assert_eq!(configured.fit().localize.resolution, 32);
     assert_eq!(configured.fit().refine.resolution, 24);
 
-    let ops = "\"grown_plane_normal\", \"pairwise_flow_normal\", \"masked_plane_normal\", \
-               \"grid_plane_normal\" or \"finite_difference_normal\"";
-    let mut refusals =
-        vec![
+    let ops = "\"grown_plane_normal\", \"pairwise_flow_normal\" or \"masked_plane_normal\"";
+    let mut refusals = vec![
         (
-            json!({ "op": "grown_plane_normal", "params": { "pieces": 3 } }),
-            "refuses `normal.params.pieces`: unknown key; the keys here are `working_resolution`"
+            json!({ "op": "grown_plane_normal", "params": { "rounds": 3 } }),
+            "refuses `normal.params.rounds`: unknown key; the keys here are `working_resolution`"
                 .to_string(),
         ),
         (
-            json!({ "op": "finite_difference_normal", "params": { "layout": "ring" } }),
-            "`normal.params.layout`: unknown variant \"ring\"; expected \"cross\" or \"grid\""
+            json!({ "op": "masked_plane_normal", "params": { "start": "ring" } }),
+            "`normal.params.start`: unknown variant \"ring\"; expected \"grown_plane\" or \"given\""
                 .to_string(),
         ),
         (
-            json!({ "op": "finite_difference_normal", "params": { "pieces": 9 } }),
-            "`normal.params.pieces`: 9 is outside the range 2..=8".to_string(),
+            json!({ "op": "grown_plane_normal", "params": { "working_resolution": 513 } }),
+            "`normal.params.working_resolution`: 513 is outside the range".to_string(),
         ),
         (
             json!({
@@ -2851,12 +2840,7 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
         ),
         (json!("masked_plane_normal"), "`normal`: expected an object".to_string()),
     ];
-    for old in [
-        "masked_plane",
-        "grown_plane",
-        "pairwise_flow",
-        "finite_difference",
-    ] {
+    for old in ["masked_plane", "grown_plane", "pairwise_flow"] {
         refusals.push((
             json!({ "op": old }),
             format!("`normal.op`: unknown op {old:?}; expected {ops}"),
@@ -2874,8 +2858,7 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
         (
             json!({ "reconstruction_label": "run_a" }),
             "needs normal, an object {\"op\": ..., \"params\": {...}} whose op is one of \
-             grown_plane_normal, pairwise_flow_normal, masked_plane_normal, grid_plane_normal, \
-             finite_difference_normal.",
+             grown_plane_normal, pairwise_flow_normal, masked_plane_normal.",
         ),
         (
             json!({ "reconstruction_label": "run_a", "method": "grown_plane" }),
@@ -2887,32 +2870,6 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
             .unwrap_or_else(|| panic!("{call} was accepted"));
         assert!(refused.to_string().contains(says), "{refused}");
     }
-}
-
-/// *Grid Plane Normal*, which no button runs, runs on a worker under its own
-/// operation name, with the params the call gives it.
-#[test]
-fn fit_bench_track_normal_runs_the_grid_plane() {
-    let (mut state, mut viewer) = benchable();
-    let item = on_the_bench(&mut state, &mut viewer);
-    let turned = worked(
-        &mut state,
-        &mut viewer,
-        "fit_bench_track_normal",
-        json!({
-            "reconstruction_label": "run_a",
-            "normal": { "op": "grid_plane_normal", "params": { "max_iterations": 1 } },
-        }),
-    );
-    let report = turned["report"].as_str().expect("a report");
-    assert!(
-        report.starts_with(&format!("Grid-plane normal of {item}: ")),
-        "{turned}"
-    );
-    let task = call(&mut state, &mut viewer, "get_background_tasks", json!({}))["fast"]
-        ["last_finished"]
-        .clone();
-    assert_eq!(task["operation"], json!("Grid plane normal"), "{task}");
 }
 
 /// `fit_bench_track_normal` with `pairwise_flow_normal` is Track View's

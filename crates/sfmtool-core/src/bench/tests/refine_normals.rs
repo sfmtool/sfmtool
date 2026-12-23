@@ -786,33 +786,6 @@ fn a_cancel_starts_no_point_that_waits_for_its_turn() {
     assert_eq!(heavy.started.into_inner(), 1);
 }
 
-/// Refine All Normals refuses the setting only a single point's step reads,
-/// and that step takes it.
-#[test]
-fn a_run_refuses_a_setting_it_does_not_read() {
-    let scene = plane_scene();
-    let recon = tilted_value(&scene, &three_points(), 25.0);
-    let step = GridPlaneNormalOptions {
-        record_detail: true,
-        ..Default::default()
-    };
-    assert_eq!(step.check(), Ok(()));
-    let refused = refine_normals_by(
-        &recon,
-        &scene.views(),
-        &RegionPool::for_kernel_call(),
-        &step,
-        None,
-        &Progress::none(),
-    )
-    .err()
-    .expect("refused");
-    assert!(
-        refused.to_string().contains("`record_detail`: not read: "),
-        "{refused}"
-    );
-}
-
 /// The message for bitmaps that are too large names them, and no setting that
 /// does not exist.
 #[test]

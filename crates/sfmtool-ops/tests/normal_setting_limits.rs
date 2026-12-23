@@ -37,8 +37,6 @@ const WITHOUT_A_LIMIT: &[&str] = &[
     "max_selected_views",
     "max_views",
     "max_capped_cells",
-    "min_rays",
-    "min_cells",
     // Held to `max_crop_samples` or `max_read_samples`.
     "min_samples_per_patch",
     "max_samples_per_patch",

@@ -10,7 +10,7 @@
 //! as [`ObjectValue`]s and the params as JSON, and which the [`registry`]
 //! lists for every op.
 //!
-//! The ops so far are the bench's five normal steps, members of the
+//! The ops so far are the bench's three normal steps, members of the
 //! [`TrackNormal`] family, and Refine All Normals, whose params choose one of
 //! them by an [`OpChoice`](sfmtool_params::OpChoice). The viewer's MCP tools,
 //! the Python binding `sfmtool.bench.refine_normals` and `sfm xform
@@ -52,15 +52,14 @@ pub mod registry;
 pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;
 pub use normal::{
-    FiniteDifferenceNormal, GridPlaneNormal, GrownPlaneNormal, MaskedPlaneNormal,
-    PairwiseFlowNormal, TrackInputs, TrackNormalFamily, TrackNormalMember, TrackOutputs,
+    GrownPlaneNormal, MaskedPlaneNormal, PairwiseFlowNormal, TrackInputs, TrackNormalFamily,
+    TrackNormalMember, TrackOutputs,
 };
 pub use object::{Object, ObjectType, ObjectValue};
 pub use op::{Op, OpContext, OpMeta};
 pub use port::{Port, PortRole, Ports};
 pub use refine::{
-    check_normal_for_run, ReconstructionPorts, RefineAllNormals, RefineAllNormalsOptions,
-    RefinedReconstruction,
+    ReconstructionPorts, RefineAllNormals, RefineAllNormalsOptions, RefinedReconstruction,
 };
 /// The family of the normal steps, defined in core beside the steps, since
 /// core's Refine All Normals loop calls it.
