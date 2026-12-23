@@ -799,8 +799,9 @@ Three fields describe the edit rather than measure it:
 
 These are proposed:
 
-- `held_out_leftover_common_stops` and `held_out_leftover_chromatic_stops`:
-  the calibration leftovers the expected error was built with, read from the
+- `held_out_view_spread_common_stops` and
+  `held_out_view_spread_chromatic_stops`:
+  the view spreads the expected error was built with, read from the
   input's calibration record, and `0` where it holds none, as
   `ColourTest::from_stored` takes them now;
 - the per-image record standard errors the expected error's record term was
@@ -837,7 +838,9 @@ Every other field is a value:
   `clipped_texel_count`, the held-out leftover per channel in stops,
   `held_out_leftover_stops_rgb`, its parts `held_out_leftover_common_stops`
   and `held_out_leftover_chromatic_stops`, the same leftover in stored
-  levels, `held_out_leftover_levels_rgb`, the ratio
+  levels, `held_out_leftover_levels_rgb`, the spread of one view's own
+  error, `held_out_view_spread_common_stops` and
+  `held_out_view_spread_chromatic_stops`, the ratio
   `held_out_record_variance_ratio`, the spread with no model applied,
   `uncorrected_spread_stops_rgb`, how the fit went (`keep_passes`,
   `judged_fit_returned`, `rounds`, `converged`), and `options`, the

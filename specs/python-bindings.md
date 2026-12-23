@@ -528,6 +528,10 @@ operation of the same name on `SfmrReconstruction`
   and the core's response
   figures: `held_out_leftover_levels_rgb`, the held-out leftover in stored
   levels per channel (`NaN` where nothing was calibrated);
+  `held_out_view_spread_common_stops` and
+  `held_out_view_spread_chromatic_stops`, the spread of one view's own error
+  in stops, common to the channels and chromatic (`NaN` where nothing was
+  calibrated);
   `held_out_record_variance_ratio`, the variance the errors of the half
   fits' image records add to a held-out residual over its variance without
   them (`NaN` where nothing was calibrated);
@@ -621,7 +625,9 @@ covered level; and `camera_response_status` `(C,)` uint8, `0` not
 calibrated and `1` calibrated. The `calibration` dict holds
 `held_out_leftover_levels_rgb`, three numbers, or `None` where the
 calibration that fitted the records did not measure it, as for a version 19
-file read; `held_out_record_variance_ratio`, a float, or `None` where the
+file read; `held_out_view_spread_common_stops`,
+`held_out_view_spread_chromatic_stops` and
+`held_out_record_variance_ratio`, each a float, or `None` where the
 calibration did not measure it, as for a version 19 or 20 file read; and `colour_test`, the colour test the calibration read through
 the model, or `None` where it read none, as for a version 19 or 20 file
 read. A `colour_test` dict holds the keys of the file's `colour_test`
@@ -723,7 +729,8 @@ bar, the minimum region, what they were read from (`null`,
 `"near_identical_pairs"` or `"all_views"`) and the pair and null view
 counts, the noise floors and whether they were fitted; `view_direction_term`,
 `None` with the option off and otherwise a dict of `point_count`,
-`coefficient_spread_stops` and `leftover_common_stops`; `counts`, `flat` and
+`coefficient_spread_stops` and `leftover_common_stops`, what the terms leave
+of the calibration's view spread without its records' errors; `counts`, `flat` and
 `surface`, each the decision counts as a dict with the views not judged per
 reason; per observation of the input, in its track order, the decision, the
 not-judged reason, the read and flagged texels and the direction, each

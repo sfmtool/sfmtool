@@ -601,9 +601,9 @@ colours are not consistent, and the colour model is what makes them so.
   of a view is the mean, over the samples both read and the three planes
   of the level-and-chroma basis, of the squared difference over its
   expected variance. The variance is the colour test's for a view read
-  against one other view (the two noise floors, the calibration's held-out
-  leftover and the standard errors of the records of the view's image and
-  the reference's), taken at the reference's colour and encoding slope,
+  against one other view (the two noise floors, the calibration's spread of
+  one view's own error and the standard errors of the records of the view's
+  image and the reference's), taken at the reference's colour and encoding slope,
   so it does not change with the displacement searched. A misfit of `1` is a difference as large as the
   test expects. It is read where at least `MIN_READ_SHARE` of the window's
   samples are read by both.

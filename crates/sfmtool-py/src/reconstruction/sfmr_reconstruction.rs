@@ -2119,7 +2119,8 @@ impl PySfmrReconstruction {
     /// ``point_count``, the points compared through coefficients,
     /// ``coefficient_spread_stops``, the standard deviation of a coefficient
     /// between points, and ``leftover_common_stops``, the common leftover
-    /// their views were judged with); ``counts``, ``flat`` and
+    /// their views were judged with: what the terms leave of the
+    /// calibration's held-out view spread, without its records' errors); ``counts``, ``flat`` and
     /// ``surface``, the decisions over every view, the views of flat points
     /// and those of points with a measured surface, each a dict of
     /// ``judged``, ``clean``, ``kept_whole``, ``retired``,

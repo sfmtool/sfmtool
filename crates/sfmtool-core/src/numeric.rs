@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Scalar primitives that must compute the same number everywhere: the
-//! crate's one median, its one quantile, and the one RNG step behind its
-//! deterministic sampling.
+//! crate's one median, its one quantile, the variance of a median of normal
+//! values, and the one RNG step behind its deterministic sampling.
 //!
 //! Crate-level rather than filed under one group because the callers are not
 //! related: the growth and pose-verification kernels ([`crate::geometry`]),

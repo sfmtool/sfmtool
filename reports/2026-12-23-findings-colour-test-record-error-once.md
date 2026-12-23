@@ -13,6 +13,8 @@ change.
 - Effort: medium.
 - Risk: medium: the colour test, its stored form and the masked-plane normal's colour rule read it, and the bar moves with it.
 
+> _Status (2026-12-23): **Done** — the calibration measures the spread of one view's own error, each held-out gain less its point's own term over `√f(n − 1)` for its point's `n` views, and stores it beside the leftover as `held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`; the colour test takes it for `κ_c` and `κ_x`, branch `colour-test-consensus-noise-once`._
+
 **Take the half fits' record errors out of the standard errors of a record**
 - Location: `crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs` (`record_standard_errors`); `specs/core/reconstruction/colour-model.md` § "What is kept".
 - Problem: an image's standard errors are the larger of its held-out residuals' spread and the pooled leftover, over the square root of its view count. Both hold the errors of the half fits' records, so the squared standard error, and with it `S_p` in the colour test, is about `1 + ρ` times what the views' own errors give, `ρ` being `held_out_record_variance_ratio`. On synthetic calibrations of twelve images, a record's squared error was 0.6 to 0.7 times the squared standard error with 12 views of each image, and 0.8 to 0.9 times with 40; the noise of the other views in the leftover (the finding above) and the pooled floor of the spread are parts of that too. It is a small part of a small term: `S_p` is itself about `1/n_i` of the leftover term. The errors are also stated too small for another reason, that nearby patches share part of the leftover, which the spec says and which has not been measured.
