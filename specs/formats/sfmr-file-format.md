@@ -273,8 +273,8 @@ reconstruction again from a copy without the colour model.
 current, for the same reason: no release writes the version and no file
 under `test-data/` holds a `calibration` in the state `calibrated`. A
 version 21 file with a calibrated image that a development build wrote
-before lacks the key and is refused for it; its reconstruction is calibrated
-again from a copy without the colour model.
+before lacks the key and is refused for it, with an error that says to
+calibrate its reconstruction again from a copy without the colour model.
 
 ## Coordinate System Conventions
 

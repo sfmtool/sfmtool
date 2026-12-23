@@ -433,6 +433,7 @@ pub struct ColourCalibrationRecord {
     pub held_out_leftover_levels_rgb: Option<[f32; 3]>, // None: not measured
     pub held_out_record_variance_ratio: Option<f32>, // None: not measured
     pub options: StoredColourCalibrationOptions,
+    pub colour_test: Option<StoredColourTest>, // None: read none
 }
 
 // sfmtool_core::SfmrReconstruction and sfmtool_core::reconstruction::ImageSet

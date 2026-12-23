@@ -571,12 +571,12 @@ impl DirectionTermModel {
     /// expected of that error (the leftover, the noise of the view's gain,
     /// its image's record error and the prediction's own), has the median of
     /// a χ² of one degree of freedom. The **spread of the coefficients** is
-    /// the variance at which the squares of the points' coefficients, fitted with no shrinkage,
-    /// over that variance plus each one's error's, have that median. Both
-    /// medians leave the points and views that differ from the rest without
-    /// effect. The leftover is read once more with no term, and the ratio of
-    /// the two is the share of the common leftover's variance the term
-    /// leaves.
+    /// the variance at which the squares of the points' coefficients, fitted
+    /// with no shrinkage, over that variance plus each one's error's, have
+    /// that median. Both medians leave the points and views that differ from
+    /// the rest without effect. The leftover is read once more with no term,
+    /// and the ratio of the two is the share of the common leftover's
+    /// variance the term leaves.
     pub(super) fn fit(
         readings: &[Vec<DirectionReading>],
         noise_factor: f32,

@@ -962,6 +962,16 @@ fn parse_calibration(
                 keys.push("colour_test");
                 keys.push("held_out_record_variance_ratio");
             }
+            // A file of this version that a development build wrote before the
+            // key was added has every other one, so its refusal says what to
+            // do about it.
+            let ratio_key = "held_out_record_variance_ratio";
+            if with_test && value.get("colour_test").is_some() && value.get(ratio_key).is_none() {
+                return Err(format!(
+                    "{what} has no {ratio_key}; calibrate the reconstruction again from a copy \
+                     without the colour model"
+                ));
+            }
             let object = exact_object(&what, value, &keys)?;
             let colour_test = match object.get("colour_test") {
                 None | Some(Value::Null) => None,

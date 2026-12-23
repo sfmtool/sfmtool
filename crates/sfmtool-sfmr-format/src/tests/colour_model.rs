@@ -967,7 +967,8 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
                     .unwrap()
                     .remove("held_out_record_variance_ratio");
             },
-            "calibration has no held_out_record_variance_ratio",
+            "calibration has no held_out_record_variance_ratio; calibrate the reconstruction \
+             again from a copy without the colour model",
         ),
         (
             |m| m["applied_to"]["visibility_bits"] = true.into(),
