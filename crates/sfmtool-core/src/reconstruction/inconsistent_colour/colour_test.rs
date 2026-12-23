@@ -31,6 +31,7 @@ use crate::reconstruction::colour_model::{
 use crate::reconstruction::data::PatchSurfaceHeights;
 use crate::reconstruction::SfmrReconstruction;
 
+use super::direction_term::{DirectionReading, DirectionTermModel};
 use super::rule::{self, all_null_views, bars, flag_views, pair_null_views, NullView};
 use super::statistic::{
     fit_noise_floors, fit_rows, ErrorModel, FitRows, RecordVariance, View,
@@ -51,6 +52,9 @@ pub(crate) struct ColourTest {
     /// The expected error: the fitted noise floors and the calibration's
     /// held-out leftover.
     pub(super) model: ErrorModel,
+    /// What the points' view-direction terms are fitted with; `None` where
+    /// the test compares every view with no term.
+    pub(super) direction_term: Option<DirectionTermModel>,
     /// The bar on `q`. Infinite where no null view could be read, so that
     /// nothing is flagged.
     pub(super) bar: f32,
@@ -127,7 +131,7 @@ impl ColourTest {
             .sum::<usize>();
 
         // ---- The noise floors ----
-        let rows = {
+        let (rows, direction_term) = {
             let mut phase = p_floors.phase("read noise floors");
             let [p_gains, p_rows] = phase.split([0.5, 0.5]);
             let image = |view: &View| context.recon.point_set.tracks[view.row].image_index;
@@ -137,13 +141,31 @@ impl ColourTest {
             let per_point = context.over_thinned_points(stride, &p_gains, |point| {
                 let views = point.view_refs();
                 let readings = read_gains(&views, r);
-                (views.iter().zip(readings))
-                    .filter_map(|(view, reading)| Some((image(view), reading?)))
-                    .collect::<Vec<_>>()
+                let gains = (views.iter().zip(&readings))
+                    .filter_map(|(view, reading)| Some((image(view), (*reading)?)))
+                    .collect::<Vec<_>>();
+                // The noise of a gain is known once every gain is read.
+                let directions = if options.view_direction_term {
+                    (views.iter().zip(&readings))
+                        .filter_map(|(view, reading)| {
+                            let reading = reading.as_ref()?;
+                            Some(DirectionReading::of(view, reading, 1.0))
+                        })
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
+                (gains, directions)
             })?;
-            let readings: Vec<_> = per_point.into_iter().flatten().collect();
+            let (readings, mut directions): (Vec<_>, Vec<_>) = per_point.into_iter().unzip();
+            let readings: Vec<_> = readings.into_iter().flatten().collect();
             let gains = TileGains::fit(&readings, context.recon.image_count());
             drop(readings);
+            for reading in directions.iter_mut().flatten() {
+                reading.noise2 *= f64::from(gains.noise_factor);
+            }
+            let direction_term = DirectionTermModel::fit(&directions, gains.noise_factor, &p_rows)?;
+            drop(directions);
             let share = (MAX_FIT_ROWS as f64 / (candidate_views.max(1) * r * r) as f64).min(1.0);
             let per_point = context.over_points(&p_rows, |point| {
                 let views = point.view_refs();
@@ -157,7 +179,7 @@ impl ColourTest {
                 rows.append(point);
             }
             progress_note!(phase, "{} texel rows", rows.len());
-            rows
+            (rows, direction_term)
         };
         let fitted = fit_noise_floors(&rows);
         model.floors = fitted.unwrap_or(
@@ -175,9 +197,13 @@ impl ColourTest {
             let mut phase = p_null.phase("read null views");
             let [p_pairs, p_all] = phase.split([0.5, 0.5]);
             let per_point = context.over_points(&p_pairs, |point| {
+                let sampled = (point.point as usize).is_multiple_of(stride);
+                if let (Some(terms), true) = (&direction_term, sampled) {
+                    terms.take_terms(&mut point.views, r);
+                }
                 let views = point.view_refs();
                 let pairs = rule::near_identical_pairs(&views, options).len();
-                let null = if (point.point as usize).is_multiple_of(stride) {
+                let null = if sampled {
                     pair_null_views(&views, r, &model, options)
                 } else {
                     Vec::new()
@@ -194,6 +220,9 @@ impl ColourTest {
                     drop(from_pairs);
                     let per_point = context.over_points(&p_all, |point| {
                         if (point.point as usize).is_multiple_of(stride) {
+                            if let Some(terms) = &direction_term {
+                                terms.take_terms(&mut point.views, r);
+                            }
                             all_null_views(&point.view_refs(), r, &model)
                         } else {
                             Vec::new()
@@ -214,6 +243,7 @@ impl ColourTest {
         let (bar, min_region) = bars(&null, r, options);
         Ok(Self {
             model,
+            direction_term,
             bar,
             min_region,
             null: source,
@@ -252,7 +282,8 @@ impl ColourTest {
     }
 
     /// The test as a colour model stores it, with `options`, the settings it
-    /// was read at ([`Self::read`]).
+    /// was read at ([`Self::read`]), which compare the views with no
+    /// view-direction term: a stored test has no place for one.
     pub(crate) fn to_stored(&self, options: &ClearInconsistentColourOptions) -> StoredColourTest {
         StoredColourTest {
             resolution: u32::try_from(self.resolution).unwrap_or(u32::MAX),
@@ -274,7 +305,9 @@ impl ColourTest {
     /// each image's record from `records` and `record_variances`, one per
     /// image. `None` where the model stores no test, or stores one read at
     /// other settings than `options`' or at another resolution than
-    /// `resolution`, the patch resolution the views would be read at.
+    /// `resolution`, the patch resolution the views would be read at, and
+    /// where `options` compare the views through a view-direction term, which
+    /// a stored test was read without.
     fn from_stored(
         recon: &SfmrReconstruction,
         options: &ClearInconsistentColourOptions,
@@ -283,7 +316,8 @@ impl ColourTest {
         record_variances: Vec<RecordVariance>,
     ) -> Option<Self> {
         let stored = recon.colour_model().colour_test()?;
-        if stored.resolution as usize != resolution
+        if options.view_direction_term
+            || stored.resolution as usize != resolution
             || stored.options != stored_test_options(options)
         {
             return None;
@@ -295,6 +329,7 @@ impl ColourTest {
                 common_stops: leftover.map_or(0.0, |c| c.held_out_leftover_common_stops),
                 chromatic_stops: leftover.map_or(0.0, |c| c.held_out_leftover_chromatic_stops),
             },
+            direction_term: None,
             bar: stored.bar.unwrap_or(f32::INFINITY),
             min_region: stored.min_region_texels as usize,
             null: match stored.null_source {
@@ -469,6 +504,9 @@ impl ColourTest {
                 &how,
                 progress,
             )?);
+        }
+        if let Some(terms) = &self.direction_term {
+            terms.take_terms(&mut read, r);
         }
         let refs: Vec<&View> = read.iter().collect();
         let reference = reference.and_then(|k| judged.iter().position(|&j| j == k));

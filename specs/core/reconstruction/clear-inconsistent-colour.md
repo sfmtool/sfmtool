@@ -64,6 +64,7 @@ pub struct ClearInconsistentColourOptions {
     pub pair_max_angle_deg: f64,        // 5
     pub pair_max_scale_ratio: f64,      // 1.15
     pub sampler: SamplerChoice,         // the sampler rule, per view
+    pub view_direction_term: bool,      // false
 }
 
 pub fn clear_inconsistent_colour(
@@ -93,6 +94,12 @@ pub enum NotJudgedReason {
     TooFewCalibratedViews, NoTexelRead,
 }
 
+pub struct ViewDirectionTermReport {
+    pub point_count: usize,
+    pub coefficient_spread_stops: f32,
+    pub leftover_common_stops: f32,
+}
+
 pub struct ClearInconsistentColourReport {
     pub bar: f32,
     pub min_region_texels: usize,
@@ -101,6 +108,7 @@ pub struct ClearInconsistentColourReport {
     pub null_view_count: usize,
     pub noise_floors_levels: [[f32; 2]; 3],
     pub noise_floors_fitted: bool,
+    pub view_direction_term: Option<ViewDirectionTermReport>,
     pub observations: Vec<ObservationColourDecision>,
     pub counts: ColourDecisionCounts,
     pub flat: ColourDecisionCounts,
@@ -135,6 +143,12 @@ pub struct ClearInconsistentColourReport {
   and never as clean.** `NotJudged` is a decision of its own and the counts
   keep it apart from `clean`. Such a view keeps its observation and its
   visibility bits.
+- `view_direction_term` is an option because it changes what a view is
+  compared with ([§ The view-direction term](#the-view-direction-term)). The
+  report's field of the same name is `None` with it off, and with it on gives
+  how many points were compared through a term, the spread of the
+  coefficients between points, and the common leftover the views of those
+  points were judged with, `κ_c √φ`.
 - `dropped_points` with the input's point count is the map from the input's
   points to the result's (`RowMap::by_removal`), which an edit that knows
   what it dropped states rather than has guessed.
@@ -417,6 +431,112 @@ the views as they are, with no gain applied to any tile, and their expected
 error keeps the `κ_c² · A_p` and `κ_x² · B_p` terms and the whole of
 `S_p`.
 
+### The view-direction term
+
+A patch does not look equally bright from every side: an uneven surface
+scatters more light in some directions than in others, by an amount of its
+own. With `view_direction_term` on, a view is compared with what its point's
+other views say the patch looks like **from the view's own direction**. With
+it off, which is the default, nothing in this section takes part.
+
+With `d` the unit direction from the patch centre to a view's camera, in the
+patch's frame (along `u`, along `v` and along the normal), the view's
+brightness in stops is modelled as a level common to the point's views plus
+`β · d`. The three numbers of `β` are the point's **view-direction
+coefficients**. The level is not one of them: the consensus supplies it. The
+fit is in
+[inconsistent_colour/direction_term.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/direction_term.rs).
+
+**Which points have a term.** A point has one where at least six of its
+judged views have a gain (as defined for the tile gains above) and their
+directions are not all one. A view is compared through a fit that leaves it
+out, so six leaves five, one more than the level and the three coefficients.
+The views of a point at infinity all have one direction, so it has no term.
+Every view of a point with no term is compared as with the option off,
+except that the noise floors, the bar and the minimum region are those of
+the whole reconstruction.
+
+**The fit of a view.** For view `j`, the level and `β` are fitted to the
+gains `x_k` of the point's other views, by the least of
+
+```
+Σ_k ρ( (x_k − level − β·d_k)² / (η² + k s_k²/n_k) )  +  |β|² / τ²
+```
+
+- `k s_k²/n_k` is the noise of the gain, as the tile gains have it. `η²` is
+  the variance a view's brightness has beside its point's level and term, and
+  `τ²` the variance of each coefficient between the reconstruction's points.
+  Both are read from the reconstruction (below). The second term draws the
+  coefficients toward zero, by the noise of the readings over the spread the
+  coefficients have: a point with few views, or with views from nearly one
+  direction, gets coefficients near zero. `τ²` is one value for the three
+  coefficients, so the prediction does not depend on which way the patch's
+  `u` axis points.
+- `ρ` is Tukey's biweight at 4.685 standard deviations, past which a view has
+  no weight. This cost has more than one minimum where a view differs from
+  the rest, so the reweighting is run from the fit to every view, from the
+  fits that leave out one view, for each view, and from the median level with
+  `β = 0`.
+- Each minimum found has a share of the likelihood, `exp(−cost / 2)` over
+  their sum. The coefficients are the mean of the minima's by those shares,
+  and the covariance `C` of their error is the mean of the minima's
+  covariances, `(Σ_k w_k (d_k − d̄)(d_k − d̄)ᵀ + I/τ²)⁻¹` with `w_k` the
+  weights the fit ended with, plus the covariance of the minima about their
+  mean. With five views, one of them glare, leaving out the glare and leaving
+  out another view can explain the five about equally well; the disagreement
+  of the two then widens the expected error rather than being decided by a
+  small difference of their costs.
+
+**The two variances** are read before the noise floors are fitted, from the
+points whose gains the tile gains are read from, each at the last value of
+the other until both settle:
+
+- `η²` is the value at which the squared error of each view against the fit
+  to its point's other views, over the variance expected of that error (`η²`,
+  the noise of the view's gain and the variance of the prediction), has the
+  median 0.455 of a χ² of one degree of freedom;
+- `τ²` is the value at which `b² / (τ² + e²)` has that median, for the
+  coefficients `b` of every point fitted with no shrinkage along the
+  principal axes of its views' directions, with the variance `e²` of each
+  one's error. Only the better determined half of them is read.
+
+`η₀²` is read as `η²` is, with `β = 0`, and `φ = η²/η₀²` is the share of
+the variance of a view's brightness that the term leaves. No point has a term
+where fewer than twenty points could have one, where `τ²` comes out zero, or
+where `η²` is not below `η₀²`.
+
+**The comparison.** Before the consensus of view `j` is taken, the light of
+each other view `k` is multiplied by `2^(β·(d_j − d_k))`, which brings it to
+the brightness the term predicts from `j`'s direction. Taking each view's
+predicted term out of its own brightness gives the same difference; bringing
+the others to `j` keeps the view's own values and slopes as they are. The
+level plane is read against the median of the changed values, the two chroma
+planes against the consensus as without the term. The level plane's expected
+error is
+
+```
+f(m) · [ (floors) · J²  +  φ κ_c² · A_0  +  κ_x² · B_0 ]  +  S_0  +  (d_j − d̄)ᵀ C (d_j − d̄) · A_0
+```
+
+with `d̄` the mean direction of the views the consensus is taken over at the
+texel. An error of `β` moves the view and the consensus by the same amount
+where `d_j = d̄`, so the last term is zero there and grows with how far the
+view's direction is from the others'. It is one error of the whole
+difference, so `f(m)` does not multiply it.
+
+**What the term explains is counted once.** `κ_c` is the spread of a view's
+brightness about its point's level, which holds what the term explains, so
+the level plane of a view with a term has the share `φ` of its variance
+and not the whole. The chroma planes keep `κ_c` whole: they are read against
+the consensus as it is. The noise floors need no change: the fit divides
+each view's whole gain out, and the term is part of that gain. The bar and
+the minimum region are read from the null views compared through their
+terms, as the judged views are.
+
+With the option on the step reads the test itself, as a calibration's stored
+test is read with no term and has no place for `η²` and `τ²`. A calibration,
+and the masked-plane normal, read and use the test with the term off.
+
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has
 to rank texels correctly within a reconstruction.
@@ -477,7 +597,7 @@ the model ([colour-model.md § The colour test of a
 calibration](colour-model.md#the-colour-test-of-a-calibration)). Where the
 reconstruction's model stores a test read at the settings the step runs at
 (`texel_quantile`, `view_quantile`, `min_null_pairs`, the pair limits and
-the sampler) and at its patch resolution, the step judges by it and reads
+the sampler, with `view_direction_term` off) and at its patch resolution, the step judges by it and reads
 none: the report's bar, minimum region, null, counts and floors are the
 stored ones, and `progress` receives no `read noise floors` or `read null
 views`. Otherwise it reads the test as above. The stored test is that of
@@ -646,6 +766,13 @@ report and result are the same for every thread count.
   bars.
 - **One photograph can set the bar,** which is a far-tail quantile pooled
   over every pair's texels.
+- **A highlight seen from several neighbouring directions** can look like a
+  trend with the direction. With the view-direction term on, the term takes
+  up part of it, and those views are flagged less.
+- **With six or seven views a view that differs can move the term.** Four or
+  five consistent views barely determine a level and three coefficients, so
+  the prediction of another view can move by about as much as the view is
+  expected to be off by, and at worst by a little more.
 - **A thin occluder** narrower than the minimum region is not found.
 - **A view below half a photograph pixel per texel** is flagged more often
   than the rest: blur from the scale alone does not cover it.

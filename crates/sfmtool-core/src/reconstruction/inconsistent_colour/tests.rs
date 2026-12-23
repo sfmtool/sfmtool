@@ -8,10 +8,15 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
+use super::direction_term::{
+    DirectionReading, DirectionTerm, DirectionTermModel, MIN_FIT_POINTS, MIN_TERM_VIEWS,
+};
 use super::rule::{
     bars, flag_point, largest_region, near_identical_pairs, regions_at_least, NullView,
 };
-use super::statistic::{compare, fit_noise_floors, fit_rows, RecordVariance, MIN_FIT_ROWS};
+use super::statistic::{
+    compare, fit_noise_floors, fit_rows, scale_light, LightGain, RecordVariance, MIN_FIT_ROWS,
+};
 use super::tile_gain::{read_gains, GainReading, TileGains};
 use super::*;
 use crate::camera::image::{Gamma, ImageU8};
@@ -45,6 +50,8 @@ fn tile(row: usize, colour: impl Fn(usize, usize) -> [f32; 3]) -> View {
         slope2: vec![1.0; R * R],
         scale: 1.0,
         direction: [0.0, 0.0, 1.0],
+        direction_in_patch: [0.0, 0.0, 1.0],
+        direction_term: None,
         record_variance: RecordVariance::default(),
     }
 }
@@ -883,6 +890,401 @@ fn options_out_of_range_are_errors() {
     assert!(bad(|o| o.sampler = SamplerChoice::PerView {
         anisotropic_threshold: f64::NAN
     }));
+}
+
+/// The unit direction `tilt_deg` off the patch's normal, toward `azimuth_deg`
+/// from its `u` axis.
+fn direction_at(tilt_deg: f64, azimuth_deg: f64) -> [f64; 3] {
+    let (tilt, azimuth) = (tilt_deg.to_radians(), azimuth_deg.to_radians());
+    [
+        tilt.sin() * azimuth.cos(),
+        tilt.sin() * azimuth.sin(),
+        tilt.cos(),
+    ]
+}
+
+/// `count` directions spread over the cone within 65° of the normal, by the
+/// golden angle.
+fn spread_directions(count: usize) -> Vec<[f64; 3]> {
+    (0..count)
+        .map(|k| {
+            direction_at(
+                10.0 + 55.0 * (k as f64 / (count - 1) as f64),
+                137.5 * k as f64,
+            )
+        })
+        .collect()
+}
+
+/// A model of the view-direction terms of points whose coefficients spread by
+/// 0.4 stops and whose views vary by 0.08 stops beside them, a tenth of the
+/// variance they vary by with no term.
+fn term_model() -> DirectionTermModel {
+    DirectionTermModel {
+        coefficient_variance: 0.16,
+        leftover_variance: 0.0064,
+        leftover_share: 0.1,
+        noise_factor: 1.0,
+    }
+}
+
+/// The error model of [`term_model`]'s reconstruction: a noise floor of one
+/// level, and the common leftover the views vary by with no term.
+const TERM_ERROR_MODEL: ErrorModel = ErrorModel {
+    floors: [[1.0, 0.0]; 3],
+    common_stops: 0.253,
+    chromatic_stops: 0.0,
+};
+
+/// Views of one grey patch from `directions`, each brighter than 100 stored
+/// levels by `stops` of its place and direction.
+fn views_from(directions: &[[f64; 3]], stops: impl Fn(usize, [f64; 3]) -> f64) -> Vec<View> {
+    (directions.iter().enumerate())
+        .map(|(row, &direction)| {
+            let level = scale_light(100.0, stops(row, direction).exp2() as f32);
+            let mut view = tile(row, |_, _| [level; 3]);
+            view.direction = direction;
+            view.direction_in_patch = direction.map(|d| d as f32);
+            view
+        })
+        .collect()
+}
+
+/// The coefficients of the planted trend, in stops.
+const TREND: [f64; 3] = [0.7, 0.4, -1.0];
+
+fn trend(direction: [f64; 3]) -> f64 {
+    (0..3).map(|a| TREND[a] * direction[a]).sum()
+}
+
+/// The rows of `views` that are flagged at the bar 9, a difference of three
+/// expected errors, through the terms of [`term_model`] where `with_term`.
+fn flagged_rows(mut views: Vec<View>, with_term: bool) -> Vec<usize> {
+    if with_term {
+        assert!(term_model().take_terms(&mut views, R).is_some());
+    }
+    let options = ClearInconsistentColourOptions::default();
+    let point = point_read(views, None);
+    let judged = judge_point(&point, R, &TERM_ERROR_MODEL, 9.0, 4, &options);
+    assert!(judged.not_judged.is_empty());
+    (judged.views.iter())
+        .filter(|view| view.flagged_texels > 0)
+        .map(|view| view.row)
+        .collect()
+}
+
+#[test]
+fn a_smooth_trend_with_the_viewing_direction_is_not_flagged_through_the_direction_term() {
+    let directions = spread_directions(16);
+    let views = views_from(&directions, |_, d| trend(d));
+    // With no term the views furthest from the others along the trend are.
+    assert!(!flagged_rows(views.clone(), false).is_empty());
+    assert_eq!(flagged_rows(views, true), Vec::<usize>::new());
+}
+
+#[test]
+fn a_glare_view_is_flagged_through_the_direction_term_and_no_other_view_is() {
+    let directions = spread_directions(16);
+    // The glare is planted in a view near the normal, one half way out and
+    // the outermost, on the trend and on a patch with none.
+    for glare in [0, 8, 15] {
+        for size in [0.0, 1.0] {
+            let views = views_from(&directions, |row, d| {
+                size * trend(d) + if row == glare { 1.3 } else { 0.0 }
+            });
+            assert_eq!(flagged_rows(views, true), vec![glare], "trend {size}");
+        }
+    }
+    // Among six views, the fewest that have a term.
+    let six = spread_directions(MIN_TERM_VIEWS);
+    for glare in 0..MIN_TERM_VIEWS {
+        let views = views_from(&six, |row, _| if row == glare { 1.3 } else { 0.0 });
+        assert_eq!(flagged_rows(views, true), vec![glare]);
+    }
+}
+
+#[test]
+fn a_point_with_few_views_or_one_viewing_direction_is_compared_as_with_no_term() {
+    let few = spread_directions(MIN_TERM_VIEWS - 1);
+    // Every view of a point at infinity is given the patch's normal.
+    let one = vec![[0.0, 0.0, 1.0]; 12];
+    let oblique = vec![direction_at(40.0, 20.0); 12];
+    for directions in [few, one, oblique] {
+        // Views that differ, so that what they are compared to matters.
+        let views = views_from(&directions, |row, d| trend(d) + 0.1 * row as f64);
+        let mut with_term = views.clone();
+        assert_eq!(term_model().take_terms(&mut with_term, R), None);
+        let q = |views: &[View]| {
+            let refs: Vec<&View> = views.iter().collect();
+            let read: Vec<&[bool]> = views.iter().map(|v| v.read.as_slice()).collect();
+            compare(&refs, &read, &read, R, &TERM_ERROR_MODEL)
+                .into_iter()
+                .flat_map(|view| view.q)
+                .map(f32::to_bits)
+                .collect::<Vec<u32>>()
+        };
+        assert!(q(&views).iter().any(|&bits| f32::from_bits(bits) > 0.0));
+        assert_eq!(q(&with_term), q(&views));
+    }
+    // No view at all, and views with no texel read.
+    assert_eq!(term_model().take_terms(&mut [], R), None);
+    let mut unread = views_from(&spread_directions(8), |_, d| trend(d));
+    for view in &mut unread {
+        view.read.fill(false);
+    }
+    assert_eq!(term_model().take_terms(&mut unread, R), None);
+}
+
+/// Readings of `directions` with the gain `gain(place, direction)` and no
+/// noise of their own.
+fn readings_of(
+    directions: &[[f64; 3]],
+    mut gain: impl FnMut(usize, [f64; 3]) -> f64,
+) -> Vec<DirectionReading> {
+    (directions.iter().enumerate())
+        .map(|(k, &d)| DirectionReading {
+            direction: d.into(),
+            gain: gain(k, d),
+            noise2: 0.0,
+        })
+        .collect()
+}
+
+#[test]
+fn an_outlying_view_among_six_moves_no_prediction_past_what_the_prediction_is_off_by() {
+    let directions = spread_directions(6);
+    let model = term_model();
+    // How much brighter view `j` is than the mean direction of the others as
+    // the term fitted without it predicts, and the standard deviation the
+    // view is expected to be off by from the median of the five others
+    // through that prediction.
+    let predicted = |views: &[DirectionReading], j: usize| {
+        let term = model.term(views, j).unwrap();
+        let own = directions[j].map(|d| d as f32);
+        let mut others = [0.0_f32; 3];
+        for k in (0..6).filter(|&k| k != j) {
+            others = [0, 1, 2].map(|a| others[a] + directions[k][a] as f32 / 5.0);
+        }
+        let of_level =
+            model.leftover_variance as f32 * (1.0 + super::statistic::median_variance(5));
+        (
+            term.stops_between(others, own),
+            (of_level + term.variance_between(others, own)).sqrt(),
+        )
+    };
+    // A patch with no trend, and one whose coefficients are a little larger
+    // than the spread of such patches'.
+    for (trend_size, limit) in [(0.0, 0.5), (0.4, 1.5)] {
+        let gain = |d: [f64; 3]| trend_size * trend(d);
+        let clean = readings_of(&directions, |_, d| gain(d));
+        let mut worst = 0.0_f32;
+        for outlier in 0..6 {
+            for size in [1.0, -1.0, 3.0] {
+                let views = readings_of(&directions, |k, d| {
+                    gain(d) + if k == outlier { size } else { 0.0 }
+                });
+                for j in (0..6).filter(|&j| j != outlier) {
+                    let (with, off_by) = predicted(&views, j);
+                    worst = worst.max((with - predicted(&clean, j).0).abs() / off_by);
+                }
+                // The outlying view's own reading is not in its prediction.
+                assert_eq!(predicted(&views, outlier), predicted(&clean, outlier));
+            }
+        }
+        assert!(worst < limit, "trend {trend_size}: {worst}");
+    }
+}
+
+#[test]
+fn the_coefficients_are_drawn_to_zero_where_the_views_say_little_of_them() {
+    let model = term_model();
+    // Many views spread widely give the planted coefficients back.
+    let wide = readings_of(&spread_directions(40), |_, d| 0.5 * trend(d));
+    let found = model.coefficients(&wide).unwrap();
+    for a in 0..3 {
+        let planted = 0.5 * TREND[a] as f32;
+        assert!(
+            (found[a] - planted).abs() < 0.12 * 0.5,
+            "axis {a}: {found:?}"
+        );
+    }
+    // Six views within a few degrees of each other say little: a difference
+    // of the leftover's size between them moves the coefficients by under a
+    // half of the spread of 0.4.
+    let near: Vec<[f64; 3]> = (0..6)
+        .map(|k| direction_at(30.0 + 1.5 * (k % 3) as f64, 20.0 + 3.0 * k as f64))
+        .collect();
+    let views = readings_of(&near, |k, _| 0.08 * [1.0, -1.0][k % 2]);
+    let size = |c: [f32; 3]| c.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let shrunk = size(model.coefficients(&views).unwrap());
+    assert!(shrunk < 0.2, "{shrunk}");
+    // Were the coefficients known to spread far, the same views would give
+    // large ones.
+    let loose = DirectionTermModel {
+        coefficient_variance: 1e4,
+        ..model
+    };
+    let free = size(loose.coefficients(&views).unwrap());
+    assert!(free > 0.8, "{free}");
+}
+
+#[test]
+fn the_spread_of_the_coefficients_and_the_leftover_are_read_from_the_points() {
+    // Points of 6 to 17 views whose coefficients spread by 0.4 stops and
+    // whose views vary by 0.08 beside them, one view in fifteen with a glare
+    // of a stop.
+    let points = |count: usize, spread: f64, state: &mut u64| -> Vec<Vec<DirectionReading>> {
+        (0..count)
+            .map(|p| {
+                let n = 6 + p % 12;
+                let directions: Vec<[f64; 3]> = (0..n)
+                    .map(|k| {
+                        let tilt = 10.0 + 50.0 * ((k * 7 + p) % n) as f64 / n as f64;
+                        direction_at(tilt, 137.5 * k as f64 + 31.0 * p as f64)
+                    })
+                    .collect();
+                let own = [0; 3].map(|_| spread * f64::from(normal(state)));
+                readings_of(&directions, |k, d| {
+                    let glare = if (k + p) % 15 == 0 { 1.0 } else { 0.0 };
+                    (0..3).map(|a| own[a] * d[a]).sum::<f64>()
+                        + 0.08 * f64::from(normal(state))
+                        + glare
+                })
+            })
+            .collect()
+    };
+    let fit = |points: &[Vec<DirectionReading>]| {
+        DirectionTermModel::fit(points, 1.0, &Progress::none()).unwrap()
+    };
+    let mut state = 91;
+    let model = fit(&points(300, 0.4, &mut state)).unwrap();
+    let (spread, leftover) = (
+        model.coefficient_variance.sqrt(),
+        model.leftover_variance.sqrt(),
+    );
+    assert!((0.34..0.46).contains(&spread), "{spread}");
+    assert!((0.07..0.095).contains(&leftover), "{leftover}");
+    // The views' brightness varies more with no term, by what the term took.
+    assert!(model.leftover_share < 0.4, "{}", model.leftover_share);
+    // Where nothing depends on the direction the term leaves the views as
+    // they are, or all but.
+    if let Some(model) = fit(&points(300, 0.0, &mut state)) {
+        assert!(model.coefficient_variance.sqrt() < 0.1, "{model:?}");
+        assert!(model.leftover_share > 0.85, "{model:?}");
+    }
+    // Too few points, or none that can have a term, give no model.
+    let few = points(MIN_FIT_POINTS - 1, 0.4, &mut state);
+    assert_eq!(fit(&few), None);
+    assert_eq!(fit(&[]), None);
+    let one = vec![readings_of(&[[0.0, 0.0, 1.0]; 9], |k, _| 0.1 * k as f64); 40];
+    assert_eq!(fit(&one), None);
+    // A cancelled run stops.
+    let flag = AtomicBool::new(true);
+    let sink = |_: Event<'_>| {};
+    let cancelled = Progress::to(&sink).cancelled_by(&flag);
+    let many = points(MIN_FIT_POINTS, 0.4, &mut state);
+    assert!(DirectionTermModel::fit(&many, 1.0, &cancelled).is_err());
+}
+
+#[test]
+fn a_view_with_a_term_is_expected_to_be_off_by_the_leftover_it_leaves_and_its_prediction() {
+    // A view 60° off the normal against three views at the normal, all of
+    // one saturated colour, with a term that says a patch is 0.5 stops
+    // brighter along `u`, known to 0.1.
+    let colour = [180.0_f32, 100.0, 60.0];
+    let mut views: Vec<View> = (0..4).map(|row| tile(row, |_, _| colour)).collect();
+    let (tilt, term) = (
+        60.0_f32.to_radians().sin(),
+        DirectionTerm {
+            coefficients: [0.5, 0.0, 0.0],
+            covariance: [[0.01, 0.0, 0.0], [0.0; 3], [0.0; 3]],
+            leftover_share: 0.25,
+        },
+    );
+    views[3].direction_in_patch = [tilt, 0.0, 0.5];
+    let q_and_level = |views: &[View], model: &ErrorModel| {
+        let refs: Vec<&View> = views.iter().collect();
+        let read: Vec<&[bool]> = views.iter().map(|v| v.read.as_slice()).collect();
+        let compared = compare(&refs, &read, &read, R, model).swap_remove(3);
+        (compared.q[0], compared.level[0])
+    };
+    let model = ErrorModel {
+        common_stops: 0.2,
+        ..UNIT_MODEL
+    };
+    // With no term the views agree.
+    assert_eq!(q_and_level(&views, &model), (0.0, 0.0));
+    views[3].direction_term = Some(term);
+    let (q, level) = q_and_level(&views, &model);
+    // Brought to the view's direction the others are brighter by 0.5 sin 60°
+    // stops, so the view is darker by that change of the level plane.
+    let directed = colour.map(|e| scale_light(e, (0.5 * tilt).exp2()));
+    let sum = |c: [f32; 3]| c.iter().sum::<f32>() / 3.0_f32.sqrt();
+    let difference = sum(colour) - sum(directed);
+    let per_stop = sum(directed.map(super::statistic::levels_per_stop));
+    let factor = 1.0 + super::statistic::median_variance(3);
+    let expected =
+        factor * (1.0 + 0.25 * 0.04 * per_stop.powi(2)) + 0.01 * tilt.powi(2) * per_stop.powi(2);
+    let want = difference / expected.sqrt();
+    assert!(difference < -10.0);
+    assert!((level / want - 1.0).abs() < 1e-3, "{level} against {want}");
+    // The chroma planes are read as with no term: they agree.
+    assert!((q / (want * want) - 1.0).abs() < 2e-3);
+}
+
+#[test]
+fn a_gain_of_the_light_is_the_change_of_the_encoded_value() {
+    for stops in [-1.5_f32, -0.2, 0.0, 0.4, 2.0] {
+        let gain = LightGain::of_stops(stops);
+        for encoded in [0.0_f32, 2.0, 9.0, 10.5, 12.0, 40.0, 128.0, 255.0, 300.0] {
+            let want = scale_light(encoded, stops.exp2());
+            let got = gain.apply(encoded);
+            assert!(
+                (got - want).abs() < 2e-3,
+                "{encoded} by {stops}: {got}, {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_step_with_the_direction_term_on_reads_its_own_test_and_leaves_five_view_points_alone() {
+    // The demo points have five views, one under the fewest a term is fitted
+    // to, and one of them is put at infinity.
+    let mut recon = demo().clone();
+    let camera = recon.image_set.images[0].camera_center();
+    let point = &mut recon.point_set.points[POINT];
+    point.position = (point.position - camera).normalize().into();
+    point.w = 0.0;
+    let stored = with_stored_test(&recon, &demo_pixels());
+    let off = ClearInconsistentColourOptions::default();
+    assert!(!off.view_direction_term);
+    let on = ClearInconsistentColourOptions {
+        view_direction_term: true,
+        ..off
+    };
+    // Photographs that differ from those the stored test was read from, so
+    // judging by it differs from reading the test again.
+    let pixels = with_cover(REFERENCE_ROW + 5, 235);
+    let (_, by_stored) = run(&stored, &pixels, &off);
+    assert_eq!(by_stored.view_direction_term, None);
+    let (_, read) = run(&recon, &pixels, &off);
+    let (_, mut with_term) = run(&stored, &pixels, &on);
+    assert_ne!(by_stored.bar, read.bar);
+    let term = with_term.view_direction_term.take().unwrap();
+    assert_eq!((term.point_count, term.coefficient_spread_stops), (0, 0.0));
+    let leftover = recon.colour_model().calibration().unwrap();
+    assert_eq!(
+        term.leftover_common_stops,
+        leftover.held_out_leftover_common_stops
+    );
+    assert_eq!(with_term, read);
+    // The point at infinity is judged.
+    assert_eq!(with_term.points[POINT].judged, 5);
+    // The test a calibration stores is read with no term, and is not the
+    // test of a run with one.
+    assert!(ColourTest::of_stored(&stored, &off).is_some());
+    assert_eq!(ColourTest::of_stored(&stored, &on), None);
 }
 
 // ---- The step on the demo scene ----

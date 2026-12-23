@@ -701,6 +701,7 @@ _CLEAR_INCONSISTENT_COLOUR_KEYS: dict[str, Callable[[str], object]] = {
     "pair_max_angle_deg": float,
     "pair_max_scale_ratio": float,
     "sampler": str,
+    "view_direction_term": _parse_bool,
 }
 
 

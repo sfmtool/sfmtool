@@ -691,8 +691,8 @@ gives the rule of every other operation.
 `SfmrReconstruction.clear_inconsistent_colour(images, *,
 texel_quantile=None, view_quantile=None, max_flagged_share_surface=None,
 max_flagged_share_flat=None, min_null_pairs=None, pair_max_angle_deg=None,
-pair_max_scale_ratio=None, sampler=None, progress=None)` runs the
-`sfmtool-core` step `clear_inconsistent_colour_at_views` and returns
+pair_max_scale_ratio=None, sampler=None, view_direction_term=None,
+progress=None)` runs the `sfmtool-core` step `clear_inconsistent_colour_at_views` and returns
 `(reconstruction, report)`, leaving the input as it is
 ([core/reconstruction/clear-inconsistent-colour.md](core/reconstruction/clear-inconsistent-colour.md)).
 `images` and `progress` are as the colour calibrations take them
@@ -700,7 +700,7 @@ pair_max_scale_ratio=None, sampler=None, progress=None)` runs the
 an `ImagePyramidSet`, and a `sfmtool.progress.Progress` run under
 `Watch::Polled`. The keywords are the fields of
 `ClearInconsistentColourOptions`, a keyword left `None` taking its default
-(0.9973, 0.99, 0.33, 0.5, 100, 5, 1.15 and `"per_view"`). A value out of
+(0.9973, 0.99, 0.33, 0.5, 100, 5, 1.15, `"per_view"` and `False`). A value out of
 range raises `ValueError` before a list of images is built into pyramids
 (`ClearInconsistentColourOptions::validate`), as does a `sampler` that is not
 `per_view`, `bilinear`, `bilinear_mip` or `anisotropic`, and a negative
@@ -716,7 +716,9 @@ before the images are read too; the read-only property
 The report is a dict of the core's `ClearInconsistentColourReport`: the
 bar, the minimum region, what they were read from (`null`,
 `"near_identical_pairs"` or `"all_views"`) and the pair and null view
-counts, the noise floors and whether they were fitted; `counts`, `flat` and
+counts, the noise floors and whether they were fitted; `view_direction_term`,
+`None` with the option off and otherwise a dict of `point_count`,
+`coefficient_spread_stops` and `leftover_common_stops`; `counts`, `flat` and
 `surface`, each the decision counts as a dict with the views not judged per
 reason; per observation of the input, in its track order, the decision, the
 not-judged reason, the read and flagged texels and the direction, each

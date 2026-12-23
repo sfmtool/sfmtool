@@ -33,6 +33,7 @@ DEFAULTS = {
     "pair_max_angle_deg": 5.0,
     "pair_max_scale_ratio": 1.15,
     "sampler": "per_view",
+    "view_direction_term": False,
 }
 
 # The report's per-observation, per-image, per-point and per-change arrays,
@@ -284,6 +285,16 @@ def test_the_options_reach_the_step(calibrated, images, cleared):
     # A lower texel quantile gives a lower bar.
     _, low = calibrated.clear_inconsistent_colour(images, texel_quantile=0.9)
     assert low["bar"] < report["bar"]
+    # The report states the view-direction term only where it is on. The
+    # scene's five views of a point are too few for one.
+    assert report["view_direction_term"] is None
+    _, term = calibrated.clear_inconsistent_colour(images, view_direction_term=True)
+    assert set(term["view_direction_term"]) == {
+        "point_count",
+        "coefficient_spread_stops",
+        "leftover_common_stops",
+    }
+    assert term["view_direction_term"]["point_count"] == 0
 
 
 def test_options_out_of_range_are_refused(calibrated, images):
