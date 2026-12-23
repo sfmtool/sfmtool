@@ -10,6 +10,17 @@
 //! See `specs/core/geometry/pose-verification.md` (Substrate).
 
 use super::{CovisibilityError, MAX_DENSE_IMAGES};
+use crate::geometry::MAX_RESECTION_IMAGES;
+
+/// The most images [`DisplacementNeighborhood::from_arrays`] covers:
+/// [`MAX_RESECTION_IMAGES`], because the pose-verification kernels that read
+/// a reloaded neighborhood refuse an image index of that bound or more.
+///
+/// It is above [`MAX_DENSE_IMAGES`] because the reload allocates no
+/// `num_images²` array: it allocates two 8-byte row offsets per image, one of
+/// them only while it builds, 128 MiB at this bound, and the rest is sized by
+/// the pair arrays.
+pub const MAX_NEIGHBORHOOD_IMAGES: usize = MAX_RESECTION_IMAGES;
 
 /// Sampled per-image-pair feature-displacement tables (row-major
 /// `(num_images, num_images)`, symmetric, zero diagonal). Present only when
@@ -153,6 +164,11 @@ impl DisplacementNeighborhood {
     /// substrate is sparse, but the accumulation indexes pairs through a
     /// transient `num_images²` slot array, so the bound that sizes the count
     /// matrix sizes this too.
+    ///
+    /// # Errors
+    ///
+    /// What [`ClusterCovisibility::from_clusters_with_positions`](super::ClusterCovisibility::from_clusters_with_positions)
+    /// refuses, checked before the slot array is allocated.
     pub fn from_clusters(
         cluster_starts: &[u32],
         member_images: &[u32],
@@ -306,80 +322,131 @@ impl DisplacementNeighborhood {
         self.nbr_images.len() / 2
     }
 
-    /// The adjacency slot holding the pair `(i, j)`, or `None` when the pair
-    /// is unrealized (or `i == j`). Panics if either index is out of range.
-    fn entry(&self, i: u32, j: u32) -> Option<usize> {
-        assert!(
-            (i as usize) < self.num_images && (j as usize) < self.num_images,
-            "image index out of range"
-        );
-        if i == j {
-            return None;
+    /// `Err` when `index` is not below [`Self::num_images`].
+    fn check_image(&self, index: u32) -> Result<(), CovisibilityError> {
+        if (index as usize) < self.num_images {
+            Ok(())
+        } else {
+            Err(CovisibilityError::ImageIndexOutOfRange {
+                index,
+                num_images: self.num_images,
+            })
         }
-        let (lo, hi) = (self.nbr_starts[i as usize], self.nbr_starts[i as usize + 1]);
-        Some(lo + self.nbr_images[lo..hi].binary_search(&j).ok()?)
     }
 
-    /// The adjacency slots of image `i`'s row, ascending partner index.
-    /// Panics if `i` is out of range.
+    /// The adjacency slot holding the pair `(i, j)`, or `None` when the pair
+    /// is unrealized (or `i == j`). `i` must be in range.
+    fn entry(&self, i: u32, j: u32) -> Option<usize> {
+        // No row holds its own image, so `i == j` finds nothing.
+        let row = self.row(i);
+        Some(row.start + self.nbr_images[row].binary_search(&j).ok()?)
+    }
+
+    /// The adjacency slots of image `i`'s row, ascending partner index. `i`
+    /// must be in range.
     fn row(&self, i: u32) -> std::ops::Range<usize> {
         let i = i as usize;
-        assert!(i < self.num_images, "image index out of range");
         self.nbr_starts[i]..self.nbr_starts[i + 1]
     }
 
-    /// `(shared count, mean displacement magnitude)` for the pair `(i, j)`;
-    /// `None` when the pair is unrealized (or `i == j`). Panics if either
-    /// index is out of range.
-    pub fn pair_magnitude(&self, i: u32, j: u32) -> Option<(u32, f64)> {
+    /// Both means of the pair `(i, j)`, `None` when it is unrealized. `i`
+    /// must be in range.
+    pub(super) fn pair_means(&self, i: u32, j: u32) -> Option<(f64, [f64; 2])> {
         let at = self.entry(i, j)?;
-        Some((self.nbr_shared[at], self.nbr_mean_magnitude[at]))
+        Some((self.nbr_mean_magnitude[at], self.nbr_mean_vector[at]))
+    }
+
+    /// `(shared count, mean displacement magnitude)` for the pair `(i, j)`;
+    /// `None` when the pair is unrealized (or `i == j`).
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ImageIndexOutOfRange`] when either index is out
+    /// of range.
+    pub fn pair_magnitude(&self, i: u32, j: u32) -> Result<Option<(u32, f64)>, CovisibilityError> {
+        self.check_image(i)?;
+        self.check_image(j)?;
+        Ok(self
+            .entry(i, j)
+            .map(|at| (self.nbr_shared[at], self.nbr_mean_magnitude[at])))
     }
 
     /// `(shared count, mean displacement vector)` for the pair `(i, j)`;
     /// `None` when the pair is unrealized (or `i == j`). The vector is in the
     /// pair key's low→high orientation, so the answer does not depend on the
-    /// argument order (see the type's orientation contract). Panics if either
-    /// index is out of range.
-    pub fn pair_vector(&self, i: u32, j: u32) -> Option<(u32, [f64; 2])> {
-        let at = self.entry(i, j)?;
-        Some((self.nbr_shared[at], self.nbr_mean_vector[at]))
+    /// argument order (see the type's orientation contract).
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ImageIndexOutOfRange`] when either index is out
+    /// of range.
+    pub fn pair_vector(
+        &self,
+        i: u32,
+        j: u32,
+    ) -> Result<Option<(u32, [f64; 2])>, CovisibilityError> {
+        self.check_image(i)?;
+        self.check_image(j)?;
+        Ok(self
+            .entry(i, j)
+            .map(|at| (self.nbr_shared[at], self.nbr_mean_vector[at])))
     }
 
     /// Image `i`'s realized partners as `(partner, shared count, mean
-    /// displacement magnitude)`, ascending partner index. Panics if `i` is out
-    /// of range.
-    pub fn neighbors_magnitude(&self, i: u32) -> impl Iterator<Item = (u32, u32, f64)> + '_ {
-        self.row(i).map(move |at| {
+    /// displacement magnitude)`, ascending partner index.
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ImageIndexOutOfRange`] when `i` is out of range.
+    pub fn neighbors_magnitude(
+        &self,
+        i: u32,
+    ) -> Result<impl Iterator<Item = (u32, u32, f64)> + '_, CovisibilityError> {
+        self.check_image(i)?;
+        Ok(self.row(i).map(move |at| {
             (
                 self.nbr_images[at],
                 self.nbr_shared[at],
                 self.nbr_mean_magnitude[at],
             )
-        })
+        }))
     }
 
     /// Image `i`'s realized partners as `(partner, shared count, mean
     /// displacement vector)`, ascending partner index. Every vector is in its
     /// pair key's low→high orientation, *not* relative to `i` (see the type's
     /// orientation contract), so an entry whose partner sits below `i` points
-    /// from the partner towards `i`. Panics if `i` is out of range.
-    pub fn neighbors_vector(&self, i: u32) -> impl Iterator<Item = (u32, u32, [f64; 2])> + '_ {
-        self.row(i).map(move |at| {
+    /// from the partner towards `i`.
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ImageIndexOutOfRange`] when `i` is out of range.
+    pub fn neighbors_vector(
+        &self,
+        i: u32,
+    ) -> Result<impl Iterator<Item = (u32, u32, [f64; 2])> + '_, CovisibilityError> {
+        self.check_image(i)?;
+        Ok(self.row(i).map(move |at| {
             (
                 self.nbr_images[at],
                 self.nbr_shared[at],
                 self.nbr_mean_vector[at],
             )
-        })
+        }))
     }
 
     /// Partners of `i` at or above the `min_shared` shared-cluster floor,
     /// ordered by the displacement-magnitude key (ties: ascending partner
     /// index), truncated to `k`.
-    fn ranked_partners(&self, i: u32, k: usize, min_shared: u32, descending: bool) -> Vec<u32> {
+    fn ranked_partners(
+        &self,
+        i: u32,
+        k: usize,
+        min_shared: u32,
+        descending: bool,
+    ) -> Result<Vec<u32>, CovisibilityError> {
         let mut ranked: Vec<(f64, u32)> = self
-            .neighbors_magnitude(i)
+            .neighbors_magnitude(i)?
             .filter(|&(_, shared, _)| shared >= min_shared)
             .map(|(j, _, d)| (d, j))
             .collect();
@@ -388,20 +455,38 @@ impl DisplacementNeighborhood {
             (if descending { ord.reverse() } else { ord }).then(a.1.cmp(&b.1))
         });
         ranked.truncate(k);
-        ranked.into_iter().map(|(_, j)| j).collect()
+        Ok(ranked.into_iter().map(|(_, j)| j).collect())
     }
 
     /// The `k` lowest-mean-magnitude partners of `i` with at least
     /// `min_shared` shared clusters (near-duplicate viewpoints; ties break by
-    /// ascending partner index). Panics if `i` is out of range.
-    pub fn nearest(&self, i: u32, k: usize, min_shared: u32) -> Vec<u32> {
+    /// ascending partner index).
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ImageIndexOutOfRange`] when `i` is out of range.
+    pub fn nearest(
+        &self,
+        i: u32,
+        k: usize,
+        min_shared: u32,
+    ) -> Result<Vec<u32>, CovisibilityError> {
         self.ranked_partners(i, k, min_shared, false)
     }
 
     /// The `k` highest-mean-magnitude partners of `i` with at least
     /// `min_shared` shared clusters (wide-baseline pairs; ties break by
-    /// ascending partner index). Panics if `i` is out of range.
-    pub fn farthest(&self, i: u32, k: usize, min_shared: u32) -> Vec<u32> {
+    /// ascending partner index).
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::ImageIndexOutOfRange`] when `i` is out of range.
+    pub fn farthest(
+        &self,
+        i: u32,
+        k: usize,
+        min_shared: u32,
+    ) -> Result<Vec<u32>, CovisibilityError> {
         self.ranked_partners(i, k, min_shared, true)
     }
 
@@ -443,6 +528,16 @@ impl DisplacementNeighborhood {
     /// leaves every vector zero — the magnitude-only serializations a caller
     /// persisted before the vector existed, and the only input the
     /// pose-verification kernels need.
+    ///
+    /// # Errors
+    ///
+    /// [`CovisibilityError::PairArraysNotParallel`] when the arrays differ in
+    /// length, [`CovisibilityError::TooManyNeighborhoodImages`] when
+    /// `num_images` is above [`MAX_NEIGHBORHOOD_IMAGES`],
+    /// [`CovisibilityError::BadPair`] for a diagonal or repeated pair, and
+    /// [`CovisibilityError::ImageIndexOutOfRange`] for an index of
+    /// `num_images` or more. All are checked before anything is allocated
+    /// per image.
     pub fn from_arrays(
         pair_i: &[u32],
         pair_j: &[u32],
@@ -464,6 +559,9 @@ impl DisplacementNeighborhood {
                 mean_magnitude: mean_magnitude.len(),
                 mean_vector: mean_vector.map(<[[f64; 2]]>::len),
             });
+        }
+        if num_images > MAX_NEIGHBORHOOD_IMAGES {
+            return Err(CovisibilityError::TooManyNeighborhoodImages { num_images });
         }
         let mut sorted: Vec<((u32, u32), PairAccum)> = Vec::with_capacity(n);
         for k in 0..n {

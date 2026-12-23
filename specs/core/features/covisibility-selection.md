@@ -41,9 +41,9 @@ impl ClusterCovisibility {
 
     pub fn pair_displacement_magnitude(&self) -> Option<&[f64]>; // row-major n×n
     pub fn pair_displacement_counts(&self) -> Option<&[u32]>;    // row-major n×n
-    pub fn thin(&self, tau: f64) -> Vec<u32>;
+    pub fn thin(&self, tau: f64) -> Result<Vec<u32>, CovisibilityError>;
     pub fn thin_to(&self, target: usize) -> Vec<u32>;
-    pub fn reach(&self, images: &[u32], min_shared: u32) -> f64;
+    pub fn reach(&self, images: &[u32], min_shared: u32) -> Result<f64, CovisibilityError>;
 }
 ```
 
@@ -55,10 +55,14 @@ Without positions the two displacement getters return `None` and thinning
 sweeps images in index order (see Thinning). Positions do not change the
 shared-cluster counts.
 
+`thin` returns `CovisibilityError::NonFiniteTau` for a `tau` that is NaN or
+infinite, and `reach` returns `CovisibilityError::ImageIndexOutOfRange` when
+the subset names an image the matrix does not cover.
+
 ```rust
 let covis = ClusterCovisibility::from_matches(&matches, 0)?;
 let spread = covis.thin_to(120);         // about 120 spread-out images
-let fraction = covis.reach(&spread, 8);  // how much of the capture they cover
+let fraction = covis.reach(&spread, 8)?; // how much of the capture they cover
 ```
 
 The Python constructors are
@@ -131,10 +135,10 @@ returns the closest size it computed, which may not be the closest size any
 
 `reach(images, min_shared)` returns the fraction of all images that share at
 least `min_shared` clusters with at least one image of the subset. Members of
-the subset count as reached. An empty subset, or a matrix with no images,
-returns `0.0`. A subset confined to one neighbourhood of viewpoints has low
-reach however large the capture is, and a subset that spans the capture has
-reach near 1. The Python default `min_shared=8` is the same value
+the subset count as reached. An empty subset returns `0.0`. A subset confined
+to one neighbourhood of viewpoints has low reach however large the capture is,
+and a subset that spans the capture has reach near 1. The Python default
+`min_shared=8` is the same value
 [cluster-covisibility.md](cluster-covisibility.md) uses for seed groups, with
 no separate justification.
 
@@ -143,9 +147,8 @@ no separate justification.
 The Python methods have the Rust names. `thin` and `thin_to` return `uint32`
 numpy arrays and `reach` returns a float; the two displacement getters return
 `(N, N)` numpy copies. Python raises `ValueError` for a displacement query on
-a matrix built without `positions_xy` (where Rust returns `None`), for an
-out-of-range index passed to `reach` (where Rust panics), and for a non-finite
-`tau` passed to `thin`, which the binding rejects before calling Rust.
+a matrix built without `positions_xy` (where Rust returns `None`) and for each
+error Rust returns.
 
 ## Testing requirements
 
@@ -164,6 +167,8 @@ and the binding tests in
   the output the same way; `thin_to` reaches the sizes available on the chain.
 - Reach: hand-built subsets on a known graph give exact fractions, and
   `min_shared` is respected at the boundary.
+- `thin` refuses a `tau` that is not finite, and `reach` an image index past
+  the images.
 - The bindings return the Rust results.
 
 ## Non-goals

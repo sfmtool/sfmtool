@@ -157,7 +157,7 @@ pub struct CensusReport {
 }
 
 /// Input-validation failures of [`cluster_census`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CensusError {
     /// Two arrays that must be parallel are not.
     NotParallel {
@@ -580,8 +580,11 @@ fn viewpoint_groups(
     let np = posed_images.len();
     let mut w = vec![0.0f64; np * np];
     for (a, &ia) in posed_images.iter().enumerate() {
+        let row = covis
+            .row(ia)
+            .expect("the matrix covers the n_img images posed_images indexes");
         for (b, &ib) in posed_images.iter().enumerate() {
-            w[a * np + b] = f64::from(covis.count(ia, ib));
+            w[a * np + b] = f64::from(row[ib as usize]);
         }
     }
     let (labels, n_groups) = modularity_groups(&w, np);

@@ -21,7 +21,6 @@ use sfmtool_core::geometry::pose_verification::{
     repair_poses as core_repair, verify_poses as core_verify, PoseVerification, RepairOptions,
     VerifyOptions,
 };
-use sfmtool_core::geometry::MAX_RESECTION_IMAGES;
 
 use crate::geometry::reconstruction_growth::{read_observations, read_rows};
 use crate::geometry::PyCameraIntrinsics;
@@ -73,15 +72,6 @@ fn read_verify_inputs(
         .map(|&i| i as usize + 1)
         .max()
         .unwrap_or(0);
-    // The substrate holds a row offset for every image up to the largest
-    // index, and the pair arrays are read here alone, so this check is what
-    // limits the size of that allocation.
-    if n_img > MAX_RESECTION_IMAGES {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "an image index is {}, and an image index must be below {MAX_RESECTION_IMAGES}",
-            n_img - 1
-        )));
-    }
     // The kernels read the magnitude alone, so the substrate reloads without
     // the vector column (its entries stay zero).
     let neighborhood = DisplacementNeighborhood::from_arrays(&pi, &pj, &pc, &pd, None, n_img)

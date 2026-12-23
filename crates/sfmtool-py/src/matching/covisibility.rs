@@ -111,17 +111,6 @@ impl PyClusterCovisibility {
             )
         })
     }
-
-    /// ValueError when `image` is out of range.
-    fn check_image(&self, image: u32) -> PyResult<()> {
-        let n = self.inner.num_images();
-        if image as usize >= n {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "image index {image} out of range for {n} images"
-            )));
-        }
-        Ok(())
-    }
 }
 
 #[pymethods]
@@ -219,11 +208,7 @@ impl PyClusterCovisibility {
     #[getter]
     fn counts<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
         let n = self.inner.num_images();
-        let mut flat: Vec<u32> = Vec::with_capacity(n * n);
-        for i in 0..n {
-            flat.extend_from_slice(self.inner.row(i as u32));
-        }
-        Ok(PyArray1::from_vec(py, flat)
+        Ok(PyArray1::from_slice(py, self.inner.counts())
             .reshape([n, n])?
             .into_any()
             .unbind())
@@ -271,7 +256,8 @@ impl PyClusterCovisibility {
     /// sparse displacement neighborhood (exhaustive per-pair means; see
     /// ``specs/core/geometry/pose-verification.md``), not the sampled tables.
     ///
-    /// Raises ValueError when constructed without ``positions_xy``.
+    /// Raises ValueError when constructed without ``positions_xy``, or when
+    /// ``image`` is out of range.
     ///
     /// Args:
     ///     image: Query image index.
@@ -285,18 +271,19 @@ impl PyClusterCovisibility {
         k: usize,
         min_shared: u32,
     ) -> PyResult<Py<PyAny>> {
-        self.check_image(image)?;
-        let nb = self.neighborhood()?;
-        Ok(PyArray1::from_vec(py, nb.nearest(image, k, min_shared))
-            .into_any()
-            .unbind())
+        let partners = self
+            .neighborhood()?
+            .nearest(image, k, min_shared)
+            .map_err(value_err)?;
+        Ok(PyArray1::from_vec(py, partners).into_any().unbind())
     }
 
     /// The k highest-mean-displacement partners of ``image`` with at least
     /// ``min_shared`` shared clusters (wide-baseline pairs; ties break by
     /// ascending partner index), as a uint32 numpy array.
     ///
-    /// Raises ValueError when constructed without ``positions_xy``.
+    /// Raises ValueError when constructed without ``positions_xy``, or when
+    /// ``image`` is out of range.
     ///
     /// Args:
     ///     image: Query image index.
@@ -310,22 +297,21 @@ impl PyClusterCovisibility {
         k: usize,
         min_shared: u32,
     ) -> PyResult<Py<PyAny>> {
-        self.check_image(image)?;
-        let nb = self.neighborhood()?;
-        Ok(PyArray1::from_vec(py, nb.farthest(image, k, min_shared))
-            .into_any()
-            .unbind())
+        let partners = self
+            .neighborhood()?
+            .farthest(image, k, min_shared)
+            .map_err(value_err)?;
+        Ok(PyArray1::from_vec(py, partners).into_any().unbind())
     }
 
     /// ``(shared count, mean displacement magnitude)`` for the pair
     /// ``(i, j)`` from the sparse displacement neighborhood, or None when the
     /// pair is unrealized (or ``i == j``).
     ///
-    /// Raises ValueError when constructed without ``positions_xy``.
+    /// Raises ValueError when constructed without ``positions_xy``, or when
+    /// either index is out of range.
     fn pair_magnitude(&self, i: u32, j: u32) -> PyResult<Option<(u32, f64)>> {
-        self.check_image(i)?;
-        self.check_image(j)?;
-        Ok(self.neighborhood()?.pair_magnitude(i, j))
+        self.neighborhood()?.pair_magnitude(i, j).map_err(value_err)
     }
 
     /// ``(shared count, (dx, dy))`` for the pair ``(i, j)`` from the sparse
@@ -334,13 +320,13 @@ impl PyClusterCovisibility {
     /// lower-indexed image's keypoint to the higher-indexed image's, so the
     /// answer does not depend on the argument order.
     ///
-    /// Raises ValueError when constructed without ``positions_xy``.
+    /// Raises ValueError when constructed without ``positions_xy``, or when
+    /// either index is out of range.
     fn pair_vector(&self, i: u32, j: u32) -> PyResult<Option<(u32, (f64, f64))>> {
-        self.check_image(i)?;
-        self.check_image(j)?;
         Ok(self
             .neighborhood()?
             .pair_vector(i, j)
+            .map_err(value_err)?
             .map(|(shared, [dx, dy])| (shared, (dx, dy))))
     }
 
@@ -377,16 +363,12 @@ impl PyClusterCovisibility {
     /// falls in the band [tau/8, tau). The first swept image is always kept.
     ///
     /// Args:
-    ///     tau: Band upper bound (exclusive); must be finite.
+    ///     tau: Band upper bound (exclusive).
+    ///
+    /// Raises ValueError when ``tau`` is NaN or infinite.
     fn thin<'py>(&self, py: Python<'py>, tau: f64) -> PyResult<Py<PyAny>> {
-        if !tau.is_finite() {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "tau must be finite, got {tau}"
-            )));
-        }
-        Ok(PyArray1::from_vec(py, self.inner.thin(tau))
-            .into_any()
-            .unbind())
+        let kept = self.inner.thin(tau).map_err(value_err)?;
+        Ok(PyArray1::from_vec(py, kept).into_any().unbind())
     }
 
     /// Thin to approximately ``target`` images (sorted uint32 numpy array):
@@ -410,17 +392,13 @@ impl PyClusterCovisibility {
     /// Args:
     ///     images: (K,) uint32 subset image indexes.
     ///     min_shared: Shared-cluster bar (default 8).
+    ///
+    /// Raises ValueError when an index in ``images`` is out of range.
     #[pyo3(signature = (images, min_shared=8))]
     fn reach(&self, images: &Bound<'_, PyAny>, min_shared: u32) -> PyResult<f64> {
         let images = extract_u32_1d(images, "images")?;
         let subset: Cow<'_, [u32]> = to_contiguous!(images);
-        let n = self.inner.num_images();
-        if let Some(&bad) = subset.iter().find(|&&i| i as usize >= n) {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "subset image index {bad} out of range for {n} images"
-            )));
-        }
-        Ok(self.inner.reach(&subset, min_shared))
+        self.inner.reach(&subset, min_shared).map_err(value_err)
     }
 
     /// ``candidates`` reordered by descending covisibility with ``image``
@@ -432,6 +410,8 @@ impl PyClusterCovisibility {
     ///
     /// Returns:
     ///     uint32 numpy array (at most K entries).
+    ///
+    /// Raises ValueError when ``image`` or a candidate is out of range.
     fn rank_by_covisibility<'py>(
         &self,
         py: Python<'py>,
@@ -440,18 +420,10 @@ impl PyClusterCovisibility {
     ) -> PyResult<Py<PyAny>> {
         let candidates = extract_u32_1d(candidates, "candidates")?;
         let cands: Cow<'_, [u32]> = to_contiguous!(candidates);
-        let n = self.inner.num_images();
-        if image as usize >= n {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "image index {image} out of range for {n} images"
-            )));
-        }
-        if let Some(&bad) = cands.iter().find(|&&c| c as usize >= n) {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "candidate image index {bad} out of range for {n} images"
-            )));
-        }
-        let ranked = self.inner.rank_by_covisibility(image, &cands);
+        let ranked = self
+            .inner
+            .rank_by_covisibility(image, &cands)
+            .map_err(value_err)?;
         Ok(PyArray1::from_vec(py, ranked).into_any().unbind())
     }
 
@@ -610,12 +582,14 @@ impl PySeedImageGroups {
         slf
     }
 
-    fn __next__(&mut self) -> Option<PySeedImageGroup> {
-        self.parent
+    fn __next__(&mut self) -> PyResult<Option<PySeedImageGroup>> {
+        Ok(self
+            .parent
             .get()
             .inner
             .next_seed_image_group(&mut self.excluded, &self.params)
-            .map(|inner| PySeedImageGroup { inner })
+            .map_err(value_err)?
+            .map(|inner| PySeedImageGroup { inner }))
     }
 }
 
