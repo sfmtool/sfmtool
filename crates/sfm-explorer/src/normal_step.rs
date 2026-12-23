@@ -121,8 +121,7 @@ impl NormalStep {
 
     /// Whether the step is Masked Plane Normal, which can start from the
     /// per-cell state the track's last one left. The step itself decides
-    /// whether it does: not where a param that reads the cells differs, nor
-    /// where one of the Grown Plane stage is given.
+    /// whether it does: not where a param that reads the cells differs.
     pub(crate) fn takes_masked_plane_state(&self) -> bool {
         self.op == MaskedPlaneNormal::ID
     }

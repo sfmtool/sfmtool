@@ -15,11 +15,11 @@ use crate::progress::Progress;
 use super::combine::{covariance, distance, sigmas_deg, weighted_mean};
 use super::render::{robust_score, zncc, Block, GradientRead, Samples};
 use super::solve::{
-    disc_of, forward_difference, maximise, schur_tilt, tilt_information, Iteration, Linearised,
-    Objective, Rounds, DAMPING_TRIES, MAX_GROWN_TILT_STEP, MAX_SHIFT_STEP_PX, MAX_TILT_STEP,
-    MIN_RELATIVE_GAIN,
+    disc_of, forward_difference, maximise, schur_tilt, score_and_normal_matrix, Iteration,
+    Linearised, Objective, Rounds, DAMPING_TRIES, MAX_GROWN_TILT_STEP, MAX_SHIFT_STEP_PX,
+    MAX_TILT_STEP, MIN_RELATIVE_GAIN,
 };
-use super::{window_radii, GrownPlaneNormalOptions};
+use super::{window_radii, ITERATION};
 
 /// Samples of `channels` channels, every one valid, from `values` laid out
 /// sample by sample.
@@ -147,10 +147,9 @@ fn a_flat_reference_channel_is_not_scored() {
 
 #[test]
 fn the_windows_follow_the_grid() {
-    let options = GrownPlaneNormalOptions::default();
-    assert_eq!(window_radii(48, &options), [3, 6, 10, 16, 24]);
-    assert_eq!(window_radii(24, &options), [3, 5, 8, 12]);
-    assert_eq!(window_radii(32, &options), [3, 4, 6, 11, 16]);
+    assert_eq!(window_radii(48), [3, 6, 10, 16, 24]);
+    assert_eq!(window_radii(24), [3, 5, 8, 12]);
+    assert_eq!(window_radii(32), [3, 4, 6, 11, 16]);
 }
 
 /// The shifts' elimination is the profile: for a quadratic score, minus its
@@ -248,30 +247,21 @@ impl Objective for Quadratic {
 /// Forward-difference steps for a residual the test writes, tilt then shift.
 const STEPS: [f64; 4] = [1e-3, 1e-3, 0.05, 0.05];
 
-fn iteration() -> Iteration {
-    let o = GrownPlaneNormalOptions::default();
-    Iteration {
-        max_iterations: o.max_iterations,
-        damping: o.initial_damping,
-        min_improvement: o.min_improvement,
-        disc: None,
-    }
-}
-
 /// The fit reaches the target of a residual it can see, and its information
 /// is the residual's.
 #[test]
 fn the_fit_reaches_the_optimum_of_a_quadratic() {
     let target = vec![0.35, -0.2, 5.0, -3.0];
     let objective = Quadratic::tilt_and_shift(target.clone());
-    let (p, score, _) = maximise(&objective, &[0.0; 4], &iteration(), &Progress::none());
+    let (p, score, _) = maximise(&objective, &[0.0; 4], &ITERATION, &Progress::none());
     for (a, b) in p.iter().zip(&target) {
         assert!((a - b).abs() < 1e-6, "{p:?}");
     }
     assert!((score - 1.0).abs() < 1e-9);
     // r = p − target has J = I, so the shifts are independent of the tilt
     // and the tilt's information is the identity.
-    let info = tilt_information(&objective, &p);
+    let normal = score_and_normal_matrix(&objective, &p).1;
+    let info = schur_tilt(&normal.expect("a residual"));
     assert!((info - Matrix2::identity()).norm() < 1e-6, "{info}");
 }
 
@@ -315,7 +305,7 @@ fn the_fit_does_not_render_a_scored_point_again() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    let (_, _, taken) = maximise(&objective, &[0.0; 4], &iteration(), &Progress::none());
+    let (_, _, taken) = maximise(&objective, &[0.0; 4], &ITERATION, &Progress::none());
     assert!(taken >= 2, "{taken}");
     let frozen_at = objective.frozen_at.borrow();
     let read_at = objective.read_at.borrow();
@@ -336,7 +326,7 @@ fn a_fit_that_cannot_rise_stops_after_its_damping_tries() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    let (p, score, taken) = maximise(&objective, &target, &iteration(), &Progress::none());
+    let (p, score, taken) = maximise(&objective, &target, &ITERATION, &Progress::none());
     assert_eq!((p, score, taken), (target, 1.0, 0));
     assert_eq!(objective.read_at.borrow().len(), 4);
     assert_eq!(
@@ -360,7 +350,7 @@ fn a_fit_stops_once_a_step_gains_under_its_share_of_the_first() {
     };
     let it = Iteration {
         min_improvement: 0.0,
-        ..iteration()
+        ..ITERATION
     };
     let (p, _, taken) = maximise(&objective, &[0.0; 4], &it, &Progress::none());
     assert_eq!(taken, 2);
@@ -375,7 +365,7 @@ fn a_fit_stops_once_a_step_gains_under_its_share_of_the_first() {
     assert!(second > 0.0 && second < MIN_RELATIVE_GAIN * first);
     // The absolute floor alone would not have stopped it: the second step's
     // gain is over the default `min_improvement`.
-    assert!(second > iteration().min_improvement, "{second}");
+    assert!(second > ITERATION.min_improvement, "{second}");
 }
 
 /// A fit with the tilt held, whose parameters are a shift alone, caps its
@@ -393,7 +383,7 @@ fn a_shift_alone_is_capped_as_a_shift() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    let (p, _, taken) = maximise(&objective, &[0.0; 2], &iteration(), &Progress::none());
+    let (p, _, taken) = maximise(&objective, &[0.0; 2], &ITERATION, &Progress::none());
     let first = objective.frozen_at.borrow()[1].clone();
     assert!((first[0] - MAX_SHIFT_STEP_PX).abs() < 1e-9, "{first:?}");
     for (a, b) in p.iter().zip(&target) {
@@ -412,7 +402,7 @@ fn a_tilt_and_shift_cap_the_tilt_first() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    maximise(&objective, &[0.0; 4], &iteration(), &Progress::none());
+    maximise(&objective, &[0.0; 4], &ITERATION, &Progress::none());
     let first = objective.frozen_at.borrow()[1].clone();
     assert!((first[0] - MAX_TILT_STEP).abs() < 1e-9, "{first:?}");
     assert!(first[2] > 1.0 && first[2] < MAX_SHIFT_STEP_PX, "{first:?}");
@@ -431,7 +421,7 @@ fn a_tilt_step_held_by_the_cap_lets_the_next_step_grow() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    let (p, _, taken) = maximise(&objective, &[0.0; 4], &iteration(), &Progress::none());
+    let (p, _, taken) = maximise(&objective, &[0.0; 4], &ITERATION, &Progress::none());
     for (a, b) in p.iter().zip(&target) {
         assert!((a - b).abs() < 1e-6, "{p:?}");
     }
@@ -509,8 +499,8 @@ fn the_disc_keeps_every_trial_tilt_within_the_cap() {
         read_at: RefCell::new(Vec::new()),
     };
     let it = Iteration {
-        disc: disc_of(12.0),
-        ..iteration()
+        disc: Some(disc_of(12.0)),
+        ..ITERATION
     };
     assert_eq!(it.disc, Some(radius));
     let (p, _, _) = maximise(&objective, &[0.0; 4], &it, &Progress::none());
@@ -528,7 +518,7 @@ fn the_disc_keeps_every_trial_tilt_within_the_cap() {
     let free = maximise(
         &Quadratic::tilt_and_shift(inside.clone()),
         &[0.0; 4],
-        &iteration(),
+        &ITERATION,
         &Progress::none(),
     );
     let capped = maximise(
@@ -541,24 +531,21 @@ fn the_disc_keeps_every_trial_tilt_within_the_cap() {
     for (a, b) in capped.0.iter().zip(&inside) {
         assert!((a - b).abs() < 1e-6, "{capped:?}");
     }
-    // No disc for an infinite cap, and a shift alone ignores the disc.
-    assert_eq!(disc_of(f64::INFINITY), None);
+    // A shift alone ignores the disc.
     let shift = Quadratic {
         target: vec![5.0, -3.0],
         tilt_entries: 0,
     };
     assert_eq!(
         maximise(&shift, &[0.0; 2], &it, &Progress::none()),
-        maximise(&shift, &[0.0; 2], &iteration(), &Progress::none())
+        maximise(&shift, &[0.0; 2], &ITERATION, &Progress::none())
     );
 }
 
 /// The whole-grid rounds' schedule on given turn vectors. Turns that keep one
 /// direction keep the cap and stop at the round limit; turns that alternate
 /// halve the cap from the second round on and stop once it would fall under
-/// the floor; a round that turns under half the floor stops the rounds; one
-/// round with an infinite cap and a limit of one is the step without the
-/// turned support.
+/// the floor; a round that turns under half the floor stops the rounds.
 #[test]
 fn the_rounds_halve_their_cap_on_a_reversal_and_stop_by_each_rule() {
     let along = Vector3::new(1.0, 0.0, 0.0);
@@ -601,9 +588,4 @@ fn the_rounds_halve_their_cap_on_a_reversal_and_stop_by_each_rule() {
     assert!(!rounds.after(0.2499, along));
     let mut rounds = Rounds::new(12.0, 0.5, 16);
     assert!(!rounds.after(0.0, Vector3::zeros()));
-
-    // The step without the turned support: one round, no cap.
-    let mut rounds = Rounds::new(f64::INFINITY, 0.0, 1);
-    assert_eq!(rounds.cap_deg(), f64::INFINITY);
-    assert!(!rounds.after(30.0, along));
 }

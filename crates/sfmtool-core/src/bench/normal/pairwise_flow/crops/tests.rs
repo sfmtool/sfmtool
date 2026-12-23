@@ -16,7 +16,6 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 
 use super::super::scene::{look_at, origin, ring, Scene, HALF_EXTENT};
-use super::super::PairwiseFlowNormalOptions;
 use super::{render_crops, Crop, CropGrid, CropPyramid, PairLevel, ViewSight};
 
 fn pinhole(focal: f64) -> CameraIntrinsics {
@@ -80,7 +79,6 @@ fn grid_for(focals: &[f64]) -> (CropGrid, Vec<ViewSight>) {
         [Vector3::x(), Vector3::y()],
         0.5,
         &facing.views(),
-        &PairwiseFlowNormalOptions::default(),
     );
     (grid.unwrap(), sights)
 }
@@ -158,7 +156,6 @@ fn views_too_oblique_or_at_the_point_are_left_out() {
         [Vector3::x(), Vector3::y()],
         0.5,
         &views,
-        &PairwiseFlowNormalOptions::default(),
     );
     assert!(grid.is_some());
     assert!(
@@ -175,7 +172,6 @@ fn views_too_oblique_or_at_the_point_are_left_out() {
         [Vector3::x(), Vector3::y()],
         0.5,
         &views[1..],
-        &PairwiseFlowNormalOptions::default(),
     );
     assert!(grid.is_none());
 }
@@ -188,14 +184,7 @@ fn the_crops_axes_come_from_the_patchs_axes() {
     let facing = Facing::new(&[100.0]);
     let normal = Vector3::new(0.2, 0.0, 1.0).normalize();
     let axes_for = |u: Vector3<f64>, v: Vector3<f64>| {
-        let (grid, _) = CropGrid::new(
-            Point3::origin(),
-            normal,
-            [u, v],
-            0.5,
-            &facing.views(),
-            &PairwiseFlowNormalOptions::default(),
-        );
+        let (grid, _) = CropGrid::new(Point3::origin(), normal, [u, v], 0.5, &facing.views());
         let plane = grid.unwrap().plane;
         (plane.x_axis, -plane.y_axis)
     };
@@ -218,14 +207,12 @@ fn crops_on_the_photographed_plane_line_up() {
     let centres = ring(normal, 45.0, 2, 10.0);
     let scene = Scene::plane(normal, &centres, 30.0, 0.0, 11);
     let views = scene.views();
-    let options = PairwiseFlowNormalOptions::default();
     let (grid, sights) = CropGrid::new(
         origin(),
         normal,
         [Vector3::x(), Vector3::y()],
         HALF_EXTENT,
         &views,
-        &options,
     );
     let grid = grid.unwrap();
     let pool = RegionPool::for_kernel_call();

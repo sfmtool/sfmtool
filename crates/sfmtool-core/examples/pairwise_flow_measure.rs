@@ -5,15 +5,14 @@
 //!
 //! ```text
 //! cargo run --release -p sfmtool-core --example pairwise_flow_measure -- \
-//!     <file.sfmr> <count> [--points P,Q,...] [--chi2 X] [--threads N]
+//!     <file.sfmr> <count> [--points P,Q,...] [--threads N]
 //! ```
 //!
 //! Takes `<count>` finite points with three or more observations, evenly
 //! spaced through the file's point order, or the points `--points` lists;
 //! turns each one's patch to the mean viewing direction of its
-//! observations; runs `pairwise_flow_normal` from there at the default
-//! options, or with `max_mean_chi2` set by `--chi2`; and prints, per point
-//! and in total, the outcome, the angle between the step's normal and the
+//! observations; runs `pairwise_flow_normal` from there at its
+//! default resolution; and prints, per point and in total, the outcome, the angle between the step's normal and the
 //! file's stored normal, and the time. `--threads N` runs the step in a rayon pool of `N` threads
 //! (the pairs of a round are read in parallel); by default the global pool.
 //! The points run one after another, so the time per point is the step's own.
@@ -68,7 +67,6 @@ fn main() {
             .map(|p| p.parse().expect("a point index"))
             .collect()
     });
-    let chi2: Option<f64> = flag("--chi2").map(|x| x.parse().expect("a χ² bar"));
 
     let recon = SfmrReconstruction::load(&path, &Progress::none()).expect("load");
     let images = &recon.image_set.images;
@@ -118,11 +116,7 @@ fn main() {
         .map(|p| p.inverse_translation_origin().coords)
         .collect();
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
-    let defaults = PairwiseFlowNormalOptions::default();
-    let options = PairwiseFlowNormalOptions {
-        max_mean_chi2: chi2.unwrap_or(defaults.max_mean_chi2),
-        ..defaults
-    };
+    let options = PairwiseFlowNormalOptions::default();
 
     let pool = threads.map(|n| {
         rayon::ThreadPoolBuilder::new()

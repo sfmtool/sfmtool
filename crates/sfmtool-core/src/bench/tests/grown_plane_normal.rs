@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::scene::{fixture_of, Scene, PLANE_Z, WORLD};
 use super::*;
+use crate::bench::normal::{grown_plane_turning, GrownPlaneTuning, TurnSurface};
 use crate::bench::{
     GrownPlaneAttempt, GrownPlaneGridRound, GrownPlaneNormalOptions, GrownPlaneOutcome,
     GrownPlaneRefusal, GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTryOutcome,
@@ -127,17 +128,31 @@ fn run(
     scene: &Scene,
     edited: &EditedReconstruction,
     track: &EditableTrack,
-    options: &GrownPlaneNormalOptions,
+    tuning: &GrownPlaneTuning,
 ) -> (EditableTrack, NormalReport) {
-    grown_plane_normal(
+    run_reporting(scene, edited, track, tuning, &Progress::none())
+        .expect("the step runs on a finite track")
+}
+
+/// The step at its default resolution and the constants `tuning`, reporting
+/// to `progress`.
+fn run_reporting(
+    scene: &Scene,
+    edited: &EditedReconstruction,
+    track: &EditableTrack,
+    tuning: &GrownPlaneTuning,
+    progress: &Progress<'_>,
+) -> Result<(EditableTrack, NormalReport), NormalError> {
+    grown_plane_turning(
         track,
         edited,
         &scene.views(),
         &RegionPool::for_kernel_call(),
-        options,
-        &Progress::none(),
+        GrownPlaneNormalOptions::default().resolution,
+        tuning,
+        TurnSurface::Flat,
+        progress,
     )
-    .expect("the step runs on a finite track")
 }
 
 fn sequence_of(report: &NormalReport) -> &GrownPlaneSequence {
@@ -198,12 +213,12 @@ fn distance_px(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// The defaults with a target `σ` of 0.5 degrees, which the scenes of up to
+/// The step's constants with a target `σ` of 0.5 degrees, which the scenes of up to
 /// six views below never reach, so that the selection matches every view.
-fn every_view() -> GrownPlaneNormalOptions {
-    GrownPlaneNormalOptions {
+fn every_view() -> GrownPlaneTuning {
+    GrownPlaneTuning {
         target_sigma_deg: 0.5,
-        ..Default::default()
+        ..GrownPlaneTuning::DEFAULT
     }
 }
 
@@ -338,7 +353,7 @@ fn narrow_views_turn_the_patch_with_low_confidence() {
     let scene = Scene::looking_at(&centres, WORLD, camera(), textured_plane);
     let edited = edited_of(&scene);
     let track = tilted_track(&edited, Vector3::y(), 20.0);
-    let (turned, report) = run(&scene, &edited, &track, &GrownPlaneNormalOptions::default());
+    let (turned, report) = run(&scene, &edited, &track, &GrownPlaneTuning::DEFAULT);
     let sequence = sequence_of(&report);
     assert!(sequence.turned(), "{report}");
     assert_eq!(sequence.outcome, GrownPlaneOutcome::Turned);
@@ -369,9 +384,9 @@ fn a_large_turn_on_weak_evidence_keeps_the_start() {
     let scene = Scene::looking_at(&centres, WORLD, camera(), textured_plane);
     let edited = edited_of(&scene);
     let track = tilted_track(&edited, Vector3::y(), 20.0);
-    let options = GrownPlaneNormalOptions {
+    let options = GrownPlaneTuning {
         weak_turn_deg: 10.0,
-        ..Default::default()
+        ..GrownPlaneTuning::DEFAULT
     };
     let (kept, report) = run(&scene, &edited, &track, &options);
     let sequence = sequence_of(&report);
@@ -399,7 +414,7 @@ fn a_large_turn_on_weak_evidence_keeps_the_start() {
     let precision = sequence.precision.expect("a plane was found");
     let ratio = sequence.turn_sigma_ratio().expect("a plane was found");
     assert!((ratio - turn / precision.sigma_weak_deg).abs() < 1e-12);
-    assert!(ratio < options.min_turn_sigma_ratio, "{report}");
+    assert!(ratio < 3.0, "{report}");
     assert_eq!(sequence.joined(), centres.len() - 1, "{report}");
     // The agreement is the joined views' at the plane found, not turned to.
     let agreement = sequence.agreement().expect("the joined views' scores");
@@ -415,14 +430,6 @@ fn a_large_turn_on_weak_evidence_keeps_the_start() {
         "{sentence}"
     );
     assert!(sentence.contains("turned 0.0\u{b0}"), "{sentence}");
-
-    // With the rule's ratio at 0 it never applies, and the same scene turns.
-    let never = GrownPlaneNormalOptions {
-        min_turn_sigma_ratio: 0.0,
-        ..options.clone()
-    };
-    let (_, report) = run(&scene, &edited, &track, &never);
-    assert_eq!(sequence_of(&report).outcome, GrownPlaneOutcome::Turned);
 }
 
 /// The wide views' turn of 25 degrees, with the weak-turn rule starting at
@@ -434,9 +441,9 @@ fn a_large_turn_on_strong_evidence_is_made() {
     let scene = Scene::looking_at(&centres, WORLD, camera(), textured_plane);
     let edited = edited_of(&scene);
     let track = tilted_track(&edited, Vector3::new(1.0, 0.5, 0.0), 25.0);
-    let options = GrownPlaneNormalOptions {
+    let options = GrownPlaneTuning {
         weak_turn_deg: 10.0,
-        ..Default::default()
+        ..GrownPlaneTuning::DEFAULT
     };
     let (turned, report) = run(&scene, &edited, &track, &options);
     let sequence = sequence_of(&report);
@@ -444,7 +451,7 @@ fn a_large_turn_on_strong_evidence_is_made() {
     let turn = sequence.turn_deg.expect("views joined");
     assert!(turn >= options.weak_turn_deg, "{report}");
     assert!(
-        sequence.turn_sigma_ratio().expect("views joined") >= 3.0 * options.min_turn_sigma_ratio,
+        sequence.turn_sigma_ratio().expect("views joined") >= 9.0,
         "{report}"
     );
     assert!((turn - report.tilt.degrees).abs() < 1e-9, "{report}");
@@ -715,10 +722,7 @@ fn a_view_whose_keypoint_is_off_past_the_growth_is_left_out() {
     });
 
     // A target under what two views reach, so that all three are picked.
-    let options = GrownPlaneNormalOptions {
-        target_sigma_deg: 0.5,
-        ..Default::default()
-    };
+    let options = every_view();
     let seen: Mutex<Vec<(String, u8)>> = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| {
         if let Event::Leave { phase, depth, .. } = event {
@@ -726,15 +730,8 @@ fn a_view_whose_keypoint_is_off_past_the_growth_is_left_out() {
         }
     };
     let progress = Progress::to(&sink).detailed(true);
-    let (turned, report) = grown_plane_normal(
-        &track,
-        &edited,
-        &scene.views(),
-        &RegionPool::for_kernel_call(),
-        &options,
-        &progress,
-    )
-    .expect("the step runs");
+    let (turned, report) =
+        run_reporting(&scene, &edited, &track, &options, &progress).expect("the step runs");
     let phases = seen.into_inner().unwrap();
     let sequence = sequence_of(&report);
 
@@ -799,11 +796,7 @@ fn a_shift_only_fit_keeps_the_keypoint_implied_shift() {
     let edited = edited_of(&scene);
     let track = tilted_track(&edited, Vector3::new(0.4, 1.0, 0.0), 15.0);
     let (track, _) = set_reference(&track, row_of(&track, 0)).expect("an in row");
-    let options = GrownPlaneNormalOptions {
-        target_sigma_deg: 2.0,
-        max_selected_views: 16,
-        ..Default::default()
-    };
+    let options = GrownPlaneTuning::DEFAULT;
     // Which views the selection leaves for the shift-only fit: a view not
     // picked does not change the picks.
     let (_, before) = run(&scene, &edited, &track, &options);
@@ -835,7 +828,7 @@ fn a_shift_only_fit_keeps_the_keypoint_implied_shift() {
     match &sequence.views[off] {
         GrownPlaneView::ShiftOnly { shift, grid_zncc } => {
             let grid_zncc = grid_zncc.expect("a scored view");
-            assert!(grid_zncc < options.min_held_zncc, "{grid_zncc}");
+            assert!(grid_zncc < 0.5, "{grid_zncc}");
             // The shift is read from the view's keypoint, where the patch
             // slid onto it is centred, so the content sits at minus the
             // keypoint's offset. The fit stays nearer the keypoint.
@@ -859,7 +852,7 @@ fn a_flat_wall_joins_no_view_and_changes_nothing() {
     let scene = Scene::looking_at(&centres, WORLD, camera(), |_, _| 127.5);
     let edited = edited_of(&scene);
     let track = tilted_track(&edited, Vector3::x(), 15.0);
-    let (turned, report) = run(&scene, &edited, &track, &GrownPlaneNormalOptions::default());
+    let (turned, report) = run(&scene, &edited, &track, &GrownPlaneTuning::DEFAULT);
     let sequence = sequence_of(&report);
     assert_eq!(sequence.joined(), 0, "{report}");
     assert!(!sequence.turned());
@@ -921,10 +914,7 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
         Some(NormalError::Evaluate(EvaluateError::NoView { image: 99 }))
     );
 
-    let bad = GrownPlaneNormalOptions {
-        zncc_tolerance: 0.0,
-        ..Default::default()
-    };
+    let bad = GrownPlaneNormalOptions { resolution: 1 };
     assert_eq!(
         grown_plane_normal(
             &track,
@@ -935,141 +925,21 @@ fn the_grown_plane_normal_refuses_a_bearing_a_missing_view_bad_options_and_stops
             &Progress::none()
         )
         .err(),
-        Some(NormalError::BadGrownPlaneOption("zncc_tolerance".into()))
+        Some(NormalError::BadGrownPlaneOption("resolution".into()))
     );
 
-    // The weak-turn rule's two settings: a bound of at least zero, infinite
-    // allowed, and a finite ratio of at least zero.
-    for weak_turn_deg in [f64::NAN, -1.0] {
-        let bad = GrownPlaneNormalOptions {
-            weak_turn_deg,
-            ..Default::default()
-        };
-        assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption("weak_turn_deg".into())),
-            "{weak_turn_deg}"
-        );
-    }
-    for min_turn_sigma_ratio in [f64::NAN, f64::INFINITY, -0.5] {
-        let bad = GrownPlaneNormalOptions {
-            min_turn_sigma_ratio,
-            ..Default::default()
-        };
-        assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption(
-                "min_turn_sigma_ratio".into()
-            )),
-            "{min_turn_sigma_ratio}"
-        );
-    }
-    let edges = GrownPlaneNormalOptions {
-        weak_turn_deg: f64::INFINITY,
-        min_turn_sigma_ratio: 0.0,
-        ..Default::default()
-    };
-    assert_eq!(edges.check(), Ok(()));
-    let zero = GrownPlaneNormalOptions {
-        weak_turn_deg: 0.0,
-        ..Default::default()
-    };
-    assert_eq!(zero.check(), Ok(()));
-
-    // The ladder's settings: a first rung of finite angles at least zero with
-    // its aim within its bounds, and a finite ratio above 1.
-    for (first_rung_min_deg, first_rung_max_deg) in [(f64::NAN, 20.0), (-1.0, 20.0), (15.0, 11.0)] {
-        let bad = GrownPlaneNormalOptions {
-            first_rung_min_deg,
-            first_rung_max_deg,
-            ..Default::default()
-        };
-        assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption(
-                "first_rung_min_deg".into()
-            )),
-            "{first_rung_min_deg} {first_rung_max_deg}"
-        );
-    }
-    for first_rung_deg in [9.0, 21.0, f64::NAN] {
-        let bad = GrownPlaneNormalOptions {
-            first_rung_deg,
-            ..Default::default()
-        };
-        assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption("first_rung_deg".into())),
-            "{first_rung_deg}"
-        );
-    }
-    for rung_ratio in [1.0, 0.5, f64::INFINITY, f64::NAN] {
-        let bad = GrownPlaneNormalOptions {
-            rung_ratio,
-            ..Default::default()
-        };
-        assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption("rung_ratio".into())),
-            "{rung_ratio}"
-        );
-    }
-    // The fit's patch resolution: from 2 to 1024, so one whose sizes would
-    // overflow is refused rather than allocated.
+    // From 2 to 1024, so a resolution whose sizes would overflow is refused
+    // rather than allocated.
     for resolution in [0, 1, 1025, 1 << 31, u32::MAX] {
-        let bad = GrownPlaneNormalOptions {
-            fit: FitOptions::default().at_resolution(resolution),
-            ..Default::default()
-        };
         assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption(
-                "fit.localize.resolution".into()
-            )),
+            GrownPlaneNormalOptions { resolution }.check(),
+            Err(NormalError::BadGrownPlaneOption("resolution".into())),
             "{resolution}"
         );
     }
-    let two = GrownPlaneNormalOptions {
-        fit: FitOptions::default().at_resolution(2),
-        ..Default::default()
-    };
-    assert_eq!(two.check(), Ok(()));
-    let largest = GrownPlaneNormalOptions {
-        fit: FitOptions::default().at_resolution(1024),
-        ..Default::default()
-    };
-    assert_eq!(largest.check(), Ok(()));
-    // The working grid and the first window, which the grid is at least as
-    // wide as: at most 512 samples a side, so a side whose sizes would
-    // overflow is refused rather than allocated.
-    for side in [513, 1 << 31, u32::MAX] {
-        let bad = GrownPlaneNormalOptions {
-            working_resolution: Some(side),
-            ..Default::default()
-        };
-        assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption(
-                "working_resolution".into()
-            )),
-            "{side}"
-        );
-        let bad = GrownPlaneNormalOptions {
-            spot_window: side,
-            ..Default::default()
-        };
-        assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption("spot_window".into())),
-            "{side}"
-        );
+    for resolution in [2, 1024] {
+        assert_eq!(GrownPlaneNormalOptions { resolution }.check(), Ok(()));
     }
-    let widest = GrownPlaneNormalOptions {
-        working_resolution: Some(512),
-        spot_window: 512,
-        ..Default::default()
-    };
-    assert_eq!(widest.check(), Ok(()));
 
     let cancel = AtomicBool::new(true);
     let cancelled = Progress::none().cancelled_by(&cancel);
@@ -1141,24 +1011,15 @@ fn the_grown_plane_normals_detail_phases_change_nothing() {
     // with no try.
     let row = row_of(&track, 1);
     track.observations[row].track = None;
-    let views = scene.views();
 
     // Three picks, so that a view is fitted for its shift alone, and
     // the default six, under which every view with a keypoint is matched.
     for max_selected_views in [3, 6] {
-        let options = GrownPlaneNormalOptions {
+        let options = GrownPlaneTuning {
             max_selected_views,
             ..every_view()
         };
-        let quiet = grown_plane_normal(
-            &track,
-            &edited,
-            &views,
-            &RegionPool::for_kernel_call(),
-            &options,
-            &Progress::none(),
-        )
-        .expect("the step runs");
+        let quiet = run(&scene, &edited, &track, &options);
         let record = |detailed: bool| {
             let seen: Mutex<Vec<(String, u8, Option<String>)>> = Mutex::new(Vec::new());
             let sink = |event: Event<'_>| {
@@ -1172,15 +1033,8 @@ fn the_grown_plane_normals_detail_phases_change_nothing() {
                 }
             };
             let progress = Progress::to(&sink).detailed(detailed);
-            let result = grown_plane_normal(
-                &track,
-                &edited,
-                &views,
-                &RegionPool::for_kernel_call(),
-                &options,
-                &progress,
-            )
-            .expect("the step runs");
+            let result =
+                run_reporting(&scene, &edited, &track, &options, &progress).expect("the step runs");
             (result, seen.into_inner().unwrap())
         };
         let (overview, overview_phases) = record(false);
@@ -1375,7 +1229,7 @@ fn wide_pairs_sharpen_the_plane_over_reference_matches_alone() {
     let track = tilted_track(&edited, Vector3::new(1.0, 0.3, 0.0), 15.0);
     let (track, _) = set_reference(&track, row_of(&track, 0)).expect("an in row");
 
-    let without = GrownPlaneNormalOptions {
+    let without = GrownPlaneTuning {
         max_pairs: 0,
         ..every_view()
     };
@@ -1442,10 +1296,10 @@ fn the_selection_reaches_the_target_sigma_matching_few_views() {
     let track = tilted_track(&edited, Vector3::new(0.4, 1.0, 0.0), 15.0);
     let (track, _) = set_reference(&track, row_of(&track, 0)).expect("an in row");
     let target = 2.0;
-    let options = GrownPlaneNormalOptions {
+    let options = GrownPlaneTuning {
         target_sigma_deg: target,
         max_selected_views: 16,
-        ..Default::default()
+        ..GrownPlaneTuning::DEFAULT
     };
     let (turned, report) = run(&scene, &edited, &track, &options);
     let sequence = sequence_of(&report);
@@ -1504,25 +1358,20 @@ fn the_selection_reaches_the_target_sigma_matching_few_views() {
     );
     for (row, view) in sequence.views.iter().enumerate() {
         if let GrownPlaneView::ShiftOnly { shift, grid_zncc } = view {
-            assert!(
-                grid_zncc.is_some_and(|z| z >= options.min_held_zncc),
-                "row {row}: {view:?}"
-            );
+            assert!(grid_zncc.is_some_and(|z| z >= 0.5), "row {row}: {view:?}");
             assert!(distance_px(*shift, [0.0; 2]) < 0.5, "row {row}: {shift:?}");
         }
     }
     assert_keypoints_kept(&track, &turned);
 }
 
-/// The selection's settings, with its first rung at 12 degrees and a target
-/// `σ` and a budget the scenes below never reach, so that it runs until no
+/// The step's constants with a target `σ` and a budget the scenes below never reach, so that it runs until no
 /// view is left.
-fn ladder() -> GrownPlaneNormalOptions {
-    GrownPlaneNormalOptions {
-        first_rung_deg: 12.0,
+fn ladder() -> GrownPlaneTuning {
+    GrownPlaneTuning {
         target_sigma_deg: 1e-3,
         max_selected_views: 16,
-        ..Default::default()
+        ..GrownPlaneTuning::DEFAULT
     }
 }
 
@@ -1567,7 +1416,7 @@ fn run_ladder(scene: &Scene) -> (EditableTrack, EditableTrack, NormalReport) {
     (track, turned, report)
 }
 
-/// Views at 5 to 50 degrees: the ladder picks the view nearest 12 degrees
+/// Views at 5 to 50 degrees: the ladder picks the view nearest 15 degrees
 /// first and grows it from the starting plane jointly with the first rung's
 /// other view, at 19 degrees, then one view a rung, each about 1.6 times
 /// wider than the widest before it and grown alone from the combined plane,
@@ -1745,14 +1594,14 @@ fn a_joint_growth_with_an_unrelated_view_keeps_the_other_view() {
     assert!(after < 1.0, "{after:.3}: {report}");
 }
 
-/// The first rung holds the pick, at 13 degrees, and three other views: one
-/// at 14 degrees and one at 19 degrees, both along nearly the pick's offset,
-/// and one at 16 degrees across it. The partner is the view across, which
-/// constrains the tilt the pick leaves weak, though the view at 14 degrees is
-/// nearer the pick's angle and the one at 19 degrees has the larger gain.
+/// The first rung holds the pick, at 15 degrees, and three other views: one
+/// at 16 degrees and one at 19.5 degrees, both along nearly the pick's offset,
+/// and one at 18 degrees across it. The partner is the view across, which
+/// constrains the tilt the pick leaves weak, though the view at 16 degrees is
+/// nearer the pick's angle and the one at 19.5 degrees has the larger gain.
 #[test]
 fn the_partner_constrains_the_axis_the_pick_leaves_weak() {
-    let views = [(13.0, 0.0), (14.0, 10.0), (19.0, 350.0), (16.0, 95.0)];
+    let views = [(15.0, 0.0), (16.0, 10.0), (19.5, 350.0), (18.0, 95.0)];
     let scene = ladder_scene(&views, &[]);
     let (track, turned, report) = run_ladder(&scene);
     let sequence = sequence_of(&report);
@@ -2017,11 +1866,7 @@ fn the_shift_only_fit_finds_the_shift_to_the_content_and_keeps_the_keypoints() {
             ..TrackMeasurement::default()
         });
     }
-    let options = GrownPlaneNormalOptions {
-        target_sigma_deg: 2.0,
-        max_selected_views: 16,
-        ..Default::default()
-    };
+    let options = GrownPlaneTuning::DEFAULT;
     let (turned, report) = run(&scene, &edited, &track, &options);
     let sequence = sequence_of(&report);
     assert!(sequence.turned(), "{report}");
@@ -2148,7 +1993,7 @@ fn run_noting_growths(
     scene: &Scene,
     edited: &EditedReconstruction,
     track: &EditableTrack,
-    options: &GrownPlaneNormalOptions,
+    tuning: &GrownPlaneTuning,
 ) -> (EditableTrack, NormalReport, Vec<String>) {
     use crate::progress::Event;
     use std::sync::Mutex;
@@ -2164,20 +2009,18 @@ fn run_noting_growths(
             notes.lock().unwrap().push(note.to_string());
         }
     };
-    let (turned, report) = grown_plane_normal(
-        track,
+    let (turned, report) = run_reporting(
+        scene,
         edited,
-        &scene.views(),
-        &RegionPool::for_kernel_call(),
-        options,
+        track,
+        tuning,
         &Progress::to(&sink).detailed(true),
     )
     .expect("the step runs");
     (turned, report, notes.into_inner().unwrap())
 }
 
-/// A plane started 60 degrees off is reached within a degree with the
-/// turned support. Every window stage and every round keeps within its cap,
+/// A plane started 60 degrees off is reached within a degree. Every window stage and every round keeps within its cap,
 /// the rounds' caps start at the stage cap and halve, every growth's and
 /// pair's rounds stop by one of the rules, and a growth from the starting
 /// plane lays a new grid and template exactly once for every stage that
@@ -2195,7 +2038,7 @@ fn a_plane_started_sixty_degrees_off_is_reached_on_turned_grids() {
     assert!(after < 1.0, "{after:.3} deg off: {report}");
     assert!(report.tilt.degrees > 55.0, "{report}");
 
-    let cap = options.stage_turn_cap_deg;
+    let cap = 12.0;
     let attempts: Vec<&GrownPlaneAttempt> =
         sequence.trace.iter().flat_map(|t| &t.attempts).collect();
     assert_eq!(notes.len(), attempts.len());
@@ -2205,10 +2048,19 @@ fn a_plane_started_sixty_degrees_off_is_reached_on_turned_grids() {
             attempt.stage_turn_deg.iter().all(|&t| t <= cap + 1e-9),
             "{attempt:#?}"
         );
-        if attempt.refusal == Some(GrownPlaneRefusal::StoppedEarly) {
+        // One turn per fitted window: every stage but the first window and,
+        // for a growth that reached it, the whole grid.
+        let stopped = attempt.refusal == Some(GrownPlaneRefusal::StoppedEarly);
+        assert_eq!(
+            attempt.stage_turn_deg.len(),
+            attempt.stage_zncc.len() - if stopped { 1 } else { 2 },
+            "{attempt:#?}"
+        );
+        if stopped {
+            assert!(attempt.grid_rounds.is_empty(), "{attempt:#?}");
             continue;
         }
-        check_rounds(&attempt.grid_rounds, &options);
+        check_rounds(&attempt.grid_rounds);
         assert_eq!(
             attempt.stage_zncc.last(),
             attempt.grid_rounds.last().map(|r| &r.zncc)
@@ -2230,7 +2082,7 @@ fn a_plane_started_sixty_degrees_off_is_reached_on_turned_grids() {
     }
     assert!(relaid > 0, "{sequence:#?}");
     for pair in &sequence.pairs {
-        check_rounds(&pair.grid_rounds, &options);
+        check_rounds(&pair.grid_rounds);
     }
 
     let (again, second) = run(&scene, &edited, &turned, &options);
@@ -2323,10 +2175,10 @@ fn sigma_does_not_depend_on_the_starting_normal() {
 /// last turning at least half the floor under a cap of at least the floor,
 /// and the last stopping by a rule: at the round limit, a turn under half
 /// the floor, or a cap that a reversal halves under the floor.
-fn check_rounds(rounds: &[GrownPlaneGridRound], options: &GrownPlaneNormalOptions) {
-    let floor = options.min_stage_turn_cap_deg;
-    assert!(!rounds.is_empty() && rounds.len() <= options.max_grid_rounds as usize);
-    assert_eq!(rounds[0].cap_deg, options.stage_turn_cap_deg, "{rounds:#?}");
+fn check_rounds(rounds: &[GrownPlaneGridRound]) {
+    let (cap, floor, most) = (12.0, 0.5, 16);
+    assert!(!rounds.is_empty() && rounds.len() <= most);
+    assert_eq!(rounds[0].cap_deg, cap, "{rounds:#?}");
     for (k, round) in rounds.iter().enumerate() {
         assert!(round.turn_deg <= round.cap_deg + 1e-9, "{rounds:#?}");
         if k > 0 {
@@ -2343,134 +2195,7 @@ fn check_rounds(rounds: &[GrownPlaneGridRound], options: &GrownPlaneNormalOption
     }
     let last = rounds.last().expect("one round at least");
     assert!(
-        rounds.len() == options.max_grid_rounds as usize
-            || last.turn_deg < 0.5 * floor
-            || last.cap_deg / 2.0 < floor,
+        rounds.len() == most || last.turn_deg < 0.5 * floor || last.cap_deg / 2.0 < floor,
         "{rounds:#?}"
     );
-}
-
-/// With `turned_support` off the step lays one grid: every growth that
-/// reached the whole grid ran one round with no cap, its `grid_zncc` is the
-/// last entry of `stage_zncc`, every pair ran one round, no growth made a
-/// template render, and the wide scene's plane is reached as the standing
-/// tests require. The cap and the rounds are not read: other values of them
-/// change nothing.
-#[test]
-fn without_turned_support_the_step_lays_one_grid_and_runs_one_round() {
-    let off = GrownPlaneNormalOptions {
-        turned_support: false,
-        ..every_view()
-    };
-    for (name, scene, by) in [
-        (
-            "wide",
-            Scene::looking_at(&wide_centres(), WORLD, camera(), textured_plane),
-            25.0,
-        ),
-        ("disagreeing", disagreeing_scene(), 10.0),
-    ] {
-        let edited = edited_of(&scene);
-        let track = tilted_track(&edited, Vector3::new(1.0, 0.5, 0.0), by);
-        let (turned, report, notes) = run_noting_growths(&scene, &edited, &track, &off);
-        let sequence = sequence_of(&report);
-        assert!(!sequence.trace.is_empty(), "{name}");
-        for attempt in sequence.trace.iter().flat_map(|t| &t.attempts) {
-            let stopped = attempt.refusal == Some(GrownPlaneRefusal::StoppedEarly);
-            // One turn per fitted window: every stage but the first window
-            // and, for a growth that reached it, the whole grid.
-            assert_eq!(
-                attempt.stage_turn_deg.len(),
-                attempt.stage_zncc.len() - if stopped { 1 } else { 2 },
-                "{name}: {attempt:#?}"
-            );
-            if stopped {
-                assert!(attempt.grid_rounds.is_empty());
-                continue;
-            }
-            assert_eq!(attempt.grid_rounds.len(), 1, "{name}: {attempt:#?}");
-            assert_eq!(attempt.grid_rounds[0].cap_deg, f64::INFINITY);
-            assert_eq!(Some(&attempt.grid_zncc), attempt.stage_zncc.last());
-            assert_eq!(attempt.grid_rounds[0].zncc, attempt.grid_zncc);
-        }
-        assert!(!sequence.pairs.is_empty(), "{name}");
-        for pair in &sequence.pairs {
-            assert_eq!(pair.grid_rounds.len(), 1, "{name}");
-            assert_eq!(pair.grid_rounds[0].cap_deg, f64::INFINITY);
-            assert_eq!(pair.grid_rounds[0].zncc, pair.zncc);
-        }
-        for note in &notes {
-            assert_eq!(template_renders(note), 0, "{name}: {note}");
-        }
-        if name == "wide" {
-            let after = degrees(patch_frame_of(&turned).normal(), truth());
-            assert!(after < 1.0, "{after:.3} deg off: {report}");
-        }
-        // The turned support's own settings are not read with it off.
-        let other = GrownPlaneNormalOptions {
-            stage_turn_cap_deg: 3.0,
-            min_stage_turn_cap_deg: 2.0,
-            max_grid_rounds: 2,
-            ..off.clone()
-        };
-        let (again, same) = run(&scene, &edited, &track, &other);
-        assert_eq!(format!("{turned:?}"), format!("{again:?}"), "{name}");
-        assert_eq!(format!("{report:?}"), format!("{same:?}"), "{name}");
-    }
-}
-
-/// `check` refuses each of the turned support's settings out of its range,
-/// naming it, with the support on or off, and takes an infinite cap and a
-/// floor equal to the cap.
-#[test]
-fn check_refuses_the_turned_supports_settings_out_of_range() {
-    for turned_support in [true, false] {
-        let base = GrownPlaneNormalOptions {
-            turned_support,
-            ..Default::default()
-        };
-        for stage_turn_cap_deg in [f64::NAN, 0.0, -1.0, 90.0, 120.0, f64::NEG_INFINITY] {
-            let bad = GrownPlaneNormalOptions {
-                stage_turn_cap_deg,
-                ..base.clone()
-            };
-            assert_eq!(
-                bad.check(),
-                Err(NormalError::BadGrownPlaneOption(
-                    "stage_turn_cap_deg".into()
-                )),
-                "{stage_turn_cap_deg}"
-            );
-        }
-        for min_stage_turn_cap_deg in [f64::NAN, f64::INFINITY, 0.0, -0.5, 12.5] {
-            let bad = GrownPlaneNormalOptions {
-                min_stage_turn_cap_deg,
-                ..base.clone()
-            };
-            assert_eq!(
-                bad.check(),
-                Err(NormalError::BadGrownPlaneOption(
-                    "min_stage_turn_cap_deg".into()
-                )),
-                "{min_stage_turn_cap_deg}"
-            );
-        }
-        let bad = GrownPlaneNormalOptions {
-            max_grid_rounds: 0,
-            ..base.clone()
-        };
-        assert_eq!(
-            bad.check(),
-            Err(NormalError::BadGrownPlaneOption("max_grid_rounds".into()))
-        );
-        for (cap, floor) in [(f64::INFINITY, 0.5), (12.0, 12.0), (89.9, 0.01)] {
-            let edges = GrownPlaneNormalOptions {
-                stage_turn_cap_deg: cap,
-                min_stage_turn_cap_deg: floor,
-                max_grid_rounds: 1,
-                ..base.clone()
-            };
-            assert_eq!(edges.check(), Ok(()), "{cap} {floor}");
-        }
-    }
 }

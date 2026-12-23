@@ -99,18 +99,12 @@ fn step_problem(error: OpError, params: &ParamPath) -> Problem {
             | NormalError::BadPairwiseFlowOption(name)
             | NormalError::BadMaskedPlaneOption(name),
         ) => Problem {
-            path: name
-                .split('.')
-                .fold(params.clone(), |path, key| path.key(key)),
+            path: params.key(&name),
             // The step says which setting and not what it takes, which the
             // setting's own text does.
             message: "The step does not take this value. Point at the setting's name to read \
                       what it takes."
                 .to_string(),
-        },
-        OpError::Normal(NormalError::Flow(_)) => Problem {
-            path: params.key("flow"),
-            message,
         },
         _ => Problem {
             path: params.clone(),

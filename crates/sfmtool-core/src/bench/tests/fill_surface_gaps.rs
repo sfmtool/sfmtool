@@ -884,11 +884,11 @@ fn the_run_refuses_a_value_it_cannot_fill() {
         assert_eq!(named(options), name);
     }
     let mut bad_step = d();
-    bad_step.masked_plane.grown_plane.spot_window = 0;
+    bad_step.masked_plane.cell_side = 7;
     assert_eq!(
         refused(&recon, &views, &bad_step),
         FillSurfaceGapsError::BadMaskedPlaneOption(NormalError::BadMaskedPlaneOption(
-            "grown_plane.spot_window".into()
+            "cell_side".into()
         ))
     );
 }

@@ -226,7 +226,7 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         RefineNormalsError,
         "input",
         RefineNormalsError::TooLarge {
-            cause: WorkingCause::Setting("fit.refine.resolution".into()),
+            cause: WorkingCause::Setting("resolution".into()),
             bytes: 6 << 30,
             budget: 4 << 30,
         }

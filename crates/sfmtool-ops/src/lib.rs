@@ -31,7 +31,7 @@
 //! let op = registry::op("grown_plane_normal").expect("a registered op");
 //! let run = op.run(
 //!     &[ObjectValue::new(track), ObjectValue::new(edited)],
-//!     &json!({ "spot_window": 9 }),
+//!     &json!({ "resolution": 32 }),
 //!     ctx,
 //!     &Progress::none(),
 //! )?;

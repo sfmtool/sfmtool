@@ -70,7 +70,6 @@ fn analyse(grid: &CellGrid, views: &[ViewCells]) -> Analysis {
         views,
         grid,
         None,
-        &MaskedPlaneNormalOptions::default(),
     )
 }
 
@@ -79,20 +78,66 @@ fn at(grid: &CellGrid, row: usize, col: usize) -> usize {
     row * grid.per_side + col
 }
 
-/// The default cap on the read square's side is twice the patch resolution
-/// over it: the default fit's 24 samples a patch width, over a square three
-/// patch widths a side.
+/// The cap on the read square's side is twice the patch resolution over it:
+/// 144 samples at the defaults, 24 samples a patch width over a square three
+/// patch widths a side. It is held within the least and the most samples the
+/// step reads and the cells a square may hold, and is always even.
 #[test]
-fn the_default_read_cap_is_twice_the_patch_resolution_over_the_read_square() {
-    let options = MaskedPlaneNormalOptions::default();
-    assert_eq!(options.fit.refine.resolution, 24);
-    assert_eq!(options.read_half_extents, 3.0);
-    assert_eq!(options.max_read_samples, 144);
+fn the_read_cap_is_twice_the_patch_resolution_over_the_read_square() {
+    let cap = |resolution, read_half_extents, cell_side| {
+        let options = MaskedPlaneNormalOptions {
+            resolution,
+            read_half_extents,
+            cell_side,
+            ..MaskedPlaneNormalOptions::default()
+        };
+        assert_eq!(options.check(), Ok(()));
+        options.max_read_samples()
+    };
+    let d = MaskedPlaneNormalOptions::default();
     assert_eq!(
-        f64::from(options.max_read_samples),
-        2.0 * f64::from(options.fit.refine.resolution) * options.read_half_extents
+        (d.resolution, d.read_half_extents, d.cell_side),
+        (24, 3.0, 8)
     );
-    assert_eq!(options.check(), Ok(()));
+    assert_eq!(cap(24, 3.0, 8), 144);
+    assert_eq!(cap(40, 3.0, 8), 240);
+    assert_eq!(cap(24, 2.0, 8), 96);
+    assert_eq!(cap(24, 1.03, 8), 50, "49.44 samples, made even");
+    assert_eq!(cap(2, 1.0, 24), 48, "two of the widest cells");
+    assert_eq!(cap(1024, 3.0, 8), 1024);
+    assert_eq!(cap(24, 1e300, 8), 1024);
+    assert_eq!(cap(1024, 3.0, 2), 256, "128 cells' sides");
+}
+
+/// Every setting within its range is taken, and one outside it, or an odd
+/// cell, is refused by name.
+#[test]
+fn the_check_names_the_setting_that_fails() {
+    let check = |change: &dyn Fn(&mut MaskedPlaneNormalOptions)| {
+        let mut options = MaskedPlaneNormalOptions::default();
+        change(&mut options);
+        options.check()
+    };
+    let bad = |name: &str| Err(NormalError::BadMaskedPlaneOption(name.to_owned()));
+    for value in [0.99, 0.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            check(&|o| o.read_half_extents = value),
+            bad("read_half_extents"),
+            "{value}"
+        );
+    }
+    for value in [0, 1, 7, 26, u32::MAX] {
+        assert_eq!(check(&|o| o.cell_side = value), bad("cell_side"), "{value}");
+    }
+    for value in [0, 1, 1025, u32::MAX] {
+        assert_eq!(
+            check(&|o| o.resolution = value),
+            bad("resolution"),
+            "{value}"
+        );
+    }
+    assert_eq!(check(&|o| o.cell_side = 24), Ok(()));
+    assert_eq!(check(&|o| o.cell_side = 2), Ok(()));
 }
 
 /// A patch the finest view sees at more photograph pixels than the cap is
@@ -109,7 +154,7 @@ fn the_read_square_follows_the_photograph_up_to_the_cap() {
     assert_eq!(read_side(12.1, &options), 74, "73 is made even");
     assert_eq!(read_side(5.0, &options), 48, "the floor");
     let wider = MaskedPlaneNormalOptions {
-        max_read_samples: 240,
+        resolution: 40,
         ..MaskedPlaneNormalOptions::default()
     };
     assert_eq!(read_side(44.0, &wider), 240);
@@ -282,14 +327,7 @@ fn the_tilt_fit_recovers_a_tilt_with_offsets_free() {
     // Classes are not what is tested here: fit every cell.
     let a = analyse(&grid, &views);
     let all = vec![true; grid.cells()];
-    let fit = fit_tilt(
-        &a,
-        &all,
-        &grid,
-        &MaskedPlaneNormalOptions::default(),
-        &Progress::none(),
-    )
-    .expect("a fit");
+    let fit = fit_tilt(&a, &all, &grid, &Progress::none()).expect("a fit");
     assert!(
         (fit.g[0] - g[0]).abs() < 1e-9 && (fit.g[1] - g[1]).abs() < 1e-9,
         "{:?}",
@@ -307,7 +345,6 @@ fn the_tilt_fit_recovers_a_tilt_with_offsets_free() {
         },
         &all,
         &grid,
-        &MaskedPlaneNormalOptions::default(),
         &Progress::none(),
     )
     .expect("a fit from one other view");
@@ -358,7 +395,6 @@ fn reader<'a>(
             &views,
             grid,
             before,
-            &MaskedPlaneNormalOptions::default(),
         );
         Ok(Some(Reading {
             analysis,
@@ -489,34 +525,35 @@ fn a_warm_start_continues_from_the_cells_it_carries() {
 }
 
 /// The round limit ends the fit where its last step left it, and every step
-/// taken is counted.
+/// taken is counted. Each round's cells describe a plane 5° further round
+/// than the one it reads, so no round settles and no step turns back.
 #[test]
 fn the_round_limit_ends_the_fit_where_the_last_step_left_it() {
     let grid = grid();
     let start = Vector3::z();
-    let target = Vector3::new(0.15, -0.1, 1.0).normalize();
     let reads = std::cell::Cell::new(0);
-    let options = MaskedPlaneNormalOptions {
-        max_rounds: 2,
-        ..MaskedPlaneNormalOptions::default()
+    let ahead = |n: Vector3<f64>, before: Option<&[MaskedPlaneCellClass]>, round: u32| {
+        let target =
+            nalgebra::Rotation3::from_axis_angle(&Vector3::y_axis(), 5f64.to_radians()) * n;
+        reader(&grid, target, |_| 0.9, &reads)(n, before, round)
     };
     let fitted = rounds(
         start,
         &grid,
         MaskedPlaneWarmStart::NotGiven,
-        &options,
+        &MaskedPlaneNormalOptions::default(),
         &Progress::none(),
-        reader(&grid, target, |_| 0.9, &reads),
+        ahead,
     )
     .expect("no reader error");
     assert_eq!(fitted.outcome, MaskedPlaneOutcome::MaxRounds);
-    assert_eq!(fitted.steps.len(), 2);
-    // Two steps of 0.6 of the remaining tilt: closer, not there.
-    let (before, after) = (degrees(start, target), degrees(fitted.normal, target));
-    assert!(
-        after < 0.5 * before && after > 0.01,
-        "{before} then {after}"
-    );
+    assert_eq!(fitted.steps.len(), 25);
+    assert_eq!(reads.get(), 26, "the plane of the last step is read back");
+    // Each step is 0.6 of a tilt of 5°, all one way.
+    let turned = degrees(start, fitted.normal);
+    let stepped: f64 = fitted.steps.iter().sum();
+    assert!((turned - stepped).abs() < 1e-6, "{turned} of {stepped}");
+    assert!((74.0..76.0).contains(&turned), "{turned}");
 }
 
 /// A round whose cells carry no texture has no member to fit, and one whose
@@ -535,7 +572,6 @@ fn no_member_cells_or_no_reference_keeps_the_start() {
             &views,
             &grid,
             before,
-            &options,
         );
         Ok(Some(Reading {
             analysis,
@@ -605,7 +641,6 @@ fn a_cell_near_a_bar_keeps_the_class_it_had() {
             views,
             &grid,
             earlier.as_deref(),
-            &MaskedPlaneNormalOptions::default(),
         )
         .classes[cell]
     };
@@ -658,7 +693,6 @@ fn too_few_cells_after_a_step_keeps_where_the_step_left_the_plane() {
             &views(&grid, |_| 0.0, |_| [0.0; 3]),
             &grid,
             before,
-            &options,
         );
         Ok(Some(Reading {
             analysis,
@@ -770,7 +804,6 @@ fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
     );
     let reference = ReferenceCells::new(&reference_crop, &grid);
     let plane = test_plane(Vector3::z(), Vector3::x(), Vector3::y());
-    let options = MaskedPlaneNormalOptions::default();
     let read = |progress: &Progress<'_>| {
         let views = read_views(
             &reference,
@@ -778,7 +811,6 @@ fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
             &[&view_crop],
             &plane,
             &grid,
-            &options,
             None,
             progress,
         );
@@ -889,7 +921,6 @@ fn read_one(test: &ColourTest, reference: &Crop, view: &Crop, by_colour: bool) -
     let grid = grid();
     let cells = ReferenceCells::new(reference, &grid);
     let plane = test_plane(Vector3::z(), Vector3::x(), Vector3::y());
-    let options = MaskedPlaneNormalOptions::default();
     let reference_colour = colour_crop(test, 0, reference, true).unwrap();
     let view_colour = colour_crop(test, 0, view, false).unwrap();
     let views = [&view_colour];
@@ -905,7 +936,6 @@ fn read_one(test: &ColourTest, reference: &Crop, view: &Crop, by_colour: bool) -
         &[view],
         &plane,
         &grid,
-        &options,
         by_colour.then_some(&colour),
         &Progress::none(),
     )
@@ -959,7 +989,6 @@ fn the_colour_search_finds_a_known_displacement() {
         [0.0; 2],
         &plane,
         &grid,
-        &MaskedPlaneNormalOptions::default(),
         &Progress::none(),
     );
     let measured: Vec<usize> = (0..grid.cells()).filter(|&k| cells.ok[k]).collect();
@@ -1017,7 +1046,7 @@ fn a_brighter_view_is_measured_by_zncc_and_not_by_colour() {
     assert!(count(&colour_same) > 100);
     assert!(matched(&colour_same) > 0.99, "{}", matched(&colour_same));
     assert_eq!(count(&colour_brighter), 0);
-    let drop = MaskedPlaneNormalOptions::default().read_back_drop;
+    let drop = READ_BACK_DROP;
     assert!(
         matched(&colour_brighter) < matched(&colour_same) - 10.0 * drop,
         "{} against {}",

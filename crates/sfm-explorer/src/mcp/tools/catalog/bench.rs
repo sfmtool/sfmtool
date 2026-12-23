@@ -1490,7 +1490,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the patch, the share off the plane, and the masked fit's own \
                           turn. A later masked_plane_normal on the same track in this \
                           session starts from the cells the last one left and skips the \
-                          grown-plane stage, unless the call sets grown_plane params. \
+                          grown-plane stage, unless the call reads the cells with other \
+                          params. \
                           On a reconstruction that holds patch surfaces \
                           masked_plane_normal also measures the patch's surface, its \
                           report ends with what it measured, and the track carries the \
@@ -1523,13 +1524,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     }),
                 ),
                 example(
-                    "Turn it to the plane its views' optical flow agrees on, in one round",
+                    "Turn it to its masked-plane normal, starting from the normal it has",
                     json!({
                         "reconstruction_label": DINO,
                         "track": "nose",
                         "normal": {
-                            "op": "pairwise_flow_normal",
-                            "params": { "rounds": 1 },
+                            "op": "masked_plane_normal",
+                            "params": { "start": "given" },
                         },
                     }),
                 ),

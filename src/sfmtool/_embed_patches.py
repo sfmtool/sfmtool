@@ -292,8 +292,8 @@ def _grown_plane_normals(
     label: str,
 ) -> PatchCloud:
     """Turn each finite point's patch of ``recon`` to its grown-plane normal
-    (``sfmtool.bench.refine_normals`` at the patch resolution ``resolution``,
-    its other settings at their defaults) and return the turned patch frames.
+    (``sfmtool.bench.refine_normals`` at the patch resolution ``resolution``)
+    and return the turned patch frames.
 
     ``recon`` stores no patch bitmaps, so ``resolution`` is the ``R`` the step
     works at: the working grid's side is chosen within ``R`` to ``2R`` and the
@@ -319,13 +319,7 @@ def _grown_plane_normals(
             pyramids,
             normal={
                 "op": "grown_plane_normal",
-                "params": {
-                    "fit": {
-                        "localize": {"resolution": resolution},
-                        "refine": {"resolution": resolution},
-                        "evaluate": {"localize": {"resolution": resolution}},
-                    }
-                },
+                "params": {"resolution": resolution},
             },
             progress=stage,
         )

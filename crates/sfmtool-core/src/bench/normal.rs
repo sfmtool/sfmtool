@@ -49,6 +49,8 @@ pub use grown_plane::{
     GrownPlaneRefusal, GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry,
     GrownPlaneTryOutcome, GrownPlaneView,
 };
+#[cfg(test)]
+pub(in crate::bench) use grown_plane::{grown_plane_turning, Tuning as GrownPlaneTuning};
 pub use masked_plane::{
     masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit,
     MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading, MaskedPlaneShares,
@@ -546,7 +548,7 @@ pub(crate) fn measured(value: f64) -> Option<f64> {
 
 /// What [`turn_and_read`] does with the patch surface the track carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TurnSurface {
+pub(in crate::bench) enum TurnSurface {
     /// Give the turned track the flat square of its frame
     /// ([`flatten_patch_surface`]): the end of every step that measures no
     /// surface.
