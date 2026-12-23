@@ -816,6 +816,7 @@ caller of them meets:
 | the flow's `grad_descent_iterations`, `variational_jacobi_iterations` | 256 | 16, 7 | the loops settle in tens of passes |
 | the flow's `variational_outer_iterations_base` | 64 | 1 | each pass warps the whole crop |
 | `max_gn_steps` | 1000 | 10 | the loop has a stop of its own, and 1000 passes is far past where it stops |
+| `evaluate.cluster.piecewise.cell_shift_bound_px` | 32 | 2 | a margin rendered around the patch |
 | `evaluate.cluster.max_iters`, `rotation_starts` | 10000, 360 | 120, 12 | far past where the loop stops; one start a degree |
 | `line_search_max` | 64 | 8 | 64 halvings take a step below the precision of an `f64` |
 
