@@ -105,23 +105,19 @@ the label. These counts are small.
 coefficient along the normal has a median of about −0.25 stops: a patch is
 darker seen from the front.
 
-**The calibration takes up part of it.** The near/far study of 2026-12-22
-found that frontal views read darker and oblique views brighter on all four
-captures, and that the calibration absorbs a part of this that the data do
-not determine.
-
 ## Part A: the stored term
 
 ### What is stored
 
-Two entries per point and one object of figures, in the `colour_model/`
-section. `P` is the point count.
+Two entries per point, one object of figures and one setting, in the
+`colour_model/` section. `P` is the point count.
 
 | Entry | Shape, type | Meaning |
 |---|---|---|
 | `colour_model/point_view_direction_coefficients.{P}.3.float16.zst` | `(P, 3)` `float16` | Per point, its coefficients along `u`, along `v` and along the outward normal, in stops |
 | `colour_model/point_view_direction_status.{P}.uint8.zst` | `(P,)` `uint8` | Per point, a code into the legend `point_view_direction_status_names`: `not_fitted` or `fitted` |
 | `view_direction_term`, a key of `calibration` in `colour_model/metadata.json.zst` | object or `null` | The figures the terms were fitted under; `null` where no point has a term |
+| `view_direction_term`, a key of the `options` of the calibration's stored `colour_test` | boolean | Whether the test was read with the views compared through their terms |
 
 - **`float16` is enough.** A `float16` rounds a coefficient below 0.5 stops
   by at most 0.00012 stops and one below 2 stops by at most 0.0005. The three
@@ -211,7 +207,11 @@ are wrong.
 
 A reader cannot detect that mistake from the columns, so the file format
 states a duty of the writer, and the in-memory reconstruction does it in one
-place: the function that replaces a point's patch frame. Proposed rules:
+place: the function that replaces a point's patch frame. The format spec's
+present rule, that a writer that moves points or adds or removes tracks keeps
+the colour model's section as it is
+([§ Keeping the model true](../formats/sfmr-file-format.md#keeping-the-model-true)),
+would no longer hold for the terms. Proposed rules:
 
 | Change | The term |
 |---|---|
@@ -238,7 +238,9 @@ constraint, which the step does not judge, and a point with fewer than the
 minimum of usable views.
 
 **Images that change.** Removing an image, or calibrating one that was not
-calibrated, changes no other record and keeps the terms.
+calibrated, changes no other record and keeps the terms. When no calibrated
+image is left, the calibration record is dropped, as today, and the terms
+with it.
 
 ### The format version
 
@@ -251,10 +253,13 @@ in place, where no file under `test-data/` holds what the change affects.
   `colour_model/` section starts at version 19, so no release has written
   it, and no file under `test-data/` holds one.
 - Built before the next release, this change may therefore be made in
-  version 21, with no conversion. The maintainer's standing decision is that
-  columns no release has written may change without a version bump. A
-  development file with a colour model written before the change would then
-  be refused and has to be calibrated again.
+  version 21, with no conversion. Every version 21 file a development build
+  wrote before the change would then be refused, calibrated or not, since
+  each holds the section and none has the new entries, and `sfm ws upgrade`
+  would not convert it. Version 19, which no release has written either,
+  became version 20 partly for that reason
+  ([§ Version 19 → Version 20](../formats/sfmr-file-format.md#version-19--version-20)),
+  so a new version is open before the release too.
 - Built after a release that writes version 21 or later, it is a new version,
   with a reader conversion (every point `not_fitted`, the object `null`),
   `sfm ws upgrade` support, tests and a "Version N → N+1" section.
@@ -386,8 +391,9 @@ result would then depend on the sets before it.
 
 ### Excessive view dependence
 
-The judgement is per view and uses quantities the term's fit already
-computes (`Fits::predict` and `left_out_errors`). For view `j`, with the
+The judgement is per view and uses quantities the term's code already
+computes (`left_out_errors`, `Fits::predict` and
+`Fits::change_without_one_view`). For view `j`, with the
 level and `β` fitted to the point's other views that are not left out:
 
 ```
@@ -431,9 +437,9 @@ direction cannot follow leaves its views far from the prediction.
 
 ### What carries between passes
 
-The left-out set, how often each view has changed state, and the first
-pass's choice of pairs. The colour model and the terms do not carry; the last
-pass's are the result.
+The left-out set, how often each view has changed state, and the choice of
+pairs made before the first pass. The colour model and the terms do not
+carry; the last pass's are the result.
 
 **Proposed: views are left out of the fits only, and the reconstruction's
 observations change once, when the loop has ended.** A view removed in the
@@ -582,3 +588,8 @@ Each is a choice, with what would decide it.
    views that are no longer flagged. The calibration's stored test and the
    step have to change their defaults together, or the step declines the
    stored test on every run.
+10. **What fits the terms outside the loop.** This draft says that a joint
+    calibration replaces them, and not whether Calibrate Colour Model run
+    alone fits new terms and stores them, or leaves every point `not_fitted`
+    until the loop runs. Decided with question 7, by what one calibration
+    without the loop costs and gains from fitting them.
