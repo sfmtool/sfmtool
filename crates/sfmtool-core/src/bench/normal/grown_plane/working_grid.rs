@@ -5,7 +5,7 @@
 //! view's footprint of the patch, and the largest side that can give, which
 //! the step's memory is bounded by.
 
-use super::super::working_memory::WorkingCause;
+use super::SPOT_WINDOW;
 
 /// The smallest working grid: three samples a side are the fewest that cut
 /// into nine cells.
@@ -22,7 +22,7 @@ pub(super) const MIN_WORKING_RESOLUTION: u32 = 3;
 /// that and far below any footprint difference that matters to the grid.
 const FOOTPRINT_TOLERANCE_PX: f64 = 1e-3;
 
-/// The working grid's side for `None`: the patch's longer side in the
+/// The working grid's side: the patch's longer side in the
 /// reference view's photograph pixels, rounded up and clamped to
 /// `base ..= 2 · base`.
 ///
@@ -56,31 +56,13 @@ pub(super) fn working_side(jacobian: Option<[[f64; 2]; 2]>, base: u32) -> u32 {
     (side.min(f64::from(cap)) as u32).clamp(base, cap)
 }
 
-/// The largest side the working grid can take, and the setting it follows:
-/// `working` where it is given, and otherwise twice the patch resolution,
-/// `stored` or the fit's own `resolution` ([`working_side`]). Where that is
-/// the stored one, the stored bitmaps are the cause and `working_resolution`
-/// sets a side in their place.
-pub(in crate::bench::normal) fn working_side_at_most(
-    working: Option<u32>,
-    stored: Option<u32>,
-    resolution: u32,
-) -> (u32, WorkingCause) {
-    let (side, cause) = match (working, stored) {
-        (Some(side), _) => (side, WorkingCause::setting("working_resolution")),
-        (None, Some(resolution)) => (
-            resolution.saturating_mul(2),
-            WorkingCause::StoredBitmaps {
-                resolution,
-                instead: Some("working_resolution".to_owned()),
-            },
-        ),
-        (None, None) => (
-            resolution.saturating_mul(2),
-            WorkingCause::setting("fit.refine.resolution"),
-        ),
-    };
-    (side.max(2 * MIN_WORKING_RESOLUTION), cause)
+/// The largest side the working grid can take on a patch resolution of
+/// `base`, which the step's memory is bounded by: twice it ([`working_side`]),
+/// or the first window's side where that is more.
+pub(in crate::bench::normal) fn working_side_at_most(base: u32) -> u32 {
+    base.max(MIN_WORKING_RESOLUTION)
+        .saturating_mul(2)
+        .max(SPOT_WINDOW)
 }
 
 #[cfg(test)]

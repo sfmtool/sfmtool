@@ -32,7 +32,7 @@ use super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::steps::{tilt_patch, TiltReport, TrackEditError};
 use super::track::{EditableTrack, Stage, StageKind};
 use sfmtool_sfmr_format::PatchSurfaceStatus;
-use working_memory::{fit_bytes, grid_bytes};
+use working_memory::{closing_bytes, grid_bytes};
 
 use crate::features::optical_flow::OpticalFlowError;
 
@@ -49,6 +49,8 @@ pub use grown_plane::{
     GrownPlaneRefusal, GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry,
     GrownPlaneTryOutcome, GrownPlaneView,
 };
+#[cfg(test)]
+pub(in crate::bench) use grown_plane::{grown_plane_turning, Tuning as GrownPlaneTuning};
 pub use masked_plane::{
     masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit,
     MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading, MaskedPlaneShares,
@@ -61,22 +63,23 @@ pub use pairwise_flow::{
     PairwiseFlowRounds,
 };
 
-/// The most elements a list setting of a normal step takes, such as
-/// [`GrownPlaneNormalOptions::window_fractions`]: each one is a fit.
-const MAX_LIST_LEN: usize = 64;
+/// The default patch resolution of the normal steps, samples a side: that of
+/// the bench's fit and of the reading it ends with.
+const DEFAULT_RESOLUTION: u32 = 24;
 
-/// Whether every number of `options`, those of its nested settings included,
-/// is within the range its schema states, and finite where it must be; the
-/// error is the key path of the first that is not. The schema holds the one
+/// Whether every number of `options` is within the range its schema states, and
+/// finite where it must be; the error is the key of the first that is not. The schema holds the one
 /// statement of each limit, so a caller that builds the options in Rust is
 /// refused at the same values as one that sends JSON.
 fn check_ranges<P: Params>(options: &P) -> Result<(), String> {
     Params::check(options).map_err(|e| e.path().to_string())
 }
 
-/// The key path of `key` in the nested settings `group`.
-fn under(group: &str, key: &str) -> String {
-    format!("{group}.{key}")
+/// How a step renders the bitmap of the track it turned and reads the track
+/// back: as a fit at its default options does, at the patch resolution
+/// `resolution` where the value stores no bitmaps.
+fn closing_options(resolution: u32) -> FitOptions {
+    FitOptions::default().at_resolution(resolution)
 }
 
 /// Why a normal step was refused. Every variant names what did not hold, in
@@ -102,9 +105,7 @@ pub enum NormalError {
     /// A [`MaskedPlaneNormalOptions`] setting, named by its key path, is outside what the
     /// step takes ([`MaskedPlaneNormalOptions::check`]).
     BadMaskedPlaneOption(String),
-    /// The optical flow refused its settings: those of
-    /// [`PairwiseFlowNormalOptions::flow`], which no pair of crops could be
-    /// read with.
+    /// The optical flow refused a pair of the pairwise-flow normal's crops.
     Flow(OpticalFlowError),
     /// The turn to the estimated normal was refused.
     Tilt(TrackEditError),
@@ -153,10 +154,7 @@ impl std::fmt::Display for NormalError {
                     "the masked plane normal's {name} is outside what it takes"
                 )
             }
-            NormalError::Flow(e) => write!(
-                f,
-                "the optical flow refused its settings, those under flow: {e}"
-            ),
+            NormalError::Flow(e) => write!(f, "the optical flow refused a pair of crops: {e}"),
             NormalError::Tilt(e) => write!(f, "{e}"),
             NormalError::Evaluate(e) => write!(f, "{e}"),
             NormalError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
@@ -311,9 +309,6 @@ pub trait TrackNormal: std::fmt::Debug + Send + Sync {
     /// reads no photograph.
     fn check(&self) -> Result<(), NormalError>;
 
-    /// The fit the step renders and reads the turned track with.
-    fn fit(&self) -> &FitOptions;
-
     /// An upper bound on the memory [`Self::run`] holds for a point at these
     /// settings, on a value and photographs of `sizes`. A run over many points works on as many
     /// at once as its budget holds ([`WorkingMemory::points_at_once`]).
@@ -350,38 +345,20 @@ impl TrackNormal for GrownPlaneNormalOptions {
     }
 
     fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
-        let (side, cause) = grown_plane::working_side_at_most(
-            self.working_resolution,
-            sizes.stored_resolution,
-            self.fit.refine.resolution,
-        );
-        let (side, cause) = if self.spot_window > side {
-            (self.spot_window, WorkingCause::setting("spot_window"))
-        } else {
-            (side, cause)
-        };
+        let (closing, cause) = closing_bytes(self.resolution, sizes);
+        let base = sizes.stored_resolution.unwrap_or(self.resolution);
+        let side = grown_plane::working_side_at_most(base);
         let grid = grid_bytes(side, 500 + 300 * sizes.channels as u64);
         // What the report and the estimates keep of each view: up to four
         // copies of its two growths, each an entry per window stage and per
         // whole-grid round.
-        let growth = 24 * self.window_fractions.len() as u64 + 40 * u64::from(self.max_grid_rounds);
-        let records = (sizes.views as u64).saturating_mul(4096 + 8 * growth);
-        // Every pair of kept views, listed before the widest are taken.
-        let kept = sizes.views.min(self.max_selected_views) as u64;
-        let pairs = kept.saturating_mul(kept).saturating_mul(24);
-        WorkingMemory::of(
-            (grid, cause),
-            [
-                (records, WorkingCause::setting("max_grid_rounds")),
-                (pairs, WorkingCause::setting("max_selected_views")),
-                fit_bytes(&self.fit, sizes),
-            ],
-            (0, 0),
-        )
-    }
-
-    fn fit(&self) -> &FitOptions {
-        &self.fit
+        let records = (sizes.views as u64).saturating_mul(4096 + 8 * grown_plane::GROWTH_BYTES);
+        WorkingMemory {
+            per_point: grid.saturating_add(records).saturating_add(closing),
+            per_part: 0,
+            parts: 0,
+            cause,
+        }
     }
 }
 
@@ -403,17 +380,15 @@ impl TrackNormal for PairwiseFlowNormalOptions {
 
     fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
         // Every view of the chosen pairs has a crop and its pyramid.
-        let views = sizes.views.min(self.max_pairs.saturating_mul(2)) as u64;
-        let crops = grid_bytes(self.max_crop_samples, 16).saturating_mul(views);
-        WorkingMemory::of(
-            (crops, WorkingCause::setting("max_crop_samples")),
-            [fit_bytes(&self.fit, sizes)],
-            (self.max_pairs.min(self.pairs_at_once()), self.pair_bytes()),
-        )
-    }
-
-    fn fit(&self) -> &FitOptions {
-        &self.fit
+        let views = sizes.views.min(2 * pairwise_flow::MAX_PAIRS) as u64;
+        let crops = grid_bytes(pairwise_flow::MAX_CROP_SAMPLES, 16).saturating_mul(views);
+        let (closing, cause) = closing_bytes(self.resolution, sizes);
+        WorkingMemory {
+            per_point: crops.saturating_add(closing),
+            per_part: pairwise_flow::PAIR_BYTES,
+            parts: pairwise_flow::MAX_PAIRS,
+            cause,
+        }
     }
 }
 
@@ -452,7 +427,10 @@ impl TrackNormal for MaskedPlaneNormalOptions {
             return read;
         }
         // The two stages run one after the other.
-        let grown = self.grown_plane.working_memory(sizes);
+        let grown = GrownPlaneNormalOptions {
+            resolution: self.resolution,
+        }
+        .working_memory(sizes);
         if grown.per_point <= read.per_point {
             return read;
         }
@@ -460,12 +438,8 @@ impl TrackNormal for MaskedPlaneNormalOptions {
             per_point: grown.per_point,
             per_part: read.per_part.max(grown.per_part),
             parts: read.parts.max(grown.parts),
-            cause: grown.cause.under("grown_plane"),
+            cause: grown.cause,
         }
-    }
-
-    fn fit(&self) -> &FitOptions {
-        &self.fit
     }
 
     fn measures_patch_surfaces(&self) -> bool {
@@ -573,7 +547,7 @@ pub(crate) fn measured(value: f64) -> Option<f64> {
 
 /// What [`turn_and_read`] does with the patch surface the track carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TurnSurface {
+pub(in crate::bench) enum TurnSurface {
     /// Give the turned track the flat square of its frame
     /// ([`flatten_patch_surface`]): the end of every step that measures no
     /// surface.
@@ -619,8 +593,9 @@ fn flatten_patch_surface(track: &mut EditableTrack) -> bool {
 }
 
 /// Turn the track to `normal` with [`tilt_patch`], read the result back and
-/// render its bitmap, as a fit ends, with every row scored against that
-/// bitmap ([`evaluate_rendering_bitmap`]). With [`TurnSurface::Flat`], a
+/// render its bitmap, as a fit ends ([`closing_options`] at `resolution`),
+/// with every row scored against that bitmap
+/// ([`evaluate_rendering_bitmap`]). With [`TurnSurface::Flat`], a
 /// measured patch surface the track carries is replaced by the flat square
 /// of the turned frame before the reading, so the bitmap and the readings
 /// are the flat square's; this holds also where `normal` is the one the
@@ -633,7 +608,7 @@ fn turn_and_read(
     pool: &RegionPool,
     normal: Vector3<f64>,
     estimate: NormalEstimate,
-    options: &FitOptions,
+    resolution: u32,
     surface: TurnSurface,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError> {
@@ -643,13 +618,14 @@ fn turn_and_read(
         TurnSurface::Flat => flatten_patch_surface(&mut turned),
         TurnSurface::Carried => false,
     };
+    let closing = closing_options(resolution);
     let (rendered, evaluate) = evaluate_rendering_bitmap(
         &turned,
         edited,
         images,
         pool,
-        &options.evaluate,
-        options,
+        &closing.evaluate,
+        &closing,
         progress,
     )?;
     debug_assert_eq!(rendered.stage_kind(), StageKind::Track);

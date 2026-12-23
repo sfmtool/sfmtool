@@ -4,20 +4,20 @@
 //! The settings schemas of the three normal steps (`#[derive(Params)]`,
 //! `specs/params.md`): each default fits its own fields and comes back from
 //! JSON unchanged, each range agrees with the step's own `check`, and the
-//! wire names are the names the Python binding takes today.
-
-use std::collections::BTreeSet;
+//! wire names are the names the Python binding takes. The schemas of the fit
+//! and of the optical flow are held to the same.
 
 use sfmtool_params::serde_json::{json, Map, Value};
 use sfmtool_params::{
     FieldType, FloatWidth, Limit, ParamField, ParamPath, Params, Schema, ValueField,
 };
 
+use crate::bench::fit::FitOptions;
 use crate::bench::normal::{
-    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart, NormalError,
-    PairwiseFlowNormalOptions,
+    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart, PairwiseFlowNormalOptions,
 };
 use crate::camera::sampler::{Sampler, SamplerChoice};
+use crate::features::optical_flow::DisFlowParams;
 
 /// The schema's defaults fit their fields, its conditions name fields that
 /// exist, and the default comes back from its own JSON unchanged.
@@ -37,10 +37,12 @@ fn assert_schema_round_trips<T: Params + PartialEq + std::fmt::Debug>(name: &str
 }
 
 #[test]
-fn every_normal_step_schema_round_trips_its_default() {
+fn every_schema_round_trips_its_default() {
     assert_schema_round_trips::<GrownPlaneNormalOptions>("GrownPlaneNormalOptions");
     assert_schema_round_trips::<MaskedPlaneNormalOptions>("MaskedPlaneNormalOptions");
     assert_schema_round_trips::<PairwiseFlowNormalOptions>("PairwiseFlowNormalOptions");
+    assert_schema_round_trips::<FitOptions>("FitOptions");
+    assert_schema_round_trips::<DisFlowParams>("DisFlowParams");
 }
 
 /// The values at and just outside `range`'s limits for a number of field
@@ -109,8 +111,7 @@ fn limit_values(item: &FieldType, range: &sfmtool_params::Range) -> Vec<(Value, 
 struct LimitCase {
     /// The field's path from the root.
     path: Vec<&'static str>,
-    /// The whole field's value: a list keeps its default elements with the
-    /// first replaced, and an optional value holds the number.
+    /// The field's value.
     value: Value,
     /// Whether the value is outside the range.
     outside: bool,
@@ -129,20 +130,11 @@ fn limit_cases(schema: &Schema, prefix: &[&'static str]) -> Vec<LimitCase> {
         let Some(range) = &field.range else {
             continue;
         };
-        let (item, in_list) = match &field.field_type {
-            FieldType::Optional(item) => (item.as_ref(), false),
-            FieldType::List(item) => (item.as_ref(), true),
-            item => (item, false),
+        let item = match &field.field_type {
+            FieldType::Optional(item) => item.as_ref(),
+            item => item,
         };
-        for (number, outside) in limit_values(item, range) {
-            let value = if in_list {
-                let mut list = field.default.as_array().expect("a list default").clone();
-                assert!(!list.is_empty(), "{path:?}: an empty default list");
-                list[0] = number;
-                Value::Array(list)
-            } else {
-                number
-            };
+        for (value, outside) in limit_values(item, range) {
             out.push(LimitCase {
                 path: path.clone(),
                 value,
@@ -162,30 +154,20 @@ fn nested(path: &[&str], value: Value) -> Value {
     })
 }
 
-/// The step's own `check` and `Params::check` judge `T`'s default and the
-/// limits of every range in its schema alike: both take the default and a
-/// value at each limit, and both refuse a value just outside one.
-///
-/// `refused_at_limit` lists, as dotted paths, the fields whose limit the
-/// step refuses while the schema takes it, because a range cannot say what
-/// the step's check does: a bound the value must be above rather than at
-/// least, or a rule across two fields that the limit breaks at the other
-/// field's default. The test asserts that the step refuses each at one of
-/// its limits at least, so the list is exactly those fields.
-fn assert_ranges_agree<T>(
-    name: &str,
-    step_check: impl Fn(&T) -> Result<(), NormalError>,
-    refused_at_limit: &[&str],
-) where
+/// `check` and `Params::check` judge `T`'s default and the limits of every
+/// range in its schema alike: both take the default and a value at each
+/// limit, and both refuse a value just outside one.
+fn assert_ranges_agree<T, E>(name: &str, check: impl Fn(&T) -> Result<(), E>)
+where
     T: Params + std::fmt::Debug,
+    E: std::fmt::Display,
 {
     let default = T::default();
-    step_check(&default).unwrap_or_else(|e| panic!("{name}: the step refuses its default: {e}"));
+    check(&default).unwrap_or_else(|e| panic!("{name}: the step refuses its default: {e}"));
     Params::check(&default)
         .unwrap_or_else(|e| panic!("{name}: the schema refuses its default: {e}"));
     let cases = limit_cases(&T::schema(), &[]);
     assert!(!cases.is_empty(), "{name}: no ranged field");
-    let mut refused = BTreeSet::new();
     for LimitCase {
         path,
         value,
@@ -197,328 +179,50 @@ fn assert_ranges_agree<T>(
         options
             .update_from_field_value(&nested(&path, value.clone()), &ParamPath::root())
             .unwrap_or_else(|e| panic!("{name}: {path:?} = {value}: {e}"));
-        let schema_takes = Params::check(&options).is_ok();
-        let step_takes = step_check(&options).is_ok();
         let dotted = path.join(".");
-        if outside {
-            assert!(!schema_takes, "{name}: the schema takes {dotted} = {value}");
-            assert!(!step_takes, "{name}: the step takes {dotted} = {value}");
-        } else {
-            assert!(
-                schema_takes,
-                "{name}: the schema refuses {dotted} = {value}"
-            );
-            if !step_takes {
-                assert!(
-                    refused_at_limit.contains(&dotted.as_str()),
-                    "{name}: the step refuses {dotted} = {value}, inside the range"
-                );
-                refused.insert(dotted);
-            }
-        }
+        let taken = (Params::check(&options).is_ok(), check(&options).is_ok());
+        assert_eq!(
+            taken,
+            (!outside, !outside),
+            "{name}: {dotted} = {value}, taken by the schema and by the step"
+        );
     }
-    let listed: BTreeSet<String> = refused_at_limit.iter().map(|s| s.to_string()).collect();
-    assert_eq!(refused, listed, "{name}: the limits the step refuses");
 }
-
-/// The Grown Plane fields whose limit the step refuses: each `range = 0.0..`
-/// whose check is "above 0", `rung_ratio` at 1, which must be above it,
-/// `stage_turn_cap_deg` at 0, and `first_rung_max_deg` at 0, under the
-/// default `first_rung_min_deg`.
-const GROWN_PLANE_REFUSED_AT_LIMIT: [&str; 7] = [
-    "window_fractions",
-    "zncc_tolerance",
-    "target_sigma_deg",
-    "first_rung_max_deg",
-    "rung_ratio",
-    "stage_turn_cap_deg",
-    "min_stage_turn_cap_deg",
-];
 
 #[test]
 fn each_range_agrees_with_the_steps_own_check() {
-    assert_ranges_agree::<GrownPlaneNormalOptions>(
-        "GrownPlaneNormalOptions",
-        |o| o.check(),
-        &GROWN_PLANE_REFUSED_AT_LIMIT,
-    );
-    let mut masked: Vec<String> = GROWN_PLANE_REFUSED_AT_LIMIT
-        .iter()
-        .map(|path| format!("grown_plane.{path}"))
-        .collect();
-    masked.extend(
-        [
-            // Above 0.
-            "max_view_angle_deg",
-            "max_chi2",
-            "max_height_sigma",
-            "huber",
-            "damping",
-            "max_step_deg",
-            "converged_deg",
-            // At 64, under `min_read_samples`' default 48, which must be two
-            // cells.
-            "cell_side",
-        ]
-        .map(String::from),
-    );
-    let masked: Vec<&str> = masked.iter().map(String::as_str).collect();
-    assert_ranges_agree::<MaskedPlaneNormalOptions>(
-        "MaskedPlaneNormalOptions",
-        |o| o.check(),
-        &masked,
-    );
-    // Every one above 0.
-    assert_ranges_agree::<PairwiseFlowNormalOptions>(
-        "PairwiseFlowNormalOptions",
-        |o| o.check(),
-        &[
-            "max_view_angle_deg",
-            "max_normal_from_mean_view_deg",
-            "fallback_radius",
-            "radii",
-            "grid_tilt_step_deg",
-            "grid_azimuth_step_deg",
-            "tukey_c",
-            "correlation_length_px",
-            "noise_false_alarm",
-            "max_sigma_deg",
-            "max_mean_chi2",
-            "single_pair_radius",
-        ],
-    );
-}
-
-/// A setting the step takes as infinite, whose doc says what infinity
-/// means there, is taken as infinite by the schema too.
-#[test]
-fn an_infinite_setting_the_step_takes_is_one_the_schema_takes() {
-    for key in ["weak_turn_deg", "stage_turn_cap_deg"] {
-        let options = GrownPlaneNormalOptions::from_value(&json!({ key: "inf" }))
-            .unwrap_or_else(|e| panic!("{key}: {e}"));
-        options.check().unwrap_or_else(|e| panic!("{key}: {e}"));
-    }
-    for key in ["max_sigma_deg", "max_mean_chi2"] {
-        let options = PairwiseFlowNormalOptions::from_value(&json!({ key: "inf" }))
-            .unwrap_or_else(|e| panic!("{key}: {e}"));
-        options.check().unwrap_or_else(|e| panic!("{key}: {e}"));
-    }
-}
-
-/// Every path in `schema` that holds a value rather than a group, dotted.
-fn leaf_paths(schema: &Schema, prefix: &str, out: &mut BTreeSet<String>) {
-    for field in &schema.fields {
-        let path = if prefix.is_empty() {
-            field.name.to_owned()
-        } else {
-            format!("{prefix}.{}", field.name)
-        };
-        match &field.field_type {
-            FieldType::Struct(nested) => leaf_paths(nested, &path, out),
-            _ => {
-                out.insert(path);
-            }
-        }
-    }
-}
-
-/// The schema path a keyword of the Python binding sets. The binding takes
-/// most settings by their own name, `flow_` plus the name for the flow's,
-/// and the reading the step ends with by four keywords of `fit`; `resolution`
-/// sets `fit.refine.resolution` with the two localizers' (`FitOptions::at_resolution`).
-fn python_keyword_path(keyword: &str) -> String {
-    match keyword {
-        "max_seed_offset_px" | "max_cache_bytes" => format!("fit.evaluate.{keyword}"),
-        "sigma_px" | "depth_likelihood_ratio_threshold" => format!("fit.{keyword}"),
-        "resolution" => "fit.refine.resolution".to_owned(),
-        _ => match keyword.strip_prefix("flow_") {
-            // `flow_floor_px` is the step's own, not the flow's.
-            Some(name) if keyword != "flow_floor_px" => format!("flow.{name}"),
-            _ => keyword.to_owned(),
-        },
-    }
+    assert_ranges_agree::<GrownPlaneNormalOptions, _>("GrownPlaneNormalOptions", |o| o.check());
+    assert_ranges_agree::<MaskedPlaneNormalOptions, _>("MaskedPlaneNormalOptions", |o| o.check());
+    assert_ranges_agree::<PairwiseFlowNormalOptions, _>("PairwiseFlowNormalOptions", |o| o.check());
+    // The fit and the flow have no check of their own but their schemas'.
+    assert_ranges_agree::<FitOptions, _>("FitOptions", Params::check);
+    assert_ranges_agree::<DisFlowParams, _>("DisFlowParams", Params::check);
 }
 
 /// The settings keywords of `sfmtool._sfmtool.bench`'s normal steps, from
 /// their `#[pyo3(signature = …)]`s in `crates/sfmtool-py/src/bench/`
 /// (`normal.rs`, `pairwise_flow_normal.rs` and `masked_plane_normal.rs`),
 /// without the arguments that are not settings (`track`, `edited`, `images`,
-/// `progress`). A Rust test cannot read a pyo3 signature, so the lists are
-/// written here.
-const FIT_KEYWORDS: [&str; 4] = [
-    "max_seed_offset_px",
-    "max_cache_bytes",
-    "sigma_px",
-    "depth_likelihood_ratio_threshold",
-];
-const GROWN_PLANE_KEYWORDS: [&str; 25] = [
-    "resolution",
-    "working_resolution",
-    "spot_window",
-    "window_fractions",
-    "zncc_tolerance",
-    "max_agreement_distance",
-    "min_held_zncc",
-    "low_confidence_sigma_deg",
-    "weak_turn_deg",
-    "min_turn_sigma_ratio",
-    "max_pairs",
-    "target_sigma_deg",
-    "max_selected_views",
-    "first_rung_deg",
-    "first_rung_min_deg",
-    "first_rung_max_deg",
-    "rung_ratio",
-    "min_coverage",
-    "max_iterations",
-    "initial_damping",
-    "min_improvement",
-    "turned_support",
-    "stage_turn_cap_deg",
-    "min_stage_turn_cap_deg",
-    "max_grid_rounds",
-];
-const PAIRWISE_FLOW_KEYWORDS: [&str; 35] = [
-    "rounds",
-    "max_view_angle_deg",
-    "max_normal_from_mean_view_deg",
-    "fallback_radius",
-    "min_samples_per_patch",
-    "max_samples_per_patch",
-    "crop_half_extents",
-    "min_crop_half_width_px",
-    "max_crop_samples",
-    "radii",
-    "max_pairs",
-    "max_grid_tilt_deg",
-    "grid_tilt_step_deg",
-    "grid_azimuth_step_deg",
-    "tukey_c",
-    "correlation_length_px",
-    "noise_false_alarm",
-    "flow_floor_px",
-    "max_sigma_deg",
-    "agreement_sigmas",
-    "agreement_margin_deg",
-    "max_mean_chi2",
-    "single_pair_radius",
-    "flow_patch_size",
-    "flow_patch_stride",
-    "flow_grad_descent_iterations",
-    "flow_finest_scale",
-    "flow_coarsest_scale",
-    "flow_variational_refinement",
-    "flow_variational_jacobi_iterations",
-    "flow_variational_outer_iterations_base",
-    "flow_variational_alpha",
-    "flow_variational_gamma",
-    "flow_variational_delta",
-    "flow_normalize_patches",
-];
-const MASKED_PLANE_KEYWORDS: [&str; 27] = [
-    "start",
-    "colour_reading",
-    "max_views",
-    "max_view_angle_deg",
-    "read_half_extents",
-    "min_read_samples",
-    "max_read_samples",
-    "cell_side",
-    "cell_reach",
-    "min_view_zncc",
-    "shift_floor_samples",
-    "min_cell_coverage",
-    "height_sigmas",
-    "max_chi2",
-    "max_height_sigma",
-    "off_parallax_px",
-    "hysteresis_sigmas",
-    "overlap",
-    "huber",
-    "fit_iterations",
-    "max_rounds",
-    "damping",
-    "max_step_deg",
-    "converged_deg",
-    "reversal_sigmas",
-    "read_back_drop",
-    "max_step_halvings",
-];
-
-/// Each keyword of the binding names a path of `T`'s schema, and each
-/// setting directly on `T` that is not a group is a keyword of the binding:
-/// a renamed field, or a keyword the schema spells differently, fails.
-/// `groups_not_taken` lists the groups whose settings the binding does not
-/// take, and `fields_not_taken` the settings outside a group it does not.
-fn assert_python_names<T: Params>(
-    name: &str,
-    keywords: &[&str],
-    groups_not_taken: &[&str],
-    fields_not_taken: &[&str],
-) {
-    let schema = T::schema();
-    let mut paths = BTreeSet::new();
-    leaf_paths(&schema, "", &mut paths);
-    for keyword in keywords.iter().chain(&FIT_KEYWORDS) {
-        let path = python_keyword_path(keyword);
-        assert!(
-            paths.contains(&path),
-            "{name}: the binding's keyword {keyword} sets {path}, which the schema lacks"
-        );
-    }
-    let taken: BTreeSet<String> = keywords
-        .iter()
-        .chain(&FIT_KEYWORDS)
-        .map(|k| python_keyword_path(k))
-        .collect();
-    for path in &paths {
-        let group = path.split('.').next().expect("a path");
-        if path.contains('.') && groups_not_taken.contains(&group) {
-            continue;
-        }
-        // The binding takes only `fit`'s four keywords and `resolution`.
-        if group == "fit" {
-            continue;
-        }
-        if fields_not_taken.contains(&path.as_str()) {
-            assert!(!taken.contains(path), "{name}: {path} is taken after all");
-            continue;
-        }
-        assert!(
-            taken.contains(path),
-            "{name}: no keyword of the binding sets {path}"
-        );
-    }
-}
-
+/// `progress`, and `masked_plane_normal`'s `warm_start`, which is per-track
+/// state). A Rust test cannot read a pyo3 signature, so the lists are written
+/// here.
 #[test]
 fn the_wire_names_are_the_python_bindings_keywords() {
-    assert_python_names::<GrownPlaneNormalOptions>(
-        "GrownPlaneNormalOptions",
-        &GROWN_PLANE_KEYWORDS,
-        &[],
-        &[],
+    fn names<T: Params>() -> Vec<&'static str> {
+        T::schema().fields.iter().map(|field| field.name).collect()
+    }
+    assert_eq!(names::<GrownPlaneNormalOptions>(), ["resolution"]);
+    assert_eq!(names::<PairwiseFlowNormalOptions>(), ["resolution"]);
+    assert_eq!(
+        names::<MaskedPlaneNormalOptions>(),
+        [
+            "start",
+            "read_half_extents",
+            "cell_side",
+            "colour_reading",
+            "resolution"
+        ]
     );
-    // `refine_normals` takes the grown-plane keywords for the Grown Plane
-    // stage; `masked_plane_normal` runs that stage at its defaults.
-    assert_python_names::<MaskedPlaneNormalOptions>(
-        "MaskedPlaneNormalOptions",
-        &MASKED_PLANE_KEYWORDS,
-        &["grown_plane"],
-        &[],
-    );
-    let mut pairwise = PAIRWISE_FLOW_KEYWORDS.to_vec();
-    pairwise.push("resolution");
-    assert_python_names::<PairwiseFlowNormalOptions>(
-        "PairwiseFlowNormalOptions",
-        &pairwise,
-        &[],
-        &["flow.gpu_min_pixels"],
-    );
-    // `masked_plane_normal`'s `warm_start` is per-track state, not a setting.
-    assert!(MaskedPlaneNormalOptions::schema()
-        .field("warm_start")
-        .is_none());
 }
 
 /// The variant names of the field at `path` of `schema`, an enum or a
@@ -548,19 +252,19 @@ fn the_variant_names_are_the_words_the_bindings_take() {
         variant_names(&MaskedPlaneNormalOptions::schema(), &["start"]),
         ["grown_plane", "given"]
     );
-    let fit = GrownPlaneNormalOptions::schema();
+    let fit = FitOptions::schema();
     assert_eq!(
-        variant_names(&fit, &["fit", "localize", "window"]),
+        variant_names(&fit, &["localize", "window"]),
         ["uniform", "gaussian", "gaussian_disk"]
     );
     assert_eq!(
-        variant_names(&fit, &["fit", "localize", "search_strategy"]),
+        variant_names(&fit, &["localize", "search_strategy"]),
         ["exhaustive", "plus_descent"]
     );
     // The sampler's names are `SamplerChoice::name`'s, which the bindings
     // and the command line take.
     assert_eq!(
-        variant_names(&fit, &["fit", "refine", "sampler"]),
+        variant_names(&fit, &["refine", "sampler"]),
         ["per_view", "bilinear", "bilinear_mip", "anisotropic"]
     );
     for choice in [

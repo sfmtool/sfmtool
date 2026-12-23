@@ -901,7 +901,7 @@ fn an_image_no_point_observes_needs_no_photograph_for_the_colour_test() {
     assert!(BLOCK_TEXELS.contains(&cleared), "{cleared} texels cleared");
     let run = |views: &BenchViews, points: Vec<u32>| {
         let options = RefineNormalsOptions {
-            step: RefineNormalsStep::MaskedPlane(Box::default()),
+            step: RefineNormalsStep::MaskedPlane(Default::default()),
             point_indexes: Some(points),
         };
         let (out, report) = refine_normals(
@@ -1036,7 +1036,7 @@ fn the_bar_is_the_one_clearing_inconsistent_colour_reads_from_the_value_read_onc
         &views,
         test_pool(),
         &RefineNormalsOptions {
-            step: RefineNormalsStep::MaskedPlane(Box::default()),
+            step: RefineNormalsStep::MaskedPlane(Default::default()),
             point_indexes: Some(vec![POINT]),
         },
         &Progress::none(),
@@ -1113,7 +1113,7 @@ fn a_press_on_a_value_that_stores_its_colour_test_applies_it_with_placeholder_vi
         &all.views(),
         test_pool(),
         &RefineNormalsOptions {
-            step: RefineNormalsStep::MaskedPlane(Box::default()),
+            step: RefineNormalsStep::MaskedPlane(Default::default()),
             point_indexes: Some(vec![POINT]),
         },
         &Progress::none(),

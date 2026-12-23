@@ -35,6 +35,7 @@ use crate::{progress_info, progress_note};
 
 use super::commit::{point_record, CommitError};
 use super::evaluate::stored_patch_resolution;
+use super::fit::FitOptions;
 use super::normal::working_memory::map_at_most;
 #[cfg(doc)]
 use super::normal::{grown_plane_normal, pairwise_flow_normal};
@@ -97,13 +98,12 @@ pub enum RefineNormalsStep {
     /// it measures none ([`MaskedPlaneSurface`]). In a value that holds none,
     /// no surface is measured or stored. The default, at
     /// `MaskedPlaneNormalOptions::default()`.
-    /// Boxed, being twice the size of the other steps' options.
-    MaskedPlane(Box<MaskedPlaneNormalOptions>),
+    MaskedPlane(MaskedPlaneNormalOptions),
 }
 
 impl Default for RefineNormalsStep {
     fn default() -> Self {
-        RefineNormalsStep::MaskedPlane(Box::default())
+        RefineNormalsStep::MaskedPlane(Default::default())
     }
 }
 
@@ -114,7 +114,7 @@ impl RefineNormalsStep {
         match self {
             RefineNormalsStep::GrownPlane(options) => options,
             RefineNormalsStep::PairwiseFlow(options) => options,
-            RefineNormalsStep::MaskedPlane(options) => &**options,
+            RefineNormalsStep::MaskedPlane(options) => options,
         }
     }
 
@@ -135,8 +135,9 @@ pub enum NormalTurned {
     GrownPlane {
         /// How many views joined the plane.
         joined: usize,
-        /// The plane's weakest `σ`, with each view counted once, is over
-        /// [`GrownPlaneNormalOptions::low_confidence_sigma_deg`].
+        /// The plane's weakest `σ`, with each view counted once, is over the
+        /// bar for a normal of low confidence
+        /// ([`GrownPlanePrecision::low_confidence`](super::GrownPlanePrecision::low_confidence)).
         low_confidence: bool,
         /// How well the views agree at the plane the step found
         /// ([`GrownPlaneSequence::agreement`](super::GrownPlaneSequence::agreement)):
@@ -628,7 +629,7 @@ impl std::fmt::Display for RefineNormalsError {
                 let gib = |bytes: u64| bytes as f64 / f64::from(1 << 30);
                 match cause {
                     WorkingCause::Setting(key) => write!(f, "`{key}` is too large")?,
-                    WorkingCause::StoredBitmaps { resolution, .. } => write!(
+                    WorkingCause::StoredBitmaps { resolution } => write!(
                         f,
                         "the reconstruction's stored patch bitmaps, {resolution} samples a \
                          side, are too large for this step"
@@ -639,13 +640,7 @@ impl std::fmt::Display for RefineNormalsError {
                     ": one point's step could hold {:.1} GiB of memory, and may hold {:.1} GiB",
                     gib(*bytes),
                     gib(*budget)
-                )?;
-                match cause {
-                    WorkingCause::StoredBitmaps {
-                        instead: Some(key), ..
-                    } => write!(f, "; `{key}` sets a smaller grid in place of theirs"),
-                    _ => Ok(()),
-                }
+                )
             }
             RefineNormalsError::PointOutOfRange { point, point_count } => write!(
                 f,
@@ -955,6 +950,7 @@ fn run_in(
         });
     }
     let at_once = memory.points_at_once(rayon::current_num_threads());
+    let sampler = FitOptions::default().refine.sampler;
     // The copy the write needs, wrapped once for every point's steps.
     let edited = EditedReconstruction::new(Arc::new(recon.clone_for_edit()));
     // The masked-plane normal judges a calibrated image's views by colour
@@ -1113,24 +1109,14 @@ fn run_in(
         // writer reads them: the whole tile's ellipse from the whole tile's
         // sums, where the evaluation adds its nine cells' sums.
         crate::patch::observation_reading::follow_measured_surfaces(
-            &mut out,
-            &written,
-            images,
-            pool,
-            step.fit().refine.sampler,
-            progress,
+            &mut out, &written, images, pool, sampler, progress,
         )?;
         // A point whose measured surface the step discarded was read on its
         // flat square by the step's evaluation; rendered and read again here,
         // its bitmap and readings are those every writer gives an unmeasured
         // point.
         crate::patch::observation_reading::render_and_read_again(
-            &mut out,
-            flattened,
-            images,
-            pool,
-            step.fit().refine.sampler,
-            progress,
+            &mut out, flattened, images, pool, sampler, progress,
         )?;
         if let Some(stages) = stages {
             let totals = StageTotals::default();

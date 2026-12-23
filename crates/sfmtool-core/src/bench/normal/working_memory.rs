@@ -15,9 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use rayon::prelude::*;
 
 use super::super::evaluate::EvaluateOptions;
-use super::super::fit::FitOptions;
 use super::super::track::Thresholds;
-use super::under;
+use super::closing_options;
 use crate::patch::keypoint_localize::{view_cache_bytes, KeypointLocalizeParams};
 
 /// The bytes one point's step may hold, and the least a run's budget is.
@@ -51,36 +50,19 @@ pub struct WorkingMemory {
 /// What most of a step's [`WorkingMemory`] follows, for a refusal to name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkingCause {
-    /// The setting of this key, `working_resolution`.
+    /// The setting of this key, `resolution`.
     Setting(String),
-    /// The resolution of the value's stored patch bitmaps, which take the
-    /// place of the fit's own resolutions.
+    /// The resolution of the value's stored patch bitmaps, which takes the
+    /// place of the step's own.
     StoredBitmaps {
         /// Their side, samples.
         resolution: u32,
-        /// The key of a setting that is not given and sets a size of its own
-        /// in place of the one the bitmaps give; `None` where there is none.
-        instead: Option<String>,
     },
 }
 
 impl WorkingCause {
     pub(super) fn setting(key: &str) -> Self {
         WorkingCause::Setting(key.to_owned())
-    }
-
-    /// This cause for the step whose settings are nested at `prefix`.
-    pub(super) fn under(self, prefix: &str) -> Self {
-        match self {
-            WorkingCause::Setting(key) => WorkingCause::Setting(under(prefix, &key)),
-            WorkingCause::StoredBitmaps {
-                resolution,
-                instead,
-            } => WorkingCause::StoredBitmaps {
-                resolution,
-                instead: instead.map(|key| under(prefix, &key)),
-            },
-        }
     }
 }
 
@@ -152,8 +134,8 @@ fn budget(threads: usize) -> u64 {
 }
 
 /// `side²`, as bytes at `bytes` a sample.
-pub(super) fn grid_bytes(side: u32, bytes: u64) -> u64 {
-    let side = u64::from(side);
+pub(super) const fn grid_bytes(side: u32, bytes: u64) -> u64 {
+    let side = side as u64;
     side.saturating_mul(side).saturating_mul(bytes)
 }
 
@@ -162,7 +144,7 @@ pub(super) fn grid_bytes(side: u32, bytes: u64) -> u64 {
 pub struct WorkingSizes {
     /// The side of the value's patch bitmaps, samples
     /// ([`stored_patch_resolution`](super::super::evaluate::stored_patch_resolution)),
-    /// which takes the place of the fit's own resolutions; `None` where it
+    /// which takes the place of the step's own resolution; `None` where it
     /// stores none.
     pub stored_resolution: Option<u32>,
     /// The texels a side of the value's patch surfaces; `None` where it holds
@@ -174,19 +156,20 @@ pub struct WorkingSizes {
     pub views: usize,
 }
 
-/// The bytes a fit holds, which is also what each step ends with: the search
-/// window of one view at a time and the render of the bitmap, and every
-/// view's own tile; with the setting they follow.
-pub(super) fn fit_bytes(fit: &FitOptions, sizes: WorkingSizes) -> (u64, WorkingCause) {
+/// The bytes the reading each step ends with holds: the search window of one
+/// view at a time and the render of the bitmap, and every view's own tile;
+/// with what they follow, the setting `resolution` or the stored bitmaps.
+pub(super) fn closing_bytes(resolution: u32, sizes: WorkingSizes) -> (u64, WorkingCause) {
     let WorkingSizes {
         stored_resolution: stored,
         channels,
         views,
         surface_resolution: _,
     } = sizes;
+    let fit = closing_options(stored.unwrap_or(resolution));
     let tile = |resolution: u32, search: f64| {
         let params = KeypointLocalizeParams {
-            resolution: stored.unwrap_or(resolution),
+            resolution,
             search,
             ..KeypointLocalizeParams::default()
         };
@@ -204,28 +187,15 @@ pub(super) fn fit_bytes(fit: &FitOptions, sizes: WorkingSizes) -> (u64, WorkingC
     let render = tile(fit.refine.resolution, fit.refine.max_offset_px);
     // Twice each: the search's shift scores and the refinement's gradients
     // are about as large again as the tiles they are read from.
-    let (widest, cause) = match stored {
-        Some(resolution) => (
-            resolution,
-            WorkingCause::StoredBitmaps {
-                resolution,
-                instead: None,
-            },
-        ),
-        None => [
-            (fit.localize.resolution, "fit.localize.resolution"),
-            (localize.resolution, "fit.evaluate.localize.resolution"),
-            (fit.refine.resolution, "fit.refine.resolution"),
-        ]
-        .into_iter()
-        .max()
-        .map(|(resolution, key)| (resolution, WorkingCause::setting(key)))
-        .expect("three resolutions"),
-    };
-    let tiles = grid_bytes(widest, 16 + 16 * channels as u64).saturating_mul(views as u64);
+    let tiles =
+        grid_bytes(fit.refine.resolution, 16 + 16 * channels as u64).saturating_mul(views as u64);
     let bytes = (reading.saturating_add(render))
         .saturating_mul(2)
         .saturating_add(tiles);
+    let cause = match stored {
+        Some(resolution) => WorkingCause::StoredBitmaps { resolution },
+        None => WorkingCause::setting("resolution"),
+    };
     (bytes, cause)
 }
 

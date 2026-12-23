@@ -82,7 +82,7 @@ fn measure(scene: &Scene, facing: Vector3<f64>, reference: Option<i32>, bitmaps:
         &scene.views(),
         &RegionPool::for_kernel_call(),
         &RefineNormalsOptions {
-            step: RefineNormalsStep::MaskedPlane(Box::default()),
+            step: RefineNormalsStep::MaskedPlane(Default::default()),
             point_indexes: None,
         },
         &Progress::none(),
@@ -589,7 +589,7 @@ fn the_bench_commits_the_surface_refine_normals_stores() {
         &scene.views(),
         &RegionPool::for_kernel_call(),
         &RefineNormalsOptions {
-            step: RefineNormalsStep::MaskedPlane(Box::default()),
+            step: RefineNormalsStep::MaskedPlane(Default::default()),
             point_indexes: None,
         },
         &Progress::none(),

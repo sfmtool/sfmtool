@@ -10,173 +10,36 @@ use nalgebra::Vector3;
 use std::sync::Mutex;
 
 use crate::camera::sampler::{RegionPool, ViewRegions};
-use crate::features::optical_flow::OpticalFlowError;
 use crate::progress::Progress;
 
 use super::crops::{render_crops, Crop, CropGrid, CropPyramid, PairLevel};
 use super::fit::{fit_pair, PairFit};
-use super::flow::pair_flow;
+use super::flow::{flow_settings, pair_flow};
 use super::model::{tangent_basis, PairModel};
 use super::scene::{origin, ring, Scene, HALF_EXTENT};
 use super::texture::{noise_threshold, window_side, PairSamples};
-use super::{NormalError, PairwiseFlowNormalOptions};
+use super::{
+    NormalError, PairwiseFlowNormalOptions, CORRELATION_LENGTH_PX, FLOW_FLOOR_PX, MAX_SIGMA_DEG,
+    NOISE_FALSE_ALARM,
+};
 
 #[test]
 fn the_default_options_pass_their_check() {
     assert_eq!(PairwiseFlowNormalOptions::default().check(), Ok(()));
 }
 
+/// A resolution outside 2 to 1024, up to one whose sizes would overflow, is
+/// refused rather than allocated.
 #[test]
-fn the_check_names_the_first_setting_that_fails() {
-    let refused = |change: &dyn Fn(&mut PairwiseFlowNormalOptions)| {
-        let mut options = PairwiseFlowNormalOptions::default();
-        change(&mut options);
-        options.check().unwrap_err()
-    };
-    let bad = |name: &str| NormalError::BadPairwiseFlowOption(name.to_owned());
-    assert_eq!(refused(&|o| o.rounds = 0), bad("rounds"));
-    assert_eq!(refused(&|o| o.radii.clear()), bad("radii"));
-    assert_eq!(refused(&|o| o.radii = vec![1.0, 0.5]), bad("radii"));
-    assert_eq!(refused(&|o| o.radii = vec![1.0, 1.0]), bad("radii"));
-    assert_eq!(refused(&|o| o.radii = vec![0.0, 1.0]), bad("radii"));
-    assert_eq!(
-        refused(&|o| o.min_samples_per_patch = 1),
-        bad("min_samples_per_patch")
-    );
-    assert_eq!(
-        refused(&|o| o.min_samples_per_patch = 200),
-        bad("min_samples_per_patch")
-    );
-    assert_eq!(
-        refused(&|o| o.crop_half_extents = 0.9),
-        bad("crop_half_extents")
-    );
-    assert_eq!(
-        refused(&|o| o.max_crop_samples = 40),
-        bad("max_crop_samples")
-    );
-    assert_eq!(
-        refused(&|o| o.max_crop_samples = 1025),
-        bad("max_crop_samples")
-    );
-    assert_eq!(refused(&|o| o.max_pairs = 1), bad("max_pairs"));
-    // The fallback and single-pair radii must be radii the pairs are fitted at.
-    assert_eq!(
-        refused(&|o| o.fallback_radius = 1.25),
-        bad("fallback_radius")
-    );
-    assert_eq!(
-        refused(&|o| o.single_pair_radius = 0.6),
-        bad("single_pair_radius")
-    );
-    // A grid of tilts so fine it would hold billions of normals, from a
-    // tilt of 0° too, and one whose azimuths do.
-    assert_eq!(
-        refused(&|o| o.grid_tilt_step_deg = 1e-300),
-        bad("grid_tilt_step_deg")
-    );
-    assert_eq!(
-        refused(&|o| {
-            o.max_grid_tilt_deg = 0.0;
-            o.grid_tilt_step_deg = 1e-300;
-        }),
-        bad("grid_tilt_step_deg")
-    );
-    assert_eq!(
-        refused(&|o| o.grid_azimuth_step_deg = 0.5),
-        bad("grid_azimuth_step_deg")
-    );
-    assert_eq!(
-        refused(&|o| o.correlation_length_px = 17.0),
-        bad("correlation_length_px")
-    );
-    assert_eq!(
-        refused(&|o| o.max_view_angle_deg = 95.0),
-        bad("max_view_angle_deg")
-    );
-    assert_eq!(
-        refused(&|o| o.max_grid_tilt_deg = 90.0),
-        bad("max_grid_tilt_deg")
-    );
-    assert_eq!(
-        refused(&|o| o.grid_tilt_step_deg = 0.0),
-        bad("grid_tilt_step_deg")
-    );
-    assert_eq!(
-        refused(&|o| o.noise_false_alarm = 1.0),
-        bad("noise_false_alarm")
-    );
-    assert_eq!(
-        refused(&|o| o.flow_floor_px = f64::NAN),
-        bad("flow_floor_px")
-    );
-    assert_eq!(refused(&|o| o.max_sigma_deg = 0.0), bad("max_sigma_deg"));
-    assert_eq!(
-        refused(&|o| o.max_mean_chi2 = f64::NAN),
-        bad("max_mean_chi2")
-    );
-    assert_eq!(
-        refused(&|o| o.single_pair_radius = -1.0),
-        bad("single_pair_radius")
-    );
-    assert_eq!(
-        refused(&|o| o.fit.refine.resolution = 1),
-        bad("fit.refine.resolution")
-    );
-    // A resolution past 1024, up to one whose sizes would overflow, is
-    // refused rather than allocated.
-    for resolution in [1025, 1 << 31, u32::MAX] {
-        assert_eq!(
-            refused(&|o| o.fit = o.fit.at_resolution(resolution)),
-            bad("fit.localize.resolution"),
-            "{resolution}"
-        );
+fn the_check_refuses_a_resolution_out_of_range() {
+    let check = |resolution| PairwiseFlowNormalOptions { resolution }.check();
+    let bad = Err(NormalError::BadPairwiseFlowOption("resolution".to_owned()));
+    for resolution in [0, 1, 1025, 1 << 31, u32::MAX] {
+        assert_eq!(check(resolution), bad, "{resolution}");
     }
-    let mut largest = PairwiseFlowNormalOptions::default();
-    largest.fit = largest.fit.at_resolution(1024);
-    assert_eq!(largest.check(), Ok(()));
-    // Twice a `min_samples_per_patch` of 2^31 wraps to 0 in `u32`; the check
-    // still refuses a crop smaller than twice the grid.
-    assert_eq!(
-        refused(&|o| {
-            o.min_samples_per_patch = 1 << 31;
-            o.max_samples_per_patch = 1 << 31;
-        }),
-        bad("max_crop_samples")
-    );
-    assert_eq!(refused(&|o| o.flow.patch_size = 0), bad("flow.patch_size"));
-    // The flow's own check still speaks for scales no image has, and settings
-    // that are each in range are refused where one pair's flow would run for
-    // minutes.
-    assert_eq!(
-        refused(&|o| o.flow.coarsest_scale = Some(40)),
-        NormalError::Flow(OpticalFlowError::ScaleTooCoarse {
-            field: "coarsest_scale",
-            scale: 40,
-            max_scale: 31
-        })
-    );
-    assert_eq!(
-        refused(&|o| {
-            o.max_crop_samples = 1024;
-            o.flow.grad_descent_iterations = 256;
-            o.flow.patch_size = 512;
-            o.flow.patch_stride = 1;
-        }),
-        bad("flow")
-    );
-    let widest = PairwiseFlowNormalOptions {
-        max_crop_samples: 1024,
-        ..PairwiseFlowNormalOptions::default()
-    };
-    assert_eq!(widest.check(), Ok(()));
-    // An infinite bar on σ or χ² takes every answer, and is allowed.
-    let open = PairwiseFlowNormalOptions {
-        max_sigma_deg: f64::INFINITY,
-        max_mean_chi2: f64::INFINITY,
-        ..PairwiseFlowNormalOptions::default()
-    };
-    assert_eq!(open.check(), Ok(()));
+    for resolution in [2, 1024] {
+        assert_eq!(check(resolution), Ok(()), "{resolution}");
+    }
 }
 
 /// The normal `n` turned by `deg` toward `toward`.
@@ -207,7 +70,7 @@ struct PairReading {
 }
 
 impl Round {
-    fn new(scene: &Scene, plane_normal: Vector3<f64>, options: &PairwiseFlowNormalOptions) -> Self {
+    fn new(scene: &Scene, plane_normal: Vector3<f64>) -> Self {
         let views = scene.views();
         let (grid, sights) = CropGrid::new(
             origin(),
@@ -215,7 +78,6 @@ impl Round {
             [Vector3::x(), Vector3::y()],
             HALF_EXTENT,
             &views,
-            options,
         );
         let grid = grid.unwrap();
         let pool = RegionPool::for_kernel_call();
@@ -231,13 +93,7 @@ impl Round {
         Self { grid, crops }
     }
 
-    fn pair(
-        &self,
-        i: usize,
-        j: usize,
-        radii: &[f64],
-        options: &PairwiseFlowNormalOptions,
-    ) -> PairReading {
+    fn pair(&self, i: usize, j: usize, radii: &[f64]) -> PairReading {
         let (a, b) = (&self.crops[i], &self.crops[j]);
         let level = PairLevel::new(a.samples_per_pixel, b.samples_per_pixel);
         let (pa, pb) = (
@@ -245,17 +101,17 @@ impl Round {
             CropPyramid::new(b, level.level),
         );
         let (from, to) = (pa.level(level.level), pb.level(level.level));
-        let flow = pair_flow(from.0, to.0, &options.flow, &Progress::none())
+        let flow = pair_flow(from.0, to.0, &flow_settings(), &Progress::none())
             .unwrap()
             .unwrap();
-        let window = window_side(options.correlation_length_px, &level);
+        let window = window_side(CORRELATION_LENGTH_PX, &level);
         let samples = PairSamples::new(from, to, &flow, self.grid.half_width, &level, window);
         let thresholds = [a, b].map(|crop| {
             noise_threshold(
                 window,
                 crop.samples_per_pixel,
                 level.level,
-                options.noise_false_alarm,
+                NOISE_FALSE_ALARM,
             )
         });
         let model = PairModel {
@@ -265,12 +121,12 @@ impl Round {
             level_scale: level.scale(),
         };
         let per_half_extent = HALF_EXTENT / self.grid.plane.spacing;
-        let floor = options.flow_floor_px * level.upsampling;
+        let floor = FLOW_FLOOR_PX * level.upsampling;
         let fits = radii
             .iter()
             .map(|r| {
                 let disc = samples.disc(r * per_half_extent, thresholds, floor)?;
-                fit_pair(&model, &disc, options, &Progress::none())
+                fit_pair(&model, &disc, &Progress::none())
             })
             .collect();
         PairReading {
@@ -301,12 +157,11 @@ fn cameras() -> Vec<Vector3<f64>> {
 /// synthetic scenes at contrast 30 with noise of 2 grey levels.
 #[test]
 fn pair_fits_on_a_textured_plane_land_near_the_true_normal() {
-    let options = PairwiseFlowNormalOptions::default();
     let scene = Scene::plane(truth(), &cameras(), 30.0, 2.0, 1);
-    let round = Round::new(&scene, turned(truth(), 10.0, Vector3::x()), &options);
+    let round = Round::new(&scene, turned(truth(), 10.0, Vector3::x()));
     for i in 0..4 {
         for j in i + 1..4 {
-            let reading = round.pair(i, j, &[1.0, 2.0, 3.0], &options);
+            let reading = round.pair(i, j, &[1.0, 2.0, 3.0]);
             assert_eq!(reading.level.level, 0);
             for (fit, radius) in reading.fits.iter().zip([1.0, 2.0, 3.0]) {
                 let fit = fit
@@ -328,9 +183,8 @@ fn pair_fits_on_a_textured_plane_land_near_the_true_normal() {
 /// checked against crops rendered through the camera models.
 #[test]
 fn the_true_planes_predicted_flow_maps_one_crop_onto_the_other() {
-    let options = PairwiseFlowNormalOptions::default();
     let scene = Scene::plane(truth(), &cameras(), 30.0, 0.0, 2);
-    let round = Round::new(&scene, turned(truth(), 15.0, Vector3::x()), &options);
+    let round = Round::new(&scene, turned(truth(), 15.0, Vector3::x()));
     let model = PairModel {
         plane: round.grid.plane,
         from: round.crops[0].centre,
@@ -392,11 +246,10 @@ fn the_true_planes_predicted_flow_maps_one_crop_onto_the_other() {
 /// normal is within its σ of the truth.
 #[test]
 fn on_the_true_plane_the_flow_is_near_zero() {
-    let options = PairwiseFlowNormalOptions::default();
     let normal = truth();
     let scene = Scene::plane(normal, &ring(normal, 45.0, 2, 0.0), 30.0, 2.0, 3);
-    let round = Round::new(&scene, normal, &options);
-    let reading = round.pair(0, 1, &[2.0], &options);
+    let round = Round::new(&scene, normal);
+    let reading = round.pair(0, 1, &[2.0]);
     let radius = 2.0 * HALF_EXTENT / round.grid.plane.spacing;
     let mut lengths: Vec<f64> = reading
         .samples
@@ -430,14 +283,13 @@ fn on_the_true_plane_the_flow_is_near_zero() {
 /// pair has a fit whose texture σ is under the step's 10° bar.
 #[test]
 fn a_flat_crop_carries_no_information() {
-    let options = PairwiseFlowNormalOptions::default();
     let scene = Scene::plane(truth(), &cameras(), 0.0, 2.0, 4);
-    let round = Round::new(&scene, turned(truth(), 10.0, Vector3::x()), &options);
+    let round = Round::new(&scene, turned(truth(), 10.0, Vector3::x()));
     for (i, j) in [(0, 1), (0, 2), (1, 3)] {
-        let reading = round.pair(i, j, &[1.0, 3.0], &options);
+        let reading = round.pair(i, j, &[1.0, 3.0]);
         for fit in reading.fits.iter().flatten() {
             assert!(
-                fit.sigma_texture_deg > options.max_sigma_deg,
+                fit.sigma_texture_deg > MAX_SIGMA_DEG,
                 "pair {i}-{j}: {fit:?}"
             );
         }

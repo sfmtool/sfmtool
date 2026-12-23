@@ -184,25 +184,17 @@ fn the_grown_plane_normal_is_the_same_on_every_read_path() {
     });
 }
 
-/// The pairwise flow normal over one round and two radii rather than the
-/// defaults' three and ten: one round reads every view's crop, which is all
-/// the comparison needs, and the flow between them costs most of the time.
 #[test]
 fn the_pairwise_flow_normal_is_the_same_on_every_read_path() {
     let edited = edited_of(&four_views_of_the_plane(), 0.4);
     let track = tilted_track(&edited);
-    let options = PairwiseFlowNormalOptions {
-        rounds: 1,
-        radii: vec![1.0, 2.0],
-        ..Default::default()
-    };
     assert_the_same_on_every_path(four_views_of_the_plane, |scene, pool| {
         pairwise_flow_normal(
             &track,
             &edited,
             &scene.views(),
             pool,
-            &options,
+            &PairwiseFlowNormalOptions::default(),
             &Progress::none(),
         )
         .expect("the step runs on a finite track")

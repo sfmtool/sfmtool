@@ -5,8 +5,9 @@
 //! pinholes that look at the point from around it: a textured plane from a
 //! start 40 degrees off, a flat plane, texture whose contrast falls, a crease
 //! through the point, a view too oblique to the first round's plane, two
-//! views, an answer far from the mean viewing direction, a view four times as
-//! far as the others, and the refusals and cancellation.
+//! views, a pair too coarse for the flow, an answer far from the mean viewing
+//! direction, a view four times as far as the others, and the refusals and
+//! cancellation.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -489,8 +490,7 @@ fn a_crease_through_the_point_is_turned_near_its_bisector_at_a_small_radius() {
     assert!(beyond[beyond.len() - 1] > 10.0, "{detail}");
 }
 
-/// Three views, given a normal from which one is more than
-/// `max_view_angle_deg`, lowered to 60 degrees, away: the first round
+/// Three views, given a normal from which one is more than 80 degrees away: the first round
 /// renders two crops, one pair, so it has no answer and passes on its
 /// fallback; from that plane all three views are in, so the step runs every
 /// round, is not a single pair, and turns the patch onto the plane.
@@ -502,18 +502,20 @@ fn a_view_left_out_as_too_oblique_is_not_a_single_pair() {
         centres(truth(), 35.0, &[180.0], DISTANCE)[0],
     ];
     let scene = Scene::looking_at(&views, WORLD, camera(), plane(truth(), 30.0, 2.0));
-    let edited = edited_of(&scene, truth());
-    let track = track_facing(&edited, tilted(truth(), 35.0, 0.0));
-    let options = PairwiseFlowNormalOptions {
-        max_view_angle_deg: 60.0,
-        ..Default::default()
-    };
-    let (turned, report) = run(&scene, &edited, &track, &options);
+    let start = tilted(truth(), 48.0, 0.0);
+    let edited = edited_of(&scene, start);
+    let track = track_facing(&edited, start);
+    let (turned, report) = run(
+        &scene,
+        &edited,
+        &track,
+        &PairwiseFlowNormalOptions::default(),
+    );
     let rounds = rounds_of(&report);
     let detail = describe(rounds);
     let first = &rounds.rounds[0];
     assert!(
-        matches!(first.crops[2], PairwiseFlowCrop::TooOblique { angle_deg, .. } if angle_deg > 60.0),
+        matches!(first.crops[2], PairwiseFlowCrop::TooOblique { angle_deg, .. } if angle_deg > 80.0),
         "{detail}"
     );
     assert_eq!(first.rendered(), 2, "{detail}");
@@ -559,29 +561,77 @@ fn one_pair_runs_one_round() {
     assert!(report.to_string().contains("single pair"), "{report}");
 }
 
-/// Four views all 30 to 50 degrees to one side of a textured plane, the bar
-/// on the mean viewing direction lowered to 20 degrees: the plane, about 40
-/// degrees from it, is no answer, so the step stops after one round as
-/// unstable and the track keeps the normal it was given.
+/// Two views of a textured plane, one 32 times as far as the other: the square
+/// the pair is read on is narrower than the flow's patch of 12 samples, so the
+/// pair has no flow and no fit. It is reported, the point is undetermined and
+/// the step is not refused.
 #[test]
-fn an_answer_too_far_from_the_mean_viewing_direction_is_unstable() {
-    let side = tilted(truth(), 40.0, 0.0);
-    let views = centres(side, 10.0, &[0.0, 90.0, 180.0, 270.0], DISTANCE);
+fn a_pair_too_coarse_for_the_flow_is_reported_with_no_fit() {
+    let mut views = centres(truth(), 25.0, &[0.0], DISTANCE);
+    views.extend(centres(truth(), 25.0, &[180.0], 32.0 * DISTANCE));
     let scene = Scene::looking_at(&views, WORLD, camera(), plane(truth(), 30.0, 2.0));
     let edited = edited_of(&scene, truth());
-    let start = side;
+    let start = tilted(truth(), 20.0, 45.0);
     let track = track_facing(&edited, start);
-    let options = PairwiseFlowNormalOptions {
-        max_normal_from_mean_view_deg: 20.0,
-        ..Default::default()
+    let (turned, report) = run(
+        &scene,
+        &edited,
+        &track,
+        &PairwiseFlowNormalOptions::default(),
+    );
+    let rounds = rounds_of(&report);
+    let detail = describe(rounds);
+    let [pair] = &rounds.rounds[0].pairs[..] else {
+        panic!("one pair\n{detail}");
     };
-    let (turned, report) = run(&scene, &edited, &track, &options);
+    assert!(2 * pair.half_width + 1 < 12, "{pair:?}");
+    assert!(pair.fits.iter().all(Option::is_none), "{pair:?}");
+    assert_eq!(
+        rounds.outcome,
+        PairwiseFlowOutcome::Undetermined,
+        "{detail}"
+    );
+    assert!(degrees(patch_frame_of(&turned).normal(), start) < 1e-9);
+}
+
+/// A textured plane with unit normal `n`, seen by four views 35 to 75 degrees
+/// off it toward azimuth 0, and by sixteen 88 degrees off it toward the same
+/// side. The sixteen are too oblique to read, and with them the mean viewing
+/// direction is more than 80 degrees from `n`.
+pub(super) fn far_from_the_mean_view_scene(n: Vector3<f64>) -> Scene {
+    let mut views = centres(
+        tilted(n, 55.0, 0.0),
+        20.0,
+        &[0.0, 90.0, 180.0, 270.0],
+        DISTANCE,
+    );
+    let azimuths: Vec<f64> = (0..16).map(|k| f64::from(k) - 7.5).collect();
+    views.extend(centres(n, 88.0, &azimuths, DISTANCE));
+    Scene::looking_at(&views, WORLD, camera(), plane(n, 30.0, 2.0))
+}
+
+/// The plane four views agree on is more than 80 degrees from the mean of
+/// every viewing direction, those too oblique to read with them: it is no
+/// answer, so the step stops after one round as unstable and the track keeps
+/// the normal it was given.
+#[test]
+fn an_answer_too_far_from_the_mean_viewing_direction_is_unstable() {
+    let scene = far_from_the_mean_view_scene(truth());
+    let start = tilted(truth(), 5.0, 180.0);
+    let edited = edited_of(&scene, start);
+    let track = track_facing(&edited, start);
+    let (turned, report) = run(
+        &scene,
+        &edited,
+        &track,
+        &PairwiseFlowNormalOptions::default(),
+    );
     let rounds = rounds_of(&report);
     let detail = describe(rounds);
     assert_eq!(rounds.outcome, PairwiseFlowOutcome::Unstable, "{detail}");
     assert_eq!(rounds.rounds.len(), 1, "{detail}");
     let first = &rounds.rounds[0];
-    assert!(first.from_mean_view_deg.unwrap() > 20.0, "{detail}");
+    assert!(first.from_mean_view_deg.unwrap() > 80.0, "{detail}");
     assert_eq!(first.next_plane, None);
     assert!(degrees(patch_frame_of(&turned).normal(), start) < 1e-9);
     assert!(
@@ -590,19 +640,6 @@ fn an_answer_too_far_from_the_mean_viewing_direction_is_unstable() {
             .contains("from the mean viewing direction"),
         "{report}"
     );
-    // At the default bar the same scene is turned onto the plane.
-    let (turned, report) = run(
-        &scene,
-        &edited,
-        &track,
-        &PairwiseFlowNormalOptions::default(),
-    );
-    assert_eq!(
-        rounds_of(&report).outcome,
-        PairwiseFlowOutcome::Turned,
-        "{report}"
-    );
-    assert!(degrees(patch_frame_of(&turned).normal(), truth()) < 1.0);
 }
 
 /// A textured plane seen by three cameras at the usual distance and one four
@@ -703,10 +740,7 @@ fn the_step_refuses_a_bearing_and_bad_options_and_stops_when_cancelled() {
         .err(),
         Some(NormalError::AtInfinity)
     );
-    let bad = PairwiseFlowNormalOptions {
-        rounds: 0,
-        ..Default::default()
-    };
+    let bad = PairwiseFlowNormalOptions { resolution: 1 };
     assert_eq!(
         pairwise_flow_normal(
             &track,
@@ -717,7 +751,7 @@ fn the_step_refuses_a_bearing_and_bad_options_and_stops_when_cancelled() {
             &Progress::none()
         )
         .err(),
-        Some(NormalError::BadPairwiseFlowOption("rounds".into()))
+        Some(NormalError::BadPairwiseFlowOption("resolution".into()))
     );
     // An observation naming an image with no view is refused, not indexed.
     let mut stray = track.clone();

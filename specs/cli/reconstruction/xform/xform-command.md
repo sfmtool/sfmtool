@@ -833,7 +833,7 @@ and prints.
 --to-embedded-patches --refine-normals
 --to-embedded-patches --add-patch-bitmaps --refine-normals
 --refine-normals pairwise_flow_normal
---refine-normals grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32
+--refine-normals grown_plane_normal,resolution=32
 --refine-normals colour_reading=on
 ```
 

@@ -18,9 +18,9 @@ use crate::schema::{Field, FieldType, OpChoiceMember, Schema, Variant};
 ///
 /// `settings` are a caller's settings that are choices, each with its name
 /// and field type. `setting` is the dotted path of the choice, `normal`, or
-/// `normal.params.fit.localize.window` for one nested in an alternative, and
+/// `normal.params.tile.window` for one nested in an alternative, and
 /// `choice` the alternative's name, preceded for a nested one by the names
-/// chosen on the way, joined with dots: `grown_plane_normal.gaussian`. A
+/// chosen on the way, joined with dots: `grow.gaussian`. A
 /// path that goes on past the last choice names a group of the alternative's
 /// settings, and the reply holds only those.
 ///

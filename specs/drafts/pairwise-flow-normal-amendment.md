@@ -2,7 +2,7 @@
 
 **Status:** Draft. The step is built, and Python, Track View, the wire and
 `refine_normals` run it; what remains is three tests and the questions about
-its settings and rules. Nothing here changes the step until it is settled.
+its constants and rules. Nothing here changes the step until it is settled.
 
 Amends: [core/bench/pairwise-flow-normal.md](../core/bench/pairwise-flow-normal.md).
 The measurements cited are in
@@ -15,7 +15,7 @@ pairs of the point's views rendered on a common plane, choosing the largest
 support on which the pairs agree, and says when the normal is undetermined or
 unstable. Rust code calls it, Python through its binding, Track View's
 *Pairwise Flow Normal* and the wire's `fit_bench_track_normal` on one track,
-and `refine_normals` on every point when asked, but several of its settings
+and `refine_normals` on every point when asked, but several of its constants
 were set on a handful of points or not measured at all. This draft lists the
 tests the step does not have yet, and keeps the questions still open about it
 in one place, so that a later measurement can settle them. A test that is
@@ -69,21 +69,21 @@ spec.
   at χ² ≤ 1, 8 of 18 kerry_park `A2` points turned in the prototype. They may
   be determined, with wide baselines; the `A2` label comes from the grown
   plane's instability, not from the truth.
-- **The thresholds.** `max_sigma_deg` of 10° with `max_mean_chi2` of 1 or 2
-  are the best settings tried so far on real points; neither was swept finely.
-  `max_mean_chi2`, the agreement window and the radius list were also tuned
+- **The thresholds.** `MAX_SIGMA_DEG` of 10° with `MAX_MEAN_CHI2` of 1 or 2
+  are the best values tried so far on real points; neither was swept finely.
+  `MAX_MEAN_CHI2`, the agreement window and the radius list were also tuned
   against reference normals that the grown-plane step made, apart from two hand
   normals, and need checking against normals that step did not make.
 - **Very wide pairs.** Whether to leave out pairs more than some angle apart
   (90° and more): on a common plane they line up, but their crops see the
   surface from very different sides.
-- **The crops' defaults.** `crop_half_extents`, `min_crop_half_width_px`,
-  `max_crop_samples` and the radius list are the values the real-point runs
-  used, and `single_pair_radius` is proposed; none was measured against other
+- **The crops' constants.** `CROP_HALF_EXTENTS`, `MIN_CROP_HALF_WIDTH_PX`,
+  `MAX_CROP_SAMPLES` and the radius list are the values the real-point runs
+  used, and `SINGLE_PAIR_RADIUS` is proposed; none was measured against other
   values.
 - **Points with one pair.** There is no agreement to test; the first prototype
   read them at 8 photograph pixels. The step reads one in one round and turns it
-  only when its σ there is at most `max_sigma_deg`. The one-round rule rests on
+  only when its σ there is at most `MAX_SIGMA_DEG`. The one-round rule rests on
   one point, seoul_bull 160, which drifted over the rounds. Open: whether a
   precise single pair should be turned at all, read at a fixed radius, or have
   its radius chosen by another rule.
@@ -93,7 +93,7 @@ spec.
   prototype.
 - **The noise threshold.** The noise model the tensors are thresholded with
   (white Gaussian noise of the photometric residual's variance) and the
-  significance level `noise_false_alarm`. The structure window has no setting
+  significance level `NOISE_FALSE_ALARM`. The structure window has no constant
   of its own: it is the correlated square, so it is settled with the
   correlation length.
 - **Which pairs.** A round reads at most 10 pairs, chosen by a shuffle with a

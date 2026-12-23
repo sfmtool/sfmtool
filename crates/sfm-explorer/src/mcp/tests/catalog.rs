@@ -1184,63 +1184,10 @@ fn catalog_descriptions_have_no_runs_of_spaces() {
 
 /// The two tools that take a normal step list every member of the family with
 /// what it is good for, and `get_choice_settings`, which the schema names,
-/// gives the settings of each one, down to every setting its own schema has,
-/// each once, by the paths its replies list.
+/// gives every setting of each one.
 /// The settings are in neither tool's schema.
 #[test]
 fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
-    use sfmtool_params::{FieldType, Schema};
-
-    /// The paths of the settings of `schema` below `at`, a group's below its
-    /// own and an alternative's below its choice, each with the names chosen
-    /// on the way.
-    fn keys(schema: &Schema, at: &str, choice: &str, out: &mut Vec<String>) {
-        fn item(field_type: &FieldType) -> &FieldType {
-            match field_type {
-                FieldType::Optional(inner) | FieldType::List(inner) => item(inner),
-                other => other,
-            }
-        }
-        for field in &schema.fields {
-            let path = format!("{at}.{}", field.name);
-            match item(&field.field_type) {
-                FieldType::Struct(group) => keys(group, &path, choice, out),
-                FieldType::TaggedVariant { variants } => {
-                    for variant in variants {
-                        let choice = format!("{choice}.{}", variant.name);
-                        keys(&variant.fields, &path, &choice, out);
-                    }
-                    out.push(format!("{choice} {path}"));
-                }
-                _ => out.push(format!("{choice} {path}")),
-            }
-        }
-    }
-    /// The same, by opening each reply from the last one's words.
-    fn reached(tool: &str, id: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut left = vec![("normal".to_owned(), id.to_owned())];
-        while let Some((setting, choice)) = left.pop() {
-            let reply = crate::mcp::choices::get_choice_settings(tool, &setting, &choice)
-                .unwrap_or_else(|e| panic!("{tool} {setting} {choice}: {e}"));
-            let path = reply["path"].as_str().expect("a path");
-            for row in reply["settings"].as_array().expect("a list") {
-                let opens = (row["alternatives"].as_array().into_iter().flatten())
-                    .chain(row["group"].is_object().then_some(&row["group"]));
-                left.extend(opens.map(|opens| {
-                    let word = |key: &str| opens[key].as_str().expect("a string").to_owned();
-                    (word("setting"), word("choice"))
-                }));
-                if row["group"].is_null() {
-                    out.push(format!(
-                        "{choice} {path}.{}",
-                        row["key"].as_str().expect("a key")
-                    ));
-                }
-            }
-        }
-        out
-    }
     let family = sfmtool_ops::registry::TRACK_NORMAL;
     let ids: Vec<&str> = family.iter().map(|member| member.op.id()).collect();
     for (tool, required) in [
@@ -1277,12 +1224,12 @@ fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
                 .unwrap_or_else(|e| panic!("{tool} {id}: {e}"));
             assert_eq!(reply["tool"], tool);
             assert_eq!(reply["path"], "normal.params");
-            // A setting that appears twice is twice in the sorted list.
-            let (mut given, mut own) = (reached(tool, id), Vec::new());
-            keys(&member.op.params_schema(), "normal.params", id, &mut own);
-            given.sort();
-            own.sort();
-            assert!(own.len() > 3, "{id}: {own:?}");
+            let given: Vec<&str> = (reply["settings"].as_array().expect("a list").iter())
+                .map(|row| row["key"].as_str().expect("a key"))
+                .collect();
+            let schema = member.op.params_schema();
+            let own: Vec<&str> = schema.fields.iter().map(|field| field.name).collect();
+            assert!(!own.is_empty(), "{id}");
             assert_eq!(given, own, "{tool} {id}");
         }
     }
@@ -1310,13 +1257,13 @@ fn get_choice_settings_refuses_an_unknown_name_with_the_valid_ones() {
             "refine_all_normals",
             "normal.params.fits",
             "grown_plane_normal",
-            "weak_turn_deg",
+            "resolution",
         ),
         (
             "refine_all_normals",
-            "normal.params.fit.localize.window",
-            "grown_plane_normal.round",
-            "gaussian_disk",
+            "normal.params.start",
+            "masked_plane_normal.last",
+            "normal.params",
         ),
     ] {
         let arguments = json!({ "tool": tool, "setting": setting, "choice": choice });

@@ -12,6 +12,10 @@ were made with Python prototypes outside the repository, whose scripts are not c
 points (2026-11-13)" measures the step itself, with the example program
 [pairwise_flow_measure.rs](../../../crates/sfmtool-core/examples/pairwise_flow_measure.rs).
 
+A name in lower case, such as `max_mean_chi2`, is that of a setting the step had
+when the measurement was made; it is now the constant of the same name in
+capitals, and the example program no longer takes a value for it.
+
 The measurements bear on the step's choices: the flow settings, the crop's
 size, the rule that chooses the support, the σ and outcome rules, the common
 plane and its rounds, and what the step costs. Each section states the

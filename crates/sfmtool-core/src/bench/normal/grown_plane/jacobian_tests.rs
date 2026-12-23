@@ -15,8 +15,8 @@ use super::render::{
     Block, GradientRead, Gradients, Grid, Samples, StepReads, ViewImage, ViewRender,
 };
 use super::solve::{
-    cell_znccs, forward_difference, live_cells, normal_matrix, schur_tilt, score_and_normal_matrix,
-    tilt_information, JointFit, Objective, PairFit, Reading, ViewFit,
+    cell_znccs, forward_difference, live_cells, schur_tilt, score_and_normal_matrix, JointFit,
+    Objective, PairFit, Reading, ViewFit,
 };
 use crate::bench::tests::scene::{texture, Scene, PLANE_Z, WORLD};
 use crate::camera::image::{Gamma, ImageU8};
@@ -326,7 +326,9 @@ fn the_information_is_read_through_the_sobel_gradient() {
     let sobel = fit.jacobian(&fz, &p, &r0, GradientRead::Sobel);
     let bilinear = fit.jacobian(&fz, &p, &r0, GradientRead::Bilinear);
     let (sobel, bilinear) = (sobel.transpose() * &sobel, bilinear.transpose() * &bilinear);
-    let n = normal_matrix(&fit, &p).expect("the fit reads something");
+    let n = score_and_normal_matrix(&fit, &p)
+        .1
+        .expect("the fit reads something");
     assert!(
         (&n - &sobel).norm() <= 1e-12 * sobel.norm(),
         "{n} vs {sobel}"
@@ -336,7 +338,7 @@ fn the_information_is_read_through_the_sobel_gradient() {
         "{n} vs {bilinear}"
     );
     let tau = 0.01;
-    let sigma = sigmas_deg(&tilt_information(&fit, &p), tau)[0];
+    let sigma = sigmas_deg(&schur_tilt(&n), tau)[0];
     let sobel_sigma = sigmas_deg(&schur_tilt(&sobel), tau)[0];
     let bilinear_sigma = sigmas_deg(&schur_tilt(&bilinear), tau)[0];
     assert!(

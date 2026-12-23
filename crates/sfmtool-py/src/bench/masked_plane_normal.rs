@@ -20,7 +20,7 @@ use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_params::{ParamField, ParamPath, Params};
 
 use super::normal::{normal_report_dict, sequence_dict};
-use super::{fit_options, views_of, PyEditableTrack};
+use super::{views_of, PyEditableTrack};
 use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
@@ -194,34 +194,34 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// Plane Normal (``start="grown_plane"``), or from the given normal alone
 /// (``start="given"``).
 ///
-/// The Grown Plane stage is :func:`grown_plane_normal` at its defaults; the
-/// masked fit starts from the normal it leaves the patch at. Each round of
-/// the masked fit renders up to ``max_views`` (default 8) ``in`` views on the current
-/// plane over a square of ``read_half_extents`` (default 3) half-extents a
-/// side-half, at about one photograph pixel of the finest view per sample
-/// within ``min_read_samples`` to ``max_read_samples`` (48 to 144) a side,
-/// 144 being twice the patch resolution of 24 over the read square, and cuts
-/// it into cells of ``cell_side`` samples (8) half a cell apart.
-/// Each cell's shift in each view is searched for within ``cell_reach`` (4)
-/// samples beyond the view's own offset, kept where its ZNCC reaches
-/// ``min_view_zncc`` (0.5), with its information from the reference's
-/// texture along the directions the texture locks. One height per cell is
-/// fitted across the views along their parallax; a cell is ``"member"``,
-/// ``"off"`` (more than ``height_sigmas``, 3, σ and ``off_parallax_px``, 1,
-/// px off the plane), ``"no_height"`` (χ² per degree of freedom over
-/// ``max_chi2``, 4), ``"unknown"`` (σ over ``max_height_sigma``, 0.5,
-/// half-extents) or ``"unseen"``, each class kept until a bar is cleared by
-/// ``hysteresis_sigmas`` (1). The mask is the member cells connected to the
-/// centre and the unknown cells they enclose; the tilt is fitted to its
-/// member cells with an offset per view (cells' information divided by
-/// ``overlap``, 4, Huber's constant ``huber``, 2, ``fit_iterations``, 5).
-/// Each round steps ``damping`` (0.6) of the fitted tilt, at most
-/// ``max_step_deg`` (8); a step that lowers the fitted cells' ZNCC at the
-/// plane by more than ``read_back_drop`` (0.01) is halved up to
-/// ``max_step_halvings`` (3) times, then the plane before it is kept. The
-/// fit ends when a round's fitted tilt is under ``converged_deg`` (0.15), at
-/// a reversal under ``reversal_sigmas`` (2) of its σ, or after
-/// ``max_rounds`` (25).
+/// The Grown Plane stage is :func:`grown_plane_normal` at the same
+/// ``resolution``; the masked fit starts from the normal it leaves the patch
+/// at. Each round of the masked fit renders up to eight ``in`` views on the
+/// current plane over a square of ``read_half_extents`` (default 3, 1 or more)
+/// half-extents a side-half, at about one photograph pixel of the finest view
+/// per sample and at most twice ``resolution`` samples a patch width: 48 to
+/// 144 samples a side at the defaults. It cuts the square into cells of
+/// ``cell_side`` samples (default 8, an even number from 2 to 24) half a cell
+/// apart. ``resolution`` (default 24, 2 to 1024) is the patch resolution where
+/// the reconstruction stores no patch bitmaps; one that stores them has the
+/// bitmap rendered and read back at theirs.
+///
+/// Each cell's shift in each view is searched for within 4 samples beyond the
+/// view's own offset, kept where its ZNCC reaches 0.5, with its information
+/// from the reference's texture along the directions the texture locks. One
+/// height per cell is fitted across the views along their parallax; a cell is
+/// ``"member"``, ``"off"`` (more than 3 σ and 1 px off the plane),
+/// ``"no_height"`` (χ² per degree of freedom over 4), ``"unknown"`` (σ over
+/// 0.5 half-extents) or ``"unseen"``, each class kept until a bar is cleared
+/// by 1 σ. The mask is the member cells connected to the centre and the
+/// unknown cells they enclose; the tilt is fitted to its member cells with an
+/// offset per view. Each round steps 0.6 of the fitted tilt, at most 8
+/// degrees; a step that lowers the fitted cells' ZNCC at the plane by more
+/// than 0.01 is halved up to three times, then the plane before it is kept.
+/// The fit ends when a round's fitted tilt is under 0.15 degrees, at a
+/// reversal under 2 of its σ, or after 25 rounds.
+/// ``specs/core/bench/masked-plane-normal.md`` § "Constants" gives every value
+/// the step reads with.
 ///
 /// ``warm_start`` is a ``state`` dict a call on the same patch returned (its
 /// classes continue the hysteresis and its ``selected`` cells are the first
@@ -235,8 +235,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// (the patch's normal, its centre within the patch's own square), whatever
 /// produced the surface: the masked fit continues from that frame, so a
 /// committed hand turn is kept rather than searched away. Settings outside what the step takes are
-/// refused before the photographs are decoded. ``images`` and the last four
-/// keywords are :func:`fit`'s, and set the reading the step ends with.
+/// refused before the photographs are decoded. ``images`` are :func:`fit`'s.
 ///
 /// Returns ``(EditableTrack, report)``, the report described under
 /// :func:`grown_plane_normal`. Here ``estimate`` has ``kind``
@@ -319,35 +318,9 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
     start = "grown_plane",
     warm_start = None,
     colour_reading = false,
-    max_views = None,
-    max_view_angle_deg = None,
     read_half_extents = None,
-    min_read_samples = None,
-    max_read_samples = None,
     cell_side = None,
-    cell_reach = None,
-    min_view_zncc = None,
-    shift_floor_samples = None,
-    min_cell_coverage = None,
-    height_sigmas = None,
-    max_chi2 = None,
-    max_height_sigma = None,
-    off_parallax_px = None,
-    hysteresis_sigmas = None,
-    overlap = None,
-    huber = None,
-    fit_iterations = None,
-    max_rounds = None,
-    damping = None,
-    max_step_deg = None,
-    converged_deg = None,
-    reversal_sigmas = None,
-    read_back_drop = None,
-    max_step_halvings = None,
-    max_seed_offset_px = None,
-    max_cache_bytes = None,
-    sigma_px = None,
-    depth_likelihood_ratio_threshold = None,
+    resolution = None,
     progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -359,35 +332,9 @@ fn masked_plane_normal(
     start: &str,
     warm_start: Option<&Bound<'_, PyDict>>,
     colour_reading: bool,
-    max_views: Option<usize>,
-    max_view_angle_deg: Option<f64>,
     read_half_extents: Option<f64>,
-    min_read_samples: Option<u32>,
-    max_read_samples: Option<u32>,
     cell_side: Option<u32>,
-    cell_reach: Option<u32>,
-    min_view_zncc: Option<f64>,
-    shift_floor_samples: Option<f64>,
-    min_cell_coverage: Option<f64>,
-    height_sigmas: Option<f64>,
-    max_chi2: Option<f64>,
-    max_height_sigma: Option<f64>,
-    off_parallax_px: Option<f64>,
-    hysteresis_sigmas: Option<f64>,
-    overlap: Option<f64>,
-    huber: Option<f64>,
-    fit_iterations: Option<u32>,
-    max_rounds: Option<u32>,
-    damping: Option<f64>,
-    max_step_deg: Option<f64>,
-    converged_deg: Option<f64>,
-    reversal_sigmas: Option<f64>,
-    read_back_drop: Option<f64>,
-    max_step_halvings: Option<u32>,
-    max_seed_offset_px: Option<f64>,
-    max_cache_bytes: Option<usize>,
-    sigma_px: Option<f64>,
-    depth_likelihood_ratio_threshold: Option<f64>,
+    resolution: Option<u32>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let d = MaskedPlaneNormalOptions::default();
@@ -395,39 +342,9 @@ fn masked_plane_normal(
         start: parse_start(start)?,
         warm_start: warm_start.map(parse_state).transpose()?,
         colour_reading,
-        max_views: max_views.unwrap_or(d.max_views),
-        max_view_angle_deg: max_view_angle_deg.unwrap_or(d.max_view_angle_deg),
         read_half_extents: read_half_extents.unwrap_or(d.read_half_extents),
-        min_read_samples: min_read_samples.unwrap_or(d.min_read_samples),
-        max_read_samples: max_read_samples.unwrap_or(d.max_read_samples),
         cell_side: cell_side.unwrap_or(d.cell_side),
-        cell_reach: cell_reach.unwrap_or(d.cell_reach),
-        min_view_zncc: min_view_zncc.unwrap_or(d.min_view_zncc),
-        shift_floor_samples: shift_floor_samples.unwrap_or(d.shift_floor_samples),
-        min_cell_coverage: min_cell_coverage.unwrap_or(d.min_cell_coverage),
-        height_sigmas: height_sigmas.unwrap_or(d.height_sigmas),
-        max_chi2: max_chi2.unwrap_or(d.max_chi2),
-        max_height_sigma: max_height_sigma.unwrap_or(d.max_height_sigma),
-        off_parallax_px: off_parallax_px.unwrap_or(d.off_parallax_px),
-        hysteresis_sigmas: hysteresis_sigmas.unwrap_or(d.hysteresis_sigmas),
-        overlap: overlap.unwrap_or(d.overlap),
-        huber: huber.unwrap_or(d.huber),
-        fit_iterations: fit_iterations.unwrap_or(d.fit_iterations),
-        max_rounds: max_rounds.unwrap_or(d.max_rounds),
-        damping: damping.unwrap_or(d.damping),
-        max_step_deg: max_step_deg.unwrap_or(d.max_step_deg),
-        converged_deg: converged_deg.unwrap_or(d.converged_deg),
-        reversal_sigmas: reversal_sigmas.unwrap_or(d.reversal_sigmas),
-        read_back_drop: read_back_drop.unwrap_or(d.read_back_drop),
-        max_step_halvings: max_step_halvings.unwrap_or(d.max_step_halvings),
-        fit: fit_options(
-            max_seed_offset_px,
-            max_cache_bytes,
-            sigma_px,
-            depth_likelihood_ratio_threshold,
-        ),
-        grown_plane: d.grown_plane,
-        always_grown_plane: d.always_grown_plane,
+        resolution: resolution.unwrap_or(d.resolution),
     };
     // Refuse the settings before the photographs are decoded.
     options.check().map_err(value_err)?;

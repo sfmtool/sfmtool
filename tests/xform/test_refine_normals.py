@@ -73,13 +73,11 @@ def test_parse_colour_reading(param, on):
     assert transform.description() == f"Refine normals (masked_plane_normal,{key})"
 
 
-def test_parse_nested_settings():
-    transform = parse_refine_normals_params(
-        "grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32"
-    )
+def test_parse_a_named_ops_setting():
+    transform = parse_refine_normals_params("grown_plane_normal,resolution=32")
     assert transform.normal == {
         "op": "grown_plane_normal",
-        "params": {"weak_turn_deg": 20.0, "fit": {"localize": {"resolution": 32}}},
+        "params": {"resolution": 32},
     }
 
 
@@ -91,13 +89,14 @@ def test_parse_nested_settings():
             for old in ("masked_plane", "grown_plane", "pairwise_flow")
         ),
         ("method=grown_plane", "`method`: unknown key; the keys here are"),
-        ("resolution=32", "`resolution`: unknown key; the keys here are"),
-        ("grown_plane_normal,fit.localize.size=3", "`fit.localize.size`: unknown key"),
+        ("max_rounds=3", "`max_rounds`: unknown key; the keys here are"),
+        ("fit.localize.resolution=32", "`fit`: unknown key"),
+        ("grown_plane_normal,weak_turn_deg=20", "`weak_turn_deg`: unknown key"),
         ("grown_plane_normal,colour_reading=on", "`colour_reading`: unknown key"),
         ("colour_reading=maybe", "`colour_reading`: expected on or off"),
         ("colour_reading=on,colour_reading=off", "`colour_reading`: given twice"),
-        ("colour_reading=on,rounds", "`rounds`: no value"),
-        ("pairwise_flow_normal,rounds=0", "`rounds`: 0 is outside the range"),
+        ("colour_reading=on,resolution", "`resolution`: no value"),
+        ("pairwise_flow_normal,resolution=0", "`resolution`: 0 is outside the range"),
     ],
 )
 def test_a_value_it_cannot_take_is_a_usage_error_naming_the_key(param, says):
@@ -138,8 +137,7 @@ def test_cli_op_help_prints_an_ops_settings_and_exits():
     shown = CliRunner().invoke(main, ["xform", "--op-help", "grown_plane_normal"])
     assert shown.exit_code == 0, shown.output
     assert shown.output == normal_op_help("grown_plane_normal")
-    assert "\nweak_turn_deg=" in shown.output
-    assert "\nfit.localize.resolution=24  (" in shown.output
+    assert "\nresolution=24  (" in shown.output
 
     refused = CliRunner().invoke(main, ["xform", "--op-help", "grown_plane"])
     assert refused.exit_code == 2
@@ -153,11 +151,7 @@ def test_cli_op_help_prints_an_ops_settings_and_exits():
     for paragraph in normal_op_help().split("\n\n"):
         assert "".join(paragraph.split()) in letters
     # What a person copies is printed whole on one line.
-    for example in (
-        "'grown_plane_normal,weak_turn_deg=20'",
-        "'fit.localize.resolution=32'",
-    ):
-        assert example in text
+    assert "'grown_plane_normal,resolution=32'" in text
 
 
 # ── The summary line ────────────────────────────────────────────────────────
@@ -749,7 +743,7 @@ def test_cli_refine_normals_op_reaches_the_transform(seoul_bull_workspace):
                 "--to-embedded-patches",
                 "--refine-normals",
                 "pairwise_flow_normal",
-                "--refine-normals=pairwise_flow_normal,rounds=2",
+                "--refine-normals=pairwise_flow_normal,resolution=32",
                 "--refine-normals",
             ],
         )
@@ -760,7 +754,7 @@ def test_cli_refine_normals_op_reaches_the_transform(seoul_bull_workspace):
         "pairwise_flow_normal",
         "masked_plane_normal",
     ]
-    assert captured[1].normal["params"]["rounds"] == 2
+    assert captured[1].normal["params"]["resolution"] == 32
     assert "Refine normals (pairwise_flow_normal)" in result.output
 
 

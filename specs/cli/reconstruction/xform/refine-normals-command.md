@@ -8,10 +8,9 @@ in, followed by the plane fitted to only the parts of a square three patch
 widths across that lie on it
 ([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)); a
 point that already holds a measured patch surface skips the grown-plane normal
-and continues from its own frame, whatever produced that surface, unless the
-value gives a setting of its `grown_plane`. The value
+and continues from its own frame, whatever produced that surface. The value
 names another op and sets any of its settings, as in `--refine-normals
-grown_plane_normal,weak_turn_deg=20`. It is
+grown_plane_normal,resolution=32`. It is
 the viewer's *Refine All Normals* run from
 the command line, through `sfmtool.bench.refine_normals`
 ([refine-normals.md](../../../core/bench/refine-normals.md)). It moves no
@@ -51,13 +50,21 @@ colour_reading=on` and `--refine-normals
 masked_plane_normal,colour_reading=on` are one run. A setting left out keeps
 its default, which is what the viewer's entries run at.
 
-`KEY` is the name of any setting of the op, with dots for a nested one:
+`KEY` is the name of any setting of the op:
 
 ```
---refine-normals grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32
---refine-normals 'pairwise_flow_normal,radii=[1,2,3],flow.finest_scale=none'
---refine-normals fit.localize.window=gaussian,fit.localize.window.sigma=0.6
+--refine-normals grown_plane_normal,resolution=32
+--refine-normals start=given,read_half_extents=2,cell_side=6
+--refine-normals pairwise_flow_normal,resolution=32
 ```
+
+| `KEY` | Ops | What it sets |
+|---|---|---|
+| `resolution` | all three | samples along one side of the patch where the reconstruction stores no patch bitmaps, 24 by default; the masked-plane normal also reads its square at no more than twice this many samples a patch width, whatever bitmaps are stored |
+| `start` | `masked_plane_normal` | `grown_plane`, the default, runs the grown-plane normal first, and `given` starts from the patch as it is |
+| `read_half_extents` | `masked_plane_normal` | half the side of the square it reads, in patch half-extents, 3 by default |
+| `cell_side` | `masked_plane_normal` | the side of a cell of that square, in samples, 8 by default |
+| `colour_reading` | `masked_plane_normal` | below, off by default |
 
 The help of `--refine-normals` lists the ops with what each is good for, and
 no settings; an op's settings are given on request
@@ -65,10 +72,7 @@ no settings; an op's settings are given on request
 request"](../../../params.md#alternatives-are-listed-and-their-settings-given-on-request)).
 `sfm xform --op-help OP` prints what an op does and is good for, then every key
 of it with its default, what it takes, its unit, its range and what it is, and
-exits; it needs no paths. It prints the settings of the nested groups too,
-where MCP's `get_choice_settings` lists a group by name, since a person can
-scroll through the text and the command line has no second call that opens a
-group. The op texts are the registry's, through
+exits; it needs no paths. The op texts are the registry's, through
 `normal_op_help`, and the names, types, units and ranges are the op's schema, so neither the parser nor
 the help holds a list of keys in Python.
 
@@ -99,13 +103,10 @@ the reconstruction is loaded. The message names the key and points to
 - an op that is not a member, with the ops there are. The names of the
   option's old `method` key, `grown_plane` among them, are no ops;
 - a key the op does not have, with the keys at its level
-  (`` `fit.localize.size`: unknown key; the keys here are … ``);
+  (`` `size`: unknown key; the keys here are `resolution` ``);
 - a value of another type or outside the setting's range;
 - a repeated key, and a key with no `=`;
-- a key of the masked-plane normal's `grown_plane` with `start=given`, which
-  runs no such stage and would leave the key unread;
-- settings that are each in range and that the step refuses together, such as
-  a `first_rung_min_deg` over the `first_rung_max_deg`.
+- a value in range that the step refuses, an odd `cell_side`.
 
 Blank comma segments are tolerated. A bare `--refine-normals` followed by
 another option leaves that option alone: `--refine-normals --bundle-adjust`
@@ -300,7 +301,7 @@ operation.
 [`tests/xform/test_refine_normals.py`](../../../../tests/xform/test_refine_normals.py)
 checks the option's value: bare is the masked plane, an op is named with and
 without settings, written separated or joined on the command line, a key with
-no op is the default op's, a nested setting is set, and an old method name, an
+no op is the default op's, a setting reaches the step, and an old method name, an
 unknown key, a value of the wrong type or range, a repeated key and a key with
 no value are usage errors that name the key, refused on the command line
 before the reconstruction is loaded; what `--op-help` prints; the summary lines of the steps,
@@ -327,9 +328,11 @@ checks that only the rewritten points' observations are measured, and
 that a stored reference observation is kept, that a point the run does not
 rewrite keeps its bitmap, and that dropping and adding the bitmaps gives the
 rewritten points the same bitmaps.
-The text form over every setting of every op is checked in Rust, against the
-JSON form
-([normal_text_form.rs](../../../../crates/sfmtool-ops/tests/normal_text_form.rs)).
+The text form over every setting of an op is checked in Rust, against the
+JSON form, on a test op with settings of every field type
+([text_form_round_trip.rs](../../../../crates/sfmtool-params/tests/text_form_round_trip.rs)),
+and its reading to the three steps in
+[normal_text_form.rs](../../../../crates/sfmtool-ops/tests/normal_text_form.rs).
 
 ## Non-goals
 

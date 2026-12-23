@@ -103,8 +103,8 @@ folded into the spec.
   [sfmr-v18-patch-surface.md](sfmr-v18-patch-surface.md). Whether the
   step should read a stored surface back, as a start for its cells, is
   open.
-- **The defaults.** The bars (`height_sigmas` 3, `max_chi2` 4,
-  `max_height_sigma` 0.5, `off_parallax_px` 1, `hysteresis_sigmas` 1), the
+- **The defaults.** The bars (`HEIGHT_SIGMAS` 3, `MAX_CHI2` 4,
+  `MAX_HEIGHT_SIGMA` 0.5, `OFF_PARALLAX_PX` 1, `HYSTERESIS_SIGMAS` 1), the
   overlap divisor 4, the cell side 8 and reach 4, and the rounds' damping 0.6,
   cap 8° and stops were set together on the same points that score them, and
   have not been measured one at a time against other values.

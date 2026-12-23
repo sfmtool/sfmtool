@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use sfmtool_core::bench::{
     grown_plane_normal, masked_plane_normal, normal_preconditions, pairwise_flow_normal,
-    EditableTrack, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart,
-    NormalReport, PairwiseFlowNormalOptions, TrackNormal,
+    EditableTrack, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalReport,
+    PairwiseFlowNormalOptions, TrackNormal,
 };
 use sfmtool_core::EditedReconstruction;
 use sfmtool_params::serde_json::Value;
@@ -101,7 +101,7 @@ impl Ports for TrackOutputs {
 /// Declares the op `$op` for a normal step: its id, title, doc,
 /// "good for" text, options struct and the core function it calls.
 macro_rules! normal_op {
-    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $doc:literal, $good_for:literal, $options:ty, $step:path $(, $item:item)*) => {
+    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $doc:literal, $good_for:literal, $options:ty, $step:path) => {
         $(#[$attr])*
         #[derive(Debug, Clone, Copy, Default)]
         pub struct $op;
@@ -112,8 +112,6 @@ macro_rules! normal_op {
             type Inputs = TrackInputs;
             type Outputs = TrackOutputs;
             type Values = NormalReport;
-
-            $($item)*
 
             fn meta() -> OpMeta {
                 OpMeta {
@@ -206,31 +204,7 @@ normal_op!(
      times Grown Plane Normal and a tenth of Pairwise Flow Normal, a few tenths of a second \
      of one thread per point.",
     MaskedPlaneNormalOptions,
-    masked_plane_normal,
-    /// Runs the Grown Plane stage wherever `value` gives a param of
-    /// `grown_plane`, whatever its value, since a skipped stage would ignore
-    /// it. With `start` at `given`, which runs no such stage, such a param is
-    /// refused.
-    fn read_params(value: &Value) -> Result<MaskedPlaneNormalOptions, ParamsError> {
-        let options = MaskedPlaneNormalOptions::from_value(value)?;
-        let given = value
-            .get("grown_plane")
-            .and_then(Value::as_object)
-            .is_some_and(|given| !given.is_empty());
-        if given && options.start == MaskedPlaneStart::Given {
-            return Err(ParamsError::new(
-                ParamPath::root().key("grown_plane"),
-                ParamsErrorKind::NotRead {
-                    reason: "`start` is \"given\", so the Grown Plane stage does not run"
-                        .to_owned(),
-                },
-            ));
-        }
-        Ok(MaskedPlaneNormalOptions {
-            always_grown_plane: given,
-            ..options
-        })
-    }
+    masked_plane_normal
 );
 
 /// A member of the [`TrackNormal`] family: its op, and how a member's params
@@ -278,7 +252,7 @@ where
     T: Op,
     T::Params: TrackNormal,
 {
-    Ok(Box::new(T::read_params(params)?))
+    Ok(Box::new(T::Params::from_value(params)?))
 }
 
 /// The family of the normal steps as an op choice: `track_normal`, whose

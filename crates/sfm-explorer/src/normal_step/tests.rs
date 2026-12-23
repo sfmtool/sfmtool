@@ -60,15 +60,14 @@ fn the_buttons_run_the_ops_at_their_defaults() {
 }
 
 /// A step made from options gives only the params that differ from their
-/// defaults, so a gesture that sets nothing of the Grown Plane stage does not
-/// make that stage run.
+/// defaults.
 #[test]
 fn a_step_gives_only_the_params_that_are_not_at_their_defaults() {
     let step = NormalStep::of::<MaskedPlaneNormal>(&MaskedPlaneNormalOptions {
-        max_rounds: 3,
+        resolution: 32,
         ..Default::default()
     });
-    assert_eq!(step.params, json!({ "max_rounds": 3 }));
+    assert_eq!(step.params, json!({ "resolution": 32 }));
     assert!(step.takes_masked_plane_state());
     assert!(!NormalStep::grown_plane().takes_masked_plane_state());
 }

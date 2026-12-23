@@ -229,16 +229,6 @@ impl DisFlowParams {
             .unwrap_or_else(|| coarsest.saturating_sub(2));
         Ok((finest, coarsest.max(finest)))
     }
-
-    /// The checks of [`Self::resolve_scales`] that no image passes: those it
-    /// makes against the largest image a `u32` side can hold, so every refusal
-    /// but [`OpticalFlowError::PatchLargerThanImage`] and a scale the image at
-    /// hand is too small for. A caller that checks its settings before it has
-    /// an image, such as a bench step's options, refuses with the errors the
-    /// flow would.
-    pub(crate) fn check_fields(&self) -> Result<(), OpticalFlowError> {
-        self.resolve_scales(u32::MAX, u32::MAX).map(|_| ())
-    }
 }
 
 /// The longest side, in pixels, of a [`GrayImage`](super::GrayImage) or a
@@ -293,8 +283,7 @@ pub(crate) fn check_data_length(
 /// refused its input.
 ///
 /// A `field` names the [`DisFlowParams`] field at fault, which is also the
-/// keyword argument the Python flow bindings take for it, and
-/// `sfmtool.bench.pairwise_flow_normal` takes with a `flow_` prefix.
+/// keyword argument the Python flow bindings take for it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OpticalFlowError {
     /// An image or a flow field has a width or a height of 0.

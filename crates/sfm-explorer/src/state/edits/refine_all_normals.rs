@@ -77,20 +77,17 @@ fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
         // of a value comes onto its track at the track stage.
         Some(NormalError::AtInfinity) => (5, "at infinity"),
         Some(NormalError::ClusterStage) => (6, "at the cluster stage"),
-        // The run checks the step's options once, up front; the
-        // pairwise-flow normal's optical flow can still refuse its settings
-        // for one point's crops. A cancel ends the run.
+        Some(NormalError::Flow(_)) => (7, "whose optical flow was refused"),
+        // None of these reaches a point: the run checks the step's options
+        // once, up front, and a photograph that cannot be read ends the run
+        // as a cancel does.
         Some(
             NormalError::BadGrownPlaneOption(_)
             | NormalError::BadPairwiseFlowOption(_)
             | NormalError::BadMaskedPlaneOption(_)
-            | NormalError::Flow(_),
-        ) => (7, "refused by the step's settings"),
-        // Neither reaches a point: a photograph that cannot be read ends the
-        // run as a cancel does.
-        Some(NormalError::Cancelled | NormalError::Photograph(_)) => {
-            (8, "whose step was cancelled")
-        }
+            | NormalError::Cancelled
+            | NormalError::Photograph(_),
+        ) => (8, "whose step did not run"),
     }
 }
 

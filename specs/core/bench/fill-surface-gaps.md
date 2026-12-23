@@ -623,7 +623,7 @@ Defined by `impl Default for FillSurfaceGapsOptions`.
 | `min_included_share` | `0.5` | Share of its texels a fill-in's measured surface must include. |
 | `settled_half_extents` | `0.05` | Movement of the centre by one fit under which it has settled. |
 | `max_fits` | `8` | Most fits after the normal step (§ "Acceptance", "Settled"). |
-| `masked_plane` | `MaskedPlaneNormalOptions::default()` | The normal step, and through its `fit` the fit and evaluation options of every step. `warm_start` is not read. Its `colour_reading` is off by default, so a fill-in is read by ZNCC ([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)). |
+| `masked_plane` | `MaskedPlaneNormalOptions::default()` | The normal step, and through its `resolution` the patch resolution of the fits and evaluations. `warm_start` is not read. Its `colour_reading` is off by default, so a fill-in is read by ZNCC ([masked-plane-normal.md § The colour reading](masked-plane-normal.md#the-colour-reading)). |
 | `geometry_search` | `GeometrySearchOptions::default()` | The search for more images. |
 
 `check` refuses a `keypoint_sigma_px`, `noise_bar_sigmas`, `min_separation`

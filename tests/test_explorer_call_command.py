@@ -338,10 +338,10 @@ def _normal_call(op, **params):
     return json.dumps({"reconstruction_label": "a", "normal": normal})
 
 
-def test_a_nested_setting_of_a_normal_step_is_checked_and_sent():
-    """The check reads the step's settings as the viewer does, at any depth,
+def test_a_setting_of_a_normal_step_is_checked_and_sent():
+    """The check reads the step's settings as the viewer does,
     though the advertised schema leaves them to ``get_choice_settings``."""
-    given = _normal_call("grown_plane_normal", fit={"localize": {"resolution": 32}})
+    given = _normal_call("grown_plane_normal", resolution=32)
     with _FakeViewer() as viewer:
         result = _run(["--mcp", str(viewer.port), "refine_all_normals", given])
     assert result.exit_code == 0, result.output
@@ -352,8 +352,8 @@ def test_a_nested_setting_of_a_normal_step_is_checked_and_sent():
     "arguments, says",
     [
         (
-            _normal_call("grown_plane_normal", fit={"localize": {"size": 32}}),
-            "refuses `normal.params.fit.localize.size`: unknown key",
+            _normal_call("grown_plane_normal", size=32),
+            "refuses `normal.params.size`: unknown key",
         ),
         (
             _normal_call("grown_plane"),

@@ -13,12 +13,13 @@ use std::sync::{Arc, OnceLock};
 
 use sfmtool_core::bench::{
     create_track, evaluate, grown_plane_normal, masked_plane_normal, pairwise_flow_normal,
-    refine_normals, Bench, CreateTrackOptions, EditableTrack, EvaluateOptions,
+    refine_normals, Bench, CreateTrackOptions, EditableTrack, EvaluateOptions, FitOptions,
     GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalReport,
     PairwiseFlowNormalOptions, RefineNormalsOptions, RefineNormalsReport, RefineNormalsStep,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
+use sfmtool_core::features::optical_flow::DisFlowParams;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::{self, OPS, TRACK_NORMAL};
@@ -232,25 +233,16 @@ fn grown_plane_normal_through_its_op_is_the_step() {
     );
 }
 
-/// The pairwise-flow normal at one round of two pairs, its cheapest
-/// settings: its dense flow costs seconds at its defaults.
-fn cheap_pairwise_flow() -> (Value, PairwiseFlowNormalOptions) {
-    let options = PairwiseFlowNormalOptions {
-        rounds: 1,
-        max_pairs: 2,
-        ..Default::default()
-    };
-    (json!({ "rounds": 1, "max_pairs": 2 }), options)
-}
-
 #[test]
 fn pairwise_flow_normal_through_its_op_is_the_step() {
-    let (params, options) = cheap_pairwise_flow();
     assert_op_is_the_step(
         "pairwise_flow_normal",
-        params,
+        json!({}),
         "pairwise_flow",
-        |t, e, v, p| pairwise_flow_normal(t, e, v, p, &options, &Progress::none()),
+        |t, e, v, p| {
+            let options = PairwiseFlowNormalOptions::default();
+            pairwise_flow_normal(t, e, v, p, &options, &Progress::none())
+        },
     );
 }
 
@@ -293,11 +285,11 @@ fn a_wrong_object_or_a_bad_param_is_refused_by_port_or_path() {
             Err(OpError::Params(e)) => e,
             other => panic!("expected a params error, got {other:?}"),
         };
-    let e = params_error(op, &truth.track_inputs(), json!({ "spot_window": "wide" }));
-    assert_eq!(e.path().to_string(), "spot_window");
+    let e = params_error(op, &truth.track_inputs(), json!({ "resolution": "wide" }));
+    assert_eq!(e.path().to_string(), "resolution");
     assert!(matches!(e.kind(), ParamsErrorKind::WrongType { .. }));
-    let e = params_error(op, &truth.track_inputs(), json!({ "spot_widow": 9 }));
-    assert_eq!(e.path().to_string(), "spot_widow");
+    let e = params_error(op, &truth.track_inputs(), json!({ "resolutoin": 9 }));
+    assert_eq!(e.path().to_string(), "resolutoin");
     // The op's own check runs after the params are read.
     assert!(op.check(&truth.track_inputs(), &json!({})).is_ok());
 
@@ -365,8 +357,8 @@ fn refine_all_normals_params_choose_a_member_of_the_family() {
 
 /// Every alternative a caller can choose says what it is good for: each member
 /// of a family, and each variant with settings, wherever it is in a params
-/// schema. The derive refuses a variant with none; this also covers a schema
-/// written by hand. The first sentence stands for the whole in a narrow place,
+/// schema or in the fit's. The derive refuses a variant with none; this also
+/// covers a schema written by hand. The first sentence stands for the whole in a narrow place,
 /// so there is one, and it is short.
 #[test]
 fn every_alternative_with_settings_says_what_it_is_good_for() {
@@ -414,10 +406,11 @@ fn every_alternative_with_settings_says_what_it_is_good_for() {
     for op in registry::OPS {
         walk(&FieldType::Struct(op.params_schema()), op.id(), &mut seen);
     }
+    walk(&FieldType::Struct(FitOptions::schema()), "fit", &mut seen);
     for expected in [
         "refine_all_normals.normal=pairwise_flow_normal",
-        "grown_plane_normal.fit.localize.window=gaussian",
-        "grown_plane_normal.fit.localize.sampler=per_view",
+        "fit.localize.window=gaussian",
+        "fit.localize.sampler=per_view",
     ] {
         assert!(seen.iter().any(|s| s == expected), "{expected} in {seen:?}");
     }
@@ -472,10 +465,15 @@ fn no_settings_text_holds_rust_syntax() {
         all.push((op.id().to_owned(), op.meta().good_for));
         texts(&op.params_schema(), op.id(), &mut all);
     }
-    // A text four types deep is among them.
-    let deep = "refine_all_normals.normal=masked_plane_normal.grown_plane.fit.localize.window\
-                =gaussian_disk.sigma";
-    assert!(all.iter().any(|(at, text)| at == deep && !text.is_empty()));
+    texts(&FitOptions::schema(), "fit", &mut all);
+    texts(&DisFlowParams::schema(), "flow", &mut all);
+    // A text of each kind of nesting is among them.
+    for deep in [
+        "refine_all_normals.normal=masked_plane_normal.start=given",
+        "fit.localize.window=gaussian_disk.sigma",
+    ] {
+        assert!(all.iter().any(|(at, text)| at == deep && !text.is_empty()));
+    }
     let bad: Vec<String> = all
         .iter()
         .filter(|(_, text)| {
@@ -595,12 +593,11 @@ fn refine_all_normals_by_grown_plane_is_refine_normals() {
 
 #[test]
 fn refine_all_normals_by_pairwise_flow_is_refine_normals() {
-    let (params, options) = cheap_pairwise_flow();
     assert_refine_matches_step(
         "pairwise_flow_normal",
-        params,
+        json!({}),
         "pairwise_flow",
-        RefineNormalsStep::PairwiseFlow(options),
+        RefineNormalsStep::PairwiseFlow(PairwiseFlowNormalOptions::default()),
     );
 }
 
@@ -610,7 +607,7 @@ fn refine_all_normals_by_masked_plane_is_refine_normals() {
         "masked_plane_normal",
         json!({}),
         "masked_plane",
-        RefineNormalsStep::MaskedPlane(Box::default()),
+        RefineNormalsStep::MaskedPlane(Default::default()),
     );
 }
 

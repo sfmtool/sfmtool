@@ -211,7 +211,7 @@ fn a_second_call_starts_from_the_state_the_first_left() {
         MaskedPlaneWarmStart::Ignored("it was laid for another half-extent")
     );
     // Nor is one whose cells were read with another setting, each of them,
-    // while one that only steps the fit continues it.
+    // while `start`, which reads no cell, leaves it to be used.
     let with = |change: &dyn Fn(&mut MaskedPlaneNormalOptions)| {
         let mut options = MaskedPlaneNormalOptions {
             warm_start: Some(state.clone()),
@@ -222,17 +222,26 @@ fn a_second_call_starts_from_the_state_the_first_left() {
             .warm_start
             .clone()
     };
+    let changes: [&dyn Fn(&mut MaskedPlaneNormalOptions); 4] = [
+        &|o| o.read_half_extents = 2.0,
+        &|o| o.cell_side = 12,
+        &|o| o.colour_reading = !o.colour_reading,
+        &|o| o.resolution = 32,
+    ];
+    for change in changes {
+        assert_eq!(
+            with(change),
+            MaskedPlaneWarmStart::Ignored("its cells were read with other settings")
+        );
+    }
     assert_eq!(
-        with(&|o| o.read_half_extents = 2.0),
-        MaskedPlaneWarmStart::Ignored("its cells were read with other settings")
+        with(&|o| o.start = MaskedPlaneStart::GrownPlaneFirst),
+        MaskedPlaneWarmStart::Used
     );
-    assert_eq!(with(&|o| o.max_rounds = 30), MaskedPlaneWarmStart::Used);
-    // A grid wider than the step lays is not taken either.
+    // A grid wider than the 144 samples the step lays at most is not taken
+    // either.
     let wide = MaskedPlaneNormalOptions {
-        warm_start: Some(MaskedPlaneState {
-            side: given().max_read_samples + 2,
-            ..state
-        }),
+        warm_start: Some(MaskedPlaneState { side: 146, ..state }),
         ..given()
     };
     let (_, report) = run(&scene, &edited, &turned, &wide);
@@ -263,10 +272,10 @@ fn the_step_refuses_a_bearing_and_bad_options_and_stops_when_cancelled() {
     for (options, name) in [
         (
             MaskedPlaneNormalOptions {
-                max_views: 1,
+                resolution: 1,
                 ..given()
             },
-            "max_views",
+            "resolution",
         ),
         (
             MaskedPlaneNormalOptions {
@@ -277,17 +286,17 @@ fn the_step_refuses_a_bearing_and_bad_options_and_stops_when_cancelled() {
         ),
         (
             MaskedPlaneNormalOptions {
-                damping: 0.0,
+                read_half_extents: 0.5,
                 ..given()
             },
-            "damping",
+            "read_half_extents",
         ),
         (
             MaskedPlaneNormalOptions {
-                max_chi2: f64::NAN,
+                read_half_extents: f64::NAN,
                 ..given()
             },
-            "max_chi2",
+            "read_half_extents",
         ),
     ] {
         assert_eq!(
@@ -344,20 +353,19 @@ fn the_masked_fit_returns_to_one_normal_from_tilted_starts() {
     }
 }
 
-/// A view more than the view-angle bar from the plane is not read: with the
-/// bar under every camera's angle, the reference does not see the plane, and
-/// the masked fit keeps its start and says why.
+/// A view more than 85 degrees from the plane is not read: from a start that
+/// every camera sees at more than that, the reference does not see the plane,
+/// and the masked fit keeps its start and says why.
 #[test]
 fn a_plane_the_reference_does_not_see_keeps_the_start() {
-    let scene = Scene::looking_at(&four_views(), WORLD, camera(), plane(truth(), 30.0, 2.0));
-    let edited = edited_of(&scene, truth());
-    let start = tilted(truth(), 6.0, 30.0);
+    // The cameras are within 3 degrees of the plane's normal, so at 89 degrees
+    // off it the nearest one is 86 degrees away.
+    let views = centres(truth(), 3.0, &[0.0, 90.0, 180.0, 270.0], DISTANCE);
+    let scene = Scene::looking_at(&views, WORLD, camera(), plane(truth(), 30.0, 2.0));
+    let start = tilted(truth(), 89.0, 0.0);
+    let edited = edited_of(&scene, start);
     let track = track_facing(&edited, start);
-    let options = MaskedPlaneNormalOptions {
-        max_view_angle_deg: 5.0,
-        ..given()
-    };
-    let (turned, report) = run(&scene, &edited, &track, &options);
+    let (turned, report) = run(&scene, &edited, &track, &given());
     let fit = fit_of(&report);
     assert_eq!(fit.outcome, MaskedPlaneOutcome::NoReference, "{fit}");
     assert!(fit.state.is_none() && fit.rounds == 0);
@@ -403,18 +411,6 @@ fn a_state_the_step_can_use_skips_the_grown_plane_stage() {
         patch_frame_of(&turned).normal(),
     );
     assert!(moved < 0.2, "{moved}°\n{second}");
-    // Asked for by name, the stage runs in spite of the state.
-    let asked = MaskedPlaneNormalOptions {
-        always_grown_plane: true,
-        ..warm
-    };
-    let (_, report) = run(&scene, &edited, &turned, &asked);
-    let third = fit_of(&report);
-    assert!(third.grown_plane.is_some() && third.grown_plane_skipped.is_none());
-    assert_eq!(
-        third.warm_start,
-        MaskedPlaneWarmStart::Ignored("the Grown Plane stage was asked for")
-    );
     let other = MaskedPlaneNormalOptions {
         warm_start: Some(MaskedPlaneState {
             half_extent: state.half_extent * 2.0,

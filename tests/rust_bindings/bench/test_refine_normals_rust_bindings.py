@@ -39,7 +39,11 @@ from tests.conftest import (
     points_with_a_patch_surface,
 )
 from tests.rust_bindings.bench.test_bench_normal_rust_bindings import (
-    PAIRWISE_DEFAULTS,
+    PAIRWISE_MAX_SIGMA_DEG,
+    PAIRWISE_RADII,
+    UNDETERMINED_POINT,
+    UNSTABLE_POINT,
+    WEAK_TURN_POINT,
 )
 
 OUTCOMES = {
@@ -62,10 +66,10 @@ def _sample():
     points, 88, 96 and 192 of them at infinity. A run over every one of them
     costs about an eighth of one over all 280, and meets the outcomes turned,
     low-confidence, no view joined (point 40, whose views' whole-grid scores
-    are at most 0.27 against the floor of 0.5) and at infinity. A weak turn
-    is decided too close to its bars to read off the default run on every
-    platform, so :func:`test_a_large_turn_on_weak_evidence_keeps_its_normal`
-    makes one."""
+    are at most 0.27 against the floor of 0.5) and at infinity. None of
+    them is a weak turn, so
+    :func:`test_a_large_turn_on_weak_evidence_keeps_its_normal` runs on a point
+    that is one."""
     return every_nth_point(_load(), SEOUL_BULL_POINT_STEP)
 
 
@@ -165,23 +169,14 @@ def test_a_turned_points_agreement_is_a_finite_score(refined):
     assert report["mean_agreement"] == pytest.approx(np.mean(agreements))
 
 
-# Row 8 of the sample, point 64 of the ground truth, whose grown-plane normal
-# turns about 56 degrees. With a weak-turn bar of 10 degrees and a ratio to
-# sigma that no sigma reaches, the weak-turn rule judges that turn alone, 46
-# degrees over the bar, so the outcome does not hang on the last bits of the
-# turn or the sigma.
-_WEAK_TURN_ROW = 8
-_WEAK_TURN_OPTIONS = {"weak_turn_deg": 10.0, "min_turn_sigma_ratio": 1e9}
-
-
-def test_a_large_turn_on_weak_evidence_keeps_its_normal(sample, images):
+def test_a_large_turn_on_weak_evidence_keeps_its_normal(ground_truth, images):
     out, report = refine_normals(
-        sample,
+        ground_truth,
         images,
-        normal={"op": "grown_plane_normal", "params": _WEAK_TURN_OPTIONS},
-        point_indexes=[_WEAK_TURN_ROW],
+        normal="grown_plane_normal",
+        point_indexes=[WEAK_TURN_POINT],
     )
-    status = report["points"][_WEAK_TURN_ROW]
+    status = report["points"][WEAK_TURN_POINT]
     assert set(status) == {
         "index",
         "outcome",
@@ -190,11 +185,13 @@ def test_a_large_turn_on_weak_evidence_keeps_its_normal(sample, images):
         "agreement",
     }
     assert status["outcome"] == "weak_turn"
-    assert status["turn_deg"] >= _WEAK_TURN_OPTIONS["weak_turn_deg"]
+    assert status["turn_deg"] >= 70.0
     assert report["read"] == report["weak_turn"] == 1
     assert report["turned"] == report["none_joined"] == report["kept"] == 0
     # The point is left as it was, and so is every point not asked for.
-    np.testing.assert_array_equal(np.asarray(out.normals), np.asarray(sample.normals))
+    np.testing.assert_array_equal(
+        np.asarray(out.normals), np.asarray(ground_truth.normals)
+    )
 
 
 def test_a_list_of_points_refines_those_and_leaves_the_rest(sample, images, refined):
@@ -444,8 +441,8 @@ def test_the_pairwise_flow_normal_runs_that_step_and_reports_its_outcomes():
     }
     assert turned["outcome"] == "turned"
     assert not turned["single_pair"] and not turned["unchanged"]
-    assert turned["chosen_radius"] in PAIRWISE_DEFAULTS["radii"]
-    assert 0.0 < turned["sigma_deg"] <= PAIRWISE_DEFAULTS["max_sigma_deg"]
+    assert turned["chosen_radius"] in PAIRWISE_RADII
+    assert 0.0 < turned["sigma_deg"] <= PAIRWISE_MAX_SIGMA_DEG
     assert turned["turn_deg"] > 0.0
     assert report["read"] == 1
     assert report["turned"] == 1 and report["unstable"] == 0
@@ -460,44 +457,25 @@ def test_the_pairwise_flow_normal_runs_that_step_and_reports_its_outcomes():
     unturned[2] = False
     np.testing.assert_array_equal(after[unturned], before[unturned])
 
-    # The same point with the bar on the mean viewing direction at 20 degrees,
-    # half its normal's angle from that direction, is unstable and keeps its
-    # normal.
+    # Two points the step leaves with the normal they had, one for each reason.
     out, report = refine_normals(
         recon,
         images,
-        normal={
-            "op": "pairwise_flow_normal",
-            "params": {"max_normal_from_mean_view_deg": 20.0},
-        },
-        point_indexes=[2],
+        normal="pairwise_flow_normal",
+        point_indexes=[UNSTABLE_POINT, UNDETERMINED_POINT],
     )
-    assert report["points"][2] == {
-        "index": 2,
-        "outcome": "unstable",
-        "surface_discarded": False,
-    }
-    assert report["read"] == 1
-    assert report["unstable"] == 1 and report["turned"] == 0
+    for index, outcome in [
+        (UNSTABLE_POINT, "unstable"),
+        (UNDETERMINED_POINT, "undetermined"),
+    ]:
+        assert report["points"][index] == {
+            "index": index,
+            "outcome": outcome,
+            "surface_discarded": False,
+        }
+        assert report[outcome] == 1
+    assert report["read"] == 2 and report["turned"] == 0
     np.testing.assert_array_equal(np.asarray(out.normals), before)
-
-    # A flow setting reaches the step: a flow patch wider than every crop
-    # leaves every pair with no flow, so the normal is undetermined.
-    _, report = refine_normals(
-        recon,
-        images,
-        normal={
-            "op": "pairwise_flow_normal",
-            "params": {"rounds": 1, "flow": {"patch_size": 4096}},
-        },
-        point_indexes=[2],
-    )
-    assert report["points"][2] == {
-        "index": 2,
-        "outcome": "undetermined",
-        "surface_discarded": False,
-    }
-    assert report["undetermined"] == 1
 
 
 def test_the_masked_plane_normal_runs_that_step_and_reports_its_outcomes(tmp_path):
@@ -638,7 +616,7 @@ def _point_two():
 
 def test_params_left_out_are_the_steps_own_defaults():
     """The id alone, the id with no settings and the settings written out give
-    the same normal, and a nested setting gives another."""
+    the same normal, and another value of the setting gives another."""
     recon, images = _point_two()
 
     def normal_of(normal):
@@ -646,42 +624,33 @@ def test_params_left_out_are_the_steps_own_defaults():
         return np.asarray(out.normals)[2]
 
     alone = normal_of("grown_plane_normal")
-    full = {
-        "op": "grown_plane_normal",
-        "params": {"fit": {"localize": {"resolution": 24}}, "weak_turn_deg": 70.0},
-    }
-    help_text = normal_op_help("grown_plane_normal")
-    assert "\nfit.localize.resolution=24  " in help_text
-    assert "\nweak_turn_deg=70" in help_text
+    full = {"op": "grown_plane_normal", "params": {"resolution": 24}}
+    assert "\nresolution=24  " in normal_op_help("grown_plane_normal")
     for same in ({"op": "grown_plane_normal"}, full):
         np.testing.assert_array_equal(normal_of(same), alone)
-    side = {"resolution": 12}
-    fit = {"localize": side, "refine": side, "evaluate": {"localize": side}}
-    nested = normal_of({"op": "grown_plane_normal", "params": {"fit": fit}})
-    assert not np.array_equal(nested, alone)
+    other = {"op": "grown_plane_normal", "params": {"resolution": 12}}
+    assert not np.array_equal(normal_of(other), alone)
 
 
 @pytest.mark.parametrize(
     "op, setting, given, plain, points",
     [
+        ("grown_plane_normal", "resolution", np.int64(12), 12, None),
         (
-            "grown_plane_normal",
-            "window_fractions",
-            np.array([0.25, 0.5]),
-            [0.25, 0.5],
-            None,
+            "masked_plane_normal",
+            "read_half_extents",
+            np.float64(2.0),
+            2.0,
+            [0, 3, 5, 7, 20],
         ),
-        ("grown_plane_normal", "max_selected_views", np.int64(2), 2, None),
-        # Points the step turns with a small σ at one round and at three.
-        ("pairwise_flow_normal", "rounds", np.int64(1), 1, [0, 3, 5, 7, 20]),
     ],
-    ids=["array", "scalar", "pairwise_flow_scalar"],
+    ids=["integer", "float"],
 )
 def test_a_numpy_value_is_taken_as_the_plain_one(
     sample, images, op, setting, given, plain, points
 ):
-    """A numpy array or scalar in ``params`` gives the normals and the report
-    the list or number it holds gives. Those are not the defaults' normals, so
+    """A numpy scalar in ``params`` gives the normals and the report the number
+    it holds gives. Those are not the defaults' normals, so
     the setting was read; every point run is compared, since which points a
     step turns can depend on the platform's rounding."""
 
@@ -726,72 +695,56 @@ def _nested_too_deep():
         ({"params": {}}, ValueError, '`normal`: missing "op"'),
         (7, ValueError, "`normal`: expected an object"),
         (
-            {"op": "grown_plane_normal", "params": {"rounds": 1}},
+            {"op": "grown_plane_normal", "params": {"weak_turn_deg": 20.0}},
             ValueError,
-            "`normal.params.rounds`: unknown key; the keys here are",
+            "`normal.params.weak_turn_deg`: unknown key; the keys here are",
+        ),
+        (
+            {"op": "masked_plane_normal", "params": {"grown_plane": {}}},
+            ValueError,
+            "`normal.params.grown_plane`: unknown key; the keys here are",
+        ),
+        (
+            {"op": "pairwise_flow_normal", "params": {"resolution": 10**6}},
+            ValueError,
+            "`normal.params.resolution`: 1000000 is outside the range 2..=1024",
+        ),
+        (
+            {"op": "grown_plane_normal", "params": {"resolution": "wide"}},
+            ValueError,
+            "`normal.params.resolution`: expected an integer",
+        ),
+        # A numpy array is read as the list it holds.
+        (
+            {"op": "grown_plane_normal", "params": {"resolution": np.array([24])}},
+            ValueError,
+            "`normal.params.resolution`: expected an integer, got a list",
+        ),
+        (
+            {"op": "masked_plane_normal", "params": {"cell_side": 7}},
+            ValueError,
+            "the masked plane normal's cell_side",
         ),
         (
             {
                 "op": "masked_plane_normal",
-                "params": {"grown_plane": {"spot_window": 0}},
+                "params": {"read_half_extents": float("nan")},
             },
             ValueError,
-            "`normal.params.grown_plane.spot_window`",
+            "`normal.params.read_half_extents`",
         ),
         (
-            {
-                "op": "masked_plane_normal",
-                "params": {"start": "given", "grown_plane": {"spot_window": 7}},
-            },
+            {"op": "grown_plane_normal", "params": {"resolution": 2**70}},
             ValueError,
-            '`normal.params.grown_plane`: not read: `start` is "given"',
-        ),
-        (
-            {
-                "op": "pairwise_flow_normal",
-                "params": {"fit": {"evaluate": {"localize": {"resolution": 10**6}}}},
-            },
-            ValueError,
-            "`normal.params.fit.evaluate.localize.resolution`: 1000000 is outside the "
-            "range 2..=1024",
-        ),
-        (
-            {
-                "op": "grown_plane_normal",
-                "params": {"fit": {"localize": {"resolution": "wide"}}},
-            },
-            ValueError,
-            "`normal.params.fit.localize.resolution`: expected an integer",
-        ),
-        (
-            {"op": "grown_plane_normal", "params": {"working_resolution": 2**31}},
-            ValueError,
-            "working_resolution",
-        ),
-        (
-            {"op": "pairwise_flow_normal", "params": {"max_pairs": 1}},
-            ValueError,
-            "max_pairs",
-        ),
-        (
-            {"op": "pairwise_flow_normal", "params": {"flow": {"patch_size": 0}}},
-            ValueError,
-            "patch_size",
-        ),
-        (
-            {"op": "grown_plane_normal", "params": {"weak_turn_deg": float("nan")}},
-            ValueError,
-            "the grown plane normal's weak_turn_deg",
-        ),
-        (
-            {"op": "grown_plane_normal", "params": {"weak_turn_deg": 2**70}},
-            ValueError,
-            "`normal.params.weak_turn_deg`",
+            "`normal.params.resolution`",
         ),
         ({"op": object()}, TypeError, "`normal.op` is a object"),
         ({1: 2}, TypeError, "`normal` has the key 1"),
         (
-            {"op": "pairwise_flow_normal", "params": {"radii": _nested_too_deep()}},
+            {
+                "op": "pairwise_flow_normal",
+                "params": {"resolution": _nested_too_deep()},
+            },
             ValueError,
             "levels deep",
         ),
@@ -811,37 +764,34 @@ def test_the_step_keywords_are_gone(ground_truth, images, keyword):
         refine_normals(ground_truth, images, **{keyword: None})
 
 
+# The settings of each op, in the order its help lists them.
+SETTINGS = {
+    "masked_plane_normal": [
+        "start",
+        "read_half_extents",
+        "cell_side",
+        "colour_reading",
+        "resolution",
+    ],
+    "grown_plane_normal": ["resolution"],
+    "pairwise_flow_normal": ["resolution"],
+}
+
+
 def test_the_text_form_reads_an_op_and_its_settings():
     """The two helpers the command line reads an op through; the text form
     itself is tested over every setting in Rust
     (``crates/sfmtool-ops/tests/normal_text_form.rs``)."""
     assert parse_normal_text("")["op"] == NORMAL_OPS[0]
-    read = parse_normal_text(
-        "grown_plane_normal,window_fractions=[0.5,1],spot_window=9"
-    )
-    # Only the settings the text gives, one at its default (9) among them.
+    read = parse_normal_text("masked_plane_normal,cell_side=8,read_half_extents=2")
+    # Only the settings the text gives, one at its default (8) among them.
     assert read == {
-        "op": "grown_plane_normal",
-        "params": {"window_fractions": [0.5, 1.0], "spot_window": 9},
+        "op": "masked_plane_normal",
+        "params": {"cell_side": 8, "read_half_extents": 2.0},
     }
-    # A group written as JSON gives the settings it holds and no other.
-    for text, params in [
-        ("grown_plane={}", {"grown_plane": {}}),
-        ("start=given,grown_plane={}", {"start": "given", "grown_plane": {}}),
-        (
-            'fit={"localize":{"resolution":32}}',
-            {"fit": {"localize": {"resolution": 32}}},
-        ),
-    ]:
-        assert parse_normal_text(text) == {"op": NORMAL_OPS[0], "params": params}
-    # A setting the step would leave unread is refused at its key.
-    with pytest.raises(ValueError, match="^`grown_plane`: not read"):
-        parse_normal_text("start=given,grown_plane.spot_window=9")
-    # The step's own check of its settings together runs too.
-    with pytest.raises(ValueError, match="first_rung_min_deg"):
-        parse_normal_text(
-            "grown_plane_normal,first_rung_min_deg=30,first_rung_max_deg=20"
-        )
+    # The step's own check of its settings runs too.
+    with pytest.raises(ValueError, match="cell_side"):
+        parse_normal_text("cell_side=7")
 
     for op in NORMAL_OPS:
         text = normal_op_help(op)
@@ -854,10 +804,7 @@ def test_the_text_form_reads_an_op_and_its_settings():
             and not line.startswith(" ")
             and "with " not in line
         ]
-        # The keys of a group that is off by default are listed too.
-        off = tuple(pair[: -len("=none")] + "." for pair in pairs if "=none" in pair)
-        pairs = [pair for pair in pairs if not pair.startswith(off)]
-        assert len(pairs) > 40
+        assert [pair.split("=")[0] for pair in pairs] == SETTINGS[op]
         assert parse_normal_text(",".join([op, *pairs]))["op"] == op
     # With no op, a paragraph for each one, what its own help calls good for.
     paragraphs = normal_op_help().split("\n\n")

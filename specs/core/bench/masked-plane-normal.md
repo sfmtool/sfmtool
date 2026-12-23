@@ -23,7 +23,7 @@ editable track at the track stage, as the bench's other normal steps do
 the track back turned, with a report of both stages. Python runs it through
 `sfmtool.bench.masked_plane_normal`; Track View's *Masked Plane Normal* and the
 wire's `fit_bench_track_normal` with the op `masked_plane_normal` run it, the
-button at its default options and the wire at those the call gives ([../../gui/track-view.md](../../gui/track-view.md) § "The
+button at its default options and the wire at the settings the call gives ([../../gui/track-view.md](../../gui/track-view.md) § "The
 toolbar", [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
 it is the default step of `bench::refine_normals`, which runs it on every
 finite point of a reconstruction ([refine-normals.md](refine-normals.md) §
@@ -106,39 +106,15 @@ pub fn masked_plane_normal(
 /// The step's name, as Track View's entry shows it.
 pub const MASKED_PLANE_NORMAL: &str = "Masked Plane Normal";
 
-/// How the step reads, classes and fits. Defaults in § Parameters.
+/// Where the step starts, what it reads and at what size. Everything else it
+/// reads, classes and fits with is a constant, § Constants of the masked fit.
 pub struct MaskedPlaneNormalOptions {
     pub start: MaskedPlaneStart,               // GrownPlaneFirst
-    pub grown_plane: GrownPlaneNormalOptions,  // the first stage's options
-    pub max_views: usize,
-    pub max_view_angle_deg: f64,
-    pub read_half_extents: f64,
-    pub min_read_samples: u32,
-    pub max_read_samples: u32,                 // twice the patch resolution over the read square
-    pub cell_side: u32,
-    pub cell_reach: u32,
-    pub min_view_zncc: f64,
-    pub shift_floor_samples: f64,
-    pub min_cell_coverage: f64,
-    pub height_sigmas: f64,
-    pub max_chi2: f64,
-    pub max_height_sigma: f64,
-    pub off_parallax_px: f64,
-    pub hysteresis_sigmas: f64,
-    pub overlap: f64,
-    pub huber: f64,
-    pub fit_iterations: u32,
-    pub max_rounds: u32,
-    pub damping: f64,
-    pub max_step_deg: f64,
-    pub converged_deg: f64,
-    pub reversal_sigmas: f64,
-    pub read_back_drop: f64,
-    pub max_step_halvings: u32,
-    pub warm_start: Option<MaskedPlaneState>,  // None
-    pub always_grown_plane: bool,              // false: skip the first stage where it can be
+    pub read_half_extents: f64,                // 3; at least 1
+    pub cell_side: u32,                        // 8 samples; even, 2..=24
     pub colour_reading: bool,                  // false: every point read by ZNCC
-    pub fit: FitOptions,                       // the reading the step ends with
+    pub resolution: u32,                       // 24; 2..=1024
+    pub warm_start: Option<MaskedPlaneState>,  // None; per-track state, not in the schema
 }
 
 impl MaskedPlaneNormalOptions {
@@ -167,10 +143,13 @@ pub struct MaskedPlaneState {
     pub reading: MaskedPlaneReading,         // the settings the cells were read with
 }
 
-/// The settings that decide which views are read, the grid and each cell's
-/// shift, height and class: max_views to hysteresis_sigmas, and
-/// colour_reading.
-pub struct MaskedPlaneReading { /* 16 settings of MaskedPlaneNormalOptions */ }
+/// The settings that decide the grid and each cell's shift, height and class.
+pub struct MaskedPlaneReading {
+    pub read_half_extents: f64,
+    pub cell_side: u32,
+    pub colour_reading: bool,
+    pub resolution: u32,
+}
 
 pub enum MaskedPlaneWarmStart { NotGiven, Used, Ignored(&'static str) }
 
@@ -229,28 +208,37 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   no plane through it to read), fewer than two `in` observations, too few
   views, an observation whose image has no view, and settings
   `MaskedPlaneNormalOptions::check` refuses, named as
-  `NormalError::BadMaskedPlaneOption` with the setting's full key, one of the
-  Grown Plane stage's as `grown_plane.…`. The limits are in
-  [refine-normals.md](refine-normals.md#the-limits-of-the-settings).
-- **The settings derive `Params`**: `MaskedPlaneNormalOptions` and every
-  settings type inside it have a schema, JSON conversion and range checks
-  ([params.md](../../params.md)). `warm_start` is per-track state, not a
-  setting, so the schema leaves it out.
+  `NormalError::BadMaskedPlaneOption` with the setting's key: one outside the
+  range its schema states, or an odd `cell_side`.
+- **The settings are where to start, what to read and at what size**, which a
+  caller can choose from the patch it has: a normal that is already near, a
+  square kept inside a narrow surface, cells for its texture's scale, the
+  colour reading, and the size of the bitmap it wants.
+  `MaskedPlaneNormalOptions` derives `Params`, which gives it a schema, JSON
+  conversion and range checks ([params.md](../../params.md)).
+- **One resolution serves both stages.** `resolution` is the samples along one
+  side of the patch where the reconstruction stores no patch bitmaps. It sets
+  the Grown Plane stage's patch resolution, the bitmap the step closes with and
+  the tiles each view is read back on, and the cap on the read square's side
+  (§ [The read square and its cells](#the-read-square-and-its-cells)). A
+  reconstruction that stores patch bitmaps is rendered and read back at their
+  resolution, and the cap still follows the setting.
 - **The Grown Plane stage is inside the step**, not a call the caller makes
   first, so one press, one version and one Action Log row cover both, and the
   track is turned once, from the normal it was given to the answer. Its whole
   report is kept in `grown_plane`. `MaskedPlaneStart::Given` runs the masked fit
-  alone from the patch's own normal, for a caller whose normal is already near.
+  alone from the patch's own normal, for a caller whose normal is already near,
+  or was found by another step: the stage runs Grown Plane Normal at its own
+  constants, so a caller that wants another start runs a step of its choice
+  first and then this one at `Given`.
 - **The per-cell state is a value the caller holds**, not state in core.
   `MaskedPlaneState` is in the report, and `MaskedPlaneNormalOptions::warm_start`
   takes it back. A state is used only when it was laid for the patch's
   half-extent, its cells were read with the call's own settings and its grid is
   one the step lays; otherwise it is ignored and `MaskedPlaneWarmStart::Ignored`
   says why. The settings compared are `MaskedPlaneReading`, which the state
-  carries: those that decide which views are read, how the grid is laid and
-  what shift, height and class a cell gets. A setting of the loop and the tilt
-  fit alone (`max_rounds`, `damping`, `huber`, …) is not compared, so a call
-  that only allows more rounds continues. Used, it fixes the grid, its
+  carries: those that decide how the grid is laid and what shift, height and
+  class a cell gets. `start` decides none of them and is not compared. Used, it fixes the grid, its
   classes continue the hysteresis in the first round, and its selected cells
   (less any the reference no longer sees) are the first round's fit; and under
   `GrownPlaneFirst` the Grown Plane stage is skipped, the masked fit starting
@@ -262,14 +250,6 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   the track carries the patch frame the step left it at, § "The toolbar"
   of [../../gui/track-view.md](../../gui/track-view.md)). The state is held in
   memory only: no file format stores it.
-- **A setting of the Grown Plane stage that a caller gives makes the stage
-  run.** A skipped stage would ignore the setting, so with
-  `always_grown_plane` the stage runs whatever the track or the caller holds,
-  and a state is ignored because the stage was asked for. A Rust caller sets the
-  field; it is no setting of the schema, and the op `masked_plane_normal` sets
-  it when its params give any key of `grown_plane`, also at the key's default
-  ([../../ops.md](../../ops.md#params-that-are-given)). With `start` at `Given`
-  no such stage runs, and the op refuses a key of `grown_plane`.
 - **A measured patch surface in its own frame is continued from.** Under
   `GrownPlaneFirst`, with no state the step can use, the Grown Plane stage is
   also skipped where the track carries a measured patch surface stated against
@@ -373,9 +353,7 @@ println!("{report}");
 
 `sfmtool.bench.masked_plane_normal(track, edited, images, *, start="grown_plane",
 warm_start=None, …)` takes every option above as a keyword of the same name
-(`start` as `"grown_plane"` or `"given"`), and `fit`'s four keywords for the
-reading the step ends with; the Grown Plane stage runs at its defaults. Settings
-are checked before the photographs are decoded. It returns `(EditableTrack,
+(`start` as `"grown_plane"` or `"given"`). Settings are checked before the photographs are decoded. It returns `(EditableTrack,
 report)`, the report's `estimate` with `kind` `"masked_plane"` and every field
 of `MaskedPlaneFit`, the Grown Plane stage's estimate dict under `grown_plane`,
 the classes as words (`"member"`, `"off"`, `"no_height"`, `"unknown"`,
@@ -403,12 +381,12 @@ See
 ### The views
 
 The views read are the track's `in` observations, the first of each image,
-as the pairwise-flow normal reads them. Up to `max_views` are chosen: first the
+as the pairwise-flow normal reads them. Up to `MAX_VIEWS` are chosen: first the
 one nearest the mean viewing direction from the patch's centre, which is the
 **reference**, then repeatedly the one farthest in angle from those chosen,
 ties to the earlier observation. Spreading the views apart in angle spreads
 their parallax directions, which is what fixes a height. A view more than
-`max_view_angle_deg` from a round's plane is not rendered in that round; a
+`MAX_VIEW_ANGLE_DEG` from a round's plane is not rendered in that round; a
 round whose reference is not rendered ends the fit (`NoReference`).
 
 ### The read square and its cells
@@ -417,22 +395,30 @@ The read square is centred on the patch's centre, `read_half_extents` patch
 half-extents to a side-half. Its sample spacing is set once per call, at about
 one photograph pixel of the finest view: `finest` is the largest half-size of
 the patch over every `in` view, each measured on a square of the patch's
-half-extent facing that view (the square root of the area its half-vectors
-span in the photograph), and the square is `2 · read_half_extents · finest`
-samples a side, made even and kept within `min_read_samples` to
-`max_read_samples`. The default `max_read_samples` is twice the patch
-resolution over the read square: the default fit renders a patch at 24
-samples a side (`fit.refine.resolution`), the read square is
-`read_half_extents` = 3 patch widths a side, and `2 · 24 · 3 = 144`. A patch
-the finest view sees at more photograph pixels than that is read at the cap,
-coarser than the photograph but at no more than twice the patch's own
-resolution; a smaller one is read at the photograph's resolution, never
-finer. The default is set from the default fit and read extent; a caller that
-changes `read_half_extents` or `fit` keeps the cap at 144 unless it sets
-`max_read_samples` too, and so does a reconstruction that stores patch
-bitmaps at another resolution. The square's axes on each round's plane are
-the reference camera's up direction projected onto the plane and that direction crossed with the
-normal, so that every round reads the same cells of the plane's own frame
+half-extent facing that view (the square root of the area its half-vectors span
+in the photograph), and the square is `2 · read_half_extents · finest` samples a
+side, made even and kept between `MIN_READ_SAMPLES` and a cap. The cap is twice
+the patch resolution over the read square: a patch of `resolution` samples a
+side, read over `read_half_extents` patch widths, gives `2 · resolution ·
+read_half_extents`, rounded and made even, which is `2 · 24 · 3 = 144` at the
+defaults. It is held between `MIN_READ_SAMPLES` (48) and the lesser of 1,024
+samples (`MAX_READ_SAMPLES`), which bounds the memory of the views' crops, and
+128 cells' sides (`MAX_CELL_SIDES_READ`), which bounds the cells at 255 a side.
+A patch the finest view sees at more photograph pixels than the cap is read at
+it, coarser than the photograph but at no more than twice the patch's own
+resolution; a smaller one is read at the photograph's resolution, never finer,
+save at the least side of `MIN_READ_SAMPLES`. A square too wide for the two
+upper bounds is not refused: the photographs are read more coarsely, below
+`resolution` samples a patch width once `read_half_extents` is over 1,024 /
+`resolution` (about 43 at the default), or over 128 · `cell_side` / `resolution`
+for a cell under 8 samples. Fewer cells then lie on the patch, and past some
+width none that can be fitted does: the fit stops before its first step, the
+patch is left at the Grown Plane stage's normal, and the report says so. The
+widest `cell_side`, 24, still gives the smallest square two cells' sides. In a
+reconstruction that stores patch bitmaps the cap follows the setting, not the
+bitmaps' resolution. The square's axes on each round's plane are the reference
+camera's up direction projected onto the plane and that direction crossed with
+the normal, so that every round reads the same cells of the plane's own frame
 whatever the start's in-plane turn.
 
 The square is cut into cells of `cell_side` samples, half a cell apart, so
@@ -447,13 +433,13 @@ reference's patch square is searched for in the view's render, and its best
 whole shift refined along each axis by a parabola. That offset takes up the
 point's own error along the view's ray, which the plane does not model. Then
 each cell's template from the reference is searched for in the moved render,
-every whole shift within `cell_reach` samples scored by zero-normalised cross
+every whole shift within `CELL_REACH` samples scored by zero-normalised cross
 correlation (ZNCC) from summed-area tables, the best refined along each axis on
 its own by a parabola through it and its two neighbours on that axis. A peak
 elongated along an edge has an ill-conditioned joint quadratic whose solution,
 clamped, leaves the edge; the per-axis parabola across the edge stays on it. A
 cell is measured in a view where the best whole shift is inside the search
-bound and its ZNCC is at least `min_view_zncc`.
+bound and its ZNCC is at least `MIN_VIEW_ZNCC`.
 
 A measured cell's **information** about its shift is the reference's structure
 tensor over the cell with the noise's share taken out (the pairwise-flow
@@ -461,7 +447,7 @@ normal's significance test), divided by the residual variance of the match,
 `max(2 (1 − ZNCC) · var, σ_ref² + σ_view²)`, where `var` is the reference's grey
 variance over the cell and each σ a render's noise by Immerkaer's estimator.
 The information is floored so that no direction claims a shift more precise
-than `shift_floor_samples`. A texture of stripes informs the cell's shift
+than `SHIFT_FLOOR_SAMPLES`. A texture of stripes informs the cell's shift
 across the stripes and not along them, so a cell over stripes constrains its
 height only through the views whose parallax crosses the stripes.
 
@@ -487,19 +473,19 @@ central cells, on the patch, measure how much.
 
 Each cell is in one class:
 
-- **unseen**: less than `min_cell_coverage` of the reference's render over it is
+- **unseen**: less than `MIN_CELL_COVERAGE` of the reference's render over it is
   on the photograph;
 - **unknown**: no view gave it information, or its height's σ is over
-  `max_height_sigma` half-extents: too little texture or baseline to say;
-- **no height**: its χ² per degree of freedom is over `max_chi2`;
-- **off**: its height is over `height_sigmas` σ from zero and moves the widest
-  view by more than `off_parallax_px` photograph pixels;
+  `MAX_HEIGHT_SIGMA` half-extents: too little texture or baseline to say;
+- **no height**: its χ² per degree of freedom is over `MAX_CHI2`;
+- **off**: its height is over `HEIGHT_SIGMAS` σ from zero and moves the widest
+  view by more than `OFF_PARALLAX_PX` photograph pixels;
 - **member**: otherwise.
 
 Each bar is moved by the cell's class at the round before, by
-`hysteresis_sigmas`: a member stays a member until its height clears the bar by
+`HYSTERESIS_SIGMAS`: a member stays a member until its height clears the bar by
 that many σ, an off cell stays off until it falls that far under it, and the χ²
-bar is scaled by `(height_sigmas + hysteresis_sigmas) / height_sigmas` either
+bar is scaled by `(HEIGHT_SIGMAS + HYSTERESIS_SIGMAS) / HEIGHT_SIGMAS` either
 way. Without it a cell near a bar flips at every round and the fit chases it.
 
 The **mask** is the member cells 4-connected to a member in the central half of
@@ -517,10 +503,10 @@ of the mask at in-plane position `p` gives two equations,
 `e_k(p) = o_k + (g · p) b_k(p)`: the recentred shift is the view's remaining
 offset `o_k` plus the parallax of the height the tilted plane puts the cell at.
 The unknowns are `g` and every view's offset. Each row is weighted by the
-cell's information over `overlap` times the noise scale squared (neighbouring
+cell's information over `OVERLAP` times the noise scale squared (neighbouring
 cells share samples, so their information is not independent) and reweighted
-by Huber's rule on its whitened residual with constant `huber`, for
-`fit_iterations` passes. The tilt's covariance is the inverse of the Schur
+by Huber's rule on its whitened residual with constant `HUBER`, for
+`FIT_ITERATIONS` passes. The tilt's covariance is the inverse of the Schur
 complement of the normal matrix with the offsets eliminated, the grown-plane
 normal's `schur_tilt`, inflated by the fit's χ² per degree of freedom where
 that is over 1. Fewer than four member cells in the mask fit nothing
@@ -529,7 +515,7 @@ that is over 1. Fewer than four member cells in the mask fit nothing
 ### The rounds
 
 Each round reads the current plane, classes the cells, fits the tilt and takes
-a step of `damping` of the fitted tilt, shortened to `max_step_deg` where it is
+a step of `DAMPING` of the fitted tilt, shortened to `MAX_STEP_DEG` where it is
 longer. A damped step is taken because the classes change with the plane: a
 full step onto a plane fitted to the last round's mask can land where another
 mask holds.
@@ -537,14 +523,14 @@ mask holds.
 - **The read-back.** The next round first reads the cells the step was fitted
   to at the new plane. Where their mean match at the plane, their ZNCC at
   zero shift, falls by more than
-  `read_back_drop`, the step is halved, up to `max_step_halvings` times, and
+  `READ_BACK_DROP`, the step is halved, up to `MAX_STEP_HALVINGS` times, and
   then the plane before the step is kept (`ConvergedReadBack`).
-- **Converged.** A round whose fitted tilt is under `converged_deg` takes that
+- **Converged.** A round whose fitted tilt is under `CONVERGED_DEG` takes that
   whole tilt and ends (`Converged`).
 - **A reversal.** A step that turns back against the one before and is under
-  `reversal_sigmas` times the tilt's σ along it ends at the middle of the swing
+  `REVERSAL_SIGMAS` times the tilt's σ along it ends at the middle of the swing
   (`ConvergedReversal`): the fit is oscillating within its own precision.
-- **The round limit.** After `max_rounds` rounds the fit ends where the last
+- **The round limit.** After `MAX_ROUNDS` rounds the fit ends where the last
   step left it (`MaxRounds`).
 
 `TooFewCells` and `NoReference` keep the start of the round, which in the first
@@ -614,7 +600,7 @@ colours are not consistent, and the colour model is what makes them so.
   taken: a texture that does not change along a direction ties along it,
   and a tie is no evidence of a shift. The search reads no position
   tolerance: a position is what it looks for.
-- **Whether a cell's shift is measured.** In place of `min_view_zncc`: at
+- **Whether a cell's shift is measured.** In place of `MIN_VIEW_ZNCC`: at
   the best whole shift, each sample of the cell that is clipped in neither
   photograph is read as the colour test reads a texel, `q` being the part of the view's colour outside the range
   the reference takes within one sample, over the expected variance. The
@@ -634,7 +620,7 @@ colours are not consistent, and the colour model is what makes them so.
   and the misfit left is the best misfit less `1 − ν`, at least `ν`: the
   shared part moves the place of least misfit and does not blur it, so it
   is taken out at its expected size before the misfit sizes the
-  information. The information is floored by `shift_floor_samples` as by
+  information. The information is floored by `SHIFT_FLOOR_SAMPLES` as by
   ZNCC. Then the shift the shared part is expected to cause is taken in.
   A colour error `b` common to a cell moves the place of least misfit by
   `H⁻¹ · Σ_p b_p G_p`, with `H` the whole tensor and `G_p` the weighted
@@ -651,7 +637,7 @@ colours are not consistent, and the colour model is what makes them so.
   rounds, is `1 − m₀ / (2 c)`, with `m₀` the cell's misfit at zero shift
   and `c` the reference's variance over the cell in the same units. That
   is what ZNCC is of two windows that differ by that misfit, so
-  `read_back_drop` keeps its meaning. The difference is the colours' as
+  `READ_BACK_DROP` keeps its meaning. The difference is the colours' as
   they are, and the reference's variance only scales it. It is read with
   no position tolerance, since it reads whether the cells register worse.
 - **Heights, classes, the mask, the tilt fit and the rounds** read the
@@ -702,7 +688,7 @@ colours are not consistent, and the colour model is what makes them so.
 - **What still reads ZNCC at such a point.** The Grown Plane stage, which
   runs before the masked fit, fits its plane by ZNCC
   ([grown-plane-normal.md](grown-plane-normal.md)); the reading the step
-  ends with (`fit`) scores each row against the stored bitmap by ZNCC and
+  ends with scores each row against the stored bitmap by ZNCC and
   localizes by ZNCC, which are the readings Track View shows and the file
   stores; and the reference-view rule chooses the stored bitmap's
   reference by them. None of the three is read back by the masked fit.
@@ -772,7 +758,7 @@ from. Read against an oblique view instead, a face of the surface steep to the
 read plane is foreshortened in that view differently from the others within
 each cell, and the per-cell shift comes out biased toward zero height. The
 reading costs one more round of renders, over every view rather than the
-`max_views` the masked fit chooses. Where the masked fit ended with too few
+`MAX_VIEWS` the masked fit chooses. Where the masked fit ended with too few
 member cells (`MaskedPlaneOutcome::TooFewCells`), whether before or after a
 step, its last round had fewer than four member cells to fit, and a surface
 read at its plane would be the few cells left on it: it is not read, and the
@@ -841,7 +827,7 @@ Whether the patch is turned to that normal depends on whether the slope
 `s = (b, c)` is significant against its noise. Its covariance `C` is the
 `(b, c)` block of the inverse of `Σ wₖ fₖ fₖᵀ`, with `fₖ = (1, xₖ, yₖ)` and
 `wₖ` each cell's final weight in the fit (its Gaussian times its Huber weight
-over its σ²), scaled by `overlap` (the cells share samples, as in the tilt
+over its σ²), scaled by `OVERLAP` (the cells share samples, as in the tilt
 fit) and by the fit's χ² per degree of freedom,
 `Σ wₖ rₖ² / (n − 3)`, where that is over 1 (the cells scatter more than
 their σ says). The significance is `q = sᵀ C⁻¹ s`, infinite where `C` is
@@ -1021,7 +1007,7 @@ surface is `1` where all three hold:
      back the cell nearest its place on the read plane) is not strong
      evidence against the surface: its whitened residual from the cell's
      height has a χ² per degree of freedom of at most
-     `STRONGLY_AGAINST_FACTOR` (4) times `max_chi2`. A cell where the view
+     `STRONGLY_AGAINST_FACTOR` (4) times `MAX_CHI2`. A cell where the view
      found no match, or that is not in the included cells, is no evidence.
 
 Two views are judged on the first two rules alone, whichever test the third
@@ -1202,11 +1188,10 @@ infinity is refused by the step, so it is never measured here.
 
 ### Constants
 
-The surface's settings are constants in
+The surface's constants are in
 [masked_plane/surface.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface.rs)
 and, for the texels' membership,
-[masked_plane/surface/membership.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface/membership.rs),
-not options: no caller chooses them yet. The colour rule and the colour
+[masked_plane/surface/membership.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface/membership.rs). The colour rule and the colour
 reading read their bar, minimum region, noise floors and the two limits on
 a view's flagged share from clearing inconsistent colour
 (`ClearInconsistentColourOptions::default()`, `MAX_FLAGGED_SHARE_SURFACE`,
@@ -1231,7 +1216,7 @@ none has been varied one at a time.
 | `CONTINUITY_SIGMAS` | 2 | the noise a height step between neighbours may hold beyond its geometric part |
 | `CONTINUITY_MAX_ANGLE_DEG` | 85° | the widest view angle the geometric part is read at |
 | `HIDDEN_TOLERANCE` | 0.02 half-extents | how far under the surface a ray may pass before the surface hides its texel; it lives with the function that reads it, in `patch_surface/seen.rs` |
-| `STRONGLY_AGAINST_FACTOR` | 4 | how many times `max_chi2` a view's χ² per degree of freedom must exceed to count against the surface, for a view the colour test does not judge |
+| `STRONGLY_AGAINST_FACTOR` | 4 | how many times `MAX_CHI2` a view's χ² per degree of freedom must exceed to count against the surface, for a view the colour test does not judge |
 | `AGREEMENT_QUANTILE` | 0.9973 | the quantile of the scrambled renders' `F` a texel's `F` must reach for the views to agree there, and of the agreeing texels' residuals a texel's residual may reach: the coverage of 3σ in one dimension, not set on any data |
 | `NULL_DRAWS` | 4 | the most scrambles the bar on `F` is read over, each placing the views in other slots of the lattice (three for two views) |
 | `NECK_SQUARE_FRACTION` | 12 | the patch side over the side of the square the neck cut opens with (at least 2 texels) |
@@ -1260,21 +1245,21 @@ none has been varied one at a time.
   | Reading | What it decides | By ZNCC | By colour | Constant, and its unit |
   |---|---|---|---|---|
   | A view's offset (`view_offset`; `colour::offset_of`) | the shift of the whole view taken out before its cells are read | greatest ZNCC of the central third, parabola per axis | least misfit of the same window, parabola per axis | none |
-  | A cell's shift (`read_view_at` in `cells` and in `colour`) | the cell's displacement in a view, which the heights are fitted to | greatest ZNCC within `cell_reach`, parabola per axis | least misfit within `cell_reach`, parabola per axis | `cell_reach`, samples, either way |
-  | Whether a cell's shift is measured | which views give a cell a height | best whole shift's ZNCC at least `min_view_zncc` | at most the limit of the cell's samples over the colour test's bar at the best whole shift, with the one-sample tolerance | `min_view_zncc`, ZNCC, is not read; the bar is the reconstruction's, in `q`, and the limit `MAX_FLAGGED_SHARE_SURFACE`, a share |
-  | A shift's information | the weight of a cell in its height and in the tilt fit | structure tensor of the grey, less the noise by Immerkaer's estimate, over `max(2 (1 − ZNCC) · var, σ_ref² + σ_view²)` | structure tensor of the three planes over their expected variance, less the noise's share, over the misfit left at the best shift, with the variance of the shift a colour error shared by the cell causes taken in | `shift_floor_samples`, samples, either way; `REFERENCE_NOISE_SHARE` |
-  | The match at the plane, for the read-back | whether a step is kept, halved or refused | the fitted cells' mean ZNCC at zero shift | their mean of `1 − m₀ / (2 c)` | `read_back_drop`, a fall of that match, either way |
+  | A cell's shift (`read_view_at` in `cells` and in `colour`) | the cell's displacement in a view, which the heights are fitted to | greatest ZNCC within `CELL_REACH`, parabola per axis | least misfit within `CELL_REACH`, parabola per axis | `CELL_REACH`, samples, either way |
+  | Whether a cell's shift is measured | which views give a cell a height | best whole shift's ZNCC at least `MIN_VIEW_ZNCC` | at most the limit of the cell's samples over the colour test's bar at the best whole shift, with the one-sample tolerance | `MIN_VIEW_ZNCC`, ZNCC, is not read; the bar is the reconstruction's, in `q`, and the limit `MAX_FLAGGED_SHARE_SURFACE`, a share |
+  | A shift's information | the weight of a cell in its height and in the tilt fit | structure tensor of the grey, less the noise by Immerkaer's estimate, over `max(2 (1 − ZNCC) · var, σ_ref² + σ_view²)` | structure tensor of the three planes over their expected variance, less the noise's share, over the misfit left at the best shift, with the variance of the shift a colour error shared by the cell causes taken in | `SHIFT_FLOOR_SAMPLES`, samples, either way; `REFERENCE_NOISE_SHARE` |
+  | The match at the plane, for the read-back | whether a step is kept, halved or refused | the fitted cells' mean ZNCC at zero shift | their mean of `1 − m₀ / (2 c)` | `READ_BACK_DROP`, a fall of that match, either way |
   | The texels' membership (`members`; `members_by_colour`) | which texels are the surface | shared structure `F` of the normalised renders against its scrambled null, or a residual within that of the agreeing texels | fewer than half of the views compared at the texel flagged by the colour test | `AGREEMENT_QUANTILE` and `NULL_DRAWS` are not read; the test's bar and minimum region |
   | The third bit rule | a view's visibility bits | cell shift strongly against the surface, for a view the colour test does not judge | the colour test's flags (§ "The colour rule") | `STRONGLY_AGAINST_FACTOR`; the test's bar and minimum region |
   | A view over the limit | whether a view counts in the fit, and whether its bits are cleared by colour | not read | flagged share over `MAX_FLAGGED_SHARE_SURFACE` on the measured surface, or `MAX_FLAGGED_SHARE_FLAT` on the flat square | both limits, shares |
-  | The Grown Plane stage | the plane the masked fit starts from | ZNCC throughout ([grown-plane-normal.md](grown-plane-normal.md)) | ZNCC: not read by colour | its own options |
-  | The reading the step ends with (`turn_and_read`, `evaluate_rendering_bitmap`) | the rows' scores, shifts and self-similarity that Track View shows and the file stores, and the stored bitmap's reference | ZNCC | ZNCC: stored readings keep their meaning, and the fit reads none of them back | `fit` |
+  | The Grown Plane stage | the plane the masked fit starts from | ZNCC throughout ([grown-plane-normal.md](grown-plane-normal.md)) | ZNCC: not read by colour | its own constants |
+  | The reading the step ends with (`turn_and_read`, `evaluate_rendering_bitmap`) | the rows' scores, shifts and self-similarity that Track View shows and the file stores, and the stored bitmap's reference | ZNCC | ZNCC: stored readings keep their meaning, and the fit reads none of them back | none |
 
   The heights, the classes, the noise scale, the mask, the tilt fit, the
   rounds' convergence and reversal rules, the cell surface and the frame
-  read shifts and information alone, so their bars (`height_sigmas`,
-  `max_chi2`, `max_height_sigma`, `off_parallax_px`, `hysteresis_sigmas`,
-  `reversal_sigmas` and the surface's constants) are in σ of a shift or in
+  read shifts and information alone, so their bars (`HEIGHT_SIGMAS`,
+  `MAX_CHI2`, `MAX_HEIGHT_SIGMA`, `OFF_PARALLAX_PX`, `HYSTERESIS_SIGMAS`,
+  `REVERSAL_SIGMAS` and the surface's constants) are in σ of a shift or in
   half-extents by either reading.
 - **One policy for a flagged view.** What the run does with what the
   colour test flags (the bar a sample is flagged over, and the flagged
@@ -1405,50 +1390,45 @@ lanes, the same way for every shift. The cell's texture, its information
 and the shared error's covariance are `f64`, as the ZNCC reading's
 per-cell quantities are. The answer is the same for any thread count.
 
-## Parameters
+## Constants of the masked fit
 
-Defaults are `MaskedPlaneNormalOptions::default()` in
+The settings' defaults are `MaskedPlaneNormalOptions::default()`, and the
+constants are beside them in
 [masked_plane.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane.rs).
 
-| Option | Default | Meaning |
-|--------|---------|---------|
-| `start` | `GrownPlaneFirst` | Grown Plane Normal first, at `grown_plane`; `Given` reads the patch's own normal |
-| `grown_plane` | `GrownPlaneNormalOptions::default()` | the first stage's options |
-| `max_views` | 8 | the most views read, the reference among them |
-| `max_view_angle_deg` | 85° | a view farther than this from a round's plane is not read in it |
-| `read_half_extents` | 3 | the read square's half side, in patch half-extents |
-| `min_read_samples`, `max_read_samples` | 48, 144 | the bounds on the read square's side; at most 1,024; 144 is twice the default fit's patch resolution (24) over the read square (3 patch widths) |
-| `cell_side` | 8 samples | a cell's side, even; cells are half a cell apart; `max_read_samples` is at most 128 times it |
-| `cell_reach` | 4 samples | how far a cell's shift is searched for: half a cell |
-| `min_view_zncc` | 0.5 | a cell's shift in a view is measured only where its best whole shift scores this; not read at a point read by colour, where the colour test's bar decides (§ "The colour reading") |
-| `shift_floor_samples` | 0.05 | the floor on the precision of one cell's shift |
-| `min_cell_coverage` | 0.95 | under this share of the reference's render on the photograph, a cell is unseen |
-| `height_sigmas` | 3 | a height this many σ off the plane (and past `off_parallax_px`) is off it |
-| `max_chi2` | 4 | over this χ² per degree of freedom, a cell has no one height |
-| `max_height_sigma` | 0.5 half-extents | over this height σ, a cell is unknown |
-| `off_parallax_px` | 1 px | a height is off only where it moves the widest view this far |
-| `hysteresis_sigmas` | 1 | how far past a bar a cell must go to change class |
-| `overlap` | 4 | the cells' information is divided by this, for shared samples |
-| `huber` | 2 | Huber's constant on a row's whitened residual |
-| `fit_iterations` | 5 | the tilt fit's reweighting passes |
-| `max_rounds` | 25 | the most rounds |
-| `damping` | 0.6 | the share of the fitted tilt each step takes |
-| `max_step_deg` | 8° | the longest step |
-| `converged_deg` | 0.15° | a fitted tilt under this ends the fit, taken whole |
-| `reversal_sigmas` | 2 | a reversing step under this many σ ends at the middle of the swing |
-| `read_back_drop` | 0.01 | a fall in the fitted cells' mean match at the plane over this halves the step: their ZNCC there, or by colour one less their misfit there over twice the reference's variance |
-| `max_step_halvings` | 3 | halvings before the plane before the step is kept |
-| `warm_start` | `None` | a state a call on the same patch left |
-| `always_grown_plane` | `false` | run the Grown Plane stage also where a state or a measured patch surface would skip it |
-| `colour_reading` | `false` | read a point by colour where the colour test judges every view the step reads of it, and leave a view over the limit out of the fit (§ "The colour reading"); off, every point is read by ZNCC |
-| `fit` | `FitOptions::default()` | the reading the step ends with |
+| Constant | Value | Meaning |
+|----------|-------|---------|
+| `MIN_READ_SAMPLES`, `MAX_READ_SAMPLES` | 48, 1,024 | the bounds on the read square's side at any settings (§ [The read square and its cells](#the-read-square-and-its-cells)) |
+| `READ_SAMPLES_PER_PATCH_SAMPLE` | 2 | the most read samples per patch sample along the read square |
+| `MAX_CELL_SIDES_READ` | 128 | the most cells' sides the read square may be, 7 times the defaults' 18 |
+| `MAX_VIEWS` | 8 | the most views read, the reference among them |
+| `MAX_VIEW_ANGLE_DEG` | 85° | a view farther than this from a round's plane is not read in it |
+| `CELL_REACH` | 4 samples | how far a cell's shift is searched for: half a cell |
+| `MIN_VIEW_ZNCC` | 0.5 | a cell's shift in a view is measured only where its best whole shift scores this; not read at a point read by colour, where the colour test's bar decides (§ "The colour reading") |
+| `SHIFT_FLOOR_SAMPLES` | 0.05 | the floor on the precision of one cell's shift |
+| `MIN_CELL_COVERAGE` | 0.95 | under this share of the reference's render on the photograph, a cell is unseen |
+| `HEIGHT_SIGMAS` | 3 | a height this many σ off the plane (and past `OFF_PARALLAX_PX`) is off it |
+| `MAX_CHI2` | 4 | over this χ² per degree of freedom, a cell has no one height |
+| `MAX_HEIGHT_SIGMA` | 0.5 half-extents | over this height σ, a cell is unknown |
+| `OFF_PARALLAX_PX` | 1 px | a height is off only where it moves the widest view this far |
+| `HYSTERESIS_SIGMAS` | 1 | how far past a bar a cell must go to change class |
+| `OVERLAP` | 4 | the cells' information is divided by this, for shared samples |
+| `HUBER` | 2 | Huber's constant on a row's whitened residual |
+| `FIT_ITERATIONS` | 5 | the tilt fit's reweighting passes |
+| `MAX_ROUNDS` | 25 | the most rounds |
+| `DAMPING` | 0.6 | the share of the fitted tilt each step takes |
+| `MAX_STEP_DEG` | 8° | the longest step |
+| `CONVERGED_DEG` | 0.15° | a fitted tilt under this ends the fit, taken whole |
+| `REVERSAL_SIGMAS` | 2 | a reversing step under this many σ ends at the middle of the swing |
+| `READ_BACK_DROP` | 0.01 | a fall in the fitted cells' mean match at the plane over this halves the step: their ZNCC there, or by colour one less their misfit there over twice the reference's variance |
+| `MAX_STEP_HALVINGS` | 3 | halvings before the plane before the step is kept |
 
 ## Testing
 
 The pieces are tested on synthetic readings in
 [bench/normal/masked_plane/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/tests.rs):
-the default cap on the read square's side is twice the default fit's patch
-resolution over the read square, 144; a patch larger than the cap in
+the cap on the read square's side is twice the patch resolution over the read
+square, 144 at the defaults, within its bounds; a patch larger than the cap in
 photograph pixels is read at the cap, a smaller one at one sample per
 photograph pixel made even, and a tiny one at the floor; a corner of cells
 on another plane is classed off and left out of the mask; a height under the parallax bar stays a member; an untextured cell is unknown
@@ -1475,7 +1455,7 @@ search finds the displacement within a quarter of a sample; a view 75
 levels brighter in every channel, twice that test's bar, is measured by
 ZNCC in the cells an identical view is, with the same match at the plane,
 and by colour in no cell, with a match at the plane lower by more than ten
-times `read_back_drop`; a view clipped under every sample has its offset
+times `READ_BACK_DROP`; a view clipped under every sample has its offset
 found and its cells measured as an unclipped view's are, and the same
 brighter view clipped everywhere is measured in the cells the cell's test
 refuses it in unclipped, since that test counts no clipped sample; a
@@ -1503,7 +1483,7 @@ and stays put, and a state for another half-extent or a wider grid, or read
 with another value of any setting of `MaskedPlaneReading`, is ignored with its
 reason; at the default start a usable state skips the Grown Plane
 stage and the patch stays within 0.2°, while an unusable one leaves the stage
-to run, and so does `always_grown_plane`; a view-angle bar under every camera's angle ends
+to run; a start 89° off, which puts every view past the view-angle bar, ends
 `NoReference` with the start kept; and a bearing, bad options and a cancel
 are refused or stop the step. The Immerkaer estimate is tested in the
 pairwise-flow normal's texture tests on white noise over a slope.

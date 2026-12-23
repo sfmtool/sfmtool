@@ -9,7 +9,7 @@
 //! It runs the stages a single view's growth runs (`Sequence::grow`): the
 //! first window read at each view's keypoint-implied shift, the growing
 //! windows with the early stop, and the whole-grid rounds, each stage on the
-//! grid laid at the plane the growth has reached with the turned support.
+//! grid laid at the plane the growth has reached.
 //! Each stage fits the tilt and both shifts on the sum of the two views'
 //! scores against the reference ([`JointFit`]); the views are never compared
 //! with each other. Every score it reports, and the floor it is judged by, is
@@ -17,9 +17,7 @@
 //! Schur complement of the joint normal matrix with both shifts eliminated,
 //! which is the two views' information at the shared plane summed.
 
-use std::rc::Rc;
-
-use nalgebra::{DVector, Matrix2, Vector3};
+use nalgebra::{DVector, Matrix2};
 
 use super::combine::{sigmas_deg_at, Estimate};
 use super::render::ViewRender;
@@ -27,7 +25,7 @@ use super::solve::{carried_information, maximise, schur_tilt, JointFit, Reading,
 use super::{
     reached, tilt_start_word, verdict_words, GrownPlaneAttempt, GrownPlaneGridRound,
     GrownPlaneRefusal, GrownPlaneTiltStart, NormalError, Sequence, EARLY_REFUSAL_FROM_STAGE,
-    EARLY_REFUSAL_MARGIN,
+    EARLY_REFUSAL_MARGIN, MIN_COVERAGE, MIN_HELD_ZNCC, STAGE_TURN_CAP_DEG, ZNCC_TOLERANCE,
 };
 use crate::progress::{Phase, Progress};
 use crate::progress_note;
@@ -60,49 +58,41 @@ impl<'a> Sequence<'_, 'a> {
         from: (GrownPlaneTiltStart, [f64; 2]),
         phase: &Progress<'_>,
     ) -> Result<JointGrown, NormalError> {
-        let options = self.options;
-        let turned = self.turned();
         let members = [i, j];
         let images = [&self.candidates[i].image, &self.candidates[j].image];
         let renders_of = || images.iter().map(|v| v.renders()).sum::<u64>();
         let mut growth = phase.detail_phase("growth");
         let templates_before = self.reference.renders();
         let renders_before = renders_of();
-        let (mut laid, t0) = self.laid_for(from.1);
+        let mut laid = self.laid_for(from.1);
         let shifts = [self.candidates[i].kp_shift, self.candidates[j].kp_shift];
         let mut p = vec![
-            t0[0],
-            t0[1],
+            0.0,
+            0.0,
             shifts[0][0],
             shifts[0][1],
             shifts[1][0],
             shifts[1][1],
         ];
-        let mut normal = if turned {
-            laid.grid.frame.normal
-        } else {
-            laid.grid.plane_normal(t0)
-        };
+        let mut normal = laid.grid.frame.normal;
         let rows = laid.grid.window(self.radii[0]);
         let z1 = members
             .iter()
             .zip(&shifts)
-            .map(|(&k, &s)| self.spot_zncc(k, &laid, t0, &rows, s))
+            .map(|(&k, &s)| self.spot_zncc(k, &laid, &rows, s))
             .sum::<f64>()
             / 2.0;
         let mut stage_zncc = vec![crate::bench::normal::measured(z1)];
         let mut stage_turn_deg = Vec::new();
-        let window_iteration = self.capped_iteration(options.stage_turn_cap_deg);
+        let window_iteration = self.capped_iteration(STAGE_TURN_CAP_DEG);
         let shifts_of = |p: &[f64]| ([p[2], p[3]], [p[4], p[5]]);
         let mut stopped = false;
         for &half in &self.radii[1..] {
             growth.check_cancel()?;
             let mut stage = growth.detail_phase("window stage");
             let before = renders_of();
-            if turned {
-                laid = self.lay(normal);
-                (p[0], p[1]) = (0.0, 0.0);
-            }
+            laid = self.lay(normal);
+            (p[0], p[1]) = (0.0, 0.0);
             let renders = [
                 ViewRender::new(&laid.grid, images[0]),
                 ViewRender::new(&laid.grid, images[1]),
@@ -112,7 +102,7 @@ impl<'a> Sequence<'_, 'a> {
                 reference: &laid.template,
                 live: &laid.live,
                 reading: Reading::Window(laid.grid.window(half)),
-                min_coverage: options.min_coverage,
+                min_coverage: MIN_COVERAGE,
             };
             let (q, s, taken) = maximise(&fit, &p, &window_iteration, &growth);
             let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
@@ -125,21 +115,14 @@ impl<'a> Sequence<'_, 'a> {
                 "half-width {half}: mean ZNCC {s:.3}, turned {turn:.2}\u{b0}, {taken} iterations, {} renders",
                 renders_of() - before
             );
-            let early_floor = options.min_held_zncc - EARLY_REFUSAL_MARGIN;
+            let early_floor = MIN_HELD_ZNCC - EARLY_REFUSAL_MARGIN;
             if stage_zncc.len() > EARLY_REFUSAL_FROM_STAGE && (s.is_nan() || s < early_floor) {
                 stopped = true;
                 break;
             }
         }
-        let tilt_of = |normal: Vector3<f64>, p: &[f64]| {
-            if turned {
-                self.start_tilt(normal)
-            } else {
-                [p[0], p[1]]
-            }
-        };
         if stopped {
-            let tilt = tilt_of(normal, &p);
+            let tilt = self.start_tilt(normal);
             let (s0, s1) = shifts_of(&p);
             let attempt = GrownPlaneAttempt {
                 tilt_start: from.0,
@@ -170,7 +153,6 @@ impl<'a> Sequence<'_, 'a> {
                 shift: s0,
                 information: Matrix2::zeros(),
                 normal: None,
-                frame: None,
                 partner: Some((j, s1)),
             };
             return Ok(JointGrown {
@@ -187,10 +169,8 @@ impl<'a> Sequence<'_, 'a> {
         loop {
             let mut stage = growth.detail_phase("whole-grid stage");
             let before = renders_of();
-            if turned {
-                laid = self.lay(normal);
-                (p[0], p[1]) = (0.0, 0.0);
-            }
+            laid = self.lay(normal);
+            (p[0], p[1]) = (0.0, 0.0);
             let cap_deg = rounds.cap_deg();
             let renders = [
                 ViewRender::new(&laid.grid, images[0]),
@@ -201,7 +181,7 @@ impl<'a> Sequence<'_, 'a> {
                 reference: &laid.template,
                 live: &laid.live,
                 reading: Reading::Grid,
-                min_coverage: options.min_coverage,
+                min_coverage: MIN_COVERAGE,
             };
             let (q, s, taken) = maximise(&fit, &p, &self.capped_iteration(cap_deg), &growth);
             let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
@@ -227,15 +207,10 @@ impl<'a> Sequence<'_, 'a> {
         }
         stage_zncc.push(crate::bench::normal::measured(last_score));
 
-        // Judged on the grid laid at its plane, at no tilt, with the turned
-        // support; on the starting grid at its tilt without it.
+        // Judged on the grid laid at its plane, at no tilt.
         let mut judge = growth.detail_phase("judge");
         let before = renders_of();
-        let (laid, own) = if turned {
-            (self.lay(normal), [0.0; 2])
-        } else {
-            (Rc::clone(&laid), [p[0], p[1]])
-        };
+        let laid = self.lay(normal);
         let renders = [
             ViewRender::new(&laid.grid, images[0]),
             ViewRender::new(&laid.grid, images[1]),
@@ -245,31 +220,18 @@ impl<'a> Sequence<'_, 'a> {
             reference: &laid.template,
             live: &laid.live,
             reading: Reading::Grid,
-            min_coverage: options.min_coverage,
+            min_coverage: MIN_COVERAGE,
         };
         let mut q = p.clone();
-        q[0] = own[0];
-        q[1] = own[1];
+        (q[0], q[1]) = (0.0, 0.0);
         let (score_sum, matrix, per_view) = fit.score_and_normal_matrices(&q);
         let local = matrix.as_ref().map_or_else(Matrix2::zeros, schur_tilt);
-        let (information, frame) = if turned {
-            (
-                carried_information(&local, &laid.grid.start_chart_jacobian()),
-                Some(laid.grid.frame),
-            )
-        } else {
-            (local, None)
-        };
+        let information = carried_information(&local, &laid.grid.start_chart_jacobian());
         let score = score_sum / 2.0;
-        let tilt = tilt_of(normal, &p);
-        let sigma = sigmas_deg_at(
-            &information,
-            &self.start.grid.start,
-            tilt,
-            options.zncc_tolerance,
-        )[0];
-        let refusal = (score.is_nan() || score < options.min_held_zncc)
-            .then_some(GrownPlaneRefusal::UnderFloor);
+        let tilt = self.start_tilt(normal);
+        let sigma = sigmas_deg_at(&information, &self.start.grid.start, tilt, ZNCC_TOLERANCE)[0];
+        let refusal =
+            (score.is_nan() || score < MIN_HELD_ZNCC).then_some(GrownPlaneRefusal::UnderFloor);
         progress_note!(
             judge,
             "mean grid ZNCC {score:.3}, \u{3c3} {sigma:.2}\u{b0}: {}, {} renders",
@@ -307,17 +269,11 @@ impl<'a> Sequence<'_, 'a> {
                         .cholesky()
                         .map(|c| c.solve(&(-g)))
                         .unwrap_or_else(|| DVector::zeros(4));
-                    let t = [q[0] + step[0], q[1] + step[1]];
-                    let info = schur_tilt(n);
-                    if turned {
-                        let normal = laid.grid.plane_normal(t);
-                        (
-                            self.start_tilt(normal),
-                            carried_information(&info, &laid.grid.start_chart_jacobian()),
-                        )
-                    } else {
-                        (t, info)
-                    }
+                    let normal = laid.grid.plane_normal([step[0], step[1]]);
+                    (
+                        self.start_tilt(normal),
+                        carried_information(&schur_tilt(n), &laid.grid.start_chart_jacobian()),
+                    )
                 };
                 Some([one(&views[0]), one(&views[1])])
             }
@@ -334,8 +290,7 @@ impl<'a> Sequence<'_, 'a> {
             tilt,
             shift: s0,
             information,
-            normal: matrix,
-            frame,
+            normal: matrix.map(|n| (n, laid.grid.frame)),
             partner: Some((j, s1)),
         };
         Ok(JointGrown {
