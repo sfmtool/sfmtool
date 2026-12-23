@@ -962,6 +962,11 @@ fn trend(direction: [f64; 3]) -> f64 {
 fn flagged_rows(mut views: Vec<View>, with_term: bool) -> Vec<usize> {
     if with_term {
         assert!(term_model().take_terms(&mut views, R).is_some());
+        // Each view is judged with the share of the common leftover that the
+        // term leaves, not with the whole.
+        for view in &views {
+            assert_eq!(view.direction_term.unwrap().leftover_share, 0.1);
+        }
     }
     let options = ClearInconsistentColourOptions::default();
     let point = point_read(views, None);
