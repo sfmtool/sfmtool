@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -62,6 +63,155 @@ fn content_hash(path: &Path) -> String {
     format!("{hash:?}")
 }
 
+/// How long a test waits for something the workers do before it fails. Only
+/// a fault takes this long, however busy the machine is.
+const HANG: Duration = Duration::from_secs(60);
+
+/// Return once `happened` is true, and fail naming `what` when it is not
+/// within [`HANG`].
+fn wait_until(what: &str, mut happened: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !happened() {
+        assert!(
+            start.elapsed() < HANG,
+            "after {HANG:?}, still waiting until {what}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// An [`ExtractingSource`] whose blocking calls, its drop included, each run
+/// on a thread of their own, so a call that never returns fails the test
+/// after [`HANG`] instead of hanging it.
+struct TimedSource {
+    /// `None` while a call runs, and after one that never returned.
+    source: Option<ExtractingSource>,
+    shared: Arc<Shared>,
+}
+
+/// A call of a [`TimedSource`] running on its own thread, which sends back
+/// the source and the call's result.
+struct Running<T> {
+    call: &'static str,
+    thread: JoinHandle<()>,
+    result: Receiver<(ExtractingSource, T)>,
+}
+
+impl TimedSource {
+    fn new(options: BuildSiftFilesOptions) -> Self {
+        Self::over(ExtractingSource::new(options).unwrap())
+    }
+
+    /// A source of `threads` workers that run `job` in place of an
+    /// extraction.
+    fn with_job(threads: usize, job: Arc<Job>) -> Self {
+        Self::over(ExtractingSource {
+            pool: WorkerPool::new(job, Threads::Fixed(threads)),
+        })
+    }
+
+    fn over(source: ExtractingSource) -> Self {
+        Self {
+            shared: Arc::clone(&source.pool.shared),
+            source: Some(source),
+        }
+    }
+
+    fn concurrency(&self) -> usize {
+        self.source.as_ref().unwrap().concurrency()
+    }
+
+    fn prefetch(&mut self, frames: &[(FrameId, &CaptureFrame)]) {
+        self.source.as_mut().unwrap().prefetch(frames);
+    }
+
+    /// Start a wait for `frames` that `cancel` cancels, and return once it
+    /// has asked for them all, so it is past its check of the flag on entry.
+    /// That holds only if some frame of `frames` was not asked for before: a
+    /// prefetched frame already has a status.
+    fn start_wait(
+        &mut self,
+        frames: &[(FrameId, &CaptureFrame)],
+        cancel: &Arc<AtomicBool>,
+    ) -> Running<Result<(), FrameSourceError>> {
+        let owned: Vec<(FrameId, CaptureFrame)> =
+            frames.iter().map(|&(id, f)| (id, f.clone())).collect();
+        let cancel = Arc::clone(cancel);
+        let running = self.start("wait", move |source| {
+            let frames: Vec<_> = owned.iter().map(|(id, f)| (*id, f)).collect();
+            source.wait(&frames, &Progress::none().cancelled_by(&cancel))
+        });
+        wait_until("the wait has asked for its frames", || {
+            let state = lock(&self.shared);
+            running.thread.is_finished()
+                || frames.iter().all(|(id, _)| state.status.contains_key(id))
+        });
+        running
+    }
+
+    fn wait(&mut self, frames: &[(FrameId, &CaptureFrame)]) -> Result<(), FrameSourceError> {
+        let running = self.start_wait(frames, &Arc::new(AtomicBool::new(false)));
+        self.end(running)
+    }
+
+    fn finish(&mut self) -> SourceWork {
+        let running = self.start("finish", |source| source.finish());
+        self.end(running)
+    }
+
+    fn start<T: Send + 'static>(
+        &mut self,
+        call: &'static str,
+        run: impl FnOnce(&mut ExtractingSource) -> T + Send + 'static,
+    ) -> Running<T> {
+        let mut source = self.source.take().unwrap();
+        let (sender, result) = channel();
+        let thread = std::thread::spawn(move || {
+            let value = run(&mut source);
+            let _ = sender.send((source, value));
+        });
+        Running {
+            call,
+            thread,
+            result,
+        }
+    }
+
+    /// The result of `running`, once it returns.
+    fn end<T>(&mut self, running: Running<T>) -> T {
+        let call = running.call;
+        match running.result.recv_timeout(HANG) {
+            Ok((source, value)) => {
+                self.source = Some(source);
+                value
+            }
+            Err(RecvTimeoutError::Timeout) => panic!("`{call}` did not return within {HANG:?}"),
+            Err(RecvTimeoutError::Disconnected) => panic!("`{call}` panicked"),
+        }
+    }
+}
+
+impl Drop for TimedSource {
+    fn drop(&mut self) {
+        let Some(source) = self.source.take() else {
+            return;
+        };
+        let (sender, dropped) = channel();
+        std::thread::spawn(move || {
+            drop(source);
+            let _ = sender.send(());
+        });
+        // A test that has already failed reports that failure at once.
+        if !std::thread::panicking() {
+            match dropped.recv_timeout(HANG) {
+                Ok(()) => {}
+                Err(RecvTimeoutError::Timeout) => panic!("the drop did not return within {HANG:?}"),
+                Err(RecvTimeoutError::Disconnected) => panic!("the drop panicked"),
+            }
+        }
+    }
+}
+
 #[test]
 fn the_extracting_source_writes_what_build_sift_files_writes() {
     let (dir, paths) = images(3);
@@ -70,11 +220,9 @@ fn the_extracting_source_writes_what_build_sift_files_writes() {
         ..BuildSiftFilesOptions::sfmtool_defaults()
     };
     let frames = frames(&paths, &options);
-    let mut source = ExtractingSource::new(options.clone()).unwrap();
+    let mut source = TimedSource::new(options.clone());
     assert_eq!(source.concurrency(), 2);
-    source
-        .wait(&requests(&frames, &[0, 1, 2]), &Progress::none())
-        .unwrap();
+    source.wait(&requests(&frames, &[0, 1, 2])).unwrap();
     assert_eq!(source.finish().written, vec![id(0), id(1), id(2)]);
 
     let (_other, copies) = images(3);
@@ -83,10 +231,8 @@ fn the_extracting_source_writes_what_build_sift_files_writes() {
         assert_eq!(content_hash(&frame.images[0].sift_path), content_hash(sift));
     }
     // Up to date now, so a second source writes nothing.
-    let mut again = ExtractingSource::new(options).unwrap();
-    again
-        .wait(&requests(&frames, &[2, 0]), &Progress::none())
-        .unwrap();
+    let mut again = TimedSource::new(options);
+    again.wait(&requests(&frames, &[2, 0])).unwrap();
     assert!(again.finish().written.is_empty());
     drop(dir);
 }
@@ -99,17 +245,12 @@ fn a_prefetched_frame_is_written_without_a_wait() {
         ..BuildSiftFilesOptions::sfmtool_defaults()
     };
     let frames = frames(&paths, &options);
-    let mut source = ExtractingSource::new(options).unwrap();
+    let mut source = TimedSource::new(options);
     source.prefetch(&requests(&frames, &[1]));
     let sift = &frames[1].images[0].sift_path;
-    let start = Instant::now();
-    while !sift.exists() && start.elapsed() < Duration::from_secs(60) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_until("the prefetched frame is written", || sift.exists());
     // The frame waited for after it is written too, and the first is not.
-    source
-        .wait(&requests(&frames, &[1]), &Progress::none())
-        .unwrap();
+    source.wait(&requests(&frames, &[1])).unwrap();
     assert_eq!(source.finish().written, vec![id(1)]);
     assert!(sift.exists());
     assert!(!frames[0].images[0].sift_path.exists());
@@ -124,11 +265,9 @@ fn an_image_that_cannot_be_read_is_an_error_naming_the_frame() {
     paths.push(dir.path().join("missing_0003.jpg"));
     let options = BuildSiftFilesOptions::sfmtool_defaults();
     let frames = frames(&paths, &options);
-    let mut source = ExtractingSource::new(options).unwrap();
+    let mut source = TimedSource::new(options);
     // The first failing frame in the order waited for is the error.
-    let error = source
-        .wait(&requests(&frames, &[0, 2, 1]), &Progress::none())
-        .unwrap_err();
+    let error = source.wait(&requests(&frames, &[0, 2, 1])).unwrap_err();
     match &error {
         FrameSourceError::Extract {
             frame,
@@ -139,7 +278,7 @@ fn an_image_that_cannot_be_read_is_an_error_naming_the_frame() {
         }
         other => panic!("{other:?}"),
     }
-    match source.wait(&requests(&frames, &[1]), &Progress::none()) {
+    match source.wait(&requests(&frames, &[1])) {
         Err(FrameSourceError::Extract {
             frame,
             error: BuildSiftFilesError::Image { path, .. },
@@ -160,8 +299,8 @@ fn a_sift_path_elsewhere_is_refused() {
     let mut frames = frames(&paths, &options);
     let elsewhere = dir.path().join("elsewhere.sift");
     frames[0].images[0].sift_path = elsewhere.clone();
-    let mut source = ExtractingSource::new(options.clone()).unwrap();
-    match source.wait(&requests(&frames, &[0]), &Progress::none()) {
+    let mut source = TimedSource::new(options.clone());
+    match source.wait(&requests(&frames, &[0])) {
         Err(FrameSourceError::SiftPath {
             frame,
             sift_path,
@@ -242,9 +381,9 @@ fn frame(t: usize) -> CaptureFrame {
     }
 }
 
-/// A pool of `threads` workers whose job records each frame it runs and
+/// A source of `threads` workers whose job records each frame it runs and
 /// waits until `gate` is open.
-fn gated_pool(threads: usize, gate: Arc<AtomicBool>) -> (WorkerPool, Arc<Mutex<Vec<FrameId>>>) {
+fn gated_source(threads: usize, gate: Arc<AtomicBool>) -> (TimedSource, Arc<Mutex<Vec<FrameId>>>) {
     let ran = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&ran);
     let job: Arc<Job> = Arc::new(move |id, _images, progress, wrote| {
@@ -258,74 +397,56 @@ fn gated_pool(threads: usize, gate: Arc<AtomicBool>) -> (WorkerPool, Arc<Mutex<V
         *wrote = true;
         Ok(())
     });
-    (WorkerPool::new(job, Threads::Fixed(threads)), ran)
+    (TimedSource::with_job(threads, job), ran)
 }
 
 #[test]
 fn a_wait_goes_ahead_of_prefetched_frames_and_a_prefetch_replaces_the_last() {
     let frames: Vec<CaptureFrame> = (0..12).map(frame).collect();
     let gate = Arc::new(AtomicBool::new(false));
-    let (mut pool, ran) = gated_pool(1, Arc::clone(&gate));
-    pool.prefetch(&requests(&frames, &[0, 1, 2, 3, 4, 5]));
+    let (mut source, ran) = gated_source(1, Arc::clone(&gate));
+    source.prefetch(&requests(&frames, &[0, 1, 2, 3, 4, 5]));
     // The one worker holds frame 0 until the gate opens.
-    let start = Instant::now();
-    while ran.lock().unwrap().is_empty() && start.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_until("the worker starts on a frame", || {
+        !ran.lock().unwrap().is_empty()
+    });
     // A new prediction drops frames 1 to 5 and keeps 3; the wait on 9 goes
     // first.
-    pool.prefetch(&requests(&frames, &[3, 10]));
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(50));
-            gate.store(true, Ordering::Relaxed);
-        });
-        pool.wait(&requests(&frames, &[9]), &Progress::none())
-    })
-    .unwrap();
+    source.prefetch(&requests(&frames, &[3, 10]));
+    let waiting = source.start_wait(&requests(&frames, &[9]), &Arc::new(AtomicBool::new(false)));
+    gate.store(true, Ordering::Relaxed);
+    source.end(waiting).unwrap();
     // The worker goes on to the prefetched frames in their order; a wait
     // made before it started them would put them in the wait's order.
-    let start = Instant::now();
-    while ran.lock().unwrap().len() < 4 && start.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    pool.wait(&requests(&frames, &[10, 3]), &Progress::none())
-        .unwrap();
+    wait_until("the worker has started on four frames", || {
+        ran.lock().unwrap().len() >= 4
+    });
+    source.wait(&requests(&frames, &[10, 3])).unwrap();
     assert_eq!(*ran.lock().unwrap(), vec![id(0), id(9), id(3), id(10)]);
-    assert_eq!(pool.finish().written, vec![id(0), id(3), id(9), id(10)]);
+    assert_eq!(source.finish().written, vec![id(0), id(3), id(9), id(10)]);
 }
 
 #[test]
 fn a_cancelled_wait_stops_the_workers_promptly() {
     let frames: Vec<CaptureFrame> = (0..8).map(frame).collect();
     // A gate that never opens: every job runs until it is stopped.
-    let (mut pool, ran) = gated_pool(3, Arc::new(AtomicBool::new(false)));
-    pool.prefetch(&requests(&frames, &[1, 2, 3, 4]));
+    let (mut source, ran) = gated_source(3, Arc::new(AtomicBool::new(false)));
+    source.prefetch(&requests(&frames, &[1, 2, 3, 4]));
     let flag = Arc::new(AtomicBool::new(false));
-    let start = Instant::now();
-    // The wait runs on a thread of its own, so that a wait that ignores the
-    // cancellation fails this test at the timeout instead of hanging it.
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let wait_flag = Arc::clone(&flag);
-    std::thread::spawn(move || {
-        let progress = Progress::none().cancelled_by(&wait_flag);
-        let result = pool.wait(&requests(&frames, &[0]), &progress);
-        let _ = sender.send((result, pool));
+    let waiting = source.start_wait(&requests(&frames, &[0]), &flag);
+    wait_until("each of the three workers has started on a frame", || {
+        ran.lock().unwrap().len() >= 3
     });
-    std::thread::sleep(Duration::from_millis(100));
+    let cancelled = Instant::now();
     flag.store(true, Ordering::Relaxed);
-    let (result, mut pool) = receiver
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the cancelled wait did not return within 5 s");
-    assert_eq!(result, Err(FrameSourceError::Cancelled));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
+    // No job ends by itself, so the wait returns only by stopping them. It
+    // takes about 50 ms, the interval at which it reads the flag.
+    assert_eq!(source.end(waiting), Err(FrameSourceError::Cancelled));
+    let took = cancelled.elapsed();
+    assert!(took < Duration::from_secs(5), "{took:?}");
     // Three frames started and were stopped; none was written.
     assert_eq!(ran.lock().unwrap().len(), 3);
-    assert!(pool.finish().written.is_empty());
+    assert!(source.finish().written.is_empty());
 }
 
 #[test]
@@ -337,15 +458,15 @@ fn a_panic_in_a_job_is_an_error_not_a_hang() {
         }
         Ok(())
     });
-    let mut pool = WorkerPool::new(job, Threads::Fixed(2));
-    match pool.wait(&requests(&frames, &[0, 1]), &Progress::none()) {
+    let mut source = TimedSource::with_job(2, job);
+    match source.wait(&requests(&frames, &[0, 1])) {
         Err(FrameSourceError::Panicked { frame, message }) => {
             assert_eq!(frame, id(1));
             assert!(message.contains("a bug in the extractor"), "{message}");
         }
         other => panic!("{other:?}"),
     }
-    assert!(pool.finish().written.is_empty());
+    assert!(source.finish().written.is_empty());
 }
 
 #[test]
@@ -406,16 +527,13 @@ fn a_frame_stopped_after_writing_is_counted_as_written() {
             })
         }
     });
-    let mut pool = WorkerPool::new(job, Threads::Fixed(1));
-    pool.prefetch(&requests(&frames, &[0]));
-    let start = Instant::now();
-    while !ran.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(10) {
-        std::thread::yield_now();
-    }
-    assert!(pool
-        .wait(&requests(&frames, &[1]), &Progress::none())
-        .is_err());
-    assert_eq!(pool.finish().written, vec![id(0), id(1)]);
+    let mut source = TimedSource::with_job(1, job);
+    source.prefetch(&requests(&frames, &[0]));
+    wait_until("the prefetched frame's job runs", || {
+        ran.load(Ordering::Relaxed)
+    });
+    assert!(source.wait(&requests(&frames, &[1])).is_err());
+    assert_eq!(source.finish().written, vec![id(0), id(1)]);
 }
 
 #[test]
@@ -424,7 +542,7 @@ fn workers_stopped_as_they_start_all_stop() {
     // find no work, all see the stop, so `finish` joins every one. A worker
     // that missed the stop's wake-up would sleep forever, and the watchdog
     // reports the hang.
-    let (done, finished) = std::sync::mpsc::channel();
+    let (done, finished) = channel();
     std::thread::spawn(move || {
         let frames: Vec<CaptureFrame> = (0..1).map(frame).collect();
         for round in 0..500 {
@@ -437,7 +555,7 @@ fn workers_stopped_as_they_start_all_stop() {
     });
     let mut rounds = 0;
     while rounds < 500 {
-        match finished.recv_timeout(Duration::from_secs(20)) {
+        match finished.recv_timeout(HANG) {
             Ok(_) => rounds += 1,
             Err(_) => panic!("finish hung in round {rounds}: a worker missed the stop"),
         }
