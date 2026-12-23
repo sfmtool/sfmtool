@@ -175,8 +175,8 @@ checked against their schema and by the step's own check
 refuse is refused here. The same text stands at the setting's row. A typed value
 that a setting cannot hold, such as 90 in *Max step*, is not taken: the setting
 keeps the value it had, so `Run` stays available with that value, and the row
-says why the typed one was refused until the setting is edited, or its box is
-clicked into and left, or the dialog is opened again. A press of `Run` that
+says why the typed one was refused until the next edit of any setting, or its
+box is clicked into and left, or the dialog is opened again. A press of `Run` that
 itself ends the typing of such a value shows the refusal and does not run; the
 next press runs.
 

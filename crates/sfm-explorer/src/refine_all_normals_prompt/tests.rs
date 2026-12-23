@@ -256,6 +256,13 @@ fn a_refused_edit_does_not_block_run() {
 #[test]
 fn run_ends_the_typing_first() {
     let mut open = Open::new(LARGE);
+    open.click(Role::SpinButton, "Cell side");
+    open.with(|driver, draw| driver.frame(vec![egui::Event::Text("9".to_string())], draw));
+    open.click(Role::Button, "Run");
+    assert_eq!(open.answer, None);
+    assert!(open.driver.paints("Cannot run. cell_side: "));
+    open.click(Role::Button, "Reset Cell side");
+
     let mut run_after = |name: &str, text: &str| {
         open.scroll_to_end();
         open.click(Role::SpinButton, name);

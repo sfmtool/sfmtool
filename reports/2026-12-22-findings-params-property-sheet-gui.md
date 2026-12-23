@@ -18,3 +18,10 @@ property sheet and the Refine All Normals settings dialog.
 - Proposed fix: a `param` attribute that gives the value an optional field starts at when it is turned on, checked against the range at compile time, used by `new_value`, and set to 48 for `working_resolution`.
 - Effort: small.
 - Risk: low.
+
+**An optional setting that is a choice between alternatives shows no drop-down**
+- Location: `Form::row` in `crates/sfm-explorer/src/property_sheet.rs` (its `RowContent::Optional` arm), and `sections_of` in the same file.
+- Problem: for a set optional whose value has rows inside it, the form draws the checkbox and then those rows. For an optional tagged variant or op choice that leaves out the drop-down, so the form shows the settings of the alternative the value starts at and gives no way to choose another. `sections_of` likewise names the *Advanced* section of an optional op choice without the `params` key the form stores it under. No current setting is of this kind: the optional settings are numbers, one list and one settings struct.
+- Proposed fix: draw the inner row's control on the optional's line where the inner row is a tagged variant or an op choice, take the path of the *Advanced* section from the inner row, and add an `Option` of a tagged variant to the test's settings.
+- Effort: small.
+- Risk: low.
