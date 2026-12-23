@@ -313,6 +313,16 @@ The default output is a compact label/value block. The fields per type:
   condition number) followed by the point-or-bearing counts described below,
   observation statistics (the least, greatest, mean and median observations
   per point, then a histogram of track lengths), nearest-neighbor distances.
+  The position range (the X, Y and Z ranges and histograms) and the
+  nearest-neighbor distances are over the finite points only, since a point at
+  infinity has a direction and no position. When the reconstruction holds
+  points at infinity, both headings say how many were left out, as in
+  `Position range (14 at infinity left out):`. With no finite point the range
+  reads `Position range: none, every point is at infinity`. With two or more
+  points of which fewer than two are finite, the distances read `Nearest
+  neighbor distances: none, fewer than two points are finite`; a
+  reconstruction of a single point has no distances section. The reprojection
+  error and the observation statistics are over every point.
   The 3D point count carries the same `(N at infinity)` annotation as the
   default summary when any points at infinity are present, and the
   `Thumbnails`, `Patch bitmaps` and `Patch surfaces` lines appear under the reconstruction
@@ -513,7 +523,9 @@ sfm inspect --strips sfmr/solve_001.sfmr 0-9 pt3d_220747a8_96414 -o strips.png
   `.sift`, a `.sfmr` and a reconstruction without readings, and an
   image inside and outside a workspace, the point-ID summary and its verbose
   triangulation analysis (on a `sift_files` and an `embedded_patches` file),
-  the point-or-bearing counts, and the argument errors.
+  the point-or-bearing counts, the position range and nearest-neighbor
+  distances with points at infinity and with too few finite points, and the
+  argument errors.
 - [`tests/test_cli_inspect_strips.py`](../../../tests/test_cli_inspect_strips.py)
   — point-spec parsing, the `--strips` montage, the rejection of the strips
   options without `--strips`, the obliquity marker geometry, and on a

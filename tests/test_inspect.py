@@ -11,7 +11,7 @@ from click.testing import CliRunner
 from deadline.job_attachments.models import PathFormat
 
 from sfmtool.reconstruction import SfmrReconstruction
-from sfmtool.analyze.summary import _print_tool_options
+from sfmtool.analyze.summary import _print_tool_options, print_reconstruction_summary
 from sfmtool.cli import main
 
 
@@ -126,6 +126,99 @@ def test_inspect_sfmr_verbose_with_points_at_infinity(
     out = result.output
     assert "Reprojection error:" in out
     assert "Mean: inf" not in out
+
+
+def _summary_of_points(sfmr_path: Path, xyzw: list, capsys) -> str:
+    """The verbose summary of a reconstruction whose points are ``xyzw``."""
+    recon = SfmrReconstruction.load(str(sfmr_path))
+    keep = np.arange(recon.point_count) < len(xyzw)
+    recon = recon.filter_points_by_mask(keep).clone_with_changes(
+        positions=np.array(xyzw, dtype=np.float64)
+    )
+    print_reconstruction_summary(recon, "points.sfmr")
+    return capsys.readouterr().out
+
+
+def _summary_block(out: str, start: str, end: str) -> list[str]:
+    """The lines of ``out`` from the one starting with ``start`` to before the
+    first later one equal to ``end``."""
+    lines = out.splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith(start))
+    return lines[first : lines.index(end, first)]
+
+
+# Three finite points: 2 apart along Z and 4 apart along Y, away from the origin.
+_FINITE_POINTS = [[4, 5, 6, 1], [4, 5, 8, 1], [4, 9, 6, 1]]
+# Bearings along two axes, whose unit directions are outside every range above.
+_BEARINGS = [[0, 0, 1, 0], [-1, 0, 0, 0]]
+
+
+def test_summary_position_statistics_leave_out_points_at_infinity(
+    seoul_bull_ground_truth_sfmr, capsys
+):
+    """The position range and the nearest neighbor distances are those of the
+    finite points, and each heading counts the points at infinity left out only
+    when there are some. The other statistics stay over every point."""
+    finite = _summary_of_points(seoul_bull_ground_truth_sfmr, _FINITE_POINTS, capsys)
+    mixed = _summary_of_points(
+        seoul_bull_ground_truth_sfmr, _BEARINGS + _FINITE_POINTS, capsys
+    )
+
+    finite_range = _summary_block(finite, "  Position range", "  Reprojection error:")
+    assert finite_range[0] == "  Position range:"
+    assert [line for line in finite_range if "[" in line] == [
+        "    X: [4.000, 4.000]",
+        "    Y: [5.000, 9.000]",
+        "    Z: [6.000, 8.000]",
+    ]
+    finite_nn = _summary_block(finite, "Nearest neighbor distances", "")
+    assert finite_nn[:5] == [
+        "Nearest neighbor distances:",
+        "  Min: 2.000000",
+        "  Max: 4.000000",
+        "  Mean: 2.666667",
+        "  Median: 2.000000",
+    ]
+    assert "infinity left out" not in finite
+
+    mixed_range = _summary_block(mixed, "  Position range", "  Reprojection error:")
+    assert mixed_range[0] == "  Position range (2 at infinity left out):"
+    assert mixed_range[1:] == finite_range[1:]
+    mixed_nn = _summary_block(mixed, "Nearest neighbor distances", "")
+    assert mixed_nn[0] == "Nearest neighbor distances (2 at infinity left out):"
+    assert mixed_nn[1:] == finite_nn[1:]
+
+    recon = SfmrReconstruction.load(str(seoul_bull_ground_truth_sfmr))
+    errors = np.asarray(recon.rms_reprojection_errors)[:5]
+    counts = np.asarray(recon.observation_counts)[:5]
+    assert f"    Mean: {errors.mean():.3f} pixels" in mixed.splitlines()
+    assert f"  Mean observations per point: {counts.mean():.2f}" in mixed.splitlines()
+
+
+def test_summary_position_statistics_with_too_few_finite_points(
+    seoul_bull_ground_truth_sfmr, capsys
+):
+    """With no finite point there is no range, and with fewer than two no
+    neighbor: the summary says so."""
+    no_neighbor = "Nearest neighbor distances: none, fewer than two points are finite"
+
+    out = _summary_of_points(seoul_bull_ground_truth_sfmr, _BEARINGS, capsys)
+    assert _summary_block(out, "  Position range", "  Reprojection error:") == [
+        "  Position range: none, every point is at infinity"
+    ]
+    assert _summary_block(out, "Nearest neighbor distances", "") == [no_neighbor]
+
+    out = _summary_of_points(
+        seoul_bull_ground_truth_sfmr, _BEARINGS + _FINITE_POINTS[:1], capsys
+    )
+    position_range = _summary_block(out, "  Position range", "  Reprojection error:")
+    assert position_range[0] == "  Position range (2 at infinity left out):"
+    assert [line for line in position_range if "[" in line] == [
+        "    X: [4.000, 4.000]",
+        "    Y: [5.000, 5.000]",
+        "    Z: [6.000, 6.000]",
+    ]
+    assert _summary_block(out, "Nearest neighbor distances", "") == [no_neighbor]
 
 
 def test_inspect_sfmr_image_readings(seoul_bull_workspace):
