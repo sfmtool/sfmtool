@@ -3059,15 +3059,20 @@ const NOT_EVALUATED: &str = "not evaluated";
 /// what the panel owes the person is which state the numbers below are in. A
 /// track that cannot be evaluated, or whose evaluation failed, says why in the
 /// sentence the refusal or the failure carries.
+///
+/// *Evaluated* and *Evaluating…* are drawn in a slot of one size, that of the
+/// wider: an evaluation lands at any moment after an edit, and an entry after
+/// it that moved, or took another id, would lose the click being aimed at it.
 fn show_evaluation(ui: &mut egui::Ui, evaluation: &Evaluation) {
     match evaluation {
         Evaluation::Current => {
-            ui.weak(EVALUATED_LABEL).on_hover_text(
+            evaluation_slot(ui).weak(EVALUATED_LABEL).on_hover_text(
                 "The numbers below are the evaluation of the track as it stands. Every \
                  change to it is evaluated again as it is made",
             );
         }
         Evaluation::Evaluating => {
+            let mut ui = evaluation_slot(ui);
             ui.spinner();
             ui.weak(EVALUATING_LABEL).on_hover_text(
                 "The track has changed since its numbers were measured, and it is being \
@@ -3078,6 +3083,45 @@ fn show_evaluation(ui: &mut egui::Ui, evaluation: &Evaluation) {
             ui.colored_label(ui.visuals().warn_fg_color, why.as_str());
         }
     }
+}
+
+/// The slot both states are drawn in: as wide as the spinner with
+/// *Evaluating…* or as *Evaluated*, whichever is wider, in the current font.
+fn evaluation_slot(ui: &mut egui::Ui) -> egui::Ui {
+    let (evaluating, evaluated) = (
+        body_size(ui, EVALUATING_LABEL),
+        body_size(ui, EVALUATED_LABEL),
+    );
+    let spinner = ui.spacing().interact_size.y;
+    let width = (spinner + ui.spacing().item_spacing.x + evaluating.x).max(evaluated.x);
+    fixed_slot(
+        ui,
+        egui::vec2(width, spinner.max(evaluating.y).max(evaluated.y)),
+    )
+}
+
+/// The size `text` takes on one line in the body font.
+fn body_size(ui: &egui::Ui, text: &str) -> egui::Vec2 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    ui.painter()
+        .layout_no_wrap(text.to_string(), font, ui.visuals().text_color())
+        .size()
+}
+
+/// A place of `size` in the row, which wraps as one item, for contents drawn
+/// from its left.
+fn fixed_slot(ui: &mut egui::Ui, size: egui::Vec2) -> egui::Ui {
+    // Rounded up, so that a label of exactly this width does not wrap.
+    let (rect, _) = ui.allocate_exact_size(size.ceil(), egui::Sense::hover());
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout))
+}
+
+/// `text` in a slot at least as wide as `widest`, so that what follows it
+/// stays where it is while the text changes within that width.
+fn held_label(ui: &mut egui::Ui, text: &str, widest: &str) {
+    let size = body_size(ui, text).max(body_size(ui, widest));
+    fixed_slot(ui, size).label(text);
 }
 
 /// The header in Edited mode: what the focused item is, what the last
@@ -3135,9 +3179,16 @@ fn show_header(
             }
             (Some(_), Some(_)) => {}
         }
-        ui.label(format!("{kept} kept · {out} out · {pinned} pinned"));
+        // An evaluation can turn rows in and out, and the toolbar is below.
+        let rows = track.observations.len();
+        let most = zeros(rows);
+        held_label(
+            ui,
+            &format!("{kept} kept · {out} out · {pinned} pinned"),
+            &format!("{most} kept · {most} out · {most} pinned"),
+        );
         if let Some(summary) = summary {
-            show_summary(ui, summary);
+            show_summary(ui, summary, Some(rows));
         }
     });
     goto_clicked
@@ -3192,7 +3243,7 @@ fn show_viewed_header(ui: &mut egui::Ui, point_id: &str, summary: Option<&Header
             }
         }
         if let Some(summary) = summary {
-            show_summary(ui, summary);
+            show_summary(ui, summary, None);
         }
     });
     goto_clicked
@@ -3201,14 +3252,38 @@ fn show_viewed_header(ui: &mut egui::Ui, point_id: &str, summary: Option<&Header
 /// The summary's readings, each after a `|`: the error, the track's length,
 /// `at infinity` for a direction, and the three triangulation diagnostics,
 /// each left out where it is not defined.
-fn show_summary(ui: &mut egui::Ui, summary: &HeaderSummary) {
-    ui.label("|");
-    ui.label(match summary.error_px {
+///
+/// `held` is a bench track's row count, and `None` for the viewed track, whose
+/// readings are its point's and which no evaluation changes. With it every
+/// reading keeps the width of a large value, and a finite track's undefined
+/// diagnostic its empty place, so that an evaluation which changes them does
+/// not re-wrap the header and move the toolbar under it.
+fn show_summary(ui: &mut egui::Ui, summary: &HeaderSummary, held: Option<usize>) {
+    let reading = |ui: &mut egui::Ui, text: Option<String>, widest: String| match (text, held) {
+        (Some(text), None) => {
+            ui.label("|");
+            ui.label(text);
+        }
+        (Some(text), Some(_)) => {
+            held_label(ui, "|", "|");
+            held_label(ui, &text, &widest);
+        }
+        (None, Some(_)) if !summary.at_infinity => {
+            for text in ["|", &widest] {
+                let size = body_size(ui, text);
+                fixed_slot(ui, size);
+            }
+        }
+        (None, _) => {}
+    };
+    let error = match summary.error_px {
         Some(px) if px.is_finite() => format!("error: {px:.2}px"),
         _ => "error: -".to_string(),
-    });
-    ui.label("|");
-    ui.label(format!("track: {} obs", summary.track_length));
+    };
+    reading(ui, Some(error), "error: 000.00px".to_string());
+    let most = zeros(held.unwrap_or(0));
+    let length = format!("track: {} obs", summary.track_length);
+    reading(ui, Some(length), format!("track: {most} obs"));
     // Said in words as well as in `w`, because the rest of this row is about
     // a point that has a place and this one does not: the lines that would
     // say where it is are absent rather than zero, and a reader is owed the
@@ -3217,20 +3292,26 @@ fn show_summary(ui: &mut egui::Ui, summary: &HeaderSummary) {
         ui.label("|");
         ui.label(egui::RichText::new("at infinity").color(ui.visuals().warn_fg_color));
     }
-    if summary.max_angle_deg > 0.0 {
-        ui.label("|");
-        ui.label(format!("max pair angle: {:.1}°", summary.max_angle_deg));
-    }
+    let angle = (summary.max_angle_deg > 0.0)
+        .then(|| format!("max pair angle: {:.1}°", summary.max_angle_deg));
+    reading(ui, angle, "max pair angle: 000.0°".to_string());
     // Complementary to the max angle: scale-free, and correct in the
     // near-infinity regime.
-    if summary.depth_z.is_finite() {
-        ui.label("|");
-        ui.label(format!("depth z: {:.1}", summary.depth_z));
-    }
-    if summary.condition.is_finite() {
-        ui.label("|");
-        ui.label(format!("cond: {:.0}", summary.condition));
-    }
+    let depth = summary
+        .depth_z
+        .is_finite()
+        .then(|| format!("depth z: {:.1}", summary.depth_z));
+    reading(ui, depth, "depth z: 00000.0".to_string());
+    let condition = summary
+        .condition
+        .is_finite()
+        .then(|| format!("cond: {:.0}", summary.condition));
+    reading(ui, condition, "cond: 00000".to_string());
+}
+
+/// As many zeros as `count` has digits: the widest a count up to it is drawn.
+fn zeros(count: usize) -> String {
+    "0".repeat(count.to_string().len())
 }
 
 /// The summary of the committed point at `point`, read from the version at the
@@ -3342,14 +3423,29 @@ fn bench_line(on_bench: Option<&str>) -> String {
 fn show_headline(ui: &mut egui::Ui, track: &EditableTrack) {
     match &track.stage {
         sfmtool_core::bench::Stage::Cluster(payload) => {
-            ui.weak(format!(
-                "Reference: observation {}{}",
-                payload.reference,
-                match &payload.template {
-                    Some(template) => format!(", template {}", template.samples.shape()[0]),
-                    None => ", no template cut yet".to_string(),
-                }
-            ));
+            let line = |reference: &str, template: &str| {
+                format!("Reference: observation {reference}, {template}")
+            };
+            let uncut = "no template cut yet";
+            let template = match &payload.template {
+                Some(template) => format!("template {}", template.samples.shape()[0]),
+                None => uncut.to_string(),
+            };
+            // An evaluation cuts the template, and the toolbar is below: the
+            // line keeps the height of its longest form at this width.
+            let longest = line(&zeros(track.observations.len()), uncut);
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let color = ui.visuals().text_color();
+            let held = ui
+                .painter()
+                .layout(longest, font, color, ui.available_width())
+                .size()
+                .y;
+            let drawn = ui.weak(line(&payload.reference.to_string(), &template));
+            let spare = held - drawn.rect.height();
+            if spare > 0.0 {
+                ui.add_space(spare);
+            }
         }
         sfmtool_core::bench::Stage::Track(payload) => {
             // A bearing and a position are the same three numbers and different
