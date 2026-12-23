@@ -448,12 +448,14 @@ fn frames_whose_directions_contradict_each_other_are_not_put_at_one_place() {
     d[3..6].copy_from_slice(turned.as_slice());
     let mut single = d.clone();
     round_to_single(&mut single);
-    for d in [&d, &single] {
+    // The last weights are so small that the squares of the centres vanish.
+    let light = vec![1e-110; w.len()];
+    for (d, w) in [(&d, &w), (&single, &w), (&d, &light)] {
         let graph = TranslationGraph {
             edge_i: &ii,
             edge_j: &jj,
             directions: d,
-            weights: &w,
+            weights: w,
             lengths: None,
             length_weights: None,
             n_frames: 6,
@@ -462,6 +464,76 @@ fn frames_whose_directions_contradict_each_other_are_not_put_at_one_place() {
         assert_eq!(direction_reading(graph).unwrap().n_null, 1);
         assert_unsolved(graph);
     }
+}
+
+/// The centres and edges of a camera that turns along an arc of `n` frames, each
+/// joined to the next three.
+fn arc(n: u32) -> (Vec<[f64; 3]>, Vec<(u32, u32)>) {
+    let centre = |k| {
+        let t = f64::from(k) / f64::from(n - 1);
+        [(4.0 * t).cos(), (4.0 * t).sin(), 0.2 * (9.0 * t).sin()]
+    };
+    let next = |i| (i + 1..n.min(i + 4)).map(move |j| (i, j));
+    (
+        (0..n).map(centre).collect(),
+        (0..n).flat_map(next).collect(),
+    )
+}
+
+#[test]
+fn a_long_path_with_little_noise_is_solved() {
+    // The noise of all the edges together would hide the length of any one.
+    for (n, tilt) in [(50, 1e-5), (80, 3e-6), (80, 1e-5)] {
+        let (centres, pairs) = arc(n);
+        let out = average(&centres, &pairs, tilt);
+        assert!(out.census.solved, "{n} frames, {tilt}");
+        assert!(out.census.read_off_null);
+        assert!(out.census.loose_frames.is_empty());
+        assert!(shape_error(&out.centres, &centres) < 1e-3);
+    }
+}
+
+#[test]
+fn an_edge_of_no_weight_to_speak_of_does_not_refuse_a_long_path() {
+    // The last edge's direction is wrong. The edge is far longer than the null
+    // vector is inexact.
+    let (centres, mut pairs) = arc(50);
+    pairs.push((0, 49));
+    let (ii, jj, mut d, mut w) = edges(&centres, &pairs);
+    let last = d.len() - 3;
+    d[last..].copy_from_slice(&[0.0, 0.0, 1.0]);
+    *w.last_mut().unwrap() = 1e-13;
+    let graph = TranslationGraph {
+        edge_i: &ii,
+        edge_j: &jj,
+        directions: &d,
+        weights: &w,
+        lengths: None,
+        length_weights: None,
+        n_frames: 50,
+    };
+    let out = average_translations(graph, IRLS_ROUNDS).unwrap();
+    assert!(out.census.solved && out.census.read_off_null);
+    assert!(shape_error(&out.centres, &centres) < 1e-4);
+}
+
+#[test]
+fn a_null_vector_with_an_edge_of_no_length_is_refused() {
+    let part = Part {
+        n_frames: 3,
+        frames: vec![0, 1, 2],
+        edges: vec![0, 1],
+        ends: vec![(0, 1), (1, 2)],
+        d: vec![Vector3::x(); 2],
+        w: vec![1.0; 2],
+        a: vec![0.0; 2],
+        lengths: vec![0.0; 2],
+    };
+    let resolves = |x: [f64; 3]| part.resolves(&x.map(|x| Vector3::x() * x), &part.w, 1.0);
+    assert!(resolves([0.0, 1.0, 2.0]));
+    assert!(!resolves([0.0, 1.0, 1.0]));
+    assert!(!resolves([0.0; 3]));
+    assert!(!resolves([0.0, 1.0, f64::NAN]));
 }
 
 /// The point at `t` of the way from `a` to `b`.
@@ -564,6 +636,34 @@ fn a_colinear_path_with_some_lengths_is_not_solved() {
         length_weights: Some(&w),
         n_frames: centres.len(),
     });
+}
+
+#[test]
+fn a_wrong_length_is_reweighted_out_of_the_solve() {
+    let centres = colinear();
+    let pairs = all_pairs(centres.len());
+    let (ii, jj, d, w) = edges(&centres, &pairs);
+    let mut ell = lengths_of(&centres, &pairs);
+    ell[0] *= 1.5;
+    let error = |rounds| {
+        let graph = TranslationGraph {
+            edge_i: &ii,
+            edge_j: &jj,
+            directions: &d,
+            weights: &w,
+            lengths: Some(&ell),
+            length_weights: Some(&w),
+            n_frames: centres.len(),
+        };
+        // How far each frame is from its place, the path being one long.
+        let x = average_translations(graph, rounds).unwrap().centres;
+        let at = |k: usize| (x[k][0] - x[0][0]) / (x[5][0] - x[0][0]);
+        (0..6).fold(0.0, |worst: f64, k| {
+            worst.max((at(k) - k as f64 / 5.0).abs())
+        })
+    };
+    assert!(error(1) > 0.01);
+    assert!(error(IRLS_ROUNDS) < 0.2 * error(1));
 }
 
 #[test]

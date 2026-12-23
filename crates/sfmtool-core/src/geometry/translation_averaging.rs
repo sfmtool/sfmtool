@@ -85,9 +85,14 @@ fn is_unit(norm: f64) -> bool {
     (norm - 1.0).abs() <= UNIT_TOL
 }
 
-/// How many times longer than the error its cost allows every edge of a
-/// constellation has to be, where it is read off the null space.
-const NULL_VECTOR_NOISE: f64 = 4.0;
+/// How far an edge's baseline may turn from its direction, in radians, in a null
+/// vector that does not resolve how long the edge is.
+///
+/// Where directions contradict each other, the null vector turns the edges
+/// between their frames by about as much as they contradict each other, or more.
+/// Where they agree, it turns an edge by about their noise, which is below 1e-3
+/// where the form has a null vector. The spec has the measurement.
+const MAX_BEND: f64 = 0.003;
 
 /// What the operations of this module refuse.
 ///
@@ -643,7 +648,7 @@ pub fn average_translations(
         for (e, w) in w.iter_mut().enumerate() {
             *w = part.w[e] / (1.0 + residual[e] / floor);
         }
-        let scale = part.length_scale(&part.a, &lambda);
+        let scale = part.length_scale(&lambda);
         let slip = |e: usize| (lambda[e] - scale * part.lengths[e]).abs();
         let of_stated = (0..a.len()).filter(|&e| part.a[e] > 0.0);
         let floor = median_floor(&of_stated.map(slip).collect::<Vec<_>>());
@@ -853,11 +858,11 @@ impl Part {
     }
 
     /// The factor from the stated lengths to the projected baselines `lambda`,
-    /// by least squares at the length weights `a`. Zero where no length is
+    /// by least squares at the length weights. Zero where no length is
     /// stated.
-    fn length_scale(&self, a: &[f64], lambda: &[f64]) -> f64 {
+    fn length_scale(&self, lambda: &[f64]) -> f64 {
         let (mut quad, mut cross) = (0.0, 0.0);
-        for ((a, l), lambda) in a.iter().zip(&self.lengths).zip(lambda) {
+        for ((a, l), lambda) in self.a.iter().zip(&self.lengths).zip(lambda) {
             quad += a * (l * l);
             cross += a * (l * lambda);
         }
@@ -937,7 +942,7 @@ impl Part {
         let centres: Vec<_> = (0..self.frames.len())
             .map(|f| x.fixed_rows::<3>(3 * f).into())
             .collect();
-        if along == 0.0 || n_null == 1 && !self.resolves(&centres, w, a, lam[1]) {
+        if along == 0.0 || n_null == 1 && !self.resolves(&centres, w, lam[1]) {
             return Ok((None, census));
         }
         census.read_off_null = n_null == 1;
@@ -950,37 +955,34 @@ impl Part {
         Ok((Some((centres, along)), census))
     }
 
-    /// Whether a null vector of the form, as `centres`, says how long every
-    /// edge is, `lam_next` being the next eigenvalue.
+    /// Whether a null vector of the form, as `centres`, is the scale of all the
+    /// frames, `lam_next` being the next eigenvalue.
     ///
     /// Where the directions among some of the frames contradict each other and
     /// those among the others agree, the null vector is the scale of the others,
     /// and it has the first at one place. An edge between those is only as long
-    /// as the null vector is inexact. A vector that is off by `e` costs at least
-    /// `lam_next e^2`, so what it costs bounds how far off it is.
-    fn resolves(&self, centres: &[Vector3<f64>], w: &[f64], a: &[f64], lam_next: f64) -> bool {
-        // The centres are as large as the weights, whose cube can overflow.
+    /// as the null vector is inexact, and does not lie along its direction. A
+    /// vector that is off by `e` costs at least `lam_next e^2`, and has two frames
+    /// that should be at one place at most `sqrt(2) e` apart. An edge that is no
+    /// longer than that is not wrong by itself: the bound takes the noise of the
+    /// whole graph to be in one edge, so on a long path every edge can be below it.
+    fn resolves(&self, centres: &[Vector3<f64>], w: &[f64], lam_next: f64) -> bool {
+        // The centres are as large as the weights, whose cube can overflow or
+        // vanish.
         let size = centres.iter().map(|c| c.amax()).fold(0.0, f64::max);
-        let baselines: Vec<_> = self
-            .ends
-            .iter()
-            .map(|&(i, j)| (centres[j] - centres[i]) / size)
-            .collect();
-        let lambda: Vec<f64> = baselines
-            .iter()
-            .zip(&self.d)
-            .map(|(b, d)| b.dot(d))
-            .collect();
-        let scale = self.length_scale(a, &lambda);
         let mut cost = 0.0;
-        for (e, b) in baselines.iter().enumerate() {
-            cost += w[e] * (b - self.d[e] * lambda[e]).norm_squared()
-                + a[e] * (lambda[e] - scale * self.lengths[e]).powi(2);
+        let mut edges = Vec::with_capacity(self.ends.len());
+        for (e, &(i, j)) in self.ends.iter().enumerate() {
+            let baseline = (centres[j] - centres[i]) / size;
+            let off = (baseline - self.d[e] * baseline.dot(&self.d[e])).norm();
+            cost += w[e] * (off * off);
+            edges.push((baseline.norm(), off));
         }
-        let inexact = (cost / lam_next).sqrt();
-        baselines
+        let inexact = (2.0 * cost / lam_next).sqrt();
+        // Both are false for a baseline that is zero or not a number.
+        edges
             .iter()
-            .all(|b| b.norm() > NULL_VECTOR_NOISE * inexact)
+            .all(|&(length, off)| length > inexact || off < MAX_BEND * length)
     }
 }
 
