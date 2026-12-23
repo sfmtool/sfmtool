@@ -668,8 +668,8 @@ fn test_implicit_rigs_frames_round_trip() {
 // ---------------------------------------------------------------------------
 // EQUIDISTANT_FISHEYE ⇄ SIMPLE_RADIAL_FISHEYE interop
 //
-// COLMAP has no distortion-free equidistant model, so `k` is the carrier:
-// export writes `SIMPLE_RADIAL_FISHEYE` with `k = 0`; import claims a
+// `EQUIDISTANT_FISHEYE` is not in the crate's model table and crosses as its
+// carrier: export writes `SIMPLE_RADIAL_FISHEYE` with `k = 0`; import claims a
 // `SIMPLE_RADIAL_FISHEYE` back iff its `k` is EXACTLY `0.0`.
 // ---------------------------------------------------------------------------
 

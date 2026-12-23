@@ -307,19 +307,20 @@ const CAMERA_MODELS: &[(i32, &str, usize, &[&str])] = &[
 ];
 
 // ---------------------------------------------------------------------------
-// Native (non-COLMAP) model interop
+// Interop of an sfmtool model that is not in `CAMERA_MODELS`
 // ---------------------------------------------------------------------------
 
 /// The distortion-free equidistant model (`sfmtool-core`'s
-/// `CameraModel::EquidistantFisheye`). Not a COLMAP model.
+/// `CameraModel::EquidistantFisheye`). Not a name in the crate's model table: it
+/// is written through [`EQUIDISTANT_FISHEYE_CARRIER`].
 pub const EQUIDISTANT_FISHEYE: &str = "EQUIDISTANT_FISHEYE";
 
 /// The COLMAP model that carries [`EQUIDISTANT_FISHEYE`] across the boundary.
 ///
-/// COLMAP has no distortion-free equidistant model, but
-/// `SIMPLE_RADIAL_FISHEYE` at `k = 0` parameterizes the identical `θ = r/f`
-/// map with the same focal and principal point, so the `k` parameter is the
-/// carrier in both directions:
+/// `SIMPLE_RADIAL_FISHEYE` at `k = 0` is the identical `θ = r/f` map with the
+/// same focal and principal point. `specs/formats/colmap-interop.md`
+/// § "Camera models" says why it is the carrier rather than COLMAP's
+/// `SIMPLE_FISHEYE`.
 ///
 /// - **Export** ([`colmap_model_id`], [`camera_params_to_array`]):
 ///   `EQUIDISTANT_FISHEYE` writes as `SIMPLE_RADIAL_FISHEYE` with
@@ -374,8 +375,9 @@ pub fn colmap_model_id(model_name: &str) -> Result<i32, ColmapIoError> {
         .ok_or_else(|| ColmapIoError::UnknownModelName(model_name.to_string()))
 }
 
-/// The names of COLMAP's camera models, in the order of their COLMAP model
-/// IDs: the models a camera can be written to COLMAP as without a carrier.
+/// The names of the COLMAP camera models the crate translates, in the order of
+/// their COLMAP model IDs: the models a camera can be written to COLMAP as
+/// without a carrier.
 pub fn colmap_camera_model_names() -> impl ExactSizeIterator<Item = &'static str> {
     CAMERA_MODELS.iter().map(|(_, name, _, _)| *name)
 }

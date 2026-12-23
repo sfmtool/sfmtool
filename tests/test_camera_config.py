@@ -516,10 +516,10 @@ class TestBuildIntrinsicsFromCameraConfig:
                 block, isolated_test_image, camera_model_override=None
             )
 
-    def test_model_with_no_colmap_representation_raises(
+    def test_model_sfmtool_does_not_write_to_colmap_raises(
         self, isolated_test_image: Path
     ):
-        """A `.camrig` camera of an sfmtool model with no COLMAP carrier, such
+        """A `.camrig` camera of a model sfmtool does not write to COLMAP, such
         as `EQUIRECTANGULAR`, is a clean error naming the model."""
         from sfmtool.fileio import read_image_rgb
 
@@ -539,7 +539,9 @@ class TestBuildIntrinsicsFromCameraConfig:
             },
         }
         with pytest.raises(
-            CameraConfigError, match="EQUIRECTANGULAR has no COLMAP representation"
+            CameraConfigError,
+            match="^sfmtool cannot write camera model EQUIRECTANGULAR to COLMAP; "
+            "--camera-model can refit it to a model it can write$",
         ):
             build_intrinsics_from_camera_config(
                 block, isolated_test_image, camera_model_override=None

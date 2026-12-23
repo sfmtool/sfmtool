@@ -1289,6 +1289,8 @@ The open findings under `## Spec` in the `reports/*-findings-*.md` files, moved 
 - **Risk:** low; text only.
 
 > _Status (2026-12-23): **Not done** — every sentence the finding lists is still in the tree, and `specs/cli/colmap-interop/to-colmap-bin-command.md:111` says the same and is not in its list, read at `6a5e60d` by the spec audit of 2026-12-23._
+>
+> _Status (2026-12-23): **Done** — `specs/formats/colmap-interop.md` § "Camera models" now says which COLMAP models the crate's table holds, which it leaves out, and why the carrier is kept; the other places link to it or no longer give the wrong reason, `specs/cli/reconstruction/solve-command.md` among them, which was in neither list. COLMAP's sources have `SIMPLE_FISHEYE` from 4.0.0 and `EQUIRECTANGULAR` from 4.1.0, so every pycolmap that `pyproject.toml` accepts (4.1.1 and later) has both, while COLMAP 3.13 has neither. With pycolmap 4.2.1, COLMAP's `EQUIRECTANGULAR` projects as sfmtool's with `focal_length_x = w / 2π`, `focal_length_y = h / π` and a centred principal point. The error for a `.camrig` camera that cannot go to COLMAP no longer says that COLMAP has no such model, branch `fix-1220-26-colmap-model-docs`._
 
 **Growth on the passes holds fewer images than the schedule on the seoul bull solve file's tracks and on three arc captures, and ends two clean starts further off**
 - Source: `reports/2026-12-21-findings-growth-on-passes.md`, removed by this fold; its text is in git history.

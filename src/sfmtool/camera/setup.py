@@ -140,8 +140,9 @@ def build_intrinsics_from_camera_config(
       The camera is built through `CameraIntrinsics.from_dict`, so a model
       the camera-model registry does not know, or a parameter set other
       than the model's, raises `CameraConfigError` with that binding's
-      message; a model the registry knows but COLMAP cannot hold, such as
-      `SFMTOOL_PINHOLE`, raises one saying `--camera-model` can refit it.
+      message; a model the registry knows but sfmtool does not write to
+      COLMAP, such as `SFMTOOL_PINHOLE`, raises one saying `--camera-model`
+      can refit it.
       A `camera_config.json`
       never reaches this with `EQUIDISTANT_FISHEYE`, since
       `load_camera_config` refuses every model outside the COLMAP ones.
@@ -204,8 +205,8 @@ def build_intrinsics_from_camera_config(
         raise CameraConfigError(str(e)) from None
     if model not in _CAMERA_PARAM_NAMES and model not in _NATIVE_CAMERA_PARAM_NAMES:
         raise CameraConfigError(
-            f"camera model {model} has no COLMAP representation; "
-            "--camera-model can refit it to a COLMAP model"
+            f"sfmtool cannot write camera model {model} to COLMAP; "
+            "--camera-model can refit it to a model it can write"
         )
 
     actual_w, actual_h = _read_image_size(image_path)
