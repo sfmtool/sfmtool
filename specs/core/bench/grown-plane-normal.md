@@ -19,8 +19,7 @@ the bench's other normal steps do ([editable-track.md](editable-track.md)
 § "Estimating the normal"), and gives the track back turned with a report. It is
 Track View's *Grown Plane Normal* ([../../gui/track-view.md](../../gui/track-view.md)
 § "The toolbar") and the wire's `fit_bench_track_normal` with the op
-`grown_plane_normal`, both at the default options where the call gives no
-params. It is the first stage of the
+`grown_plane_normal`, both at the default patch resolution where the call gives none. It is the first stage of the
 masked-plane normal ([masked-plane-normal.md](masked-plane-normal.md)), the
 default per-point step of `bench::refine_normals`
 ([refine-normals.md](refine-normals.md)), which turns every finite point of a
@@ -117,47 +116,16 @@ It has the signature every bench normal step has
 Track View and the wire call it the way they call the other normal steps.
 
 ```rust
-/// How grown_plane_normal grows its windows, fits its planes and decides
-/// which views it keeps. Defaults in § Parameters.
+/// The setting of the step. Everything else it reads is a constant, § Constants.
 pub struct GrownPlaneNormalOptions {
-    pub working_resolution: Option<u32>,
-    pub spot_window: u32,
-    pub window_fractions: Vec<f64>,
-    pub zncc_tolerance: f64,
-    pub max_agreement_distance: f64,
-    pub min_held_zncc: f64,
-    pub low_confidence_sigma_deg: f64,
-    pub weak_turn_deg: f64,
-    pub min_turn_sigma_ratio: f64,
-    pub max_pairs: usize,
-    pub target_sigma_deg: f64,
-    pub max_selected_views: usize,
-    pub first_rung_deg: f64,
-    pub first_rung_min_deg: f64,
-    pub first_rung_max_deg: f64,
-    pub rung_ratio: f64,
-    pub min_coverage: f64,
-    pub max_iterations: u32,
-    pub initial_damping: f64,
-    pub min_improvement: f64,
-    /// Lay the working grid again on the square turned to the plane at
-    /// every fitted stage; false is the step with one grid (§ The working
-    /// grid turned with the plane).
-    pub turned_support: bool,
-    pub stage_turn_cap_deg: f64,
-    pub min_stage_turn_cap_deg: f64,
-    pub max_grid_rounds: u32,
-    /// The reading the step ends with, and the reference-view rule's grazing
-    /// gate and sampler (`localize`).
-    pub fit: FitOptions,
+    /// Samples along one side of the patch, `R`, where the reconstruction
+    /// stores no patch bitmaps: 24, from 2 to 1024.
+    pub resolution: u32,
 }
 
 impl GrownPlaneNormalOptions {
-    /// Refuses a setting the step cannot run with, naming the first that
-    /// fails: NormalError::BadGrownPlaneOption("zncc_tolerance"), or
-    /// a nested one's full key, ("fit.refine.resolution"). Every setting is
-    /// held to the range its schema states. The turned
-    /// support's three settings are checked with it off too.
+    /// Refuses a resolution outside the range its schema states, as
+    /// NormalError::BadGrownPlaneOption("resolution").
     pub fn check(&self) -> Result<(), NormalError>;
 }
 
@@ -323,10 +291,18 @@ The signature is the other normal steps', and the step ends as they do: it
 turns the patch with `tilt_patch`, which moves no keypoint, and reads the track
 back through `turn_and_read` in
 [bench/normal.rs](../../../crates/sfmtool-core/src/bench/normal.rs), so a
-caller can swap one step for another and compare `NormalReport`s. The settings
-are `*Options` because a caller chooses them. `GrownPlaneNormalOptions` and
-every settings type inside it derive `Params`, which gives them a schema, JSON
-conversion and range checks ([params.md](../../params.md)).
+caller can swap one step for another and compare `NormalReport`s.
+
+`resolution` is the step's one setting because it is what a caller of the step
+has a reason to choose: the side of the bitmap it wants and of the tiles it
+reads its views back at, as `sfm embed-patches` does. It is read where the
+reconstruction stores no patch bitmaps, for three things: the working grid,
+held between it and twice it a side (§ [One plane shared by all
+views](#one-plane-shared-by-all-views)), the patch bitmap the step closes with,
+and the tiles each view is read back on. A reconstruction that stores patch
+bitmaps is worked on at their resolution. `GrownPlaneNormalOptions` derives
+`Params`, which gives it a schema, JSON conversion and a range check
+([params.md](../../params.md)).
 
 The report is per observation because a wrong normal is diagnosed by asking
 which views were picked, which joined and from which plane, and why the others
@@ -372,22 +348,16 @@ println!("{report}"); // "6 of 7 views joined, 1 left out, 10 shift only, 3 of 3
 ### Python binding
 
 `sfmtool.bench.grown_plane_normal(track, edited, images, *, …)`
-([bench/normal.rs](../../../crates/sfmtool-py/src/bench/normal.rs)) takes every
-`GrownPlaneNormalOptions` setting as a keyword of the same name, defaulting to
-the Rust default, and `fit`'s four keywords (`max_seed_offset_px`,
-`max_cache_bytes`, `sigma_px`, `depth_likelihood_ratio_threshold`), which set
-the reading the step ends with. `resolution` (default `None`, the fit's 24) sets
-the patch resolution `R` with `FitOptions::at_resolution`; it counts only where
-the reconstruction stores no patch bitmaps, and one under 2 is refused. It
+([bench/normal.rs](../../../crates/sfmtool-py/src/bench/normal.rs)) takes
+`resolution` (default `None`, 24), the patch resolution `R`; it counts only
+where the reconstruction stores no patch bitmaps, and one outside 2 to 1024 is
+refused. It
 returns `(EditableTrack, report)`; the report's `estimate` has `kind`
 `"grown_plane"` and carries the sequence's fields, `agreement`,
 `turn_sigma_ratio`, the counts, and one dict per view, per try, per pick and per
 pair, each attempt with its `stage_turn_deg` and `grid_rounds` and each pair
 with its `grid_rounds`; [editable-track.md](editable-track.md) § "Estimating the
-normal" lists its fields. `turned_support`, `stage_turn_cap_deg`,
-`min_stage_turn_cap_deg` and `max_grid_rounds` are keywords of
-`grown_plane_normal` and `sfmtool.bench.refine_normals` alike, through the
-keyword set the two share (`GrownPlaneKeywords`). Given a
+normal" lists its fields. Given a
 `sfmtool.progress.Progress` as `progress`, the step reports its phases through
 it, the detail phases when it is detailed, and `progress.collected().phases()`
 reads them after the call. The evaluation scripts `grown_plane_eval.py` and
@@ -415,19 +385,16 @@ candidates.
 **The working grid** is the starting frame re-anchored on the reference keypoint
 (`OrientedPatch::anchored_at_keypoint`), `W` samples a side, sample `(col, row)`
 at grid position `(col + ½ − W/2, row + ½ − W/2)`: the reference render's grid.
-`W` is `working_resolution`, or with `None` it follows the reference view's
+`W` follows the reference view's
 footprint of the patch at the starting frame, about one sample per photograph
 pixel: the reference render map's Jacobian at the patch centre, on the
 `R`-sample grid at the reference's keypoint, gives the photograph px each grid
 px spans along the patch's `u` and `v` axes, and the side is `R` times the
 longer of the two, rounded up and clamped to `R ..= 2R` for the patch resolution
 `R`, the edge of the reconstruction's stored patch bitmaps or, where it stores
-none, `fit.refine.resolution`, and at least 3; `W` is at least `spot_window`
-either way. The upper clamp bounds the cost, which grows with the square of the
-side, for a patch seen close up across hundreds of pixels; the lower keeps the
-grid no coarser than the bitmap's. A side given is at most 512, for the reasons
-[refine-normals.md](refine-normals.md#the-limits-of-the-settings) gives; the
-`None` rule follows the patch resolution and is not held to 512. This is the
+none, the option `resolution`, and at least 3; `W` is at least `SPOT_WINDOW`.
+The upper clamp bounds the cost, which grows with the square of the side, for a patch seen close up across hundreds of pixels; the lower keeps the
+grid no coarser than the bitmap's. This is the
 starting grid; each fitted stage reads a grid laid again on the square turned to
 the plane the growth has reached (§ [The working grid turned with the
 plane](#the-working-grid-turned-with-the-plane)).
@@ -510,7 +477,7 @@ reference photograph but span about 2.4 m along the plane, and six passes
 turned 69.6°, 15.6°, 3.9°, 4.4°, 3.5° and 8.9°
 ([measurements](grown-plane-normal-measurements.md#a-working-grid-turned-with-the-plane-2026-11-10)).
 
-**The grid laid at a plane.** With `turned_support` (the default), a growth's
+**The grid laid at a plane.** A growth's
 fitted stages, every window stage after the first and every whole-grid round,
 each start on a grid laid at the plane the growth has reached:
 
@@ -560,8 +527,8 @@ from the plane the stage began at: in the stage's own frame,
 `|(a, b)| ≤ tan(cap)`. The optimiser keeps every trial point inside that disc:
 a trial point whose tilt would leave it has its tilt moved radially back onto
 the disc's edge, `(a, b) · tan(cap)/|(a, b)|`, before it is rendered, and its
-shift is left as the step put it. The window stages use `stage_turn_cap_deg`,
-12° by default. The optimiser's tilt cap (§ [The optimiser](#the-optimiser))
+shift is left as the step put it. The window stages use `STAGE_TURN_CAP_DEG`,
+12°. The optimiser's tilt cap (§ [The optimiser](#the-optimiser))
 applies first; the disc is applied to the point the capped step reaches. The
 tilt cap doubles after a kept step it shortened, as on the starting grid; a step
 shortened by the disc alone does not double it.
@@ -574,14 +541,14 @@ the angle from its starting plane to `p_r`, and its turn vector is the
 difference of the two normals, `d_r = p_r − p_{r−1}`, `p_0` being the normal
 the rounds start from, the last window stage's end.
 
-- The first round's cap is `stage_turn_cap_deg`.
+- The first round's cap is `STAGE_TURN_CAP_DEG`.
 - After round `r`, from the second round on, when `d_r · d_{r−1} < 0` (the
   round turned back against the one before) the cap halves,
   `c_{r+1} = c_r / 2`; otherwise `c_{r+1} = c_r`.
 - The rounds stop after a round when the next cap would be under
-  `min_stage_turn_cap_deg` (0.5°), when the round turned less than half of
-  `min_stage_turn_cap_deg` (a round that could not rise turns 0°), or when
-  `max_grid_rounds` (16) rounds have run.
+  `MIN_STAGE_TURN_CAP_DEG` (0.5°), when the round turned less than half of
+  `MIN_STAGE_TURN_CAP_DEG` (a round that could not rise turns 0°), or when
+  `MAX_GRID_ROUNDS` (16) rounds have run.
 
 The growth's plane, shift and last `stage_zncc` entry are the last round's. A
 cap that halves on a reversal makes the rounds a trust region: a round may go
@@ -603,7 +570,7 @@ the final plane share one.
 - **A growth's own score and information.** After the last round the step lays
   the grid at the growth's final plane and reads there, from one render, the
   normal matrix over `[a, b, sx, sy]` and the robust cell score. That score is
-  the growth's `grid_zncc`, which `min_held_zncc` judges (`UnderFloor`); it
+  the growth's `grid_zncc`, which `MIN_HELD_ZNCC` judges (`UnderFloor`); it
   differs from the last round's score, the last entry of `stage_zncc`, by the
   last round's turn read on the turned square rather than sheared.
 - **The held checks** of the robust combination score each kept view on the
@@ -621,21 +588,14 @@ score; the selection's ladder, model and stopping; the pair choice; the robust
 combination's algebra; the weak-turn rule; the final turn and readback through
 `turn_and_read`; and writing no keypoint.
 
-**Without the turned support.** `turned_support = false` lays the grid once, on
-the starting square, reads every plane as a tilt of the starting frame on it,
-sets no cap and runs one whole-grid round, reported with an infinite cap; it
-reads none of the other three settings and is the step as it stood before the
-turned support, bit for bit, on the three ground truths
+**What the turned grid brought.** The measurements set the step against one
+with a single grid, laid once on the starting square, no cap and one whole-grid
+round, on the three ground truths
 ([measurements](grown-plane-normal-measurements.md#a-working-grid-turned-with-the-plane-2026-11-10)).
-It is a switch rather than a combination of the other three (`max_grid_rounds`
-1 and an infinite cap) because the change is the laying of the grid, which no
-value of the other three turns off. The cap and the rounds are not offered on
-the starting grid alone: the cap is a disc in a grid's own frame about
-`(0, 0)`, which a grid kept on the starting square does not start each stage
-at, and in the prototype a 12° cap on the kept grid spread 46.3° over the
-starts on point 255, against 13.8° with the grid laid again. The switch keeps
-the earlier step reachable on the same build, for comparison and for a caller
-that depends on its results.
+A cap on the starting grid alone does not do the same: the cap is a disc in a
+grid's own frame about `(0, 0)`, which a grid kept on the starting square does
+not start each stage at, and in the prototype a 12° cap on the kept grid spread
+46.3° over the starts on point 255, against 13.8° with the grid laid again.
 
 ### Near to far within a view
 
@@ -653,7 +613,7 @@ the second rung, where that growth is refused, from the starting plane as well
 plane's tilt and at the view's keypoint-implied shift, which is the same at
 every tilt since every plane passes through the anchor.
 
-**Stage 1 at the anchor.** Stage 1 places a window of `spot_window` grid px
+**Stage 1 at the anchor.** Stage 1 places a window of `SPOT_WINDOW` grid px
 (7×7, half-width 3) on the grid's centre sample, `(W/2, W/2)` by integer
 division: on an even grid that sample is half a sample right of and below the
 anchor. Stage 1 reads the window's ZNCC at the view's keypoint-implied shift,
@@ -674,14 +634,14 @@ view, 7 to 16 px from the implied shifts, although each implied shift was within
 ([measurements](grown-plane-normal-measurements.md#growing-from-the-keypoint-implied-shift-2026-10-16-and-2026-10-17)).
 
 **The growing windows.** Each later stage widens the window about the same
-sample to the next half-width of the schedule, `window_fractions` of the
+sample to the next half-width of the schedule, `WINDOW_FRACTIONS` of the
 working grid's side `W` rounded to grid px, in increasing order, repeats and
 any no wider than the first window's half-width dropped: 3, then 6, 10, 16 and
 24 on a 48-sample grid, 3, 4, 6, 11 and 16 on a 32-sample grid, and 3, 5, 8 and
 12 on a 24-sample grid; the half-width `W/2` covers the whole grid. Each stage
 fits the tilt and the view's shift together for the best mean-channel ZNCC over
 the window (§ [The optimiser](#the-optimiser)), on the grid laid at the plane
-the stage before reached and within `stage_turn_cap_deg` of it
+the stage before reached and within `STAGE_TURN_CAP_DEG` of it
 (§ [The working grid turned with the plane](#the-working-grid-turned-with-the-plane)).
 `stage_turn_deg` reports how far each window stage turned the plane.
 
@@ -692,14 +652,14 @@ laid at the plane the round before reached, under a cap that halves when a
 round reverses the one before; `grid_rounds` reports each round's cap, turn and
 score. The view's own plane is the plane the last round ends at, and its
 whole-grid score, `grid_zncc`, is read on the grid laid at that plane. A growth
-whose whole-grid score is under `min_held_zncc` is refused (`UnderFloor`), and
+whose whole-grid score is under `MIN_HELD_ZNCC` is refused (`UnderFloor`), and
 no search for another shift follows it. A growth that reaches the floor is the
 view's estimate; whether it is kept is the combination's verdict
 (§ [Combining the views' planes](#combining-the-views-planes)).
 
 **Stopping early.** A growth stops at a window stage, from the second window
 fitted on (index 2 of `stage_zncc`, whose index 0 is the first window's
-unfitted score), whose ZNCC is under `min_held_zncc` less 0.25, so under 0.25 at
+unfitted score), whose ZNCC is under `MIN_HELD_ZNCC` less 0.25, so under 0.25 at
 the defaults. It is refused there (`StoppedEarly`) with no later window, no
 whole-grid stage and no information read: its `stage_zncc` ends at the stage it
 stopped at, and its `grid_zncc` and `sigma_deg` are `None`. It is otherwise
@@ -808,7 +768,7 @@ The tests read it to check the Jacobian against a central difference of renders
 (§ [Testing](#testing)).
 
 **An iteration** solves `(JᵀJ + λ·diag(JᵀJ) + ε) δ = −Jᵀr`, with `λ` from
-`initial_damping` and `ε` 10⁻⁹ of the largest diagonal entry, scales `δ` back so
+`INITIAL_DAMPING` and `ε` 10⁻⁹ of the largest diagonal entry, scales `δ` back so
 that no tilt parameter moves more than the tilt cap and no shift more than 2 px,
 and reads the true score at the new parameters from a fresh render. A fit with
 the tilt held has the shift alone as its parameters, and caps that shift at
@@ -817,13 +777,13 @@ no less than 10⁻⁹; the render that scored the kept step also gives the
 residual, frozen there, that the next iteration linearises at, so a kept point
 is rendered once.
 Otherwise `λ` rises tenfold and the step is solved again, up to three tries in
-all. A stage ends after `max_iterations` iterations, when a kept step raises
-the score by less than `min_improvement` or by less than 1% of what the stage's
+all. A stage ends after `MAX_ITERATIONS` iterations, when a kept step raises
+the score by less than `MIN_IMPROVEMENT` or by less than 1% of what the stage's
 first kept step raised it, or when no damping finds a rise; a stage that cannot
 rise keeps the parameters it was given. The first step's gain is positive, so
 the 1% rule first applies to the second step: a stage whose first step does
 nearly all its work stops after the second, which is kept. The three tries and
-the 1% are constants of the optimiser, not settings; together with reusing the
+the 1% are constants of the optimiser; together with reusing the
 kept render they cut the step's renders by 23% and its time by about a quarter
 with the judged points unchanged
 ([measurements](grown-plane-normal-measurements.md#fewer-renders-per-fit-2026-10-18)).
@@ -831,7 +791,7 @@ with the judged points unchanged
 The tilt cap is 0.1 at the start of every fit. In a fit whose tilt is free, a
 kept step that the tilt cap shortened doubles it, up to 0.8. The Gauss–Newton
 tilt step is often many times 0.1, so a fit held to 0.1 walks towards its
-optimum in kept steps of 0.1, some to `max_iterations`, while the damping, which
+optimum in kept steps of 0.1, some to `MAX_ITERATIONS`, while the damping, which
 only a refused step raises, stays low. The growing cap made 4.5% to 27% fewer
 iterations on the ground truths and took 1% to 12% less time, with every mean
 unchanged or better; it moved about as many points more than 1° better as
@@ -839,7 +799,7 @@ worse on Kerry Park and the dino, and 21 better against 29 worse on the Seoul
 bull
 ([measurements](grown-plane-normal-measurements.md#a-tilt-cap-that-grows-2026-11-03)).
 
-With the turned support a fit whose tilt is free also has a disc about `(0, 0)`
+A fit whose tilt is free also has a disc about `(0, 0)`
 of radius `tan(cap)` for its stage's cap: the point a capped step reaches has
 its tilt moved radially onto the disc's edge when it lies outside, before it is
 rendered, its shift as the step put it, so no trial point turns the plane
@@ -906,13 +866,13 @@ The step runs in this order:
 
 **The robust combination.** Every view estimate, and every pair estimate not
 already refused under its floor, is in the first mean. While some kept estimate
-lies further than `max_agreement_distance` from the mean of the kept ones, by
+lies further than `MAX_AGREEMENT_DISTANCE` from the mean of the kept ones, by
 the Mahalanobis distance of
 § [When an estimate agrees with the combined plane](#when-an-estimate-agrees-with-the-combined-plane),
 the furthest is left out (`TooFar`), with any pair that holds a view left out
 (`ViewLeftOut`), and the mean is read again. Then each kept view is scored at
 the mean, at its shift moved there (below), one render each, and a joint
-growth's partner the same way; a view under `min_held_zncc` is left out
+growth's partner the same way; a view under `MIN_HELD_ZNCC` is left out
 (`HeldUnderFloor`) with its pairs, a joint growth's two views together when
 either is under it, and the whole is
 repeated until no view is left out. The furthest goes first and one at a time so
@@ -935,10 +895,8 @@ s     = sₑ − N_ss⁻¹ N_st δ
 
 which costs no render. A joint growth's normal matrix is over
 `[a, b, sx, sy, s′x, s′y]`, the pick's shift and the partner's, and the same
-formula with `N_ss` its 4×4 shift block moves both shifts at once. With the
-turned support that grid is laid at the
-estimate's own plane, so `fₑ = nₑ` and `cₑ(nₑ) = 0`; without it the frame is the
-starting frame and `δ = t − tₑ`, the difference of the two planes' tilts. The
+formula with `N_ss` its 4×4 shift block moves both shifts at once. That
+grid is laid at the estimate's own plane, so `fₑ = nₑ` and `cₑ(nₑ) = 0`. The
 chart is used rather than the Jacobian of the next section applied to the
 difference of starting-frame tilts because it costs as little and is right at
 any distance. A target at 90° or more from `fₑ` leaves the shift unmoved. The
@@ -953,7 +911,7 @@ at the final plane and that shift and left none out, so a joined view's
 
 ### Combining estimates read in different frames
 
-With the turned support each estimate's tilt and information come out in the
+Each estimate's tilt and information come out in the
 frame of the grid laid at its own plane. The combination, the Mahalanobis
 distances and σ, the selection's model, which reads each estimate's
 information along its offset direction in the starting frame's `(u, v)`, and the
@@ -1029,7 +987,7 @@ is held at the reference comparisons' value. The pair's information about the
 tilt is the Schur complement of its normal matrix with the relative shift
 eliminated, as for a view.
 
-With the turned support the fit runs the same rounds as a growth's whole-grid
+The fit runs the same rounds as a growth's whole-grid
 stage: each round lays the grid at the plane the pair has reached and fits the
 pair's tilt from `(0, 0)` in that grid's frame, under the round's cap, and the
 relative shift from where the round before left it. The two views' held shifts
@@ -1041,7 +999,7 @@ information is carried into the starting frame's tilt; that score is the pair's
 grid.
 
 **Acceptance.** A pair whose score between its two renders is under
-`min_held_zncc` is refused (`UnderFloor`) and never combined. The others are
+`MIN_HELD_ZNCC` is refused (`UnderFloor`) and never combined. The others are
 added to the robust combination with the views, under the same distance test,
 and a pair holding a view the combination leaves out is left out with it.
 
@@ -1096,19 +1054,19 @@ narrower views reached is within capture: with a start 30° or more off, views a
 almost always with a plane good to a few degrees
 ([measurements](grown-plane-normal-measurements.md#the-near-to-far-ladder-2026-10-18)).
 
-- **The first rung** takes the view nearest `first_rung_deg` within
-  `first_rung_min_deg` to `first_rung_max_deg`, ties by the earlier view, grown
+- **The first rung** takes the view nearest `FIRST_RUNG_DEG` within
+  `FIRST_RUNG_MIN_DEG` to `FIRST_RUNG_MAX_DEG`, ties by the earlier view, grown
   from the starting plane. A refused pick is followed by the next nearest view
   in that range. Where no view in the range is left and none has passed, the
-  first rung takes the view nearest `first_rung_deg` among all those left, so
+  first rung takes the view nearest `FIRST_RUNG_DEG` among all those left, so
   the widest view under the range where nothing is wider. A view under 10°
   gives a poor plane on its own (σ 13° to 40° on the ground truths), but the
   ladder climbs from it.
-- **Each later rung** aims at `rung_ratio` times the widest angle among the
+- **Each later rung** aims at `RUNG_RATIO` times the widest angle among the
   views the combination keeps, and takes the views within a factor
   `√rung_ratio` of that aim: from a first view at 15°, the aims are about 24°,
   38° and 61° where each rung keeps a view near its aim. A rung with no view
-  left in its range aims `rung_ratio` times further out, and one with an aim of
+  left in its range aims `RUNG_RATIO` times further out, and one with an aim of
   zero, where every view kept is 0° from the reference, aims at the widest
   candidate. The rung whose range reaches the widest candidate is the last: it
   takes every view from the smaller of its aim and the widest candidate's
@@ -1151,11 +1109,11 @@ held over the window of the second fitted stage, half-width `1/5` of the grid's
 side under the default fractions (10 on a 48 grid; the widest window on a grid
 with fewer), to the optimiser's usual stop; and then two Levenberg–Marquardt
 iterations over the whole grid on the robust cell score, whose score is the one
-reported. With the turned support every part of it runs on the grid laid at
+reported. Every part of it runs on the grid laid at
 the final plane, the tilt held at `(0, 0)` there; the combination's last held
 check laid the same grid, so its template is reused. A fit under the floor is
 kept as it is, and no search for another shift follows it. The view is reported `ShiftOnly`, with its shift and its
-score, which the progress note judges against `min_held_zncc`; its keypoint is
+score, which the progress note judges against `MIN_HELD_ZNCC`; its keypoint is
 not written. It is not in the plane. The window and the two iterations keep the
 score of a full whole-grid fit at about 40% less time on the shift-only views
 ([measurements](grown-plane-normal-measurements.md#cheaper-growths-2026-10-20-and-2026-10-21)).
@@ -1171,7 +1129,7 @@ reference and the two views make three, hence the name.
 
 **Which partner.** The partner is taken from the candidates not yet picked
 whose angle from the reference is finite and lies in the range the pick was
-taken from, bounds included: `first_rung_min_deg` to `first_rung_max_deg`
+taken from, bounds included: `FIRST_RUNG_MIN_DEG` to `FIRST_RUNG_MAX_DEG`
 for a pick of the first rung found in that range, the later rung's range
 (`aim/√rung_ratio` to `aim·√rung_ratio`, or from the last rung's lower bound
 outward) for a later pick, and every candidate left for a first-rung pick
@@ -1207,7 +1165,7 @@ information about the tilt, the Schur complement with both shifts eliminated,
 is the two views' information at the shared plane summed.
 
 **Taking it.** A joint growth that stops early or whose mean whole-grid score,
-read on the grid laid at its plane, is under `min_held_zncc` is refused; on
+read on the grid laid at its plane, is under `MIN_HELD_ZNCC` is refused; on
 the second rung it is grown once more from the starting plane, as a single
 pick is. One that passes is scored again, each view on its own at the
 growth's plane and its own shift (`view_zncc`). When both views reach the
@@ -1220,7 +1178,7 @@ shift eliminated), both carried into the starting frame; its distance is the
 combination's Mahalanobis distance from the plane kept before, the two
 covariances added (`view_distance`). Both views' steps and information come
 from the read that judges the growth, so the check costs no render. When
-either distance is over `max_agreement_distance`, or not a number, the joint
+either distance is over `MAX_AGREEMENT_DISTANCE`, or not a number, the joint
 growth is refused (`TooFar`) and both views are grown alone, so the
 combination judges each as it judges any single view. On the first rung, and
 wherever no view has been kept before, there is no plane to hold the views
@@ -1287,7 +1245,7 @@ which only rounding can make, are set to 0.
 `S(δ) ≈ S₀ + δᵀ I δ` for a tilt change `δ` with the shift refitted, so the score
 falls by `½ · δᵀ I δ`: `I` is minus the Hessian of the score in the tilt. A ZNCC
 drop of `τ` is therefore a residual rise of `ΔS = 2τ`, reached on the ellipse
-`δᵀ I δ = 2τ`. The ZNCC tolerance τ (`zncc_tolerance`) is the ZNCC difference
+`δᵀ I δ = 2τ`. The ZNCC tolerance τ (`ZNCC_TOLERANCE`) is the ZNCC difference
 noise can produce. A tilt change inside that ellipse cannot be told from noise,
 which makes the covariance of the tilt `2τ · I⁻¹`, regularised as
 `2τ · (I + 10⁻⁶)⁻¹` so that a direction with no information gets a large
@@ -1313,7 +1271,7 @@ so there σ is the chart's. Since σ grows as `√τ`, the choice of τ scales e
 
 **Which information.** Every growth's information is read when it is judged, at
 its own plane and shift, and a pair's at the plane and relative shift its fit
-ended at; with the turned support each is read on the grid laid at that plane
+ended at; each is read on the grid laid at that plane
 and carried into the starting frame's tilt
 (§ [Combining estimates read in different frames](#combining-estimates-read-in-different-frames)).
 The combined plane's information is the sum of the kept estimates'
@@ -1326,8 +1284,8 @@ estimate's own plane. A pick's `sigma_after_deg`, a try's `combined_sigma_deg`,
 the selection's stop at `target_sigma_deg` and the `mean` phase's note are read
 at the combined plane they describe, and the precision the report gives, with
 the low-confidence verdict and the weak-turn rule that judge it, at the final
-plane. `target_sigma_deg`, `low_confidence_sigma_deg` and
-`min_turn_sigma_ratio` were set when σ was read in the starting chart, where a
+plane. `target_sigma_deg`, `LOW_CONFIDENCE_SIGMA_DEG` and
+`MIN_TURN_SIGMA_RATIO` were set when σ was read in the starting chart, where a
 point the step turns far had a larger σ
 ([measurements](grown-plane-normal-measurements.md#σ-in-the-planes-own-frame-2026-11-11)).
 
@@ -1341,16 +1299,16 @@ within 2σ, against 86%
 ### When an estimate agrees with the combined plane
 
 A growth counts as an estimate when its own whole-grid robust score reaches
-`min_held_zncc` (`UnderFloor` otherwise), and when it did not stop early at a
+`MIN_HELD_ZNCC` (`UnderFloor` otherwise), and when it did not stop early at a
 window stage (`StoppedEarly`). The robust combination keeps an estimate while
 both hold:
 
-- its own plane lies within `max_agreement_distance` of the combined plane by
+- its own plane lies within `MAX_AGREEMENT_DISTANCE` of the combined plane by
   the Mahalanobis distance `√(dᵀ C⁻¹ d)`, with `d` the difference of the two
   tilts and `C` the estimate's covariance and the combined plane's added
   (`TooFar` otherwise);
 - for a view, its robust grid score at the combined plane, at its shift moved
-  there, is at least `min_held_zncc` (`HeldUnderFloor` otherwise); for a pair,
+  there, is at least `MIN_HELD_ZNCC` (`HeldUnderFloor` otherwise); for a pair,
   its score between its two renders is (`UnderFloor` otherwise).
 
 The test is scaled by precision rather than set as fixed bars on a view's own
@@ -1363,7 +1321,7 @@ which the precision-scaled distance refuses at 3.2σ
 
 Every ZNCC is the mean over the colour channels the reference is not flat in
 (spread at least 0.5 grey levels), over the samples that land on the photograph
-in both renders, and is read only when at least `min_coverage` of the window's
+in both renders, and is read only when at least `MIN_COVERAGE` of the window's
 or cell's samples do, and at least two; under it the ZNCC is `−1`, and with no
 channel scored it is 0. A fourth channel, the photograph's alpha, is not read.
 
@@ -1373,7 +1331,7 @@ The step turns the patch to the final plane when at least one view joined,
 unless the turn is a large one on weak evidence, and reports σ along the
 weakest and strongest directions as its confidence, both ways
 (§ [Wide pairs](#wide-pairs)), with a verdict of low confidence when the weakest
-σ (b) is over `low_confidence_sigma_deg`, or is not a number. σ (b) is the one
+σ (b) is over `LOW_CONFIDENCE_SIGMA_DEG`, or is not a number. σ (b) is the one
 judged because it is the larger; with no pair kept the two are the same. The
 low-confidence verdict does not by itself decide the turn. Precision is used
 inside the step in the agreement rule above, to stop the selection, and in the
@@ -1386,7 +1344,7 @@ final plane's normal, the `TiltReport::degrees` the turn gives, or would give:
 [bench/steps.rs](../../../crates/sfmtool-core/src/bench/steps.rs) computes it
 with no track built). A turn of at least `weak_turn_deg` whose ratio to σ (a),
 the weakest-direction σ of every kept estimate's information summed with no
-pair halved, is under `min_turn_sigma_ratio` is a large turn on weak evidence.
+pair halved, is under `MIN_TURN_SIGMA_RATIO` is a large turn on weak evidence.
 The step does not make it: the outcome is `GrownPlaneOutcome::WeakTurn`, the
 normal and every keypoint are left as given, no view not picked has its shift
 fitted, and the track is read back. The report still gives the plane found
@@ -1394,8 +1352,7 @@ fitted, and the track is read back. The report still gives the plane found
 and pairs. A σ that is not finite counts as no evidence, a ratio of 0, so a
 large turn with no finite σ is not made. Every other turn is made, a turn under
 `weak_turn_deg` however weak its evidence. The rule reads σ (a), not σ (b),
-because the judgements that set it were scored on σ (a). Setting
-`min_turn_sigma_ratio` to 0, or `weak_turn_deg` to infinity, turns the rule off.
+because the judgements that set it were scored on σ (a).
 The step leaves the normal unchanged on two outcomes only: when no view joined
 (`NoneJoined`), and on a large turn on weak evidence (`WeakTurn`).
 
@@ -1455,8 +1412,7 @@ step is what moves the keypoints and the centre.
 ### Trusting the keypoints
 
 The step grows every view, and fits every shift-only view, from the shift its
-keypoint implies, and has no search for another shift and no setting to bring
-one back. A view whose keypoint is off by more than the growing windows recover
+keypoint implies, and has no search for another shift. A view whose keypoint is off by more than the growing windows recover
 is refused and left out; fitting its keypoint is the caller's separate step,
 run before this one. A search after a refused growth, within ±3 px of the
 implied shift and widened to ±12 px, cost 9.5% of the step's time, left the
@@ -1493,7 +1449,7 @@ off
   On the
   tests' synthetic scenes a whole step takes well under a tenth of a second in
   an optimised build; on the ground truths a point costs about 6 to 8 ms of one
-  thread per observation without the turned support
+  thread per observation with a single grid laid on the starting square
   ([refine-normals.md](refine-normals.md) § "Run time").
 - **Laid grids.** `Grid::laid_at` in
   [grown_plane/render.rs](../../../crates/sfmtool-core/src/bench/normal/grown_plane/render.rs)
@@ -1569,42 +1525,41 @@ the selection's picks and the pairs break their ties by fixed rules
 deterministic, and nothing runs in parallel, so the output is the same on every
 run. No content hash depends on it.
 
-## Parameters
+## Constants
 
-The defaults are `GrownPlaneNormalOptions::default()` in
-[bench/normal/grown_plane.rs](../../../crates/sfmtool-core/src/bench/normal/grown_plane.rs);
-`check` refuses a setting outside the range given.
+What the step reads besides its patch resolution is constant, in
+[bench/normal/grown_plane.rs](../../../crates/sfmtool-core/src/bench/normal/grown_plane.rs).
+The four in lower case are fields of its crate-private `Tuning`, which the
+step's own tests set to reach the ends of the selection, the pairs and the
+weak-turn rule on scenes of a few views; the step runs at the values here.
 
-| Parameter | Default | Meaning |
+| Constant | Value | Meaning |
 |-----------|---------|---------|
-| `working_resolution` | `None` | Side of the working grid, samples; `None` follows the reference's footprint, clamped to `R ..= 2R`; at least `spot_window`; at most 512 |
-| `spot_window` | `7` | Side of the first window, grid px, centred on the grid's centre sample; from 1 to 512, since the working grid is at least as wide |
-| `window_fractions` | `[1/8, 1/5, 1/3, 1/2]` | Half-widths of the later windows as fractions of the grid's side, rounded, any no wider than the first window's dropped: 6, 10, 16, 24 on a 48 grid; 4, 6, 11, 16 on a 32 grid; 5, 8, 12 on a 24 grid; each finite and above 0 |
-| `zncc_tolerance` | `0.01` | ZNCC difference noise can produce, τ; finite and above 0 |
-| `max_agreement_distance` | `3.0` | Largest Mahalanobis distance of an estimate's plane from the combined plane |
-| `min_held_zncc` | `0.5` | Robust grid score a growth needs on its own, a view needs at the combined plane, a pair needs between its two views, and that a shift-only view's score is reported against |
-| `low_confidence_sigma_deg` | `3.67` | σ (b) above which the report says low confidence; it does not by itself stop the turn |
-| `weak_turn_deg` | `70.0` | Smallest turn from the starting normal, degrees, that the weak-turn rule judges; at least 0, infinite turns the rule off |
-| `min_turn_sigma_ratio` | `3.0` | Ratio of the turn to σ (a) that a turn of at least `weak_turn_deg` needs to be made; a σ that is not finite counts as a ratio of 0; finite and at least 0, 0 turns the rule off |
+| `SPOT_WINDOW` | `7` | Side of the first window, grid px, centred on the grid's centre sample, which the working grid is at least as wide as |
+| `WINDOW_FRACTIONS` | `[1/8, 1/5, 1/3, 1/2]` | Half-widths of the later windows as fractions of the grid's side, rounded, any no wider than the first window's dropped: 6, 10, 16, 24 on a 48 grid; 4, 6, 11, 16 on a 32 grid; 5, 8, 12 on a 24 grid |
+| `ZNCC_TOLERANCE` | `0.01` | ZNCC difference noise can produce, τ |
+| `MAX_AGREEMENT_DISTANCE` | `3.0` | Largest Mahalanobis distance of an estimate's plane from the combined plane |
+| `MIN_HELD_ZNCC` | `0.5` | Robust grid score a growth needs on its own, a view needs at the combined plane, a pair needs between its two views, and that a shift-only view's score is reported against |
+| `LOW_CONFIDENCE_SIGMA_DEG` | `3.67` | σ (b) above which the report says low confidence; it does not by itself stop the turn |
+| `weak_turn_deg` | `70.0` | Smallest turn from the starting normal, degrees, that the weak-turn rule judges |
+| `MIN_TURN_SIGMA_RATIO` | `3.0` | Ratio of the turn to σ (a) that a turn of at least `weak_turn_deg` needs to be made; a σ that is not finite counts as a ratio of 0 |
 | `max_pairs` | `3` | Pairs of views matched against each other, at most |
-| `target_sigma_deg` | `2.75` | The selection stops once the combined weakest σ is at most this, degrees; finite and above 0 |
-| `max_selected_views` | `6` | The selection stops once this many views have reached the floor, a taken joint growth counting two; at least 1 |
-| `first_rung_deg` | `15.0` | The selection's first pick is the view nearest this angle from the reference within the first rung's range, degrees; within that range itself |
-| `first_rung_min_deg` | `10.0` | The narrowest angle of the first rung's range, degrees; finite, at least 0 |
-| `first_rung_max_deg` | `20.0` | The widest angle of the first rung's range, degrees; finite, at least `first_rung_min_deg` |
-| `rung_ratio` | `1.6` | Each later rung aims at this times the widest kept angle and takes views within a factor of its square root of that aim; finite, above 1 |
-| `min_coverage` | `0.6` | Share of a window's or cell's samples on the photograph for its ZNCC to be read; in `0 ..= 1` |
-| `max_iterations` | `20` | Levenberg–Marquardt iterations per stage, at most |
-| `initial_damping` | `1e-3` | The damping each fit starts from; finite, at least 0 |
-| `min_improvement` | `1e-6` | A stage stops once a kept step raises its score by less |
-| `turned_support` | `true` | Lay the working grid again on the square turned to the plane at the start of every fitted stage and every whole-grid round, and read every whole grid at a plane on the grid laid there; `false` is the step with one grid, no cap and one whole-grid round, and the next three settings are not read |
-| `stage_turn_cap_deg` | `12.0` | The most a window stage, and the first whole-grid round, may turn the plane from where it began, degrees; above 0 and under 90, or infinite for no cap |
-| `min_stage_turn_cap_deg` | `0.5` | The whole-grid rounds stop once their cap would fall under this, and after a round that turned less than half of it, degrees; finite, above 0, at most `stage_turn_cap_deg` |
-| `max_grid_rounds` | `16` | The most whole-grid rounds a growth or a pair runs; at least 1 |
-| `fit` | `FitOptions::default()` | The reading the step ends with, and the reference-view rule's grazing gate and sampler; where the reconstruction stores no patch bitmaps, `refine.resolution` is the patch resolution `R` (`FitOptions::at_resolution` sets every kernel's), from 2 to 1024 (every step's limits are in [refine-normals.md](refine-normals.md#the-limits-of-the-settings)) |
+| `target_sigma_deg` | `2.75` | The selection stops once the combined weakest σ is at most this, degrees |
+| `max_selected_views` | `6` | The selection stops once this many views have reached the floor, a taken joint growth counting two |
+| `FIRST_RUNG_DEG` | `15.0` | The selection's first pick is the view nearest this angle from the reference within the first rung's range, degrees |
+| `FIRST_RUNG_MIN_DEG` | `10.0` | The narrowest angle of the first rung's range, degrees |
+| `FIRST_RUNG_MAX_DEG` | `20.0` | The widest angle of the first rung's range, degrees |
+| `RUNG_RATIO` | `1.6` | Each later rung aims at this times the widest kept angle and takes views within a factor of its square root of that aim |
+| `MIN_COVERAGE` | `0.6` | Share of a window's or cell's samples on the photograph for its ZNCC to be read |
+| `MAX_ITERATIONS` | `20` | Levenberg–Marquardt iterations per stage, at most |
+| `INITIAL_DAMPING` | `1e-3` | The damping each fit starts from |
+| `MIN_IMPROVEMENT` | `1e-6` | A stage stops once a kept step raises its score by less |
+| `STAGE_TURN_CAP_DEG` | `12.0` | The most a window stage, and the first whole-grid round, may turn the plane from where it began, degrees |
+| `MIN_STAGE_TURN_CAP_DEG` | `0.5` | The whole-grid rounds stop once their cap would fall under this, and after a round that turned less than half of it, degrees |
+| `MAX_GRID_ROUNDS` | `16` | The most whole-grid rounds a growth or a pair runs |
 
-Five numbers are constants of the step rather than settings: the early stop's
-margin of 0.25 under `min_held_zncc` (`EARLY_REFUSAL_MARGIN`) and its first
+The other constants in the same file are the early stop's
+margin of 0.25 under `MIN_HELD_ZNCC` (`EARLY_REFUSAL_MARGIN`) and its first
 stage, the second fitted window (`EARLY_REFUSAL_FROM_STAGE`); the two rungs
 whose refused picks are grown again from the starting plane
 (`STARTING_PLANE_RETRY_RUNGS`); and the shift-only fit's window, the second
@@ -1615,17 +1570,16 @@ of 0.1 in the tilt (`MAX_TILT_STEP`) and 2 px in the shift
 (`MAX_SHIFT_STEP_PX`), and the 0.8 the tilt cap grows to
 (`MAX_GROWN_TILT_STEP`) are constants of
 [grown_plane/solve.rs](../../../crates/sfmtool-core/src/bench/normal/grown_plane/solve.rs).
-The step has no setting for a shift search, since it makes none.
 
-Where the defaults come from: the agreement numbers (`zncc_tolerance`,
-`max_agreement_distance`, `min_held_zncc`) are a Python prototype's, set on one
-point and then four. The three optimiser settings were chosen on the tests'
+Where the values come from: the agreement numbers (`ZNCC_TOLERANCE`,
+`MAX_AGREEMENT_DISTANCE`, `MIN_HELD_ZNCC`) are a Python prototype's, set on one
+point and then four. The three optimiser constants were chosen on the tests'
 synthetic scenes; none of the changes tried around them on the ground truths was
 better on every measure. `max_pairs` and `max_selected_views` are first values.
-`target_sigma_deg` and `low_confidence_sigma_deg`, 4/3 of it, were set when the
-information came to be read through the Sobel gradient. The ladder's settings
-were swept on the ground truths, which moved `first_rung_deg` from 12° to 15°.
-`weak_turn_deg` and `min_turn_sigma_ratio` were chosen on the points judged by
+`target_sigma_deg` and `LOW_CONFIDENCE_SIGMA_DEG`, 4/3 of it, were set when the
+information came to be read through the Sobel gradient. The ladder's constants
+were swept on the ground truths, which moved `FIRST_RUNG_DEG` from 12° to 15°.
+`weak_turn_deg` and `MIN_TURN_SIGMA_RATIO` were chosen on the points judged by
 eye. The turned support's cap of 12°, floor of 0.5° and 16 rounds are first
 values, from a Python prototype on a few points. The measurements file gives each
 ([grown-plane-normal-measurements.md](grown-plane-normal-measurements.md)).
@@ -1640,7 +1594,7 @@ around it, 4 units away, through `Scene::looking_at`, with the patch spanning
 [grown_plane/tests.rs](../../../crates/sfmtool-core/src/bench/normal/grown_plane/tests.rs)
 tests the parts that need no photograph, and
 [grown_plane/jacobian_tests.rs](../../../crates/sfmtool-core/src/bench/normal/grown_plane/jacobian_tests.rs)
-the analytic Jacobian. Every test runs the defaults unless it names a setting;
+the analytic Jacobian. Every test runs the step's own constants unless it names one;
 the scenes with up to six views that need every view picked set a target σ of
 0.5°, which the combined σ there stays over.
 
@@ -1659,9 +1613,8 @@ the scenes with up to six views that need every view picked set a target σ of
   `weak_turn_deg` 10 keeps the start (`WeakTurn`): the patch and every keypoint
   are as given, no view is fitted for its shift alone, and the report gives the
   plane found, within 2° of the truth, its turn and its ratio to σ, and an
-  agreement between 0.5 and 1; with `min_turn_sigma_ratio` 0 the same scene
-  turns. **A large turn on strong evidence**, the wide scene with
-  `weak_turn_deg` 10, is made.
+  agreement between 0.5 and 1. **A large turn on strong evidence**, the wide
+  scene with `weak_turn_deg` 10, is made.
 - **A disagreeing view,** one view at 38° seeing the texture on a plane turned
   25° from the others', with views at 8°, 15° and 25°, one a rung so every view
   is grown alone, passes the floor on its own and is left out as `TooFar` at
@@ -1738,17 +1691,8 @@ the scenes with up to six views that need every view picked set a target σ of
   reference, the views left out and a view with no score not counted, and
   `None` with no score.
 - **Refusals:** a bearing is refused as `AtInfinity`, an observation naming an
-  image with no view as `NoView`, a ZNCC tolerance of 0 as
-  `BadGrownPlaneOption`, and a cancelled `Progress` as `Cancelled`; `check`
-  refuses a `weak_turn_deg` that is NaN or negative, a `min_turn_sigma_ratio`
-  that is NaN, infinite or negative, a first rung whose bounds are not finite,
-  are negative or are out of order, a `first_rung_deg` outside its bounds and a
-  `rung_ratio` of 1 or less or not finite, and takes an infinite
-  `weak_turn_deg`, a `weak_turn_deg` of 0 and a ratio of 0. With the turned
-  support on and off, `check` refuses a `stage_turn_cap_deg` that is NaN, 0 or
-  less, or 90 or more and finite, a `min_stage_turn_cap_deg` that is not
-  finite, is 0 or less or exceeds the cap, and a `max_grid_rounds` of 0, and
-  takes an infinite cap and a floor equal to the cap.
+  image with no view as `NoView`, a `resolution` of 1 as
+  `BadGrownPlaneOption`, and a cancelled `Progress` as `Cancelled`.
 - **A plane started 60° off,** seen from six views out to 40°, is reached
   within a degree; every window stage and every round keeps within its cap,
   each round's cap is the one before or half of it, every growth's and pair's
@@ -1761,11 +1705,6 @@ the scenes with up to six views that need every view picked set a target σ of
   and pairs, and give the same σ for the final plane, both ways, and for each
   view's and each pair's own plane, within 10%, where σ read in the starting
   chart differed by 2.5 times.
-- **Without the turned support,** on the wide scene and the disagreeing one,
-  every growth that reached the whole grid has one round with an infinite cap
-  and its `grid_zncc` equal to the last entry of `stage_zncc`, every pair one
-  round, no growth makes a template render, the wide scene's plane is reached,
-  and other values of the cap, the floor and the round limit change nothing.
 - **Detail phases change nothing:** with no sink, an overview sink and a
   detailed one, the track and report are the same, compared by their `Debug`
   text; the overview records the step and one phase per try and nothing finer,
@@ -1852,7 +1791,7 @@ proposes them.
 
 ## Open questions
 
-The questions still open about the step's settings and rules (the calibration
+The questions still open about the step's constants and rules (the calibration
 of σ, the agreement numbers, the weak-turn thresholds, the ladder, the
 three-way ladder's partner, model, pairs and first-rung joint growths, the pairs,
 the selection's model, the window schedule, the cheaper growths' constants, the

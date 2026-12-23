@@ -26,7 +26,8 @@ The crate depends on `std` and `serde_json` and on no sfmtool crate, as
 [`sfmtool-progress`](../crates/sfmtool-progress/src/lib.rs) does not, so that
 the format crates, `sfmtool-core` and everything above can describe their
 settings with it. `sfmtool-core` derives `Params` on the three normal steps'
-settings structs and every settings type inside them, and `Values` on their
+settings structs, on the bench's `FitOptions` and every settings type inside
+it, and on the optical flow's `DisFlowParams`, and `Values` on the steps'
 report, `NormalReport`, and Refine All Normals' report, with every type
 inside them. [`sfmtool-ops`](ops.md) reads both, and the surfaces that take an
 op's settings, the viewer, its MCP tools, the Python bindings and `sfm xform`,
@@ -178,8 +179,7 @@ pub enum PathSegment { Key(String), Index(usize) }
 #[non_exhaustive]
 pub enum ParamsErrorKind { UnknownKey { .. }, WrongType { .. }, OutOfRange { .. },
     NotFinite { .. }, UnknownVariant { .. }, MissingKind { .. }, MissingKey,
-    MissingOp { .. }, UnknownOp { .. }, NotRead { .. }, CannotEdit { .. },
-    BadText { .. } }
+    MissingOp { .. }, UnknownOp { .. }, CannotEdit { .. }, BadText { .. } }
 ```
 
 The property sheet model's interface is in
@@ -228,13 +228,13 @@ members when the schema is built ([ops.md](ops.md)). Reading a choice checks
 the id against the members and the params against the member's schema, as
 `from_value` reads a struct: a missing key takes the member's default, an
 unknown key or a value out of range is refused with its path under the
-choice (`normal.params.spot_window`), and `params` may be left out. The
+choice (`normal.params.cell_side`), and `params` may be left out. The
 choice holds its params as checked JSON rather than as a typed struct,
 because which struct they are is known only from the id at run time; the
 member turns them into its typed params when it is built.
 
-An op may do something else where a param is given than where it is left out
-([ops.md](ops.md#params-that-are-given)), so a choice keeps the two apart. Its
+A choice keeps a param that was given apart from one that was left out, so that
+a form can show which settings a person set and take one back out. Its
 JSON value holds only the params it was given, so writing a value and reading it
 back changes nothing, and the default value of a choice is its member with
 `"params": {}`. `OpChoice::given` returns the given params and
@@ -476,7 +476,6 @@ one, its path after the part's.
 | `MissingOp { valid }` | an op choice's object without `"op"` | `` `normal`: missing "op", which names the op: "grown_plane_normal", … `` |
 | `UnknownOp { got, valid }` | an op choice's `"op"` that is not a member of its family | `` `normal.op`: unknown op "guess"; expected "grown_plane_normal", … `` |
 | `CannotEdit { reason }` | a property sheet edit that does not fit the field at its path | `` `weights`: the list has 1 element, so it has no element 3 `` |
-| `NotRead { reason }` | an op is given a param that another param's value makes it ignore | `` `normal.params.grown_plane`: not read: `start` is "given", so the Grown Plane stage does not run `` |
 | `BadText { reason }` | the [text form](#the-text-form) of a value that does not read as `KEY=VALUE` pairs | `` `spot_window`: given twice `` |
 
 An error at the root of the value, such as an array where an object belongs,
@@ -575,9 +574,10 @@ A choice inside the alternative is listed by the same rule: its entry has
 `alternatives`, each `{ "name", "good_for", "setting", "choice" }`, whose
 `setting` and `choice` are the arguments that open that alternative. A nested
 `choice` names each alternative on the way, joined with dots, because a path such as
-`normal.params.fit.localize.window` does not say which op it is under:
-`grown_plane_normal.gaussian`. A `setting` that goes on past the last choice
-names a group, `normal.params.fit`. An unknown setting or alternative is refused
+`normal.params.tile.window` does not say which op it is under: `grow.gaussian`
+for the variant `gaussian` of a `window` in the group `tile` of an op `grow`. A
+`setting` that goes on past the last choice names a group,
+`normal.params.tile`. An unknown setting or alternative is refused
 with the names there are.
 
 Each surface applies the rule in its own form: the MCP tools list the
@@ -599,30 +599,31 @@ A command line gives a settings value as text: `Schema::parse_text` reads
 `[OP][,KEY=VALUE]...`:
 
 ```
-grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32
+masked_plane_normal,colour_reading=on,resolution=32
 ```
 
 Both return the JSON value that `from_value` takes: a settings struct's with
 every key, and an op choice's with only the params the text gives, as any value
-of an op choice has: `grown_plane={}` gives none, as `{"grown_plane": {}}` does. With no
+of an op choice has: `part={}`, for a group `part`, gives none, as `{"part": {}}` does. With no
 op the pairs are the family's default member's, so the empty text is that
 member at its defaults. The paths of an error under an op choice are relative
 to the member's params, as the keys are, and an op that is no member is
 refused at `op`.
 
 A key is a field's name, with dots for a field of a nested group. How a value
-is written depends on the field type the schema gives the key:
+is written depends on the field type the schema gives the key. The examples are
+of a settings struct with a field of each type:
 
 | Field type | Written | Example |
 |---|---|---|
-| bool | `on`, `true`, `yes`, `1`, or `off`, `false`, `no`, `0`, in any case | `turned_support=off` |
-| integer, float | a number; `inf`, `-inf` and `nan` where the field takes them | `weak_turn_deg=20` |
+| bool | `on`, `true`, `yes`, `1`, or `off`, `false`, `no`, `0`, in any case | `enabled=off` |
+| integer, float | a number; `inf`, `-inf` and `nan` where the field takes them | `max_turn_deg=20` |
 | string, enum | the text or the name | `layout=grid` |
-| optional | `none` clears it, and any other value is the item's; `"none"` in quotes is the text | `flow.finest_scale=none` |
+| optional | `none` clears it, and any other value is the item's; `"none"` in quotes is the text | `count=none` |
 | list, and a value inside one | JSON | `radii=[1,1.5,2]` |
-| tagged variant | the variant's name; its fields are keys under it | `fit.localize.window=gaussian,fit.localize.window.sigma=0.6` |
-| op choice, inside a value | the member's id; its params are keys under `params` | `normal=pairwise_flow_normal,normal.params.rounds=2` |
-| struct | no value of its own, only its keys; a JSON object gives the fields it holds together, and no other | `fit.localize.resolution=32` |
+| tagged variant | the variant's name; its fields are keys under it | `part.window=gaussian,part.window.sigma=0.6` |
+| op choice, inside a value | the member's id; its params are keys under `params` | `normal=pairwise_flow_normal,normal.params.resolution=32` |
+| struct | no value of its own, only its keys; a JSON object gives the fields it holds together, and no other | `part.side=32` |
 
 A value that starts with `[`, `{` or `"` is JSON, read to its end, so the
 commas inside it separate nothing; any other value ends at the next comma. A
@@ -928,6 +929,10 @@ levels deep and under an `Option` and a `Vec`.
 each field type in each of its spellings, an optional group and a variant with
 their keys in any order, an op with its params, and each refusal at its key;
 it checks the description of a small struct against an expected text.
+[`tests/text_form_round_trip.rs`](../crates/sfmtool-params/tests/text_form_round_trip.rs)
+sets every setting of an op with settings of every field type, nested two
+groups deep, through the text form and through JSON, the cases made from the
+schema, and checks that the two give one value and that none is ignored.
 [`tests/disclose.rs`](../crates/sfmtool-params/tests/disclose.rs) opens each
 kind of alternative with `choice_settings`, goes from the top to every setting
 by the arguments the replies give and finds each once, and checks each refusal

@@ -103,7 +103,7 @@ one says how many of its settings are changed and how many have a problem.
 
 **The tooltip of a label** holds the setting's whole text, the values it takes,
 its default, and the key it has on a command line, such as
-`fit.localize.resolution`. The key starts under the op's params where the row
+`part.side` for the setting `side` of the group `part`. The key starts under the op's params where the row
 is in an op choice, as [the text form](../params.md#the-text-form) writes it.
 
 **A changed row** has a strong label and a `Reset` button, whose hover text
@@ -160,8 +160,9 @@ at its defaults, as `SelectVariant` gives them.
 ## Names
 
 Each control is named in the accessibility tree by its row's label, through
-`Response::labelled_by`, and a button by what it does to which row: `Reset Max
-views`, `Set Working resolution`, `Remove Radii [0]`. `get_widgets` lists them
+`Response::labelled_by`, and a button by what it does to which row: `Reset Cell
+side`, `Set Count` for an optional value, `Remove Radii [0]` for a list's
+element. `get_widgets` lists them
 under those names ([mcp-server.md](mcp-server.md) § "`get_widgets`"), so an
 agent can fill in a form as a person does. The gestures are those of rule G10 of
 [interaction-rules.md](interaction-rules.md).

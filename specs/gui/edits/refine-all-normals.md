@@ -163,9 +163,7 @@ with the params the sheet's value holds, and it goes to
 `AppState::start_refine_all_normals` as an entry's step does, so what follows,
 the job, the version and the Action Log entry, is the same. With nothing set it
 is the same step as the submenu's entry for that op. A setting set to its
-default is sent too, since a step can act differently where a setting is given
-([../../ops.md § Params that are given](../../ops.md#params-that-are-given)): any
-`grown_plane` setting makes the masked-plane normal's Grown Plane stage run.
+default is sent too, and is one run with the setting left out.
 
 **`Run` is greyed while something is wrong**, and the line above the buttons
 says what, first the gate's sentence, the one that greys the submenu, and then
@@ -173,12 +171,13 @@ the first setting at fault: *"Cannot run. cell_side: …"*. The settings are
 checked against their schema and by the step's own check
 (`NormalStep::configured`), which reads no photograph, so what the worker would
 refuse is refused here. The same text stands at the setting's row. A typed value
-that a setting cannot hold, such as 90 in *Max step*, is not taken: the setting
+that a setting cannot hold, such as a number at a limit that is not itself
+allowed, is not taken: the setting
 keeps the value it had, so `Run` stays available with that value, and the row
 says why the typed one was refused until the next edit of any setting, or its
 box is clicked into and left, or the dialog is opened again. A line above the
-buttons says it too, *"Not set. max_step_deg: …"*, since the row can be scrolled
-out of sight. A press of `Run` that itself ends the typing of such a value shows
+buttons says it too, *"Not set."* with the setting's key and the reason, since
+the row can be scrolled out of sight. A press of `Run` that itself ends the typing of such a value shows
 the refusal and does not run; the next press runs.
 
 **The settings are kept for the session**, each step's own while another is
@@ -389,10 +388,9 @@ over Refit All Points' fixture, and beside the other entries' tests.
   `Run` with nothing set gives the submenu's masked-plane step with no param;
   after edits it gives only the params set, each step's own, also after another
   step was chosen and after `Cancel`; it is refused, by its button and by
-  Enter, for a value the step's own check refuses, for a `grown_plane` setting
-  with `start` at `given`, and while the node is busy, but not after an edit that
+  Enter, for a value the step's own check refuses, and while the node is busy, but not after an edit that
   was refused, which is explained above the buttons also while its row is out of
-  sight; a drag stays in its box, and Tab goes to the next one, when a
+  sight, on a form of a test's own with a limit that is not itself allowed; a drag stays in its box, and Tab goes to the next one, when a
   problem's line appears above; Enter and Escape in a box
   leave the dialog up; it closes with its node; and in a small window the
   settings scroll while the buttons keep their place inside the window.

@@ -1034,10 +1034,9 @@ grown plane's renders, the track-at-pixel cascade's members, the far-field
 sweep's refits, `refine_normals`' and `refit_points`' points -- the first read
 that failed is kept and returned in place of the result.
 
-**The normal steps' settings derive `Params`.** `GrownPlaneNormalOptions`,
-`PairwiseFlowNormalOptions`, `MaskedPlaneNormalOptions` and every settings type
-inside them, `FitOptions` and
-`EvaluateOptions` among them, have a schema, JSON conversion and range checks
+**The settings derive `Params`.** `GrownPlaneNormalOptions`,
+`PairwiseFlowNormalOptions` and `MaskedPlaneNormalOptions`, and the bench's
+`FitOptions` with every settings type inside it, have a schema, JSON conversion and range checks
 ([params.md](../../params.md)).
 
 **The kernel parameters are not the track's thresholds.** `EvaluateOptions` and
@@ -3938,17 +3937,17 @@ carries `by`, `center`, `moved`, `placed` and `changed`; `tilt_patch`'s carries
 
 The normal steps, in
 [bench/normal.rs](../../../crates/sfmtool-py/src/bench/normal.rs), take the
-track, the reconstruction and `images` the way `fit` does, with `fit`'s four
-keywords for the reading they end with. Each returns `(EditableTrack,
+track, the reconstruction and `images` the way `fit` does, and the fields of
+their options structs as keywords. Each returns `(EditableTrack,
 report)`, the report carrying `normal` (the one the patch now shows), `tilt`
 (as `tilt_patch` reports it), `evaluate` (the reading's report),
 `surface_discarded`, `text` (the `NormalReport` sentence) and `estimate`, a
 dict whose `kind` names the `NormalEstimate`.
 
-`grown_plane_normal` takes every `GrownPlaneNormalOptions` setting as a
-keyword of the same name, each defaulting to `GrownPlaneNormalOptions::default()`'s
-when `None` (`window_fractions` as a list of numbers), and refuses a setting
-`GrownPlaneNormalOptions::check` refuses before it reads a photograph. Its
+`grown_plane_normal` takes `resolution`, the one `GrownPlaneNormalOptions`
+setting, defaulting to `GrownPlaneNormalOptions::default()`'s when `None`, and
+refuses one `GrownPlaneNormalOptions::check` refuses before it reads a
+photograph. Its
 `estimate` has `kind` `"grown_plane"` and carries `reference` (an
 observation index, or `None`), `working_resolution`, `window_half_widths` (a
 list of ints), `outcome` (`"turned"`, `"none_joined"` or `"weak_turn"`),
@@ -3995,9 +3994,8 @@ with its name, depth, note, start, duration and messages. Cancelling the
 next event from the calling thread. The result is the same with or without
 a `Progress`.
 
-`pairwise_flow_normal` takes every `PairwiseFlowNormalOptions` setting as a
-keyword in the same way, the fields of its `flow` as keywords with a `flow_`
-prefix, and `progress` as `grown_plane_normal` does. Its `estimate` has
+`pairwise_flow_normal` takes `resolution` and `progress` as
+`grown_plane_normal` does. Its `estimate` has
 `kind` `"pairwise_flow"` and carries every round;
 [pairwise-flow-normal.md](pairwise-flow-normal.md) § "Python binding" lists
 its keywords and fields.
