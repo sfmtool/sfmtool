@@ -7,8 +7,7 @@
 //! covered, and one of a field type with no case here fails the test.
 
 use sfmtool_core::bench::{
-    FiniteDifferenceOptions, GridPlaneNormalOptions, GrownPlaneNormalOptions,
-    MaskedPlaneNormalOptions, PairwiseFlowNormalOptions, TrackNormal,
+    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, PairwiseFlowNormalOptions, TrackNormal,
 };
 use sfmtool_ops::TrackNormalFamily;
 use sfmtool_params::serde_json::{json, Map, Value};
@@ -254,14 +253,6 @@ fn an_op_named_alone_runs_at_its_options_defaults() {
             "pairwise_flow_normal",
             text(&PairwiseFlowNormalOptions::default()),
         ),
-        (
-            "grid_plane_normal",
-            text(&GridPlaneNormalOptions::default()),
-        ),
-        (
-            "finite_difference_normal",
-            text(&FiniteDifferenceOptions::default()),
-        ),
     ] {
         assert_eq!(text(&*built(id)), options, "{id}");
     }
@@ -349,12 +340,7 @@ fn a_group_written_as_json_gives_only_what_it_holds() {
 #[test]
 fn an_unknown_op_is_refused_with_the_members() {
     let family = TrackNormalFamily::choice_type();
-    for old in [
-        "masked_plane",
-        "grown_plane",
-        "pairwise_flow",
-        "finite_difference",
-    ] {
+    for old in ["masked_plane", "grown_plane", "pairwise_flow"] {
         let refused = family.parse_text(old).unwrap_err().to_string();
         assert!(
             refused.starts_with(&format!("`op`: unknown op {old:?}")),

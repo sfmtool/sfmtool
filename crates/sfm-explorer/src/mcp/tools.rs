@@ -691,10 +691,7 @@ pub(crate) fn parse(
         },
         "refine_all_normals" => Command::RefineAllNormals {
             reconstruction_label: args.required_string("reconstruction_label")?,
-            step: args.normal_step(
-                Some(crate::normal_step::NormalStep::masked_plane()),
-                crate::normal_step::NormalStep::configured_for_run,
-            )?,
+            step: args.normal_step(Some(crate::normal_step::NormalStep::masked_plane()))?,
         },
         "fill_surface_gaps" => Command::FillSurfaceGaps {
             request: args.fill_surface_gaps_request()?,
@@ -895,7 +892,7 @@ pub(crate) fn parse(
         "fit_bench_track_normal" => Command::FitBenchTrackNormal {
             reconstruction_label: args.required_string("reconstruction_label")?,
             track: args.optional_string("track")?,
-            step: args.normal_step(None, crate::normal_step::NormalStep::configured)?,
+            step: args.normal_step(None)?,
         },
         "set_bench_track_stage" => Command::SetBenchTrackStage {
             reconstruction_label: args.required_string("reconstruction_label")?,
@@ -2433,19 +2430,15 @@ impl Args<'_> {
         }
     }
 
-    /// The normal step `normal` names, `{ "op": <id>, "params": {…} }`, read
-    /// as the `track_normal` op choice (`sfmtool_params::OpChoice`), whose
-    /// refusal names the setting's path; `omitted` where the call gives no
-    /// `normal`, and a refusal listing the ops where there is none. The step's
-    /// own check of its settings together, `configured`, is run here too, in the
-    /// words its toolbar button's refusal has.
+    /// The normal step `normal` names, `{ "op": <id>, "params": {…} }`, read as
+    /// the `track_normal` op choice (`sfmtool_params::OpChoice`), whose refusal
+    /// names the setting's path; `omitted` where the call gives no `normal`,
+    /// and a refusal listing the ops where there is none. The step's own check
+    /// of its settings together is run here too, in the words its toolbar
+    /// button's refusal has.
     fn normal_step(
         &self,
         omitted: Option<crate::normal_step::NormalStep>,
-        configured: impl FnOnce(
-            &crate::normal_step::NormalStep,
-        )
-            -> Result<Box<dyn sfmtool_ops::TrackNormal>, sfmtool_ops::OpError>,
     ) -> Result<crate::normal_step::NormalStep, ToolError> {
         use sfmtool_ops::{registry, TrackNormalFamily};
         use sfmtool_params::{OpChoice, ParamField, ParamPath};
@@ -2468,7 +2461,7 @@ impl Args<'_> {
                 .map_err(|e| refused(&e))?;
         let step = crate::normal_step::NormalStep::from_choice(&choice)
             .ok_or_else(|| refused(&"`normal.op`: not a registered op"))?;
-        configured(&step).map_err(|e| match e {
+        step.configured().map_err(|e| match e {
             sfmtool_ops::OpError::Params(e) => {
                 refused(&e.under(&ParamPath::root().key("normal").key("params")))
             }

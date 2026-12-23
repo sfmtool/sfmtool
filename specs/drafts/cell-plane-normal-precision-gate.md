@@ -10,8 +10,6 @@ Amends:
 - [core/patch/cell-plane-normals.md](../core/patch/cell-plane-normals.md): a precision output per cluster, and the gate on it (its Non-goals link here)
 - [core/patch/cluster-patch-refinement.md](../core/patch/cluster-patch-refinement.md) § "Piecewise refinement": a first consumer of the stored cells (its Non-goals link here)
 
-Related drafts: [piece-gated-grid-normal.md](piece-gated-grid-normal.md) is the rendering estimator that shares the cell plane normal's verdict.
-
 ## Purpose
 
 A cluster-patches file written with `--piecewise` stores, for every kept member of every cluster, where each of nine cells of the patch lies relative to the member's affine shape. Once camera poses exist, the cell plane normal kernel turns those displacements into a patch normal per cluster, with a verdict saying which of the normal's axes the cells fix. Both exist; nothing reads them. The seed's writer still derives the normals of its debug snapshots from a tilt solve on the whole-member affine shapes, and a hypothesis release carries no patch frames.

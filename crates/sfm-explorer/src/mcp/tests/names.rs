@@ -313,11 +313,10 @@ fn the_scene_trees_glyph_buttons_are_named_by_glyph_and_purpose() {
 
 // ── Track View ──────────────────────────────────────────────────────────
 
-/// Track View's body names every number box: the split settings and the
-/// threshold row's boxes by what each sets, since the text in or after them
-/// is a unit and a reading's name, the geometry search box by the label
-/// before it, and the header's two icon buttons by what they do. The field
-/// Rename opens is named for what it holds.
+/// Track View's body names every number box: the threshold row's boxes by what
+/// each sets, since the text in or after them is a unit and a reading's name,
+/// the geometry search box by the label before it, and the header's two icon
+/// buttons by what they do. The field Rename opens is named for what it holds.
 #[test]
 fn track_view_names_its_boxes_and_its_icon_buttons() {
     use crate::track_view::body::TrackBody;
@@ -338,8 +337,6 @@ fn track_view_names_its_boxes_and_its_icon_buttons() {
     let body = drawn.listing(&mut draw);
 
     for name in [
-        "pieces per axis",
-        "piece overlap (%)",
         "geometry search min relative ZNCC (%)",
         "minimum ZNCC whole (%)",
         "minimum ZNCC mid (%)",

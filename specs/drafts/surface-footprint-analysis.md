@@ -2,7 +2,7 @@
 
 **Status:** Draft. Decided:
 - a patch's final footprint is chosen for a surface, not for a point: a step after anchor placement groups the anchors that lie on one surface and gives the group one footprint at or above its anchors' floors;
-- the grouping reads anchors with normals, each normal from the [cell plane normal kernel](../core/patch/cell-plane-normals.md) or from the gated grid normal of [piece-gated-grid-normal.md](piece-gated-grid-normal.md);
+- the grouping reads anchors with normals, each normal from the [cell plane normal kernel](../core/patch/cell-plane-normals.md) or from one of the bench's normal steps ([core/bench/editable-track.md](../core/bench/editable-track.md) § "Estimating the normal");
 - the group's footprint is one value per group.
 
 Not decided: the reading that sets a group's factor above the floor; whether the group's footprint is also the footprint the fine density tier keeps. See [Open questions](#open-questions).
@@ -12,7 +12,7 @@ Amends:
 - [two-tier-patch-density.md](two-tier-patch-density.md): the footprint its tiers share is the one this step chooses
 - [surface-co-solve.md](surface-co-solve.md) § "[Patch size, and where a surface ends](surface-co-solve.md#patch-size-and-where-a-surface-ends)": the size of a patch is set for its surface; the grouping and the stopping rules of that draft's flood fill are the ideas this step draws on, and they are not restated here
 
-Related: [piece-gated-grid-normal.md](piece-gated-grid-normal.md) and [core/patch/cell-plane-normals.md](../core/patch/cell-plane-normals.md) supply the anchor normals; [cell-plane-normal-precision-gate.md](cell-plane-normal-precision-gate.md) decides when a cell plane normal may be read at all; [core/analysis/adjacency-surfel-normals.md](../core/analysis/adjacency-surfel-normals.md) fits a plane over a point's image-space neighbours, the adjacency this step groups by. The measurements are in [patch-footprint-selection-measurements.md](patch-footprint-selection-measurements.md).
+Related: [core/patch/cell-plane-normals.md](../core/patch/cell-plane-normals.md) and the bench's normal steps ([core/bench/editable-track.md](../core/bench/editable-track.md) § "Estimating the normal") supply the anchor normals; [cell-plane-normal-precision-gate.md](cell-plane-normal-precision-gate.md) decides when a cell plane normal may be read at all; [core/analysis/adjacency-surfel-normals.md](../core/analysis/adjacency-surfel-normals.md) fits a plane over a point's image-space neighbours, the adjacency this step groups by. The measurements are in [patch-footprint-selection-measurements.md](patch-footprint-selection-measurements.md).
 
 ## Purpose
 

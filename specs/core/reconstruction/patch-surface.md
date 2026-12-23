@@ -137,8 +137,7 @@ out of the surface
 after this carry, and a bench track it measured carries the surface to its
 commit, which states it in the record
 ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)).
-Every other normal step (the finite-difference normal in both layouts, the
-grid plane normal, the grown plane normal and the pairwise-flow normal)
+Every other normal step (the grown plane normal and the pairwise-flow normal)
 measures no surface, and the heights a measured surface holds are stated
 against the plane such a step replaces. So wherever one of them answers, on
 the bench or in `bench::refine_normals`, it leaves a measured point

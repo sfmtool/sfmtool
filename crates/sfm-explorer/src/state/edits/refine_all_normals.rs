@@ -79,20 +79,12 @@ fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
         Some(NormalError::ClusterStage) => (6, "at the cluster stage"),
         // The run checks the step's options once, up front; the
         // pairwise-flow normal's optical flow can still refuse its settings
-        // for one point's crops, and the finite-difference normal a point
-        // with too few pieces fitted. A cancel ends the run.
+        // for one point's crops. A cancel ends the run.
         Some(
             NormalError::BadGrownPlaneOption(_)
-            | NormalError::BadGridPlaneOption(_)
-            | NormalError::NotReadInARun { .. }
             | NormalError::BadPairwiseFlowOption(_)
             | NormalError::BadMaskedPlaneOption(_)
-            | NormalError::Flow(_)
-            | NormalError::BadPieces(_)
-            | NormalError::BadOverlap(_)
-            | NormalError::BadFiniteDifferenceOption(_)
-            | NormalError::TooFewPieces { .. }
-            | NormalError::TooFewGridPieces { .. },
+            | NormalError::Flow(_),
         ) => (7, "refused by the step's settings"),
         // Neither reaches a point: a photograph that cannot be read ends the
         // run as a cancel does.
@@ -295,7 +287,7 @@ impl AppState {
             return Err(format!("Refine all normals of {label} refused: {why}"));
         }
         let configured = step
-            .configured_for_run()
+            .configured()
             .map_err(|e| format!("Refine all normals of {label} refused: {e}"))?;
         let edited = self
             .node(id)

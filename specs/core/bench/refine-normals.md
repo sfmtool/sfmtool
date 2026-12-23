@@ -87,7 +87,7 @@ pub fn refine_normals(
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError>;
 
-// Any of the five normal steps, configured; `refine_normals` is this call
+// Any of the three normal steps, configured; `refine_normals` is this call
 // with its options' step.
 pub fn refine_normals_by(
     recon: &SfmrReconstruction,
@@ -104,7 +104,6 @@ pub trait TrackNormal: Debug + Send + Sync {
         images: &[ProjectedImage<'_>], pool: &RegionPool, progress: &Progress<'_>)
         -> Result<(EditableTrack, NormalReport), NormalError>;
     fn check(&self) -> Result<(), NormalError>;
-    fn check_for_run(&self) -> Result<(), NormalError>; // check, less what a run does not read
     fn fit(&self) -> &FitOptions;
     fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory; // § Memory
     fn measures_patch_surfaces(&self) -> bool; // the masked plane only
@@ -149,8 +148,6 @@ pub enum NormalTurned {
         surface: Option<MaskedPlaneSurface>, // None: the value holds no patch surface
         read_by_colour: bool, // the masked fit read the point by colour
     },
-    GridPlane { iterations: u8, score_after: Option<f64>, normal_precision_deg: Option<f64> },
-    FiniteDifference { both_axes: bool, off_plane: Option<f64> },
 }
 
 // The masked-plane normal's own (`MaskedPlaneFit::surface`), in
@@ -170,8 +167,8 @@ impl MaskedPlaneSurface {
 pub enum NormalLeftUnchanged {
     NoneJoined,                                 // the grown plane's
     WeakTurn { turn_deg: Option<f64>, agreement: Option<f64> }, // the grown plane's
-    Undetermined,                // the pairwise-flow and grid-plane normals'
-    Unstable,                    // the pairwise-flow and grid-plane normals'
+    Undetermined,                               // the pairwise-flow normal's
+    Unstable,                                   // the pairwise-flow normal's
     NoMaskedFit,                                // the masked-plane normal's
 }
 
@@ -208,21 +205,18 @@ refit, it takes a list of the points to refine (below).
   (`RefineNormalsStep::check`, the step's own check), so a setting the step
   does not take refuses the run as `BadOption`, carrying the step's
   `NormalError`, rather than every point.
-- **Any normal step runs through `refine_normals_by`.** The five bench
+- **Any normal step runs through `refine_normals_by`.** The three bench
   normal steps share one signature, and each one's options struct implements
   `TrackNormal`, an object-safe trait that runs the step with those options,
   checks them, and says which fit it renders with, whether it measures patch
   surfaces and whether it reads by colour. The run reads the step only
-  through that trait, so the grid-plane and finite-difference normals, which
-  `RefineNormalsStep` does not name, run as the other three do, and Refine All
-  Normals as an op ([`../../ops.md`](../../ops.md)) chooses any of the five.
+  through that trait, and Refine All
+  Normals as an op ([`../../ops.md`](../../ops.md)) chooses any of the three.
   The Python binding, `sfm xform` and the viewer all call `refine_normals_by`
   with a member of that op's family; `RefineNormalsStep` is the choice a
   typed Rust caller of `refine_normals` makes.
   `TrackNormal::run` on the masked-plane options ignores `warm_start`, which
-  belongs to one patch. The grid-plane normal's undetermined and unstable
-  outcomes keep the point as the pairwise-flow normal's do, and the
-  finite-difference normal turns a point or refuses it.
+  belongs to one patch.
 - **A list of points is an option, not a second function.** A caller that
   refines the points a command names (`inspect --strips`, `compare --strips`)
   gets the same answers for them as a run over every point, since no point's
@@ -260,10 +254,7 @@ refit, it takes a list of the points to refine (below).
   each sits under its step rather than being filled with a placeholder for
   the other. A single pair is a turn, not an outcome of its own here: it
   moves the normal and writes the record as a turn does, so it is counted
-  among the turned points, with `single_pair` saying which. The grid-plane
-  normal's turn carries its renders, its score after and its predicted
-  precision, and the finite-difference normal's whether both axes were fixed
-  and, in a grid layout, the off-plane distance.
+  among the turned points, with `single_pair` saying which.
 - **The report derives `Values`** ([`../../params.md`](../../params.md)), so
   its schema and its JSON come from the struct: an outcome is a tagged
   variant on `kind`, a number the step left unmeasured is `null`, and a
@@ -336,9 +327,8 @@ these two steps at their default options, as its *Grown Plane* and *Pairwise
 Flow* entries
 ([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md)).
 The wire, the Python binding and `sfm xform --refine-normals` run any of the
-five normal ops with any of its settings: `grown_plane_normal`,
-`pairwise_flow_normal`, `masked_plane_normal`, `grid_plane_normal` and
-`finite_difference_normal`
+three normal ops with any of its settings: `grown_plane_normal`,
+`pairwise_flow_normal` and `masked_plane_normal`
 ([`../../cli/reconstruction/xform/refine-normals-command.md`](../../cli/reconstruction/xform/refine-normals-command.md)).
 
 Every step but the masked-plane normal measures no patch surface. In a
@@ -808,12 +798,11 @@ step does at it:
 | `cell_side`, `cell_reach` | 64, 32 | 8, 4 | eight times the default; a cell's search costs `(2 · cell_reach + 1)²` reads per sample |
 | `search`, `max_offset_px` | 64 | 6, 2 | a margin rendered around every view's tile |
 | `evaluate.max_seed_offset_px` | 256 | 64 | four times the default, a margin as above |
-| `cell_shift_bound_px` | 32 | 2 | a margin as above, 16 times the default |
 | `evaluate.max_cache_bytes` | 4 GiB | 256 MiB | the budget one evaluation may reserve |
 | `flow.patch_size` | 4096 | 12 | the flow's own limit, which holds for whole photographs too; a patch wider than the crop, at most 1024 samples, has no flow |
 | `flow.grad_descent_iterations`, `flow.variational_jacobi_iterations` | 256 | 16, 7 | the loops settle in tens of passes |
 | `flow.variational_outer_iterations_base` | 64 | 1 | each pass warps the whole crop |
-| `rounds`, `max_rounds`, `max_grid_rounds`, `fit_iterations`, `max_iterations` of the grown plane, `plane.irls_iters`, `max_gn_steps` | 1000 | 3 to 25 | each loop has a stop of its own, and 1000 passes is far past where it stops |
+| `rounds`, `max_rounds`, `max_grid_rounds`, `fit_iterations`, `max_iterations`, `max_gn_steps` | 1000 | 3 to 25 | each loop has a stop of its own, and 1000 passes is far past where it stops |
 | `evaluate.cluster.max_iters`, `rotation_starts` | 10000, 360 | 120, 12 | far past where the loop stops; one start a degree |
 | `line_search_max`, `max_step_halvings` | 64 | 8, 3 | 64 halvings take a step below the precision of an `f64` |
 | `window_fractions`, `radii` | 64 entries | 4, 10 | a stage or a set of fits per entry |
@@ -829,15 +818,14 @@ side. An integer setting with no limit is one that selects among the
 views, pairs or cells a track has, is held to another setting, or counts the
 passes of a loop that ends by itself.
 [`normal_setting_limits.rs`](../../../crates/sfmtool-ops/tests/normal_setting_limits.rs)
-goes through every numeric setting of the five ops' schemas: each integer has a
+goes through every numeric setting of the three ops' schemas: each integer has a
 limit or is on the test's list of those that need none, a value past a limit is
 refused at its key, and each setting a buffer follows runs at its limit.
 
 The limits hold for one point. How many points a run works on at once follows
 from what they hold (§ [Memory](#memory)).
 
-The three normals that estimate a plane from whole views, the grown plane, the
-pairwise flow and the masked plane, look for a cancel inside each of their
+The steps look for a cancel inside each of their
 loops whose time grows with a setting: at every view
 whose tile is rendered or read for the reference view, at every step of the
 grown plane's plane fits, at every 16,384 samples of its renders and at every
@@ -970,7 +958,7 @@ a non-finite number it does not take, raise `ValueError` in the step's own
 words, which name the setting.
 
 Three more names serve `sfm xform --refine-normals`, so that Python keeps no
-list of ops or settings: `sfmtool.bench.NORMAL_OPS`, the tuple of the five op
+list of ops or settings: `sfmtool.bench.NORMAL_OPS`, the tuple of the three op
 ids, the default first; `parse_normal_text(text)`, the `normal` dict that the
 text form `[OP][,KEY=VALUE]...` writes
 ([`../../params.md` § "The text form"](../../params.md#the-text-form)), with
@@ -996,9 +984,7 @@ of `LeftUnchanged` are outcomes of their own, named as each step's report
 names its outcomes. A turned point's dict adds `turn_deg` and `unchanged`,
 and `joined`, `low_confidence` and `agreement` where the grown plane turned
 it, `single_pair`, `chosen_radius` and `sigma_deg` where the pairwise-flow
-normal did, `iterations`, `score_after` and `normal_precision_deg` where the
-grid-plane normal did, `both_axes` and `off_plane` where the
-finite-difference normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
+normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
 outcome word), `masked_rounds`, `member_cells`, `sigma_deg`,
 `read_by_colour` and `surface`
 (`MaskedPlaneSurface::name`; left out in a value that holds no patch
@@ -1149,11 +1135,10 @@ saved file of it verifies, and which the grown plane run on that value then
 discards, leaving the point unmeasured with every code 0; on that file
 calibrated, point 2 read by ZNCC by default and by colour with
 its setting `colour_reading` on, its `read_by_colour` saying so and its normal
-another; the grid-plane and finite-difference normals on point 2, with each
-step's own numbers in its status; that an op alone, with no params and with
+another; that an op alone, with no params and with
 every param written out give one normal, and a nested setting another; a flow
 setting reaching the step (a flow patch wider than every crop makes point 2
-`"undetermined"`); the old method names refused with the five ops listed, and
+`"undetermined"`); the old method names refused with the three ops listed, and
 an unknown key, a wrong type, a value out of range, a value with no JSON form
 and the step's own refusals raised with the setting's path; that the old
 keywords are gone; and that the lines of an op's help, but for those of a group

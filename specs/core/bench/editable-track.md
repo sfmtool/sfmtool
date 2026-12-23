@@ -748,179 +748,6 @@ pub fn set_stage(
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, StageReport), StageError>;
 
-// Turn the patch to the plane its fitted pieces lie on, keeping its centre, then
-// read it back and render its bitmap.
-pub fn finite_difference_normal(
-    track: &EditableTrack,
-    edited: &EditedReconstruction,
-    images: &[ProjectedImage<'_>],
-    pool: &RegionPool,
-    options: &FiniteDifferenceOptions, // layout, pieces (2..=8), overlap_fraction (0..=0.9), the fit
-    progress: &Progress<'_>,
-) -> Result<(EditableTrack, NormalReport), NormalError>;
-
-// Turn the patch toward the plane through its nine cells, each registered in
-// every view on one render at the current frame, gated, and triangulated;
-// render and register again until the cells stop moving, keeping a turn only
-// when the views' agreement with the reference does not fall. Keeps the
-// centre, then reads the track back and renders its bitmap.
-pub fn grid_plane_normal(
-    track: &EditableTrack,
-    edited: &EditedReconstruction,
-    images: &[ProjectedImage<'_>],
-    pool: &RegionPool,
-    options: &GridPlaneNormalOptions,
-    progress: &Progress<'_>,
-) -> Result<(EditableTrack, NormalReport), NormalError>;
-
-// The step's default cell ZNCC bar, below the piecewise refinement's
-// DEFAULT_MIN_CELL_ZNCC (0.8), which stays the cluster pass's bar.
-pub const BENCH_MIN_CELL_ZNCC: f32 = 0.6;
-
-pub struct GridPlaneNormalOptions {
-    pub cell_shift_bound_px: f32,       // search bound and render margin, grid px, 2.0
-    pub min_cell_zncc: f32,             // BENCH_MIN_CELL_ZNCC, 0.6
-    pub min_cell_curvature: f32,        // DEFAULT_MIN_CELL_CURVATURE, 0.02
-    pub working_resolution: Option<u32>, // None: the reference view's footprint, clamped to R..=2R; at most 512
-    pub plane: CellPlaneParams,         // the cell plane kernel's, default
-    pub update_tolerance_px: f32,       // largest cell-centre movement of a turn, 0.05
-    pub max_iterations: u8,             // renders, 5
-    pub acceptance: GridPlaneAcceptance, // WindowedZncc (default) or None
-    pub max_normal_precision_deg: Option<f64>, // precision gate, None: off
-    pub fit: FitOptions,                // the reading it ends with; tile sampler; reference rule
-    pub record_detail: bool,            // keep a GridPlaneDetail of every render, false
-}
-
-impl GridPlaneNormalOptions {
-    // NormalError::BadGridPlaneOption(key), a setting outside the range its
-    // schema states by its full key: "working_resolution" for a side over
-    // 512, "fit.refine.resolution" for one outside 2..=1024;
-    // grid_plane_normal asks it before reading a view.
-    pub fn check(&self) -> Result<(), NormalError>;
-}
-
-pub enum GridPlaneAcceptance { WindowedZncc, None }
-
-// One render of the loop, in the report's trace.
-pub struct GridPlaneIteration {
-    pub score: Option<f64>,                   // acceptance score at this render; None: no view scored
-    pub determinacy: NormalDeterminacy,
-    pub in_plane: usize,
-    pub normal_precision_deg: Option<f64>,    // the plane's predicted precision; None: no axis fixed
-    pub gated: bool,                          // the precision gate stopped its turn
-    pub proposed_normal: Option<[f64; 3]>,    // the normal its turn reaches
-    pub largest_move_px: Option<f64>,         // grid px, None with no turn
-    pub taken: bool,                          // whether the loop took the turn
-}
-
-// Carried, boxed, by NormalEstimate::GridPlaneCells.
-pub struct GridPlaneCells {
-    pub determinacy: NormalDeterminacy,       // the cell plane kernel's verdict
-    pub cell_status: [CellPlaneStatus; 9],
-    pub cell_rays: [u32; 9],
-    pub cell_weight: [f64; 9],
-    pub view_cells: Vec<[CellStatus; 9]>,     // per observation, each cell's registration status
-    pub plane_rms: Option<f64>,               // scene units; None: no plane
-    pub plane_offset: Option<f64>,            // plane from the centre along the normal, scene units; None: no plane
-    pub working_resolution: u32,              // the grid side every render was made on
-    pub iterations: u8,                       // renders made
-    pub stop: LoopStop,                       // the piecewise loop's stop reasons
-    pub score_before: Option<f64>,            // acceptance score at the start; None: no view scored
-    pub score_after: Option<f64>,             // and at the last render kept
-    pub outcome: GridPlaneOutcome,            // Turned, Undetermined or Unstable
-    pub normal_precision_deg: Option<f64>,    // the last kept render's plane's
-    pub view_baseline_deg: Option<f64>,       // widest angle between two `in` sightings; None with fewer than two
-    pub trace: Vec<GridPlaneIteration>,       // every render, in order
-    pub detail: Option<Box<GridPlaneDetail>>, // with record_detail; None without
-}
-
-// What the step read and decided at every render, parallel to the trace.
-pub struct GridPlaneDetail {
-    pub layout: GridPlaneLayout,              // the working grid, the same at every render
-    pub renders: Vec<GridPlaneRender>,
-}
-
-pub struct GridPlaneLayout {
-    pub working_resolution: u32,              // R
-    pub margin: u32,                          // a view tile is R + 2·margin a side
-    pub reach: u32,                           // half-width of the whole-shift search
-    pub cell_bounds: [u32; 4],                // [0, R/3, R − R/3, R]
-    pub cell_centres: [[f64; 2]; 9],          // [row * 3 + col], grid px centred on the grid
-}
-
-pub struct GridPlaneRender {
-    pub patch_frame: GridPlanePatchFrame,     // center, u_axis, v_axis, normal, half_extent
-    pub reference: Option<GridPlaneTile>,     // the R×R render the templates are cut from
-    pub views: Vec<GridPlaneView>,            // each other `in` view rendered, in row order
-    pub cells: [GridPlaneCell; 9],            // each cell's rays and triangulation
-    pub plane: GridPlanePlane,
-    pub iteration: GridPlaneIteration,        // the render's trace entry
-}
-
-pub struct GridPlaneTile {
-    pub observation: usize,
-    pub image: u32,
-    pub side: u32,
-    pub channels: u32,
-    pub samples: Vec<f32>,                    // side × side × channels, NaN off the photograph
-}
-
-pub struct GridPlaneView {
-    pub tile: GridPlaneTile,                  // with the margin
-    pub score: Option<f64>,                   // its term of the acceptance score
-    pub cells: [GridPlaneViewCell; 9],
-    pub fit: Option<GridPlaneViewFit>,        // None: no cell passed, or the fit failed
-}
-
-pub struct GridPlaneViewCell {
-    pub whole_shift: Option<[i64; 2]>,        // best whole shift; None: the search did not finish
-    pub shift: Option<[f64; 2]>,              // sub-pixel, None with no peak
-    pub zncc: Option<f64>,                    // None: the search did not run to its end
-    pub curvature: f64,
-    pub reading: CellStatus,                  // from the cell's own reading
-    pub status: CellStatus,                   // after the view's affine fit
-    pub fit_weight: f64,                      // IRLS weight in that fit
-}
-
-pub struct GridPlaneViewFit {
-    pub model: GridPlaneFitModel,             // Affine, Similarity or Shift
-    pub a: [[f64; 2]; 2],
-    pub b: [f64; 2],
-}
-
-pub struct GridPlaneCell {
-    pub rays: Vec<GridPlaneRay>,              // the reference's, then each view's, in row order
-    pub status: CellPlaneStatus,
-    pub position: Option<[f64; 3]>,           // None: the cell was not positioned, as are the next three
-    pub residual_px: Option<f64>,
-    pub sigma_px: Option<f64>,                // the residual, floored
-    pub normal_variance: Option<f64>,         // along the normal the weights were computed with
-    pub precision_weight: f64,                // its inverse
-    pub tukey_weight: f64,
-    pub weight: f64,                          // precision × Tukey
-}
-
-pub struct GridPlaneRay {
-    pub observation: usize,
-    pub image: u32,
-    pub pixel: [f64; 2],
-    pub origin: [f64; 3],
-    pub direction: [f64; 3],
-    pub floor_px: f64,
-}
-
-pub struct GridPlanePlane {
-    pub centroid: Option<[f64; 3]>,           // None here and below: no cell was positioned
-    pub fitted_normal: Option<[f64; 3]>,      // least-variance direction, whatever the verdict
-    pub normal: Option<[f64; 3]>,             // the verdict's normal, None under none
-    pub determinacy: NormalDeterminacy,       // with the free axis under one
-    pub scatter_eigenvalues: Option<[f64; 3]>, // ascending, the in-plane scatter the verdict reads
-    pub anisotropy: Option<f64>,
-    pub n_eff: Option<f64>,
-    pub plane_rms: Option<f64>,
-    pub precision_deg: [Option<f64>; 2],      // weaker and stronger in-plane axis
-}
-
 /// The localizer with every per-view gate off, which is what both steps run.
 /// The grazing pre-filter stays.
 pub fn open_localizer() -> KeypointLocalizeParams;
@@ -1188,8 +1015,8 @@ and a step that runs another passes its pool down
 ([view-region-pyramids.md](../camera/view-region-pyramids.md) § "Rust API").
 Their own reads go through the render entry points with one `ViewRegions` per
 view of the patch in hand: the cluster stage's member grids (the template and
-the self-similarity tiles, `sample_source_member_grid`), the grid-plane
-normal's context renders and the pairwise-flow crops (`render_source_tile`), and
+the self-similarity tiles, `sample_source_member_grid`), the pairwise-flow
+crops (`render_source_tile`), and
 the grown plane's value and Sobel reads (`read_source_samples`). So do the
 patch kernels below them, with the pool passed down: the cluster refinement
 ([cluster-patch-refinement.md](../patch/cluster-patch-refinement.md)), the
@@ -1207,8 +1034,9 @@ grown plane's renders, the track-at-pixel cascade's members, the far-field
 sweep's refits, `refine_normals`' and `refit_points`' points -- the first read
 that failed is kept and returned in place of the result.
 
-**The normal steps' settings derive `Params`.** `FiniteDifferenceOptions`,
-`GridPlaneNormalOptions` and every settings type inside them, `FitOptions` and
+**The normal steps' settings derive `Params`.** `GrownPlaneNormalOptions`,
+`PairwiseFlowNormalOptions`, `MaskedPlaneNormalOptions` and every settings type
+inside them, `FitOptions` and
 `EvaluateOptions` among them, have a schema, JSON conversion and range checks
 ([params.md](../../params.md)).
 
@@ -3195,13 +3023,13 @@ proposed in
 ### Estimating the normal
 
 A fit moves the patch along the sightings' rays and keeps the way it faces.
-Five steps do the opposite: each estimates which way the surface under the patch
+Three steps do the opposite: each estimates which way the surface under the patch
 faces, turns the patch to that normal with `tilt_patch` (§ "Placing, sizing and
 turning by hand"), and ends as a fit does, by reading the track back, rendering
 its stored bitmap over the turned square and scoring every row against it. The
 centre does not move, the turn is the
 least rotation, and it stops where `tilt_patch`'s cap stops it, which the
-`NormalReport`'s `tilt` says. All five take the track stage only, refuse a track at
+`NormalReport`'s `tilt` says. All three take the track stage only, refuse a track at
 infinity (whose patch faces along its own bearing) and need two `in`
 observations; `normal_preconditions` is that half of their validation. Each
 also refuses an observation naming an image `images` holds no view for, as
@@ -3209,7 +3037,7 @@ also refuses an observation naming an image `images` holds no view for, as
 view.
 
 **Only the masked-plane normal states a patch surface.** In a reconstruction
-that holds patch surfaces, the other four measure none, and the heights a
+that holds patch surfaces, the other two measure none, and the heights a
 measured surface holds are stated against the plane the step replaces. So
 wherever one of them answers, it gives the track it returns the unmeasured
 surface of the frame it turned the patch to, the flat square of that frame
@@ -3217,8 +3045,8 @@ with the default rows, before it reads the track back: the bitmap and the
 readings are the flat square's, and `NormalReport::surface_discarded` says
 that a measured surface was discarded, which the step's sentence ends with
 ("measured patch surface discarded, the patch is its flat square"). This
-holds where the step leaves the normal as it was, as the grid plane normal
-does when undetermined or unstable, the grown plane normal when no view
+holds where the step leaves the normal as it was, as the grown plane normal
+does when no view
 joined or the turn is large on weak evidence, and the pairwise-flow normal
 when undetermined or unstable, since the step still answered which way the
 patch faces. A track that carries an unmeasured surface, or none, keeps it
@@ -3226,206 +3054,6 @@ as it was. A refused step returns no track, so the track keeps its surface
 with everything else. The masked-plane normal states the surface it
 measured, and its Grown Plane stage keeps the surface the track carries,
 which the masked plane then replaces (§ "The patch surface").
-
-**`finite_difference_normal` reads the normal from where smaller pieces fit.**
-Along each of the patch's two in-plane axes it places `pieces` square pieces
-that together span the patch's side, neighbours overlapping by
-`overlap_fraction` `f` of a piece's side: with side `s = 2h / (n - (n - 1) f)`
-for half-length `h` and `n` pieces, the pieces start `s (1 - f)` apart, so two
-pieces with no overlap are the halves of the patch at `±h/2`. Each piece is the track resized
-about its centre and slid along the plane, and is given a `fit`, which moves it
-along its sightings' rays to where the photographs place it. A piece whose fit
-fails or lands at infinity is left out. The fitted centres along one axis lie
-on the surface, so the direction they spread in most lies in it, and the cross
-product of the two axes' directions is the normal, signed to keep the face the
-patch showed. Where only one axis has two fitted pieces, or the two directions
-are within about ten degrees of each other, that one line fixes only the turn
-about its perpendicular, and the normal is the patch's with its component along
-the line removed; `NormalEstimate::FiniteDifference` says so with `both_axes:
-false`. With no line at all the step is refused as `TooFewPieces`.
-
-That is `PieceLayout::Cross`, a row of pieces through the centre on each axis,
-`2 pieces` fits in all. `PieceLayout::Grid` places the same offsets on both
-axes at once, `pieces × pieces` pieces tiling the whole patch, fits every one,
-and takes the normal of the least-squares plane through their fitted centres:
-the direction the centres spread in least. `NormalEstimate::FiniteDifferenceGrid`
-reports how many fitted and the rms distance of the centres from that plane, in
-the patch's half-lengths, which says how flat the surface under the patch is,
-`None` where the centres fixed no plane. The two layouts are one step, the
-finite-difference normal, and Track View's *Finite Diff Normal* runs either,
-by its *Layout* choice; the name *grid plane* belongs to `grid_plane_normal`
-alone.
-Where the centres' middle spread is under about ten degrees' worth of their
-largest, they lie along a line, and the one-line rule above applies. With
-fewer than two fitted centres the step is refused as `TooFewGridPieces`. The
-grid uses the whole patch and reads every centre together; the cross costs
-`2n` fits rather than `n²`.
-
-**`grid_plane_normal` reads the normal from the plane through the patch's
-nine cells.** It is the estimator
-[piece-gated-grid-normal.md](../../drafts/piece-gated-grid-normal.md) designs
-to replace `PieceLayout::Grid`, and it stands beside that layout until the two
-have been compared. Track View has no button for it; the wire's
-`fit_bench_track_normal` runs it as the op `grid_plane_normal`. The cells are the three-by-three split of the ZNCC grid
-(§ "The ZNCC grid") on a working grid of `working_resolution` samples a side.
-The reference is the fit's: the reference the track holds where its row is
-`in` with a keypoint, and otherwise the reference-view rule's pick among the
-`in` rows, chosen once when the step starts at the resolution `R` the track's
-bitmap is rendered at (the reconstruction's own patch resolution where it
-stores bitmaps, otherwise `fit.refine.resolution`). One row per image takes
-part. With `working_resolution` `None` the grid follows the reference view's
-footprint, about one sample per photograph pixel: the reference render map's
-Jacobian at the patch centre, on the `R`-sample grid at the reference's
-keypoint, gives the photograph px each grid px spans along the patch's `u`
-and `v` axes, and the side is `R` times the longer of the two, rounded up and
-clamped to `R ..= 2R`. The cap bounds the cost, which grows with the square
-of the side, for a patch seen close up across hundreds of pixels; the floor
-keeps the grid no coarser than the bitmap's. The side is chosen once, from
-the starting frame, so every render of the loop is on one grid; `Some(n)`
-sets it instead, raised to 3 and refused over 512, for the reasons
-[refine-normals.md](refine-normals.md#the-limits-of-the-settings) gives. The
-`None` rule follows the patch resolution and is not held to 512.
-
-Each pass renders every `in` view once at the track's current frame, as a
-*context tile*: the patch slid onto the view's keypoint
-(`OrientedPatch::seen_at_keypoint`), widened by `cell_shift_bound_px`
-rounded up on every side, and drawn through its plane by
-`WarpMap::from_patch` with the sampler `fit.refine.sampler` picks from the
-view's Jacobian, the render path of the keypoint localizer's context tiles. A
-sample off the photograph is missing. The reference is rendered the same way
-without the widening, and its nine cells are the templates. Every cell of
-every other view is registered against its template by the cell registration
-kernel of the piecewise refinement
-([cluster-patch-refinement.md](../patch/cluster-patch-refinement.md#piecewise-refinement)):
-a ZNCC shift search within the bound, refused for curvature (the template is
-flat or the peak is flatter than `min_cell_curvature`), for ZNCC (below
-`min_cell_zncc` at its optimum) or for the bound, and then the view's robust
-affine fit, which refuses a cell it gives no weight as an outlier and every
-cell of a view whose fit fails. A cell that survives in a view lies at its
-centre plus its shift on that view's grid. That grid position is carried onto
-the plane by the render's own patch frame (`shifted_center`), projected into the
-photograph, and turned into a ray whose noise floor is
-`plane.cell_shift_precision_grid_px` grid px carried into the photograph by
-the largest singular value of the render map's local Jacobian there, floored
-at `plane.ray_noise_floor_px`. The reference gives a ray through each cell
-centre whose template is textured. A cell's shift is not a new keypoint: the
-view's keypoint, and so the square the view sees, stay as they are, and the
-shift says where on that one square the cell's content lies. Every position a
-cell is read at is therefore a place on the square the slide gives the view,
-which the context tile renders exactly, and a cell's ray is the ray through
-the photograph pixel of that place. The localizer differs because its shift
-moves the keypoint, which names another slid square, one that a shift within
-the first render only approximates. The cell plane kernel
-([cell-plane-normals.md](../patch/cell-plane-normals.md)) triangulates the
-cells and fits the weighted, robust plane with its `NormalDeterminacy`.
-
-The ZNCC bar defaults to `BENCH_MIN_CELL_ZNCC`, `0.6`, not the piecewise
-refinement's `DEFAULT_MIN_CELL_ZNCC` (`0.8`), which stays the cluster pass's
-bar. The maintainer chose it after reviewing a run over every point of three
-captures: many cells refused under `0.8` looked like usable data, at `0.6`
-far fewer cells were refused and more points were turned without the first
-plane moving further from the stored normals, and below `0.6` the first plane
-moved further from them
-([piece-gated-grid-normal.md](../../drafts/piece-gated-grid-normal.md#the-cell-zncc-bar-2026-10-15)).
-
-Under both axes the patch is turned to the plane's normal, signed to keep the
-face the patch shows; under one axis only about the axis the cells fix, the
-normal being the patch's with its component along the cells' line removed;
-under none, not at all. The turned frame is rendered and registered again. The
-loop is the piecewise refinement's: its acceptance score is the mean over the
-non-reference views of the windowed ZNCC, with the cluster refinement's
-default window (`PatchWindow::GaussianDisk { sigma: 0.5 }`), of each view's
-tile at zero shift, its working
-grid's middle, against the reference's render, over the samples both carry;
-a turn whose score falls by more than `ACCEPT_ZNCC_TOLERANCE` (1e-4), or below
-the start's, is rejected and not taken. A turn by `θ` moves a cell centre `ρ`
-grid px from the patch centre by `2ρ sin(θ/2)`; a turn that moves none by more
-than `update_tolerance_px` is taken without another render and ends the loop
-(`Converged`), a turn that moves the cells no less than the one before ends it
-on the better-scoring of the two frames (`Oscillation`), and at
-`max_iterations` renders the last render's turn is not taken, having no render
-to score it (`Cap`). A start that no view can be scored at ends the loop at
-once (`NotRun`), as do cells that fix no axis (`Measured`).
-
-Only a loop that converges turns the patch. Every other ending leaves the
-normal as it was before the step, at the frame the step was given and not
-at one part way along the loop, even when earlier turns were accepted. The
-report's `GridPlaneOutcome` says which: `Turned` when the loop converged with
-at least one axis fixed; `Undetermined` when the cells cannot constrain the
-normal (`Measured`, no axis fixed, or `NotRun`, no view scored), a lack of
-evidence; `Unstable` when they constrain it but the loop did not settle (a
-rejected turn, an oscillation, or the render cap without convergence, even
-with every turn before it accepted), which suggests a patch over two
-surfaces, a wrong correspondence on repeating texture, or a surface that is
-not planar. Neither of the last two is a refusal: the step returns `Ok`, and
-its sentence ends "normal left unchanged: undetermined" or "normal left
-unchanged: unstable" after the stop reason. The step then turns the original
-track to the converged frame's normal, or to its own, and reads it back as
-the other steps do. `NormalEstimate::GridPlaneCells` carries the last kept
-render's readings: the plane kernel's verdict, statuses, ray counts and
-weights per cell, each observation's per-cell registration status (the
-reference's row reads `Fitted` for a textured template, `RefusedCurvature`
-for a flat one, `NotAttempted` for one partly off its photograph), the plane's
-rms and its offset from the centre, the grid side, the renders, the stop, the
-two scores and the outcome. Where the normal is left unchanged, the readings
-are of the frame the loop had reached, which the step does not keep. The
-centre does not move, whatever the plane's offset.
-
-The report also carries the plane's predicted precision, the views' baseline
-and a trace of the loop. The predicted precision is the one
-[cell-plane-normal-precision-gate.md](../../drafts/cell-plane-normal-precision-gate.md)
-defines, `σ = 1 / √(Σⱼ wⱼ (dⱼ · e)²)` in degrees over the live cells with
-their plane-fit weights `wⱼ` and offsets `dⱼ` from the weighted centroid,
-computed by the cell plane kernel's shared `normal_precision_deg`: along the
-plane's weaker in-plane axis `e` under both axes, and along the line the cells
-lie on, the one axis they fix, under one axis. The baseline is the largest
-angle between the directions from the patch centre to two of the rendered
-`in` sightings' cameras, at the starting frame. The trace holds one entry per
-render: its score, verdict, cells in the plane and precision, the normal its
-turn reaches, the turn's largest cell movement, whether the precision gate
-stopped the turn, and whether the loop took it. Two options change the loop
-for experiments and are off by default: `acceptance` `None` keeps every
-rendered turn (no turn is rejected, and an oscillation ends on the later
-frame), and `max_normal_precision_deg` makes a plane predicted less precise
-than the bar, or with no finite precision, propose no turn, so the loop ends
-`Measured` and the step `Undetermined`.
-
-**The detail record.** With `record_detail` the report's `detail` holds a
-`GridPlaneDetail`, for a person to follow one point through the step; it is
-`None` otherwise, and the step's result is the same either way. Its `renders`
-run parallel to the trace, one per render, each carrying its trace entry, and
-its `layout` is the working grid the renders share: the side, the margin, the
-search's reach, the cells' bounds and their centres. Each render holds the
-frame it was made at; the reference's tile, the `R×R` render its templates
-are cut from; and each other `in` view it rendered, with its tile and margin,
-its term of the acceptance score, each cell's best whole shift, sub-pixel
-shift, ZNCC and curvature, the status the cell's own reading gave it and the
-status after the view's affine fit, the cell's weight in that fit, and the
-fit's model and map. Each cell holds its rays, the reference's first, each
-with the observation and image it is from, the pixel it passes through, its
-origin, direction and noise floor, and its triangulation and place in the
-plane fit: the position, the residual and the `σ` it was floored to, the
-variance along the normal its weight was computed with, the precision and
-Tukey weights and their product, and the plane-fit status. The plane holds its centroid, the
-least-variance direction of the weighted cells whatever the verdict, the
-verdict's normal and determinacy, the eigenvalues of the in-plane scatter the
-verdict reads, the anisotropy, `n_eff`, the rms, and the predicted precision
-along both in-plane axes. Each value is recorded where the step computes it,
-by the function that computes it: the cell registration kernel keeps the best
-whole shift on each reading, and the cell plane kernel fills a record of its
-weights, centroid and scatter as it fits. Without the option no record is
-allocated.
-
-The working grid's density decides how close the step comes. On the
-synthetic plane of the tests, whose patch spans 32 photograph px at `R = 24`,
-the default grid comes out 32 samples for a patch facing the cameras and
-from two of four tilted starts, and 33 from the other two, whose footprints
-are 32.04 and 32.11 px; it ends 0.14 to 0.53 degrees from the plane's
-normal. A grid of exactly 32 ends 0.1 to 0.3 degrees from it, and the
-24-sample patch grid 0.7 to 0.9. With a third of the patch flat, a grid of
-32 ends 0.1 to 0.25 degrees off from four starts; the default grid turns from
-two of the four, 0.24 and 0.13 degrees off, and leaves the other two
-unchanged as unstable.
 
 **`grown_plane_normal` fits one plane shared by every view to the
 photographs.** [grown-plane-normal.md](grown-plane-normal.md) specifies it,
@@ -3437,8 +3065,8 @@ options where the call gives no params, and it has a Python binding (`sfmtool.be
 finite point of a reconstruction when its options choose it
 ([refine-normals.md](refine-normals.md)), the viewer's *Refine All Normals ▸
 Grown Plane*.
-It takes the reference and the working grid by
-`grid_plane_normal`'s rules, picks a few of the other `in` views by their
+It takes the fit's reference and a working grid of about one sample per
+photograph pixel of the reference view, picks a few of the other `in` views by their
 geometry, and for each view picked fits the plane's tilt and the view's image
 shift so that the view's samples through the plane agree with the
 reference's by ZNCC, over a window that grows from the grid's centre to the
@@ -3452,7 +3080,7 @@ to relocalize them against the turned patch. It combines the views' own planes b
 information-weighted mean, with no fit of the views together, adds the
 planes of the widest pairs of kept views matched against each other, and
 when it turns the patch fits the shift alone of every view it did not
-pick. Unlike `grid_plane_normal` it turns
+pick. It turns
 the patch whenever one view joined, however low the plane's precision, unless
 the turn is a large one on weak evidence (by default at least 70° and under
 3 times the plane's weakest `σ`), when it keeps the starting normal and the
@@ -3468,18 +3096,17 @@ its options, its report and its theory. In a few rounds it renders every `in`
 view on one plane through the point, reads the flow between pairs of the
 renders, fits the plane to each pair's flow over discs of several radii, and
 turns the patch to the combined normal at the largest disc on which the pairs
-agree within their σ; with too little evidence or pairs that disagree at
-every disc it reads the track back at the normal it was given, as
-`grid_plane_normal` does, and reports `NormalEstimate::PairwiseFlow` as
-undetermined or unstable. It reads no reference view and no keypoint. It is
-deliberately expensive. It has a Python binding
-(`sfmtool.bench.pairwise_flow_normal`); it is Track View's *Pairwise Flow
-Normal* and the wire's `fit_bench_track_normal` with the op
+agree within their σ; with too little evidence or pairs that disagree at every
+disc it reads the track back at the normal it was given, and reports
+`NormalEstimate::PairwiseFlow` as undetermined or unstable. It reads no
+reference view and no keypoint. It is deliberately expensive. It has a Python
+binding (`sfmtool.bench.pairwise_flow_normal`); it is Track View's *Pairwise
+Flow Normal* and the wire's `fit_bench_track_normal` with the op
 `pairwise_flow_normal`, both at its default options where the call gives no
-params; and `bench::refine_normals` runs it on every
-finite point when its options choose it as the step
-([refine-normals.md](refine-normals.md) § "Choosing the step"). The tests it
-does not have yet and the questions still open about it are in
+params; and `bench::refine_normals` runs it on every finite point when its
+options choose it as the step ([refine-normals.md](refine-normals.md) §
+"Choosing the step"). The tests it does not have yet and the questions still
+open about it are in
 [pairwise-flow-normal-amendment.md](../../drafts/pairwise-flow-normal-amendment.md).
 
 **`masked_plane_normal` fits the plane to the cells of a wider square that lie
@@ -3504,13 +3131,6 @@ Normal* and the wire's `fit_bench_track_normal` with the op
 params; and `bench::refine_normals` runs it on every
 finite point as its default step
 ([refine-normals.md](refine-normals.md) § "Choosing the step").
-
-The finite difference depends only on where each piece is placed along its
-rays, and so on depth, but a piece small enough to hold little texture fits
-poorly. The grid plane normal reads depth by
-parallax as the finite difference does, but refuses each cell in each view
-by its own reading before any geometry, weights the cells by how well their
-rays pin them, and keeps a turn only when the views' agreement does not fall.
 
 ### Moving between the stages
 
@@ -4319,62 +3939,11 @@ carries `by`, `center`, `moved`, `placed` and `changed`; `tilt_patch`'s carries
 The normal steps, in
 [bench/normal.rs](../../../crates/sfmtool-py/src/bench/normal.rs), take the
 track, the reconstruction and `images` the way `fit` does, with `fit`'s four
-keywords for the reading they end with (and, for `finite_difference_normal`,
-the pieces' fits).
-`finite_difference_normal` takes `layout` (`"cross"`, the default, or
-`"grid"`), `pieces` (default 2) and `overlap_fraction` (default 0), and
-refuses bad settings before it reads a photograph; Track View's Finite Diff
-Normal at its defaults with the Grid layout is `layout="grid", pieces=2,
-overlap_fraction=0.0`. `grid_plane_normal` takes
-`working_resolution`, `cell_shift_bound_px`, `min_cell_zncc`,
-`min_cell_curvature`, `update_tolerance_px` and `max_iterations`, each
-defaulting to `GridPlaneNormalOptions::default()`'s when `None` and refused,
-before a photograph is read, where `GridPlaneNormalOptions::check` refuses
-them, `acceptance`
-as the word `"windowed_zncc"` (the default) or `"none"`, and
-`max_normal_precision_deg` (default `None`); the plane fit's
-`CellPlaneParams` keep their defaults. Each returns `(EditableTrack,
+keywords for the reading they end with. Each returns `(EditableTrack,
 report)`, the report carrying `normal` (the one the patch now shows), `tilt`
-(as `tilt_patch` reports it), `evaluate` (the reading's report), `text` (the
-`NormalReport` sentence) and `estimate`, a dict whose `kind` names the
-`NormalEstimate`: `"finite_difference"` with the `layout` it ran with, and
-under `"cross"` `pieces`, `u`, `v` and `both_axes`, under `"grid"` `pieces`,
-`fitted`, `both_axes` and `off_plane` (`None` where the centres fixed no
-plane);
-and `"grid_plane_cells"` (`grid_plane_normal`) with `outcome` (`"turned"`,
-`"undetermined"` or `"unstable"`), `stop` (`"not_run"`, `"converged"`,
-`"cap"`, `"rejected"`, `"oscillation"` or `"measured"`), `determinacy`
-(`"both_axes"`, `"one_axis"` or `"none"`) with `free_axis` (a unit 3-vector
-under one axis, else `None`), `cell_status` as `[row][col]` lists of
-`CellPlaneStatus::NAMES`, `cell_rays` (`(3, 3)` uint32), `cell_weight`
-(`(3, 3)` float64), `in_plane`, `view_cells` (per observation, `[row][col]`
-lists of the `.matches` cell-status words, `"fitted"`, `"refused_curvature"`,
-`"refused_zncc"`, `"not_attempted"`, `"refused_bound"`, `"refused_outlier"`),
-`plane_rms`, `plane_offset`, `working_resolution`, `iterations`,
-`score_before`, `score_after`, `normal_precision_deg`, `view_baseline_deg`
-(each of these six `None` where the step left it unmeasured) and `trace`, a list of dicts with `score`, `determinacy`, `in_plane`,
-`normal_precision_deg`, `gated`, `proposed_normal` (an array or `None`),
-`largest_move_px` (`None` with no turn) and `taken`. `grid_plane_normal(..., record_detail=True)`
-adds `detail` to that estimate, a list of one dict per render: the layout
-(`working_resolution`, `margin`, `reach`, `cell_bounds`, `cell_centres` as
-`(3, 3, 2)`), `patch_frame` (`center`, `u_axis`, `v_axis`, `normal`,
-`half_extent`), `reference` (`None` or `observation`, `image` and `tile`, an
-`(R, R, channels)` float32 array, `NaN` off the photograph), `views` (each
-with `observation`, `image`, `tile` of side `R + 2 margin`, `score`,
-`whole_shift` and `shift` as `(3, 3, 2)` arrays, `NaN` where not read,
-`zncc` (`NaN` where not read), `curvature` and `fit_weight` as `(3, 3)` arrays, `reading` and
-`status` as `[row][col]` registration words, and `fit`, `None` or `model`
-(`"affine"`, `"similarity"` or `"shift"`) with `a` and `b`), `cells`
-(`status` words, `position` `(3, 3, 3)`, and `(3, 3)` arrays `residual_px`,
-`sigma_px`, `normal_variance`, `precision_weight`, `tukey_weight`, `weight`
-and `ray_count`, a cell left unpositioned `NaN` in `position`, `residual_px`,
-`sigma_px` and `normal_variance`, as a numpy array holds no `None`), `rays` (one row per ray: `cell`, `observation`, `image`,
-`pixel` `(n, 2)`, `origin` and `direction` `(n, 3)`, `floor_px`) and `plane`
-(`centroid`, `fitted_normal`, `normal`, `determinacy`, `free_axis`,
-`scatter_eigenvalues`, `anisotropy`, `n_eff`, `plane_rms`, each `None` where
-no cell was positioned, `precision_deg`, a list of two numbers each `None`
-where unmeasured, and the render's trace entry: `score`, `normal_precision_deg`,
-`gated`, `proposed_normal`, `largest_move_px` and `taken`).
+(as `tilt_patch` reports it), `evaluate` (the reading's report),
+`surface_discarded`, `text` (the `NormalReport` sentence) and `estimate`, a
+dict whose `kind` names the `NormalEstimate`.
 
 `grown_plane_normal` takes every `GrownPlaneNormalOptions` setting as a
 keyword of the same name, each defaulting to `GrownPlaneNormalOptions::default()`'s
@@ -4844,105 +4413,7 @@ side gives real baseline. These fits classify at a stated 0.5 px
 
 ### [bench/tests/normal.rs](../../../crates/sfmtool-core/src/bench/tests/normal.rs)
 
-Over the plane seen by three views:
-- A patch tilted 20 degrees off the plane is turned to less than half that by
-  `finite_difference_normal` at two pieces with no overlap and at three with
-  half, every piece fitting, both with `PieceLayout::Cross` and with
-  `PieceLayout::Grid`.
-- Both layouts keep the centre and leave the track read and its bitmap rendered.
-- `normal_preconditions` and the piece and overlap bounds refuse what the track
-  and the settings alone rule out.
-- An observation naming an image with no view is refused as `NoView` before
-  any piece is fitted.
-
-The piece layout, the line through the centres and the one-line fallback are
-unit-tested in `normal.rs` itself.
-
-### [bench/tests/grid_plane_normal.rs](../../../crates/sfmtool-core/src/bench/tests/grid_plane_normal.rs)
-
-`grid_plane_normal` over surfaces seen by the three views (`Scene::from_surface`):
-- A textured plane with the patch started 10 to 20 degrees off from four
-  starts: the loop converges, the outcome is `Turned`, all nine cells are in
-  the plane, both axes are fixed, the score does not fall, and the default
-  grid comes out 32 or 33 samples (32 from two starts, 33 from two). The
-  normal ends within 0.6 degrees on the default grid (0.14 to 0.53 measured,
-  so the draft's 0.5 holds from three of the four starts) and within 0.5 degrees on a grid of exactly 32 (0.10 to
-  0.27). The centre does not move and the track is read back with its bitmap.
-- The same plane with the render cap at two renders, from 10 degrees off: the
-  one turn is accepted, the loop stops at the cap, the outcome is `Unstable`,
-  and the frame is exactly the one the step was given.
-- The same plane with its first column of cells flat, on a grid of exactly
-  32: those cells are refused for curvature in every view and are not in the
-  plane, the other six are, both axes are fixed, the outcome is `Turned`, and
-  the normal ends within 1 degree. On the default grid from 15 degrees about
-  `x - y`, a turn is accepted and a later one rejected; the outcome is
-  `Unstable` and the frame is exactly the one the step was given.
-- A depth step, the near plane covering only the last column and a far plane
-  with a different texture behind the rest, on the default grid from 20
-  degrees about `-x` with 4 about `y` and the cell ZNCC bar at the piecewise
-  refinement's `0.8`: the outcome is `Turned`, only that
-  column is in the plane, the verdict is one axis with the free axis along
-  the column, the normal has no part along the column to within 1 degree
-  (0.06 measured), and its turn about the column is where the patch had it.
-  Of five measured starts, that one converges and four end on a rejected
-  turn and are left unchanged; from two of those the first turn is rejected
-  because the acceptance score's window weights the tile's middle, which is
-  the far plane.
-  At the step's default bar of `0.6` one far-plane cell registers in one view
-  and joins the plane with a small weight, both axes are fixed, and the turn
-  it asks for is rejected.
-- The step's default cell ZNCC bar is `BENCH_MIN_CELL_ZNCC`, `0.6`, and the
-  piecewise refinement's `DEFAULT_MIN_CELL_ZNCC` stays `0.8`.
-- Flat texture throughout: every cell is refused for curvature, none has a
-  ray, the verdict is none, the loop does not run, the outcome is
-  `Undetermined`, and the frame is exactly the one the step was given.
-- Every view of the textured plane reports all nine cells fitted, each cell a
-  ray in each of the three views.
-- A bearing is refused as `AtInfinity`, an observation naming an image with
-  no view as `NoView`, and a set cancel flag stops the step as `Cancelled`.
-- The textured plane from 10 degrees off reports the baseline as the widest
-  angle between the three cameras seen from the point, a predicted precision
-  under 2 degrees, and one trace entry per render, each with both axes, nine
-  cells in the plane, a proposed normal and its turn taken, the last turn
-  under the movement tolerance and reaching the normal the step turned to.
-- The same plane seen from cameras drawn in to a quarter of the baseline
-  predicts a first-render precision more than twice as wide.
-- On the plane with a flat column, where the ZNCC rule rejects a turn, the
-  same start with `acceptance` `None` takes that turn and does not end
-  `Rejected`.
-- A precision bar of `1e-6` degrees makes the textured plane's first render
-  propose no turn: the trace's one entry is gated, the loop ends `Measured`,
-  the outcome is `Undetermined`, and the frame is exactly the one the step was
-  given; a bar of 45 degrees gives the same report as no bar.
-- The textured plane from 10 degrees off with `record_detail`: the report
-  without its `detail` equals the one without the option, whose `detail` is
-  `None`, and the track is the same. The record holds one render per trace
-  entry, each carrying that entry; the reference's tile is `R` a side and
-  each view's `R + 2 · margin`, with the samples that implies; every cell is
-  fitted in each view, by an affine fit, with a sub-pixel shift within half a
-  pixel of its whole shift; the cells in the plane number the entry's
-  `in_plane`, each cell has three rays, the reference's first, and its weight
-  is its precision weight times its Tukey weight; and the plane's normal is
-  the entry's proposed normal up to sign, with its weaker-axis precision the
-  entry's. The last render's cells and views give the report's statuses, ray
-  counts and weights, and the first render's frame is the start's.
-- The options' check: a
-  `working_resolution` of 512 and a fit resolution of 1024 pass; a side of
-  513, 2^31 or `u32::MAX` is refused as `working_resolution`, a resolution of
-  0, 1, 1025, 2^31 or `u32::MAX` as `fit.refine.resolution`, and the step refuses a side
-  of 2^31 before it reads a view.
-
-The loop's rules are unit-tested in `normal/grid_plane/tests.rs` on a state
-that is a number: a turn that lowers the score is not kept, the tolerance does
-not let the score fall below the start's, a turn under the movement tolerance
-is taken without a render, a turn that does not shrink ends on the better
-frame, the cap leaves its last turn untaken, and a start with no score or a
-measurement asking no turn stop where they are. The loop reports which
-proposals it took, and under `GridPlaneAcceptance::None` a turn that lowers
-the score is taken and an oscillation ends on the later state. Each loop stop maps to its
-`GridPlaneOutcome`, and the working grid's side follows the footprint's
-longer axis, rounded up, clamped to `R` below and `2R` above, and is `R`
-without a Jacobian.
+- `normal_preconditions` refuses what the track alone rules out.
 
 ### [bench/tests/delete_image.rs](../../../crates/sfmtool-core/src/bench/tests/delete_image.rs)
 
@@ -5102,8 +4573,3 @@ is a number the assertions can name.
   [`../../drafts/sfm-explorer-track-editing.md`](../../drafts/sfm-explorer-track-editing.md).
 - **Bundle adjustment after a commit.** The commit writes a record and nothing
   settles around it.
-- **Gating the grid's pieces.** `PieceLayout::Grid` fits every piece and weighs
-  every fitted centre equally in the plane, however little texture the piece
-  holds. Gating each piece by its own self-similarity radius and weighting it
-  by how sharply its depth is pinned is proposed in
-  [piece-gated-grid-normal.md](../../drafts/piece-gated-grid-normal.md).

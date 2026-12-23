@@ -33,7 +33,7 @@ pub use params::{PatchWindow, ProjectedImage, Sampler, SamplerChoice, TileRender
 pub(in crate::patch) use consensus::{irls_view_weights, ConsensusScratch};
 pub(in crate::patch) use level::{build_level_context, LevelContext};
 pub(in crate::patch) use params::{FLAT_NORM_SQ_EPS, MIN_MASK_PIXELS};
-pub(crate) use support::window_weights;
+pub(in crate::patch) use support::window_weights;
 pub(in crate::patch) use support::{
     build_render_support, build_support, grid_bounds, grid_cell_centres, middle_span,
     view_render_patch, PartZncc, Parts, Support, ViewSamplers,

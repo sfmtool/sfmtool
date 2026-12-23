@@ -22,21 +22,22 @@ own angular frame; and the three-way ladder.
 
 Except where a section says otherwise, the step was run on every finite point of
 three ground truths, 1609 points in all: `dino_dog_toy` (the candidate ground
-truth `dino_dog_toy_ground_truth_candidate_v006.sfmr`, 961 points),
-`kerry_park` (382) and `seoul_bull_sculpture` (266), each started from the mean
-viewing direction and fitted once, in an optimised build on a 32-core machine.
-The error of a point is the angle between the step's normal and the file's
-stored normal. The stored normals are themselves estimates, and some were set to
-fit the point's position rather than the surface: most of the dino file's were
-set with the bench's Grid Plane Normal at 3×3, and the dino file is a
-candidate, not an approved ground truth. "Judged right" counts the points, 62 or 63 depending on the round,
-whose normals the maintainer judged by eye on the photographs, scored against
-the normal judged right; 49 of them are points on which the judged run's own
-grown normal was right, so a form that moves many points loses more of them
-than it gains whether or not it is better, and the shares within 5° are read
-over every point. "Moved" counts the points more than 1° better or worse than
-the form compared against. Where several forms ran at once on the machine, only
-the ratios of their times within that run hold.
+truth `dino_dog_toy_ground_truth_candidate_v006.sfmr`, 961 points), `kerry_park`
+(382) and `seoul_bull_sculpture` (266), each started from the mean viewing
+direction and fitted once, in an optimised build on a 32-core machine. The error
+of a point is the angle between the step's normal and the file's stored normal.
+The stored normals are themselves estimates, and some were set to fit the
+point's position rather than the surface: most of the dino file's were set with
+a step that fitted the patch in 3×3 square pieces, each placed along its
+sightings' rays, and took the plane through the pieces' centres, and the dino
+file is a candidate, not an approved ground truth. "Judged right" counts the
+points, 62 or 63 depending on the round, whose normals the maintainer judged by
+eye on the photographs, scored against the normal judged right; 49 of them are
+points on which the judged run's own grown normal was right, so a form that
+moves many points loses more of them than it gains whether or not it is better,
+and the shares within 5° are read over every point. "Moved" counts the points
+more than 1° better or worse than the form compared against. Where several forms
+ran at once on the machine, only the ratios of their times within that run hold.
 
 Each measurement compared the step as it then stood with one change. Later
 changes moved the absolute numbers, so a figure in one section is compared only
@@ -67,8 +68,10 @@ of 17 views on their first try.
 528, 672, 810 and 933; Seoul bull 120, 50, 236 and 32; Kerry Park 85, 200, 228,
 342, 91 and 242), through the binding, the step growing first from the implied
 shift and searching after a refusal against the step always searching: the
-median error fell from 2.63° to 2.02°, and the step beat the 2×2 Grid Plane
-Normal on 13 points where it had on 12. On dino 933 all three views joined where
+median error fell from 2.63° to 2.02°, and the step beat the plane through
+2×2 fitted pieces of the patch (§
+[Combining the planes](#combining-the-planes-and-the-selection-2026-10-17)) on
+13 points where it had on 12. On dino 933 all three views joined where
 none had; on dino 528 a fourth view joined and the error fell from 5.36° to
 1.49°.
 
@@ -118,16 +121,21 @@ which way of combining the views' planes without it does best for its cost?
 
 **Setup.** Six forms of the step, each at its defaults: the joint fit, and five
 ways of combining the views' planes by their information without one, in
-sequence or independently, with and without the wide pairs, and with a
-selection of views by predicted information (`selected_pairs`). The 2×2 Grid
-Plane Normal and `grid_plane_normal` were run from the same fitted track. All
-18 runs shared one machine, so only the ratios of the times hold.
+sequence or independently, with and without the wide pairs, and with a selection
+of views by predicted information (`selected_pairs`). For comparison, two other
+estimators were run from the same fitted track. *2×2 pieces* cut the patch into
+2×2 square pieces, fitted each one along its sightings' rays and took the plane
+through their centres. *Nine cells* registered the nine cells of the patch in
+every view by a shift search within 2 grid px on one render per view, took the
+plane through the triangulated cells, turned the patch and repeated, and kept a
+turn only when the loop converged. All 18 runs shared one machine, so only the
+ratios of the times hold.
 
 | Form | Median | Mean | < 2° | < 5° | < 10° | Beats 2×2 | Confident | Total time |
 |---|---|---|---|---|---|---|---|---|
 | start | 31.8° | 33.1° | 2% | 5% | 9% | – | – | – |
-| 2×2 Grid Plane Normal | 24.7° | 27.0° | 6% | 13% | 22% | – | – | 353 s |
-| `grid_plane_normal` | 30.9° | 31.3° | 7% | 12% | 16% | – | – | 93 s |
+| 2×2 pieces | 24.7° | 27.0° | 6% | 13% | 22% | – | – | 353 s |
+| nine cells | 30.9° | 31.3° | 7% | 12% | 16% | – | – | 93 s |
 | joint fit | 2.77° | 11.6° | 41% | 61% | 74% | 79% | 60% | 4470 s |
 | the four other combinations | 2.70° to 2.75° | 10.9° to 11.1° | 41% to 43% | 62% to 63% | 74% to 75% | 81% to 82% | 59% to 64% | 1140 s to 1806 s |
 | `selected_pairs` | 2.74° | 11.2° | 42% | 62% | 74% | 81% | 62% | 745 s |

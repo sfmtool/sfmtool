@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The bench's five normal steps as ops, and their family, [`TrackNormal`].
+//! The bench's three normal steps as ops, and their family, [`TrackNormal`].
 //!
 //! Each op reads a track and the reconstruction it was put on the bench
 //! from, writes the turned track as the next version of its input track, and
@@ -11,9 +11,8 @@
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
-    finite_difference_normal, grid_plane_normal, grown_plane_normal, masked_plane_normal,
-    normal_preconditions, pairwise_flow_normal, EditableTrack, FiniteDifferenceOptions,
-    GridPlaneNormalOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart,
+    grown_plane_normal, masked_plane_normal, normal_preconditions, pairwise_flow_normal,
+    EditableTrack, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart,
     NormalReport, PairwiseFlowNormalOptions, TrackNormal,
 };
 use sfmtool_core::EditedReconstruction;
@@ -232,41 +231,6 @@ normal_op!(
             ..options
         })
     }
-);
-
-normal_op!(
-    /// The bench's Grid Plane Normal, [`grid_plane_normal`].
-    GridPlaneNormal,
-    "grid_plane_normal",
-    "Grid Plane Normal",
-    "Turn the track's patch to the plane through its cells.",
-    "Small corrections to a normal that is already nearly right. It measures the patch's \
-     nine cells in each view, refuses a cell it cannot trust, and keeps a turn only where \
-     the views agree no worse after it. It often leaves the normal as it was: started from \
-     the mean viewing direction, it turned 3% and 7% of the points of two ground truths. \
-     About half were left because the views agreed less after the turn, and 35% and 43% \
-     because the cells fixed no tilt. Cost: the lowest, a few milliseconds per point.",
-    GridPlaneNormalOptions,
-    grid_plane_normal
-);
-
-normal_op!(
-    /// The bench's Finite Difference Normal, [`finite_difference_normal`].
-    FiniteDifferenceNormal,
-    "finite_difference_normal",
-    "Finite Difference Normal",
-    "Turn the track's patch to the plane its pieces fit on.",
-    "No case is recorded where it is the best choice. It fits pieces of the patch one at a \
-     time and takes the normal from where they land, so every piece needs texture of its \
-     own: a piece that is small, or over flat or repeating texture, lands at an arbitrary \
-     depth, and no piece is weighed or rejected. It turns the patch whenever enough pieces \
-     fit, even away from a normal that was right, and refuses the track where too few do. \
-     With layout grid at 2 pieces a side, from a start far off, it came nearer the surface \
-     than Grid Plane Normal and less near than Grown Plane Normal, at a cost between \
-     theirs; the default layout, cross, was not in that measurement. Cost: one point fit \
-     per piece.",
-    FiniteDifferenceOptions,
-    finite_difference_normal
 );
 
 /// A member of the [`TrackNormal`] family: its op, and how a member's params

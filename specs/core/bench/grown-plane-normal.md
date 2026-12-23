@@ -64,40 +64,34 @@ In outline, for the views it picks:
   starting normal. It fits the shift alone of every view it did not pick, and
   reports each view's shift and score.
 
-## Why a separate step
+## Why the views are fitted directly
 
-`grid_plane_normal` ([../../drafts/piece-gated-grid-normal.md](../../drafts/piece-gated-grid-normal.md))
-measures the normal by parallax: it renders each view once through the current
-plane, registers each of nine cells by a shift search within a small bound,
-gates each cell in each view by a robust affine fit, triangulates the cells and
-fits a plane through them, then turns the patch and repeats. Each part of that
-chain needs the starting plane to be near enough that every cell of a view
-lands within the shift bound and that each cell's picture in the view differs
-from the reference's by little more than a shift. In a wide view a wrong plane
-breaks both: the cells far from the centre are displaced past the bound, and
-the cells whose picture is stretched or turned against the reference's fall
-under the cell ZNCC bar.
+A plane's normal can also be measured by parallax: render each view once through
+the current plane, register each of nine cells of the patch by a shift search
+within a small bound, refuse a cell a robust affine fit of its view gives no
+weight, triangulate the cells, fit a plane through them, turn the patch and
+repeat. Each part of that chain needs the starting plane to be near enough that
+every cell of a view lands within the shift bound and that each cell's picture
+in the view differs from the reference's by little more than a shift. In a wide
+view a wrong plane breaks both: the cells far from the centre are displaced past
+the bound, and the cells whose picture is stretched or turned against the
+reference's fall under the cell ZNCC bar. Such a step, run from the mean viewing
+direction, left most points near where they started
+([measurements](grown-plane-normal-measurements.md#combining-the-planes-and-the-selection-2026-10-17)).
 
-This step replaces the nine-cell shift search, the per-view affine gate and the
-cell triangulation with a direct fit of the plane to the photographs. It
+This step fits the plane to the photographs directly instead. It
 reaches a wide view by growing the window from the anchor, where the plane's
 error displaces the picture least, so each stage starts within capture of the
-next (§ [Near to far within a view](#near-to-far-within-a-view)). It keeps the
+next (§ [Near to far within a view](#near-to-far-within-a-view)). It keeps
 nine cells only as the parts a whole-grid score is combined from
-(§ [The robust cell score](#the-robust-cell-score)). It is a step of its own
-and not an option of `grid_plane_normal` because it measures nothing that step
-measures: it has no cell shift search on a fixed render and no triangulation.
+(§ [The robust cell score](#the-robust-cell-score)); it has no cell shift
+search on a fixed render and no triangulation.
 
-The two share the reference rule, the working grid's size rule, the starting
-frame and the final turn and readback. They differ on a weak estimate:
-`grid_plane_normal` leaves the normal unchanged when it has no good estimate,
-and this step turns to any plane at least one view joined and reports its σ,
-unless the turn is a large one on weak evidence. Where `grid_plane_normal` ends
-`Turned`, the two should agree; the cases this step is for are the wide views
-`grid_plane_normal`'s gates refuse at the starting plane.
+It turns to any plane at least one view joined and reports the plane's σ,
+rather than leaving the normal unchanged where the estimate is weak, unless
+the turn is a large one on weak evidence.
 
-The name follows the glossary's **finite-difference normal** /
-**grid-plane normal** / **grown-plane normal** entry
+The name follows the rule of the glossary's **grown-plane normal** entry
 ([../../GLOSSARY.md](../../GLOSSARY.md)), which names each bench normal step
 for the evidence it reads: the estimate is a plane, and its support grows, both
 the window each view is registered over and the set of views the plane is
@@ -382,24 +376,24 @@ println!("{report}"); // "6 of 7 views joined, 1 left out, 10 shift only, 3 of 3
 `GrownPlaneNormalOptions` setting as a keyword of the same name, defaulting to
 the Rust default, and `fit`'s four keywords (`max_seed_offset_px`,
 `max_cache_bytes`, `sigma_px`, `depth_likelihood_ratio_threshold`), which set
-the reading the step ends with. `resolution` (default `None`, the fit's 24)
-sets the patch resolution `R` with `FitOptions::at_resolution`; it counts only
-where the reconstruction stores no patch bitmaps, and one under 2 is refused.
-It returns `(EditableTrack, report)`; the
-report's `estimate` has `kind` `"grown_plane"` and carries the sequence's
-fields, `agreement`, `turn_sigma_ratio`, the counts, and one dict per view, per
-try, per pick and per pair, each attempt with its `stage_turn_deg` and
-`grid_rounds` and each pair with its `grid_rounds`;
-[editable-track.md](editable-track.md) § "Estimating the normal" lists its
-fields. `turned_support`, `stage_turn_cap_deg`, `min_stage_turn_cap_deg` and
-`max_grid_rounds` are keywords of `grown_plane_normal` and
-`sfmtool.bench.refine_normals` alike, through the keyword set the two share
-(`GrownPlaneKeywords`). Given a `sfmtool.progress.Progress` as `progress`,
-the step reports its phases through it, the detail phases when it is
-detailed, and `progress.collected().phases()` reads them after the call. The evaluation scripts `grid_plane_eval.py` and
-`grid_plane_detail.py` in
+the reading the step ends with. `resolution` (default `None`, the fit's 24) sets
+the patch resolution `R` with `FitOptions::at_resolution`; it counts only where
+the reconstruction stores no patch bitmaps, and one under 2 is refused. It
+returns `(EditableTrack, report)`; the report's `estimate` has `kind`
+`"grown_plane"` and carries the sequence's fields, `agreement`,
+`turn_sigma_ratio`, the counts, and one dict per view, per try, per pick and per
+pair, each attempt with its `stage_turn_deg` and `grid_rounds` and each pair
+with its `grid_rounds`; [editable-track.md](editable-track.md) § "Estimating the
+normal" lists its fields. `turned_support`, `stage_turn_cap_deg`,
+`min_stage_turn_cap_deg` and `max_grid_rounds` are keywords of
+`grown_plane_normal` and `sfmtool.bench.refine_normals` alike, through the
+keyword set the two share (`GrownPlaneKeywords`). Given a
+`sfmtool.progress.Progress` as `progress`, the step reports its phases through
+it, the detail phases when it is detailed, and `progress.collected().phases()`
+reads them after the call. The evaluation scripts `grown_plane_eval.py` and
+`grown_plane_detail.py` in
 [scripts/track_at_pixel/normal_sources](../../../scripts/track_at_pixel/normal_sources)
-run it with `--grown`.
+run it over a ground truth and, phase by phase, on a few points.
 
 ## Theory
 
@@ -413,22 +407,30 @@ photograph is sampled. There is no free per-view affine map; the plane predicts
 each view's local affine map from its tilt alone.
 
 **The reference** is the step's reference view, by the rule
-`grid_plane_normal` and the fit use: the reference the track holds where its row
+the fit uses: the reference the track holds where its row
 is `in` with a keypoint, else the reference-view rule's pick among the `in`
 rows, one row per image. The other `in` views, one row per image, are the
 candidates.
 
 **The working grid** is the starting frame re-anchored on the reference keypoint
 (`OrientedPatch::anchored_at_keypoint`), `W` samples a side, sample `(col, row)`
-at grid position `(col + ½ − W/2, row + ½ − W/2)`: the reference render's grid
-in `grid_plane_normal`. `W` is `working_resolution`, or with `None` that step's
-rule: the reference view's footprint of the patch at the starting frame, about
-one sample per photograph pixel, clamped to `R ..= 2R` for the patch resolution
-`R`, the edge of the reconstruction's stored patch bitmaps or, where it
-stores none, `fit.refine.resolution`, and at least 3; `W` is at least `spot_window`
-either way. This is the starting grid; each fitted stage reads a grid laid
-again on the square turned to the plane the growth has reached
-(§ [The working grid turned with the plane](#the-working-grid-turned-with-the-plane)).
+at grid position `(col + ½ − W/2, row + ½ − W/2)`: the reference render's grid.
+`W` is `working_resolution`, or with `None` it follows the reference view's
+footprint of the patch at the starting frame, about one sample per photograph
+pixel: the reference render map's Jacobian at the patch centre, on the
+`R`-sample grid at the reference's keypoint, gives the photograph px each grid
+px spans along the patch's `u` and `v` axes, and the side is `R` times the
+longer of the two, rounded up and clamped to `R ..= 2R` for the patch resolution
+`R`, the edge of the reconstruction's stored patch bitmaps or, where it stores
+none, `fit.refine.resolution`, and at least 3; `W` is at least `spot_window`
+either way. The upper clamp bounds the cost, which grows with the square of the
+side, for a patch seen close up across hundreds of pixels; the lower keeps the
+grid no coarser than the bitmap's. A side given is at most 512, for the reasons
+[refine-normals.md](refine-normals.md#the-limits-of-the-settings) gives; the
+`None` rule follows the patch resolution and is not held to 512. This is the
+starting grid; each fitted stage reads a grid laid again on the square turned to
+the plane the growth has reached (§ [The working grid turned with the
+plane](#the-working-grid-turned-with-the-plane)).
 
 **The plane** has two unknowns, a tilt `(a, b)` of a frame's normal `n` along
 the frame's own axes `u` and `v`:
@@ -1537,7 +1539,7 @@ off
   built only when a phase records, and nothing a phase does reaches the result,
   so the step's track and report are the same with detail on and off.
 - **Single-threaded.** The step renders one view at a time on the calling
-  thread, as `grid_plane_normal` does; `bench::refine_normals` runs points in
+  thread; `bench::refine_normals` runs points in
   parallel, one step per task.
 - A view's keypoint is read once, when the candidates are built, for the
   keypoint-implied shift that every growth and the shift-only fit start from. A
@@ -1575,7 +1577,7 @@ The defaults are `GrownPlaneNormalOptions::default()` in
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
-| `working_resolution` | `None` | Side of the working grid, samples; `None` follows the reference's footprint, clamped to `R ..= 2R`, as `grid_plane_normal` does; at least `spot_window`; at most 512, as `grid_plane_normal`'s |
+| `working_resolution` | `None` | Side of the working grid, samples; `None` follows the reference's footprint, clamped to `R ..= 2R`; at least `spot_window`; at most 512 |
 | `spot_window` | `7` | Side of the first window, grid px, centred on the grid's centre sample; from 1 to 512, since the working grid is at least as wide |
 | `window_fractions` | `[1/8, 1/5, 1/3, 1/2]` | Half-widths of the later windows as fractions of the grid's side, rounded, any no wider than the first window's dropped: 6, 10, 16, 24 on a 48 grid; 4, 6, 11, 16 on a 32 grid; 5, 8, 12 on a 24 grid; each finite and above 0 |
 | `zncc_tolerance` | `0.01` | ZNCC difference noise can produce, τ; finite and above 0 |

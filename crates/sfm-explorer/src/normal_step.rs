@@ -8,22 +8,18 @@
 //! the background task use for the step.
 
 use sfmtool_core::bench::{
-    EditableTrack, FiniteDifferenceOptions, MaskedPlaneNormalOptions, MaskedPlaneState,
-    NormalError, NormalReport, PieceLayout, TrackNormal,
+    EditableTrack, MaskedPlaneNormalOptions, MaskedPlaneState, NormalError, NormalReport,
+    TrackNormal,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
-use sfmtool_ops::{
-    check_normal_for_run, registry, FiniteDifferenceNormal, GrownPlaneNormal, MaskedPlaneNormal,
-    Op, OpError, PairwiseFlowNormal,
-};
+use sfmtool_ops::{registry, GrownPlaneNormal, MaskedPlaneNormal, Op, OpError, PairwiseFlowNormal};
 use sfmtool_params::serde_json::Value;
 use sfmtool_params::Params;
 
 use crate::background::Operation;
-use crate::bench::SplitSettings;
 
 #[cfg(test)]
 mod tests;
@@ -65,11 +61,6 @@ impl NormalStep {
         Self::of::<MaskedPlaneNormal>(&Default::default())
     }
 
-    /// *Finite Diff Normal*, laid out and cut as `split` says.
-    pub(crate) fn finite_difference(split: SplitSettings) -> Self {
-        Self::of::<FiniteDifferenceNormal>(&split.options())
-    }
-
     /// The step `choice` names.
     #[cfg(feature = "mcp")]
     pub(crate) fn from_choice(
@@ -104,21 +95,7 @@ impl NormalStep {
         if let Some(first) = noun.get_mut(..1) {
             first.make_ascii_uppercase();
         }
-        let mut text = format!("{noun} of {label}");
-        if self.op == FiniteDifferenceNormal::ID {
-            if let Ok(options) = FiniteDifferenceOptions::from_value(&self.params) {
-                let pieces = options.pieces;
-                let cut = match options.layout {
-                    PieceLayout::Cross => format!("{pieces} pieces along each axis"),
-                    PieceLayout::Grid => format!("{pieces}x{pieces} pieces"),
-                };
-                text.push_str(&format!(
-                    " ({cut}, {:.0}% overlap)",
-                    options.overlap_fraction * 100.0
-                ));
-            }
-        }
-        text
+        format!("{noun} of {label}")
     }
 
     /// The background operation the step runs as on one bench track.
@@ -127,8 +104,6 @@ impl NormalStep {
             "grown_plane_normal" => Operation::BENCH_GROWN_PLANE_NORMAL,
             "pairwise_flow_normal" => Operation::BENCH_PAIRWISE_FLOW_NORMAL,
             "masked_plane_normal" => Operation::BENCH_MASKED_PLANE_NORMAL,
-            "grid_plane_normal" => Operation::BENCH_GRID_PLANE_NORMAL,
-            "finite_difference_normal" => Operation::BENCH_FINITE_DIFFERENCE_NORMAL,
             // A test names every member of the family, so one with no
             // operation of its own fails there.
             other => unreachable!("the normal op {other} has no background operation"),
@@ -142,14 +117,6 @@ impl NormalStep {
             .expect("a step is made only from a member of the family");
         let step = member.build(&self.params)?;
         step.check()?;
-        Ok(step)
-    }
-
-    /// [`Self::configured`] for Refine All Normals, which also refuses a
-    /// setting that a run over many points does not read.
-    pub(crate) fn configured_for_run(&self) -> Result<Box<dyn TrackNormal>, OpError> {
-        let step = self.configured()?;
-        check_normal_for_run(&*step)?;
         Ok(step)
     }
 

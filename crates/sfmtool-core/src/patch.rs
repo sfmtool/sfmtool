@@ -5,7 +5,7 @@
 //! normal a refined cluster's cell displacements give once poses exist.
 
 pub mod blur_matched;
-pub(crate) mod cell_plane_fit;
+mod cell_plane_fit;
 pub mod cell_plane_normals;
 pub(crate) mod cell_registration;
 pub mod cloud;

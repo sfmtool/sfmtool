@@ -15,7 +15,7 @@ use sfmtool_core::bench::{
     RefineNormalsOutcome, RefineNormalsReport, TrackNormal,
 };
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_ops::{check_normal_for_run, registry, OpError, TrackNormalFamily};
+use sfmtool_ops::{registry, OpError, TrackNormalFamily};
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{OpChoice, OpFamily, ParamField, ParamPath, ParamsError, ValueField};
 
@@ -26,8 +26,7 @@ use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
 
 /// The normal step `value` chooses, `{"op": id, "params": {...}}`, with its
-/// settings checked by their schema and then together by the step itself, for a
-/// run over many points. An
+/// settings checked by their schema and then together by the step itself. An
 /// error names the choice's own keys under `at` and a setting under
 /// `params_at`.
 fn configured_step(
@@ -41,10 +40,7 @@ fn configured_step(
     let step = member
         .build(choice.given())
         .map_err(|e| e.under(params_at))?;
-    check_normal_for_run(&*step).map_err(|e| match e {
-        OpError::Params(e) => OpError::Params(e.under(params_at)),
-        e => e,
-    })?;
+    step.check()?;
     Ok((choice, step))
 }
 
@@ -65,9 +61,8 @@ fn refusal(e: OpError) -> PyErr {
 /// its settings as ``{"op": "grown_plane_normal", "params": {"weak_turn_deg":
 /// 20.0, "fit": {"localize": {"resolution": 32}}}}``. ``NORMAL_OPS`` lists the
 /// ids, one per step function of this module: ``masked_plane_normal``,
-/// ``grown_plane_normal``, ``pairwise_flow_normal``, ``grid_plane_normal`` and
-/// ``finite_difference_normal``. A setting left out, or ``params`` left out,
-/// is the step's default, and ``None`` (the default) is
+/// ``grown_plane_normal`` and ``pairwise_flow_normal``. A setting left out, or
+/// ``params`` left out, is the step's default, and ``None`` (the default) is
 /// ``"masked_plane_normal"``. ``normal_op_help()`` says what each op is good
 /// for, and ``normal_op_help(op)`` gives an op's settings, with their types,
 /// defaults, units and ranges.
@@ -171,10 +166,7 @@ fn refusal(e: OpError) -> PyErr {
 /// ``low_confidence`` and ``agreement`` (the mean ``grid_zncc`` at the plane
 /// of the views that joined it or had their shift fitted at it, ``None`` when
 /// none has a score), from the pairwise-flow normal ``single_pair``,
-/// ``chosen_radius`` (patch half-extents) and ``sigma_deg``, from the
-/// grid-plane normal ``iterations``, ``score_after`` and
-/// ``normal_precision_deg``, from the finite-difference normal ``both_axes``
-/// (whether the pieces gave a line along each axis) and ``off_plane``, or from
+/// ``chosen_radius`` (patch half-extents) and ``sigma_deg``, or from
 /// the masked-plane normal ``grown_plane_turned``, ``masked_outcome`` (the
 /// masked fit's ``outcome``, as :func:`masked_plane_normal` names it),
 /// ``masked_rounds`` (the masked fit's rounds that stepped; with none the
@@ -318,22 +310,6 @@ fn report_dict<'py>(py: Python<'py>, report: &RefineNormalsReport) -> PyResult<B
                             p.set_item("included_texels", included_texels)?;
                         }
                     }
-                    NormalTurned::GridPlane {
-                        iterations,
-                        score_after,
-                        normal_precision_deg,
-                    } => {
-                        p.set_item("iterations", iterations)?;
-                        p.set_item("score_after", score_after)?;
-                        p.set_item("normal_precision_deg", normal_precision_deg)?;
-                    }
-                    NormalTurned::FiniteDifference {
-                        both_axes,
-                        off_plane,
-                    } => {
-                        p.set_item("both_axes", both_axes)?;
-                        p.set_item("off_plane", off_plane)?;
-                    }
                 }
             }
             RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined) => {
@@ -380,13 +356,6 @@ fn normal_error_name(e: &NormalError) -> &'static str {
         NormalError::NoPatchFrame => "no_patch_frame",
         NormalError::AtInfinity => "at_infinity",
         NormalError::TooFewObservations(_) => "too_few_observations",
-        NormalError::BadPieces(_) => "bad_pieces",
-        NormalError::BadOverlap(_) => "bad_overlap",
-        NormalError::BadFiniteDifferenceOption(_) => "bad_finite_difference_option",
-        NormalError::TooFewPieces { .. } => "too_few_pieces",
-        NormalError::TooFewGridPieces { .. } => "too_few_grid_pieces",
-        NormalError::BadGridPlaneOption(_) => "bad_grid_plane_option",
-        NormalError::NotReadInARun { .. } => "not_read_in_a_run",
         NormalError::BadGrownPlaneOption(_) => "bad_grown_plane_option",
         NormalError::BadPairwiseFlowOption(_) => "bad_pairwise_flow_option",
         NormalError::BadMaskedPlaneOption(_) => "bad_masked_plane_option",

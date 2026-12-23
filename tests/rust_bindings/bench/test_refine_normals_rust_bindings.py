@@ -625,8 +625,6 @@ def test_the_ops_are_listed_the_default_first():
         "masked_plane_normal",
         "grown_plane_normal",
         "pairwise_flow_normal",
-        "grid_plane_normal",
-        "finite_difference_normal",
     )
 
 
@@ -636,31 +634,6 @@ def _point_two():
     )
     images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
     return recon, images
-
-
-def test_the_grid_plane_and_finite_difference_normals_run():
-    """The two steps the binding took by no method name turn points, and the
-    report has the step's own figures for each. Which points the grid plane
-    turns depends on the last bits of the renders, so the test runs over all of
-    them: under noise of one level it turned 17 to 22 of the 274."""
-    recon, images = _point_two()
-    common = {"index", "outcome", "surface_discarded", "turn_deg", "unchanged"}
-    for normal, own in [
-        (
-            {"op": "grid_plane_normal", "params": {"max_iterations": np.int64(3)}},
-            {"iterations", "score_after", "normal_precision_deg"},
-        ),
-        ("finite_difference_normal", {"both_axes", "off_plane"}),
-    ]:
-        out, report = refine_normals(recon, images, normal=normal)
-        turned = [p for p in report["points"] if p and p["outcome"] == "turned"]
-        assert report["turned"] == len(turned) > 0
-        before, after = np.asarray(recon.normals), np.asarray(out.normals)
-        for status in turned:
-            assert set(status) == common | own
-            assert not np.array_equal(after[status["index"]], before[status["index"]])
-            if "iterations" in own:
-                assert status["iterations"] <= 3
 
 
 def test_params_left_out_are_the_steps_own_defaults():
@@ -688,10 +661,45 @@ def test_params_left_out_are_the_steps_own_defaults():
     assert not np.array_equal(nested, alone)
 
 
-_OPS_LISTED = (
-    '"grown_plane_normal", "pairwise_flow_normal", "masked_plane_normal", '
-    '"grid_plane_normal" or "finite_difference_normal"'
+@pytest.mark.parametrize(
+    "op, setting, given, plain, points",
+    [
+        (
+            "grown_plane_normal",
+            "window_fractions",
+            np.array([0.25, 0.5]),
+            [0.25, 0.5],
+            None,
+        ),
+        ("grown_plane_normal", "max_selected_views", np.int64(2), 2, None),
+        # Points the step turns with a small σ at one round and at three.
+        ("pairwise_flow_normal", "rounds", np.int64(1), 1, [0, 3, 5, 7, 20]),
+    ],
+    ids=["array", "scalar", "pairwise_flow_scalar"],
 )
+def test_a_numpy_value_is_taken_as_the_plain_one(
+    sample, images, op, setting, given, plain, points
+):
+    """A numpy array or scalar in ``params`` gives the normals and the report
+    the list or number it holds gives. Those are not the defaults' normals, so
+    the setting was read; every point run is compared, since which points a
+    step turns can depend on the platform's rounding."""
+
+    def run(params):
+        out, report = refine_normals(
+            sample, images, normal={"op": op, "params": params}, point_indexes=points
+        )
+        return np.asarray(out.normals), report
+
+    normals, report = run({setting: given})
+    plain_normals, plain_report = run({setting: plain})
+    np.testing.assert_array_equal(normals, plain_normals)
+    assert report == plain_report
+    defaults, _ = run({})
+    assert not np.array_equal(normals, defaults)
+
+
+_OPS_LISTED = '"grown_plane_normal", "pairwise_flow_normal" or "masked_plane_normal"'
 
 
 def _nested_too_deep():
@@ -713,7 +721,6 @@ def _nested_too_deep():
                 "masked_plane",
                 "grown_plane",
                 "pairwise_flow",
-                "finite_difference",
             )
         ),
         ({"params": {}}, ValueError, '`normal`: missing "op"'),
@@ -741,7 +748,7 @@ def _nested_too_deep():
         ),
         (
             {
-                "op": "finite_difference_normal",
+                "op": "pairwise_flow_normal",
                 "params": {"fit": {"evaluate": {"localize": {"resolution": 10**6}}}},
             },
             ValueError,

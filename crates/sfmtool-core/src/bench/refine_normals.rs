@@ -39,9 +39,9 @@ use super::normal::working_memory::map_at_most;
 #[cfg(doc)]
 use super::normal::{grown_plane_normal, pairwise_flow_normal};
 use super::normal::{
-    GridPlaneOutcome, GrownPlaneNormalOptions, GrownPlaneOutcome, MaskedPlaneColourTest,
-    MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError,
-    NormalEstimate, NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome, TrackNormal,
+    GrownPlaneNormalOptions, GrownPlaneOutcome, MaskedPlaneColourTest, MaskedPlaneFit,
+    MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError, NormalEstimate,
+    NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome, TrackNormal,
 };
 use super::normal::{WorkingCause, WorkingSizes, MAX_POINT_WORKING_BYTES};
 use super::patch_surface::TrackPatchSurface;
@@ -186,29 +186,6 @@ pub enum NormalTurned {
         /// [`MaskedPlaneNormalOptions::colour_reading`](super::MaskedPlaneNormalOptions::colour_reading).
         read_by_colour: bool,
     },
-    /// The grid-plane normal turned the patch to the plane through its
-    /// cells ([`GridPlaneOutcome::Turned`]).
-    GridPlane {
-        /// Renders the loop made.
-        iterations: u8,
-        /// The windowed ZNCC of the plane it turned to; `None` where no
-        /// render scored it.
-        score_after: Option<f64>,
-        /// The plane's predicted precision, degrees; `None` where the cells
-        /// fixed no plane to predict it for.
-        normal_precision_deg: Option<f64>,
-    },
-    /// The finite-difference normal turned the patch to the plane its
-    /// pieces fit on.
-    FiniteDifference {
-        /// The fitted pieces fixed the whole normal; `false` where they fixed
-        /// only the turn about one line.
-        both_axes: bool,
-        /// In a grid layout, the rms distance of the fitted centres from
-        /// their plane, in the patch's half-lengths; `None` in a cross layout
-        /// or where the centres fixed no plane.
-        off_plane: Option<f64>,
-    },
 }
 
 /// Why the step ran on a point and left its normal as it was.
@@ -230,15 +207,12 @@ pub enum NormalLeftUnchanged {
         /// keeps; `None` when no view has a score.
         agreement: Option<f64>,
     },
-    /// The pairwise-flow or grid-plane normal found too little evidence
-    /// about the tilt ([`PairwiseFlowOutcome::Undetermined`],
-    /// [`GridPlaneOutcome::Undetermined`]).
+    /// The pairwise-flow normal found too little evidence about the tilt
+    /// ([`PairwiseFlowOutcome::Undetermined`]).
     Undetermined,
     /// The pairwise-flow normal's pairs are precise but disagree at every
     /// radius, or its answer is too far from the mean viewing direction
-    /// ([`PairwiseFlowOutcome::Unstable`]); or the grid-plane normal's plane
-    /// did not hold from one render to the next
-    /// ([`GridPlaneOutcome::Unstable`]).
+    /// ([`PairwiseFlowOutcome::Unstable`]).
     Unstable,
     /// The masked-plane normal found no plane: its Grown Plane stage left the
     /// normal as it was, and its masked fit stopped before its first step,
@@ -269,8 +243,8 @@ pub enum RefineNormalsOutcome {
     /// unmeasured, in the patch frame it had, with the bitmap and readings of
     /// its flat square. Where no view joined there is no plane and no
     /// agreement; a large turn on weak evidence carries the agreement at the
-    /// plane it found; the pairwise-flow and grid-plane normals' undetermined
-    /// and unstable outcomes carry nothing.
+    /// plane it found; the pairwise-flow normal's undetermined and unstable
+    /// outcomes carry nothing.
     LeftUnchanged(NormalLeftUnchanged),
     /// The step refused the point, and it keeps every column it had.
     NotRefined(NormalError),
@@ -431,8 +405,8 @@ impl RefineNormalsReport {
         })
     }
 
-    /// Points the pairwise-flow or grid-plane normal left as they were
-    /// because the photographs carry too little evidence about the tilt.
+    /// Points the pairwise-flow normal left as they were because the
+    /// photographs carry too little evidence about the tilt.
     pub fn undetermined(&self) -> usize {
         self.count(|o| {
             matches!(
@@ -444,8 +418,7 @@ impl RefineNormalsReport {
 
     /// Points the pairwise-flow normal left as they were because its pairs
     /// disagree at every radius or its answer is too far from the mean
-    /// viewing direction, or the grid-plane normal because its plane did not
-    /// hold from one render to the next.
+    /// viewing direction.
     pub fn unstable(&self) -> usize {
         self.count(|o| {
             matches!(
@@ -878,7 +851,7 @@ pub fn refine_normals(
 }
 
 /// [`refine_normals`] with any configured normal step: `step` is the step
-/// each point gets, with its settings, one of the five bench normal steps,
+/// each point gets, with its settings, one of the three bench normal steps,
 /// and `point_indexes` the points to refine, as
 /// [`RefineNormalsOptions::point_indexes`] lists them (`None` for every
 /// finite point). [`refine_normals`] is this call with its options' step.
@@ -886,16 +859,12 @@ pub fn refine_normals(
 /// A step that measures patch surfaces
 /// ([`TrackNormal::measures_patch_surfaces`], the masked-plane normal)
 /// measures them as [`refine_normals`] says; every other step leaves a
-/// measured point unmeasured wherever it answers. The grid-plane normal
-/// leaves a point as it was where it ends undetermined or unstable
-/// ([`NormalLeftUnchanged::Undetermined`],
-/// [`NormalLeftUnchanged::Unstable`]), and the finite-difference normal
-/// either turns a point or refuses it.
+/// measured point unmeasured wherever it answers.
 ///
 /// # Example
 ///
 /// ```no_run
-/// use sfmtool_core::bench::{refine_normals_by, GridPlaneNormalOptions};
+/// use sfmtool_core::bench::{refine_normals_by, GrownPlaneNormalOptions};
 /// use sfmtool_core::progress::Progress;
 /// # fn run(
 /// #     recon: &sfmtool_core::SfmrReconstruction,
@@ -905,7 +874,7 @@ pub fn refine_normals(
 ///     recon,
 ///     views,
 ///     &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
-///     &GridPlaneNormalOptions::default(),
+///     &GrownPlaneNormalOptions::default(),
 ///     Some(&[0, 5, 9]),
 ///     &Progress::none(),
 /// )?;
@@ -964,8 +933,7 @@ fn run_in(
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError> {
     progress.check_cancel()?;
     check_preconditions(recon, images)?;
-    step.check_for_run()
-        .map_err(RefineNormalsError::BadOption)?;
+    step.check().map_err(RefineNormalsError::BadOption)?;
     let point_count = recon.point_count();
     let asked = asked_points(point_indexes, point_count)?;
     // How many points the run works on at once, from what one of them holds.
@@ -1364,27 +1332,6 @@ fn refine_one(
             }
         },
         NormalEstimate::MaskedPlane(fit) => masked_plane_turned(fit, fit.surface),
-        NormalEstimate::GridPlaneCells(cells) => match cells.outcome {
-            GridPlaneOutcome::Undetermined => Err(NormalLeftUnchanged::Undetermined),
-            GridPlaneOutcome::Unstable => Err(NormalLeftUnchanged::Unstable),
-            GridPlaneOutcome::Turned => Ok(NormalTurned::GridPlane {
-                iterations: cells.iterations,
-                score_after: cells.score_after,
-                normal_precision_deg: cells.normal_precision_deg,
-            }),
-        },
-        &NormalEstimate::FiniteDifference { both_axes, .. } => Ok(NormalTurned::FiniteDifference {
-            both_axes,
-            off_plane: None,
-        }),
-        &NormalEstimate::FiniteDifferenceGrid {
-            both_axes,
-            off_plane,
-            ..
-        } => Ok(NormalTurned::FiniteDifference {
-            both_axes,
-            off_plane,
-        }),
     };
     // A step that measures no surface answered, so a measured surface the
     // point held is discarded even where the normal stays as it was: the

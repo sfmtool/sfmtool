@@ -239,7 +239,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// keywords are :func:`fit`'s, and set the reading the step ends with.
 ///
 /// Returns ``(EditableTrack, report)``, the report described under
-/// :func:`grid_plane_normal`. Here ``estimate`` has ``kind``
+/// :func:`grown_plane_normal`. Here ``estimate`` has ``kind``
 /// ``"masked_plane"`` and carries ``start``, ``grown_plane`` (the Grown
 /// Plane stage's estimate dict, as :func:`grown_plane_normal` reports it, or
 /// ``None``), ``grown_plane_skipped`` (why the stage was skipped,

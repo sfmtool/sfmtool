@@ -9,10 +9,7 @@
 //! list.
 
 use crate::dyn_op::DynOp;
-use crate::normal::{
-    FiniteDifferenceNormal, GridPlaneNormal, GrownPlaneNormal, MaskedPlaneNormal,
-    PairwiseFlowNormal, TrackNormalMember,
-};
+use crate::normal::{GrownPlaneNormal, MaskedPlaneNormal, PairwiseFlowNormal, TrackNormalMember};
 use crate::refine::RefineAllNormals;
 
 /// Every op, in the order a surface lists them.
@@ -20,8 +17,6 @@ pub static OPS: &[&dyn DynOp] = &[
     &GrownPlaneNormal,
     &PairwiseFlowNormal,
     &MaskedPlaneNormal,
-    &GridPlaneNormal,
-    &FiniteDifferenceNormal,
     &RefineAllNormals,
 ];
 
@@ -31,8 +26,6 @@ pub static TRACK_NORMAL: &[TrackNormalMember] = &[
     TrackNormalMember::of(&GrownPlaneNormal),
     TrackNormalMember::of(&PairwiseFlowNormal),
     TrackNormalMember::of(&MaskedPlaneNormal),
-    TrackNormalMember::of(&GridPlaneNormal),
-    TrackNormalMember::of(&FiniteDifferenceNormal),
 ];
 
 /// The op `id` names.

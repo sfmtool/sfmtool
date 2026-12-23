@@ -1,15 +1,15 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Refine All Normals as an op: a member of the [`TrackNormal`] family,
-//! chosen by its params, run on each finite point of a reconstruction and
-//! committed.
+//! Refine All Normals as an op: a member of the
+//! [`TrackNormal`](crate::TrackNormal) family, chosen by its params, run on
+//! each finite point of a reconstruction and committed.
 
 use std::sync::Arc;
 
-use sfmtool_core::bench::{refine_normals_by, NormalError, RefineNormalsReport, TrackNormal};
+use sfmtool_core::bench::{refine_normals_by, RefineNormalsReport};
 use sfmtool_core::EditedReconstruction;
-use sfmtool_params::{OpChoice, ParamPath, Params, ParamsError, ParamsErrorKind};
+use sfmtool_params::{OpChoice, ParamPath, Params};
 use sfmtool_progress::Progress;
 
 use crate::error::OpError;
@@ -89,7 +89,7 @@ impl Ports for RefinedReconstruction {
 }
 
 /// Refine All Normals: [`refine_normals_by`] with the member of the
-/// [`TrackNormal`] family its params choose.
+/// [`TrackNormal`](crate::TrackNormal) family its params choose.
 ///
 /// A reconstruction with point edits not yet merged is materialised first,
 /// and the output is a reconstruction with none. So there are two numberings
@@ -122,13 +122,7 @@ impl Op for RefineAllNormals {
         inputs: &ReconstructionPorts,
         params: &RefineAllNormalsOptions,
     ) -> Result<(), OpError> {
-        let step = TrackNormalFamily::build(&params.normal)?;
-        check_normal_for_run(&*step).map_err(|e| match e {
-            OpError::Params(e) => {
-                OpError::Params(e.under(&ParamPath::root().key("normal").key("params")))
-            }
-            e => e,
-        })?;
+        TrackNormalFamily::build(&params.normal)?.check()?;
         check_point_indexes(&inputs.reconstruction, params)
     }
 
@@ -173,26 +167,6 @@ impl Op for RefineAllNormals {
             report,
         ))
     }
-}
-
-/// Whether a run over many points takes the settings of `step`: the step's own
-/// check, with a setting that only one track's step reads refused at its path.
-///
-/// # Errors
-///
-/// [`OpError::Params`], as [`ParamsErrorKind::NotRead`], for a setting the run
-/// does not read, its path within the step's params; [`OpError::Normal`] for
-/// any other refusal.
-pub fn check_normal_for_run(step: &dyn TrackNormal) -> Result<(), OpError> {
-    step.check_for_run().map_err(|e| match e {
-        NormalError::NotReadInARun { setting, reason } => OpError::Params(ParamsError::new(
-            ParamPath::root().key(setting),
-            ParamsErrorKind::NotRead {
-                reason: reason.to_owned(),
-            },
-        )),
-        e => e.into(),
-    })
 }
 
 /// Refuses a `point_indexes` entry that names no live point of `edited`.

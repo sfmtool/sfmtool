@@ -66,7 +66,6 @@ use super::super::evaluate::{
 use super::super::fit::FitOptions;
 use super::super::steps::tilt_degrees;
 use super::super::track::EditableTrack;
-use super::grid_plane::{working_side, MIN_WORKING_RESOLUTION};
 use super::{
     check_ranges, normal_preconditions, patch_frame_of, turn_and_read, under, NormalError,
     NormalEstimate, NormalReport, TurnSurface, MAX_LIST_LEN,
@@ -77,6 +76,7 @@ mod joint;
 mod render;
 mod selected;
 pub(super) mod solve;
+mod working_grid;
 
 use combine::{sigmas_deg_at, Estimate};
 use render::{anchored, Grid, Samples, StepReads, ViewImage, ViewRender};
@@ -84,6 +84,8 @@ use solve::{
     angle_deg, carried_information, disc_of, live_cells, maximise, normal_matrix, schur_tilt,
     score_and_normal_matrix, shift_response, Iteration, Reading, Rounds, ViewFit,
 };
+pub(super) use working_grid::working_side_at_most;
+use working_grid::{working_side, MIN_WORKING_RESOLUTION};
 
 /// A growth stops, refused ([`GrownPlaneRefusal::StoppedEarly`]), at a window
 /// stage from [`EARLY_REFUSAL_FROM_STAGE`] on whose ZNCC is under
@@ -114,10 +116,16 @@ const SHIFT_ONLY_GRID_ITERATIONS: u32 = 2;
 pub struct GrownPlaneNormalOptions {
     /// Side of the working grid the views are sampled on, in samples. `None`
     /// follows the reference view's footprint of the patch at the starting
-    /// patch frame, about one sample per photograph pixel, clamped to `R ..= 2R`,
-    /// the rule [`grid_plane_normal`](super::grid_plane_normal) uses. At least
-    /// [`Self::spot_window`] either way. At most 512, as
-    /// [`GridPlaneNormalOptions::working_resolution`](super::GridPlaneNormalOptions::working_resolution).
+    /// patch frame, about one sample per photograph pixel: the patch's longer
+    /// side as the reference view sees it, rounded up and clamped to
+    /// `R ..= 2R`, with `R` the reconstruction's own patch resolution where it
+    /// stores patch bitmaps and otherwise the fit's sub-pixel resolution. At
+    /// least [`Self::spot_window`] either way.
+    ///
+    /// At most 512, over ten times the side the rule for `None` reaches at the
+    /// default fit resolution, and more samples than a patch spans photograph
+    /// pixels. The memory a step holds and the time it takes grow with the
+    /// square of the side.
     #[param(range = ..=512)]
     pub working_resolution: Option<u32>,
     /// Side of the first window, grid px, centred on the grid's centre

@@ -725,36 +725,6 @@ impl Operation {
         quiet: false,
     };
 
-    /// One bench track's patch turned to the plane through its cells
-    /// (`sfmtool_core::bench::grid_plane_normal`).
-    ///
-    /// Cancellable on either side of the decode and inside the step, which
-    /// polls the flag in its rounds and in the reading it ends with. A cancel
-    /// leaves the track as it was.
-    pub(crate) const BENCH_GRID_PLANE_NORMAL: Operation = Operation {
-        name: "Grid plane normal",
-        cancellable: true,
-        kind: Kind::Bench,
-        queue: Queue::Fast,
-        locks: true,
-        quiet: false,
-    };
-
-    /// One bench track's patch turned to the plane its pieces fit on
-    /// (`sfmtool_core::bench::finite_difference_normal`), in either layout.
-    ///
-    /// Cancellable for the reason [`Operation::BENCH_FIT`] is, since each
-    /// piece is a fit: the step polls the flag in front of every piece and
-    /// stops where the piece's fit stops, leaving the track as it was.
-    pub(crate) const BENCH_FINITE_DIFFERENCE_NORMAL: Operation = Operation {
-        name: "Finite difference normal",
-        cancellable: true,
-        kind: Kind::Bench,
-        queue: Queue::Fast,
-        locks: true,
-        quiet: false,
-    };
-
     /// One bench track searched from, in the node's SIFT index
     /// (`specs/core/bench/editable-track.md` § "Searching the SIFT
     /// index").
@@ -1037,7 +1007,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 38] = [
+    pub(crate) const ALL: [Operation; 36] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -1062,8 +1032,6 @@ impl Operation {
         Operation::BENCH_GROWN_PLANE_NORMAL,
         Operation::BENCH_PAIRWISE_FLOW_NORMAL,
         Operation::BENCH_MASKED_PLANE_NORMAL,
-        Operation::BENCH_GRID_PLANE_NORMAL,
-        Operation::BENCH_FINITE_DIFFERENCE_NORMAL,
         Operation::BENCH_SEARCH,
         Operation::BENCH_GEOMETRY_SEARCH,
         Operation::BUILD_SIFT_FILES,

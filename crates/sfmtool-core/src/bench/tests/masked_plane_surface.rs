@@ -1491,8 +1491,7 @@ fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() 
 // ---- Steps that measure no surface -------------------------------------------
 
 /// The roof's measured track turned by each normal step that measures no
-/// surface: the finite-difference normal in both layouts, the grid plane
-/// normal, the grown plane normal and the pairwise-flow normal. Each answers
+/// surface: the grown plane normal and the pairwise-flow normal. Each answers
 /// with the point's patch the flat square of the frame it turned to: the
 /// track carries the unmeasured surface of that frame, the report says the
 /// measured one was discarded, the bitmap carries colour at every texel
@@ -1503,9 +1502,8 @@ fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() 
 #[test]
 fn a_step_that_measures_no_surface_leaves_the_flat_square() {
     use crate::bench::{
-        finite_difference_normal, grid_plane_normal, grown_plane_normal, pairwise_flow_normal,
-        FiniteDifferenceOptions, GridPlaneNormalOptions, GrownPlaneNormalOptions,
-        PairwiseFlowNormalOptions, PieceLayout,
+        grown_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions,
+        PairwiseFlowNormalOptions,
     };
     let scene = roof_scene();
     let (edited, measured) = measured_track(&scene);
@@ -1518,50 +1516,7 @@ fn a_step_that_measures_no_surface_leaves_the_flat_square() {
     let none = Progress::none();
     type Step<'a> =
         Box<dyn Fn(&EditableTrack) -> Result<(EditableTrack, NormalReport), NormalError> + 'a>;
-    let finite = |layout| FiniteDifferenceOptions {
-        layout,
-        ..FiniteDifferenceOptions::default()
-    };
     let steps: Vec<(&str, Step<'_>)> = vec![
-        (
-            "finite difference",
-            Box::new(|t| {
-                finite_difference_normal(
-                    t,
-                    &edited,
-                    &views,
-                    &pool,
-                    &finite(PieceLayout::Cross),
-                    &none,
-                )
-            }),
-        ),
-        (
-            "finite difference grid",
-            Box::new(|t| {
-                finite_difference_normal(
-                    t,
-                    &edited,
-                    &views,
-                    &pool,
-                    &finite(PieceLayout::Grid),
-                    &none,
-                )
-            }),
-        ),
-        (
-            "grid plane",
-            Box::new(|t| {
-                grid_plane_normal(
-                    t,
-                    &edited,
-                    &views,
-                    &pool,
-                    &GridPlaneNormalOptions::default(),
-                    &none,
-                )
-            }),
-        ),
         (
             "grown plane",
             Box::new(|t| {

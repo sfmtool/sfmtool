@@ -724,6 +724,8 @@ Still-open findings of the 2026-11-13 report, with their status lines. A finding
 - Proposed fix: rename the struct and its references.
 - Effort: low. Risk: low.
 
+> _Status (2026-12-22): **Superseded** — `SplitSettings` went with the Finite Difference Normal it held the settings of, branch `remove-grid-and-fd-normals`._
+
 **Stop importing underscore names across subpackages, and enforce both naming rules with a test** (carried, last read 2026-10-08)
 > _Status (2026-10-08): **Superseded** — the rule this finding assumed changed after the snapshot. AGENTS.md § "Python names and privacy" (PR #861) now gives `_` the standard meaning, internal to `sfmtool`, and lets code inside `src/sfmtool/` import an internal name from any subpackage, so the 42 cross-package imports are allowed. PR #868 enforces the part of the rule about the extension: `tests/test_module_layout.py` fails on a path into `sfmtool._sfmtool` from `tests/`, `scripts/` or `docs/`. Still open under the new rule: scripts that import internal Python modules (`sfmtool._workspace_image.read_workspace_image` at `scripts/add_image_to_tracks/harness.py:367`, `misses.py:47` and `scripts/track_at_pixel/context.py:160`; `sfmtool._cluster_patches._run_cluster_patches` and `feature_match._run._write_clusters_matches` at `scripts/track_at_pixel/dataset.py:218,221`; `feature_match._flow_matching` at `scripts/benchmark_flow_matching.py:114`), extending the layout test to them, and choosing which plain-named modules in module-path subpackages are helpers that should take `_` (`colmap/db_builders.py`, `merge/correspondences.py`, `merge/pose_refinement.py`, `camrig/pattern.py`, `rig/frames.py`, `sift/draw.py`, `motion/constants.py`, `flow_stats.py`, `ratio_band.py`, `analyze/point_or_bearing.py`)._
 

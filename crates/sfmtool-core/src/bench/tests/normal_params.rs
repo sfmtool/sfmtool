@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The settings schemas of the five normal steps (`#[derive(Params)]`,
+//! The settings schemas of the three normal steps (`#[derive(Params)]`,
 //! `specs/params.md`): each default fits its own fields and comes back from
 //! JSON unchanged, each range agrees with the step's own `check`, and the
 //! wire names are the names the Python binding takes today.
@@ -14,8 +14,8 @@ use sfmtool_params::{
 };
 
 use crate::bench::normal::{
-    FiniteDifferenceOptions, GridPlaneNormalOptions, GrownPlaneNormalOptions,
-    MaskedPlaneNormalOptions, NormalError, PairwiseFlowNormalOptions, PieceLayout,
+    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart, NormalError,
+    PairwiseFlowNormalOptions,
 };
 use crate::camera::sampler::{Sampler, SamplerChoice};
 
@@ -38,8 +38,6 @@ fn assert_schema_round_trips<T: Params + PartialEq + std::fmt::Debug>(name: &str
 
 #[test]
 fn every_normal_step_schema_round_trips_its_default() {
-    assert_schema_round_trips::<FiniteDifferenceOptions>("FiniteDifferenceOptions");
-    assert_schema_round_trips::<GridPlaneNormalOptions>("GridPlaneNormalOptions");
     assert_schema_round_trips::<GrownPlaneNormalOptions>("GrownPlaneNormalOptions");
     assert_schema_round_trips::<MaskedPlaneNormalOptions>("MaskedPlaneNormalOptions");
     assert_schema_round_trips::<PairwiseFlowNormalOptions>("PairwiseFlowNormalOptions");
@@ -239,8 +237,6 @@ const GROWN_PLANE_REFUSED_AT_LIMIT: [&str; 7] = [
 
 #[test]
 fn each_range_agrees_with_the_steps_own_check() {
-    assert_ranges_agree::<FiniteDifferenceOptions>("FiniteDifferenceOptions", |o| o.check(), &[]);
-    assert_ranges_agree::<GridPlaneNormalOptions>("GridPlaneNormalOptions", |o| o.check(), &[]);
     assert_ranges_agree::<GrownPlaneNormalOptions>(
         "GrownPlaneNormalOptions",
         |o| o.check(),
@@ -354,18 +350,6 @@ const FIT_KEYWORDS: [&str; 4] = [
     "max_cache_bytes",
     "sigma_px",
     "depth_likelihood_ratio_threshold",
-];
-const FINITE_DIFFERENCE_KEYWORDS: [&str; 3] = ["layout", "pieces", "overlap_fraction"];
-const GRID_PLANE_KEYWORDS: [&str; 9] = [
-    "working_resolution",
-    "cell_shift_bound_px",
-    "min_cell_zncc",
-    "min_cell_curvature",
-    "update_tolerance_px",
-    "max_iterations",
-    "acceptance",
-    "max_normal_precision_deg",
-    "record_detail",
 ];
 const GROWN_PLANE_KEYWORDS: [&str; 25] = [
     "resolution",
@@ -509,18 +493,6 @@ fn assert_python_names<T: Params>(
 
 #[test]
 fn the_wire_names_are_the_python_bindings_keywords() {
-    assert_python_names::<FiniteDifferenceOptions>(
-        "FiniteDifferenceOptions",
-        &FINITE_DIFFERENCE_KEYWORDS,
-        &[],
-        &[],
-    );
-    assert_python_names::<GridPlaneNormalOptions>(
-        "GridPlaneNormalOptions",
-        &GRID_PLANE_KEYWORDS,
-        &["plane"],
-        &[],
-    );
     assert_python_names::<GrownPlaneNormalOptions>(
         "GrownPlaneNormalOptions",
         &GROWN_PLANE_KEYWORDS,
@@ -570,22 +542,13 @@ fn variant_names(schema: &Schema, path: &[&str]) -> Vec<&'static str> {
 
 #[test]
 fn the_variant_names_are_the_words_the_bindings_take() {
-    // `parse_layout`, `parse_acceptance` and `parse_start` in the Python
-    // binding, and `parse_patch_window` and `localize_keypoints`'
-    // `search_strategy` for the localizer's.
-    assert_eq!(
-        variant_names(&FiniteDifferenceOptions::schema(), &["layout"]),
-        ["cross", "grid"]
-    );
-    assert_eq!(
-        variant_names(&GridPlaneNormalOptions::schema(), &["acceptance"]),
-        ["windowed_zncc", "none"]
-    );
+    // `parse_start` in the Python binding, and `parse_patch_window` and
+    // `localize_keypoints`' `search_strategy` for the localizer's.
     assert_eq!(
         variant_names(&MaskedPlaneNormalOptions::schema(), &["start"]),
         ["grown_plane", "given"]
     );
-    let fit = FiniteDifferenceOptions::schema();
+    let fit = GrownPlaneNormalOptions::schema();
     assert_eq!(
         variant_names(&fit, &["fit", "localize", "window"]),
         ["uniform", "gaussian", "gaussian_disk"]
@@ -611,6 +574,6 @@ fn the_variant_names_are_the_words_the_bindings_take() {
         let back = SamplerChoice::from_field_value(&value, &ParamPath::root()).expect("read");
         assert_eq!(back, choice);
     }
-    let layout = PieceLayout::Grid.to_field_value();
-    assert_eq!(layout, json!("grid"));
+    let start = MaskedPlaneStart::Given.to_field_value();
+    assert_eq!(start, json!("given"));
 }

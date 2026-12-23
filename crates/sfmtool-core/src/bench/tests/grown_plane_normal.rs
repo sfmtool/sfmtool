@@ -30,7 +30,7 @@ use crate::camera::CameraModel;
 use crate::reconstruction::data::value_noise;
 
 /// A half-length that projects to 16 px in a view facing the plane from the
-/// scenes' distance, as in the grid plane normal's tests.
+/// scenes' distance.
 pub(super) const HALF: f64 = 0.4;
 
 /// Every camera's distance from the point.
@@ -170,6 +170,21 @@ fn assert_keypoints_kept(before: &EditableTrack, after: &EditableTrack) {
     }
 }
 
+/// Every row that has a pixel carries a score against the track's bitmap,
+/// and the row the bitmap is the render of scores 1.
+fn assert_rows_scored_against_the_bitmap(track: &EditableTrack) {
+    let reference = track.track().expect("track stage").reference;
+    for (i, o) in track.observations.iter().enumerate() {
+        let m = o.track.as_ref().expect("a reading");
+        let z = m
+            .plain_zncc
+            .unwrap_or_else(|| panic!("row {i} is not scored"));
+        if Some(i) == reference {
+            assert_eq!(z, 1.0);
+        }
+    }
+}
+
 /// The track's row in image `image`.
 fn row_of(track: &EditableTrack, image: u32) -> usize {
     track
@@ -236,6 +251,7 @@ fn a_textured_plane_started_far_off_is_turned_onto_it() {
     // The centre does not move, and the track is read back.
     assert!((patch_frame_of(&turned).center - WORLD).norm() < 1e-9);
     assert!(turned.track().expect("track stage").bitmap.is_some());
+    assert_rows_scored_against_the_bitmap(&turned);
 
     // The patch turned 25 degrees and no keypoint moved, the reference's
     // included.

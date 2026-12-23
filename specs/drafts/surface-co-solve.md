@@ -110,18 +110,13 @@ sightings.
   is the example). The normal is then the mean direction to the cameras, and
   no neighbour's normal is copied in.
 
-Three estimators can be tried by hand on one track in SfM Explorer: Track View's
-*Finite Diff Normal* is the split patch, generalised to a chosen number of pieces
-along both axes with a chosen overlap, or, with its Grid layout, a grid of
-such pieces over the whole patch and a plane through them, and *Grown Plane
-Normal* fits one plane to the photographs view by view
+The bench's normal steps can be tried by hand on one track in SfM Explorer's
+Track View. None is one of the estimators above: *Grown Plane
+Normal* fits one plane to the photographs view by view, *Pairwise Flow Normal*
+fits it to the optical flow between pairs of views, and *Masked Plane Normal*
+fits it to the parts of a wider square that lie on it
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
 "Estimating the normal"). Each is one step: estimate and tilt, with no refit.
-
-The grid estimator measured by registering the nine cells of the ZNCC grid on
-one render per view, each cell gated per view, with a weighted robust plane
-fitted through the triangulated cells, is proposed in
-[piece-gated-grid-normal.md](piece-gated-grid-normal.md).
 
 No estimator caps how far the normal may turn from the mean viewing
 direction. The side of a house seen at grazing angles has its true normal 62

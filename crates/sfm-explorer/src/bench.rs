@@ -39,9 +39,8 @@ use std::time::Instant;
 
 use sfmtool_core::bench::{
     self, Bench, BenchItem, ClusterSeed, CreateTrackOptions, EditableTrack, EvaluateOptions,
-    FiniteDifferenceOptions, FitOptions, GeometrySearchOptions, ImageDeletion, ItemId,
-    NormalEstimate, Observation, ObservationSeed, PieceLayout, Provenance, SearchOptions, Stage,
-    StageKind, Thresholds, Verdict,
+    FitOptions, GeometrySearchOptions, ImageDeletion, ItemId, NormalEstimate, Observation,
+    ObservationSeed, Provenance, SearchOptions, Stage, StageKind, Thresholds, Verdict,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::ImageKeypoints;
@@ -2897,47 +2896,6 @@ impl AppState {
         needed.dedup();
         let sources = self.view_sources_for(id, &needed)?;
         Ok((edited, sources))
-    }
-}
-
-/// How *Finite Diff Normal* lays out and cuts the patch: Track View's
-/// *Layout* choice and its *per axis* and *overlap* boxes.
-///
-/// A tool setting, like *Lock*: it says what the next press will do rather
-/// than anything about the track, so changing it is no step and pushes no
-/// version.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct SplitSettings {
-    /// Where the pieces go: a row along each axis, or a grid over the patch.
-    pub(crate) layout: PieceLayout,
-    /// How many pieces along each of the patch's in-plane axes.
-    pub(crate) pieces: usize,
-    /// How much neighbouring pieces overlap, as a fraction of a piece's
-    /// side: [`FiniteDifferenceOptions::overlap_fraction`]. The *overlap* box
-    /// shows and edits it as a percent.
-    pub(crate) overlap_fraction: f64,
-}
-
-impl Default for SplitSettings {
-    fn default() -> Self {
-        let defaults = FiniteDifferenceOptions::default();
-        Self {
-            layout: defaults.layout,
-            pieces: defaults.pieces,
-            overlap_fraction: defaults.overlap_fraction,
-        }
-    }
-}
-
-impl SplitSettings {
-    /// The core options these settings stand for.
-    pub(crate) fn options(&self) -> FiniteDifferenceOptions {
-        FiniteDifferenceOptions {
-            layout: self.layout,
-            pieces: self.pieces,
-            overlap_fraction: self.overlap_fraction,
-            ..FiniteDifferenceOptions::default()
-        }
     }
 }
 

@@ -12,12 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use sfmtool_core::bench::{
-    create_track, evaluate, finite_difference_normal, grid_plane_normal, grown_plane_normal,
-    masked_plane_normal, pairwise_flow_normal, refine_normals, refine_normals_by, Bench,
-    CreateTrackOptions, EditableTrack, EvaluateOptions, FiniteDifferenceOptions,
-    GridPlaneNormalOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError,
-    NormalReport, PairwiseFlowNormalOptions, RefineNormalsOptions, RefineNormalsReport,
-    RefineNormalsStep, TrackNormal,
+    create_track, evaluate, grown_plane_normal, masked_plane_normal, pairwise_flow_normal,
+    refine_normals, Bench, CreateTrackOptions, EditableTrack, EvaluateOptions,
+    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalReport,
+    PairwiseFlowNormalOptions, RefineNormalsOptions, RefineNormalsReport, RefineNormalsStep,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
@@ -159,8 +157,6 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "grown_plane_normal",
             "pairwise_flow_normal",
             "masked_plane_normal",
-            "grid_plane_normal",
-            "finite_difference_normal",
             "refine_all_normals",
         ]
     );
@@ -169,7 +165,7 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
     }
     assert!(registry::op("guess").is_none());
     let members: Vec<&str> = TRACK_NORMAL.iter().map(|m| m.op.id()).collect();
-    assert_eq!(members, ids[..5]);
+    assert_eq!(members, ids[..3]);
     for op in OPS {
         op.params_schema().check_defaults().unwrap();
         op.params_schema().check_conditions().unwrap();
@@ -272,36 +268,6 @@ fn masked_plane_normal_through_its_op_is_the_step() {
 }
 
 #[test]
-fn grid_plane_normal_through_its_op_is_the_step() {
-    assert_op_is_the_step(
-        "grid_plane_normal",
-        json!({}),
-        "grid_plane_cells",
-        |t, e, v, p| {
-            let options = GridPlaneNormalOptions::default();
-            grid_plane_normal(t, e, v, p, &options, &Progress::none())
-        },
-    );
-}
-
-#[test]
-fn finite_difference_normal_through_its_op_is_the_step() {
-    // A param other than its default, so the JSON is read, not ignored.
-    assert_op_is_the_step(
-        "finite_difference_normal",
-        json!({ "pieces": 4 }),
-        "finite_difference",
-        |t, e, v, p| {
-            let options = FiniteDifferenceOptions {
-                pieces: 4,
-                ..Default::default()
-            };
-            finite_difference_normal(t, e, v, p, &options, &Progress::none())
-        },
-    );
-}
-
-#[test]
 fn a_wrong_object_or_a_bad_param_is_refused_by_port_or_path() {
     let truth = GroundTruth::get();
     let op = registry::op("grown_plane_normal").unwrap();
@@ -350,9 +316,9 @@ fn a_wrong_object_or_a_bad_param_is_refused_by_port_or_path() {
     let e = params_error(
         refine,
         &recon,
-        json!({ "normal": { "op": "grown_plane_normal", "params": { "pieces": 4 } } }),
+        json!({ "normal": { "op": "grown_plane_normal", "params": { "rounds": 4 } } }),
     );
-    assert_eq!(e.path().to_string(), "normal.params.pieces");
+    assert_eq!(e.path().to_string(), "normal.params.rounds");
     let e = params_error(refine, &recon, json!({ "point_indexes": [1, -2] }));
     assert_eq!(e.path().to_string(), "point_indexes[1]");
     assert!(refine.check(&recon, &json!({})).is_ok());
@@ -393,8 +359,6 @@ fn refine_all_normals_params_choose_a_member_of_the_family() {
             "grown_plane_normal",
             "pairwise_flow_normal",
             "masked_plane_normal",
-            "grid_plane_normal",
-            "finite_difference_normal",
         ])
     );
 }
@@ -451,7 +415,7 @@ fn every_alternative_with_settings_says_what_it_is_good_for() {
         walk(&FieldType::Struct(op.params_schema()), op.id(), &mut seen);
     }
     for expected in [
-        "refine_all_normals.normal=grid_plane_normal",
+        "refine_all_normals.normal=pairwise_flow_normal",
         "grown_plane_normal.fit.localize.window=gaussian",
         "grown_plane_normal.fit.localize.sampler=per_view",
     ] {
@@ -525,8 +489,9 @@ fn assert_refined_alike(
 
 /// Refine All Normals through the op, for each member that the existing
 /// `RefineNormalsStep` names, is `refine_normals` with that step, the
-/// member's params `params`.
-fn assert_refine_matches_step(id: &str, params: Value, step: RefineNormalsStep) {
+/// member's params `params`. The values hold a row for each point of the
+/// reconstruction, and a turned one says that a step of `kind` turned it.
+fn assert_refine_matches_step(id: &str, params: Value, kind: &str, step: RefineNormalsStep) {
     let truth = GroundTruth::get();
     let points = truth.some_points(3);
     let (by_op, report, values) = refine_through_op(json!({ "op": id, "params": params }), &points);
@@ -542,51 +507,15 @@ fn assert_refine_matches_step(id: &str, params: Value, step: RefineNormalsStep) 
     )
     .unwrap();
     assert_refined_alike(&by_op, &report, direct);
-    assert!(report.turned() > 0, "{id} turned a point");
+    let rows = values["points"].as_array().unwrap();
+    assert_eq!(rows.len(), truth.recon.point_count());
+    let turned = (rows.iter())
+        .find(|p| p["outcome"]["kind"] == "turned")
+        .unwrap_or_else(|| panic!("{id} turned no point"));
+    assert_eq!(turned["outcome"]["by"]["kind"], kind);
     assert_ne!(normals(&by_op.base), normals(&truth.recon));
     let measured_colour = report.colour_test.is_some();
     assert_eq!(values["colour_test"].is_null(), !measured_colour);
-}
-
-/// For a member `RefineNormalsStep` does not name, `refine_normals_by` with
-/// its options, the member's params `params`. Returns the values, and the
-/// value of a point the step turned.
-fn assert_refine_matches_by(id: &str, params: Value, step: &dyn TrackNormal) -> (Value, Value) {
-    let truth = GroundTruth::get();
-    let points = truth.some_points(3);
-    let (by_op, report, values) = refine_through_op(json!({ "op": id, "params": params }), &points);
-    let direct = refine_normals_by(
-        &truth.recon,
-        &truth.views(),
-        &RegionPool::for_kernel_call(),
-        step,
-        Some(&points),
-        &Progress::none(),
-    )
-    .unwrap();
-    assert_refined_alike(&by_op, &report, direct);
-    let turned = values["points"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["outcome"]["kind"] == "turned")
-        .unwrap_or_else(|| panic!("{id} turned no point"))
-        .clone();
-    (values, turned)
-}
-
-/// Grid-plane settings that turn points of the ground truth, which the
-/// defaults leave unchanged: more renders, and a looser stop.
-fn turning_grid_plane() -> (Value, GridPlaneNormalOptions) {
-    let options = GridPlaneNormalOptions {
-        max_iterations: 20,
-        update_tolerance_px: 2.0,
-        ..Default::default()
-    };
-    (
-        json!({ "max_iterations": 20, "update_tolerance_px": 2.0 }),
-        options,
-    )
 }
 
 #[test]
@@ -594,6 +523,7 @@ fn refine_all_normals_by_grown_plane_is_refine_normals() {
     assert_refine_matches_step(
         "grown_plane_normal",
         json!({}),
+        "grown_plane",
         RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions::default()),
     );
 }
@@ -604,6 +534,7 @@ fn refine_all_normals_by_pairwise_flow_is_refine_normals() {
     assert_refine_matches_step(
         "pairwise_flow_normal",
         params,
+        "pairwise_flow",
         RefineNormalsStep::PairwiseFlow(options),
     );
 }
@@ -613,32 +544,9 @@ fn refine_all_normals_by_masked_plane_is_refine_normals() {
     assert_refine_matches_step(
         "masked_plane_normal",
         json!({}),
+        "masked_plane",
         RefineNormalsStep::MaskedPlane(Box::default()),
     );
-}
-
-#[test]
-fn refine_all_normals_by_grid_plane_is_refine_normals_by() {
-    let (params, options) = turning_grid_plane();
-    let (values, turned) = assert_refine_matches_by("grid_plane_normal", params, &options);
-    assert_eq!(turned["outcome"]["by"]["kind"], "grid_plane");
-    // No step but the masked plane reads a colour test: null, not absent.
-    assert_eq!(values["colour_test"], Value::Null);
-}
-
-#[test]
-fn refine_all_normals_by_finite_difference_is_refine_normals_by() {
-    let (values, turned) = assert_refine_matches_by(
-        "finite_difference_normal",
-        json!({}),
-        &FiniteDifferenceOptions::default(),
-    );
-    let points = values["points"].as_array().unwrap();
-    assert_eq!(points.len(), GroundTruth::get().recon.point_count());
-    // A turned point says which step turned it; a cross layout measures no
-    // off-plane distance, which is null.
-    assert_eq!(turned["outcome"]["by"]["kind"], "finite_difference");
-    assert_eq!(turned["outcome"]["by"]["off_plane"], Value::Null);
 }
 
 #[test]
@@ -684,7 +592,7 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
         .run(
             &[ObjectValue::new(edited.clone())],
             &json!({
-                "normal": { "op": "grid_plane_normal", "params": turning_grid_plane().0 },
+                "normal": { "op": "grown_plane_normal" },
                 "point_indexes": asked,
             }),
             &OpContext {
