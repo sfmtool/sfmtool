@@ -177,7 +177,7 @@ near-identical pairs, too few to read them from; noise floors fitted`.
   gives the points compared through a term, the spread of a coefficient
   between points and the common leftover their views were judged with:
   `View-direction term at 1021 points: coefficients spread by 0.41 stops,
-  common leftover 0.101 stops`.
+  common leftover 0.100 stops`.
 - **`Judged`** gives the views judged of the reconstruction's views, and the
   judged views that are clean, kept whole and retired. A kept-whole view is
   flagged and keeps its observation, so the line tells it from a clean one.
