@@ -1954,8 +1954,8 @@ impl PySfmrReconstruction {
     /// ``nan`` for one calibrated already), ``point_count``,
     /// ``observation_count``, ``common_texel_count``,
     /// ``clipped_texel_count``, ``held_out_leftover_common_stops`` and
-    /// ``held_out_leftover_chromatic_stops``, the leftovers the two standard
-    /// errors were judged against, and
+    /// ``held_out_leftover_chromatic_stops``, the leftovers the images were
+    /// judged against, and
     /// ``not_calibrated_reasons``, a list with one entry per image: ``None``
     /// for an image that was calibrated already or is newly calibrated, and
     /// for an image left not calibrated a dict whose ``reason`` is

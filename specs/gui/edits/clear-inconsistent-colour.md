@@ -169,17 +169,17 @@ with a lower-case letter, each clause with nothing to count left out:
   be read the bar is infinite and nothing was flagged: `no bar, since no null
   view could be read, so no texel was flagged`. Where the floors could not be
   fitted: `noise floors not fitted, too few compared texels`;
-- `judged 23432 of 23432 views: 21621 clean, 1415 kept whole, 396
+- `judged 23432 of 23432 views: 21622 clean, 1414 kept whole, 396
   retired`, the views of the input's observations;
-- `flagged 1811 views: 801 brighter, 297 darker, 713 mostly chroma`, where
+- `flagged 1810 views: 801 brighter, 297 darker, 712 mostly chroma`, where
   any view is flagged;
 - `not judged: 341 views (too few calibrated views 300, no texel read 41)`,
   where any view is not judged, with each reason that has a count, in the
   order of `NotJudgedReason::ALL` and in the summary's words: `image not
   calibrated`, `no photograph`, `no patch frame`, `point held or ranged`,
   `too few calibrated views`, `no texel read`;
-- `reference view flagged: 76 points (replaced by a view with no flagged
-  texel 76)`, where a point's reference view was flagged, with each
+- `reference view flagged: 77 points (replaced by a view with no flagged
+  texel 77)`, where a point's reference view was flagged, with each
   outcome that has a count: `replaced by a view with no flagged texel`,
   `replaced by the least flagged view`, `replaced by a view not judged`,
   `kept`, `left with no reference`;
@@ -199,10 +199,10 @@ file:
 ```text
 Cleared inconsistent colour in dino: 396 of 23432 judged views retired; bar
 6.95, minimum region 18 texels, read from 5006 null views of 5006
-near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21621
-clean, 1415 kept whole, 396 retired; flagged 1811 views: 801 brighter, 297
-darker, 713 mostly chroma; reference view flagged: 76 points (replaced by a
-view with no flagged texel 76) (v1 → v2)
+near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21622
+clean, 1414 kept whole, 396 retired; flagged 1810 views: 801 brighter, 297
+darker, 712 mostly chroma; reference view flagged: 77 points (replaced by a
+view with no flagged texel 77) (v1 → v2)
 ```
 
 A run that changes nothing writes the same sentence with *"nothing changed"*
