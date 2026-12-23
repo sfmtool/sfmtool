@@ -757,7 +757,8 @@ A run whose single point could hold more than 4 GiB is refused before it
 starts any (`RefineNormalsError::TooLarge`), naming what most of the bytes
 follow. That figure is fixed, so whether a run is refused does not depend
 on the machine. A `resolution` of 1024 is refused this way for the
-grown plane, whose grid would then be up to 2048 samples a side. Where the
+grown plane, whose grid would then be up to 2048 samples a side, and for the
+masked plane, whose first stage it is. Where the
 resolution is that of the value's stored patch bitmaps, which is no setting,
 the message says that the bitmaps are the cause.
 
@@ -874,7 +875,7 @@ since no checked-in reconstruction that size carries embedded patches.
 The masked-plane normal, the default step, was measured later, through the
 Python binding in a release build on a 32-thread machine, on the seoul_bull
 ground truth (v01) with its photographs decoded once: 5.8 s for the whole run
-against 1.4 s for the grown plane as it now is, each the median
+against 1.4 s for the grown plane as it is now, each the median
 of three alternating runs; with a one-thread rayon pool over every eighth
 point (32 finite points), 0.17 s per point against 0.045 s.
 
