@@ -12,7 +12,9 @@ alternative is good for before one is chosen.
 The model behind the form, its rows, their problems and the edits a row takes,
 is [params.md § The property sheet model](../params.md#the-property-sheet-model).
 It names no widget. This spec is its egui renderer, which names no operation.
-The first form in the viewer is the Refine All Normals dialog
+The one form in the viewer is the dialog of the normal steps' settings, which
+`Refine All Normals ▸ With Settings...` opens over a reconstruction and Track
+View's *Normal With Settings...* over one bench track
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
 dialog").
 

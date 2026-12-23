@@ -1591,8 +1591,25 @@ fn the_toolbar_wraps_whole_entries_in_a_narrow_panel() {
     );
 }
 
-/// The three normal steps are enabled at the track stage and greyed at the
-/// cluster stage, which has no patch to turn.
+/// *Normal With Settings...* is drawn after the three steps' own entries. A
+/// click on it asks for the settings dialog and runs no step.
+#[test]
+fn the_toolbar_asks_for_the_normal_settings_dialog() {
+    let (state, _, _, mut panel, ctx) = on_the_bench();
+    let texts = painted(&mut panel, &ctx, &state, Vec::new());
+    let place = |label: &str| texts.iter().position(|t| t == label).expect("drawn");
+    assert_eq!(
+        place(super::NORMAL_WITH_SETTINGS_LABEL),
+        place(super::MASKED_PLANE_NORMAL_LABEL) + 1
+    );
+    let at = menu_entry_pos(&mut panel, &ctx, &state, super::NORMAL_WITH_SETTINGS_LABEL);
+    let response = at_pointer(&mut panel, &ctx, &state, at, true);
+    assert!(response.normal_with_settings);
+    assert_eq!(response.normal, None);
+}
+
+/// The three normal steps and their settings dialog are enabled at the track
+/// stage and greyed at the cluster stage, which has no patch to turn.
 #[test]
 fn the_normal_steps_are_greyed_at_the_cluster_stage() {
     let (mut state, id, label, mut panel, ctx) = on_the_bench();
@@ -1611,6 +1628,7 @@ fn the_normal_steps_are_greyed_at_the_cluster_stage() {
             super::GROWN_PLANE_NORMAL_LABEL,
             super::PAIRWISE_FLOW_NORMAL_LABEL,
             super::MASKED_PLANE_NORMAL_LABEL,
+            super::NORMAL_WITH_SETTINGS_LABEL,
         ]
         .map(|name| {
             let node = nodes.iter().find(|(_, node)| node.label() == Some(name));
@@ -1618,12 +1636,12 @@ fn the_normal_steps_are_greyed_at_the_cluster_stage() {
             !node.is_disabled()
         })
     };
-    assert_eq!(enabled(&state), [true; 3]);
+    assert_eq!(enabled(&state), [true; 4]);
     state
         .start_bench_stage(id, &label, StageKind::Cluster)
         .expect("a track with a patch frame downgrades");
     state.finish_background_tasks();
-    assert_eq!(enabled(&state), [false; 3]);
+    assert_eq!(enabled(&state), [false; 4]);
 }
 
 /// While an evaluation of the track's current inputs is on its way the rows do

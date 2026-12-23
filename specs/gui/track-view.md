@@ -111,6 +111,7 @@ pub struct TrackBodyResponse {
     pub rename: Option<(String, String)>,
     pub fit: bool,
     pub(crate) normal: Option<NormalStep>,    // one of the three normal buttons
+    pub(crate) normal_with_settings: bool,    // Normal With Settings...
     pub set_stage: Option<StageKind>,
     pub apply_thresholds: Option<Thresholds>, // Edited: a threshold box released
     pub accept_walk: Option<usize>,           // a kept-at-seed row's Accept walk
@@ -1089,7 +1090,7 @@ reference; with the identity response, about 1.3 ms and 11 ms (measured on
 
 In Edited mode, two rows. The first opens with where the focused item's evaluation stands, and
 then acts on the track: *Fit*, *Grown Plane Normal*, *Pairwise Flow
-Normal*, *Masked Plane Normal*, the *Stage* toggle (which
+Normal*, *Masked Plane Normal*, *Normal With Settings...*, the *Stage* toggle (which
 names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit*,
 *Discard*, *Save Patch...* and *Load Patch...*. The
 second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
@@ -1102,8 +1103,8 @@ Each track step is enabled, or greyed with a hover text naming what is missing, 
 the refusal is the core step's own sentence asked of the very track the button
 would act on, so the button and the step cannot disagree. The patch-file
 entries are greyed by their own checks, described below.
-*Commit* asks the core commit; *Fit*, the three normal entries and the *Stage*
-toggle ask `fit_preconditions`, `normal_preconditions` and
+*Commit* asks the core commit; *Fit*, the three normal entries with *Normal
+With Settings...*, and the *Stage* toggle ask `fit_preconditions`, `normal_preconditions` and
 `set_stage_preconditions`, the halves of those steps' validation that read no
 photograph. A track with no patch therefore greys both
 with *"this track has no patch yet; fit it first"* rather than offering buttons
@@ -1322,13 +1323,31 @@ colour reading off, its default, so both read every point by ZNCC
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "The colour reading").
 
+***Normal With Settings...* runs any of the three with other settings.** The
+three entries run at the default settings and open nothing. This one opens a
+dialog in which the reviewer chooses the step, reads what each is good for,
+changes its settings and presses `Run`, which runs the step on the track the
+dialog was opened on through the function the three entries go to, with the
+version label, the Action Log row and the background task of that step's entry.
+Only the settings that were set are passed. It is the dialog of `Refine All
+Normals ▸ With Settings...` on one track, and the two share the settings they
+keep for the session
+([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
+dialog", which also says what happens when the track is edited, unfocused,
+renamed or discarded while the dialog is up). The entry is greyed where the
+three normal entries are, with the same sentence.
+
 **A second *Masked Plane Normal* starts from the cells the first left.** The
 step returns a per-cell state (each cell's class and height and the cells its
 last round fitted), and the viewer keeps the last one per bench track for the
 session, beside the patch frame the step left the track at. The next press on
 that track passes it back, so the Grown Plane stage is skipped, the masked
 fit starts from where the last press left the patch, the classes continue
-where they were and the first round fits the cells the last one did. Run
+where they were and the first round fits the cells the last one did. A run with
+another *Read half extents*, *Cell side*, *Colour reading* or *Resolution* than
+the one that left the state does not use it, whether it comes from the dialog or
+from the entry: it reads the cells afresh, and its Action Log row says `the
+per-cell state given not used as its cells were read with other settings`. Run
 again from a masked fit's answer, the Grown Plane stage can turn the patch
 outside the masked fit's reach, and the presses would not settle. It is passed
 only while the track still carries that patch frame: any other change that
@@ -1348,7 +1367,7 @@ before it, and the press runs the Grown Plane stage
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "Why it is shaped this way").
 
-All five entries run on a worker like *Fit*, push one version, and grey
+The three normal steps run on a worker like *Fit*, push one version, and grey
 with `normal_preconditions`' sentence at the cluster stage, at infinity, and
 with fewer than two `in` observations; the boxes grey with them. The boxes are
 tool settings, as *Lock* is: changing one is no step, and they keep their values

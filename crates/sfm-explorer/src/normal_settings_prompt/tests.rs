@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The dialog driven headless: what `Run` answers with, when it is refused,
-//! what the dialog remembers, and that its buttons stay in sight in a small
-//! window. The form's controls are tested in [`crate::property_sheet`].
+//! what the dialog remembers, how high it is, that its buttons stay in sight in
+//! a small window, and what it does on a bench track. The form's controls are
+//! tested in [`crate::property_sheet`].
 
 use egui::accesskit::Role;
 use sfmtool_ops::TrackNormalFamily;
@@ -11,23 +12,24 @@ use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, Limit, OpChoice};
 
 use super::*;
+use crate::scene::SceneNode;
 use crate::scene_graph::tests::prunable_node;
 use crate::test_support::FormDriver;
 
 /// The dialog open on a node it can run on.
 struct Open {
     driver: FormDriver,
-    prompt: RefineAllNormalsPrompt,
+    prompt: NormalSettingsPrompt,
     node: SceneNode,
     busy: Option<String>,
-    answer: Option<(ReconId, NormalStep)>,
+    answer: Option<NormalStep>,
 }
 
 impl Open {
     fn new(size: egui::Vec2) -> Self {
         let mut open = Self {
             driver: FormDriver::new(size),
-            prompt: RefineAllNormalsPrompt::default(),
+            prompt: NormalSettingsPrompt::default(),
             node: prunable_node("/runs/run_a.sfmr"),
             busy: None,
             answer: None,
@@ -53,13 +55,17 @@ impl Open {
         let mut open = Self::new(size);
         let sheet = PropertySheet::new(schema);
         let step = step_of(&sheet);
-        open.prompt.form = Some(Form { sheet, step });
+        open.prompt.form = Some(Form {
+            sheet,
+            step,
+            fitted: None,
+        });
         open.settle();
         open
     }
 
     fn ask(&mut self) {
-        self.prompt.ask(self.node.id, "run_a".to_string());
+        self.prompt.ask(NormalTarget::Recon(self.node.id));
         self.settle();
     }
 
@@ -71,8 +77,12 @@ impl Open {
             busy,
             answer,
         } = self;
+        let now = TargetNow {
+            label: node.label.clone(),
+            refusal: crate::state::edits::refine_refusal(node, busy.as_deref()),
+        };
         act(driver, &mut |ui| {
-            if let Some(got) = prompt.show(ui.ctx(), Some(node), busy.as_deref()) {
+            if let Some(got) = prompt.show(ui.ctx(), Some(&now)) {
                 *answer = Some(got);
             }
         });
@@ -131,7 +141,7 @@ impl Open {
     }
 
     fn up(&self) -> bool {
-        self.prompt.recon().is_some()
+        self.prompt.target().is_some()
     }
 }
 
@@ -147,13 +157,9 @@ const LARGE: egui::Vec2 = egui::vec2(1200.0, 1000.0);
 #[test]
 fn run_at_the_defaults_gives_no_param() {
     let mut open = Open::new(LARGE);
-    let id = open.node.id;
     open.click(Role::Button, "Run");
-    assert_eq!(open.answer, Some((id, NormalStep::masked_plane())));
-    assert_eq!(
-        open.answer.take().unwrap().1,
-        step("masked_plane_normal", json!({}))
-    );
+    assert_eq!(open.answer, Some(NormalStep::masked_plane()));
+    assert_eq!(open.answer, Some(step("masked_plane_normal", json!({}))));
     assert!(!open.up());
 }
 
@@ -162,7 +168,6 @@ fn run_at_the_defaults_gives_no_param() {
 #[test]
 fn run_gives_only_the_params_set_and_the_settings_are_kept() {
     let mut open = Open::new(LARGE);
-    let id = open.node.id;
     open.type_number("Read half extents", "2.5");
     open.choose("Normal", "Grown Plane Normal");
     open.type_number("Resolution", "32");
@@ -175,9 +180,9 @@ fn run_gives_only_the_params_set_and_the_settings_are_kept() {
     open.click(Role::Button, "Run");
     assert_eq!(
         open.answer.take(),
-        Some((
-            id,
-            step("masked_plane_normal", json!({ "read_half_extents": 2.5 }))
+        Some(step(
+            "masked_plane_normal",
+            json!({ "read_half_extents": 2.5 })
         ))
     );
     open.ask();
@@ -185,7 +190,7 @@ fn run_gives_only_the_params_set_and_the_settings_are_kept() {
     open.press(egui::Key::Enter);
     assert_eq!(
         open.answer.take(),
-        Some((id, step("grown_plane_normal", json!({ "resolution": 32 }))))
+        Some(step("grown_plane_normal", json!({ "resolution": 32 })))
     );
 }
 
@@ -209,7 +214,7 @@ fn run_is_refused_while_a_setting_has_a_problem() {
 
     open.click(Role::Button, "Run");
     assert_eq!(
-        open.answer.take().expect("ran").1,
+        open.answer.take().expect("ran"),
         step("masked_plane_normal", json!({ "start": "given" }))
     );
 }
@@ -261,10 +266,7 @@ fn a_refused_edit_does_not_block_run() {
     open.type_number("Read half extents", "90");
     open.settle();
     open.click(Role::Button, "Run");
-    assert_eq!(
-        open.answer.take().expect("ran").1,
-        NormalStep::masked_plane()
-    );
+    assert_eq!(open.answer.take().expect("ran"), NormalStep::masked_plane());
 }
 
 /// A refused value is explained above the buttons while its row is out of sight,
@@ -315,7 +317,7 @@ fn run_ends_the_typing_first() {
         if !up {
             open.ask();
         }
-        (up, open.answer.take().map(|(_, step)| step))
+        (up, open.answer.take())
     };
     assert_eq!(run_after("Read half extents", "90"), (true, None));
     let taken = step("masked_plane_normal", json!({ "read_half_extents": 2.0 }));
@@ -325,7 +327,7 @@ fn run_ends_the_typing_first() {
     );
     assert_eq!(run_after("Read half extents", "90"), (true, None));
     open.click(Role::Button, "Run");
-    assert_eq!(open.answer.take().expect("ran").1, taken);
+    assert_eq!(open.answer.take().expect("ran"), taken);
 }
 
 /// A press of `Cancel` is a press though the line above the buttons goes away
@@ -402,7 +404,7 @@ fn the_dialog_closes_with_its_node() {
     let mut open = Open::new(LARGE);
     let mut answer = None;
     open.driver.frame(Vec::new(), &mut |ui| {
-        answer = open.prompt.show(ui.ctx(), None, None);
+        answer = open.prompt.show(ui.ctx(), None);
     });
     assert_eq!(answer, None);
     assert!(!open.up());
@@ -442,4 +444,289 @@ fn the_buttons_stay_in_sight_in_a_small_window() {
     open.settle();
     assert!(open.driver.paints("Cannot run."));
     places(&open);
+}
+
+/// How far down the buttons are.
+fn button_top(open: &Open) -> f32 {
+    open.driver.the(Role::Button, "Run").rect.top()
+}
+
+/// The dialog is as high as the chosen step's settings need, with room for a
+/// problem's text, and its rows stay where they are when another step is
+/// chosen.
+#[test]
+fn the_dialog_fits_the_chosen_steps_settings() {
+    let mut open = Open::new(LARGE);
+    let gap = |open: &Open| {
+        let last = open.driver.the(Role::Label, "Resolution").rect;
+        button_top(open) - last.bottom()
+    };
+    let choice = |open: &Open| open.driver.the(Role::ComboBox, "Normal").rect.min;
+    let at = choice(&open);
+    let masked = button_top(&open);
+    // Three spare lines, where the full height left more than 300 points.
+    assert!((40.0..100.0).contains(&gap(&open)), "{}", gap(&open));
+
+    open.choose("Normal", "Grown Plane Normal");
+    let grown = button_top(&open);
+    assert!(grown < masked - 50.0, "{grown} against {masked}");
+    assert!((40.0..100.0).contains(&gap(&open)), "{}", gap(&open));
+    assert_eq!(choice(&open), at);
+
+    open.choose("Normal", "Masked Plane Normal");
+    assert_eq!(button_top(&open), masked);
+}
+
+/// The buttons keep their place, and so take a second press where the first
+/// was, when a problem's text or a refused value's comes or goes, and when a
+/// setting is changed or reset.
+#[test]
+fn the_buttons_do_not_move_when_a_problem_appears() {
+    let mut open = Open::with_an_open_end(LARGE);
+    let top = button_top(&open);
+    open.type_number("Cell side", "9");
+    open.settle();
+    assert!(open.driver.paints("Cannot run. cell_side: "));
+    assert_eq!(button_top(&open), top);
+    open.type_number("Read half extents", "90");
+    open.settle();
+    assert!(open.driver.paints("Not set. read_half_extents: "));
+    assert_eq!(button_top(&open), top);
+    open.click(Role::Button, "Reset Cell side");
+    open.settle();
+    assert!(!open.driver.paints("Cannot run."));
+    assert_eq!(button_top(&open), top);
+    open.busy = Some("run_a is busy".to_string());
+    open.settle();
+    assert!(open.driver.paints("run_a is busy"));
+    assert_eq!(button_top(&open), top);
+}
+
+/// While a pointer button is down the dialog keeps its height, so nothing under
+/// the pointer moves between a press and its release.
+#[test]
+fn the_dialog_keeps_its_height_during_a_press() {
+    let mut open = Open::new(LARGE);
+    let masked = button_top(&open);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: egui::pos2(5.0, 5.0),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let away = egui::Event::PointerMoved(egui::pos2(5.0, 5.0));
+    open.with(|driver, draw| driver.frame(vec![away, button(true)], draw));
+    let form = open.prompt.form.as_mut().expect("open");
+    let normal = ParamPath::root().key("normal");
+    let to = sfmtool_params::Edit::SelectOp("grown_plane_normal".to_string());
+    form.sheet.apply(&normal, to);
+    form.step = step_of(&form.sheet);
+    open.settle();
+    assert_eq!(button_top(&open), masked);
+    open.with(|driver, draw| driver.frame(vec![button(false)], draw));
+    open.settle();
+    assert!(button_top(&open) < masked - 50.0);
+}
+
+/// The dialog open on a track of a bench, drawn as the app draws it.
+struct OnTrack {
+    driver: FormDriver,
+    state: AppState,
+    id: ReconId,
+    label: String,
+}
+
+impl OnTrack {
+    /// On the track called `label`, the focused item of `id`'s bench.
+    fn new(state: AppState, id: ReconId, label: String) -> Self {
+        let mut on = Self {
+            driver: FormDriver::new(LARGE),
+            state,
+            id,
+            label,
+        };
+        on.ask();
+        on
+    }
+
+    /// On a track of a scene whose steps read no photograph here.
+    fn small() -> Self {
+        let (mut state, id) = crate::bench::tests::state();
+        let label = crate::bench::tests::put_on_bench(&mut state, id);
+        Self::new(state, id, label)
+    }
+
+    fn ask(&mut self) {
+        self.state.open_bench_normal_settings(self.id, &self.label);
+        self.settle();
+    }
+
+    fn with(&mut self, act: impl FnOnce(&mut FormDriver, &mut dyn FnMut(&mut egui::Ui))) {
+        let Self { driver, state, .. } = self;
+        act(driver, &mut |ui| state.show_normal_settings(ui.ctx()));
+    }
+
+    fn settle(&mut self) {
+        self.with(|driver, draw| {
+            for _ in 0..3 {
+                driver.frame(Vec::new(), draw);
+            }
+        });
+    }
+
+    #[track_caller]
+    fn click(&mut self, role: Role, name: &str) {
+        self.with(|driver, draw| driver.click(role, name, draw));
+    }
+
+    fn up(&self) -> bool {
+        self.state.normal_settings_prompt.target().is_some()
+    }
+
+    /// Presses `Run`, lets the step end, and returns the Action Log's last row.
+    #[track_caller]
+    fn run(&mut self) -> String {
+        let versions = |on: &Self| on.state.node(on.id).unwrap().history.versions().len();
+        let before = versions(self);
+        self.click(Role::Button, "Run");
+        assert!(!self.up());
+        let running = self.state.running_tasks().next();
+        assert_eq!(
+            running.map(|task| task.operation.name),
+            Some("Masked plane normal")
+        );
+        self.state.finish_background_tasks();
+        assert_eq!(versions(self), before + 1);
+        let version = self.state.node(self.id).unwrap().history.versions();
+        let named = format!("Masked-plane normal of {}", self.label);
+        assert_eq!(version.last().unwrap().label, named);
+        let row = self.state.action_log.entries().last().expect("a row");
+        assert!(row.text.starts_with(&named), "{}", row.text);
+        row.text.clone()
+    }
+}
+
+/// On a bench track `Run` runs the step on that track with the settings that
+/// were set, as the toolbar's button for the step does with none. A run that
+/// reads the cells with other settings than the run before does not continue
+/// from the cells that one left, from the dialog or from the button, and one
+/// with the same settings does.
+#[test]
+fn run_on_a_track_runs_the_step_with_the_settings_set() {
+    use crate::bench::tests::{scene_bench_with_turned_normal, scene_ground_point};
+    const CONTINUES: &str = "from the per-cell state given";
+    const OTHER_SETTINGS: &str = "its cells were read with other settings";
+    let (state, id, label, _) = scene_bench_with_turned_normal(scene_ground_point(), 15.0);
+    let mut on = OnTrack::new(state, id, label);
+    let reads = |on: &OnTrack| {
+        let track = on
+            .state
+            .bench_track(on.id, &on.label)
+            .expect("on the bench");
+        let states = &on.state.masked_plane_states;
+        let kept = states.for_track(on.id, &on.label, track).expect("kept");
+        kept.reading.read_half_extents
+    };
+    on.with(|driver, draw| driver.type_number("Read half extents", "2.5", draw));
+    let first = on.run();
+    assert!(!first.contains(CONTINUES), "{first}");
+    assert_eq!(reads(&on), 2.5);
+
+    on.ask();
+    let same = on.run();
+    assert!(same.contains(CONTINUES), "{same}");
+
+    on.state
+        .start_bench_normal(on.id, &on.label, NormalStep::masked_plane())
+        .expect("a framed finite track");
+    on.state.finish_background_tasks();
+    let button = &on.state.action_log.entries().last().expect("a row").text;
+    assert!(
+        button.contains(OTHER_SETTINGS) && !button.contains(CONTINUES),
+        "{button}"
+    );
+    assert_eq!(reads(&on), 3.0);
+
+    on.ask();
+    let other = on.run();
+    assert!(
+        other.contains(OTHER_SETTINGS) && !other.contains(CONTINUES),
+        "{other}"
+    );
+}
+
+/// The dialog stays on the track it was opened on when that is renamed and when
+/// it is no longer the focused item, names it, and closes when the track is
+/// taken off the bench.
+#[test]
+fn the_dialog_stays_on_its_track_and_closes_with_it() {
+    let mut on = OnTrack::small();
+    let id = on.id;
+    let target = on.state.normal_settings_prompt.target();
+    assert!(on
+        .driver
+        .paints(&format!("Turn the patch of {} to", on.label)));
+    on.state
+        .rename_bench_item(id, &on.label, "bull-nose")
+        .expect("a free label");
+    on.state
+        .duplicate_bench_item(id, "bull-nose")
+        .expect("a track");
+    assert_ne!(on.state.focused_track_label(id), Some("bull-nose"));
+    on.settle();
+    assert_eq!(on.state.normal_settings_prompt.target(), target);
+    assert!(on.driver.paints("Turn the patch of bull-nose to"));
+    on.click(Role::Button, "Run");
+    let running = on.state.running_tasks().next().expect("it runs");
+    assert_eq!(running.operation.name, "Masked plane normal");
+    on.state.finish_background_tasks();
+
+    on.label = "bull-nose".to_string();
+    on.ask();
+    assert!(on.up());
+    on.state
+        .discard_bench_item(id, "bull-nose")
+        .expect("on the bench");
+    on.settle();
+    assert!(!on.up());
+}
+
+/// `Run` is greyed with the sentence the toolbar's normal entries are greyed
+/// with, when the track is edited to one no step can run on.
+#[test]
+fn run_is_refused_on_a_track_no_step_can_turn() {
+    let mut on = OnTrack::small();
+    assert!(on.driver.the(Role::Button, "Run").enabled);
+    on.state
+        .start_bench_stage(on.id, &on.label, sfmtool_core::bench::StageKind::Cluster)
+        .expect("a track with a patch frame downgrades");
+    on.state.finish_background_tasks();
+    on.settle();
+    let track = on
+        .state
+        .bench_track(on.id, &on.label)
+        .expect("on the bench");
+    let why = sfmtool_core::bench::normal_preconditions(track)
+        .expect_err("a cluster has no patch")
+        .to_string();
+    assert!(on.driver.paints(&why), "{why}: {:?}", on.driver.texts);
+    assert!(!on.driver.the(Role::Button, "Run").enabled);
+    on.with(|driver, draw| driver.press(egui::Key::Enter, draw));
+    assert!(on.up() && on.state.running_tasks().next().is_none());
+}
+
+/// The settings are one set for tracks and reconstructions, and a dialog that
+/// is up on one target moves to the other when that asks for it.
+#[test]
+fn the_two_targets_share_the_settings_and_the_dialog() {
+    let mut on = OnTrack::small();
+    on.with(|driver, draw| driver.type_number("Resolution", "32", draw));
+    on.state.open_refine_all_normals(on.id);
+    on.settle();
+    let recon = Some(NormalTarget::Recon(on.id));
+    assert_eq!(on.state.normal_settings_prompt.target(), recon);
+    assert!(on.driver.paints("Turn every finite point's patch of "));
+    let form = on.state.normal_settings_prompt.form.as_ref().unwrap();
+    let set = step("masked_plane_normal", json!({ "resolution": 32 }));
+    assert_eq!(form.step, Ok(set));
 }

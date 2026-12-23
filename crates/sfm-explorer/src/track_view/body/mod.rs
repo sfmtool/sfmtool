@@ -204,6 +204,9 @@ pub(crate) struct TrackBodyResponse {
     /// *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane Normal*,
     /// carrying which.
     pub(crate) normal: Option<NormalStep>,
+    /// *Normal With Settings...*: open the dialog of the normal steps' settings
+    /// on the focused item.
+    pub(crate) normal_with_settings: bool,
     /// The *Stage* toggle, carrying the stage it asks for.
     pub(crate) set_stage: Option<StageKind>,
     /// A threshold box was released, or a value typed into one was
@@ -1019,6 +1022,15 @@ impl TrackBody {
                  skips Grown Plane Normal",
             ) {
                 response.normal = Some(NormalStep::masked_plane());
+            }
+            if entry(
+                ui,
+                NORMAL_WITH_SETTINGS_LABEL,
+                refusals.normal.clone(),
+                "Choose one of the three normal steps, with what each is good for, change \
+                 its settings and run it on this track",
+            ) {
+                response.normal_with_settings = true;
             }
             if entry(
                 ui,
@@ -2876,6 +2888,9 @@ const PAIRWISE_FLOW_NORMAL_LABEL: &str = "Pairwise Flow Normal";
 /// the plane fitted to only the cells around the point that lie on it.
 const MASKED_PLANE_NORMAL_LABEL: &str = sfmtool_core::bench::MASKED_PLANE_NORMAL;
 
+/// The toolbar entry that opens the dialog of the three normal steps' settings.
+const NORMAL_WITH_SETTINGS_LABEL: &str = "Normal With Settings...";
+
 /// The Edited-mode checkbox that says whether Image Detail's dot drag moves the
 /// patch or one sighting, in one constant so the tests aim at the label drawn.
 const LOCK_LABEL: &str = "Lock";
@@ -3480,7 +3495,8 @@ pub(super) struct PhotometricRefusals {
     pub(super) fit: Option<String>,
     /// The *Stage* toggle, for the stage it would move to.
     pub(super) stage: Option<String>,
-    /// The three normal entries, which share their refusals.
+    /// The three normal steps and their settings dialog, which share their
+    /// refusals.
     pub(super) normal: Option<String>,
 }
 
@@ -3513,11 +3529,7 @@ pub(super) fn photometric_refusals(
                 .err()
                 .map(|why| why.to_string()),
         ),
-        normal: refused(
-            sfmtool_core::bench::normal_preconditions(track)
-                .err()
-                .map(|why| why.to_string()),
-        ),
+        normal: crate::bench::normal_refusal(busy, track),
     }
 }
 

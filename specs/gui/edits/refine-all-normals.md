@@ -145,18 +145,31 @@ and comes back with the version.
 
 `With Settings...` opens a dialog, *Refine All Normals*, in which the reviewer
 chooses the step, reads what each step is good for, and changes any of its
-settings before it runs. It is
-[`refine_all_normals_prompt.rs`](../../../crates/sfm-explorer/src/refine_all_normals_prompt.rs),
+settings before it runs. Track View's *Normal With Settings...* opens the same
+dialog for one bench track, titled *Normal With Settings*
+([../track-view.md](../track-view.md) § "The toolbar"); what is said here holds
+for both, and [On a bench track](#on-a-bench-track) says what differs. It is
+[`normal_settings_prompt.rs`](../../../crates/sfm-explorer/src/normal_settings_prompt.rs),
 opened by `AppState::open_refine_all_normals` on the node the menu was opened
-on. From the top it holds a line that names the node, the
+on, and drawn each frame by `AppState::show_normal_settings`, which also starts
+the step it answers with. From the top it holds a line that names the node, the
 [property sheet](../property-sheet.md) of the op's `normal` param, and `Run`
 and `Cancel`. The op's other param, `point_indexes`, is not on the form: the
 dialog refines every point, as the other entries do.
 
 The sheet's first row is the op choice, on *Masked Plane Normal* to start with,
-with the chosen step's settings below it. The dialog is 620 by 680 points, less
-where the window is smaller, and keeps that size. The settings scroll, and the
-buttons stay in sight below them.
+with the chosen step's settings below it.
+
+**The dialog is as high as the chosen step's settings need**, up to 680 points
+and less where the window is smaller; past that the settings scroll, and the
+buttons stay in sight below them. It is 620 points wide. The height has room for
+three lines of text beyond what the dialog says while nothing is wrong, and it
+does not change when a problem's text appears or goes: the text takes those
+lines, and longer text makes the settings scroll. The buttons therefore keep
+their place, and a second press of `Run` lands where the first did. The height
+changes when another step is chosen, or when a section of the form is opened or
+closed while nothing is wrong, and never while a pointer button is down. The top
+of the dialog does not move with the height, so the rows stay where they are.
 
 **`Run` sends only the settings that were set.** Its answer is a `NormalStep`
 with the params the sheet's value holds, and it goes to
@@ -181,13 +194,34 @@ the row can be scrolled out of sight. A press of `Run` that itself ends the typi
 the refusal and does not run; the next press runs.
 
 **The settings are kept for the session**, each step's own while another is
-chosen and all of them after `Run` or `Cancel`, one set for every
-reconstruction. They are not written to disk, as the other dialogs' are not.
+chosen and all of them after `Run` or `Cancel`. There is one set for every
+reconstruction and every bench track, so settings tried on one track in Track
+View are the ones the dialog opens on for the whole reconstruction. They are not
+written to disk, as the other dialogs' are not.
 
 Enter runs and Escape cancels, as in the other dialogs, except while a box is
 being typed into or a drop-down is open: there they end the typing or close the
-list. The dialog closes when its node is closed. No MCP tool opens it, as none
-opens the Bundle Adjust dialog: `refine_all_normals` takes the same settings.
+list. The dialog closes when its node is closed. There is one dialog: an entry
+that opens it while it is up on another node or track moves it there. No MCP
+tool opens it, as none opens the Bundle Adjust dialog: `refine_all_normals` and
+`fit_bench_track_normal` take the same settings.
+
+#### On a bench track
+
+Track View's entry opens the dialog on the focused track, by
+`AppState::open_bench_normal_settings`. Its first line names the track. Its gate
+is the one that greys Track View's normal entries (`bench::normal_refusal`:
+the busy or view-only sentence, then `normal_preconditions`), asked of the
+track as it is on each frame, so an edit of the track while the dialog is up
+greys `Run` or makes it available again. `Run` goes to
+`AppState::start_bench_normal` as the toolbar's buttons do, so the background
+task, the version label and the Action Log row are theirs.
+
+The dialog stays on the track it was opened on, as it stays on its node when
+another is selected: focusing another item, or none, does not move it, and
+`Run` turns the track the first line names. It holds the track by its item ID,
+so a rename keeps it. It closes when the track leaves the bench, by a discard, a
+clear, or an undo past its put, and when the node is closed.
 
 ---
 
@@ -384,7 +418,7 @@ over Refit All Points' fixture, and beside the other entries' tests.
 - **The settings entry** is the submenu's last, below the steps; it reports the
   node the menu was opened on, runs no step, and the dialog opens on that node.
 - **The dialog**
-  ([`refine_all_normals_prompt/tests.rs`](../../../crates/sfm-explorer/src/refine_all_normals_prompt/tests.rs)):
+  ([`normal_settings_prompt/tests.rs`](../../../crates/sfm-explorer/src/normal_settings_prompt/tests.rs)):
   `Run` with nothing set gives the submenu's masked-plane step with no param;
   after edits it gives only the params set, each step's own, also after another
   step was chosen and after `Cancel`; it is refused, by its button and by
@@ -392,8 +426,21 @@ over Refit All Points' fixture, and beside the other entries' tests.
   was refused, which is explained above the buttons also while its row is out of
   sight, on a form of a test's own with a limit that is not itself allowed; a drag stays in its box, and Tab goes to the next one, when a
   problem's line appears above; Enter and Escape in a box
-  leave the dialog up; it closes with its node; and in a small window the
-  settings scroll while the buttons keep their place inside the window.
+  leave the dialog up; it closes with its node; in a small window the
+  settings scroll while the buttons keep their place inside the window; it is
+  as high as the chosen step's settings need, its rows staying in place when
+  another step is chosen; the buttons keep their place when a problem's text, a
+  refused value's or the gate's comes or goes; and the height does not change
+  while a pointer button is down.
+- **The dialog on a bench track** (the same file): `Run` runs the step on the
+  worker with the settings set, under the version label and the Action Log row
+  of the toolbar's button; a masked-plane run continues from the cells of the
+  run before it where that read them with the same settings, and does not where
+  the settings differ, from the dialog or from the button; the dialog stays on
+  its track through a rename and a change of focused item and closes when the
+  track is discarded; `Run` is greyed with `normal_preconditions`' sentence when
+  the track goes to the cluster stage; and the settings are shared with the
+  reconstruction's dialog, which takes the dialog's place.
 - **The operation is cancellable**, held to its claim by the test that cancels
   every operation declaring so
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)).
@@ -420,7 +467,5 @@ over Refit All Points' fixture, and beside the other entries' tests.
   one point is *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
   Normal* and *Commit* on
   the bench.
-- **Settings in Track View.** Its three buttons run their steps at the
-  defaults.
 - **Going ahead without a photograph.** A photograph that cannot be read fails
   the run.

@@ -21,9 +21,10 @@ choose a member; and the normal family on three surfaces, whose settings and
 refusals come from the family's schema: the MCP tools `refine_all_normals`
 and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
-standing spec [gui/property-sheet.md](../gui/property-sheet.md), in the settings
-dialog of the viewer's Refine All Normals. Nothing else in it is
-built. Decided by the
+standing spec [gui/property-sheet.md](../gui/property-sheet.md), in the dialog
+of the normal steps' settings that the viewer opens over a reconstruction, from
+Refine All Normals, and over one bench track, from Track View. Nothing else in it
+is built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
 callers, the viewer's MCP endpoint, Python and `sfm xform`, and the viewer)
@@ -1515,9 +1516,10 @@ One op at a time, each step leaving every surface working:
    which take the op choice with every setting of each member, list the
    members with what each is good for and give a member's settings on request
    ([ops.md](../ops.md#the-surfaces)). The egui
-   property sheet and the Refine All Normals dialog are built too
-   ([gui/property-sheet.md](../gui/property-sheet.md)). Left of this step:
-   Track View's sheet for the normal buttons; the `PerPoint` value (the report's
+   property sheet is built too
+   ([gui/property-sheet.md](../gui/property-sheet.md)), in one dialog that
+   Refine All Normals and Track View's normal entries both open. Left of this
+   step: the `PerPoint` value (the report's
    per-point records are already keyed by point index, so it waits for a
    surface that reads one); the narrative; the masked plane's `warm_start`
    as an optional input port; and the facts, the index map Refine All
