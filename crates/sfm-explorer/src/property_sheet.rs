@@ -60,8 +60,8 @@ pub(crate) struct PropertySheet {
 }
 
 /// Why the last edit was refused. The value is as it was before the edit, so
-/// this says nothing about the value, and it is shown only until the next edit
-/// or until its box is taken up again and left.
+/// this says nothing about the value, and it is shown only until an edit in a
+/// later frame or until its box is taken up again and left.
 struct Refusal {
     problem: Problem,
     /// Whether it was made in the last frame drawn, so that nobody has seen it.
@@ -114,6 +114,12 @@ impl PropertySheet {
         unplaced.or_else(|| first(&sheet.root))
     }
 
+    /// Why the last edit was refused, while that is shown at its row, for a form
+    /// that also says it where it cannot be scrolled out of sight.
+    pub(crate) fn refusal(&self) -> Option<&Problem> {
+        self.refused.as_ref().map(|refusal| &refusal.problem)
+    }
+
     /// Whether an edit was refused in the last frame drawn. A press in that same
     /// frame, such as one that ended the typing, was made without knowing.
     pub(crate) fn just_refused(&self) -> bool {
@@ -141,12 +147,12 @@ impl PropertySheet {
             _ => None,
         };
         let result = apply_edit(&self.schema, &mut self.value, path, edit.clone());
-        self.refused = result.as_ref().err().map(|error| Refusal {
-            problem: error.into(),
-            fresh: true,
-            taken_up: false,
-        });
-        if result.is_err() {
+        if let Err(error) = &result {
+            self.refused = Some(Refusal {
+                problem: error.into(),
+                fresh: true,
+                taken_up: false,
+            });
             return;
         }
         self.follow(path, &edit);
@@ -166,9 +172,12 @@ impl PropertySheet {
         }
     }
 
-    /// Keeps the params in `kept` with the op choices they are of, after `edit`
-    /// at `path`: an element of a list that moved takes its own along, and
-    /// those of an op choice that is gone, or was set back to its default, go.
+    /// Keeps what is remembered by a path with the row it is of, after `edit` at
+    /// `path`: an element of a list that moved takes its own along, and that of a
+    /// row that is gone, or was set back to its default, goes. It is the params
+    /// in `kept`, and a refusal that has not been drawn yet, since the press that
+    /// made this edit can have ended the typing of the refused value. A refusal
+    /// that was drawn ends here.
     fn follow(&mut self, path: &ParamPath, edit: &Edit) {
         let to = |at: &ParamPath| match edit {
             Edit::RemoveElement(index) => after_removal(at, path, *index),
@@ -179,6 +188,10 @@ impl PropertySheet {
             Edit::SelectOp(_) => (at == path || !is_under(at, path)).then(|| at.clone()),
             _ => Some(at.clone()),
         };
+        self.refused = self.refused.take().and_then(|mut refusal| {
+            refusal.problem.path = to(&refusal.problem.path)?;
+            refusal.fresh.then_some(refusal)
+        });
         self.kept = std::mem::take(&mut self.kept)
             .into_iter()
             .filter_map(|((at, op), params)| Some(((to(&at)?, op), params)))
@@ -609,8 +622,20 @@ impl Form {
         match &row.content {
             RowContent::Group(group) => self.group(ui, group, &row.path),
             RowContent::List { elements } => {
+                let drawn = self.edits.len();
                 for (index, element) in elements.iter().enumerate() {
                     self.row(ui, element, Some((row, index)));
+                }
+                // After the elements, since each section stores its own state
+                // when it has been drawn.
+                let removed = self.edits[drawn..]
+                    .iter()
+                    .find_map(|(path, edit)| match edit {
+                        Edit::RemoveElement(index) if *path == row.path => Some(*index),
+                        _ => None,
+                    });
+                if let Some(index) = removed {
+                    self.move_sections(ui.ctx(), row, index);
                 }
                 let id = self.part(&row.path, "add");
                 let add = keyed(ui, id, |ui| ui.small_button("Add"));
@@ -738,7 +763,6 @@ impl Form {
         let button = keyed(ui, id, |ui| ui.small_button("Remove"));
         set_widget_name(&button, &format!("Remove {} [{index}]", list.label));
         if button.clicked() {
-            self.move_sections(ui.ctx(), list, index);
             self.edit(&list.path, Edit::RemoveElement(index));
         }
     }

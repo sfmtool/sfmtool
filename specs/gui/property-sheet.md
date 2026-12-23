@@ -40,6 +40,7 @@ impl PropertySheet {
     pub(crate) fn new(schema: Schema) -> Self;
     pub(crate) fn value(&self) -> &Value;
     pub(crate) fn problem(&self) -> Option<Problem>;
+    pub(crate) fn refusal(&self) -> Option<&Problem>;
     pub(crate) fn just_refused(&self) -> bool;
     pub(crate) fn forget_refusal(&mut self);
     pub(crate) fn apply(&mut self, path: &ParamPath, edit: Edit);
@@ -75,6 +76,8 @@ value, so it is not a problem, and what the value makes can still be run. A form
 that is closed and opened again calls `forget_refusal`. The press of a button
 can itself end the typing of the value that is refused, so a button that runs the
 settings asks `just_refused` and lets that one press only show the refusal.
+`refusal` is the text the row shows, for a form that also says it outside the
+scroll area, where it stays in sight.
 
 ## The rows
 
@@ -115,8 +118,9 @@ are changed, with a `Reset All` button for them.
 **A problem** is written under its row, in the error colour: what the schema
 finds wrong with the value, why an edit was refused, or what the caller passed
 in. A refused edit leaves the value as it was, and its text goes away with the
-next edit, or when its box is clicked into again and left as it was. A problem
-at a path no row has is written above the first row, with the path.
+next edit, or when its box is clicked into again and left as it was. An edit
+made by the press that ended the typing is not the next one, and the text stays.
+A problem at a path no row has is written above the first row, with the path.
 
 ## Choosing between alternatives
 
@@ -167,7 +171,8 @@ agent can fill in a form as a person does. The gestures are those of rule G10 of
 - A section's open state is stored under the form's `Ui` id and the row's path,
   not under the position of the row, so rows that appear or go do not open or
   close others. When an element of a list is removed, the open states of the
-  elements after it move with them.
+  elements after it move with them. They are moved after every element is drawn,
+  since a section stores its state at the end of its own drawing.
 - Every control, button and label that senses the pointer is drawn in a `Ui`
   whose id is made of the form's id, the row's path and the control's part in
   the row (`keyed`). egui gives a widget without an id one from its position
@@ -178,7 +183,9 @@ agent can fill in a form as a person does. The gestures are those of rule G10 of
   same reason, since the line that says why `Run` is greyed is above them.
 - The press of a button can end the typing in a box, so one frame can hold both
   edits. `show_sheet` puts the typed value first: its path is the one drawn,
-  which a removal before it would make another element's.
+  which a removal before it would make another element's. Where the typed value
+  is refused, the refusal outlasts the other edit and follows its row, as it has
+  not been drawn yet; a reset of that row itself ends it.
 - `PropertySheet` puts the params it kept back by a `Set` of the whole op
   choice. A `Set` of the params alone would merge them into what is there.
 - The number box is egui's `DragValue` with `update_while_editing(false)`, so
@@ -192,11 +199,13 @@ control by its accessible name: every row type takes a press or a typed value
 and sets it; a hidden row is left out; a changed row is reset; a refused value
 is explained and not taken, and is no problem of the value; every control keeps
 its id when a line appears above it; a value typed into an element is set before
-another is removed; what is remembered of an element follows it; a caller's
-problem is shown at its row, counted on a closed section, or written with its
-path; an untouched number keeps its digits; the alternatives are explained
-before one is chosen; an op choice holds only the params set and keeps them per
-op; and a tooltip holds the text, the range, the default and the key.
+another is removed; a refusal outlasts the other edit of its frame; what is
+remembered of an element follows it, and one next to a removed element stays
+open or closed; a caller's problem is shown at its row, counted on a closed
+section, or written with its path; an untouched number keeps its digits; the
+alternatives are explained before one is chosen; an op choice holds only the
+params set and keeps them per op; and a tooltip holds the text, the range, the
+default and the key.
 
 ## Non-goals
 

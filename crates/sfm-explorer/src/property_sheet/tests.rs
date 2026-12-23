@@ -445,6 +445,61 @@ fn a_typed_element_is_set_before_another_is_removed() {
     assert_eq!(page.sheet.value()["stops"], json!([7.0, 0.0]));
 }
 
+/// An open section stays open and a closed one closed when the element before it
+/// is removed, also where the two are next to each other.
+#[test]
+fn a_removal_leaves_the_next_element_as_it_was() {
+    for (opened, open_after) in [("[1]", true), ("[0]", false)] {
+        let mut page = Page::new(RackOptions::schema());
+        page.click(Role::Label, "Slots");
+        page.click(Role::Button, "Add to Slots");
+        page.click(Role::Button, "Add to Slots");
+        page.click(Role::Label, opened);
+        assert!(page.has("Notes"));
+        page.click(Role::Button, "Remove Slots [0]");
+        assert_eq!(page.has("Notes"), open_after, "{opened} was open");
+    }
+}
+
+/// A value refused in the frame in which another edit is made, by the press that
+/// ended the typing, is explained at its row, and the other edit is made. It is
+/// explained where its row is after that edit, if the edit left it one.
+#[test]
+fn a_refusal_outlasts_the_edit_of_the_press_that_ended_the_typing() {
+    let mut page = Page::new(DrawOptions::schema());
+    let message = "1.0 is outside the range 0.0..1.0";
+    let type_and_press = |page: &mut Page, role, name: &str| {
+        page.click(Role::SpinButton, "Share");
+        page.with(|driver, draw| driver.frame(vec![egui::Event::Text("1".to_string())], draw));
+        page.click(role, name);
+    };
+    page.type_number("Size", "48");
+    type_and_press(&mut page, Role::Button, "Reset Size");
+    assert_eq!(page.sheet.value()["size"], json!(24));
+    assert!(page.driver.paints(message));
+    page.click(Role::CheckBox, "Closed");
+    assert!(!page.driver.paints(message), "a later edit ends it");
+    type_and_press(&mut page, Role::CheckBox, "Closed");
+    assert_eq!(page.sheet.value()["closed"], json!(false));
+    assert!(page.driver.paints(message));
+    // Its own row's reset leaves nothing to explain.
+    page.type_number("Share", "0.25");
+    type_and_press(&mut page, Role::Button, "Reset Share");
+    assert_eq!(page.sheet.value()["share"], json!(0.5));
+    assert!(!page.driver.paints(message));
+
+    let mut sheet = PropertySheet::new(RackOptions::schema());
+    let slots = ParamPath::root().key("slots");
+    sheet.apply(&slots, Edit::AddElement);
+    sheet.apply(&slots, Edit::AddElement);
+    let drops = |index| slots.index(index).key("notes").key("drops");
+    sheet.apply(&drops(1), Edit::Set(json!("many")));
+    sheet.apply(&slots, Edit::RemoveElement(0));
+    assert_eq!(sheet.refusal().expect("not drawn yet").path, drops(0));
+    sheet.apply(&slots, Edit::RemoveElement(0));
+    assert_eq!(sheet.refusal(), None);
+}
+
 /// What the form remembers of an element of a list goes with it when an element
 /// before it is removed: the settings of the op not chosen, and which of its
 /// sections are open. An op choice set back with its group forgets both ops'.

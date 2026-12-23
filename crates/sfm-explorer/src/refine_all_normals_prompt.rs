@@ -181,13 +181,20 @@ impl RefineAllNormalsPrompt {
                     ui.add_space(6.0);
                     let why = match (&refusal, &form.step) {
                         (Some(refusal), _) => Some(refusal.clone()),
-                        (None, Err(problem)) => Some(problem_text(problem)),
+                        (None, Err(problem)) => {
+                            Some(format!("Cannot run. {}", problem_text(problem)))
+                        }
                         (None, Ok(_)) => None,
                     };
                     if let Some(why) = &why {
                         ui.colored_label(ui.visuals().error_fg_color, why);
                     }
-                    // The buttons' ids do not depend on whether the line above is
+                    // Said here too, since its row can be out of sight.
+                    if let Some(refused) = form.sheet.refusal() {
+                        let text = format!("Not set. {}", problem_text(refused));
+                        ui.colored_label(ui.visuals().error_fg_color, text);
+                    }
+                    // The buttons' ids do not depend on whether a line above is
                     // there, so a press during which it comes or goes is one.
                     let id = egui::Id::unique("refine_all_normals_run");
                     keyed(ui, id, |ui| {
@@ -235,10 +242,10 @@ impl RefineAllNormalsPrompt {
     }
 }
 
-/// `problem` as the line beside the buttons says it, with the setting's key
+/// `problem` as a line above the buttons says it, with the setting's key
 /// where the schema's error does not name it.
 fn problem_text(problem: &Problem) -> String {
     let path = problem.path.to_string();
     let key = path.strip_prefix("normal.params.").unwrap_or(&path);
-    format!("Cannot run. {key}: {}", problem.message)
+    format!("{key}: {}", problem.message)
 }

@@ -176,9 +176,10 @@ refuse is refused here. The same text stands at the setting's row. A typed value
 that a setting cannot hold, such as 90 in *Max step*, is not taken: the setting
 keeps the value it had, so `Run` stays available with that value, and the row
 says why the typed one was refused until the next edit of any setting, or its
-box is clicked into and left, or the dialog is opened again. A press of `Run` that
-itself ends the typing of such a value shows the refusal and does not run; the
-next press runs.
+box is clicked into and left, or the dialog is opened again. A line above the
+buttons says it too, *"Not set. max_step_deg: …"*, since the row can be scrolled
+out of sight. A press of `Run` that itself ends the typing of such a value shows
+the refusal and does not run; the next press runs.
 
 **The settings are kept for the session**, each step's own while another is
 chosen and all of them after `Run` or `Cancel`, one set for every
@@ -390,7 +391,8 @@ over Refit All Points' fixture, and beside the other entries' tests.
   step was chosen and after `Cancel`; it is refused, by its button and by
   Enter, for a value the step's own check refuses, for a `grown_plane` setting
   with `start` at `given`, and while the node is busy, but not after an edit that
-  was refused; a drag stays in its box, and Tab goes to the next one, when a
+  was refused, which is explained above the buttons also while its row is out of
+  sight; a drag stays in its box, and Tab goes to the next one, when a
   problem's line appears above; Enter and Escape in a box
   leave the dialog up; it closes with its node; and in a small window the
   settings scroll while the buttons keep their place inside the window.

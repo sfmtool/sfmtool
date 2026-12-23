@@ -86,12 +86,17 @@ impl Open {
 
     /// Scrolls the form to its last row.
     fn scroll_to_end(&mut self) {
+        self.scroll(-20000.0);
+    }
+
+    /// Scrolls the form by `points`, down to later rows where it is negative.
+    fn scroll(&mut self, points: f32) {
         self.with(|driver, draw| {
             let over = egui::Event::PointerMoved((driver.size / 2.0).to_pos2());
             driver.frame(vec![over], draw);
             let wheel = egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -20000.0),
+                delta: egui::vec2(0.0, points),
                 phase: egui::TouchPhase::Move,
                 source: egui::MouseWheelSource::Unknown,
                 modifiers: egui::Modifiers::NONE,
@@ -235,19 +240,49 @@ fn a_refused_edit_does_not_block_run() {
     let message = "90.0 is outside the range 0.0..90.0";
     open.scroll_to_end();
     open.type_number("Max step", "90");
-    assert!(open.driver.paints(message));
+    assert!(open.driver.texts.iter().any(|text| text == message));
     assert!(!open.driver.paints("Cannot run."));
     assert!(open.driver.the(Role::Button, "Run").enabled);
+    // The strip of the buttons takes the height of the new line a frame later.
+    open.settle();
     open.click(Role::Button, "Cancel");
+    assert!(!open.up());
     open.ask();
     assert!(!open.driver.paints(message));
     open.scroll_to_end();
     open.type_number("Max step", "90");
+    open.settle();
     open.click(Role::Button, "Run");
     assert_eq!(
         open.answer.take().expect("ran").1,
         NormalStep::masked_plane()
     );
+}
+
+/// A refused value is explained above the buttons while its row is out of sight,
+/// also where the press that ended the typing made an edit, and `Run` stays
+/// available.
+#[test]
+fn a_refusal_is_in_sight_when_its_row_is_not() {
+    let mut open = Open::new(LARGE);
+    let message = "90.0 is outside the range 0.0..90.0";
+    let line = format!("Not set. max_step_deg: {message}");
+    let painted = |open: &Open, text: &str| open.driver.texts.iter().any(|t| t == text);
+    open.scroll_to_end();
+    open.type_number("Converged tilt", "1");
+    open.click(Role::SpinButton, "Max step");
+    open.with(|driver, draw| driver.frame(vec![egui::Event::Text("90".to_string())], draw));
+    open.click(Role::Button, "Reset Converged tilt");
+    assert!(painted(&open, message) && painted(&open, &line));
+    let params = &open.prompt.form.as_ref().unwrap().sheet.value()["normal"]["params"];
+    assert_eq!(*params, json!({}));
+
+    open.scroll(20000.0);
+    assert!(!painted(&open, message), "its row is out of sight");
+    assert!(painted(&open, &line));
+    assert!(open.driver.the(Role::Button, "Run").enabled);
+    open.type_number("Max views", "5");
+    assert!(!painted(&open, &line));
 }
 
 /// A `Run` that itself ends the typing does what the box then holds: it runs
