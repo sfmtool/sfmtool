@@ -1268,7 +1268,11 @@ in pixels, and the track test's the larger of `tracks.inlier_sigmas ·
 max(σ_image, σ)` and the same floor. Where the floor binds, each re-admission
 bound keeps its proportion to its set-aside bound, 0.8 at the defaults, so
 the margin that keeps an observation from changing side stays. The default
-is 0, no floor. It is for a caller whose reconstruction is still partial: σ
+is 0, no floor: measured in the passes' other callers, a floor of growth's
+size helps none of them and moves the reconstruction-level adjustment away
+from the ground truth on most of the test data
+([bundle-adjustment-measurements.md § The set-aside floor in the passes' other callers](bundle-adjustment-measurements.md#the-set-aside-floor-in-the-passes-other-callers)).
+The floor is for a caller whose reconstruction is still partial: σ
 is read over the images that already fit, so while the others are being
 brought in it understates how far their good observations are off, and a
 bound in units of it alone sets those observations aside. The floor is a

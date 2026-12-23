@@ -2473,3 +2473,182 @@ near the lower end of the range *before* gives when the tracks vary, 21.4 to
 where the floor gives 24.1 to 48.9 mm. So the floor costs about 1 mm in 33 on
 tracks like these, about 6 mm on this file's own when a tenth of them is left
 out, and most of the 15.9 mm between the two single runs is variation.
+
+## The set-aside floor in the passes' other callers
+
+These runs decided that the default of
+`AdjustmentPassesOptions::set_aside_floor_fraction` stays 0 and that only
+growth's adjustments set a floor
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)). They
+compared 0 with a sixtieth, growth's value, in each other caller of the
+passes: the reconstruction-level adjustment
+([../reconstruction/bundle-adjust.md](../reconstruction/bundle-adjust.md)),
+which `sfm xform --bundle-adjust` and the viewer run; growth's finishing
+adjustment, which is the point-subset adjustment at its defaults; and the
+rotation initialisation's finishing adjustment. No caller gained: the
+reconstruction-level adjustment ended further from the ground truth on six
+of the nine test-data files, the floor alone brought in no misplaced image
+that the passes did not, and the rotation initialisation kept a point placed
+through a mismatch. Cost is counted in passes, each one solve, since the runs
+shared a machine.
+
+**The reconstruction-level adjustment on the test data.**
+`EditedReconstruction.bundle_adjust` with every camera held, through the
+`passes` argument, on the six ground truths and the three solve files, from
+20 starts each: the file as stored; two with each image turned 0.2° and its
+centre moved 0.5% of the extent of the camera centres; nine with 10%, 20% or
+30% of the keypoints moved to uniformly random pixels, three draws of each;
+six with three images of at least 40 observations turned 3°, 8° or 20° and
+moved 2%, 5% or 10% of the extent, two draws of each; and two with three
+images turned 8° and 10% of the keypoints moved. Errors are against the
+dataset's ground truth (the seoul bull `_v02` for its solve file) after a
+similarity fitted to the camera centres. The stored start's cells are the
+median and worst rotation error, the median centre error and the
+observations set aside.
+
+| File | Stored start, no floor | Stored start, a sixtieth | Mean of the median rotation error, 20 starts | Starts where the floor's is lower / higher by 0.01° | Mean passes |
+|---|---|---|---|---|---|
+| seoul bull `_v01` | 0.139°, 0.316°; 2.5 mm; 73 | 0.374°, 0.873°; 7.5 mm; 9 | 0.198° → 0.342° | 2 / 17 | 4.5 → 3.0 |
+| seoul bull `_v02` | 0.072°, 0.094°; 1.2 mm; 47 | 0.022°, 0.048°; 0.6 mm; 0 | 0.061° → 0.038° | 13 / 3 | 3.5 → 3.0 |
+| seoul bull solve file | 1.605°, 2.925°; 46.2 mm; 73 | 1.751°, 3.166°; 41.8 mm; 7 | 1.607° → 1.718° | 5 / 15 | 4.5 → 4.0 |
+| Kerry Park `_v01` | 0.037°, 0.139°; 6.4 mm; 147 | 0.048°, 0.139°; 6.0 mm; 8 | 0.041° → 0.050° | 2 / 10 | 3.2 → 3.0 |
+| Kerry Park `_v02` | 0.020°, 0.258°; 5.0 mm; 103 | 0.034°, 0.260°; 5.7 mm; 7 | 0.027° → 0.035° | 0 / 11 | 3.2 → 3.0 |
+| seattle `_v01` | 0.036°, 0.063°; 0.4 mm; 66 | 0.012°, 0.020°; 0.1 mm; 0 | 0.058° → 0.028° | 15 / 1 | 3.1 → 3.0 |
+| seattle solve file | 1.410°, 1.716°; 14.0 mm; 195 | 1.442°, 1.847°; 13.5 mm; 2 | 1.406° → 1.414° | 6 / 13 | 3.4 → 3.0 |
+| dino `_v01` | 0.002°, 0.041°; 0.0 mm; 407 | 0.001°, 0.050°; 0.0 mm; 0 | 0.002° → 0.002° | 0 / 0 | 3.0 → 3.0 |
+| dino solve file | 1.058°, 2.057°; 5.4 mm; 369 | 1.094°, 2.044°; 5.6 mm; 4 | 1.062° → 1.092° | 0 / 17 | 3.0 → 3.0 |
+
+Over the 180 starts the floor's median rotation error is lower on 43 and
+higher on 87, and the runs take 562 passes against 628. On these files σ from
+the stored start is 0.05 to 0.8 px and a sixtieth of the image 8 to 34 px, so
+the floor is 42 to 373σ where the test without it is at 5σ: the floor sets
+aside nearly nothing but the moved keypoints, 89% of them against 88% without
+it. The seoul bull `_v02` and seattle `_v01` then stay nearer their ground
+truths, which have the per-image adjustments their own solves fitted; the
+seoul bull `_v01`, both Kerry Park files and the three solve files end further
+off. The median reprojection error over all the observations, the set-aside
+ones among them, is lower without the floor on 177 of the 180 starts (from the
+stored seoul bull `_v01`, 0.256 px before, 0.214 px without the floor and
+0.254 px with it).
+
+**Images out of place.** From the 54 starts with three images displaced and
+no keypoint moved, both settings brought every image back, to within 1° of
+the worst image from the stored start: the passes' resection of stuck images
+does it. With 10% of the keypoints moved as well, the floor left an image of
+the seoul bull `_v01` 8.8° off where the run without it ended 0.27° off at
+worst, and one of the seoul bull solve file 14.5° off against 7.3°; on the
+other draw of that file and on one of the dino solve file both settings left
+an image 9° to 10° off. The same three images, turned 3° or 8° and left with
+only 10, 16 or 30 of their observations, four draws of each on each file,
+count as brought back within 1° and 2% of the extent of where the adjustment
+of the same thinned file puts them from the stored poses:
+
+| Observations left | No floor | A sixtieth | Images |
+|---|---|---|---|
+| 10 | 4 | 6 | 216 |
+| 16 | 173 | 181 | 216 |
+| 30 | 201 | 196 | 216 |
+
+The floor does not bring in an image with too few observations for the
+resection's consensus of 12: each solve's guard leaves its observations out,
+and the floor does not widen the guard. In growth it is the guard sparing the
+nearest half of each image's observations that brings such an image in
+(§ "Growth's guard and set-aside floor", the *no floor* column of the
+misplaced seed), and the reconstruction-level adjustment has no such rule.
+
+**Two halves of the points.** With no ground truth, an adjustment whose
+answer depends less on which points it was given is the more precise. Each
+file's points were split at random into two halves, each half adjusted, and
+the two answers' poses compared after a similarity fitted to the camera
+centres, over the images with at least 12 observations in both halves; 10
+splits of each test-data file and 5 of each early-stage file below. The cells
+are the median over the splits of the median rotation between the halves.
+
+| File | No floor | A sixtieth | Splits where the floor's halves are nearer |
+|---|---|---|---|
+| seoul bull `_v01` | 0.357° | 0.638° | 1 of 10 |
+| seoul bull `_v02` | 0.109° | 0.157° | 2 of 10 |
+| seoul bull solve file | 1.152° | 1.540° | 1 of 10 |
+| Kerry Park `_v01` | 0.104° | 0.107° | 4 of 10 |
+| Kerry Park `_v02` | 0.069° | 0.067° | 5 of 10 |
+| seattle `_v01` | 0.184° | 0.181° | 8 of 10 |
+| seattle solve file | 0.541° | 0.695° | 2 of 10 |
+| dino `_v01` | 0.008° | 0.008° | 4 of 10 |
+| dino solve file | 0.076° | 0.092° | 2 of 10 |
+| early stage, first solve | 0.154° | 0.255° | 0 of 5 |
+| early stage, second version | 0.201° | 0.191° | 4 of 5 |
+| early stage, third version | 0.198° | 0.179° | 3 of 5 |
+| early stage, fourth version | 0.072° | 0.102° | 1 of 5 |
+| early stage, fifth version | 0.102° | 0.084° | 4 of 5 |
+| early stage, sixth version | 0.069° | 0.058° | 5 of 5 |
+
+**An early-stage reconstruction.** A 143-image object capture at 16320 by
+12240 pixels, 200 megapixels, at six saved stages: its first solve and five
+later versions, each with about 16,000 observations of 4,000 to 5,200 points,
+a median of 52 to 63 observations an image and 133 to 136 images with any. A
+sixtieth of the image is 272 px, where 5σ is 1.5 to 3.5 px and the 99th
+percentile of the stored residuals 5 to 35 px. The reconstruction-level
+adjustment from each stage as stored, at no floor, at a six-hundredth and at
+a sixtieth; the last three columns compare the poses at a sixtieth with those
+at no floor.
+
+| Stage | σ, no floor and a sixtieth | Observations set aside: none, a six-hundredth, a sixtieth | Points set aside: none, a sixtieth | Median residual after, all observations | Median rotation between the two | Images over 1° apart | Largest |
+|---|---|---|---|---|---|---|---|
+| first solve | 0.68, 1.02 px | 1493, 98, 30 | 168, 24 | 0.90, 1.20 px | 0.124° | 5 | 5.0° |
+| second version | 0.56, 0.77 px | 1492, 218, 28 | 39, 5 | 0.75, 0.94 px | 0.119° | 10 | 4.1° |
+| third version | 0.57, 0.76 px | 1311, 208, 27 | 28, 7 | 0.74, 0.91 px | 0.117° | 6 | 8.1° |
+| fourth version | 0.31, 0.41 px | 1540, 171, 33 | 47, 4 | 0.41, 0.49 px | 0.054° | 7 | 13.1° |
+| fifth version | 0.38, 0.47 px | 1177, 73, 34 | 44, 10 | 0.49, 0.56 px | 0.074° | 6 | 5.4° |
+| sixth version | 0.39, 0.47 px | 1176, 57, 23 | 50, 7 | 0.50, 0.56 px | 0.057° | 4 | 3.9° |
+
+Without the floor the passes set aside 7% to 10% of the observations; with it
+23 to 34 observations, and a floor a tenth the size sets aside 57 to 218. The
+two settings put 4 to 10 images more than 1° apart, and nothing here says
+which is right: the halves above agree better with the floor at four stages
+and worse at two, the first solve among them, by 0.01° to 0.10°. The files
+were read from copies whose colour model was replaced with an uncalibrated
+one, since the build measured does not read the colour model of the builds
+that wrote them; the adjustment does not read it.
+
+**Growth's finishing adjustment.** A harness written to the description in
+§ "Growth on the passes" (three seeds at their stored poses, the shared
+camera, errors after a similarity fitted to the nearer half of the camera
+centres; its clean figures differ a little from that section's), with
+the growth adjustments as they are and the finishing adjustment at no floor
+and at a sixtieth: each track set once with no keypoint moved, and with 10%,
+20% and 30% moved, 10 draws of each share (3 on the two dino sets). The clean
+cells are the median centre error and the median and worst rotation error;
+the last two columns are the images within 5° of the ground truth and those
+registered but further off, over the draws with keypoints moved.
+
+| Tracks | Clean, no floor | Clean, a sixtieth | Moved, no floor | Moved, a sixtieth |
+|---|---|---|---|---|
+| seoul bull `_v01` | 5.9 mm, 0.32°, 0.70° | 5.1 mm, 0.29°, 0.77° | 443, 54 | 434, 63 |
+| seoul bull `_v02` | 19.6 mm, 0.35°, 1.38° | 19.8 mm, 0.45°, 1.45° | 476, 25 | 476, 25 |
+| seoul bull solve file | 25.0 mm, 1.75°, 2.98° | 36.3 mm, 2.57°, 3.60° | 390, 43 | 392, 41 |
+| seattle `_v01` | 13.0 mm, 0.53°, 0.85° | 12.6 mm, 0.53°, 0.83° | 766, 12 | 766, 12 |
+| seattle solve file | 12.8 mm, 1.30°, 1.64° | 13.4 mm, 1.34°, 1.58° | 780, 0 | 780, 0 |
+| Kerry Park `_v02`, camera 0 | 11.6 mm, 0.08°, 0.20° | 6.7 mm, 0.05°, 0.14° | 693, 25 | 693, 25 |
+| Kerry Park `_v02`, camera 1 | 8.7 mm, 0.06°, 0.27° | 7.2 mm, 0.06°, 0.27° | 695, 25 | 695, 25 |
+| dino `_v01` | 4.7 mm, 0.68°, 1.53° | 4.6 mm, 0.65°, 1.41° | 765, 0 | 765, 0 |
+| dino solve file | 5.0 mm, 1.04°, 1.98° | 5.3 mm, 1.02°, 1.97° | 765, 0 | 765, 0 |
+
+Over the 228 draws with keypoints moved the finish registers the same images
+either way but for two draws: 5773 within 5° and 184 further off without the
+floor, 5766 and 191 with it. In the draws where neither registers a wrong
+image the floor's median rotation error is lower by a few hundredths of a
+degree on most sets (lower by over 0.01° on 41 draws of 76 and higher on 23
+at 10% moved, 40 and 22 at 20%, 33 and 29 at 30%), and the centre errors move
+both ways: larger on the seoul bull `_v02` at every share and on the seoul
+bull solve file at 30% (13.3 to 19.1 mm in the median), smaller on the
+seattle solve file. The clean runs are one run each, within the variation
+that section measures on resampled tracks.
+
+**The rotation initialisation.** Its tests, with those of growth and the
+point-subset adjustment, were run in a build whose default is a sixtieth: 110
+passed and 2 failed. `a_contaminated_two_image_core_holds_its_rotation`
+requires every point the call returns placed to fit its observations within
+3 px, and with the floor a point placed through a moved keypoint came back
+12.7 px off: on that scene's images, 1000 px across, the floor is 16.7 px, so
+the track test keeps it. The other failure is a count of observations in a test of the
+point-subset adjustment, which depends on the default.

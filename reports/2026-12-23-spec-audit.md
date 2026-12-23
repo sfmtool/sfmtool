@@ -1371,6 +1371,8 @@ The open findings under `## Spec` in the `reports/*-findings-*.md` files, moved 
 - Effort: small (one setting, then the measurements).
 - Risk: medium — the finishing adjustment decides growth's answer on every capture.
 
+> _Status (2026-12-23): **Not done** — the 10σ bound is not measured. A different setting was, while deciding the default of the set-aside floor: the finishing adjustment with the growth adjustments' floor of a sixtieth of the image, with the growth adjustments as they are now. It registers the same images as the 5σ finish on 226 of 228 draws with keypoints moved, lowers the median rotation error by a few hundredths of a degree on most track sets and moves the centre errors both ways, and on single clean runs the seoul bull solve file ends 36.3 mm and 2.57° off against 25.0 mm and 1.75°, so `finish` is left as it is (`specs/core/geometry/bundle-adjustment-measurements.md` § "The set-aside floor in the passes' other callers"), branch `passes-set-aside-floor-default`._
+
 **Growth's resection and acceptance bounds are fixed counts of pixels**
 - Source: `reports/2026-12-22-findings-growth-observation-bounds.md`, removed by this fold; its text is in git history.
 - Location: `crates/sfmtool-core/src/geometry/reconstruction_growth.rs` (`P3P_MAX_ERROR_PX`, 4; `INLIER_PX`, 3); `crates/sfmtool-core/src/geometry/resect_images.rs` (`INLIER_PX`, `DEFAULT_MAX_CLUSTER_RESIDUAL_PX`); `crates/sfmtool-core/src/geometry/rotation_init.rs` (`RESECT_MAX_ERROR_PX`); `crates/sfmtool-core/src/geometry/rotation_only.rs` (`H_MAX_ERROR_PX`).
