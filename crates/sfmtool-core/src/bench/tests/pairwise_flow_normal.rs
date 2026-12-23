@@ -717,7 +717,7 @@ fn the_step_refuses_a_bearing_and_bad_options_and_stops_when_cancelled() {
             &Progress::none()
         )
         .err(),
-        Some(NormalError::BadPairwiseFlowOption("rounds"))
+        Some(NormalError::BadPairwiseFlowOption("rounds".into()))
     );
     // An observation naming an image with no view is refused, not indexed.
     let mut stray = track.clone();

@@ -691,7 +691,10 @@ pub(crate) fn parse(
         },
         "refine_all_normals" => Command::RefineAllNormals {
             reconstruction_label: args.required_string("reconstruction_label")?,
-            step: args.refine_all_normals_step()?,
+            step: args.normal_step(
+                Some(crate::normal_step::NormalStep::masked_plane()),
+                crate::normal_step::NormalStep::configured_for_run,
+            )?,
         },
         "fill_surface_gaps" => Command::FillSurfaceGaps {
             request: args.fill_surface_gaps_request()?,
@@ -892,7 +895,7 @@ pub(crate) fn parse(
         "fit_bench_track_normal" => Command::FitBenchTrackNormal {
             reconstruction_label: args.required_string("reconstruction_label")?,
             track: args.optional_string("track")?,
-            step: args.normal_step()?,
+            step: args.normal_step(None, crate::normal_step::NormalStep::configured)?,
         },
         "set_bench_track_stage" => Command::SetBenchTrackStage {
             reconstruction_label: args.required_string("reconstruction_label")?,
@@ -926,6 +929,19 @@ pub(crate) fn parse(
         "close_index_files" => Command::CloseIndexFiles {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
+        "get_choice_settings" => {
+            let tool = args.required_string("tool")?;
+            let setting = args.required_string("setting")?;
+            let choice = args.required_string("choice")?;
+            // Looked up here so that `sfm explorer-call` refuses a name there
+            // is none of without a viewer.
+            super::choices::get_choice_settings(&tool, &setting, &choice)?;
+            Command::GetChoiceSettings {
+                tool,
+                setting,
+                choice,
+            }
+        }
         "get_background_tasks" => Command::GetBackgroundTasks {
             operation_id: args.optional_u64("operation_id")?,
         },
@@ -2417,81 +2433,47 @@ impl Args<'_> {
         }
     }
 
-    /// The step `refine_all_normals`' `method` names: `masked_plane`, the
-    /// default, `grown_plane` or `pairwise_flow`, in
-    /// `fit_bench_track_normal`'s words for them.
-    fn refine_all_normals_step(
+    /// The normal step `normal` names, `{ "op": <id>, "params": {…} }`, read
+    /// as the `track_normal` op choice (`sfmtool_params::OpChoice`), whose
+    /// refusal names the setting's path; `omitted` where the call gives no
+    /// `normal`, and a refusal listing the ops where there is none. The step's
+    /// own check of its settings together, `configured`, is run here too, in the
+    /// words its toolbar button's refusal has.
+    fn normal_step(
         &self,
-    ) -> Result<crate::state::edits::RefineAllNormalsStep, ToolError> {
-        use crate::state::edits::RefineAllNormalsStep;
-        match self.optional_string("method")?.as_deref() {
-            Some("grown_plane") => Ok(RefineAllNormalsStep::GrownPlane),
-            Some("pairwise_flow") => Ok(RefineAllNormalsStep::PairwiseFlow),
-            None | Some("masked_plane") => Ok(RefineAllNormalsStep::MaskedPlane),
-            Some(other) => Err(self.error(format!(
-                "does not know the method {other:?} — the methods are grown_plane, \
-                 pairwise_flow and masked_plane."
-            ))),
-        }
-    }
-
-    /// The normal step `method` names, with `layout`, `pieces` and
-    /// `overlap_fraction` for `finite_difference`. Their ranges are the
-    /// step's to judge, so that a refusal reads the same from the wire as from
-    /// the toolbar.
-    fn normal_step(&self) -> Result<crate::bench::NormalStep, ToolError> {
-        use crate::bench::{NormalStep, SplitSettings};
-        use sfmtool_core::bench::PieceLayout;
-        let step = match self.optional_string("method")?.as_deref() {
-            Some("grown_plane") => NormalStep::GrownPlane,
-            Some("pairwise_flow") => NormalStep::PairwiseFlow,
-            Some("masked_plane") => NormalStep::MaskedPlane,
-            Some("finite_difference") => {
-                let defaults = SplitSettings::default();
-                let layout = match self.optional_string("layout")?.as_deref() {
-                    None => defaults.layout,
-                    Some("cross") => PieceLayout::Cross,
-                    Some("grid") => PieceLayout::Grid,
-                    Some(other) => {
-                        return Err(self.error(format!(
-                            "does not know the layout {other:?} — the layouts are cross and \
-                             grid."
-                        )))
-                    }
-                };
-                NormalStep::FiniteDifference(SplitSettings {
-                    layout,
-                    pieces: self.optional_usize("pieces")?.unwrap_or(defaults.pieces),
-                    overlap_fraction: self
-                        .optional_f64("overlap_fraction")?
-                        .unwrap_or(defaults.overlap_fraction),
-                })
+        omitted: Option<crate::normal_step::NormalStep>,
+        configured: impl FnOnce(
+            &crate::normal_step::NormalStep,
+        )
+            -> Result<Box<dyn sfmtool_ops::TrackNormal>, sfmtool_ops::OpError>,
+    ) -> Result<crate::normal_step::NormalStep, ToolError> {
+        use sfmtool_ops::{registry, TrackNormalFamily};
+        use sfmtool_params::{OpChoice, ParamField, ParamPath};
+        let value = match self.map.get("normal") {
+            None | Some(Value::Null) => {
+                return omitted.ok_or_else(|| {
+                    let ids: Vec<&str> = registry::TRACK_NORMAL.iter().map(|m| m.op.id()).collect();
+                    self.error(format!(
+                        "needs normal, an object {{\"op\": ..., \"params\": {{...}}}} \
+                         whose op is one of {}.",
+                        ids.join(", ")
+                    ))
+                });
             }
-            Some(other) => {
-                return Err(self.error(format!(
-                    "does not know the method {other:?} — the methods are finite_difference, \
-                     grown_plane, pairwise_flow and masked_plane."
-                )))
-            }
-            None => {
-                return Err(self.error(
-                    "needs method — finite_difference, grown_plane, pairwise_flow or \
-                     masked_plane."
-                        .to_string(),
-                ))
-            }
+            Some(value) => value,
         };
-        if !matches!(step, NormalStep::FiniteDifference(_))
-            && (self.optional_string("layout")?.is_some()
-                || self.optional_usize("pieces")?.is_some()
-                || self.optional_f64("overlap_fraction")?.is_some())
-        {
-            return Err(self.error(
-                "takes layout, pieces and overlap_fraction only with method \
-                 finite_difference."
-                    .to_string(),
-            ));
-        }
+        let refused = |e: &dyn std::fmt::Display| self.error(format!("refuses {e}"));
+        let choice: OpChoice<TrackNormalFamily> =
+            OpChoice::from_field_value(value, &ParamPath::root().key("normal"))
+                .map_err(|e| refused(&e))?;
+        let step = crate::normal_step::NormalStep::from_choice(&choice)
+            .ok_or_else(|| refused(&"`normal.op`: not a registered op"))?;
+        configured(&step).map_err(|e| match e {
+            sfmtool_ops::OpError::Params(e) => {
+                refused(&e.under(&ParamPath::root().key("normal").key("params")))
+            }
+            e => refused(&format!("`normal`: {e}")),
+        })?;
         Ok(step)
     }
 

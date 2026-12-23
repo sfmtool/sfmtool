@@ -27,7 +27,7 @@ _STEPS = [
     "--add-patch-bitmaps",
     "resolution=16",
     "--refine-normals",
-    "method=grown_plane",
+    "grown_plane_normal",
     "--localize-keypoints",
     "resolution=16",
     "--refine-keypoints",

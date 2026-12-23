@@ -8,7 +8,7 @@ loaded back as an editable track: ``sfmtool.bench``'s ``save_patch``,
 ``specs/formats/sfmr-patch-file-format.md`` and
 ``specs/core/bench/patch-file.md``.
 
-The patches are measured by ``refine_normals(method="masked_plane")`` on a
+The patches are measured by ``refine_normals(normal="masked_plane_normal")`` on a
 few points of the seoul_bull v02 ground truth, read in place and never
 written; every file goes under ``tmp_path``."""
 
@@ -56,7 +56,7 @@ def measured():
         patch_bitmaps=bitmaps, reference_observations=references
     ).to_patch_surfaces()
     out, report = refine_normals(
-        recon, images, method="masked_plane", point_indexes=MEASURED
+        recon, images, normal="masked_plane_normal", point_indexes=MEASURED
     )
     assert report["measured_surfaces"] == len(MEASURED)
     return out

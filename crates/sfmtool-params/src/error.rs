@@ -45,6 +45,13 @@ impl ParamPath {
         Self { segments }
     }
 
+    /// This path followed by the steps of `path`.
+    pub fn join(&self, path: &ParamPath) -> Self {
+        let mut segments = self.segments.clone();
+        segments.extend_from_slice(&path.segments);
+        Self { segments }
+    }
+
     /// The steps from the root, in order.
     pub fn segments(&self) -> &[PathSegment] {
         &self.segments
@@ -125,11 +132,23 @@ pub enum ParamsErrorKind {
         /// The family's member ids, in order.
         valid: Vec<&'static str>,
     },
+    /// A setting that another setting of the same value leaves unread.
+    NotRead {
+        /// Why, in words: "`start` is \"given\", which runs no such stage".
+        reason: String,
+    },
     /// A property sheet edit that does not fit the field at its path: a
     /// list edit on a field that is not a list, an index past the list's
     /// end, a path into an optional value that is not set.
     CannotEdit {
         /// Why, in words: "the list has 2 elements".
+        reason: String,
+    },
+    /// Text that is not in the text form
+    /// ([`Schema::parse_text`](crate::Schema::parse_text)): a key with no
+    /// value, a key given twice, a value that is not the JSON it starts as.
+    BadText {
+        /// Why, in words: "given twice".
         reason: String,
     },
 }
@@ -150,6 +169,12 @@ impl ParamsError {
         Self {
             inner: Box::new((path, kind)),
         }
+    }
+
+    /// The same fault in a value that is itself at `path` in a larger one.
+    pub fn under(self, path: &ParamPath) -> Self {
+        let (inner, kind) = *self.inner;
+        Self::new(path.join(&inner), kind)
     }
 
     /// Where the fault is.
@@ -235,7 +260,10 @@ impl fmt::Display for ParamsError {
             ParamsErrorKind::UnknownOp { got, valid } => {
                 write!(f, "unknown op {got:?}; expected {}", quoted_list(valid))
             }
-            ParamsErrorKind::CannotEdit { reason } => write!(f, "{reason}"),
+            ParamsErrorKind::NotRead { reason } => write!(f, "not read: {reason}"),
+            ParamsErrorKind::CannotEdit { reason } | ParamsErrorKind::BadText { reason } => {
+                write!(f, "{reason}")
+            }
         }
     }
 }

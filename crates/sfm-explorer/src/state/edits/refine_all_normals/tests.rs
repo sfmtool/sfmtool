@@ -22,9 +22,9 @@ use sfmtool_core::bench::{
 use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::Entry;
+use crate::normal_step::NormalStep;
 use crate::scene::{PointRef, SceneNode};
 use crate::state::edits::refit_all_points::tests::refit_state;
-use crate::state::edits::RefineAllNormalsStep;
 use crate::state::AppState;
 
 /// The newest Action Log entry.
@@ -44,7 +44,7 @@ fn a_refinement_pushes_one_version_with_a_new_base_and_undo_restores_the_old_one
     state.selected_point = Some(PointRef::new(id, 5));
 
     state
-        .start_refine_all_normals(id, RefineAllNormalsStep::GrownPlane)
+        .start_refine_all_normals(id, NormalStep::grown_plane())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
@@ -97,7 +97,7 @@ fn a_pairwise_flow_refinement_pushes_one_version_named_for_its_step() {
     let (mut state, id) = refit_state(None);
     let before = Arc::clone(&state.scene[0].edited().base);
     state
-        .start_refine_all_normals(id, RefineAllNormalsStep::PairwiseFlow)
+        .start_refine_all_normals(id, NormalStep::pairwise_flow())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
@@ -143,7 +143,7 @@ fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
     state.selected_point = Some(PointRef::new(id, 5));
 
     state
-        .start_refine_all_normals(id, RefineAllNormalsStep::GrownPlane)
+        .start_refine_all_normals(id, NormalStep::grown_plane())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
@@ -162,14 +162,14 @@ fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
 #[test]
 fn a_cancelled_refinement_pushes_no_version_and_writes_a_failed_entry() {
     for step in [
-        RefineAllNormalsStep::GrownPlane,
-        RefineAllNormalsStep::PairwiseFlow,
-        RefineAllNormalsStep::MaskedPlane,
+        NormalStep::grown_plane(),
+        NormalStep::pairwise_flow(),
+        NormalStep::masked_plane(),
     ] {
         let (mut state, id) = refit_state(None);
         let before = Arc::clone(&state.scene[0].edited().base);
         state
-            .start_refine_all_normals(id, step)
+            .start_refine_all_normals(id, step.clone())
             .expect("the fixture carries keypoints, frames and poses");
         state.cancel_background_tasks();
         state.finish_background_tasks();
@@ -191,7 +191,7 @@ fn a_photograph_that_cannot_be_read_fails_the_run_and_names_the_image() {
     let (mut state, id) = refit_state(Some(1));
     let name = state.scene[0].recon().image_set.images[1].name.clone();
     state
-        .start_refine_all_normals(id, RefineAllNormalsStep::GrownPlane)
+        .start_refine_all_normals(id, NormalStep::grown_plane())
         .expect("the gate reads no photograph");
     state.finish_background_tasks();
 
@@ -218,7 +218,7 @@ fn a_reconstruction_with_no_keypoints_is_refused_in_the_menu_s_own_words() {
     assert!(why.contains("Convert to Embedded Patches"), "{why}");
     assert!(why.contains("refining a normal"), "{why}");
     let refused = state
-        .start_refine_all_normals(id, RefineAllNormalsStep::GrownPlane)
+        .start_refine_all_normals(id, NormalStep::grown_plane())
         .expect_err("with no keypoints there is nothing to refine");
     assert!(
         refused.starts_with("Refine all normals of demo refused: "),
@@ -432,18 +432,21 @@ fn the_entry_names_the_masked_plane_outcomes() {
 /// takes back.
 #[test]
 fn a_masked_plane_refinement_pushes_one_version_named_for_its_step() {
-    assert!(
-        matches!(
-            RefineAllNormalsStep::MaskedPlane.core_step(),
-            sfmtool_core::bench::RefineNormalsStep::MaskedPlane(options)
-                if options.warm_start.is_none()
+    let entry = NormalStep::masked_plane()
+        .configured()
+        .expect("the defaults are taken");
+    assert_eq!(
+        format!("{entry:?}"),
+        format!(
+            "{:?}",
+            sfmtool_core::bench::MaskedPlaneNormalOptions::default()
         ),
-        "the entry runs the masked-plane normal"
+        "the entry runs the masked-plane normal at its defaults"
     );
     let (mut state, id) = refit_state(None);
     let before = Arc::clone(&state.scene[0].edited().base);
     state
-        .start_refine_all_normals(id, RefineAllNormalsStep::MaskedPlane)
+        .start_refine_all_normals(id, NormalStep::masked_plane())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 

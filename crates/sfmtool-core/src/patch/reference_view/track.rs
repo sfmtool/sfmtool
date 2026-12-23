@@ -10,6 +10,7 @@ use super::agreement::{cell_agreement, finite_middle, CellAgreement};
 use super::tile::ViewTile;
 use super::{choose_reference_view, ReferenceChoice, ReferenceReadings, ReferenceViewOptions};
 use crate::camera::sampler::{SamplerChoice, ViewRegions};
+use crate::camera::PhotographReadError;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::member_coherence::{member_zncc_matrix, MemberCoherenceParams};
 use crate::patch::normal_refine::ProjectedImage;
@@ -208,6 +209,7 @@ pub fn read_track<'r, 's>(
             middle.is_finite().then_some(middle)
         })
         .collect();
+    progress.check_cancel().map_err(PhotographReadError::from)?;
     let cells = cell_agreement(tiles, semi_axes);
     let readings: Vec<ReferenceReadings> = (0..k)
         .map(|v| {

@@ -29,6 +29,8 @@
 
 use nalgebra::{DMatrix, DVector, Matrix2};
 
+use crate::progress::Progress;
+
 use super::render::{
     robust_score, textured, zncc, Block, GradientRead, Gradients, Samples, ViewRender,
 };
@@ -241,11 +243,13 @@ fn value_derivative(
 /// [`MAX_GROWN_TILT_STEP`]. With a disc (`it.disc`), the point the capped
 /// step reaches then has its tilt moved radially onto the disc's edge when
 /// it lies outside, its shift left as the step put it; a step shortened by
-/// the disc alone does not double the tilt cap.
+/// the disc alone does not double the tilt cap. A cancel on `progress` ends
+/// the fit where it is, and every caller looks for it before it returns.
 pub(super) fn maximise<O: Objective>(
     objective: &O,
     p0: &[f64],
     it: &Iteration,
+    progress: &Progress<'_>,
 ) -> (Vec<f64>, f64, u32) {
     let mut p = p0.to_vec();
     let (mut score, mut frozen) = objective.freeze(&p);
@@ -257,6 +261,9 @@ pub(super) fn maximise<O: Objective>(
     let tilt_entries = objective.tilt_entries();
     let mut tilt_cap = MAX_TILT_STEP;
     for _ in 0..it.max_iterations {
+        if progress.is_cancelled() {
+            break;
+        }
         let Some((fz, r0)) = frozen.as_ref() else {
             break;
         };
@@ -264,10 +271,16 @@ pub(super) fn maximise<O: Objective>(
             break;
         }
         let j = objective.jacobian(fz, &p, r0, GradientRead::Sobel);
+        if progress.is_cancelled() {
+            break;
+        }
         let a = j.tr_mul(&j);
         let g = j.tr_mul(&DVector::from_column_slice(r0));
         let mut accepted = None;
         for _ in 0..DAMPING_TRIES {
+            if progress.is_cancelled() {
+                break;
+            }
             let Some(delta) = damped_step(&a, &g, damping) else {
                 damping *= 10.0;
                 continue;

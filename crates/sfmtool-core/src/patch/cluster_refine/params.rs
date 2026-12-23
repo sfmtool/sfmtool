@@ -129,7 +129,9 @@ pub struct ClusterRefineParams {
     /// Template half-width, keypoint-frame units (the reference's SIFT affine
     /// shape maps one keypoint-frame unit to source pixels).
     pub radius: f64,
-    /// Support samples per axis (the template is `resolution²` samples).
+    /// Support samples per axis (the template is `resolution²` samples), 2
+    /// to 1024.
+    #[param(range = 2..=1024)]
     pub resolution: u32,
     /// Per-sample scoring weight over the template grid. `sigma` is in
     /// [`PatchWindow`]'s normalized patch coordinates (the grid spans
@@ -214,9 +216,12 @@ pub struct ClusterRefineParams {
     /// scale change, because each is read from a window sized by its own
     /// feature, and the cascade's small simplex steps cannot leave a wrong
     /// rotation basin. `1` starts only from the SIFT seed; `0` reads as `1`.
-    /// Default [`DEFAULT_ROTATION_STARTS`], `12`.
+    /// Default [`DEFAULT_ROTATION_STARTS`], `12`; at most 360, a start per
+    /// degree.
+    #[param(range = ..=360)]
     pub rotation_starts: u32,
     /// Nelder-Mead iterations per cascade stage.
+    #[param(range = ..=10000)]
     pub max_iters: u32,
     /// Simplex value-spread stop threshold for the affine stage (the stored
     /// result).

@@ -887,7 +887,9 @@ fn the_run_refuses_a_value_it_cannot_fill() {
     bad_step.masked_plane.grown_plane.spot_window = 0;
     assert_eq!(
         refused(&recon, &views, &bad_step),
-        FillSurfaceGapsError::BadMaskedPlaneOption(NormalError::BadGrownPlaneOption("spot_window"))
+        FillSurfaceGapsError::BadMaskedPlaneOption(NormalError::BadMaskedPlaneOption(
+            "grown_plane.spot_window".into()
+        ))
     );
 }
 

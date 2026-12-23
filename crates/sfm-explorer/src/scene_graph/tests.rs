@@ -4206,7 +4206,7 @@ fn the_refit_entry_is_greyed_while_the_node_is_busy() {
 /// rather than the selection, with its own step.
 #[test]
 fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
-    use crate::state::edits::RefineAllNormalsStep;
+    use crate::normal_step::NormalStep;
     let mut state = AppState::new();
     state.append_node(prunable_node("/runs/run_a.sfmr"));
     state.append_node(prunable_node("/runs/run_b.sfmr"));
@@ -4281,17 +4281,14 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
     );
 
     for (name, step) in [
-        (
-            "refine_all_normals_grown_plane",
-            RefineAllNormalsStep::GrownPlane,
-        ),
+        ("refine_all_normals_grown_plane", NormalStep::grown_plane()),
         (
             "refine_all_normals_pairwise_flow",
-            RefineAllNormalsStep::PairwiseFlow,
+            NormalStep::pairwise_flow(),
         ),
         (
             "refine_all_normals_masked_plane",
-            RefineAllNormalsStep::MaskedPlane,
+            NormalStep::masked_plane(),
         ),
     ] {
         let (mut panel, ctx) = settled(&mut state);

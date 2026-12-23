@@ -33,7 +33,7 @@ fn the_check_names_the_first_setting_that_fails() {
         change(&mut options);
         options.check().unwrap_err()
     };
-    let bad = NormalError::BadPairwiseFlowOption;
+    let bad = |name: &str| NormalError::BadPairwiseFlowOption(name.to_owned());
     assert_eq!(refused(&|o| o.rounds = 0), bad("rounds"));
     assert_eq!(refused(&|o| o.radii.clear()), bad("radii"));
     assert_eq!(refused(&|o| o.radii = vec![1.0, 0.5]), bad("radii"));
@@ -56,7 +56,7 @@ fn the_check_names_the_first_setting_that_fails() {
         bad("max_crop_samples")
     );
     assert_eq!(
-        refused(&|o| o.max_crop_samples = 4097),
+        refused(&|o| o.max_crop_samples = 1025),
         bad("max_crop_samples")
     );
     assert_eq!(refused(&|o| o.max_pairs = 1), bad("max_pairs"));
@@ -119,13 +119,16 @@ fn the_check_names_the_first_setting_that_fails() {
         refused(&|o| o.single_pair_radius = -1.0),
         bad("single_pair_radius")
     );
-    assert_eq!(refused(&|o| o.fit.refine.resolution = 1), bad("resolution"));
+    assert_eq!(
+        refused(&|o| o.fit.refine.resolution = 1),
+        bad("fit.refine.resolution")
+    );
     // A resolution past 1024, up to one whose sizes would overflow, is
     // refused rather than allocated.
     for resolution in [1025, 1 << 31, u32::MAX] {
         assert_eq!(
             refused(&|o| o.fit = o.fit.at_resolution(resolution)),
-            bad("resolution"),
+            bad("fit.localize.resolution"),
             "{resolution}"
         );
     }
@@ -141,10 +144,32 @@ fn the_check_names_the_first_setting_that_fails() {
         }),
         bad("max_crop_samples")
     );
+    assert_eq!(refused(&|o| o.flow.patch_size = 0), bad("flow.patch_size"));
+    // The flow's own check still speaks for scales no image has, and settings
+    // that are each in range are refused where one pair's flow would run for
+    // minutes.
     assert_eq!(
-        refused(&|o| o.flow.patch_size = 0),
-        NormalError::Flow(OpticalFlowError::PatchSizeZero)
+        refused(&|o| o.flow.coarsest_scale = Some(40)),
+        NormalError::Flow(OpticalFlowError::ScaleTooCoarse {
+            field: "coarsest_scale",
+            scale: 40,
+            max_scale: 31
+        })
     );
+    assert_eq!(
+        refused(&|o| {
+            o.max_crop_samples = 1024;
+            o.flow.grad_descent_iterations = 256;
+            o.flow.patch_size = 512;
+            o.flow.patch_stride = 1;
+        }),
+        bad("flow")
+    );
+    let widest = PairwiseFlowNormalOptions {
+        max_crop_samples: 1024,
+        ..PairwiseFlowNormalOptions::default()
+    };
+    assert_eq!(widest.check(), Ok(()));
     // An infinite bar on σ or χ² takes every answer, and is allowed.
     let open = PairwiseFlowNormalOptions {
         max_sigma_deg: f64::INFINITY,
@@ -220,7 +245,9 @@ impl Round {
             CropPyramid::new(b, level.level),
         );
         let (from, to) = (pa.level(level.level), pb.level(level.level));
-        let flow = pair_flow(from.0, to.0, &options.flow).unwrap().unwrap();
+        let flow = pair_flow(from.0, to.0, &options.flow, &Progress::none())
+            .unwrap()
+            .unwrap();
         let window = window_side(options.correlation_length_px, &level);
         let samples = PairSamples::new(from, to, &flow, self.grid.half_width, &level, window);
         let thresholds = [a, b].map(|crop| {
@@ -243,7 +270,7 @@ impl Round {
             .iter()
             .map(|r| {
                 let disc = samples.disc(r * per_half_extent, thresholds, floor)?;
-                fit_pair(&model, &disc, options)
+                fit_pair(&model, &disc, options, &Progress::none())
             })
             .collect();
         PairReading {

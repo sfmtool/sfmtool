@@ -18,7 +18,9 @@ use crate::patch::reference_view::ReferenceViewOptions;
 /// typically seeds this refiner.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct KeypointSubpixelParams {
-    /// The `R×R` patch grid the template and per-view ECC are scored on.
+    /// The `R×R` patch grid the template and per-view ECC are scored on, 2 to
+    /// 1024 samples a side.
+    #[param(range = 2..=1024)]
     pub resolution: u32,
     /// Per-pixel scoring weight / support.
     pub window: PatchWindow,
@@ -39,6 +41,7 @@ pub struct KeypointSubpixelParams {
     /// LOD-consistent.
     pub sampler: SamplerChoice,
     /// Maximum forward-additive Gauss–Newton steps per view.
+    #[param(range = ..=1000)]
     pub max_gn_steps: u32,
     /// Stop a view's GN solve once the accepted step magnitude falls below this
     /// many patch-grid px.
@@ -46,14 +49,16 @@ pub struct KeypointSubpixelParams {
     pub convergence_px: f64,
     /// Maximum total per-view drift from the seed, in patch-grid px. A step that
     /// would carry `|δ − δ_seed|` past this is rejected (keeps the local-refiner
-    /// contract; the seed must already be in the basin).
-    #[param(unit = "px")]
+    /// contract; the seed must already be in the basin). 0 to 64: each view's
+    /// tile is rendered this much wider than the patch grid on every side.
+    #[param(range = 0.0..=64.0, unit = "px")]
     pub max_offset_px: f64,
     /// Backtracking line-search shrink factor (`0 < γ < 1`) and attempt cap: a
     /// rejected step is retried at `γ·step`, up to [`line_search_max`](Self::line_search_max).
     pub line_search_shrink: f64,
     /// Maximum backtracking attempts before a GN step is abandoned (the seed/δ is
     /// kept for that step).
+    #[param(range = ..=64)]
     pub line_search_max: u32,
     /// The grazing pre-filter of the reference resolution the localizer shares:
     /// with no reference given, the reference-view rule never picks a view

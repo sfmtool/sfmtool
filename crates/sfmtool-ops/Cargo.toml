@@ -16,6 +16,9 @@ sfmtool-core = { path = "../sfmtool-core" }
 sfmtool-params = { path = "../sfmtool-params" }
 sfmtool-progress = { path = "../sfmtool-progress" }
 
+[dev-dependencies]
+rayon = "1.12"
+
 # Rustdoc lints are denied workspace-wide (see the root Cargo.toml).
 [lints]
 workspace = true

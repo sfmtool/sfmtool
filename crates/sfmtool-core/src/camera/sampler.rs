@@ -228,6 +228,14 @@ impl From<Sampler> for SamplerChoice {
 enum SamplerChoiceWire {
     /// Each view renders with the sampler the sampler rule picks from its own
     /// Jacobian.
+    #[param(
+        good_for = "Tracks whose views differ in angle and distance: a view that sees the patch \
+                    compressed along one direction keeps its detail along the other, where \
+                    bilinear_mip would blur it, and every other view renders as bilinear_mip \
+                    does. Only the views it moves to anisotropic sampling can cost more. The \
+                    fixed samplers are for comparison runs and for a caller that needs one \
+                    sampler for every view."
+    )]
     PerView {
         /// The rule's threshold `a`: a view moves to the anisotropic sampler
         /// when its minor axis would be read at least this many times coarser

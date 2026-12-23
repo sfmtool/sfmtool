@@ -7,6 +7,7 @@
 
 use super::dis::PatchResult;
 use super::{FlowField, GrayImage};
+use crate::progress::Progress;
 
 /// Bilinear sample from a grayscale image.
 ///
@@ -78,6 +79,8 @@ const INTENSITY_SCALE: f32 = 255.0;
 /// Densify sparse patch flow updates to a full dense field using
 /// photometric-error-weighted averaging (Eq. 3 from the paper).
 ///
+/// Once `progress` is cancelled the patches not yet added are left out.
+///
 /// Each patch's contribution at pixel x is weighted by:
 ///   w = 1 / max(1, ||d_i(x)||_2)
 /// where d_i(x) is the per-pixel intensity difference between warped query and template,
@@ -89,6 +92,7 @@ pub(crate) fn densify_flow(
     width: u32,
     height: u32,
     patch_size: u32,
+    progress: &Progress<'_>,
 ) -> FlowField {
     let w = width as usize;
     let h = height as usize;
@@ -100,6 +104,10 @@ pub(crate) fn densify_flow(
     let mut weight_sum = vec![0.0f32; w * h];
 
     for patch in patches {
+        // Wide patches at a small stride write each pixel thousands of times.
+        if progress.is_cancelled() {
+            break;
+        }
         let gx = patch.grid_x as usize;
         let gy = patch.grid_y as usize;
         let (fdx, fdy) = patch.final_flow;

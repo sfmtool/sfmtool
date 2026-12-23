@@ -114,7 +114,7 @@ impl<'a> Sequence<'_, 'a> {
                 reading: Reading::Window(laid.grid.window(half)),
                 min_coverage: options.min_coverage,
             };
-            let (q, s, taken) = maximise(&fit, &p, &window_iteration);
+            let (q, s, taken) = maximise(&fit, &p, &window_iteration, &growth);
             let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
             (normal, p) = (next, q);
             let s = s / 2.0;
@@ -203,7 +203,7 @@ impl<'a> Sequence<'_, 'a> {
                 reading: Reading::Grid,
                 min_coverage: options.min_coverage,
             };
-            let (q, s, taken) = maximise(&fit, &p, &self.capped_iteration(cap_deg));
+            let (q, s, taken) = maximise(&fit, &p, &self.capped_iteration(cap_deg), &growth);
             let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
             let more = rounds.after(turn, next - normal);
             (normal, p) = (next, q);

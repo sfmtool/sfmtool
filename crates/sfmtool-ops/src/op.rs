@@ -5,7 +5,8 @@
 
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
-use sfmtool_params::{Params, Values};
+use sfmtool_params::serde_json::Value;
+use sfmtool_params::{Params, ParamsError, Values};
 use sfmtool_progress::Progress;
 
 use crate::error::OpError;
@@ -18,6 +19,11 @@ pub struct OpMeta {
     pub title: &'static str,
     /// What the op does, in a sentence or two.
     pub doc: &'static str,
+    /// What the op is best at, when it does poorly or leaves its input as it
+    /// was, and what it costs beside the other members of its family, for a
+    /// reader choosing between them. Empty for an op that is in no family,
+    /// which is no alternative to another.
+    pub good_for: &'static str,
 }
 
 /// What a run shares with other runs: the decoded photographs of the
@@ -51,6 +57,17 @@ pub trait Op: Send + Sync + 'static {
 
     /// Its title and doc.
     fn meta() -> OpMeta;
+
+    /// The settings of a JSON object, a key left out at its default. An op
+    /// that does something else when a param is given than when it is left at
+    /// its default overrides this, and reads which keys `value` has.
+    ///
+    /// # Errors
+    ///
+    /// The [`ParamsError`] naming the param that is refused.
+    fn read_params(value: &Value) -> Result<Self::Params, ParamsError> {
+        Self::Params::from_value(value)
+    }
 
     /// A cheap refusal, which reads no photograph and no file: whether the
     /// op can run on `inputs` with `params`.

@@ -55,7 +55,8 @@ pub struct KeypointLocalizeParams {
     /// The search made again at a found keypoint past 1 grid px (rendered
     /// through the patch slid onto it, over `±2` grid px) takes its peak only
     /// within the same `±search` of the start, so no view reaches further.
-    #[param(unit = "px")]
+    /// 0 to 64: the tile and the shift grid grow with its square.
+    #[param(range = 0.0..=64.0, unit = "px")]
     pub search: f64,
     /// Drop a view whose keypoint sits more than this many *source-image*
     /// pixels from the point's projection `project_i(X_p)` (an absolute
@@ -100,7 +101,9 @@ pub struct KeypointLocalizeParams {
     /// patch plane (`|d̂ · n̂|` below this), where the in-plane anchor is
     /// ill-conditioned.
     pub min_grazing_cos: f64,
-    /// The `R×R` patch grid the template and the per-view ZNCC are scored on.
+    /// The `R×R` patch grid the template and the per-view ZNCC are scored on,
+    /// 2 to 1024 samples a side.
+    #[param(range = 2..=1024)]
     pub resolution: u32,
     /// Per-pixel scoring weight / support.
     pub window: PatchWindow,

@@ -386,15 +386,77 @@ fn refine_all_normals_params_choose_a_member_of_the_family() {
             .colour_reading(),
         MaskedPlaneNormalOptions::default().colour_reading
     );
-    let json_schema = schema.to_json_schema();
-    let one_of = json_schema["properties"]["normal"]["oneOf"]
-        .as_array()
-        .unwrap();
-    assert_eq!(one_of.len(), 5);
+    let json_schema = schema.to_json_schema("");
     assert_eq!(
-        one_of[3]["properties"]["op"]["const"],
-        json!("grid_plane_normal")
+        json_schema["properties"]["normal"]["properties"]["op"]["enum"],
+        json!([
+            "grown_plane_normal",
+            "pairwise_flow_normal",
+            "masked_plane_normal",
+            "grid_plane_normal",
+            "finite_difference_normal",
+        ])
     );
+}
+
+/// Every alternative a caller can choose says what it is good for: each member
+/// of a family, and each variant with settings, wherever it is in a params
+/// schema. The derive refuses a variant with none; this also covers a schema
+/// written by hand. The first sentence stands for the whole in a narrow place,
+/// so there is one, and it is short.
+#[test]
+fn every_alternative_with_settings_says_what_it_is_good_for() {
+    fn walk(field_type: &FieldType, at: &str, seen: &mut Vec<String>) {
+        let mut say = |name: &str, text: &str| {
+            assert!(
+                !text.is_empty(),
+                "{at}: {name} does not say what it is good for"
+            );
+            let first = text.split(". ").next().expect("a sentence");
+            assert!(first.len() < 250, "{at}: {name}'s first sentence is long");
+            seen.push(format!("{at}={name}"));
+        };
+        match field_type {
+            FieldType::Struct(schema) => {
+                for field in &schema.fields {
+                    walk(&field.field_type, &format!("{at}.{}", field.name), seen);
+                }
+            }
+            FieldType::Optional(item) | FieldType::List(item) => walk(item, at, seen),
+            FieldType::TaggedVariant { variants } => {
+                for v in variants.iter().filter(|v| !v.fields.fields.is_empty()) {
+                    say(v.name, v.good_for);
+                }
+                for v in variants {
+                    walk(&FieldType::Struct(v.fields.clone()), at, seen);
+                }
+            }
+            FieldType::OpChoice(choice) => {
+                for m in &choice.members {
+                    say(m.id, m.good_for);
+                }
+                for m in &choice.members {
+                    walk(
+                        &FieldType::Struct(m.params.clone()),
+                        &format!("{at}.{}", m.id),
+                        seen,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut seen = Vec::new();
+    for op in registry::OPS {
+        walk(&FieldType::Struct(op.params_schema()), op.id(), &mut seen);
+    }
+    for expected in [
+        "refine_all_normals.normal=grid_plane_normal",
+        "grown_plane_normal.fit.localize.window=gaussian",
+        "grown_plane_normal.fit.localize.sampler=per_view",
+    ] {
+        assert!(seen.iter().any(|s| s == expected), "{expected} in {seen:?}");
+    }
 }
 
 /// Refines `points` of the ground truth with Refine All Normals' op at

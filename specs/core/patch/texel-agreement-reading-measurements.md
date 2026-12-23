@@ -14,7 +14,7 @@ The four checked-in ground truths, copied out of `test-data` first:
 (kerry), `dino_dog_toy_ground_truth_v01` (dino) and
 `seattle_backyard_ground_truth_v01` (seattle). Each copy was given measured
 surfaces with
-`sfm xform IN OUT --add-patch-bitmaps --to-patch-surfaces --refine-normals method=masked_plane`,
+`sfm xform IN OUT --add-patch-bitmaps --to-patch-surfaces --refine-normals`,
 which leaves almost every finite point measured at `R = 24`. The machine has
 32 hardware threads.
 
@@ -22,7 +22,7 @@ Two further sets of copies were made from those, through the Python bindings
 `sfmtool._sfmtool.bench.refit_points` (Track View's *Fit* and *Commit* of
 every point: each observation's keypoint aligned to the render through the
 surface, and the point re-triangulated) and
-`sfmtool._sfmtool.bench.refine_normals(method="masked_plane")`:
+`sfmtool._sfmtool.bench.refine_normals(normal="masked_plane_normal")`:
 
 - **fit**: one `refit_points` pass, so the keypoints are fitted to the
   surface the reading reads;

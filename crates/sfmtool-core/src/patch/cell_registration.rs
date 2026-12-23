@@ -32,6 +32,7 @@
 
 use crate::numeric::median_in_place;
 use crate::patch::normal_refine::{grid_bounds, grid_cell_centres, FLAT_NORM_SQ_EPS};
+use crate::progress::Progress;
 
 /// Rounds of reweighting after the first, curvature-weighted fit of the
 /// update.
@@ -487,6 +488,7 @@ pub(crate) fn window_zncc_at(
         1,
         &mut score,
         &mut cross,
+        &Progress::none(),
     )
     .then_some(score[0])
 }
@@ -498,7 +500,8 @@ pub(crate) fn window_zncc_at(
 /// window is flat in, or the view's image lacks, scores `0` there. `false`,
 /// with `scores` not to be read, when a sample some window reads is missing
 /// or the template has no textured channel. Every window must lie within the
-/// patch. `cross` is working space as long as `scores`.
+/// patch. `cross` is working space as long as `scores`. `false` too where
+/// `progress` is cancelled, which is looked for at each row of the template.
 ///
 /// Each window's score is the same value whatever block it is read in: its
 /// sum and sum of squares come from the patch's summed-area tables, and its
@@ -514,6 +517,7 @@ fn zncc_block(
     shifts: usize,
     scores: &mut [f64],
     cross: &mut [f64],
+    progress: &Progress<'_>,
 ) -> bool {
     let [x0, y0] = first;
     let [w, h] = size;
@@ -546,7 +550,10 @@ fn zncc_block(
             }
             checked = true;
         }
-        cross_terms(t, patch, src, first, size, shifts, cross);
+        cross_terms(t, patch, src, first, size, shifts, cross, progress);
+        if progress.is_cancelled() {
+            return false;
+        }
         for sy in 0..shifts {
             for sx in 0..shifts {
                 let win = Window {
@@ -585,6 +592,10 @@ fn zncc_block(
 /// time ([`add_template_row`]): the additions of one window's sum wait on one
 /// another, and those of different windows do not, so a block costs far less
 /// than its windows read one after the other.
+///
+/// Where `progress` is cancelled the rows left are not read, so `cross` means
+/// nothing.
+#[allow(clippy::too_many_arguments)]
 fn cross_terms(
     t: &[f64],
     patch: &WorkingPatch,
@@ -593,6 +604,7 @@ fn cross_terms(
     size: [usize; 2],
     shifts: usize,
     cross: &mut [f64],
+    progress: &Progress<'_>,
 ) {
     debug_assert_eq!(
         t.len(),
@@ -603,9 +615,12 @@ fn cross_terms(
     // The one-channel patch apart, so that its loops are compiled for
     // neighbouring samples.
     if patch.channels == 1 {
-        add_template_rows(t, patch, 1, src, first, size[0], shifts, cross);
+        add_template_rows(t, patch, 1, src, first, size[0], shifts, cross, progress);
     } else {
-        add_template_rows(t, patch, patch.channels, src, first, size[0], shifts, cross);
+        let channels = patch.channels;
+        add_template_rows(
+            t, patch, channels, src, first, size[0], shifts, cross, progress,
+        );
     }
 }
 
@@ -621,9 +636,15 @@ fn add_template_rows(
     w: usize,
     shifts: usize,
     cross: &mut [f64],
+    progress: &Progress<'_>,
 ) {
     let centred = &patch.sums.centred;
     for (ty, t_row) in t.chunks_exact(w).enumerate() {
+        // One look a row: a relaxed load, against at least `w · shifts²`
+        // products.
+        if progress.is_cancelled() {
+            return;
+        }
         for (sy, sums) in cross.chunks_exact_mut(shifts).enumerate() {
             let line = &centred[((y0 + ty + sy) * patch.side + x0) * channels + src..];
             // Eight windows at a time, then four, two and one.
@@ -708,6 +729,10 @@ impl ShiftScores {
 /// with a missing sample, a shift whose window would leave the patch or a
 /// missing sample in a window, [`CellStatus::RefusedCurvature`] for a
 /// template flat in every channel.
+///
+/// Where `progress` is cancelled the search stops and the answer is
+/// [`CellStatus::NotAttempted`], as it is for a cell that cannot be read. A
+/// caller therefore looks for the cancel before it uses an answer.
 pub(crate) fn score_shifts(
     tc: &CellTemplate,
     src_channels: &[usize],
@@ -715,6 +740,7 @@ pub(crate) fn score_shifts(
     origin: [usize; 2],
     size: [usize; 2],
     reach: usize,
+    progress: &Progress<'_>,
 ) -> Result<ShiftScores, CellStatus> {
     if tc.missing {
         return Err(CellStatus::NotAttempted);
@@ -742,6 +768,7 @@ pub(crate) fn score_shifts(
         shifts,
         &mut scores,
         &mut cross,
+        progress,
     );
     if !read {
         return Err(CellStatus::NotAttempted);
@@ -758,7 +785,8 @@ pub(crate) fn score_shifts(
 /// sub-pixel peak and its curvature, gated by `gates` and by the bound.
 ///
 /// `src_channels[c]` is the working patch's channel that template channel `c`
-/// is compared with.
+/// is compared with. A cancel stops the search as [`score_shifts`] says.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::patch) fn read_cell(
     tc: &CellTemplate,
     src_channels: &[usize],
@@ -767,6 +795,7 @@ pub(in crate::patch) fn read_cell(
     gates: &CellGateOptions,
     row: usize,
     col: usize,
+    progress: &Progress<'_>,
 ) -> CellReading {
     let b = layout.bounds;
     let m = layout.margin;
@@ -778,6 +807,7 @@ pub(in crate::patch) fn read_cell(
         [b[col + 1] - b[col], b[row + 1] - b[row]],
         layout.reach,
         gates,
+        progress,
     )
 }
 
@@ -786,7 +816,9 @@ pub(in crate::patch) fn read_cell(
 /// the top-left sample of the window at zero shift, `size` its `[w, h]`, and
 /// the search covers every whole shift within `reach` of it. A shift whose
 /// window would leave the patch is not read, and the cell is
-/// [`CellStatus::NotAttempted`], as for a missing sample.
+/// [`CellStatus::NotAttempted`], as for a missing sample. A cancel stops the
+/// search as [`score_shifts`] says.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn search_window(
     tc: &CellTemplate,
     src_channels: &[usize],
@@ -795,8 +827,9 @@ pub(crate) fn search_window(
     size: [usize; 2],
     reach: usize,
     gates: &CellGateOptions,
+    progress: &Progress<'_>,
 ) -> CellReading {
-    let scores = match score_shifts(tc, src_channels, patch, origin, size, reach) {
+    let scores = match score_shifts(tc, src_channels, patch, origin, size, reach, progress) {
         Ok(scores) => scores,
         Err(status) => return CellReading::refused(status, f64::NAN, None),
     };
@@ -842,13 +875,15 @@ pub(crate) fn search_window(
     }
 }
 
-/// [`read_cell`] for each of the nine cells, `[row][col]` from the top-left.
+/// [`read_cell`] for each of the nine cells, `[row][col]` from the top-left. A
+/// cancel leaves the cells not yet read [`CellStatus::NotAttempted`].
 pub(crate) fn read_cells(
     templates: &CellTemplates,
     src_channels: &[usize],
     patch: &WorkingPatch,
     layout: &CellLayout,
     gates: &CellGateOptions,
+    progress: &Progress<'_>,
 ) -> [[CellReading; 3]; 3] {
     std::array::from_fn(|row| {
         std::array::from_fn(|col| {
@@ -860,6 +895,7 @@ pub(crate) fn read_cells(
                 gates,
                 row,
                 col,
+                progress,
             )
         })
     })

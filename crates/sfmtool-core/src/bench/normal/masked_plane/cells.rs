@@ -342,7 +342,12 @@ fn bilinear(grey: &[f32], valid: &[bool], side: usize, at: [f64; 2]) -> f32 {
 /// reference's patch square searched for in the view's render within
 /// `grid.offset_reach`, refined along each axis by a parabola; zero where
 /// the search could not read.
-fn view_offset(reference: &ReferenceCells, patch: &WorkingPatch, grid: &CellGrid) -> [f64; 2] {
+fn view_offset(
+    reference: &ReferenceCells,
+    patch: &WorkingPatch,
+    grid: &CellGrid,
+    progress: &Progress<'_>,
+) -> [f64; 2] {
     let a0 = grid.side / 3;
     let w = grid.side - 2 * a0;
     let gates = CellGateOptions {
@@ -358,6 +363,7 @@ fn view_offset(reference: &ReferenceCells, patch: &WorkingPatch, grid: &CellGrid
         [w, w],
         grid.offset_reach,
         &gates,
+        progress,
     );
     let Some(whole) = reading.whole_shift else {
         return [0.0; 2];
@@ -393,7 +399,12 @@ fn refine_whole_shift(whole: [i64; 2], zncc: impl Fn([i64; 2]) -> f64) -> [f64; 
 
 /// A view's crop as grey samples, `NaN` off the photograph, and its offset
 /// against the reference ([`view_offset`]).
-fn offset_of(reference: &ReferenceCells, crop: &Crop, grid: &CellGrid) -> (Vec<f32>, [f64; 2]) {
+fn offset_of(
+    reference: &ReferenceCells,
+    crop: &Crop,
+    grid: &CellGrid,
+    progress: &Progress<'_>,
+) -> (Vec<f32>, [f64; 2]) {
     let outer = crop.image.width() as usize;
     let padded: Vec<f32> = crop
         .image
@@ -402,7 +413,8 @@ fn offset_of(reference: &ReferenceCells, crop: &Crop, grid: &CellGrid) -> (Vec<f
         .zip(&crop.valid)
         .map(|(&g, &ok)| if ok { g } else { f32::NAN })
         .collect();
-    let offset = view_offset(reference, &WorkingPatch::new(outer, 1, &padded), grid);
+    let patch = WorkingPatch::new(outer, 1, &padded);
+    let offset = view_offset(reference, &patch, grid, progress);
     (padded, offset)
 }
 
@@ -414,8 +426,9 @@ fn read_view(
     plane: &CommonPlane,
     grid: &CellGrid,
     options: &MaskedPlaneNormalOptions,
+    progress: &Progress<'_>,
 ) -> ViewCells {
-    let (padded, offset) = offset_of(reference, crop, grid);
+    let (padded, offset) = offset_of(reference, crop, grid, progress);
     read_view_at(
         reference,
         reference_centre,
@@ -425,12 +438,13 @@ fn read_view(
         plane,
         grid,
         options,
+        progress,
     )
 }
 
 /// [`read_view`] for a view whose padded grey samples and offset
 /// [`offset_of`] gave: each cell's shift searched for in the render moved by
-/// the offset.
+/// the offset. The cells a cancel leaves unread are not `ok`.
 #[allow(clippy::too_many_arguments)]
 fn read_view_at(
     reference: &ReferenceCells,
@@ -441,6 +455,7 @@ fn read_view_at(
     plane: &CommonPlane,
     grid: &CellGrid,
     options: &MaskedPlaneNormalOptions,
+    progress: &Progress<'_>,
 ) -> ViewCells {
     let outer = crop.image.width() as usize;
     // The view's render moved by its offset, `reach` samples wider than the
@@ -469,6 +484,9 @@ fn read_view_at(
         parallax: vec![[0.0; 2]; cells],
     };
     for k in 0..cells {
+        if progress.is_cancelled() {
+            break;
+        }
         let (x0, y0) = (grid.start(k % grid.per_side), grid.start(k / grid.per_side));
         let origin = [x0 + reach, y0 + reach];
         let size = [grid.cell, grid.cell];
@@ -476,7 +494,7 @@ fn read_view_at(
         // Every whole shift's ZNCC, where the search reads them all: a cell
         // of the reference with a sample missing or no texture, or a shift
         // whose window holds a missing sample, has no search.
-        let scores = score_shifts(template, &[0], &patch, origin, size, reach).ok();
+        let scores = score_shifts(template, &[0], &patch, origin, size, reach, progress).ok();
         view.match_at_plane[k] = match &scores {
             Some(scores) => scores.at([0, 0]),
             None => window_zncc_at(template, &[0], &patch, origin, size)
@@ -537,7 +555,7 @@ pub(super) struct ColourCrops<'a> {
     /// The reference's crop.
     pub(super) reference: &'a ColourCrop,
     /// Each other view's crop, in the order of the crops read.
-    pub(super) views: &'a [ColourCrop],
+    pub(super) views: &'a [&'a ColourCrop],
 }
 
 /// Read every view against the reference, in parallel; each view's reading
@@ -549,6 +567,10 @@ pub(super) struct ColourCrops<'a> {
 /// [`Progress::detail_phase`] (`view offsets`, `cell shifts`), so that the two
 /// searches are timed apart; otherwise each view's offset and cells are read
 /// in one task. Each view's reading is the same either way.
+///
+/// A cancel is looked for at every cell and at every row of a search. The
+/// readings it leaves mean nothing, so the caller looks for it before it uses
+/// them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn read_views(
     reference: &ReferenceCells,
@@ -572,10 +594,12 @@ pub(super) fn read_views(
                 plane,
                 grid,
                 options,
+                progress,
             )
         };
-        let offset =
-            |view: &ColourCrop| colour::offset_of(colour.test, colour.reference, view, grid);
+        let offset = |view: &&ColourCrop| {
+            colour::offset_of(colour.test, colour.reference, view, grid, progress)
+        };
         if !progress.is_detailed() {
             return (crops.par_iter().zip(colour.views))
                 .map(|(crop, view)| {
@@ -596,14 +620,24 @@ pub(super) fn read_views(
     if !progress.is_detailed() {
         return crops
             .par_iter()
-            .map(|crop| read_view(reference, reference_centre, crop, plane, grid, options))
+            .map(|crop| {
+                read_view(
+                    reference,
+                    reference_centre,
+                    crop,
+                    plane,
+                    grid,
+                    options,
+                    progress,
+                )
+            })
             .collect();
     }
     let offsets: Vec<(Vec<f32>, [f64; 2])> = {
         let _phase = progress.detail_phase("view offsets");
         crops
             .par_iter()
-            .map(|crop| offset_of(reference, crop, grid))
+            .map(|crop| offset_of(reference, crop, grid, progress))
             .collect()
     };
     let _phase = progress.detail_phase("cell shifts");
@@ -620,6 +654,7 @@ pub(super) fn read_views(
                 plane,
                 grid,
                 options,
+                progress,
             )
         })
         .collect()

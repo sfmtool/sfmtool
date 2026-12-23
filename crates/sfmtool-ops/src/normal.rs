@@ -13,14 +13,14 @@ use std::sync::Arc;
 use sfmtool_core::bench::{
     finite_difference_normal, grid_plane_normal, grown_plane_normal, masked_plane_normal,
     normal_preconditions, pairwise_flow_normal, EditableTrack, FiniteDifferenceOptions,
-    GridPlaneNormalOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalReport,
-    PairwiseFlowNormalOptions, TrackNormal,
+    GridPlaneNormalOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart,
+    NormalReport, PairwiseFlowNormalOptions, TrackNormal,
 };
 use sfmtool_core::EditedReconstruction;
 use sfmtool_params::serde_json::Value;
 use sfmtool_params::{
     OpChoice, OpChoiceMember, OpChoiceType, OpFamily, ParamPath, Params, ParamsError,
-    ParamsErrorKind, PathSegment,
+    ParamsErrorKind,
 };
 use sfmtool_progress::Progress;
 
@@ -99,10 +99,10 @@ impl Ports for TrackOutputs {
     }
 }
 
-/// Declares the op `$op` for a normal step: its id, title, doc, options
-/// struct and the core function it calls.
+/// Declares the op `$op` for a normal step: its id, title, doc,
+/// "good for" text, options struct and the core function it calls.
 macro_rules! normal_op {
-    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $doc:literal, $options:ty, $step:path) => {
+    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $doc:literal, $good_for:literal, $options:ty, $step:path $(, $item:item)*) => {
         $(#[$attr])*
         #[derive(Debug, Clone, Copy, Default)]
         pub struct $op;
@@ -114,10 +114,13 @@ macro_rules! normal_op {
             type Outputs = TrackOutputs;
             type Values = NormalReport;
 
+            $($item)*
+
             fn meta() -> OpMeta {
                 OpMeta {
                     title: $title,
                     doc: $doc,
+                    good_for: $good_for,
                 }
             }
 
@@ -158,6 +161,13 @@ normal_op!(
     "grown_plane_normal",
     "Grown Plane Normal",
     "Turn the track's patch to the one plane its views agree on, fitted directly to the photographs.",
+    "Turning most patches at a low cost, also ones that start far from their surface, such \
+     as a patch that faces its cameras after a solve, and ones seen by views far apart. It \
+     takes the keypoints as right and does not search for better ones. It reads only the \
+     patch itself, so its answer is less precise on a patch a few photograph pixels across, \
+     and it can depend on the reference view and on the normal it starts from. It leaves \
+     the normal as it was where no view joins the plane, or where the turn is large on weak \
+     evidence. Cost: low, tens of milliseconds of one thread per point.",
     GrownPlaneNormalOptions,
     grown_plane_normal
 );
@@ -168,6 +178,12 @@ normal_op!(
     "pairwise_flow_normal",
     "Pairwise Flow Normal",
     "Turn the track's patch to the plane on which dense optical flow between pairs of its observations agrees, at the largest support where it agrees.",
+    "Working on one point, checking another op's answer, and finding out whether the \
+     photographs determine the normal at all. It uses no reference view and chooses for \
+     itself how much of the surface around the point to read, so it also suits a patch only \
+     a few photograph pixels across. It leaves the normal as it was where the photographs \
+     say too little about the tilt (undetermined) or its pairs of views disagree \
+     (unstable). Cost: by far the highest, one to several seconds of one thread per point.",
     PairwiseFlowNormalOptions,
     pairwise_flow_normal
 );
@@ -179,9 +195,43 @@ normal_op!(
     MaskedPlaneNormal,
     "masked_plane_normal",
     "Masked Plane Normal",
-    "Turn the track's patch to the plane fitted to the part of a square three half-extents wide that lies on it, after Grown Plane Normal.",
+    "Turn the track's patch to the plane fitted to the part of a square three patch widths across that lies on it, after Grown Plane Normal.",
+    "A precise normal over a whole reconstruction, and measuring patch surfaces, which no \
+     other op does. It reads a square three times as wide as the patch, which holds more \
+     texture and parallax than the patch, and leaves out the parts that are not on the \
+     patch's plane, so it suits a patch beside an edge or in front of another surface. It \
+     refines a start within about 10 degrees, which is why it runs Grown Plane Normal \
+     first. It fits one plane and no curvature, and weakly textured background such as sky \
+     can pass as part of the plane. It leaves the normal as it was only where Grown Plane \
+     Normal turns nothing and its own fit stops before its first step. Cost: about four \
+     times Grown Plane Normal and a tenth of Pairwise Flow Normal, a few tenths of a second \
+     of one thread per point.",
     MaskedPlaneNormalOptions,
-    masked_plane_normal
+    masked_plane_normal,
+    /// Runs the Grown Plane stage wherever `value` gives a param of
+    /// `grown_plane`, whatever its value, since a skipped stage would ignore
+    /// it. With `start` at `given`, which runs no such stage, such a param is
+    /// refused.
+    fn read_params(value: &Value) -> Result<MaskedPlaneNormalOptions, ParamsError> {
+        let options = MaskedPlaneNormalOptions::from_value(value)?;
+        let given = value
+            .get("grown_plane")
+            .and_then(Value::as_object)
+            .is_some_and(|given| !given.is_empty());
+        if given && options.start == MaskedPlaneStart::Given {
+            return Err(ParamsError::new(
+                ParamPath::root().key("grown_plane"),
+                ParamsErrorKind::NotRead {
+                    reason: "`start` is \"given\", so the Grown Plane stage does not run"
+                        .to_owned(),
+                },
+            ));
+        }
+        Ok(MaskedPlaneNormalOptions {
+            always_grown_plane: given,
+            ..options
+        })
+    }
 );
 
 normal_op!(
@@ -190,6 +240,12 @@ normal_op!(
     "grid_plane_normal",
     "Grid Plane Normal",
     "Turn the track's patch to the plane through its cells.",
+    "Small corrections to a normal that is already nearly right. It measures the patch's \
+     nine cells in each view, refuses a cell it cannot trust, and keeps a turn only where \
+     the views agree no worse after it. It often leaves the normal as it was: started from \
+     the mean viewing direction, it turned 3% and 7% of the points of two ground truths. \
+     About half were left because the views agreed less after the turn, and 35% and 43% \
+     because the cells fixed no tilt. Cost: the lowest, a few milliseconds per point.",
     GridPlaneNormalOptions,
     grid_plane_normal
 );
@@ -200,6 +256,15 @@ normal_op!(
     "finite_difference_normal",
     "Finite Difference Normal",
     "Turn the track's patch to the plane its pieces fit on.",
+    "No case is recorded where it is the best choice. It fits pieces of the patch one at a \
+     time and takes the normal from where they land, so every piece needs texture of its \
+     own: a piece that is small, or over flat or repeating texture, lands at an arbitrary \
+     depth, and no piece is weighed or rejected. It turns the patch whenever enough pieces \
+     fit, even away from a normal that was right, and refuses the track where too few do. \
+     With layout grid at 2 pieces a side, from a start far off, it came nearer the surface \
+     than Grid Plane Normal and less near than Grown Plane Normal, at a cost between \
+     theirs; the default layout, cross, was not in that measurement. Cost: one point fit \
+     per piece.",
     FiniteDifferenceOptions,
     finite_difference_normal
 );
@@ -249,7 +314,7 @@ where
     T: Op,
     T::Params: TrackNormal,
 {
-    Ok(Box::new(T::Params::from_value(params)?))
+    Ok(Box::new(T::read_params(params)?))
 }
 
 /// The family of the normal steps as an op choice: `track_normal`, whose
@@ -280,16 +345,9 @@ impl TrackNormalFamily {
                 },
             ))
         })?;
-        member.build(choice.params()).map_err(|e| {
-            let mut path = ParamPath::root().key("params");
-            for segment in e.path().segments() {
-                path = match segment {
-                    PathSegment::Key(key) => path.key(key),
-                    PathSegment::Index(i) => path.index(*i),
-                };
-            }
-            OpError::Params(ParamsError::new(path, e.kind().clone()))
-        })
+        member
+            .build(choice.given())
+            .map_err(|e| OpError::Params(e.under(&ParamPath::root().key("params"))))
     }
 }
 
@@ -306,6 +364,7 @@ impl OpFamily for TrackNormalFamily {
                         id: member.op.id(),
                         label: meta.title,
                         doc: meta.doc,
+                        good_for: meta.good_for,
                         params: member.op.params_schema(),
                     }
                 })

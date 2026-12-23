@@ -763,21 +763,21 @@ fn the_detail_record_follows_the_trace() {
 fn the_grid_plane_check_bounds_the_working_grid_and_the_fit_resolution() {
     assert_eq!(GridPlaneNormalOptions::default().check(), Ok(()));
     let widest = GridPlaneNormalOptions {
-        working_resolution: Some(2048),
+        working_resolution: Some(512),
         fit: FitOptions::default().at_resolution(1024),
         ..Default::default()
     };
     assert_eq!(widest.check(), Ok(()));
     // A side or a resolution whose sizes would overflow is refused rather
     // than allocated.
-    for side in [2049, 1 << 31, u32::MAX] {
+    for side in [513, 1 << 31, u32::MAX] {
         let bad = GridPlaneNormalOptions {
             working_resolution: Some(side),
             ..Default::default()
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGridPlaneOption("working_resolution")),
+            Err(NormalError::BadGridPlaneOption("working_resolution".into())),
             "{side}"
         );
     }
@@ -788,7 +788,9 @@ fn the_grid_plane_check_bounds_the_working_grid_and_the_fit_resolution() {
         };
         assert_eq!(
             bad.check(),
-            Err(NormalError::BadGridPlaneOption("resolution")),
+            Err(NormalError::BadGridPlaneOption(
+                "fit.localize.resolution".into()
+            )),
             "{resolution}"
         );
     }
@@ -811,6 +813,6 @@ fn the_grid_plane_check_bounds_the_working_grid_and_the_fit_resolution() {
             &Progress::none()
         )
         .err(),
-        Some(NormalError::BadGridPlaneOption("working_resolution"))
+        Some(NormalError::BadGridPlaneOption("working_resolution".into()))
     );
 }

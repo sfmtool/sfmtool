@@ -21,6 +21,7 @@
 
 use nalgebra::Vector3;
 
+use crate::progress::Progress;
 use crate::reconstruction::inconsistent_colour::{
     ColourCrop, ColourPair, ColourTest, MAX_FLAGGED_SHARE_FLAT, MAX_FLAGGED_SHARE_SURFACE,
 };
@@ -323,12 +324,14 @@ fn refine(whole: [i64; 2], misfit: impl Fn([i64; 2]) -> f64) -> [f64; 2] {
 /// `view` matched to the reference, and its offset against it: the central
 /// third of the reference's patch square searched for in the view's crop
 /// within `grid.offset_reach`, by least misfit, refined along each axis by
-/// a parabola; zero where no shift could be read.
+/// a parabola; zero where no shift could be read. A cancel is looked for at
+/// every shift, and leaves the offset meaning nothing.
 pub(super) fn offset_of(
     test: &ColourTest,
     reference: &ColourCrop,
     view: &ColourCrop,
     grid: &CellGrid,
+    progress: &Progress<'_>,
 ) -> (ColourPair, [f64; 2]) {
     let pair = test.pair(reference, view);
     let a0 = grid.side / 3;
@@ -343,6 +346,9 @@ pub(super) fn offset_of(
     // The margin is wider than the reach by one sample, so the neighbours
     // of a shift on the bound are inside the crop.
     let misfit = |[dx, dy]: [i64; 2], abandon_over: f64| {
+        if progress.is_cancelled() {
+            return f64::NAN;
+        }
         let at = [
             (origin[0] as i64 + dx) as usize,
             (origin[1] as i64 + dy) as usize,
@@ -584,7 +590,8 @@ fn cell_texture(pair: &ColourPair, origin: [usize; 2], cell: usize) -> CellTextu
 
 /// Read one view against the reference's cells on the round's plane, for the
 /// pair and offset [`offset_of`] gave: each cell's shift searched for by
-/// least misfit in the view's crop moved by the offset.
+/// least misfit in the view's crop moved by the offset. The cells a cancel
+/// leaves unread are not `ok`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn read_view_at(
     test: &ColourTest,
@@ -596,6 +603,7 @@ pub(super) fn read_view_at(
     plane: &CommonPlane,
     grid: &CellGrid,
     options: &MaskedPlaneNormalOptions,
+    progress: &Progress<'_>,
 ) -> ViewCells {
     // The view's crop moved by its offset, `reach` samples wider than the
     // read square on every side: sample `[x, y]` of it is the crop at
@@ -633,6 +641,9 @@ pub(super) fn read_view_at(
     let order = Misfits::order(reach as i64);
     let size = [grid.cell, grid.cell];
     for k in 0..cells {
+        if progress.is_cancelled() {
+            break;
+        }
         let (x0, y0) = grid.origin(k);
         let origin = [x0 + m, y0 + m];
         view.parallax[k] = parallax_of(crop.centre, reference_centre, plane, grid, k);

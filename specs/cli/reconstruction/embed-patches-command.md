@@ -105,7 +105,7 @@ input track reshaped (expanded by vetting, trimmed by drops), not copied through
   15.9 GiB`).
 - **Normal step.** Each round turns every finite point's patch to its
   grown-plane normal: `sfmtool.bench.refine_normals` with
-  `method="grown_plane"` at the patch resolution
+  `normal` the op `grown_plane_normal` at the patch resolution
   `R` the other kernels run at (24 from this command, which has no option for
   it; the Python function `embed_patches` takes it as `resolution`), its other
   settings at their defaults. The value it reads stores no patch

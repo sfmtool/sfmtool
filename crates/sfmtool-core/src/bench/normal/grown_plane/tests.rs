@@ -10,6 +10,8 @@ use std::cell::RefCell;
 
 use nalgebra::{DMatrix, Matrix2, Vector3};
 
+use crate::progress::Progress;
+
 use super::combine::{covariance, distance, sigmas_deg, weighted_mean};
 use super::render::{robust_score, zncc, Block, GradientRead, Samples};
 use super::solve::{
@@ -262,7 +264,7 @@ fn iteration() -> Iteration {
 fn the_fit_reaches_the_optimum_of_a_quadratic() {
     let target = vec![0.35, -0.2, 5.0, -3.0];
     let objective = Quadratic::tilt_and_shift(target.clone());
-    let (p, score, _) = maximise(&objective, &[0.0; 4], &iteration());
+    let (p, score, _) = maximise(&objective, &[0.0; 4], &iteration(), &Progress::none());
     for (a, b) in p.iter().zip(&target) {
         assert!((a - b).abs() < 1e-6, "{p:?}");
     }
@@ -313,7 +315,7 @@ fn the_fit_does_not_render_a_scored_point_again() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    let (_, _, taken) = maximise(&objective, &[0.0; 4], &iteration());
+    let (_, _, taken) = maximise(&objective, &[0.0; 4], &iteration(), &Progress::none());
     assert!(taken >= 2, "{taken}");
     let frozen_at = objective.frozen_at.borrow();
     let read_at = objective.read_at.borrow();
@@ -334,7 +336,7 @@ fn a_fit_that_cannot_rise_stops_after_its_damping_tries() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    let (p, score, taken) = maximise(&objective, &target, &iteration());
+    let (p, score, taken) = maximise(&objective, &target, &iteration(), &Progress::none());
     assert_eq!((p, score, taken), (target, 1.0, 0));
     assert_eq!(objective.read_at.borrow().len(), 4);
     assert_eq!(
@@ -360,7 +362,7 @@ fn a_fit_stops_once_a_step_gains_under_its_share_of_the_first() {
         min_improvement: 0.0,
         ..iteration()
     };
-    let (p, _, taken) = maximise(&objective, &[0.0; 4], &it);
+    let (p, _, taken) = maximise(&objective, &[0.0; 4], &it, &Progress::none());
     assert_eq!(taken, 2);
     // Every step was kept on its first try: the start and the two kept
     // points are the only points scored, and the fit stops at the second.
@@ -391,7 +393,7 @@ fn a_shift_alone_is_capped_as_a_shift() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    let (p, _, taken) = maximise(&objective, &[0.0; 2], &iteration());
+    let (p, _, taken) = maximise(&objective, &[0.0; 2], &iteration(), &Progress::none());
     let first = objective.frozen_at.borrow()[1].clone();
     assert!((first[0] - MAX_SHIFT_STEP_PX).abs() < 1e-9, "{first:?}");
     for (a, b) in p.iter().zip(&target) {
@@ -410,7 +412,7 @@ fn a_tilt_and_shift_cap_the_tilt_first() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    maximise(&objective, &[0.0; 4], &iteration());
+    maximise(&objective, &[0.0; 4], &iteration(), &Progress::none());
     let first = objective.frozen_at.borrow()[1].clone();
     assert!((first[0] - MAX_TILT_STEP).abs() < 1e-9, "{first:?}");
     assert!(first[2] > 1.0 && first[2] < MAX_SHIFT_STEP_PX, "{first:?}");
@@ -429,7 +431,7 @@ fn a_tilt_step_held_by_the_cap_lets_the_next_step_grow() {
         frozen_at: RefCell::new(Vec::new()),
         read_at: RefCell::new(Vec::new()),
     };
-    let (p, _, taken) = maximise(&objective, &[0.0; 4], &iteration());
+    let (p, _, taken) = maximise(&objective, &[0.0; 4], &iteration(), &Progress::none());
     for (a, b) in p.iter().zip(&target) {
         assert!((a - b).abs() < 1e-6, "{p:?}");
     }
@@ -511,7 +513,7 @@ fn the_disc_keeps_every_trial_tilt_within_the_cap() {
         ..iteration()
     };
     assert_eq!(it.disc, Some(radius));
-    let (p, _, _) = maximise(&objective, &[0.0; 4], &it);
+    let (p, _, _) = maximise(&objective, &[0.0; 4], &it, &Progress::none());
     let length = p[0].hypot(p[1]);
     assert!((length - radius).abs() < 1e-3, "{p:?}");
     // On the edge toward the target's tilt.
@@ -527,8 +529,14 @@ fn the_disc_keeps_every_trial_tilt_within_the_cap() {
         &Quadratic::tilt_and_shift(inside.clone()),
         &[0.0; 4],
         &iteration(),
+        &Progress::none(),
     );
-    let capped = maximise(&Quadratic::tilt_and_shift(inside.clone()), &[0.0; 4], &it);
+    let capped = maximise(
+        &Quadratic::tilt_and_shift(inside.clone()),
+        &[0.0; 4],
+        &it,
+        &Progress::none(),
+    );
     assert_eq!(free, capped);
     for (a, b) in capped.0.iter().zip(&inside) {
         assert!((a - b).abs() < 1e-6, "{capped:?}");
@@ -540,8 +548,8 @@ fn the_disc_keeps_every_trial_tilt_within_the_cap() {
         tilt_entries: 0,
     };
     assert_eq!(
-        maximise(&shift, &[0.0; 2], &it),
-        maximise(&shift, &[0.0; 2], &iteration())
+        maximise(&shift, &[0.0; 2], &it, &Progress::none()),
+        maximise(&shift, &[0.0; 2], &iteration(), &Progress::none())
     );
 }
 

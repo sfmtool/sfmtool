@@ -310,6 +310,9 @@ fn fill_member_zncc(
     if n_support < params.min_support_pixels {
         return Ok(n_support);
     }
+    // Each part of a large track's matrix takes up to a second at a resolution
+    // of 1024, so a cancel is looked for between them.
+    progress.check_cancel()?;
     let Some((raw, channels)) = normalized_source_stack(
         patch,
         &ctx,
@@ -324,6 +327,7 @@ fn fill_member_zncc(
     else {
         return Ok(n_support);
     };
+    progress.check_cancel()?;
     let total_weight: f64 = ctx.weights.iter().sum();
     if total_weight <= 0.0 {
         return Ok(n_support);

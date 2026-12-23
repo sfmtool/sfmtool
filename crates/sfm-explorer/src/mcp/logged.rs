@@ -154,6 +154,7 @@ impl Command {
             Command::BuildSiftFiles { .. } => "build_sift_files",
             Command::BuildIndexFiles { .. } => "build_index_files",
             Command::CloseIndexFiles { .. } => "close_index_files",
+            Command::GetChoiceSettings { .. } => "get_choice_settings",
             Command::GetBackgroundTasks { .. } => "get_background_tasks",
             Command::CancelBackgroundTasks { .. } => "cancel_background_tasks",
             Command::Screenshot { .. } => "screenshot",
@@ -471,6 +472,7 @@ impl Command {
             | Command::GetMeasurementAutoCommit
             | Command::GetReconstructionHistory { .. }
             | Command::GetFillSurfaceGapsReport { .. }
+            | Command::GetChoiceSettings { .. }
             | Command::GetBackgroundTasks { .. }
             | Command::GetBench { .. }
             | Command::GetBenchTrack { .. }
@@ -723,6 +725,11 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
             format!("get_action_log since {since_revision}")
         }
         Command::GetWindowLayout => "get_window_layout".to_string(),
+        Command::GetChoiceSettings {
+            tool,
+            setting,
+            choice,
+        } => format!("get_choice_settings {tool} {setting} {choice}"),
         Command::GetBackgroundTasks { operation_id } => match operation_id {
             Some(id) => format!("get_background_tasks #{id}"),
             None => "get_background_tasks".to_string(),

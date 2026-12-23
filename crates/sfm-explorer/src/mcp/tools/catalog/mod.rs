@@ -52,6 +52,38 @@ fn example(caption: &'static str, arguments: Value) -> ToolExample {
 
 // ── Schema fragments ─────────────────────────────────────────────────────
 
+/// The schema of a tool that takes `normal`, a normal step with its settings:
+/// [`object`] of the tool's other properties and it, required unless
+/// `omitted` says what a call without it runs.
+///
+/// It lists the ops of the `track_normal` family with what each is good for,
+/// and not their settings, which `get_choice_settings` gives
+/// (`specs/params.md` § "Alternatives are listed, and their settings given on
+/// request").
+fn normal_step_object(
+    optional: &[(&str, Value)],
+    required: &[(&str, Value)],
+    omitted: Option<&str>,
+) -> Value {
+    use sfmtool_ops::TrackNormalFamily;
+    use sfmtool_params::{FieldType, OpFamily};
+    let mut normal = FieldType::OpChoice(TrackNormalFamily::choice_type()).to_json_schema(
+        "get_choice_settings lists them: give it this tool's name, setting \"normal\" and \
+         the op's id as choice.",
+    );
+    let mut description = "The normal step: op names it and params sets it.".to_string();
+    if let Some(omitted) = omitted {
+        description.push(' ');
+        description.push_str(omitted);
+    }
+    normal["description"] = Value::String(description);
+    let normal = ("normal", normal);
+    match omitted {
+        Some(_) => object(&[optional, &[normal]].concat(), required),
+        None => object(optional, &[required, &[normal]].concat()),
+    }
+}
+
 /// An object schema from its optional and required properties.
 fn object(optional: &[(&str, Value)], required: &[(&str, Value)]) -> Value {
     let mut properties = Map::new();
