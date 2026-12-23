@@ -660,7 +660,7 @@ impl Sequence<'_, '_> {
     /// does each view's own robust score at its plane, and, where the views
     /// kept before it have a combined plane, each view's own plane (one
     /// Gauss–Newton step of that view's residual alone from the joint plane)
-    /// lies within `max_agreement_distance` of that plane by the
+    /// lies within `MAX_AGREEMENT_DISTANCE` of that plane by the
     /// combination's distance: its plane is then one estimate, combined with
     /// the picks before it, with the information of both views. A view too
     /// far refuses it (`TooFar`), and both views are grown alone. When it

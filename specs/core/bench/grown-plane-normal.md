@@ -147,7 +147,7 @@ pub struct GrownPlaneSequence {
 // turned(), turn_sigma_ratio(); Display (below).
 
 /// How the step ended. NoneJoined: no plane, the track as given.
-/// WeakTurn: a turn of at least weak_turn_deg under min_turn_sigma_ratio
+/// WeakTurn: a turn of at least weak_turn_deg under MIN_TURN_SIGMA_RATIO
 /// times sigma_weak_deg, not made; the track as given, the plane reported.
 pub enum GrownPlaneOutcome { Turned, NoneJoined, WeakTurn }
 
@@ -204,7 +204,7 @@ pub struct GrownPlaneAttempt {
     pub sigma_deg: Option<f64>, // its own weakest σ; None when it stopped early
     pub refusal: Option<GrownPlaneRefusal>, // UnderFloor or StoppedEarly; TooFar for a joint growth the too-far check refused
     pub stage_turn_deg: Vec<f64>, // each fitted window stage's turn, as far as the growth ran
-    pub grid_rounds: Vec<GrownPlaneGridRound>, // empty when it stopped early; one with turned_support off
+    pub grid_rounds: Vec<GrownPlaneGridRound>, // empty when it stopped early
     pub partner_shift: Option<[f64; 2]>, // a joint growth's partner's shift
     pub view_zncc: Option<[f64; 2]>,     // a joint growth that reached the floor: each view's own score at its plane
     pub view_distance: Option<[f64; 2]>, // the too-far check where made: each view's own plane's distance from the plane kept before
@@ -221,7 +221,7 @@ pub struct GrownPlanePair {
     pub sigma_deg: f64,
     pub distance: Option<f64>,        // from the combined plane; None when refused under the floor
     pub refusal: Option<GrownPlaneRefusal>,
-    pub grid_rounds: Vec<GrownPlaneGridRound>, // one with turned_support off
+    pub grid_rounds: Vec<GrownPlaneGridRound>,
 }
 
 /// One whole-grid round of a growth or a pair.
@@ -250,7 +250,7 @@ pub struct GrownPlanePrecision {
     pub sigma_strong_deg: f64,
     pub discounted_sigma_weak_deg: f64,    // each kept pair's information halved
     pub discounted_sigma_strong_deg: f64,
-    pub low_confidence: bool,   // discounted_sigma_weak_deg over low_confidence_sigma_deg; does not decide the turn
+    pub low_confidence: bool,   // discounted_sigma_weak_deg over LOW_CONFIDENCE_SIGMA_DEG; does not decide the turn
 }
 
 pub fn grown_plane_normal(
@@ -1064,13 +1064,13 @@ almost always with a plane good to a few degrees
   ladder climbs from it.
 - **Each later rung** aims at `RUNG_RATIO` times the widest angle among the
   views the combination keeps, and takes the views within a factor
-  `√rung_ratio` of that aim: from a first view at 15°, the aims are about 24°,
+  `√RUNG_RATIO` of that aim: from a first view at 15°, the aims are about 24°,
   38° and 61° where each rung keeps a view near its aim. A rung with no view
   left in its range aims `RUNG_RATIO` times further out, and one with an aim of
   zero, where every view kept is 0° from the reference, aims at the widest
   candidate. The rung whose range reaches the widest candidate is the last: it
   takes every view from the smaller of its aim and the widest candidate's
-  angle, over `√rung_ratio`, outward, and the selection stays on it, so it ends
+  angle, over `√RUNG_RATIO`, outward, and the selection stays on it, so it ends
   with the widest views. Once no view is left there, one more rung takes every
   view left, the narrower ones among them.
 - **Within a later rung** the pick maximises the smallest eigenvalue of the
@@ -1131,7 +1131,7 @@ reference and the two views make three, hence the name.
 whose angle from the reference is finite and lies in the range the pick was
 taken from, bounds included: `FIRST_RUNG_MIN_DEG` to `FIRST_RUNG_MAX_DEG`
 for a pick of the first rung found in that range, the later rung's range
-(`aim/√rung_ratio` to `aim·√rung_ratio`, or from the last rung's lower bound
+(`aim/√RUNG_RATIO` to `aim·√RUNG_RATIO`, or from the last rung's lower bound
 outward) for a later pick, and every candidate left for a first-rung pick
 taken from outside its range and for a pick of the rung that takes every view
 left. Among them it is the view `j` for which `gᵢ dᵢdᵢᵀ + gⱼ dⱼdⱼᵀ`, the

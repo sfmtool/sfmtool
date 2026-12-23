@@ -85,25 +85,25 @@ pub struct PairwiseFlowRound {
 pub enum PairwiseFlowOutcome {
     /// The patch was turned to the combined normal at the chosen radius: the
     /// largest radius with at least two determined pairs whose mean χ² is at
-    /// most `max_mean_chi2`, its normal within
+    /// most `MAX_MEAN_CHI2`, its normal within
     /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` of the mean viewing direction.
     Turned,
     /// A point with two observations the step renders, one pair, read in one
-    /// round at `single_pair_radius` with no agreement to test: its σ is at
-    /// most `max_sigma_deg` and its normal within
+    /// round at `SINGLE_PAIR_RADIUS` with no agreement to test: its σ is at
+    /// most `MAX_SIGMA_DEG` and its normal within
     /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` of the mean viewing direction, and the
     /// patch was turned to it.
     SinglePair,
     /// Too little evidence: no radius has two determined pairs (each with σ
-    /// at most `max_sigma_deg`), so no agreement can be tested; or a point
+    /// at most `MAX_SIGMA_DEG`), so no agreement can be tested; or a point
     /// with two observations the step renders has no determined fit at
-    /// `single_pair_radius`. The track as given. A point with more
+    /// `SINGLE_PAIR_RADIUS`. The track as given. A point with more
     /// observations follows this rule in every round, even a round whose
     /// too-oblique views leave it one rendered pair.
     Undetermined,
     /// The evidence does not settle on a plane the views can see: some
     /// radius has two or more determined pairs but at every such radius they
-    /// disagree (mean χ² over `max_mean_chi2`), or the answer is more than
+    /// disagree (mean χ² over `MAX_MEAN_CHI2`), or the answer is more than
     /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` from the mean viewing direction. The
     /// track as given.
     Unstable,

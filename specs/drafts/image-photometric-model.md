@@ -316,8 +316,8 @@ Read by colour it needs three things the masked fit's reading does not
 give it: its objectives, each a ZNCC or a weighted mean of ZNCCs that its
 Levenberg-Marquardt fit maximises with an analytic Jacobian through the
 normalisation, as a misfit with its derivatives with respect to the
-plane's tilt and each view's shift; its settings in ZNCC units
-(`zncc_tolerance`, `min_held_zncc`, `min_improvement`) as bars in the
+plane's tilt and each view's shift; its constants in ZNCC units
+(`ZNCC_TOLERANCE`, `MIN_HELD_ZNCC`, `MIN_IMPROVEMENT`) as bars in the
 misfit's units, read from the reconstruction's null as the colour test's
 bar is; and a measurement of whether an as-is objective, which a level error left by the
 colour model moves on a patch whose texture is not balanced about its
