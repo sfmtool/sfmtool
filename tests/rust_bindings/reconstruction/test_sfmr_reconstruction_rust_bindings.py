@@ -1071,9 +1071,16 @@ def test_inspect_point_refuses_bad_indexes_and_inconsistent_counts():
         ):
             recon.inspect_point(index)
 
-    # clone_with_changes keeps counts that run past the observations.
+    # clone_with_changes keeps counts that run past the observations, and
+    # counts with the right sum that give a point another point's observation.
     counts = recon.observation_counts.copy()
     counts[-1] += 1
     longer = recon.clone_with_changes(observation_counts=counts)
-    with pytest.raises(ValueError, match=f"point {n - 1}'s observations"):
+    with pytest.raises(ValueError, match="observation_counts add up to"):
         longer.inspect_point(n - 1)
+    counts[-1] -= 1
+    counts[0] -= 1
+    counts[1] += 1
+    moved = recon.clone_with_changes(observation_counts=counts)
+    with pytest.raises(ValueError, match="of point 0, but .* gives it to point 1"):
+        moved.inspect_point(1)
