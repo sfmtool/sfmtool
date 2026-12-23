@@ -1323,8 +1323,8 @@ colour reading off, its default, so both read every point by ZNCC
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "The colour reading").
 
-***Normal With Settings...* runs any of the three with other settings.** The
-three entries run at the default settings and open nothing. This one opens a
+**The *Normal With Settings...* entry runs any of the three with other
+settings.** The three entries run at the default settings and open nothing. This one opens a
 dialog in which the reviewer chooses the step, reads what each is good for,
 changes its settings and presses `Run`, which runs the step on the track the
 dialog was opened on through the function the three entries go to, with the
@@ -1343,13 +1343,14 @@ last round fitted), and the viewer keeps the last one per bench track for the
 session, beside the patch frame the step left the track at. The next press on
 that track passes it back, so the Grown Plane stage is skipped, the masked
 fit starts from where the last press left the patch, the classes continue
-where they were and the first round fits the cells the last one did. A run with
-another *Read half extents*, *Cell side*, *Colour reading* or *Resolution* than
-the one that left the state does not use it, whether it comes from the dialog or
-from the entry: it reads the cells afresh, and its Action Log row says `the
-per-cell state given not used as its cells were read with other settings`. Run
+where they were and the first round fits the cells the last one did. Run
 again from a masked fit's answer, the Grown Plane stage can turn the patch
-outside the masked fit's reach, and the presses would not settle. It is passed
+outside the masked fit's reach, and the presses would not settle. A run with
+another *Read half extents*, *Cell side*, *Colour reading* or *Resolution* than
+the run that left the state does not use it, whether it comes from the dialog or
+from the entry: it reads the cells afresh, and its Action Log row says `the
+per-cell state given not used as its cells were read with other settings`. The
+state is passed
 only while the track still carries that patch frame: any other change that
 places the patch, such as another normal entry, *Fit*, a drag of the outline
 or the normal, or an Undo or Redo to a version where the patch stands elsewhere, leaves the state
@@ -3088,7 +3089,9 @@ texels, so their geometry is checked without reading pixels off the screen.
   section:
   - § "The toolbar": no *Evaluate* button, and the evaluation state in the
     toolbar and the Status cells as the evaluation runs, lands and runs again,
-    with core's refusal sentence for a bearing that has no patch frame; no item
+    with core's refusal sentence for a bearing that has no patch frame; each
+    normal entry asking for its own step and *Normal With Settings...*, after
+    them, for the dialog and no step, all four greyed at the cluster stage; no item
     tabs, other items on the bench appearing nowhere in what the panel drew;
     *Lock* starting ticked and toggling with no version and no gesture
     reported, greyed at the cluster stage, where a click leaves it as it was;
@@ -3301,7 +3304,7 @@ texels, so their geometry is checked without reading pixels off the screen.
   the box, since what the box decides is covered headlessly. On seoul_bull's
   ground truth, whose colour model is the identity, it finds *Save Patch...*
   and *Load Patch...* enabled and the *Colour Correction* box greyed and clear in
-  both modes.
+  both modes, and a click on *Normal With Settings...* opens its dialog.
 
 ---
 
