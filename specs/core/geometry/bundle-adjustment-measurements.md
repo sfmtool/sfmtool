@@ -2720,7 +2720,7 @@ registered but further off, summed over the draws.
 | Kerry Park `_v02`, camera 1 | 695, 25 | 695, 25 | 695, 25 | 695, 25 |
 | dino `_v01` | 765, 0 | 765, 0 | 765, 0 | 765, 0 |
 | dino solve file | 765, 0 | 765, 0 | 765, 0 | 765, 0 |
-| All | 5773, 184 | 5776, 181 | 5764, 193 | 5765, 192 |
+| All | 5773, 184 | 5776, 181 | 5763, 194 | 5764, 193 |
 
 The arms differ on 5 to 7 draws of the 228, all on the seoul bull and
 seattle tracks at 20% and 30%. At 10σ and 15σ two draws of the seoul bull
@@ -2733,8 +2733,9 @@ with 9 within 5°, and the seattle `_v01` gains three images on two draws.
 
 **Two halves of the tracks.** Each track set's points split at random into
 two disjoint halves, 30 splits, growth run on each half from the same three
-seeds, each answer aligned to the ground truth as above and the two answers
-compared over the images both halves registered. The cells are the median
+seeds, each answer aligned to the ground truth as for the draws above and
+the two answers compared over the images both halves registered. The cells
+are the median
 over the splits of the median centre distance between the halves, then the
 splits on which 10σ's halves are nearer than 5σ's.
 
@@ -2770,5 +2771,8 @@ growth adjustments as they are, 5σ already gives the seoul bull `_v01` a
 worst rotation error of 0.70°, against 0.87° at 10σ; the gains on Kerry Park
 camera 1 and on those three sets of halves hold, and the halves of the sets
 it did not report, the seoul bull `_v02`, both solve files of the seoul bull
-and seattle, Kerry Park camera 1 and dino `_v01`, agree worse. The finishing
-adjustment keeps the passes' default bound.
+and seattle, Kerry Park camera 1 and dino `_v01`, agree worse, and those of
+the dino solve file better. The finishing adjustment keeps the passes'
+default bound. Not measured: 7.5σ and 15σ on the halves, and whether the
+observations over 5σ fit badly because growth has no per-image camera
+adjustment, which the ground truths have.
