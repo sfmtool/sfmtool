@@ -5,8 +5,9 @@
 //! pinholes that look at the point from around it: a textured plane from a
 //! start 40 degrees off, a flat plane, texture whose contrast falls, a crease
 //! through the point, a view too oblique to the first round's plane, two
-//! views, an answer far from the mean viewing direction, a view four times as
-//! far as the others, and the refusals and cancellation.
+//! views, a pair too coarse for the flow, an answer far from the mean viewing
+//! direction, a view four times as far as the others, and the refusals and
+//! cancellation.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -558,6 +559,35 @@ fn one_pair_runs_one_round() {
         "{after}°\n{detail}"
     );
     assert!(report.to_string().contains("single pair"), "{report}");
+}
+
+/// Two views of a textured plane, one 32 times as far as the other: the square
+/// the pair is read on is narrower than the flow's patch of 12 samples, so the
+/// pair has no flow and no fit. It is reported, the point is undetermined and
+/// the step is not refused.
+#[test]
+fn a_pair_too_coarse_for_the_flow_is_reported_with_no_fit() {
+    let mut views = centres(truth(), 25.0, &[0.0], DISTANCE);
+    views.extend(centres(truth(), 25.0, &[180.0], 32.0 * DISTANCE));
+    let scene = Scene::looking_at(&views, WORLD, camera(), plane(truth(), 30.0, 2.0));
+    let edited = edited_of(&scene, truth());
+    let start = tilted(truth(), 20.0, 45.0);
+    let track = track_facing(&edited, start);
+    let (turned, report) = run(
+        &scene,
+        &edited,
+        &track,
+        &PairwiseFlowNormalOptions::default(),
+    );
+    let rounds = rounds_of(&report);
+    let detail = describe(rounds);
+    let [pair] = &rounds.rounds[0].pairs[..] else {
+        panic!("one pair\n{detail}");
+    };
+    assert!(2 * pair.half_width + 1 < 12, "{pair:?}");
+    assert!(pair.fits.iter().all(Option::is_none), "{pair:?}");
+    assert_eq!(rounds.outcome, PairwiseFlowOutcome::Undetermined, "{detail}");
+    assert!(degrees(patch_frame_of(&turned).normal(), start) < 1e-9);
 }
 
 /// A textured plane with unit normal `n`, seen by four views 35 to 75 degrees

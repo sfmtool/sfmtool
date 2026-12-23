@@ -880,7 +880,8 @@ that reason; that a crease is turned near its bisector at a small radius; that
 a view too oblique to one round's plane rejoins in the next; that a point with
 one pair runs one round as `SinglePair`; that the bar on the mean viewing
 direction gives `Unstable`; that a far view is read at a deeper level and
-still counts; and that the refusals and cancellation are those the Rust API
+still counts, and a pair whose square is narrower than the flow's patch is
+reported with no fit; and that the refusals and cancellation are those the Rust API
 section lists. Each run of the step takes well under a second; the
 weak-texture test, five runs, takes about 3 s.
 

@@ -340,7 +340,7 @@ sample as it is, and measures 261.
 
 The cells of a point that is not measured are classed unknown over most of
 the read square: no view measured a shift there, or the height's σ is over
-`max_height_sigma`. Two things make them so. A cell whose texture's
+`MAX_HEIGHT_SIGMA`. Two things make them so. A cell whose texture's
 gradients do not sum to zero is weighted by the shift the calibration's
 leftover is expected to cause (0.08 stops common to the channels on bull
 v02, 0.13 on dino with surfaces and 0.18 on the dino ground truth), so a

@@ -11,10 +11,11 @@
 //! Takes `<count>` finite points with three or more observations, evenly
 //! spaced through the file's point order, or the points `--points` lists;
 //! turns each one's patch to the mean viewing direction of its
-//! observations; runs `pairwise_flow_normal` from there at its
-//! default resolution; and prints, per point and in total, the outcome, the angle between the step's normal and the
-//! file's stored normal, and the time. `--threads N` runs the step in a rayon pool of `N` threads
-//! (the pairs of a round are read in parallel); by default the global pool.
+//! observations; runs `pairwise_flow_normal` from there at its default
+//! resolution; and prints, per point and in total, the outcome, the angle
+//! between the step's normal and the file's stored normal, and the time.
+//! `--threads N` runs the step in a rayon pool of `N` threads (the pairs of a
+//! round are read in parallel); by default the global pool.
 //! The points run one after another, so the time per point is the step's own.
 
 use std::path::{Path, PathBuf};

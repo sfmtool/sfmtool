@@ -67,9 +67,8 @@ pub use pairwise_flow::{
 /// the bench's fit and of the reading it ends with.
 const DEFAULT_RESOLUTION: u32 = 24;
 
-/// Whether every number of `options`, those of its nested settings included,
-/// is within the range its schema states, and finite where it must be; the
-/// error is the key path of the first that is not. The schema holds the one
+/// Whether every number of `options` is within the range its schema states, and
+/// finite where it must be; the error is the key of the first that is not. The schema holds the one
 /// statement of each limit, so a caller that builds the options in Rust is
 /// refused at the same values as one that sends JSON.
 fn check_ranges<P: Params>(options: &P) -> Result<(), String> {
