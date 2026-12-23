@@ -12,6 +12,7 @@ in the colour calibration's jackknife, on branch
 - Proposed fix: before the flag is set, wait until three jobs have started, reading `ran` in a loop with a limit of several seconds, as `a_wait_goes_ahead_of_prefetched_frames_and_a_prefetch_replaces_the_last` does. The assertions stay as they are.
 - Effort: low.
 - Risk: low: only the test changes.
+> _Status (2026-12-22): **Done** — the test sets the cancel flag once the wait has asked for its frame and three jobs have started, instead of after 100 ms, and measures the time the cancelled wait takes from that moment, still with a limit of 5 s. `a_wait_goes_ahead_of_prefetched_frames_and_a_prefetch_replaces_the_last` had the same kind of sleep, 50 ms for a wait to ask for its frame, and now waits for that too, branch `fix-1220-33-pick-images-test-waits`._
 
 **The colour calibration's jackknife gives standard errors too small for consecutive photographs**
 - Location: `crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs`, the delete-a-group jackknife behind the vignetting and response keep rules; `specs/core/reconstruction/colour-model.md`, "Consecutive photographs share errors".
