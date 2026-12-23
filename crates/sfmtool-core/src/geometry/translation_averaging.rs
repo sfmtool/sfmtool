@@ -89,7 +89,7 @@ fn is_unit(norm: f64) -> bool {
 /// vector that does not resolve how long the edge is.
 ///
 /// Where directions contradict each other, the null vector turns the edges
-/// between their frames by about as much as they contradict each other, or more.
+/// between their frames, usually by about as much as they contradict each other.
 /// Where they agree, it turns an edge by a few times their noise, which is small
 /// where the form has a null vector. The spec has the measurements.
 const MAX_BEND: f64 = 0.003;

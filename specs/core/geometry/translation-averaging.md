@@ -113,7 +113,7 @@ edge of no length at all, has no solution:
 - it is turned from its direction, by more than 0.003 radians.
 
 Neither mark is enough by itself. The bound on the error takes the noise of
-every edge to be in one place, so on a long path with a little noise every edge
+every edge to be in one place, so on a long path with a little noise most edges
 can be shorter than it, while the edges still lie along their directions and
 the centres are right. And an edge with next to no weight can be turned far
 from its direction without making the null vector inexact.
@@ -121,16 +121,17 @@ from its direction without making the null vector inexact.
 The limit on the angle was chosen between two measurements. In paths of up to
 250 frames, each joined to the next three or eight, whose form has a null
 vector and whose centres are right, no edge is turned by more than 0.0015.
-Contradicting frames are turned by about as much as their directions contradict
-each other: of 250 graphs with an exact part and one whose directions are off
+Contradicting frames are usually turned by about as much as their directions
+contradict each other: of 250 graphs with an exact part and one whose directions are off
 by 0.01, one came back solved and wrong with a limit of 0.003, as with the
 first mark alone, and 13 with a limit of 0.01. Contradictions of 0.003 are
-missed in part, 12 of 250.
+missed in part, 12 of 250, and most of those of 0.001 or less.
 
 Over 2600 random graphs of 2 to 17 frames, 200 of which have a part whose
 directions are off by 0.03, 16 come back solved and wrong with directions that
 are otherwise exact, and 72 without this check. With directions rounded to
-`f32` it is 2, and 62 without. A result counts as wrong where the centres of
+`f32` it is 2, and 62 without. At a noise of 1e-6, the second mark raises the
+count from 104 to 127, since noise already hides such motions there. A result counts as wrong where the centres of
 the solved frames differ from the true ones, after the best shift and scale, by
 more than 1e-5 of their size for exact directions, 0.003 for `f32`, and 0.1 for
 the 200.
@@ -400,10 +401,11 @@ false and the census is that of an empty form.
   from ones rounded to `f32`: `solved` is false, the arrays are empty and every
   frame is loose.
 - **Long path.** Arcs of 50 and 80 frames, each joined to the next three, are
-  solved at a noise of 3e-6 and 1e-5, where every edge of the longer one is
-  shorter than the bound on the null vector's error. So is an exact arc with one
-  edge of next to no weight that is turned far from its direction. A null vector
-  with an edge of no length is refused.
+  solved at a noise of 3e-6 and 1e-5; at 1e-5, two thirds of the edges of the
+  longer one are shorter than the bound on the null vector's error. So are an
+  arc with two frames close together and an exact arc with one edge of next to
+  no weight that is turned far from its direction. A null vector with an edge of
+  no length is refused.
 - **Reflection.** Negating every centre negates `angw` exactly.
 - **Wrong length.** One stated length of a colinear path that is half as long
   again moves the frames less than a fifth as far after the rounds of

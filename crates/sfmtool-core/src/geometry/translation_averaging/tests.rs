@@ -444,7 +444,7 @@ fn frames_whose_directions_contradict_each_other_are_not_put_at_one_place() {
         (4, 5),
     ];
     let (ii, jj, mut d, w) = edges(&centres, &pairs);
-    let turned = (Vector3::new(d[3], d[4], d[5]) + Vector3::new(0.0, 0.0, 0.03)).normalize();
+    let turned = (Vector3::new(d[3], d[4], d[5]) + Vector3::new(0.0, 0.0, 0.01)).normalize();
     d[3..6].copy_from_slice(turned.as_slice());
     let mut single = d.clone();
     round_to_single(&mut single);
@@ -491,6 +491,18 @@ fn a_long_path_with_little_noise_is_solved() {
         assert!(out.census.loose_frames.is_empty());
         assert!(shape_error(&out.centres, &centres) < 1e-3);
     }
+}
+
+#[test]
+fn a_long_path_with_two_close_frames_is_solved() {
+    // The edge between the close frames is short against the noise, which turns
+    // it further from its direction than the other edges.
+    let (mut centres, pairs) = arc(50);
+    centres[25] = between(centres[24], centres[25], 0.005);
+    let out = average(&centres, &pairs, 3e-6);
+    assert!(out.census.solved && out.census.read_off_null);
+    assert!(out.census.loose_frames.is_empty());
+    assert!(shape_error(&out.centres, &centres) < 1e-3);
 }
 
 #[test]
