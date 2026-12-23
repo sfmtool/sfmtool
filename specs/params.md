@@ -28,8 +28,9 @@ the format crates, `sfmtool-core` and everything above can describe their
 settings with it. `sfmtool-core` derives `Params` on the three normal steps'
 settings structs and every settings type inside them, and `Values` on their
 report, `NormalReport`, and Refine All Normals' report, with every type
-inside them; [`sfmtool-ops`](ops.md) reads both, and no surface reads them
-yet.
+inside them. [`sfmtool-ops`](ops.md) reads both, and the surfaces that take an
+op's settings, the viewer, its MCP tools, the Python bindings and `sfm xform`,
+read the settings' schemas through it.
 
 ## Rust API
 
