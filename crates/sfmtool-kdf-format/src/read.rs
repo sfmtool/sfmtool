@@ -679,9 +679,10 @@ impl<S: KdfScalar> KdfFile<S> {
         Ok(Some(rows.clone()))
     }
 
-    /// Chunks in one tree.
-    pub fn chunk_count(&self, tree: usize) -> usize {
-        self.metadata.trees[tree].chunks.len()
+    /// Chunks in one tree, or `None` for an invalid tree index. An empty tree
+    /// has zero.
+    pub fn chunk_count(&self, tree: usize) -> Option<usize> {
+        Some(self.metadata.trees.get(tree)?.chunks.len())
     }
 
     /// A whole decoded chunk, copied out of the cache.
@@ -812,16 +813,14 @@ impl<S: KdfScalar> KdfFile<S> {
         })
     }
 
-    /// Total nodes in one tree, summed over its chunks.
+    /// Total nodes in one tree, summed over its chunks, or `None` for an
+    /// invalid tree index. An empty tree has zero.
     ///
     /// A caller sizing a per-query visited-node set needs this without decoding
     /// anything; the chunk directory already holds it.
-    pub fn tree_node_count(&self, tree: usize) -> usize {
-        self.metadata.trees[tree]
-            .chunks
-            .iter()
-            .map(|c| c.node_count as usize)
-            .sum()
+    pub fn tree_node_count(&self, tree: usize) -> Option<usize> {
+        let chunks = &self.metadata.trees.get(tree)?.chunks;
+        Some(chunks.iter().map(|c| c.node_count as usize).sum())
     }
 
     /// [`vector`](Self::vector) into a caller-owned buffer.
