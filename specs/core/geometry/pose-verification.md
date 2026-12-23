@@ -168,13 +168,13 @@ vector)` with `i < j` — so each emitted vector is oriented `i → j` — and
 pipeline. `from_arrays` takes the vector column as an option: it reads
 each row's vector in that row's own `i → j` sense and re-orients it onto
 the key, and `None` (the magnitude-only serialization the verification
-kernels feed it) leaves every vector zero. It holds two row offsets per image
-and no dense array, so it covers more images than `from_clusters`: up to
-`MAX_NEIGHBORHOOD_IMAGES`, which is the `MAX_RESECTION_IMAGES` the kernels put
-on their image indexes. A larger `num_images` is
-`CovisibilityError::TooManyNeighborhoodImages`, returned before the offsets are
-allocated. The round trip is on the
-neighborhood alone — the `ClusterCovisibility` it was built from is not
+kernels feed it) leaves every vector zero. It allocates two row offsets per
+image, one of them only while it builds, and no dense array, so it covers
+more images than `from_clusters`: up to `MAX_NEIGHBORHOOD_IMAGES`, which is
+the `MAX_RESECTION_IMAGES` the kernels put on their image indexes. A larger
+`num_images` is `CovisibilityError::TooManyNeighborhoodImages`, returned
+before the offsets are allocated. The round trip is on the neighborhood
+alone — the `ClusterCovisibility` it was built from is not
 recoverable from those arrays, and the kernels only ever need the
 neighborhood.
 

@@ -135,9 +135,10 @@ returns the closest size it computed, which may not be the closest size any
 
 `reach(images, min_shared)` returns the fraction of all images that share at
 least `min_shared` clusters with at least one image of the subset. Members of
-the subset count as reached. An empty subset returns `0.0`. A subset confined to one neighbourhood of viewpoints has low
-reach however large the capture is, and a subset that spans the capture has
-reach near 1. The Python default `min_shared=8` is the same value
+the subset count as reached. An empty subset returns `0.0`. A subset confined
+to one neighbourhood of viewpoints has low reach however large the capture is,
+and a subset that spans the capture has reach near 1. The Python default
+`min_shared=8` is the same value
 [cluster-covisibility.md](cluster-covisibility.md) uses for seed groups, with
 no separate justification.
 

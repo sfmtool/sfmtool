@@ -17,8 +17,9 @@ use crate::geometry::MAX_RESECTION_IMAGES;
 /// a reloaded neighborhood refuse an image index of that bound or more.
 ///
 /// It is above [`MAX_DENSE_IMAGES`] because the reload allocates no
-/// `num_images²` array: it holds two 8-byte row offsets per image, 128 MiB at
-/// this bound, and the rest is sized by the pair arrays.
+/// `num_images²` array: it allocates two 8-byte row offsets per image, one of
+/// them only while it builds, 128 MiB at this bound, and the rest is sized by
+/// the pair arrays.
 pub const MAX_NEIGHBORHOOD_IMAGES: usize = MAX_RESECTION_IMAGES;
 
 /// Sampled per-image-pair feature-displacement tables (row-major
