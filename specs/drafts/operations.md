@@ -19,7 +19,9 @@ family of the three normal ops, and Refine All Normals as an op whose params
 choose a member; and the normal family on three surfaces, whose settings and
 refusals come from the family's schema: the MCP tools `refine_all_normals`
 and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
---refine-normals`. Nothing else in it is
+--refine-normals`; and the egui renderer of the property sheet, described in the
+standing spec [gui/property-sheet.md](../gui/property-sheet.md), in the settings
+dialog of the viewer's Refine All Normals. Nothing else in it is
 built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
@@ -116,8 +118,8 @@ Each surface exposed a different part of the settings:
 Core, Python, `sfm xform` and MCP now take every setting of each of the three
 normal ops.
 
-No viewer surface edits the settings of Refine All Normals or of the three
-steps it can run.
+The viewer's Refine All Normals has a dialog of the settings of the three steps.
+Track View's buttons run them at their defaults.
 
 The same pattern repeats for every whole-reconstruction viewer edit. Thirteen
 `AppState::*_job` methods in
@@ -200,8 +202,8 @@ applied back to the value. The model knows nothing of egui. The first renderer
 is an egui one in `sfm-explorer`; another (a web page, a terminal) could read
 the same model later. The model is built
 ([params.md § The property sheet model](../params.md#the-property-sheet-model)),
-with a plain-text renderer that its tests read; the egui renderer comes with
-migration step 2.
+with a plain-text renderer that its tests read, and so is the egui renderer
+([gui/property-sheet.md](../gui/property-sheet.md)).
 
 ### Field types
 
@@ -1102,8 +1104,8 @@ An op choice's value holds only the params it was given
 where a param is given at its default than where it is left out. A property
 sheet has to keep that: it sends the params the person set, not the whole
 sheet, and its Reset of one param removes the key rather than writing the
-default into it, which is what the sheet model's Reset does today for a row
-under `params`.
+default into it. Both are built
+([params.md](../params.md#the-property-sheet-model)).
 
 **Decided by the maintainer: a surface lists the alternatives and gives one
 alternative's settings only on request.** The rule is for every choice between
@@ -1518,8 +1520,10 @@ One op at a time, each step leaving every surface working:
    schema and parse, the Python binding and the `xform` step for these ops,
    which take the op choice with every setting of each member, list the
    members with what each is good for and give a member's settings on request
-   ([ops.md](../ops.md#the-surfaces)). Left of this
-   step: the viewer's sheets for these ops; the `PerPoint` value (the report's
+   ([ops.md](../ops.md#the-surfaces)). The egui
+   property sheet and the Refine All Normals dialog are built too
+   ([gui/property-sheet.md](../gui/property-sheet.md)). Left of this step:
+   Track View's sheet for the normal buttons; the `PerPoint` value (the report's
    per-point records are already keyed by point index, so it waits for a
    surface that reads one); the narrative; the masked plane's `warm_start`
    as an optional input port; and the facts, the index map Refine All

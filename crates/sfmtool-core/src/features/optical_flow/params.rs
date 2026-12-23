@@ -13,59 +13,65 @@
 /// [`OpticalFlowError`] for a value outside the range its doc gives.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct DisFlowParams {
-    /// Patch size (square edge length in pixels), at least 1 and no larger
-    /// than the image's width or height. Default: 8.
+    /// Side of the square patches that are matched, in pixels, no larger than
+    /// the image's width or height.
     #[param(range = 1..=4096, unit = "px")]
     pub patch_size: u32,
-    /// Spacing in pixels between the top-left corners of neighbouring patches
-    /// on the grid, along both axes; at least 1. The paper's overlap
-    /// `theta_ov` is `1 - patch_stride / patch_size`. Default: 4.
+    /// Spacing between the top-left corners of neighbouring patches on the
+    /// grid, along both axes. The overlap of the paper is 1 less
+    /// `patch_stride` over `patch_size`.
     #[param(range = 1.., unit = "px")]
     pub patch_stride: u32,
-    /// Gradient descent iterations per patch, at least 1. Default: 12.
-    #[param(range = 1..=256)]
+    /// Gradient descent iterations per patch.
+    #[param(label = "Gradient descent iterations", range = 1..=256)]
     pub grad_descent_iterations: u32,
-    /// Finest pyramid level (0 = full res). If None, `coarsest_scale - 2`
-    /// (saturating at 0). Flow is solved down to this level and then
-    /// upsampled bilinearly to full resolution, so it has no detail finer
-    /// than `2^finest_scale` pixels.
+    /// The finest pyramid level the flow is solved at; 0 is full resolution.
+    /// When unset, it is two levels finer than `coarsest_scale`, and at least
+    /// 0. The flow is solved down to this level and then upsampled bilinearly
+    /// to full resolution, so at level `s` it has no detail finer than `2^s`
+    /// pixels.
     pub finest_scale: Option<u32>,
-    /// Coarsest pyramid level. If None, computed from the image width (see
-    /// "Automatic coarsest scale" in `specs/core/features/optical-flow.md`),
-    /// lowered to the deepest level that is at least one pixel on each side.
-    /// Raised to `finest_scale` when that is coarser.
+    /// The coarsest pyramid level the flow starts from. When unset, it is
+    /// computed from the image's width and lowered to the deepest level that
+    /// is at least one pixel on each side. It is raised to `finest_scale`
+    /// where that is coarser.
+    // See "Automatic coarsest scale" in `specs/core/features/optical-flow.md`.
     pub coarsest_scale: Option<u32>,
-    /// Enable variational refinement. Default: true.
+    /// Whether the variational refinement runs, which smooths the flow each
+    /// level's patches give while keeping it consistent with the images.
     pub variational_refinement: bool,
-    /// Variational refinement inner Jacobi solver iterations, at least 1.
-    /// Default: 7.
+    /// Inner iterations of the variational refinement's Jacobi solver.
     ///
-    /// Not directly comparable to the SOR iterations (θ_vi) in Kroeger et al.
-    /// or OpenCV's DIS. Jacobi converges slower per iteration than Gauss-Seidel
-    /// SOR but each iteration is fully parallelizable (SIMD, multi-core).
-    /// Roughly 4/3× the SOR count gives equivalent convergence.
-    #[param(range = 1..=256)]
+    /// They are not directly comparable to the SOR iterations of the paper by
+    /// Kroeger et al. or of OpenCV's DIS: Jacobi converges more slowly per
+    /// iteration, but each iteration runs fully in parallel. About 4/3 as many
+    /// as with SOR converge equally far.
+    #[param(label = "Variational Jacobi iterations", range = 1..=256)]
     pub variational_jacobi_iterations: u32,
-    /// Variational outer iterations base multiplier, at least 1: level `s`
-    /// runs `variational_outer_iterations_base * (s + 1)` outer iterations.
-    /// Default: 1.
+    /// How many outer iterations the variational refinement runs, as a
+    /// multiplier: pyramid level `s` runs this many times `s + 1`.
     #[param(range = 1..=64)]
     pub variational_outer_iterations_base: u32,
-    /// Variational smoothness weight (alpha), finite and at least 0. Default: 10.
-    #[param(range = 0.0..)]
+    /// The variational refinement's weight on a smooth flow, alpha in the
+    /// paper.
+    #[param(label = "Variational smoothness weight", range = 0.0..)]
     pub variational_alpha: f32,
-    /// Variational gradient weight (gamma), finite and at least 0. Default: 10.
-    #[param(range = 0.0..)]
+    /// The variational refinement's weight on matching image gradients, gamma
+    /// in the paper.
+    #[param(label = "Variational gradient weight", range = 0.0..)]
     pub variational_gamma: f32,
-    /// Variational intensity weight (delta), finite and at least 0. Default: 5.
-    #[param(range = 0.0..)]
+    /// The variational refinement's weight on matching intensities, delta in
+    /// the paper.
+    #[param(label = "Variational intensity weight", range = 0.0..)]
     pub variational_delta: f32,
-    /// Mean-normalize patches before matching. Default: true.
+    /// Whether each patch's mean is subtracted before it is matched.
     pub normalize_patches: bool,
-    /// Minimum pixel count (width × height) for GPU dispatch at a given pyramid level.
-    /// Levels smaller than this fall back to CPU, avoiding GPU dispatch overhead on
-    /// tiny images where CPU is faster. Default: 50000 (~224×224).
-    /// Set to 0 to always use GPU when available.
+    /// The least number of pixels, width times height, a pyramid level needs
+    /// to be computed on the GPU. A smaller level runs on the CPU, which is
+    /// faster on tiny images because it avoids the cost of dispatching the
+    /// work. 50000 is about 224 × 224. 0 always uses the GPU when there is
+    /// one.
+    #[param(label = "GPU min pixels")]
     pub gpu_min_pixels: u32,
 }
 

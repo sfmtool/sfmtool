@@ -62,7 +62,6 @@ impl NormalStep {
     }
 
     /// The step `choice` names.
-    #[cfg(feature = "mcp")]
     pub(crate) fn from_choice(
         choice: &sfmtool_params::OpChoice<sfmtool_ops::TrackNormalFamily>,
     ) -> Option<Self> {

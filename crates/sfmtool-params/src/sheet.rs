@@ -132,12 +132,37 @@ pub struct Row {
     pub default: Option<Value>,
     /// Whether `value` equals `default`; `None` where `default` is.
     pub is_default: Option<bool>,
+    /// Whether the value holds this setting, for a row of an op choice's
+    /// params or of a group of them, which hold only the settings they are
+    /// given: an op can act differently where a setting is given at its
+    /// default than where it is left out. `None` for every other row, whose
+    /// key the value always has.
+    pub given: Option<bool>,
     /// Whether the field's `show_if` condition does not hold. A hidden row is
     /// still part of the value; whether to draw it is the renderer's choice.
     pub hidden: bool,
     /// What is wrong with the value here, if anything: a wrong type, a number
     /// outside the range, an unknown variant.
     pub problem: Option<ParamsError>,
+}
+
+impl Row {
+    /// Whether the row is marked as changed, so that [`Edit::Reset`] has
+    /// something to do: it is given, where rows are given
+    /// ([`Self::given`]), and elsewhere its value differs from its default. A
+    /// list element never is, since it has no default.
+    pub fn is_changed(&self) -> bool {
+        self.given.unwrap_or(self.is_default == Some(false))
+    }
+
+    /// Marks the row as given or not, and with it the row of a set optional's
+    /// value, which is the same setting.
+    fn set_given(&mut self, given: bool) {
+        self.given = Some(given);
+        if let RowContent::Optional { inner: Some(inner) } = &mut self.content {
+            inner.set_given(given);
+        }
+    }
 }
 
 /// What a row holds and how it is edited.
@@ -237,7 +262,15 @@ impl Sheet {
         if !value.is_object() {
             unplaced_problems.push(crate::field::wrong_type(&root, "an object", value));
         }
-        let root = build_group(schema, value, &root, false, false, &mut unplaced_problems);
+        let root = build_group(
+            schema,
+            value,
+            None,
+            &root,
+            false,
+            Within::Value,
+            &mut unplaced_problems,
+        );
         Self {
             root,
             unplaced_problems,
@@ -299,16 +332,44 @@ impl RowMeta {
     }
 }
 
+/// Where a group's rows are, which says what they are compared with.
+#[derive(Clone, Copy, PartialEq)]
+enum Within {
+    /// A value that holds every key of its groups.
+    Value,
+    /// An op choice's params, or a group of them, which hold only the keys
+    /// they were given.
+    Given,
+    /// A group of an op choice's params that the value does not hold, shown at
+    /// its default: no row in it is given.
+    NotGiven,
+    /// A list element, whose rows have no default.
+    Element,
+}
+
+impl Within {
+    /// Where the rows inside a value that is written whole are: an optional
+    /// value or a tagged variant.
+    fn whole(self) -> Self {
+        match self {
+            Within::Given | Within::NotGiven => Within::Value,
+            other => other,
+        }
+    }
+}
+
 /// The rows of `schema`'s fields in `value`, an object: a struct's, or with
-/// `variant` a tagged variant's, whose `kind` key is not a field. With
-/// `in_element`, the group is inside a list element, so its rows have no
-/// default.
+/// `variant` a tagged variant's, whose `kind` key is not a field. A row's
+/// default is the one `default`, the group's own, holds, and its field's where
+/// it holds none: a tagged variant that is a field's default can hold other
+/// values than the variant's fields default to.
 fn build_group(
     schema: &Schema,
     value: &Value,
+    default: Option<&Value>,
     path: &ParamPath,
     variant: bool,
-    in_element: bool,
+    within: Within,
     unplaced: &mut Vec<ParamsError>,
 ) -> Group {
     let empty = Map::new();
@@ -328,15 +389,33 @@ fn build_group(
     }
     let mut group = Group::default();
     for field in &schema.fields {
-        let value = object.get(field.name).unwrap_or(&field.default);
+        let held = object.get(field.name);
+        let value = held.unwrap_or(&field.default);
         let mut row = build_row(
             RowMeta::of(field),
             &field.field_type,
             value,
-            (!in_element).then_some(&field.default),
+            (within != Within::Element).then(|| {
+                default
+                    .and_then(|default| default.get(field.name))
+                    .unwrap_or(&field.default)
+            }),
             path.key(field.name),
+            match within {
+                Within::Given if held.is_none() => Within::NotGiven,
+                _ => within,
+            },
             unplaced,
         );
+        match within {
+            Within::Given => {
+                let empty = matches!(field.field_type, FieldType::Struct(_))
+                    && value.as_object().is_some_and(Map::is_empty);
+                row.set_given(held.is_some() && !empty);
+            }
+            Within::NotGiven => row.set_given(false),
+            Within::Value | Within::Element => {}
+        }
         row.hidden = field
             .show_if
             .is_some_and(|show_if| !condition::holds(schema, object, show_if));
@@ -355,12 +434,12 @@ fn build_row(
     value: &Value,
     default: Option<&Value>,
     path: ParamPath,
+    within: Within,
     unplaced: &mut Vec<ParamsError>,
 ) -> Row {
     let mut problem = None;
-    let in_element = default.is_none();
     // A row with no rows inside it is checked whole, as an edit of it is.
-    let check = || edit::checked(field_type, &meta.constraints, value, None, &path).err();
+    let check = || edit::checked(field_type, &meta.constraints, value, None, false, &path).err();
     let content = match field_type {
         FieldType::Bool => {
             problem = check();
@@ -392,7 +471,7 @@ fn build_row(
                 problem = Some(crate::field::wrong_type(&path, "an object", value));
             }
             RowContent::Group(build_group(
-                schema, value, &path, false, in_element, unplaced,
+                schema, value, default, &path, false, within, unplaced,
             ))
         }
         FieldType::Optional(item) => RowContent::Optional {
@@ -405,6 +484,7 @@ fn build_row(
                     value,
                     default,
                     path.clone(),
+                    within.whole(),
                     unplaced,
                 ))
             }),
@@ -419,7 +499,8 @@ fn build_row(
                             label: format!("[{i}]"),
                             ..meta.clone()
                         };
-                        build_row(meta, item, element, None, path.index(i), unplaced)
+                        let path = path.index(i);
+                        build_row(meta, item, element, None, path, Within::Element, unplaced)
                     })
                     .collect(),
                 None => {
@@ -442,9 +523,10 @@ fn build_row(
                 Some(i) => build_group(
                     &variants[i].fields,
                     value,
+                    default.filter(|default| default.get("kind") == value.get("kind")),
                     &path,
                     true,
-                    in_element,
+                    within.whole(),
                     unplaced,
                 ),
                 None => Group::default(),
@@ -498,9 +580,15 @@ fn build_row(
                     build_group(
                         &member.params,
                         params,
+                        default
+                            .filter(|default| default.get("op") == value.get("op"))
+                            .and_then(|default| default.get("params")),
                         &path.key("params"),
                         false,
-                        in_element,
+                        match within {
+                            Within::Element => within,
+                            _ => Within::Given,
+                        },
                         unplaced,
                     )
                 }
@@ -526,6 +614,7 @@ fn build_row(
         is_default: default.map(|default| value == default),
         value: value.clone(),
         default: default.cloned(),
+        given: None,
         hidden: false,
         problem,
     }

@@ -90,101 +90,101 @@ const MAX_GRID_NORMALS: f64 = 4096.0;
 pub struct PairwiseFlowNormalOptions {
     /// How many rounds the step runs, each rendering on the plane the last
     /// found, the first on the given normal. A point with two observations the
-    /// step renders, one pair, runs one round. 3.
+    /// step renders, one pair, runs one round.
     #[param(range = 1..=1000)]
     pub rounds: u32,
     /// A view more than this from the round's plane normal, at the point, is
-    /// left out of that round, degrees. 80.
-    #[param(range = 0.0..=90.0, unit = "deg")]
+    /// left out of that round.
+    #[param(label = "Max view angle", range = 0.0..=90.0, unit = "deg")]
     pub max_view_angle_deg: f64,
     /// A normal more than this from the mean viewing direction of the point's
-    /// views is no answer, degrees: the views cannot see such a plane. 80.
-    #[param(range = 0.0..=90.0, unit = "deg")]
+    /// views is no answer: the views cannot see such a plane.
+    #[param(label = "Max normal from mean view", range = 0.0..=90.0, unit = "deg")]
     pub max_normal_from_mean_view_deg: f64,
-    /// The radius whose combined normal, over the pairs with a finite σ, is
+    /// The radius whose combined normal, over the pairs with a finite `σ`, is
     /// the next round's plane when a round has no answer, in patch
-    /// half-extents; one of [`Self::radii`]. 1.
+    /// half-extents. One of `radii`.
     #[param(range = 0.0..)]
     pub fallback_radius: f64,
-    /// The grid is one sample per photograph pixel of the finest view, but at
-    /// least this many samples along one side of the patch. 24.
+    /// The least samples along one side of the patch. The grid is otherwise
+    /// one sample per photograph pixel of the finest view.
     #[param(range = 2..)]
     pub min_samples_per_patch: u32,
-    /// The most samples along one side of the patch the grid takes. 128.
+    /// The most samples along one side of the patch the grid takes.
     pub max_samples_per_patch: u32,
-    /// The crop's half-width in the world, in patch half-extents. 3.
+    /// The crop's half-width in the world, in patch half-extents.
     #[param(range = 1.0..)]
     pub crop_half_extents: f64,
-    /// The least crop half-width, in photograph px of the point's finest
-    /// view. 48.
-    #[param(range = 0.0.., unit = "px")]
+    /// The least crop half-width, in photograph pixels of the point's finest
+    /// view.
+    #[param(label = "Min crop half width", range = 0.0.., unit = "px")]
     pub min_crop_half_width_px: f64,
-    /// The most samples along one side of a rendered crop; past it the grid
-    /// is coarsened. 512. At most 1024: every pair being read holds its flow
-    /// and its samples on a crop of that side, up to 280 MiB at this limit.
+    /// The most samples along one side of a rendered crop; past it the grid is
+    /// coarsened. At most 1024: every pair being read holds its flow and its
+    /// samples on a crop of that side, up to 280 MiB at this limit.
     #[param(range = ..=1024)]
     pub max_crop_samples: u32,
-    /// The disc radii the planes are fitted over, in patch half-extents,
-    /// ascending, at most 64 of them. `[0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12]`.
+    /// The radii of the discs the planes are fitted over, in patch
+    /// half-extents, ascending, at most 64 of them.
     #[param(range = 0.0..)]
     pub radii: Vec<f64>,
-    /// The most pairs a round reads. A round with more pairs of rendered
-    /// crops reads this many, chosen by a shuffle with a fixed seed, the same
-    /// choice for the same number of crops. 10.
+    /// The most pairs a round reads. A round with more pairs of rendered crops
+    /// reads this many, chosen by a shuffle with a fixed seed, the same choice
+    /// for the same number of crops.
     #[param(range = 2..)]
     pub max_pairs: usize,
-    /// The flow between two crops. `DisFlowParams::high_quality` with
-    /// `finest_scale` `Some(0)` and `patch_stride` 1.
+    /// The optical flow between two crops. By default it is the high-quality
+    /// preset, solved down to full resolution (`finest_scale` 0) with a patch
+    /// at every pixel (`patch_stride` 1).
+    // The preset is `DisFlowParams::high_quality`.
     pub flow: DisFlowParams,
     /// The largest tilt of the coarse grid of normals each pair's fit starts
-    /// from, degrees. 85.
-    #[param(range = 0.0..90.0, unit = "deg")]
+    /// from.
+    #[param(label = "Max grid tilt", range = 0.0..90.0, unit = "deg")]
     pub max_grid_tilt_deg: f64,
-    /// The step between the coarse grid's tilts, degrees. 10.
-    #[param(range = 0.0.., unit = "deg")]
+    /// The step between the coarse grid's tilts.
+    #[param(label = "Grid tilt step", range = 0.0.., unit = "deg")]
     pub grid_tilt_step_deg: f64,
-    /// The step between the coarse grid's azimuths, degrees. 30.
-    #[param(range = 0.0..=360.0, unit = "deg")]
+    /// The step between the coarse grid's azimuths.
+    #[param(label = "Grid azimuth step", range = 0.0..=360.0, unit = "deg")]
     pub grid_azimuth_step_deg: f64,
     /// Tukey's constant for the pair fit's robust weights, in units of the
-    /// whitened residuals' robust scale. 4.685.
-    #[param(range = 0.0..)]
+    /// whitened residuals' robust scale.
+    #[param(label = "Tukey constant", range = 0.0..)]
     pub tukey_c: f64,
     /// How far apart two flow errors are before they are independent, in
     /// pixels of the pair's coarser view as its crop reads them (one sample
-    /// per pixel for a view read through its pyramid); also the side of the
-    /// square the crops' structure tensors are summed over. 8.
-    #[param(range = 0.0..=16.0, unit = "px")]
+    /// per pixel for a view read through its image pyramid). It is also the
+    /// side of the square the crops' structure tensors are summed over.
+    #[param(label = "Correlation length", range = 0.0..=16.0, unit = "px")]
     pub correlation_length_px: f64,
-    /// The share of pure-noise windows whose larger tensor eigenvalue may
-    /// pass the significance threshold. 0.001.
+    /// The share of windows of pure noise whose larger structure-tensor
+    /// eigenvalue may pass the significance threshold.
     #[param(range = 0.0..1.0)]
     pub noise_false_alarm: f64,
     /// A floor on the precision of one correlated square's flow, in pixels of
     /// the pair's coarser view as its crop reads them: its covariance is the
-    /// texture's plus this squared. 0.03.
-    #[param(range = 0.0.., unit = "px")]
+    /// texture's plus this squared.
+    #[param(label = "Flow floor", range = 0.0.., unit = "px")]
     pub flow_floor_px: f64,
-    /// The largest σ a normal may have and still be a determined answer,
-    /// degrees: a pair's fit, a radius's combined normal, or a single pair's.
-    /// 10.
-    #[param(range = 0.0.., allow_non_finite, unit = "deg")]
+    /// The largest `σ` a normal may have and still be a determined answer: a
+    /// pair's fit, a radius's combined normal, or a single pair's.
+    #[param(label = "Max sigma", range = 0.0.., allow_non_finite, unit = "deg")]
     pub max_sigma_deg: f64,
     /// A pair joins the combined normal at a radius when its normal is within
-    /// this many times its σ, plus [`Self::agreement_margin_deg`], of the
-    /// pairs' medoid. 3.
+    /// this many times its `σ`, plus `agreement_margin_deg`, of the pairs'
+    /// medoid, the pair normal nearest all the others.
     #[param(range = 0.0..)]
     pub agreement_sigmas: f64,
-    /// The margin added to [`Self::agreement_sigmas`] times a pair's σ,
-    /// degrees. 5.
-    #[param(range = 0.0.., unit = "deg")]
+    /// The margin added to `agreement_sigmas` times a pair's `σ`.
+    #[param(label = "Agreement margin", range = 0.0.., unit = "deg")]
     pub agreement_margin_deg: f64,
-    /// The pairs agree at a radius when their mean χ² is at most this. 2.
-    #[param(range = 0.0.., allow_non_finite)]
+    /// The pairs agree at a radius when their mean χ² is at most this.
+    #[param(label = "Max mean χ²", range = 0.0.., allow_non_finite)]
     pub max_mean_chi2: f64,
-    /// The radius a point with two observations the step renders is read at,
-    /// where there is no agreement to test, in patch half-extents; one of
-    /// [`Self::radii`]. 1.
+    /// The radius a point with only two observations the step renders is read
+    /// at, where there is no agreement to test, in patch half-extents. One of
+    /// `radii`.
     #[param(range = 0.0..)]
     pub single_pair_radius: f64,
     /// The reading the step ends with, as for the other normal steps.

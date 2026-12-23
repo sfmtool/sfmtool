@@ -66,46 +66,46 @@ use super::track::{EditableTrack, Stage, StageKind, TrackPayload, Verdict};
 /// verdicts and must not change what the numbers under the painting are.
 #[derive(Debug, Clone, PartialEq, Params)]
 pub struct FitOptions {
-    /// The discrete localization kernel.
+    /// The localizer: the search over whole-pixel shifts that places each
+    /// observation's keypoint.
     ///
-    /// Its [`resolution`](KeypointLocalizeParams::resolution), and
-    /// [`Self::refine`]'s, apply only to a reconstruction that stores no patch
-    /// bitmaps. Otherwise a track-stage fit runs both kernels at the
-    /// reconstruction's own patch resolution
-    /// ([`stored_patch_resolution`](super::evaluate::stored_patch_resolution)),
-    /// the grid the evaluation it ends with reads at.
+    /// Its `resolution`, and that of `refine`, apply only to a reconstruction
+    /// that stores no patch bitmaps. Otherwise both run at the
+    /// reconstruction's own patch resolution, the grid the evaluation at the
+    /// end reads at.
+    // That resolution is `stored_patch_resolution`.
     pub localize: KeypointLocalizeParams,
-    /// The sub-pixel kernel, chained after the discrete one, and the render of
+    /// The sub-pixel step, which runs after the localizer, and the render of
     /// the patch bitmap: its resolution and sampler shape the reference view's
     /// tile.
     ///
-    /// The kernels render an `R × R` tile per view, with a warp map and the
-    /// photograph's colour channels as `f32` values for every sample, and the
-    /// grown-plane step's working grid is up to `2R` samples a side, so the
-    /// memory a step holds grows with `R²` per view. At 1024, the largest `R`
-    /// its schema takes, one view's tile is about 20 MB and its working grid
-    /// four times that; stored patch bitmaps are tens of samples a side, and
-    /// the default is 24.
+    /// A tile of `resolution` samples a side is rendered per view, and the
+    /// Grown Plane step's working grid is up to twice that a side, so the
+    /// memory a step holds grows with the square of the resolution, per view.
+    /// At 1024, the largest it takes, one view's tile is about 20 MB and its
+    /// working grid four times that; stored patch bitmaps are tens of samples
+    /// a side.
     pub refine: KeypointSubpixelParams,
-    /// The evaluation a fit ends with, which is where every number it reports
-    /// comes from. A caller that reads with its own search radius fits with the
-    /// same one, so the two buttons speak in one set of terms.
+    /// The evaluation a fit ends with, which every number it reports comes
+    /// from.
+    // A caller that reads with its own search radius fits with the same one, so
+    // that its reading and its fit are in the same terms.
     pub evaluate: EvaluateOptions,
-    /// The per-axis pixel noise the finite-versus-bearing classification
-    /// weights each sighting's ray by, in source-image px. `None`, the default,
-    /// is the reconstruction's own: the base's measured
-    /// [`reprojection noise`](EditedReconstruction::base_reprojection_noise_px),
-    /// taken once per base.
-    ///
-    /// Here rather than on [`Thresholds`](super::track::Thresholds) because it
-    /// is not a bar a verdict is painted from: it is what the lens, the poses
-    /// and the keypoints are worth, and moving it changes which representation
-    /// the geometry earns rather than which sightings are kept.
-    #[param(unit = "px")]
+    /// The noise of a keypoint along each axis, in photograph pixels, with
+    /// which each observation's ray is weighed when the fit decides whether
+    /// the point has a finite depth or only a direction. When unset, it is the
+    /// reconstruction's own measured reprojection noise, taken once per loaded
+    /// reconstruction.
+    // The measured one is `EditedReconstruction::base_reprojection_noise_px`.
+    // The setting is here rather than on `Thresholds` because it is not a bar a
+    // verdict is painted from: it states what the lens, the poses and the
+    // keypoints are worth, and changing it changes which representation the
+    // geometry earns rather than which observations are kept.
+    #[param(label = "Keypoint noise", unit = "px")]
     pub sigma_px: Option<f64>,
-    /// The threshold the classification judges the depth score, the midpoint
-    /// bound and the point fit's likelihood ratio against.
-    /// [`DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD`] by default.
+    /// The threshold that decides whether the point has a finite depth or only
+    /// a direction: the depth score, the midpoint bound and the point fit's
+    /// likelihood ratio are each compared with it.
     pub depth_likelihood_ratio_threshold: f64,
 }
 

@@ -97,8 +97,10 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     help=(
         "Turn each finite point's patch to the normal that OP finds, "
         "masked_plane_normal where none is named. KEY=VALUE sets a setting of "
-        "OP, with dots for a nested one, as in "
-        "'grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32'; "
+        "OP, as in 'grown_plane_normal,weak_turn_deg=20', with dots for a "
+        # Each quoted text fits the help's column, so that it is printed whole
+        # and can be copied.
+        "nested one, as in 'fit.localize.resolution=32'; "
         "--op-help OP lists them. What each OP is good for:\n\n"
         + normal_op_help()
         + "\n\nIn a reconstruction that holds patch surfaces, each point "

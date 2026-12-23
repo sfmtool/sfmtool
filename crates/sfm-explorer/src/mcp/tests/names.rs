@@ -377,6 +377,7 @@ fn the_dialogs_name_their_fields() {
     state.select_recon(id);
     state.open_goto_point();
     state.open_bundle_adjust(id);
+    state.open_refine_all_normals(id);
     state.save_minimal_prompt.ask(
         id,
         "demo".to_string(),
@@ -389,6 +390,8 @@ fn the_dialogs_name_their_fields() {
             .goto_point
             .show(ctx, &state.scene, state.selected_recon);
         let _ = state.bundle_adjust_prompt.show(ctx);
+        let node = crate::scene::node_by_id(&state.scene, id);
+        let _ = state.refine_all_normals_prompt.show(ctx, node, None);
         let _ = state.save_minimal_prompt.show(ctx);
     });
     let titles: Vec<&Value> = listing["dialogs"]
@@ -397,7 +400,7 @@ fn the_dialogs_name_their_fields() {
         .iter()
         .map(|dialog| &dialog["title"])
         .collect();
-    assert_eq!(titles.len(), 3, "{listing:#}");
+    assert_eq!(titles.len(), 4, "{listing:#}");
 
     let field = the_role(&listing, "text_input", "Point index, or full ID with hash:");
     assert_eq!(field["path"][0], json!("Go to Point"), "{listing:#}");
@@ -413,6 +416,9 @@ fn the_dialogs_name_their_fields() {
         crate::bundle_adjust_prompt::DECISION_STEPS,
     );
     assert_eq!(steps["path"][0], json!("Bundle Adjust"), "{listing:#}");
+    let normal = the_role(&listing, "combo_box", "Normal");
+    let title = crate::refine_all_normals_prompt::TITLE;
+    assert_eq!(normal["path"][0], json!(title), "{listing:#}");
     assert_all_named(&listing);
 }
 

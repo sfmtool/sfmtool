@@ -23,7 +23,9 @@ pub enum Edit {
     /// object; a tagged variant's object takes its missing fields' defaults.
     Set(Value),
     /// Set the field, or a whole group, to its default. Refused inside a list
-    /// element, which has no default of its own.
+    /// element, which has no default of its own. An op choice's params hold
+    /// only the settings they are given, so there a reset removes the
+    /// setting's key, and each group the removal leaves empty.
     Reset,
     /// Switch a tagged variant to the variant of this wire name, its fields
     /// at their defaults. Choosing the variant the value already has changes
@@ -54,6 +56,10 @@ pub enum Edit {
 /// JSON does: the path of `Option<Vec<f64>>` and of its list is the same, so
 /// [`Edit::AddElement`] there adds to the list. After an edit, build the sheet
 /// again from the value.
+///
+/// Under an op choice, a key the value does not have stands at its default, and
+/// an edit adds that key and no other of its group: an edit inside an optional
+/// value or a tagged variant adds that value whole, since each is read whole.
 pub fn apply_edit(
     schema: &Schema,
     value: &mut Value,
@@ -62,9 +68,25 @@ pub fn apply_edit(
 ) -> Result<(), ParamsError> {
     let root = FieldType::Struct(schema.clone());
     let target = resolve(&root, value, path)?;
-    let current = lookup(value, path);
+    if matches!(edit, Edit::Reset) && target.given_only && !target.is_params {
+        remove(value, path.segments());
+        return Ok(());
+    }
+    let current = target.current.as_ref();
     let new = match edit {
-        Edit::Set(new) => checked(&target.field_type, &target.constraints, &new, current, path)?,
+        Edit::Set(new) => checked(
+            &target.field_type,
+            &target.constraints,
+            &new,
+            // A group of an op choice's params starts from the keys it was
+            // given, not from its defaults.
+            match target.given_only {
+                true => lookup(value, path),
+                false => current,
+            },
+            target.given_only,
+            path,
+        )?,
         Edit::Reset => target.default.ok_or_else(|| {
             cannot_edit(
                 path,
@@ -142,8 +164,28 @@ pub fn apply_edit(
         }
     };
     // Every refusal returned above, so the value changes only here.
-    *slot(value, path) = new;
+    *slot(value, path, &target.missing) = new;
     Ok(())
+}
+
+/// Removes the last key of `path` from `value`, and each object above it that
+/// is left empty, down to the params of the op choice the path is in, which
+/// stay, empty where the last of them goes.
+fn remove(value: &mut Value, path: &[PathSegment]) {
+    let Some((PathSegment::Key(key), rest)) = path.split_first() else {
+        return;
+    };
+    let Some(map) = value.as_object_mut() else {
+        return;
+    };
+    if let Some(inner) = map.get_mut(key) {
+        remove(inner, rest);
+        let emptied =
+            !rest.is_empty() && key != "params" && inner.as_object().is_some_and(Map::is_empty);
+        if rest.is_empty() || emptied {
+            map.remove(key);
+        }
+    }
 }
 
 /// The field at a path: its field type, the checks its attributes add, and
@@ -153,6 +195,19 @@ pub(crate) struct Target {
     constraints: Constraints,
     /// `None` inside a list element, which has no default of its own.
     default: Option<Value>,
+    /// The value at the path, or what a missing key stands for.
+    current: Option<Value>,
+    /// Whether the field is one of an op choice's params, or in a group of
+    /// them, where the value holds only the keys it was given. A field inside
+    /// an optional value, a tagged variant or a list there is not, since those
+    /// are written whole.
+    given_only: bool,
+    /// Whether the field is an op choice's params as a whole, whose reset
+    /// gives the default's params rather than removing a key.
+    is_params: bool,
+    /// Per step of the path, what an edit puts at that step where the value
+    /// has nothing there.
+    missing: Vec<Value>,
 }
 
 fn cannot_edit(path: &ParamPath, reason: &str) -> ParamsError {
@@ -213,7 +268,7 @@ fn new_value(
         }
         _ => item.default_value(),
     };
-    checked(item, constraints, &value, None, path).map_err(|error| {
+    checked(item, constraints, &value, None, false, path).map_err(|error| {
         cannot_edit(
             path,
             &format!("the new value would not fit its field: {error}"),
@@ -270,18 +325,19 @@ pub(crate) fn lookup<'v>(value: &'v Value, path: &ParamPath) -> Option<&'v Value
         })
 }
 
-/// The value at `path`, made where it is missing. [`resolve`] has checked
-/// that each key is a field of an object and each index is in its list.
-fn slot<'v>(value: &'v mut Value, path: &ParamPath) -> &'v mut Value {
+/// The value at `path`, made where it is missing from `missing`, a value per
+/// step. [`resolve`] has checked that each key is a field of an object and each
+/// index is in its list.
+fn slot<'v>(value: &'v mut Value, path: &ParamPath, missing: &[Value]) -> &'v mut Value {
     let mut value = value;
-    for segment in path.segments() {
+    for (segment, missing) in path.segments().iter().zip(missing) {
         value = match segment {
             PathSegment::Key(key) => {
                 if !value.is_object() {
                     *value = Value::Object(Map::new());
                 }
                 match value {
-                    Value::Object(map) => map.entry(key.clone()).or_insert(Value::Null),
+                    Value::Object(map) => map.entry(key.clone()).or_insert_with(|| missing.clone()),
                     _ => unreachable!("made an object above"),
                 }
             }
@@ -306,34 +362,41 @@ pub(crate) fn resolve(
         field_type: root.clone(),
         constraints: Constraints::default(),
         default: Some(root.default_value()),
+        current: Some(value.clone()),
+        given_only: false,
+        is_params: false,
+        missing: Vec::new(),
     };
-    let mut current = Some(value);
     let mut at = ParamPath::root();
     for segment in path.segments() {
         if let FieldType::Optional(item) = &target.field_type {
-            if current.is_none_or(Value::is_null) {
+            if target.current.as_ref().is_none_or(Value::is_null) {
                 return Err(cannot_edit(&at, "the optional value is not set"));
             }
             target.field_type = (**item).clone();
+            target.given_only = false;
         }
+        let current = target.current.as_ref();
         let next = match (segment, &target.field_type) {
             (PathSegment::Key(key), FieldType::Struct(schema)) => {
                 let field = field_of(schema, key, &at, false)?;
-                Target {
-                    field_type: field.field_type.clone(),
-                    constraints: field.constraints(),
-                    default: target.default.as_ref().map(|_| field.default.clone()),
-                }
+                step(field, target.default.as_ref(), target.given_only)
             }
             (PathSegment::Key(key), FieldType::TaggedVariant { variants }) => {
                 let current = current.unwrap_or(&Value::Null);
                 let variant = &variants[selected_variant(variants, current, &at)?];
                 let field = field_of(&variant.fields, key, &at, true)?;
-                Target {
-                    field_type: field.field_type.clone(),
-                    constraints: field.constraints(),
-                    default: target.default.as_ref().map(|_| field.default.clone()),
-                }
+                // The enclosing field's default holds the field's where it
+                // is of the same variant.
+                let default = target.default.as_ref().map(|default| {
+                    let same = default.get("kind").and_then(Value::as_str) == Some(variant.name);
+                    if same {
+                        default
+                    } else {
+                        &Value::Null
+                    }
+                });
+                step(field, default, false)
             }
             (PathSegment::Key(key), FieldType::OpChoice(choice)) if key == "params" => {
                 let current = current.unwrap_or(&Value::Null);
@@ -353,6 +416,10 @@ pub(crate) fn resolve(
                     field_type: FieldType::Struct(member.params.clone()),
                     constraints: Constraints::default(),
                     default,
+                    current: Some(Value::Object(Map::new())),
+                    given_only: true,
+                    is_params: true,
+                    missing: Vec::new(),
                 }
             }
             (PathSegment::Key(key), FieldType::OpChoice(_)) => {
@@ -371,6 +438,10 @@ pub(crate) fn resolve(
                     field_type: (**item).clone(),
                     constraints: target.constraints,
                     default: None,
+                    current: None,
+                    given_only: false,
+                    is_params: false,
+                    missing: Vec::new(),
                 }
             }
             (PathSegment::Key(key), _) => {
@@ -386,17 +457,44 @@ pub(crate) fn resolve(
                 ));
             }
         };
-        target = next;
+        let found = current.and_then(|v| match segment {
+            PathSegment::Key(key) => v.get(key),
+            PathSegment::Index(index) => v.get(index),
+        });
+        let mut missing = std::mem::take(&mut target.missing);
+        // A missing group is made with only the key the edit gives it; what
+        // is read whole is made whole.
+        missing.push(match &next.field_type {
+            FieldType::Struct(_) => Value::Object(Map::new()),
+            _ => next.current.clone().unwrap_or(Value::Null),
+        });
+        target = Target {
+            current: found.cloned().or(next.current),
+            missing,
+            ..next
+        };
         at = match segment {
             PathSegment::Key(key) => at.key(key),
             PathSegment::Index(index) => at.index(*index),
         };
-        current = current.and_then(|v| match segment {
-            PathSegment::Key(key) => v.get(key),
-            PathSegment::Index(index) => v.get(index),
-        });
     }
     Ok(target)
+}
+
+/// The target of `field` of a group whose default is `group`, `None` inside a
+/// list element. The field's default is the one the group's has, and its own
+/// where the group's has none.
+fn step(field: &Field, group: Option<&Value>, given_only: bool) -> Target {
+    let default = group.map(|group| group.get(field.name).unwrap_or(&field.default));
+    Target {
+        field_type: field.field_type.clone(),
+        constraints: field.constraints(),
+        default: default.cloned(),
+        current: Some(field.default.clone()),
+        given_only,
+        is_params: false,
+        missing: Vec::new(),
+    }
 }
 
 /// The field `key` of `schema`, a struct's or, with `variant`, a tagged
@@ -501,12 +599,14 @@ pub(super) fn selected_member(
 /// struct's keys are merged into `current`, or into the struct's defaults
 /// where `current` is not an object; a tagged variant's object is taken
 /// whole, with its missing fields at their defaults, and so is an op
-/// choice's, its missing params at the member's defaults.
+/// choice's. With `given_only`, as under an op choice's params, a struct with
+/// no `current` starts empty instead, so the result has only the keys given.
 pub(crate) fn checked(
     field_type: &FieldType,
     constraints: &Constraints,
     new: &Value,
     current: Option<&Value>,
+    given_only: bool,
     path: &ParamPath,
 ) -> Result<Value, ParamsError> {
     match field_type {
@@ -568,6 +668,7 @@ pub(crate) fn checked(
             };
             let mut out: Map<String, Value> = match current {
                 Some(Value::Object(current)) => current.clone(),
+                _ if given_only => Map::new(),
                 _ => schema
                     .fields
                     .iter()
@@ -581,6 +682,7 @@ pub(crate) fn checked(
                     &field.constraints(),
                     item,
                     out.get(key),
+                    given_only,
                     &path.key(key),
                 )?;
                 out.insert(key.clone(), merged);
@@ -589,7 +691,8 @@ pub(crate) fn checked(
         }
         FieldType::Optional(item) => match new {
             Value::Null => Ok(Value::Null),
-            _ => checked(item, constraints, new, current, path),
+            // Read whole, so it is written whole.
+            _ => checked(item, constraints, new, current, false, path),
         },
         FieldType::List(item) => {
             let Some(elements) = new.as_array() else {
@@ -598,7 +701,9 @@ pub(crate) fn checked(
             elements
                 .iter()
                 .enumerate()
-                .map(|(i, element)| checked(item, constraints, element, None, &path.index(i)))
+                .map(|(i, element)| {
+                    checked(item, constraints, element, None, false, &path.index(i))
+                })
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::Array)
         }
@@ -622,6 +727,7 @@ pub(crate) fn checked(
                         &field.constraints(),
                         item,
                         None,
+                        false,
                         &path.key(field.name),
                     )?,
                     None => field.default.clone(),
@@ -646,16 +752,14 @@ pub(crate) fn checked(
             // Only the params given are kept: an op may do something else
             // where a param is given than where it is left out.
             let params = match map.get("params") {
-                Some(params) => {
-                    let whole = checked(
-                        &FieldType::Struct(member.params.clone()),
-                        &Constraints::default(),
-                        params,
-                        None,
-                        &path.key("params"),
-                    )?;
-                    only_given(&member.params, &whole, params)
-                }
+                Some(params) => checked(
+                    &FieldType::Struct(member.params.clone()),
+                    &Constraints::default(),
+                    params,
+                    None,
+                    true,
+                    &path.key("params"),
+                )?,
                 None => Value::Object(Map::new()),
             };
             let mut out = Map::new();
@@ -664,27 +768,6 @@ pub(crate) fn checked(
             Ok(Value::Object(out))
         }
     }
-}
-
-/// The keys of `whole`, a checked value of the struct `schema` describes, that
-/// `given`, the value it was checked from, has, at every level of nested
-/// structs.
-fn only_given(schema: &Schema, whole: &Value, given: &Value) -> Value {
-    let (Some(whole), Some(given)) = (whole.as_object(), given.as_object()) else {
-        return whole.clone();
-    };
-    let mut out = Map::new();
-    for field in &schema.fields {
-        let (Some(whole), Some(given)) = (whole.get(field.name), given.get(field.name)) else {
-            continue;
-        };
-        let value = match &field.field_type {
-            FieldType::Struct(inner) => only_given(inner, whole, given),
-            _ => whole.clone(),
-        };
-        out.insert(field.name.to_owned(), value);
-    }
-    Value::Object(out)
 }
 
 fn out_of_range(path: &ParamPath, value: i128, range: Range) -> ParamsError {

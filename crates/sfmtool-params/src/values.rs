@@ -129,6 +129,7 @@ fn check_value(field_type: &FieldType, value: &Value, path: &ParamPath) -> Resul
                 &crate::schema::Constraints::default(),
                 value,
                 None,
+                false,
                 path,
             )?;
         }

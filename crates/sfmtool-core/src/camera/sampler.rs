@@ -226,8 +226,8 @@ impl From<Sampler> for SamplerChoice {
 /// is one, so [`SamplerChoice`]'s `ParamField` goes through this enum.
 #[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Params)]
 enum SamplerChoiceWire {
-    /// Each view renders with the sampler the sampler rule picks from its own
-    /// Jacobian.
+    /// Each view renders with the sampler the sampler rule picks from how that
+    /// view compresses the patch, which the warp's Jacobian there says.
     #[param(
         good_for = "Tracks whose views differ in angle and distance: a view that sees the patch \
                     compressed along one direction keeps its detail along the other, where \
@@ -237,19 +237,19 @@ enum SamplerChoiceWire {
                     sampler for every view."
     )]
     PerView {
-        /// The rule's threshold `a`: a view moves to the anisotropic sampler
-        /// when its minor axis would be read at least this many times coarser
-        /// than its own compression needs.
+        /// The rule's threshold: a view moves to the anisotropic sampler when
+        /// its minor axis would be read at least this many times coarser than
+        /// its own compression needs.
         #[param(default = DEFAULT_ANISOTROPIC_THRESHOLD)]
         anisotropic_threshold: f64,
     },
     /// Every view renders with plain bilinear sampling from the
-    /// full-resolution level.
+    /// full-resolution image.
     Bilinear,
-    /// Every view renders with one bilinear sample from the pyramid level
-    /// nearest the warp's local compression.
+    /// Every view renders with one bilinear sample from the image pyramid
+    /// level nearest the warp's local compression.
     BilinearMip,
-    /// Every view renders with anisotropic sampling over the pyramid.
+    /// Every view renders with anisotropic sampling over the image pyramid.
     Anisotropic,
 }
 

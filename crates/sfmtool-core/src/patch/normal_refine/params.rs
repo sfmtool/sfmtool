@@ -29,10 +29,11 @@ pub struct ProjectedImage<'a> {
 /// `(s, t) ∈ [-1, 1]²`).
 #[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Params)]
 pub enum PatchWindow {
-    /// Uniform weight over the whole square grid (rotation-leaky; mainly a
-    /// baseline).
+    /// Uniform weight over the whole square grid. A turn of the patch in its
+    /// own plane changes the score; mainly a baseline to compare the others
+    /// with.
     Uniform,
-    /// Gaussian center weight over the square grid.
+    /// A Gaussian weight about the centre, over the whole square grid.
     #[param(
         good_for = "Scoring the whole square while its centre counts most. The corners still \
                     count, so a turn of the patch in its own plane changes the score, and a \
@@ -40,15 +41,16 @@ pub enum PatchWindow {
                     than gaussian_disk."
     )]
     Gaussian {
-        /// The Gaussian's sigma, in normalized patch coordinates, in which the
-        /// patch spans `[-1, 1]` on each axis.
+        /// The Gaussian's sigma, in units of the patch's half side: the patch
+        /// spans -1 to 1 on each axis.
         #[param(default = 0.6)]
         sigma: f64,
     },
-    /// Gaussian weight confined to the inscribed disk — radial, so in-plane
-    /// rotation is exactly free and grazing corners don't leak in.
-    /// Recommended default, for a score of renders on the flat square
-    /// ([`Self::for_render`]).
+    /// A Gaussian weight inside the disc that fits in the square. It is
+    /// radial, so a turn of the patch in its own plane does not change the
+    /// score, and the corners a grazing view stretches do not enter it. The
+    /// recommended choice for a score of renders on the flat square.
+    // Renders through a measured surface take `Self::for_render`'s weights.
     #[param(
         good_for = "A score that a turn of the patch in its own plane leaves unchanged: it \
                     leaves out the corners, which are also what a view at a grazing angle \
@@ -57,8 +59,8 @@ pub enum PatchWindow {
                     the three."
     )]
     GaussianDisk {
-        /// The Gaussian's sigma, in normalized patch coordinates, in which the
-        /// patch spans `[-1, 1]` on each axis.
+        /// The Gaussian's sigma, in units of the patch's half side: the patch
+        /// spans -1 to 1 on each axis.
         #[param(default = 0.6)]
         sigma: f64,
     },

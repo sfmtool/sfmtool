@@ -24,7 +24,7 @@ pub struct RefineAllNormalsOptions {
     /// The normal step each point gets, with its settings.
     pub normal: OpChoice<TrackNormalFamily>,
     /// The points to refine, by their index in the input as it is given,
-    /// pending point edits included; `None` refines every finite point. An
+    /// pending point edits included. When unset, every finite point. An
     /// index that names no point of the input, one deleted or replaced or
     /// past the last, is refused. The report numbers the points of the
     /// output, which differ where the input has pending edits.

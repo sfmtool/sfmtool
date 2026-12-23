@@ -12,33 +12,34 @@ use crate::patch::normal_refine::{PatchWindow, SamplerChoice};
 /// How each view's shift grid is traversed when it is aligned to the template.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, sfmtool_params::Params)]
 pub enum SearchStrategy {
-    /// Score every cell of the `(2·margin+1) × (2·margin+1)` shift grid via
-    /// the hand-rolled SIMD SAXPY accumulator (`compute_channel_grids`), then
-    /// take the argmax and the 3×3 quadratic sub-pixel fit around it: the
-    /// highest correlation peak in the window.
+    /// Score every whole-pixel shift in the search window, then fit a
+    /// quadratic to the 3 × 3 shifts around the best for the sub-pixel
+    /// position: the highest correlation peak in the window.
     ///
-    /// **The default.** On the seoul_bull and kerry_park ground truths, with
-    /// every view (the reference included) started 0 to 3 px from the truth,
-    /// the median re-triangulated residual of its keypoints is level with or
-    /// below that of the congealing it replaced at every displacement, and
-    /// below the "+"-descent's from 2 px on, where the descent stops at a
-    /// nearer, lower peak; see `specs/core/patch/patch-keypoint-localization.md`,
-    /// "How the alignment was measured".
+    /// On the `seoul_bull` and `kerry_park` ground truths, with every view
+    /// (the reference included) started 0 to 3 px from the truth, the median
+    /// re-triangulated residual of its keypoints is level with or below that
+    /// of the method it replaced at every displacement, and below that of
+    /// `plus_descent` from 2 px on, where the descent stops at a nearer, lower
+    /// peak.
+    // The grid is `(2·margin+1) × (2·margin+1)` shifts, scored with the SIMD SAXPY
+    // accumulator (`compute_channel_grids`). The method it replaced is congealing;
+    // see `specs/core/patch/patch-keypoint-localization.md`, "How the alignment
+    // was measured".
     #[default]
     Exhaustive,
-    /// "+"-descent on the integer shift grid: starts at the view's starting
-    /// keypoint, evaluates the 4 axis neighbours per step, moves to the best
-    /// improver, and stops when no neighbour beats the current cell. Each cell
-    /// is scored at most once via a per-cell ZNCC kernel
-    /// (`score_cell_one_channel`, AVX2-gather when available, scalar
-    /// otherwise); the visited cache stores the combined ZNCC per cell. The
-    /// final cell's sub-pixel fit is a quadratic over its 3×3 neighbourhood,
-    /// which reuses the 4 cardinal neighbours already in the cache and scores
-    /// the 4 diagonal ones.
+    /// Start at the view's starting keypoint, score the four neighbouring
+    /// whole-pixel shifts, move to the best of them, and stop when none beats
+    /// the current one. Each shift is scored at most once. The sub-pixel
+    /// position is a quadratic fitted to the 3 × 3 shifts around the last one.
     ///
     /// It stops at the correlation peak nearest the starting keypoint, so it
-    /// scores fewer cells than [`Exhaustive`](Self::Exhaustive), but from a
-    /// start 2 px or more off that peak is often a side peak.
+    /// scores fewer shifts than `exhaustive`, but from a start 2 px or more
+    /// off that peak is often a side peak.
+    // Each cell is scored by a per-cell ZNCC kernel (`score_cell_one_channel`,
+    // AVX2 gather when available, scalar otherwise), and the visited cache stores
+    // the combined ZNCC per cell. The final fit reuses the 4 cardinal neighbours
+    // already in the cache and scores the 4 diagonal ones.
     PlusDescent,
 }
 
@@ -50,70 +51,72 @@ pub enum SearchStrategy {
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct KeypointLocalizeParams {
     /// The reach of each view's search around its starting keypoint, in
-    /// patch-grid px: the context tile is rendered this much larger than the
-    /// scored core on every side, and the shift is searched over `±search`.
-    /// The search made again at a found keypoint past 1 grid px (rendered
-    /// through the patch slid onto it, over `±2` grid px) takes its peak only
-    /// within the same `±search` of the start, so no view reaches further.
-    /// 0 to 64: the tile and the shift grid grow with its square.
-    #[param(range = 0.0..=64.0, unit = "px")]
+    /// patch-grid pixels: the view's tile is rendered this much larger than
+    /// the scored part on every side, and shifts up to this far each way are
+    /// searched. Where the search finds a keypoint more than 1 pixel away, the
+    /// patch is rendered again there and searched over 2 pixels each way, and
+    /// that search too takes a peak only within this reach of the start, so no
+    /// view reaches further. The tile and the count of shifts grow with its
+    /// square.
+    #[param(label = "Search reach", range = 0.0..=64.0, unit = "px")]
     pub search: f64,
-    /// Drop a view whose keypoint sits more than this many *source-image*
-    /// pixels from the point's projection `project_i(X_p)` (an absolute
-    /// distance, not the move from the starting keypoint). Never applied to the
-    /// reference observation, which is not moved.
-    #[param(unit = "px")]
+    /// Drop a view whose keypoint sits more than this many photograph pixels
+    /// from the point's projection, an absolute distance and not the move from
+    /// the starting keypoint. Never applied to the reference observation,
+    /// which is not moved.
+    #[param(label = "Max shift", unit = "px")]
     pub max_shift_px: f64,
     /// Drop a view whose blur-matched score against the template falls below
     /// this fraction of the median over the point's other views (the reference
-    /// left out), so a uniformly low-texture patch is not over-dropped. The
-    /// score is read at the keypoint the alignment placed the view at
-    /// ([`KeypointLocalization::blur_matched_zncc`]). `0.0` (or a non-finite
-    /// value) disables it exactly.
-    #[param(allow_non_finite)]
+    /// left out), so views of a patch with little texture throughout are not
+    /// dropped for it. The score is read at the keypoint the alignment placed
+    /// the view at. 0, or a value that is not finite, turns it off.
+    // The score is `KeypointLocalization::blur_matched_zncc`.
+    #[param(label = "Min relative ZNCC", allow_non_finite)]
     pub min_relative_zncc: f64,
-    /// Drop a view whose blur-matched score against the template
-    /// ([`KeypointLocalization::blur_matched_zncc`]) is finite and **below
-    /// this absolute floor**, however many views remain. `0.0` (or a
-    /// non-finite value) disables it exactly.
-    #[param(allow_non_finite)]
+    /// Drop a view whose blur-matched score against the template is finite and
+    /// below this, however many views remain. 0, or a value that is not
+    /// finite, turns it off.
+    // The score is `KeypointLocalization::blur_matched_zncc`.
+    #[param(label = "Min absolute ZNCC", allow_non_finite)]
     pub min_absolute_zncc: f64,
-    /// Drop a view whose **own** rendered core tile does not pin a 2D position:
-    /// its [ZNCC self-similarity radius](crate::patch::self_similarity), how far
-    /// the core can slide over itself and still match itself as well as a true
-    /// match between two views would, is above this bar, in patch-grid px. A
-    /// flat or edge-only view matches itself along the edge or everywhere, so
-    /// its ZNCC to anything cannot place it. Read once per view, before its
-    /// search, on the `R×R` core of the tile already rendered for that view at
-    /// its starting keypoint, the overlap way: no pixel of the tile around the
-    /// core enters it. Not applied to the reference observation, which is not
-    /// moved.
+    /// Drop a view whose own rendered patch does not pin a position: its ZNCC
+    /// self-similarity radius, how far the patch can slide over itself and
+    /// still match itself as well as a true match between two views would, is
+    /// above this, in patch-grid pixels. A flat view matches itself everywhere
+    /// and a view of only an edge matches itself along the edge, so its ZNCC
+    /// to anything cannot place it. The radius is read once per view, before
+    /// its search, on the scored part of the tile at its starting keypoint; no
+    /// pixel around that part enters it. Not applied to the reference
+    /// observation, which is not moved.
     ///
-    /// A view passes when its radius is at or below the bar; a `NaN` radius
-    /// fails. The radius reads at most the default
-    /// [`SelfSimilarityParams::max_radius`](crate::patch::self_similarity::SelfSimilarityParams::max_radius)
-    /// (`3`), which stands for "that far or further", so a bar at or above it
-    /// turns nothing out. `0.0` (or a non-finite value) disables the gate
-    /// exactly. See [`Self::admits_member_zncc_self_similarity_radius`].
-    #[param(allow_non_finite, unit = "px")]
+    /// A view passes when its radius is at or below this, and one with no
+    /// radius fails. The radius reads at most 3, which stands for "that far or
+    /// further", so 3 or more drops nothing. 0, or a value that is not finite,
+    /// turns the check off.
+    // The radius is read the overlap way, `crate::patch::self_similarity`, with
+    // the default `SelfSimilarityParams::max_radius`. See
+    // `Self::admits_member_zncc_self_similarity_radius`.
+    #[param(label = "Max self-similarity radius", allow_non_finite, unit = "px")]
     pub max_member_zncc_self_similarity_radius: f64,
-    /// Grazing cutoff: drop a view whose viewing ray is near-parallel to the
-    /// patch plane (`|d̂ · n̂|` below this), where the in-plane anchor is
-    /// ill-conditioned.
+    /// Drop a view that sees the patch almost edge on: the absolute cosine
+    /// between its viewing ray and the patch normal is below this, so the view
+    /// hardly pins a position in the patch's plane.
+    #[param(label = "Min grazing cosine")]
     pub min_grazing_cos: f64,
-    /// The `R×R` patch grid the template and the per-view ZNCC are scored on,
-    /// 2 to 1024 samples a side.
+    /// Samples along one side of the patch grid that the template is built on
+    /// and each view's ZNCC is scored on.
     #[param(range = 2..=1024)]
     pub resolution: u32,
-    /// Per-pixel scoring weight / support.
+    /// The weight of each sample in the score.
     pub window: PatchWindow,
-    /// Which sampler renders each view's tiles: the sampler rule by default
-    /// ([`SamplerChoice::per_view`]). Under the rule each view's sampler is
-    /// chosen once, at its starting keypoint, from the patch re-anchored there
-    /// at the patch resolution ([`SamplerChoice::for_observation`]), and every
-    /// tile of the view, the wider context tile included, is rendered with it.
+    /// Which sampler renders each view's tiles. Under the `per_view` rule each
+    /// view's sampler is chosen once, at its starting keypoint, from the patch
+    /// placed there at the patch resolution, and every tile of the view, the
+    /// larger search tile included, is rendered with it.
+    // The rule is `SamplerChoice::for_observation`.
     pub sampler: SamplerChoice,
-    /// How each view's shift grid is traversed; see [`SearchStrategy`].
+    /// How the shifts of each view's search are gone through.
     pub search_strategy: SearchStrategy,
 }
 

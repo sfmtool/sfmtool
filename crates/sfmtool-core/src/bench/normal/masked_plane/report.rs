@@ -12,17 +12,17 @@ use crate::reconstruction::edited::BaseColourTest;
 /// starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, sfmtool_params::Params)]
 pub enum MaskedPlaneStart {
-    /// Grown Plane Normal first, at its options, and the masked fit from the
-    /// normal it leaves the patch at: the masked fit refines from its start,
-    /// usually within about 10° of it, and Grown Plane brings a far start
-    /// within that. Where a usable per-cell state is given, or the patch
-    /// carries a measured patch surface stated in its own frame, the Grown
-    /// Plane stage is skipped ([`MaskedPlaneFit::grown_plane_skipped`],
-    /// [`MaskedPlaneSkipReason`]).
+    /// Grown Plane Normal runs first, at the `grown_plane` settings, and the
+    /// masked fit starts from the normal it leaves the patch at. The masked
+    /// fit refines from its start, usually within about 10° of it, and Grown
+    /// Plane Normal brings a far start within that. The Grown Plane stage is
+    /// skipped where the patch carries a measured patch surface in its own
+    /// frame, or a state left by an earlier fit is given.
+    // The skip is reported by `MaskedPlaneFit::grown_plane_skipped`.
     #[default]
     #[param(rename = "grown_plane")]
     GrownPlaneFirst,
-    /// The masked fit alone, from the normal the patch is given.
+    /// The masked fit runs alone, from the normal the patch is given.
     Given,
 }
 

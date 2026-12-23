@@ -54,44 +54,50 @@ pub struct ReferenceReadings {
 /// separate from its neighbours.
 #[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Params)]
 pub struct ReferenceViewOptions {
-    /// `k`, the angle factor's weight: a view at viewing angle `θ` counts as
-    /// `1 + k · tan θ` times as blurry as its radius says. `0` removes the
-    /// angle factor. Default `0.25`.
+    /// The angle factor's weight, `k`: a view at viewing angle `θ` counts as
+    /// `1 + k · tan θ` times as blurry as its self-similarity radius says. 0
+    /// removes the angle factor.
     pub angle_weight: f64,
-    /// The factor on the cost of a view whose radius reads at the cap of its
-    /// reading ([`ReferenceReadings::max_radius`]): the radius is then a
-    /// lower bound, so the view counts as blurrier than the cap says. `1`
-    /// removes the step. Default `1.5`.
+    /// The factor on the cost of a view whose self-similarity radius reads at
+    /// the largest value a reading can give. The radius is then a lower bound,
+    /// so the view counts as blurrier than that value says. 1 removes the
+    /// factor.
+    // That largest value is `ReferenceReadings::max_radius`.
     pub capped_radius_factor: f64,
-    /// How far below the best pair ZNCC a view's may fall before the
-    /// agreement penalty starts. Default `0.15`.
+    /// How far below the best ZNCC of a pair of views a view's may fall before
+    /// the agreement penalty starts.
     pub agreement_band: f64,
-    /// The agreement penalty's scale. Default `0.15`.
+    /// The agreement penalty's scale: how far past `agreement_band` the
+    /// penalty doubles the cost.
     pub agreement_scale: f64,
-    /// The cell deficit the cell penalty starts past. Default `0.3`.
+    /// The cell deficit past which the cell penalty starts.
     pub cell_deficit_band: f64,
-    /// The cell penalty's scale. Default `0.3`.
+    /// The cell penalty's scale: how far past `cell_deficit_band` the penalty
+    /// doubles the cost.
     pub cell_deficit_scale: f64,
-    /// The coverage at or above which the coverage penalty is `1`; the
-    /// penalty reads the shortfall below it. Default `0.99`.
+    /// The coverage, the share of the view's tile on the photograph, at or
+    /// above which there is no coverage penalty; the penalty reads the
+    /// shortfall below it.
     pub coverage_band: f64,
-    /// The coverage penalty's scale. Default `0.03`.
+    /// The coverage penalty's scale: how far below `coverage_band` the penalty
+    /// doubles the cost.
     pub coverage_scale: f64,
-    /// The clipped share the clipping penalty starts past. Default `0.05`.
+    /// The share of clipped samples past which the clipping penalty starts.
     pub clipped_band: f64,
-    /// The clipping penalty's scale. Default `0.05`.
+    /// The clipping penalty's scale: how far past `clipped_band` the penalty
+    /// doubles the cost.
     pub clipped_scale: f64,
     /// The typical clipped share at and past which a track's clipping counts
-    /// wholly as its surface's: the clipping allowance is the excess of the
-    /// median clipped share over [`Self::clipped_band`], scaled by how far
-    /// that median has come from the band to this share, at most `1`. A
-    /// share at or under the band gives no allowance. Default `0.15`.
+    /// wholly as its surface's own. Each view is allowed the excess of the
+    /// track's median clipped share over `clipped_band`, scaled by how far
+    /// that median has come from the band to this share, at most 1. A median
+    /// at or under the band gives no allowance.
     pub clipped_surface_share: f64,
-    /// The hard limit on coverage: a view whose tile has less of its samples
-    /// on the photograph is never the reference. Default `0.9`.
+    /// The hard limit on coverage: a view whose tile has less than this share
+    /// of its samples on the photograph is never the reference.
     pub min_coverage: f64,
-    /// The radius `r`, in grid px, every view takes where no view has a
-    /// self-similarity radius. Default `1`.
+    /// The self-similarity radius, in patch-grid pixels, every view takes
+    /// where no view has one.
     #[param(unit = "px")]
     pub unread_radius: f64,
 }

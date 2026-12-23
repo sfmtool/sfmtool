@@ -695,6 +695,8 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
   - **Raster and per-cell arrays in the normal reports still mark a missing sample with `NaN`** (`reports/2026-12-21-findings-normal-step-naming.md`): changed. The schema question is settled: `MaskedPlaneFit::state` is `#[value(skip)]` (`masked_plane/report.rs:359`) and `MaskedPlaneState` derives no `Values`, and spec L213-215 and L429-430 state the rule (a list with missing entries is a list of optional values; a per-cell state is skipped). `MaskedPlaneState::heights` is still `Vec<f64>` with `NaN` for an unmeasured cell (`report.rs:204-207`), in memory only.
   - `reports/2026-12-21-findings-operations-draft-spec.md` and `reports/2026-12-21-findings-normal-ops-surfaces.md`: neither file has a `## Spec` heading at this commit (each has only `## Hygiene`), so there is no Spec finding to check.
 
+> _Status (2026-12-23): **Partially done** — `crates/sfm-explorer/src/property_sheet.rs` is the egui renderer the spec names, and the spec now says which surfaces read the schemas; the other items are open, branch `params-property-sheet-gui`._
+
 ### specs/ops.md
 **Summary:** Describes `sfmtool-ops`: the `Op` trait with typed params, ports and values, the type-erased `DynOp`, `ObjectType`/`ObjectValue`, the registry, the `track_normal` family of the three bench normal steps, Refine All Normals as an op whose params choose a member, and the three surfaces that take the op choice. The opening paragraph says what an op is and what the crate is for; it uses "a track on the bench" without saying what the bench is.
 **Implementing code:** `crates/sfmtool-ops/src/op.rs` (`Op`, `OpMeta`, `OpContext`), `dyn_op.rs` (`DynOp`, `DynRun`), `object.rs`, `port.rs`, `error.rs` (`OpError`), `registry.rs` (`OPS`, `TRACK_NORMAL`), `normal.rs` (`normal_op!`, `TrackNormalFamily`, `TrackNormalMember`, `MaskedPlaneNormal::read_params`), `refine.rs` (`RefineAllNormals`, `RefineAllNormalsOptions`); callers `crates/sfm-explorer/src/normal_step.rs`, `crates/sfm-explorer/src/mcp/tools.rs:2439-2471`, `crates/sfmtool-py/src/bench/refine_normals.rs`.
@@ -715,6 +717,8 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
 **Findings files:** as under `specs/params.md`; the first finding there is also the source of the third inconsistency above.
 
 **specs/drafts/operations.md (links only):** The draft's Status paragraph links `params.md` and `ops.md` and says what is built (L10-22); the standing specs link the draft (params L20, L379, L815; ops L24). All anchors resolve: `params.md#the-text-form`, `#the-property-sheet-model`, `#field-types`, `#alternatives-are-listed-and-their-settings-given-on-request`, `ops.md#the-surfaces`, `#params-that-are-given`, `drafts/operations.md#field-types`, `#pickers-in-the-sheet-model`. Inline markers in the standing specs: `params.md` L31-32 ("yet", and wrong), L816 ("yet"), L451-453 ("when they derive"); `ops.md` has none.
+
+> _Status (2026-12-23): **Partially done** — `AGENTS.md` now says that the viewer, its MCP tools and the Python bindings run the normal steps through `sfmtool-ops`; the other items are open, branch `params-property-sheet-gui`._
 
 ### specs/gui/mcp-server.md
 **Summary:** The spec of the viewer's MCP endpoint (`sfm-explorer --mcp`): how it is enabled, the 134 tools in nine category tables, a section per tool or tool family with example calls and replies, then addressing, threading, the Rust interface, transport, security, errors, testing, non-goals and a parameter table. 8565 lines. Its tool names, categories, tool counts and panel names are read back from the catalog by tests (`mcp/tests/catalog.rs` `the_spec_s_counts_are_the_catalog_s_and_the_panels`, `the_spec_s_tool_tables_name_the_catalog_by_category`), so drift is confined to what those tests do not read: prose counts, the Rust excerpt, arguments, and the non-goal and deferral text.
@@ -1338,6 +1342,8 @@ The open findings under `## Spec` in the `reports/*-findings-*.md` files, moved 
 - Risk: low.
 
 > _Status (2026-12-23): **Partially done** — links are written as text in the text form, in `choice_settings` replies and in variant descriptions; they are still raw in `Row.doc`, in `Schema::to_json` and in a field's JSON Schema `description`, and `specs/params.md` records no decision, read at `6a5e60d` by the spec audit of 2026-12-23._
+>
+> _Status (2026-12-23): **Done** — the settings' doc comments hold no rustdoc link or Rust path, `specs/params.md` § "Attributes" states the rule, a test in `sfmtool-ops` checks it for every registered op, and a tooltip shows the text through `plain_text`, branch `params-property-sheet-gui`._
 
 **The bundle adjustment's default passes do not correct the cameras of an early solve whose misplaced groups disagree with the established points**
 - Source: `reports/2026-12-22-findings-bundle-adjust-keep-points.md`, removed by this fold; its text is in git history.

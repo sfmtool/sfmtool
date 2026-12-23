@@ -395,6 +395,10 @@ pub(crate) const REFINE_BY_PAIRWISE_FLOW: &str = "Pairwise Flow";
 /// What the submenu's entry for the masked-plane normal is called.
 pub(crate) const REFINE_BY_MASKED_PLANE: &str = "Masked Plane";
 
+/// What the submenu's entry that opens the dialog of the steps' settings is
+/// called.
+pub(crate) const REFINE_WITH_SETTINGS: &str = "With Settings...";
+
 /// What the hover text of every entry says after the step it runs.
 const REFINE_HOVER_TAIL: &str = "with every observation kept, and render each patch bitmap \
      again, as one version. Moves no camera, no point's centre and no keypoint, and skips \
@@ -409,7 +413,8 @@ const REFINE_HOVER_TAIL: &str = "with every observation kept, and render each pa
 /// Directly under [`show_refit_entry`], since it is the same kind of run over
 /// the bench's steps: that one moves each point and keeps the way it faces,
 /// this one turns each patch and keeps its centre. A submenu of the three steps,
-/// named as the step is in Track View without its *Normal*. Greyed rather
+/// named as the step is in Track View without its *Normal*. Below them
+/// `With Settings...` opens the dialog of the steps' settings. Greyed rather
 /// than hidden when it cannot run, on the gate the job and the wire ask
 /// (`state::edits::refine_refusal`), as a plain button as `Align to` is, since
 /// a greyed submenu would not show why.
@@ -466,6 +471,18 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
                 // Both levels, as `Align to`'s targets close them.
                 egui::Popup::close_all(ui.ctx());
             }
+        }
+        ui.separator();
+        let entry = ui.button(REFINE_WITH_SETTINGS).on_hover_text(
+            "Choose the step, read what each is good for, and change its settings before it \
+             runs on every finite point.",
+        );
+        if out
+            .hit(row_id(id, "refine_all_normals_with_settings"), entry)
+            .clicked()
+        {
+            out.response.refine_all_normals_with_settings = Some(id);
+            egui::Popup::close_all(ui.ctx());
         }
     });
     out.hit(row_id(id, "refine_all_normals"), menu.response);

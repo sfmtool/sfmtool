@@ -28,8 +28,9 @@ the format crates, `sfmtool-core` and everything above can describe their
 settings with it. `sfmtool-core` derives `Params` on the three normal steps'
 settings structs and every settings type inside them, and `Values` on their
 report, `NormalReport`, and Refine All Normals' report, with every type
-inside them; [`sfmtool-ops`](ops.md) reads both, and no surface reads them
-yet.
+inside them. [`sfmtool-ops`](ops.md) reads both, and the surfaces that take an
+op's settings, the viewer, its MCP tools, the Python bindings and `sfm xform`,
+read the settings' schemas through it.
 
 ## Rust API
 
@@ -397,15 +398,21 @@ field takes:
 | `default = <expr>` | A tagged variant's field only: its default, an expression of the field's Rust type, in place of that type's `Default` (see [Field types](#field-types)). A struct's field takes its default from the struct's `Default`, so `default` on one is a compile error. |
 | `skip` | Not a setting: absent from the schema and from `to_value`, and in `from_value` it keeps its value from `Default`. It takes no other attribute. |
 
-A variant takes `rename`, `label` and `good_for`; its wire name is otherwise the snake
-case of its Rust name (`GrownPlane` is `grown_plane`, `HTTPServer` is
-`http_server`), and its label that wire name in sentence case.
-`good_for = "…"` says what the variant is best at, when it does poorly and what
-it costs, for a reader choosing between the variants
+A variant takes `rename`, `label` and `good_for`; its wire name is otherwise the
+snake case of its Rust name (`GrownPlane` is `grown_plane`, `HTTPServer` is
+`http_server`), and its label that wire name in sentence case. `good_for = "…"`
+says what the variant is best at, when it does poorly and what it costs, for a
+reader choosing between the variants
 ([Alternatives](#alternatives-are-listed-and-their-settings-given-on-request)).
-A variant with settings of its own and no `good_for` is a compile error.
-A field's or variant's doc comment becomes its `doc`: the lines joined with
-newlines, each without the space after `///`, and the whole trimmed.
+A variant with settings of its own and no `good_for` is a compile error. A
+field's or variant's doc comment becomes its `doc`: the lines joined with
+newlines, each without the space after `///`, and the whole trimmed. A person
+reads it as a tooltip or a command's help, so it is in plain words and names
+other settings by their wire names: it holds no Rust path (`::`), rustdoc link,
+`None` or `Some`, and it does not repeat the default, which every surface shows
+beside it. What only a Rust reader needs goes in a `//` comment after it, which
+the schema does not take. A test in `sfmtool-ops` checks the texts of every
+registered op.
 
 An unknown attribute, an attribute given twice, a range that is not literal
 or is empty, an empty `label`, a malformed `show_if` or one whose first name
@@ -639,14 +646,16 @@ they take when it is turned on.
 
 ## The property sheet model
 
-A form that edits a settings value, such as the viewer's property sheet for
-an operation, needs rows: each field's label, tooltip, value, default, range,
+A form that edits a settings value, such as the viewer's property sheet for an
+operation, needs rows: each field's label, tooltip, value, default, range,
 whether it is shown, and what is wrong with it. The model in
-[`src/sheet.rs`](../crates/sfmtool-params/src/sheet.rs) builds those rows
-from a schema and a value, and applies edits to the value; it names no
-widget, so the egui renderer in `sfm-explorer` and any other renderer read the
-same model. The renderer neutrality is shown by `Sheet::to_text`, a renderer
-of a few lines that the tests read as expected output.
+[`src/sheet.rs`](../crates/sfmtool-params/src/sheet.rs) builds those rows from a
+schema and a value, and applies edits to the value; it names no widget, so the
+egui renderer in `sfm-explorer` ([gui/property-sheet.md](gui/property-sheet.md))
+and any other renderer read the same model. A field's doc comment is Markdown
+for rustdoc; `plain_text` gives it as a form shows it, a line per paragraph and
+a link as its text. The renderer neutrality is shown by `Sheet::to_text`, a
+renderer of a few lines that the tests read as expected output.
 
 ```rust
 pub struct Sheet { pub root: Group, pub unplaced_problems: Vec<ParamsError> }
@@ -671,8 +680,12 @@ pub struct Row {
     pub value: Value,
     pub default: Option<Value>,
     pub is_default: Option<bool>,
+    pub given: Option<bool>,
     pub hidden: bool,
     pub problem: Option<ParamsError>,
+}
+impl Row {
+    pub fn is_changed(&self) -> bool;
 }
 
 #[non_exhaustive]
@@ -748,35 +761,47 @@ default of its own, so its row and every row inside it have `default` and
 `is_default` both `None`, and `Reset` there is refused; the list's own row
 says whether the whole list is at its default. Comparing an element with its
 item type's zero would mark `0.5` in a list whose default is `[0.5]` as
-changed. `problem` is what is
-wrong with the row's value against its field: a wrong type, a number outside
-the range or not finite, an unknown variant. A key of the value that the
-schema does not know has no row, so it goes to `unplaced_problems`.
+changed.
+
+An op choice's params hold only the settings they were given, so for a row there,
+and in a group of settings there, `given` says whether the value has the
+setting's key; a group is given when something in it is. It is `None` for every
+other row, inside an optional value, a variant or a list too, since those are
+written whole. `Row::is_changed` is what a renderer marks: `given` where the row
+has it, and otherwise whether the value differs from its default. A setting given
+at its default is therefore marked, and can be reset.
+
+`problem` is what is wrong with the row's value against its field: a wrong type,
+a number outside the range or not finite, an unknown variant. A key of the value
+that the schema does not know has no row, so it goes to `unplaced_problems`.
 `problems` lists every problem; empty, every row fits its field, and
 `Params::from_value` stays the final check of the whole value. A key the value
 lacks shows its field's default, as `from_value` takes it.
 
-**An edit names a path and is checked before it changes anything.**
-`apply_edit` takes the row's `path` and an `Edit`. `Set` checks the new value
-against the field there, its type, range, finiteness and variant names, by
-the rules `from_value` uses, and stores it in the form `to_value` writes, so
-`30` in a float field is stored as `30.0` and compares equal to its default,
-and an `f32` field stores the `f32` the number reads as, `0.12345679` for
-`0.1234567891`, which is the value `from_value` then holds;
-a struct's object changes only the keys it names, and a tagged variant's
-object takes its missing fields' defaults. `Reset` sets the field, or a whole
-group, to its default. `SelectVariant` replaces a tagged variant's fields
-with the new variant's defaults, and keeps them when the variant is the one
-the value has. `SelectOp` does the same for an op choice: another member's
-id sets `op` and resets `params` to that member's defaults, the id it has
-keeps them, and an unknown id is refused with the path `….op`; `op` is
-changed only by `SelectOp`, so a `Set` on it is refused. The draft's sheet
-also keeps each member's edited params when a person switches away and back;
-that memory is a renderer's, since the value holds one member's params.
-`SetPresent(true)` sets an unset optional to its item type's
-`default_value`, as `from_value` builds a struct under an `Option` from its
-own `Default`; `SetPresent(false)` clears it to `null`. `AddElement` appends
-the item type's `default_value`; `RemoveElement` removes by index.
+**An edit names a path and is checked before it changes anything.** `apply_edit`
+takes the row's `path` and an `Edit`. `Set` checks the new value against the
+field there, its type, range, finiteness and variant names, by the rules
+`from_value` uses, and stores it in the form `to_value` writes, so `30` in a
+float field is stored as `30.0` and compares equal to its default, and an `f32`
+field stores the `f32` the number reads as, `0.12345679` for `0.1234567891`,
+which is the value `from_value` then holds; a struct's object changes only the
+keys it names, and a tagged variant's object takes its missing fields' defaults.
+`Reset` sets the field, or a whole group, to its default. Under an op choice's
+params it removes the setting's key, and each group that leaves empty, and any
+other edit there adds only the key it names: an edit of a setting inside an
+optional value, a variant or a list that the params do not hold first writes
+that value whole, at its default. `SelectVariant` replaces a tagged variant's
+fields with the new variant's defaults, and keeps them when the variant is the
+one the value has. `SelectOp` does the same for an op choice: another member's
+id sets `op` and resets `params` to that member's defaults, the id it has keeps
+them, and an unknown id is refused with the path `….op`; `op` is changed only by
+`SelectOp`, so a `Set` on it is refused. A renderer that keeps each member's
+edited params when a person switches away and back, as the viewer's does, keeps
+them itself, since the value holds one member's params. `SetPresent(true)` sets
+an unset optional to its item type's `default_value`, as `from_value` builds a
+struct under an `Option` from its own `Default`; `SetPresent(false)` clears it
+to `null`. `AddElement` appends the item type's `default_value`; `RemoveElement`
+removes by index.
 
 **A new element or optional value starts inside the field's range.** The
 item type's `default_value` of a number is zero, which a range can leave

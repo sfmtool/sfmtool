@@ -1615,6 +1615,9 @@ impl TabContext<'_> {
         if let Some((id, step)) = response.refine_all_normals {
             let _ = self.state.start_refine_all_normals(id, step);
         }
+        if let Some(id) = response.refine_all_normals_with_settings {
+            self.state.open_refine_all_normals(id);
+        }
         if let Some(id) = response.fill_surface_gaps {
             let _ = self.state.start_fill_surface_gaps(
                 id,

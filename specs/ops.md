@@ -287,8 +287,10 @@ words a report uses for what a step found, such as an estimate's `kind`
 `"grown_plane"`, and the masked-plane normal's param `start`, whose values are
 `grown_plane` and `given`, are other vocabularies and name no op.
 
-The viewer's buttons and submenu run the same members at their defaults, as
-`NormalStep`, an op id with its params
+The viewer's buttons and submenu entries run the same members at their defaults,
+and the submenu's dialog at the settings a person sets in it
+([gui/edits/refine-all-normals.md](gui/edits/refine-all-normals.md) § "The
+settings dialog"), as `NormalStep`, an op id with its params
 ([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)). `NormalStep`
 also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core

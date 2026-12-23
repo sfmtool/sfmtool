@@ -17,9 +17,9 @@ impl Sheet {
     /// its value and an unset one as `not set`, a tagged variant as its
     /// variant's name above its fields, a list as its length above its
     /// elements, an op choice as its member's id above its params. A row not
-    /// at its default ends in ` [changed]` (a list
-    /// element, which has none, never does), a hidden row
-    /// in ` [hidden]`, and a row with a problem in ` [! problem]`; the
+    /// at its default, or under an op choice one that is given
+    /// ([`Row::is_changed`]), ends in ` [changed]`, a hidden row in
+    /// ` [hidden]`, and a row with a problem in ` [! problem]`; the
     /// problems no row holds follow the rows, each on a line led by `! `.
     pub fn to_text(&self) -> String {
         let mut out = String::new();
@@ -78,7 +78,7 @@ fn write_row(out: &mut String, shown: &Row, outer: &Row, depth: usize) {
             }
         }
     }
-    if outer.is_default == Some(false) {
+    if outer.is_changed() {
         head.push_str(" [changed]");
     }
     if outer.hidden {

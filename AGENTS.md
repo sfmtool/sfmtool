@@ -205,7 +205,8 @@ empty-handed". Name the thing and say what it does.
   - `sfmtool-ops` — operations defined once: each op's params, ports and
     values, the type-erased `DynOp` a surface calls, and the registry of ops
     and op families; so far the three bench normal steps and Refine All
-    Normals. Above core; no surface calls it yet (`specs/ops.md`)
+    Normals. Above core; the viewer, its MCP tools and the Python bindings
+    run the normal steps through it (`specs/ops.md`)
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title
     "SfM Explorer", or "SfM Explorer - <file>.sfmr" once a file is loaded
   - `sfmtool-py` — PyO3 bindings, compiled as `sfmtool._sfmtool`; also carries

@@ -70,6 +70,8 @@ mod point_ids;
 mod point_menu;
 mod pointer_label;
 mod progress;
+mod property_sheet;
+mod refine_all_normals_prompt;
 mod repaint;
 mod resect;
 mod save_minimal_prompt;
