@@ -3,6 +3,14 @@
 
 //! A field's doc comment as plain text, for a surface that shows no rustdoc.
 
+/// A doc comment of a schema as plain text, for a form that shows it: each
+/// paragraph on one line, a blank line between two, and a rustdoc link as its
+/// text.
+pub fn plain_text(doc: &str) -> String {
+    let paragraphs: Vec<String> = doc.split("\n\n").map(plain_paragraph).collect();
+    paragraphs.join("\n\n")
+}
+
 /// The first paragraph of `doc` on one line, its rustdoc links written as
 /// their text: ``[`Self::radii`]`` is `` `radii` ``.
 pub(crate) fn plain_paragraph(doc: &str) -> String {
@@ -57,7 +65,7 @@ pub(crate) fn first_sentence(paragraph: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{first_sentence, plain_paragraph};
+    use super::{first_sentence, plain_paragraph, plain_text};
 
     #[test]
     fn a_first_sentence_ends_where_the_next_begins() {
@@ -83,6 +91,10 @@ mod tests {
                  and [`f`](g).\n\nMore."
             ),
             "One of `radii`, in `[-1, 1]`; see the rule and `f`."
+        );
+        assert_eq!(
+            plain_text("One\nline.\n\nTwo [`g`](f)."),
+            "One line.\n\nTwo `g`."
         );
         assert_eq!(plain_paragraph("An open [ bracket."), "An open [ bracket.");
     }

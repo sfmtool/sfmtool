@@ -320,3 +320,202 @@ fn an_op_choice_writes_and_reads_through_its_field_traits() {
     };
     assert_eq!(members.len(), 2);
 }
+
+/// How far a view is moved.
+#[derive(Debug, Clone, PartialEq, Params)]
+struct ReachOptions {
+    #[param(range = 1..=64)]
+    near: u32,
+    far: u32,
+}
+
+impl Default for ReachOptions {
+    fn default() -> Self {
+        Self { near: 1, far: 9 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Params)]
+enum Shape {
+    #[param(good_for = "Edges.")]
+    Round {
+        sigma: f64,
+        width: f64,
+    },
+    Square,
+}
+
+#[derive(Debug, Clone, PartialEq, Params)]
+struct WalkOptions {
+    steps: u32,
+    reach: ReachOptions,
+    shape: Shape,
+    pause: Option<ReachOptions>,
+    radii: Vec<f64>,
+}
+
+impl Default for WalkOptions {
+    fn default() -> Self {
+        Self {
+            steps: 4,
+            reach: ReachOptions { near: 2, far: 9 },
+            shape: Shape::Round {
+                sigma: 0.5,
+                width: 3.0,
+            },
+            pause: Some(ReachOptions::default()),
+            radii: vec![1.0, 2.0],
+        }
+    }
+}
+
+struct Walks;
+
+impl OpFamily for Walks {
+    fn choice_type() -> OpChoiceType {
+        OpChoiceType {
+            family: "walk",
+            default: "walk",
+            members: vec![OpChoiceMember {
+                id: "walk",
+                label: "Walk",
+                doc: "",
+                good_for: "Everything.",
+                params: WalkOptions::schema(),
+            }],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Params)]
+struct TripOptions {
+    walk: OpChoice<Walks>,
+}
+
+/// The dotted path `at` under the params of `TripOptions`' op choice.
+fn walk_path(at: &str) -> ParamPath {
+    at.split('.')
+        .fold(ParamPath::root().key("walk").key("params"), |path, key| {
+            path.key(key)
+        })
+}
+
+/// An edit of a param adds the one key it names, from the empty params: a
+/// nested struct's object holds only the field edited, and what is read whole,
+/// an optional value and a tagged variant, is written whole from the default it
+/// stood at. A list grows from its default's elements.
+#[test]
+fn an_edit_of_a_param_gives_only_that_param() {
+    let schema = TripOptions::schema();
+    for (at, edit, expected) in [
+        ("steps", Edit::Set(json!(4)), json!({ "steps": 4 })),
+        (
+            "reach.near",
+            Edit::Set(json!(5)),
+            json!({ "reach": { "near": 5 } }),
+        ),
+        (
+            "reach",
+            Edit::Set(json!({ "far": 5 })),
+            json!({ "reach": { "far": 5 } }),
+        ),
+        (
+            "shape.sigma",
+            Edit::Set(json!(0.7)),
+            json!({ "shape": { "kind": "round", "sigma": 0.7, "width": 3.0 } }),
+        ),
+        (
+            "pause.near",
+            Edit::Set(json!(5)),
+            json!({ "pause": { "near": 5, "far": 9 } }),
+        ),
+        (
+            "radii",
+            Edit::AddElement,
+            json!({ "radii": [1.0, 2.0, 0.0] }),
+        ),
+        ("radii", Edit::RemoveElement(0), json!({ "radii": [2.0] })),
+    ] {
+        let mut value = TripOptions::default().to_value();
+        apply_edit(&schema, &mut value, &walk_path(at), edit).unwrap();
+        assert_eq!(value["walk"]["params"], expected, "{at}");
+        let read = TripOptions::from_value(&value).unwrap();
+        assert_eq!(read.walk.given(), &expected, "{at}");
+    }
+    let mut value = TripOptions::default().to_value();
+    let first = walk_path("radii").index(0);
+    apply_edit(&schema, &mut value, &first, Edit::Set(json!(7))).unwrap();
+    assert_eq!(value["walk"]["params"], json!({ "radii": [7.0, 2.0] }));
+}
+
+/// A reset of a param removes its key, and the group the removal empties; one
+/// of a field inside a variant, which is written whole, sets the default. A
+/// reset of a param that is not given changes nothing.
+#[test]
+fn a_reset_of_a_param_removes_its_key() {
+    let schema = TripOptions::schema();
+    let mut value = TripOptions::default().to_value();
+    let untouched = value.clone();
+    apply_edit(&schema, &mut value, &walk_path("reach.near"), Edit::Reset).unwrap();
+    assert_eq!(value, untouched);
+
+    let set = |value: &mut Value, at: &str, to: Value| {
+        apply_edit(&schema, value, &walk_path(at), Edit::Set(to)).unwrap();
+    };
+    set(&mut value, "reach.near", json!(5));
+    set(&mut value, "reach.far", json!(6));
+    set(&mut value, "shape.sigma", json!(0.7));
+    apply_edit(&schema, &mut value, &walk_path("reach.near"), Edit::Reset).unwrap();
+    apply_edit(&schema, &mut value, &walk_path("shape.sigma"), Edit::Reset).unwrap();
+    assert_eq!(
+        value["walk"]["params"],
+        json!({
+            "reach": { "far": 6 },
+            "shape": { "kind": "round", "sigma": 0.5, "width": 3.0 },
+        })
+    );
+    apply_edit(&schema, &mut value, &walk_path("reach.far"), Edit::Reset).unwrap();
+    apply_edit(&schema, &mut value, &walk_path("shape"), Edit::Reset).unwrap();
+    assert_eq!(value, untouched);
+}
+
+/// A param given at its default is marked as changed, and one left out is not,
+/// with the groups that hold them.
+#[test]
+fn a_row_of_a_param_says_whether_it_is_given() {
+    let schema = TripOptions::schema();
+    let mut value = TripOptions::default().to_value();
+    assert_eq!(
+        Sheet::build(&schema, &value)
+            .to_text()
+            .matches("[changed]")
+            .count(),
+        0
+    );
+    apply_edit(
+        &schema,
+        &mut value,
+        &walk_path("reach.near"),
+        Edit::Set(json!(2)),
+    )
+    .unwrap();
+    assert_eq!(
+        Sheet::build(&schema, &value).to_text(),
+        "\
+Walk: walk [changed]
+  Steps: 4
+  Reach [changed]
+    Near: 2 [changed]
+    Far: 9
+  Shape: round
+    Sigma: 0.5
+    Width: 3.0
+  Pause
+    Near: 1
+    Far: 9
+  Radii: 2 elements
+    [0]: 1.0
+    [1]: 2.0
+"
+    );
+}

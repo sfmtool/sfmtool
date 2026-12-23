@@ -33,6 +33,7 @@ fn check_schema(schema: &Schema, at: &ParamPath) -> Result<(), ParamsError> {
             &field.constraints(),
             &field.default,
             None,
+            false,
             &path,
         )?;
         check_type(&field.field_type, &path)?;

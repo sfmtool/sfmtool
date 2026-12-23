@@ -182,7 +182,14 @@ impl<F: OpFamily> ValueField for OpChoice<F> {
 impl<F: OpFamily> ParamField for OpChoice<F> {
     fn from_field_value(value: &Value, path: &ParamPath) -> Result<Self, ParamsError> {
         let field_type = <Self as ValueField>::field_type();
-        let value = checked(&field_type, &Constraints::default(), value, None, path)?;
+        let value = checked(
+            &field_type,
+            &Constraints::default(),
+            value,
+            None,
+            false,
+            path,
+        )?;
         Ok(Self::of_checked(&value))
     }
 
@@ -193,6 +200,7 @@ impl<F: OpFamily> ParamField for OpChoice<F> {
             &Constraints::default(),
             &self.to_field_value(),
             None,
+            false,
             path,
         )
         .map(|_| ())
