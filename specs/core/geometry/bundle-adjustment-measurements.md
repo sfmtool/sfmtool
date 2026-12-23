@@ -2735,9 +2735,8 @@ with 9 within 5°, and the seattle `_v01` gains three images on two draws.
 two disjoint halves, 30 splits, growth run on each half from the same three
 seeds, each answer aligned to the ground truth as for the draws above and
 the two answers compared over the images both halves registered. The cells
-are the median
-over the splits of the median centre distance between the halves, then the
-splits on which 10σ's halves are nearer than 5σ's.
+are the median over the splits of the median centre distance between the
+halves, then the splits on which 10σ's halves are nearer than 5σ's.
 
 | Tracks | 5σ | 10σ | Splits nearer at 10σ |
 |---|---|---|---|
