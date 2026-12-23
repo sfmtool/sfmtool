@@ -317,9 +317,10 @@ The default output is a compact label/value block. The fields per type:
   nearest-neighbor distances are over the finite points only, since a point at
   infinity has a direction and no position. When the reconstruction holds
   points at infinity, both headings say how many were left out, as in
-  `Position range (14 at infinity left out):`. With no finite point the range
-  reads `Position range: none, every point is at infinity`. With two or more
-  points of which fewer than two are finite, the distances read `Nearest
+  `Position range (14 at infinity left out):`. When every point is at infinity
+  the range reads `Position range: none, every point is at infinity`; a
+  reconstruction with no points has no 3D point statistics section. With two or
+  more points of which fewer than two are finite, the distances read `Nearest
   neighbor distances: none, fewer than two points are finite`; a
   reconstruction of a single point has no distances section. The reprojection
   error and the observation statistics are over every point.
