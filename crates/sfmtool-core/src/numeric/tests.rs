@@ -458,11 +458,10 @@ const MEDIAN_ALLOWLIST: &[(&str, &str, &str)] = &[
         "the shared median of each value's others, read from one sort of them all",
     ),
     (
-        "sfmtool-core/src/reconstruction/inconsistent_colour/statistic.rs",
+        "sfmtool-core/src/numeric.rs",
         "median_variance",
         "a different operation: the variance of the median of `m` normal values \
-         over one value's, a constant of the colour test's expected error, not a \
-         median of data",
+         over one value's, a constant of `m`, not a median of data",
     ),
     (
         "sfm-explorer/src/display_transform.rs",

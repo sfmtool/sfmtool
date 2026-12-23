@@ -189,6 +189,14 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
     assert record["held_out_record_variance_ratio"] == ratio
     even = 2 * recon.image_count / report["observation_count"]
     assert 0.9 * even < ratio < 1.5 * even
+    # The spread of one view's own error, without the noise of the views each
+    # view is read against, is near the leftover and not equal to it.
+    for part in ("common", "chromatic"):
+        spread = report[f"held_out_view_spread_{part}_stops"]
+        assert record[f"held_out_view_spread_{part}_stops"] == spread
+        leftover = report[f"held_out_leftover_{part}_stops"]
+        assert 0.7 * leftover < spread < 1.4 * leftover
+        assert spread != leftover
     # The camera's response, as the report gives it and as the model holds it.
     calibrated_response = report["camera_response_calibrated"]
     assert calibrated_response.dtype == np.bool_
@@ -381,6 +389,8 @@ def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, 
         "held_out_leftover_stops_rgb",
         "held_out_leftover_common_stops",
         "held_out_leftover_chromatic_stops",
+        "held_out_view_spread_common_stops",
+        "held_out_view_spread_chromatic_stops",
         "held_out_record_variance_ratio",
         "options",
     ):

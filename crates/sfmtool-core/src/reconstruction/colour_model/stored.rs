@@ -153,6 +153,12 @@ impl StoredColourModel {
                 held_out_leftover_common_stops: calibration.held_out_leftover_common_stops,
                 held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
                 held_out_leftover_levels_rgb: Some(calibration.held_out_leftover_levels_rgb),
+                held_out_view_spread_common_stops: finite(
+                    calibration.held_out_view_spread_common_stops,
+                ),
+                held_out_view_spread_chromatic_stops: finite(
+                    calibration.held_out_view_spread_chromatic_stops,
+                ),
                 held_out_record_variance_ratio: Some(calibration.held_out_record_variance_ratio),
                 options: stored_options(&calibration.options),
                 colour_test: None,
@@ -491,6 +497,12 @@ impl StoredColourModel {
     }
 }
 
+/// `value` as a record holds it: `None` where it is not a number, which is
+/// where the calibration could not measure it.
+fn finite(value: f32) -> Option<f32> {
+    value.is_finite().then_some(value)
+}
+
 /// The options of a calibration as a file records them.
 fn stored_options(options: &ColourCalibrationOptions) -> StoredColourCalibrationOptions {
     StoredColourCalibrationOptions {
@@ -572,6 +584,8 @@ impl StoredColourModel {
                 held_out_leftover_common_stops: 0.084,
                 held_out_leftover_chromatic_stops: 0.048,
                 held_out_leftover_levels_rgb: Some([3.05, 2.52, 3.15]),
+                held_out_view_spread_common_stops: Some(0.076),
+                held_out_view_spread_chromatic_stops: Some(0.043),
                 held_out_record_variance_ratio: Some(0.0275),
                 options: stored_options(&ColourCalibrationOptions::default()),
                 colour_test: None,

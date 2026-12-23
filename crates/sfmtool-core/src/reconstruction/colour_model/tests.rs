@@ -791,6 +791,108 @@ fn the_record_variance_ratio_is_the_part_of_the_leftover_the_half_fits_records_a
 }
 
 #[test]
+fn a_view_s_own_error_has_the_variance_of_one_view_whatever_the_view_count() {
+    // The gains of points of `n` views against the median of each view's
+    // others, with a term of up to a stop common to the point's views, which
+    // the median of the gains gives exactly for an even count alone.
+    let mut state = 11;
+    for n in [2, 3, 4, 5, 8, 14] {
+        let factor = 1.0 + crate::numeric::median_variance(n - 1);
+        for _ in 0..50 {
+            let errors: Vec<f32> = (0..n).map(|_| 0.1 * normal(&mut state) as f32).collect();
+            let term = 2.0 * uniform(&mut state) as f32 - 1.0;
+            let less_others: Vec<f32> = (0..n)
+                .map(|j| {
+                    let others: Vec<f32> = (0..n).filter(|&k| k != j).map(|k| errors[k]).collect();
+                    errors[j] - crate::numeric::median(&others)
+                })
+                .collect();
+            // One more view has no gain, and is not counted.
+            let mut gains: Vec<[f32; 3]> = less_others.iter().map(|&y| [y + term; 3]).collect();
+            gains.push([f32::NAN; 3]);
+            let own = super::calibrate::own_errors(&gains);
+            assert!(own[n].iter().all(|e| e.is_nan()));
+            for (own, y) in own.iter().zip(&less_others) {
+                for channel in own {
+                    let want = y / factor.sqrt();
+                    assert!((channel - want).abs() < 1e-5, "{n}: {channel}, {want}");
+                }
+            }
+        }
+    }
+    // A gain that no other view of the point has one beside says nothing.
+    assert!(super::calibrate::own_errors(&[[0.3; 3]])[0]
+        .iter()
+        .all(|e| e.is_nan()));
+}
+
+#[test]
+fn the_view_spread_of_a_calibration_is_one_view_s_error_at_any_view_count() {
+    // Ten images, each view off by an error of 0.1 stops per channel of its
+    // own, on points of two, three, four, five and eight views, and on points
+    // of all of these together. The errors are independent between channels,
+    // so a third of their variance is common to the channels and two thirds
+    // are chromatic.
+    let truth = random_model(10, 0.4, 0.05, vec![CameraVignetting::default()], 5);
+    let image_cameras = vec![0u32; 10];
+    let tiles = |views: usize, observations: usize| {
+        let spec = Synthetic {
+            image_sets: vec![(0..10).collect()],
+            image_cameras: image_cameras.clone(),
+            points: observations / views,
+            views,
+            noise_stops: 0.1,
+            wrong_surface_share: 0.0,
+            max_radius: 1.0,
+            seed: 40 + views as u64,
+        };
+        synthetic_tiles(&truth, &spec)
+    };
+    // The leftover, which holds the noise of the other views, is 1.2 to 2
+    // times the views' own variance on these.
+    let counts = [2, 3, 4, 5, 8];
+    let mut mixed = tiles(counts[0], 1000);
+    for &views in &counts[1..] {
+        for mut point in tiles(views, 1000).points {
+            point.point = mixed.points.len() as u32;
+            mixed.points.push(point);
+        }
+    }
+    let cases = (counts
+        .map(|views| (views.to_string(), tiles(views, 3000)))
+        .into_iter())
+    .chain([("mixed".to_string(), mixed)]);
+    let options = ColourCalibrationOptions {
+        max_rounds: 3,
+        ..ColourCalibrationOptions::default()
+    };
+    for (case, tiles) in cases {
+        let c = calibrate_tiles(&tiles, &image_cameras, 1, &options);
+        let over_known = |common: f32, chromatic: f32| {
+            let records = 1.0 + c.held_out_record_variance_ratio;
+            [
+                common * common / records / (0.01 / 3.0),
+                chromatic * chromatic / records / (0.02 / 3.0),
+            ]
+        };
+        let leftover = over_known(
+            c.held_out_leftover_common_stops,
+            c.held_out_leftover_chromatic_stops,
+        );
+        let spread = over_known(
+            c.held_out_view_spread_common_stops,
+            c.held_out_view_spread_chromatic_stops,
+        );
+        for part in spread {
+            assert!((0.88..1.12).contains(&part), "{case}: {spread:?}");
+        }
+        for part in leftover {
+            assert!(part > 1.15, "{case}: {leftover:?}");
+        }
+    }
+}
+
+#[test]
 fn each_connected_set_is_recentred_and_an_image_the_data_do_not_determine_is_not_calibrated() {
     // Images 0 to 5 and 6 to 11 share no point. Image 12 is observed by one
     // point only. Image 13 is observed by twelve, each time at another

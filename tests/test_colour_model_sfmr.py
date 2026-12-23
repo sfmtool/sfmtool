@@ -91,6 +91,8 @@ def calibrated_model(images: int, cameras: int) -> dict:
             "held_out_leftover_levels_rgb": [5.5, 4.25, 6.125],
             "held_out_leftover_common_stops": 0.375,
             "held_out_leftover_chromatic_stops": 0.0625,
+            "held_out_view_spread_common_stops": 0.1875,
+            "held_out_view_spread_chromatic_stops": 0.046875,
             "held_out_record_variance_ratio": 0.03125,
             "options": {
                 "min_observations": 3,
@@ -328,9 +330,14 @@ def test_a_response_the_format_does_not_allow_is_refused(tmp_path):
     model = calibrated_model(images, cameras)
     del model["calibration"]["held_out_leftover_levels_rgb"]
     refused(model, KeyError, "held_out_leftover_levels_rgb")
-    model = calibrated_model(images, cameras)
-    del model["calibration"]["held_out_record_variance_ratio"]
-    refused(model, KeyError, "held_out_record_variance_ratio")
+    for key in (
+        "held_out_view_spread_common_stops",
+        "held_out_view_spread_chromatic_stops",
+        "held_out_record_variance_ratio",
+    ):
+        model = calibrated_model(images, cameras)
+        del model["calibration"][key]
+        refused(model, KeyError, key)
     model = calibrated_model(images, cameras)
     del model["calibration"]["colour_test"]
     refused(model, KeyError, "colour_test")
