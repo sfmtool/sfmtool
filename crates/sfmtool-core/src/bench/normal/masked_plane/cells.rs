@@ -201,7 +201,7 @@ impl ReferenceCells {
             .map(|&g| if g.is_finite() { g } else { 0.0 })
             .collect();
         let tensors = structure_tensors(
-            &GrayImage::new(side as u32, side as u32, filled),
+            &GrayImage::from_parts(side as u32, side as u32, filled),
             &valid,
             grid.cell,
         );

@@ -57,7 +57,7 @@ fn test_channel_selection() {
 fn test_gray_from_rgb_small_image() {
     // 2x1 image: white pixel then black pixel.
     let rgb = vec![255u8, 255, 255, 0, 0, 0];
-    let img = gray_from_rgb(2, 1, &rgb, &ImageToGray::default());
+    let img = gray_from_rgb(2, 1, &rgb, &ImageToGray::default()).unwrap();
     assert_eq!(img.width(), 2);
     assert_eq!(img.height(), 1);
     assert!((img.get_pixel(0, 0).unwrap() - 1.0).abs() < 1e-6);
@@ -69,7 +69,7 @@ fn test_gray_from_rgb_no_upper_clamp() {
     // A formula that exceeds 1.0 must not be clamped.
     let f = ImageToGray::from_gray_formula("2 * R").unwrap();
     let rgb = vec![255u8, 0, 0];
-    let img = gray_from_rgb(1, 1, &rgb, &f);
+    let img = gray_from_rgb(1, 1, &rgb, &f).unwrap();
     assert!((img.get_pixel(0, 0).unwrap() - 2.0).abs() < 1e-6);
 }
 
@@ -79,28 +79,37 @@ fn test_gray_from_rgb_rounds_to_quantize_bits() {
     // rounds to 143/255 at 8 bits; at 1 bit it rounds to 1.
     let rgb = vec![100u8, 150, 200];
     let exact = gray_from_rgb(1, 1, &rgb, &ImageToGray::default())
+        .unwrap()
         .get_pixel(0, 0)
         .unwrap();
     let eight = ImageToGray::new(DEFAULT_GRAY_FORMULA, Some(8)).unwrap();
-    let rounded = gray_from_rgb(1, 1, &rgb, &eight).get_pixel(0, 0).unwrap();
+    let rounded = gray_from_rgb(1, 1, &rgb, &eight)
+        .unwrap()
+        .get_pixel(0, 0)
+        .unwrap();
     assert_eq!(rounded, 143.0f32 / 255.0);
     assert_ne!(rounded, exact);
     // (0, 14, 76) is an exact tie, 0.7152 · 14 + 0.0722 · 76 = 15.5 levels.
     // In f32 the formula's value times 255 rounds to 15.5, which rounds up to
     // 16; the same formula in f64 gives 15.499999999999998 and level 15.
     let tie = gray_from_rgb(1, 1, &[0, 14, 76], &eight)
+        .unwrap()
         .get_pixel(0, 0)
         .unwrap();
     assert_eq!(tie, 16.0f32 / 255.0);
     let one = ImageToGray::new(DEFAULT_GRAY_FORMULA, Some(1)).unwrap();
     assert_eq!(
-        gray_from_rgb(1, 1, &rgb, &one).get_pixel(0, 0).unwrap(),
+        gray_from_rgb(1, 1, &rgb, &one)
+            .unwrap()
+            .get_pixel(0, 0)
+            .unwrap(),
         1.0
     );
     // Rounding clamps, so a value above 1 reads 1.
     let doubled = ImageToGray::new("2 * R", Some(8)).unwrap();
     assert_eq!(
         gray_from_rgb(1, 1, &[255, 0, 0], &doubled)
+            .unwrap()
             .get_pixel(0, 0)
             .unwrap(),
         1.0
@@ -294,14 +303,21 @@ fn test_gray_from_rgb_is_gray_row_whatever_the_thread_count() {
     for (y, row) in rows.chunks_exact_mut(w).enumerate() {
         to_gray.gray_row(&rgb[y * w * 3..(y + 1) * w * 3], row, &mut scratch);
     }
-    let pool = gray_from_rgb(w as u32, h as u32, &rgb, &to_gray);
+    let pool = gray_from_rgb(w as u32, h as u32, &rgb, &to_gray).unwrap();
     let one = rayon::ThreadPoolBuilder::new()
         .num_threads(1)
         .build()
         .unwrap()
-        .install(|| gray_from_rgb(w as u32, h as u32, &rgb, &to_gray));
+        .install(|| gray_from_rgb(w as u32, h as u32, &rgb, &to_gray).unwrap());
     assert_eq!(pool.data(), &rows[..]);
     assert_eq!(one.data(), &rows[..]);
-    // An empty image is empty, not a panic.
-    assert!(gray_from_rgb(0, 4, &[], &to_gray).data().is_empty());
+    // An empty image is refused, not a panic; the samples alone are empty.
+    assert_eq!(
+        gray_from_rgb(0, 4, &[], &to_gray).err(),
+        Some(OpticalFlowError::EmptySize {
+            width: 0,
+            height: 4
+        })
+    );
+    assert!(gray_samples(0, &[], &to_gray).is_empty());
 }

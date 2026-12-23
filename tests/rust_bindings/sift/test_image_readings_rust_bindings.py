@@ -235,6 +235,8 @@ def test_gray_from_rgb_rounds_an_exact_tie_up():
 def test_gray_from_rgb_refuses_a_wrong_shape():
     with pytest.raises(ValueError, match=r"\(H, W, 3\)"):
         gray_from_rgb(np.zeros((4, 4, 4), np.uint8), ImageToGray("G"))
+    with pytest.raises(ValueError, match="at least one pixel on each side"):
+        gray_from_rgb(np.zeros((0, 4, 3), np.uint8), ImageToGray("G"))
 
 
 # ── ImageToGray ───────────────────────────────────────────────────────────

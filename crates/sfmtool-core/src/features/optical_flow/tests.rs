@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn test_flow_field_new() {
-    let flow = FlowField::new(10, 20);
+    let flow = FlowField::new(10, 20).unwrap();
     assert_eq!(flow.width(), 10);
     assert_eq!(flow.height(), 20);
     assert_eq!(flow.u_slice().len(), 10 * 20);
@@ -14,16 +14,16 @@ fn test_flow_field_new() {
 
 #[test]
 fn test_flow_field_get_set() {
-    let mut flow = FlowField::new(10, 10);
+    let mut flow = FlowField::new(10, 10).unwrap();
     flow.set(3, 5, 1.5, -2.5);
-    let (dx, dy) = flow.get(3, 5);
+    let (dx, dy) = flow.pixel(3, 5);
     assert!((dx - 1.5).abs() < 1e-6);
     assert!((dy - (-2.5)).abs() < 1e-6);
 }
 
 #[test]
 fn test_flow_field_sample_at_pixel_center() {
-    let mut flow = FlowField::new(4, 4);
+    let mut flow = FlowField::new(4, 4).unwrap();
     flow.set(0, 0, 3.0, 4.0);
     let (dx, dy) = flow.sample(0.5, 0.5);
     assert!((dx - 3.0).abs() < 1e-6);
@@ -32,7 +32,7 @@ fn test_flow_field_sample_at_pixel_center() {
 
 #[test]
 fn test_advect_points_constant_flow() {
-    let mut flow = FlowField::new(10, 10);
+    let mut flow = FlowField::new(10, 10).unwrap();
     for row in 0..10 {
         for col in 0..10 {
             flow.set(col, row, 2.0, 3.0);
@@ -48,7 +48,7 @@ fn test_advect_points_constant_flow() {
 
 #[test]
 fn test_upsample_2x() {
-    let mut flow = FlowField::new(4, 4);
+    let mut flow = FlowField::new(4, 4).unwrap();
     for row in 0..4 {
         for col in 0..4 {
             flow.set(col, row, 1.0, 2.0);
@@ -58,7 +58,7 @@ fn test_upsample_2x() {
     assert_eq!(up.width(), 8);
     assert_eq!(up.height(), 8);
     // Magnitude should be doubled
-    let (dx, dy) = up.get(4, 4);
+    let (dx, dy) = up.pixel(4, 4);
     assert!((dx - 2.0).abs() < 0.1);
     assert!((dy - 4.0).abs() < 0.1);
 }
@@ -66,7 +66,7 @@ fn test_upsample_2x() {
 #[test]
 fn test_gray_image_from_u8() {
     let data = vec![0u8, 128, 255];
-    let img = GrayImage::from_u8(3, 1, &data);
+    let img = GrayImage::from_u8(3, 1, &data).unwrap();
     assert!((img.get_pixel(0, 0).unwrap() - 0.0).abs() < 1e-6);
     assert!((img.get_pixel(1, 0).unwrap() - 128.0 / 255.0).abs() < 1e-6);
     assert!((img.get_pixel(2, 0).unwrap() - 1.0).abs() < 1e-6);
@@ -82,7 +82,7 @@ fn test_identical_images_near_zero_flow() {
     let mut max_flow = 0.0f32;
     for row in 0..flow.height() {
         for col in 0..flow.width() {
-            let (dx, dy) = flow.get(col, row);
+            let (dx, dy) = flow.pixel(col, row);
             max_flow = max_flow.max(dx.abs()).max(dy.abs());
         }
     }
@@ -112,7 +112,7 @@ fn test_horizontal_shift() {
     let margin = 20;
     for row in margin..flow.height() - margin {
         for col in margin..flow.width() - margin {
-            let (dx, dy) = flow.get(col, row);
+            let (dx, dy) = flow.pixel(col, row);
             sum_dx += dx;
             sum_dy += dy;
             count += 1;
@@ -132,7 +132,7 @@ fn test_horizontal_shift() {
 /// A smooth texture with structure on both axes, sampled at `(x - dx, y)`, so
 /// the flow from the `dx = 0` image to this one is `(dx, 0)` everywhere.
 fn smooth_texture(width: u32, height: u32, dx: f32) -> GrayImage {
-    let mut img = GrayImage::new_constant(width, height, 0.0);
+    let mut img = GrayImage::new_constant(width, height, 0.0).unwrap();
     for row in 0..height {
         for col in 0..width {
             let x = col as f32 - dx;
@@ -161,27 +161,27 @@ fn test_odd_size_edge_gets_flow_with_finest_scale_above_zero() {
     let flow = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap();
     assert_eq!((flow.width(), flow.height()), (w, h));
     for row in 0..h {
-        assert_eq!(flow.get(w - 1, row), flow.get(w - 2, row), "row {row}");
+        assert_eq!(flow.pixel(w - 1, row), flow.pixel(w - 2, row), "row {row}");
     }
     for col in 0..w {
-        assert_eq!(flow.get(col, h - 1), flow.get(col, h - 2), "col {col}");
+        assert_eq!(flow.pixel(col, h - 1), flow.pixel(col, h - 2), "col {col}");
     }
-    let (dx, _) = flow.get(w - 1, h / 2);
+    let (dx, _) = flow.pixel(w - 1, h / 2);
     assert!((dx - 1.0).abs() < 0.5, "last column dx {dx}");
 }
 
 #[test]
 fn test_resize_flow_to_repeats_edges_and_crops() {
-    let mut flow = FlowField::new(2, 2);
+    let mut flow = FlowField::new(2, 2).unwrap();
     flow.set(0, 0, 1.0, -1.0);
     flow.set(1, 0, 2.0, -2.0);
     flow.set(0, 1, 3.0, -3.0);
     flow.set(1, 1, 4.0, -4.0);
     let grown = resize_flow_to(flow.clone(), 3, 3);
-    assert_eq!(grown.get(2, 0), (2.0, -2.0));
-    assert_eq!(grown.get(0, 2), (3.0, -3.0));
-    assert_eq!(grown.get(2, 2), (4.0, -4.0));
-    assert_eq!(grown.get(1, 1), (4.0, -4.0));
+    assert_eq!(grown.pixel(2, 0), (2.0, -2.0));
+    assert_eq!(grown.pixel(0, 2), (3.0, -3.0));
+    assert_eq!(grown.pixel(2, 2), (4.0, -4.0));
+    assert_eq!(grown.pixel(1, 1), (4.0, -4.0));
     let cropped = resize_flow_to(flow, 1, 2);
     assert_eq!(cropped.u_slice(), &[1.0, 3.0]);
     assert_eq!(cropped.v_slice(), &[-1.0, -3.0]);
@@ -208,7 +208,7 @@ fn test_full_resolution_dense_patches_beat_half_resolution() {
         let errors: Vec<f64> = (8..h - 8)
             .flat_map(|row| (8..w - 8).map(move |col| (col, row)))
             .map(|(col, row)| {
-                let (dx, dy) = flow.get(col, row);
+                let (dx, dy) = flow.pixel(col, row);
                 f64::from((dx - 0.6).hypot(dy))
             })
             .collect();
@@ -351,7 +351,7 @@ fn test_invalid_params_return_errors() {
             b: (40, 23)
         }
     );
-    let init = FlowField::new(39, 24);
+    let init = FlowField::new(39, 24).unwrap();
     assert_eq!(
         compute_optical_flow_with_init(&img, &img, &base(), &init, None, &Progress::none())
             .err()
@@ -435,7 +435,7 @@ fn test_coarsest_scale_computation() {
 
 #[test]
 fn test_downsample_2x() {
-    let mut flow = FlowField::new(8, 8);
+    let mut flow = FlowField::new(8, 8).unwrap();
     for row in 0..8 {
         for col in 0..8 {
             flow.set(col, row, 4.0, 6.0);
@@ -445,14 +445,14 @@ fn test_downsample_2x() {
     assert_eq!(down.width(), 4);
     assert_eq!(down.height(), 4);
     // Magnitude should be halved
-    let (dx, dy) = down.get(2, 2);
+    let (dx, dy) = down.pixel(2, 2);
     assert!((dx - 2.0).abs() < 0.1, "Expected dx ~2.0, got {}", dx);
     assert!((dy - 3.0).abs() < 0.1, "Expected dy ~3.0, got {}", dy);
 }
 
 #[test]
 fn test_downsample_upsample_roundtrip() {
-    let mut flow = FlowField::new(8, 8);
+    let mut flow = FlowField::new(8, 8).unwrap();
     for row in 0..8 {
         for col in 0..8 {
             flow.set(col, row, 4.0, -2.0);
@@ -462,23 +462,23 @@ fn test_downsample_upsample_roundtrip() {
     assert_eq!(roundtrip.width(), 8);
     assert_eq!(roundtrip.height(), 8);
     // Center pixel should recover roughly the original values
-    let (dx, dy) = roundtrip.get(4, 4);
+    let (dx, dy) = roundtrip.pixel(4, 4);
     assert!((dx - 4.0).abs() < 0.5, "Expected dx ~4.0, got {}", dx);
     assert!((dy - (-2.0)).abs() < 0.5, "Expected dy ~-2.0, got {}", dy);
 }
 
 #[test]
 fn test_compose_flow_with_zero() {
-    let mut flow_ab = FlowField::new(10, 10);
+    let mut flow_ab = FlowField::new(10, 10).unwrap();
     for row in 0..10 {
         for col in 0..10 {
             flow_ab.set(col, row, 2.0, 3.0);
         }
     }
-    let flow_bc = FlowField::new(10, 10); // zero flow
-    let composed = compose_flow(&flow_ab, &flow_bc);
+    let flow_bc = FlowField::new(10, 10).unwrap(); // zero flow
+    let composed = compose_flow(&flow_ab, &flow_bc).unwrap();
     // Composing with zero should give the original
-    let (dx, dy) = composed.get(5, 5);
+    let (dx, dy) = composed.pixel(5, 5);
     assert!((dx - 2.0).abs() < 1e-5);
     assert!((dy - 3.0).abs() < 1e-5);
 }
@@ -486,16 +486,16 @@ fn test_compose_flow_with_zero() {
 #[test]
 fn test_compose_flow_additive() {
     // Two constant flows should add
-    let mut flow_ab = FlowField::new(10, 10);
-    let mut flow_bc = FlowField::new(10, 10);
+    let mut flow_ab = FlowField::new(10, 10).unwrap();
+    let mut flow_bc = FlowField::new(10, 10).unwrap();
     for row in 0..10 {
         for col in 0..10 {
             flow_ab.set(col, row, 1.0, 0.0);
             flow_bc.set(col, row, 0.0, 2.0);
         }
     }
-    let composed = compose_flow(&flow_ab, &flow_bc);
-    let (dx, dy) = composed.get(5, 5);
+    let composed = compose_flow(&flow_ab, &flow_bc).unwrap();
+    let (dx, dy) = composed.pixel(5, 5);
     assert!((dx - 1.0).abs() < 1e-5, "Expected dx ~1.0, got {}", dx);
     assert!((dy - 2.0).abs() < 1e-5, "Expected dy ~2.0, got {}", dy);
 }
@@ -506,7 +506,7 @@ fn test_compute_optical_flow_with_init_identical() {
     let img = GrayImage::checkerboard(64, 64);
     let params = DisFlowParams::fast();
 
-    let mut init = FlowField::new(64, 64);
+    let mut init = FlowField::new(64, 64).unwrap();
     for row in 0..64 {
         for col in 0..64 {
             init.set(col, row, 1.0, 1.0);
@@ -521,7 +521,7 @@ fn test_compute_optical_flow_with_init_identical() {
     let margin = 10;
     for row in margin..flow.height() - margin {
         for col in margin..flow.width() - margin {
-            let (dx, dy) = flow.get(col, row);
+            let (dx, dy) = flow.pixel(col, row);
             max_flow = max_flow.max(dx.abs()).max(dy.abs());
         }
     }
@@ -544,7 +544,7 @@ fn test_compute_optical_flow_with_init_shift() {
     };
 
     // Provide a good initial flow
-    let mut init = FlowField::new(128, 128);
+    let mut init = FlowField::new(128, 128).unwrap();
     for row in 0..128 {
         for col in 0..128 {
             init.set(col, row, 3.0, 0.0);
@@ -561,7 +561,7 @@ fn test_compute_optical_flow_with_init_shift() {
     let margin = 20;
     for row in margin..flow.height() - margin {
         for col in margin..flow.width() - margin {
-            sum_dx += flow.get(col, row).0;
+            sum_dx += flow.pixel(col, row).0;
             count += 1;
         }
     }
@@ -577,8 +577,155 @@ fn test_compute_optical_flow_with_init_shift() {
 fn gray_image_get_pixel_answers_none_past_the_image() {
     // 3 x 2: a column past the width would read the next row's first pixel
     // if the bounds went unchecked.
-    let img = GrayImage::new(3, 2, vec![0.0, 0.1, 0.2, 0.3, 0.4, 0.5]);
+    let img = GrayImage::new(3, 2, vec![0.0, 0.1, 0.2, 0.3, 0.4, 0.5]).unwrap();
     assert_eq!(img.get_pixel(2, 1), Some(0.5));
     assert_eq!(img.get_pixel(3, 0), None);
     assert_eq!(img.get_pixel(0, 2), None);
+}
+
+/// The sizes no image or field has, with the error for each.
+fn refused_sizes() -> [(u32, u32, OpticalFlowError); 5] {
+    let empty = |width, height| (width, height, OpticalFlowError::EmptySize { width, height });
+    let large = |width, height| {
+        (
+            width,
+            height,
+            OpticalFlowError::SizeTooLarge { width, height },
+        )
+    };
+    [
+        empty(0, 4),
+        empty(4, 0),
+        empty(0, 0),
+        large(MAX_SIDE + 1, 1),
+        // The product wraps a u32 to 0, which no data would then contradict.
+        large(1 << 31, 1 << 31),
+    ]
+}
+
+#[test]
+fn constructors_refuse_a_size_no_image_or_field_has() {
+    for (w, h, error) in refused_sizes() {
+        let error = Some(error);
+        assert_eq!(FlowFieldRef::from_slices(w, h, &[], &[]).err(), error);
+        assert_eq!(FlowField::from_split(w, h, vec![], vec![]).err(), error);
+        assert_eq!(FlowField::new(w, h).err(), error);
+        assert_eq!(GrayImage::new(w, h, vec![]).err(), error);
+        assert_eq!(GrayImage::new_constant(w, h, 0.5).err(), error);
+        assert_eq!(GrayImage::from_u8(w, h, &[]).err(), error);
+        assert_eq!(matcher_gray_from_rgb(w, h, &[]).err(), error);
+    }
+}
+
+#[test]
+fn constructors_refuse_data_of_another_length() {
+    let length = |what, len, per_pixel| {
+        Some(OpticalFlowError::DataLength {
+            what,
+            len,
+            width: 3,
+            height: 2,
+            per_pixel,
+        })
+    };
+    let (six, five) = (vec![0.0f32; 6], vec![0.0f32; 5]);
+    let (u, v) = ("the horizontal flow", "the vertical flow");
+    assert_eq!(
+        FlowFieldRef::from_slices(3, 2, &five, &six).err(),
+        length(u, 5, 1)
+    );
+    assert_eq!(
+        FlowFieldRef::from_slices(3, 2, &six, &five).err(),
+        length(v, 5, 1)
+    );
+    assert_eq!(
+        FlowField::from_split(3, 2, six.clone(), five.clone()).err(),
+        length(v, 5, 1)
+    );
+    assert_eq!(GrayImage::new(3, 2, five).err(), length("the image", 5, 1));
+    assert_eq!(
+        GrayImage::from_u8(3, 2, &[0; 7]).err(),
+        length("the image", 7, 1)
+    );
+    // One value per pixel where three bytes are needed.
+    let error = matcher_gray_from_rgb(3, 2, &[0; 6]).unwrap_err();
+    assert_eq!(Some(&error), length("the RGB image", 6, 3).as_ref());
+    assert_eq!(
+        error.to_string(),
+        "the RGB image has 6 values, but a size of 3x2 needs 18"
+    );
+}
+
+#[test]
+fn compose_flow_refuses_fields_of_different_sizes() {
+    // Equal lengths, so only the sizes tell the fields apart.
+    let wide = FlowField::new(6, 4).unwrap();
+    let tall = FlowField::new(4, 6).unwrap();
+    assert_eq!(
+        compose_flow(&wide, &tall).err(),
+        Some(OpticalFlowError::FlowSizeMismatch {
+            ab: (6, 4),
+            bc: (4, 6),
+        })
+    );
+}
+
+#[test]
+fn flow_field_get_answers_none_past_the_field() {
+    // 3 x 2: a column past the width would read the next row's first pixel
+    // if the bounds went unchecked.
+    let u = vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
+    let field = FlowField::from_split(3, 2, u.clone(), u).unwrap();
+    assert_eq!(field.get(2, 1), Some((5.0, 5.0)));
+    assert_eq!(field.get(3, 0), None);
+    assert_eq!(field.get(0, 2), None);
+    assert_eq!(field.as_ref().get(3, 0), None);
+}
+
+#[test]
+fn advect_points_takes_no_points_and_points_off_the_field() {
+    let u = vec![1.0, 2.0, 3.0, 4.0];
+    let field = FlowField::from_split(2, 2, u, vec![0.0; 4]).unwrap();
+    assert_eq!(field.advect_points(&[]), vec![]);
+    // Off the field a point takes the nearest edge pixel's flow, however far
+    // off it is: 1e10 is past the largest i32.
+    assert_eq!(field.sample(-5.0, 0.5), (1.0, 0.0));
+    assert_eq!(field.sample(1e10, 1e10), (4.0, 0.0));
+    assert_eq!(field.sample(-1e10, 1e10), (3.0, 0.0));
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let out = field.advect_points(&[(bad, 0.5), (0.5, bad)]);
+        assert!(
+            out.iter().all(|p| p.0.is_nan() && p.1.is_nan()),
+            "{bad}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn a_huge_or_non_finite_initial_flow_does_not_panic() {
+    let img = smooth_texture(32, 32, 0.0);
+    let params = DisFlowParams {
+        finest_scale: Some(0),
+        ..DisFlowParams::default_quality()
+    };
+    for bad in [1e10, -1e10, f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+        for (u, v) in [(bad, 0.0), (0.0, bad), (bad, bad)] {
+            let init = FlowField::from_split(32, 32, vec![u; 1024], vec![v; 1024]).unwrap();
+            let flow =
+                compute_optical_flow_with_init(&img, &img, &params, &init, None, &Progress::none())
+                    .unwrap();
+            assert_eq!((flow.width(), flow.height()), (32, 32));
+        }
+    }
+}
+
+#[test]
+fn a_one_pixel_image_has_a_flow() {
+    let img = GrayImage::new_constant(1, 1, 0.5).unwrap();
+    let params = DisFlowParams {
+        patch_size: 1,
+        ..DisFlowParams::default_quality()
+    };
+    let flow = compute_optical_flow(&img, &img, &params, None, &Progress::none()).unwrap();
+    assert_eq!(flow.u_slice(), &[0.0]);
 }

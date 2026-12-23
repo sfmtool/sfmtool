@@ -430,7 +430,8 @@ fn render_crop(
             rgb.extend_from_slice(&[data[at]; 3]);
         }
     }
-    let mut image = matcher_gray_from_rgb(side, side, &rgb);
+    let mut image = matcher_gray_from_rgb(side, side, &rgb)
+        .expect("a grid has at least one sample a side, and rgb three bytes per sample");
     let valid: Vec<bool> = (0..side)
         .flat_map(|row| (0..side).map(move |col| (col, row)))
         .map(|(col, row)| map.is_valid(col, row))

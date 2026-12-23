@@ -7,7 +7,7 @@
 //! caller's region pool.
 //!
 //! The grey is the matchers' 8-bit BT.601 grey
-//! ([`matcher_gray_from_rgb`]) on the 0 to 255 scale, the conversion the
+//! ([`matcher_image_to_gray`]) on the 0 to 255 scale, the conversion the
 //! optical flow reads too. The blur and the sample reproduce what the
 //! harness's `cv2` calls do: the blur is a nine-tap separable Gaussian with the
 //! image reflected at its edges (without repeating the edge pixel), and a
@@ -19,7 +19,8 @@
 use crate::camera::image::ImageU8;
 use crate::camera::sampler::{check_source, read_source_rect, LevelRect, RegionPool};
 use crate::camera::{PhotographReadError, TiledPhotograph};
-use crate::features::optical_flow::matcher_gray_from_rgb;
+use crate::features::optical_flow::matcher_image_to_gray;
+use crate::features::sift::gray::gray_samples;
 use crate::progress::Progress;
 
 /// The standard deviation of the blur, in px.
@@ -104,7 +105,7 @@ impl GreyImage {
 /// `image` in grey on the 0 to 255 scale, then blurred by [`GREY_BLUR_SIGMA`]
 /// as `cv2.GaussianBlur` does a 32-bit float image.
 ///
-/// A colour image is made grey by [`matcher_gray_from_rgb`], BT.601 luma
+/// A colour image is made grey by [`matcher_image_to_gray`], BT.601 luma
 /// rounded to 8 bits, each level `k` held as `k`; an alpha channel is dropped.
 /// A grey image (one or two channels) keeps its first channel. The patch
 /// reads make grey only the rectangle they sample, with the values this gives.
@@ -127,7 +128,6 @@ pub fn blurred_grey(image: &ImageU8) -> GreyImage {
 /// `image`'s pixels in grey on the 0 to 255 scale, row-major, as
 /// [`blurred_grey`] makes them before the blur.
 fn grey_values(image: &ImageU8) -> Vec<f32> {
-    let (w, h) = (image.width(), image.height());
     let c = image.channels() as usize;
     let data = image.data();
     if c >= 3 {
@@ -140,8 +140,7 @@ fn grey_values(image: &ImageU8) -> Vec<f32> {
                 .into()
         };
         // Each sample is the f32 nearest k / 255, so times 255 it rounds to k.
-        matcher_gray_from_rgb(w, h, &rgb)
-            .data()
+        gray_samples(image.width() as usize, &rgb, &matcher_image_to_gray())
             .iter()
             .map(|v| (v * 255.0).round())
             .collect()

@@ -23,7 +23,7 @@ fn load_test_image(filename: &str) -> GrayImage {
         .into_rgb8();
     let (w, h) = img.dimensions();
     // The grey the flow reads in production.
-    super::super::matcher_gray_from_rgb(w, h, img.as_raw())
+    super::super::matcher_gray_from_rgb(w, h, img.as_raw()).unwrap()
 }
 
 /// The GPU context for a test, or `None` when the machine has no adapter, in
@@ -66,7 +66,7 @@ fn test_gpu_variational_identical_images() {
     let mut max_flow = 0.0f32;
     for row in 0..32 {
         for col in 0..32 {
-            let (dx, dy) = flow.get(col, row);
+            let (dx, dy) = flow.pixel(col, row);
             max_flow = max_flow.max(dx.abs()).max(dy.abs());
         }
     }
@@ -125,8 +125,8 @@ fn flow_rmse(a: &FlowField, b: &FlowField) -> (f64, f32) {
     let mut sum_diff_sq = 0.0f64;
     for row in 0..h {
         for col in 0..w {
-            let (au, av) = a.get(col, row);
-            let (bu, bv) = b.get(col, row);
+            let (au, av) = a.pixel(col, row);
+            let (bu, bv) = b.pixel(col, row);
             let du = (au - bu).abs();
             let dv = (av - bv).abs();
             max_diff = max_diff.max(du).max(dv);
@@ -362,8 +362,8 @@ fn test_gpu_vs_cpu_seattle_backyard_panning_diagnostic() {
     let mut diffs: Vec<(u32, u32, f32)> = Vec::new();
     for row in 0..cpu_flow.height() {
         for col in 0..cpu_flow.width() {
-            let (cu, cv) = cpu_flow.get(col, row);
-            let (gu, gv) = gpu_flow.get(col, row);
+            let (cu, cv) = cpu_flow.pixel(col, row);
+            let (gu, gv) = gpu_flow.pixel(col, row);
             let d = (cu - gu).abs().max((cv - gv).abs());
             diffs.push((col, row, d));
         }
@@ -371,8 +371,8 @@ fn test_gpu_vs_cpu_seattle_backyard_panning_diagnostic() {
     diffs.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap());
     eprintln!("  Top-5 worst pixels:");
     for &(col, row, d) in diffs.iter().take(5) {
-        let (cu, cv) = cpu_flow.get(col, row);
-        let (gu, gv) = gpu_flow.get(col, row);
+        let (cu, cv) = cpu_flow.pixel(col, row);
+        let (gu, gv) = gpu_flow.pixel(col, row);
         eprintln!("    ({col}, {row}): diff={d:.4}, cpu=({cu:.3},{cv:.3}), gpu=({gu:.3},{gv:.3})");
     }
 
@@ -383,11 +383,11 @@ fn test_gpu_vs_cpu_seattle_backyard_panning_diagnostic() {
     let mut inbounds_count = 0usize;
     for row in 0..cpu_flow.height() {
         for col in 0..cpu_flow.width() {
-            let (cu, cv) = cpu_flow.get(col, row);
+            let (cu, cv) = cpu_flow.pixel(col, row);
             let tx = col as f32 + cu;
             let ty = row as f32 + cv;
             if tx >= 0.0 && tx < fw && ty >= 0.0 && ty < fh {
-                let (gu, gv) = gpu_flow.get(col, row);
+                let (gu, gv) = gpu_flow.pixel(col, row);
                 let du = (cu - gu) as f64;
                 let dv = (cv - gv) as f64;
                 inbounds_sum_sq += du * du + dv * dv;
@@ -629,7 +629,7 @@ fn test_gpu_pyramid_vs_cpu_pyramid() {
             .create_pool(device, img.width(), img.height(), num_levels as usize);
 
     // Use a dummy image for tgt (we only validate ref)
-    let dummy = GrayImage::new_constant(img.width(), img.height(), 0.0);
+    let dummy = GrayImage::new_constant(img.width(), img.height(), 0.0).unwrap();
     gpu.pyramid_pipeline.upload_and_build(
         &pyr_pool,
         device,
@@ -772,9 +772,79 @@ fn test_level_fits_limits_routes_dense_patches_on_large_levels_to_cpu() {
     let default = super::super::DisFlowParams::default_quality();
     assert!(level_fits_limits(2055, 2055, &default, &limits));
     // One f32 per pixel must fit a storage buffer binding.
-    let max_pixels = limits.max_storage_buffer_binding_size / 4;
-    assert!(image_fits_limits(max_pixels as u32, 1, &limits));
-    assert!(!image_fits_limits(max_pixels as u32 + 1, 1, &limits));
+    let max_pixels = (limits.max_storage_buffer_binding_size / 4) as u32;
+    assert!(image_fits_limits(max_pixels / 64, 64, &limits));
+    assert!(!image_fits_limits(max_pixels / 64 + 1, 64, &limits));
+}
+
+#[test]
+fn test_level_fits_limits_covers_every_stage_of_a_level() {
+    // Needs no adapter, as the test above.
+    let limits = wgpu::Limits::default();
+    let refined = super::super::DisFlowParams::default_quality();
+    let search_only = super::super::DisFlowParams {
+        variational_refinement: false,
+        ..super::super::DisFlowParams::default_quality()
+    };
+    // The per-pixel stages dispatch one workgroup per 16 pixels of a side.
+    let max_side = 16 * limits.max_compute_workgroups_per_dimension;
+    for (w, h) in [(max_side, 8), (8, max_side)] {
+        assert!(image_fits_limits(w, h, &limits));
+        assert!(level_fits_limits(w, h, &search_only, &limits));
+    }
+    for (w, h) in [(max_side + 1, 8), (8, max_side + 1)] {
+        assert!(!image_fits_limits(w, h, &limits));
+        assert!(!level_fits_limits(w, h, &search_only, &limits));
+    }
+    // Refinement binds a buffer of four f32 per pixel; the search alone, one.
+    let max_pixels = (limits.max_storage_buffer_binding_size / 16) as u32;
+    let (w, h) = (max_pixels / 2048, 2048);
+    assert!(level_fits_limits(w, h, &refined, &limits));
+    assert!(!level_fits_limits(w + 1, h, &refined, &limits));
+    assert!(level_fits_limits(w + 1, h, &search_only, &limits));
+    // A level smaller than one patch has nothing to dispatch.
+    assert!(level_fits_limits(8, 8, &search_only, &limits));
+    assert!(!level_fits_limits(7, 8, &search_only, &limits));
+}
+
+#[test]
+fn test_gpu_levels_smaller_than_a_patch_match_cpu() {
+    // Levels 4 to 6 of a 64 x 64 image are 4, 2 and 1 pixels a side, smaller
+    // than the 8-pixel patch, so with gpu_min_pixels 0 the GPU still cannot
+    // run them.
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let img_a = GrayImage::checkerboard(64, 64);
+    let img_b = GrayImage::shifted(&img_a, 3.0, 1.5);
+    for (finest, max_rmse) in [(4, 0.0), (0, 0.1)] {
+        let params = super::super::DisFlowParams {
+            finest_scale: Some(finest),
+            coarsest_scale: Some(6),
+            gpu_min_pixels: 0,
+            ..super::super::DisFlowParams::default_quality()
+        };
+        let cpu =
+            super::super::compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())
+                .unwrap();
+        let (on_gpu, timing) = super::super::compute_optical_flow_timed(
+            &img_a,
+            &img_b,
+            &params,
+            Some(&gpu),
+            &Progress::none(),
+        )
+        .unwrap();
+        // The GPU batch records no time for a level of its own, so a time says
+        // the CPU ran it.
+        let level_4 = timing.per_level.iter().find(|level| level.0 == 4).unwrap();
+        assert!(level_4.3 > 0.0, "finest {finest}: level 4 ran on the GPU");
+        let (rmse, max_diff) = flow_rmse(&cpu, &on_gpu);
+        assert!(
+            rmse <= max_rmse,
+            "finest {finest}: rmse {rmse:.4} (max_diff={max_diff:.4})"
+        );
+    }
 }
 
 #[test]
@@ -801,7 +871,7 @@ fn test_gpu_dis_stride_beyond_the_image_matches_cpu() {
         return;
     };
     let texture = |dx: f32| {
-        let mut img = GrayImage::new_constant(40, 24, 0.0);
+        let mut img = GrayImage::new_constant(40, 24, 0.0).unwrap();
         for row in 0..24 {
             for col in 0..40 {
                 let x = col as f32 - dx;
@@ -825,12 +895,12 @@ fn test_gpu_dis_stride_beyond_the_image_matches_cpu() {
     let gpu =
         super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), &Progress::none())
             .unwrap();
-    assert_ne!(cpu.get(0, 0), (0.0, 0.0), "the patch found no flow");
+    assert_ne!(cpu.pixel(0, 0), (0.0, 0.0), "the patch found no flow");
     for row in 0..24 {
         for col in 0..40 {
             if col >= 8 || row >= 8 {
-                assert_eq!(gpu.get(col, row), (0.0, 0.0), "({col}, {row})");
-                assert_eq!(cpu.get(col, row), (0.0, 0.0), "({col}, {row})");
+                assert_eq!(gpu.pixel(col, row), (0.0, 0.0), "({col}, {row})");
+                assert_eq!(cpu.pixel(col, row), (0.0, 0.0), "({col}, {row})");
             }
         }
     }

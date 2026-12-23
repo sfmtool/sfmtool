@@ -61,7 +61,7 @@ fn test_detect_keypoints_real_image() {
     let (w, h) = (dynimg.width(), dynimg.height());
     // Convert to gray via the default image-to-gray formula on the raw RGB.
     let params = SiftParams::default();
-    let img = gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray);
+    let img = gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray).unwrap();
 
     let detection = detect_keypoints(&img, &params);
     let kps = &detection.keypoints;
@@ -107,7 +107,7 @@ fn test_max_num_features_cap() {
     let dynimg = image::open(path).expect("load test image").to_rgb8();
     let (w, h) = (dynimg.width(), dynimg.height());
     let mut params = SiftParams::default();
-    let img = gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray);
+    let img = gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray).unwrap();
 
     // Uncapped pool.
     params.max_num_features = None;
@@ -143,7 +143,7 @@ fn test_extract_sift_real_image() {
     let dynimg = image::open(path).expect("load test image").to_rgb8();
     let (w, h) = (dynimg.width(), dynimg.height());
     let params = SiftParams::default();
-    let img = gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray);
+    let img = gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray).unwrap();
 
     let features = extract_sift(&img, &params);
     assert_eq!(
@@ -169,7 +169,7 @@ fn test_extract_sift_partial_describes_prefix() {
     let dynimg = image::open(path).expect("load test image").to_rgb8();
     let (w, h) = (dynimg.width(), dynimg.height());
     let params = SiftParams::default();
-    let img = gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray);
+    let img = gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray).unwrap();
 
     let full = extract_sift(&img, &params);
     let n = full.keypoints.len();
@@ -218,7 +218,7 @@ fn seoul_bull_gray(params: &SiftParams) -> GrayImage {
     );
     let dynimg = image::open(path).expect("load test image").to_rgb8();
     let (w, h) = (dynimg.width(), dynimg.height());
-    gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray)
+    gray_from_rgb(w, h, dynimg.as_raw(), &params.image_to_gray).unwrap()
 }
 
 /// The keypoints and descriptors of one extraction, for comparing two.
