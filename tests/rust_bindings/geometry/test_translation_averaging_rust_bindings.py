@@ -333,18 +333,61 @@ def test_the_averaging_inputs_are_checked():
     pairs = _all_pairs(len(TRUE_CENTRES))
     edges, d, w = _graph(TRUE_CENTRES, pairs)
     n = len(TRUE_CENTRES)
-    with pytest.raises(ValueError, match="shape"):
-        average_translations(edges[:, :1].copy(), d, w, n_frames=n)
-    with pytest.raises(ValueError, match="outside n_frames"):
-        average_translations(edges, d, w, n_frames=3)
-    with pytest.raises(ValueError, match="not unit"):
-        average_translations(edges, 2.0 * d, w, n_frames=n)
-    with pytest.raises(ValueError, match="one entry per edge"):
-        average_translations(edges, d, w[:-1].copy(), n_frames=n)
-    with pytest.raises(ValueError, match="itself"):
-        average_translations(np.array([[0, 0]], np.int64), d[:1], w[:1], n_frames=n)
-    with pytest.raises(ValueError, match="at least one"):
+    nan_weight = w.copy()
+    nan_weight[2] = np.nan
+    past_u32 = edges.copy()
+    past_u32[1, 1] = 2**32 + 1
+    for edge_rows, dirs, weights, n_frames, message in [
+        (edges[:, :1].copy(), d, w, n, r"edges must have shape \(n_edge, 2\)"),
+        (edges, d[:, :2].copy(), w, n, r"directions must have shape \(n_edge, 3\)"),
+        (edges, d, w, 3, "edge index 3 at row 2 is outside n_frames = 3"),
+        (-edges, d, w, n, "edge index -1 at row 0 is outside n_frames = 8"),
+        (past_u32, d, w, n, "edge index 4294967297 at row 1 is outside n_frames = 8"),
+        (edges, 2.0 * d, w, n, "direction row 0 has norm .*, which is not unit"),
+        (
+            edges,
+            d[:-1].copy(),
+            w,
+            n,
+            "directions must hold three components per edge, got 81 values for 28 edges",
+        ),
+        (
+            edges,
+            d,
+            w[:-1].copy(),
+            n,
+            "weights must have one entry per edge, got 27 for 28 edges",
+        ),
+        (edges, d, nan_weight, n, r"weights\[2\] = NaN is not finite"),
+        (edges, d, np.full(28, 1e308), n, "the form built from them overflows"),
+        (edges, d, w, 2**62, "exceeds the 4096 frames"),
+        (
+            np.array([[0, 0]], np.int64),
+            d[:1],
+            w[:1],
+            n,
+            "edge row 0 joins frame 0 to itself",
+        ),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            average_translations(edge_rows, dirs, weights, n_frames=n_frames)
+        with pytest.raises(ValueError, match=message):
+            direction_reading(edge_rows, dirs, weights, n_frames)
+    with pytest.raises(ValueError, match="rounds must be at least one"):
         average_translations(edges, d, w, n_frames=n, rounds=0)
+    with pytest.raises(ValueError, match="^lengths must .* got 27 for 28 edges"):
+        average_translations(edges, d, w, w[:-1].copy(), w, n_frames=n)
+    with pytest.raises(ValueError, match="length_weights must .* got 27 for 28 edges"):
+        average_translations(edges, d, w, w, w[:-1].copy(), n_frames=n)
+
+
+def test_a_graph_of_no_frames_states_nothing():
+    empty = np.zeros((0, 2), np.int64), np.zeros((0, 3)), np.zeros(0)
+    centres, _lam, _res, census = average_translations(*empty, n_frames=0)
+    assert centres.shape == (0, 3)
+    for read in (census, direction_reading(*empty, 0)):
+        assert read["solved"] is False
+        assert read["lam_max"] == 0.0
 
 
 def test_the_length_inputs_are_checked():
@@ -352,21 +395,56 @@ def test_the_length_inputs_are_checked():
     ff = np.zeros(4, np.int64)
     pp = np.array([0, 1, 0, 1], np.int64)
     zz = np.array([1.0, 2.0, 3.0, 4.0])
-    with pytest.raises(ValueError, match="outside"):
-        relative_lengths(ee, ff, pp, zz, 1)
-    with pytest.raises(ValueError, match="not positive"):
-        relative_lengths(ee, ff, pp, np.array([1.0, 0.0, 3.0, 4.0]), 2)
-    with pytest.raises(ValueError, match="one entry per row"):
-        relative_lengths(ee, ff[:-1].copy(), pp, zz, 2)
+    for args, message in [
+        ((ee, ff, pp, zz, 1), r"edge_of_row\[2\] = 1 is outside \[0, 1\)"),
+        ((ee - 1, ff, pp, zz, 2), r"edge_of_row\[0\] = -1 is outside \[0, 2\)"),
+        # Point 2**32 is no `u32`, and must not be read as point 0.
+        (
+            (ee, ff, pp + 2**32, zz, 2),
+            r"point_of_row\[0\] = 4294967296 is outside \[0, 4294967296\)",
+        ),
+        ((ee, ff, pp, zz - 2.0, 2), r"depth_of_row\[0\] = -1 is not finite and pos"),
+        (
+            (ee, ff[:-1].copy(), pp, zz, 2),
+            "frame_of_row must have one entry per row, got 3 for 4 rows",
+        ),
+        ((ee, ff, pp, zz, 2**62), "n_edges = 4611686018427387904 exceeds 8386560"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            relative_lengths(*args)
 
 
 def test_the_orientation_inputs_are_checked():
     centres, rays, pof, fof = _constellation()
-    with pytest.raises(ValueError, match="n_frame, 3"):
-        orientation_reading(centres[:, :2].copy(), rays, pof, fof, TOL)
-    with pytest.raises(ValueError, match="n_ray, 3"):
-        orientation_reading(centres, rays[:, :2].copy(), pof, fof, TOL)
-    with pytest.raises(ValueError, match="one entry per ray"):
-        orientation_reading(centres, rays, pof[:-1].copy(), fof, TOL)
-    with pytest.raises(ValueError, match="outside"):
-        orientation_reading(centres[:2].copy(), rays, pof, fof, TOL)
+    n_ray = len(pof)
+    nan_ray = rays.copy()
+    nan_ray[1, 0] = np.nan
+    nan_centre = centres.copy()
+    nan_centre[0, 2] = np.nan
+    for args, message in [
+        (
+            (centres[:, :2].copy(), rays, pof, fof, TOL),
+            r"centres must have shape \(n_frame, 3\)",
+        ),
+        (
+            (centres, rays[:, :2].copy(), pof, fof, TOL),
+            r"rays_world must have shape \(n_ray, 3\)",
+        ),
+        (
+            (centres, rays, pof, fof[:-1].copy(), TOL),
+            f"frame_of_ray must have one entry per ray, got {n_ray - 1} for {n_ray}",
+        ),
+        (
+            (centres, rays[:-1].copy(), pof, fof, TOL),
+            f"rays_world must hold .* got {3 * n_ray - 3} values for {n_ray} rays",
+        ),
+        (
+            (centres[:2].copy(), rays, pof, fof, TOL),
+            r"frame_of_ray\[\d+\] = 2 is outside \[0, 2\)",
+        ),
+        ((centres, nan_ray, pof, fof, TOL), "rays_world row 1 has a component"),
+        ((nan_centre, rays, pof, fof, TOL), "centres row 0, which ray 0 is seen from"),
+        ((centres, rays, pof, fof, np.nan), "angular_bound is NaN"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            orientation_reading(*args)

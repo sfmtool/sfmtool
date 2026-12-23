@@ -6,6 +6,7 @@
 use numpy::{PyArray1, PyArrayMethods};
 use pyo3::prelude::*;
 
+use crate::helpers::value_err;
 use sfmtool_core::spherical::sphere_points::{
     evenly_distributed_sphere_points as core_generate, RelaxConfig,
 };
@@ -29,6 +30,10 @@ use sfmtool_core::spherical::sphere_points::{
 ///
 /// Returns:
 ///     (n, 3) float32 array of unit-norm points.
+///
+/// Raises:
+///     ValueError: If ``n`` is over 16777216, ``step_size`` is not finite or
+///         too large to step by, or ``cutoff_multiplier`` is NaN.
 #[pyfunction]
 #[pyo3(signature = (n, iterations=50, step_size=0.05, cutoff_multiplier=5.0, seed=None))]
 pub fn evenly_distributed_sphere_points<'py>(
@@ -45,7 +50,7 @@ pub fn evenly_distributed_sphere_points<'py>(
         cutoff_multiplier,
         seed,
     };
-    let points = py.detach(|| core_generate(n, &config));
+    let points = py.detach(|| core_generate(n, &config)).map_err(value_err)?;
     let arr = PyArray1::from_vec(py, points).reshape([n, 3])?;
     Ok(arr.into_any().unbind())
 }

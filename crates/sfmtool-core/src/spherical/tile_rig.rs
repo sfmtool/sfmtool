@@ -29,7 +29,7 @@ use crate::geometry::RotQuaternion;
 use crate::geometry::Se3Transform;
 use crate::spatial::PointCloud3;
 use crate::spherical::sphere_points::{
-    evenly_distributed_sphere_points, random_sphere_points, RelaxConfig,
+    evenly_distributed_sphere_points, random_sphere_points, RelaxConfig, SpherePointsError,
 };
 
 mod camrig;
@@ -110,7 +110,9 @@ pub struct SphericalTileRigParts {
 
 /// Construction-time validation errors for [`SphericalTileRig::new`] and
 /// [`SphericalTileRig::from_parts`].
-#[derive(Debug, PartialEq, Eq)]
+///
+/// Not `Eq`: [`Self::Directions`] holds an error that carries an `f32`.
+#[derive(Debug, PartialEq)]
 pub enum SphericalTileRigError {
     /// `n < 2`.
     TooFewTiles,
@@ -120,6 +122,10 @@ pub enum SphericalTileRigError {
     InvalidOverlapFactor,
     /// `centre` contains a non-finite component.
     InvalidCentre,
+    /// The look directions could not be made: `n` exceeds
+    /// [`MAX_SPHERE_POINTS`](crate::spherical::sphere_points::MAX_SPHERE_POINTS),
+    /// or a setting of `relax` is refused.
+    Directions(SpherePointsError),
     /// A part handed to [`SphericalTileRig::from_parts`] is inconsistent
     /// (mismatched lengths, a non-unit direction, a non-positive dimension).
     InvalidParts(String),
@@ -132,12 +138,19 @@ impl std::fmt::Display for SphericalTileRigError {
             Self::InvalidArcPerPixel => write!(f, "arc_per_pixel must be finite and > 0"),
             Self::InvalidOverlapFactor => write!(f, "overlap_factor must be finite and >= 1.0"),
             Self::InvalidCentre => write!(f, "centre must contain only finite components"),
+            Self::Directions(e) => e.fmt(f),
             Self::InvalidParts(msg) => write!(f, "invalid rig parts: {msg}"),
         }
     }
 }
 
 impl std::error::Error for SphericalTileRigError {}
+
+impl From<SpherePointsError> for SphericalTileRigError {
+    fn from(e: SpherePointsError) -> Self {
+        Self::Directions(e)
+    }
+}
 
 /// A rig of `n` shared-centre pinhole tile cameras tiling the unit sphere.
 pub struct SphericalTileRig {
@@ -196,7 +209,7 @@ impl SphericalTileRig {
 
         // ── Tile look directions ──────────────────────────────────────────
         let relax_cfg = params.relax.clone().unwrap_or_default();
-        let flat = evenly_distributed_sphere_points(params.n, &relax_cfg);
+        let flat = evenly_distributed_sphere_points(params.n, &relax_cfg)?;
         debug_assert_eq!(flat.len(), 3 * params.n);
 
         // Convert to Vec<[f64; 3]> (world frame, re-normalised to f64 precision
@@ -232,7 +245,7 @@ impl SphericalTileRig {
         // unseeded) so the result is reproducible whenever the rest of the
         // rig is.
         let probe_seed = relax_cfg.seed.unwrap_or(0).wrapping_add(0xc0ffee);
-        let probe_flat = random_sphere_points(COVERAGE_PROBE_N, Some(probe_seed));
+        let probe_flat = random_sphere_points(COVERAGE_PROBE_N, Some(probe_seed))?;
         let probe_nn = direction_tree.nearest(&probe_flat, COVERAGE_PROBE_N);
         let mut max_coverage_chord_sq = 0.0_f64;
         for i in 0..COVERAGE_PROBE_N {

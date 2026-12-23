@@ -116,7 +116,8 @@ fn the_constellation_is_the_forms_own_null_space() {
             n_frames: TRUE_CENTRES.len(),
         },
         IRLS_ROUNDS,
-    );
+    )
+    .unwrap();
     assert!(out.census.solved);
     assert!(out.census.read_off_null);
     assert_eq!(out.census.n_null, 1);
@@ -141,7 +142,7 @@ fn a_colinear_path_leaves_one_null_direction_per_free_spacing() {
         length_weights: None,
         n_frames: centres.len(),
     };
-    let bare = average_translations(graph, IRLS_ROUNDS);
+    let bare = average_translations(graph, IRLS_ROUNDS).unwrap();
     // Six frames on a line have five gaps, one of which the scale gauge fixes.
     assert_eq!(bare.census.n_free, centres.len() - 2);
     assert_eq!(bare.census.n_lengths, 0);
@@ -160,7 +161,8 @@ fn a_colinear_path_leaves_one_null_direction_per_free_spacing() {
             ..graph
         },
         IRLS_ROUNDS,
-    );
+    )
+    .unwrap();
     assert_eq!(with.census.n_free, 0);
     assert_eq!(with.census.n_lengths, pairs.len());
     assert!(spacing(&with.centres)
@@ -185,8 +187,8 @@ fn the_directions_own_reading_is_what_the_capture_determines() {
     };
     // The reading ignores the lengths the graph carries, which is what makes
     // it a property of the capture rather than of a solve.
-    let alone = direction_reading(graph);
-    let with = average_translations(graph, IRLS_ROUNDS).census;
+    let alone = direction_reading(graph).unwrap();
+    let with = average_translations(graph, IRLS_ROUNDS).unwrap().census;
     assert_eq!(alone.n_free, centres.len() - 2);
     assert_eq!(with.n_free, 0);
     assert!(alone.lam2_rel < with.lam2_rel);
@@ -220,7 +222,8 @@ fn a_frame_on_one_lengthless_edge_is_loose() {
             n_frames: centres.len(),
         },
         IRLS_ROUNDS,
-    );
+    )
+    .unwrap();
     assert_eq!(out.census.n_loose, 1);
     assert!(!out.census.read_off_null);
     assert_eq!(out.census.n_lengths, pairs.len() - 1);
@@ -255,7 +258,8 @@ fn a_contradicted_edge_is_reweighted_out_of_the_solve() {
             n_frames: TRUE_CENTRES.len(),
         },
         IRLS_ROUNDS,
-    );
+    )
+    .unwrap();
     // The contradicted edge is the one the graph disagrees with most, and the
     // rest of the constellation survives it.
     let worst = out
@@ -286,7 +290,8 @@ fn a_graph_stating_no_baseline_solves_nothing() {
             n_frames: 3,
         },
         IRLS_ROUNDS,
-    );
+    )
+    .unwrap();
     assert!(!out.census.solved);
     assert!(out.centres.is_empty());
 }
@@ -304,8 +309,8 @@ fn two_runs_of_the_averaging_are_bit_identical() {
         length_weights: None,
         n_frames: TRUE_CENTRES.len(),
     };
-    let a = average_translations(graph, IRLS_ROUNDS);
-    let b = average_translations(graph, IRLS_ROUNDS);
+    let a = average_translations(graph, IRLS_ROUNDS).unwrap();
+    let b = average_translations(graph, IRLS_ROUNDS).unwrap();
     assert_eq!(a, b);
 }
 
@@ -373,7 +378,8 @@ fn the_depths_state_the_ratio_of_the_baselines() {
         },
         LENGTH_IRLS_ROUNDS,
         MIN_TIED_ROWS,
-    );
+    )
+    .unwrap();
     let truth = lengths_of(&SPACED, &pairs);
     assert!(out.lengths.iter().all(|v| v.is_finite()));
     let med = median(&out.lengths);
@@ -401,7 +407,8 @@ fn an_edge_that_shares_no_point_states_no_length() {
         },
         LENGTH_IRLS_ROUNDS,
         MIN_TIED_ROWS,
-    );
+    )
+    .unwrap();
     assert!(out.lengths[0].is_nan());
     assert_eq!(out.n_tied[0], 0);
     assert!(out.lengths[1..].iter().all(|v| v.is_finite()));
@@ -423,7 +430,8 @@ fn a_graph_with_no_tied_row_states_nothing() {
         },
         LENGTH_IRLS_ROUNDS,
         MIN_TIED_ROWS,
-    );
+    )
+    .unwrap();
     assert!(out.lengths.iter().all(|v| v.is_nan()));
     assert!(out.scatter.iter().all(|v| v.is_nan()));
     assert_eq!(out.n_tied, vec![0, 0]);
@@ -443,7 +451,8 @@ fn a_wild_depth_moves_nothing() {
         },
         LENGTH_IRLS_ROUNDS,
         MIN_TIED_ROWS,
-    );
+    )
+    .unwrap();
     let of_two: Vec<usize> = (0..ee.len()).filter(|&r| ee[r] == 2).collect();
     for &r in &of_two[..of_two.len() / 6] {
         zz[r] *= 1000.0;
@@ -458,7 +467,8 @@ fn a_wild_depth_moves_nothing() {
         },
         LENGTH_IRLS_ROUNDS,
         MIN_TIED_ROWS,
-    );
+    )
+    .unwrap();
     for (a, b) in dirty.lengths.iter().zip(&clean.lengths) {
         assert!((a - b).abs() < 1e-3 * b.abs(), "{a} vs {b}");
     }
@@ -511,7 +521,8 @@ fn the_right_way_up_reads_positive() {
             frame_of_ray: &fof,
         },
         0.5f64.to_radians(),
-    );
+    )
+    .unwrap();
     assert!(got.angw > 0.0);
     assert_eq!(got.obs_frac, 1.0);
     assert_eq!(got.margin_frac, 1.0);
@@ -533,7 +544,8 @@ fn reflecting_the_centres_negates_the_reading_exactly() {
             frame_of_ray: &fof,
         },
         bound,
-    );
+    )
+    .unwrap();
     let down = orientation_reading(
         OrientationRays {
             centres: &flipped,
@@ -542,8 +554,329 @@ fn reflecting_the_centres_negates_the_reading_exactly() {
             frame_of_ray: &fof,
         },
         bound,
-    );
+    )
+    .unwrap();
     assert_eq!(down.angw, -up.angw);
     assert_eq!(down.obs_front, up.obs_total - up.obs_front);
     assert_eq!(down.margin_frac, up.margin_frac);
+}
+
+// ── What is refused ───────────────────────────────────────────────────────
+
+/// Two edges over three frames, which every refusal below spoils one part of.
+const TWO_EDGES: TranslationGraph<'static> = TranslationGraph {
+    edge_i: &[0, 1],
+    edge_j: &[1, 2],
+    directions: &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+    weights: &[1.0, 1.0],
+    lengths: Some(&[1.0, 1.0]),
+    length_weights: Some(&[1.0, 1.0]),
+    n_frames: 3,
+};
+
+#[test]
+fn a_graph_that_does_not_fit_together_is_refused() {
+    assert!(average_translations(TWO_EDGES, 1).is_ok());
+    assert!(direction_reading(TWO_EDGES).is_ok());
+    let cases = [
+        (
+            TranslationGraph {
+                edge_j: &[1],
+                ..TWO_EDGES
+            },
+            "edge_j must have one entry per edge, got 1 for 2 edges",
+        ),
+        (
+            TranslationGraph {
+                directions: &[1.0, 0.0, 0.0, 0.0, 1.0],
+                ..TWO_EDGES
+            },
+            "directions must hold three components per edge, got 5 values for 2 edges",
+        ),
+        (
+            TranslationGraph {
+                weights: &[1.0; 3],
+                ..TWO_EDGES
+            },
+            "weights must have one entry per edge, got 3 for 2 edges",
+        ),
+        (
+            TranslationGraph {
+                edge_j: &[1, 3],
+                ..TWO_EDGES
+            },
+            "edge index 3 at row 1 is outside n_frames = 3",
+        ),
+        (
+            TranslationGraph {
+                edge_i: &[0, 2],
+                ..TWO_EDGES
+            },
+            "edge row 1 joins frame 2 to itself",
+        ),
+        (
+            TranslationGraph {
+                directions: &[1.0, 0.0, 0.0, 0.0, 2.0, 0.0],
+                ..TWO_EDGES
+            },
+            "direction row 1 has norm 2, which is not unit",
+        ),
+        (
+            TranslationGraph {
+                directions: &[f64::NAN, 0.0, 0.0, 0.0, 1.0, 0.0],
+                ..TWO_EDGES
+            },
+            "direction row 0 has norm NaN, which is not unit",
+        ),
+        (
+            TranslationGraph {
+                weights: &[1.0, f64::NAN],
+                ..TWO_EDGES
+            },
+            "weights[1] = NaN is not finite",
+        ),
+        (
+            TranslationGraph {
+                weights: &[f64::INFINITY, 1.0],
+                ..TWO_EDGES
+            },
+            "weights[0] = inf is not finite",
+        ),
+        (
+            TranslationGraph {
+                weights: &[f64::MAX, f64::MAX],
+                ..TWO_EDGES
+            },
+            "the weights, lengths or length_weights are too large: the form built from them \
+             overflows",
+        ),
+        (
+            TranslationGraph {
+                n_frames: MAX_AVERAGING_FRAMES + 1,
+                ..TWO_EDGES
+            },
+            "n_frames = 4097 exceeds the 4096 frames the dense solve takes",
+        ),
+    ];
+    for (graph, message) in cases {
+        let error = average_translations(graph, 1).unwrap_err();
+        assert_eq!(error.to_string(), message);
+        let error = direction_reading(graph).unwrap_err();
+        assert_eq!(error.to_string(), message);
+    }
+}
+
+#[test]
+fn lengths_that_do_not_fit_the_edges_are_refused_by_the_solve_alone() {
+    let cases = [
+        (
+            TranslationGraph {
+                lengths: Some(&[1.0]),
+                ..TWO_EDGES
+            },
+            "lengths must have one entry per edge, got 1 for 2 edges",
+        ),
+        (
+            TranslationGraph {
+                length_weights: Some(&[1.0; 3]),
+                ..TWO_EDGES
+            },
+            "length_weights must have one entry per edge, got 3 for 2 edges",
+        ),
+        (
+            TranslationGraph {
+                lengths: Some(&[1e200, 1.0]),
+                ..TWO_EDGES
+            },
+            "the weights, lengths or length_weights are too large: the form built from them \
+             overflows",
+        ),
+    ];
+    for (graph, message) in cases {
+        let error = average_translations(graph, 1).unwrap_err();
+        assert_eq!(error.to_string(), message);
+        // The direction reading ignores the lengths.
+        assert!(direction_reading(graph).is_ok());
+    }
+    assert_eq!(
+        average_translations(TWO_EDGES, 0),
+        Err(TranslationAveragingError::NoRounds)
+    );
+}
+
+#[test]
+fn a_graph_of_no_frames_states_nothing() {
+    let graph = TranslationGraph {
+        edge_i: &[],
+        edge_j: &[],
+        directions: &[],
+        weights: &[],
+        lengths: None,
+        length_weights: None,
+        n_frames: 0,
+    };
+    let out = average_translations(graph, IRLS_ROUNDS).unwrap();
+    assert!(out.centres.is_empty());
+    for census in [out.census, direction_reading(graph).unwrap()] {
+        assert!(!census.solved);
+        assert_eq!((census.lam_max, census.n_null), (0.0, 0));
+        assert!(census.lam1_rel.is_nan());
+    }
+}
+
+/// Two edges, each seeing the same three points from frame zero.
+const TIED_ROWS: DepthRows<'static> = DepthRows {
+    edge_of_row: &[0, 0, 0, 1, 1, 1],
+    frame_of_row: &[0; 6],
+    point_of_row: &[0, 1, 2, 0, 1, 2],
+    depth_of_row: &[1.0, 2.0, 3.0, 2.0, 4.0, 6.0],
+    n_edges: 2,
+};
+
+#[test]
+fn depth_rows_that_do_not_fit_together_are_refused() {
+    assert!(relative_lengths(TIED_ROWS, 1, MIN_TIED_ROWS).is_ok());
+    let cases = [
+        (
+            DepthRows {
+                frame_of_row: &[0; 5],
+                ..TIED_ROWS
+            },
+            "frame_of_row must have one entry per row, got 5 for 6 rows",
+        ),
+        (
+            DepthRows {
+                point_of_row: &[0; 7],
+                ..TIED_ROWS
+            },
+            "point_of_row must have one entry per row, got 7 for 6 rows",
+        ),
+        (
+            DepthRows {
+                depth_of_row: &[],
+                ..TIED_ROWS
+            },
+            "depth_of_row must have one entry per row, got 0 for 6 rows",
+        ),
+        (
+            DepthRows {
+                n_edges: 1,
+                ..TIED_ROWS
+            },
+            "edge_of_row[3] = 1 is outside [0, 1)",
+        ),
+        (
+            DepthRows {
+                depth_of_row: &[1.0, 2.0, 3.0, 2.0, 0.0, 6.0],
+                ..TIED_ROWS
+            },
+            "depth_of_row[4] = 0 is not finite and positive",
+        ),
+        (
+            DepthRows {
+                depth_of_row: &[1.0, 2.0, f64::INFINITY, 2.0, 4.0, 6.0],
+                ..TIED_ROWS
+            },
+            "depth_of_row[2] = inf is not finite and positive",
+        ),
+        (
+            DepthRows {
+                n_edges: MAX_LENGTH_EDGES + 1,
+                ..TIED_ROWS
+            },
+            "n_edges = 8386561 exceeds 8386560, every pair of 4096 frames",
+        ),
+    ];
+    for (rows, message) in cases {
+        let error = relative_lengths(rows, 1, MIN_TIED_ROWS).unwrap_err();
+        assert_eq!(error.to_string(), message);
+    }
+}
+
+#[test]
+fn a_floor_above_every_count_leaves_no_length() {
+    // Past `i64::MAX` the floor is still a floor: no edge reaches it.
+    let out = relative_lengths(TIED_ROWS, 1, usize::MAX).unwrap();
+    assert!(out.lengths.iter().all(|v| v.is_nan()));
+    assert_eq!(out.n_tied, [3, 3]);
+}
+
+/// Two frames that see one point, and a third that alone sees another.
+const THREE_RAYS: OrientationRays<'static> = OrientationRays {
+    centres: &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+    rays_world: &[0.6, 0.0, -0.8, -0.6, 0.0, -0.8, 0.0, 0.0, -1.0],
+    point_of_ray: &[0, 0, 1],
+    frame_of_ray: &[0, 1, 2],
+};
+
+#[test]
+fn rays_that_do_not_fit_together_are_refused() {
+    let reading = orientation_reading(THREE_RAYS, 0.01).unwrap();
+    assert_eq!((reading.points, reading.obs_total), (1, 2));
+    let cases = [
+        (
+            OrientationRays {
+                frame_of_ray: &[0, 1],
+                ..THREE_RAYS
+            },
+            "frame_of_ray must have one entry per ray, got 2 for 3 rays",
+        ),
+        (
+            OrientationRays {
+                rays_world: &[0.0; 10],
+                ..THREE_RAYS
+            },
+            "rays_world must hold three components per ray, got 10 values for 3 rays",
+        ),
+        (
+            OrientationRays {
+                centres: &[0.0; 8],
+                ..THREE_RAYS
+            },
+            "centres must hold three components per frame, got 8 values",
+        ),
+        (
+            OrientationRays {
+                frame_of_ray: &[0, 1, 3],
+                ..THREE_RAYS
+            },
+            "frame_of_ray[2] = 3 is outside [0, 3)",
+        ),
+        (
+            OrientationRays {
+                rays_world: &[0.6, 0.0, -0.8, f64::NAN, 0.0, -0.8, 0.0, 0.0, -1.0],
+                ..THREE_RAYS
+            },
+            "rays_world row 1 has a component that is not finite",
+        ),
+        (
+            OrientationRays {
+                centres: &[0.0, 0.0, 0.0, 1.0, f64::INFINITY, 0.0, 2.0, 0.0, 0.0],
+                ..THREE_RAYS
+            },
+            "centres row 1, which ray 1 is seen from, has a coordinate that is not finite",
+        ),
+    ];
+    for (rays, message) in cases {
+        let error = orientation_reading(rays, 0.01).unwrap_err();
+        assert_eq!(error.to_string(), message);
+    }
+    assert_eq!(
+        orientation_reading(THREE_RAYS, f64::NAN),
+        Err(TranslationAveragingError::AngularBound)
+    );
+}
+
+#[test]
+fn a_frame_no_reading_uses_may_have_no_centre() {
+    // The third frame's one ray is its point's only one, so the point is not
+    // solved and the frame's centre is not read.
+    let unplaced = OrientationRays {
+        centres: &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN],
+        ..THREE_RAYS
+    };
+    assert_eq!(
+        orientation_reading(unplaced, 0.01),
+        orientation_reading(THREE_RAYS, 0.01)
+    );
 }

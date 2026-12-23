@@ -223,10 +223,35 @@ returning NumPy arrays and a census dict:
 - `orientation_reading(centres, rays_world, point_of_ray, frame_of_ray,
   angular_bound)`: the vote and its census.
 
-Arrays are accepted in either memory order and returned C-contiguous. The
-binding refuses a direction row that is not unit, an edge index outside
-`n_frames`, an edge joining a frame to itself (its block would land twice on
-one diagonal and once on nothing), and a non-positive depth.
+Arrays are accepted in either memory order and returned C-contiguous.
+
+### What is refused
+
+Each Rust function returns a `TranslationAveragingError` for input it cannot
+use, and the binding raises it as a `ValueError` with the same message. The
+binding itself checks only what the Rust interface cannot express: the column
+count of a two-dimensional array, and an index that no `u32` holds.
+
+- An array whose length does not match the edges, rows or rays; the message
+  names the array and gives both lengths.
+- For the two functions that build the form: an edge index outside `n_frames`,
+  an edge joining a frame to itself (its block would land twice on one diagonal
+  and once on nothing), a direction whose norm is more than `1e-9` from one, a
+  weight that is NaN or infinite, and weights or lengths so large that the form
+  overflows. More than `MAX_AVERAGING_FRAMES` (4096) frames are refused,
+  because the form is a dense `3n × 3n` matrix, 1.2 GB at that count, whose
+  decomposition takes time in `n^3`. `average_translations` also refuses zero
+  rounds.
+- For `relative_lengths`: an edge index outside `n_edges`, a depth that is not
+  finite and positive, and more than `MAX_LENGTH_EDGES` edges, which is every
+  pair of 4096 frames, because it allocates per edge.
+- For `orientation_reading`: a frame index with no centre, an angular bound
+  that is NaN, and a ray or centre that is not finite among those the reading
+  uses. A frame whose rays are each their point's only one is not used, so its
+  centre may be NaN.
+
+A graph with no frames is not refused: it states no baseline, so `solved` is
+false and the census is that of an empty form.
 
 ## Testing
 
@@ -246,4 +271,7 @@ one diagonal and once on nothing), and a non-positive depth.
 - **Relative lengths.** Two edges sharing tied rows at a known depth ratio
   recover that ratio; an edge with fewer tied rows than the floor returns NaN;
   a graph with no tied rows returns all NaN.
+- **Refusals.** Each kind of input listed under
+  [What is refused](#what-is-refused) returns its error, from Rust and from
+  Python, and a graph with no frames states nothing.
 - **Determinism.** Two runs on the same arrays are byte-identical.

@@ -92,3 +92,15 @@ class TestEvenlyDistributedSpherePoints:
         a = evenly_distributed_sphere_points(80, seed=1)
         b = evenly_distributed_sphere_points(80, seed=2)
         assert not np.array_equal(a, b)
+
+    @pytest.mark.parametrize(
+        ("n", "settings", "message"),
+        [
+            (2**62, {}, "n = 4611686018427387904 exceeds the 16777216 sphere points"),
+            (10, {"step_size": np.inf}, "step_size = inf is not finite"),
+            (10, {"cutoff_multiplier": np.nan}, "cutoff_multiplier is NaN"),
+        ],
+    )
+    def test_refused_arguments(self, n, settings, message):
+        with pytest.raises(ValueError, match=message):
+            evenly_distributed_sphere_points(n, **settings)

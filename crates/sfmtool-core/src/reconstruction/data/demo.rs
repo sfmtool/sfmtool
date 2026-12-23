@@ -106,7 +106,8 @@ impl SfmrReconstruction {
                 seed: Some(0x0d3a_0c1d),
                 ..RelaxConfig::default()
             },
-        );
+        )
+        .expect("the default settings are valid, and a demo is far below MAX_SPHERE_POINTS");
         let mut points = Vec::with_capacity(num_points);
         for i in 0..num_points {
             let x = sphere[3 * i] as f64;

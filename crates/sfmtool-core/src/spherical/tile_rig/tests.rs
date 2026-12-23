@@ -8,7 +8,9 @@ use nalgebra::Vector3;
 use super::*;
 use crate::camera::WarpMap;
 use crate::camera::{CameraIntrinsics, CameraModel};
-use crate::spherical::sphere_points::{random_sphere_points, RelaxConfig};
+use crate::spherical::sphere_points::{
+    random_sphere_points, RelaxConfig, SpherePointsError, MAX_SPHERE_POINTS,
+};
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -173,6 +175,29 @@ fn invalid_centre_returns_error() {
     expect_err(&p, SphericalTileRigError::InvalidCentre);
 }
 
+#[test]
+fn rejects_look_directions_that_cannot_be_made() {
+    let p = SphericalTileRigParams {
+        n: MAX_SPHERE_POINTS + 1,
+        ..Default::default()
+    };
+    expect_err(
+        &p,
+        SphericalTileRigError::Directions(SpherePointsError::TooManyPoints { n: p.n }),
+    );
+    let p = SphericalTileRigParams {
+        relax: Some(RelaxConfig {
+            cutoff_multiplier: f32::NAN,
+            ..RelaxConfig::default()
+        }),
+        ..Default::default()
+    };
+    expect_err(
+        &p,
+        SphericalTileRigError::Directions(SpherePointsError::CutoffMultiplier),
+    );
+}
+
 // ── Sizing & layout ─────────────────────────────────────────────────────
 
 #[test]
@@ -253,7 +278,7 @@ fn coverage_every_direction_within_half_fov() {
     // the loop. At 50_000 samples the typical inter-probe gap is ≪ the
     // rig's tile spacing even at n=5000, so Poisson clumpiness still
     // resolves any rig gap the relaxer leaves.
-    let probe_flat = random_sphere_points(50_000, Some(987));
+    let probe_flat = random_sphere_points(50_000, Some(987)).unwrap();
     let probe_n = probe_flat.len() / 3;
 
     for &n in &[20usize, 80, 320, 5000] {

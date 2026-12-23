@@ -21,6 +21,75 @@ use std::f32::consts::PI;
 
 use crate::spatial::PointCloud3;
 
+/// The most points the functions of this module make or relax.
+///
+/// The coordinates of this many take 200 MB, and [`relax_sphere_points`] holds
+/// several copies of them.
+pub const MAX_SPHERE_POINTS: usize = 1 << 24;
+
+/// What the functions of this module refuse.
+///
+/// Not `Eq`: some variants hold the `f32` they refuse.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpherePointsError {
+    /// The length of `points` is not a multiple of three.
+    PointsNotTriples {
+        /// `points.len()`.
+        len: usize,
+    },
+    /// The number of points exceeds [`MAX_SPHERE_POINTS`].
+    TooManyPoints {
+        /// The number of points.
+        n: usize,
+    },
+    /// A point has a coordinate that is NaN or infinite.
+    NonFinitePoint {
+        /// The first such point.
+        index: usize,
+    },
+    /// [`RelaxConfig::step_size`] is NaN, infinite, or so large that the
+    /// square of a step overflows.
+    StepSize {
+        /// Its value.
+        step_size: f32,
+    },
+    /// [`RelaxConfig::cutoff_multiplier`] is NaN.
+    CutoffMultiplier,
+}
+
+impl std::fmt::Display for SpherePointsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PointsNotTriples { len } => write!(
+                f,
+                "points must hold three coordinates per point, got {len} values"
+            ),
+            Self::TooManyPoints { n } => write!(
+                f,
+                "n = {n} exceeds the {MAX_SPHERE_POINTS} sphere points supported"
+            ),
+            Self::NonFinitePoint { index } => {
+                write!(f, "point {index} has a coordinate that is not finite")
+            }
+            Self::StepSize { step_size } => write!(
+                f,
+                "step_size = {step_size} is not finite, or too large to step by"
+            ),
+            Self::CutoffMultiplier => write!(f, "cutoff_multiplier is NaN"),
+        }
+    }
+}
+
+impl std::error::Error for SpherePointsError {}
+
+/// Refuse more than [`MAX_SPHERE_POINTS`] points.
+fn check_count(n: usize) -> Result<(), SpherePointsError> {
+    if n > MAX_SPHERE_POINTS {
+        return Err(SpherePointsError::TooManyPoints { n });
+    }
+    Ok(())
+}
+
 /// Configuration for Thomson-style sphere-point relaxation.
 ///
 /// `step_size` and `cutoff_multiplier` are both expressed in units of the
@@ -31,10 +100,10 @@ pub struct RelaxConfig {
     /// Number of relaxation iterations.
     pub iterations: usize,
     /// Step length per iteration, as a fraction of the characteristic
-    /// nearest-neighbor spacing `√(4π/n)`.
+    /// nearest-neighbor spacing `√(4π/n)`. Finite.
     pub step_size: f32,
     /// Per-point neighbor cutoff radius, as a multiple of the characteristic
-    /// nearest-neighbor spacing.
+    /// nearest-neighbor spacing. Not NaN; infinite is every other point.
     pub cutoff_multiplier: f32,
     /// Optional seed for the initial uniform random sampling. `None` uses the
     /// thread-local RNG (non-reproducible). `Some(s)` makes both
@@ -66,7 +135,13 @@ impl Default for RelaxConfig {
 /// thread-local RNG.
 ///
 /// Returns a flat `Vec<f32>` of length `3 * n`.
-pub fn random_sphere_points(n: usize, seed: Option<u64>) -> Vec<f32> {
+///
+/// # Errors
+///
+/// [`SpherePointsError::TooManyPoints`] when `n` exceeds
+/// [`MAX_SPHERE_POINTS`].
+pub fn random_sphere_points(n: usize, seed: Option<u64>) -> Result<Vec<f32>, SpherePointsError> {
+    check_count(n)?;
     let mut points = Vec::with_capacity(3 * n);
     match seed {
         Some(s) => {
@@ -78,7 +153,7 @@ pub fn random_sphere_points(n: usize, seed: Option<u64>) -> Vec<f32> {
             fill_random_sphere_points(&mut rng, n, &mut points);
         }
     }
-    points
+    Ok(points)
 }
 
 fn fill_random_sphere_points<R: Rng + ?Sized>(rng: &mut R, n: usize, points: &mut Vec<f32>) {
@@ -107,14 +182,38 @@ fn fill_random_sphere_points<R: Rng + ?Sized>(rng: &mut R, n: usize, points: &mu
 /// being renormalized back onto the unit sphere.
 ///
 /// `points` must have length `3 * n` for some `n`. No-op for `n < 2`.
-pub fn relax_sphere_points(points: &mut [f32], config: &RelaxConfig) {
-    assert!(
-        points.len().is_multiple_of(3),
-        "points must be a flat array of 3D coords"
-    );
+///
+/// # Errors
+///
+/// [`SpherePointsError`]: `PointsNotTriples` when the length of `points` is not
+/// a multiple of three, `TooManyPoints`, `NonFinitePoint`, and `StepSize` or
+/// `CutoffMultiplier` for a setting of `config`. `points` is unchanged by a
+/// call that fails.
+pub fn relax_sphere_points(
+    points: &mut [f32],
+    config: &RelaxConfig,
+) -> Result<(), SpherePointsError> {
+    if !points.len().is_multiple_of(3) {
+        return Err(SpherePointsError::PointsNotTriples { len: points.len() });
+    }
     let n = points.len() / 3;
+    check_count(n)?;
+    if let Some(at) = points.iter().position(|v| !v.is_finite()) {
+        return Err(SpherePointsError::NonFinitePoint { index: at / 3 });
+    }
+    // The spacing is at most `√(4π)`, that of one point, so no step is longer
+    // than this, and the factor of four leaves room for the point it moves.
+    let longest = config.step_size * (4.0 * PI).sqrt();
+    if !(4.0 * longest * longest).is_finite() {
+        return Err(SpherePointsError::StepSize {
+            step_size: config.step_size,
+        });
+    }
+    if config.cutoff_multiplier.is_nan() {
+        return Err(SpherePointsError::CutoffMultiplier);
+    }
     if n < 2 {
-        return;
+        return Ok(());
     }
 
     let char_spacing = (4.0 * PI / n as f32).sqrt();
@@ -125,7 +224,6 @@ pub fn relax_sphere_points(points: &mut [f32], config: &RelaxConfig) {
 
     for _ in 0..config.iterations {
         let cloud = PointCloud3::<f32>::new(points, n);
-        let (offsets, indices) = cloud.within_radius(points, n, cutoff);
 
         next.par_chunks_mut(3).enumerate().for_each(|(i, slot)| {
             let px = points[3 * i];
@@ -134,11 +232,13 @@ pub fn relax_sphere_points(points: &mut [f32], config: &RelaxConfig) {
 
             // Sum 1/r² repulsion from neighbors (excluding self).
             // Force direction is (p - q) / |p - q|³ → magnitude 1/r² along the chord.
-            let nb_range = offsets[i] as usize..offsets[i + 1] as usize;
+            // Queried a point at a time, so a cutoff that takes in every
+            // point holds one point's neighbors per thread, not all `n²`.
+            let (_, neighbors) = cloud.within_radius(&points[3 * i..3 * i + 3], 1, cutoff);
             let mut fx = 0.0f32;
             let mut fy = 0.0f32;
             let mut fz = 0.0f32;
-            for &j_u32 in &indices[nb_range] {
+            for &j_u32 in &neighbors {
                 let j = j_u32 as usize;
                 if j == i {
                     continue;
@@ -181,6 +281,7 @@ pub fn relax_sphere_points(points: &mut [f32], config: &RelaxConfig) {
 
         points.copy_from_slice(&next);
     }
+    Ok(())
 }
 
 /// Generate `n` points evenly distributed on the unit sphere.
@@ -189,10 +290,17 @@ pub fn relax_sphere_points(points: &mut [f32], config: &RelaxConfig) {
 /// by `config.seed`) with [`relax_sphere_points`] (Thomson-style repulsion
 /// relaxation). The relaxation step itself is deterministic; setting
 /// `config.seed` therefore makes the entire pipeline reproducible.
-pub fn evenly_distributed_sphere_points(n: usize, config: &RelaxConfig) -> Vec<f32> {
-    let mut points = random_sphere_points(n, config.seed);
-    relax_sphere_points(&mut points, config);
-    points
+///
+/// # Errors
+///
+/// As [`random_sphere_points`] and [`relax_sphere_points`].
+pub fn evenly_distributed_sphere_points(
+    n: usize,
+    config: &RelaxConfig,
+) -> Result<Vec<f32>, SpherePointsError> {
+    let mut points = random_sphere_points(n, config.seed)?;
+    relax_sphere_points(&mut points, config)?;
+    Ok(points)
 }
 
 #[cfg(test)]
