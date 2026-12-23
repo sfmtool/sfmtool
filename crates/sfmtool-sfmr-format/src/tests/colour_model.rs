@@ -216,7 +216,7 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
         .map(|v| v.as_f64().unwrap() as f32)
         .collect();
     assert_eq!(stored_levels, vec![5.52, 5.45, 6.16]);
-    assert_eq!(meta["calibration"].as_object().unwrap().len(), 10);
+    assert_eq!(meta["calibration"].as_object().unwrap().len(), 11);
     let stored_test = &meta["calibration"]["colour_test"];
     assert_eq!(stored_test.as_object().unwrap().len(), 9);
     assert_eq!(stored_test["resolution"], 24);

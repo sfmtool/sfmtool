@@ -1967,7 +1967,7 @@ pub(super) fn calibrate_from_tiles_with(
         };
         finished(counted + 5);
         let held_out_record_variance_ratio =
-            record_variance_ratio(&points, &held_out.stops, &keep_image);
+            record_variance_ratio(points, &held_out.stops, &keep_image);
         Ok(Settled {
             keep_response,
             keep_image,
