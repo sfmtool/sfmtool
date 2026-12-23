@@ -612,9 +612,10 @@ reconstruction's model stores a test read at the settings the step runs at
 the sampler, with `view_direction_term` off) and at its patch resolution,
 the step judges by it and reads none: the report's bar, minimum region,
 null, counts and floors are the stored ones, and `progress` receives no
-`read noise floors` or `read null views`. Otherwise it reads the test as above. The stored test is that of
-the reconstruction as it was calibrated; the step's retirements do not
-change it, since the bar is a far quantile over every point's views.
+`read noise floors` or `read null views`. Otherwise it reads the test as
+above. The stored test is that of the reconstruction as it was calibrated;
+the step's retirements do not change it, since the bar is a far quantile
+over every point's views.
 
 ## What is written
 
@@ -795,10 +796,10 @@ report and result are the same for every thread count.
   too, which is flagged in 37% of the points of six views and in 85% of those
   of ten. With two views 0.5 stops off, the other views are flagged more
   often with the option on than off where a point has six to nine views:
-  3.4% against 2.3% at six and 1.8% against 1.6% at nine. The step fits each term once,
-  with the views it goes on to flag still among them; removing those views
-  and running the step again on the result removes their effect on the
-  terms.
+  3.4% against 2.3% at six and 1.8% against 1.6% at nine. The step fits each
+  term once, with the views it goes on to flag still among them; removing
+  those views and running the step again on the result removes their effect
+  on the terms.
 - **A view has a part in its own prediction where the views read different
   texels.** The prediction leaves the view's gain out, but the other views'
   gains are read against a median per texel that includes the view: on
