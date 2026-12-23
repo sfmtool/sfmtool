@@ -81,7 +81,7 @@ that passes surfaces
 patch cloud carries no surface.
 
 On the four checked-in ground truths converted with `sfm xform
---add-patch-bitmaps --to-patch-surfaces --refine-normals method=masked_plane`,
+--add-patch-bitmaps --to-patch-surfaces --refine-normals`,
 the geometry search through the surface, against the same search on the flat
 square, gives:
 

@@ -1805,7 +1805,7 @@ fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
     state.action_log.clear();
     let before = versions(&state, id);
     state
-        .start_bench_normal(id, &label, NormalStep::GrownPlane)
+        .start_bench_normal(id, &label, NormalStep::grown_plane())
         .expect("a framed finite track with four sightings");
     assert!(
         state.running_tasks().next().is_some(),
@@ -1851,11 +1851,11 @@ fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
     };
     for (step, expected) in [
         (
-            NormalStep::FiniteDifference(cross),
+            NormalStep::finite_difference(cross),
             format!("Finite-difference normal of {label} (3 pieces along each axis, 25% overlap)"),
         ),
         (
-            NormalStep::FiniteDifference(grid),
+            NormalStep::finite_difference(grid),
             format!("Finite-difference normal of {label} (3x3 pieces, 25% overlap)"),
         ),
     ] {
@@ -1884,13 +1884,15 @@ fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
     let refused = state.start_bench_normal(
         id,
         &label,
-        NormalStep::FiniteDifference(SplitSettings {
+        NormalStep::finite_difference(SplitSettings {
             pieces: 1,
             ..SplitSettings::default()
         }),
     );
     assert!(
-        refused.as_ref().is_err_and(|why| why.contains("1 pieces")),
+        refused
+            .as_ref()
+            .is_err_and(|why| why.contains("`pieces`: 1 is outside the range 2..=8")),
         "{refused:?}"
     );
     assert!(
@@ -1921,7 +1923,7 @@ fn the_pairwise_flow_normal_runs_on_the_worker_and_is_named_for_its_step() {
     state.action_log.clear();
     let before = versions(&state, id);
     state
-        .start_bench_normal(id, &label, NormalStep::PairwiseFlow)
+        .start_bench_normal(id, &label, NormalStep::pairwise_flow())
         .expect("a framed finite track with four sightings");
     assert_eq!(
         state.running_tasks().next().map(|task| task.operation.name),
@@ -1985,7 +1987,7 @@ fn the_masked_plane_normal_runs_on_the_worker_and_keeps_its_state_for_the_next()
         state.action_log.clear();
         let before = versions(&state, id);
         state
-            .start_bench_normal(id, &label, NormalStep::MaskedPlane)
+            .start_bench_normal(id, &label, NormalStep::masked_plane())
             .expect("a framed finite track with four sightings");
         assert_eq!(
             state.running_tasks().next().map(|task| task.operation.name),
@@ -2046,7 +2048,7 @@ fn the_masked_plane_state_is_not_used_once_the_patch_moves_and_is_forgotten_on_c
         state.masked_plane_states.for_track(id, &label, track)
     };
     state
-        .start_bench_normal(id, &label, NormalStep::MaskedPlane)
+        .start_bench_normal(id, &label, NormalStep::masked_plane())
         .expect("a framed finite track");
     state.finish_background_tasks();
     assert!(kept(&state).is_some(), "the step keeps its state");
@@ -2060,7 +2062,7 @@ fn the_masked_plane_state_is_not_used_once_the_patch_moves_and_is_forgotten_on_c
     );
 
     state
-        .start_bench_normal(id, &label, NormalStep::GrownPlane)
+        .start_bench_normal(id, &label, NormalStep::grown_plane())
         .expect("a framed finite track");
     state.finish_background_tasks();
     assert!(
@@ -2480,7 +2482,7 @@ fn a_bench_step_notes_how_its_reads_reached_their_pixels() {
     let (mut state, id) = state();
     let label = put_on_bench(&mut state, id);
     let job = state
-        .bench_normal_job(id, &label, super::NormalStep::GrownPlane)
+        .bench_normal_job(id, &label, super::NormalStep::grown_plane())
         .expect("the fixture's track is readable");
     let collector = crate::progress::Collector::new(false);
     let finished = job(&collector.progress());
@@ -2579,7 +2581,7 @@ fn the_masked_plane_normal_commits_its_surface_on_a_node_with_patch_surfaces() {
         );
         state.action_log.clear();
         state
-            .start_bench_normal(id, &label, NormalStep::MaskedPlane)
+            .start_bench_normal(id, &label, NormalStep::masked_plane())
             .expect("a framed finite track");
         state.finish_background_tasks();
         let logged = rows(&state);

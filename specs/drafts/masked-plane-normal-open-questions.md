@@ -9,7 +9,7 @@ Amends: [core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md
 ## Purpose
 
 `masked_plane_normal` runs the grown-plane normal and then fits the patch's
-plane to only the cells of a square three patch half-extents wide that lie on
+plane to only the cells of a square three patch widths across that lie on
 it, classing each cell by whether the views agree on one height for it near
 zero. Its rules and defaults were set on a few hundred ground-truth points
 and on one review of 48 points by eye, and some of its behaviour is known to
@@ -23,7 +23,7 @@ folded into the spec.
 - **Sensitivity to where the cell grid lies.** On a fence point of a
   real capture, the answer moved by about 2.5° when only the in-plane
   orientation of the cell grid was rotated, and by about 2.8° between read
-  squares of 76 and 82 samples a side over the same three half-extents. On
+  squares of 76 and 82 samples a side over the same three patch widths. On
   well-determined points the effect is smaller, of the order of 1°. The cells
   fall on different samples of the texture, so the members and their
   information change, and the fit follows. Whether the grid's orientation and

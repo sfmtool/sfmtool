@@ -9,12 +9,13 @@ use ndarray::Array3;
 use super::*;
 use crate::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use crate::camera::sampler::{Sampler, SamplerChoice};
-use crate::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
+use crate::camera::{CameraIntrinsics, CameraModel, PhotographReadError, TiledPhotograph};
 use crate::geometry::RigidTransform;
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::normal_refine::{viewing_angle, ProjectedImage};
-use crate::patch::stored_bitmap::render_reference;
-use crate::progress::Progress;
+use crate::patch::stored_bitmap::{render_reference, ReferenceRender};
+use crate::patch::PatchKernelError;
+use crate::progress::{Event, Progress};
 use crate::RotQuaternion;
 
 // ---- The viewing angle -----------------------------------------------------
@@ -624,6 +625,15 @@ fn colour_photograph(
 /// value by 120 grey levels, so the paper clips at 255 and the bars turn grey;
 /// the two most oblique (62° and 70°) see it without glare.
 fn glared_label(options: &ReferenceViewOptions) -> (Vec<f64>, TrackReading) {
+    let (angles, render) = glared_label_through(options, &Progress::none());
+    (angles, render.unwrap().reading)
+}
+
+/// [`glared_label`]'s renders and rule, reporting to `progress`.
+fn glared_label_through(
+    options: &ReferenceViewOptions,
+    progress: &Progress<'_>,
+) -> (Vec<f64>, Result<ReferenceRender, PatchKernelError>) {
     // Thin bars on wide paper: a bar where the sum of two sines is near its
     // peak.
     let bar =
@@ -684,10 +694,46 @@ fn glared_label(options: &ReferenceViewOptions) -> (Vec<f64>, TrackReading) {
         24,
         SamplerChoice::per_view(),
         options,
-        &Progress::none(),
-    )
-    .unwrap();
-    (angles.to_vec(), render.reading)
+        progress,
+    );
+    (angles.to_vec(), render)
+}
+
+/// A cancel sent as any render ends stops the call before the next one, and
+/// one sent as the last ends stops it before the scores.
+#[test]
+fn a_cancel_between_the_renders_is_seen_before_the_next() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let run = |cancel_after: usize| {
+        let flag = AtomicBool::new(false);
+        let ended = AtomicUsize::new(0);
+        let sink = |event: Event<'_>| {
+            if let Event::Leave { phase, .. } = event {
+                if phase.starts_with("render ")
+                    && ended.fetch_add(1, Ordering::Relaxed) + 1 == cancel_after
+                {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+        };
+        let progress = Progress::to(&sink).cancelled_by(&flag).detailed(true);
+        let (_, render) = glared_label_through(&ReferenceViewOptions::default(), &progress);
+        (render, ended.load(Ordering::Relaxed))
+    };
+    let (render, renders) = run(usize::MAX);
+    assert!(render.is_ok());
+    assert!(renders > 5, "the five tiles and the stack: {renders}");
+    for n in 1..=renders {
+        let (render, ended) = run(n);
+        assert!(
+            matches!(
+                render,
+                Err(PatchKernelError::Photograph(PhotographReadError::Cancelled))
+            ),
+            "cancelled after render {n}"
+        );
+        assert_eq!(ended, n);
+    }
 }
 
 #[test]

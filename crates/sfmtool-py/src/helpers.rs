@@ -6,7 +6,7 @@
 use numpy::ndarray::Dimension;
 use numpy::{Element, PyArray, PyReadonlyArray1, PyUntypedArrayMethods};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
 use sfmtool_core::camera::PhotographReadError;
 use sfmtool_sfmr_format::{FramesMetadata, RigFrameData, RigsMetadata, SfmrCamera};
@@ -17,6 +17,91 @@ use crate::PyCameraIntrinsics;
 /// a core error that is a property of the caller's input.
 pub(crate) fn value_err(e: impl std::fmt::Display) -> PyErr {
     pyo3::exceptions::PyValueError::new_err(e.to_string())
+}
+
+/// How deep [`py_to_json`] follows nested containers, more than any settings
+/// nest and few enough that a container that holds itself is refused rather
+/// than followed off the stack.
+const MAX_JSON_DEPTH: usize = 32;
+
+/// `value`, a Python settings value called `name` in a refusal, as JSON:
+/// `None`, a `bool`, an `int`, a `float`, a `str`, a `list` or `tuple`, a
+/// `dict` with `str` keys, and a numpy scalar or array through its `tolist`.
+///
+/// A non-finite float is the string `sfmtool-params` writes it as, `"inf"`,
+/// `"-inf"` or `"nan"`, since JSON has no number for it.
+///
+/// # Errors
+///
+/// A `TypeError` naming the path of a value of another type or a key that is
+/// no string, and a `ValueError` for an `int` past 64 bits or containers
+/// nested more than [`MAX_JSON_DEPTH`] deep.
+pub(crate) fn py_to_json(value: &Bound<'_, PyAny>, name: &str) -> PyResult<serde_json::Value> {
+    fn convert(value: &Bound<'_, PyAny>, path: &str, depth: usize) -> PyResult<serde_json::Value> {
+        use pyo3::exceptions::PyTypeError;
+        use serde_json::Value;
+        if depth > MAX_JSON_DEPTH {
+            return Err(value_err(format!(
+                "`{path}` nests more than {MAX_JSON_DEPTH} levels deep"
+            )));
+        }
+        if value.is_none() {
+            return Ok(Value::Null);
+        }
+        if value.is_instance_of::<PyBool>() {
+            return Ok(Value::Bool(value.extract()?));
+        }
+        if value.is_instance_of::<PyInt>() {
+            return match (value.extract::<i64>(), value.extract::<u64>()) {
+                (Ok(i), _) => Ok(i.into()),
+                (_, Ok(u)) => Ok(u.into()),
+                _ => Err(value_err(format!("`{path}`: {value} is past 64 bits"))),
+            };
+        }
+        if value.is_instance_of::<PyFloat>() {
+            let x: f64 = value.extract()?;
+            return Ok(match serde_json::Number::from_f64(x) {
+                Some(number) => Value::Number(number),
+                None if x.is_nan() => "nan".into(),
+                None if x > 0.0 => "inf".into(),
+                None => "-inf".into(),
+            });
+        }
+        if value.is_instance_of::<PyString>() {
+            return Ok(Value::String(value.extract()?));
+        }
+        if let Ok(dict) = value.cast::<PyDict>() {
+            let mut object = serde_json::Map::new();
+            for (key, item) in dict.iter() {
+                if !key.is_instance_of::<PyString>() {
+                    return Err(PyTypeError::new_err(format!(
+                        "`{path}` has the key {}, and a key is a str",
+                        key.repr()?
+                    )));
+                }
+                let key: String = key.extract()?;
+                let item = convert(&item, &format!("{path}.{key}"), depth + 1)?;
+                object.insert(key, item);
+            }
+            return Ok(Value::Object(object));
+        }
+        if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
+            let mut items = Vec::new();
+            for (i, item) in value.try_iter()?.enumerate() {
+                items.push(convert(&item?, &format!("{path}[{i}]"), depth + 1)?);
+            }
+            return Ok(Value::Array(items));
+        }
+        // A numpy scalar or array: its Python scalar, or nested lists.
+        if value.hasattr("tolist")? {
+            return convert(&value.call_method0("tolist")?, path, depth + 1);
+        }
+        Err(PyTypeError::new_err(format!(
+            "`{path}` is a {}, which is no settings value",
+            value.get_type().name()?
+        )))
+    }
+    convert(value, name, 0)
 }
 
 /// An error a kernel that reads photographs returns, with the read that

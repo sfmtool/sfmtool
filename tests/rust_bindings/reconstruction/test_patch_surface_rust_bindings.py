@@ -418,7 +418,7 @@ class TestCommands:
             ["--bundle-adjust"],
             # The grown plane, which measures no surface, so nothing becomes
             # measured.
-            ["--refine-normals", "method=grown_plane"],
+            ["--refine-normals", "grown_plane_normal"],
             ["--filter-by-reprojection-error", "0.5"],
             ["--scale", "2.5"],
         ],

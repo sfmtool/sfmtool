@@ -443,6 +443,8 @@ def test_refused_input_raises_value_error(scene):
     # A setting of the passes out of its range or not theirs.
     with pytest.raises(ValueError, match="max_passes"):
         _call(sc, caps, passes={"max_passes": 0})
+    with pytest.raises(ValueError, match="set_aside_floor_fraction"):
+        _call(sc, caps, passes={"set_aside_floor_fraction": 1.5})
     with pytest.raises(ValueError, match="max_pass"):
         _call(sc, caps, passes={"max_pass": 3})
     with pytest.raises(ValueError, match="candidates has 3 entries"):

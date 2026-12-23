@@ -162,6 +162,9 @@ pub struct OpChoiceMember {
     pub label: &'static str,
     /// The op's description, for a tooltip.
     pub doc: &'static str,
+    /// What the op is best at, when it does poorly or refuses, and what it
+    /// costs beside the others, for a reader choosing between them.
+    pub good_for: &'static str,
     /// The schema of the op's params, the value of `"params"`.
     pub params: Schema,
 }
@@ -179,12 +182,12 @@ impl OpChoiceType {
 }
 
 impl OpChoiceMember {
-    /// The member's value with every param at its default: `{ "op": …,
-    /// "params": {…} }`.
+    /// The member's value with no param given, so each is at its default:
+    /// `{ "op": …, "params": {} }`.
     pub fn default_value(&self) -> Value {
         let mut out = Map::new();
         out.insert("op".to_owned(), Value::String(self.id.to_owned()));
-        out.insert("params".to_owned(), self.params.default_value());
+        out.insert("params".to_owned(), Value::Object(Map::new()));
         Value::Object(out)
     }
 }
@@ -199,8 +202,8 @@ impl FieldType {
     /// for a struct under an `Option` or a `Vec` are its own `Default`'s; and
     /// for an enum or a tagged variant its first variant, with that
     /// variant's field defaults, since such an enum need not implement
-    /// `Default`; and for an op choice its default member at its params'
-    /// defaults.
+    /// `Default`; and for an op choice its default member with no param
+    /// given.
     pub fn default_value(&self) -> Value {
         match self {
             FieldType::Bool => Value::Bool(false),
@@ -270,6 +273,11 @@ pub struct Variant {
     pub label: &'static str,
     /// The variant's doc comment, joined and trimmed as a field's is.
     pub doc: &'static str,
+    /// What the variant is best at, when it does poorly, and what it costs
+    /// beside the others, for a reader choosing between them: its
+    /// `#[param(good_for = "…")]`, which the derive requires of a variant
+    /// that has settings; otherwise it can be empty.
+    pub good_for: &'static str,
     /// The variant's fields; empty for a variant that carries none. Each
     /// defaults to its `#[param(default = …)]`, or else to its Rust type's
     /// `Default`.

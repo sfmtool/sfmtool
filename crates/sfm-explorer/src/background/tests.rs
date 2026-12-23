@@ -27,7 +27,7 @@ use sfmtool_core::progress::Progress;
 use sfmtool_core::{BundleAdjustOptions, SfmrReconstruction};
 
 use crate::action_log::{ActionLog, Actor, Entry};
-use crate::bench::NormalStep;
+use crate::normal_step::NormalStep;
 use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::AppState;
@@ -722,6 +722,7 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Grown plane normal", Fast, true, false),
         ("Pairwise flow normal", Fast, true, false),
         ("Masked plane normal", Fast, true, false),
+        ("Grid plane normal", Fast, true, false),
         ("Finite difference normal", Fast, true, false),
         ("Search descriptors", Fast, true, false),
         ("Geometry search", Fast, true, false),
@@ -1126,7 +1127,7 @@ fn real_task(operation: Operation) -> RealTask {
         "Refine all normals" => {
             let (state, id) = crate::bench::tests::state();
             let job = state
-                .refine_all_normals_job(id, crate::state::edits::RefineAllNormalsStep::GrownPlane)
+                .refine_all_normals_job(id, crate::normal_step::NormalStep::grown_plane())
                 .expect("the fixture carries keypoints, frames and poses");
             RealTask {
                 state,
@@ -1234,22 +1235,30 @@ fn real_task(operation: Operation) -> RealTask {
         | "Grown plane normal"
         | "Pairwise flow normal"
         | "Masked plane normal"
+        | "Grid plane normal"
         | "Finite difference normal" => {
             let (mut state, id) = crate::bench::tests::state();
             let label = crate::bench::tests::put_on_bench(&mut state, id);
             let job = match operation.name {
                 "Fit track" => state.bench_fit_job(id, &label, None),
-                "Grown plane normal" => state.bench_normal_job(id, &label, NormalStep::GrownPlane),
+                "Grown plane normal" => {
+                    state.bench_normal_job(id, &label, NormalStep::grown_plane())
+                }
                 "Pairwise flow normal" => {
-                    state.bench_normal_job(id, &label, NormalStep::PairwiseFlow)
+                    state.bench_normal_job(id, &label, NormalStep::pairwise_flow())
                 }
                 "Masked plane normal" => {
-                    state.bench_normal_job(id, &label, NormalStep::MaskedPlane)
+                    state.bench_normal_job(id, &label, NormalStep::masked_plane())
                 }
+                "Grid plane normal" => state.bench_normal_job(
+                    id,
+                    &label,
+                    NormalStep::of::<sfmtool_ops::GridPlaneNormal>(&Default::default()),
+                ),
                 "Finite difference normal" => state.bench_normal_job(
                     id,
                     &label,
-                    NormalStep::FiniteDifference(Default::default()),
+                    NormalStep::finite_difference(Default::default()),
                 ),
                 _ => state.bench_stage_job(id, &label, StageKind::Cluster, None),
             }

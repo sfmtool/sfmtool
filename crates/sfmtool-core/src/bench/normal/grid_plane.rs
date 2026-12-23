@@ -54,12 +54,12 @@ use crate::reconstruction::edited::EditedReconstruction;
 use super::super::evaluate::{
     check_observation_views, check_views, seed_of, stored_patch_resolution, track_reference,
 };
-use super::super::fit::{FitOptions, MAX_FIT_RESOLUTION};
+use super::super::fit::FitOptions;
 use super::super::steps::tilt_patch;
 use super::super::track::EditableTrack;
 use super::{
-    measured, measured_all, normal_preconditions, patch_frame_of, perpendicular_part,
-    turn_and_read, NormalError, NormalEstimate, NormalReport, TurnSurface,
+    check_ranges, measured, measured_all, normal_preconditions, patch_frame_of, perpendicular_part,
+    turn_and_read, under, NormalError, NormalEstimate, NormalReport, TurnSurface,
 };
 
 mod detail;
@@ -73,14 +73,6 @@ pub use detail::{
 /// The smallest working grid the step renders: three samples a side are the
 /// fewest that cut into nine cells.
 pub(super) const MIN_WORKING_RESOLUTION: u32 = 3;
-
-/// The largest working grid side a caller may ask the grid-plane and
-/// grown-plane steps for, samples: twice the largest fit resolution
-/// (`MAX_FIT_RESOLUTION`, 1024), the side the rule for a `None`
-/// working resolution reaches at that resolution, since it clamps the side to
-/// `R ..= 2R`. Every view's tile on the grid is held at once, so the memory a
-/// step takes grows with the square of the side; a side of 2^31 overflows.
-pub(super) const MAX_WORKING_RESOLUTION: u32 = 2 * MAX_FIT_RESOLUTION;
 
 /// A sample variance under this is flat for the acceptance score.
 const FLAT_VARIANCE: f64 = 1e-9;
@@ -105,8 +97,9 @@ pub struct GridPlaneNormalOptions {
     /// Search bound for a cell's shift, grid px of the working grid; also the
     /// margin, rounded up, each view's context tile is rendered with. The
     /// piecewise refinement's
-    /// [`cell_shift_bound_px`](PiecewiseParams::cell_shift_bound_px), 2.0.
-    #[param(unit = "px")]
+    /// [`cell_shift_bound_px`](PiecewiseParams::cell_shift_bound_px), 2.0; 0
+    /// to 32.
+    #[param(range = 0.0..=32.0, unit = "px")]
     pub cell_shift_bound_px: f32,
     /// A cell whose ZNCC at its optimum is below this is refused in that view.
     /// [`BENCH_MIN_CELL_ZNCC`], 0.6.
@@ -117,13 +110,18 @@ pub struct GridPlaneNormalOptions {
     /// 0.02.
     pub min_cell_curvature: f32,
     /// Side of the working grid the views are rendered on, in samples, from 3
-    /// (a smaller side is raised to 3) to 2048. `None` renders at about one sample per photograph pixel of
-    /// the reference view: the patch's longer side as the reference view
+    /// (a smaller side is raised to 3) to 512. `None` renders at about one
+    /// sample per photograph pixel of the reference view: the patch's longer side as the reference view
     /// sees it at the starting patch frame, rounded up and clamped to `R ..= 2R`
     /// (see `working_side`), with `R` the reconstruction's own patch
     /// resolution where it stores patch bitmaps and otherwise the fit's
     /// sub-pixel resolution, the grid the track's bitmap is rendered on.
-    #[param(range = ..=2048)]
+    ///
+    /// 512 is over ten times the side the rule for `None` reaches at the
+    /// default fit resolution, and more samples than a patch spans photograph
+    /// pixels. The memory a step holds and the time it takes grow with the
+    /// square of the side.
+    #[param(range = ..=512)]
     pub working_resolution: Option<u32>,
     /// Triangulation, floors, Tukey loop and determinacy, as the cell plane
     /// normal kernel reads them.
@@ -154,31 +152,25 @@ pub struct GridPlaneNormalOptions {
     /// Keep a [`GridPlaneDetail`] of every render in
     /// [`GridPlaneCells::detail`]: the tiles, every cell's reading in every
     /// view, each view's affine fit, each cell's rays and triangulation, and
-    /// the plane. Off by default; the step's result does not depend on it.
+    /// the plane. Off by default; the step's result does not depend on it. For
+    /// one track's step: a run over many points keeps no detail, and refuses it.
     #[param(advanced)]
     pub record_detail: bool,
 }
 
 impl GridPlaneNormalOptions {
     /// Whether the settings are ones the step takes, naming the first that
-    /// fails as [`NormalError::BadGridPlaneOption`]: a `working_resolution`
-    /// of at most 2048, and a fit whose sub-pixel kernel runs at a patch
-    /// resolution from 2 to 1024. The other settings are taken as they come.
+    /// fails as [`NormalError::BadGridPlaneOption`] by its key path: every
+    /// setting within the range its schema states, and a [`Self::fit`] whose
+    /// sizes the kernels can hold together.
     ///
     /// Published so a caller can refuse settings before it decodes the
     /// photographs; [`grid_plane_normal`] asks the same question.
     pub fn check(&self) -> Result<(), NormalError> {
-        let bad = |name| Err(NormalError::BadGridPlaneOption(name));
-        if self
-            .working_resolution
-            .is_some_and(|side| side > MAX_WORKING_RESOLUTION)
-        {
-            return bad("working_resolution");
-        }
-        if !self.fit.resolution_is_taken() {
-            return bad("resolution");
-        }
-        Ok(())
+        check_ranges(self).map_err(NormalError::BadGridPlaneOption)?;
+        self.fit
+            .check_together()
+            .map_err(|key| NormalError::BadGridPlaneOption(under("fit", key)))
     }
 }
 
@@ -941,7 +933,16 @@ impl<'a, 'v> Cells<'a, 'v> {
                 scores.push(z);
             }
             let patch = WorkingPatch::new(render.side, render.channels, &render.samples);
-            let readings = read_cells(&templates, &src_channels, &patch, &self.layout, &self.gates);
+            let readings = read_cells(
+                &templates,
+                &src_channels,
+                &patch,
+                &self.layout,
+                &self.gates,
+                self.progress,
+            );
+            // A search a cancel stopped reads as a cell that was not attempted.
+            self.progress.check_cancel()?;
             let (statuses, pass) = gated(readings, &self.layout);
             if let Some(record) = record.as_deref_mut() {
                 record.views.push(view_record(

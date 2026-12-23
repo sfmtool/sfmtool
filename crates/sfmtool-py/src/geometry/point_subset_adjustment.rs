@@ -148,8 +148,9 @@ impl AdjustmentArgs {
 ///         ``bundle_adjust_in_passes``' keyword arguments other than
 ///         ``max_iters`` and ``min_obs`` (``loss_scale_sigmas``,
 ///         ``guard_sigmas``, ``noise``, ``classes``, ``resection``,
-///         ``mismatch``, ``tracks``, ``max_passes``, ``settled_fraction`` and
-///         ``settled_sigma_fall``), each at its default where it is missing.
+///         ``mismatch``, ``set_aside_floor_fraction``, ``tracks``,
+///         ``max_passes``, ``settled_fraction``, ``settled_sigma_fall`` and
+///         ``consensus_start``), each at its default where it is missing.
 ///     guard_spared: Optional (n_obs,) bool, the observations each solve's
 ///         guard spares, as ``bundle_adjust_in_passes`` takes it.
 ///     max_iters: LM iteration budget per solve of the passes (default 60).

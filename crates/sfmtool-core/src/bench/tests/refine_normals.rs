@@ -26,6 +26,7 @@ use super::scene::{fixture_points, with_columns, Scene, PLANE_Z, WORLD};
 use super::*;
 use crate::bench::refine_normals::refine_normals_in;
 use crate::camera::sampler::RegionPool;
+use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Event;
 use crate::reconstruction::bulk_point_order::tests::assert_the_point_order_changes_nothing;
 use crate::reconstruction::bulk_point_order::BulkPointOrder;
@@ -648,6 +649,194 @@ fn one_thread_and_the_default_pool_give_the_same_value() {
     assert_eq!(format!("{one_report:?}"), format!("{many_report:?}"));
 }
 
+/// The grown plane normal, saying that each point holds `per_point` bytes,
+/// counting how many points it runs and how many at once, and setting
+/// `cancel` as it starts each.
+#[derive(Debug, Default)]
+struct Heavy {
+    step: GrownPlaneNormalOptions,
+    per_point: u64,
+    started: AtomicU64,
+    running: AtomicU64,
+    most: AtomicU64,
+    cancel: Option<Arc<AtomicBool>>,
+}
+
+impl TrackNormal for Heavy {
+    fn run(
+        &self,
+        track: &EditableTrack,
+        edited: &EditedReconstruction,
+        images: &[ProjectedImage<'_>],
+        pool: &RegionPool,
+        progress: &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError> {
+        self.started.fetch_add(1, Ordering::SeqCst);
+        if let Some(cancel) = &self.cancel {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(now, Ordering::SeqCst);
+        let answer = self.step.run(track, edited, images, pool, progress);
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        answer
+    }
+
+    fn check(&self) -> Result<(), NormalError> {
+        self.step.check()
+    }
+
+    fn working_memory(&self, _sizes: WorkingSizes) -> WorkingMemory {
+        WorkingMemory {
+            per_point: self.per_point,
+            per_part: 0,
+            parts: 0,
+            cause: WorkingCause::Setting("working_resolution".to_owned()),
+        }
+    }
+
+    fn fit(&self) -> &FitOptions {
+        &self.step.fit
+    }
+}
+
+/// A step whose points hold much memory runs on fewer of them at once, with
+/// the answer of a run on all of them; one whose single point is over the
+/// budget is refused naming the setting, before any point runs.
+#[test]
+fn a_run_works_on_as_many_points_at_once_as_its_budget_holds() {
+    let scene = plane_scene();
+    let recon = tilted_value(&scene, &three_points(), 25.0);
+    let run = |per_point: u64, threads: usize| {
+        let heavy = Heavy {
+            per_point,
+            ..Heavy::default()
+        };
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .expect("a pool");
+        let answer = pool.install(|| {
+            refine_normals_by(
+                &recon,
+                &scene.views(),
+                &RegionPool::for_kernel_call(),
+                &heavy,
+                None,
+                &Progress::none(),
+            )
+        });
+        (answer, heavy.most.into_inner())
+    };
+    let budget = MAX_POINT_WORKING_BYTES;
+    let (one_by_one, most) = run(budget, 3);
+    let (one_by_one, report) = one_by_one.expect("one point fits");
+    assert_eq!(most, 1);
+    assert_eq!(report.turned(), 3);
+    // One, two and every point at once, on one thread, on as many threads as
+    // points and on more.
+    for (per_point, at_once) in [(budget, 1), (budget / 2, 2), (1, 3)] {
+        for threads in [1, 3, 8] {
+            let (other, most) = run(per_point, threads);
+            let (other, other_report) = other.expect("the points fit");
+            assert!(most <= at_once.min(threads as u64), "{most} on {threads}");
+            assert_eq!(
+                one_by_one.content_xxh128().expect("hashes").content_xxh128,
+                other.content_xxh128().expect("hashes").content_xxh128,
+                "{at_once} at once on {threads} threads"
+            );
+            assert_eq!(format!("{report:?}"), format!("{other_report:?}"));
+        }
+    }
+
+    let (refused, most) = run(budget + 1, 3);
+    let refused = refused.err().expect("one point does not fit");
+    assert_eq!(
+        refused,
+        RefineNormalsError::TooLarge {
+            cause: WorkingCause::Setting("working_resolution".to_owned()),
+            bytes: budget + 1,
+            budget,
+        }
+    );
+    assert!(refused.to_string().starts_with("`working_resolution` "));
+    assert_eq!(most, 0);
+}
+
+/// A cancel while points wait for their turn starts none of them.
+#[test]
+fn a_cancel_starts_no_point_that_waits_for_its_turn() {
+    let scene = plane_scene();
+    let recon = tilted_value(&scene, &three_points(), 25.0);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let heavy = Heavy {
+        per_point: MAX_POINT_WORKING_BYTES,
+        cancel: Some(Arc::clone(&cancel)),
+        ..Heavy::default()
+    };
+    let answer = refine_normals_by(
+        &recon,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &heavy,
+        None,
+        &Progress::none().cancelled_by(&cancel),
+    );
+    assert_eq!(answer.err(), Some(RefineNormalsError::Cancelled));
+    assert_eq!(heavy.started.into_inner(), 1);
+}
+
+/// Refine All Normals refuses the setting only a single point's step reads,
+/// and that step takes it.
+#[test]
+fn a_run_refuses_a_setting_it_does_not_read() {
+    let scene = plane_scene();
+    let recon = tilted_value(&scene, &three_points(), 25.0);
+    let step = GridPlaneNormalOptions {
+        record_detail: true,
+        ..Default::default()
+    };
+    assert_eq!(step.check(), Ok(()));
+    let refused = refine_normals_by(
+        &recon,
+        &scene.views(),
+        &RegionPool::for_kernel_call(),
+        &step,
+        None,
+        &Progress::none(),
+    )
+    .err()
+    .expect("refused");
+    assert!(
+        refused.to_string().contains("`record_detail`: not read: "),
+        "{refused}"
+    );
+}
+
+/// The message for bitmaps that are too large names them, and no setting that
+/// does not exist.
+#[test]
+fn a_refusal_for_the_stored_bitmaps_says_they_are_the_cause() {
+    let too_large = |instead: Option<&str>| {
+        RefineNormalsError::TooLarge {
+            cause: WorkingCause::StoredBitmaps {
+                resolution: 2048,
+                instead: instead.map(str::to_owned),
+            },
+            bytes: 8 << 30,
+            budget: MAX_POINT_WORKING_BYTES,
+        }
+        .to_string()
+    };
+    let said = "the reconstruction's stored patch bitmaps, 2048 samples a side, are too large for \
+                this step: one point's step could hold 8.0 GiB of memory, and may hold 4.0 GiB";
+    assert_eq!(too_large(None), said);
+    assert_eq!(
+        too_large(Some("grown_plane.working_resolution")),
+        format!("{said}; `grown_plane.working_resolution` sets a smaller grid in place of theirs")
+    );
+}
+
 /// The run in the bulk kernels' point order gives the value and report of a
 /// run over the points by index, and reads through the one pool its caller
 /// made. Each point's reference is in another image.
@@ -739,7 +928,9 @@ fn the_run_refuses_a_value_it_cannot_refine() {
     };
     assert!(
         run(&recon, &views, &bad)
-            == RefineNormalsError::BadOption(NormalError::BadGrownPlaneOption("spot_window")),
+            == RefineNormalsError::BadOption(NormalError::BadGrownPlaneOption(
+                "spot_window".into()
+            )),
         "a first window of no samples is refused"
     );
 
@@ -1006,7 +1197,7 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
         )
         .err(),
         Some(RefineNormalsError::BadOption(
-            NormalError::BadPairwiseFlowOption("rounds")
+            NormalError::BadPairwiseFlowOption("rounds".into())
         ))
     );
 }
@@ -1116,6 +1307,7 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
         .half_extent[0];
     let carried = MaskedPlaneNormalOptions {
         warm_start: Some(MaskedPlaneState {
+            reading: MaskedPlaneNormalOptions::default().reading(),
             half_extent: half,
             spacing: 6.0 * half / 48.0,
             side: 48,
@@ -1264,7 +1456,12 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
         .expect("a framed track")
         .squared()
         .half_extent[0];
-    let state = |selected: bool| MaskedPlaneState {
+    let state = |selected: bool, max_height_sigma: f64| MaskedPlaneState {
+        reading: MaskedPlaneNormalOptions {
+            max_height_sigma,
+            ..MaskedPlaneNormalOptions::default()
+        }
+        .reading(),
         half_extent: half,
         spacing: 6.0 * half / 48.0,
         side: 48,
@@ -1274,11 +1471,11 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
         selected: vec![selected; 121],
     };
     let before_a_step = MaskedPlaneNormalOptions {
-        warm_start: Some(state(false)),
+        warm_start: Some(state(false, 0.5)),
         ..MaskedPlaneNormalOptions::default()
     };
     let after_a_step = MaskedPlaneNormalOptions {
-        warm_start: Some(state(true)),
+        warm_start: Some(state(true, 1e-12)),
         max_height_sigma: 1e-12,
         ..MaskedPlaneNormalOptions::default()
     };

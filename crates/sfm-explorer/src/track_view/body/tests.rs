@@ -1489,7 +1489,7 @@ fn the_toolbar_saves_the_focused_track_and_loads_into_this_bench() {
 /// itself.
 #[test]
 fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() {
-    use crate::bench::NormalStep;
+    use crate::normal_step::NormalStep;
     let (state, id, _, mut panel, ctx) = on_the_bench();
     let texts = painted(&mut panel, &ctx, &state, Vec::new());
     for label in [
@@ -1512,9 +1512,12 @@ fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() 
 
     let versions = state.node(id).expect("loaded").history.versions().len();
     for (label, step) in [
-        (super::GROWN_PLANE_NORMAL_LABEL, NormalStep::GrownPlane),
-        (super::PAIRWISE_FLOW_NORMAL_LABEL, NormalStep::PairwiseFlow),
-        (super::MASKED_PLANE_NORMAL_LABEL, NormalStep::MaskedPlane),
+        (super::GROWN_PLANE_NORMAL_LABEL, NormalStep::grown_plane()),
+        (
+            super::PAIRWISE_FLOW_NORMAL_LABEL,
+            NormalStep::pairwise_flow(),
+        ),
+        (super::MASKED_PLANE_NORMAL_LABEL, NormalStep::masked_plane()),
     ] {
         let at = menu_entry_pos(&mut panel, &ctx, &state, label);
         let response = at_pointer(&mut panel, &ctx, &state, at, true);
@@ -1533,7 +1536,8 @@ fn grown_plane_normal_is_offered_in_place_of_fit_normal_and_asks_for_its_step() 
 /// the click carries the fraction.
 #[test]
 fn finite_diff_normal_runs_in_the_layout_the_choice_names() {
-    use crate::bench::{NormalStep, SplitSettings};
+    use crate::bench::SplitSettings;
+    use crate::normal_step::NormalStep;
     use sfmtool_core::bench::PieceLayout;
     let (state, _, _, mut panel, ctx) = on_the_bench();
     panel.split_settings.overlap_fraction = 0.25;
@@ -1560,7 +1564,7 @@ fn finite_diff_normal_runs_in_the_layout_the_choice_names() {
     let response = at_pointer(&mut panel, &ctx, &state, at, true);
     assert_eq!(
         response.normal,
-        Some(NormalStep::FiniteDifference(SplitSettings {
+        Some(NormalStep::finite_difference(SplitSettings {
             layout: PieceLayout::Grid,
             pieces: 2,
             overlap_fraction: 0.25,

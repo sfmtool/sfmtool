@@ -138,7 +138,7 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // Whether the node holds patch surfaces, every point measured or
         // unmeasured: the mode convert_to_patch_surfaces converts it into and
         // drop_patch_surfaces takes it out of, and the one in which
-        // refine_all_normals with method masked_plane stores what it measures.
+        // refine_all_normals with masked_plane_normal stores what it measures.
         "patch_surfaces": node.edited().has_patch_surface(),
         // What the colour model holds: how many images are calibrated, how
         // many cameras' responses are, and the held-out leftover of the last

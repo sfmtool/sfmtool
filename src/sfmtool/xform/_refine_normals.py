@@ -3,8 +3,8 @@
 
 """Normal refinement as an ``sfm xform`` operation.
 
-``RefineNormalsTransform`` turns each finite point's patch to its masked-plane
-normal, or to its grown-plane or pairwise-flow normal, through
+``RefineNormalsTransform`` turns each finite point's patch to the normal one of
+the normal ops finds, the masked-plane normal by default, through
 ``sfmtool.bench.refine_normals``, reading the workspace's source images. It
 removes no point and moves no centre and no keypoint. See
 ``specs/cli/reconstruction/xform/refine-normals-command.md`` and
@@ -12,24 +12,22 @@ removes no point and moves no centre and no keypoint. See
 """
 
 from .._progress import _poll_count
-from .._sfmtool.bench import REFINE_NORMALS_METHODS
+from .._sfmtool.bench import parse_normal_text
 from .._sfmtool.reconstruction import SfmrReconstruction
 
 
 class RefineNormalsTransform:
-    """Turn every finite point's patch to its masked-plane normal, or another step's.
+    """Turn every finite point's patch to the normal a normal op finds.
 
-    Each point is put through the bench's *Masked Plane Normal* (or, with
-    ``method="grown_plane"``, the grown-plane normal, and with
-    ``method="pairwise_flow"``, the pairwise-flow normal) and *Commit* with
-    every observation kept (``sfmtool.bench.refine_normals`` with that
-    ``method`` and the step's default settings, the masked-plane normal's
-    ``colour_reading`` set as given), so a turned point gets a new
-    normal, patch frame, colour and readings, and a new bitmap where the
-    reconstruction stores bitmaps; in a reconstruction that holds patch
-    surfaces, the masked-plane normal also gives it the patch surface it
-    measured. Requires an ``embedded_patches``
-    reconstruction (enforced by ``apply_transforms``).
+    ``normal`` is the op and its settings in the text form ``--refine-normals``
+    takes, ``[OP][,KEY=VALUE]...``, the masked-plane normal at its defaults
+    when empty. Each point is put through the op's bench step and *Commit* with
+    every observation kept (``sfmtool.bench.refine_normals``), so a turned
+    point gets a new normal, patch frame, colour and readings, and a new bitmap
+    where the reconstruction stores bitmaps; in a reconstruction that holds
+    patch surfaces, the masked-plane normal also gives it the patch surface it
+    measured. Requires an ``embedded_patches`` reconstruction (enforced by
+    ``apply_transforms``).
     """
 
     # Precondition checked per-step by `apply_transforms` (see `_apply.py`).
@@ -37,18 +35,13 @@ class RefineNormalsTransform:
     # `apply_transforms` passes these steps the run's photograph cache.
     reads_photographs = True
 
-    def __init__(self, method: str = "masked_plane", colour_reading: bool = False):
-        if method not in REFINE_NORMALS_METHODS:
-            raise ValueError(
-                f"method must be one of {REFINE_NORMALS_METHODS}, got {method!r}"
-            )
-        if colour_reading and method != "masked_plane":
-            raise ValueError(
-                f"colour_reading is a setting of the masked-plane normal, "
-                f"and method is {method!r}"
-            )
-        self.method = method
-        self.colour_reading = colour_reading
+    def __init__(self, normal: str = ""):
+        # `{"op": ..., "params": {...}}` with the settings the text gives, as
+        # the binding takes it.
+        self.normal = parse_normal_text(normal)
+        op = self.normal["op"]
+        given = [part for part in (p.strip() for p in normal.split(",")) if part]
+        self._text = ",".join(given if given[:1] == [op] else [op, *given])
 
     def apply(self, recon: SfmrReconstruction, cache=None) -> SfmrReconstruction:
         from .._sfmtool.bench import refine_normals
@@ -71,32 +64,29 @@ class RefineNormalsTransform:
         # and raises their KeyboardInterrupt.
         try:
             with _poll_count(print, recon.point_count, unit="points") as progress:
-                # The masked-plane normal's own setting is passed only where
-                # it is on, since the other steps refuse it.
-                own = {"colour_reading": True} if self.colour_reading else {}
                 out, report = refine_normals(
-                    recon, images, method=self.method, progress=progress, **own
+                    recon, images, normal=self.normal, progress=progress
                 )
         except ValueError as e:
             raise ValueError(f"--refine-normals: {e}") from e
-        print(_summary(report, self.method))
+        print(_summary(report, self.normal["op"]))
         return out
 
     def description(self) -> str:
         # Also the operation name in the precondition error.
-        reading = ", colour reading" if self.colour_reading else ""
-        return f"Refine normals ({self.method.replace('_', ' ')}{reading})"
+        return f"Refine normals ({self._text})"
 
 
-def _summary(report: dict, method: str) -> str:
+def _summary(report: dict, op: str) -> str:
     """The one-line ``xform`` summary of a refinement's report.
 
     The figures after the turned count and the reasons a normal was left
-    unchanged are those of ``method``'s step. The measured patch surfaces the
+    unchanged are those of the step ``op`` names. The measured patch surfaces the
     step discarded are counted where there are any.
     """
     line = f"  Turned {report['turned']} of {report['read']} normals"
-    if method == "masked_plane":
+    separator = ", "
+    if op == "masked_plane_normal":
         if report["turned"]:
             # A point reports its surface only where the reconstruction
             # holds patch surfaces.
@@ -114,7 +104,7 @@ def _summary(report: dict, method: str) -> str:
                 f"{report['grown_plane_only']} with no masked fit{measured}{read})"
             )
         line += f"; left unchanged: {report['no_masked_fit']} with no plane found"
-    elif method == "pairwise_flow":
+    elif op == "pairwise_flow_normal":
         if report["turned"]:
             line += (
                 f" (median turn {report['median_turn_deg']:.1f}°; "
@@ -124,7 +114,7 @@ def _summary(report: dict, method: str) -> str:
             f"; left unchanged: {report['undetermined']} undetermined, "
             f"{report['unstable']} unstable"
         )
-    else:
+    elif op == "grown_plane_normal":
         if report["turned"]:
             agreement = report["mean_agreement"]
             agreement_text = "n/a" if agreement is None else f"{agreement:.2f}"
@@ -137,11 +127,23 @@ def _summary(report: dict, method: str) -> str:
             f"; left unchanged: {report['none_joined']} no view joined, "
             f"{report['weak_turn']} large turn on weak evidence"
         )
-    line += f", {report['kept']} refused or with no bitmap"
+    else:
+        if report["turned"]:
+            line += f" (median turn {report['median_turn_deg']:.1f}°)"
+        line += "; left unchanged: "
+        if op == "grid_plane_normal":
+            line += (
+                f"{report['undetermined']} undetermined, {report['unstable']} unstable"
+            )
+        else:
+            # The finite-difference normal turns every point it does not
+            # refuse, so it has no reasons of its own.
+            separator = ""
+    line += f"{separator}{report['kept']} refused or with no bitmap"
     discarded = report["discarded_surfaces"]
     if discarded:
-        # The grown-plane and pairwise-flow normals measure no surface, so a
-        # measured point they answered for is left its flat square.
+        # Only the masked-plane normal measures a surface, so a measured point
+        # another step answered for is left its flat square.
         noun = "surface" if discarded == 1 else "surfaces"
         line += f"; {discarded} measured patch {noun} discarded"
     if report["at_infinity"]:

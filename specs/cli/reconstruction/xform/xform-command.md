@@ -792,29 +792,34 @@ path first deletes every such point and prints how many: `Deleted 12 point(s)
 with fewer than two observations`. sfmtool's path needs no such step: it keeps a
 point with one observation at its place in the frame of the camera that sees it.
 
-#### `--refine-normals [method=masked_plane|grown_plane|pairwise_flow]`
+#### `--refine-normals [OP][,KEY=VALUE]...`
 
-Turns each finite point's patch to its masked-plane normal, the grown-plane
+Turns each finite point's patch to the normal that the op `OP` finds. With no
+`OP` it is `masked_plane_normal`, the grown-plane
 normal (one plane fitted to the photographs the point is seen in) followed by
-the plane fitted to only the parts of a square three patch half-extents wide
+the plane fitted to only the parts of a square three patch widths across
 that lie on it, as the viewer's *Refine All Normals ▸ Masked Plane* does, a
 few tenths of a second of one thread per point, leaving the point count,
 positions, keypoints, poses and cameras unchanged; a point that already holds
 a measured patch surface skips the grown-plane normal and continues from its
 own frame, whatever produced that surface, and in a reconstruction that holds
 patch surfaces each turned point gets the patch surface it measures.
-`method=grown_plane` turns it to its grown-plane normal alone, as *Refine All
+`grown_plane_normal` runs the grown-plane normal alone, as *Refine All
 Normals ▸ Grown Plane* does, tens of milliseconds per point.
-`method=pairwise_flow` turns it to its pairwise-flow normal, fitted to the
+`pairwise_flow_normal` fits the plane to the
 optical flow between pairs of the point's views, as *Refine All Normals ▸
-Pairwise Flow* does, seconds of one thread per point.
+Pairwise Flow* does, seconds of one thread per point. `grid_plane_normal` and
+`finite_difference_normal` are the bench's other two normal steps. `KEY=VALUE`
+sets any setting of the op, in the text form of
+[params.md](../../../params.md#the-text-form), and `--op-help OP` prints them
+and exits.
 It reads the workspace's photographs
 (§ "Photographs"), so those must still be present where the reconstruction was
 created. A turned point gets a new normal,
 patch frame, colour and observation readings, and a new bitmap where the
 reconstruction stores bitmaps; it adds no bitmap column. Every other point
-keeps every column it had. The option's one key is `method`, and any other key
-is a usage error.
+keeps every column it had. An op or key that does not exist, or a value a
+setting does not take, is a usage error.
 
 The operation requires an `embedded_patches` reconstruction and rejects
 `sift_files`, so the usual chain is `--to-embedded-patches --refine-normals`:
@@ -828,8 +833,9 @@ and prints.
 --refine-normals
 --to-embedded-patches --refine-normals
 --to-embedded-patches --add-patch-bitmaps --refine-normals
---refine-normals method=grown_plane
---refine-normals method=pairwise_flow
+--refine-normals pairwise_flow_normal
+--refine-normals grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32
+--refine-normals colour_reading=on
 ```
 
 #### `--refine-keypoints [<params>]`

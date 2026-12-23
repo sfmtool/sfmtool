@@ -7,7 +7,7 @@ patch surface as each observation sees it, and score NCC only over the
 samples both views carry image data at. See
 ``specs/cli/reconstruction/inspect-command.md`` § "Tiles".
 
-The surfaces are measured by ``refine_normals(method="masked_plane")`` on two
+The surfaces are measured by ``refine_normals(normal="masked_plane_normal")`` on two
 points of the seoul_bull v02 ground truth, read in place and never written."""
 
 import numpy as np
@@ -45,7 +45,7 @@ def measured():
         patch_bitmaps=bitmaps, reference_observations=references
     ).to_patch_surfaces()
     recon, report = refine_normals(
-        recon, images, method="masked_plane", point_indexes=MEASURED
+        recon, images, normal="masked_plane_normal", point_indexes=MEASURED
     )
     assert report["measured_surfaces"] == len(MEASURED)
     assert recon.patch_surface_status[UNMEASURED] == 0

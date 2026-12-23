@@ -25,6 +25,7 @@ enum Start {
     /// At the point's own pixel.
     Here,
     /// At a fixed pixel.
+    #[param(good_for = "A pixel known beforehand.")]
     AtPixel {
         /// Column, px.
         #[param(range = 0.0.., unit = "px")]
@@ -35,6 +36,7 @@ enum Start {
         visits: u32,
     },
     /// On a ring around the point.
+    #[param(good_for = "A point near its place.")]
     Ring {
         #[param(range = 1..=16, default = 1)]
         count: u8,
@@ -501,48 +503,26 @@ fn the_json_schema_of_a_small_struct() {
                 "default": null,
             },
             "start": {
-                "oneOf": [
-                    {
-                        "type": "object",
-                        "properties": { "kind": { "const": "here" } },
-                        "additionalProperties": false,
-                        "required": ["kind"],
-                        "description": "At the point's own pixel.",
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["here", "at_pixel", "ring"],
+                        "description": "here: At the point's own pixel.\n\
+                                        at_pixel: A pixel known beforehand.\n\
+                                        ring: A point near its place.\n\
+                                        The settings of the kind go beside it, each with a \
+                                        default. Ask for them.",
                     },
-                    {
-                        "type": "object",
-                        "properties": {
-                            "kind": { "const": "at_pixel" },
-                            "x": {
-                                "type": "number",
-                                "minimum": 0.0,
-                                "description": "Column, px.",
-                                "default": 0.0,
-                            },
-                            "y": { "type": "number", "default": 0.0 },
-                        },
-                        "additionalProperties": false,
-                        "required": ["kind"],
-                        "description": "At a fixed pixel.",
-                    },
-                    {
-                        "type": "object",
-                        "properties": {
-                            "kind": { "const": "ring" },
-                            "count": { "type": "integer", "minimum": 1, "maximum": 16, "default": 1 },
-                            "radii": { "type": "array", "items": { "type": "number" }, "default": [] },
-                        },
-                        "additionalProperties": false,
-                        "required": ["kind"],
-                        "description": "On a ring around the point.",
-                    },
-                ],
+                },
+                "additionalProperties": true,
+                "required": ["kind"],
                 "default": { "kind": "here" },
             },
         },
         "additionalProperties": false,
     });
-    let schema = SmallOptions::schema().to_json_schema();
+    let schema = SmallOptions::schema().to_json_schema("Ask for them.");
     assert_eq!(schema, expected);
     // Declaration order is kept, which `==` on objects does not check.
     let keys: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
@@ -571,7 +551,7 @@ fn the_full_json_lists_every_attribute() {
     assert_eq!(json[0]["type"]["type"], json!("struct"));
     assert_eq!(
         json[0]["type"]["fields"][0]["type"]["variants"][2],
-        json!({ "name": "lanczos3", "label": "Lanczos3", "doc": "A Lanczos kernel." })
+        json!({ "name": "lanczos3", "label": "Lanczos3", "doc": "A Lanczos kernel.", "good_for": "" })
     );
 }
 
@@ -641,7 +621,7 @@ fn a_nested_struct_s_defaults_are_the_enclosing_struct_s() {
     assert_eq!(middle.inner.a, 5);
     let schema = Middle::schema();
     assert_eq!(nested_field(&schema, &["inner", "a"]).default, json!(5));
-    let json_schema = schema.to_json_schema();
+    let json_schema = schema.to_json_schema("");
     assert_eq!(
         json_schema["properties"]["inner"]["properties"]["a"]["default"],
         json!(5)
@@ -657,7 +637,7 @@ fn a_nested_struct_s_defaults_are_the_enclosing_struct_s() {
         json!(7)
     );
     assert_eq!(
-        schema.to_json_schema()["properties"]["middle"]["properties"]["inner"]["properties"]["b"]
+        schema.to_json_schema("")["properties"]["middle"]["properties"]["inner"]["properties"]["b"]
             ["default"],
         json!(8)
     );
@@ -671,7 +651,7 @@ fn a_struct_under_an_option_or_a_list_keeps_its_own_defaults() {
     assert_eq!(outer.maybe, Some(Inner { a: 4, b: 2 }));
     assert_eq!(outer.many, vec![Inner { a: 1, b: 6 }]);
 
-    let json_schema = Outer::schema().to_json_schema();
+    let json_schema = Outer::schema().to_json_schema("");
     let maybe = &json_schema["properties"]["maybe"];
     assert_eq!(maybe["default"], json!({ "a": 50, "b": 60 }));
     assert_eq!(maybe["oneOf"][0]["properties"]["b"]["default"], json!(2));

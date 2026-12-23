@@ -1410,7 +1410,7 @@ pub(super) fn fit_bench_track_normal(
     state: &mut AppState,
     label: &str,
     named: Option<&str>,
-    step: crate::bench::NormalStep,
+    step: crate::normal_step::NormalStep,
 ) -> Outcome {
     let (id, item) = match edit_target(state, label, named) {
         Ok(target) => target,

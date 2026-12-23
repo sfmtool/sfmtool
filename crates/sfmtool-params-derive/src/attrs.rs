@@ -60,6 +60,8 @@ pub(crate) struct ShowIfAttr {
 pub(crate) struct VariantAttrs {
     pub(crate) rename: Option<String>,
     pub(crate) label: Option<String>,
+    /// `good_for = "…"`, which only a params variant takes.
+    pub(crate) good_for: Option<String>,
 }
 
 /// One end of a range as written.
@@ -222,8 +224,8 @@ pub(crate) fn field_attrs(attrs: &[Attribute], mode: Mode) -> syn::Result<FieldA
     Ok(out)
 }
 
-/// A variant's `#[param(…)]` or `#[value(…)]` attributes: `rename` and
-/// `label`.
+/// A variant's `#[param(…)]` or `#[value(…)]` attributes: `rename`, `label`
+/// and, of a params variant, `good_for`.
 pub(crate) fn variant_attrs(attrs: &[Attribute], mode: Mode) -> syn::Result<VariantAttrs> {
     let mut out = VariantAttrs::default();
     let name = mode.attr();
@@ -244,9 +246,22 @@ pub(crate) fn variant_attrs(attrs: &[Attribute], mode: Mode) -> syn::Result<Vari
                     return Err(syn::Error::new(lit.span(), "`label` is empty"));
                 }
                 out.label = Some(lit.value());
+            } else if mode == Mode::Params && meta.path.is_ident("good_for") {
+                if out.good_for.is_some() {
+                    return Err(duplicate(span, "good_for"));
+                }
+                let lit = meta.value()?.parse::<LitStr>()?;
+                if lit.value().trim().is_empty() {
+                    return Err(syn::Error::new(lit.span(), "`good_for` is empty"));
+                }
+                out.good_for = Some(lit.value());
             } else {
+                let keys = match mode {
+                    Mode::Params => "`rename`, `label` and `good_for`",
+                    Mode::Values => "`rename` and `label`",
+                };
                 return Err(meta.error(format!(
-                    "a variant takes only the `{name}` attributes `rename` and `label`"
+                    "a variant takes only the `{name}` attributes {keys}"
                 )));
             }
             Ok(())

@@ -7,17 +7,19 @@
 //!
 //! # Example
 //! ```
+//! use sfmtool_core::progress::Progress;
 //! use sfmtool_core::features::optical_flow::{compute_optical_flow, DisFlowParams, GrayImage};
 //!
 //! let img_a = GrayImage::new_constant(64, 64, 0.5);
 //! let img_b = GrayImage::new_constant(64, 64, 0.5);
 //! let params = DisFlowParams::default_quality();
-//! let flow = compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
+//! let flow = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap();
 //! assert_eq!(flow.width(), img_a.width());
 //! ```
 //!
 //! # Flow composition and initialization
 //! ```
+//! use sfmtool_core::progress::Progress;
 //! use sfmtool_core::features::optical_flow::{
 //!     compute_optical_flow, compute_optical_flow_with_init, compose_flow,
 //!     DisFlowParams, GrayImage,
@@ -28,11 +30,11 @@
 //! let img_c = GrayImage::new_constant(64, 64, 0.5);
 //! let params = DisFlowParams::fast();
 //!
-//! let flow_ab = compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-//! let flow_bc = compute_optical_flow(&img_b, &img_c, &params, None).unwrap();
+//! let flow_ab = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap();
+//! let flow_bc = compute_optical_flow(&img_b, &img_c, &params, None, &Progress::none()).unwrap();
 //! let chained = compose_flow(&flow_ab, &flow_bc);
 //! let refined =
-//!     compute_optical_flow_with_init(&img_a, &img_c, &params, &chained, None).unwrap();
+//!     compute_optical_flow_with_init(&img_a, &img_c, &params, &chained, None, &Progress::none()).unwrap();
 //! assert_eq!(refined.width(), img_a.width());
 //! ```
 
@@ -59,6 +61,8 @@ pub mod gpu {
 pub use flow_field::{FlowField, FlowFieldRef};
 pub use image::{matcher_gray_from_rgb, matcher_image_to_gray, GrayImage, MATCHER_GRAY_FORMULA};
 pub use params::{DisFlowParams, FlowTiming, OpticalFlowError};
+
+use crate::progress::Progress;
 
 // Crate-visible for the bench's pairwise-flow normal, which reads each crop
 // it renders at the level of this pyramid that a pair of crops is compared
@@ -89,7 +93,15 @@ pub mod bench {
         params: &DisFlowParams,
         scale_index: u32,
     ) {
-        super::dis::refine_flow_at_level(ref_image, tgt_image, flow, params, scale_index, None);
+        super::dis::refine_flow_at_level(
+            ref_image,
+            tgt_image,
+            flow,
+            params,
+            scale_index,
+            None,
+            &super::Progress::none(),
+        );
     }
 
     /// Run variational refinement (for benchmarking).
@@ -106,7 +118,13 @@ pub mod bench {
             jacobi_iterations: params.variational_jacobi_iterations,
             outer_iterations: params.variational_outer_iterations_base,
         };
-        super::variational::variational_refine(ref_image, tgt_image, flow, &var_params);
+        super::variational::variational_refine(
+            ref_image,
+            tgt_image,
+            flow,
+            &var_params,
+            &super::Progress::none(),
+        );
     }
 }
 
@@ -117,6 +135,12 @@ pub mod bench {
 /// [`OpticalFlowError`] when the images differ in size or a field of
 /// `params` is out of its range for them.
 ///
+/// A cancel through `progress` is looked for at each iteration of a patch's
+/// search, at each patch the dense field is made from and at each iteration of
+/// the variational refinement on the CPU, and between
+/// pyramid levels, and gives [`OpticalFlowError::Cancelled`]; the levels that
+/// run on the GPU are one submission and finish first.
+///
 /// Pass a [`gpu::GpuFlowContext`] to run the pyramid levels with at least
 /// `gpu_min_pixels` pixels on the GPU, or `None` for the CPU path. Those levels
 /// run DIS on the GPU; when variational refinement is on, the GPU also builds the
@@ -126,8 +150,9 @@ pub fn compute_optical_flow(
     img_b: &GrayImage,
     params: &DisFlowParams,
     gpu: Option<&gpu::GpuFlowContext>,
+    progress: &Progress<'_>,
 ) -> Result<FlowField, OpticalFlowError> {
-    compute_optical_flow_timed(img_a, img_b, params, gpu).map(|(flow, _)| flow)
+    compute_optical_flow_timed(img_a, img_b, params, gpu, progress).map(|(flow, _)| flow)
 }
 
 /// Compute dense optical flow with per-stage timing breakdown.
@@ -139,6 +164,7 @@ pub fn compute_optical_flow_timed(
     img_b: &GrayImage,
     params: &DisFlowParams,
     gpu: Option<&gpu::GpuFlowContext>,
+    progress: &Progress<'_>,
 ) -> Result<(FlowField, FlowTiming), OpticalFlowError> {
     use std::time::Instant;
 
@@ -237,8 +263,10 @@ pub fn compute_optical_flow_timed(
                     timing.upsample_total += t_up.elapsed().as_secs_f64();
                 }
 
-                let level_timing =
-                    dis::refine_flow_at_level(ref_img, tgt_img, &mut flow, params, scale, None);
+                let level_timing = dis::refine_flow_at_level(
+                    ref_img, tgt_img, &mut flow, params, scale, None, progress,
+                );
+                progress.check_cancel()?;
                 timing.dis_total += level_timing.dis_secs;
                 timing.variational_total += level_timing.var_secs;
                 timing.per_level.push((
@@ -310,8 +338,10 @@ pub fn compute_optical_flow_timed(
                 timing.upsample_total += t_up.elapsed().as_secs_f64();
             }
 
-            let level_timing =
-                dis::refine_flow_at_level(ref_img, tgt_img, &mut flow, params, scale, gpu);
+            let level_timing = dis::refine_flow_at_level(
+                ref_img, tgt_img, &mut flow, params, scale, gpu, progress,
+            );
+            progress.check_cancel()?;
             timing.dis_total += level_timing.dis_secs;
             timing.variational_total += level_timing.var_secs;
             timing.per_level.push((
@@ -415,6 +445,7 @@ pub fn compute_optical_flow_with_init(
     params: &DisFlowParams,
     initial_flow: &FlowField,
     gpu: Option<&gpu::GpuFlowContext>,
+    progress: &Progress<'_>,
 ) -> Result<FlowField, OpticalFlowError> {
     check_same_size(img_a, img_b)?;
     let image = (img_a.width(), img_a.height());
@@ -451,7 +482,8 @@ pub fn compute_optical_flow_with_init(
             flow = resize_flow_to(flow, ref_img.width(), ref_img.height());
         }
 
-        dis::refine_flow_at_level(ref_img, tgt_img, &mut flow, params, scale, gpu);
+        dis::refine_flow_at_level(ref_img, tgt_img, &mut flow, params, scale, gpu, progress);
+        progress.check_cancel()?;
     }
 
     // Upsample to full resolution if finest_scale > 0

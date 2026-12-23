@@ -514,7 +514,7 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         ),
         (
             "fit_bench_track_normal",
-            json!({ "reconstruction_label": "alpha", "method": "grown_plane" }),
+            json!({ "reconstruction_label": "alpha", "normal": { "op": "grown_plane_normal" } }),
         ),
         (
             "set_bench_track_stage",
@@ -543,6 +543,14 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         (
             "close_index_files",
             json!({ "reconstruction_label": "alpha" }),
+        ),
+        (
+            "get_choice_settings",
+            json!({
+                "tool": "refine_all_normals",
+                "setting": "normal",
+                "choice": "grown_plane_normal",
+            }),
         ),
         ("get_background_tasks", json!({})),
         ("cancel_background_tasks", json!({})),
@@ -884,6 +892,11 @@ fn nested_argument_names_agree_with_the_catalog() {
                 },
             }),
         ),
+        (
+            "refine_all_normals",
+            "normal",
+            json!({ "reconstruction_label": "alpha", "normal": { "op": "grown_plane_normal" } }),
+        ),
     ];
     let calls = representative_tool_calls();
     let walked = closed_nested_objects();
@@ -942,7 +955,7 @@ fn nested_argument_names_agree_with_the_catalog() {
             element(&mut arguments, &field, is_array)[name] = json!("<probe>");
             if let Err(error) = tools::parse(tool, arguments.as_object()) {
                 assert!(
-                    !error.0.contains("has no argument"),
+                    !error.0.contains("has no argument") && !error.0.contains("unknown key"),
                     "{tool}.{field} advertises {name:?} but rejects it: {error}"
                 );
             }
@@ -978,12 +991,16 @@ fn nested_argument_names_agree_with_the_catalog() {
         let mut arguments = base;
         element(&mut arguments, &field, is_array)["unknown_argument"] = json!(true);
         let error = tools::parse(tool, arguments.as_object()).expect_err("unknown nested key");
-        assert!(
-            error.0.starts_with(&format!(
-                "{tool}.{field} has no argument \"unknown_argument\" — "
-            )),
-            "{tool}.{field}: {error}"
-        );
+        // A normal step is read through its params schema, which words the
+        // refusal itself.
+        let expected = if field == "normal" {
+            format!(
+                "{tool} refuses `normal.unknown_argument`: unknown key; the keys here are `op`, `params`"
+            )
+        } else {
+            format!("{tool}.{field} has no argument \"unknown_argument\" — ")
+        };
+        assert!(error.0.starts_with(&expected), "{tool}.{field}: {error}");
         checked += 1;
     }
     assert!(
@@ -1165,6 +1182,151 @@ fn catalog_descriptions_have_no_runs_of_spaces() {
     }
 }
 
+/// The two tools that take a normal step list every member of the family with
+/// what it is good for, and `get_choice_settings`, which the schema names,
+/// gives the settings of each one, down to every setting its own schema has,
+/// each once, by the paths its replies list.
+/// The settings are in neither tool's schema.
+#[test]
+fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
+    use sfmtool_params::{FieldType, Schema};
+
+    /// The paths of the settings of `schema` below `at`, a group's below its
+    /// own and an alternative's below its choice, each with the names chosen
+    /// on the way.
+    fn keys(schema: &Schema, at: &str, choice: &str, out: &mut Vec<String>) {
+        fn item(field_type: &FieldType) -> &FieldType {
+            match field_type {
+                FieldType::Optional(inner) | FieldType::List(inner) => item(inner),
+                other => other,
+            }
+        }
+        for field in &schema.fields {
+            let path = format!("{at}.{}", field.name);
+            match item(&field.field_type) {
+                FieldType::Struct(group) => keys(group, &path, choice, out),
+                FieldType::TaggedVariant { variants } => {
+                    for variant in variants {
+                        let choice = format!("{choice}.{}", variant.name);
+                        keys(&variant.fields, &path, &choice, out);
+                    }
+                    out.push(format!("{choice} {path}"));
+                }
+                _ => out.push(format!("{choice} {path}")),
+            }
+        }
+    }
+    /// The same, by opening each reply from the last one's words.
+    fn reached(tool: &str, id: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut left = vec![("normal".to_owned(), id.to_owned())];
+        while let Some((setting, choice)) = left.pop() {
+            let reply = crate::mcp::choices::get_choice_settings(tool, &setting, &choice)
+                .unwrap_or_else(|e| panic!("{tool} {setting} {choice}: {e}"));
+            let path = reply["path"].as_str().expect("a path");
+            for row in reply["settings"].as_array().expect("a list") {
+                let opens = (row["alternatives"].as_array().into_iter().flatten())
+                    .chain(row["group"].is_object().then_some(&row["group"]));
+                left.extend(opens.map(|opens| {
+                    let word = |key: &str| opens[key].as_str().expect("a string").to_owned();
+                    (word("setting"), word("choice"))
+                }));
+                if row["group"].is_null() {
+                    out.push(format!(
+                        "{choice} {path}.{}",
+                        row["key"].as_str().expect("a key")
+                    ));
+                }
+            }
+        }
+        out
+    }
+    let family = sfmtool_ops::registry::TRACK_NORMAL;
+    let ids: Vec<&str> = family.iter().map(|member| member.op.id()).collect();
+    for (tool, required) in [
+        ("fit_bench_track_normal", true),
+        ("refine_all_normals", false),
+    ] {
+        let spec = tools::catalog()
+            .iter()
+            .find(|spec| spec.name == tool)
+            .expect("advertised");
+        let marked = spec.schema["required"]
+            .as_array()
+            .expect("a list")
+            .contains(&json!("normal"));
+        assert_eq!(marked, required, "{tool}");
+        let normal = &spec.schema["properties"]["normal"];
+        let description = normal["description"].as_str().expect("described");
+        assert_eq!(
+            description.contains("With no normal, masked_plane_normal at its defaults"),
+            !required,
+            "{tool}: {description}"
+        );
+        let op = &normal["properties"]["op"];
+        assert_eq!(op["enum"], json!(ids), "{tool}");
+        let listed = op["description"].as_str().expect("described");
+        let params = &normal["properties"]["params"];
+        assert!(params["properties"].is_null(), "{tool}: {params}");
+        let how = params["description"].as_str().expect("described");
+        assert!(how.contains("get_choice_settings"), "{tool}: {how}");
+        for member in family {
+            let id = member.op.id();
+            assert!(listed.contains(member.op.meta().good_for), "{tool}: {id}");
+            let reply = crate::mcp::choices::get_choice_settings(tool, "normal", id)
+                .unwrap_or_else(|e| panic!("{tool} {id}: {e}"));
+            assert_eq!(reply["tool"], tool);
+            assert_eq!(reply["path"], "normal.params");
+            // A setting that appears twice is twice in the sorted list.
+            let (mut given, mut own) = (reached(tool, id), Vec::new());
+            keys(&member.op.params_schema(), "normal.params", id, &mut own);
+            given.sort();
+            own.sort();
+            assert!(own.len() > 3, "{id}: {own:?}");
+            assert_eq!(given, own, "{tool} {id}");
+        }
+    }
+}
+
+/// A name `get_choice_settings` knows nothing by is refused by the parse, with
+/// the names there are.
+#[test]
+fn get_choice_settings_refuses_an_unknown_name_with_the_valid_ones() {
+    for (tool, setting, choice, named) in [
+        (
+            "get_point",
+            "normal",
+            "grown_plane_normal",
+            "refine_all_normals",
+        ),
+        ("refine_all_normals", "step", "grown_plane_normal", "normal"),
+        (
+            "refine_all_normals",
+            "normal",
+            "grown_plane",
+            "grown_plane_normal",
+        ),
+        (
+            "refine_all_normals",
+            "normal.params.fits",
+            "grown_plane_normal",
+            "weak_turn_deg",
+        ),
+        (
+            "refine_all_normals",
+            "normal.params.fit.localize.window",
+            "grown_plane_normal.round",
+            "gaussian_disk",
+        ),
+    ] {
+        let arguments = json!({ "tool": tool, "setting": setting, "choice": choice });
+        let refusal = tools::parse("get_choice_settings", arguments.as_object())
+            .expect_err("there is no such name")
+            .to_string();
+        assert!(refusal.contains(named), "{refusal}");
+    }
+}
+
 /// The names are the API, so the vocabulary rule is asserted rather than left
 /// to review: no abbreviation, and no bare `camera` or `image` — the two words
 /// that each name two things.
@@ -1291,7 +1453,7 @@ const BARE_UNIT_NAMES: &[&str] = &[
 ];
 
 /// Every argument name in `schema`: its own properties, and those of every
-/// object nested in them or in an array's items.
+/// object nested in them, in an array's items or in a shared definition.
 fn argument_names(schema: &Value, out: &mut Vec<String>) {
     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
         for (name, nested) in properties {
@@ -1301,6 +1463,9 @@ fn argument_names(schema: &Value, out: &mut Vec<String>) {
     }
     if let Some(items) = schema.get("items") {
         argument_names(items, out);
+    }
+    for shared in schema["$defs"].as_object().into_iter().flatten() {
+        argument_names(shared.1, out);
     }
     for key in ["oneOf", "anyOf", "allOf"] {
         if let Some(branches) = schema.get(key).and_then(Value::as_array) {
@@ -1433,6 +1598,7 @@ fn only_the_reads_are_annotated_read_only() {
             "get_measurement_endpoint_views",
             "get_measurement_auto_commit",
             "get_fill_surface_gaps_report",
+            "get_choice_settings",
             "get_bench",
             "get_bench_track",
             "get_image_detail_display",
@@ -1447,10 +1613,10 @@ fn only_the_reads_are_annotated_read_only() {
             "get_widgets",
         ]
     );
-    // Twenty-seven JSON reads, the one read that hands back a picture,
+    // Twenty-eight JSON reads, the one read that hands back a picture,
     // ninety-five writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 133, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 134, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
