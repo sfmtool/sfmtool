@@ -73,6 +73,7 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
     dict.set_item("gap", c.gap)?;
     dict.set_item("n_null", c.n_null)?;
     dict.set_item("n_loose", c.n_loose)?;
+    dict.set_item("loose_frames", &c.loose_frames)?;
     dict.set_item("n_free", c.n_free)?;
     dict.set_item("read_off_null", c.read_off_null)?;
     dict.set_item("n_lengths", c.n_lengths)?;
@@ -86,13 +87,31 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 /// - s L_ij)^2`` under the scale gauge ``sum_ij w_ij d_ij . (c_j - c_i) =
 /// sum_ij w_ij`` and the shift gauge ``sum_j c_j = 0``, with the scale ``s``
 /// that turns the relative lengths into distances eliminated in closed form.
-/// The constellation is what the resulting form sends to zero, so the answer
-/// is read off the form's null space where that null space is one dimension no
-/// frame owns half of, and from the range solution otherwise.
 ///
-/// ``rounds`` rounds of reweighting follow, each charging an edge's direction
-/// residual and length slip against the median of that half over the graph.
-/// Reweighting never raises a weight above the one passed in.
+/// One part of the graph is solved, from its own edges alone, and the other
+/// frames are loose: ``loose_frames`` in the census lists them. The part is the
+/// largest set of frames that stay connected when any one of them is taken
+/// away; sets that share a frame count as one where each states a length. Edges
+/// with no direction weight do not connect frames. It has at least three
+/// frames, or both of a graph of two. Both gauges run over the part.
+///
+/// The part is solved where its directions and lengths leave nothing free but
+/// shift and scale. Otherwise ``solved`` is False, also where they do fix some
+/// of its frames: where one frame can slide between two others, where a straight
+/// path states only some of its lengths, or where directions that agree exactly
+/// meet others that contradict each other.
+///
+/// Noise in the directions hides a motion that needs them to agree, such as the
+/// free spacing of a straight path, and such a graph comes back with ``solved``
+/// True and wrong centres. ``lam2_rel`` far above what the noise contributes is
+/// good evidence against that: above ``10 * n * sigma**2`` for ``n`` solved
+/// frames and directions off by about ``sigma`` radians. A lower value says
+/// nothing either way, and neither does a high one where some directions are off
+/// by much more than ``sigma``.
+///
+/// ``rounds`` rounds of reweighting follow the solve, each charging every edge's
+/// direction residual and length slip against the median of that half over the
+/// part. Reweighting never raises a weight above the one passed in.
 ///
 /// Args:
 ///     edges: (n_edge, 2) int64 frame indices, ``i`` then ``j``.
@@ -108,14 +127,17 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 ///
 /// Returns:
 ///     ``(centres, lambda, residual, census)``: ``centres`` (n_frames, 3)
-///     float64 mean-centred at the gauge scale, ``lambda`` (n_edge,) the
-///     projected baseline length of each edge (negative where the
-///     constellation placed it backwards), ``residual`` (n_edge,) the part of
-///     each baseline the direction says should not be there, and ``census`` a
-///     dict of ``lam_max``, ``lam1_rel``, ``lam2_rel``, ``gap``, ``n_null``,
-///     ``n_loose``, ``n_free``, ``read_off_null``, ``n_lengths`` and
-///     ``solved``. The three arrays are empty when ``solved`` is False, which
-///     is the graph stating no baseline at all.
+///     float64 at the gauge scale with the mean of the solved ones at the
+///     origin, ``lambda`` (n_edge,) the projected baseline length of each edge
+///     (negative where the constellation placed it backwards), ``residual``
+///     (n_edge,) the part of each baseline the direction says should not be
+///     there, and ``census`` a dict of ``lam_max``, ``lam1_rel``, ``lam2_rel``,
+///     ``gap``, ``n_null``, ``n_loose``, ``loose_frames``, ``n_free``,
+///     ``read_off_null``, ``n_lengths`` and ``solved``. The eigenvalues are
+///     those of the part. ``loose_frames`` is the ascending list of the frames
+///     not solved and ``n_loose`` its length; their centres, and the ``lambda``
+///     and ``residual`` of the edges to them, are NaN. Where ``solved`` is
+///     False the three arrays are empty and every frame is loose.
 ///
 /// Raises:
 ///     ValueError: If an array's shape or length does not match ``edges``, an
@@ -181,8 +203,10 @@ pub fn average_translations<'py>(
 /// The same form :func:`average_translations` builds, at the weights the edges
 /// came with and with the length half empty, decomposed once and not
 /// reweighted. It states what the graph's geometry determines on its own,
-/// which is a property of the capture rather than of a solve: ``n_free > 0``
-/// is a colinear path, whose spacing the directions leave undetermined.
+/// which is a property of the capture rather than of a solve. ``loose_frames``
+/// lists the frames the average would not solve without lengths. That is every
+/// frame of a colinear path only where its directions agree to round-off: noise
+/// hides that its spacing is free.
 ///
 /// Args:
 ///     edges: (n_edge, 2) int64 frame indices.

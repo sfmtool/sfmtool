@@ -28,6 +28,10 @@ use crate::numeric::{median, median_in_place};
 use crate::reconstruction::triangulation::points::smallest_pairwise_cosine;
 use crate::reconstruction::triangulation::triangulate_batch;
 
+mod part;
+
+use part::part_to_solve;
+
 /// Rounds of the centre solve's reweighting.
 ///
 /// The reweighting has no convergence test: each round is one reading of the
@@ -80,6 +84,10 @@ const UNIT_TOL: f64 = 1e-9;
 fn is_unit(norm: f64) -> bool {
     (norm - 1.0).abs() <= UNIT_TOL
 }
+
+/// How many times longer than the error its cost allows every edge of a
+/// constellation has to be, where it is read off the null space.
+const NULL_VECTOR_NOISE: f64 = 4.0;
 
 /// What the operations of this module refuse.
 ///
@@ -349,49 +357,65 @@ fn check_triples(
     Ok(())
 }
 
-/// What the form read of the graph, whichever reading was taken.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// What was read of the graph, whichever reading was taken.
+///
+/// The eigenvalues are those of the form of the part of the graph that was
+/// solved. Where no part was, the largest is zero and the others are `NaN`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct AveragingCensus {
     /// Largest eigenvalue of the form, which every other reading is relative
-    /// to. Zero for an empty graph.
+    /// to.
     pub lam_max: f64,
-    /// Smallest eigenvalue over [`Self::lam_max`]; `NaN` where the form is
-    /// empty.
+    /// Smallest eigenvalue over [`Self::lam_max`]; `NaN` where that is zero.
     pub lam1_rel: f64,
-    /// Second-smallest eigenvalue over [`Self::lam_max`]; `NaN` where the form
-    /// has fewer than two.
+    /// Second-smallest eigenvalue over [`Self::lam_max`]; `NaN` where that is
+    /// zero. A value far above what the noise of the directions contributes is
+    /// good evidence that they fix the constellation: for `n` solved frames and
+    /// directions off by about `sigma` radians, above `10 n sigma^2`. A lower
+    /// value says nothing either way, and neither does a high one where some
+    /// directions are off by much more than `sigma`.
     pub lam2_rel: f64,
-    /// Conditioning of the constellation: the smallest eigenvalue over the
-    /// second-smallest. `NaN` where the second is not positive.
+    /// The smallest eigenvalue over the second-smallest. `NaN` where the second
+    /// is not positive.
     pub gap: f64,
     /// Eigenvalues at or below the numerical rank tolerance.
     pub n_null: usize,
-    /// Frames owning more than half of a null dimension.
+    /// How many frames are loose, the length of [`Self::loose_frames`].
     pub n_loose: usize,
-    /// Null dimensions beyond the constellation's own, one per spacing the
-    /// directions leave free.
+    /// The frames that were not solved, ascending: those outside the part of
+    /// the graph chosen, or every frame where there is no solution. Some of
+    /// them may be fixed by the graph all the same.
+    pub loose_frames: Vec<u32>,
+    /// Null dimensions beyond the constellation's own scale: the numbers the
+    /// part leaves free, such as the spacings of a colinear path.
     pub n_free: usize,
-    /// Whether the centres were read off the null space rather than from the
-    /// range solution.
+    /// Whether the constellation is in the null space rather than in the range
+    /// solution. False when there is none.
     pub read_off_null: bool,
     /// Edges that stated a length.
     pub n_lengths: usize,
-    /// Whether the solve produced centres at all. False when the gauge vector
-    /// has no component along the answer, which is the graph stating no
-    /// baseline.
+    /// Whether the solve produced centres. Always false from
+    /// [`direction_reading`], which makes none.
+    ///
+    /// Where the directions agree to round-off, that of `f32` included, true
+    /// says that the graph fixes the frames that are not loose. Noise hides a
+    /// motion that needs directions to agree, such as the free spacing of a
+    /// straight path, and such a graph is solved with wrong centres;
+    /// [`Self::lam2_rel`] is what to read then.
     pub solved: bool,
 }
 
 impl AveragingCensus {
-    /// The census of a form with no frames in it.
-    fn empty() -> Self {
+    /// The census of `n` frames of which none is solved.
+    fn unsolved(n: usize) -> Self {
         Self {
             lam_max: 0.0,
             lam1_rel: f64::NAN,
             lam2_rel: f64::NAN,
             gap: f64::NAN,
             n_null: 0,
-            n_loose: 0,
+            n_loose: n,
+            loose_frames: (0..n as u32).collect(),
             n_free: 0,
             read_off_null: false,
             n_lengths: 0,
@@ -403,18 +427,19 @@ impl AveragingCensus {
 /// The centres, what each edge did at them, and the census.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TranslationAveraging {
-    /// One centre per frame, mean-centred and at the gauge scale. Empty when
-    /// the solve returned nothing.
+    /// One centre per frame, at the gauge scale, with the mean of the solved
+    /// ones at the origin. `NaN` for the [`AveragingCensus::loose_frames`].
+    /// Empty when the solve returned nothing.
     pub centres: Vec<[f64; 3]>,
     /// Projected baseline length `d_ij . (c_j - c_i)` per edge. A negative
-    /// entry is an edge the constellation placed backwards. Empty when the
-    /// solve returned nothing.
+    /// entry is an edge the constellation placed backwards. `NaN` for an edge
+    /// to a loose frame. Empty when the solve returned nothing.
     pub lambda: Vec<f64>,
     /// Direction residual per edge: the length of the part of its baseline the
-    /// direction says should not be there. Empty when the solve returned
-    /// nothing.
+    /// direction says should not be there. `NaN` for an edge to a loose frame.
+    /// Empty when the solve returned nothing.
     pub residual: Vec<f64>,
-    /// What the form read of the graph.
+    /// What was read of the graph.
     pub census: AveragingCensus,
 }
 
@@ -526,16 +551,30 @@ impl TranslationGraph<'_> {
 
 /// Camera centres from pairwise baselines, by weighted linear averaging.
 ///
-/// The scale gauge is `sum_ij w_ij d_ij . (c_j - c_i) = sum_ij w_ij` (the
-/// centres are scaled so the weighted mean baseline projects to one) and the
-/// shift gauge is `sum_j c_j = 0`. Both are exactly the freedoms the pairwise
-/// readings cannot see, so fixing them adds nothing.
+/// One part of the graph is solved, from its own edges alone, and the other
+/// frames are loose ([`AveragingCensus::loose_frames`]). The part is the largest
+/// set of frames that stay connected when any one of them is taken away; sets
+/// that share a frame count as one where each states a length. Edges with no
+/// direction weight do not connect frames. It has at least three frames, or both
+/// of a graph of two.
+///
+/// It is solved where its directions and lengths leave nothing free but shift
+/// and scale. Otherwise nothing is, also where they do fix some of its frames:
+/// where one frame can slide between two others, where a straight path states
+/// only some of its lengths, or where directions that agree exactly meet others
+/// that contradict each other.
+///
+/// The scale gauge is `sum_ij w_ij d_ij . (c_j - c_i) = sum_ij w_ij` over the
+/// part's edges (the centres are scaled so the weighted mean baseline projects
+/// to one) and the shift gauge is `sum_j c_j = 0` over its frames. Both are
+/// exactly the freedoms the pairwise readings cannot see, so fixing them adds
+/// nothing.
 ///
 /// `rounds` rounds of reweighting follow the solve, each charging every edge's
 /// direction residual and length slip against the median of that half over the
-/// graph, so an edge stops carrying the solve when it is worse than the
-/// graph's own typical edge. Reweighting never raises a weight above the one
-/// the caller passed.
+/// part, so an edge stops carrying the solve when it is worse than the
+/// constellation's own typical edge. Reweighting never raises a weight above the
+/// one the caller passed.
 ///
 /// # Errors
 ///
@@ -543,86 +582,57 @@ impl TranslationGraph<'_> {
 /// when an array does not match `edge_i`; `EdgeFrame`, `SelfEdge`,
 /// `DirectionNotUnit` or `Weight` for the first edge that has one; `NoRounds`
 /// when `rounds` is zero; and `FormOverflow`, `LengthsUnderflow` or
-/// `SolveNotFinite` for magnitudes the arithmetic cannot carry. A graph that
-/// states no baseline is not an error: it comes back with
+/// `SolveNotFinite` for magnitudes in the part that the arithmetic cannot carry.
+/// A graph with no solution is not an error: it comes back with
 /// [`AveragingCensus::solved`] false.
 pub fn average_translations(
     graph: TranslationGraph<'_>,
     rounds: usize,
 ) -> Result<TranslationAveraging, TranslationAveragingError> {
-    let n = graph.n_frames;
-    let m = graph.n_edges();
-    let d = graph.unpack()?;
-    let ii: Vec<usize> = graph.edge_i.iter().map(|&v| v as usize).collect();
-    let jj: Vec<usize> = graph.edge_j.iter().map(|&v| v as usize).collect();
+    let directions = graph.unpack()?;
     graph.check_lengths()?;
     if rounds == 0 {
         return Err(TranslationAveragingError::NoRounds);
     }
-    let (ell, base_a, stated) = graph.stated_lengths();
-    let base_w: Vec<f64> = graph.weights.to_vec();
-    let any_stated = stated.iter().any(|&s| s);
+    let (n, m) = (graph.n_frames, graph.n_edges());
+    let (lengths, length_weights, stated) = graph.stated_lengths();
     let n_lengths = stated.iter().filter(|&&s| s).count();
-    let base_w_sum: f64 = base_w.iter().sum();
-
-    let mut w = base_w.clone();
-    let mut a = base_a.clone();
-    let mut centres = vec![[0.0f64; 3]; n];
-    let mut lambda = vec![0.0f64; m];
-    let mut residual = vec![0.0f64; m];
-    let mut census = AveragingCensus::empty();
+    let unsolved = |census| TranslationAveraging {
+        centres: Vec::new(),
+        lambda: Vec::new(),
+        residual: Vec::new(),
+        census: AveragingCensus {
+            n_lengths,
+            ..census
+        },
+    };
+    let Some(part) = Part::of(&graph, &directions, &lengths, &length_weights) else {
+        return Ok(unsolved(AveragingCensus::unsolved(n)));
+    };
+    let Part { edges, ends, d, .. } = &part;
+    let (mut w, mut a) = (part.w.clone(), part.a.clone());
+    let mut centres = Vec::new();
+    let mut lambda = vec![0.0f64; edges.len()];
+    let mut residual = vec![0.0f64; edges.len()];
+    let mut census = AveragingCensus::unsolved(n);
 
     for _round in 0..rounds {
-        let (big, vec) = assemble(n, &ii, &jj, &d, &w, &a, &ell)?;
-        let (x, read) = spectrum(&big, &vec, n)?;
-        census = AveragingCensus {
-            n_lengths,
-            solved: false,
-            ..read
+        let (solution, read) = part.solve(&w, &a)?;
+        let Some((x, along)) = solution else {
+            return Ok(unsolved(read));
         };
-        let along = vec.dot(&x);
-        if !along.is_finite() {
-            return Err(TranslationAveragingError::SolveNotFinite);
-        }
-        if along == 0.0 {
-            return Ok(TranslationAveraging {
-                centres: Vec::new(),
-                lambda: Vec::new(),
-                residual: Vec::new(),
-                census,
-            });
-        }
-        census.solved = true;
-
+        census = read;
         // The gauge scale, then the shift gauge: the centres are mean-centred.
-        let k = base_w_sum / along;
-        let mut mean = [0.0f64; 3];
-        for f in 0..n {
-            for c in 0..3 {
-                centres[f][c] = k * x[3 * f + c];
-                mean[c] += centres[f][c];
-            }
+        let k = part.w.iter().sum::<f64>() / along;
+        centres = x.iter().map(|v| v * k).collect::<Vec<_>>();
+        let mean = centres.iter().sum::<Vector3<f64>>() / centres.len() as f64;
+        for centre in &mut centres {
+            *centre -= mean;
         }
-        if n > 0 {
-            for v in mean.iter_mut() {
-                *v /= n as f64;
-            }
-            for centre in centres.iter_mut() {
-                for c in 0..3 {
-                    centre[c] -= mean[c];
-                }
-            }
-        }
-
-        for e in 0..m {
-            let b = Vector3::new(
-                centres[jj[e]][0] - centres[ii[e]][0],
-                centres[jj[e]][1] - centres[ii[e]][1],
-                centres[jj[e]][2] - centres[ii[e]][2],
-            );
-            let lam = b.dot(&d[e]);
-            lambda[e] = lam;
-            residual[e] = (b - d[e] * lam).norm();
+        for (e, &(i, j)) in ends.iter().enumerate() {
+            let baseline = centres[j] - centres[i];
+            lambda[e] = baseline.dot(&d[e]);
+            residual[e] = (baseline - d[e] * lambda[e]).norm();
         }
         let mut read = centres.iter().flatten().chain(&lambda).chain(&residual);
         if !read.all(|v| v.is_finite()) {
@@ -630,52 +640,48 @@ pub fn average_translations(
         }
 
         let floor = median_floor(&residual);
-        for e in 0..m {
-            w[e] = base_w[e] / (1.0 + residual[e] / floor);
+        for (e, w) in w.iter_mut().enumerate() {
+            *w = part.w[e] / (1.0 + residual[e] / floor);
         }
-        if any_stated {
-            let quad: f64 = (0..m).map(|e| base_a[e] * (ell[e] * ell[e])).sum();
-            let scale = if quad > 0.0 {
-                (0..m)
-                    .map(|e| base_a[e] * (ell[e] * lambda[e]))
-                    .sum::<f64>()
-                    / quad
-            } else {
-                0.0
-            };
-            let slip: Vec<f64> = (0..m)
-                .map(|e| {
-                    if stated[e] {
-                        (lambda[e] - scale * ell[e]).abs()
-                    } else {
-                        0.0
-                    }
-                })
-                .collect();
-            let of_stated: Vec<f64> = (0..m).filter(|&e| stated[e]).map(|e| slip[e]).collect();
-            let floor = median_floor(&of_stated);
-            for e in 0..m {
-                a[e] = base_a[e] / (1.0 + slip[e] / floor);
-            }
+        let scale = part.length_scale(&part.a, &lambda);
+        let slip = |e: usize| (lambda[e] - scale * part.lengths[e]).abs();
+        let of_stated = (0..a.len()).filter(|&e| part.a[e] > 0.0);
+        let floor = median_floor(&of_stated.map(slip).collect::<Vec<_>>());
+        for (e, a) in a.iter_mut().enumerate() {
+            *a = part.a[e] / (1.0 + slip(e) / floor);
         }
     }
 
-    Ok(TranslationAveraging {
-        centres,
-        lambda,
-        residual,
-        census,
-    })
+    // What was not solved states nothing.
+    let mut out = TranslationAveraging {
+        centres: vec![[f64::NAN; 3]; n],
+        lambda: vec![f64::NAN; m],
+        residual: vec![f64::NAN; m],
+        census: AveragingCensus {
+            n_lengths,
+            solved: true,
+            ..census
+        },
+    };
+    for (&f, centre) in part.frames.iter().zip(&centres) {
+        out.centres[f] = (*centre).into();
+    }
+    for (k, &e) in edges.iter().enumerate() {
+        out.lambda[e] = lambda[k];
+        out.residual[e] = residual[k];
+    }
+    Ok(out)
 }
 
 /// What the DIRECTIONS alone determine, before any length is read in.
 ///
-/// The same form [`average_translations`] builds, at the weights the edges
-/// came with and with the length half empty, decomposed once and not
-/// reweighted. It states what the graph's geometry determines on its own,
-/// which is a property of the capture rather than of a solve, and it is what
-/// tells a colinear path (`n_free > 0`) from a general one. Any length the
-/// graph carries is ignored.
+/// The census of [`average_translations`] without the lengths the graph carries,
+/// at the weights the edges came with, decomposed once and not reweighted. It
+/// states what the graph's geometry determines on its own, which is a property
+/// of the capture rather than of a solve. [`AveragingCensus::loose_frames`]
+/// lists the frames the average would not solve without lengths. That is every
+/// frame of a colinear path only where its directions agree to round-off: noise
+/// hides that its spacing is free.
 ///
 /// # Errors
 ///
@@ -683,15 +689,12 @@ pub fn average_translations(
 pub fn direction_reading(
     graph: TranslationGraph<'_>,
 ) -> Result<AveragingCensus, TranslationAveragingError> {
-    let n = graph.n_frames;
-    let m = graph.n_edges();
-    let d = graph.unpack()?;
-    let ii: Vec<usize> = graph.edge_i.iter().map(|&v| v as usize).collect();
-    let jj: Vec<usize> = graph.edge_j.iter().map(|&v| v as usize).collect();
-    let zero = vec![0.0; m];
-    let (big, vec) = assemble(n, &ii, &jj, &d, graph.weights, &zero, &zero)?;
-    let (_x, read) = spectrum(&big, &vec, n)?;
-    Ok(read)
+    let directions = graph.unpack()?;
+    let none = vec![0.0; graph.n_edges()];
+    match Part::of(&graph, &directions, &none, &none) {
+        Some(part) => Ok(part.solve(&part.w, &part.a)?.1),
+        None => Ok(AveragingCensus::unsolved(graph.n_frames)),
+    }
 }
 
 /// The graph's own scale for a reweighting: the median of the residuals, or
@@ -708,206 +711,277 @@ fn median_floor(values: &[f64]) -> f64 {
     }
 }
 
-/// `(form, gauge gradient)` of the objective at these weights.
-///
-/// The block for an edge is `w P + a d d^T`: the part of the baseline
-/// perpendicular to its direction, weighted by how much the direction is
-/// trusted, plus the part along it, weighted by how much the length is. The
-/// length statements are RELATIVE, so the scale that turns them into distances
-/// is eliminated here, which leaves the form homogeneous and the overall scale
-/// still a gauge. The shift gauge is applied by lifting the three translation
-/// directions out of the spectrum, so the null space read below is never the
-/// trivial one.
-///
-/// A form that is not finite is refused, since its decomposition would read as
-/// a graph that states nothing. So are products of the elimination that leave
-/// the range of a normal `f64`: an infinite or vanished `quad` would drop the
-/// elimination from a form that is itself finite.
-fn assemble(
-    n: usize,
-    ii: &[usize],
-    jj: &[usize],
-    d: &[Vector3<f64>],
-    w: &[f64],
-    a: &[f64],
-    lengths: &[f64],
-) -> Result<(DMatrix<f64>, DVector<f64>), TranslationAveragingError> {
-    let dim = 3 * n;
-    let mut big = DMatrix::<f64>::zeros(dim, dim);
-    let mut vec = DVector::<f64>::zeros(dim);
-    let mut row = DVector::<f64>::zeros(dim);
-    let identity = Matrix3::<f64>::identity();
-    for e in 0..ii.len() {
-        let de = d[e];
-        let dd = de * de.transpose();
-        let blk = (identity - dd) * w[e] + dd * a[e];
-        let (si, sj) = (3 * ii[e], 3 * jj[e]);
-        for r in 0..3 {
-            for c in 0..3 {
-                big[(si + r, si + c)] += blk[(r, c)];
-                big[(sj + r, sj + c)] += blk[(r, c)];
-                big[(si + r, sj + c)] -= blk[(r, c)];
-                big[(sj + r, si + c)] -= blk[(r, c)];
-            }
-        }
-        let al = a[e] * lengths[e];
-        for c in 0..3 {
-            vec[si + c] -= w[e] * de[c];
-            vec[sj + c] += w[e] * de[c];
-            row[si + c] -= al * de[c];
-            row[sj + c] += al * de[c];
-        }
-    }
-    let quad: f64 = (0..ii.len())
-        .map(|e| a[e] * (lengths[e] * lengths[e]))
-        .sum();
-    if !quad.is_finite() {
-        return Err(TranslationAveragingError::FormOverflow);
-    }
-    let widest = (0..ii.len())
-        .map(|e| (a[e] * lengths[e]).abs())
-        .fold(0.0f64, f64::max);
-    let some_length = (0..ii.len()).any(|e| a[e] > 0.0 && lengths[e] != 0.0);
-    if some_length && quad.min(widest * widest) < f64::MIN_POSITIVE {
-        return Err(TranslationAveragingError::LengthsUnderflow);
-    }
-    if quad > 0.0 {
-        for p in 0..dim {
-            for q in 0..dim {
-                big[(p, q)] -= row[p] * row[q] / quad;
-            }
-        }
-    }
-    // The shift gauge: `gauge` has one row per translation direction, so
-    // `gauge^T gauge` is one where two coordinates share an axis. Lifting it by
-    // the form's own mean diagonal keeps it out of the null space read below.
-    let lift = big.trace() / dim.max(1) as f64;
-    for p in 0..dim {
-        for q in 0..dim {
-            if p % 3 == q % 3 {
-                big[(p, q)] += lift;
-            }
-        }
-    }
-    if !big.iter().chain(vec.iter()).all(|v| v.is_finite()) {
-        return Err(TranslationAveragingError::FormOverflow);
-    }
-    Ok((big, vec))
+/// The centres of a [`Part`] at a scale of their own, and the sum of the
+/// projected baselines at the weights of the solve.
+type Solution = (Vec<Vector3<f64>>, f64);
+
+/// The part of a graph that is solved, with its frames and edges numbered on
+/// their own.
+struct Part {
+    /// How many frames the graph has.
+    n_frames: usize,
+    /// The part's frames, ascending.
+    frames: Vec<usize>,
+    /// The graph's edges between them.
+    edges: Vec<usize>,
+    /// First and second frame of each edge, as indices into [`Self::frames`].
+    ends: Vec<(usize, usize)>,
+    /// Unit direction of each edge.
+    d: Vec<Vector3<f64>>,
+    /// The caller's direction weight of each edge.
+    w: Vec<f64>,
+    /// The caller's length weight of each edge, zero where it states no length.
+    a: Vec<f64>,
+    /// Relative length of each edge, zero where it states none.
+    lengths: Vec<f64>,
 }
 
-/// The form's own reading of what it determines, and the centres it states.
-///
-/// The solve is `argmin x^T B x` under the scale gauge `vec . x = 1`. Where
-/// the form is positive definite that is `B^-1 vec`, which is what a linear
-/// solve returns; where it is singular the answer is its null space, and the
-/// linear solve returns the one part of the answer the measurement does not
-/// carry. The null space is only the constellation when the WHOLE of it is
-/// shared: one dimension no frame owns half of. Anything else is a frame free
-/// to slide, and there the answer is the range solution.
-///
-/// A finite form can still have a decomposition that is not finite, where its
-/// entries are far apart in size; that is refused before anything orders the
-/// eigenvalues.
-fn spectrum(
-    big: &DMatrix<f64>,
-    vec: &DVector<f64>,
-    n_frames: usize,
-) -> Result<(DVector<f64>, AveragingCensus), TranslationAveragingError> {
-    let dim = big.nrows();
-    if dim == 0 {
-        // The decomposition takes no empty matrix.
-        return Ok((DVector::zeros(0), AveragingCensus::empty()));
+impl Part {
+    /// The part of `graph` to solve, or `None` where [`part_to_solve`] finds
+    /// none.
+    fn of(
+        graph: &TranslationGraph<'_>,
+        directions: &[Vector3<f64>],
+        lengths: &[f64],
+        length_weights: &[f64],
+    ) -> Option<Self> {
+        let of_edge = |e: usize| (graph.edge_i[e] as usize, graph.edge_j[e] as usize);
+        let mut neighbours = vec![Vec::new(); graph.n_frames];
+        for e in (0..graph.n_edges()).filter(|&e| graph.weights[e] > 0.0) {
+            let (i, j) = of_edge(e);
+            neighbours[i].push((j, length_weights[e] > 0.0));
+            neighbours[j].push((i, length_weights[e] > 0.0));
+        }
+        let frames = part_to_solve(&neighbours)?;
+        let mut place = vec![None; graph.n_frames];
+        for (at, &f) in frames.iter().enumerate() {
+            place[f] = Some(at);
+        }
+        let (edges, ends): (Vec<usize>, Vec<_>) = (0..graph.n_edges())
+            .filter_map(|e| {
+                let (i, j) = of_edge(e);
+                Some((e, (place[i]?, place[j]?)))
+            })
+            .unzip();
+        let pick = |values: &[f64]| edges.iter().map(|&e| values[e]).collect();
+        Some(Self {
+            n_frames: graph.n_frames,
+            d: edges.iter().map(|&e| directions[e]).collect(),
+            w: pick(graph.weights),
+            a: pick(length_weights),
+            lengths: pick(lengths),
+            frames,
+            edges,
+            ends,
+        })
     }
-    let eig = SymmetricEigen::new(big.clone());
-    let mut parts = eig.eigenvalues.iter().chain(eig.eigenvectors.iter());
-    if !parts.all(|v| v.is_finite()) {
-        return Err(TranslationAveragingError::SolveNotFinite);
-    }
-    let mut order: Vec<usize> = (0..dim).collect();
-    order.sort_by(|&p, &q| {
-        eig.eigenvalues[p]
-            .partial_cmp(&eig.eigenvalues[q])
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(p.cmp(&q))
-    });
-    let lam: Vec<f64> = order.iter().map(|&k| eig.eigenvalues[k]).collect();
-    let proj: Vec<f64> = order
-        .iter()
-        .map(|&k| eig.eigenvectors.column(k).dot(vec))
-        .collect();
 
-    let lam_max = lam.last().copied().unwrap_or(0.0);
-    let tol = f64::EPSILON * dim as f64 * lam_max.max(0.0);
-    let null: Vec<bool> = lam.iter().map(|&v| v <= tol).collect();
-    let n_null = null.iter().filter(|&&v| v).count();
-
-    // Ownership of the null space, with no basis chosen: the trace of a
-    // frame's own three-by-three block of the projector is how many null
-    // dimensions are that frame moving.
-    let mut n_loose = 0usize;
-    if n_null > 0 {
-        for f in 0..n_frames {
-            let mut own = 0.0;
-            for (k, &is_null) in null.iter().enumerate() {
-                if !is_null {
-                    continue;
-                }
-                let col = eig.eigenvectors.column(order[k]);
+    /// The matrix of the form at the direction weights `w` and the length
+    /// weights `a`.
+    ///
+    /// The block for an edge is `w P + a d d^T`: the part of the baseline
+    /// perpendicular to its direction, weighted by how much the direction is
+    /// trusted, plus the part along it, weighted by how much the length is. The
+    /// length statements are RELATIVE, so the scale that turns them into distances
+    /// is eliminated here, which leaves the form homogeneous and the overall scale
+    /// still a gauge. The shift gauge is applied by lifting the three translation
+    /// directions out of the spectrum, so the null space read off it is never the
+    /// trivial one.
+    ///
+    /// A form that is not finite is refused, since its decomposition would read as
+    /// a graph that states nothing. So are products of the elimination that leave
+    /// the range of a normal `f64`: an infinite or vanished `quad` would drop the
+    /// elimination from a form that is itself finite.
+    fn assemble(&self, w: &[f64], a: &[f64]) -> Result<DMatrix<f64>, TranslationAveragingError> {
+        let (d, lengths) = (&self.d, &self.lengths);
+        let dim = 3 * self.frames.len();
+        let mut big = DMatrix::<f64>::zeros(dim, dim);
+        let mut row = DVector::<f64>::zeros(dim);
+        let identity = Matrix3::<f64>::identity();
+        for (e, &(i, j)) in self.ends.iter().enumerate() {
+            let de = d[e];
+            let dd = de * de.transpose();
+            let blk = (identity - dd) * w[e] + dd * a[e];
+            let (si, sj) = (3 * i, 3 * j);
+            for r in 0..3 {
                 for c in 0..3 {
-                    own += col[3 * f + c] * col[3 * f + c];
+                    big[(si + r, si + c)] += blk[(r, c)];
+                    big[(sj + r, sj + c)] += blk[(r, c)];
+                    big[(si + r, sj + c)] -= blk[(r, c)];
+                    big[(sj + r, si + c)] -= blk[(r, c)];
                 }
             }
-            if own > 0.5 {
-                n_loose += 1;
+            let al = a[e] * lengths[e];
+            for c in 0..3 {
+                row[si + c] -= al * de[c];
+                row[sj + c] += al * de[c];
             }
+        }
+        let quad: f64 = (0..d.len()).map(|e| a[e] * (lengths[e] * lengths[e])).sum();
+        if !quad.is_finite() {
+            return Err(TranslationAveragingError::FormOverflow);
+        }
+        let widest = (0..d.len())
+            .map(|e| (a[e] * lengths[e]).abs())
+            .fold(0.0f64, f64::max);
+        let some_length = (0..d.len()).any(|e| a[e] > 0.0 && lengths[e] != 0.0);
+        if some_length && quad.min(widest * widest) < f64::MIN_POSITIVE {
+            return Err(TranslationAveragingError::LengthsUnderflow);
+        }
+        if quad > 0.0 {
+            for p in 0..dim {
+                for q in 0..dim {
+                    big[(p, q)] -= row[p] * row[q] / quad;
+                }
+            }
+        }
+        // The shift gauge: `gauge` has one row per translation direction, so
+        // `gauge^T gauge` is one where two coordinates share an axis. Lifting it by
+        // the form's own mean diagonal keeps it out of the null space.
+        let lift = big.trace() / dim.max(1) as f64;
+        for p in 0..dim {
+            for q in 0..dim {
+                if p % 3 == q % 3 {
+                    big[(p, q)] += lift;
+                }
+            }
+        }
+        if !big.iter().all(|v| v.is_finite()) {
+            return Err(TranslationAveragingError::FormOverflow);
+        }
+        Ok(big)
+    }
+
+    /// The factor from the stated lengths to the projected baselines `lambda`,
+    /// by least squares at the length weights `a`. Zero where no length is
+    /// stated.
+    fn length_scale(&self, a: &[f64], lambda: &[f64]) -> f64 {
+        let (mut quad, mut cross) = (0.0, 0.0);
+        for ((a, l), lambda) in a.iter().zip(&self.lengths).zip(lambda) {
+            quad += a * (l * l);
+            cross += a * (l * lambda);
+        }
+        if quad > 0.0 {
+            cross / quad
+        } else {
+            0.0
         }
     }
 
-    let readable = n_null == 1 && n_loose == 0;
-    let null_reach = (0..dim)
-        .filter(|&k| null[k])
-        .map(|k| proj[k].abs())
-        .fold(0.0f64, f64::max);
-    let mut x = DVector::<f64>::zeros(dim);
-    if readable && null_reach > 0.0 {
-        for k in 0..dim {
-            if null[k] {
-                x += eig.eigenvectors.column(order[k]) * proj[k];
+    /// The solution at the direction weights `w` and the length weights `a`.
+    /// `None` where the part leaves more than its scale free, or its one null
+    /// vector is the scale of only some of its frames.
+    ///
+    /// The solve is `argmin x^T B x` under the scale gauge. Where the form has a
+    /// null vector, that is the answer, and a linear solve against the form
+    /// would leave it out; where it has none, the two are the same.
+    fn solve(
+        &self,
+        w: &[f64],
+        a: &[f64],
+    ) -> Result<(Option<Solution>, AveragingCensus), TranslationAveragingError> {
+        let big = self.assemble(w, a)?;
+        let dim = big.nrows();
+        let eig = SymmetricEigen::new(big);
+        // A finite form whose entries are far apart in size can have a
+        // decomposition that is not finite.
+        let mut parts = eig.eigenvalues.iter().chain(eig.eigenvectors.iter());
+        if !parts.all(|v| v.is_finite()) {
+            return Err(TranslationAveragingError::SolveNotFinite);
+        }
+        let mut order: Vec<usize> = (0..dim).collect();
+        order.sort_by(|&p, &q| {
+            eig.eigenvalues[p]
+                .total_cmp(&eig.eigenvalues[q])
+                .then(p.cmp(&q))
+        });
+        let lam: Vec<f64> = order.iter().map(|&k| eig.eigenvalues[k]).collect();
+        let lam_max = lam[dim - 1].max(0.0);
+        let tol = f64::EPSILON * dim as f64 * lam_max;
+        let n_null = lam.iter().filter(|&&v| v <= tol).count();
+        let mut census = AveragingCensus {
+            lam_max,
+            lam1_rel: lam[0] / lam_max,
+            lam2_rel: lam[1] / lam_max,
+            gap: if lam[1] > 0.0 {
+                lam[0] / lam[1]
+            } else {
+                f64::NAN
+            },
+            n_null,
+            n_free: n_null.saturating_sub(1),
+            ..AveragingCensus::unsolved(self.n_frames)
+        };
+        if n_null > 1 {
+            return Ok((None, census));
+        }
+
+        // The gradient of the scale gauge.
+        let mut gauge = DVector::<f64>::zeros(dim);
+        for (e, &(i, j)) in self.ends.iter().enumerate() {
+            for c in 0..3 {
+                gauge[3 * i + c] -= w[e] * self.d[e][c];
+                gauge[3 * j + c] += w[e] * self.d[e][c];
             }
         }
-    } else {
-        for k in 0..dim {
-            if !null[k] {
-                x += eig.eigenvectors.column(order[k]) * (proj[k] / lam[k]);
-            }
+        let mut x = DVector::<f64>::zeros(dim);
+        for k in if n_null == 1 { 0..1 } else { 0..dim } {
+            let column = eig.eigenvectors.column(order[k]);
+            let along = column.dot(&gauge);
+            x += column * if n_null == 1 { along } else { along / lam[k] };
         }
+        let along = gauge.dot(&x);
+        if !along.is_finite() {
+            return Err(TranslationAveragingError::SolveNotFinite);
+        }
+        let centres: Vec<_> = (0..self.frames.len())
+            .map(|f| x.fixed_rows::<3>(3 * f).into())
+            .collect();
+        if along == 0.0 || n_null == 1 && !self.resolves(&centres, w, a, lam[1]) {
+            return Ok((None, census));
+        }
+        census.read_off_null = n_null == 1;
+        let mut solved = vec![false; self.n_frames];
+        for &f in &self.frames {
+            solved[f] = true;
+        }
+        census.loose_frames.retain(|&f| !solved[f as usize]);
+        census.n_loose = census.loose_frames.len();
+        Ok((Some((centres, along)), census))
     }
 
-    let census = AveragingCensus {
-        lam_max,
-        lam1_rel: if lam_max > 0.0 {
-            lam[0] / lam_max
-        } else {
-            f64::NAN
-        },
-        lam2_rel: if lam_max > 0.0 && dim > 1 {
-            lam[1] / lam_max
-        } else {
-            f64::NAN
-        },
-        gap: if dim > 1 && lam[1] > 0.0 {
-            lam[0] / lam[1]
-        } else {
-            f64::NAN
-        },
-        n_null,
-        n_loose,
-        n_free: n_null.saturating_sub(1),
-        read_off_null: readable,
-        n_lengths: 0,
-        solved: false,
-    };
-    Ok((x, census))
+    /// Whether a null vector of the form, as `centres`, says how long every
+    /// edge is, `lam_next` being the next eigenvalue.
+    ///
+    /// Where the directions among some of the frames contradict each other and
+    /// those among the others agree, the null vector is the scale of the others,
+    /// and it has the first at one place. An edge between those is only as long
+    /// as the null vector is inexact. A vector that is off by `e` costs at least
+    /// `lam_next e^2`, so what it costs bounds how far off it is.
+    fn resolves(&self, centres: &[Vector3<f64>], w: &[f64], a: &[f64], lam_next: f64) -> bool {
+        // The centres are as large as the weights, whose cube can overflow.
+        let size = centres.iter().map(|c| c.amax()).fold(0.0, f64::max);
+        let baselines: Vec<_> = self
+            .ends
+            .iter()
+            .map(|&(i, j)| (centres[j] - centres[i]) / size)
+            .collect();
+        let lambda: Vec<f64> = baselines
+            .iter()
+            .zip(&self.d)
+            .map(|(b, d)| b.dot(d))
+            .collect();
+        let scale = self.length_scale(a, &lambda);
+        let mut cost = 0.0;
+        for (e, b) in baselines.iter().enumerate() {
+            cost += w[e] * (b - self.d[e] * lambda[e]).norm_squared()
+                + a[e] * (lambda[e] - scale * self.lengths[e]).powi(2);
+        }
+        let inexact = (cost / lam_next).sqrt();
+        baselines
+            .iter()
+            .all(|b| b.norm() > NULL_VECTOR_NOISE * inexact)
+    }
 }
 
 // ── Relative lengths ──────────────────────────────────────────────────────

@@ -3,6 +3,7 @@
 
 //! Tests for translation averaging, relative lengths and the orientation bit.
 
+use super::part::part_to_solve;
 use super::*;
 
 /// Eight frames in a general (non-colinear) constellation.
@@ -147,10 +148,10 @@ fn a_colinear_path_leaves_one_null_direction_per_free_spacing() {
     assert_eq!(bare.census.n_free, centres.len() - 2);
     assert_eq!(bare.census.n_lengths, 0);
     assert!(!bare.census.read_off_null);
-    // And what comes back is not the spacing the frames have.
-    assert!(spacing(&bare.centres)
-        .iter()
-        .any(|g| (g - 1.0).abs() > 1e-3));
+    // No three frames are fixed, so there are no centres to give.
+    assert!(!bare.census.solved);
+    assert!(bare.centres.is_empty());
+    assert_eq!(bare.census.loose_frames, [0, 1, 2, 3, 4, 5]);
 
     // The pairs' own lengths close every one of those freedoms.
     let ell = lengths_of(&centres, &pairs);
@@ -163,6 +164,7 @@ fn a_colinear_path_leaves_one_null_direction_per_free_spacing() {
         IRLS_ROUNDS,
     )
     .unwrap();
+    assert!(with.census.solved);
     assert_eq!(with.census.n_free, 0);
     assert_eq!(with.census.n_lengths, pairs.len());
     assert!(spacing(&with.centres)
@@ -224,12 +226,514 @@ fn a_frame_on_one_lengthless_edge_is_loose() {
         IRLS_ROUNDS,
     )
     .unwrap();
-    assert_eq!(out.census.n_loose, 1);
-    assert!(!out.census.read_off_null);
+    assert_eq!(out.census.loose_frames, [8]);
+    assert!(out.census.read_off_null);
     assert_eq!(out.census.n_lengths, pairs.len() - 1);
     // The eight frames the graph does determine are still where they belong.
-    let head: Vec<[f64; 3]> = out.centres[..8].to_vec();
-    assert!(shape_error(&head, &TRUE_CENTRES) < 1e-3);
+    assert!(shape_error(&out.centres[..8], &TRUE_CENTRES) < 1e-9);
+}
+
+/// The averaging of a graph whose edges all weigh the same and state no length.
+fn average(centres: &[[f64; 3]], pairs: &[(u32, u32)], tilt: f64) -> TranslationAveraging {
+    let (ii, jj, mut d, w) = edges(centres, pairs);
+    tilt_directions(&mut d, tilt);
+    average_translations(
+        TranslationGraph {
+            edge_i: &ii,
+            edge_j: &jj,
+            directions: &d,
+            weights: &w,
+            lengths: None,
+            length_weights: None,
+            n_frames: centres.len(),
+        },
+        IRLS_ROUNDS,
+    )
+    .unwrap()
+}
+
+/// Turn each direction by up to about `tilt` radians, each its own way.
+fn tilt_directions(directions: &mut [f64], tilt: f64) {
+    for (e, d) in directions.chunks_mut(3).enumerate() {
+        let e = e as f64;
+        let by = Vector3::new(
+            (3.1 * e).sin(),
+            (5.3 * e + 1.0).sin(),
+            (7.7 * e + 2.0).sin(),
+        );
+        let turned = (Vector3::from_row_slice(d) + tilt * by).normalize();
+        d.copy_from_slice(turned.as_slice());
+    }
+}
+
+#[test]
+fn a_frame_far_from_the_others_is_not_loose() {
+    for n in [3, 4, 5, 8] {
+        let mut centres = TRUE_CENTRES[..n].to_vec();
+        centres[1] = [30.0, 80.0, -50.0];
+        let mean: Vec<f64> = (0..3)
+            .map(|c| centres.iter().map(|p| p[c]).sum::<f64>() / n as f64)
+            .collect();
+        let spread: Vec<f64> = centres
+            .iter()
+            .map(|p| (0..3).map(|c| (p[c] - mean[c]).powi(2)).sum())
+            .collect();
+        assert!(spread[1] > 0.5 * spread.iter().sum::<f64>());
+
+        let out = average(&centres, &all_pairs(n), 0.0);
+        assert!(out.census.solved && out.census.read_off_null);
+        assert_eq!((out.census.n_loose, out.census.n_free), (0, 0));
+        assert!(shape_error(&out.centres, &centres) < 1e-8);
+    }
+}
+
+#[test]
+fn two_frames_lie_along_their_one_direction() {
+    for other in &TRUE_CENTRES[1..] {
+        let centres = [TRUE_CENTRES[0], *other];
+        let out = average(&centres, &[(0, 1)], 0.0);
+        assert!(out.census.solved && out.census.read_off_null);
+        assert_eq!((out.census.n_loose, out.census.n_free), (0, 0));
+        assert!(out.lambda[0] > 0.0);
+        assert!(shape_error(&out.centres, &centres) < 1e-12);
+    }
+}
+
+/// Assert that a solve gives exactly what the first frames give alone.
+fn assert_same_as_alone(out: &TranslationAveraging, alone: &TranslationAveraging) {
+    assert!(out.census.solved);
+    let n = alone.centres.len();
+    assert_eq!(out.centres[..n], alone.centres[..]);
+    assert!(out.centres[n..].iter().flatten().all(|v| v.is_nan()));
+    let loose: Vec<u32> = (n as u32..out.centres.len() as u32).collect();
+    assert_eq!(out.census.loose_frames, loose);
+    assert_eq!(out.census.n_loose, loose.len());
+    assert_eq!(out.lambda[..alone.lambda.len()], alone.lambda[..]);
+}
+
+#[test]
+fn loose_frames_do_not_move_the_constellation() {
+    // Forty frames hang off the eight by one edge each, more edges than the
+    // eight have between them, and one frame has no edge.
+    let mut centres = TRUE_CENTRES.to_vec();
+    let core = all_pairs(centres.len());
+    let mut pairs = core.clone();
+    for k in 0..40u32 {
+        let from = TRUE_CENTRES[k as usize % 8];
+        let t = k as f64;
+        centres.push([from[0] + t.sin(), from[1] + t.cos(), from[2] + 1.0]);
+        pairs.push((k % 8, 8 + k));
+    }
+    centres.push([0.0; 3]);
+    for tilt in [0.0, 0.01] {
+        let alone = average(&TRUE_CENTRES, &core, tilt);
+        let out = average(&centres, &pairs, tilt);
+        assert_same_as_alone(&out, &alone);
+        assert_eq!(out.census.read_off_null, tilt == 0.0);
+        let hanging = core.len()..;
+        assert!(out.lambda[hanging.clone()].iter().all(|v| v.is_nan()));
+        assert!(out.residual[hanging].iter().all(|v| v.is_nan()));
+        let allowed = if tilt == 0.0 { 1e-9 } else { 0.1 };
+        assert!(shape_error(&out.centres[..8], &TRUE_CENTRES) < allowed);
+    }
+}
+
+#[test]
+fn a_pair_of_frames_that_slides_as_one_is_loose() {
+    // The edge between the pair states its length and the edge to the pair does
+    // not, so neither frame can move with every other held still.
+    let mut centres = TRUE_CENTRES.to_vec();
+    centres.push([1.0, 2.0, 0.5]);
+    centres.push([2.0, 2.5, 1.5]);
+    let mut pairs = all_pairs(8);
+    pairs.extend([(1, 8), (8, 9)]);
+    let (ii, jj, d, w) = edges(&centres, &pairs);
+    let mut ell = lengths_of(&centres, &pairs);
+    ell[28] = f64::NAN;
+    for tilt in [0.0, 0.01] {
+        let mut d = d.clone();
+        tilt_directions(&mut d, tilt);
+        let out = average_translations(
+            TranslationGraph {
+                edge_i: &ii,
+                edge_j: &jj,
+                directions: &d,
+                weights: &w,
+                lengths: Some(&ell),
+                length_weights: Some(&w),
+                n_frames: 10,
+            },
+            IRLS_ROUNDS,
+        )
+        .unwrap();
+        assert!(out.census.solved);
+        assert_eq!(out.census.loose_frames, [8, 9]);
+        let allowed = if tilt == 0.0 { 1e-9 } else { 0.1 };
+        assert!(shape_error(&out.centres[..8], &TRUE_CENTRES) < allowed);
+    }
+}
+
+#[test]
+fn of_two_parts_joined_by_one_edge_the_larger_is_the_constellation() {
+    // Frames 0 to 2 and 3 to 7, each part every pair of its own.
+    let mut pairs = all_pairs(3);
+    pairs.extend((3..8).flat_map(|i| (i + 1..8).map(move |j| (i, j))));
+    pairs.push((2, 3));
+    for tilt in [0.0, 1e-3] {
+        let out = average(&TRUE_CENTRES, &pairs, tilt);
+        assert!(out.census.solved);
+        assert_eq!(out.census.loose_frames, [0, 1, 2]);
+        let allowed = if tilt == 0.0 { 1e-9 } else { 0.1 };
+        assert!(shape_error(&out.centres[3..], &TRUE_CENTRES[3..]) < allowed);
+    }
+}
+
+#[test]
+fn a_graph_that_fixes_no_three_frames_solves_nothing() {
+    // A chain: each edge is as long as it likes.
+    let out = average(&TRUE_CENTRES[..4], &[(0, 1), (1, 2), (2, 3)], 0.0);
+    assert!(!out.census.solved);
+    assert_eq!(out.census.loose_frames, [0, 1, 2, 3]);
+    assert!(out.centres.is_empty() && out.lambda.is_empty() && out.residual.is_empty());
+}
+
+/// Assert that a graph is not solved and that every frame is listed as loose,
+/// by the average and by the reading of the directions.
+fn assert_unsolved(graph: TranslationGraph<'_>) {
+    let out = average_translations(graph, IRLS_ROUNDS).unwrap();
+    assert!(!out.census.solved);
+    assert!(out.centres.is_empty() && out.lambda.is_empty() && out.residual.is_empty());
+    let all: Vec<u32> = (0..graph.n_frames as u32).collect();
+    assert_eq!(out.census.loose_frames, all);
+    assert_eq!(out.census.n_loose, graph.n_frames);
+    assert_eq!(direction_reading(graph).unwrap().loose_frames, all);
+}
+
+/// Round every direction to `f32`.
+fn round_to_single(directions: &mut [f64]) {
+    for d in directions.chunks_mut(3) {
+        let single = Vector3::new(d[0] as f32, d[1] as f32, d[2] as f32);
+        d.copy_from_slice(single.cast::<f64>().normalize().as_slice());
+    }
+}
+
+#[test]
+fn frames_whose_directions_contradict_each_other_are_not_put_at_one_place() {
+    // The directions between frames 0, 1 and 2 disagree. Frames 1, 3, 4 and 5
+    // agree exactly, and frame 0 has an edge to 3, so all six are one block. The
+    // one null vector of the form is the scale of the four, and has 0, 1 and 2
+    // at one place.
+    let centres = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.3, 1.2, 0.1],
+        [4.0, 0.0, 0.0],
+        [3.0, 2.0, 1.0],
+        [5.0, 1.0, -2.0],
+    ];
+    let pairs = [
+        (0, 1),
+        (0, 2),
+        (1, 2),
+        (0, 3),
+        (1, 3),
+        (1, 4),
+        (1, 5),
+        (3, 4),
+        (3, 5),
+        (4, 5),
+    ];
+    let (ii, jj, mut d, w) = edges(&centres, &pairs);
+    let turned = (Vector3::new(d[3], d[4], d[5]) + Vector3::new(0.0, 0.0, 0.03)).normalize();
+    d[3..6].copy_from_slice(turned.as_slice());
+    let mut single = d.clone();
+    round_to_single(&mut single);
+    for d in [&d, &single] {
+        let graph = TranslationGraph {
+            edge_i: &ii,
+            edge_j: &jj,
+            directions: d,
+            weights: &w,
+            lengths: None,
+            length_weights: None,
+            n_frames: 6,
+        };
+        // It is the null vector that is refused, not a second freedom.
+        assert_eq!(direction_reading(graph).unwrap().n_null, 1);
+        assert_unsolved(graph);
+    }
+}
+
+/// The point at `t` of the way from `a` to `b`.
+fn between(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
+    [0, 1, 2].map(|c| a[c] + t * (b[c] - a[c]))
+}
+
+#[test]
+fn a_part_in_which_a_frame_slides_is_not_solved() {
+    // Two complete parts and three lines between them, each with a frame on it
+    // that slides. The eight frames are fixed, but the slides are in the same
+    // block as they are.
+    let mut centres = TRUE_CENTRES.to_vec();
+    let mut pairs = all_pairs(4);
+    pairs.extend(all_pairs(4).iter().map(|&(i, j)| (i + 4, j + 4)));
+    for k in 0..3u32 {
+        let (a, b) = (k, k + 4);
+        centres.push(between(centres[a as usize], centres[b as usize], 0.4));
+        pairs.extend([(a, 8 + k), (8 + k, b)]);
+    }
+    let (ii, jj, d, w) = edges(&centres, &pairs);
+    let graph = TranslationGraph {
+        edge_i: &ii,
+        edge_j: &jj,
+        directions: &d,
+        weights: &w,
+        lengths: None,
+        length_weights: None,
+        n_frames: 11,
+    };
+    assert_unsolved(graph);
+    assert_eq!(direction_reading(graph).unwrap().n_free, 3);
+}
+
+#[test]
+fn one_frame_that_slides_leaves_its_part_unsolved() {
+    // A triangle with a frame on one side, which leaves one motion free beside
+    // the scale.
+    let [a, b, c] = [TRUE_CENTRES[0], TRUE_CENTRES[1], TRUE_CENTRES[2]];
+    let centres = [a, b, c, between(a, b, 0.4)];
+    let (ii, jj, d, w) = edges(&centres, &[(0, 3), (3, 1), (1, 2), (2, 0)]);
+    let graph = TranslationGraph {
+        edge_i: &ii,
+        edge_j: &jj,
+        directions: &d,
+        weights: &w,
+        lengths: None,
+        length_weights: None,
+        n_frames: 4,
+    };
+    assert_unsolved(graph);
+    assert_eq!(direction_reading(graph).unwrap().n_null, 2);
+}
+
+#[test]
+fn an_edge_with_a_length_and_no_direction_weight_connects_no_frame() {
+    let core = all_pairs(7);
+    let mut pairs = core.clone();
+    pairs.extend([(0, 7), (1, 7)]);
+    let (ii, jj, d, mut w) = edges(&TRUE_CENTRES, &pairs);
+    w[core.len()..].fill(0.0);
+    let ell = lengths_of(&TRUE_CENTRES, &pairs);
+    let ones = vec![1.0; pairs.len()];
+    let solve = |m: usize, n_frames| {
+        average_translations(
+            TranslationGraph {
+                edge_i: &ii[..m],
+                edge_j: &jj[..m],
+                directions: &d[..3 * m],
+                weights: &w[..m],
+                lengths: Some(&ell[..m]),
+                length_weights: Some(&ones[..m]),
+                n_frames,
+            },
+            IRLS_ROUNDS,
+        )
+        .unwrap()
+    };
+    assert_same_as_alone(&solve(pairs.len(), 8), &solve(core.len(), 7));
+}
+
+#[test]
+fn a_colinear_path_with_some_lengths_is_not_solved() {
+    // The lengths fix frames 0 to 2, and leave the other spacings free.
+    let centres = colinear();
+    let pairs = all_pairs(centres.len());
+    let (ii, jj, d, w) = edges(&centres, &pairs);
+    let mut ell = lengths_of(&centres, &pairs);
+    for (length, &(_, j)) in ell.iter_mut().zip(&pairs) {
+        if j > 2 {
+            *length = f64::NAN;
+        }
+    }
+    assert_unsolved(TranslationGraph {
+        edge_i: &ii,
+        edge_j: &jj,
+        directions: &d,
+        weights: &w,
+        lengths: Some(&ell),
+        length_weights: Some(&w),
+        n_frames: centres.len(),
+    });
+}
+
+#[test]
+fn directions_from_single_precision_give_the_centres() {
+    let pairs = all_pairs(8);
+    let (ii, jj, mut d, w) = edges(&TRUE_CENTRES, &pairs);
+    round_to_single(&mut d);
+    let out = average_translations(
+        TranslationGraph {
+            edge_i: &ii,
+            edge_j: &jj,
+            directions: &d,
+            weights: &w,
+            lengths: None,
+            length_weights: None,
+            n_frames: 8,
+        },
+        IRLS_ROUNDS,
+    )
+    .unwrap();
+    assert!(out.census.solved);
+    assert!(shape_error(&out.centres, &TRUE_CENTRES) < 1e-5);
+}
+
+#[test]
+fn two_noisy_parts_that_share_a_frame_are_not_solved_together() {
+    // Nothing states how the scale of one part compares with the other's, which
+    // noise hides from the null space of the two together.
+    let core = all_pairs(5);
+    let mut pairs = core.clone();
+    pairs.extend(all_pairs(4).iter().map(|&(i, j)| (i + 4, j + 4)));
+    let alone = average(&TRUE_CENTRES[..5], &core, 0.01);
+    assert_same_as_alone(&average(&TRUE_CENTRES, &pairs, 0.01), &alone);
+}
+
+#[test]
+fn the_lengths_of_a_loose_part_do_not_move_the_constellation() {
+    // Two parts that both state lengths, joined by an edge that states none, so
+    // that nothing says how far apart they are. The second part's are three
+    // times too long.
+    let core = all_pairs(5);
+    let mut pairs = core.clone();
+    pairs.extend([(5, 6), (5, 7), (6, 7), (4, 5)]);
+    let (ii, jj, mut d, w) = edges(&TRUE_CENTRES, &pairs);
+    tilt_directions(&mut d, 0.01);
+    let mut ell = lengths_of(&TRUE_CENTRES, &pairs);
+    for (e, v) in ell.iter_mut().enumerate() {
+        *v *= if e < core.len() {
+            1.0 + 0.1 * (e as f64).sin()
+        } else {
+            3.0
+        };
+    }
+    ell[13] = f64::NAN;
+    let solve = |m: usize, n_frames| {
+        average_translations(
+            TranslationGraph {
+                edge_i: &ii[..m],
+                edge_j: &jj[..m],
+                directions: &d[..3 * m],
+                weights: &w[..m],
+                lengths: Some(&ell[..m]),
+                length_weights: Some(&w[..m]),
+                n_frames,
+            },
+            IRLS_ROUNDS,
+        )
+        .unwrap()
+    };
+    assert_same_as_alone(&solve(14, 8), &solve(core.len(), 5));
+}
+
+/// The part chosen of a graph of `n` frames, from its edges and whether each
+/// states a length.
+fn part_of(n: usize, edges: &[(usize, usize, bool)]) -> Option<Vec<usize>> {
+    let mut neighbours = vec![Vec::new(); n];
+    for &(i, j, stated) in edges {
+        neighbours[i].push((j, stated));
+        neighbours[j].push((i, stated));
+    }
+    part_to_solve(&neighbours)
+}
+
+/// The edges of a ring through `frames`.
+fn ring(frames: &[usize], stated: bool) -> Vec<(usize, usize, bool)> {
+    let next = frames.iter().cycle().skip(1);
+    frames
+        .iter()
+        .zip(next)
+        .map(|(&i, &j)| (i, j, stated))
+        .collect()
+}
+
+#[test]
+fn the_part_is_the_largest_block_or_the_blocks_that_state_lengths() {
+    let join = |parts: &[Vec<(usize, usize, bool)>]| parts.concat();
+    // Rings of three and four frames that share frame 2.
+    for (first, second, part) in [
+        (false, false, vec![2, 3, 4, 5]),
+        (true, false, vec![2, 3, 4, 5]),
+        (false, true, vec![2, 3, 4, 5]),
+        (true, true, vec![0, 1, 2, 3, 4, 5]),
+    ] {
+        let edges = join(&[ring(&[0, 1, 2], first), ring(&[2, 3, 4, 5], second)]);
+        assert_eq!(part_of(6, &edges), Some(part));
+    }
+    // One stated edge of a block ties the block's scale to that of the others.
+    let mut edges = join(&[ring(&[0, 1, 2], false), ring(&[2, 3, 4, 5], true)]);
+    edges[0].2 = true;
+    assert_eq!(part_of(6, &edges), Some(vec![0, 1, 2, 3, 4, 5]));
+    // An edge between two rings joins them where all three state a length.
+    for (stated, part) in [(true, (0..7).collect()), (false, vec![3, 4, 5, 6])] {
+        let bridge = vec![(0, 3, stated)];
+        let edges = join(&[ring(&[0, 1, 2], true), ring(&[3, 4, 5, 6], true), bridge]);
+        assert_eq!(part_of(7, &edges), Some(part));
+    }
+    // Two rings of one size: the one with the lowest frame, whatever the order
+    // of the edges.
+    let two = [ring(&[4, 1, 5], false), ring(&[3, 2, 0], false)];
+    assert_eq!(part_of(6, &join(&two)), Some(vec![0, 2, 3]));
+    assert_eq!(
+        part_of(6, &join(&[two[1].clone(), two[0].clone()])),
+        Some(vec![0, 2, 3])
+    );
+    // Two frames count only where there are no others.
+    assert_eq!(part_of(2, &[(1, 0, false)]), Some(vec![0, 1]));
+    assert_eq!(part_of(3, &[(1, 0, false), (0, 1, false)]), None);
+    assert_eq!(part_of(3, &[(0, 1, false), (1, 2, false)]), None);
+    assert_eq!(part_of(2, &[]), None);
+    assert_eq!(part_of(0, &[]), None);
+}
+
+#[test]
+fn noise_hides_that_the_spacing_of_a_path_is_free() {
+    let tilt = 1e-3;
+    let path = average(&colinear(), &all_pairs(6), tilt).census;
+    assert!(path.solved && path.loose_frames.is_empty());
+    // The second eigenvalue of a graph whose directions fix it is far above
+    // what noise contributes.
+    let general = average(&TRUE_CENTRES, &all_pairs(8), tilt).census;
+    assert!(general.lam2_rel > 10.0 * 8.0 * tilt * tilt);
+    assert!(path.lam2_rel < 10.0 * 6.0 * tilt * tilt);
+}
+
+#[test]
+fn the_directions_own_reading_names_the_same_loose_frames() {
+    let mut centres = TRUE_CENTRES.to_vec();
+    centres.push([0.0, 2.0, 0.0]);
+    let mut pairs = all_pairs(8);
+    pairs.push((0, 8));
+    let (ii, jj, d, w) = edges(&centres, &pairs);
+    let graph = TranslationGraph {
+        edge_i: &ii,
+        edge_j: &jj,
+        directions: &d,
+        weights: &w,
+        lengths: None,
+        length_weights: None,
+        n_frames: 9,
+    };
+    let alone = direction_reading(graph).unwrap();
+    assert_eq!(alone.loose_frames, [8]);
+    let solve = average_translations(graph, 1).unwrap().census;
+    assert_eq!(
+        alone,
+        AveragingCensus {
+            solved: false,
+            ..solve
+        }
+    );
 }
 
 #[test]
@@ -294,6 +798,19 @@ fn a_graph_stating_no_baseline_solves_nothing() {
     .unwrap();
     assert!(!out.census.solved);
     assert!(out.centres.is_empty());
+    assert_eq!(out.census.loose_frames, [0, 1, 2]);
+
+    // Nor does a direction with no weight and a length.
+    let graph = TranslationGraph {
+        edge_i: &[0],
+        edge_j: &[1],
+        directions: &[1.0, 0.0, 0.0],
+        weights: &[0.0],
+        lengths: Some(&[1.0]),
+        length_weights: Some(&[1.0]),
+        n_frames: 2,
+    };
+    assert_unsolved(graph);
 }
 
 #[test]
@@ -651,7 +1168,10 @@ fn a_graph_that_does_not_fit_together_is_refused() {
         ),
         (
             TranslationGraph {
+                edge_i: &[0, 0],
+                edge_j: &[1, 1],
                 weights: &[f64::MAX, f64::MAX],
+                n_frames: 2,
                 ..TWO_EDGES
             },
             "the weights, lengths or length_weights are too large: the form built from them \
@@ -749,18 +1269,19 @@ fn lengths_that_do_not_fit_the_edges_are_refused_by_the_solve_alone() {
 #[test]
 fn a_graph_whose_decomposition_is_not_finite_is_refused() {
     // Every entry of the form is finite, and its eigenvalues are NaN.
+    let direction = [
+        -0.6341728218585901,
+        0.7046374468562167,
+        -0.31829373305779257,
+    ];
     let graph = TranslationGraph {
-        edge_i: &[1],
-        edge_j: &[6],
-        directions: &[
-            -0.6341728218585901,
-            0.7046374468562167,
-            -0.31829373305779257,
-        ],
-        weights: &[1.0],
-        lengths: Some(&[6.801001477850509e35]),
-        length_weights: Some(&[6.0912350028708e56]),
-        n_frames: 7,
+        edge_i: &[0, 1, 2, 3],
+        edge_j: &[1, 2, 3, 4],
+        directions: &direction.repeat(4),
+        weights: &[1.0, 1e-100, 1e-100, 1e-100],
+        lengths: Some(&[6.801001477850509e35, 1.0, 1.0, 1.0]),
+        length_weights: Some(&[6.0912350028708e56, 1e-100, 1e-100, 1e-100]),
+        n_frames: 5,
     };
     assert_eq!(
         average_translations(graph, 3),
@@ -770,20 +1291,26 @@ fn a_graph_whose_decomposition_is_not_finite_is_refused() {
 
 #[test]
 fn centres_that_are_not_finite_are_refused() {
-    // The decomposition is finite in both rounds. The second puts the centres
-    // about 1e156 apart, so the residuals, whose squares overflow, are infinite.
-    let graph = TranslationGraph {
-        edge_i: &[0, 1],
-        edge_j: &[1, 0],
-        directions: &[0.6, 0.8, 0.0, 1.0, 0.0, 0.0],
-        weights: &[1e-220, 1e-80],
+    // The two heavy edges state opposite directions and cancel in the scale
+    // gauge, which leaves it to the light one: the centres are about 1e156
+    // apart, so its residual, whose square overflows, is infinite.
+    let graph = |weights| TranslationGraph {
+        edge_i: &[0, 0, 0],
+        edge_j: &[1, 1, 1],
+        directions: &[1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.6, 0.8, 0.0],
+        weights,
         lengths: None,
         length_weights: None,
         n_frames: 2,
     };
-    assert!(average_translations(graph, 1).unwrap().census.solved);
+    assert!(
+        average_translations(graph(&[1e100, 1e100, 1.0]), 1)
+            .unwrap()
+            .census
+            .solved
+    );
     assert_eq!(
-        average_translations(graph, 2),
+        average_translations(graph(&[1e100, 1e100, 1e-56]), 1),
         Err(TranslationAveragingError::SolveNotFinite)
     );
 }
@@ -808,6 +1335,7 @@ fn a_gauge_that_overflows_is_refused_and_not_read_as_no_baseline() {
         )
     };
     assert!(solve(1e100).unwrap().census.solved);
+    assert!(solve(1e140).unwrap().census.solved);
     assert_eq!(solve(1e160), Err(TranslationAveragingError::SolveNotFinite));
 
     // On this triangle every term of the product that overflows is positive,
@@ -837,11 +1365,13 @@ fn a_gauge_that_overflows_is_refused_and_not_read_as_no_baseline() {
 
 #[test]
 fn zero_weights_and_lengths_are_not_out_of_range() {
+    // The zero weight leaves the second edge its length alone, which does not
+    // say where frame 2 is.
     let graph = TranslationGraph {
         weights: &[1.0, 0.0],
         ..TWO_EDGES
     };
-    assert!(average_translations(graph, 1).unwrap().census.solved);
+    assert_eq!(average_translations(graph, 1).unwrap().census.n_lengths, 2);
     // Lengths of zero leave nothing to eliminate, which is no underflow, and
     // NaN length weights state no length.
     for (lengths, length_weights, n_lengths) in [
