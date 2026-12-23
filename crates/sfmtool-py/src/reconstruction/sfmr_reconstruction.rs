@@ -2643,6 +2643,13 @@ impl PySfmrReconstruction {
     ///         per-point noise is ``max(reprojection_error, noise_px)``.
     ///         Defaults to 1.0. The point-or-bearing verdict reads the
     ///         measured noise level instead.
+    ///
+    /// Raises:
+    ///     IndexError: ``point_index`` is not below ``point_count``.
+    ///     ValueError: The reconstruction's arrays disagree with each other,
+    ///         such as ``observation_counts`` that do not give each point its
+    ///         own observations.
+    ///     OSError: A ``.sift`` file the pixels come from cannot be read.
     #[pyo3(signature = (point_index, noise_px=1.0))]
     fn inspect_point(
         &self,
@@ -2650,16 +2657,18 @@ impl PySfmrReconstruction {
         point_index: usize,
         noise_px: f64,
     ) -> PyResult<Py<PyAny>> {
-        if point_index >= self.inner.point_set.points.len() {
-            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
-                "point index {point_index} out of range (0..{})",
-                self.inner.point_set.points.len()
-            )));
-        }
+        use sfmtool_core::analysis::point_inspect::InspectPointError;
+
         let rep = self
             .inner
             .inspect_point(point_index, noise_px)
-            .map_err(os_err)?;
+            .map_err(|e| match e {
+                InspectPointError::PointIndexOutOfRange { .. } => {
+                    pyo3::exceptions::PyIndexError::new_err(e.to_string())
+                }
+                InspectPointError::Inconsistent(_) => PyValueError::new_err(e.to_string()),
+                InspectPointError::Reconstruction(_) => os_err(e),
+            })?;
 
         let dict = PyDict::new(py);
         dict.set_item("w", rep.w)?;

@@ -81,6 +81,45 @@ pub struct PointOrBearingVerdict {
     pub finite: bool,
 }
 
+/// Why [`SfmrReconstruction::inspect_point`] could not run.
+#[derive(Debug)]
+pub enum InspectPointError {
+    /// The point index is past the reconstruction's points.
+    PointIndexOutOfRange {
+        /// The index asked for.
+        index: usize,
+        /// How many points the reconstruction has.
+        point_count: usize,
+    },
+    /// The reconstruction's columns disagree with each other, so the point's
+    /// rays cannot be read from them. The message names the first
+    /// disagreement.
+    Inconsistent(String),
+    /// Reading the observations' pixels failed.
+    Reconstruction(ReconstructionError),
+}
+
+impl std::fmt::Display for InspectPointError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PointIndexOutOfRange { index, point_count } => write!(
+                f,
+                "point index {index} is past the reconstruction's {point_count} points"
+            ),
+            Self::Inconsistent(why) => write!(f, "the reconstruction is inconsistent: {why}"),
+            Self::Reconstruction(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for InspectPointError {}
+
+impl From<ReconstructionError> for InspectPointError {
+    fn from(e: ReconstructionError) -> Self {
+        Self::Reconstruction(e)
+    }
+}
+
 impl SfmrReconstruction {
     /// Inspect a single 3D point's triangulation.
     ///
@@ -92,17 +131,32 @@ impl SfmrReconstruction {
     /// be read (a feature index past the end of its file) is listed with a
     /// `NaN` incidence and casts no ray.
     ///
-    /// `point_idx` must be in range; callers should validate it first.
+    /// # Errors
+    ///
+    /// [`InspectPointError::PointIndexOutOfRange`] when `point_idx` is not
+    /// below the point count, [`InspectPointError::Inconsistent`] when the
+    /// reconstruction's columns disagree (observation counts that do not give
+    /// each point its own observations, an observation of an image or point
+    /// that is not there, an image whose camera is not there), and
+    /// [`InspectPointError::Reconstruction`] when a `.sift` file the pixels
+    /// come from cannot be read.
     pub fn inspect_point(
         &self,
         point_idx: usize,
         noise_floor_px: f64,
-    ) -> Result<PointInspection, ReconstructionError> {
-        let pt = &self.point_set.points[point_idx];
-        let start = self.point_set.observation_offsets[point_idx];
-        let observations = self
-            .observations_for_point(point_idx)
-            .expect("the point was read above, so its index is in range");
+    ) -> Result<PointInspection, InspectPointError> {
+        let point_count = self.point_set.points.len();
+        let Some(pt) = self.point_set.points.get(point_idx) else {
+            return Err(InspectPointError::PointIndexOutOfRange {
+                index: point_idx,
+                point_count,
+            });
+        };
+        self.check_inspectable()
+            .map_err(InspectPointError::Inconsistent)?;
+        let offsets = &self.point_set.observation_offsets;
+        let start = offsets[point_idx];
+        let observations = &self.point_set.tracks[start..offsets[point_idx + 1]];
         let noise = (pt.rms_reprojection_error as f64).max(noise_floor_px);
         let feature_indexes = self.feature_indexes();
         let mut wanted = vec![false; self.image_set.images.len()];
@@ -222,4 +276,52 @@ impl SfmrReconstruction {
             max_angle_from_mean_deg,
         })
     }
+
+    /// Check what [`Self::inspect_point`] and the noise measurement behind its
+    /// verdict index by: every observation names an image of the
+    /// reconstruction and the point whose run of `observation_counts` it is
+    /// in, the pixel columns are parallel to the observations, and every image
+    /// can be read through its camera. The noise is measured over all
+    /// observations, so this covers more than the inspected point's.
+    fn check_inspectable(&self) -> Result<(), String> {
+        self.validate_observation_columns()?;
+        self.image_set.check_image_intrinsics()?;
+        let set = &self.point_set;
+        set.validate_observation_offsets()?;
+        let point_count = set.points.len();
+        if set.observation_counts.len() < point_count {
+            return Err(format!(
+                "observation_counts has {} entries for {point_count} points",
+                set.observation_counts.len()
+            ));
+        }
+        for (p, run) in set.observation_offsets.windows(2).enumerate() {
+            for row in run[0]..run[1] {
+                let named = set.tracks[row].point_index as usize;
+                if named >= point_count {
+                    return Err(format!(
+                        "track row {row}: point index {named} out of range for {point_count} points"
+                    ));
+                }
+                if named != p {
+                    return Err(format!(
+                        "track row {row} is an observation of point {named}, but \
+                         observation_counts gives it to point {p}"
+                    ));
+                }
+            }
+        }
+        // Without inline keypoints, the `.sift` reads are sized by this column.
+        let image_count = self.image_set.images.len();
+        if set.keypoints_xy.is_none() && set.max_track_feature_index.len() != image_count {
+            return Err(format!(
+                "max_track_feature_index has {} entries for {image_count} images",
+                set.max_track_feature_index.len()
+            ));
+        }
+        Ok(())
+    }
 }
+
+#[cfg(test)]
+mod tests;
