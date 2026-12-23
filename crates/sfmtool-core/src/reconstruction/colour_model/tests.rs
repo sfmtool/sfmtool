@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
+use rayon::prelude::*;
+
 use super::calibrate::{calibrate_from_tiles, ReadViews, Rendered, ResponseTerm};
 use super::calibrate_images::{calibrate_images_from_tiles, split_views, Referenced};
 use super::fit::{fit_increment, huber_location, FitRow, FitTerms};
@@ -740,7 +742,8 @@ fn the_calibration_recovers_a_known_model_up_to_the_gauge() {
 fn the_record_variance_ratio_is_the_part_of_the_leftover_the_half_fits_records_add() {
     // Twelve images, each view off by an error of 0.1 stops per channel of
     // its own. With 600 points a half fit has 200 views of an image, and its
-    // record's error adds a two-hundredth to a residual's variance; with 18
+    // record's error adds about a 175th to a residual's variance, a view of a
+    // point of eight counting seven eighths; with 18
     // it has six or so, and the error adds a sixth or more.
     let truth = random_model(12, 0.4, 0.05, vec![CameraVignetting::default()], 5);
     let image_cameras = vec![0u32; 12];
@@ -772,14 +775,14 @@ fn the_record_variance_ratio_is_the_part_of_the_leftover_the_half_fits_records_a
     };
     let many = calibrated(600, 1);
     let ratio = many.held_out_record_variance_ratio;
-    assert!((0.0048..0.0054).contains(&ratio), "{ratio}");
+    assert!((0.0055..0.0060).contains(&ratio), "{ratio}");
     let few: Vec<ColourCalibration> = (0..40).map(|seed| calibrated(18, 100 + seed)).collect();
     let mean =
         |of: &dyn Fn(&ColourCalibration) -> f32| few.iter().map(of).sum::<f32>() / few.len() as f32;
     let ratio = mean(&|c| c.held_out_record_variance_ratio);
-    assert!((0.165..0.21).contains(&ratio), "{ratio}");
+    assert!((0.19..0.24).contains(&ratio), "{ratio}");
     // Over 400 such calibrations the leftover's variance is 1.23 times that
-    // of calibrations of 600 points, and 1.04 times once the ratio is taken
+    // of calibrations of 600 points, and 1.02 times once the ratio is taken
     // out of it: the fits are less exact than the mean of their views is.
     for (part, known) in variances(&many).into_iter().enumerate() {
         let whole = mean(&|c| variances(c)[part]) / known;
@@ -897,6 +900,99 @@ fn the_view_spread_of_a_calibration_is_one_view_s_error_at_any_view_count() {
         }
         for part in leftover {
             assert!(part > 1.15, "{case}: {leftover:?}");
+        }
+    }
+}
+
+#[test]
+fn a_record_s_squared_error_is_its_squared_standard_error() {
+    // Twelve images that need no record, each view off by an error of 0.1
+    // stops per channel of its own, so a record is its own error. A third of
+    // the errors' variance is common to the channels and two thirds are
+    // chromatic. The difference of two records does not move with the gauge,
+    // and is off by the errors of both.
+    let truth = random_model(12, 0.0, 0.0, vec![CameraVignetting::default()], 5);
+    let image_cameras = vec![0u32; 12];
+    let parts = |d: [f64; 3]| {
+        let mean = (d[0] + d[1] + d[2]) / 3.0;
+        let chromatic = d.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / 3.0;
+        [mean * mean, chromatic]
+    };
+    let squares =
+        |errors: ImageRecordStandardErrors| errors.to_array().map(|error| f64::from(error).powi(2));
+    let options = ColourCalibrationOptions {
+        max_rounds: 3,
+        ..ColourCalibrationOptions::default()
+    };
+    for (of_image, views, calibrations) in [(12, 3, 150), (12, 8, 150), (40, 3, 60), (40, 8, 60)] {
+        let sums = (0..calibrations)
+            .into_par_iter()
+            .map(|seed| {
+                let spec = Synthetic {
+                    image_sets: vec![(0..12).collect()],
+                    image_cameras: image_cameras.clone(),
+                    points: of_image * 12 / views,
+                    views,
+                    noise_stops: 0.1,
+                    wrong_surface_share: 0.0,
+                    max_radius: 1.0,
+                    seed: 1000 + seed,
+                };
+                let mut tiles = synthetic_tiles(&truth, &spec);
+                // A view's error is one gain of its whole tile, so a few
+                // texels read it.
+                for point in &mut tiles.points {
+                    point.texels = 16;
+                    for view in &mut point.views {
+                        view.rgb.truncate(3 * 16);
+                    }
+                }
+                let c = calibrate_tiles(&tiles, &image_cameras, 1, &options);
+                let records: Vec<([f64; 3], [f64; 2])> = (c.model.images().iter())
+                    .zip(&c.image_record_standard_errors)
+                    .filter(|(record, _)| record.calibrated)
+                    .map(|(record, &errors)| (record.log2_gains().map(f64::from), squares(errors)))
+                    .collect();
+                assert!(records.len() >= 10, "{}", records.len());
+                let mut sums = [[0.0; 2]; 2];
+                for (i, a) in records.iter().enumerate() {
+                    for b in &records[..i] {
+                        let error = parts([0, 1, 2].map(|c| a.0[c] - b.0[c]));
+                        for k in 0..2 {
+                            sums[0][k] += error[k];
+                            sums[1][k] += a.1[k] + b.1[k];
+                        }
+                    }
+                }
+                sums
+            })
+            .reduce(
+                || [[0.0; 2]; 2],
+                |a, b| [0, 1].map(|i| [0, 1].map(|k| a[i][k] + b[i][k])),
+            );
+        // An image's spread is the larger of its own and the pooled one, so
+        // on images that scatter alike it is over the truth: how much, from
+        // the errors themselves.
+        let mut state = 3;
+        let truth_of_view = [0.01 / 3.0, 0.02 / 3.0];
+        let floors = truth_of_view.map(|variance: f64| variance.sqrt() as f32);
+        let mut larger = [0.0; 2];
+        let draws = 2000;
+        for _ in 0..draws {
+            let rows: Vec<[f64; 3]> = (0..of_image)
+                .map(|_| [0; 3].map(|_| 0.1 * normal(&mut state)))
+                .collect();
+            let errors = super::calibrate::record_standard_errors(&rows, floors, 1.0);
+            for k in 0..2 {
+                larger[k] += squares(errors)[k] / truth_of_view[k] / f64::from(draws);
+            }
+        }
+        for k in 0..2 {
+            let ratio = sums[0][k] / sums[1][k] * larger[k];
+            assert!(
+                (0.85..1.15).contains(&ratio),
+                "{of_image} views of an image, {views} of a point, part {k}: {ratio}"
+            );
         }
     }
 }
@@ -1863,6 +1959,7 @@ fn settled(calibration: &ColourCalibration) -> SettledColourCalibration<'_> {
         image_connected_sets: &calibration.image_connected_sets,
         held_out_leftover_common_stops: calibration.held_out_leftover_common_stops,
         held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
+        held_out_record_variance_ratio: calibration.held_out_record_variance_ratio,
     }
 }
 
@@ -2159,18 +2256,21 @@ fn an_added_image_the_data_do_not_determine_stays_not_calibrated() {
     assert!(error < 0.03, "image 6 is {error} stops off");
     assert_eq!(added.model.images()[7..], [ImageColourRecord::IDENTITY; 5]);
     assert_eq!(bits(&added.model, 0..6), bits(&joint.model, 0..6));
-    // The standard errors say why: one view gives the leftover itself,
-    // which is not below it; twelve scattered views give their own spread
+    // The standard errors say why: one view gives the leftover itself, less
+    // the part its half fits' records add, and is refused for the whole of
+    // it; twelve scattered views give their own spread
     // over the square root of twelve, which is above it; no view, and no
     // view with two calibrated views to compare with, give none.
     assert!(added.image_observation_counts[6] > 100);
     assert_eq!(added.image_observation_counts[7..], [1, 12, 0, 0, 0]);
     let leftover = floors(&joint);
+    let records = (1.0 + joint.held_out_record_variance_ratio).sqrt();
+    assert!(records > 1.001, "{records}");
     let errors: Vec<[f32; 2]> = (added.image_record_standard_errors.iter())
         .map(|e| e.to_array())
         .collect();
     for k in 0..2 {
-        assert_eq!(errors[7][k], leftover[k]);
+        assert!((errors[7][k] - leftover[k] / records).abs() < 1e-6);
         for error in &errors[9..12] {
             assert_eq!(error[k], f32::INFINITY);
         }
@@ -2383,7 +2483,7 @@ fn the_huber_location_is_the_mean_of_close_values_and_bounds_a_far_one() {
 #[test]
 fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_is_refused() {
     let model = random_model(3, 0.5, 0.1, vec![CameraVignetting::default()], 1);
-    let run = |sets: &[u32], leftover: [f32; 2]| {
+    let run_with = |sets: &[u32], leftover: [f32; 2], ratio: f32| {
         calibrate_images_from_tiles(
             &Referenced::default(),
             &SettledColourCalibration {
@@ -2391,11 +2491,13 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
                 image_connected_sets: sets,
                 held_out_leftover_common_stops: leftover[0],
                 held_out_leftover_chromatic_stops: leftover[1],
+                held_out_record_variance_ratio: ratio,
             },
             &ColourCalibrationOptions::default(),
             &Progress::none(),
         )
     };
+    let run = |sets: &[u32], leftover: [f32; 2]| run_with(sets, leftover, 0.02);
     assert_eq!(
         run(&[0, 0], [0.1; 2]),
         Err(ColourCalibrationError::ConnectedSetCount { sets: 2, images: 3 })
@@ -2419,6 +2521,15 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
             part: ExposureOffset,
             ..
         })
+    ));
+    assert!(run_with(&[0; 3], [0.1; 2], 0.0).is_ok());
+    assert_eq!(
+        run_with(&[0; 3], [0.1; 2], -0.5),
+        Err(ColourCalibrationError::HeldOutRecordVarianceRatio { value: -0.5 })
+    );
+    assert!(matches!(
+        run_with(&[0; 3], [0.1; 2], f32::NAN),
+        Err(ColourCalibrationError::HeldOutRecordVarianceRatio { value }) if value.is_nan()
     ));
     // An image that is not calibrated holds the identity record, so no
     // model gives the fit a record of the caller's to start from: `new`
@@ -2600,6 +2711,7 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
                 image_connected_sets: sets,
                 held_out_leftover_common_stops: leftover[0],
                 held_out_leftover_chromatic_stops: leftover[1],
+                held_out_record_variance_ratio: 0.02,
             },
             &options,
             &Progress::none(),
