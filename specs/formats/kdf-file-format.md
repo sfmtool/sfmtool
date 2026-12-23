@@ -220,7 +220,7 @@ preserves the indices without renumbering.
 | Entry | Decoded contents |
 |-------|------------------|
 | `images/metadata.json.zst` | Object with `image_count` I, a nonnegative uint32-sized integer |
-| `images/names.json.zst` | Array of I unique image names, each image's path relative to the workspace directory under the rule of the `.sfmr` format's [`images/names.json.zst`](sfmr-file-format.md#imagesnamesjsonzst); the writer refuses a name that breaks the rule or repeats another, and the image table's read refuses one that breaks the rule |
+| `images/names.json.zst` | Array of I unique image names, each image's path relative to the workspace directory under the rule of the `.sfmr` format's [`images/names.json.zst`](sfmr-file-format.md#imagesnamesjsonzst); a writer refuses, and a reader and a verifier refuse, a name that breaks the rule or repeats another |
 | `images/feature_tool_hashes.{I}.uint128.zst` | Per-image feature-tool identity hashes, 16 bytes each, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type) |
 | `images/sift_content_hashes.{I}.uint128.zst` | Per-image SIFT content hashes, 16 bytes each, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type) |
 | `origins/{b}/image_indexes.{R}.uint32.zst` | Image index for each original descriptor row in this block |
@@ -444,8 +444,9 @@ ZIP CRC also covers each entry's stored compressed bytes.
 
 Opening validates the metadata, the integrity directory's own composition, the
 expected entry set, lengths and references' declared ranges without reading any
-chunk, and it hashes the two things it reads in full: `metadata.json.zst` and the
-storage row map.
+chunk, and it hashes the things it reads in full: `metadata.json.zst`, the four
+`images/` entries and the storage row map. It checks the image names here, once,
+so no query checks them.
 
 **Nothing else is hashed until a full verification asks for it.** Decoding a
 chunk or a block checks its exact size and the local constraints its contents

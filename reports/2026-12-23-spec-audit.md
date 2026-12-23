@@ -1206,6 +1206,8 @@ The open findings under `## Spec` in the `reports/*-findings-*.md` files, moved 
 - **Risk:** Low; check the checked-in files and every writer first.
 
 > _Status (2026-12-23): **Not done** — holds for both formats; one correction to the body: `restrict_images` in the `.matches` crate takes the last image of a repeated name, not the first. See the sections for `matches-file-format.md` and `kdf-file-format.md` above, read at `6a5e60d` by the spec audit of 2026-12-23._
+>
+> _Status (2026-12-23): **Done** — the `.matches` writers, readers, verifier and cluster selection, and the `.kdf` writer, open and verifier, refuse a repeated image name with the check `.sfmr` uses (`validate_unique_image_names`), and both specs state the rule. A `.kdf`'s image table is now read at open, so `read_kdf` and `LazyKdForest` refuse it too. `sfm match` matches an image its paths name twice once; before, `--cluster` wrote it twice. Branch `fix-1220-25-matches-kdf-unique-names`._
 
 **`format-versions.md` does not say when a reader may start refusing a file of a version it reads**
 - Source: `reports/2026-12-20-findings-fix-1220-01-sfmr-unique-image-names.md`, removed by this fold; its text is in git history.

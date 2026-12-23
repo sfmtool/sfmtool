@@ -1181,7 +1181,7 @@ none: a reader of an earlier version reads a file that follows it unchanged
 
 The [`.matches`](matches-file-format.md#imagesnamesjsonzst) and
 [`.kdf`](kdf-file-format.md#sift-references-and-descriptor-origins) formats
-apply the same rule to their own image lists.
+apply both rules to their own image lists.
 
 #### `images/camera_indexes.{N}.uint32.zst`
 

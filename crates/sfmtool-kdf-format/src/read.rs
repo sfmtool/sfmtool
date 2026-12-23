@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
 use sfmtool_archive_io::{format_hash, parse_hash};
@@ -263,7 +263,7 @@ pub fn read_kdf_workspace(path: &Path) -> Result<Option<KdfWorkspaceMetadata>, K
 /// as [`KdfFile::open`] checks it, whatever its scalar type.
 ///
 /// It reads what an open reads: the ZIP directory, `metadata.json.zst`, the
-/// integrity directory, the image table's metadata and the storage row map,
+/// integrity directory, the image table and the storage row map,
 /// and no tree chunk or block. A version 3 file reads as one, which
 /// [`upgrade_kdf`](crate::upgrade_kdf) rewrites as the current version.
 ///
@@ -331,9 +331,8 @@ pub struct KdfFile<S: KdfScalar> {
     metadata: Metadata,
     hashes: ContentHash,
     storage_rows: Vec<u32>,
-    image_table: OnceLock<KdfImageTable>,
+    image_table: Option<KdfImageTable>,
     cache: Arc<Cache<S>>,
-    max_metadata_bytes: usize,
     max_compressed_bytes: usize,
     max_leaf_features: usize,
     image_count: Option<usize>,
@@ -343,6 +342,10 @@ pub struct KdfFile<S: KdfScalar> {
 
 impl<S: KdfScalar> KdfFile<S> {
     /// Open a local seekable archive without decoding tree or descriptor chunks.
+    ///
+    /// The image table of a file with SIFT sources is read here, so a file
+    /// whose image names break the image name rule or repeat is refused at
+    /// open, with [`KdfError::InvalidFormat`], and no query checks them again.
     pub fn open(path: &Path, options: KdfOpenOptions) -> Result<Self, KdfError> {
         if options.query_workers == 0 {
             return Err(KdfError::ResourceLimit(
@@ -444,20 +447,24 @@ impl<S: KdfScalar> KdfFile<S> {
         if format_hash(xxh3_128(&metadata_raw)) != hashes.metadata_xxh128 {
             return Err(KdfError::Integrity("metadata hash mismatch".into()));
         }
-        let image_count = if metadata.feature_source == "sift_files" {
+        let images_metadata_raw = if metadata.feature_source == "sift_files" {
             let remaining = remaining.checked_sub(hash_raw.len()).ok_or_else(|| {
                 KdfError::ResourceLimit("metadata and hash directory exceed budget".into())
             })?;
-            let raw = read_bounded_json_raw(
+            Some(read_bounded_json_raw(
                 &mut archive,
                 &entries,
                 "images/metadata.json.zst",
                 remaining.min(options.max_compressed_bytes),
-            )?;
-            Some(serde_json::from_slice::<ImagesMetadata>(&raw)?.image_count as usize)
+            )?)
         } else {
             None
         };
+        let image_count = images_metadata_raw
+            .as_deref()
+            .map(serde_json::from_slice::<ImagesMetadata>)
+            .transpose()?
+            .map(|images| images.image_count as usize);
         let expected = expected_entries::<S>(&metadata, image_count)?;
         let actual: HashSet<String> = entries.keys().cloned().collect();
         if expected != actual {
@@ -465,6 +472,17 @@ impl<S: KdfScalar> KdfFile<S> {
                 &expected, &actual,
             )));
         }
+        let image_table = match (&images_metadata_raw, image_count) {
+            (Some(metadata_raw), Some(count)) => Some(read_image_table(
+                &mut archive,
+                &entries,
+                metadata_raw,
+                count,
+                hashes.images_xxh128.as_deref().expect("validated"),
+                &options,
+            )?),
+            _ => None,
+        };
 
         let bytes = (metadata.feature_count as usize)
             .checked_mul(4)
@@ -546,9 +564,8 @@ impl<S: KdfScalar> KdfFile<S> {
             metadata,
             hashes,
             storage_rows,
-            image_table: OnceLock::new(),
+            image_table,
             cache,
-            max_metadata_bytes: options.max_metadata_bytes,
             max_compressed_bytes: options.max_compressed_bytes,
             max_leaf_features: options.max_leaf_features,
             image_count,
@@ -925,75 +942,10 @@ impl<S: KdfScalar> KdfFile<S> {
         Ok(Some(out))
     }
 
-    /// Load the image table on first request. Normal ANN never calls this.
-    pub fn image_table(&self) -> Result<Option<&KdfImageTable>, KdfError> {
-        if self.metadata.feature_source == "none" {
-            return Ok(None);
-        }
-        if let Some(v) = self.image_table.get() {
-            return Ok(Some(v));
-        }
-        let count = self.image_count.expect("validated");
-        let names_name = "images/names.json.zst";
-        let mut archive = self.archive.lock().unwrap();
-        let names_raw = read_bounded_json_raw(
-            &mut archive,
-            &self.entries,
-            names_name,
-            self.max_metadata_bytes,
-        )?;
-        let names: Vec<String> = serde_json::from_slice(&names_raw)?;
-        if names.len() != count {
-            return Err(KdfError::ShapeMismatch("image names count mismatch".into()));
-        }
-        sfmtool_archive_io::validate_image_names(&names).map_err(KdfError::InvalidFormat)?;
-        if names_raw
-            .len()
-            .checked_add(count.saturating_mul(32))
-            .is_none_or(|v| v > self.max_metadata_bytes)
-        {
-            return Err(KdfError::ResourceLimit(
-                "decoded image table exceeds max_metadata_bytes".into(),
-            ));
-        }
-        let f_name = format!("images/feature_tool_hashes.{count}.uint128.zst");
-        let s_name = format!("images/sift_content_hashes.{count}.uint128.zst");
-        let f_raw = read_exact_raw(
-            &mut archive,
-            &self.entries,
-            &f_name,
-            count * 16,
-            self.max_compressed_bytes,
-        )?;
-        let s_raw = read_exact_raw(
-            &mut archive,
-            &self.entries,
-            &s_name,
-            count * 16,
-            self.max_compressed_bytes,
-        )?;
-        let meta_raw = read_bounded_json_raw(
-            &mut archive,
-            &self.entries,
-            "images/metadata.json.zst",
-            self.max_metadata_bytes,
-        )?;
-        let mut h = Xxh3::new();
-        h.update(&f_raw);
-        h.update(&meta_raw);
-        h.update(&names_raw);
-        h.update(&s_raw);
-        if format_hash(h.digest128()) != self.hashes.images_xxh128.as_deref().expect("validated") {
-            return Err(KdfError::Integrity("images section hash mismatch".into()));
-        }
-        let table = KdfImageTable {
-            names,
-            feature_tool_hashes: bytes_to_hashes(&f_name, &f_raw, count)?,
-            sift_content_hashes: bytes_to_hashes(&s_name, &s_raw, count)?,
-        };
-        drop(archive);
-        let _ = self.image_table.set(table);
-        Ok(self.image_table.get())
+    /// The image table, read at open; `None` for a corpus with no source
+    /// images.
+    pub fn image_table(&self) -> Option<&KdfImageTable> {
+        self.image_table.as_ref()
     }
 
     pub(crate) fn metadata(&self) -> &Metadata {
@@ -1002,9 +954,9 @@ impl<S: KdfScalar> KdfFile<S> {
 
     /// Recompute every section digest from the bytes on disk and compare.
     ///
-    /// This is the whole of the file's integrity check. Opening verifies the two
-    /// things it reads eagerly — the metadata and the corpus row map — and
-    /// nothing else; a tree chunk, a descriptor block, a geometry block or an
+    /// This is the whole of the file's integrity check. Opening verifies the
+    /// things it reads eagerly — the metadata, the image table and the corpus
+    /// row map — and nothing else; a tree chunk, a descriptor block, a geometry block or an
     /// origin block decoded on demand is checked for shape and for the
     /// constraints its content must satisfy, but its bytes are not hashed. The
     /// cost of hashing them is proportional to the whole file, which is a price
@@ -1041,9 +993,7 @@ impl<S: KdfScalar> KdfFile<S> {
         let mut sections = sfmtool_archive_io::SectionDigests::new();
         sections.push(metadata_digest);
         if has_sources {
-            // Reading the table is what checks the images section: it recomputes
-            // that digest over the four entries and refuses a mismatch.
-            self.image_table()?;
+            // The images section is hashed at open, against this same digest.
             sections.push(parse_hash(
                 self.hashes.images_xxh128.as_deref().expect("validated"),
             )?);
@@ -1867,6 +1817,66 @@ fn bytes_to_pod<T: bytemuck::Pod>(
         bytemuck::cast_slice_mut(&mut out).copy_from_slice(raw);
         Ok(out)
     }
+}
+/// Read the four `images/` entries of a file with SIFT sources, whose
+/// `images/metadata.json.zst` decodes to `metadata_raw` and gives `count`
+/// images, and check them: the names against the image name rule and each
+/// other, and the section against its digest `images_xxh128`.
+fn read_image_table(
+    archive: &mut ZipArchive<std::fs::File>,
+    entries: &HashMap<String, u64>,
+    metadata_raw: &[u8],
+    count: usize,
+    images_xxh128: &str,
+    options: &KdfOpenOptions,
+) -> Result<KdfImageTable, KdfError> {
+    let names_raw = read_bounded_json_raw(
+        archive,
+        entries,
+        "images/names.json.zst",
+        options.max_metadata_bytes,
+    )?;
+    let names: Vec<String> = serde_json::from_slice(&names_raw)?;
+    if names.len() != count {
+        return Err(KdfError::ShapeMismatch("image names count mismatch".into()));
+    }
+    sfmtool_archive_io::validate_image_names(&names).map_err(KdfError::InvalidFormat)?;
+    sfmtool_archive_io::validate_unique_image_names(&names).map_err(KdfError::InvalidFormat)?;
+    if names_raw
+        .len()
+        .checked_add(count.saturating_mul(32))
+        .is_none_or(|v| v > options.max_metadata_bytes)
+    {
+        return Err(KdfError::ResourceLimit(
+            "decoded image table exceeds max_metadata_bytes".into(),
+        ));
+    }
+    let f_name = format!("images/feature_tool_hashes.{count}.uint128.zst");
+    let s_name = format!("images/sift_content_hashes.{count}.uint128.zst");
+    let mut read_hashes = |name: &str| {
+        read_exact_raw(
+            archive,
+            entries,
+            name,
+            count * 16,
+            options.max_compressed_bytes,
+        )
+    };
+    let f_raw = read_hashes(&f_name)?;
+    let s_raw = read_hashes(&s_name)?;
+    let mut h = Xxh3::new();
+    h.update(&f_raw);
+    h.update(metadata_raw);
+    h.update(&names_raw);
+    h.update(&s_raw);
+    if format_hash(h.digest128()) != images_xxh128 {
+        return Err(KdfError::Integrity("images section hash mismatch".into()));
+    }
+    Ok(KdfImageTable {
+        names,
+        feature_tool_hashes: bytes_to_hashes(&f_name, &f_raw, count)?,
+        sift_content_hashes: bytes_to_hashes(&s_name, &s_raw, count)?,
+    })
 }
 fn bytes_to_hashes(name: &str, raw: &[u8], count: usize) -> Result<Vec<[u8; 16]>, KdfError> {
     if raw.len() != count * 16 {

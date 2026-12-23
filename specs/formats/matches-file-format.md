@@ -406,6 +406,18 @@ a reader that reads only the metadata and the image names refuses it too. The
 array must hold exactly `image_count` names, which a reader and a verifier
 check in the same way.
 
+An image appears in a file once, so **no entry repeats another**. A writer
+refuses a value, and a reader and a verifier a file, in which two entries are
+the same name, with an error naming the later entry's index, the name and the
+index of the earlier one; a reader that reads only the metadata and the image
+names refuses it too. Names compare as they are stored, so `A.jpg` and `a.jpg`,
+or `f_1.jpg` and `f_01.jpg`, are different names. A consumer finds an image by
+its name, as a [cluster selection](#cluster-selection-derived-files) restricted
+to named images does, and two images of one name would leave that lookup two
+answers. The rule took no version change: a reader of an earlier version reads
+a file that follows it unchanged
+([format-versions.md § When a format's version changes](format-versions.md#when-a-formats-version-changes)).
+
 ```json
 [
   "frames/frame_0000.jpg",
@@ -1225,7 +1237,8 @@ the backbone — a file never carries both sets.
 4. **Feature index bounds**: All feature indexes must be less than the corresponding
    `feature_counts` entry (pairwise match arrays and cluster `member_features` alike)
 5. **Image dims positive**: Every `image_dims` value is ≥ 1
-6. **Image names**: Every `images/names.json.zst` entry is an image name
+6. **Image names**: Every `images/names.json.zst` entry is an image name, and
+   none repeats another
    ([`images/names.json.zst`](#imagesnamesjsonzst))
 
 ### Cluster Constraints
@@ -1469,7 +1482,7 @@ cluster_patches, two_view_geometries.
 6. Check every raw array a structural check indexes against the byte length its
    declared count calls for
 7. Validate structural constraints (each section's metadata counts equal to the
-   top level's, one image name per image, feature index bounds, count sums, pair
+   top level's, one image name per image, no name repeated, feature index bounds, count sums, pair
    ordering, inliers among their pair's candidate matches, config types among the
    names the format defines and config indexes within `config_types`;
    cluster CSR, member bounds, patch statuses and reference invariants; the
@@ -1520,6 +1533,16 @@ refusal of an older version names as
 file of a version no longer read with `MatchesError::VersionNoLongerRead`,
 which the Python bindings raise as `OSError` (opening a `MatchesFile` too), and
 `verify_matches` reports its message as the file's one error.
+
+The rules for [image names](#imagesnamesjsonzst) are
+`sfmtool_archive_io::validate_image_names` and `validate_unique_image_names`,
+which the `.sfmr` and `.kdf` crates call too. `write_matches`, `read_matches`,
+`read_matches_image_names` and `verify_matches` apply both, and
+`MatchesData::select_clusters` refuses a source in memory whose names repeat.
+sfmtool 0.4.1 and earlier did not check for a repeat, and their `sfm match
+--cluster` wrote an image twice when its paths named it twice, such as by its
+directory and by its own path. Such a file is refused; running the match again
+replaces it.
 
 `write_clusters_matches` writes a clusters file, the cluster matcher's output:
 the cluster backbone with no pairs, cluster patches or two-view geometries. It

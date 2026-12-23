@@ -809,11 +809,7 @@ fn workspace_metadata(recon: &SfmrReconstruction) -> KdfWorkspaceMetadata {
 
 /// How many images the corpus carries, or `0` when it carries no table.
 fn corpus_images(forest: &LazyKdForestU8) -> usize {
-    forest
-        .image_table()
-        .ok()
-        .flatten()
-        .map_or(0, |table| table.names.len())
+    forest.image_table().map_or(0, |table| table.names.len())
 }
 
 /// A digest of a reconstruction's image set and of where its `.sift` files
@@ -858,20 +854,11 @@ pub(crate) fn image_fingerprint(recon: &SfmrReconstruction) -> u64 {
 /// search reads its query keypoints from the `.sift` on disk, so the file on
 /// disk is the thing the index has to agree with.
 fn staleness(forest: &LazyKdForestU8, recon: &SfmrReconstruction, path: &Path) -> Option<String> {
-    let table = match forest.image_table() {
-        Err(e) => {
-            return Some(format!(
-                "Cannot read the image table of {}: {e}",
-                path.display()
-            ))
-        }
-        Ok(None) => {
-            return Some(format!(
-                "{} carries no image table, so nothing says which photograph a hit came from.",
-                path.display()
-            ))
-        }
-        Ok(Some(table)) => table,
+    let Some(table) = forest.image_table() else {
+        return Some(format!(
+            "{} carries no image table, so nothing says which photograph a hit came from.",
+            path.display()
+        ));
     };
     let images = &recon.image_set.images;
     if table.names.len() != images.len() {

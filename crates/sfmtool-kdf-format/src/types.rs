@@ -277,7 +277,8 @@ pub struct KdfWorkspaceMetadata {
 pub struct KdfSiftSources {
     /// Source workspace location and feature settings.
     pub workspace: KdfWorkspaceMetadata,
-    /// Unique workspace-relative POSIX image paths, indexed by [`FeatureOrigin::image_index`].
+    /// Unique workspace-relative POSIX image paths, indexed by [`FeatureOrigin::image_index`];
+    /// the writer refuses a repeated one.
     pub image_names: Vec<String>,
     /// Per-image SIFT feature-tool XXH128 digests, stored as 16 bytes most significant first.
     pub feature_tool_hashes: Vec<[u8; 16]>,
@@ -289,7 +290,8 @@ pub struct KdfSiftSources {
     pub geometry: Vec<FeatureGeometry>,
 }
 
-/// Lazily available image table; it never opens a referenced SIFT file.
+/// The image table of a file with SIFT sources, read when the file is opened;
+/// reading it opens no referenced SIFT file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KdfImageTable {
     /// Unique workspace-relative POSIX image paths.

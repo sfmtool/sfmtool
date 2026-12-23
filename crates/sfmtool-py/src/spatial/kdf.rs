@@ -63,6 +63,8 @@ impl PyLazyKdForest {
 impl PyLazyKdForest {
     /// Open a `.kdf` without decoding tree or descriptor payloads.
     ///
+    /// The image table is read and checked here, once; no query reads it.
+    ///
     /// Args:
     ///     path: The `.kdf` file to open.
     ///     cache_bytes: Decoded-data cache budget (default 256 MiB).
@@ -79,7 +81,8 @@ impl PyLazyKdForest {
     ///
     /// Raises:
     ///     MemoryError: A limit is zero, or cannot hold what the file needs.
-    ///     OSError: The file is malformed, or a hash does not match.
+    ///     OSError: The file is malformed, two of its images have one name, or
+    ///         a hash does not match.
     #[new]
     #[pyo3(signature = (path, *, cache_bytes=None, max_in_flight_bytes=None,
                         max_compressed_bytes=None, max_metadata_bytes=None,
@@ -335,14 +338,14 @@ impl PyLazyKdForest {
         ))
     }
 
-    /// The image table, read once on first access.
+    /// The image table, read when the file was opened.
     ///
     /// Returns:
     ///     A dict with `names`, `feature_tool_hashes` and `sift_content_hashes`
     ///     (both hash lists as 16-byte objects), or None when the file carries
     ///     no sources. It never opens a referenced `.sift` file.
     fn image_table<'py>(&self, py: Python<'py>) -> PyResult<Option<Py<PyDict>>> {
-        let Some(table) = self.inner.image_table().map_err(to_py_err)? else {
+        let Some(table) = self.inner.image_table() else {
             return Ok(None);
         };
         let d = PyDict::new(py);
