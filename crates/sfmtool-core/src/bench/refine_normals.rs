@@ -137,7 +137,7 @@ pub enum NormalTurned {
         joined: usize,
         /// The plane's weakest `σ`, with each view counted once, is over the
         /// bar for a normal of low confidence
-        /// ([`GrownPlaneSequence::low_confidence`](super::GrownPlaneSequence::low_confidence)).
+        /// ([`GrownPlanePrecision::low_confidence`](super::GrownPlanePrecision::low_confidence)).
         low_confidence: bool,
         /// How well the views agree at the plane the step found
         /// ([`GrownPlaneSequence::agreement`](super::GrownPlaneSequence::agreement)):

@@ -213,7 +213,7 @@ impl Sequence<'_, '_> {
 
     /// The widest pairs among the views `combined` kept, each kept estimate
     /// standing for its pick's view alone, so a joint growth's partner is in
-    /// no pair, each view in one pair at most, up to [`Tuning::max_pairs`], each fitted
+    /// no pair, each view in one pair at most, up to `Tuning::max_pairs`, each fitted
     /// from the combined plane
     /// `tilt` in a `pair fit` phase under one `pairs` phase.
     ///
@@ -369,8 +369,8 @@ impl Sequence<'_, '_> {
 
     /// The selection: views picked one at a time near to far by angle from
     /// the reference, in rungs, and matched against the reference until the
-    /// combined plane's weakest `σ` reaches [`Tuning::target_sigma_deg`] or
-    /// [`Tuning::max_selected_views`] views have passed the floor, or no candidate is
+    /// combined plane's weakest `σ` reaches `Tuning::target_sigma_deg` or
+    /// `Tuning::max_selected_views` views have passed the floor, or no candidate is
     /// left.
     ///
     /// The first rung, grown from the starting plane, takes the view nearest
@@ -569,7 +569,7 @@ impl Sequence<'_, '_> {
     /// otherwise or, on a rung under [`STARTING_PLANE_RETRY_RUNGS`], where
     /// that is refused. A pick that passes the floor is
     /// combined with the picks before it. Whether the combined plane's
-    /// weakest `σ` has reached [`Tuning::target_sigma_deg`].
+    /// weakest `σ` has reached `Tuning::target_sigma_deg`.
     #[allow(clippy::too_many_arguments)]
     fn take(
         &self,
@@ -620,7 +620,7 @@ impl Sequence<'_, '_> {
     /// has measured: combine it with the picks before it by the robust
     /// combination, and record the combined plane after it in the try at
     /// `try_index`. A joint growth counts as two views towards
-    /// [`Tuning::max_selected_views`]. The combined plane's weakest `σ` after it.
+    /// `Tuning::max_selected_views`. The combined plane's weakest `σ` after it.
     fn add_kept(
         &self,
         state: &mut Selection,
@@ -668,7 +668,7 @@ impl Sequence<'_, '_> {
     /// the floor and the other is grown alone, as
     /// [`Self::take`] grows a pick; when it does not reach the floor, both
     /// are grown alone. Each estimate is combined in turn. Whether the
-    /// combined plane's weakest `σ` has reached [`Tuning::target_sigma_deg`].
+    /// combined plane's weakest `σ` has reached `Tuning::target_sigma_deg`.
     #[allow(clippy::too_many_arguments)]
     fn take_joint(
         &self,

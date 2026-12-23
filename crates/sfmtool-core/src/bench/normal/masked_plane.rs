@@ -1184,10 +1184,13 @@ fn half_px(
 /// [`MIN_READ_SAMPLES`] to [`MaskedPlaneNormalOptions::max_read_samples`].
 fn read_side(finest: f64, options: &MaskedPlaneNormalOptions) -> usize {
     let side = (2.0 * options.read_half_extents * finest).round().max(0.0) as usize;
-    (side + side % 2).clamp(
+    // Held to the bounds, which are even, before it is made even: a float past
+    // `usize` is its largest value, to which nothing can be added.
+    side.clamp(
         MIN_READ_SAMPLES as usize,
         options.max_read_samples() as usize,
     )
+    .next_multiple_of(2)
 }
 
 /// Up to `count` of the views whose unit directions from the point are
