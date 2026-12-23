@@ -692,7 +692,8 @@ gives the rule of every other operation.
 texel_quantile=None, view_quantile=None, max_flagged_share_surface=None,
 max_flagged_share_flat=None, min_null_pairs=None, pair_max_angle_deg=None,
 pair_max_scale_ratio=None, sampler=None, view_direction_term=None,
-progress=None)` runs the `sfmtool-core` step `clear_inconsistent_colour_at_views` and returns
+progress=None)` runs the `sfmtool-core` step
+`clear_inconsistent_colour_at_views` and returns
 `(reconstruction, report)`, leaving the input as it is
 ([core/reconstruction/clear-inconsistent-colour.md](core/reconstruction/clear-inconsistent-colour.md)).
 `images` and `progress` are as the colour calibrations take them

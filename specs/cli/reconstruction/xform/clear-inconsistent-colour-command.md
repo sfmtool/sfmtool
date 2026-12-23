@@ -43,8 +43,9 @@ step's default:
 | `view_direction_term` | `false` | Whether a view of a point with at least six views is compared through the point's [view-direction term](../../../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term). `true` or `false`. |
 
 An unknown key, a malformed token, a repeated key, a value that is not a
-number of its key's kind (or not `true` or `false`) and a negative `min_null_pairs` are usage errors
-before the reconstruction is loaded:
+number of its key's kind (for `view_direction_term`, not a boolean) and a
+negative `min_null_pairs` are usage errors before the reconstruction is
+loaded:
 
 ```
 Error: Unknown --clear-inconsistent-colour key 'bar' (expected one of: max_flagged_share_flat, max_flagged_share_surface, min_null_pairs, pair_max_angle_deg, pair_max_scale_ratio, sampler, texel_quantile, view_direction_term, view_quantile)

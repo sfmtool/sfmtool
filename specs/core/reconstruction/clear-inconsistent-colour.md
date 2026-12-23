@@ -425,11 +425,13 @@ differences are taken for the fit, in
   those of the part the trend divided out.
 
 The images' trends and spreads are read from at most 50,000 views, an
-evenly thinned share of the points where there are more. Only the fit sees
-the gains: the statistic, the null, the bar and the minimum region compare
-the views as they are, with no gain applied to any tile, and their expected
-error keeps the `κ_c² · A_p` and `κ_x² · B_p` terms and the whole of
-`S_p`.
+evenly thinned share of the points where there are more. Only this fit, and
+that of the view-direction term where it is on, see the gains. The
+statistic, the null, the bar and the minimum region compare the views with
+no gain applied to any tile, and their expected error keeps the
+`κ_c² · A_p` and `κ_x² · B_p` terms and the whole of `S_p`; the
+view-direction term, where a view has one, changes the level plane's as the
+next section says.
 
 ### The view-direction term
 
@@ -597,10 +599,10 @@ the model ([colour-model.md § The colour test of a
 calibration](colour-model.md#the-colour-test-of-a-calibration)). Where the
 reconstruction's model stores a test read at the settings the step runs at
 (`texel_quantile`, `view_quantile`, `min_null_pairs`, the pair limits and
-the sampler, with `view_direction_term` off) and at its patch resolution, the step judges by it and reads
-none: the report's bar, minimum region, null, counts and floors are the
-stored ones, and `progress` receives no `read noise floors` or `read null
-views`. Otherwise it reads the test as above. The stored test is that of
+the sampler, with `view_direction_term` off) and at its patch resolution,
+the step judges by it and reads none: the report's bar, minimum region,
+null, counts and floors are the stored ones, and `progress` receives no
+`read noise floors` or `read null views`. Otherwise it reads the test as above. The stored test is that of
 the reconstruction as it was calibrated; the step's retirements do not
 change it, since the bar is a far quantile over every point's views.
 
@@ -747,7 +749,9 @@ exists
 The statistic is computed in `f32`: its inputs are 8-bit stored values, and
 `q` is compared with a bar read from the same arithmetic. The noise-floor
 fit accumulates its normal equations in `f64`, since they sum up to 500,000
-rows of fourth powers of level differences. Points are processed in
+rows of fourth powers of level differences. The view-direction term is
+fitted in `f64`, since its centred sums subtract nearly equal numbers where
+a point's views lie close together. Points are processed in
 parallel and their results collected in point order, and the texel sample
 of the fit is chosen by a hash, not by a thread's random state, so a run's
 report and result are the same for every thread count.
