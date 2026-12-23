@@ -5619,8 +5619,8 @@ sentence, in the words of
 
 ```jsonc
 { "reconstruction_label": "dino", "cursor": "v2", "serial": "v2",
-  "label": "Cleared inconsistent colour in dino: 403 of 23432 judged views retired",
-  "report": "Cleared inconsistent colour in dino: 403 of 23432 judged views retired; bar 6.47, minimum region 18 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21600 clean, 1429 kept whole, 403 retired; flagged 1832 views: 822 brighter, 301 darker, 709 mostly chroma; reference view flagged: 77 points (replaced by a view with no flagged texel 77) (v1 → v2)",
+  "label": "Cleared inconsistent colour in dino: 399 of 23432 judged views retired",
+  "report": "Cleared inconsistent colour in dino: 399 of 23432 judged views retired; bar 6.57, minimum region 18 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21592 clean, 1441 kept whole, 399 retired; flagged 1840 views: 809 brighter, 301 darker, 730 mostly chroma; reference view flagged: 79 points (replaced by a view with no flagged texel 79) (v1 → v2)",
   "dirty": true, "changed": true }
 ```
 
@@ -5874,13 +5874,12 @@ each is good for and leaves out their settings, by the rule in
 given on request"; `get_choice_settings` gives one op's settings (§
 "`get_choice_settings`"). The parse goes through the op's own
 schema, so a refusal names the setting's path and what it takes, as in
-*"fit_bench_track_normal refuses `normal.params.rounds`: 0 is outside the
-range 1..=1000"*.
+*"fit_bench_track_normal refuses `normal.params.resolution`: 1 is outside the
+range 2..=1024"*.
 
 An op id that names no member, such as `grown_plane`, is refused with the three
-ids. Settings that are each in range and that the step refuses together, such
-as a first rung whose least angle is over its largest, are refused in the call
-as well, in the step's words.
+ids. A value that is in range and that the step refuses, an odd `cell_side`, is
+refused in the call as well, in the step's words.
 
 The catalog of every tool is about 297 KB of JSON, of which the input schemas
 of the two tools are about 8 KB together.
@@ -5891,8 +5890,8 @@ The settings of one **alternative** of a tool's setting that is a choice
 between alternatives with settings of their own, which the tool's schema lists
 without them ([../params.md](../params.md) § "Alternatives are listed, and
 their settings given on request"). The settings it opens are `normal` of
-`refine_all_normals` and of `fit_bench_track_normal`, and the choices inside
-an op's params. It reads nothing of the scene.
+`refine_all_normals` and of `fit_bench_track_normal`, and any group or choice
+inside an op's params. It reads nothing of the scene.
 
 ```jsonc
 // get_choice_settings { "tool": "refine_all_normals", "setting": "normal",
@@ -5906,34 +5905,16 @@ an op's params. It reads nothing of the scene.
   "good_for": "…",                   // when to choose it, and its cost
   "path": "normal.params",           // where the settings go in the call
   "settings": [
-    { "key": "weak_turn_deg",
-      "oneOf": [{ "type": "number", "minimum": 0.0 },
-                { "type": "string", "enum": ["inf", "-inf", "nan"] }],
-      "default": 70.0, "unit": "deg", "description": "…" },
-    { "key": "fit", "type": "object", "description": "…",
-      "group": { "setting_count": 80,
-                 "setting": "normal.params.fit",
-                 "choice": "grown_plane_normal" } }
+    { "key": "resolution", "type": "integer", "minimum": 2, "maximum": 1024,
+      "default": 24, "description": "…" }
   ]
 }
-
-// get_choice_settings { "tool": "refine_all_normals",
-//   "setting": "normal.params.fit.localize", "choice": "grown_plane_normal" }
-// has among its settings
-{ "key": "window", "type": "object",
-  "default": { "kind": "gaussian_disk", "sigma": 0.6 },
-  "description": "…",
-  "alternatives": [
-    { "name": "gaussian", "good_for": "…",
-      "setting": "normal.params.fit.localize.window",
-      "choice": "grown_plane_normal.gaussian" }
-  ] }
 ```
 
 `tool`, `setting` and `choice` are required. A reply gives the settings of the
 one level asked for: a group nested in it is listed with how many settings it
-holds and the `setting` and `choice` that open it. The reply for a whole op is
-2 to 8 KB, and that for the group `fit` 1.6 KB. A tool with no such setting, a
+holds and the `setting` and `choice` that open it. The three normal ops have no
+such group, so one reply gives every setting of an op, in 1.1 to 2.4 KB. A tool with no such setting, a
 setting or an alternative there is none of, is refused with the names there are,
 by the parse, so `sfm explorer-call` refuses it without a viewer.
 
@@ -6599,9 +6580,7 @@ Plane Normal, then the plane fitted to the member cells of a square three patch
 widths across around the point, round by round. It reads no keypoint and moves
 none. A later call on the same track in the session starts from the per-cell
 state the last one left, and skips the Grown Plane stage, while the track still
-has the patch frame that call left it at; a call that sets any of the params
-under `grown_plane` runs that stage instead, since those settings have no effect
-without it ([track-view.md](track-view.md) § "The toolbar"). Its `report` gives
+has the patch frame that call left it at ([track-view.md](track-view.md) § "The toolbar"). Its `report` gives
 the Grown Plane stage's turn, how the masked fit ended and after how many
 rounds, its σ along its weakest and strongest directions, the member cells, the
 mask's share of the patch, the share of it off the plane, and the masked fit's

@@ -528,6 +528,9 @@ operation of the same name on `SfmrReconstruction`
   and the core's response
   figures: `held_out_leftover_levels_rgb`, the held-out leftover in stored
   levels per channel (`NaN` where nothing was calibrated);
+  `held_out_record_variance_ratio`, the variance the errors of the half
+  fits' image records add to a held-out residual over its variance without
+  them (`NaN` where nothing was calibrated);
   `camera_response_coefficients`, `camera_response_covered_levels` and
   `camera_response_calibrated`, per camera, the response the model holds;
   `camera_response_log2_gains_at_covered_levels`, per camera, the
@@ -618,7 +621,8 @@ covered level; and `camera_response_status` `(C,)` uint8, `0` not
 calibrated and `1` calibrated. The `calibration` dict holds
 `held_out_leftover_levels_rgb`, three numbers, or `None` where the
 calibration that fitted the records did not measure it, as for a version 19
-file read; and `colour_test`, the colour test the calibration read through
+file read; `held_out_record_variance_ratio`, a float, or `None` where the
+calibration did not measure it, as for a version 19 or 20 file read; and `colour_test`, the colour test the calibration read through
 the model, or `None` where it read none, as for a version 19 or 20 file
 read. A `colour_test` dict holds the keys of the file's `colour_test`
 object ([formats/sfmr-file-format.md § The colour test](formats/sfmr-file-format.md#the-colour-test)):

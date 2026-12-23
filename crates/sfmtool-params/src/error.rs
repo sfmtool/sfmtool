@@ -132,11 +132,6 @@ pub enum ParamsErrorKind {
         /// The family's member ids, in order.
         valid: Vec<&'static str>,
     },
-    /// A setting that another setting of the same value leaves unread.
-    NotRead {
-        /// Why, in words: "`start` is \"given\", which runs no such stage".
-        reason: String,
-    },
     /// A property sheet edit that does not fit the field at its path: a
     /// list edit on a field that is not a list, an index past the list's
     /// end, a path into an optional value that is not set.
@@ -260,7 +255,6 @@ impl fmt::Display for ParamsError {
             ParamsErrorKind::UnknownOp { got, valid } => {
                 write!(f, "unknown op {got:?}; expected {}", quoted_list(valid))
             }
-            ParamsErrorKind::NotRead { reason } => write!(f, "not read: {reason}"),
             ParamsErrorKind::CannotEdit { reason } | ParamsErrorKind::BadText { reason } => {
                 write!(f, "{reason}")
             }

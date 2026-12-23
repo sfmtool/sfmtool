@@ -10,7 +10,8 @@ the `xform` step specs such as
 Built so far: the `sfmtool-params` crate and its `Params` derive, with the
 field types from bool to tagged variant and the property sheet model,
 described in the standing spec [params.md](../params.md), and the derive on
-the three normal steps' settings structs in core; the `Values` derive on the
+the three normal steps' settings structs, on the bench's `FitOptions` and on
+the optical flow's `DisFlowParams` in core; the `Values` derive on the
 normal steps' reports and Refine All Normals' report, and the op choice
 field type, also in [params.md](../params.md); and the crate `sfmtool-ops`,
 described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
@@ -141,7 +142,8 @@ The crate and its derive are built, and [params.md](../params.md) describes
 them: the `ParamField` and `Params` traits, the schema, the field types from
 bool to tagged variant, the attributes, the errors, the JSON Schema output
 and the property sheet model below. The derive is on the three normal steps'
-`*Options` structs in core and every settings type inside them; the derive on
+`*Options` structs, the bench's `FitOptions` and the optical flow's
+`DisFlowParams` in core, with every settings type inside them; the derive on
 core's other `*Options` structs and the other field types are not built yet.
 
 `sfmtool-params` is a crate placed as low as `sfmtool-progress`: it depends on
@@ -163,21 +165,19 @@ described by a schema") says this, and reads the `*Options` row's "not
 `*Params`" as being about struct suffixes.
 
 ```rust
-/// How the grown plane normal runs (abridged; the attributes are examples).
+/// How the masked plane normal runs (abridged; the attributes are examples).
 #[derive(Debug, Clone, Params)]
-pub struct GrownPlaneNormalOptions {
-    /// Side of the first window, grid px, centred on the grid's centre
-    /// sample, from 1 to 512. 7.
-    #[param(range = 1..=512)]
-    pub spot_window: u32,
-    /// A weakest-direction `σ` above this, degrees, is reported as low
-    /// confidence. 3.67.
-    #[param(unit = "deg", range = 0.0..=90.0, advanced)]
-    pub low_confidence_sigma_deg: f64,
-    /// The reading the step ends with, and the reference-view rule's grazing
-    /// gate and sampler (`localize`). A group, because `FitOptions` derives
-    /// `Params` too; it needs no attribute.
-    pub fit: FitOptions,
+pub struct MaskedPlaneNormalOptions {
+    /// The read square's half side, in patch half-extents. 3.
+    #[param(range = 1.0..)]
+    pub read_half_extents: f64,
+    /// A cell's side, in samples, an even number. 8.
+    #[param(range = 2..=24)]
+    pub cell_side: u32,
+    /// Samples along one side of the patch where the reconstruction stores no
+    /// patch bitmaps. 24.
+    #[param(range = 2..=1024)]
+    pub resolution: u32,
     // …
 }
 ```
@@ -837,7 +837,8 @@ Every other field is a value:
   `clipped_texel_count`, the held-out leftover per channel in stops,
   `held_out_leftover_stops_rgb`, its parts `held_out_leftover_common_stops`
   and `held_out_leftover_chromatic_stops`, the same leftover in stored
-  levels, `held_out_leftover_levels_rgb`, the spread with no model applied,
+  levels, `held_out_leftover_levels_rgb`, the ratio
+  `held_out_record_variance_ratio`, the spread with no model applied,
   `uncorrected_spread_stops_rgb`, how the fit went (`keep_passes`,
   `judged_fit_returned`, `rounds`, `converged`), and `options`, the
   settings the calibration ran with;
@@ -1099,9 +1100,7 @@ settings:
   ([params.md](../params.md#alternatives-are-listed-and-their-settings-given-on-request)).
 - Python takes a configured op object or a dictionary.
 
-An op choice's value holds only the params it was given
-([ops.md](../ops.md#params-that-are-given)), and an op may do something else
-where a param is given at its default than where it is left out. A property
+An op choice's value holds only the params it was given. A property
 sheet has to keep that: it sends the params the person set, not the whole
 sheet, and its Reset of one param removes the key rather than writing the
 default into it. Both are built
@@ -1124,10 +1123,6 @@ A new member then appears on every surface with no other change.
 What has to move out of `RefineNormalsStep`'s `match` arms in
 `refine_normals.rs`:
 
-- **`RefineNormalsStep::fit()`**, which reads each step's `fit:
-  FitOptions`. All three options structs have that field. It becomes a
-  required `fit` group in every member's settings and a method of
-  `TrackNormal`.
 - **`RefineNormalsStep::check()`** becomes the op's `check`.
 - **Masked Plane's `warm_start`**, which the run clears for each point where
   it is set, because a per-cell state belongs to one patch. It is per-track
@@ -1498,8 +1493,7 @@ One op at a time, each step leaving every surface working:
    tag and the glossary's measurement **kind** already use it. The step goes
    in three parts, all built: the crate and its derive with the glossary
    rows, the property sheet model ([params.md](../params.md)), and the derive
-   on the normal steps' `*Options` structs and every settings type inside
-   them. The **object type** row,
+   on the normal steps' `*Options` structs and the bench's `FitOptions`. The **object type** row,
    what an object on a port is (`ObjectType`), with *kind* as the word not
    to use for it either, came with step 2, since nothing had that type
    before then.

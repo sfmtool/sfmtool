@@ -34,7 +34,10 @@ use crate::patch::reference_view::source_clipped_samples;
 use crate::progress::Progress;
 
 use super::model::CommonPlane;
-use super::PairwiseFlowNormalOptions;
+use super::{
+    CROP_HALF_EXTENTS, MAX_CROP_SAMPLES, MAX_SAMPLES_PER_PATCH, MAX_VIEW_ANGLE_DEG,
+    MIN_CROP_HALF_WIDTH_PX, MIN_SAMPLES_PER_PATCH,
+};
 
 /// The side, in samples, of the probe tile whose central Jacobian measures a
 /// view's pixel on the plane. Its samples are a hundredth of the patch's
@@ -96,11 +99,11 @@ impl CropGrid {
     ///
     /// The spacing is one photograph pixel of the finest view, the seen view
     /// with the smallest `pixel_size`, but the patch's side is never fewer
-    /// than `min_samples_per_patch` samples nor more than
-    /// `max_samples_per_patch`. The crop's half-width in the world is the
-    /// larger of `crop_half_extents` half-extents and `min_crop_half_width_px`
+    /// than `MIN_SAMPLES_PER_PATCH` samples nor more than
+    /// `MAX_SAMPLES_PER_PATCH`. The crop's half-width in the world is the
+    /// larger of `CROP_HALF_EXTENTS` half-extents and `MIN_CROP_HALF_WIDTH_PX`
     /// pixels of the finest view, rounded up to whole samples. Only where that
-    /// would make the crop more than `max_crop_samples` a side is the grid
+    /// would make the crop more than `MAX_CROP_SAMPLES` a side is the grid
     /// coarsened, keeping the world half-width.
     pub(crate) fn new(
         point: Point3<f64>,
@@ -108,16 +111,10 @@ impl CropGrid {
         axes: [Vector3<f64>; 2],
         half_extent: f64,
         views: &[ProjectedImage<'_>],
-        options: &PairwiseFlowNormalOptions,
     ) -> (Option<CropGrid>, Vec<ViewSight>) {
-        let Some((normal, x_axis, v_axis, sights)) = sights_on(
-            point,
-            normal,
-            axes,
-            half_extent,
-            views,
-            options.max_view_angle_deg,
-        ) else {
+        let Some((normal, x_axis, v_axis, sights)) =
+            sights_on(point, normal, axes, half_extent, views, MAX_VIEW_ANGLE_DEG)
+        else {
             return (None, vec![ViewSight::NoSight; views.len()]);
         };
         let finest = sights
@@ -131,14 +128,14 @@ impl CropGrid {
             return (None, sights);
         }
         let by_rule = (2.0 * half_extent / finest).clamp(
-            f64::from(options.min_samples_per_patch),
-            f64::from(options.max_samples_per_patch),
+            f64::from(MIN_SAMPLES_PER_PATCH),
+            f64::from(MAX_SAMPLES_PER_PATCH),
         );
         let mut spacing = 2.0 * half_extent / by_rule;
         let world_half_width =
-            (options.crop_half_extents * half_extent).max(options.min_crop_half_width_px * finest);
+            (CROP_HALF_EXTENTS * half_extent).max(MIN_CROP_HALF_WIDTH_PX * finest);
         let mut half_width = (world_half_width / spacing).ceil().max(1.0);
-        let cap = f64::from(options.max_crop_samples / 2).max(1.0);
+        let cap = f64::from(MAX_CROP_SAMPLES / 2).max(1.0);
         if half_width > cap {
             half_width = cap;
             spacing = world_half_width / half_width;

@@ -2752,13 +2752,13 @@ fn fit_bench_track_normal_runs_the_grown_plane() {
 
 /// `normal` names one of the three normal ops, with its params at their
 /// defaults or as `params` sets them. The buttons' steps are the same steps,
-/// a nested setting reaches the step's options, and a call that does not fit
+/// a setting reaches the step's options, and a call that does not fit
 /// is refused at its setting's path, an old method name with the ops there
 /// are.
 #[test]
 fn fit_bench_track_normal_reads_its_op_and_its_params() {
     use crate::normal_step::NormalStep;
-    use sfmtool_core::bench::PairwiseFlowNormalOptions;
+    use sfmtool_core::bench::{MaskedPlaneNormalOptions, MaskedPlaneStart};
     let parse = |normal: serde_json::Value| {
         let call = json!({ "reconstruction_label": "run_a", "normal": normal });
         tools::parse("fit_bench_track_normal", call.as_object()).map(|command| match command {
@@ -2777,28 +2777,21 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
     }
     assert_eq!(
         step(json!({
-            "op": "pairwise_flow_normal",
-            "params": { "rounds": 2, "radii": [1.0, 2.0] },
+            "op": "masked_plane_normal",
+            "params": { "start": "given", "resolution": 32 },
         })),
-        NormalStep::of::<sfmtool_ops::PairwiseFlowNormal>(&PairwiseFlowNormalOptions {
-            rounds: 2,
-            radii: vec![1.0, 2.0],
+        NormalStep::of::<sfmtool_ops::MaskedPlaneNormal>(&MaskedPlaneNormalOptions {
+            start: MaskedPlaneStart::Given,
+            resolution: 32,
             ..Default::default()
         })
     );
-    let nested = step(json!({
-        "op": "grown_plane_normal",
-        "params": { "fit": { "localize": { "resolution": 32 } } },
-    }));
-    let configured = nested.configured().expect("the settings are taken");
-    assert_eq!(configured.fit().localize.resolution, 32);
-    assert_eq!(configured.fit().refine.resolution, 24);
 
     let ops = "\"grown_plane_normal\", \"pairwise_flow_normal\" or \"masked_plane_normal\"";
     let mut refusals = vec![
         (
             json!({ "op": "grown_plane_normal", "params": { "rounds": 3 } }),
-            "refuses `normal.params.rounds`: unknown key; the keys here are `working_resolution`"
+            "refuses `normal.params.rounds`: unknown key; the keys here are `resolution`"
                 .to_string(),
         ),
         (
@@ -2807,35 +2800,23 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
                 .to_string(),
         ),
         (
-            json!({ "op": "grown_plane_normal", "params": { "working_resolution": 513 } }),
-            "`normal.params.working_resolution`: 513 is outside the range".to_string(),
+            json!({ "op": "grown_plane_normal", "params": { "resolution": 1025 } }),
+            "`normal.params.resolution`: 1025 is outside the range".to_string(),
         ),
         (
             json!({
                 "op": "masked_plane_normal",
-                "params": { "fit": { "localize": { "resolution": "wide" } } },
+                "params": { "read_half_extents": "wide" },
             }),
-            "`normal.params.fit.localize.resolution`: expected an integer".to_string(),
+            "`normal.params.read_half_extents`: expected a number".to_string(),
         ),
         (
             json!({ "params": {} }),
             format!("`normal`: missing \"op\", which names the op: {ops}"),
         ),
-        // The stage the setting is of does not run, so the setting would be
-        // ignored.
+        // A value in its range that the step refuses.
         (
-            json!({
-                "op": "masked_plane_normal",
-                "params": { "start": "given", "grown_plane": { "spot_window": 7 } },
-            }),
-            "refuses `normal.params.grown_plane`: ".to_string(),
-        ),
-        // Each value is in its range, and the step refuses them together.
-        (
-            json!({
-                "op": "grown_plane_normal",
-                "params": { "first_rung_min_deg": 30, "first_rung_max_deg": 20 },
-            }),
+            json!({ "op": "masked_plane_normal", "params": { "cell_side": 7 } }),
             "refuses `normal`: ".to_string(),
         ),
         (json!("masked_plane_normal"), "`normal`: expected an object".to_string()),
@@ -2928,9 +2909,8 @@ fn fit_bench_track_normal_runs_the_masked_plane() {
 /// Called again on the track it turned, `fit_bench_track_normal` with
 /// `masked_plane_normal` continues from the per-cell state it left, and skips
 /// its Grown Plane stage, on a node with patch surfaces and on one without. A
-/// call that gives a setting of that stage, though it is the setting's
-/// default, runs the stage, and one that reads the cells with another setting
-/// does not continue from the state.
+/// call that reads the cells with another setting does not continue from the
+/// state.
 #[test]
 fn a_masked_plane_call_ignores_no_setting_it_is_given() {
     const CONTINUES: &str = "Grown Plane skipped for the per-cell state given";
@@ -2967,16 +2947,8 @@ fn a_masked_plane_call_ignores_no_setting_it_is_given() {
             surfaces,
             "{first}"
         );
-        let again = step(json!({ "max_rounds": 3 }));
+        let again = step(json!({}));
         assert!(again.contains(CONTINUES), "{surfaces}: {again}");
-        for window in [7, 9] {
-            let stage = step(json!({ "grown_plane": { "spot_window": window } }));
-            assert!(
-                !stage.contains("Grown Plane skipped")
-                    && stage.contains("the Grown Plane stage was asked for"),
-                "{surfaces}, {window}: {stage}"
-            );
-        }
         // The state is not read, and the placement a measured surface states
         // is still the one to start from.
         let read = step(json!({ "read_half_extents": 2.5 }));

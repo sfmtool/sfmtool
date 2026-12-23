@@ -16,7 +16,9 @@ use std::borrow::Cow;
 use super::direction_term::DirectionTerm;
 use super::POSITION_TOLERANCE_TEXELS;
 use crate::numeric::{leave_one_out_medians, median, median_in_place, splitmix64};
-use crate::reconstruction::colour_model::{srgb_encode, ImageRecordStandardErrors};
+use crate::reconstruction::colour_model::{
+    srgb_encode, ColourCalibrationRecord, ImageRecordStandardErrors,
+};
 
 /// The level-and-chroma basis differences are taken in: `Y = (R+G+B)/√3`,
 /// `C1 = (R−B)/√2`, `C2 = (R−2G+B)/√6`, as rows over R, G and B.
@@ -153,11 +155,42 @@ pub(super) struct ErrorModel {
     /// that does not depend on the view's scale, and one that falls as the
     /// sampler averages photograph pixels.
     pub floors: [[f32; 2]; 3],
-    /// The calibration's held-out leftover common to the channels, stops.
+    /// The calibration's held-out leftover common to the channels, stops,
+    /// without the errors of the half fits' image records
+    /// ([`Self::with_floors`]).
     pub common_stops: f32,
     /// The calibration's held-out leftover per channel less the mean of
-    /// the three, stops.
+    /// the three, stops, without the same errors.
     pub chromatic_stops: f32,
+}
+
+impl ErrorModel {
+    /// The model with the noise floors `floors` and the leftover of
+    /// `calibration`, zero where there is none.
+    ///
+    /// The held-out residuals the leftover is the spread of are read through
+    /// half fits, so they hold the errors of those fits' image records,
+    /// whose share the calibration gives
+    /// (`ColourCalibrationRecord::held_out_record_variance_ratio`). The
+    /// records' error in a difference is a term of its own of the expected
+    /// variance ([`RecordVariance`]), at the size each image's own record
+    /// has, so that part is taken out of the leftover here. A calibration
+    /// that did not measure it has the leftover taken whole.
+    pub(super) fn with_floors(
+        floors: [[f32; 2]; 3],
+        calibration: Option<&ColourCalibrationRecord>,
+    ) -> Self {
+        let without_records = |stops: fn(&ColourCalibrationRecord) -> f32| {
+            calibration.map_or(0.0, |c| {
+                stops(c) / (1.0 + c.held_out_record_variance_ratio.unwrap_or(0.0)).sqrt()
+            })
+        };
+        Self {
+            floors,
+            common_stops: without_records(|c| c.held_out_leftover_common_stops),
+            chromatic_stops: without_records(|c| c.held_out_leftover_chromatic_stops),
+        }
+    }
 }
 
 /// A view's blur in texels from its photograph pixels per grid pixel: half a

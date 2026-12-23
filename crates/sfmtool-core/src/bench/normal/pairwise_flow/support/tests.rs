@@ -8,7 +8,6 @@ use nalgebra::Vector3;
 
 use super::super::report::PairwiseFlowOutcome;
 use super::super::rounds::choose_pairs;
-use super::super::PairwiseFlowNormalOptions;
 use super::{
     angle_deg, choose_support, combine, decide, Combination, PairNormal, RoundKind, Support,
 };
@@ -17,10 +16,6 @@ use super::{
 fn off_z(deg: f64) -> Vector3<f64> {
     let t = deg.to_radians();
     Vector3::new(t.sin(), 0.0, t.cos())
-}
-
-fn options() -> PairwiseFlowNormalOptions {
-    PairwiseFlowNormalOptions::default()
 }
 
 #[test]
@@ -36,7 +31,7 @@ fn the_combination_weights_the_pairs_near_the_medoid_by_their_sigma() {
         Some((off_z(0.0), 12.0)),
         None,
     ];
-    let c = combine(&fits, 10.0, &options());
+    let c = combine(&fits, 10.0);
     assert_eq!(c.fitted, 5);
     assert_eq!(c.determined, [true, true, true, true, false, false]);
     assert_eq!(c.combined, [true, true, true, false, false, false]);
@@ -60,21 +55,18 @@ fn the_combination_weights_the_pairs_near_the_medoid_by_their_sigma() {
 #[test]
 fn one_determined_pair_has_a_normal_and_no_chi2() {
     let fits = vec![Some((off_z(3.0), 2.0)), Some((off_z(0.0), 30.0)), None];
-    let c = combine(&fits, 10.0, &options());
+    let c = combine(&fits, 10.0);
     assert!(angle_deg(c.normal.unwrap(), off_z(3.0)) < 1e-9);
     assert!((c.sigma_deg.unwrap() - 2.0).abs() < 1e-12);
     assert_eq!(c.mean_chi2, None);
-    let none = combine(&[None, Some((off_z(0.0), 30.0))], 10.0, &options());
+    let none = combine(&[None, Some((off_z(0.0), 30.0))], 10.0);
     assert_eq!(none.normal, None);
     assert_eq!((none.sigma_deg, none.mean_chi2), (None, None));
 }
 
 /// The combinations of `per_radius`, each a list of pair fits.
 fn combinations(per_radius: &[Vec<Option<PairNormal>>]) -> Vec<Combination> {
-    per_radius
-        .iter()
-        .map(|fits| combine(fits, 10.0, &options()))
-        .collect()
+    per_radius.iter().map(|fits| combine(fits, 10.0)).collect()
 }
 
 #[test]
@@ -116,7 +108,6 @@ fn one_determined_pair_among_several_is_undetermined() {
         RoundKind::Several { fallback: None },
         Vector3::z(),
         true,
-        &options(),
     );
     assert_eq!(decision.outcome, PairwiseFlowOutcome::Undetermined);
     assert_eq!(decision.normal, None);
@@ -141,7 +132,6 @@ fn an_answer_the_views_cannot_see_is_unstable_and_ends_the_step() {
         },
         Vector3::z(),
         true,
-        &options(),
     );
     assert_eq!(far.outcome, PairwiseFlowOutcome::Unstable);
     assert_eq!(far.normal, None);
@@ -154,7 +144,6 @@ fn an_answer_the_views_cannot_see_is_unstable_and_ends_the_step() {
         RoundKind::Several { fallback: None },
         Vector3::z(),
         true,
-        &options(),
     );
     assert_eq!(near.outcome, PairwiseFlowOutcome::Turned);
     assert!(angle_deg(near.next_plane.unwrap(), off_z(75.0)) < 1e-6);
@@ -164,7 +153,6 @@ fn an_answer_the_views_cannot_see_is_unstable_and_ends_the_step() {
         RoundKind::Several { fallback: None },
         Vector3::z(),
         false,
-        &options(),
     );
     assert_eq!(last.outcome, PairwiseFlowOutcome::Turned);
     assert_eq!(last.next_plane, None);
@@ -180,7 +168,6 @@ fn a_round_with_no_answer_passes_on_its_fallback_within_the_bar() {
         },
         Vector3::z(),
         true,
-        &options(),
     );
     assert_eq!(near.outcome, PairwiseFlowOutcome::Undetermined);
     assert_eq!(near.next_plane, Some(off_z(30.0)));
@@ -191,7 +178,6 @@ fn a_round_with_no_answer_passes_on_its_fallback_within_the_bar() {
         },
         Vector3::z(),
         true,
-        &options(),
     );
     assert_eq!(far.next_plane, None);
 }
@@ -208,7 +194,6 @@ fn a_single_pair_is_turned_only_when_determined_and_in_view() {
             },
             Vector3::z(),
             false,
-            &options(),
         )
     };
     let turned = read(Some((off_z(10.0), 3.0)));
@@ -231,7 +216,6 @@ fn a_single_pair_is_turned_only_when_determined_and_in_view() {
         },
         Vector3::z(),
         false,
-        &options(),
     );
     assert_eq!(no_pair.outcome, PairwiseFlowOutcome::Undetermined);
     assert_eq!(no_pair.chosen, None);

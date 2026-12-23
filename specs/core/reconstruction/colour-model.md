@@ -286,6 +286,7 @@ pub struct ColourCalibration {
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
     pub held_out_leftover_levels_rgb: [f32; 3],
+    pub held_out_record_variance_ratio: f32,
     pub uncorrected_spread_stops_rgb: [f32; 3],
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
     pub camera_vignetting_log2_gains_at_covered_radii_rgb: Vec<[f32; 3]>,
@@ -430,7 +431,9 @@ pub struct ColourCalibrationRecord {
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
     pub held_out_leftover_levels_rgb: Option<[f32; 3]>, // None: not measured
+    pub held_out_record_variance_ratio: Option<f32>, // None: not measured
     pub options: StoredColourCalibrationOptions,
+    pub colour_test: Option<StoredColourTest>, // None: read none
 }
 
 // sfmtool_core::SfmrReconstruction and sfmtool_core::reconstruction::ImageSet
@@ -988,14 +991,17 @@ with `colour_model()`. It is three things kept together:
   where they are not known, and for an image that is not calibrated;
 - **the calibration record**, a `ColourCalibrationRecord`: the connected
   set of each image, and the point count, observation count, held-out
-  leftover in stops and in stored levels, and options of the last joint
+  leftover in stops and in stored levels, the ratio of the variance the
+  half fits' records add to it
+  ([The records' part of the leftover](#the-records-part-of-the-leftover)),
+  and options of the last joint
   calibration, and the colour test that calibration read through the model
   ([The colour test of a calibration](#the-colour-test-of-a-calibration)).
   It is present exactly when some image is calibrated. Its leftover in
   stored levels is `None` where the calibration that fitted the records did
   not measure it, which is what a version 19 file's record reads as, and its
   colour test is `None` where the calibration read none, which is what a
-  version 19 or 20 file's record reads as.
+  version 19 or 20 file's record reads as, as the ratio is there.
 
 A reconstruction that was never calibrated holds
 `StoredColourModel::identity`, as does one loaded from a `.sfmr` file older
@@ -2543,6 +2549,68 @@ first.
   gives it is not settled by the data
   ([What is used](#what-is-used)). Its solve file keeps a curve of −2.2
   stops at 217, at a `z` of 7.5, lower by 0.03 (measured on 2026-12-16).
+
+#### The records' part of the leftover
+
+A held-out residual is read through a half fit, whose image records are
+estimates, so it holds their errors beside the view's own. With `e` a view's
+own error, of variance `T`, and `d_i` the error of the half fit's record of
+its image `i`, fitted as the location of what `n_i` views measure, the
+view's gain through the model is off by `e − d_i`, and
+
+```
+Var(d_i)     = T / n_i           n_i the image's views in the half the fit was made on
+Var(e − d_i) = T · (1 + 1/n_i)
+κ²           = T · (1 + ρ)       ρ the mean of 1/n_i over the held-out views
+```
+
+The views a residual is read against are off in the same way, so the ratio
+holds for the residual too. The leftover is a robust standard deviation over
+residuals whose variances differ, and its square is that of their mean
+variance to first order in `1/n_i`. `held_out_record_variance_ratio` is `ρ`,
+counted over the views with a residual whose image has a record in the half
+fit they are read through. A half holds about half of an image's views, so
+`ρ` is about twice the calibrated images over the observations used. It is
+one number for the common and the chromatic part, since the errors of both
+fall by the same count, and an image whose views scatter more than the
+others' has the same ratio, its record's error being that much larger too.
+
+A reader that counts an image's record error as a term of its own takes
+`κ² / (1 + ρ)` as the variance of a view's own error, so that the records
+are not counted twice: the colour test does
+([clear-inconsistent-colour.md § The statistic](clear-inconsistent-colour.md#the-statistic)).
+The leftover itself is reported whole, and the images are judged against it
+whole ([What is kept](#what-is-kept)).
+
+`ρ` is a mean over the images, and dividing by `1 + ρ` takes the records'
+part out of the pooled leftover, not out of each residual by its own
+image's count. That is enough for a reader that uses `κ²` as one figure for
+every image, as the colour test does: the test's allowance for a poorly
+determined image is in that image's own standard errors.
+
+This was measured on synthetic tiles of twelve images whose points have
+eight views each, every view off by 0.1 stops per channel, over 400
+calibrations of 18 points and 400 of 60. The "error" rows are the squared
+difference of a view of a point no fit saw from the median of its seven
+others, over what it is with the true records; the "expected" rows are the
+colour test's `σ_p²` for it, common part / chromatic part, over the same
+with records fitted to 600 points (measured on 2026-12-23):
+
+| | 18 points | 60 points |
+|---|---|---|
+| `ρ` | 0.18 | 0.052 |
+| `κ²`, over that of 600 points | 1.22 / 1.24 | 1.05 / 1.06 |
+| `κ² / (1 + ρ)`, over the same | 1.03 / 1.05 | 1.00 / 1.01 |
+| Error | 1.10 / 1.11 | 1.03 / 1.03 |
+| Expected, with `κ²` | 1.36 / 1.37 | 1.09 / 1.09 |
+| Expected, with `κ² / (1 + ρ)` | 1.17 / 1.18 | 1.03 / 1.04 |
+
+At 18 points a half fit reads about six views of an image, its records are
+less exact than the mean of so few views, and the standard errors are never
+taken below the pooled leftover's, so the expected error stays above the
+error. On the first ground truths `ρ` is 0.028 on `seoul_bull_sculpture`,
+0.022 on `seattle_backyard`, 0.026 on `kerry_park` and 0.007 on
+`dino_dog_toy`.
 
 ### The limits of the response, as measured
 

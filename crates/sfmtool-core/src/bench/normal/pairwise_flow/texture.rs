@@ -10,7 +10,7 @@
 //!   samples at the pair's level ([`window_side`]), so the window the
 //!   information is read over and the area it counts once per are the same.
 //! - Each tensor keeps only what is significant against noise: the
-//!   `1 − noise_false_alarm` quantile of the larger eigenvalue of the tensor
+//!   `1 − NOISE_FALSE_ALARM` quantile of the larger eigenvalue of the tensor
 //!   of pure white noise, rendered and read the way that crop is
 //!   ([`noise_threshold`], in units of the noise variance), times the crop's
 //!   noise variance `σ_I²/2`, is subtracted from both eigenvalues, and an

@@ -58,8 +58,8 @@ fn refusal(e: OpError) -> PyErr {
 /// holds the answers.
 ///
 /// ``normal`` names the step by its op id, ``"grown_plane_normal"``, or with
-/// its settings as ``{"op": "grown_plane_normal", "params": {"weak_turn_deg":
-/// 20.0, "fit": {"localize": {"resolution": 32}}}}``. ``NORMAL_OPS`` lists the
+/// its settings as ``{"op": "grown_plane_normal", "params": {"resolution":
+/// 32}}``. ``NORMAL_OPS`` lists the
 /// ids, one per step function of this module: ``masked_plane_normal``,
 /// ``grown_plane_normal`` and ``pairwise_flow_normal``. A setting left out, or
 /// ``params`` left out, is the step's default, and ``None`` (the default) is
@@ -188,7 +188,7 @@ fn refusal(e: OpError) -> PyErr {
 /// Raises ``ValueError`` with the reason when the run as a whole is refused: a
 /// ``sift_files`` reconstruction, one with no patch frames or no posed image,
 /// a ``normal`` that names no step or sets a setting the step does not have or
-/// does not take, named by its path (``normal.params.fit.localize.resolution``),
+/// does not take, named by its path (``normal.params.resolution``),
 /// or an index in ``point_indexes`` past the last point, and ``TypeError`` for
 /// a value in ``normal`` that has no JSON form. Raises the exception a signal
 /// handler or ``on_event`` raised while the run went, or ``InterruptedError``
@@ -373,9 +373,9 @@ fn normal_error_name(e: &NormalError) -> &'static str {
 /// the settings the text gives; the op's defaults are taken for the others.
 ///
 /// ``OP`` is an id of ``NORMAL_OPS``, or left out for the masked-plane normal,
-/// which the empty string names too. ``KEY`` is a setting's name, with dots
-/// for a nested one (``fit.localize.resolution=32``). ``specs/params.md`` §
-/// "The text form" says what a value may be.
+/// which the empty string names too. ``KEY`` is a setting's name
+/// (``resolution=32``). ``specs/params.md`` § "The text form" says what a
+/// value may be.
 ///
 /// Raises ``ValueError`` naming the setting for an unknown op (with the ops
 /// there are), an unknown key (with the keys at its level), a value of the

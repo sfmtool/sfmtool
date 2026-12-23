@@ -70,8 +70,8 @@ pub struct RefineNormalsOptions {
 pub enum RefineNormalsStep {
     GrownPlane(GrownPlaneNormalOptions),
     PairwiseFlow(PairwiseFlowNormalOptions),
-    // The default, at its defaults; boxed: twice the others' size.
-    MaskedPlane(Box<MaskedPlaneNormalOptions>),
+    // The default, at its defaults.
+    MaskedPlane(MaskedPlaneNormalOptions),
 }
 
 impl RefineNormalsStep {
@@ -104,7 +104,6 @@ pub trait TrackNormal: Debug + Send + Sync {
         images: &[ProjectedImage<'_>], pool: &RegionPool, progress: &Progress<'_>)
         -> Result<(EditableTrack, NormalReport), NormalError>;
     fn check(&self) -> Result<(), NormalError>;
-    fn fit(&self) -> &FitOptions;
     fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory; // § Memory
     fn measures_patch_surfaces(&self) -> bool; // the masked plane only
     fn colour_reading(&self) -> bool;          // the masked plane's setting
@@ -208,8 +207,8 @@ refit, it takes a list of the points to refine (below).
 - **Any normal step runs through `refine_normals_by`.** The three bench
   normal steps share one signature, and each one's options struct implements
   `TrackNormal`, an object-safe trait that runs the step with those options,
-  checks them, and says which fit it renders with, whether it measures patch
-  surfaces and whether it reads by colour. The run reads the step only
+  checks them, and says how much memory a point holds, whether it measures
+  patch surfaces and whether it reads by colour. The run reads the step only
   through that trait, and Refine All
   Normals as an op ([`../../ops.md`](../../ops.md)) chooses any of the three.
   The Python binding, `sfm xform` and the viewer all call `refine_normals_by`
@@ -550,7 +549,7 @@ column kept marked, and nothing written for a point not rewritten. No point and
 no observation row is added, removed or renumbered. A written point whose
 patch surface the carry into its turned frame leaves measured has its bitmap
 and readings rendered and read again through its surface, as there; the
-sampler of the step's `fit.refine` renders the bitmap where the value has no
+default sampler, `per_view`, renders the bitmap where the value has no
 readings column, and the column's own sampler where it has one.
 
 **The surfaces the other steps discard.** In a value that holds patch
@@ -699,8 +698,8 @@ count.
 
 A refinement is not idempotent: a second run starts each step from the normal
 the first wrote. It starts from the same keypoints, since no run moves one.
-The grown-plane step's turned support, which lays its working grid at each
-stage's plane, makes a second pass turn less: on seoul_bull v02 point 255,
+The grown-plane step lays its working grid at each stage's plane, which makes a
+second pass turn less: on seoul_bull v02 point 255,
 passes that turned 15.6° and 3.9° on one grid turn 4.4° and 0.3°
 ([grown-plane-normal-measurements.md](grown-plane-normal-measurements.md#a-working-grid-turned-with-the-plane-2026-11-10)).
 
@@ -723,7 +722,7 @@ pub struct WorkingMemory {
 }
 pub enum WorkingCause {
     Setting(String),
-    StoredBitmaps { resolution: u32, instead: Option<String> },
+    StoredBitmaps { resolution: u32 },
 }
 impl WorkingMemory {
     pub fn held(&self, points: usize, threads: usize) -> u64;
@@ -739,9 +738,9 @@ the masked plane's views. `points` points hold together `points · per_point`
 and `per_part` for each part in progress, of which there are no more than
 threads and no more than the points have. The budget is 4 GiB, or 128 MiB a
 thread where that is more, and a run works on as many points at once as it
-holds, at least one and at most a point per thread. The pairwise flow reads no
-more pairs of a point at a time than hold 2 GiB, 29 at the default crop and 7
-at the largest.
+holds, at least one and at most a point per thread. A pair being read holds up
+to 70 MiB, on a crop of 512 samples a side, and a round of the pairwise flow
+reads at most 10 pairs.
 
 At its default settings, a point of 11 observations takes a point per thread at
 every step on any number of threads. A point of many more can take fewer: the
@@ -750,18 +749,18 @@ where the value holds patch surfaces, reads every view of the point once more.
 
 The bound follows every setting and size that a buffer of the grown plane, the
 pairwise flow or the masked plane grows with. For the masked plane those are
-the samples of each view's crop, with the margin `cell_reach` adds and more for
-the colour reading, and the cells, of which a small `cell_side` lays many: at a
+the samples of each view's crop, with its search margin and more for the colour
+reading, and the cells, of which a small `cell_side` lays many: at a
 `cell_side` of 2 the cells hold more than the crops.
 
 A run whose single point could hold more than 4 GiB is refused before it
 starts any (`RefineNormalsError::TooLarge`), naming what most of the bytes
 follow. That figure is fixed, so whether a run is refused does not depend
-on the machine. `fit.refine.resolution` of 1024 is refused this way for the
-grown plane, whose grid would then be up to 2048 samples a side. Where the
+on the machine. A `resolution` of 1024 is refused this way for the
+grown plane, whose grid would then be up to 2048 samples a side, and for the
+masked plane, whose first stage it is. Where the
 resolution is that of the value's stored patch bitmaps, which is no setting,
-the message says that the bitmaps are the cause, and names `working_resolution`
-where that sets a grid in place of theirs.
+the message says that the bitmaps are the cause.
 
 The number of points at once does not change the answer, since no point reads
 another's. The points are divided by starting that many tasks, each taking the
@@ -781,86 +780,73 @@ surfaces, and checks that it is within the bound.
 ### The limits of the settings
 
 A caller of any surface can give any of a step's settings, so a setting that
-sizes a buffer or counts the passes of a loop has an upper limit, stated as the
-range of its field in the options struct. Every surface's schema shows the
+sizes a buffer has an upper limit, stated as the range of its field in the
+options struct, or a cap on what it sizes. Every surface's schema shows the
 range, and the step's `check` applies it to a Rust caller too, before any
-photograph is read, naming the setting by its full key
-(`fit.evaluate.localize.resolution`). Each limit is well above every value the
-repository's defaults, specs, scripts and tests use, and is chosen by what a
-step does at it:
+photograph is read, naming the setting. Each limit is well above every value
+the repository's defaults, specs, scripts and tests use, and is chosen by what
+a step does at it:
 
 | Setting | Limit | Default | Why this limit |
 |---|---|---|---|
-| `fit.*.resolution`, the patch grid's side of the reading each step ends with | 1024 | 24, 25 | a view's tile is then about 20 MB; stored bitmaps are tens of samples a side |
-| `working_resolution`, `spot_window` | 512 | footprint, 7 | over ten times the 48 the default rule reaches at the default resolution. A grid finer than the photograph adds nothing to read: at 2048, one point of 11 observations took 134 s and held 4 GB |
-| `max_crop_samples` | 1024 | 512 | twice the default; each pair being read then holds up to 280 MiB |
-| `max_read_samples` | 1024 | 144 | seven times the default side; every view's render is held at once |
-| `cell_side`, `cell_reach` | 64, 32 | 8, 4 | eight times the default; a cell's search costs `(2 · cell_reach + 1)²` reads per sample |
-| `search`, `max_offset_px` | 64 | 6, 2 | a margin rendered around every view's tile |
-| `evaluate.max_seed_offset_px` | 256 | 64 | four times the default, a margin as above |
-| `evaluate.max_cache_bytes` | 4 GiB | 256 MiB | the budget one evaluation may reserve |
-| `flow.patch_size` | 4096 | 12 | the flow's own limit, which holds for whole photographs too; a patch wider than the crop, at most 1024 samples, has no flow |
-| `flow.grad_descent_iterations`, `flow.variational_jacobi_iterations` | 256 | 16, 7 | the loops settle in tens of passes |
-| `flow.variational_outer_iterations_base` | 64 | 1 | each pass warps the whole crop |
-| `rounds`, `max_rounds`, `max_grid_rounds`, `fit_iterations`, `max_iterations`, `max_gn_steps` | 1000 | 3 to 25 | each loop has a stop of its own, and 1000 passes is far past where it stops |
-| `evaluate.cluster.max_iters`, `rotation_starts` | 10000, 360 | 120, 12 | far past where the loop stops; one start a degree |
-| `line_search_max`, `max_step_halvings` | 64 | 8, 3 | 64 halvings take a step below the precision of an `f64` |
-| `window_fractions`, `radii` | 64 entries | 4, 10 | a stage or a set of fits per entry |
+| `resolution`, the patch grid's side, of every step | 1024 | 24 | a view's tile is then about 20 MB; stored bitmaps are tens of samples a side |
+| `cell_side`, of the masked plane | 24 | 8 | three times the default; the smallest read square, 48 samples, is then two cells' sides |
+| `read_half_extents`, of the masked plane | none | 3 | the read square's side is capped whatever it is |
 
-Three pairs of settings are each in range and too large together, so `check`
-refuses them together: `max_read_samples` is at most 128 times `cell_side`,
-which is 255 cells a side of the read square and leaves the default cell every
-`max_read_samples` in range; a search of `±m` px over a patch grid of side `R` reads
-`(2m + 1)² · R²` samples a view, and `(2m + 1) · R` is at most 2^18, which
-takes the 64 px reach at every resolution; and a pair's flow is held to 10^11
-sample reads, about 40 times the default flow's on a crop of 1024 samples a
-side. An integer setting with no limit is one that selects among the
-views, pairs or cells a track has, is held to another setting, or counts the
-passes of a loop that ends by itself.
+The masked plane's read square is at most 1024 samples a side, about seven
+times the default's 144, since every view's render is held at once, and at most
+128 times `cell_side`, which is 255 cells a side. The cap that
+`resolution` and `read_half_extents` give together is held to both
+([masked-plane-normal.md](masked-plane-normal.md#the-read-square-and-its-cells)),
+so no two settings in range are too large together.
 [`normal_setting_limits.rs`](../../../crates/sfmtool-ops/tests/normal_setting_limits.rs)
 goes through every numeric setting of the three ops' schemas: each integer has a
-limit or is on the test's list of those that need none, a value past a limit is
-refused at its key, and each setting a buffer follows runs at its limit.
+limit, a value past a limit is refused at its key, and each setting runs at its
+largest value.
+
+The bench's fit and evaluation and the optical flow, whose options structs the
+steps fill themselves, state limits on the same grounds, which every other
+caller of them meets:
+
+| Setting | Limit | Default | Why this limit |
+|---|---|---|---|
+| `search`, `max_offset_px` of a fit | 64 | 6, 2 | a margin rendered around every view's tile |
+| `evaluate.max_seed_offset_px` | 256 | 64 | four times the default, a margin as above |
+| `evaluate.max_cache_bytes` | 4 GiB | 256 MiB | the budget one evaluation may reserve |
+| the flow's `patch_size` | 4096 | 12 | the flow's own limit, which holds for whole photographs too |
+| the flow's `grad_descent_iterations`, `variational_jacobi_iterations` | 256 | 16, 7 | the loops settle in tens of passes |
+| the flow's `variational_outer_iterations_base` | 64 | 1 | each pass warps the whole crop |
+| `max_gn_steps` | 1000 | 10 | the loop has a stop of its own, and 1000 passes is far past where it stops |
+| `evaluate.cluster.piecewise.cell_shift_bound_px` | 32 | 2 | a margin rendered around the patch |
+| `evaluate.cluster.max_iters`, `rotation_starts` | 10000, 360 | 120, 12 | far past where the loop stops; one start a degree |
+| `line_search_max` | 64 | 8 | 64 halvings take a step below the precision of an `f64` |
 
 The limits hold for one point. How many points a run works on at once follows
 from what they hold (§ [Memory](#memory)).
 
-The steps look for a cancel inside each of their
-loops whose time grows with a setting: at every view
-whose tile is rendered or read for the reference view, at every step of the
-grown plane's plane fits, at every 16,384 samples of its renders and at every
-step of the sub-pixel refinement, at every
+The steps look for a cancel inside each of their loops whose time grows with a
+setting or with the track: at every view whose tile is rendered or read for the
+reference view, at every step of the grown plane's plane fits, at every 16,384
+samples of its renders and at every step of the sub-pixel refinement, at every
 iteration of the masked plane's tilt fit, at every cell it reads and every row
 of a cell's shift search, at every normal and step a pair's fit tries, and in
-the optical flow at every patch and every iteration ([optical-flow.md](../features/optical-flow.md)).
-Measured on a seoul_bull track of three observations in an optimised build,
-with a cancel sent 0.3 or 1.5 s into the run and one setting at its limit, the
-step returned within 0.1 s for `fit_iterations`, `rounds` and the three
-iteration counts of the flow, and 0.3 s for a `flow.patch_size` of 64. The
-other loop counts at their limits end by themselves in under 0.4 s.
-
-The settings that size a grid take longest on a track of many observations.
-On the point of seoul_bull's v01 ground truth that most photographs
-show, 11 of them, in an optimised build on a machine of 32 threads, the
-longest time between one look and the next was 0.4 s, over whole runs of the
-masked plane at a read side of 1024, alone, with a `cell_reach` of 32 and by
+the optical flow at every patch and every iteration
+([optical-flow.md](../features/optical-flow.md)). On the point of seoul_bull's
+v01 ground truth that most photographs show, 11 of them, in an optimised build
+on a machine of 32 threads, the longest time between one look and the next was
+0.4 s over whole runs of the masked plane at a read side of 1024, by ZNCC and by
 `colour_reading`, each with and without patch surfaces, and 0.3 s for the
-pairwise flow on crops of up to 1024 samples. It was under 0.25 s for the
-grown plane at a `working_resolution` and a `spot_window` of 512. The runs
-themselves took 2 to 48 s. With a cancel sent 0.5, 1.5 or 4 s into the run,
-the call returned within 0.3 s for the read side of 1024 with either
-`cell_reach`, the `spot_window` of 512 and the pairwise flow's crops, where it
-had not already ended. A run over all 280 points, cancelled after 6 s, returned
-within 0.1 s for the pairwise flow's crops, and for the masked plane at the
-read side of 1024 with a `cell_reach` of 32 and at one of 256 with a
-`cell_side` of 2.
+pairwise flow. With a cancel sent 0.5, 1.5 or 4 s into the run, the call
+returned within 0.3 s for the read side of 1024, where it had not already
+ended. A run over all 280 points, cancelled after 6 s, returned within 0.1 s
+for the masked plane at a read side of 256 with a `cell_side` of 2.
 
 ### Run time
 
 Measured with the grown plane as the step, in a release build with the
 default options of the time, before
 the grown-plane step laid its working grid again at each stage's plane (the
-step as `turned_support = false` runs it; the turned support's cost is in
+step with one grid laid on the starting square; the turned grids' cost is in
 [grown-plane-normal-measurements.md](grown-plane-normal-measurements.md#a-working-grid-turned-with-the-plane-2026-11-10)), on an Intel Core
 i9-14900HX (32 logical processors), on copies of the two checked-in ground
 truths with embedded patches, by a test that loaded each file, decoded its
@@ -889,7 +875,7 @@ since no checked-in reconstruction that size carries embedded patches.
 The masked-plane normal, the default step, was measured later, through the
 Python binding in a release build on a 32-thread machine, on the seoul_bull
 ground truth (v01) with its photographs decoded once: 5.8 s for the whole run
-against 1.4 s for the grown plane with the turned support, each the median
+against 1.4 s for the grown plane as it is now, each the median
 of three alternating runs; with a one-thread rayon pool over every eighth
 point (32 finite points), 0.17 s per point against 0.045 s.
 
@@ -938,24 +924,22 @@ out, report = refine_normals(
     images,
     normal={
         "op": "grown_plane_normal",
-        "params": {"weak_turn_deg": 20.0, "fit": {"localize": {"resolution": 32}}},
+        "params": {"resolution": 32},
     },
 )
 ```
 
 A param left out, or `params` left out, is the step's default, and `None`, the
 default, is `"masked_plane_normal"`. The keys are the fields of the step's
-options struct, nested as the struct is, and are read by its schema
+options struct, and are read by its schema
 ([`../../params.md`](../../params.md)), with numpy scalars and arrays taken as
-their Python values. The patch resolution `R` is three settings,
-`fit.localize.resolution`, `fit.refine.resolution` and
-`fit.evaluate.localize.resolution`, which count only where `recon` stores no
-patch bitmaps; `sfm embed-patches` sets all three. An op that is no member, a
-key the op does not have and a value it does not take raise `ValueError` with
-the setting's path, such as `normal.params.fit.localize.resolution`; a value
-with no JSON form raises `TypeError`. Settings the step refuses together, or
-a non-finite number it does not take, raise `ValueError` in the step's own
-words, which name the setting.
+their Python values. `resolution`, which every op has, is the patch resolution
+`R` and counts only where `recon` stores no patch bitmaps; `sfm embed-patches`
+sets it. An op that is no member, a key the op does not have and a value it
+does not take raise `ValueError` with the setting's path, such as
+`normal.params.resolution`; a value with no JSON form raises `TypeError`. A
+value only the step's own check refuses, an odd `cell_side`, raises
+`ValueError` in the step's own words, which name the setting.
 
 Three more names serve `sfm xform --refine-normals`, so that Python keeps no
 list of ops or settings: `sfmtool.bench.NORMAL_OPS`, the tuple of the three op
@@ -963,11 +947,10 @@ ids, the default first; `parse_normal_text(text)`, the `normal` dict that the
 text form `[OP][,KEY=VALUE]...` writes
 ([`../../params.md` § "The text form"](../../params.md#the-text-form)), with
 the settings checked as a run checks them, its `params` holding only the
-settings the text gives ([`../../ops.md` § "Params that are
-given"](../../ops.md#params-that-are-given)); and `normal_op_help(op=None)`, a
+settings the text gives; and `normal_op_help(op=None)`, a
 text for a person: without an op, a paragraph per op with what it is good for,
 and with one, that op's title, what it does and is good for, and all of its
-settings, those of the nested groups included.
+settings.
 
 It returns the new `SfmrReconstruction` and a report dict, as `refit_points`'
 binding does ([`refit-points.md`](refit-points.md) § "Python binding"), with
@@ -1051,9 +1034,9 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   bar, no low confidence count and no mean agreement; a setting the step
   does not take refuses the run with the step's `NormalError`.
 - **Undetermined and unstable points**: with the pairwise-flow normal on the
-  flat wall every point asked for is `Undetermined`, and on the textured
-  plane, with the bar on the mean viewing direction lowered to 1 degree,
-  `Unstable`; each keeps its record and no readings column is added.
+  flat wall every point asked for is `Undetermined`, and on a textured plane
+  seen by four views 35° to 75° off its normal, whose mean viewing direction
+  sixteen views too oblique to read carry past the bar, `Unstable`; each keeps its record and no readings column is added.
 - **The masked-plane normal as the step** turns a point listed alone onto the
   textured plane to within 2 degrees by both stages, its masked fit
   converged; in a value with no patch surface its record is the one the
@@ -1107,9 +1090,8 @@ checks the binding on the seoul_bull ground truth, with
 sample with turned, low-confidence, no-view-joined and at-infinity points: no
 position, keypoint or index moves, only the rewritten points' normals change,
 and the input is unchanged; the report's statuses and counts; each turned
-point's agreement is finite and `mean_agreement` is their mean; with
-`weak_turn_deg` 10 and a `min_turn_sigma_ratio` no σ reaches, a point that
-turns about 56° is a weak turn and keeps its normal; a list of points gets
+point's agreement is finite and `mean_agreement` is their mean; point 180, whose plane is 79° from its normal at a weakest `σ` of 90°, is a
+weak turn and keeps its normal; a list of points gets
 the statuses a run over every point gives them, and the other points keep
 their normals and are `"not_asked"`. On all of its points: the refusals; a
 refused point's `error` and `reason`; the progress counter; that a detailed
@@ -1124,9 +1106,8 @@ saying what the sums are, while a run without detail collects its two stages
 alone and saves a value with the same content hash; that a SIGINT raised from another thread 0.3 s into a
 pairwise-flow run over every point stops it within seconds, before every
 point is counted, and raises what the test's own handler raised; and `"pairwise_flow_normal"` on seoul_bull v02, where
-point 2 is turned with the step's numbers and, with the bar on the mean
-viewing direction lowered to 20 degrees, about half its normal's angle from
-that direction, is `"unstable"` and keeps its normal; no op, the
+point 2 is turned with the step's numbers, and point 255 is `"unstable"` and
+point 84 `"undetermined"`, each keeping its normal; no op, the
 default masked-plane normal,
 on the same point, turned with the masked fit's numbers, no surface measured
 or added, and no other point touched, and on the same file given patch
@@ -1136,13 +1117,11 @@ discards, leaving the point unmeasured with every code 0; on that file
 calibrated, point 2 read by ZNCC by default and by colour with
 its setting `colour_reading` on, its `read_by_colour` saying so and its normal
 another; that an op alone, with no params and with
-every param written out give one normal, and a nested setting another; a flow
-setting reaching the step (a flow patch wider than every crop makes point 2
-`"undetermined"`); the old method names refused with the three ops listed, and
+every param written out give one normal, and another resolution another; the old method names refused with the three ops listed, and
 an unknown key, a wrong type, a value out of range, a value with no JSON form
 and the step's own refusals raised with the setting's path; that the old
-keywords are gone; and that the lines of an op's help, but for those of a group
-that is off, read back through the text form as the op's defaults.
+keywords are gone; and that the lines of an op's help list its settings and
+read back through the text form as the op's defaults.
 
 ## Non-goals
 

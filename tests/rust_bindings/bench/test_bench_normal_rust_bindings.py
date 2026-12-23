@@ -31,7 +31,7 @@ from sfmtool.fileio import read_image_rgb
 from sfmtool.patches import ImagePyramidSet
 from sfmtool.progress import Progress
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
-from tests.conftest import SEOUL_BULL_DIR, TEST_DATA_DIR
+from tests.conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH, TEST_DATA_DIR
 
 
 @pytest.fixture(scope="module")
@@ -118,32 +118,11 @@ GROWN_REFUSALS = {
 # The keys of each whole-grid round of a growth or a pair.
 GRID_ROUND_KEYS = {"cap_deg", "turn_deg", "zncc"}
 
-# Every keyword of ``grown_plane_normal`` but the fit's, at the Rust default.
-GROWN_DEFAULTS = {
-    "spot_window": 7,
-    "window_fractions": [1 / 8, 1 / 5, 1 / 3, 1 / 2],
-    "zncc_tolerance": 0.01,
-    "max_agreement_distance": 3.0,
-    "min_held_zncc": 0.5,
-    "low_confidence_sigma_deg": 3.67,
-    "weak_turn_deg": 70.0,
-    "min_turn_sigma_ratio": 3.0,
-    "max_pairs": 3,
-    "target_sigma_deg": 2.75,
-    "max_selected_views": 6,
-    "first_rung_deg": 15.0,
-    "first_rung_min_deg": 10.0,
-    "first_rung_max_deg": 20.0,
-    "rung_ratio": 1.6,
-    "min_coverage": 0.6,
-    "max_iterations": 20,
-    "initial_damping": 1e-3,
-    "min_improvement": 1e-6,
-    "turned_support": True,
-    "stage_turn_cap_deg": 12.0,
-    "min_stage_turn_cap_deg": 0.5,
-    "max_grid_rounds": 16,
-}
+# The least side of the working grid, the width of the first window.
+SPOT_WINDOW = 7
+# The first turn cap of a whole-grid round, and the most a window stage turns.
+STAGE_TURN_CAP_DEG = 12.0
+MAX_GRID_ROUNDS = 16
 
 
 @pytest.fixture(scope="module")
@@ -161,7 +140,7 @@ class TestGrownPlaneNormal:
         seq = report["estimate"]
         assert seq["kind"] == "grown_plane"
         assert isinstance(seq["reference"], int)
-        assert seq["working_resolution"] >= GROWN_DEFAULTS["spot_window"]
+        assert seq["working_resolution"] >= SPOT_WINDOW
         widths = seq["window_half_widths"]
         assert widths == sorted(widths) and widths[0] == 3
         # The last window, half the side rounded, covers the whole grid.
@@ -253,6 +232,14 @@ class TestGrownPlaneNormal:
                 assert len(attempt["stage_turn_deg"]) == len(attempt["stage_zncc"]) - (
                     1 if stopped else 2
                 )
+                # The stored patch axes are orthogonal to about 1e-8, so a turn
+                # on the disc's edge reads its cap to about 1e-7.
+                assert all(
+                    t <= STAGE_TURN_CAP_DEG + 1e-6 for t in attempt["stage_turn_deg"]
+                )
+                assert len(attempt["grid_rounds"]) <= MAX_GRID_ROUNDS
+                if not stopped:
+                    assert attempt["grid_rounds"][0]["cap_deg"] == STAGE_TURN_CAP_DEG
                 assert (stopped) == (not attempt["grid_rounds"])
                 # A growth stopped early read no whole-grid score and no σ.
                 if stopped:
@@ -344,56 +331,11 @@ class TestGrownPlaneNormal:
             assert seq["normal"] is None and seq["precision"] is None
             np.testing.assert_allclose(_normal(turned), _normal(fitted), atol=1e-9)
 
-    def test_the_defaults_are_the_rust_steps(self, fitted, edited, images, grown):
+    def test_the_default_is_the_rust_steps(self, fitted, edited, images, grown):
         _, plain = grown
-        _, report = grown_plane_normal(fitted, edited, images, **GROWN_DEFAULTS)
+        _, report = grown_plane_normal(fitted, edited, images, resolution=24)
         assert report["text"] == plain["text"]
         np.testing.assert_array_equal(report["normal"], plain["normal"])
-
-    def test_the_settings_reach_the_step(self, fitted, edited, images):
-        _, report = grown_plane_normal(
-            fitted, edited, images, working_resolution=30, window_fractions=[0.5]
-        )
-        seq = report["estimate"]
-        assert seq["working_resolution"] == 30
-        assert seq["window_half_widths"] == [3, 15]
-
-    def test_the_turned_support_settings_reach_the_step(self, fitted, edited, images):
-        def attempts(report):
-            return [
-                a
-                for entry in report["estimate"]["trace"]
-                for a in entry["attempts"]
-                if a["refusal"] != "stopped_early"
-            ]
-
-        # Off: one grid, one whole-grid round with no cap, and the growth's
-        # own score is its last stage's.
-        _, off = grown_plane_normal(fitted, edited, images, turned_support=False)
-        assert attempts(off)
-        for a in attempts(off):
-            assert len(a["grid_rounds"]) == 1
-            assert a["grid_rounds"][0]["cap_deg"] == float("inf")
-            assert a["grid_zncc"] == a["stage_zncc"][-1]
-        for pair in off["estimate"]["pairs"]:
-            assert len(pair["grid_rounds"]) == 1
-        # A cap of 2 degrees and at most two rounds hold every stage and
-        # every growth's rounds.
-        _, capped = grown_plane_normal(
-            fitted,
-            edited,
-            images,
-            stage_turn_cap_deg=2.0,
-            min_stage_turn_cap_deg=0.25,
-            max_grid_rounds=2,
-        )
-        assert attempts(capped)
-        # The stored patch axes are orthogonal to about 1e-8, so a turn on the
-        # disc's edge reads 2 degrees to about 1e-7.
-        for a in attempts(capped):
-            assert all(t <= 2.0 + 1e-6 for t in a["stage_turn_deg"])
-            assert 1 <= len(a["grid_rounds"]) <= 2
-            assert a["grid_rounds"][0]["cap_deg"] == 2.0
 
     def test_the_selection_picks_near_to_far(self, grown):
         _, report = grown
@@ -423,29 +365,28 @@ class TestGrownPlaneNormal:
             if pick["rung"] >= 2:
                 assert starts == ["combined"]
 
-    def test_a_large_turn_on_weak_evidence_keeps_the_start(
-        self, fitted, edited, images, grown
-    ):
-        # Every turn counts as large and no evidence is strong enough, so the
-        # plane the default run turned to is found again and not turned to.
-        _, plain = grown
-        found = plain["estimate"]
-        assert found["joined"] > 0
-        kept, report = grown_plane_normal(
-            fitted, edited, images, weak_turn_deg=0.0, min_turn_sigma_ratio=1e9
-        )
+    def test_a_large_turn_on_weak_evidence_keeps_the_start(self):
+        """Point 180 of seoul_bull v01, seen in three images. The turn to the
+        plane found is 79 degrees with a weakest sigma of 90 degrees: a turn
+        over 70 degrees that is under three times its sigma, so the plane is
+        reported and not turned to."""
+        recon = SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
+        images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
+        edited = EditedReconstruction(recon)
+        _, track = create_track(Bench(), edited, WEAK_TURN_POINT)
+        kept, report = grown_plane_normal(track, edited, images)
         seq = report["estimate"]
         assert seq["outcome"] == "weak_turn"
         assert not seq["turned"]
         assert report["tilt"]["degrees"] == 0.0
-        np.testing.assert_allclose(_normal(kept), _normal(fitted), atol=1e-9)
+        np.testing.assert_allclose(_normal(kept), _normal(track), atol=1e-9)
         # The found plane, its turn and its precision are still reported.
-        np.testing.assert_allclose(seq["normal"], found["normal"], atol=1e-12)
-        assert seq["turn_deg"] == pytest.approx(found["turn_deg"])
-        assert seq["precision"] == found["precision"]
-        assert seq["joined"] == found["joined"]
-        assert seq["shift_only"] == 0
-        assert _keypoints(kept) == _keypoints(fitted)
+        assert seq["turn_deg"] > 70.0
+        assert seq["precision"]["sigma_weak_deg"] > seq["turn_deg"] / 3.0
+        assert np.linalg.norm(seq["normal"]) == pytest.approx(1.0)
+        assert not np.allclose(seq["normal"], report["normal"])
+        assert seq["joined"] > 0
+        assert _keypoints(kept) == _keypoints(track)
         assert "normal left unchanged: large turn on weak evidence" in report["text"]
 
     def test_resolution_is_the_r_the_working_grid_follows(
@@ -453,7 +394,7 @@ class TestGrownPlaneNormal:
     ):
         # The fixture stores no patch bitmaps, so ``resolution`` is the ``R``
         # the working grid's side is clamped to ``R ..= 2R`` by, and the side
-        # is never under ``spot_window`` (7). The default ``R`` is 24.
+        # is never under the first window's 7. The default ``R`` is 24.
         _, default = grown
         assert 24 <= default["estimate"]["working_resolution"] <= 48
         _, report = grown_plane_normal(fitted, edited, images, resolution=4)
@@ -462,43 +403,17 @@ class TestGrownPlaneNormal:
         assert 40 <= report["estimate"]["working_resolution"] <= 80
 
     def test_bad_settings_are_refused(self, fitted, edited, images):
-        for name, value in [
-            ("spot_window", 0),
-            ("window_fractions", [0.25, 0.0]),
-            ("min_coverage", 1.5),
-            ("zncc_tolerance", -1.0),
-            ("target_sigma_deg", 0.0),
-            ("weak_turn_deg", -1.0),
-            ("min_turn_sigma_ratio", float("nan")),
-            ("max_selected_views", 0),
-            ("first_rung_deg", 25.0),
-            ("first_rung_min_deg", float("nan")),
-            ("rung_ratio", 1.0),
-            ("stage_turn_cap_deg", 90.0),
-            ("min_stage_turn_cap_deg", 0.0),
-            ("max_grid_rounds", 0),
-            ("resolution", 1),
-            # Past 1024, up to a size that would overflow, refused rather
-            # than allocated.
-            ("resolution", 1025),
-            ("resolution", 2**31),
-            # Past 512, the working grid and the first window, which the
-            # grid is at least as wide as.
-            ("working_resolution", 513),
-            ("working_resolution", 2**31),
-            ("spot_window", 513),
-            ("spot_window", 2**31),
-        ]:
-            with pytest.raises(ValueError, match=name):
-                grown_plane_normal(fitted, edited, images, **{name: value})
+        # Past 1024, up to a size that would overflow, refused rather than
+        # allocated.
+        for value in [1, 1025, 2**31]:
+            with pytest.raises(ValueError, match="resolution"):
+                grown_plane_normal(fitted, edited, images, resolution=value)
 
-    def test_the_search_keywords_are_not_taken(self, fitted, edited, images):
-        # The step trusts the keypoints and has no shift search to set.
+    def test_a_constant_of_the_step_is_not_a_keyword(self, fitted, edited, images):
         for name in [
-            "keypoint_search_px",
-            "min_keypoint_zncc",
-            "spot_search_px",
-            "spot_search_step_px",
+            "weak_turn_deg",
+            "working_resolution",
+            "fit",
         ]:
             with pytest.raises(TypeError, match=name):
                 grown_plane_normal(fitted, edited, images, **{name: 1.0})
@@ -607,44 +522,12 @@ def _assert_same(a, b):
         assert a == b
 
 
-# Every keyword of ``pairwise_flow_normal`` but the fit's, at the Rust default.
-PAIRWISE_DEFAULTS = {
-    "rounds": 3,
-    "max_view_angle_deg": 80.0,
-    "max_normal_from_mean_view_deg": 80.0,
-    "fallback_radius": 1.0,
-    "min_samples_per_patch": 24,
-    "max_samples_per_patch": 128,
-    "crop_half_extents": 3.0,
-    "min_crop_half_width_px": 48.0,
-    "max_crop_samples": 512,
-    "radii": [0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0],
-    "max_pairs": 10,
-    "max_grid_tilt_deg": 85.0,
-    "grid_tilt_step_deg": 10.0,
-    "grid_azimuth_step_deg": 30.0,
-    "tukey_c": 4.685,
-    "correlation_length_px": 8.0,
-    "noise_false_alarm": 0.001,
-    "flow_floor_px": 0.03,
-    "max_sigma_deg": 10.0,
-    "agreement_sigmas": 3.0,
-    "agreement_margin_deg": 5.0,
-    "max_mean_chi2": 2.0,
-    "single_pair_radius": 1.0,
-    # The ``high_quality`` preset with ``finest_scale`` 0 and stride 1.
-    "flow_patch_size": 12,
-    "flow_patch_stride": 1,
-    "flow_grad_descent_iterations": 16,
-    "flow_finest_scale": 0,
-    "flow_variational_refinement": True,
-    "flow_variational_jacobi_iterations": 7,
-    "flow_variational_outer_iterations_base": 1,
-    "flow_variational_alpha": 10.0,
-    "flow_variational_gamma": 10.0,
-    "flow_variational_delta": 5.0,
-    "flow_normalize_patches": True,
-}
+# The rounds the step runs at most, the radii it fits each pair at, the most
+# pairs it reads, and the largest sigma of a determined fit.
+PAIRWISE_ROUNDS = 3
+PAIRWISE_RADII = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0]
+PAIRWISE_MAX_PAIRS = 10
+PAIRWISE_MAX_SIGMA_DEG = 10.0
 
 PAIRWISE_OUTCOMES = {"turned", "single_pair", "undetermined", "unstable"}
 PAIRWISE_CROP_KEYS = {
@@ -668,6 +551,14 @@ PAIRWISE_FIT_KEYS = {
 # A point of seoul_bull v02 seen in 7 images, which the step turns in three
 # rounds of 10 pairs (2.5 degrees, at 3 half-extents), in well under a second.
 PAIRWISE_POINT = 2
+
+# The point of seoul_bull v01 whose Grown Plane turn is a weak one, and points
+# of v02 whose pairwise-flow normal is undetermined and unstable. Each keeps its
+# outcome when the keypoints move by a hundredth of a pixel, so the rounding of
+# another platform does not change it.
+WEAK_TURN_POINT = 180
+UNDETERMINED_POINT = 84
+UNSTABLE_POINT = 110
 
 
 @pytest.fixture(scope="module")
@@ -694,9 +585,10 @@ def pairwise(flow_track, ground_truth):
     return pairwise_flow_normal(flow_track, edited, images)
 
 
-def _check_round(round_, track, radii, max_sigma_deg):
+def _check_round(round_, track):
     """One round's dict holds the step's numbers in the documented shape, and
     its per-radius counts agree with its pairs' fits."""
+    radii, max_sigma_deg = PAIRWISE_RADII, PAIRWISE_MAX_SIGMA_DEG
     assert np.linalg.norm(round_["plane_normal"]) == pytest.approx(1.0)
     crops = round_["crops"]
     assert len(crops) == track.observation_count
@@ -753,15 +645,10 @@ class TestPairwiseFlowNormal:
         }
         assert est["kind"] == "pairwise_flow"
         rounds = est["rounds"]
-        assert len(rounds) == PAIRWISE_DEFAULTS["rounds"]
+        assert len(rounds) == PAIRWISE_ROUNDS
         for round_ in rounds:
-            _check_round(
-                round_,
-                flow_track,
-                PAIRWISE_DEFAULTS["radii"],
-                PAIRWISE_DEFAULTS["max_sigma_deg"],
-            )
-            assert len(round_["pairs"]) == PAIRWISE_DEFAULTS["max_pairs"]
+            _check_round(round_, flow_track)
+            assert len(round_["pairs"]) == PAIRWISE_MAX_PAIRS
             assert round_["samples_per_patch"] >= 24
         # Each round renders on the plane the round before handed on, and the
         # last hands on none.
@@ -776,19 +663,14 @@ class TestPairwiseFlowNormal:
         assert est["sigma_deg"] == rounds[-1]["sigma_deg"]
         assert est["turn_deg"] == pytest.approx(report["tilt"]["degrees"])
 
-    def test_the_defaults_are_the_rust_steps_and_phases_change_nothing(
-        self, flow_track, ground_truth
+    def test_the_default_is_the_rust_steps_and_phases_change_nothing(
+        self, flow_track, ground_truth, pairwise
     ):
         edited, images = ground_truth
-        # One round each, so the comparison costs a third of a default run.
-        plain_track, plain = pairwise_flow_normal(flow_track, edited, images, rounds=1)
+        plain_track, plain = pairwise
         progress = Progress(detailed=True)
         turned, report = pairwise_flow_normal(
-            flow_track,
-            edited,
-            images,
-            **{**PAIRWISE_DEFAULTS, "rounds": 1},
-            progress=progress,
+            flow_track, edited, images, resolution=24, progress=progress
         )
         phases = progress.collected().phases()
         assert "phases" not in report and "phases" not in plain
@@ -797,107 +679,50 @@ class TestPairwiseFlowNormal:
         names = [phase.name for phase in phases]
         assert names[0] == "pairwise flow normal"
         assert phases[0].depth == 0
-        assert names.count("round") == 1
-        assert names.count("crops") == 1
+        assert names.count("round") == PAIRWISE_ROUNDS
+        assert names.count("crops") == PAIRWISE_ROUNDS
 
-    def test_the_settings_reach_the_step(self, flow_track, ground_truth):
+    def test_resolution_is_the_tile_the_closing_evaluation_reads(
+        self, flow_track, ground_truth, pairwise
+    ):
+        """The step's normal does not depend on ``resolution``, which is the
+        side of the tiles its closing evaluation reads the photographs at."""
         edited, images = ground_truth
-        turned, report = pairwise_flow_normal(
-            flow_track,
-            edited,
-            images,
-            rounds=1,
-            radii=[1.0, 2.0],
-            max_pairs=2,
-            min_samples_per_patch=8,
-            max_samples_per_patch=8,
+        plain_track, plain = pairwise
+        turned, report = pairwise_flow_normal(flow_track, edited, images, resolution=12)
+        _assert_same(report["estimate"], plain["estimate"])
+        np.testing.assert_array_equal(_normal(turned), _normal(plain_track))
+        read, plain_read = (
+            [o["track"]["pair_zncc"] for o in t.observations]
+            for t in (turned, plain_track)
         )
-        _check_common(report, flow_track, turned)
-        rounds = report["estimate"]["rounds"]
-        assert len(rounds) == 1
-        _check_round(
-            rounds[0], flow_track, [1.0, 2.0], PAIRWISE_DEFAULTS["max_sigma_deg"]
-        )
-        assert len(rounds[0]["pairs"]) == 2
-        # The grid is held at 8 samples along the patch, where the defaults
-        # give this point at least 24.
-        assert rounds[0]["samples_per_patch"] <= 8
+        assert read != plain_read
 
-    def test_the_flow_settings_reach_the_step(self, flow_track, ground_truth):
+    def test_an_undetermined_normal_is_reported_and_not_turned_to(self, ground_truth):
+        """Point 84, seen in three images, of whose pairs no radius of the
+        first round gives a determined fit, so that round is the last."""
         edited, images = ground_truth
-        # A flow patch wider than every crop leaves every pair with no flow,
-        # so no fit, and the normal undetermined.
-        turned, report = pairwise_flow_normal(
-            flow_track, edited, images, rounds=1, flow_patch_size=4096
-        )
+        _, track = create_track(Bench(), edited, UNDETERMINED_POINT)
+        turned, report = pairwise_flow_normal(track, edited, images)
         est = report["estimate"]
-        pairs = est["rounds"][0]["pairs"]
-        assert pairs
-        assert all(f is None for p in pairs for f in p["fits"])
         assert est["outcome"] == "undetermined"
+        assert est["rounds"][0]["pairs"]
+        assert all(row["normal"] is None for row in est["rounds"][-1]["radii"])
         for key in ("chosen_radius", "normal", "sigma_deg", "turn_deg"):
             assert est[key] is None, key
-        np.testing.assert_allclose(_normal(turned), _normal(flow_track), atol=1e-9)
+        np.testing.assert_allclose(_normal(turned), _normal(track), atol=1e-9)
 
     def test_bad_settings_are_refused(self, flow_track, ground_truth):
         edited, images = ground_truth
-        for name, value, match in [
-            ("rounds", 0, "rounds"),
-            ("max_view_angle_deg", 0.0, "max_view_angle_deg"),
-            ("max_normal_from_mean_view_deg", 0.0, "max_normal_from_mean_view_deg"),
-            ("radii", [2.0, 1.0], "radii"),
-            ("fallback_radius", 5.0, "fallback_radius"),
-            ("single_pair_radius", 5.0, "single_pair_radius"),
-            ("max_pairs", 1, "max_pairs"),
-            ("min_samples_per_patch", 1, "min_samples_per_patch"),
-            # Below the minimum, which is refused under the minimum's name.
-            ("max_samples_per_patch", 1, "min_samples_per_patch"),
-            ("crop_half_extents", 0.5, "crop_half_extents"),
-            ("min_crop_half_width_px", -1.0, "min_crop_half_width_px"),
-            ("max_crop_samples", 5000, "max_crop_samples"),
-            ("max_grid_tilt_deg", 90.0, "max_grid_tilt_deg"),
-            ("grid_tilt_step_deg", 0.0, "grid_tilt_step_deg"),
-            ("grid_azimuth_step_deg", 0.0, "grid_azimuth_step_deg"),
-            ("tukey_c", 0.0, "tukey_c"),
-            ("noise_false_alarm", 1.0, "noise_false_alarm"),
-            ("correlation_length_px", 17.0, "correlation_length_px"),
-            ("flow_floor_px", -1.0, "flow_floor_px"),
-            ("max_sigma_deg", 0.0, "max_sigma_deg"),
-            ("agreement_sigmas", -1.0, "agreement_sigmas"),
-            ("agreement_margin_deg", -1.0, "agreement_margin_deg"),
-            ("max_mean_chi2", 0.0, "max_mean_chi2"),
-            ("resolution", 1, "resolution"),
-            ("resolution", 1025, "resolution"),
-            ("resolution", 2**31, "resolution"),
-            ("flow_patch_size", 0, "patch_size"),
-            ("flow_patch_stride", 0, "patch_stride"),
-            ("flow_grad_descent_iterations", 0, "grad_descent_iterations"),
-            ("flow_finest_scale", 40, "finest_scale 40"),
-            ("flow_coarsest_scale", 40, "coarsest_scale 40"),
-            ("flow_variational_jacobi_iterations", 0, "jacobi_iterations"),
-            ("flow_variational_outer_iterations_base", 0, "outer_iterations_base"),
-            ("flow_variational_alpha", -1.0, "variational_alpha"),
-            ("flow_variational_gamma", -1.0, "variational_gamma"),
-            ("flow_variational_delta", -1.0, "variational_delta"),
-        ]:
-            with pytest.raises(ValueError, match=match):
-                pairwise_flow_normal(flow_track, edited, images, **{name: value})
-        # Twice a grid of 2^31 samples does not fit in 32 bits; the crop cap is
-        # still held to it.
-        with pytest.raises(ValueError, match="max_crop_samples"):
-            pairwise_flow_normal(
-                flow_track,
-                edited,
-                images,
-                min_samples_per_patch=2**31,
-                max_samples_per_patch=2**31,
-            )
+        for value in [1, 1025, 2**31]:
+            with pytest.raises(ValueError, match="resolution"):
+                pairwise_flow_normal(flow_track, edited, images, resolution=value)
 
-    def test_gpu_min_pixels_is_not_taken(self, flow_track, ground_truth):
+    def test_a_constant_of_the_step_is_not_a_keyword(self, flow_track, ground_truth):
         edited, images = ground_truth
-        # The step's flow runs on the CPU.
-        with pytest.raises(TypeError, match="gpu_min_pixels"):
-            pairwise_flow_normal(flow_track, edited, images, flow_gpu_min_pixels=0)
+        for name in ["rounds", "radii", "flow_patch_size", "fit"]:
+            with pytest.raises(TypeError, match=name):
+                pairwise_flow_normal(flow_track, edited, images, **{name: 1})
 
     def test_a_cluster_is_refused(self, ground_truth):
         edited, images = ground_truth
@@ -968,14 +793,13 @@ class TestMaskedPlaneNormal:
         edited, images = ground_truth
         progress = Progress()
         _, report = masked_plane_normal(
-            flow_track, edited, images, start="given", max_rounds=2, progress=progress
+            flow_track, edited, images, start="given", progress=progress
         )
         phases = progress.collected().phases()
         assert (phases[0].name, phases[0].depth) == ("masked plane normal", 0)
         e = report["estimate"]
         assert e["start"] == "given" and e["grown_plane"] is None
         np.testing.assert_allclose(e["start_normal"], _normal(flow_track), atol=1e-9)
-        assert e["rounds"] <= 2
 
     def test_a_state_returned_is_taken_back(self, ground_truth, masked):
         edited, images = ground_truth
@@ -1016,11 +840,11 @@ class TestMaskedPlaneNormal:
     def test_bad_settings_are_refused(self, flow_track, ground_truth):
         edited, images = ground_truth
         for name, value in [
-            ("max_views", 1),
             ("cell_side", 7),
-            ("damping", 0.0),
-            ("max_rounds", 0),
-            ("max_chi2", float("nan")),
+            ("cell_side", 26),
+            ("resolution", 1),
+            ("read_half_extents", 0.5),
+            ("read_half_extents", float("nan")),
         ]:
             with pytest.raises(ValueError, match=name):
                 masked_plane_normal(flow_track, edited, images, **{name: value})
@@ -1252,9 +1076,8 @@ TWO_VIEW_POINT = 1000
 # weakest sigma is 33 degrees, macOS arm64 ended 0.55 degrees from Windows,
 # about a sixtieth of that sigma, which here would be 0.03 degrees. The bound
 # is five times that, and still fails on a change to how the one view is
-# grown: with the grid laid once on the starting square
-# (turned_support=False) the normal moves 0.18 degrees, and with the windows
-# at a fifth and a half of the grid 1.4 degrees.
+# grown: with the grid laid once on the starting square the normal moves 0.18
+# degrees, and with the windows at a fifth and a half of the grid 1.4 degrees.
 TWO_VIEW_NORMAL_DEG = 0.15
 
 

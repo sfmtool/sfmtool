@@ -179,7 +179,7 @@ thereafter (the per-round obliquity drop).
    ([refine-normals.md](../bench/refine-normals.md)). The value it reads
    stores no patch bitmaps, so `resolution` is the `R` the step works at: its
    working grid's side follows the reference view's footprint, clamped to
-   `R ..= 2R` and to at least the first window's `spot_window` samples, and
+   `R ..= 2R` and to at least the first window's `SPOT_WINDOW` samples, and
    the render and reading it ends with are at `R`. The plane
    is fitted at the keypoints the round starts from, and no keypoint moves.
    From round 2

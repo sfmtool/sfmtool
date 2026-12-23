@@ -83,9 +83,9 @@ pub(super) struct Iteration {
 }
 
 /// The disc radius, in tilt units, that keeps a stage within `cap_deg` of
-/// the plane it began at, `tan(cap)`; `None` for a cap that is not finite.
-pub(super) fn disc_of(cap_deg: f64) -> Option<f64> {
-    cap_deg.is_finite().then(|| cap_deg.to_radians().tan())
+/// the plane it began at, `tan(cap)`.
+pub(super) fn disc_of(cap_deg: f64) -> f64 {
+    cap_deg.to_radians().tan()
 }
 
 /// The angle between two unit normals, degrees, read as `atan2(|a × b|, a·b)`
@@ -361,14 +361,6 @@ fn capped(delta: DVector<f64>, tilt_entries: usize, tilt_cap: f64) -> DVector<f6
         }
     }
     delta * factor
-}
-
-/// The information the objective carries about the tilt at `p`: the normal
-/// matrix `JᵀJ` of its frozen residual with every shift eliminated (the
-/// Schur complement), which is minus the Hessian of the score in the tilt
-/// with the shifts fitted again; zero where nothing can be read.
-pub(super) fn tilt_information<O: Objective>(objective: &O, p: &[f64]) -> Matrix2<f64> {
-    normal_matrix(objective, p).map_or_else(Matrix2::zeros, |n| schur_tilt(&n))
 }
 
 /// The tilt block of `n` with the other parameters eliminated:
@@ -746,15 +738,10 @@ impl Objective for PairFit<'_, '_, '_> {
     }
 }
 
-/// The normal matrix `JᵀJ` of `objective`'s frozen residual at `p`, over every
-/// parameter, with the Sobel gradient the fit's steps use as each sample's
-/// gradient ([`GradientRead::Sobel`]); `None` where nothing can be read.
-pub(super) fn normal_matrix<O: Objective>(objective: &O, p: &[f64]) -> Option<DMatrix<f64>> {
-    score_and_normal_matrix(objective, p).1
-}
-
-/// `objective`'s score at `p` and the normal matrix of its residual frozen
-/// there ([`normal_matrix`]), both from one render.
+/// `objective`'s score at `p` and the normal matrix `JᵀJ` of its residual
+/// frozen there, over every parameter, with the Sobel gradient the fit's
+/// steps use as each sample's gradient ([`GradientRead::Sobel`]); `None`
+/// where nothing can be read. Both come from one render.
 pub(super) fn score_and_normal_matrix<O: Objective>(
     objective: &O,
     p: &[f64],

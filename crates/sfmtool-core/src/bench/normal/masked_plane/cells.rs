@@ -45,7 +45,10 @@ use super::super::pairwise_flow::texture::{
 };
 use super::colour::{self, FlaggedViewPolicy};
 use super::report::MaskedPlaneCellClass;
-use super::MaskedPlaneNormalOptions;
+use super::{
+    MaskedPlaneNormalOptions, CELL_REACH, HEIGHT_SIGMAS, HYSTERESIS_SIGMAS, MAX_CHI2,
+    MAX_HEIGHT_SIGMA, MIN_CELL_COVERAGE, MIN_VIEW_ZNCC, OFF_PARALLAX_PX, SHIFT_FLOOR_SAMPLES,
+};
 
 /// The gradient energy one sample of white noise of unit variance puts into
 /// the structure tensor's diagonal: the central difference
@@ -99,7 +102,7 @@ impl CellGrid {
         let cell = options.cell_side as usize;
         let stride = (cell / 2).max(1);
         let per_side = (side - cell) / stride + 1;
-        let reach = options.cell_reach as usize;
+        let reach = CELL_REACH as usize;
         let offset_reach = (side / 12).max(3);
         CellGrid {
             side,
@@ -425,7 +428,6 @@ fn read_view(
     crop: &Crop,
     plane: &CommonPlane,
     grid: &CellGrid,
-    options: &MaskedPlaneNormalOptions,
     progress: &Progress<'_>,
 ) -> ViewCells {
     let (padded, offset) = offset_of(reference, crop, grid, progress);
@@ -437,7 +439,6 @@ fn read_view(
         offset,
         plane,
         grid,
-        options,
         progress,
     )
 }
@@ -454,7 +455,6 @@ fn read_view_at(
     offset: [f64; 2],
     plane: &CommonPlane,
     grid: &CellGrid,
-    options: &MaskedPlaneNormalOptions,
     progress: &Progress<'_>,
 ) -> ViewCells {
     let outer = crop.image.width() as usize;
@@ -516,7 +516,7 @@ fn read_view_at(
         let shift = refine_whole_shift(whole, |at| scores.at(at));
         // The ZNCC floor is on the best whole shift's score, not on the
         // sub-sample peak's. A missing score (NaN) does not pass.
-        let passes = best >= options.min_view_zncc;
+        let passes = best >= MIN_VIEW_ZNCC;
         if !passes {
             continue;
         }
@@ -527,7 +527,7 @@ fn read_view_at(
         let zb = best.clamp(-1.0, 1.0);
         let s2 = (2.0 * (1.0 - zb) * reference.variance[k]).max(noise2);
         let w = reference.tensor[k].map(|v| v / s2);
-        view.information[k] = floored(w, options.shift_floor_samples, 1.0);
+        view.information[k] = floored(w, SHIFT_FLOOR_SAMPLES, 1.0);
     }
     view
 }
@@ -578,7 +578,6 @@ pub(super) fn read_views(
     crops: &[&Crop],
     plane: &CommonPlane,
     grid: &CellGrid,
-    options: &MaskedPlaneNormalOptions,
     colour: Option<&ColourCrops<'_>>,
     progress: &Progress<'_>,
 ) -> Vec<ViewCells> {
@@ -593,7 +592,6 @@ pub(super) fn read_views(
                 offset,
                 plane,
                 grid,
-                options,
                 progress,
             )
         };
@@ -620,17 +618,7 @@ pub(super) fn read_views(
     if !progress.is_detailed() {
         return crops
             .par_iter()
-            .map(|crop| {
-                read_view(
-                    reference,
-                    reference_centre,
-                    crop,
-                    plane,
-                    grid,
-                    options,
-                    progress,
-                )
-            })
+            .map(|crop| read_view(reference, reference_centre, crop, plane, grid, progress))
             .collect();
     }
     let offsets: Vec<(Vec<f32>, [f64; 2])> = {
@@ -653,7 +641,6 @@ pub(super) fn read_views(
                 *offset,
                 plane,
                 grid,
-                options,
                 progress,
             )
         })
@@ -708,13 +695,9 @@ pub(super) struct Analysis {
 /// height clears the bar by `hysteresis` σ, a cell off the plane stays off
 /// until it falls that far under it, and a cell with no consistent height
 /// keeps that class until its χ² falls by the same factor.
-fn limits(before: Option<MaskedPlaneCellClass>, options: &MaskedPlaneNormalOptions) -> (f64, f64) {
-    let (k, hyst, chi) = (
-        options.height_sigmas,
-        options.hysteresis_sigmas,
-        options.max_chi2,
-    );
-    let Some(before) = before.filter(|_| hyst > 0.0) else {
+fn limits(before: Option<MaskedPlaneCellClass>) -> (f64, f64) {
+    let (k, hyst, chi) = (HEIGHT_SIGMAS, HYSTERESIS_SIGMAS, MAX_CHI2);
+    let Some(before) = before else {
         return (k, chi);
     };
     let factor = (k + hyst) / k;
@@ -739,7 +722,6 @@ pub(super) fn summarise(
     views: &[ViewCells],
     grid: &CellGrid,
     before: Option<&[MaskedPlaneCellClass]>,
-    options: &MaskedPlaneNormalOptions,
 ) -> Analysis {
     let cells = grid.cells();
     let positions: Vec<[f64; 2]> = (0..cells).map(|k| grid.centre_half_extents(k)).collect();
@@ -843,11 +825,11 @@ pub(super) fn summarise(
             .fold(0.0, f64::max);
         let parallax_px = hgt.abs() * widest * grid.px_per_sample;
         let sig_he = sig / h;
-        let known = counted[k] >= 1 && sig_he.is_finite() && sig_he <= options.max_height_sigma;
-        let (k_lim, chi_lim) = limits(before.map(|b| b[k]), options);
+        let known = counted[k] >= 1 && sig_he.is_finite() && sig_he <= MAX_HEIGHT_SIGMA;
+        let (k_lim, chi_lim) = limits(before.map(|b| b[k]));
         let consistent = counted[k] >= 1 && (if chi.is_nan() { 0.0 } else { chi }) <= chi_lim;
-        let off = z > k_lim && parallax_px > options.off_parallax_px;
-        classes[k] = if reference.coverage[k] < options.min_cell_coverage {
+        let off = z > k_lim && parallax_px > OFF_PARALLAX_PX;
+        classes[k] = if reference.coverage[k] < MIN_CELL_COVERAGE {
             MaskedPlaneCellClass::Unseen
         } else if !known {
             MaskedPlaneCellClass::Unknown

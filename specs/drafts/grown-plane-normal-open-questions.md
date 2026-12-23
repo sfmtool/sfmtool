@@ -1,6 +1,6 @@
 # Grown Plane Normal: Open Questions
 
-**Status:** Draft. Questions about the settings and rules of a built step, and
+**Status:** Draft. Questions about the constants and rules of a built step, and
 the tests it does not have yet; nothing here changes the step until a question
 is settled.
 
@@ -52,7 +52,7 @@ answer folded into the spec.
   against 1.16° for the plane through the patch's 2×2 pieces, each fitted along
   its sightings' rays). Whether to hand such points to a
   cell-based step.
-- **The ladder's settings.** The first rung at 15° held the judged points where
+- **The ladder's constants.** The first rung at 15° held the judged points where
   12° lost one, and the ratios 1.4 and 2.0 moved the dataset medians by 0.15° or
   less; whether a ratio read from the spread of the track's angles, or a ladder
   that ends at a fixed set of angles, does better.
@@ -114,7 +114,7 @@ answer folded into the spec.
 - **The optimiser.** The prototype's pattern search took larger first steps, up
   to 0.08 tilt units and 1 px, and could leave a basin a local fit stays in.
   Whether the Levenberg–Marquardt fit reaches what the pattern search reached
-  on the prototype's points is not measured, and its three settings were chosen
+  on the prototype's points is not measured, and its three constants were chosen
   on synthetic scenes only.
 - **Blur matching the other way.** A view finer than the reference is read from
   the pyramid level the bilinear-mip rule picks at the starting plane, once per

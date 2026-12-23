@@ -55,18 +55,18 @@ use sfmtool_sfmr_format::{pack_visibility_bits, PatchSurfaceStatus};
 use super::super::evaluate::{
     check_observation_views, check_views, evaluate_rendering_bitmap, seed_of, EvaluateError,
 };
-use super::super::fit::FitOptions;
 use super::super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::super::steps::tilt_patch;
 use super::super::track::{EditableTrack, Stage};
 use super::grown_plane::solve::angle_deg;
-use super::grown_plane::{grown_plane_turning, GrownPlaneNormalOptions};
+use super::grown_plane::{grown_plane_turning, Tuning};
 use super::pairwise_flow::crops::{render_crops_keeping, Crop, CropGrid};
 use super::pairwise_flow::model::CommonPlane;
-use super::working_memory::{fit_bytes, grid_bytes, WorkingCause, WorkingMemory, WorkingSizes};
+use super::working_memory::{closing_bytes, grid_bytes, WorkingCause, WorkingMemory, WorkingSizes};
 use super::{
-    check_ranges, in_views_once, mean_view_direction, normal_preconditions, patch_frame_of,
-    turn_and_read, under, view_directions, NormalError, NormalEstimate, NormalReport, TurnSurface,
+    check_ranges, closing_options, in_views_once, mean_view_direction, normal_preconditions,
+    patch_frame_of, turn_and_read, view_directions, NormalError, NormalEstimate, NormalReport,
+    TurnSurface, DEFAULT_RESOLUTION,
 };
 
 mod cells;
@@ -93,120 +93,109 @@ use fit::{fit_tilt, sigma_along_deg, sigmas_deg, TiltFit};
 /// name can change in one place.
 pub const MASKED_PLANE_NORMAL: &str = "Masked Plane Normal";
 
-/// How many read samples the default [`MaskedPlaneNormalOptions`] allows per
-/// patch sample along the read square: the default
-/// [`MaskedPlaneNormalOptions::max_read_samples`] is this many times the patch
-/// resolution over the read square's width.
-const READ_SAMPLES_PER_PATCH_SAMPLE: u32 = 2;
+/// How many read samples the step allows per patch sample along the read
+/// square: a patch is read at no more than twice its own resolution.
+const READ_SAMPLES_PER_PATCH_SAMPLE: f64 = 2.0;
+/// The fewest samples along one side of the read square: two of the widest
+/// cells [`MaskedPlaneNormalOptions::cell_side`] allows, and six of the
+/// default's.
+const MIN_READ_SAMPLES: u32 = 48;
+/// The most samples along one side of the read square at any settings, which
+/// bounds the memory of the views' crops.
+const MAX_READ_SAMPLES: u32 = 1024;
+/// The most cells' sides the read square may be, 7 times the defaults' 18.
+/// Cells overlap by half, so it bounds them at 255 a side: what a view's
+/// reading holds, and the time the surface takes, grow with their number.
+const MAX_CELL_SIDES_READ: u32 = 128;
+/// The most views read, the reference among them: the view nearest the mean
+/// viewing direction, then each time the view farthest in angle from those
+/// already chosen.
+const MAX_VIEWS: usize = 8;
+/// A view more than this from a round's plane normal is not read in that
+/// round, degrees.
+const MAX_VIEW_ANGLE_DEG: f64 = 85.0;
+/// How far a cell's shift is searched for, in samples: half a cell of the
+/// default side.
+const CELL_REACH: u32 = 4;
+/// A cell's shift in a view is measured only where its ZNCC at the peak
+/// reaches this.
+const MIN_VIEW_ZNCC: f64 = 0.5;
+/// A floor on the precision of one cell's shift, in samples.
+const SHIFT_FLOOR_SAMPLES: f64 = 0.05;
+/// A cell is unseen when less than this share of the reference's render over
+/// it is on the photograph.
+const MIN_CELL_COVERAGE: f64 = 0.95;
+/// A height more than this many `σ` off the plane, and past
+/// [`OFF_PARALLAX_PX`], is off it.
+const HEIGHT_SIGMAS: f64 = 3.0;
+/// A cell whose χ² per degree of freedom is over this fits no one height.
+const MAX_CHI2: f64 = 4.0;
+/// A cell whose height's `σ` is over this many half-extents is unknown.
+const MAX_HEIGHT_SIGMA: f64 = 0.5;
+/// A height is off the plane only where it moves the widest view by more
+/// than this, in photograph pixels.
+const OFF_PARALLAX_PX: f64 = 1.0;
+/// A cell changes class only when it clears a bar by this many `σ`.
+const HYSTERESIS_SIGMAS: f64 = 1.0;
+/// The cells' information is divided by this, because neighbouring cells
+/// share samples.
+const OVERLAP: f64 = 4.0;
+/// Huber's constant on a cell's whitened residual in the tilt fit.
+const HUBER: f64 = 2.0;
+/// The tilt fit's reweighting iterations.
+const FIT_ITERATIONS: u32 = 5;
+/// The most rounds.
+const MAX_ROUNDS: u32 = 25;
+/// The step taken is this share of the fitted tilt.
+const DAMPING: f64 = 0.6;
+/// A step longer than this is shortened to it, degrees.
+const MAX_STEP_DEG: f64 = 8.0;
+/// A round whose fitted tilt is under this ends the fit, and the full fitted
+/// tilt is taken, degrees.
+const CONVERGED_DEG: f64 = 0.15;
+/// A step that turns back against the one before and is under this many times
+/// its `σ` ends the fit at the middle of the swing.
+const REVERSAL_SIGMAS: f64 = 2.0;
+/// A step after which the fitted cells' mean ZNCC at the plane falls by more
+/// than this is halved.
+const READ_BACK_DROP: f64 = 0.01;
+/// How many times a step is halved before the plane before it is kept.
+const MAX_STEP_HALVINGS: u32 = 3;
 
-/// How [`masked_plane_normal`] reads, classes and fits.
+/// Where [`masked_plane_normal`] starts, what it reads and at what size.
 ///
-/// Each default is given after its field; `specs/core/bench/masked-plane-normal.md`
-/// § "Parameters" says what each bar is set against.
+/// Everything else the step reads, classes and fits with is a constant of
+/// this module; `specs/core/bench/masked-plane-normal.md` § "Constants" gives
+/// each value and what it is set against.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct MaskedPlaneNormalOptions {
     /// Where the masked fit starts.
     pub start: MaskedPlaneStart,
-    /// The settings of the Grown Plane stage that runs first when `start` is
-    /// `grown_plane`. Giving any of them makes that stage run even where it
-    /// would be skipped, and they are refused when `start` is `given`.
-    // `MaskedPlaneNormal::read_params` in `sfmtool-ops` does the second sentence;
-    // a Rust caller sets `always_grown_plane` itself.
-    pub grown_plane: GrownPlaneNormalOptions,
-    /// The most views read, the reference among them: the view nearest the
-    /// mean viewing direction, then each time the view farthest in angle from
-    /// those already chosen.
-    #[param(range = 2..)]
-    pub max_views: usize,
-    /// A view more than this from a round's plane normal is not read in that
-    /// round.
-    #[param(label = "Max view angle", range = 0.0..=90.0, unit = "deg")]
-    pub max_view_angle_deg: f64,
     /// The read square's half side, in patch half-extents.
     #[param(range = 1.0..)]
     pub read_half_extents: f64,
-    /// The fewest samples along one side of the read square, at least two
-    /// cells. The spacing is one photograph pixel of the finest view, within
-    /// this and `max_read_samples`.
-    pub min_read_samples: u32,
-    /// The most samples along one side of the read square. The spacing is one
-    /// photograph pixel of the finest view, within `min_read_samples` and
-    /// this. The default is twice the patch resolution over the read square, 2
-    /// · 24 · 3 at the default `fit.refine.resolution` and
-    /// `read_half_extents`, so a patch is read at no more than twice its own
-    /// resolution and never finer than the photograph.
-    #[param(range = ..=1024)]
-    pub max_read_samples: u32,
     /// A cell's side, in samples, an even number; neighbouring cells are half
-    /// a cell apart. `max_read_samples` is at most 128 times it.
-    #[param(range = 2..=64)]
+    /// a cell apart.
+    #[param(range = 2..=24)]
     pub cell_side: u32,
-    /// How far a cell's shift is searched for, in samples: at the default,
-    /// half a cell.
-    #[param(range = 1..=32)]
-    pub cell_reach: u32,
-    /// A cell's shift in a view is measured only where its ZNCC at the peak
-    /// reaches this.
-    #[param(label = "Min view ZNCC", range = 0.0..=1.0)]
-    pub min_view_zncc: f64,
-    /// A floor on the precision of one cell's shift, in samples.
-    #[param(label = "Shift floor", range = 0.0..)]
-    pub shift_floor_samples: f64,
-    /// A cell is unseen when less than this share of the reference's render
-    /// over it is on the photograph.
-    #[param(range = 0.0..=1.0)]
-    pub min_cell_coverage: f64,
-    /// A height more than this many `σ` off the plane, and past
-    /// `off_parallax_px`, is off it.
-    #[param(range = 0.0..)]
-    pub height_sigmas: f64,
-    /// A cell whose χ² per degree of freedom is over this fits no one height.
-    #[param(label = "Max χ²", range = 0.0..)]
-    pub max_chi2: f64,
-    /// A cell whose height's `σ` is over this many half-extents is unknown.
-    #[param(range = 0.0..)]
-    pub max_height_sigma: f64,
-    /// A height is off the plane only where it moves the widest view by more
-    /// than this, in photograph pixels.
-    #[param(label = "Off-plane parallax", range = 0.0.., unit = "px")]
-    pub off_parallax_px: f64,
-    /// A cell changes class only when it clears a bar by this many `σ`.
-    #[param(range = 0.0..)]
-    pub hysteresis_sigmas: f64,
-    /// The cells' information is divided by this, because neighbouring cells
-    /// share samples.
-    #[param(range = 1.0..)]
-    pub overlap: f64,
-    /// Huber's constant on a cell's whitened residual in the tilt fit.
-    #[param(label = "Huber constant", range = 0.0..)]
-    pub huber: f64,
-    /// The tilt fit's reweighting iterations.
-    #[param(range = 1..=1000)]
-    pub fit_iterations: u32,
-    /// The most rounds.
-    #[param(range = 1..=1000)]
-    pub max_rounds: u32,
-    /// The step taken is this share of the fitted tilt.
-    #[param(range = 0.0..=1.0)]
-    pub damping: f64,
-    /// A step longer than this is shortened to it.
-    #[param(label = "Max step", range = 0.0..90.0, unit = "deg")]
-    pub max_step_deg: f64,
-    /// A round whose fitted tilt is under this ends the fit, and the full
-    /// fitted tilt is taken.
-    #[param(label = "Converged tilt", range = 0.0.., unit = "deg")]
-    pub converged_deg: f64,
-    /// A step that turns back against the one before and is under this many
-    /// times its `σ` ends the fit at the middle of the swing.
-    #[param(range = 0.0..)]
-    pub reversal_sigmas: f64,
-    /// A step after which the fitted cells' mean ZNCC at the plane falls by
-    /// more than this is halved.
-    #[param(range = 0.0..)]
-    pub read_back_drop: f64,
-    /// How many times a step is halved before the plane before it is kept.
-    #[param(range = ..=64)]
-    pub max_step_halvings: u32,
+    /// Whether the masked fit, and the choice of which texels are part of the
+    /// patch's surface, read a point by colour where the reconstruction's
+    /// colour test judges every view the step reads of it, and leave out of
+    /// the fit a view the test flags over the limit. Off, every point is read
+    /// by ZNCC and the colour test decides only the visibility bits of the
+    /// views of calibrated images.
+    // See `specs/core/bench/masked-plane-normal.md` § "The colour reading".
+    pub colour_reading: bool,
+    /// Samples along one side of the patch where the reconstruction stores no
+    /// patch bitmaps; one that stores them is rendered and read back at their
+    /// resolution. The read square is read at one photograph pixel of the
+    /// finest view per sample, and at no more than twice this resolution over
+    /// it: 144 samples a side at the defaults. The Grown Plane stage runs at
+    /// this resolution too.
+    ///
+    /// The memory a step holds and the time it takes grow with its square.
+    #[param(range = 2..=1024)]
+    pub resolution: u32,
     /// A state a call on the same patch left, to start from: the classes
     /// continue the hysteresis and the selected cells are the first round's.
     /// A state the step can use also skips the Grown Plane stage under
@@ -218,66 +207,17 @@ pub struct MaskedPlaneNormalOptions {
     /// [`MaskedPlaneState::reading`] is not [`Self::reading`].
     #[param(skip)]
     pub warm_start: Option<MaskedPlaneState>,
-    /// Under [`MaskedPlaneStart::GrownPlaneFirst`], run the Grown Plane stage
-    /// also where [`Self::warm_start`] or a measured patch surface would skip
-    /// it, and start from no state. A caller sets it when it was asked for
-    /// that stage by name, as a surface does whose call gives a setting of
-    /// [`Self::grown_plane`]: a skipped stage would ignore the setting.
-    /// `false`.
-    #[param(skip)]
-    pub always_grown_plane: bool,
-    /// Whether the masked fit, and the choice of which texels are part of the
-    /// patch's surface, read a point by colour where the reconstruction's
-    /// colour test judges every view the step reads of it, and leave out of
-    /// the fit a view the test flags over the limit. Off, every point is read
-    /// by ZNCC and the colour test decides only the visibility bits of the
-    /// views of calibrated images.
-    // See `specs/core/bench/masked-plane-normal.md` § "The colour reading".
-    pub colour_reading: bool,
-    /// The reading the step ends with.
-    pub fit: FitOptions,
 }
 
 impl Default for MaskedPlaneNormalOptions {
     fn default() -> Self {
-        let fit = FitOptions::default();
-        // The read square is `read_half_extents` patch widths a side, so the
-        // patch resolution over it is that many times the fit's.
-        let read_half_extents: u32 = 3;
         Self {
             start: MaskedPlaneStart::GrownPlaneFirst,
-            grown_plane: GrownPlaneNormalOptions::default(),
-            max_views: 8,
-            max_view_angle_deg: 85.0,
-            read_half_extents: f64::from(read_half_extents),
-            min_read_samples: 48,
-            max_read_samples: READ_SAMPLES_PER_PATCH_SAMPLE
-                * fit.refine.resolution
-                * read_half_extents,
+            read_half_extents: 3.0,
             cell_side: 8,
-            cell_reach: 4,
-            min_view_zncc: 0.5,
-            shift_floor_samples: 0.05,
-            min_cell_coverage: 0.95,
-            height_sigmas: 3.0,
-            max_chi2: 4.0,
-            max_height_sigma: 0.5,
-            off_parallax_px: 1.0,
-            hysteresis_sigmas: 1.0,
-            overlap: 4.0,
-            huber: 2.0,
-            fit_iterations: 5,
-            max_rounds: 25,
-            damping: 0.6,
-            max_step_deg: 8.0,
-            converged_deg: 0.15,
-            reversal_sigmas: 2.0,
-            read_back_drop: 0.01,
-            max_step_halvings: 3,
-            warm_start: None,
-            always_grown_plane: false,
             colour_reading: false,
-            fit,
+            resolution: DEFAULT_RESOLUTION,
+            warm_start: None,
         }
     }
 }
@@ -285,132 +225,58 @@ impl Default for MaskedPlaneNormalOptions {
 impl MaskedPlaneNormalOptions {
     /// The settings the cells are read and classed with, which a per-cell
     /// state carries so that a call with others does not continue from it.
-    ///
-    /// The other settings do not enter a cell's class: `overlap`, `huber` and
-    /// `fit_iterations` fit the tilt to the classed cells, `max_rounds` to
-    /// `max_step_halvings` step it, `start` and `grown_plane` place the first
-    /// round, and `fit` is the reading after the last. A call that changes
-    /// only those, such as one that allows more rounds, continues.
+    /// `start` does not enter a cell's class, so a call that changes only it
+    /// continues.
     pub fn reading(&self) -> MaskedPlaneReading {
         // Every field is named, so a new setting is sorted into one side or
         // the other here before this compiles.
         let Self {
-            max_views,
-            max_view_angle_deg,
             read_half_extents,
-            min_read_samples,
-            max_read_samples,
             cell_side,
-            cell_reach,
-            min_view_zncc,
-            shift_floor_samples,
-            min_cell_coverage,
-            height_sigmas,
-            max_chi2,
-            max_height_sigma,
-            off_parallax_px,
-            hysteresis_sigmas,
             colour_reading,
+            resolution,
             start: _,
-            grown_plane: _,
-            overlap: _,
-            huber: _,
-            fit_iterations: _,
-            max_rounds: _,
-            damping: _,
-            max_step_deg: _,
-            converged_deg: _,
-            reversal_sigmas: _,
-            read_back_drop: _,
-            max_step_halvings: _,
             warm_start: _,
-            always_grown_plane: _,
-            fit: _,
         } = *self;
         MaskedPlaneReading {
-            max_views,
-            max_view_angle_deg,
             read_half_extents,
-            min_read_samples,
-            max_read_samples,
             cell_side,
-            cell_reach,
-            min_view_zncc,
-            shift_floor_samples,
-            min_cell_coverage,
-            height_sigmas,
-            max_chi2,
-            max_height_sigma,
-            off_parallax_px,
-            hysteresis_sigmas,
             colour_reading,
+            resolution,
         }
     }
 
     /// Whether the settings are ones the step takes, naming the first that
     /// fails as [`NormalError::BadMaskedPlaneOption`] by its key path: every
-    /// setting within the range its schema states; a view angle above 0°; an
-    /// even cell; at least two cells and no more than `max_read_samples` in
-    /// `min_read_samples`; at most 128 cells' sides in `max_read_samples`,
-    /// refused as `cell_side`; positive χ² and height bars, Huber constant,
-    /// damping, step and convergence angles; under
-    /// [`MaskedPlaneStart::GrownPlaneFirst`] the Grown Plane stage's own
-    /// checks, its settings named under `grown_plane`; and a [`Self::fit`]
-    /// whose sizes the kernels can hold together.
+    /// setting within the range its schema states, and an even cell.
     pub fn check(&self) -> Result<(), NormalError> {
         check_ranges(self).map_err(NormalError::BadMaskedPlaneOption)?;
-        let bad = |name: &str| Err(NormalError::BadMaskedPlaneOption(name.to_owned()));
-        for (name, value) in [
-            ("max_view_angle_deg", self.max_view_angle_deg),
-            ("max_chi2", self.max_chi2),
-            ("max_height_sigma", self.max_height_sigma),
-            ("huber", self.huber),
-            ("damping", self.damping),
-            ("max_step_deg", self.max_step_deg),
-            ("converged_deg", self.converged_deg),
-        ] {
-            if value <= 0.0 {
-                return bad(name);
-            }
-        }
         if !self.cell_side.is_multiple_of(2) {
-            return bad("cell_side");
+            return Err(NormalError::BadMaskedPlaneOption("cell_side".to_owned()));
         }
-        if self.min_read_samples < 2 * self.cell_side {
-            return bad("min_read_samples");
-        }
-        if self.max_read_samples < self.min_read_samples {
-            return bad("max_read_samples");
-        }
-        if self.max_read_samples > MAX_CELL_SIDES_READ * self.cell_side {
-            return bad("cell_side");
-        }
-        if self.start == MaskedPlaneStart::GrownPlaneFirst {
-            self.grown_plane.check().map_err(|e| match e {
-                NormalError::BadGrownPlaneOption(key) => {
-                    NormalError::BadMaskedPlaneOption(under("grown_plane", &key))
-                }
-                e => e,
-            })?;
-        }
-        self.fit
-            .check_together()
-            .map_err(|key| NormalError::BadMaskedPlaneOption(under("fit", key)))
+        Ok(())
     }
-}
 
-/// The most cells' sides the read square may be, 7 times the defaults' 18.
-/// Cells overlap by half, so it bounds them at 255 a side: what a view's
-/// reading holds, and the time the surface takes, grow with their number.
-/// It leaves the default cell of 8 samples every `max_read_samples` in range.
-const MAX_CELL_SIDES_READ: u32 = 128;
+    /// The most samples along one side of the read square, an even number:
+    /// [`READ_SAMPLES_PER_PATCH_SAMPLE`] times the patch resolution over the
+    /// square's width, held to [`MIN_READ_SAMPLES`] from below and to
+    /// [`MAX_READ_SAMPLES`] and [`MAX_CELL_SIDES_READ`] cells' sides from
+    /// above.
+    fn max_read_samples(&self) -> u32 {
+        let most = MAX_READ_SAMPLES.min(MAX_CELL_SIDES_READ * self.cell_side);
+        let samples =
+            READ_SAMPLES_PER_PATCH_SAMPLE * f64::from(self.resolution) * self.read_half_extents;
+        // A float past `u32` is its largest value, so the clamp holds it.
+        (samples.round() as u32)
+            .clamp(MIN_READ_SAMPLES, most)
+            .next_multiple_of(2)
+    }
 
-impl MaskedPlaneNormalOptions {
     /// An upper bound on what the masked fit and the surface's reading hold,
     /// after the Grown Plane stage.
     pub(super) fn reading_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
         // The largest grid `CellGrid::new` lays, and its crops' side.
-        let side = self.max_read_samples.next_multiple_of(2);
+        let side = self.max_read_samples();
         let grid = CellGrid::new(side as usize, 1.0, 1.0, 1.0, self);
         let crop = side + 2 * grid.margin as u32;
         let cells = grid.cells() as u64;
@@ -422,7 +288,7 @@ impl MaskedPlaneNormalOptions {
         // Per view and cell: the reading, 65 bytes, and the analyses, 57 each:
         // the fit holds the last round's beside its own, and the surface's
         // reading its own alone.
-        let fitted = sizes.views.min(self.max_views) as u64;
+        let fitted = sizes.views.min(MAX_VIEWS) as u64;
         // A value that holds surfaces has every view read once more.
         let (views, view_cells) = match sizes.surface_resolution {
             Some(_) => {
@@ -431,13 +297,23 @@ impl MaskedPlaneNormalOptions {
             }
             None => (fitted, fitted * 184),
         };
+        // The crops, and the tilt fit's square matrices, two unknowns a view.
         let crops = held
             .saturating_mul(views)
-            .saturating_add(grid_bytes(side, 128));
+            .saturating_add(grid_bytes(side, 128))
+            .saturating_add(grid_bytes(2 + 2 * fitted as u32, 40));
+        // The read square's side follows both settings: a refusal names the
+        // one that is further above its default.
+        let defaults = Self::default();
+        let wide = self.read_half_extents / defaults.read_half_extents
+            > f64::from(self.resolution) / f64::from(defaults.resolution);
+        let square = if wide {
+            "read_half_extents"
+        } else {
+            "resolution"
+        };
         let cell_samples = u64::from(self.cell_side).pow(2);
         let read_cells = per_cell(view_cells + 8 * cell_samples + 320);
-        // The tilt fit's square matrices, two unknowns a view.
-        let matrices = grid_bytes(2 + 2 * fitted as u32, 40);
         // The surface's texels and each view's bits and colours at them.
         let texels = sizes
             .surface_resolution
@@ -447,18 +323,14 @@ impl MaskedPlaneNormalOptions {
             .unwrap_or(0);
         let texel_bytes = grid_bytes(texels, 160 + 96 * sizes.views as u64);
         WorkingMemory::of(
-            (crops, WorkingCause::setting("max_read_samples")),
+            (crops, WorkingCause::setting(square)),
             [
                 (read_cells, WorkingCause::setting("cell_side")),
-                (matrices, WorkingCause::setting("max_views")),
                 (
                     texel_bytes,
-                    WorkingCause::StoredBitmaps {
-                        resolution: texels,
-                        instead: None,
-                    },
+                    WorkingCause::StoredBitmaps { resolution: texels },
                 ),
-                fit_bytes(&self.fit, sizes),
+                closing_bytes(self.resolution, sizes),
             ],
             // Each thread renders a view's crop, or searches one: the moved
             // copy and its summed-area tables.
@@ -472,15 +344,14 @@ impl MaskedPlaneNormalOptions {
 ///
 /// Under [`MaskedPlaneStart::GrownPlaneFirst`] (the default) the track is
 /// first given [`grown_plane_normal`](super::grown_plane_normal) at
-/// [`MaskedPlaneNormalOptions::grown_plane`], and the masked fit starts from
+/// [`MaskedPlaneNormalOptions::resolution`], and the masked fit starts from
 /// the normal it leaves the patch at, unless
 /// [`MaskedPlaneNormalOptions::warm_start`] holds a state the step can use,
 /// or the track carries a measured patch surface stated in its own frame,
-/// when the Grown Plane stage is skipped, though not under
-/// [`MaskedPlaneNormalOptions::always_grown_plane`]; under [`MaskedPlaneStart::Given`],
+/// when the Grown Plane stage is skipped; under [`MaskedPlaneStart::Given`],
 /// with that state or with that surface, it starts from the patch's own
 /// normal. The masked fit
-/// reads up to [`MaskedPlaneNormalOptions::max_views`] `in` views, one per
+/// reads up to eight `in` views, one per
 /// image: the one nearest the mean viewing direction is the reference, and
 /// each next the farthest in angle from those chosen. Each round renders them on the
 /// current plane over the read square, finds each view's own offset, and
@@ -493,24 +364,19 @@ impl MaskedPlaneNormalOptions {
 /// directions it locks against the noise. Per cell one height is fitted across the views along their
 /// parallax, and the cell is classed member, off the plane, fitting no one
 /// height, unknown (too little texture or baseline) or unseen, each class
-/// held until a bar is cleared by
-/// [`MaskedPlaneNormalOptions::hysteresis_sigmas`]. The mask is the member
+/// held until a bar is cleared by one σ. The mask is the member
 /// cells connected to the patch's centre and the unknown cells they enclose;
 /// the plane's tilt is fitted to the mask's member cells with a free offset
 /// per view.
 ///
-/// The step taken is [`MaskedPlaneNormalOptions::damping`] of the fitted
-/// tilt, at most [`MaskedPlaneNormalOptions::max_step_deg`]. The next round
+/// The step taken is 0.6 of the fitted tilt, at most 8°. The next round
 /// reads the new plane, and where the cells the step was fitted to match
 /// worse there (their mean match at the plane, a ZNCC, falls by more than
-/// [`MaskedPlaneNormalOptions::read_back_drop`]) the step is halved, up to
-/// [`MaskedPlaneNormalOptions::max_step_halvings`] times, before the plane
+/// 0.01) the step is halved, up to three times, before the plane
 /// before it is kept ([`MaskedPlaneOutcome::ConvergedReadBack`]). The fit
-/// ends converged when a round's fitted tilt is under
-/// [`MaskedPlaneNormalOptions::converged_deg`] (that full tilt is taken), or
-/// at the middle of a swing when a step turns back within
-/// [`MaskedPlaneNormalOptions::reversal_sigmas`] of its σ; it ends without
-/// settling after [`MaskedPlaneNormalOptions::max_rounds`], and keeps where
+/// ends converged when a round's fitted tilt is under 0.15° (that full tilt
+/// is taken), or at the middle of a swing when a step turns back within two
+/// of its σ; it ends without settling after 25 rounds, and keeps where
 /// it was when a round has fewer than four member cells to fit or the
 /// reference does not see the plane. On a track of two views the one pair
 /// is read as any other.
@@ -658,13 +524,14 @@ pub fn masked_plane_normal(
         // commit writes are those of the surface it writes.
         if surface_moved {
             let again = progress.detail_phase("read again");
+            let closing = closing_options(options.resolution);
             let (read, evaluate) = evaluate_rendering_bitmap(
                 &turned,
                 edited,
                 images,
                 pool,
-                &options.fit.evaluate,
-                &options.fit,
+                &closing.evaluate,
+                &closing,
                 &again,
             )?;
             turned = read;
@@ -727,7 +594,6 @@ fn masked_plane(
     // masked fit's reach, would only move it away.
     let grown_plane_skipped = match options.start {
         MaskedPlaneStart::Given => None,
-        MaskedPlaneStart::GrownPlaneFirst if options.always_grown_plane => None,
         MaskedPlaneStart::GrownPlaneFirst
             if options.warm_start.as_ref().is_some_and(|state| {
                 warm_start_fits(state, patch_frame_of(track).half_extent[0], options)
@@ -761,7 +627,8 @@ fn masked_plane(
                 edited,
                 images,
                 pool,
-                &options.grown_plane,
+                options.resolution,
+                &Tuning::DEFAULT,
                 TurnSurface::Carried,
                 progress,
             )?;
@@ -916,7 +783,7 @@ fn masked_pass(
         .collect();
     let directions = view_directions(point, &in_views);
     let mean_view = mean_view_direction(&directions, start);
-    let chosen = choose_views(&directions, mean_view, options.max_views);
+    let chosen = choose_views(&directions, mean_view, MAX_VIEWS);
     let views: Vec<ProjectedImage<'_>> = chosen
         .iter()
         .map(|&k| images[attempted[k].1 as usize])
@@ -1014,8 +881,6 @@ fn masked_pass(
                         .map(|&j| attempted[order[j]].1)
                         .collect(),
                     analysis: reading.analysis,
-                    max_chi2: options.max_chi2,
-                    overlap: options.overlap,
                 })
         }
         _ => None,
@@ -1120,7 +985,7 @@ fn masked_pass(
         pool,
         turn_to,
         NormalEstimate::MaskedPlane(Box::new(report)),
-        &options.fit,
+        options.resolution,
         TurnSurface::Carried,
         &turn,
     )?;
@@ -1260,8 +1125,8 @@ fn warm_start_fits(
 ) -> MaskedPlaneWarmStart {
     let same = (state.half_extent - half_extent).abs() <= 1e-9 * half_extent.abs().max(1e-300);
     let cells = state.cells_per_side as usize;
-    let fits = state.side >= options.min_read_samples
-        && state.side <= options.max_read_samples
+    let fits = state.side >= MIN_READ_SAMPLES
+        && state.side <= options.max_read_samples()
         && state.side.is_multiple_of(2)
         && state.spacing.is_finite()
         && state.spacing > 0.0
@@ -1276,9 +1141,7 @@ fn warm_start_fits(
         )
         .per_side
             == cells;
-    if options.always_grown_plane && options.start == MaskedPlaneStart::GrownPlaneFirst {
-        MaskedPlaneWarmStart::Ignored("the Grown Plane stage was asked for")
-    } else if !same {
+    if !same {
         MaskedPlaneWarmStart::Ignored("it was laid for another half-extent")
     } else if state.reading != options.reading() {
         MaskedPlaneWarmStart::Ignored("its cells were read with other settings")
@@ -1318,14 +1181,16 @@ fn half_px(
 /// The read square's samples a side where the finest view's half-size of the
 /// patch is the finite `finest` photograph px: one sample per photograph pixel,
 /// `2 · read_half_extents · finest`, made even and kept within
-/// `min_read_samples` to `max_read_samples`.
+/// [`MIN_READ_SAMPLES`] to [`MaskedPlaneNormalOptions::max_read_samples`].
 fn read_side(finest: f64, options: &MaskedPlaneNormalOptions) -> usize {
     let side = (2.0 * options.read_half_extents * finest).round().max(0.0) as usize;
-    let side = (side + side % 2).clamp(
-        options.min_read_samples as usize,
-        options.max_read_samples as usize,
-    );
-    side + side % 2
+    // Held to the bounds, which are even, before it is made even: a float past
+    // `usize` is its largest value, to which nothing can be added.
+    side.clamp(
+        MIN_READ_SAMPLES as usize,
+        options.max_read_samples() as usize,
+    )
+    .next_multiple_of(2)
 }
 
 /// Up to `count` of the views whose unit directions from the point are
@@ -1568,7 +1433,7 @@ impl Reader<'_, '_> {
             grid.spacing,
             (grid.side / 2 + grid.margin) as u32,
             self.views,
-            self.options.max_view_angle_deg,
+            MAX_VIEW_ANGLE_DEG,
         );
         let Some(crop_grid) = crop_grid else {
             return Ok(None);
@@ -1638,14 +1503,13 @@ impl Reader<'_, '_> {
             &others,
             &plane,
             grid,
-            self.options,
             colour.as_ref(),
             progress,
         );
         progress.check_cancel()?;
         let analysis = {
             let _phase = progress.detail_phase("classes");
-            summarise(&cells, &read, grid, before, self.options)
+            summarise(&cells, &read, grid, before)
         };
         Ok(Some(Reading {
             analysis,
@@ -1679,7 +1543,7 @@ impl Reader<'_, '_> {
             |n, before, round| {
                 phase.check_cancel()?;
                 let reading = self.read(n, &grid, before, &mut cost, &phase)?;
-                let total = u64::from(self.options.max_rounds) + 1;
+                let total = u64::from(MAX_ROUNDS) + 1;
                 phase.count(u64::from(round) + 1, Some(total), "round");
                 Ok(reading)
             },
@@ -1746,7 +1610,7 @@ where
         let mut previous: Option<Previous> = None;
         let mut last_turn: Option<Vector3<f64>> = None;
         let mut halvings = 0u32;
-        for round in 0..=options.max_rounds {
+        for round in 0..=MAX_ROUNDS {
             let Some(reading) = read(normal, before.as_deref(), round)? else {
                 fitted.outcome = MaskedPlaneOutcome::NoReference;
                 break;
@@ -1755,9 +1619,9 @@ where
             if let Some(prev) = &previous {
                 let now = mean_over(&analysis.match_at_plane, &prev.selected);
                 // A reading that is not a number does not hold.
-                let holds = now >= prev.matched - options.read_back_drop;
+                let holds = now >= prev.matched - READ_BACK_DROP;
                 if !holds {
-                    if halvings < options.max_step_halvings && round < options.max_rounds {
+                    if halvings < MAX_STEP_HALVINGS && round < MAX_ROUNDS {
                         halvings += 1;
                         let shrink = 0.5f64.powi(halvings as i32);
                         let g = [prev.g[0] * shrink, prev.g[1] * shrink];
@@ -1770,7 +1634,7 @@ where
                 }
                 halvings = 0;
             }
-            if round == options.max_rounds {
+            if round == MAX_ROUNDS {
                 fitted.outcome = MaskedPlaneOutcome::MaxRounds;
                 break;
             }
@@ -1791,7 +1655,7 @@ where
             let count = selected.iter().filter(|&&s| s).count();
             let fit = {
                 let phase = progress.detail_phase("tilt fit");
-                fit_tilt(&analysis, &selected, grid, options, &phase)
+                fit_tilt(&analysis, &selected, grid, &phase)
             };
             progress.check_cancel()?;
             let Some(fit) = fit.filter(|_| count >= 4) else {
@@ -1801,12 +1665,12 @@ where
             fitted.last = Some(fit);
             fitted.member_cells = count;
             let length = fit.g[0].hypot(fit.g[1]);
-            let mut g = fit.g.map(|v| v * options.damping);
+            let mut g = fit.g.map(|v| v * DAMPING);
             let mut step = g[0].hypot(g[1]).atan().to_degrees();
-            if step > options.max_step_deg {
-                let to = options.max_step_deg.to_radians().tan() / g[0].hypot(g[1]);
+            if step > MAX_STEP_DEG {
+                let to = MAX_STEP_DEG.to_radians().tan() / g[0].hypot(g[1]);
                 g = g.map(|v| v * to);
-                step = options.max_step_deg;
+                step = MAX_STEP_DEG;
             }
             let next = tilted(reading.normal, reading.x_axis, reading.y_axis, g);
             let sigma_along = if length > 0.0 {
@@ -1826,8 +1690,7 @@ where
             before = Some(analysis.classes.clone());
             last_analysis = Some(analysis);
             let turn = next - reading.normal;
-            if last_turn.is_some_and(|t| turn.dot(&t) < 0.0)
-                && step < options.reversal_sigmas * sigma_along
+            if last_turn.is_some_and(|t| turn.dot(&t) < 0.0) && step < REVERSAL_SIGMAS * sigma_along
             {
                 normal = (reading.normal + next).normalize();
                 fitted.outcome = MaskedPlaneOutcome::ConvergedReversal;
@@ -1835,7 +1698,7 @@ where
             }
             last_turn = Some(turn);
             normal = next;
-            if length.atan().to_degrees() < options.converged_deg {
+            if length.atan().to_degrees() < CONVERGED_DEG {
                 normal = tilted(reading.normal, reading.x_axis, reading.y_axis, fit.g);
                 fitted.outcome = MaskedPlaneOutcome::Converged;
                 break;

@@ -18,6 +18,11 @@ keypoint; the arithmetic of the fits; the optimiser's tilt cap that grows;
 the working grid laid again at each stage's plane; σ read in the plane's
 own angular frame; and the three-way ladder.
 
+A name in lower case, such as `weak_turn_deg`, is that of a setting the step had
+when the measurement was made. The step now has one setting, `resolution`, and
+keeps every other value as a constant
+([grown-plane-normal.md](grown-plane-normal.md#constants)).
+
 ## How the step is scored
 
 Except where a section says otherwise, the step was run on every finite point of

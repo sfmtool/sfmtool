@@ -1844,14 +1844,13 @@ fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
         id,
         &label,
         NormalStep::of::<sfmtool_ops::GrownPlaneNormal>(&GrownPlaneNormalOptions {
-            working_resolution: Some(513),
-            ..Default::default()
+            resolution: 1025,
         }),
     );
     assert!(
         refused
             .as_ref()
-            .is_err_and(|why| why.contains("`working_resolution`: 513 is outside the range")),
+            .is_err_and(|why| why.contains("`resolution`: 1025 is outside the range")),
         "{refused:?}"
     );
     assert!(

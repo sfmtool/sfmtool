@@ -64,8 +64,8 @@ reader which rules an older file follows. The cases met so far:
   sharpness and gradient structure tensor, `.sfmr` version 19 requires the
   `colour_model/` section, `.sfmr` version 20 requires the section's three
   response entries and their `camera_response_status_names` legend, `.sfmr`
-  version 21 requires the `colour_test` key of the colour model's calibration
-  record, and `.sift` version 2 requires
+  version 21 requires the `colour_test` and `held_out_record_variance_ratio`
+  keys of the colour model's calibration record, and `.sift` version 2 requires
   `image_to_gray` and the same two readings. The version tells a reader
   whether a file must have them.
 - **A new optional entry.** In this project a new optional entry also changes

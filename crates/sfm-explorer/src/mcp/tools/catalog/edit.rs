@@ -395,7 +395,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           description of each, with path, where they go in the call. A \
                           setting that is itself such a choice comes with its alternatives, \
                           each with the setting and choice that open it here, and a group \
-                          of settings, such as fit, with how many it holds and the setting \
+                          of settings with how many it holds and the setting \
                           and choice that open it. The same in \
                           every session: it reads nothing of the scene.",
             kind: Read,
@@ -418,7 +418,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                             "description":
                                 "The setting that is the choice, such as \"normal\". Dots name \
                                  one nested in an alternative, and a path on to a group of \
-                                 settings, such as \"normal.params.fit\", gives only that group.",
+                                 settings gives only that group.",
                         }),
                     ),
                     (
@@ -435,19 +435,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
             examples: vec![
                 example(
-                    "List the settings of the grown-plane normal",
+                    "List the settings of the masked-plane normal",
                     json!({
                         "tool": "refine_all_normals",
                         "setting": "normal",
-                        "choice": "grown_plane_normal",
-                    }),
-                ),
-                example(
-                    "List only the settings of its fit",
-                    json!({
-                        "tool": "refine_all_normals",
-                        "setting": "normal.params.fit",
-                        "choice": "grown_plane_normal",
+                        "choice": "masked_plane_normal",
                     }),
                 ),
             ],

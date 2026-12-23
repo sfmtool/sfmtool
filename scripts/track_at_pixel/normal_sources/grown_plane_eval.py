@@ -7,8 +7,8 @@ At each finite ground-truth point seen in two or more images, the point is put
 on the bench at its ground-truth position, sightings and half-extent, its patch
 turned to the mean viewing direction (as ``normal_diag.py``'s ``mean_view``),
 and fitted once with the bench ``fit``. From that fitted track
-``grown_plane_normal`` is run at its defaults, or with the keywords ``--opt``
-gives.
+``grown_plane_normal`` is run at its default patch resolution, or at the one
+``--resolution`` gives.
 
 The angle of each normal to the ground-truth normal is folded to 0..90 degrees
 (both turned to face the first sighting's camera, as in ``normal_diag.py``).
@@ -17,7 +17,7 @@ mean-view start's, the baseline the step starts from.
 
     pixi run -e test python scripts/track_at_pixel/normal_sources/grown_plane_eval.py \\
         DATASET --out DIR [--limit N] [--seed S] [--start ground_truth] [--no-fit] \\
-        [--opt KEY=VALUE ...]
+        [--resolution R]
 
 ``DATASET`` is a name ``dataset.py`` knows (``seoul_bull``) or the path of a
 ground-truth ``.sfmr``; ``prepare`` copies it into its cache workspace. Rows go
@@ -28,9 +28,7 @@ reference and ``in`` sightings with their keypoints) and the step's fields;
 ``DIR/cameras.json`` holds each image's name, centre,
 world-from-camera rotation and lens summary, and the workspace directories the
 image names are relative to: the cache's and the source's.
-``--opt KEY=VALUE``, repeated, passes a keyword to ``grown_plane_normal``
-(``min_held_zncc=0.6``, ``window_fractions=0.125,0.5``, ...); a value with a
-comma is read as a list of numbers.
+A row's ``grown_resolution`` is the patch resolution the step ran at.
 
 The step's fields are ``grown_deg`` (its error to the ground truth),
 ``grown_outcome`` (``"turned"``, ``"held"`` when the plane found was a large
@@ -199,8 +197,8 @@ def start_track(ds, edited, p, *, fit=True, start="mean_view"):
     return row, track, to_cam, gt
 
 
-def run_grown(row, track, edited, ds, grown_options, to_cam, gt):
-    """``grown_plane_normal`` with ``grown_options`` into ``grown_*``; its report.
+def run_grown(row, track, edited, ds, to_cam, gt, **options):
+    """``grown_plane_normal`` with ``options`` into ``grown_*``; its report.
 
     Returns the step's report, or ``None`` when it refused.
     """
@@ -211,9 +209,7 @@ def run_grown(row, track, edited, ds, grown_options, to_cam, gt):
 
     t0 = time.perf_counter()
     try:
-        grown, report = B.grown_plane_normal(
-            track, edited, ds.pyramids, **(grown_options or {})
-        )
+        grown, report = B.grown_plane_normal(track, edited, ds.pyramids, **options)
     except ValueError as e:
         row["grown_ms"] = 1000 * (time.perf_counter() - t0)
         row["grown_outcome"] = "refused"
@@ -325,12 +321,12 @@ def run_point(
     *,
     fit=True,
     start="mean_view",
-    grown_options=None,
+    resolution=24,
 ):
     """One row: the start, the fit, and the step from the fitted track."""
     row, track, to_cam, gt = start_track(ds, edited, p, fit=fit, start=start)
     if track is not None:
-        run_grown(row, track, edited, ds, grown_options, to_cam, gt)
+        run_grown(row, track, edited, ds, to_cam, gt, resolution=resolution)
     return row
 
 
@@ -392,34 +388,13 @@ def summarize_grown(ok):
     )
 
 
-def parse_option(text):
-    """``key=value`` with the value read as an int, a float, ``None``, a list of
-    floats when it holds a comma (``window_fractions=0.125,0.5``) or a word."""
-    key, _, value = text.partition("=")
-    if not key or not _:
-        raise SystemExit(f"an option takes key=value, not {text!r}")
-    if "," in value:
-        try:
-            return key, [float(v) for v in value.split(",") if v]
-        except ValueError:
-            raise SystemExit(f"{key} takes numbers separated by commas, not {value!r}")
-    for kind in (int, float):
-        try:
-            return key, kind(value)
-        except ValueError:
-            pass
-    return key, None if value == "None" else value
-
-
 def add_step_argument(ap):
-    """``--opt``, shared with ``grown_plane_detail.py``."""
+    """``--resolution``, shared with ``grown_plane_detail.py``."""
     ap.add_argument(
-        "--opt",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE",
-        help="a grown_plane_normal keyword, repeated (min_held_zncc=0.6, "
-        "max_agreement_distance=4, ...)",
+        "--resolution",
+        type=int,
+        default=24,
+        help="the patch resolution grown_plane_normal runs at",
     )
 
 
@@ -442,7 +417,6 @@ def main():
     )
     add_step_argument(ap)
     args = ap.parse_args()
-    grown_options = dict(parse_option(o) for o in args.opt)
     from sfmtool.reconstruction import EditedReconstruction
 
     prepared = prepare(args.dataset, None, quiet=True)
@@ -478,9 +452,9 @@ def main():
                 p,
                 fit=not args.no_fit,
                 start=args.start,
-                grown_options=grown_options,
+                resolution=args.resolution,
             )
-            row["grown_options"] = grown_options
+            row["grown_resolution"] = args.resolution
             rows.append(row)
             sink.write(json.dumps(row) + "\n")
             if k % 50 == 0:

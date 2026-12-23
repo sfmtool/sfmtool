@@ -22,20 +22,22 @@ use crate::numeric::splitmix64;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 
-use super::super::working_memory::map_at_most;
 use super::crops::{render_crops, Crop, CropGrid, CropPyramid, PairLevel, ViewSight};
 use super::fit::{fit_pair, PairFit};
-use super::flow::pair_flow;
+use super::flow::{flow_settings, pair_flow};
 use super::model::PairModel;
 use super::report::{
     PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound,
 };
 use super::support::{angle_deg, combine, decide, Combination, Decision, PairNormal, RoundKind};
 use super::texture::{noise_threshold, window_side, PairSamples};
-use super::{NormalError, PairwiseFlowNormalOptions};
+use super::{
+    NormalError, CORRELATION_LENGTH_PX, FALLBACK_RADIUS, FLOW_FLOOR_PX, MAX_PAIRS, MAX_SIGMA_DEG,
+    NOISE_FALSE_ALARM, RADII, SINGLE_PAIR_RADIUS,
+};
 
 /// The seed of the shuffle that chooses which pairs a point with more than
-/// `max_pairs` of them reads. Fixed, so the choice is the same on every run.
+/// [`MAX_PAIRS`] of them reads. Fixed, so the choice is the same on every run.
 const PAIR_SEED: u64 = 0x9A12_F10E;
 
 /// What every round of one step shares: the point, the patch's axes and
@@ -60,8 +62,6 @@ pub(super) struct Point<'a, 'v> {
     /// The unit mean of the directions from the point to the attempted
     /// views' camera centres.
     pub(super) mean_view: Vector3<f64>,
-    /// The step's options.
-    pub(super) options: &'a PairwiseFlowNormalOptions,
 }
 
 impl Point<'_, '_> {
@@ -79,17 +79,10 @@ impl Point<'_, '_> {
         more: bool,
         progress: &Progress<'_>,
     ) -> Result<(PairwiseFlowRound, Decision), NormalError> {
-        let options = self.options;
         let (grid, sights, crops) = {
             let _crops = progress.phase("crops");
-            let (grid, sights) = CropGrid::new(
-                self.point,
-                plane,
-                self.axes,
-                self.half_extent,
-                &self.views,
-                options,
-            );
+            let (grid, sights) =
+                CropGrid::new(self.point, plane, self.axes, self.half_extent, &self.views);
             let crops: Vec<Option<Crop>> = match &grid {
                 Some(grid) => render_crops(grid, &self.views, &self.regions, &sights, progress)?,
                 None => self.views.iter().map(|_| None).collect(),
@@ -112,7 +105,7 @@ impl Point<'_, '_> {
             };
         }
         let rendered: Vec<usize> = (0..crops.len()).filter(|&k| crops[k].is_some()).collect();
-        let pairs: Vec<[usize; 2]> = choose_pairs(rendered.len(), options.max_pairs)
+        let pairs: Vec<[usize; 2]> = choose_pairs(rendered.len(), MAX_PAIRS)
             .into_iter()
             .map(|[a, b]| [rendered[a], rendered[b]])
             .collect();
@@ -141,10 +134,9 @@ impl Point<'_, '_> {
         let at_radius = |k: usize| -> Vec<Option<PairNormal>> {
             normals.iter().map(|per_pair| per_pair[k]).collect()
         };
-        let combinations: Vec<Combination> = (0..options.radii.len())
-            .map(|k| combine(&at_radius(k), options.max_sigma_deg, options))
+        let combinations: Vec<Combination> = (0..RADII.len())
+            .map(|k| combine(&at_radius(k), MAX_SIGMA_DEG))
             .collect();
-        let index_of = |r: f64| options.radii.iter().position(|&x| x == r);
         let single_fits;
         let kind = if self.single_pair() {
             single_fits = if normals.len() == 1 {
@@ -154,17 +146,14 @@ impl Point<'_, '_> {
             };
             RoundKind::SinglePair {
                 fits: &single_fits,
-                radius: index_of(options.single_pair_radius)
-                    .expect("the options' check keeps the single pair's radius in the list"),
+                radius: SINGLE_PAIR_RADIUS,
             }
         } else {
-            let fallback = index_of(options.fallback_radius)
-                .expect("the options' check keeps the fallback radius in the list");
             RoundKind::Several {
-                fallback: combine(&at_radius(fallback), f64::INFINITY, options).normal,
+                fallback: combine(&at_radius(FALLBACK_RADIUS), f64::INFINITY).normal,
             }
         };
-        let decision = decide(&combinations, kind, self.mean_view, more, options);
+        let decision = decide(&combinations, kind, self.mean_view, more);
 
         let pair_rows = pairs
             .iter()
@@ -208,8 +197,7 @@ impl Point<'_, '_> {
                 }
             })
             .collect();
-        let radius_rows = options
-            .radii
+        let radius_rows = RADII
             .iter()
             .zip(&combinations)
             .map(|(&radius, c)| PairwiseFlowRadius {
@@ -231,7 +219,7 @@ impl Point<'_, '_> {
             pairs: pair_rows,
             radii: radius_rows,
             outcome: decision.outcome,
-            chosen_radius: decision.chosen.map(|k| options.radii[k]),
+            chosen_radius: decision.chosen.map(|k| RADII[k]),
             normal: decision.normal.map(Into::into),
             sigma_deg: decision.sigma_deg,
             from_mean_view_deg: decision.from_mean_view_deg,
@@ -292,12 +280,9 @@ impl Point<'_, '_> {
         };
         // A pair with an error does not stop the others: after a cancel each
         // one ends at its first look.
-        map_at_most(self.options.pairs_at_once(), &pairs, |pair| {
-            Some(read(pair))
-        })
-        .into_iter()
-        .flatten()
-        .collect()
+        let readings: Vec<Result<PairReading, NormalError>> =
+            pairs.par_iter().with_max_len(1).map(read).collect();
+        readings.into_iter().collect()
     }
 
     /// One pair's flow at its level and its fit at every radius.
@@ -309,7 +294,6 @@ impl Point<'_, '_> {
         level: PairLevel,
         progress: &Progress<'_>,
     ) -> Result<PairReading, NormalError> {
-        let options = self.options;
         let [a, b] = crops;
         let (from, to) = (
             pyramids[0].level(level.level),
@@ -319,23 +303,24 @@ impl Point<'_, '_> {
         let unread = || PairReading {
             level: level.level,
             half_width,
-            fits: vec![None; options.radii.len()],
+            fits: vec![None; RADII.len()],
         };
-        let Some(flow) = pair_flow(from.0, to.0, &options.flow, progress).map_err(|e| match e {
-            OpticalFlowError::Cancelled => NormalError::Cancelled,
-            e => NormalError::Flow(e),
-        })?
+        let Some(flow) =
+            pair_flow(from.0, to.0, &flow_settings(), progress).map_err(|e| match e {
+                OpticalFlowError::Cancelled => NormalError::Cancelled,
+                e => NormalError::Flow(e),
+            })?
         else {
             return Ok(unread());
         };
-        let window = window_side(options.correlation_length_px, &level);
+        let window = window_side(CORRELATION_LENGTH_PX, &level);
         let samples = PairSamples::new(from, to, &flow, grid.half_width, &level, window);
         let thresholds = [a, b].map(|crop| {
             noise_threshold(
                 window,
                 crop.samples_per_pixel,
                 level.level,
-                options.noise_false_alarm,
+                NOISE_FALSE_ALARM,
             )
         });
         let model = PairModel {
@@ -345,14 +330,14 @@ impl Point<'_, '_> {
             level_scale: level.scale(),
         };
         let per_half_extent = self.half_extent / grid.plane.spacing;
-        let floor = options.flow_floor_px * level.upsampling;
-        let mut fits = Vec::with_capacity(options.radii.len());
-        for &radius in &options.radii {
+        let floor = FLOW_FLOOR_PX * level.upsampling;
+        let mut fits = Vec::with_capacity(RADII.len());
+        for &radius in &RADII {
             progress.check_cancel()?;
             fits.push(
                 samples
                     .disc(radius * per_half_extent, thresholds, floor)
-                    .and_then(|disc| fit_pair(&model, &disc, options, progress)),
+                    .and_then(|disc| fit_pair(&model, &disc, progress)),
             );
         }
         progress.check_cancel()?;

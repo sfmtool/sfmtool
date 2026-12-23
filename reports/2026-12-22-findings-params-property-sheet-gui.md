@@ -19,6 +19,8 @@ property sheet and the Refine All Normals settings dialog.
 - Effort: small.
 - Risk: low.
 
+> _Status (2026-12-23): **Partially done** — `working_resolution` is no longer a setting, and no normal op has an optional number, so no form in the viewer draws one. `new_value` still starts an optional number at 0 or at the nearest value its range allows, which would matter for the optional numbers of the bench's `FitOptions` (`sigma_px`) and the optical flow's `DisFlowParams` (`finest_scale`, `coarsest_scale`) once a form shows them, branch `fewer-normal-settings`._
+
 **An optional setting that is a choice between alternatives shows no drop-down**
 - Location: `Form::row` in `crates/sfm-explorer/src/property_sheet.rs` (its `RowContent::Optional` arm), and `sections_of` in the same file.
 - Problem: for a set optional whose value has rows inside it, the form draws the checkbox and then those rows. For an optional tagged variant or op choice that leaves out the drop-down, so the form shows the settings of the alternative the value starts at and gives no way to choose another. `sections_of` likewise names the *Advanced* section of an optional op choice without the `params` key the form stores it under. No current setting is of this kind: the optional settings are numbers, one list and one settings struct.

@@ -80,6 +80,7 @@ fn stored_model(
         held_out_leftover_levels_rgb: Some([5.0; 3]),
         held_out_leftover_common_stops: 0.1,
         held_out_leftover_chromatic_stops: 0.05,
+        held_out_record_variance_ratio: Some(0.02),
         options: StoredColourCalibrationOptions {
             min_observations: 3,
             min_texels: 20,

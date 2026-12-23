@@ -480,6 +480,7 @@ fn joint_report_of(images: usize, calibrated: usize, points: usize) -> ColourCal
         held_out_leftover_common_stops: 0.05,
         held_out_leftover_chromatic_stops: 0.04,
         held_out_leftover_levels_rgb: [3.06, 2.52, 3.15],
+        held_out_record_variance_ratio: 0.03,
         uncorrected_spread_stops_rgb: [0.5; 3],
         image_record_standard_errors: vec![
             ImageRecordStandardErrors {

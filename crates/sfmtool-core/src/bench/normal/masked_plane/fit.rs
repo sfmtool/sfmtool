@@ -9,7 +9,7 @@
 //! the residual shift `e` is the view's own offset `o_k` plus the parallax
 //! `b_k` of the height `g · p` the tilted plane puts the cell at. The
 //! unknowns are the tilt `g` and every view's offset, weighted by each cell's
-//! information divided by [`MaskedPlaneNormalOptions::overlap`] (neighbouring
+//! information divided by [`OVERLAP`] (neighbouring
 //! cells share half their samples) and by the noise scale squared, and
 //! reweighted by Huber's rule on each row's whitened residual. The offsets
 //! are eliminated for the tilt's covariance by the Grown Plane step's
@@ -19,7 +19,7 @@ use nalgebra::{DMatrix, DVector, Matrix2};
 
 use super::super::grown_plane::solve::schur_tilt;
 use super::cells::{quad, Analysis, CellGrid};
-use super::MaskedPlaneNormalOptions;
+use super::{FIT_ITERATIONS, HUBER, OVERLAP};
 use crate::progress::Progress;
 
 /// The tilt fitted to one round's selected cells.
@@ -44,7 +44,6 @@ pub(super) fn fit_tilt(
     analysis: &Analysis,
     selected: &[bool],
     grid: &CellGrid,
-    options: &MaskedPlaneNormalOptions,
     progress: &Progress<'_>,
 ) -> Option<TiltFit> {
     let views = analysis.ok.len();
@@ -55,7 +54,7 @@ pub(super) fn fit_tilt(
         return None;
     }
     let params = 2 + 2 * used.len();
-    let weight = 1.0 / (options.overlap * analysis.scale * analysis.scale);
+    let weight = 1.0 / (OVERLAP * analysis.scale * analysis.scale);
     // One row pair per selected cell a used view measured: (view slot, cell).
     let rows: Vec<(usize, usize)> = used
         .iter()
@@ -80,7 +79,7 @@ pub(super) fn fit_tilt(
     };
     let mut huber = vec![1.0; rows.len()];
     let mut solution = None;
-    for _ in 0..options.fit_iterations.max(1) {
+    for _ in 0..FIT_ITERATIONS {
         if progress.is_cancelled() {
             return None;
         }
@@ -112,11 +111,7 @@ pub(super) fn fit_tilt(
             let (a, w, e) = row_of(slot, k);
             let res = residual_of(&a, &x, slot, e);
             let q = quad(res, w, res).max(0.0).sqrt();
-            huber[r] = if q <= options.huber {
-                1.0
-            } else {
-                options.huber / q.max(1e-9)
-            };
+            huber[r] = if q <= HUBER { 1.0 } else { HUBER / q.max(1e-9) };
         }
         solution = Some((n, x));
     }

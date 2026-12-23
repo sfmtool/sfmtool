@@ -182,6 +182,13 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
         record["held_out_leftover_levels_rgb"],
         np.float32(report["held_out_leftover_levels_rgb"]),
     )
+    # The records' share of the leftover: a half fit reads about half of an
+    # image's views, so the mean of one over their number is near twice the
+    # images over the observations, and more where the halves are uneven.
+    ratio = report["held_out_record_variance_ratio"]
+    assert record["held_out_record_variance_ratio"] == ratio
+    even = 2 * recon.image_count / report["observation_count"]
+    assert 0.9 * even < ratio < 1.5 * even
     # The camera's response, as the report gives it and as the model holds it.
     calibrated_response = report["camera_response_calibrated"]
     assert calibrated_response.dtype == np.bool_
@@ -374,6 +381,7 @@ def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, 
         "held_out_leftover_stops_rgb",
         "held_out_leftover_common_stops",
         "held_out_leftover_chromatic_stops",
+        "held_out_record_variance_ratio",
         "options",
     ):
         assert after["calibration"][key] == before["calibration"][key]

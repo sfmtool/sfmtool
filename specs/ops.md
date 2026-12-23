@@ -78,7 +78,6 @@ pub trait Op: Send + Sync + 'static {
     type Outputs: Ports;
     type Values: Values;
     fn meta() -> OpMeta;
-    fn read_params(value: &Value) -> Result<Self::Params, ParamsError>; // from_value
     fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
     fn run(inputs: Self::Inputs, params: &Self::Params, ctx: &OpContext<'_>,
         progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
@@ -155,7 +154,7 @@ pub struct RefineAllNormalsOptions {
   the op's `check` and then `run`, and writes the values with
   `Values::to_value`. A wrong count of objects, an object of another type, or
   a param of the wrong type, out of range or unknown is an `OpError`, never a
-  panic; a params error carries the param's path (`normal.params.spot_window`)
+  panic; a params error carries the param's path (`normal.params.resolution`)
   and an object error the port's name. An index in a param that names no
   point of the input is `OpError::NoSuchPoint`, with both.
 - **Ports are declared statically.** `Ports::PORTS` is a constant slice, so a
@@ -191,23 +190,6 @@ pub struct RefineAllNormalsOptions {
   `sfmtool_core::bench` and re-exported here
   ([core/bench/refine-normals.md](core/bench/refine-normals.md)).
 
-### Params that are given
-
-Most ops do the same whether a param is left out or given at its default. An op
-for which the two differ overrides `Op::read_params`, which reads its params
-from the JSON the caller gave, where the difference can still be seen; every
-surface reads an op's params through it.
-
-`masked_plane_normal` is the one op that does. Its Grown Plane stage is skipped
-where the track already carries an answer of a masked fit, and a skipped stage
-would ignore a setting of the stage. So where its params give any key of
-`grown_plane`, whatever the value, `read_params` sets
-`MaskedPlaneNormalOptions::always_grown_plane` and the stage runs
-([masked-plane-normal.md](core/bench/masked-plane-normal.md#why-it-is-shaped-this-way)).
-With `start` at `given` no such stage runs, and such a key is refused at
-`grown_plane` with `ParamsErrorKind::NotRead`, as a key under a group that the
-text form turned off is refused.
-
 ### Example
 
 ```rust
@@ -219,7 +201,7 @@ let ctx = OpContext { images: &views, pool: &pool };
 let refine = registry::op("refine_all_normals").expect("registered");
 let run = refine.run(
     &[ObjectValue::new(edited)],
-    &json!({ "normal": { "op": "grown_plane_normal", "params": { "weak_turn_deg": 20 } } }),
+    &json!({ "normal": { "op": "grown_plane_normal", "params": { "resolution": 32 } } }),
     &ctx,
     &Progress::none(),
 )?;
@@ -271,9 +253,9 @@ is a setting on each of them:
 
 | Surface | How the choice is given | An example |
 |---|---|---|
-| MCP: `refine_all_normals`, `fit_bench_track_normal` | the argument `normal`, a JSON object ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "op": "grown_plane_normal", "params": { "weak_turn_deg": 20 } }` |
+| MCP: `refine_all_normals`, `fit_bench_track_normal` | the argument `normal`, a JSON object ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "op": "grown_plane_normal", "params": { "resolution": 32 } }` |
 | Python: `sfmtool.bench.refine_normals` | the argument `normal`, a dict or an op id ([core/bench/refine-normals.md](core/bench/refine-normals.md)) | `normal="grown_plane_normal"` |
-| `sfm xform --refine-normals` | the text form ([params.md](params.md#the-text-form)) | `grown_plane_normal,weak_turn_deg=20` |
+| `sfm xform --refine-normals` | the text form ([params.md](params.md#the-text-form)) | `grown_plane_normal,resolution=32` |
 
 None of the three lists every setting up front: each lists the ops with what
 they are good for, and gives one op's settings on request, through
@@ -299,16 +281,15 @@ and take each setting as a keyword.
 ## Testing
 
 [`tests/normal_text_form.rs`](../crates/sfmtool-ops/tests/normal_text_form.rs)
-sets every setting of every member through the text form and through JSON, the
-cases made from the schemas, and checks that the two give one value and that
-none is ignored; that an op with no settings is its options struct's default;
-that a nested setting reaches the configured step; and that the old method names
-are refused with the members listed.
+reads the text form to the configured steps: an op with no settings is its
+options struct's default, a setting reaches the step, and an unknown key is
+refused; and the old method names are refused with the members listed. The text
+form itself, over every field type, is tested in `sfmtool-params`
+([params.md](params.md#testing)).
 [`tests/normal_setting_limits.rs`](../crates/sfmtool-ops/tests/normal_setting_limits.rs)
 goes through every numeric setting the three schemas list: each integer has a
-limit or is named as one that needs none, a value past a limit is refused at its
-full key, and each setting a buffer's size follows runs at its largest value on
-a short track.
+limit, a value past a limit is refused at its key, and each setting runs at its
+largest value on a short track.
 [`tests/normal_working_memory.rs`](../crates/sfmtool-ops/tests/normal_working_memory.rs)
 counts what each step holds on a track of 11 observations and checks it against
 the bound a run over many points keeps to
@@ -318,7 +299,7 @@ seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench. It checks that
 the registry lists every op and the family's members in order, with consistent
 ports and params schemas; that every member, and every variant with settings
-inside their params, says what it is good for; that each normal op through
+inside the bench's `FitOptions`, says what it is good for; that each normal op through
 `DynOp` gives the same track and values as its core step called directly, the
 estimate of the expected kind, and values that fit its values schema; that a
 swapped or missing object and a bad, unknown or out-of-range param are refused

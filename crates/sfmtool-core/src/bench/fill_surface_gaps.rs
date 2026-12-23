@@ -35,7 +35,7 @@ use crate::{progress_info, progress_note};
 
 use super::commit::{point_record, CommitError};
 use super::evaluate::{evaluate, EvaluateError};
-use super::fit::{fit, FitError};
+use super::fit::{fit, FitError, FitOptions};
 use super::geometry_search::{search_geometry, GeometrySearchError, GeometrySearchOptions};
 use super::normal::{
     masked_plane_normal, MaskedPlaneColourTest, MaskedPlaneNormalOptions, NormalError,
@@ -122,9 +122,9 @@ pub struct FillSurfaceGapsOptions {
     /// sites unsettled and 8 leave 3
     /// (`specs/core/bench/fill-surface-gaps-measurements.md`).
     pub max_fits: u32,
-    /// The masked-plane normal each fill-in is measured with. Its `fit` is
-    /// the fit and evaluation options of every other step of the measurement,
-    /// and its `warm_start` is not read: a fill-in starts with no per-cell
+    /// The masked-plane normal each fill-in is measured with. Every other step
+    /// of the measurement fits and evaluates at [`FitOptions`]' defaults and
+    /// its `resolution`. Its `warm_start` is not read: a fill-in starts with no per-cell
     /// state.
     pub masked_plane: MaskedPlaneNormalOptions,
     /// The geometry search that looks for more images of each fill-in.
@@ -1066,7 +1066,7 @@ impl Measure<'_> {
     /// Build, measure and judge the fill-in of `site`.
     fn fill_in(&self, site: &Site, progress: &Progress<'_>) -> Result<Measured, Stop> {
         let options = self.options;
-        let fit_options = &self.masked_plane.fit;
+        let fit_options = &FitOptions::default().at_resolution(self.masked_plane.resolution);
         let needed = options.min_views.min(site.images.len());
 
         // ---- The start: one seed per shared image ----

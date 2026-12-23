@@ -50,7 +50,7 @@ use super::{
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ColourTest {
     /// The expected error: the fitted noise floors and the calibration's
-    /// held-out leftover.
+    /// held-out leftover, without the errors of its half fits' image records.
     pub(super) model: ErrorModel,
     /// What the points' view-direction terms are fitted with; `None` where
     /// the test compares every view with no term.
@@ -116,12 +116,8 @@ impl ColourTest {
         progress: &Progress<'_>,
     ) -> Result<Self, ClearInconsistentColourError> {
         let r = context.resolution;
-        let leftover = context.recon.colour_model().calibration();
-        let mut model = ErrorModel {
-            floors: [[0.0; 2]; 3],
-            common_stops: leftover.map_or(0.0, |c| c.held_out_leftover_common_stops),
-            chromatic_stops: leftover.map_or(0.0, |c| c.held_out_leftover_chromatic_stops),
-        };
+        let calibration = context.recon.colour_model().calibration();
+        let mut model = ErrorModel::with_floors([[0.0; 2]; 3], calibration);
         let [p_floors, p_null] = progress.split([0.5, 0.5]);
 
         // The views the test can judge, counted without rendering, to set
@@ -322,13 +318,11 @@ impl ColourTest {
         {
             return None;
         }
-        let leftover = recon.colour_model().calibration();
         Some(Self {
-            model: ErrorModel {
-                floors: stored.noise_floor_variances_levels2,
-                common_stops: leftover.map_or(0.0, |c| c.held_out_leftover_common_stops),
-                chromatic_stops: leftover.map_or(0.0, |c| c.held_out_leftover_chromatic_stops),
-            },
+            model: ErrorModel::with_floors(
+                stored.noise_floor_variances_levels2,
+                recon.colour_model().calibration(),
+            ),
             direction_term: None,
             bar: stored.bar.unwrap_or(f32::INFINITY),
             min_region: stored.min_region_texels as usize,

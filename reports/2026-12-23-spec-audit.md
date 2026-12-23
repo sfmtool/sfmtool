@@ -719,6 +719,8 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
 **specs/drafts/operations.md (links only):** The draft's Status paragraph links `params.md` and `ops.md` and says what is built (L10-22); the standing specs link the draft (params L20, L379, L815; ops L24). All anchors resolve: `params.md#the-text-form`, `#the-property-sheet-model`, `#field-types`, `#alternatives-are-listed-and-their-settings-given-on-request`, `ops.md#the-surfaces`, `#params-that-are-given`, `drafts/operations.md#field-types`, `#pickers-in-the-sheet-model`. Inline markers in the standing specs: `params.md` L31-32 ("yet", and wrong), L816 ("yet"), L451-453 ("when they derive"); `ops.md` has none.
 
 > _Status (2026-12-23): **Partially done** — `AGENTS.md` now says that the viewer, its MCP tools and the Python bindings run the normal steps through `sfmtool-ops`; the other items are open, branch `params-property-sheet-gui`._
+>
+> _Status (2026-12-23): **Partially done** — `Op::read_params` and `ParamsErrorKind::NotRead` are removed with the settings that needed them, and the spec's section on them; the example of a param out of range is now `resolution`. The other items are open, branch `fewer-normal-settings`._
 
 ### specs/gui/mcp-server.md
 **Summary:** The spec of the viewer's MCP endpoint (`sfm-explorer --mcp`): how it is enabled, the 134 tools in nine category tables, a section per tool or tool family with example calls and replies, then addressing, threading, the Rust interface, transport, security, errors, testing, non-goals and a parameter table. 8565 lines. Its tool names, categories, tool counts and panel names are read back from the catalog by tests (`mcp/tests/catalog.rs` `the_spec_s_counts_are_the_catalog_s_and_the_panels`, `the_spec_s_tool_tables_name_the_catalog_by_category`), so drift is confined to what those tests do not read: prose counts, the Rust excerpt, arguments, and the non-goal and deferral text.
@@ -848,6 +850,8 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
 **Checked:** 9 non-goal/deferral entries (7 Non-goals bullets, "no caller chooses them yet" at L1209, the open-questions pointer), 0 stale; 53 defaults/constants (31 parameter-table rows, 16 constants-table rows, `SAME_NORMAL_RAD`, the 128-cell-side bound, the two Huber constants, the four texel iterations, the 0.33 / 0.5 flagged-share limits), 0 wrong. Every range in the table and in refine-normals.md's limits table matches the `#[param(range)]` attributes; no field is renamed on the wire (only `MaskedPlaneStart::GrownPlaneFirst` -> `"grown_plane"`, `report.rs:23`, which the spec's Python section states).
 **Findings files:** **A normal step's own `check` refuses values its schema takes** — changed: the op's `check` now runs the step's check (`sfmtool-ops/src/normal.rs`, `normal_op!` `check`), the first half of its proposed fix; the inclusive-0 ranges still hold (`masked_plane.rs:161-203` against `check` at L359-371).
 
+> _Status (2026-12-23): **Partially done** — the binding takes every setting the op has as a keyword, and the settings with a missing unit are gone but for `read_half_extents` and `cell_side`. The other items are open, branch `fewer-normal-settings`._
+
 ### specs/core/bench/refine-normals.md
 **Summary:** `bench::refine_normals` and `refine_normals_by`: one bench normal step run on every finite point (or a list), written back through the refit's writer, with the report, the stages, cancellation, the memory budget, the limits of every normal setting, run times and the Python binding that `sfm xform --refine-normals`, the strips commands and `sfm embed-patches` call.
 **Implementing code:** `crates/sfmtool-core/src/bench/refine_normals.rs` (`refine_normals`, `refine_normals_by`, `run_in`, `refine_one`, `masked_plane_turned`, `RefineNormalsError`); `refine_normals/stage_totals.rs`; `bench/normal.rs` (`TrackNormal`, `MAX_LIST_LEN`); `bench/normal/working_memory.rs`; `crates/sfmtool-ops/src/{normal,refine,registry}.rs` and `tests/normal_setting_limits.rs`, `tests/normal_working_memory.rs`; `crates/sfmtool-py/src/bench/refine_normals.rs`; `src/sfmtool/xform/_refine_normals.py`; `crates/sfm-explorer/src/state/edits/refine_all_normals.rs:331`.
@@ -866,6 +870,8 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
   - Mannered prose: L437-438 "leaving the ones that agree badly out would flatter the plane" -> "would overstate how well the views agree at the plane".
 **Checked:** 2 non-goal/deferral entries (the two Non-goals bullets; no deferral phrase), 0 stale; 55 defaults/constants (the limits table's 15 rows, 44 limit and default values; 4 GiB, 128 MiB, 2 GiB, 29 and 7 pairs, 32 parts, the 128-times rule, 2^18, 10^11, 16,384 samples, the 64-entry list limit), 0 wrong; 2 limits and 1 joint limit in code not in the spec (above).
 **Findings files:** **Core's typed choice of normal step has no caller outside its tests** (`reports/2026-12-21-findings-normal-ops-surfaces.md`) — holds as to the code (no non-test caller of `refine_normals`, `RefineNormalsOptions` or `RefineNormalsStep` in `crates/`); its second proposed fix is in the spec, L216-217 ("`RefineNormalsStep` is the choice a typed Rust caller of `refine_normals` makes"), so it can be marked done if the maintainer accepts keeping the enum.
+
+> _Status (2026-12-23): **Partially done** — "The limits of the settings" lists the limits that are left, `cell_shift_bound_px` of the bench's fit among them, and no settings of a normal step are refused together. The other items are open, branch `fewer-normal-settings`._
 
 ### specs/formats/sfmr-file-format.md
 **Summary:** The `.sfmr` archive at version 21. This read covers what changed since a48df558 (1,447 changed lines): § Format versions and its five migration subsections (25–270), File Structure with the once-under-its-name rule (399–550), the unique image names rule (1124–1185), the tracks metadata flags (2906–2984), § "The self-similarity ellipse" and § "The score window" (3384–3501), all of § 11 Colour model (3763–4443), the colour lines of Integrity Verification (4721–4727), the new Implementations paragraphs (4754–4806, 5136–5257) and Version History (5452–5500). The rest of the spec was not re-read. The colour model section matches the format crate rule for rule; what is wrong is a set of entry counts that disagree with each other, a stale example version, one sentence about `sfm ws upgrade`, and an undefined statistic.
@@ -1330,6 +1336,8 @@ The open findings under `## Spec` in the `reports/*-findings-*.md` files, moved 
 - Risk: low.
 
 > _Status (2026-12-23): **Partially done** — the op now runs the step's own check after the schema's (`crates/sfmtool-ops/src/normal.rs`); the schema still takes values the step refuses (`zncc_tolerance` 0, `weak_turn_deg` NaN, `rung_ratio` 1, and the inclusive-0 ranges of the masked-plane settings), and the refusal carries no param path, read at `6a5e60d` by the spec audit of 2026-12-23._
+>
+> _Status (2026-12-23): **Partially done** — of the settings named here only `cell_side`, even, is left: the others are constants, `resolution` states its range of 2 to 1,024 on the field, and `FitOptions::resolution_is_taken` is gone. A schema still has no exclusive start, and the refusal of an odd `cell_side` carries no param path, branch `fewer-normal-settings`._
 
 **One Python keyword sets three fields of the schema**
 - Source: `reports/2026-12-21-findings-params-normal-options.md`, removed by this fold; its text is in git history.
@@ -1340,6 +1348,8 @@ The open findings under `## Spec` in the `reports/*-findings-*.md` files, moved 
 - Risk: low.
 
 > _Status (2026-12-23): **Partially done** — `sfmtool.bench.refine_normals` now takes the schema's nested dictionary; the step functions' `resolution` keyword still sets three fields through `FitOptions::at_resolution`, read at `6a5e60d` by the spec audit of 2026-12-23._
+>
+> _Status (2026-12-23): **Done** — each step has one `resolution` setting, which the keyword and the schema both name, and the other keywords and the nested groups are gone, branch `fewer-normal-settings`._
 
 **A rustdoc link in a settings doc comment shows as markup in a tooltip**
 - Source: `reports/2026-12-21-findings-params-normal-options.md`, removed by this fold; its text is in git history.

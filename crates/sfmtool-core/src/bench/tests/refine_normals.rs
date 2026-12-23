@@ -22,6 +22,7 @@ use sfmtool_sfmr_format::{
 };
 
 use super::grown_plane_normal::{camera, degrees, textured_plane, truth, wide_centres, HALF};
+use super::pairwise_flow_normal as flow;
 use super::scene::{fixture_points, with_columns, Scene, PLANE_Z, WORLD};
 use super::*;
 use crate::bench::refine_normals::refine_normals_in;
@@ -691,12 +692,8 @@ impl TrackNormal for Heavy {
             per_point: self.per_point,
             per_part: 0,
             parts: 0,
-            cause: WorkingCause::Setting("working_resolution".to_owned()),
+            cause: WorkingCause::Setting("resolution".to_owned()),
         }
-    }
-
-    fn fit(&self) -> &FitOptions {
-        &self.step.fit
     }
 }
 
@@ -754,12 +751,12 @@ fn a_run_works_on_as_many_points_at_once_as_its_budget_holds() {
     assert_eq!(
         refused,
         RefineNormalsError::TooLarge {
-            cause: WorkingCause::Setting("working_resolution".to_owned()),
+            cause: WorkingCause::Setting("resolution".to_owned()),
             bytes: budget + 1,
             budget,
         }
     );
-    assert!(refused.to_string().starts_with("`working_resolution` "));
+    assert!(refused.to_string().starts_with("`resolution` "));
     assert_eq!(most, 0);
 }
 
@@ -786,27 +783,18 @@ fn a_cancel_starts_no_point_that_waits_for_its_turn() {
     assert_eq!(heavy.started.into_inner(), 1);
 }
 
-/// The message for bitmaps that are too large names them, and no setting that
-/// does not exist.
+/// The message for bitmaps that are too large names them, and no setting.
 #[test]
 fn a_refusal_for_the_stored_bitmaps_says_they_are_the_cause() {
-    let too_large = |instead: Option<&str>| {
-        RefineNormalsError::TooLarge {
-            cause: WorkingCause::StoredBitmaps {
-                resolution: 2048,
-                instead: instead.map(str::to_owned),
-            },
-            bytes: 8 << 30,
-            budget: MAX_POINT_WORKING_BYTES,
-        }
-        .to_string()
+    let too_large = RefineNormalsError::TooLarge {
+        cause: WorkingCause::StoredBitmaps { resolution: 2048 },
+        bytes: 8 << 30,
+        budget: MAX_POINT_WORKING_BYTES,
     };
-    let said = "the reconstruction's stored patch bitmaps, 2048 samples a side, are too large for \
-                this step: one point's step could hold 8.0 GiB of memory, and may hold 4.0 GiB";
-    assert_eq!(too_large(None), said);
     assert_eq!(
-        too_large(Some("grown_plane.working_resolution")),
-        format!("{said}; `grown_plane.working_resolution` sets a smaller grid in place of theirs")
+        too_large.to_string(),
+        "the reconstruction's stored patch bitmaps, 2048 samples a side, are too large for \
+         this step: one point's step could hold 8.0 GiB of memory, and may hold 4.0 GiB"
     );
 }
 
@@ -893,18 +881,13 @@ fn the_run_refuses_a_value_it_cannot_refine() {
     );
 
     let bad = RefineNormalsOptions {
-        step: RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions {
-            spot_window: 0,
-            ..GrownPlaneNormalOptions::default()
-        }),
+        step: RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions { resolution: 1 }),
         ..grown_plane()
     };
     assert!(
         run(&recon, &views, &bad)
-            == RefineNormalsError::BadOption(NormalError::BadGrownPlaneOption(
-                "spot_window".into()
-            )),
-        "a first window of no samples is refused"
+            == RefineNormalsError::BadOption(NormalError::BadGrownPlaneOption("resolution".into())),
+        "a patch of one sample is refused"
     );
 
     let past_the_end = RefineNormalsOptions {
@@ -1116,11 +1099,8 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
     };
     assert!(!single_pair && !unchanged, "point {p}");
     let chosen_radius = chosen_radius.expect("a turned point's radius");
-    assert!(step.radii.contains(&chosen_radius), "point {p}");
-    assert!(
-        sigma_deg.is_some_and(|s| s > 0.0 && s <= step.max_sigma_deg),
-        "point {p}"
-    );
+    assert!(chosen_radius > 0.0, "point {p}: {chosen_radius}");
+    assert!(sigma_deg.is_some_and(|s| s > 0.0 && s <= 10.0), "point {p}");
     let after = degrees(frame_normal(&out, p), truth());
     assert!(after < 2.0, "point {p}: {after}° off");
     assert_eq!(
@@ -1152,10 +1132,7 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
     // Points 1 and 2 were not asked for.
     assert_eq!(report.not_asked(), 2, "{report:?}");
 
-    let bad = PairwiseFlowNormalOptions {
-        rounds: 0,
-        ..PairwiseFlowNormalOptions::default()
-    };
+    let bad = PairwiseFlowNormalOptions { resolution: 1 };
     let options = RefineNormalsOptions {
         step: RefineNormalsStep::PairwiseFlow(bad),
         point_indexes: None,
@@ -1170,34 +1147,27 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
         )
         .err(),
         Some(RefineNormalsError::BadOption(
-            NormalError::BadPairwiseFlowOption("rounds".into())
+            NormalError::BadPairwiseFlowOption("resolution".into())
         ))
     );
 }
 
 /// The pairwise-flow normal's two outcomes that leave a normal as it was are
 /// reported as such and write nothing: on a flat wall each point is
-/// undetermined, and on the textured plane, with the bar on the mean viewing
-/// direction lowered under the plane's angle from it, unstable.
+/// undetermined, and on a textured plane whose normal is more than 80 degrees
+/// from the mean viewing direction, unstable.
 #[test]
 fn an_undetermined_or_unstable_point_is_reported_and_keeps_its_columns() {
-    let one_round = PairwiseFlowNormalOptions {
-        rounds: 1,
-        ..PairwiseFlowNormalOptions::default()
-    };
+    let step = PairwiseFlowNormalOptions::default();
     let wall = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
     let flat = tilted_value(&wall, &three_points(), 15.0);
-    let (out, report) = refine_by_flow(&wall, &flat, &one_round, &[0, 1]);
+    let (out, report) = refine_by_flow(&wall, &flat, &step, &[0, 1]);
     assert_eq!(report.undetermined(), 2, "{report:?}");
     assert_eq!(report.turned(), 0, "{report:?}");
 
-    let scene = plane_scene();
-    let textured = tilted_value(&scene, &three_points(), 25.0);
-    let far = PairwiseFlowNormalOptions {
-        max_normal_from_mean_view_deg: 1.0,
-        ..one_round
-    };
-    let (out_far, report_far) = refine_by_flow(&scene, &textured, &far, &[0, 1]);
+    let scene = flow::far_from_the_mean_view_scene(truth());
+    let textured = tilted_value(&scene, &three_points(), 5.0);
+    let (out_far, report_far) = refine_by_flow(&scene, &textured, &step, &[0, 1]);
     assert_eq!(report_far.unstable(), 2, "{report_far:?}");
     assert_eq!(report_far.turned(), 0, "{report_far:?}");
 
@@ -1237,7 +1207,7 @@ fn refine_by_mask(
     list: &[u32],
 ) -> (SfmrReconstruction, RefineNormalsReport) {
     let options = RefineNormalsOptions {
-        step: RefineNormalsStep::MaskedPlane(Box::new(options.clone())),
+        step: RefineNormalsStep::MaskedPlane(options.clone()),
         point_indexes: Some(list.to_vec()),
     };
     refine_normals(
@@ -1405,10 +1375,10 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
 /// surface: its plane is not one the cells were fitted to, so no surface is
 /// read from it, and the patch is turned to the masked-plane normal's answer.
 /// The fit is made to end so by a per-cell state: one that selects no cell
-/// ends it before its first step, and one that selects every cell, with a
-/// bar on a height's σ that no cell clears so that no later round has a
-/// member, ends it after a step, holding the per-cell state a surface would
-/// be read from.
+/// ends it before its first step, and one that selects every cell, of a
+/// point off the textured plane by most of its patch's half-extent, so that
+/// every cell is off the patch and no later round has a member, ends it after
+/// a step, holding the per-cell state a surface would be read from.
 #[test]
 fn a_masked_fit_with_too_few_cells_measures_no_surface() {
     use crate::bench::{
@@ -1417,24 +1387,22 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
     };
     use sfmtool_sfmr_format::PatchSurfaceStatus;
     let scene = plane_scene();
-    let recon = tilted_value(&scene, &three_points(), 25.0);
+    let on_the_plane = WORLD;
+    let off_the_plane = Point3::new(WORLD.x, WORLD.y, PLANE_Z - 0.8 * HALF);
+    let recon = tilted_value(&scene, &[on_the_plane, off_the_plane], 60.0);
     let plain = EditedReconstruction::new(Arc::new(recon.clone()));
     let edited = EditedReconstruction::new(Arc::new(
         recon.to_patch_surfaces(&Progress::none()).expect("framed"),
     ));
-    let track = track_of_point(&edited, 0, None).expect("a live point");
-    let half = track
+    let half = track_of_point(&edited, 0, None)
+        .expect("a live point")
         .track()
         .and_then(|payload| payload.patch_frame.as_ref())
         .expect("a framed track")
         .squared()
         .half_extent[0];
-    let state = |selected: bool, max_height_sigma: f64| MaskedPlaneState {
-        reading: MaskedPlaneNormalOptions {
-            max_height_sigma,
-            ..MaskedPlaneNormalOptions::default()
-        }
-        .reading(),
+    let state = |selected: bool| MaskedPlaneState {
+        reading: MaskedPlaneNormalOptions::default().reading(),
         half_extent: half,
         spacing: 6.0 * half / 48.0,
         side: 48,
@@ -1443,18 +1411,14 @@ fn a_masked_fit_with_too_few_cells_measures_no_surface() {
         heights: vec![0.0; 121],
         selected: vec![selected; 121],
     };
-    let before_a_step = MaskedPlaneNormalOptions {
-        warm_start: Some(state(false, 0.5)),
-        ..MaskedPlaneNormalOptions::default()
-    };
-    let after_a_step = MaskedPlaneNormalOptions {
-        warm_start: Some(state(true, 1e-12)),
-        max_height_sigma: 1e-12,
-        ..MaskedPlaneNormalOptions::default()
-    };
     let views = scene.views();
     let pool = RegionPool::for_kernel_call();
-    for (options, stepped) in [(before_a_step, false), (after_a_step, true)] {
+    for (point, stepped) in [(0, false), (1, true)] {
+        let track = track_of_point(&edited, point, None).expect("a live point");
+        let options = MaskedPlaneNormalOptions {
+            warm_start: Some(state(stepped)),
+            ..MaskedPlaneNormalOptions::default()
+        };
         let (turned, report) =
             masked_plane_normal(&track, &edited, &views, &pool, &options, &Progress::none())
                 .expect("the step runs");
@@ -1643,7 +1607,7 @@ fn the_masked_plane_normal_skips_a_point_at_infinity_and_stops_when_cancelled() 
                 &scene.views(),
                 &RegionPool::for_kernel_call(),
                 &RefineNormalsOptions {
-                    step: RefineNormalsStep::MaskedPlane(Box::default()),
+                    step: RefineNormalsStep::MaskedPlane(Default::default()),
                     point_indexes: None,
                 },
                 &Progress::to(&sink).cancelled_by(&stop),
@@ -1922,7 +1886,7 @@ fn each_turned_bitmap_is_the_render_of_the_frame_the_value_stores() {
     let wrapped: Vec<Option<ProjectedImage<'_>>> = views.iter().copied().map(Some).collect();
     let params = crate::patch::keypoint_subpixel::KeypointSubpixelParams {
         resolution: BITMAP_R as u32,
-        ..GrownPlaneNormalOptions::default().fit.refine.clone()
+        ..FitOptions::default().refine
     };
     let again = render_patch_cloud_bitmaps(
         &cloud,

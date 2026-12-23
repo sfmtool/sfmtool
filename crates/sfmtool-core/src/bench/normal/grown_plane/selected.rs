@@ -25,7 +25,7 @@
 //! shift alone fitted at the final plane, over a mid-size window and then for
 //! two iterations over the whole grid.
 //!
-//! With the turned support a pair's fit runs as whole-grid rounds, each on
+//! A pair's fit runs as whole-grid rounds, each on
 //! the grid laid at the plane the pair has reached, and its information and
 //! score are read on the grid laid at its final plane; the shift-only fits
 //! run on the grid laid at the final plane.
@@ -35,14 +35,14 @@ use nalgebra::{Matrix2, Vector2};
 use super::combine::{distance, sigmas_deg_at, Combined, Estimate, PairEstimate};
 use super::render::ViewRender;
 use super::solve::{
-    carried_information, maximise, schur_tilt, score_and_normal_matrix, tilt_information,
-    Iteration, PairFit, Reading,
+    carried_information, maximise, schur_tilt, score_and_normal_matrix, Iteration, PairFit, Reading,
 };
 use super::{
     reached, verdict_words, Fate, GrownPlaneAttempt, GrownPlaneGridRound, GrownPlanePair,
     GrownPlanePartner, GrownPlanePick, GrownPlaneRefusal, GrownPlaneTiltStart, GrownPlaneTry,
-    GrownPlaneTryOutcome, Laid, NormalError, Outcome, Sequence, SHIFT_ONLY_GRID_ITERATIONS,
-    SHIFT_ONLY_WINDOW,
+    GrownPlaneTryOutcome, Laid, NormalError, Outcome, Sequence, FIRST_RUNG_DEG, FIRST_RUNG_MAX_DEG,
+    FIRST_RUNG_MIN_DEG, ITERATION, MAX_AGREEMENT_DISTANCE, MIN_COVERAGE, MIN_HELD_ZNCC, RUNG_RATIO,
+    SHIFT_ONLY_GRID_ITERATIONS, SHIFT_ONLY_WINDOW, ZNCC_TOLERANCE,
 };
 use crate::progress::Progress;
 use crate::progress_note;
@@ -213,7 +213,7 @@ impl Sequence<'_, '_> {
 
     /// The widest pairs among the views `combined` kept, each kept estimate
     /// standing for its pick's view alone, so a joint growth's partner is in
-    /// no pair, each view in one pair at most, up to `max_pairs`, each fitted
+    /// no pair, each view in one pair at most, up to `Tuning::max_pairs`, each fitted
     /// from the combined plane
     /// `tilt` in a `pair fit` phase under one `pairs` phase.
     ///
@@ -228,7 +228,6 @@ impl Sequence<'_, '_> {
         tilt: [f64; 2],
         progress: &Progress<'_>,
     ) -> Result<(Vec<PairEstimate>, Vec<GrownPlanePair>), NormalError> {
-        let options = self.options;
         let mut phase = progress.detail_phase("pairs");
         let kept: Vec<usize> = (0..estimates.len())
             .filter(|&k| combined.views[k].refusal.is_none())
@@ -257,7 +256,7 @@ impl Sequence<'_, '_> {
         let mut used = vec![false; estimates.len()];
         let mut chosen = Vec::new();
         for (deg, a, b) in all {
-            if chosen.len() >= options.max_pairs {
+            if chosen.len() >= self.tuning.max_pairs {
                 break;
             }
             if used[a] || used[b] {
@@ -278,23 +277,15 @@ impl Sequence<'_, '_> {
             // Each view's shift against the reference, held at its own shift
             // moved to the combined plane, for every round.
             let shifts = [self.moved_shift(ea, tilt), self.moved_shift(eb, tilt)];
-            let turned = self.turned();
-            let (mut laid, t0) = self.laid_for(tilt);
-            let mut p = vec![t0[0], t0[1], 0.0, 0.0];
-            let mut normal = if turned {
-                laid.grid.frame.normal
-            } else {
-                laid.grid.plane_normal(t0)
-            };
+            let mut laid = self.laid_for(tilt);
+            let mut p = vec![0.0; 4];
+            let mut normal = laid.grid.frame.normal;
             let mut rounds = self.rounds();
             let mut grid_rounds = Vec::new();
-            let mut zncc;
             let mut taken = 0;
             loop {
-                if turned {
-                    laid = self.lay(normal);
-                    (p[0], p[1]) = (0.0, 0.0);
-                }
+                laid = self.lay(normal);
+                (p[0], p[1]) = (0.0, 0.0);
                 let cap_deg = rounds.cap_deg();
                 let (first, second) = (
                     ViewRender::new(&laid.grid, &ca.image),
@@ -305,7 +296,7 @@ impl Sequence<'_, '_> {
                     second: &second,
                     live: &laid.live,
                     shifts,
-                    min_coverage: options.min_coverage,
+                    min_coverage: MIN_COVERAGE,
                 };
                 let (q, z, steps) = maximise(&fit, &p, &self.capped_iteration(cap_deg), progress);
                 let (next, turn) = reached(&laid.grid, normal, [p[0], p[1]], [q[0], q[1]]);
@@ -315,58 +306,34 @@ impl Sequence<'_, '_> {
                     turn_deg: turn,
                     zncc: crate::bench::normal::measured(z),
                 });
-                (normal, p, zncc, taken) = (next, q, z, taken + steps);
+                (normal, p, taken) = (next, q, taken + steps);
                 if !more {
                     break;
                 }
                 progress.check_cancel()?;
             }
-            // The pair's information about the tilt: without the turned
-            // support, on the one grid at the pair's tilt; with it, with the
-            // pair's score, on the grid laid at its final plane at no tilt,
+            // The pair's score and its information about the tilt, read on the
+            // grid laid at its final plane at no tilt, the information
             // carried into the starting frame's tilt.
-            let (own, information) = if turned {
-                laid = self.lay(normal);
-                let (first, second) = (
-                    ViewRender::new(&laid.grid, &ca.image),
-                    ViewRender::new(&laid.grid, &cb.image),
-                );
-                let fit = PairFit {
-                    first: &first,
-                    second: &second,
-                    live: &laid.live,
-                    shifts,
-                    min_coverage: options.min_coverage,
-                };
-                let (z, n) = score_and_normal_matrix(&fit, &[0.0, 0.0, p[2], p[3]]);
-                zncc = z;
-                let information = n.as_ref().map_or_else(Matrix2::zeros, schur_tilt);
-                (
-                    self.start_tilt(normal),
-                    carried_information(&information, &laid.grid.start_chart_jacobian()),
-                )
-            } else {
-                let (first, second) = (
-                    ViewRender::new(&laid.grid, &ca.image),
-                    ViewRender::new(&laid.grid, &cb.image),
-                );
-                let fit = PairFit {
-                    first: &first,
-                    second: &second,
-                    live: &laid.live,
-                    shifts,
-                    min_coverage: options.min_coverage,
-                };
-                ([p[0], p[1]], tilt_information(&fit, &p))
+            laid = self.lay(normal);
+            let (first, second) = (
+                ViewRender::new(&laid.grid, &ca.image),
+                ViewRender::new(&laid.grid, &cb.image),
+            );
+            let fit = PairFit {
+                first: &first,
+                second: &second,
+                live: &laid.live,
+                shifts,
+                min_coverage: MIN_COVERAGE,
             };
-            let sigma = sigmas_deg_at(
-                &information,
-                &self.start.grid.start,
-                own,
-                options.zncc_tolerance,
-            )[0];
-            let refused = (zncc.is_nan() || zncc < options.min_held_zncc)
-                .then_some(GrownPlaneRefusal::UnderFloor);
+            let (zncc, n) = score_and_normal_matrix(&fit, &[0.0, 0.0, p[2], p[3]]);
+            let information = n.as_ref().map_or_else(Matrix2::zeros, schur_tilt);
+            let information = carried_information(&information, &laid.grid.start_chart_jacobian());
+            let own = self.start_tilt(normal);
+            let sigma = sigmas_deg_at(&information, &self.start.grid.start, own, ZNCC_TOLERANCE)[0];
+            let refused =
+                (zncc.is_nan() || zncc < MIN_HELD_ZNCC).then_some(GrownPlaneRefusal::UnderFloor);
             pair_estimates.push(PairEstimate {
                 members: [a, b],
                 tilt: own,
@@ -402,24 +369,24 @@ impl Sequence<'_, '_> {
 
     /// The selection: views picked one at a time near to far by angle from
     /// the reference, in rungs, and matched against the reference until the
-    /// combined plane's weakest `σ` reaches `target_sigma_deg` or
-    /// `max_selected_views` views have passed the floor, or no candidate is
+    /// combined plane's weakest `σ` reaches `Tuning::target_sigma_deg` or
+    /// `Tuning::max_selected_views` views have passed the floor, or no candidate is
     /// left.
     ///
     /// The first rung, grown from the starting plane, takes the view nearest
-    /// `first_rung_deg` within `first_rung_min_deg ..= first_rung_max_deg`,
+    /// [`FIRST_RUNG_DEG`] within [`FIRST_RUNG_MIN_DEG`]` ..= `[`FIRST_RUNG_MAX_DEG`],
     /// nearest first, ties by the earlier view; while none in that range has
     /// passed the floor and none is left there, the view nearest
-    /// `first_rung_deg` among all those left, so the widest view under the
-    /// range where nothing is wider. Each later rung aims at `rung_ratio`
+    /// [`FIRST_RUNG_DEG`] among all those left, so the widest view under the
+    /// range where nothing is wider. Each later rung aims at [`RUNG_RATIO`]
     /// times the widest angle the combination keeps, and takes the views
-    /// within a factor `√rung_ratio` of that aim; a rung with no view left in
-    /// its range aims `rung_ratio` times further out, and one with an aim of
+    /// within a factor `√RUNG_RATIO` of that aim; a rung with no view left in
+    /// its range aims [`RUNG_RATIO`] times further out, and one with an aim of
     /// zero, where every view kept is 0° from the reference, aims at the
     /// widest candidate. The rung whose range
     /// reaches the widest candidate is the last: it takes every view from
     /// the smaller of its aim and the widest candidate's angle, over
-    /// `√rung_ratio`, out, and the selection stays on it. Once no view is
+    /// `√RUNG_RATIO`, out, and the selection stays on it. Once no view is
     /// left there, one more rung takes every view left, narrower ones among
     /// them.
     ///
@@ -464,21 +431,20 @@ impl Sequence<'_, '_> {
             tried: vec![false; self.candidates.len()],
         };
         let state = &mut state;
-        let options = self.options;
         let n = self.candidates.len();
         let angle = |i: usize| self.candidates[i].angle_deg;
         let widest_candidate = (0..n)
             .map(angle)
             .filter(|a| a.is_finite())
             .fold(f64::NEG_INFINITY, f64::max);
-        let root = options.rung_ratio.sqrt();
+        let root = RUNG_RATIO.sqrt();
         let mut rung: u32 = 0;
-        let mut aim = options.first_rung_deg;
+        let mut aim = FIRST_RUNG_DEG;
         // The last rung's lower bound, once the ladder has reached it.
         let mut last: Option<f64> = None;
         // Whether the ladder is past its last rung, on the views left under it.
         let mut rest = false;
-        while state.passed < options.max_selected_views {
+        while state.passed < self.tuning.max_selected_views {
             progress.check_cancel()?;
             let left = |i: &usize| !state.tried[*i] && angle(*i).is_finite();
             let nearer = |a: &usize, b: &usize| {
@@ -492,13 +458,13 @@ impl Sequence<'_, '_> {
             // is taken from too.
             let mut range = (f64::NEG_INFINITY, f64::INFINITY);
             let (pick, predicted_weak) = if first_rung {
-                let first = options.first_rung_min_deg..=options.first_rung_max_deg;
+                let first = FIRST_RUNG_MIN_DEG..=FIRST_RUNG_MAX_DEG;
                 let in_range = (0..n)
                     .filter(left)
                     .filter(|&i| first.contains(&angle(i)))
                     .min_by(nearer);
                 if in_range.is_some() {
-                    range = (options.first_rung_min_deg, options.first_rung_max_deg);
+                    range = (FIRST_RUNG_MIN_DEG, FIRST_RUNG_MAX_DEG);
                 }
                 let pick = in_range.or_else(|| (0..n).filter(left).min_by(nearer));
                 (pick, f64::NAN)
@@ -543,7 +509,7 @@ impl Sequence<'_, '_> {
                             rung += 1;
                         }
                         None => {
-                            aim *= options.rung_ratio;
+                            aim *= RUNG_RATIO;
                             rung += 1;
                         }
                     }
@@ -586,10 +552,10 @@ impl Sequence<'_, '_> {
                 break;
             }
             // The rung is passed once the widest kept view widens; the next
-            // aims `rung_ratio` times beyond it.
+            // aims [`RUNG_RATIO`] times beyond it.
             if let Some(widest) = state.widest_kept {
                 if widest_before.is_none_or(|w| widest > w) && last.is_none() {
-                    aim = options.rung_ratio * widest;
+                    aim = RUNG_RATIO * widest;
                     rung += 1;
                 }
             }
@@ -603,7 +569,7 @@ impl Sequence<'_, '_> {
     /// otherwise or, on a rung under [`STARTING_PLANE_RETRY_RUNGS`], where
     /// that is refused. A pick that passes the floor is
     /// combined with the picks before it. Whether the combined plane's
-    /// weakest `σ` has reached `target_sigma_deg`.
+    /// weakest `σ` has reached `Tuning::target_sigma_deg`.
     #[allow(clippy::too_many_arguments)]
     fn take(
         &self,
@@ -616,7 +582,6 @@ impl Sequence<'_, '_> {
         trace: &mut Vec<GrownPlaneTry>,
         picks: &mut Vec<GrownPlanePick>,
     ) -> Result<bool, NormalError> {
-        let options = self.options;
         state.tried[i] = true;
         let candidate = &self.candidates[i];
         let mut phase = progress.detail_phase("selection");
@@ -648,14 +613,14 @@ impl Sequence<'_, '_> {
             partner: None,
             sigma_after_deg: crate::bench::normal::measured(sigma_after),
         });
-        Ok(sigma_after <= options.target_sigma_deg)
+        Ok(sigma_after <= self.tuning.target_sigma_deg)
     }
 
     /// Add `estimate`, a pick that passed the floor, to what the selection
     /// has measured: combine it with the picks before it by the robust
     /// combination, and record the combined plane after it in the try at
     /// `try_index`. A joint growth counts as two views towards
-    /// `max_selected_views`. The combined plane's weakest `σ` after it.
+    /// `Tuning::max_selected_views`. The combined plane's weakest `σ` after it.
     fn add_kept(
         &self,
         state: &mut Selection,
@@ -677,7 +642,7 @@ impl Sequence<'_, '_> {
         state.kept_information = kept.iter().map(|e| e.information).sum();
         state.widest_kept = Selection::widest_of(self, &kept);
         state.kept_tilt = combined.tilt;
-        let sigma = combined.sigma_weak_deg(&self.start.grid.start, self.options.zncc_tolerance);
+        let sigma = combined.sigma_weak_deg(&self.start.grid.start, ZNCC_TOLERANCE);
         if let (Some(t), Some(entry)) = (combined.tilt, trace.get_mut(try_index)) {
             entry.combined_normal = Some(self.start.grid.plane_normal(t).into());
             entry.combined_sigma_deg = crate::bench::normal::measured(sigma);
@@ -695,7 +660,7 @@ impl Sequence<'_, '_> {
     /// does each view's own robust score at its plane, and, where the views
     /// kept before it have a combined plane, each view's own plane (one
     /// Gauss–Newton step of that view's residual alone from the joint plane)
-    /// lies within `max_agreement_distance` of that plane by the
+    /// lies within `MAX_AGREEMENT_DISTANCE` of that plane by the
     /// combination's distance: its plane is then one estimate, combined with
     /// the picks before it, with the information of both views. A view too
     /// far refuses it (`TooFar`), and both views are grown alone. When it
@@ -703,7 +668,7 @@ impl Sequence<'_, '_> {
     /// the floor and the other is grown alone, as
     /// [`Self::take`] grows a pick; when it does not reach the floor, both
     /// are grown alone. Each estimate is combined in turn. Whether the
-    /// combined plane's weakest `σ` has reached `target_sigma_deg`.
+    /// combined plane's weakest `σ` has reached `Tuning::target_sigma_deg`.
     #[allow(clippy::too_many_arguments)]
     fn take_joint(
         &self,
@@ -716,7 +681,6 @@ impl Sequence<'_, '_> {
         trace: &mut Vec<GrownPlaneTry>,
         picks: &mut Vec<GrownPlanePick>,
     ) -> Result<bool, NormalError> {
-        let options = self.options;
         state.tried[i] = true;
         state.tried[j] = true;
         let (ci, cj) = (&self.candidates[i], &self.candidates[j]);
@@ -754,7 +718,7 @@ impl Sequence<'_, '_> {
             let za = self.score_at(i, last.tilt, last.attempt.shift);
             let zb = self.score_at(j, last.tilt, partner_shift);
             last.attempt.view_zncc = Some([za, zb]);
-            let floor = options.min_held_zncc;
+            let floor = MIN_HELD_ZNCC;
             match (za >= floor, zb >= floor) {
                 // Each view's own plane is held to the combination's
                 // distance test against the plane kept before this growth,
@@ -762,12 +726,12 @@ impl Sequence<'_, '_> {
                 // growth, and both views are grown alone.
                 (true, true) => match (last.own, from) {
                     (Some(own), Some(prior)) => {
-                        let tau = options.zncc_tolerance;
+                        let tau = ZNCC_TOLERANCE;
                         let d = own.map(|(t, info)| {
                             distance(t, &info, prior, &state.kept_information, tau)
                         });
                         last.attempt.view_distance = Some(d);
-                        let far = |d: f64| d.is_nan() || d > options.max_agreement_distance;
+                        let far = |d: f64| d.is_nan() || d > MAX_AGREEMENT_DISTANCE;
                         if far(d[0]) || far(d[1]) {
                             last.attempt.refusal = Some(GrownPlaneRefusal::TooFar);
                             alone.extend([i, j]);
@@ -879,11 +843,11 @@ impl Sequence<'_, '_> {
             }
             matched[k] = Some(result);
         }
-        Ok(sigma_after <= options.target_sigma_deg)
+        Ok(sigma_after <= self.tuning.target_sigma_deg)
     }
 
-    /// Fit candidate `i`'s shift alone on `laid`'s grid at the plane `tilt`
-    /// of that grid from `shift`: over the window of [`SHIFT_ONLY_WINDOW`]
+    /// Fit candidate `i`'s shift alone at the plane `laid`'s grid is laid at
+    /// from `shift`: over the window of [`SHIFT_ONLY_WINDOW`]
     /// first, then for [`SHIFT_ONLY_GRID_ITERATIONS`] iterations over the
     /// whole grid on the robust cell score. The shift reached and its
     /// whole-grid score.
@@ -891,7 +855,6 @@ impl Sequence<'_, '_> {
         &self,
         i: usize,
         laid: &Laid,
-        tilt: [f64; 2],
         shift: [f64; 2],
         progress: &Progress<'_>,
     ) -> ([f64; 2], f64) {
@@ -901,14 +864,14 @@ impl Sequence<'_, '_> {
             laid,
             &render,
             Reading::Window(laid.grid.window(half)),
-            Some(tilt),
+            Some([0.0; 2]),
         );
-        let (q, _, _) = maximise(&window, &shift, &self.iteration, progress);
+        let (q, _, _) = maximise(&window, &shift, &ITERATION, progress);
         let brief = Iteration {
             max_iterations: SHIFT_ONLY_GRID_ITERATIONS,
-            ..self.iteration
+            ..ITERATION
         };
-        let whole = self.fit_on(laid, &render, Reading::Grid, Some(tilt));
+        let whole = self.fit_on(laid, &render, Reading::Grid, Some([0.0; 2]));
         let (q, z, _) = maximise(&whole, &q, &brief, progress);
         ([q[0], q[1]], z)
     }
@@ -916,23 +879,21 @@ impl Sequence<'_, '_> {
     /// Candidate `i`'s shift alone at the final plane `tilt` of the starting
     /// frame, in a `shift-only fit` phase: from its keypoint-implied shift,
     /// the first window's ZNCC read and the shift fitted with the tilt held
-    /// ([`Self::fit_shift`]), on the grid laid at that plane at no tilt with
-    /// the turned support. A fit under the floor is kept as it is; the note
+    /// ([`Self::fit_shift`]), on the grid laid at that plane. A fit under the floor is kept as it is; the note
     /// says which side of the floor it is on.
     fn shift_only(&self, i: usize, tilt: [f64; 2], progress: &Progress<'_>) -> Fate {
-        let options = self.options;
         let candidate = &self.candidates[i];
         let mut phase = progress.detail_phase("shift-only fit");
         let renders_before = candidate.image.renders();
-        let (laid, own) = self.laid_for(tilt);
+        let laid = self.laid_for(tilt);
         let rows = laid.grid.window(self.radii[0]);
-        let z1 = self.spot_zncc(i, &laid, own, &rows, candidate.kp_shift);
-        let (shift, grid_zncc) = self.fit_shift(i, &laid, own, candidate.kp_shift, progress);
+        let z1 = self.spot_zncc(i, &laid, &rows, candidate.kp_shift);
+        let (shift, grid_zncc) = self.fit_shift(i, &laid, candidate.kp_shift, progress);
         progress_note!(
             phase,
             "image {}: first window ZNCC {z1:.3}, grid ZNCC {grid_zncc:.3}, {}, {} renders",
             candidate.image_index,
-            if grid_zncc >= options.min_held_zncc {
+            if grid_zncc >= MIN_HELD_ZNCC {
                 "at or over the floor"
             } else {
                 "under the floor"
