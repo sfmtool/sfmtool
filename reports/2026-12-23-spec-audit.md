@@ -1230,6 +1230,8 @@ The open findings under `## Spec` in the `reports/*-findings-*.md` files, moved 
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-23): **Needs decision** — whether a reader may refuse, with no version change, a file that a released command wrote. The proposed wording covers only files that no sfmtool command writes, and `.matches` now goes past it: sfmtool 0.4.1's `sfm match --cluster images images/a.jpg` writes `a.jpg` twice, 0.4.1's `sfm cluster-patches` reads that file and writes another with the repeat, and both are refused on branch `fix-1220-25-matches-kdf-unique-names`, though § "The read window" says that a file from the release before always reads. No solve could be made from such a file, and matching again replaces it._
+
 **The point-subset adjustment's measurement table predates the consensus start**
 - Source: `reports/2026-12-20-findings-growth-passes.md`, removed by this fold; its text is in git history.
 - Location: `specs/core/geometry/point-subset-adjustment.md` § "Measurements", the first table.

@@ -1541,8 +1541,9 @@ which the `.sfmr` and `.kdf` crates call too. `write_matches`, `read_matches`,
 `MatchesData::select_clusters` refuses a source in memory whose names repeat.
 sfmtool 0.4.1 and earlier did not check for a repeat, and their `sfm match
 --cluster` wrote an image twice when its paths named it twice, such as by its
-directory and by its own path. Such a file is refused; running the match again
-replaces it.
+directory and by its own path. Such a file is refused, and so is one that their
+`sfm cluster-patches` made from it; running the match again, and then `sfm
+cluster-patches`, replaces both.
 
 `write_clusters_matches` writes a clusters file, the cluster matcher's output:
 the cluster backbone with no pairs, cluster patches or two-view geometries. It

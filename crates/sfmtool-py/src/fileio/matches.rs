@@ -430,7 +430,8 @@ pub fn write_matches(
 /// `member_affine_shapes` `(M, 2, 2)` are float32, and the other arrays are
 /// uint32. Raises `ValueError` with the writer's message when the arrays
 /// disagree, such as a member index past its image's feature count, or when
-/// `image_names` repeats a name, and the `OSError` subclass for its kind when the write itself fails.
+/// `image_names` repeats a name, and the `OSError` subclass for its kind when
+/// the write itself fails.
 #[pyfunction]
 #[pyo3(signature = (
     path,

@@ -151,10 +151,10 @@ impl AppState {
     /// the Scene tree and the first item put on a node's bench call, and which
     /// asks the same of the cluster-patches file after it. A `.kdf` opens
     /// without decoding a tree or a descriptor block, so looking costs a stat
-    /// and a header read, and a session that finds the file the last one built
-    /// is a session that can search. It **builds nothing** and says nothing when there is no file: an
-    /// index that is not there is the normal state of a workspace, not a
-    /// refusal.
+    /// and a read of the header and the image table, and a session that finds
+    /// the file the last one built is a session that can search. It **builds
+    /// nothing** and says nothing when there is no file: an index that is not
+    /// there is the normal state of a workspace, not a refusal.
     pub(crate) fn refresh_sift_index(&mut self, id: ReconId) {
         if self.sift_indexes.contains_key(&id) {
             self.recheck_sift_index(id);

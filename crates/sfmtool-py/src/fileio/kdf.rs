@@ -376,11 +376,11 @@ pub fn read_kdf_metadata<'py>(
 ///
 /// Recomputes every digest and checks the structural constraints that only a
 /// whole-file pass can see: reachability, ID permutations, cross-tree vector
-/// equality and split constraints, and that no two images have one name.
-/// Opening a file checks none of these beyond
+/// equality and split constraints. Opening a file checks none of these beyond
 /// the parts it reads, so a lazily-queried file can hold corruption in a chunk
-/// no query ever reached — this is what settles that. A file of either scalar
-/// type is verified.
+/// no query ever reached — this is what settles that. It also checks that no
+/// two images have one name, as opening does. A file of either scalar type is
+/// verified.
 ///
 /// Returns a tuple `(is_valid, error_messages)`. The checks stop at the first
 /// failure, so a damaged file gives one message.

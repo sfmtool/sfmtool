@@ -378,8 +378,9 @@ latency-budgeted search would need to report incompleteness explicitly.
 ## Reads, cache, and memory accounting
 
 Open reads the ZIP central directory, metadata and content-hash entry once,
-builds a chunk-to-entry index, and validates their bounded sizes. It does not
-decode trees or descriptors. ZIP metadata/index memory is O(number of entries),
+and the row map and the image table where the file has them, builds a
+chunk-to-entry index, and validates their bounded sizes. It does not decode
+trees or descriptors. ZIP metadata/index memory is O(number of entries),
 not constant; the metadata budget applies to both decoded JSON and index
 allocations, and excess directory entries are rejected before unbounded
 allocation.
