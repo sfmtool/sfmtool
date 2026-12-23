@@ -255,8 +255,8 @@ A gesture already listed as a finding of an open
 ## How to work
 
 1. Build once. Before any subagent starts, the coordinating session runs
-   `pixi install -e test` and `pixi run maturin develop --release`, and
-   confirms that `pixi run -e test sfm version` answers. Every subagent's
+   `pixi install -e test` and `pixi run -e test maturin develop --release`,
+   and confirms that `pixi run -e test sfm version` answers. Every subagent's
    brief says that this build exists, that the subagent does not rebuild it,
    and that each `pixi run` names `-e test`: a run in an environment that is
    not installed yet installs it, which builds the extension again.
@@ -301,7 +301,8 @@ What a reader may run while other readers run:
 - **Allowed:** `pixi run -e test sfm …` and `pixi run -e test python …`
   against its own copies, and a single pytest module (`pixi run -e test
   pytest tests/test_xxx.py`). These only read the checkout and the built
-  extension.
+  extension. `pixi run` is started in the checkout, where `pixi.toml` is,
+  and is given the paths of the copies.
 - **Not allowed:** anything that compiles Rust: `cargo build`, `cargo check`,
   `cargo test`, `cargo doc`, `maturin develop`. All of these write the shared
   `target/` directory, where two builds at once wait on each other's lock and
@@ -313,10 +314,11 @@ A reader hands a claim that needs a Rust compile back to the coordinating
 session, with the exact program or test text and the result it expects. The
 coordinator runs these one at a time after the batch (step 6): it puts the
 text in a throwaway file, such as an `examples/` or `tests/` file of the crate
-concerned, runs it with `pixi run -e test cargo test -p <crate>` or `cargo
-run`, and removes the file. `cargo test` builds the debug profile, which `maturin
-develop --release` did not, so the first of these takes a full debug build of
-that crate and its dependencies.
+concerned, runs only that file, with `pixi run -e test cargo test -p <crate>
+--test <name>` or `pixi run -e test cargo run -p <crate> --example <name>`,
+and removes the file. Both build the debug profile, which `maturin develop
+--release` did not, so the first of these takes a full debug build of that
+crate and its dependencies.
 
 Before the report is committed, every throwaway file is removed from the
 checkout and `git status` shows none of them.
