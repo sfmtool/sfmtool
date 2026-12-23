@@ -357,7 +357,8 @@ fn fit_weight(view: &DirectionReading, leftover_variance: f64) -> f64 {
 /// The level and coefficients of a point from `views`, without the view
 /// `skip`: the minima of the biweight costs of the residuals plus `|β|²` over
 /// `coefficient_variance`, each residual over the square root of
-/// `leftover_variance` plus its view's noise and record error. `None` with no view.
+/// `leftover_variance` plus its view's noise and record error. `None` with no
+/// view.
 ///
 /// The cost has several minima where a view differs from the rest, and the
 /// reweighting finds the one its start leads to. It is run from every view,
@@ -568,9 +569,9 @@ impl DirectionTermModel {
     /// **leftover** is the variance at which the squared error of each view
     /// against the fit to its point's other views, over the variance
     /// expected of that error (the leftover, the noise of the view's gain,
-    /// its image's record error and the prediction's own), has the median of a χ² of one degree of
-    /// freedom. The **spread of the coefficients** is the variance at which
-    /// the squares of the points' coefficients, fitted with no shrinkage,
+    /// its image's record error and the prediction's own), has the median of
+    /// a χ² of one degree of freedom. The **spread of the coefficients** is
+    /// the variance at which the squares of the points' coefficients, fitted with no shrinkage,
     /// over that variance plus each one's error's, have that median. Both
     /// medians leave the points and views that differ from the rest without
     /// effect. The leftover is read once more with no term, and the ratio of

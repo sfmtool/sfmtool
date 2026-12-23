@@ -835,7 +835,8 @@ Every other field is a value:
   `clipped_texel_count`, the held-out leftover per channel in stops,
   `held_out_leftover_stops_rgb`, its parts `held_out_leftover_common_stops`
   and `held_out_leftover_chromatic_stops`, the same leftover in stored
-  levels, `held_out_leftover_levels_rgb`, the spread with no model applied,
+  levels, `held_out_leftover_levels_rgb`, the ratio
+  `held_out_record_variance_ratio`, the spread with no model applied,
   `uncorrected_spread_stops_rgb`, how the fit went (`keep_passes`,
   `judged_fit_returned`, `rounds`, `converged`), and `options`, the
   settings the calibration ran with;

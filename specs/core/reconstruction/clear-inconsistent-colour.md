@@ -260,9 +260,17 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    two or three views: its differences are judged against a wider error, not
    by another rule.
    `κ_c` and `κ_x` are the calibration's held-out leftover, common and
-   chromatic, in stops, and `A_p` and `B_p` turn them into levels² of plane
-   `p` at the consensus colour. An error of `e_c` stops in channel `c` moves
-   plane `p` by `Σ_c u_pc a_c e_c`, with `u_p` the plane's row of the
+   chromatic, in stops, each over `√(1 + ρ)`, with `ρ` the calibration's
+   `held_out_record_variance_ratio`: the residuals the leftover is the
+   spread of are read through half fits and hold the errors of those fits'
+   image records, and `ρ` is the variance those errors add over the rest
+   ([colour-model.md § The records' part of the leftover](colour-model.md#the-records-part-of-the-leftover)).
+   So `κ_c` and `κ_x` are a view's own error, and the records' errors are
+   in `S_p` alone, at the size each image's own record has. A calibration
+   that did not measure `ρ` has it taken as zero. `A_p` and `B_p` turn
+   `κ_c²` and `κ_x²` into levels² of plane `p` at the consensus colour. An
+   error of `e_c` stops in channel `c` moves plane `p` by
+   `Σ_c u_pc a_c e_c`, with `u_p` the plane's row of the
    level-and-chroma basis and `a_c` the stored levels per stop of channel
    `c` at the consensus colour. The common leftover moves the three
    channels alike, so `A_p = (Σ_c u_pc a_c)²`. The chromatic leftover is
@@ -462,11 +470,14 @@ the whole reconstruction.
 gains `x_k` of the point's other views, by the least of
 
 ```
-Σ_k ρ( (x_k − level − β·d_k)² / (η² + k s_k²/n_k) )  +  |β|² / τ²
+Σ_k ρ( (x_k − level − β·d_k)² / (η² + σ_k² + k s_k²/n_k) )  +  |β|² / τ²
 ```
 
-- `k s_k²/n_k` is the noise of the gain, as the tile gains have it. `η²` is
-  the variance a view's brightness has beside its point's level and term, and
+- `k s_k²/n_k` is the noise of the gain, as the tile gains have it. `σ_k²` is
+  the squared standard error of the exposure offset of the view's image,
+  which the gain holds. `η²` is
+  the variance a view's brightness has beside its point's level and term and
+  beyond those two, and
   `τ²` the variance of each coefficient between the reconstruction's points.
   Both are read from the reconstruction (below). The second term draws the
   coefficients toward zero, by the noise of the readings over the spread the
@@ -505,8 +516,8 @@ the other until both settle:
 
 - `η²` is the value at which the squared error of each view against the fit
   to its point's other views, over the variance expected of that error (`η²`,
-  the noise of the view's gain and the variance of the prediction), has the
-  median 0.455 of a χ² of one degree of freedom;
+  `σ_j²`, the noise of the view's gain and the variance of the prediction),
+  has the median 0.455 of a χ² of one degree of freedom;
 - `τ²` is the value at which `b² / (τ² + e²)` has that median, for the
   coefficients `b` of every point fitted with no shrinkage along the
   principal axes of its views' directions, with the variance `e²` of each
@@ -539,7 +550,9 @@ difference, so `f(m)` does not multiply it.
 **What the term explains is counted once.** `κ_c` is the spread of a view's
 brightness about its point's level, which holds what the term explains, so
 the level plane of a view with a term has the share `φ` of its variance
-and not the whole. The chroma planes keep `κ_c` whole: they are read against
+and not the whole. `η²` and `η₀²` are both read beside the record errors
+`σ_k²`, so `φ κ_c²` holds none of a record's error, which `S_0` adds. The
+chroma planes keep `κ_c` whole: they are read against
 the consensus as it is. The noise floors need no change: the fit divides
 each view's whole gain out, and the term is part of that gain. The bar and
 the minimum region are read from the null views compared through their
