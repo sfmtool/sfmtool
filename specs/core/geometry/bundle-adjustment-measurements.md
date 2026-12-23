@@ -1951,7 +1951,7 @@ inlier fractions, now counted within 5σ: 1 on every 10-image scene, 0.98 to
 cores of all 24, where the schedule's are 0.63 to 1. On those three cores the
 passes leave 232 to 245 of about 280 points placed, setting the rest aside,
 where the schedule keeps them all
-([../../../reports/2026-12-20-findings-rotation-init-passes.md](../../../reports/2026-12-20-findings-rotation-init-passes.md)).
+([../../../reports/2026-12-23-spec-audit.md](../../../reports/2026-12-23-spec-audit.md#carried-from-findings-files)).
 They took 0.06 to 0.08 s on the 10-image scenes against 0.08 to 0.15 s, and
 0.03 to 0.60 s on the 24-image ones against 0.04 to 0.94 s.
 
@@ -2185,12 +2185,12 @@ is not held in by its own observations. The sparing also spares the image's
 mismatches: on a synthetic sweep with mismatches 20 to 60 px off, it rejects
 about as many force-accepted images that the unspared adjustment keeps as it
 keeps images that the unspared adjustment rejects
-([../../../reports/2026-12-21-findings-growth-on-passes.md](../../../reports/2026-12-21-findings-growth-on-passes.md)).
+([../../../reports/2026-12-23-spec-audit.md](../../../reports/2026-12-23-spec-audit.md#carried-from-findings-files)).
 Protecting them instead, the
 kernel's `protected` mask, let the image fit by moving its own points, which
 no step could then set aside, and accepted wrong poses: 1484 images within 5°
 on the 50 runs below against 1560 under the schedule
-([../../../reports/2026-12-20-findings-growth-passes.md](../../../reports/2026-12-20-findings-growth-passes.md)).
+([../../../reports/2026-12-23-spec-audit.md](../../../reports/2026-12-23-spec-audit.md#carried-from-findings-files)).
 
 **The test data's tracks.** The 50 runs (five sets of tracks, 0% to 30% of
 keypoints moved, seeds 7 to 9) and 48 further draws (seeds 10 to 15 at 20% and

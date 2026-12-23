@@ -254,13 +254,74 @@ A gesture already listed as a finding of an open
 
 ## How to work
 
-1. Run the mechanical checks below. They cover every spec and cost almost no
+1. Build once. Before any subagent starts, the coordinating session runs
+   `pixi install -e test` and `pixi run -e test maturin develop --release`,
+   and confirms that `pixi run -e test sfm version` answers. Every subagent's
+   brief says that this build exists, that the subagent does not rebuild it,
+   and that each `pixi run` names `-e test`: a run in an environment that is
+   not installed yet installs it, which builds the extension again.
+2. Run the mechanical checks below. They cover every spec and cost almost no
    context, and their output both seeds the sample and becomes the report's
-   corpus-wide section.
-2. Choose the sample, per "Choosing the sample" above. Record the seed.
-3. List every significant code surface (each CLI command, each crate, each major module, each file format) and mark which have a spec. This is a table, not prose.
-4. For each **sampled** spec, read it, then read the implementing code. Dispatch `Agent` subagents in parallel — one per spec, or one per small group — so the main context stays clean; each returns a structured summary in the report's per-spec shape. This is what keeps a ten-spec run affordable, so do it even when the sample is small. Give each subagent with a `specs/gui/` spec `specs/gui/interaction-rules.md` as well, for the gesture check above.
-5. Consolidate into a single report.
+   corpus-wide section. When subagents run them, they are the first batch
+   (step 5).
+3. Choose the sample, per "Choosing the sample" above. Record the seed.
+4. List every significant code surface (each CLI command, each crate, each major module, each file format) and mark which have a spec. This is a table, not prose.
+5. For each **sampled** spec, read it, then read the implementing code, and run each behavioural finding as "Running a finding" below says. Dispatch `Agent` subagents — one per spec, or one per small group — so the main context stays clean; each returns a structured summary in the report's per-spec shape. This is what keeps a ten-spec run affordable, so do it even when the sample is small. Run them in batches of about four, and start the next batch when the last has returned, not the whole sample at once: the readers share one checkout and one build. Give each subagent with a `specs/gui/` spec `specs/gui/interaction-rules.md` as well, for the gesture check above.
+6. After each batch, run the claims its readers handed back because they need a Rust compile, one at a time.
+7. Consolidate into a single report.
+
+### Running a finding
+
+A behavioural finding says what the code does: a command accepts or rejects an
+option, a summary prints a value, a reader accepts a malformed file, a spec's
+example call does not compile. Reading the code is how such a finding is
+found, and running it is how it is confirmed. Run it before reporting it:
+
+- **A CLI claim:** run the command on a copy of a `test-data/images/` dataset.
+  Copy the whole dataset directory, with its `.sfm-workspace.json`, so the
+  copy is its own workspace.
+- **A binding or core claim:** a throwaway Python call against the built
+  extension, or a throwaway Rust test or program.
+- **A spec's example call:** compile it.
+
+The finding quotes the command and the output observed. A finding that could
+not be run is still reported, labelled "read only, not run" with the reason. A
+measured figure in a spec (a time, a count, an error in pixels) that the run
+did not take again is named in the spec's section as not re-measured. A
+finding about text alone (a stale sentence, an opening paragraph, a listing
+that lags the code's signature) needs no run.
+
+Each reader works in a temporary directory of its own (`mktemp -d`), which
+holds its dataset copies, scripts and output. Nothing is run inside
+`test-data`, and never `sfm sift` or a solve there: the marker would put the
+output in `test-data` (`AGENTS.md`).
+
+What a reader may run while other readers run:
+
+- **Allowed:** `pixi run -e test sfm …` and `pixi run -e test python …`
+  against its own copies, and a single pytest module (`pixi run -e test
+  pytest tests/test_xxx.py`). These only read the checkout and the built
+  extension. `pixi run` is started in the checkout, where `pixi.toml` is,
+  and is given the paths of the copies.
+- **Not allowed:** anything that compiles Rust: `cargo build`, `cargo check`,
+  `cargo test`, `cargo doc`, `maturin develop`. All of these write the shared
+  `target/` directory, where two builds at once wait on each other's lock and
+  `maturin develop` replaces the extension the other readers are running. A
+  `CARGO_TARGET_DIR` per reader would avoid that, but each one is a full build
+  of the workspace, in time and in disk space, so it is not used.
+
+A reader hands a claim that needs a Rust compile back to the coordinating
+session, with the exact program or test text and the result it expects. The
+coordinator runs these one at a time after the batch (step 6): it puts the
+text in a throwaway file, such as an `examples/` or `tests/` file of the crate
+concerned, runs only that file, with `pixi run -e test cargo test -p <crate>
+--test <name>` or `pixi run -e test cargo run -p <crate> --example <name>`,
+and removes the file. Both build the debug profile, which `maturin develop
+--release` did not, so the first of these takes a full debug build of that
+crate and its dependencies.
+
+Before the report is committed, every throwaway file is removed from the
+checkout and `git status` shows none of them.
 
 ### Mechanical checks
 
@@ -329,7 +390,7 @@ look at — a bounded report is only trustworthy if its bounds are stated:
 **Sample:** N of M specs read against their code. Seed `<seed>`; pool was
 <never-audited | full corpus> (P candidates). Included regardless of the draw:
 <specs with mechanical hits, and why>. Corpus-wide mechanical checks below cover
-all M.
+all M. Behavioural findings: R run, K read only and not run.
 ```
 
 Then the corpus-wide **Mechanical findings** section: the defaults diff, the
@@ -347,6 +408,9 @@ Then one section per **sampled** spec, in this shape:
 **Implementing code:** <file paths, ideally with key symbols>
 **Inconsistencies:**
   - <concrete divergence between spec and code>
+    Observed: `<command run>` → <output observed>
+    (or "Read only, not run: <reason>"; neither line for a finding about text alone)
+**Not re-measured:** <measured figures in the spec this run did not take again — or "none">
 **Third copies:** <doc comments re-deriving this spec's argument, with line
   counts and which copy should shrink — or "none">
 **Recommendation:** <update spec | update code | discuss> with one-line justification
@@ -402,8 +466,10 @@ under its bold title and not under a `### <spec path>` heading, since its
 spec was not read this run. A finding whose spec is in this run's sample is
 instead checked with that spec and reported under its heading. Then remove the `## Spec` section from the
 findings file, open and resolved findings alike, and delete the file when it
-holds no other findings section. Both edits go in the commit that adds the
-new report.
+holds no other findings section. When a spec or another file links a findings
+file that the fold deletes, point that link at the new report in the same
+commit, since `tests/test_spec_links.py` fails on a link to a missing file.
+These edits go in the commit that adds the new report.
 
 ## Guidelines
 
@@ -425,4 +491,10 @@ new report.
   misread, and never write that a spec is consistent because it was not sampled —
   the mechanical checks acquit a spec, the sample's silence does not.
 - If code exists with no spec, note it under a **Code without specs** section at the end.
-- Do not modify any specs or code during this skill — it is read-only analysis.
+- The audit changes nothing in the repository but its report and the
+  findings-file fold, with the link edits the fold needs ("Saving the
+  report"). It runs code to observe it, and commits no spec, code or test
+  change: a throwaway program or test lives under a temporary directory or is
+  removed after its run.
+- Never report a behavioural finding as observed when it was only read. The
+  label "read only, not run" is part of the finding.
