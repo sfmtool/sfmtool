@@ -205,15 +205,12 @@ impl Sequence<'_, '_> {
     ///
     /// Every view estimate and every pair not refused already is in the
     /// first mean. While some kept estimate lies further than
-    /// [`MAX_AGREEMENT_DISTANCE`]
-    /// from the mean of the kept ones, the furthest is left out (`TooFar`),
-    /// with any pair holding a view left out (`ViewLeftOut`), and the mean is
-    /// read again. Then each kept view is scored at the mean, at its shift
+    /// [`MAX_AGREEMENT_DISTANCE`] from the mean of the kept ones, the furthest
+    /// is left out (`TooFar`), with any pair holding a view left out
+    /// (`ViewLeftOut`), and the mean is read again. Then each kept view is scored at the mean, at its shift
     /// moved there by its own normal matrix, one render each, and a joint
-    /// growth's partner the same way; a view under
-    /// [`MIN_HELD_ZNCC`], or a
-    /// joint growth either of whose views is, is
-    /// left out (`HeldUnderFloor`) and the whole is repeated, until no view
+    /// growth's partner the same way; a view under [`MIN_HELD_ZNCC`], or a
+    /// joint growth either of whose views is, is left out (`HeldUnderFloor`) and the whole is repeated, until no view
     /// is left out. Leaving out one at a time, the furthest first, makes the
     /// result independent of the order the estimates are given in and keeps
     /// at least one estimate, which is at no distance from its own mean.

@@ -395,24 +395,30 @@ The read square is centred on the patch's centre, `read_half_extents` patch
 half-extents to a side-half. Its sample spacing is set once per call, at about
 one photograph pixel of the finest view: `finest` is the largest half-size of
 the patch over every `in` view, each measured on a square of the patch's
-half-extent facing that view (the square root of the area its half-vectors
-span in the photograph), and the square is `2 · read_half_extents · finest`
-samples a side, made even and kept between `MIN_READ_SAMPLES` and a cap. The
-cap is twice the patch resolution over the read
-square: a patch of `resolution` samples a side, read over `read_half_extents`
-patch widths, gives `2 · resolution · read_half_extents`, rounded and made
-even, which is `2 · 24 · 3 = 144` at the defaults. It is held between
-`MIN_READ_SAMPLES` (48) and the lesser of 1,024 samples (`MAX_READ_SAMPLES`),
-which bounds the memory of the views' crops, and 128 cells' sides
-(`MAX_CELL_SIDES_READ`), which bounds the cells at 255 a side. A patch
-the finest view sees at more photograph pixels than the cap is read at it,
-coarser than the photograph but at no more than twice the patch's own
-resolution; a smaller one is read at the photograph's resolution, never
-finer. The widest `cell_side`, 24, still gives the smallest square two cells'
-sides. In a reconstruction that stores patch bitmaps the cap follows the
-setting, not the bitmaps' resolution. The square's axes on each round's plane are
-the reference camera's up direction projected onto the plane and that direction crossed with the
-normal, so that every round reads the same cells of the plane's own frame
+half-extent facing that view (the square root of the area its half-vectors span
+in the photograph), and the square is `2 · read_half_extents · finest` samples a
+side, made even and kept between `MIN_READ_SAMPLES` and a cap. The cap is twice
+the patch resolution over the read square: a patch of `resolution` samples a
+side, read over `read_half_extents` patch widths, gives `2 · resolution ·
+read_half_extents`, rounded and made even, which is `2 · 24 · 3 = 144` at the
+defaults. It is held between `MIN_READ_SAMPLES` (48) and the lesser of 1,024
+samples (`MAX_READ_SAMPLES`), which bounds the memory of the views' crops, and
+128 cells' sides (`MAX_CELL_SIDES_READ`), which bounds the cells at 255 a side.
+A patch the finest view sees at more photograph pixels than the cap is read at
+it, coarser than the photograph but at no more than twice the patch's own
+resolution; a smaller one is read at the photograph's resolution, never finer,
+save at the least side of `MIN_READ_SAMPLES`. A square too wide for the two
+upper bounds is not refused: the photographs are read more coarsely, below
+`resolution` samples a patch width once `read_half_extents` is over 1,024 /
+`resolution` (about 43 at the default), or over 128 · `cell_side` / `resolution`
+for a cell under 8 samples. Fewer cells then lie on the patch, and past some
+width none that can be fitted does: the fit stops before its first step, the
+patch is left at the Grown Plane stage's normal, and the report says so. The
+widest `cell_side`, 24, still gives the smallest square two cells' sides. In a
+reconstruction that stores patch bitmaps the cap follows the setting, not the
+bitmaps' resolution. The square's axes on each round's plane are the reference
+camera's up direction projected onto the plane and that direction crossed with
+the normal, so that every round reads the same cells of the plane's own frame
 whatever the start's in-plane turn.
 
 The square is cut into cells of `cell_side` samples, half a cell apart, so
@@ -682,7 +688,7 @@ colours are not consistent, and the colour model is what makes them so.
 - **What still reads ZNCC at such a point.** The Grown Plane stage, which
   runs before the masked fit, fits its plane by ZNCC
   ([grown-plane-normal.md](grown-plane-normal.md)); the reading the step
-  ends with (`fit`) scores each row against the stored bitmap by ZNCC and
+  ends with scores each row against the stored bitmap by ZNCC and
   localizes by ZNCC, which are the readings Track View shows and the file
   stores; and the reference-view rule chooses the stored bitmap's
   reference by them. None of the three is read back by the masked fit.
@@ -1247,7 +1253,7 @@ none has been varied one at a time.
   | The third bit rule | a view's visibility bits | cell shift strongly against the surface, for a view the colour test does not judge | the colour test's flags (§ "The colour rule") | `STRONGLY_AGAINST_FACTOR`; the test's bar and minimum region |
   | A view over the limit | whether a view counts in the fit, and whether its bits are cleared by colour | not read | flagged share over `MAX_FLAGGED_SHARE_SURFACE` on the measured surface, or `MAX_FLAGGED_SHARE_FLAT` on the flat square | both limits, shares |
   | The Grown Plane stage | the plane the masked fit starts from | ZNCC throughout ([grown-plane-normal.md](grown-plane-normal.md)) | ZNCC: not read by colour | its own constants |
-  | The reading the step ends with (`turn_and_read`, `evaluate_rendering_bitmap`) | the rows' scores, shifts and self-similarity that Track View shows and the file stores, and the stored bitmap's reference | ZNCC | ZNCC: stored readings keep their meaning, and the fit reads none of them back | `fit` |
+  | The reading the step ends with (`turn_and_read`, `evaluate_rendering_bitmap`) | the rows' scores, shifts and self-similarity that Track View shows and the file stores, and the stored bitmap's reference | ZNCC | ZNCC: stored readings keep their meaning, and the fit reads none of them back | none |
 
   The heights, the classes, the noise scale, the mask, the tilt fit, the
   rounds' convergence and reversal rules, the cell surface and the frame

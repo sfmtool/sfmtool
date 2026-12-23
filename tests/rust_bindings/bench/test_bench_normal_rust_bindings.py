@@ -367,8 +367,9 @@ class TestGrownPlaneNormal:
 
     def test_a_large_turn_on_weak_evidence_keeps_the_start(self):
         """Point 180 of seoul_bull v01, seen in three images. The turn to the
-        plane found is 79 degrees with a weakest sigma of 90 degrees: a turn over 70 degrees that is under three times its sigma, so the plane
-        is reported and not turned to."""
+        plane found is 79 degrees with a weakest sigma of 90 degrees: a turn
+        over 70 degrees that is under three times its sigma, so the plane is
+        reported and not turned to."""
         recon = SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
         images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
         edited = EditedReconstruction(recon)
@@ -552,10 +553,12 @@ PAIRWISE_FIT_KEYS = {
 PAIRWISE_POINT = 2
 
 # The point of seoul_bull v01 whose Grown Plane turn is a weak one, and points
-# of v02 whose pairwise-flow normal is undetermined and unstable.
+# of v02 whose pairwise-flow normal is undetermined and unstable. Each keeps its
+# outcome when the keypoints move by a hundredth of a pixel, so the rounding of
+# another platform does not change it.
 WEAK_TURN_POINT = 180
 UNDETERMINED_POINT = 84
-UNSTABLE_POINT = 255
+UNSTABLE_POINT = 110
 
 
 @pytest.fixture(scope="module")
@@ -1073,9 +1076,8 @@ TWO_VIEW_POINT = 1000
 # weakest sigma is 33 degrees, macOS arm64 ended 0.55 degrees from Windows,
 # about a sixtieth of that sigma, which here would be 0.03 degrees. The bound
 # is five times that, and still fails on a change to how the one view is
-# grown: with the grid laid once on the starting square
-# the normal moves 0.18 degrees, and with the windows
-# at a fifth and a half of the grid 1.4 degrees.
+# grown: with the grid laid once on the starting square the normal moves 0.18
+# degrees, and with the windows at a fifth and a half of the grid 1.4 degrees.
 TWO_VIEW_NORMAL_DEG = 0.15
 
 

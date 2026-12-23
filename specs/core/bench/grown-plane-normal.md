@@ -659,8 +659,8 @@ view's estimate; whether it is kept is the combination's verdict
 
 **Stopping early.** A growth stops at a window stage, from the second window
 fitted on (index 2 of `stage_zncc`, whose index 0 is the first window's
-unfitted score), whose ZNCC is under `MIN_HELD_ZNCC` less 0.25, so under 0.25 at
-the defaults. It is refused there (`StoppedEarly`) with no later window, no
+unfitted score), whose ZNCC is under `MIN_HELD_ZNCC` less 0.25, so under
+0.25. It is refused there (`StoppedEarly`) with no later window, no
 whole-grid stage and no information read: its `stage_zncc` ends at the stage it
 stopped at, and its `grid_zncc` and `sigma_deg` are `None`. It is otherwise
 treated as a growth refused under the floor. The first fitted window is not
@@ -1106,7 +1106,7 @@ almost always with a plane good to a few degrees
 did not pick has its shift alone fitted at the final plane: stage 1 reads the
 first window at its keypoint-implied shift; the shift is fitted with the tilt
 held over the window of the second fitted stage, half-width `1/5` of the grid's
-side under the default fractions (10 on a 48 grid; the widest window on a grid
+side (10 on a 48 grid; the widest window on a grid
 with fewer), to the optimiser's usual stop; and then two Levenberg–Marquardt
 iterations over the whole grid on the robust cell score, whose score is the one
 reported. Every part of it runs on the grid laid at

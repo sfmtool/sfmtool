@@ -60,7 +60,7 @@ its default, which is what the viewer's entries run at.
 
 | `KEY` | Ops | What it sets |
 |---|---|---|
-| `resolution` | all three | samples along one side of the patch where the reconstruction stores no patch bitmaps, 24 by default |
+| `resolution` | all three | samples along one side of the patch where the reconstruction stores no patch bitmaps, 24 by default; the masked-plane normal also reads its square at no more than twice this many samples a patch width, whatever bitmaps are stored |
 | `start` | `masked_plane_normal` | `grown_plane`, the default, runs the grown-plane normal first, and `given` starts from the patch as it is |
 | `read_half_extents` | `masked_plane_normal` | half the side of the square it reads, in patch half-extents, 3 by default |
 | `cell_side` | `masked_plane_normal` | the side of a cell of that square, in samples, 8 by default |

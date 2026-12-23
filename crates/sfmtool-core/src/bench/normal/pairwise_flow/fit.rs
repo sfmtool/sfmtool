@@ -6,8 +6,8 @@
 //! flow over a disc, with the two σ of the normal.
 //!
 //! 1. **A coarse grid** of normals about the pair's mean viewing direction,
-//!    tilts from 0 to `max_grid_tilt_deg` in `grid_tilt_step_deg` steps at
-//!    azimuths `grid_azimuth_step_deg` apart, each with its offset solved in
+//!    tilts from 0 to `MAX_GRID_TILT_DEG` in `GRID_TILT_STEP_DEG` steps at
+//!    azimuths `GRID_AZIMUTH_STEP_DEG` apart, each with its offset solved in
 //!    closed form; the grid's best is the start.
 //! 2. **Gauss-Newton** from there over the normal's two tilt angles and the
 //!    offset, damped as Levenberg-Marquardt, each sample's residual `r`

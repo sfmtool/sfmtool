@@ -89,9 +89,9 @@ use working_grid::{working_side, MIN_WORKING_RESOLUTION};
 
 /// A growth stops, refused ([`GrownPlaneRefusal::StoppedEarly`]), at a window
 /// stage from [`EARLY_REFUSAL_FROM_STAGE`] on whose ZNCC is under
-/// [`MIN_HELD_ZNCC`] less this. On the ground-truth
-/// sweep, 24 of 5545 growths that passed the floor had such a window stage,
-/// and 496 of 1562 refused growths stop at one.
+/// [`MIN_HELD_ZNCC`] less this. On the ground-truth sweep, 24 of 5545 growths
+/// that passed the floor had such a window stage, and 496 of 1562 refused
+/// growths stop at one.
 const EARLY_REFUSAL_MARGIN: f64 = 0.25;
 
 /// The first stage, counted in [`GrownPlaneAttempt::stage_zncc`] from the
@@ -102,8 +102,7 @@ const EARLY_REFUSAL_FROM_STAGE: usize = 2;
 
 /// The window a shift-only fit fits the shift over first, as an index into
 /// the stages' half-widths: the second fitted window's, `1/5` of the grid's
-/// side, or the widest on a grid with fewer
-/// windows.
+/// side, or the widest on a grid with fewer windows.
 const SHIFT_ONLY_WINDOW: usize = 2;
 
 /// The Levenberg–Marquardt iterations of the whole-grid fit that follows a
@@ -260,11 +259,10 @@ pub enum GrownPlaneOutcome {
     /// No view joined, or no reference was found: there is no plane, and the
     /// normal and the keypoints are left as given.
     NoneJoined,
-    /// A view joined, but the turn to the combined plane is at least
-    /// 70° and under
-    /// 3 times its weakest
-    /// `σ`: a large turn on weak evidence. The step keeps the starting normal
-    /// and the keypoints as given, and reports the plane it found.
+    /// A view joined, but the turn to the combined plane is at least 70° and
+    /// under 3 times that plane's weakest `σ`: a large turn on weak evidence.
+    /// The step keeps the starting normal and the keypoints as given, and
+    /// reports the plane it found.
     WeakTurn,
 }
 
@@ -281,19 +279,18 @@ pub enum GrownPlaneTiltStart {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum GrownPlaneRefusal {
     /// Its own robust grid score (a pair's: the score between its two views)
-    /// is under 0.5.
+    /// is under a ZNCC of 0.5.
     UnderFloor,
-    /// Its own plane is further than
-    /// 3 from the combined
-    /// plane; for a joint growth's attempt, one of its views' own planes is
-    /// that far from the plane kept before it.
+    /// Its own plane is at a Mahalanobis distance of more than 3 from the
+    /// combined plane; for a joint growth's attempt, one of its views' own
+    /// planes is that far from the plane kept before it.
     TooFar,
     /// At the combined plane, at its shift moved there, its robust grid score
-    /// is under 0.5.
+    /// is under a ZNCC of 0.5.
     HeldUnderFloor,
     /// A window stage of a growth, from the second window fitted on, scored
-    /// under 0.5 less 0.25, and the
-    /// growth stopped there with no whole-grid stage.
+    /// under a ZNCC of 0.25, and the growth stopped there with no whole-grid
+    /// stage.
     StoppedEarly,
     /// A pair one of whose views was left out.
     ViewLeftOut,
@@ -511,9 +508,8 @@ pub enum GrownPlaneView {
     /// Not picked by the selection: its shift alone was fitted at the final
     /// plane from its keypoint-implied shift, over a mid-size window and then
     /// for two iterations over the whole grid, and it is not in the plane.
-    /// `grid_zncc` is its score there, which
-    /// 0.5 is the floor for. Its
-    /// keypoint is not written.
+    /// `grid_zncc` is its score there, whose floor is 0.5. Its keypoint is not
+    /// written.
     ShiftOnly {
         shift: [f64; 2],
         grid_zncc: Option<f64>,
@@ -546,10 +542,9 @@ pub struct GrownPlanePrecision {
     /// Equal to the two above with no pair kept.
     pub discounted_sigma_weak_deg: f64,
     pub discounted_sigma_strong_deg: f64,
-    /// `discounted_sigma_weak_deg` is over
-    /// 3.67°. It does not by
-    /// itself decide the turn: that is the rule of
-    /// 70°, on `sigma_weak_deg`.
+    /// `discounted_sigma_weak_deg` is over 3.67°. It does not by itself decide
+    /// the turn: a turn of at least 70° is judged by its ratio to
+    /// `sigma_weak_deg` ([`GrownPlaneOutcome::WeakTurn`]).
     pub low_confidence: bool,
 }
 
@@ -649,8 +644,8 @@ impl GrownPlaneSequence {
     }
 
     /// The ratio of the turn to the combined plane's weakest-direction `σ`,
-    /// the quantity 3 bounds:
-    /// 0 where that `σ` is not finite. `None` when no view joined.
+    /// which a turn of at least 70° is made only at 3 or more of: 0 where that
+    /// `σ` is not finite. `None` when no view joined.
     pub fn turn_sigma_ratio(&self) -> Option<f64> {
         let turn = self.turn_deg?;
         let sigma = self.precision?.sigma_weak_deg;
@@ -788,8 +783,8 @@ impl std::fmt::Display for GrownPlaneSequence {
 /// two iterations over the whole grid.
 ///
 /// When at least one view joined, the turn to the final plane is judged: a
-/// turn of at least 70° under 3 times the combined
-/// plane's weakest `σ` is a large turn on weak evidence and is not made
+/// turn of at least 70° under 3 times the combined plane's weakest `σ` is a
+/// large turn on weak evidence and is not made
 /// ([`GrownPlaneOutcome::WeakTurn`]): the normal and the keypoints are left
 /// as given, the views not picked have no shift fitted, the track is read
 /// back, and the report gives the plane found, its precision, the views,

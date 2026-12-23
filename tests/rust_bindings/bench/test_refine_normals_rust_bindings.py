@@ -66,10 +66,10 @@ def _sample():
     points, 88, 96 and 192 of them at infinity. A run over every one of them
     costs about an eighth of one over all 280, and meets the outcomes turned,
     low-confidence, no view joined (point 40, whose views' whole-grid scores
-    are at most 0.27 against the floor of 0.5) and at infinity. A weak turn
-    is decided too close to its bars to read off the default run on every
-    platform, so :func:`test_a_large_turn_on_weak_evidence_keeps_its_normal`
-    makes one."""
+    are at most 0.27 against the floor of 0.5) and at infinity. None of
+    them is a weak turn, so
+    :func:`test_a_large_turn_on_weak_evidence_keeps_its_normal` runs on a point
+    that is one."""
     return every_nth_point(_load(), SEOUL_BULL_POINT_STEP)
 
 

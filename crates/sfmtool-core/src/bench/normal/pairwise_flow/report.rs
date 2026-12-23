@@ -51,8 +51,8 @@ pub struct PairwiseFlowRound {
     pub crop_half_width: u32,
     /// One per observation of the track, in its order.
     pub crops: Vec<PairwiseFlowCrop>,
-    /// The pairs of rendered crops read: every pair, or 10
-    /// of them chosen by a shuffle with a fixed seed; in observation order.
+    /// The pairs of rendered crops read: every pair, or 10 of them chosen by a
+    /// shuffle with a fixed seed; in observation order.
     pub pairs: Vec<PairwiseFlowPair>,
     /// One per radius the planes are fitted at: 0.5, 0.75, 1, 1.5, 2, 3, 4, 6,
     /// 8 and 12 patch half-extents.
@@ -85,27 +85,24 @@ pub struct PairwiseFlowRound {
 pub enum PairwiseFlowOutcome {
     /// The patch was turned to the combined normal at the chosen radius: the
     /// largest radius with at least two determined pairs whose mean χ² is at
-    /// most `MAX_MEAN_CHI2`, its normal within
-    /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` of the mean viewing direction.
+    /// most 2, its normal within 80° of the mean viewing direction.
     Turned,
     /// A point with two observations the step renders, one pair, read in one
-    /// round at `SINGLE_PAIR_RADIUS` with no agreement to test: its σ is at
-    /// most `MAX_SIGMA_DEG` and its normal within
-    /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` of the mean viewing direction, and the
-    /// patch was turned to it.
+    /// round at a radius of 1 patch half-extent with no agreement to test: its
+    /// σ is at most 10° and its normal within 80° of the mean viewing
+    /// direction, and the patch was turned to it.
     SinglePair,
     /// Too little evidence: no radius has two determined pairs (each with σ
-    /// at most `MAX_SIGMA_DEG`), so no agreement can be tested; or a point
-    /// with two observations the step renders has no determined fit at
-    /// `SINGLE_PAIR_RADIUS`. The track as given. A point with more
+    /// at most 10°), so no agreement can be tested; or a point with two
+    /// observations the step renders has no determined fit at a radius of 1
+    /// patch half-extent. The track as given. A point with more
     /// observations follows this rule in every round, even a round whose
     /// too-oblique views leave it one rendered pair.
     Undetermined,
     /// The evidence does not settle on a plane the views can see: some
     /// radius has two or more determined pairs but at every such radius they
-    /// disagree (mean χ² over `MAX_MEAN_CHI2`), or the answer is more than
-    /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` from the mean viewing direction. The
-    /// track as given.
+    /// disagree (mean χ² over 2), or the answer is more than 80° from the mean
+    /// viewing direction. The track as given.
     Unstable,
 }
 
@@ -126,8 +123,8 @@ pub enum PairwiseFlowCrop {
         /// The share of the crop's samples that fell on the photograph.
         coverage: f64,
     },
-    /// More than `MAX_VIEW_ANGLE_DEG` from the round's plane normal, and so
-    /// left out of the round.
+    /// More than 80° from the round's plane normal, and so left out of the
+    /// round.
     TooOblique {
         /// The observation's image.
         image: u32,
@@ -156,7 +153,7 @@ pub struct PairwiseFlowPair {
     /// The half-width of the square read, samples at that level.
     pub half_width: u32,
     /// One per radius; `None`: past the square read, no flow (a square
-    /// narrower than the flow's `patch_size`), no sample carrying
+    /// narrower than the flow's patch of 12 samples), no sample carrying
     /// information, or a tilt the disc does not fix.
     pub fits: Vec<Option<PairwiseFlowFit>>,
 }
@@ -182,8 +179,8 @@ pub struct PairwiseFlowFit {
     /// starts in, in the flow's grey units squared (black 0, white 1),
     /// floored at 8-bit quantization.
     pub residual_variance: f64,
-    /// [`Self::sigma_deg`] is at most `max_sigma_deg`, so the fit enters the
-    /// combination and χ².
+    /// [`Self::sigma_deg`] is at most 10°, so the fit enters the combination
+    /// and χ².
     pub determined: bool,
     /// Within the agreement window of the radius's medoid, so the fit is in
     /// the combined normal.

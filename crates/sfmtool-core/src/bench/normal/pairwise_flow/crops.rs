@@ -99,11 +99,11 @@ impl CropGrid {
     ///
     /// The spacing is one photograph pixel of the finest view, the seen view
     /// with the smallest `pixel_size`, but the patch's side is never fewer
-    /// than `min_samples_per_patch` samples nor more than
-    /// `max_samples_per_patch`. The crop's half-width in the world is the
-    /// larger of `crop_half_extents` half-extents and `min_crop_half_width_px`
+    /// than `MIN_SAMPLES_PER_PATCH` samples nor more than
+    /// `MAX_SAMPLES_PER_PATCH`. The crop's half-width in the world is the
+    /// larger of `CROP_HALF_EXTENTS` half-extents and `MIN_CROP_HALF_WIDTH_PX`
     /// pixels of the finest view, rounded up to whole samples. Only where that
-    /// would make the crop more than `max_crop_samples` a side is the grid
+    /// would make the crop more than `MAX_CROP_SAMPLES` a side is the grid
     /// coarsened, keeping the world half-width.
     pub(crate) fn new(
         point: Point3<f64>,

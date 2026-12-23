@@ -416,7 +416,7 @@ of the samples on it, so the flow's pyramid blurs no edge into the crop.
 ### The extent
 
 Every crop of a round is rendered over a square of half-width
-`max(crop_half_extents · h, min_crop_half_width_px · p_f)` in the world, where
+`max(CROP_HALF_EXTENTS · h, MIN_CROP_HALF_WIDTH_PX · p_f)` in the world, where
 `h` is the patch's half-extent and `p_f` the size, at `X`, of one photograph
 pixel of the point's finest view on the plane: 3 times the patch by default,
 but never fewer than 48 of the finest view's pixels, rounded up to whole
@@ -622,7 +622,7 @@ residual. So:
   simulation: for each window side, each crop `samples_per_pixel` and each
   pyramid level the pair reads it at, it renders pure white noise the way that
   crop is rendered, takes it to that level, computes the tensor's larger
-  eigenvalue over many windows, and takes its `1 − noise_false_alarm` quantile
+  eigenvalue over many windows, and takes its `1 − NOISE_FALSE_ALARM` quantile
   (99.9%), in units of the noise variance. That threshold, times the crop's
   noise variance `σ_I²/2`, is subtracted from both eigenvalues of each tensor,
   and eigenvalues below zero are set to zero. A window on a flat crop then has
@@ -654,7 +654,7 @@ residual. So:
 flow DIS returns has errors the structure tensor does not model, which do not
 shrink as the contrast rises. `FLOW_FLOOR_PX` is set, as
 `CORRELATION_LENGTH_PX` is, in pixels of the pair's coarser view as its crop
-reads them, so at the pair's level it is `f = flow_floor_px · m` samples. Each
+reads them, so at the pair's level it is `f = FLOW_FLOOR_PX · m` samples. Each
 correlated square's flow measurement has the covariance `W_s⁻¹ + f² · I`, so the
 information one sample carries is `w (I + f² L² w)⁻¹` with `w = W_s / L²`. On
 weak texture the floor changes nothing; on strong texture it caps each square's
@@ -677,8 +677,8 @@ turned to face the point's mean viewing direction:
 1. **The medoid** of the pair normals: the pair normal with the least sum of
    angles to the others, the first in pair order on a tie.
 2. **The combined normal**: the σ-weighted mean (weights `1/σ²`), normalised,
-   of the pairs whose normal is within `agreement_sigmas · σ +
-   agreement_margin_deg` (3σ + 5°) of the medoid, `σ` being that pair's own.
+   of the pairs whose normal is within `AGREEMENT_SIGMAS · σ +
+   AGREEMENT_MARGIN_DEG` (3σ + 5°) of the medoid, `σ` being that pair's own.
    Its σ is the inverse square root of the summed weights, in degrees.
 3. **χ²**: the mean over the determined pairs, those outside the window
    included, of (angle from the combined normal / that pair's σ)², taken only
@@ -803,7 +803,7 @@ which round went wrong and which pairs disagreed at which radius.
   thousand samples into 4×4 normal equations, which costs nothing at that size
   and keeps the Hessian's inverse well conditioned near edge-on tilts. The
   combination reads a handful of pair normals in `f64`.
-- **The correlated square.** Its side `L = correlation_length_px · m` is
+- **The correlated square.** Its side `L = CORRELATION_LENGTH_PX · m` is
   rounded to whole samples at the pair's level, and that whole side is both the
   structure tensor's window and the `L²` the information is shared over.
 - **The noise threshold.** It is simulated per window side, crop

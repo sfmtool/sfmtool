@@ -71,7 +71,7 @@ impl Combination {
 /// The medoid is the determined normal with the least sum of angles to the
 /// other determined normals, the first in pair order on a tie. A determined
 /// pair joins the combination where its normal is within
-/// `agreement_sigmas · σ + agreement_margin_deg` of the medoid, `σ` its own;
+/// `AGREEMENT_SIGMAS · σ + AGREEMENT_MARGIN_DEG` of the medoid, `σ` its own;
 /// the combined normal is the mean of those normals weighted by `1/σ²`,
 /// normalised.
 pub(crate) fn combine(fits: &[Option<PairNormal>], max_sigma_deg: f64) -> Combination {
