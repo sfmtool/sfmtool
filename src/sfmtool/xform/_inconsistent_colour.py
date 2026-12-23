@@ -116,6 +116,13 @@ def _summary(report: dict, observation_count: int) -> list[str]:
         f"  Bar {report['bar']:.2f}, minimum region "
         f"{_plural(min_region, 'texel')}, {source}; {floors}"
     ]
+    term = report["view_direction_term"]
+    if term is not None:
+        lines.append(
+            f"  View-direction term at {_plural(term['point_count'], 'point')}: "
+            f"coefficients spread by {term['coefficient_spread_stops']:.2f} stops, "
+            f"common leftover {term['leftover_common_stops']:.3f} stops"
+        )
     c = report["counts"]
     lines.append(
         f"  Judged {c['judged']} of {_plural(observation_count, 'view')}: "

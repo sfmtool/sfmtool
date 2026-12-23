@@ -21,12 +21,3 @@ that change.
 - Risk: low: the grouping is per camera then, so a refit leaves out views of one camera's photograph only where cameras have few photographs.
 
 > _Status (2026-12-21): **Done** — a camera of eight photographs or fewer (images with a used view) has each of them in a group of its own, in `jackknife_groups`; such cameras take the eight groups in turn, so there are still at most eight refits, and a camera of more keeps the hash, branch `fix-1220-16-jackknife-small-cameras`._
-
-## Spec
-
-**The response's measurements over other splits and groupings on `kerry_park`'s first ground truth were taken with camera 1's vignetting out of the model**
-- Location: `specs/core/reconstruction/colour-model.md`, § "The held-out leftover" (the table of the response on the checked-in reconstructions, columns of the seven groupings and of the refit per photograph) and § "The limits of the response, as measured" (the figures over seven splits of the points).
-- Problem: those figures were measured on 2026-12-15 by code that is not in the tree, when the calibration kept no vignetting for camera 1 of `kerry_park`'s first ground truth. The calibration now keeps it, which moves that file's coefficients by 0.02 and 0.10 and its default `z` from 15.02 and 15.49 to 15.48 and 15.69. The table's default `z`, coefficients and leftovers are updated and a note under it says what the other columns were measured with; the ranges themselves, and the seven-split figures for that file in the limits section ("by 11% to 29% on `kerry_park`'s cameras"), are not measured again.
-- Proposed fix: run the measurement again for `kerry_park`'s first ground truth under the calibration as it is, and replace the two ranges and the note.
-- Effort: low, given the measurement code.
-- Risk: none to the code.

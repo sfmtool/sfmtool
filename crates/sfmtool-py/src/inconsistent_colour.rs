@@ -94,6 +94,7 @@ pub(crate) fn options(
     pair_max_angle_deg: Option<f64>,
     pair_max_scale_ratio: Option<f64>,
     sampler: Option<&str>,
+    view_direction_term: Option<bool>,
 ) -> PyResult<ClearInconsistentColourOptions> {
     let d = ClearInconsistentColourOptions::default();
     Ok(ClearInconsistentColourOptions {
@@ -108,6 +109,7 @@ pub(crate) fn options(
             Some(name) => crate::patches::args::parse_sampler(name)?,
             None => d.sampler,
         },
+        view_direction_term: view_direction_term.unwrap_or(d.view_direction_term),
     })
 }
 
@@ -166,6 +168,17 @@ pub(crate) fn report_to_py<'py>(
         read_only(ndarray::Array2::from_shape_fn((3, 2), |(p, k)| floors[p][k]).into_pyarray(py)),
     )?;
     d.set_item("noise_floors_fitted", report.noise_floors_fitted)?;
+    let term = match &report.view_direction_term {
+        Some(term) => {
+            let t = PyDict::new(py);
+            t.set_item("point_count", term.point_count)?;
+            t.set_item("coefficient_spread_stops", term.coefficient_spread_stops)?;
+            t.set_item("leftover_common_stops", term.leftover_common_stops)?;
+            Some(t)
+        }
+        None => None,
+    };
+    d.set_item("view_direction_term", term)?;
 
     d.set_item("counts", counts_to_py(py, &report.counts)?)?;
     d.set_item("flat", counts_to_py(py, &report.flat)?)?;
