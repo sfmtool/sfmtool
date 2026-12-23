@@ -22,7 +22,7 @@ fn directional_ramp(w: u32, h: u32, dir: f32, amplitude: f32) -> GrayImage {
             data[(row * w + col) as usize] = 0.5 + amplitude * (x * c + y * s);
         }
     }
-    GrayImage::new(w, h, data)
+    GrayImage::new(w, h, data).unwrap()
 }
 
 fn center_keypoint(orientation: f32) -> SiftKeypoint {
@@ -136,7 +136,7 @@ fn test_rotation_permutes_layout() {
 
 #[test]
 fn test_zero_image_zero_descriptor() {
-    let img = GrayImage::new_constant(80, 80, 0.5);
+    let img = GrayImage::new_constant(80, 80, 0.5).unwrap();
     let ss = ScaleSpace::build(&img, &SiftParams::default());
     let kp = center_keypoint(0.0);
     let d = compute_descriptor(&ss, &kp, DEFAULT_MAGNIFICATION, DEFAULT_CLAMP);

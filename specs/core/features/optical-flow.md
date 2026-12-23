@@ -49,7 +49,10 @@ pub fn compute_optical_flow_with_init(
     progress: &Progress<'_>,
 ) -> Result<FlowField, OpticalFlowError>;
 
-pub fn compose_flow(flow_ab: &FlowField, flow_bc: &FlowField) -> FlowField;
+pub fn compose_flow(
+    flow_ab: &FlowField,
+    flow_bc: &FlowField,
+) -> Result<FlowField, OpticalFlowError>;
 ```
 
 The image pair must have equal dimensions, and `initial_flow` must have those same
@@ -68,21 +71,34 @@ use sfmtool_core::features::optical_flow::{
     DisFlowParams, GrayImage,
 };
 
-let img_a = GrayImage::new_constant(64, 64, 0.5);
-let img_b = GrayImage::new_constant(64, 64, 0.5);
-let img_c = GrayImage::new_constant(64, 64, 0.5);
+let img_a = GrayImage::new_constant(64, 64, 0.5)?;
+let img_b = GrayImage::new_constant(64, 64, 0.5)?;
+let img_c = GrayImage::new_constant(64, 64, 0.5)?;
 let params = DisFlowParams::default_quality();
 
 let flow_ab = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none())?;
 let flow_bc = compute_optical_flow(&img_b, &img_c, &params, None, &Progress::none())?;
-let initial_ac = compose_flow(&flow_ab, &flow_bc);
+let initial_ac = compose_flow(&flow_ab, &flow_bc)?;
 let flow_ac =
     compute_optical_flow_with_init(&img_a, &img_c, &params, &initial_ac, None, &Progress::none())?;
 assert_eq!((flow_ac.width(), flow_ac.height()), (64, 64));
 ```
 
 `compose_flow` composes two flow fields: `result(x) = flow_ab(x) + flow_bc(x + flow_ab(x))`,
-used for chaining adjacent-frame flows into long-range estimates.
+used for chaining adjacent-frame flows into long-range estimates. The two fields must
+have equal dimensions.
+
+An image or a flow field is at least one pixel and at most `MAX_SIDE` (2^29) pixels on
+each side, and every constructor returns an `OpticalFlowError` for another size or for
+data of another length, so no function that takes a `GrayImage` or a `FlowField` has an
+empty one to handle. The upper limit keeps the kernels' `i32` pixel positions, and
+SIFT's doubling of a `GrayImage`, from overflowing. A list of points to advect may be
+empty: no points give no points.
+
+Flow values and point coordinates are not checked. `advect_points` gives a NaN position
+for a point with a NaN or infinite coordinate, `compose_flow` a NaN flow where `flow_ab`
+is NaN or infinite, and a NaN or infinite initial flow can make the solved flow NaN. A
+finite point outside the field takes the flow of the nearest edge pixel.
 
 ## Algorithm: Dense Inverse Search (DIS)
 
@@ -254,9 +270,11 @@ in a colocated `tests.rs` submodule.
 
 **`FlowField`** stores per-pixel (dx, dy) displacements in split layout — separate
 `data_u` and `data_v` arrays (both `Vec<f32>`, row-major). The split layout makes
-contiguous SIMD loads possible. Methods include `get`/`set`, bilinear `sample` at
-fractional coordinates, `advect_points` for batch keypoint advection, and
-`upsample_2x`/`downsample_2x` for pyramid operations.
+contiguous SIMD loads possible. Methods include `get`, which returns `None` past the
+width or height, bilinear `sample` at fractional coordinates, and `advect_points` for
+batch keypoint advection. A caller writes a field through `u_slice_mut` and
+`v_slice_mut`; the per-pixel setter and the 2x resampling between pyramid levels are
+private to the crate. **`FlowFieldRef`** is the same field over borrowed slices.
 
 **`GrayImage`** is a simple f32 grayscale image (row-major, normalized to [0, 1]).
 Its `get_pixel(col, row)` returns `None` past the width or height; the flow
@@ -279,13 +297,15 @@ preset (`fast`, `default_quality`, `high_quality`). Includes `gpu_min_pixels` (d
 a caller starts from a preset and changes the fields it needs
 (`DisFlowParams { finest_scale: Some(0), ..DisFlowParams::high_quality() }`).
 
-**`OpticalFlowError`** is what the flow functions return for input they refuse: images
-of different sizes, an initial flow of another size, or a `DisFlowParams` field out of
+**`OpticalFlowError`** is what the flow functions and the constructors of `GrayImage`,
+`FlowField` and `FlowFieldRef` return for input they refuse: a size with no pixels or
+over `MAX_SIDE`, data of the wrong length, images of different sizes, flow fields of
+different sizes, an initial flow of another size, or a `DisFlowParams` field out of
 its range (a zero patch size, stride or iteration count, a patch larger than the image,
 a negative or non-finite weight, a scale with no pixels, a finest scale above an
-explicit coarsest scale). It names the field, which is also the Python keyword of
-the flow functions, and of `sfmtool.bench.pairwise_flow_normal` with a `flow_`
-prefix.
+explicit coarsest scale). For a `DisFlowParams` field it names the field, which is
+also the Python keyword of the flow functions, and of
+`sfmtool.bench.pairwise_flow_normal` with a `flow_` prefix.
 
 **`ImagePyramid`** builds a Gaussian pyramid via fused 6-tap blur + 2x downsample at
 each level (sigma = 1.0, separable, even tap count for between-pixel centering).
@@ -356,8 +376,9 @@ flow_u, flow_v = compute_optical_flow(
 )
 ```
 
-A value out of the range in [Parameters](#parameters) raises `ValueError` with the
-core's message, and a negative integer raises `OverflowError` before reaching it.
+An image or flow field with no pixels, arrays whose shapes differ and a value out of
+the range in [Parameters](#parameters) raise `ValueError`, the last with the core's
+message, and a negative integer raises `OverflowError` before reaching it.
 `sfmtool.bench.pairwise_flow_normal` takes the same overrides except
 `gpu_min_pixels`, each with a `flow_` prefix, applied to that step's own flow
 settings ([pairwise-flow-normal.md](../bench/pairwise-flow-normal.md) § "Python
@@ -429,7 +450,8 @@ datasets (dino_dog_toy 2040x1536, seattle_backyard 360x640):
 
 The [CPU tests](../../../crates/sfmtool-core/src/features/optical_flow/tests.rs) cover
 identity and translated synthetic images, composition, initial-flow refinement, the
-parameter checks, odd image sizes and full-resolution dense patches;
+size, length and parameter checks, points and initial flows far outside the image,
+odd image sizes and full-resolution dense patches;
 the [GPU tests](../../../crates/sfmtool-core/src/features/optical_flow/gpu/tests.rs)
 check CPU/GPU agreement. Accuracy changes are evaluated with the synthetic-ground-truth
 benchmark linked in **Internal Modules**; there is no OpenCV DIS cross-validation suite.

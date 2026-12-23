@@ -7,7 +7,8 @@
 //! `.sfmr` / `.sift` (COLMAP) convention. Used well beyond optical flow —
 //! `sift::scale_space` documents its conventions as following this type.
 
-use super::interp;
+use super::params::{check_data_length, pixel_count};
+use super::{interp, OpticalFlowError};
 use crate::features::sift::gray::{gray_from_rgb, ImageToGray};
 
 /// The formula of [`matcher_image_to_gray`]: BT.601 luma.
@@ -31,10 +32,16 @@ pub fn matcher_image_to_gray() -> ImageToGray {
 /// [`GrayImage`] the matchers read: [`gray_from_rgb`] through
 /// [`matcher_image_to_gray`], each sample `k / 255` for its 8-bit level `k`.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `rgb` is not `3 * width * height` bytes.
-pub fn matcher_gray_from_rgb(width: u32, height: u32, rgb: &[u8]) -> GrayImage {
+/// [`OpticalFlowError::EmptySize`] or [`OpticalFlowError::SizeTooLarge`] for a
+/// size no [`GrayImage`] has, and [`OpticalFlowError::DataLength`] when `rgb`
+/// is not `3 * width * height` bytes.
+pub fn matcher_gray_from_rgb(
+    width: u32,
+    height: u32,
+    rgb: &[u8],
+) -> Result<GrayImage, OpticalFlowError> {
     gray_from_rgb(width, height, rgb, &matcher_image_to_gray())
 }
 
@@ -43,6 +50,10 @@ pub fn matcher_gray_from_rgb(width: u32, height: u32, rgb: &[u8]) -> GrayImage {
 /// Coordinate convention: pixel centers are at (col + 0.5, row + 0.5), matching the
 /// .sfmr/.sift format convention (COLMAP convention). Sampling at (0.5, 0.5)
 /// returns the exact value of the top-left pixel.
+///
+/// An image is at least one pixel and at most [`MAX_SIDE`](super::MAX_SIDE) on
+/// each side: the constructors refuse any other size.
+#[derive(Debug)]
 pub struct GrayImage {
     width: u32,
     height: u32,
@@ -51,8 +62,23 @@ pub struct GrayImage {
 }
 
 impl GrayImage {
-    /// Create a new image from raw f32 data (must be width * height elements).
-    pub fn new(width: u32, height: u32, data: Vec<f32>) -> Self {
+    /// Create a new image from raw f32 data, `width * height` values,
+    /// row-major.
+    ///
+    /// # Errors
+    ///
+    /// [`OpticalFlowError::EmptySize`] or [`OpticalFlowError::SizeTooLarge`]
+    /// for a size no image has, and [`OpticalFlowError::DataLength`] when
+    /// `data` does not hold `width * height` values.
+    pub fn new(width: u32, height: u32, data: Vec<f32>) -> Result<Self, OpticalFlowError> {
+        check_data_length("the image", data.len(), width, height, 1)?;
+        Ok(Self::from_parts(width, height, data))
+    }
+
+    /// [`new`](Self::new) for an image a kernel has computed, whose size comes
+    /// from one it was given and whose `data` it allocated for that size. The
+    /// length is checked in every build, since the SSE2 loads depend on it.
+    pub(crate) fn from_parts(width: u32, height: u32, data: Vec<f32>) -> Self {
         assert_eq!(data.len(), (width as usize) * (height as usize));
         Self {
             width,
@@ -62,22 +88,25 @@ impl GrayImage {
     }
 
     /// Create a constant-valued image.
-    pub fn new_constant(width: u32, height: u32, value: f32) -> Self {
-        Self {
-            width,
-            height,
-            data: vec![value; (width as usize) * (height as usize)],
-        }
+    ///
+    /// # Errors
+    ///
+    /// [`OpticalFlowError::EmptySize`] or [`OpticalFlowError::SizeTooLarge`]
+    /// for a size no image has.
+    pub fn new_constant(width: u32, height: u32, value: f32) -> Result<Self, OpticalFlowError> {
+        let n = pixel_count(width, height)?;
+        Ok(Self::from_parts(width, height, vec![value; n]))
     }
 
     /// Create from u8 data, normalizing to [0, 1].
-    pub fn from_u8(width: u32, height: u32, data: &[u8]) -> Self {
-        assert_eq!(data.len(), (width as usize) * (height as usize));
-        Self {
-            width,
-            height,
-            data: data.iter().map(|&v| v as f32 / 255.0).collect(),
-        }
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`new`](Self::new).
+    pub fn from_u8(width: u32, height: u32, data: &[u8]) -> Result<Self, OpticalFlowError> {
+        check_data_length("the image", data.len(), width, height, 1)?;
+        let data = data.iter().map(|&v| v as f32 / 255.0).collect();
+        Ok(Self::from_parts(width, height, data))
     }
 
     pub fn width(&self) -> u32 {
@@ -103,8 +132,10 @@ impl GrayImage {
         self.data[(row as usize) * (self.width as usize) + (col as usize)]
     }
 
-    /// Set pixel value at grid position (col, row).
-    pub fn set_pixel(&mut self, col: u32, row: u32, value: f32) {
+    /// Set the value at grid position `(col, row)`, which is in the image.
+    #[cfg(test)]
+    pub(crate) fn set_pixel(&mut self, col: u32, row: u32, value: f32) {
+        assert!(col < self.width);
         self.data[(row as usize) * (self.width as usize) + (col as usize)] = value;
     }
 
@@ -119,7 +150,8 @@ impl GrayImage {
     }
 
     /// Create a synthetic checkerboard pattern for testing.
-    pub fn checkerboard(width: u32, height: u32) -> Self {
+    #[cfg(test)]
+    pub(crate) fn checkerboard(width: u32, height: u32) -> Self {
         let mut data = vec![0.0f32; (width as usize) * (height as usize)];
         for row in 0..height {
             for col in 0..width {

@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn test_sample_bilinear_at_pixel_center() {
-    let img = GrayImage::new(3, 3, vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]);
+    let img = GrayImage::new(3, 3, vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]).unwrap();
     // Pixel center of (0,0) is at (0.5, 0.5)
     let val = sample_bilinear(&img, 0.5, 0.5);
     assert!((val - 0.1).abs() < 1e-6, "got {}", val);
@@ -17,7 +17,7 @@ fn test_sample_bilinear_at_pixel_center() {
 
 #[test]
 fn test_sample_bilinear_interpolated() {
-    let img = GrayImage::new(2, 2, vec![0.0, 1.0, 0.0, 1.0]);
+    let img = GrayImage::new(2, 2, vec![0.0, 1.0, 0.0, 1.0]).unwrap();
     // At (1.0, 0.5): midpoint between pixel (0,0) and (1,0)
     let val = sample_bilinear(&img, 1.0, 0.5);
     assert!((val - 0.5).abs() < 1e-6, "got {}", val);
@@ -25,7 +25,7 @@ fn test_sample_bilinear_interpolated() {
 
 #[test]
 fn test_sample_bilinear_four_pixel_average() {
-    let img = GrayImage::new(2, 2, vec![0.0, 1.0, 2.0, 3.0]);
+    let img = GrayImage::new(2, 2, vec![0.0, 1.0, 2.0, 3.0]).unwrap();
     // At (1.0, 1.0): center of 4 pixels -> average = (0+1+2+3)/4 = 1.5
     let val = sample_bilinear(&img, 1.0, 1.0);
     assert!((val - 1.5).abs() < 1e-6, "got {}", val);
@@ -49,7 +49,7 @@ fn test_densify_weights_by_photometric_error() {
     let ramp: Vec<f32> = (0..w * h)
         .map(|i| (i % w) as f32 / (w - 1) as f32)
         .collect();
-    let ref_image = GrayImage::new(w, h, ramp.clone());
+    let ref_image = GrayImage::new(w, h, ramp.clone()).unwrap();
 
     // `densify_flow` samples the target at (col + 0.5 + dx), so a true flow of
     // dx = +2 means tgt(col) == ref(col - 2): the ramp shifted right by 2px.
@@ -62,7 +62,8 @@ fn test_densify_weights_by_photometric_error() {
                 ramp[((i / w) * w + col) as usize]
             })
             .collect(),
-    );
+    )
+    .unwrap();
 
     let patch_size = 4;
     let truth = 2.0;
@@ -87,7 +88,7 @@ fn test_densify_weights_by_photometric_error() {
 
     // Interior pixel of the overlap, away from the clamped edges where both
     // candidates sample the same saturated value and genuinely tie.
-    let (dx, _) = dense.get(1, 1);
+    let (dx, _) = dense.pixel(1, 1);
     let midpoint = 0.5 * (truth + wrong);
     assert!(
         (dx - truth).abs() < (dx - midpoint).abs(),
@@ -99,13 +100,13 @@ fn test_densify_weights_by_photometric_error() {
     // them all takes a minute.
     let cancelled = std::sync::atomic::AtomicBool::new(true);
     let dense = densify(&Progress::none().cancelled_by(&cancelled));
-    assert_eq!(dense.get(1, 1), (0.0, 0.0));
+    assert_eq!(dense.pixel(1, 1), (0.0, 0.0));
 }
 
 #[test]
 fn test_warp_image_zero_flow() {
-    let img = GrayImage::new(4, 4, (0..16).map(|i| i as f32 / 15.0).collect());
-    let flow = FlowField::new(4, 4);
+    let img = GrayImage::new(4, 4, (0..16).map(|i| i as f32 / 15.0).collect()).unwrap();
+    let flow = FlowField::new(4, 4).unwrap();
     let warped = warp_image(&img, &flow);
     for i in 0..16 {
         assert!(

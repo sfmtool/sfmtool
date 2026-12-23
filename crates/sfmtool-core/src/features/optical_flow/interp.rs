@@ -21,13 +21,15 @@ pub fn sample_bilinear(img: &GrayImage, x: f32, y: f32) -> f32 {
     let w = img.width() as i32;
     let h = img.height() as i32;
 
-    let x0 = gx.floor() as i32;
-    let y0 = gy.floor() as i32;
+    let (floor_x, floor_y) = (gx.floor(), gy.floor());
+    let x0 = floor_x as i32;
+    let y0 = floor_y as i32;
     let x1 = x0.saturating_add(1);
     let y1 = y0.saturating_add(1);
 
-    let fx = gx - x0 as f32;
-    let fy = gy - y0 as f32;
+    // From the floats, not `x0` and `y0`, whose cast saturates far outside.
+    let fx = gx - floor_x;
+    let fy = gy - floor_y;
 
     let cx0 = x0.clamp(0, w - 1) as u32;
     let cx1 = x1.clamp(0, w - 1) as u32;
@@ -54,14 +56,14 @@ pub(crate) fn warp_image(img: &GrayImage, flow: &FlowField) -> GrayImage {
 
     for row in 0..h {
         for col in 0..w {
-            let (dx, dy) = flow.get(col, row);
+            let (dx, dy) = flow.pixel(col, row);
             let sx = col as f32 + 0.5 + dx;
             let sy = row as f32 + 0.5 + dy;
             data[(row as usize) * (w as usize) + (col as usize)] = sample_bilinear(img, sx, sy);
         }
     }
 
-    GrayImage::new(w, h, data)
+    GrayImage::from_parts(w, h, data)
 }
 
 /// Converts a [`GrayImage`] intensity difference to the 8-bit scale the DIS paper's
@@ -140,7 +142,7 @@ pub(crate) fn densify_flow(
     }
 
     // Normalize
-    let mut result = FlowField::new(width, height);
+    let mut result = FlowField::zeros(width, height);
     for row in 0..h {
         for col in 0..w {
             let idx = row * w + col;

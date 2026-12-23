@@ -533,7 +533,7 @@ fn seoul_bull_features(number: usize) -> FrameFeatures {
         max_num_features: Some(1000),
         ..SiftParams::default()
     };
-    let gray = gray_from_rgb(width, height, rgb.as_raw(), &params.image_to_gray);
+    let gray = gray_from_rgb(width, height, rgb.as_raw(), &params.image_to_gray).unwrap();
     let features = extract_sift(&gray, &params);
     let positions = features.keypoints.iter().map(|k| [k.x, k.y]).collect();
     let descriptors = features.descriptors.rows().concat();

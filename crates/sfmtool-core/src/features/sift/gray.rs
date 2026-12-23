@@ -38,6 +38,7 @@
 //! for the same row loops in `f64`.
 
 use super::GrayImage;
+use crate::features::optical_flow::{check_data_length, OpticalFlowError};
 
 /// The default image-to-gray formula: BT.709 luma, matching COLMAP's
 /// `Bitmap::CloneAsGrey`.
@@ -712,22 +713,28 @@ impl Parser {
 /// it is used as-is and is **not** clamped. Bands of rows are converted in
 /// parallel with rayon, and each sample is the same whatever the thread count.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `rgb` is not `3 * width * height` bytes.
+/// [`OpticalFlowError::EmptySize`] or [`OpticalFlowError::SizeTooLarge`] for a
+/// size no [`GrayImage`] has, and [`OpticalFlowError::DataLength`] when `rgb`
+/// is not `3 * width * height` bytes.
 pub fn gray_from_rgb(
     width: u32,
     height: u32,
     rgb: &[u8],
     image_to_gray: &ImageToGray,
-) -> GrayImage {
+) -> Result<GrayImage, OpticalFlowError> {
+    check_data_length("the RGB image", rgb.len(), width, height, 3)?;
+    let data = gray_samples(width as usize, rgb, image_to_gray);
+    Ok(GrayImage::from_parts(width, height, data))
+}
+
+/// The samples of [`gray_from_rgb`] for `rgb`, whole rows of `w` pixels, and
+/// none for no pixels.
+pub(crate) fn gray_samples(w: usize, rgb: &[u8], image_to_gray: &ImageToGray) -> Vec<f32> {
     use rayon::prelude::*;
 
-    let w = width as usize;
-    let h = height as usize;
-    assert_eq!(rgb.len(), 3 * w * h, "rgb must be 3 * width * height bytes");
-
-    let mut data = vec![0.0f32; w * h];
+    let mut data = vec![0.0f32; rgb.len() / 3];
     if !data.is_empty() {
         data.par_chunks_mut(w * GRAY_BAND_ROWS)
             .enumerate()
@@ -740,7 +747,7 @@ pub fn gray_from_rgb(
                 }
             });
     }
-    GrayImage::new(width, height, data)
+    data
 }
 
 /// The rows a rayon task converts with one set of row buffers, so the buffers

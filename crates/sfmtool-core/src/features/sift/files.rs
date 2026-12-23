@@ -464,7 +464,8 @@ pub(crate) fn build_sift_file(
     // on a pool thread. See the module docs.
     let (readings, features) = rayon::scope(|_| {
         // One grey image for the detector and the readings both.
-        let gray = gray_from_rgb(width, height, image.data(), &params.image_to_gray);
+        let gray = gray_from_rgb(width, height, image.data(), &params.image_to_gray)
+            .map_err(|e| image_error(e.to_string()))?;
         drop(image);
         let readings = image_readings_from_gray(&gray, &params.image_to_gray)
             .map_err(|e| image_error(e.to_string()))?;

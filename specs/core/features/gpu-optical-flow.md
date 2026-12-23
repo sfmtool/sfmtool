@@ -79,11 +79,12 @@ above it, they run on GPU. The threshold is checked in two places:
 
 - `compute_optical_flow_timed` in
   [`optical_flow/mod.rs`](../../../crates/sfmtool-core/src/features/optical_flow/mod.rs)
-  picks a `gpu_start_scale`: the coarsest pyramid level with at least
-  `gpu_min_pixels` pixels. It does this only when a GPU context is given and
-  `variational_refinement` is on. Levels coarser than `gpu_start_scale` run on
-  CPU; that level and every finer one run as one batch on the GPU through the
-  pipeline above, with flow kept on the GPU between levels.
+  picks a `gpu_start_scale`: the coarsest pyramid level that has at least
+  `gpu_min_pixels` pixels and fits the device's limits (below). It does this
+  only when a GPU context is given and `variational_refinement` is on. Levels
+  coarser than `gpu_start_scale` run on CPU; that level and every finer one run
+  as one batch on the GPU through the pipeline above, with flow kept on the GPU
+  between levels.
 - `refine_flow_at_level` in
   [`optical_flow/dis.rs`](../../../crates/sfmtool-core/src/features/optical_flow/dis.rs)
   checks the threshold for each level it is given. With variational refinement
@@ -95,8 +96,12 @@ above it, they run on GPU. The threshold is checked in two places:
 A level that would exceed the device's limits runs on the CPU whatever its size:
 the inverse search's one-dimensional dispatch, one thread per patch in workgroups
 of 64, must stay within `max_compute_workgroups_per_dimension` (65,535 under
-wgpu's default limits, so about 4.2 million patches), and a buffer of one `f32`
-per pixel within the storage-buffer binding and buffer sizes.
+wgpu's default limits, so about 4.2 million patches). The per-pixel stages'
+dispatches, in workgroups of 16 pixels a side, must stay within the same limit
+(1,048,560 pixels a side). A buffer of one `f32` per pixel, and the refinement's
+coefficient buffer of four, must be within the storage-buffer binding and buffer
+sizes; under the default 128 MiB binding, the coefficient buffer limits a
+refined level to 8,388,608 pixels.
 `GpuFlowContext::level_fits` checks a level, and the batch path above also needs
 `GpuFlowContext::image_fits` for the full-resolution image, since it holds the
 whole pyramid and the full-resolution flow on the GPU. The presets do not come
@@ -104,12 +109,14 @@ near the dispatch limit at the image sizes above; a `patch_stride` of 1 at full
 resolution reaches it at about 2,050×2,050 pixels, and such a level then runs on
 the CPU.
 
+A level smaller than one patch also runs on the CPU, and `level_fits` refuses
+it: it has no patch to dispatch. The CPU densification writes zero flow there
+and refines that.
+
 The GPU path reads every `DisFlowParams` field the CPU path reads: patch size,
 stride, iteration count and patch normalization in the inverse search and
 densification uniforms, and the variational weights and iteration counts in the
-refinement's. The two paths differ on a level smaller than one patch: the CPU
-densification writes zero flow there and refines that, while the GPU leaves the
-incoming flow unchanged and skips the level.
+refinement's.
 
 Per-level routing for fisheye 3840×3840 high_quality (7 pyramid levels):
 

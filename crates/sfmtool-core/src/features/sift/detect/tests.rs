@@ -27,12 +27,12 @@ fn gaussian_blob(w: u32, h: u32, cx: f32, cy: f32, blob_sigma: f32, amp: f32) ->
             data[(row * w + col) as usize] = v;
         }
     }
-    GrayImage::new(w, h, data)
+    GrayImage::new(w, h, data).unwrap()
 }
 
 #[test]
 fn test_constant_image_no_keypoints() {
-    let img = GrayImage::new_constant(64, 64, 0.5);
+    let img = GrayImage::new_constant(64, 64, 0.5).unwrap();
     let ss = ScaleSpace::build(&img, &SiftParams::default());
     let kps = detect_and_localize(&ss, &SiftParams::default());
     assert!(
@@ -77,7 +77,7 @@ fn test_edge_ridge_rejected() {
         }
     }
     // Soften it a little so it has interior structure.
-    let img = GrayImage::new(w, h, data);
+    let img = GrayImage::new(w, h, data).unwrap();
     let detection = detect_keypoints(&img, &SiftParams::default());
     // Any surviving keypoints should not cluster along the ridge interior as
     // a well-localized blob; assert none sit squarely in the long uniform

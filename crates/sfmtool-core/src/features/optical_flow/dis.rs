@@ -59,8 +59,8 @@ pub(crate) fn refine_flow_at_level(
     // GPU path: run gradient computation, inverse search, and densification on GPU.
     // Skip GPU for small levels where dispatch overhead exceeds compute savings.
     #[cfg(feature = "gpu")]
-    let use_gpu =
-        (w * h) >= params.gpu_min_pixels && gpu.is_some_and(|g| g.level_fits(w, h, params));
+    let use_gpu = u64::from(w) * u64::from(h) >= u64::from(params.gpu_min_pixels)
+        && gpu.is_some_and(|g| g.level_fits(w, h, params));
     #[cfg(not(feature = "gpu"))]
     let use_gpu = false;
 
@@ -113,7 +113,7 @@ pub(crate) fn refine_flow_at_level(
         while fits(gx, w) {
             let cx = gx + ps / 2;
             let cy = gy + ps / 2;
-            let initial_flow = flow.get(cx.min(w - 1), cy.min(h - 1));
+            let initial_flow = flow.pixel(cx.min(w - 1), cy.min(h - 1));
             grid.push((gx, gy, initial_flow));
             let Some(next) = gx.checked_add(stride) else {
                 break;
@@ -126,7 +126,7 @@ pub(crate) fn refine_flow_at_level(
         gy = next;
     }
 
-    let ps_sq = (ps * ps) as f32;
+    let ps_sq = ps as f32 * ps as f32;
     let patches: Vec<PatchResult> = grid
         .par_iter()
         .map(|&(gx, gy, initial_flow)| {
@@ -231,7 +231,10 @@ fn compute_gradients(img: &GrayImage) -> (GrayImage, GrayImage) {
         }
     }
 
-    (GrayImage::new(w, h, gx_data), GrayImage::new(w, h, gy_data))
+    (
+        GrayImage::from_parts(w, h, gx_data),
+        GrayImage::from_parts(w, h, gy_data),
+    )
 }
 
 /// Perform inverse search for a single patch.
@@ -354,14 +357,17 @@ fn compute_iteration(
     #[cfg(target_arch = "x86_64")]
     {
         if ps.is_multiple_of(4) {
-            let ux_floor = u.0.floor() as i32;
-            let uy_floor = u.1.floor() as i32;
-            let x0_base = patch_x as i32 + ux_floor;
-            let y0_base = patch_y as i32 + uy_floor;
+            // The unsafe read below relies on this test, and `u` can be any
+            // value: a caller's initial flow, or a step on a patch with little
+            // texture. The cast saturates a huge or infinite flow at the ends
+            // of `i32`, so the sums are made in `i64`, where they cannot
+            // overflow into the image. A NaN casts to 0, an in-bounds read.
+            let x0_base = i64::from(patch_x) + i64::from(u.0.floor() as i32);
+            let y0_base = i64::from(patch_y) + i64::from(u.1.floor() as i32);
             if x0_base >= 0
-                && (x0_base + ps as i32) < tgt_image.width() as i32
+                && x0_base + (ps as i64) < i64::from(tgt_image.width())
                 && y0_base >= 0
-                && (y0_base + ps as i32) < tgt_image.height() as i32
+                && y0_base + (ps as i64) < i64::from(tgt_image.height())
             {
                 return unsafe {
                     compute_iteration_sse2(

@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn test_compute_gradients_constant() {
-    let img = GrayImage::new_constant(8, 8, 0.5);
+    let img = GrayImage::new_constant(8, 8, 0.5).unwrap();
     let (gx, gy) = compute_gradients(&img);
     for &v in gx.data() {
         assert!(v.abs() < 1e-6);
@@ -23,7 +23,7 @@ fn test_compute_gradients_horizontal_ramp() {
     let data: Vec<f32> = (0..h)
         .flat_map(|_| (0..w).map(|c| c as f32 / (w - 1) as f32))
         .collect();
-    let img = GrayImage::new(w, h, data);
+    let img = GrayImage::new(w, h, data).unwrap();
     let (gx, gy) = compute_gradients(&img);
 
     // Interior pixels should have gx ≈ 1/(w-1) * 0.5 * 2 = 1/(w-1)
@@ -64,7 +64,7 @@ fn pseudo_random_image(width: u32, height: u32, seed: u32) -> GrayImage {
             (state >> 16) as f32 / 65535.0
         })
         .collect();
-    GrayImage::new(width, height, data)
+    GrayImage::new(width, height, data).unwrap()
 }
 
 /// Helper: call both scalar and SSE2 paths and assert they match.
@@ -274,7 +274,7 @@ fn test_simd_vs_scalar_ps8_negative_fractional_flow() {
 #[test]
 fn test_zero_flow_for_identical_images() {
     let img = GrayImage::checkerboard(32, 32);
-    let mut flow = FlowField::new(32, 32);
+    let mut flow = FlowField::new(32, 32).unwrap();
     let params = DisFlowParams {
         variational_refinement: false,
         ..DisFlowParams::fast()
@@ -284,7 +284,7 @@ fn test_zero_flow_for_identical_images() {
     let mut max_flow = 0.0f32;
     for row in 0..32 {
         for col in 0..32 {
-            let (dx, dy) = flow.get(col, row);
+            let (dx, dy) = flow.pixel(col, row);
             max_flow = max_flow.max(dx.abs()).max(dy.abs());
         }
     }
@@ -293,6 +293,31 @@ fn test_zero_flow_for_identical_images() {
         "Identical images should give near-zero flow, got max {}",
         max_flow
     );
+}
+
+/// A flow past `i32`'s range is off the target image, whose edge pixels the
+/// scalar path then reads. Added up in `i32`, the patch's corner and size wrap
+/// back below the image's width, and the SSE2 path reads memory outside it.
+#[test]
+fn a_flow_past_i32_reads_the_clamped_target() {
+    let tgt = pseudo_random_image(32, 32, 42);
+    let (ps, values) = (4, pseudo_random_image(4, 4, 7));
+    let values = values.data();
+    for u in [
+        (1e10, 0.0),
+        (0.0, 1e10),
+        (1e10, 1e10),
+        (-1e10, 0.0),
+        (f32::MAX, f32::MIN),
+    ] {
+        for (px, py) in [(0, 0), (9, 5)] {
+            let got = compute_iteration(&tgt, values, 0.5, values, values, px, py, ps, u, false);
+            let scalar =
+                compute_iteration_scalar(&tgt, values, 0.5, values, values, px, py, ps, u, false);
+            assert!(got.0.is_finite(), "{u:?}: {got:?}");
+            assert_eq!(got, scalar, "{u:?} at ({px}, {py})");
+        }
+    }
 }
 
 /// A cancelled search stops before its first descent iteration, which would
@@ -306,7 +331,7 @@ fn a_cancelled_search_keeps_the_flow_it_started_from() {
                 0.5 + 0.2 * (0.4 * x).sin() + 0.2 * (0.5 * y).cos()
             })
             .collect();
-        GrayImage::new(32, 32, data)
+        GrayImage::new(32, 32, data).unwrap()
     };
     let (a, b) = (ramp(0.0), ramp(0.5));
     let (grad_x, grad_y) = compute_gradients(&a);

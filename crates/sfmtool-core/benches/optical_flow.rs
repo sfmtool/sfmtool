@@ -39,7 +39,7 @@ fn load_gray(filename: &str) -> GrayImage {
         .into_rgb8();
     let (w, h) = img.dimensions();
     // The grey the flow reads in production.
-    matcher_gray_from_rgb(w, h, img.as_raw())
+    matcher_gray_from_rgb(w, h, img.as_raw()).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -129,7 +129,7 @@ fn bench_dis_refine_single_level(c: &mut Criterion) {
 
     group.bench_function("full_res_no_variational", |b| {
         b.iter(|| {
-            let mut flow = optical_flow::FlowField::new(img_a.width(), img_a.height());
+            let mut flow = optical_flow::FlowField::new(img_a.width(), img_a.height()).unwrap();
             bench::refine_flow_at_level(
                 black_box(&img_a),
                 black_box(&img_b),
@@ -155,7 +155,7 @@ fn bench_variational(c: &mut Criterion) {
 
     group.bench_function("full_res_1_outer_iter", |b| {
         b.iter(|| {
-            let mut flow = optical_flow::FlowField::new(img_a.width(), img_a.height());
+            let mut flow = optical_flow::FlowField::new(img_a.width(), img_a.height()).unwrap();
             bench::variational_refine(black_box(&img_a), black_box(&img_b), &mut flow, &params);
             flow
         })

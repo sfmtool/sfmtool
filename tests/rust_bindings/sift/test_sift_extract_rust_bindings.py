@@ -60,6 +60,11 @@ class TestParamValidation:
         # numpy scalars are read as the Python values they stand for.
         extract_sift(img, {"double_image": np.False_, "octave_layers": np.int64(3)})
 
+    @pytest.mark.parametrize("shape", [(0, 4), (4, 0), (0, 4, 3), (4, 0, 3)])
+    def test_an_image_with_no_pixels_raises(self, shape):
+        with pytest.raises(ValueError, match="at least one pixel on each side"):
+            extract_sift(np.zeros(shape, dtype=np.uint8))
+
 
 class TestDoubleImageBelowLongSide:
     """An image whose long side reaches the limit is extracted as with

@@ -10,8 +10,8 @@
 //! use sfmtool_core::progress::Progress;
 //! use sfmtool_core::features::optical_flow::{compute_optical_flow, DisFlowParams, GrayImage};
 //!
-//! let img_a = GrayImage::new_constant(64, 64, 0.5);
-//! let img_b = GrayImage::new_constant(64, 64, 0.5);
+//! let img_a = GrayImage::new_constant(64, 64, 0.5).unwrap();
+//! let img_b = GrayImage::new_constant(64, 64, 0.5).unwrap();
 //! let params = DisFlowParams::default_quality();
 //! let flow = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap();
 //! assert_eq!(flow.width(), img_a.width());
@@ -25,14 +25,14 @@
 //!     DisFlowParams, GrayImage,
 //! };
 //!
-//! let img_a = GrayImage::new_constant(64, 64, 0.5);
-//! let img_b = GrayImage::new_constant(64, 64, 0.5);
-//! let img_c = GrayImage::new_constant(64, 64, 0.5);
+//! let img_a = GrayImage::new_constant(64, 64, 0.5).unwrap();
+//! let img_b = GrayImage::new_constant(64, 64, 0.5).unwrap();
+//! let img_c = GrayImage::new_constant(64, 64, 0.5).unwrap();
 //! let params = DisFlowParams::fast();
 //!
 //! let flow_ab = compute_optical_flow(&img_a, &img_b, &params, None, &Progress::none()).unwrap();
 //! let flow_bc = compute_optical_flow(&img_b, &img_c, &params, None, &Progress::none()).unwrap();
-//! let chained = compose_flow(&flow_ab, &flow_bc);
+//! let chained = compose_flow(&flow_ab, &flow_bc).unwrap();
 //! let refined =
 //!     compute_optical_flow_with_init(&img_a, &img_c, &params, &chained, None, &Progress::none()).unwrap();
 //! assert_eq!(refined.width(), img_a.width());
@@ -60,7 +60,9 @@ pub mod gpu {
 // through the PyO3 bindings.
 pub use flow_field::{FlowField, FlowFieldRef};
 pub use image::{matcher_gray_from_rgb, matcher_image_to_gray, GrayImage, MATCHER_GRAY_FORMULA};
-pub use params::{DisFlowParams, FlowTiming, OpticalFlowError};
+pub use params::{DisFlowParams, FlowTiming, OpticalFlowError, MAX_SIDE};
+
+pub(crate) use params::check_data_length;
 
 use crate::progress::Progress;
 
@@ -203,7 +205,9 @@ pub fn compute_optical_flow_timed(
         // Find the first GPU-eligible scale in coarse-to-fine processing order.
         (finest..=coarsest).rev().find(|&s| {
             let (w, h) = level_dims[s as usize];
-            (w * h) >= params.gpu_min_pixels
+            // A level the GPU cannot run, such as one smaller than a patch,
+            // is a coarse one that the CPU runs before the GPU takes over.
+            (w * h) >= params.gpu_min_pixels && gpu.is_some_and(|g| g.level_fits(w, h, params))
         })
     } else {
         None
@@ -249,7 +253,7 @@ pub fn compute_optical_flow_timed(
 
             // Initialize flow at the coarsest level.
             let (coarsest_w, coarsest_h) = level_dims[coarsest as usize];
-            let mut flow = FlowField::new(coarsest_w, coarsest_h);
+            let mut flow = FlowField::zeros(coarsest_w, coarsest_h);
 
             // Phase 1: CPU levels (coarsest down to gpu_start + 1).
             for scale in ((gpu_start + 1)..=coarsest).rev() {
@@ -325,7 +329,7 @@ pub fn compute_optical_flow_timed(
         timing.pyramid_build = t_pyr.elapsed().as_secs_f64();
 
         let (coarsest_w, coarsest_h) = level_dims[coarsest as usize];
-        let mut flow = FlowField::new(coarsest_w, coarsest_h);
+        let mut flow = FlowField::zeros(coarsest_w, coarsest_h);
 
         for scale in (finest..=coarsest).rev() {
             let ref_img = pyr_a.level(scale as usize);
@@ -389,24 +393,37 @@ fn check_same_size(img_a: &GrayImage, img_b: &GrayImage) -> Result<(), OpticalFl
 ///
 /// The composed field maps points from image A to image C via B.
 /// `flow_bc` is sampled at the advected position using bilinear interpolation.
-/// Both fields must have the same dimensions.
+/// A NaN or infinite flow in `flow_ab` gives a NaN result at that pixel.
 ///
 /// Rows are processed in parallel via Rayon.
-pub fn compose_flow(flow_ab: &FlowField, flow_bc: &FlowField) -> FlowField {
+///
+/// # Errors
+///
+/// [`OpticalFlowError::FlowSizeMismatch`] when the two fields differ in size.
+pub fn compose_flow(
+    flow_ab: &FlowField,
+    flow_bc: &FlowField,
+) -> Result<FlowField, OpticalFlowError> {
     compose_flow_ref(&flow_ab.as_ref(), &flow_bc.as_ref())
 }
 
-/// Compose two flow fields from borrowed views. See [`compose_flow`].
-pub fn compose_flow_ref(flow_ab: &FlowFieldRef<'_>, flow_bc: &FlowFieldRef<'_>) -> FlowField {
+/// Compose two flow fields from borrowed views. See [`compose_flow`], whose
+/// errors it returns.
+pub fn compose_flow_ref(
+    flow_ab: &FlowFieldRef<'_>,
+    flow_bc: &FlowFieldRef<'_>,
+) -> Result<FlowField, OpticalFlowError> {
     use rayon::prelude::*;
 
-    assert_eq!(flow_ab.width(), flow_bc.width());
-    assert_eq!(flow_ab.height(), flow_bc.height());
+    let ab = (flow_ab.width(), flow_ab.height());
+    let bc = (flow_bc.width(), flow_bc.height());
+    if ab != bc {
+        return Err(OpticalFlowError::FlowSizeMismatch { ab, bc });
+    }
 
-    let w = flow_ab.width();
-    let h = flow_ab.height();
+    let (w, h) = ab;
     let ws = w as usize;
-    let mut result = FlowField::new(w, h);
+    let mut result = FlowField::zeros(w, h);
 
     result
         .data_u
@@ -416,7 +433,7 @@ pub fn compose_flow_ref(flow_ab: &FlowFieldRef<'_>, flow_bc: &FlowFieldRef<'_>) 
         .for_each(|(row, (row_u, row_v))| {
             let row = row as u32;
             for col in 0..w {
-                let (dx_ab, dy_ab) = flow_ab.get(col, row);
+                let (dx_ab, dy_ab) = flow_ab.pixel(col, row);
                 let mid_x = col as f32 + 0.5 + dx_ab;
                 let mid_y = row as f32 + 0.5 + dy_ab;
                 let (dx_bc, dy_bc) = flow_bc.sample(mid_x, mid_y);
@@ -425,7 +442,7 @@ pub fn compose_flow_ref(flow_ab: &FlowFieldRef<'_>, flow_bc: &FlowFieldRef<'_>) 
             }
         });
 
-    result
+    Ok(result)
 }
 
 /// Compute dense optical flow from image A to image B, starting from an initial
@@ -438,7 +455,8 @@ pub fn compose_flow_ref(flow_ab: &FlowFieldRef<'_>, flow_bc: &FlowFieldRef<'_>) 
 /// Input images are single-channel grayscale f32 normalized to [0, 1].
 /// The initial flow must have the same dimensions as the input images; the
 /// errors are those of [`compute_optical_flow`], and
-/// [`OpticalFlowError::InitialFlowSizeMismatch`].
+/// [`OpticalFlowError::InitialFlowSizeMismatch`]. Its values are not checked:
+/// a NaN or infinite one can make the result NaN.
 pub fn compute_optical_flow_with_init(
     img_a: &GrayImage,
     img_b: &GrayImage,
@@ -508,10 +526,7 @@ fn resize_flow_to(flow: FlowField, target_w: u32, target_h: u32) -> FlowField {
         return flow;
     }
 
-    let mut result = FlowField::new(target_w, target_h);
-    if flow.width() == 0 || flow.height() == 0 {
-        return result;
-    }
+    let mut result = FlowField::zeros(target_w, target_h);
     let src_w = flow.width() as usize;
     let src_h = flow.height() as usize;
     let dst_w = target_w as usize;

@@ -25,7 +25,7 @@ impl ImagePyramid {
     /// Level 0 is the original image. Level i is 2^i times downsampled.
     pub fn build(image: &GrayImage, num_levels: u32) -> Self {
         let mut levels = Vec::with_capacity(num_levels as usize);
-        levels.push(GrayImage::new(
+        levels.push(GrayImage::from_parts(
             image.width(),
             image.height(),
             image.data().to_vec(),
@@ -57,7 +57,7 @@ impl ImagePyramid {
     ) -> Self {
         let total = num_additional_levels + 1;
         let mut levels = Vec::with_capacity(total as usize);
-        levels.push(GrayImage::new(
+        levels.push(GrayImage::from_parts(
             start_image.width(),
             start_image.height(),
             start_image.data().to_vec(),
@@ -130,7 +130,7 @@ fn blur_downsample_2x(img: &GrayImage) -> GrayImage {
         }
     }
 
-    GrayImage::new(out_w as u32, out_h as u32, result)
+    GrayImage::from_parts(out_w as u32, out_h as u32, result)
 }
 
 #[cfg(test)]
