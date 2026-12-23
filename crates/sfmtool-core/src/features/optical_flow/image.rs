@@ -76,9 +76,10 @@ impl GrayImage {
     }
 
     /// [`new`](Self::new) for an image a kernel has computed, whose size comes
-    /// from one it was given and whose `data` it allocated for that size.
+    /// from one it was given and whose `data` it allocated for that size. The
+    /// length is checked in every build, since the SSE2 loads depend on it.
     pub(crate) fn from_parts(width: u32, height: u32, data: Vec<f32>) -> Self {
-        debug_assert_eq!(data.len(), (width as usize) * (height as usize));
+        assert_eq!(data.len(), (width as usize) * (height as usize));
         Self {
             width,
             height,

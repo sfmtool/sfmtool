@@ -275,7 +275,8 @@ pub fn extract_sift(
 ///
 /// Raises:
 ///     ValueError: if a keypoint is outside the image or has a non-positive
-///         size, if the two arrays disagree on N, or if params are invalid.
+///         size, if the two arrays disagree on N, if params are invalid, or if
+///         the image has no pixels.
 #[pyfunction]
 #[pyo3(signature = (image, positions, affine_shapes, params=None))]
 pub fn describe_keypoints(

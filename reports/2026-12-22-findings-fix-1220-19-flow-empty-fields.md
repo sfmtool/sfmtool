@@ -19,3 +19,17 @@ change.
 - Proposed fix: gate the two variables with the GPU branch when the level loops are merged into one driver.
 - Effort: low.
 - Risk: low.
+
+**Return an error from `ImageToGray::gray_row` for a row of the wrong length**
+- Location: `crates/sfmtool-core/src/features/sift/gray.rs`, `ImageToGray::gray_row`.
+- Problem: [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics). The function is public and documents `# Panics` when `rgb` does not hold `3 * out.len()` bytes. Its callers in the crate pass matching rows, so it is reachable from Rust only.
+- Proposed fix: make it `pub(crate)` if nothing outside the crate needs it, or return a `Result`.
+- Effort: low.
+- Risk: low.
+
+**Decide whether `image_readings_from_rgb` refuses an empty image**
+- Location: `image_readings_from_rgb` in `crates/sfmtool-core/src/features/sift/`, and its binding in `crates/sfmtool-py/src/sift/image_readings.rs`.
+- Problem: it returns readings of 0 for an image with no pixels, as its spec says, where `gray_from_rgb` and `extract_sift` return an error for the same image.
+- Proposed fix: refuse it with the same error, and update its spec.
+- Effort: low.
+- Risk: low.

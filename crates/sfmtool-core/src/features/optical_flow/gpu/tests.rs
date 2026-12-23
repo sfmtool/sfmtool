@@ -712,8 +712,12 @@ fn test_gpu_levels_smaller_than_a_patch_match_cpu() {
             ..super::super::DisFlowParams::default_quality()
         };
         let cpu = super::super::compute_optical_flow(&img_a, &img_b, &params, None).unwrap();
-        let on_gpu =
-            super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+        let (on_gpu, timing) =
+            super::super::compute_optical_flow_timed(&img_a, &img_b, &params, Some(&gpu)).unwrap();
+        // The GPU batch records no time for a level of its own, so a time says
+        // the CPU ran it.
+        let level_4 = timing.per_level.iter().find(|level| level.0 == 4).unwrap();
+        assert!(level_4.3 > 0.0, "finest {finest}: level 4 ran on the GPU");
         let (rmse, max_diff) = flow_rmse(&cpu, &on_gpu);
         assert!(
             rmse <= max_rmse,

@@ -196,6 +196,8 @@ pub fn compute_optical_flow(
 ///
 /// Returns:
 ///     Tuple of two (H, W) numpy arrays of float32: (flow_u, flow_v)
+///     The initial flow's values are not checked: a NaN or infinite one can
+///     make the result NaN.
 ///
 /// Raises:
 ///     TypeError: If an image is not a 2-D uint8 array.
