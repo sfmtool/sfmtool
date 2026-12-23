@@ -172,7 +172,13 @@ says what, first the gate's sentence, the one that greys the submenu, and then
 the first setting at fault: *"Cannot run. cell_side: …"*. The settings are
 checked against their schema and by the step's own check
 (`NormalStep::configured`), which reads no photograph, so what the worker would
-refuse is refused here. The same text stands at the setting's row.
+refuse is refused here. The same text stands at the setting's row. A typed value
+that a setting cannot hold, such as 90 in *Max step*, is not taken: the setting
+keeps the value it had, so `Run` stays available with that value, and the row
+says why the typed one was refused until the setting is edited, or its box is
+clicked into and left, or the dialog is opened again. A press of `Run` that
+itself ends the typing of such a value shows the refusal and does not run; the
+next press runs.
 
 **The settings are kept for the session**, each step's own while another is
 chosen and all of them after `Run` or `Cancel`, one set for every
@@ -383,7 +389,9 @@ over Refit All Points' fixture, and beside the other entries' tests.
   after edits it gives only the params set, each step's own, also after another
   step was chosen and after `Cancel`; it is refused, by its button and by
   Enter, for a value the step's own check refuses, for a `grown_plane` setting
-  with `start` at `given`, and while the node is busy; Enter and Escape in a box
+  with `start` at `given`, and while the node is busy, but not after an edit that
+  was refused; a drag stays in its box, and Tab goes to the next one, when a
+  problem's line appears above; Enter and Escape in a box
   leave the dialog up; it closes with its node; and in a small window the
   settings scroll while the buttons keep their place inside the window.
 - **The operation is cancellable**, held to its claim by the test that cancels

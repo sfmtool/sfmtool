@@ -84,6 +84,25 @@ impl Open {
         self.click(Role::Button, entry);
     }
 
+    /// Scrolls the form to its last row.
+    fn scroll_to_end(&mut self) {
+        self.with(|driver, draw| {
+            let over = egui::Event::PointerMoved((driver.size / 2.0).to_pos2());
+            driver.frame(vec![over], draw);
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -20000.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            };
+            driver.frame(vec![wheel], draw);
+            for _ in 0..30 {
+                driver.frame(Vec::new(), draw);
+            }
+        });
+    }
+
     fn up(&self) -> bool {
         self.prompt.recon().is_some()
     }
@@ -179,6 +198,107 @@ fn run_is_refused_while_a_setting_has_a_problem() {
     );
 }
 
+/// A drag past what the step takes, which puts a problem above the box, goes on
+/// in that box and changes no other setting.
+#[test]
+fn a_drag_stays_in_its_box_when_a_problem_appears_above() {
+    let mut open = Open::new(LARGE);
+    let from = open.driver.the(Role::SpinButton, "Cell side").rect.center();
+    open.with(|driver, draw| driver.drag(from, 10.0, 60, draw));
+    assert!(open.driver.paints("Cannot run. min_read_samples: "));
+    let params = &open.prompt.form.as_ref().unwrap().sheet.value()["normal"]["params"];
+    assert_eq!(*params, json!({ "cell_side": 56 }));
+}
+
+/// Tab after a value that puts a problem above the box goes on to the next box,
+/// and what is typed there is that box's.
+#[test]
+fn tab_goes_to_the_next_box_when_a_problem_appears_above() {
+    let mut open = Open::new(LARGE);
+    open.click(Role::SpinButton, "Cell side");
+    open.with(|driver, draw| {
+        driver.frame(vec![egui::Event::Text("40".to_string())], draw);
+        driver.press(egui::Key::Tab, draw);
+        driver.frame(vec![egui::Event::Text("3".to_string())], draw);
+        driver.press(egui::Key::Tab, draw);
+    });
+    assert!(open.driver.paints("Cannot run. min_read_samples: "));
+    let params = &open.prompt.form.as_ref().unwrap().sheet.value()["normal"]["params"];
+    assert_eq!(*params, json!({ "cell_side": 40, "cell_reach": 3 }));
+}
+
+/// An edit that is refused leaves the settings as they were, so they run; its
+/// row says why until the dialog is opened again.
+#[test]
+fn a_refused_edit_does_not_block_run() {
+    let mut open = Open::new(LARGE);
+    let message = "90.0 is outside the range 0.0..90.0";
+    open.scroll_to_end();
+    open.type_number("Max step", "90");
+    assert!(open.driver.paints(message));
+    assert!(!open.driver.paints("Cannot run."));
+    assert!(open.driver.the(Role::Button, "Run").enabled);
+    open.click(Role::Button, "Cancel");
+    open.ask();
+    assert!(!open.driver.paints(message));
+    open.scroll_to_end();
+    open.type_number("Max step", "90");
+    open.click(Role::Button, "Run");
+    assert_eq!(
+        open.answer.take().expect("ran").1,
+        NormalStep::masked_plane()
+    );
+}
+
+/// A `Run` that itself ends the typing does what the box then holds: it runs
+/// with a value that is taken, and shows why one is refused, by the schema or
+/// by the step, before it runs with anything else.
+#[test]
+fn run_ends_the_typing_first() {
+    let mut open = Open::new(LARGE);
+    let mut run_after = |name: &str, text: &str| {
+        open.scroll_to_end();
+        open.click(Role::SpinButton, name);
+        open.with(|driver, draw| driver.frame(vec![egui::Event::Text(text.to_string())], draw));
+        open.click(Role::Button, "Run");
+        let up = open.up();
+        if !up {
+            open.ask();
+        }
+        (up, open.answer.take().map(|(_, step)| step))
+    };
+    assert_eq!(run_after("Max step", "90"), (true, None));
+    let taken = step("masked_plane_normal", json!({ "max_step_deg": 7.0 }));
+    assert_eq!(run_after("Max step", "7"), (false, Some(taken.clone())));
+    assert_eq!(run_after("Max step", "90"), (true, None));
+    open.click(Role::Button, "Run");
+    assert_eq!(open.answer.take().expect("ran").1, taken);
+}
+
+/// A press of `Cancel` is a press though the line above the buttons goes away
+/// during it.
+#[test]
+fn a_press_outlives_the_line_above_the_buttons() {
+    let mut open = Open::new(LARGE);
+    open.busy = Some("run_a is busy".to_string());
+    open.settle();
+    let pos = open.driver.the(Role::Button, "Cancel").rect.center();
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    open.with(|driver, draw| {
+        driver.frame(vec![egui::Event::PointerMoved(pos)], draw);
+        driver.frame(vec![button(true)], draw);
+    });
+    open.busy = None;
+    open.settle();
+    open.with(|driver, draw| driver.frame(vec![button(false)], draw));
+    assert!(!open.up());
+}
+
 /// The rows keep their place when a problem's text appears beside the buttons.
 #[test]
 fn the_form_does_not_move_when_a_problem_appears() {
@@ -252,24 +372,7 @@ fn the_buttons_stay_in_sight_in_a_small_window() {
     };
     let before = places(&open);
     assert!(last(&open).top() > screen.bottom(), "the form fits");
-    let scroll = |open: &mut Open| {
-        open.with(|driver, draw| {
-            let over = egui::Event::PointerMoved(screen.center());
-            driver.frame(vec![over], draw);
-            let wheel = egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -20000.0),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                modifiers: egui::Modifiers::NONE,
-            };
-            driver.frame(vec![wheel], draw);
-            for _ in 0..30 {
-                driver.frame(Vec::new(), draw);
-            }
-        });
-    };
-    scroll(&mut open);
+    open.scroll_to_end();
     assert!(
         last(&open).bottom() < before[0].top(),
         "scrolled to the end"

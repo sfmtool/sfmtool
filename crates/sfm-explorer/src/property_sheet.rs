@@ -55,9 +55,19 @@ pub(crate) struct PropertySheet {
     /// The params given to the ops that are not chosen now, by the op choice's
     /// path and the op's id, so that choosing one again brings its settings
     /// back.
-    kept: HashMap<(String, String), Value>,
-    /// Why the last edit was refused, shown at its row until the next edit.
-    refused: Option<Problem>,
+    kept: HashMap<(ParamPath, String), Value>,
+    refused: Option<Refusal>,
+}
+
+/// Why the last edit was refused. The value is as it was before the edit, so
+/// this says nothing about the value, and it is shown only until the next edit
+/// or until its box is taken up again and left.
+struct Refusal {
+    problem: Problem,
+    /// Whether it was made in the last frame drawn, so that nobody has seen it.
+    fresh: bool,
+    /// Whether its box has had the keyboard since.
+    taken_up: bool,
 }
 
 impl PropertySheet {
@@ -77,8 +87,8 @@ impl PropertySheet {
         &self.value
     }
 
-    /// The first thing wrong with the value by its own schema, or with the
-    /// last edit, which was not made.
+    /// The first thing wrong with the value by its own schema. An edit that was
+    /// refused is not in the value, so it is not a problem of it.
     pub(crate) fn problem(&self) -> Option<Problem> {
         fn first(group: &Group) -> Option<Problem> {
             group
@@ -100,10 +110,20 @@ impl PropertySheet {
             }
         }
         let sheet = Sheet::build(&self.schema, &self.value);
-        self.refused
-            .clone()
-            .or_else(|| sheet.unplaced_problems.first().map(Problem::from))
-            .or_else(|| first(&sheet.root))
+        let unplaced = sheet.unplaced_problems.first().map(Problem::from);
+        unplaced.or_else(|| first(&sheet.root))
+    }
+
+    /// Whether an edit was refused in the last frame drawn. A press in that same
+    /// frame, such as one that ended the typing, was made without knowing.
+    pub(crate) fn just_refused(&self) -> bool {
+        self.refused.as_ref().is_some_and(|refusal| refusal.fresh)
+    }
+
+    /// Stops showing why the last edit was refused, for a form that is opened
+    /// again.
+    pub(crate) fn forget_refusal(&mut self) {
+        self.refused = None;
     }
 
     /// Makes one edit. A refused one leaves the value as it was and is shown
@@ -120,23 +140,49 @@ impl PropertySheet {
             Edit::SelectOp(op) => Some(op.clone()),
             _ => None,
         };
-        let result = apply_edit(&self.schema, &mut self.value, path, edit);
-        self.refused = result.as_ref().err().map(Problem::from);
-        let (Ok(()), Some(before), Some(to)) = (result, before, to) else {
+        let result = apply_edit(&self.schema, &mut self.value, path, edit.clone());
+        self.refused = result.as_ref().err().map(|error| Refusal {
+            problem: error.into(),
+            fresh: true,
+            taken_up: false,
+        });
+        if result.is_err() {
+            return;
+        }
+        self.follow(path, &edit);
+        let (Some(before), Some(to)) = (before, to) else {
             return;
         };
         let from = before["op"].as_str().unwrap_or_default().to_string();
         if from == to {
             return;
         }
-        let at = path.to_string();
         self.kept
-            .insert((at.clone(), from), before["params"].clone());
-        if let Some(params) = self.kept.remove(&(at, to.clone())) {
+            .insert((path.clone(), from), before["params"].clone());
+        if let Some(params) = self.kept.remove(&(path.clone(), to.clone())) {
             let restored = Edit::Set(json!({ "op": to, "params": params }));
             // They fitted this op's schema when they were kept.
             let _ = apply_edit(&self.schema, &mut self.value, path, restored);
         }
+    }
+
+    /// Keeps the params in `kept` with the op choices they are of, after `edit`
+    /// at `path`: an element of a list that moved takes its own along, and
+    /// those of an op choice that is gone, or was set back to its default, go.
+    fn follow(&mut self, path: &ParamPath, edit: &Edit) {
+        let to = |at: &ParamPath| match edit {
+            Edit::RemoveElement(index) => after_removal(at, path, *index),
+            Edit::Reset | Edit::SetPresent(_) | Edit::SelectVariant(_) => {
+                (!is_under(at, path)).then(|| at.clone())
+            }
+            // An op choice among the params of the op that was chosen.
+            Edit::SelectOp(_) => (at == path || !is_under(at, path)).then(|| at.clone()),
+            _ => Some(at.clone()),
+        };
+        self.kept = std::mem::take(&mut self.kept)
+            .into_iter()
+            .filter_map(|((at, op), params)| Some(((to(&at)?, op), params)))
+            .collect();
     }
 
     /// Draws the form and applies what the person changed, returning whether
@@ -144,8 +190,17 @@ impl PropertySheet {
     /// as an op's own check, shown at their rows beside the schema's.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, problems: &[Problem]) -> bool {
         let sheet = Sheet::build(&self.schema, &self.value);
-        let problems: Vec<Problem> = self.refused.iter().chain(problems).cloned().collect();
-        let edits = show_sheet(ui, &sheet, &problems);
+        let refused = self.refused.iter().map(|refusal| &refusal.problem);
+        let problems: Vec<Problem> = refused.chain(problems).cloned().collect();
+        let SheetResponse { edits, focused } = show_sheet(ui, &sheet, &problems);
+        if let Some(refusal) = &mut self.refused {
+            refusal.fresh = false;
+            if focused.as_ref() == Some(&refusal.problem.path) {
+                refusal.taken_up = true;
+            } else if refusal.taken_up {
+                self.refused = None;
+            }
+        }
         let changed = !edits.is_empty();
         for (path, edit) in edits {
             self.apply(&path, edit);
@@ -196,9 +251,64 @@ fn changed(row: &Row) -> usize {
     }
 }
 
+/// Adds the sections `row` is drawn with to `out`: the path of each, and
+/// whether it is the Advanced one there.
+fn sections_of(row: &Row, out: &mut Vec<(ParamPath, bool)>) {
+    if matches!(row.content, RowContent::Group(_) | RowContent::List { .. }) {
+        out.push((row.path.clone(), false));
+    }
+    let at = match &row.content {
+        RowContent::OpChoice { .. } => row.path.key("params"),
+        _ => row.path.clone(),
+    };
+    match nested(row) {
+        Some(Rows::Group(group)) => {
+            if !group.advanced.is_empty() {
+                out.push((at, true));
+            }
+            for row in group.rows.iter().chain(&group.advanced) {
+                sections_of(row, out);
+            }
+        }
+        Some(Rows::Elements(elements)) => elements.iter().for_each(|row| sections_of(row, out)),
+        None => {}
+    }
+}
+
 /// Whether `path` is `at` or inside it.
 fn is_under(path: &ParamPath, at: &ParamPath) -> bool {
     path.segments().starts_with(at.segments())
+}
+
+/// Where `path` is after element `index` of `list` was removed: `None` in that
+/// element, and one element on in a later one.
+fn after_removal(path: &ParamPath, list: &ParamPath, index: usize) -> Option<ParamPath> {
+    let depth = list.segments().len();
+    let at = match path.segments().get(depth) {
+        Some(PathSegment::Index(at)) if is_under(path, list) && *at >= index => *at,
+        _ => return Some(path.clone()),
+    };
+    let element = (at > index).then(|| list.index(at - 1))?;
+    Some(element.join(&path_of(&path.segments()[depth + 1..])))
+}
+
+fn path_of(segments: &[PathSegment]) -> ParamPath {
+    segments
+        .iter()
+        .fold(ParamPath::root(), |path, segment| match segment {
+            PathSegment::Key(key) => path.key(key),
+            PathSegment::Index(index) => path.index(*index),
+        })
+}
+
+/// What a person did to a sheet in one frame.
+pub(crate) struct SheetResponse {
+    /// The edits, in the order to apply them in: a typed value before the press
+    /// of a button that ended the typing, since a removal renumbers the
+    /// elements and a reset covers what was typed.
+    pub(crate) edits: Vec<(ParamPath, Edit)>,
+    /// The row whose box has the keyboard.
+    pub(crate) focused: Option<ParamPath>,
 }
 
 /// Draws `sheet` and returns the edits a person made in this frame, for the
@@ -206,12 +316,10 @@ fn is_under(path: &ParamPath, at: &ParamPath) -> bool {
 /// are shown at the rows they name, beside the sheet's own, and above the
 /// first row where no visible row has their path.
 ///
-/// Takes the width `ui` has, and as much height as the rows need.
-pub(crate) fn show_sheet(
-    ui: &mut egui::Ui,
-    sheet: &Sheet,
-    problems: &[Problem],
-) -> Vec<(ParamPath, Edit)> {
+/// Takes the width `ui` has, and as much height as the rows need. A `ui` holds
+/// one sheet, since the ids of a sheet's controls come from the `ui`'s scope and
+/// the rows' paths.
+pub(crate) fn show_sheet(ui: &mut egui::Ui, sheet: &Sheet, problems: &[Problem]) -> SheetResponse {
     let mut problems: Vec<Problem> = problems.to_vec();
     problems.extend(sheet.unplaced_problems.iter().map(Problem::from));
     collect_problems(&sheet.root, &mut problems);
@@ -223,6 +331,7 @@ pub(crate) fn show_sheet(
         // The keys of a tooltip start at the whole value's.
         key_base: 0,
         edits: Vec::new(),
+        focused: None,
     };
     let unplaced: Vec<Problem> = form
         .problems
@@ -239,7 +348,12 @@ pub(crate) fn show_sheet(
         ui.colored_label(ui.visuals().error_fg_color, text);
     }
     form.group(ui, &sheet.root, &ParamPath::root());
-    form.edits
+    let mut edits = form.edits;
+    edits.sort_by_key(|(_, edit)| !matches!(edit, Edit::Set(_)));
+    SheetResponse {
+        edits,
+        focused: form.focused,
+    }
 }
 
 /// Adds the problem of every row of `group` to `out`.
@@ -285,9 +399,68 @@ struct Form {
     /// an op's settings by the keys under them.
     key_base: usize,
     edits: Vec<(ParamPath, Edit)>,
+    focused: Option<ParamPath>,
+}
+
+/// Draws `contents` with ids that follow from `id` alone. egui numbers the
+/// widgets of a `Ui` in the order they are drawn, so a line that appears above
+/// a control would otherwise give its id, and with it the drag or the typing it
+/// holds, to another control.
+pub(crate) fn keyed<R>(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.scope_builder(egui::UiBuilder::new().scope_id(id), contents)
+        .inner
 }
 
 impl Form {
+    /// The id of the control `part` of the row at `path`.
+    fn part(&self, path: &ParamPath, part: &str) -> egui::Id {
+        self.id.with((path.to_string(), part))
+    }
+
+    /// The id a section's open state is stored under.
+    fn section_id(&self, path: &ParamPath, advanced: bool) -> egui::Id {
+        if advanced {
+            self.part(path, "advanced")
+        } else {
+            self.id.with(path.to_string())
+        }
+    }
+
+    /// Lets each open section in the elements of `list` after `index` stay open
+    /// when that element is removed and they move up by one.
+    fn move_sections(&self, ctx: &egui::Context, list: &Row, index: usize) {
+        use egui::collapsing_header::CollapsingState;
+        let RowContent::List { elements } = &list.content else {
+            return;
+        };
+        let mut sections = Vec::new();
+        for element in &elements[index..] {
+            sections_of(element, &mut sections);
+        }
+        let open: Vec<_> = sections
+            .iter()
+            .filter(|(path, advanced)| {
+                CollapsingState::load(ctx, self.section_id(path, *advanced))
+                    .is_some_and(|state| state.is_open())
+            })
+            .filter_map(|(path, advanced)| {
+                Some((after_removal(path, &list.path, index)?, *advanced))
+            })
+            .collect();
+        let set = |(path, advanced): &(ParamPath, bool), open| {
+            let id = self.section_id(path, *advanced);
+            let mut state = CollapsingState::load_with_default_open(ctx, id, false);
+            state.set_open(open);
+            state.store(ctx);
+        };
+        sections.iter().for_each(|section| set(section, false));
+        open.iter().for_each(|section| set(section, true));
+    }
+
     fn edit(&mut self, path: &ParamPath, edit: Edit) {
         self.edits.push((path.clone(), edit));
     }
@@ -310,7 +483,7 @@ impl Form {
                         .any(|row| is_under(&p.path, &row.path))
                 })
                 .count();
-            let id = self.id.with((path.to_string(), "advanced"));
+            let id = self.section_id(path, true);
             self.section(
                 ui,
                 id,
@@ -342,7 +515,7 @@ impl Form {
             // The label names the section and toggles it; the triangle is its
             // picture, and one control is enough for a screen reader.
             let icon = state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
-            let label = label(self, ui);
+            let label = keyed(ui, id.with("label"), |ui| label(self, ui));
             let clicked = label.clicked();
             let icon = icon.labelled_by(label.id);
             after(self, ui);
@@ -363,7 +536,7 @@ impl Form {
         }
         match &row.content {
             RowContent::Group(_) | RowContent::List { .. } => {
-                let id = self.id.with(row.path.to_string());
+                let id = self.section_id(&row.path, false);
                 self.section(
                     ui,
                     id,
@@ -397,7 +570,8 @@ impl Form {
                 self.line(ui, row, remove, |form, ui, label| {
                     let mut set = inner.is_some();
                     let text = if set { "" } else { "not set" };
-                    let present = ui.checkbox(&mut set, text);
+                    let id = form.part(&row.path, "present");
+                    let present = keyed(ui, id, |ui| ui.checkbox(&mut set, text));
                     set_widget_name(&present, &format!("Set {}", row.label));
                     if present.changed() {
                         form.edit(&row.path, Edit::SetPresent(set));
@@ -408,7 +582,7 @@ impl Form {
                 });
                 self.problem_of(ui, row);
                 if let Some(inner) = inner.as_deref().filter(|row| nested(row).is_some()) {
-                    ui.indent(self.id.with((row.path.to_string(), "set")), |ui| {
+                    ui.indent(self.part(&row.path, "set"), |ui| {
                         self.inside(ui, inner);
                     });
                 }
@@ -438,7 +612,8 @@ impl Form {
                 for (index, element) in elements.iter().enumerate() {
                     self.row(ui, element, Some((row, index)));
                 }
-                let add = ui.small_button("Add");
+                let id = self.part(&row.path, "add");
+                let add = keyed(ui, id, |ui| ui.small_button("Add"));
                 set_widget_name(&add, &format!("Add to {}", row.label));
                 if add.clicked() {
                     self.edit(&row.path, Edit::AddElement);
@@ -449,7 +624,7 @@ impl Form {
                 selected,
                 fields,
             } => {
-                let indent = self.id.with((row.path.to_string(), "variant"));
+                let indent = self.part(&row.path, "variant");
                 ui.indent(indent, |ui| {
                     good_for(ui, selected.map(|i| &choices[i]));
                     self.group(ui, fields, &row.path);
@@ -472,8 +647,8 @@ impl Form {
                     }
                     let s = if count == 1 { "" } else { "s" };
                     ui.label(format!("{count} setting{s} changed."));
-                    let reset = ui
-                        .small_button("Reset All")
+                    let id = self.part(&path, "reset");
+                    let reset = keyed(ui, id, |ui| ui.small_button("Reset All"))
                         .on_hover_text("Set every setting of this op back to its default.");
                     if reset.clicked() {
                         self.edit(&path, Edit::Reset);
@@ -512,14 +687,14 @@ impl Form {
                             .truncate()
                             .show_tooltip_when_elided(false)
                             .sense(egui::Sense::hover());
-                        ui.add(label)
+                        keyed(ui, self.part(&row.path, "label"), |ui| ui.add(label))
                     },
                 )
                 .inner;
             let label = self.tooltip(label, row).id;
             control(self, ui, label);
-            // An op choice's own reset would also discard the settings, so it
-            // is drawn only where the op itself is not the default.
+            // An op choice's own reset is of the op alone, so it is drawn only
+            // where that is not the default.
             let resets = match &row.content {
                 RowContent::OpChoice { .. } => {
                     row.default.as_ref().map(|d| &d["op"]) != Some(&row.value["op"])
@@ -533,7 +708,9 @@ impl Form {
         });
     }
 
-    /// The button that sets a changed row back to its default.
+    /// The button that sets a changed row back to its default. That of an op
+    /// choice chooses the default op, as the drop-down does, so that each op's
+    /// settings are kept.
     fn reset_button(&mut self, ui: &mut egui::Ui, row: &Row) {
         let Some(default) = row.default.as_ref().filter(|_| row.is_changed()) else {
             return;
@@ -542,19 +719,26 @@ impl Form {
             Some(default) => format!("Set back to the default, {default}."),
             None => "Set back to the default.".to_string(),
         };
-        let reset = ui.small_button("Reset").on_hover_text(hover);
+        let id = self.part(&row.path, "reset");
+        let reset = keyed(ui, id, |ui| ui.small_button("Reset")).on_hover_text(hover);
         set_widget_name(&reset, &format!("Reset {}", row.label));
         if reset.clicked() {
-            self.edit(&row.path, Edit::Reset);
+            let edit = match (&row.content, default["op"].as_str()) {
+                (RowContent::OpChoice { .. }, Some(op)) => Edit::SelectOp(op.to_string()),
+                _ => Edit::Reset,
+            };
+            self.edit(&row.path, edit);
         }
     }
 
     /// The button that removes element `index` of `list`.
     fn remove_button(&mut self, ui: &mut egui::Ui, remove: Option<(&Row, usize)>) {
         let Some((list, index)) = remove else { return };
-        let button = ui.small_button("Remove");
+        let id = self.part(&list.path.index(index), "remove");
+        let button = keyed(ui, id, |ui| ui.small_button("Remove"));
         set_widget_name(&button, &format!("Remove {} [{index}]", list.label));
         if button.clicked() {
+            self.move_sections(ui.ctx(), list, index);
             self.edit(&list.path, Edit::RemoveElement(index));
         }
     }
@@ -569,19 +753,37 @@ impl Form {
     /// The control of a row that holds one value, or that chooses one
     /// alternative. `label` is the widget that names it.
     fn control(&mut self, ui: &mut egui::Ui, row: &Row, label: egui::Id) {
-        let edit = match &row.content {
+        let id = self.part(&row.path, "control");
+        let edit = keyed(ui, id, |ui| self.control_edit(ui, row, label));
+        if let Some(edit) = edit {
+            self.edit(&row.path, edit);
+        }
+    }
+
+    /// Draws the control, and returns the edit made with it.
+    fn control_edit(&mut self, ui: &mut egui::Ui, row: &Row, label: egui::Id) -> Option<Edit> {
+        match &row.content {
             RowContent::Bool => {
                 let mut on = row.value == Value::Bool(true);
                 let response = ui.checkbox(&mut on, "").labelled_by(label);
                 response.changed().then(|| Edit::Set(Value::Bool(on)))
             }
-            RowContent::Integer { min, max } => integer(ui, row, *min, *max, label).map(Edit::Set),
-            RowContent::Float => float(ui, row, label).map(Edit::Set),
+            RowContent::Integer { min, max } => {
+                let (new, focused) = integer(ui, row, *min, *max, label);
+                self.focus(row, focused);
+                new.map(Edit::Set)
+            }
+            RowContent::Float => {
+                let (new, focused) = float(ui, row, label);
+                self.focus(row, focused);
+                new.map(Edit::Set)
+            }
             RowContent::String => {
                 let mut text = row.value.as_str().unwrap_or_default().to_string();
                 let response = ui
                     .add(egui::TextEdit::singleline(&mut text).desired_width(160.0))
                     .labelled_by(label);
+                self.focus(row, response.has_focus());
                 response.changed().then(|| Edit::Set(Value::String(text)))
             }
             RowContent::Enum { choices } => {
@@ -612,9 +814,13 @@ impl Form {
                 ui.weak(row.value.to_string());
                 None
             }
-        };
-        if let Some(edit) = edit {
-            self.edit(&row.path, edit);
+        }
+    }
+
+    /// Notes that the box of `row` has the keyboard, where it does.
+    fn focus(&mut self, row: &Row, focused: bool) {
+        if focused {
+            self.focused = Some(row.path.clone());
         }
     }
 
@@ -634,7 +840,7 @@ impl Form {
         let shown = selected.map_or("(none)", |i| choices[i].label);
         let screen = ui.ctx().content_rect();
         let width = (screen.width() - 60.0).clamp(160.0, 580.0);
-        let response = egui::ComboBox::from_id_salt(self.id.with((row.path.to_string(), "choice")))
+        let response = egui::ComboBox::from_id_salt(self.part(&row.path, "choice"))
             .selected_text(shown)
             .height((screen.height() * 0.75).max(120.0))
             .show_ui(ui, |ui| {
@@ -666,13 +872,7 @@ impl Form {
     /// Puts what a person needs to know about `row` in the tooltip of its
     /// label: its doc, its default, what it takes and its key.
     fn tooltip(&self, label: egui::Response, row: &Row) -> egui::Response {
-        let key = row.path.segments().get(self.key_base..).unwrap_or_default();
-        let key = key
-            .iter()
-            .fold(ParamPath::root(), |path, segment| match segment {
-                PathSegment::Key(key) => path.key(key),
-                PathSegment::Index(index) => path.index(*index),
-            });
+        let key = path_of(row.path.segments().get(self.key_base..).unwrap_or_default());
         label.on_hover_ui(|ui| {
             ui.strong(&row.label);
             if !row.doc.is_empty() {
@@ -885,7 +1085,8 @@ fn typed<'t>(text: &'t str, unit: Option<&str>) -> &'t str {
 /// The box of a number at `value`: dragged, or clicked and typed into, which
 /// takes the value on Enter or when the focus leaves it. `shown` is what it
 /// shows for `value`; typing that same text changes nothing, though it can
-/// have fewer digits than the value.
+/// have fewer digits than the value. Returns the number, and whether the box has
+/// the keyboard.
 fn number_box(
     ui: &mut egui::Ui,
     row: &Row,
@@ -894,7 +1095,7 @@ fn number_box(
     speed: f64,
     show: fn(f64) -> String,
     label: egui::Id,
-) -> f64 {
+) -> (f64, bool) {
     let mut new = value;
     let shown = show(value);
     let unit = row.unit;
@@ -916,8 +1117,8 @@ fn number_box(
     if let Some(unit) = row.unit {
         widget = widget.suffix(format!(" {unit}"));
     }
-    ui.add(widget).labelled_by(label);
-    new
+    let focused = ui.add(widget).labelled_by(label).has_focus();
+    (new, focused)
 }
 
 /// The limits a box holds a number between: the ends of `range` that are
@@ -945,8 +1146,9 @@ fn magnitude(row: &Row, value: f64) -> f64 {
         .unwrap_or(1.0)
 }
 
-/// The box of a float row, and its new value where it changed.
-fn float(ui: &mut egui::Ui, row: &Row, label: egui::Id) -> Option<Value> {
+/// The box of a float row: its new value where it changed, and whether it has
+/// the keyboard.
+fn float(ui: &mut egui::Ui, row: &Row, label: egui::Id) -> (Option<Value>, bool) {
     let value = float_of(&row.value).unwrap_or(f64::NAN);
     let (low, high) = if row.allow_non_finite {
         // A box that held the number to its range would not take "inf".
@@ -955,20 +1157,28 @@ fn float(ui: &mut egui::Ui, row: &Row, label: egui::Id) -> Option<Value> {
         box_limits(row.range.as_ref())
     };
     let speed = magnitude(row, value).min(1e6) * 0.01;
-    let new = number_box(ui, row, value, low..=high, speed, float_text, label);
+    let (new, focused) = number_box(ui, row, value, low..=high, speed, float_text, label);
     // A NaN is not equal to itself, but leaving it is no change.
     if new == value || (new.is_nan() && value.is_nan()) {
-        return None;
+        return (None, focused);
     }
-    Some(if new.is_finite() {
+    let new = if new.is_finite() {
         json!(new)
     } else {
         Value::String(float_text(new))
-    })
+    };
+    (Some(new), focused)
 }
 
-/// The box of an integer row, and its new value where it changed.
-fn integer(ui: &mut egui::Ui, row: &Row, min: i128, max: i128, label: egui::Id) -> Option<Value> {
+/// The box of an integer row: its new value where it changed, and whether it has
+/// the keyboard.
+fn integer(
+    ui: &mut egui::Ui,
+    row: &Row,
+    min: i128,
+    max: i128,
+    label: egui::Id,
+) -> (Option<Value>, bool) {
     fn show(value: f64) -> String {
         format!("{}", value.round() as i128)
     }
@@ -981,16 +1191,16 @@ fn integer(ui: &mut egui::Ui, row: &Row, min: i128, max: i128, label: egui::Id) 
     let (low, high) = box_limits(row.range.as_ref());
     let limits = low.max(min as f64)..=high.min(max as f64);
     let speed = (magnitude(row, value as f64) * 0.01).clamp(0.05, 1e6);
-    let new = number_box(ui, row, value as f64, limits, speed, show, label);
+    let (new, focused) = number_box(ui, row, value as f64, limits, speed, show, label);
     if new == value as f64 {
-        return None;
+        return (None, focused);
     }
     let new = (new.round() as i128).clamp(min, max);
     if new == value {
-        return None;
+        return (None, focused);
     }
-    i64::try_from(new)
+    let new = i64::try_from(new)
         .map(Value::from)
-        .or_else(|_| u64::try_from(new).map(Value::from))
-        .ok()
+        .or_else(|_| u64::try_from(new).map(Value::from));
+    (new.ok(), focused)
 }

@@ -143,6 +143,19 @@ struct ToolOptions {
     tool: OpChoice<Tools>,
 }
 
+/// An op choice in an element of a list, and in a group.
+#[derive(Debug, Clone, PartialEq, Default, Params)]
+struct SlotOptions {
+    tool: OpChoice<Tools>,
+    notes: InkOptions,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Params)]
+struct RackOptions {
+    slots: Vec<SlotOptions>,
+    main: SlotOptions,
+}
+
 /// A form on `schema`, drawn at a size every row fits in.
 struct Page {
     driver: FormDriver,
@@ -318,16 +331,31 @@ fn a_changed_row_is_reset_by_its_button() {
     assert_eq!(resets(&page), Vec::<String>::new());
 }
 
-/// A typed value the schema refuses is not taken, and its row says why until
-/// the next edit; a value past a limit that is itself allowed is held to it.
+/// A typed value the schema refuses is not taken, and its row says why, though
+/// nothing is wrong with the value, until the next edit or until its box is
+/// taken up again and left; a value past a limit that is itself allowed is held
+/// to it.
 #[test]
 fn a_refused_value_is_explained_at_its_row() {
     let mut page = Page::new(DrawOptions::schema());
     page.type_number("Share", "1");
     let message = "1.0 is outside the range 0.0..1.0";
     assert_eq!(page.sheet.value()["share"], json!(0.5));
-    assert_eq!(page.sheet.problem().expect("refused").message, message);
+    assert_eq!(page.sheet.problem(), None);
+    page.settle();
     assert!(page.driver.texts.iter().any(|text| text == message));
+    // Another box that is left as it was says nothing of this one.
+    page.type_number("Size", "24");
+    assert!(page.driver.paints(message));
+    page.type_number("Share", "0.5");
+    assert!(!page.driver.paints(message));
+    page.type_number("Share", "1");
+    assert!(page.driver.paints(message));
+    page.click(Role::SpinButton, "Share");
+    assert!(page.driver.paints(message), "while it is typed into");
+    page.with(|driver, draw| driver.press(egui::Key::Escape, draw));
+    assert!(!page.driver.paints(message));
+    page.type_number("Share", "1");
     page.type_number("Size", "500");
     assert_eq!(page.sheet.value()["size"], json!(64));
     assert_eq!(page.sheet.problem(), None);
@@ -356,6 +384,113 @@ fn a_callers_problem_is_shown_at_its_row() {
         .texts
         .iter()
         .any(|text| text == "ink.gone: too many"));
+}
+
+/// Every control keeps its id when a line appears above it, on which a drag and
+/// the keyboard depend, since egui knows the box in use by its id.
+#[test]
+fn a_line_that_appears_moves_no_control_to_another_id() {
+    let mut page = Page::new(DrawOptions::schema());
+    page.click(Role::CheckBox, "Set Margin");
+    page.click(Role::CheckBox, "Set Spare");
+    page.type_number("Third", "4");
+    for section in ["Stops", "Ink", "Advanced"] {
+        let label = page.driver.all(Role::Label, section)[0].rect.center();
+        page.with(|driver, draw| driver.click_at(label, draw));
+    }
+    let ids = |page: &Page| {
+        let mut ids: Vec<_> = page
+            .driver
+            .widgets
+            .iter()
+            .filter(|w| w.role != Role::Label || ["Stops", "Ink", "Size"].contains(&&*w.name))
+            .filter(|w| w.role != Role::TextRun && !w.name.is_empty())
+            .map(|w| (w.name.clone(), w.role, w.id))
+            .collect();
+        ids.sort_by(|a, b| (&a.0, a.2 .0).cmp(&(&b.0, b.2 .0)));
+        ids
+    };
+    let before = ids(&page);
+    for name in ["Size", "Margin", "[1]", "Drops", "Title", "Brush"] {
+        assert!(
+            before.iter().any(|(n, ..)| n == name),
+            "{name} in {before:?}"
+        );
+    }
+    for name in ["Remove Stops [1]", "Add to Stops", "Reset Third"] {
+        assert!(
+            before.iter().any(|(n, ..)| n == name),
+            "{name} in {before:?}"
+        );
+    }
+    page.problems = vec![Problem {
+        path: ParamPath::root().key("closed"),
+        message: "not now".to_string(),
+    }];
+    page.settle();
+    assert!(page.driver.paints("not now"));
+    assert_eq!(ids(&page), before);
+}
+
+/// A number typed into an element of a list goes to that element when the
+/// typing ends by the press that removes an element before it.
+#[test]
+fn a_typed_element_is_set_before_another_is_removed() {
+    let mut page = Page::new(DrawOptions::schema());
+    page.click(Role::Label, "Stops");
+    page.click(Role::Button, "Add to Stops");
+    page.click(Role::SpinButton, "[1]");
+    page.with(|driver, draw| driver.frame(vec![egui::Event::Text("7".to_string())], draw));
+    page.click(Role::Button, "Remove Stops [0]");
+    assert_eq!(page.sheet.value()["stops"], json!([7.0, 0.0]));
+}
+
+/// What the form remembers of an element of a list goes with it when an element
+/// before it is removed: the settings of the op not chosen, and which of its
+/// sections are open. An op choice set back with its group forgets both ops'.
+#[test]
+fn what_is_remembered_follows_its_element() {
+    let mut page = Page::new(RackOptions::schema());
+    page.click(Role::Label, "Slots");
+    for _ in 0..3 {
+        page.click(Role::Button, "Add to Slots");
+    }
+    let slots = ParamPath::root().key("slots");
+    let select = |page: &mut Page, tool: &ParamPath, op: &str| {
+        page.sheet.apply(tool, Edit::SelectOp(op.to_string()));
+    };
+    let set = |page: &mut Page, tool: &ParamPath, density: u32| {
+        let density = Edit::Set(json!(density));
+        page.sheet
+            .apply(&tool.key("params").key("density"), density);
+    };
+    for (index, density) in [(1, 11), (2, 12)] {
+        let tool = slots.index(index).key("tool");
+        set(&mut page, &tool, density);
+        select(&mut page, &tool, "draw");
+    }
+    page.click(Role::Label, "[2]");
+    assert!(page.has("Notes"));
+
+    page.click(Role::Button, "Remove Slots [0]");
+    assert!(page.has("Notes"));
+    page.click(Role::Label, "[1]");
+    assert!(!page.has("Notes"), "the open element is [1] now");
+    for (index, density) in [(0, 11), (1, 12)] {
+        let tool = slots.index(index).key("tool");
+        select(&mut page, &tool, "fill");
+        let params = &page.sheet.value()["slots"][index]["tool"]["params"];
+        assert_eq!(params, &json!({ "density": density }));
+    }
+
+    let main = ParamPath::root().key("main");
+    set(&mut page, &main.key("tool"), 13);
+    select(&mut page, &main.key("tool"), "draw");
+    page.sheet.apply(&main, Edit::Reset);
+    select(&mut page, &main.key("tool"), "draw");
+    select(&mut page, &main.key("tool"), "fill");
+    let tool = &page.sheet.value()["main"]["tool"];
+    assert_eq!(*tool, json!({ "op": "fill", "params": {} }));
 }
 
 /// Leaving a box as it was changes nothing, though the box shows fewer digits
@@ -426,6 +561,11 @@ fn an_op_choice_holds_only_the_params_set_and_keeps_them_per_op() {
     let draw = json!({ "op": "draw", "params": { "size": 48 } });
     assert_eq!(value(&page), draw);
     page.choose("Tool", "Fill");
+    assert_eq!(value(&page), fill);
+    page.choose("Tool", "Draw");
+    assert_eq!(value(&page), draw);
+    // The op's own reset chooses the default op and discards nothing.
+    page.click(Role::Button, "Reset Tool");
     assert_eq!(value(&page), fill);
     page.choose("Tool", "Draw");
     assert_eq!(value(&page), draw);

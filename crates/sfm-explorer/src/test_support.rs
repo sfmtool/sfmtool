@@ -798,6 +798,7 @@ pub(crate) struct NamedWidget {
     /// Where it was laid out, clipped or not.
     pub(crate) rect: egui::Rect,
     pub(crate) enabled: bool,
+    pub(crate) id: egui::accesskit::NodeId,
 }
 
 /// A form drawn headless in one place frame after frame, whose controls a test
@@ -856,7 +857,7 @@ impl FormDriver {
         };
         self.widgets = nodes
             .iter()
-            .filter_map(|(_, node)| {
+            .filter_map(|(id, node)| {
                 let bounds = node.bounds()?;
                 Some(NamedWidget {
                     name: named(node).or_else(|| own(node)).unwrap_or_default(),
@@ -866,6 +867,7 @@ impl FormDriver {
                         egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
                     ),
                     enabled: !node.is_disabled(),
+                    id: *id,
                 })
             })
             .collect();
@@ -900,6 +902,33 @@ impl FormDriver {
         self.frame(vec![button(true)], draw);
         self.frame(vec![button(false)], draw);
         // The pointer leaves, so that no tooltip covers what is read next.
+        self.frame(vec![egui::Event::PointerGone], draw);
+        self.frame(Vec::new(), draw);
+    }
+
+    /// Presses the mouse at `from`, moves it right by `step` points in each of
+    /// `steps` frames, and releases it, then settles.
+    pub(crate) fn drag(
+        &mut self,
+        from: egui::Pos2,
+        step: f32,
+        steps: usize,
+        draw: &mut dyn FnMut(&mut egui::Ui),
+    ) {
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut pos = from;
+        self.frame(vec![egui::Event::PointerMoved(pos)], draw);
+        self.frame(vec![button(pos, true)], draw);
+        for _ in 0..steps {
+            pos.x += step;
+            self.frame(vec![egui::Event::PointerMoved(pos)], draw);
+        }
+        self.frame(vec![button(pos, false)], draw);
         self.frame(vec![egui::Event::PointerGone], draw);
         self.frame(Vec::new(), draw);
     }

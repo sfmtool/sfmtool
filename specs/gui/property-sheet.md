@@ -24,15 +24,24 @@ The renderer is
 ```rust
 pub(crate) struct Problem { pub(crate) path: ParamPath, pub(crate) message: String }
 
-/// Draws any sheet and returns the edits made in this frame.
+/// The edits, in the order to apply them in, and the row whose box has the
+/// keyboard.
+pub(crate) struct SheetResponse {
+    pub(crate) edits: Vec<(ParamPath, Edit)>,
+    pub(crate) focused: Option<ParamPath>,
+}
+
+/// Draws any sheet and returns what a person did in this frame.
 pub(crate) fn show_sheet(ui: &mut egui::Ui, sheet: &Sheet, problems: &[Problem])
-    -> Vec<(ParamPath, Edit)>;
+    -> SheetResponse;
 
 pub(crate) struct PropertySheet { /* schema, value, each op's kept params */ }
 impl PropertySheet {
     pub(crate) fn new(schema: Schema) -> Self;
     pub(crate) fn value(&self) -> &Value;
     pub(crate) fn problem(&self) -> Option<Problem>;
+    pub(crate) fn just_refused(&self) -> bool;
+    pub(crate) fn forget_refusal(&mut self);
     pub(crate) fn apply(&mut self, path: &ParamPath, edit: Edit);
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, problems: &[Problem]) -> bool;
 }
@@ -58,7 +67,14 @@ egui::ScrollArea::vertical().show(ui, |ui| {
 
 Both draw into the `Ui` they are given, at its width, and take the height the
 rows need. The scroll area is the caller's, so one form serves a dialog of
-fixed size and a dock panel.
+fixed size and a dock panel. A `Ui` holds one sheet, since the ids of a sheet's
+controls come from the `Ui`'s scope and the rows' paths.
+
+`problem` is what is wrong with the value held. A refused edit is not in the
+value, so it is not a problem, and what the value makes can still be run. A form
+that is closed and opened again calls `forget_refusal`. The press of a button
+can itself end the typing of the value that is refused, so a button that runs the
+settings asks `just_refused` and lets that one press only show the refusal.
 
 ## The rows
 
@@ -89,17 +105,18 @@ is in an op choice, as [the text form](../params.md#the-text-form) writes it.
 
 **A changed row** has a strong label and a `Reset` button, whose hover text
 names the default it goes back to. Under an op choice a row is changed when its
-setting was set, at its default or not, since only settings that were set are
-in the value ([params.md](../params.md#the-property-sheet-model)); there
-`Reset` takes the setting out of the value. An op choice has its own `Reset`
-only where the op is not the default one, and says below how many settings are
-changed, with a `Reset All` button for them.
+setting was set, at its default or not, since only settings that were set are in
+the value ([params.md](../params.md#the-property-sheet-model)); there `Reset`
+takes the setting out of the value. An op choice has its own `Reset` only where
+the op is not the default one, which chooses the default op as the drop-down
+does, so that each op's settings are kept, and it says below how many settings
+are changed, with a `Reset All` button for them.
 
 **A problem** is written under its row, in the error colour: what the schema
 finds wrong with the value, why an edit was refused, or what the caller passed
 in. A refused edit leaves the value as it was, and its text goes away with the
-next edit. A problem at a path no row has is written above the first row, with
-the path.
+next edit, or when its box is clicked into again and left as it was. A problem
+at a path no row has is written above the first row, with the path.
 
 ## Choosing between alternatives
 
@@ -112,9 +129,11 @@ the drop-down.
 
 Choosing another op of an op choice keeps the params of the one before, and
 choosing that one again brings them back. The value holds one op's params, so
-this memory is `PropertySheet`'s, and lasts as long as it does. A tagged
-variant's fields are not kept: another variant starts at its defaults, as
-`SelectVariant` gives them.
+this memory is `PropertySheet`'s, and lasts as long as it does. It follows an op
+choice in a list to its new index when an element before it is removed, and it
+is dropped when the group or the optional value that holds the op choice is
+reset or cleared. A tagged variant's fields are not kept: another variant starts
+at its defaults, as `SelectVariant` gives them.
 
 ## Numbers
 
@@ -147,7 +166,19 @@ agent can fill in a form as a person does. The gestures are those of rule G10 of
 
 - A section's open state is stored under the form's `Ui` id and the row's path,
   not under the position of the row, so rows that appear or go do not open or
-  close others.
+  close others. When an element of a list is removed, the open states of the
+  elements after it move with them.
+- Every control, button and label that senses the pointer is drawn in a `Ui`
+  whose id is made of the form's id, the row's path and the control's part in
+  the row (`keyed`). egui gives a widget without an id one from its position
+  among the widgets drawn, and it knows the box that is dragged or typed into
+  by that id. An edit can put a problem's line or a `Reset` button above the
+  box in use, and with ids by position the drag or the next typed number would
+  then go to another setting. The dialog's `Run` and `Cancel` are keyed for the
+  same reason, since the line that says why `Run` is greyed is above them.
+- The press of a button can end the typing in a box, so one frame can hold both
+  edits. `show_sheet` puts the typed value first: its path is the one drawn,
+  which a removal before it would make another element's.
 - `PropertySheet` puts the params it kept back by a `Set` of the whole op
   choice. A `Set` of the params alone would merge them into what is there.
 - The number box is egui's `DragValue` with `update_while_editing(false)`, so
@@ -158,12 +189,14 @@ agent can fill in a form as a person does. The gestures are those of rule G10 of
 [`property_sheet/tests.rs`](../../crates/sfm-explorer/src/property_sheet/tests.rs)
 draws the form headless, on settings structs made for the test, and finds each
 control by its accessible name: every row type takes a press or a typed value
-and sets it; a hidden row is left out; a changed row is reset; a refused value is
-explained and not taken; a caller's problem is shown at its row, counted on a
-closed section, or written with its path; an untouched number keeps its digits;
-the alternatives are explained before one is chosen; an op choice holds only
-the params set and keeps them per op; and a tooltip holds the text, the range,
-the default and the key.
+and sets it; a hidden row is left out; a changed row is reset; a refused value
+is explained and not taken, and is no problem of the value; every control keeps
+its id when a line appears above it; a value typed into an element is set before
+another is removed; what is remembered of an element follows it; a caller's
+problem is shown at its row, counted on a closed section, or written with its
+path; an untouched number keeps its digits; the alternatives are explained
+before one is chosen; an op choice holds only the params set and keeps them per
+op; and a tooltip holds the text, the range, the default and the key.
 
 ## Non-goals
 

@@ -16,7 +16,7 @@ use sfmtool_ops::{OpError, RefineAllNormalsOptions};
 use sfmtool_params::{ParamPath, Params};
 
 use crate::normal_step::NormalStep;
-use crate::property_sheet::{Problem, PropertySheet};
+use crate::property_sheet::{keyed, Problem, PropertySheet};
 use crate::scene::{ReconId, SceneNode};
 
 #[cfg(test)]
@@ -120,10 +120,12 @@ fn step_problem(error: OpError, params: &ParamPath) -> Problem {
 }
 
 impl RefineAllNormalsPrompt {
-    /// Ask about `recon`. Does nothing while the dialog is already up.
+    /// Ask about `recon`, on the settings as they were last left. Does nothing
+    /// while the dialog is already up.
     pub(crate) fn ask(&mut self, recon: ReconId, label: String) {
         if self.pending.is_none() {
-            self.form.get_or_insert_with(Form::new);
+            let form = self.form.get_or_insert_with(Form::new);
+            form.sheet.forget_refusal();
             self.pending = Some(Pending {
                 recon,
                 label,
@@ -185,12 +187,17 @@ impl RefineAllNormalsPrompt {
                     if let Some(why) = &why {
                         ui.colored_label(ui.visuals().error_fg_color, why);
                     }
-                    ui.horizontal(|ui| {
-                        run = ui
-                            .add_enabled(why.is_none(), egui::Button::new("Run"))
-                            .on_disabled_hover_text(why.clone().unwrap_or_default())
-                            .clicked();
-                        cancel = ui.button("Cancel").clicked();
+                    // The buttons' ids do not depend on whether the line above is
+                    // there, so a press during which it comes or goes is one.
+                    let id = egui::Id::unique("refine_all_normals_run");
+                    keyed(ui, id, |ui| {
+                        ui.horizontal(|ui| {
+                            run = ui
+                                .add_enabled(why.is_none(), egui::Button::new("Run"))
+                                .on_disabled_hover_text(why.clone().unwrap_or_default())
+                                .clicked();
+                            cancel = ui.button("Cancel").clicked();
+                        })
                     });
                     if !pending.keyboard_taken {
                         run |= why.is_none() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -216,7 +223,9 @@ impl RefineAllNormalsPrompt {
             ctx.memory(|memory| memory.focused().is_some()) || egui::Popup::is_any_open(ctx);
 
         let answer = match &form.step {
-            Ok(step) if run => Some((pending.recon, step.clone())),
+            // A `Run` that ended the typing of a value the setting cannot hold
+            // waits for another, or it would run with the value from before.
+            Ok(step) if run && !form.sheet.just_refused() => Some((pending.recon, step.clone())),
             _ => None,
         };
         if answer.is_some() || cancel || !still_open {
