@@ -2487,10 +2487,10 @@ which `sfm xform --bundle-adjust` and the viewer run; growth's finishing
 adjustment, which is the point-subset adjustment at its defaults; and the
 rotation initialisation's finishing adjustment. No caller gained: the
 reconstruction-level adjustment ended further from the ground truth on six
-of the nine test-data files, the floor alone brought in no misplaced image
-that the passes did not, and the rotation initialisation kept a point placed
-through a mismatch. Cost is counted in passes, each one solve, since the runs
-shared a machine.
+of the nine test-data files, the floor brought misplaced images back on some
+draws and lost them on others, and the rotation initialisation kept a point
+placed through a mismatch. Cost is counted in passes, each one solve, since
+the runs shared a machine.
 
 **The reconstruction-level adjustment on the test data.**
 `EditedReconstruction.bundle_adjust` with every camera held, through the
@@ -2500,11 +2500,11 @@ centre moved 0.5% of the extent of the camera centres; nine with 10%, 20% or
 30% of the keypoints moved to uniformly random pixels, three draws of each;
 six with three images of at least 40 observations turned 3°, 8° or 20° and
 moved 2%, 5% or 10% of the extent, two draws of each; and two with three
-images turned 8° and 10% of the keypoints moved. Errors are against the
-dataset's ground truth (the seoul bull `_v02` for its solve file) after a
-similarity fitted to the camera centres. The stored start's cells are the
-median and worst rotation error, the median centre error and the
-observations set aside.
+images turned 8° and moved 5% of the extent and 10% of the keypoints moved.
+Errors are against the dataset's ground truth (the seoul bull `_v02` for its
+solve file) after a similarity fitted to the camera centres. The stored
+start's cells are the median and worst rotation error, the median centre
+error and the observations set aside.
 
 | File | Stored start, no floor | Stored start, a sixtieth | Mean of the median rotation error, 20 starts | Starts where the floor's is lower / higher by 0.01° | Mean passes |
 |---|---|---|---|---|---|
@@ -2518,18 +2518,18 @@ observations set aside.
 | dino `_v01` | 0.002°, 0.041°; 0.0 mm; 407 | 0.001°, 0.050°; 0.0 mm; 0 | 0.002° → 0.002° | 0 / 0 | 3.0 → 3.0 |
 | dino solve file | 1.058°, 2.057°; 5.4 mm; 369 | 1.094°, 2.044°; 5.6 mm; 4 | 1.062° → 1.092° | 0 / 17 | 3.0 → 3.0 |
 
-Over the 180 starts the floor's median rotation error is lower on 43 and
-higher on 87, and the runs take 562 passes against 628. On these files σ from
-the stored start is 0.05 to 0.8 px and a sixtieth of the image 8 to 34 px, so
-the floor is 42 to 373σ where the test without it is at 5σ: the floor sets
-aside nearly nothing but the moved keypoints, 89% of them against 88% without
-it. The seoul bull `_v02` and seattle `_v01` then stay nearer their ground
-truths, which have the per-image adjustments their own solves fitted; the
-seoul bull `_v01`, both Kerry Park files and the three solve files end further
-off. The median reprojection error over all the observations, the set-aside
-ones among them, is lower without the floor on 177 of the 180 starts (from the
-stored seoul bull `_v01`, 0.256 px before, 0.214 px without the floor and
-0.254 px with it).
+Over the 180 starts the floor's median rotation error is lower by over 0.01°
+on 43 and higher on 87, and the runs take 562 passes against 628. On these
+files σ from the stored start is 0.05 to 0.8 px and a sixtieth of the image
+8 to 34 px, so the floor is 42 to 373σ where the test without it is at 5σ:
+the floor sets aside nearly nothing but the moved keypoints, 89% of them
+against 88% without it. The seoul bull `_v02` and seattle `_v01` then stay
+nearer their ground truths, which have the per-image adjustments their own
+solves fitted; the seoul bull `_v01`, both Kerry Park files and the three
+solve files end further off. The median reprojection error over all the
+observations, the set-aside ones among them, is lower without the floor on
+177 of the 180 starts (from the stored seoul bull `_v01`, 0.256 px before,
+0.214 px without the floor and 0.254 px with it).
 
 **Images out of place.** From the 54 starts with three images displaced and
 no keypoint moved, both settings brought every image back, to within 1° of
@@ -2541,7 +2541,8 @@ other draw of that file and on one of the dino solve file both settings left
 an image 9° to 10° off. The same three images, turned 3° or 8° and left with
 only 10, 16 or 30 of their observations, four draws of each on each file,
 count as brought back within 1° and 2% of the extent of where the adjustment
-of the same thinned file puts them from the stored poses:
+of the same thinned file, at no floor, puts them from the stored poses, so
+the reference favours no floor:
 
 | Observations left | No floor | A sixtieth | Images |
 |---|---|---|---|
@@ -2549,12 +2550,15 @@ of the same thinned file puts them from the stored poses:
 | 16 | 173 | 181 | 216 |
 | 30 | 201 | 196 | 216 |
 
-The floor does not bring in an image with too few observations for the
-resection's consensus of 12: each solve's guard leaves its observations out,
-and the floor does not widen the guard. In growth it is the guard sparing the
-nearest half of each image's observations that brings such an image in
-(§ "Growth's guard and set-aside floor", the *no floor* column of the
-misplaced seed), and the reconstruction-level adjustment has no such rule.
+The settings differ both ways from draw to draw: with 16 observations left
+the floor brings back more images on 6 draws and fewer on 3, with 30 more on
+3 and fewer on 7. The floor does not bring in an image with too few
+observations for the resection's consensus of 12: each solve's guard leaves
+its observations out, and the floor does not widen the guard. In growth it
+is the guard sparing the nearest half of each image's observations that
+brings such an image in (§ "Growth's guard and set-aside floor", the *no
+floor* column of the misplaced seed), and the reconstruction-level
+adjustment has no such rule.
 
 **Two halves of the points.** With no ground truth, an adjustment whose
 answer depends less on which points it was given is the more precise. Each
@@ -2601,14 +2605,17 @@ at no floor.
 | fifth version | 0.38, 0.47 px | 1177, 73, 34 | 44, 10 | 0.49, 0.56 px | 0.074° | 6 | 5.4° |
 | sixth version | 0.39, 0.47 px | 1176, 57, 23 | 50, 7 | 0.50, 0.56 px | 0.057° | 4 | 3.9° |
 
-Without the floor the passes set aside 7% to 10% of the observations; with it
-23 to 34 observations, and a floor a tenth the size sets aside 57 to 218. The
-two settings put 4 to 10 images more than 1° apart, and nothing here says
-which is right: the halves above agree better with the floor at four stages
-and worse at two, the first solve among them, by 0.01° to 0.10°. The files
-were read from copies whose colour model was replaced with an uncalibrated
-one, since the build measured does not read the colour model of the builds
-that wrote them; the adjustment does not read it.
+Without the floor the passes set aside 7% to 10% of the observations; with
+it 23 to 34 observations, and a floor a tenth the size sets aside 57 to 218
+and ends with about the same σ and poses as a sixtieth, since 27 px is still
+far above 5σ. A floor near the scale of σ, in these callers or on the test
+data, is not measured. The two settings put 4 to 10 images more than 1°
+apart, and nothing here says which is right: the halves above agree better
+with the floor at four stages and worse at two, the first solve among them,
+by 0.01° to 0.10°. The files were read from copies whose colour model was
+replaced with an uncalibrated one, since the build measured does not read
+the colour model of the builds that wrote them; the adjustment does not read
+it.
 
 **Growth's finishing adjustment.** A harness written to the description in
 § "Growth on the passes" (three seeds at their stored poses, the shared
