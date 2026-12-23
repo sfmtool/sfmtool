@@ -73,7 +73,7 @@ impl Ports for ExpandTrackViewsOutputs {
     }
 }
 
-/// Expand All Track Views: [`expand_track_views`] on every point of a
+/// Expand All Track Views: [`expand_track_views()`] on every point of a
 /// reconstruction.
 ///
 /// A reconstruction with point edits not yet merged is materialised first,

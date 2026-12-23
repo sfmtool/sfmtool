@@ -31,7 +31,7 @@ geometry"), the evaluation (§ "Evaluating") and the commit. `sfmtool-ops`
 defines the op Expand All Track Views over this function
 ([`../../ops.md`](../../ops.md)). `sfm embed-patches` expands the views of a
 patch cloud it builds, with the same view selection, before it localizes any
-keypoint ([`../patch/view-selection.md`](../patch/view-selection.md)); this
+keypoint ([`../patch/view-selection.md`](../patch/patch-view-selection.md)); this
 function is the form for a reconstruction that already stores its patches.
 
 ## Rust API
