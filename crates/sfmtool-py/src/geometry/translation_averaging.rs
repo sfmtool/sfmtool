@@ -98,8 +98,9 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 /// The part is solved where its directions and lengths leave nothing free but
 /// shift and scale. Otherwise ``solved`` is False, also where they do fix some
 /// of its frames: where one frame can slide between two others, where a straight
-/// path states only some of its lengths, or where directions that agree exactly
-/// meet others that contradict each other.
+/// path states only some of its lengths, where directions that agree exactly
+/// meet others that contradict each other, or where two frames are so close
+/// together that little noise turns the edge between them.
 ///
 /// Noise in the directions hides a motion that needs them to agree, such as the
 /// free spacing of a straight path, and such a graph comes back with ``solved``

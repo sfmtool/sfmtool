@@ -90,8 +90,8 @@ fn is_unit(norm: f64) -> bool {
 ///
 /// Where directions contradict each other, the null vector turns the edges
 /// between their frames by about as much as they contradict each other, or more.
-/// Where they agree, it turns an edge by about their noise, which is below 1e-3
-/// where the form has a null vector. The spec has the measurement.
+/// Where they agree, it turns an edge by a few times their noise, which is small
+/// where the form has a null vector. The spec has the measurements.
 const MAX_BEND: f64 = 0.003;
 
 /// What the operations of this module refuse.
@@ -566,8 +566,9 @@ impl TranslationGraph<'_> {
 /// It is solved where its directions and lengths leave nothing free but shift
 /// and scale. Otherwise nothing is, also where they do fix some of its frames:
 /// where one frame can slide between two others, where a straight path states
-/// only some of its lengths, or where directions that agree exactly meet others
-/// that contradict each other.
+/// only some of its lengths, where directions that agree exactly meet others
+/// that contradict each other, or where two frames are so close together that
+/// little noise turns the edge between them.
 ///
 /// The scale gauge is `sum_ij w_ij d_ij . (c_j - c_i) = sum_ij w_ij` over the
 /// part's edges (the centres are scaled so the weighted mean baseline projects

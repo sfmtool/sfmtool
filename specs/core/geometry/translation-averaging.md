@@ -101,14 +101,39 @@ motion that the graph leaves free, such as a spacing of a straight path.
 One null dimension is not always the scale of the whole part. Where the
 directions among some frames contradict each other and those among the others
 agree, the one motion that costs nothing is the scale of the others, and it has
-the contradicting frames at one place. So every edge of the part has to have a
-baseline in the null vector, and one that is longer than the vector's error. A
-vector that is off by `e` costs at least `lambda_next e^2`, with `lambda_next`
-the second-smallest eigenvalue, so its error is at most `sqrt(cost /
-lambda_next)`, with the cost summed edge by edge. An edge has to be longer than
-four times that. Without this check, 72 of 2600 random graphs with exact
-directions came back solved and wrong instead of 15, and 62 instead of 1 with
-directions rounded to `f32`; the count is the same for a factor of eight.
+the contradicting frames at one place. An edge between two of those has two
+marks in the null vector, and a part with an edge that has both, or with an
+edge of no length at all, has no solution:
+
+- it is short. A vector that is off by `e` costs at least `lambda_next e^2`,
+  with `lambda_next` the second-smallest eigenvalue, so its error is at most
+  `sqrt(cost / lambda_next)`, with the direction cost summed edge by edge, and
+  two frames that should be at one place are at most `sqrt(2)` times that
+  apart;
+- it is turned from its direction, by more than 0.003 radians.
+
+Neither mark is enough by itself. The bound on the error takes the noise of
+every edge to be in one place, so on a long path with a little noise every edge
+can be shorter than it, while the edges still lie along their directions and
+the centres are right. And an edge with next to no weight can be turned far
+from its direction without making the null vector inexact.
+
+The limit on the angle was chosen between two measurements. In paths of up to
+250 frames, each joined to the next three or eight, whose form has a null
+vector and whose centres are right, no edge is turned by more than 0.0015.
+Contradicting frames are turned by about as much as their directions contradict
+each other: of 250 graphs with an exact part and one whose directions are off
+by 0.01, one came back solved and wrong with a limit of 0.003, as with the
+first mark alone, and 13 with a limit of 0.01. Contradictions of 0.003 are
+missed in part, 12 of 250.
+
+Over 2600 random graphs of 2 to 17 frames, 200 of which have a part whose
+directions are off by 0.03, 16 come back solved and wrong with directions that
+are otherwise exact, and 72 without this check. With directions rounded to
+`f32` it is 2, and 62 without. A result counts as wrong where the centres of
+the solved frames differ from the true ones, after the best shift and scale, by
+more than 1e-5 of their size for exact directions, 0.003 for `f32`, and 0.1 for
+the 200.
 
 A part without a solution is not solved, and every frame is loose.
 
@@ -122,7 +147,14 @@ the whole part or nothing:
 - a straight path on which only some edges state lengths, where those fix some
   of the frames;
 - a part whose directions agree and that shares two or more frames, or lines
-  between frames, with one whose directions contradict each other.
+  between frames, with one whose directions contradict each other;
+- a part with two frames so close together that noise turns the edge between
+  them by more than 0.003 radians, which it does where the noise is more than
+  about 0.003 of their distance over that of the other frames. In paths of 17
+  and 50 frames with a tenth of the frames so placed, 6 of 24 were not solved
+  at a noise of 1e-6 and a distance of 0.001 of a step, 15 of 24 at 0.0001, and
+  with `f32` directions 3 of 22 at 0.00001. With more noise the form has no
+  null vector, and the part is solved.
 
 The null space holds only what costs nothing, so within the part noise still
 hides a motion that needs directions to agree: the free spacing of a straight
@@ -134,14 +166,14 @@ contradict each other. Such a graph is solved, with wrong centres.
 judge that. It is the least that a second arrangement of the centres costs, and
 one that only noise charges costs about `sigma^2` for directions off by `sigma`
 radians. A value far above that is good evidence that the graph fixes the part.
-It was measured on 16582 solved random graphs of 2 to 17 frames, with normal
+It was measured on 16616 solved random graphs of 2 to 17 frames, with normal
 noise of `1e-4`, `1e-3` and `1e-2` added to each component of the directions,
 with and without lengths, a result counting as wrong where the centres of the
 `n` solved frames differ from the true ones by more than 0.1 of their size
 after the best shift and scale. Of 11682 with `lam2_rel` above `10 n sigma^2`
 none was wrong, leaving out graphs where the directions of three to five frames
 also had an error of 0.03. With those, whose error is much more than `sigma`,
-202 of 1122 above it were wrong. A low value is inconclusive: 515 of 1391 below
+202 of 1122 above it were wrong. A low value is inconclusive: 519 of 1425 below
 `0.1 n sigma^2` were right, and so are graphs that join each frame to its four
 neighbours in the image order of `seattle_backyard` and `dino_dog_toy`: at
 `sigma = 1e-3` they have about 0.03 and 0.0006 times `n sigma^2`, and a median
@@ -291,8 +323,9 @@ returning NumPy arrays and a census dict:
   where NaN, zero or a negative value states no length.
   `n_frames` is keyword-only and has no default, because nothing in the edges
   says how many frames the graph addresses. Returns `(centres (n, 3),
-  lambda (m,), residual (m,), census)`, with all three arrays empty and the
-  census's `solved` false when the solve returns nothing.
+  lambda (m,), residual (m,), census)`. The centres of loose frames, and
+  `lambda` and `residual` of the edges to them, are NaN. All three arrays are
+  empty and the census's `solved` false when the solve returns nothing.
 - `direction_reading(edges, directions, weights, n_frames)`: the census
   alone.
 - `relative_lengths(edge_of_row, frame_of_row, point_of_row, depth_of_row,
@@ -366,7 +399,15 @@ false and the census is that of an empty form.
   meets one whose directions contradict each other, from `f64` directions and
   from ones rounded to `f32`: `solved` is false, the arrays are empty and every
   frame is loose.
+- **Long path.** Arcs of 50 and 80 frames, each joined to the next three, are
+  solved at a noise of 3e-6 and 1e-5, where every edge of the longer one is
+  shorter than the bound on the null vector's error. So is an exact arc with one
+  edge of next to no weight that is turned far from its direction. A null vector
+  with an edge of no length is refused.
 - **Reflection.** Negating every centre negates `angw` exactly.
+- **Wrong length.** One stated length of a colinear path that is half as long
+  again moves the frames less than a fifth as far after the rounds of
+  reweighting as after one round.
 - **Reweighting.** One edge with a direction perpendicular to the truth comes
   back carrying the graph's largest direction residual, and the rest of the
   constellation is still recovered. The weights themselves are internal, so
