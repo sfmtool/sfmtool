@@ -171,8 +171,8 @@ pub struct UncalibratedImageCalibration {
     /// and `L` the part of the held-out leftover given for each, over the
     /// square root of one plus the record variance ratio given. An image is
     /// newly calibrated where both, with the leftover whole in place of `L`,
-    /// are below that leftover. [`ImageRecordStandardErrors::INFINITY`] for an image that was
-    /// not calibrated and has no such view, and
+    /// are below that leftover. [`ImageRecordStandardErrors::INFINITY`] for an
+    /// image that was not calibrated and has no such view, and
     /// [`ImageRecordStandardErrors::NAN`] for an image that was calibrated
     /// already, whose record this call did not measure.
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
@@ -331,8 +331,9 @@ pub fn calibrate_uncalibrated_images(
 ///
 /// **What is kept.** An image is calibrated by the rule of the joint
 /// calibration: where the standard error of its exposure offset, read with
-/// the leftover whole, is below `settled.held_out_leftover_common_stops` and that of its
-/// channel offsets below `settled.held_out_leftover_chromatic_stops`. An
+/// the leftover whole, is below `settled.held_out_leftover_common_stops` and
+/// that of its channel offsets below
+/// `settled.held_out_leftover_chromatic_stops`. An
 /// image that fails keeps the identity record and stays not calibrated. Calling again
 /// with the result compares the images still not calibrated with those
 /// this call calibrated as well.
@@ -788,7 +789,8 @@ struct ImageFit {
     views: Vec<usize>,
     standard_errors: ImageRecordStandardErrors,
     /// `None` where the standard error of each part of the record, read with
-    /// the leftover whole, is below its leftover, and otherwise why the record is not kept.
+    /// the leftover whole, is below its leftover, and otherwise why the record
+    /// is not kept.
     refusal: Option<UncalibratedImageReason>,
 }
 

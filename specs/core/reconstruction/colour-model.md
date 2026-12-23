@@ -2332,8 +2332,7 @@ leave out a group of photographs, in one pass or two; then the images.
   is split as the leftover is. That is `n_i > (max(s, κ) / κ)²` for each
   part, a comparison of the image's views with everyone's in which both
   sides hold the noise of the other views and of the half fits' records. The
-  larger of the two spreads is
-  taken so that a few views that happen to agree do not count as a tight
+  larger of the two spreads is taken so that a few views that happen to agree do not count as a tight
   measurement. One view never passes, two pass where they scatter no more
   than the pooled leftover, and an image whose views scatter `k` times the
   pooled leftover needs more than `k²` of them. An image with no used view
@@ -2669,16 +2668,16 @@ image only by its difference from the mean of its point's `n` views. That
 difference moves by `1 − 1/n` for a unit of `u`, and for errors of variance
 `T` it has the variance `(1 − 1/n) T`, so the view adds `(1 − 1/n) / T` to
 what is known of `u`, and the record's error has the variance `T / w_i`. It
-is `T / n_i` only for points of many views; a record fitted on points of two views has
-twice that variance. This is the noise of the point's other views, counted
+is `T / n_i` only for points of many views; a record fitted on points of two
+views has twice that variance. This is the noise of the point's other views, counted
 where the record holds it: `1 / (1 − 1/n)`, which is `f(n − 1)`, the factor of
 that noise in the leftover, for two and three views and less for more, since
 the fit's term per point takes out part of the noise of the median.
 
 This leaves out how the records' errors go together. They sum to about zero
-over a connected set, since the set is recentred, and where the images' views are
-spread evenly over the points of `v` images the difference of two records has
-the variance `(1 − 1/v)` times the sum of their two. Where images share
+over a connected set, since the set is recentred, and where the images' views
+are spread evenly over the points of `v` images the difference of two records
+has the variance `(1 − 1/v)` times the sum of their two. Where images share
 points only along a chain, the difference of two records far apart on it is
 off by more than the two say: a record's standard error is its error against
 the images it shares points with, which are those a view of it is compared
@@ -2717,7 +2716,8 @@ of their squared standard errors:
 What keeps the last column under 1 is the larger of the two spreads. A robust
 spread read from few views scatters, and the larger of it and the pooled one
 is over the truth on average, even where every image scatters alike: its
-square is 1.25 / 1.19 times the truth for 12 views and 1.15 / 1.10 for 40.
+square is 1.23 / 1.19 times the truth for 12 views and 1.14 / 1.10 for 40
+(100,000 draws of normal errors each).
 The pooled spread is a floor because a few views that happen to agree do not
 show that the image's views scatter less than everyone's.
 
@@ -2750,8 +2750,7 @@ variance to first order in `1/w_i`. `held_out_record_variance_ratio` is `ρ`,
 counted over the views with a residual whose image has a record in the half
 fit they are read through. A half holds about half of an image's views, so
 `ρ` is a little over twice the calibrated images over the observations used.
-It is
-one number for the common and the chromatic part, since the errors of both
+It is one number for the common and the chromatic part, since the errors of both
 fall by the same weight, and an image whose views scatter more than the
 others' has the same ratio, its record's error being that much larger too.
 
@@ -3104,8 +3103,9 @@ where it is furthest above it (as the ratio of the two, a part whose
 leftover is 0 counting as furthest, the exposure offset of two as far)
 and the two figures there. `image_record_standard_errors` holds the
 standard errors `σ_t,i` and `σ_x,i`, the same two with `κ / √(1 + ρ)` in
-place of `κ` under the `max`, for each image that was not calibrated, `INFINITY` where it
-has no usable view, and `NaN` for an image that was calibrated already.
+place of `κ` under the `max`, for each image that was not calibrated,
+`INFINITY` where it has no usable view, and `NaN` for an image that was
+calibrated already.
 
 - The spread of the `z` is what the record is the mean of, whole: a `z` holds
   the noise of the calibrated views it is compared with, and so does the
@@ -3139,11 +3139,11 @@ and while the gains are read, and per image.
 
 Too little data is a result here too: a model with no calibrated image
 calibrates nothing and returns every image `NotCalibrated`. The errors are
-those of the joint calibration, and three of its own for a
+those of the joint calibration, and four of its own for a
 `SettledColourCalibration` that does not fit: `ModelSize` where the model
 does not hold one record per image and one vignetting per camera of the
 reconstruction, `ConnectedSetCount` where the sets are not one per image,
-and `HeldOutLeftover`.
+`HeldOutLeftover`, and `HeldOutRecordVarianceRatio`.
 
 Measured with the default options, on images withheld from a joint
 calibration (their photographs not given), which leaves them not
@@ -3171,9 +3171,9 @@ four are left out of the joint calibration. On `seoul_bull_sculpture` that
 is most of the difference: leaving out three of seventeen moves the
 records of images 0 to 8 by about −0.025 stops and those of images 10 to
 16 by about +0.03, and each added record follows the images around it.
-The standard errors of the seven records are 0.010 to 0.019 stops for the
+The standard errors of the seven records are 0.010 to 0.021 stops for the
 exposure offsets and 0.003 to 0.008 for the channel offsets (measured on
-2026-12-20). On
+2026-12-23, with the withheld photographs all black). On
 `dino_dog_toy` the calibration of the four takes 0.56 s after the
 photographs are decoded, where the joint calibration of the 85, which keeps
 the response, takes 14.2 s, and one that fits no response 7.1 s, since it

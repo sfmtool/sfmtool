@@ -3993,7 +3993,8 @@ own against the calibrated ones, it is the spread of what the image's views
 measure the record as, never taken below the held-out leftover over the
 square root of one plus the record variance ratio, over the square root of
 the number of views. The views are taken as independent, which nearby patches
-of one photograph are not quite, so the figures are somewhat small. The channel offsets sum to zero, so their errors do too,
+of one photograph are not quite, so the figures are somewhat small. The
+channel offsets sum to zero, so their errors do too,
 and those errors are independent of the exposure offset's: the error of
 the record `Δt_i + c_i,ch` in the three channels has the covariance
 
