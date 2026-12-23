@@ -101,48 +101,42 @@ pub fn open_localizer() -> KeypointLocalizeParams {
 /// the numbers under the painting are.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct EvaluateOptions {
-    /// The cluster stage's refinement kernel.
-    ///
-    /// Its
-    /// [`radius`](crate::patch::cluster_refine::ClusterRefineParams::radius) is
-    /// the one field an evaluation does **not** take from here: the template's
-    /// half-width is
-    /// [`ClusterPayload::radius`](super::track::ClusterPayload::radius),
-    /// because it is what every one of the track's shapes was written against
-    /// and a round run at another radius would be measuring a different square
-    /// from the one the person put on the bench.
+    /// The refinement of a cluster's patches, for a track at the cluster
+    /// stage. Its `radius` is not used here: the template's half-width is the
+    /// one the track's shapes were written against, since an evaluation at
+    /// another radius would measure a different square.
+    // That half-width is `ClusterPayload::radius`.
     pub cluster: ClusterRefineParams,
-    /// The track stage's localizer. Defaults to [`open_localizer`]: it aligns
-    /// each observation once to the reference render, from where the
-    /// observations already sit.
+    /// The localizer of a track with a 3D point. By default it aligns each
+    /// observation once to the reference render, from where the observation
+    /// already sits, and drops none.
     ///
-    /// Its [`resolution`](KeypointLocalizeParams::resolution) applies only to
-    /// a reconstruction that stores no patch bitmaps. Otherwise the track
-    /// stage reads at the reconstruction's own patch resolution
-    /// ([`Self::patch_resolution`]), so every patch-grid px it reports is a
-    /// px of the patch the reconstruction holds.
+    /// Its `resolution` applies only to a reconstruction that stores no patch
+    /// bitmaps. Otherwise the track is read at the reconstruction's own patch
+    /// resolution, so every distance it reports in patch-grid pixels is in
+    /// pixels of the patch the reconstruction holds.
+    // The default is `open_localizer`; `Self::patch_resolution` is the rule.
     pub localize: KeypointLocalizeParams,
-    /// How far from the projection a seed may sit and still be read, in
-    /// **patch-grid px**. An observation past it is left out of the round
-    /// carrying [`Unmeasured::SeedTooFar`]. Defaults to
-    /// [`DEFAULT_MAX_SEED_OFFSET_PX`]; why the bound exists and why it is 64 is
-    /// in `specs/core/bench/editable-track.md` § "Evaluating".
-    #[param(range = 0.0..=256.0, unit = "px")]
+    /// How far from the point's projection an observation's starting keypoint
+    /// may sit and still be read, in patch-grid pixels. An observation past it
+    /// is left out of the round and reported as not measured because its start
+    /// is too far.
+    // Reported as `Unmeasured::SeedTooFar`. Why the bound exists and why its
+    // default is 64 is in `specs/core/bench/editable-track.md` § "Evaluating".
+    #[param(label = "Max seed offset", range = 0.0..=256.0, unit = "px")]
     pub max_seed_offset_px: f64,
-    /// The most memory one round's per-view tiles may take together, in bytes.
-    ///
-    /// [`Self::max_seed_offset_px`] bounds one observation and this bounds the
-    /// round: a track with enough views at the bound would still add up to more
-    /// than the machine has. A round past it is refused with
-    /// [`EvaluateError::TooLarge`] **before** anything is allocated, which is a
-    /// sentence the person reads rather than an allocator abort that takes the
-    /// window with it. The default is 256 MiB, which is a couple of hundred
+    /// The most memory one round's rendered tiles, one per view, may take
+    /// together. `max_seed_offset_px` bounds one observation and this bounds
+    /// the round: a track with enough views at that bound would still need
+    /// more memory than the machine has. A round past it is refused, with a
+    /// message, before anything is allocated. 256 MiB is a couple of hundred
     /// views at the offset bound and thousands at the default search radius.
-    /// The bench's normal steps take at most 4 GiB.
-    #[param(range = ..=4294967296, unit = "bytes")]
+    /// The normal steps take at most 4 GiB.
+    // The refusal is `EvaluateError::TooLarge`.
+    #[param(label = "Max cache size", range = ..=4294967296, unit = "bytes")]
     pub max_cache_bytes: usize,
-    /// The reference-view rule's options, with which the evaluation picks
-    /// the reference view among the `in` rows.
+    /// How the evaluation picks the reference view among the observations that
+    /// are in the track.
     pub reference_view: ReferenceViewOptions,
 }
 

@@ -423,6 +423,71 @@ fn every_alternative_with_settings_says_what_it_is_good_for() {
     }
 }
 
+/// The texts of `schema` a person reads, each with the path of what it is
+/// about: a field's doc, a variant's and an op's, and what each is good for.
+fn texts(schema: &sfmtool_params::Schema, at: &str, out: &mut Vec<(String, &'static str)>) {
+    fn of_type(field_type: &FieldType, at: &str, out: &mut Vec<(String, &'static str)>) {
+        match field_type {
+            FieldType::Struct(schema) => texts(schema, at, out),
+            FieldType::Optional(item) | FieldType::List(item) => of_type(item, at, out),
+            FieldType::Enum { variants } => {
+                for v in variants {
+                    out.push((format!("{at}={}", v.name), v.doc));
+                }
+            }
+            FieldType::TaggedVariant { variants } => {
+                for v in variants {
+                    let at = format!("{at}={}", v.name);
+                    out.push((at.clone(), v.doc));
+                    out.push((at.clone(), v.good_for));
+                    texts(&v.fields, &at, out);
+                }
+            }
+            FieldType::OpChoice(choice) => {
+                for m in &choice.members {
+                    let at = format!("{at}={}", m.id);
+                    out.push((at.clone(), m.doc));
+                    out.push((at.clone(), m.good_for));
+                    texts(&m.params, &at, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    for field in &schema.fields {
+        let at = format!("{at}.{}", field.name);
+        out.push((at.clone(), field.doc));
+        of_type(&field.field_type, &at, out);
+    }
+}
+
+/// The settings' texts are a form's tooltips and a command's help, so none
+/// holds what only a Rust reader understands: a path (`::`), a rustdoc link,
+/// or an `Option`'s `None` and `Some`, which a value's text never shows.
+#[test]
+fn no_settings_text_holds_rust_syntax() {
+    let mut all = Vec::new();
+    for op in registry::OPS {
+        all.push((op.id().to_owned(), op.meta().doc));
+        all.push((op.id().to_owned(), op.meta().good_for));
+        texts(&op.params_schema(), op.id(), &mut all);
+    }
+    // A text four types deep is among them.
+    let deep = "refine_all_normals.normal=masked_plane_normal.grown_plane.fit.localize.window\
+                =gaussian_disk.sigma";
+    assert!(all.iter().any(|(at, text)| at == deep && !text.is_empty()));
+    let bad: Vec<String> = all
+        .iter()
+        .filter(|(_, text)| {
+            ["::", "[`", "](", "][", "None", "Some("]
+                .iter()
+                .any(|syntax| text.contains(syntax))
+        })
+        .map(|(at, text)| format!("{at}: {text}"))
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// Refines `points` of the ground truth with Refine All Normals' op at
 /// `normal`, and returns the reconstruction, the report and the values.
 fn refine_through_op(

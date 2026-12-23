@@ -18,67 +18,65 @@ use crate::patch::reference_view::ReferenceViewOptions;
 /// typically seeds this refiner.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct KeypointSubpixelParams {
-    /// The `R×R` patch grid the template and per-view ECC are scored on, 2 to
-    /// 1024 samples a side.
+    /// Samples along one side of the patch grid that the template is built on
+    /// and each view is scored on.
     #[param(range = 2..=1024)]
     pub resolution: u32,
-    /// Per-pixel scoring weight / support.
+    /// The weight of each sample in the score.
     pub window: PatchWindow,
-    /// Which sampler renders each view's tiles: the sampler rule by default
-    /// ([`SamplerChoice::per_view`]). Under the rule each view's sampler is
-    /// chosen once, at its seed keypoint, from the patch re-anchored there at
-    /// the patch resolution ([`SamplerChoice::for_observation`]), and every
-    /// render of the view as the refiner moves it uses that sampler. The GN inner
-    /// step uses the **value+gradient** variant of the chosen sampler — one render
-    /// returns `(value, ∂I/∂x, ∂I/∂y)` per support pixel and channel — composed
-    /// per-pixel with the warp Jacobian `J = WarpMap::get_jacobian(col, row)` to
-    /// give the analytic `∂I/∂δ` the GN normal equations need. The
-    /// `Sampler::Anisotropic` and `Sampler::BilinearMip` gradients are
-    /// computed at the same LOD(s) / footprint as the value (per-level bilinear
-    /// gradient **divided** by the level's `2^level` to convert from level-pixel
-    /// to level-0 source-pixel coords; the anisotropic path additionally blends
-    /// with the same `frac` the value uses), so value and gradient stay
-    /// LOD-consistent.
+    /// Which sampler renders each view's tiles. Under the `per_view` rule each
+    /// view's sampler is chosen once, at its starting keypoint, from the patch
+    /// placed there at the patch resolution, and every render of the view as
+    /// the step moves it uses that sampler.
+    // The rule is `SamplerChoice::for_observation`. The GN inner step uses the
+    // value+gradient variant of the chosen sampler: one render returns
+    // `(value, ∂I/∂x, ∂I/∂y)` per support pixel and channel, composed per pixel
+    // with the warp Jacobian `J = WarpMap::get_jacobian(col, row)` to give the
+    // analytic `∂I/∂δ` the GN normal equations need. The gradients of
+    // `Sampler::Anisotropic` and `Sampler::BilinearMip` are computed at the same
+    // LODs and footprint as the value: the per-level bilinear gradient is divided
+    // by the level's `2^level` to convert from level pixels to level-0 pixels, and
+    // the anisotropic path also blends with the same `frac` the value uses, so
+    // value and gradient stay consistent.
     pub sampler: SamplerChoice,
-    /// Maximum forward-additive Gauss–Newton steps per view.
-    #[param(range = ..=1000)]
+    /// The most Gauss–Newton steps per view.
+    #[param(label = "Max Gauss–Newton steps", range = ..=1000)]
     pub max_gn_steps: u32,
-    /// Stop a view's GN solve once the accepted step magnitude falls below this
-    /// many patch-grid px.
-    #[param(unit = "px")]
+    /// A view is done once its accepted step is shorter than this, in
+    /// patch-grid pixels.
+    #[param(label = "Convergence step", unit = "px")]
     pub convergence_px: f64,
-    /// Maximum total per-view drift from the seed, in patch-grid px. A step that
-    /// would carry `|δ − δ_seed|` past this is rejected (keeps the local-refiner
-    /// contract; the seed must already be in the basin). 0 to 64: each view's
-    /// tile is rendered this much wider than the patch grid on every side.
-    #[param(range = 0.0..=64.0, unit = "px")]
+    /// The most a view's keypoint may move from where it starts, in patch-grid
+    /// pixels. A step that would carry it further is refused, since the step
+    /// only refines a start that is already near the answer. Each view's tile
+    /// is rendered this much wider than the patch grid on every side.
+    #[param(label = "Max offset", range = 0.0..=64.0, unit = "px")]
     pub max_offset_px: f64,
-    /// Backtracking line-search shrink factor (`0 < γ < 1`) and attempt cap: a
-    /// rejected step is retried at `γ·step`, up to [`line_search_max`](Self::line_search_max).
+    /// How much a refused step is shortened before it is tried again, above 0
+    /// and below 1. It is tried up to `line_search_max` times.
     pub line_search_shrink: f64,
-    /// Maximum backtracking attempts before a GN step is abandoned (the seed/δ is
-    /// kept for that step).
-    #[param(range = ..=64)]
+    /// How many times a refused step is shortened and tried again before it is
+    /// given up, which leaves the keypoint where it was for that step.
+    #[param(label = "Line search attempts", range = ..=64)]
     pub line_search_max: u32,
-    /// The grazing pre-filter of the reference resolution the localizer shares:
-    /// with no reference given, the reference-view rule never picks a view
-    /// whose absolute cosine between viewing direction and patch normal is
-    /// below this. A given reference is used as given. It moves no view in or
-    /// out of the refinement. Set it to the localizer's
-    /// [`min_grazing_cos`](crate::patch::keypoint_localize::KeypointLocalizeParams::min_grazing_cos)
-    /// so the two resolve the same reference.
+    /// A view is never picked as the reference when the absolute cosine
+    /// between its viewing direction and the patch normal is below this. A
+    /// reference that is given is used as given, and no view is moved in or
+    /// out of the refinement. Set it to the localizer's `min_grazing_cos` so
+    /// the two pick the same reference.
+    #[param(label = "Min grazing cosine")]
     pub min_grazing_cos: f64,
-    /// Also render each point's **stored bitmap** (see
-    /// [`KeypointRefinement::representative`]): the reference observation's
-    /// `R×R` tile at its keypoint, which the refinement does not move, the one
-    /// [`KeypointRefinement::reference`] names whether this is set or not
-    /// ([`crate::patch::stored_bitmap`]). Where there is no reference
-    /// observation, no bitmap is rendered. Points at infinity go through the
-    /// same path (`w = 0` rendering is first-class here). Off by default.
+    /// Also render each point's stored bitmap: the tile of the reference
+    /// observation at its keypoint, which this step does not move. Where there
+    /// is no reference observation, no bitmap is rendered. Points at infinity
+    /// are rendered in the same way.
+    // `KeypointRefinement::representative` holds the bitmap, and
+    // `KeypointRefinement::reference` names the observation whether this is set
+    // or not (`crate::patch::stored_bitmap`).
     pub render_bitmaps: bool,
-    /// The reference-view rule's options, where the stored bitmap's render
-    /// runs the rule
-    /// ([`render_patch_bitmap`](crate::patch::stored_bitmap::render_patch_bitmap)).
+    /// How the reference view is picked where the stored bitmap's render has
+    /// to pick one.
+    // `render_patch_bitmap` in `crate::patch::stored_bitmap`.
     pub reference_view: ReferenceViewOptions,
 }
 

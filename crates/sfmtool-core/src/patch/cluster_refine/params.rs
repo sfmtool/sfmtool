@@ -126,133 +126,123 @@ pub const REFERENCE_UNREFINABLE: u32 = CLUSTER_REFERENCE_UNREFINABLE;
 /// Tunables for [`refine_cluster_patches`](super::refine_cluster_patches).
 #[derive(Clone, Debug, PartialEq, sfmtool_params::Params)]
 pub struct ClusterRefineParams {
-    /// Template half-width, keypoint-frame units (the reference's SIFT affine
-    /// shape maps one keypoint-frame unit to source pixels).
+    /// The template's half-width, in units of the keypoint's own scale: the
+    /// reference's SIFT affine shape maps one unit to photograph pixels.
     pub radius: f64,
-    /// Support samples per axis (the template is `resolution²` samples), 2
-    /// to 1024.
+    /// Samples along one side of the template.
     #[param(range = 2..=1024)]
     pub resolution: u32,
-    /// Per-sample scoring weight over the template grid. `sigma` is in
-    /// [`PatchWindow`]'s normalized patch coordinates (the grid spans
-    /// `[-1, 1]²`), so the prototype's Gaussian of `radius / 2`
-    /// keypoint-frame units is `sigma = 0.5`.
+    /// The weight of each sample of the template in the score. A Gaussian whose
+    /// sigma is half of `radius` has a `sigma` of 0.5 here.
     pub window: PatchWindow,
-    /// Member acceptance threshold on the achieved windowed ZNCC.
+    /// A member is accepted when the windowed ZNCC it reaches is at least
+    /// this.
+    #[param(label = "Min ZNCC")]
     pub min_zncc: f64,
-    /// Max translation of the refined position from the SIFT seed, in units
-    /// of the member's refined scale: a member passes when
-    /// `|t| / √|det S|` is at or below this bar, `|t|` the shift in source
-    /// pixels and `S` the refined absolute affine shape, so `√|det S|` is the
-    /// member's scale in source pixels per keypoint-frame unit, the reading
-    /// the reference is chosen by, taken at the refined shape rather than the
-    /// detection. The bar is in scale units because the share of wrong
-    /// members follows the shift over the member's scale, while across a bar
-    /// in pixels it barely changes. See [`Self::admits_shift`]. Default
-    /// [`DEFAULT_MAX_SHIFT_SCALES`], `2.0`.
+    /// The most the refined position may have moved from the SIFT keypoint, in
+    /// units of the member's refined scale. The scale is that of the refined
+    /// affine shape, in photograph pixels per keypoint unit: the square root
+    /// of the absolute value of its determinant. The limit is in units of the
+    /// scale because the share of wrong members follows the shift over the
+    /// member's scale, while across a limit in pixels it barely changes.
+    // See `Self::admits_shift`, and `DEFAULT_MAX_SHIFT_SCALES`.
     pub max_shift_scales: f64,
-    /// Exclude a member up front (before reference selection and refinement)
-    /// when its own patch does not pin a 2D position: its
-    /// [ZNCC self-similarity radius](crate::patch::self_similarity), how far
-    /// the patch can slide over itself and still match itself as well as a
-    /// true match between two views would, is above this bar, in
-    /// template-grid px. The patch is the member's `R×R` grid at its SIFT
-    /// seed geometry ([`sample_member_grid`](super::sample_member_grid)), read
-    /// the overlap way with the default
-    /// [`SelfSimilarityParams`](crate::patch::self_similarity::SelfSimilarityParams),
-    /// so no pixel outside the grid enters it
-    /// ([`member_zncc_self_similarity_radius`](super::member_zncc_self_similarity_radius)).
-    /// A flat or edge-only member matches itself along the edge or
-    /// everywhere, so its ZNCC to the reference cannot place it.
+    /// Exclude a member, before the reference is chosen and the refinement
+    /// runs, when its own patch does not pin a position: its ZNCC
+    /// self-similarity radius, how far the patch can slide over itself and
+    /// still match itself as well as a true match between two views would, is
+    /// above this, in template-grid pixels. The patch is the member's template
+    /// grid at its SIFT keypoint, and no pixel outside the grid enters the
+    /// reading. A flat member matches itself everywhere and one of only an
+    /// edge matches itself along the edge, so its ZNCC to the reference cannot
+    /// place it.
     ///
-    /// A member passes when its radius is at or below the bar; a `NaN`
-    /// radius fails. The radius reads at most `max_radius` (`3`), which
-    /// stands for "that far or further", so a bar at or above it turns
-    /// nothing out. `0.0` (or a non-finite value) disables the gate exactly.
-    /// See [`Self::admits_member_zncc_self_similarity_radius`]. The default is
-    /// the keypoint localizer's
-    /// [`DEFAULT_MAX_MEMBER_ZNCC_SELF_SIMILARITY_RADIUS`], `2.5`, so the two
-    /// member gates start from the same bar.
-    #[param(allow_non_finite, unit = "px")]
+    /// A member passes when its radius is at or below this, and one with no
+    /// radius fails. The radius reads at most 3, which stands for "that far or
+    /// further", so 3 or more excludes nothing. 0, or a value that is not
+    /// finite, turns the check off.
+    // The grid is `sample_member_grid`'s, read the overlap way with the default
+    // `SelfSimilarityParams` (`member_zncc_self_similarity_radius`); see
+    // `Self::admits_member_zncc_self_similarity_radius`. The default is the
+    // keypoint localizer's `DEFAULT_MAX_MEMBER_ZNCC_SELF_SIMILARITY_RADIUS`, so the
+    // two member gates start from the same bar.
+    #[param(label = "Max self-similarity radius", allow_non_finite, unit = "px")]
     pub max_member_zncc_self_similarity_radius: f64,
-    /// Read the member gate again at the member's refined shape and position,
-    /// for every member that passes the ZNCC and shift gates: the member's own
-    /// `R×R` grid is sampled at the shape the cascade returned, its ZNCC
-    /// self-similarity radius is read as the up-front gate reads it, and a
-    /// member whose radius is above
-    /// [`Self::max_member_zncc_self_similarity_radius`] becomes
-    /// [`MemberStatus::RejectedUnlocalizableRefined`]. Where the piecewise
-    /// stage moves a kept member it is read again at the moved shape, and a
-    /// moved shape over the bar is reverted to the cascade's rather than
-    /// refused. The up-front gate reads
-    /// the SIFT detection's shape, which can sample a different stretch of the
-    /// photograph than the shape the member is matched at. Off when the bar
-    /// itself is off. See [`Self::refined_shape_verdict`].
+    /// Read the self-similarity radius again at the member's refined shape and
+    /// position, for every member that passes `min_zncc` and
+    /// `max_shift_scales`, and refuse a member whose radius is above
+    /// `max_member_zncc_self_similarity_radius`. Where the piecewise stage
+    /// moves a kept member, it is read again at the moved shape, and a moved
+    /// shape above the limit is put back to the one before instead of refused.
+    /// The check before the refinement reads the SIFT keypoint's shape, which
+    /// can cover a different part of the photograph than the shape the member
+    /// is matched at. Off when that limit itself is off.
+    // A refused member is `MemberStatus::RejectedUnlocalizableRefined`. See
+    // `Self::refined_shape_verdict`.
+    #[param(label = "Check again at refined shape")]
     pub regate_at_refined_shape: bool,
-    /// The most cells of the three-by-three split of a member's own grid, read
-    /// at the refined shape and position as [`Self::regate_at_refined_shape`]
-    /// reads the whole grid, that may be *capped*: read the largest ZNCC
-    /// self-similarity radius, the default
-    /// [`SelfSimilarityParams`](crate::patch::self_similarity::SelfSimilarityParams)'
-    /// `max_radius`, which reads "that far or further" (a cell with no
-    /// reading counts as capped too). A member with more capped cells becomes
-    /// [`MemberStatus::RejectedUnlocalizableCells`]: a patch whose texture
-    /// sits in a few cells can pin a position as a whole while most of it
-    /// matches anything. [`CELL_COUNT`] (`9`) or more turns nothing out. See
-    /// [`Self::admits_capped_cells`].
+    /// The most cells of the three-by-three split of a member's own grid, at
+    /// the refined shape and position, that may be capped: a cell is capped
+    /// when its self-similarity radius reads 3, the largest, which stands for
+    /// "that far or further", or when it has no reading. A member with more
+    /// capped cells is refused: a patch whose texture sits in a few cells can
+    /// pin a position as a whole while most of it matches anything. 9 or more
+    /// refuses nothing.
+    // Refused as `MemberStatus::RejectedUnlocalizableCells`; 9 is `CELL_COUNT`.
+    // See `Self::admits_capped_cells`.
     pub max_capped_cells: u8,
-    /// How many rotations of the SIFT seed the cascade may start from. Before
-    /// the cascade, the reference template is scored against the member at
-    /// this many rotations of the seed warp, evenly spaced over a full turn
-    /// with the seed's own rotation first. Each turns the member's samples
-    /// about its tile centre and keeps the seed's translation, scale and
-    /// skew, and each costs one render and one windowed ZNCC, the objective
-    /// of the cascade's first stage, with no optimisation. The cascade then
-    /// runs once, from the best-scoring start (ties to the earliest). A start
-    /// whose support leaves the frame is skipped; a member out of frame at
-    /// every start is [`MemberStatus::NotEvaluated`].
+    /// How many rotations of the SIFT keypoint the refinement may start from.
+    /// The reference template is first scored against the member at this many
+    /// rotations, evenly spaced over a full turn, with the keypoint's own
+    /// rotation first. Each turns the member's samples about the centre of its
+    /// tile, keeps the position, scale and skew, and costs one render and one
+    /// ZNCC, with no optimisation. The refinement then runs once, from the
+    /// start with the best score, the earliest of equal ones. A start that
+    /// leaves the photograph is skipped, and a member that leaves it at every
+    /// start is not evaluated.
     ///
-    /// The two SIFT orientations a seed is built from can disagree across a
-    /// scale change, because each is read from a window sized by its own
-    /// feature, and the cascade's small simplex steps cannot leave a wrong
-    /// rotation basin. `1` starts only from the SIFT seed; `0` reads as `1`.
-    /// Default [`DEFAULT_ROTATION_STARTS`], `12`; at most 360, a start per
-    /// degree.
+    /// The two SIFT orientations a start is built from can disagree across a
+    /// change of scale, because each is read from a window sized by its own
+    /// feature, and the refinement's small steps cannot leave a wrong
+    /// rotation. 1 starts only from the SIFT keypoint, and 0 reads as 1. At
+    /// most 360, one start per degree.
+    // A member out of frame at every start is `MemberStatus::NotEvaluated`. The
+    // default is `DEFAULT_ROTATION_STARTS`.
     #[param(range = ..=360)]
     pub rotation_starts: u32,
-    /// Nelder-Mead iterations per cascade stage.
-    #[param(range = ..=10000)]
+    /// Nelder–Mead iterations per stage of the refinement.
+    #[param(label = "Max iterations", range = ..=10000)]
     pub max_iters: u32,
-    /// Simplex value-spread stop threshold for the affine stage (the stored
-    /// result).
+    /// The affine stage, whose result is the one stored, stops once the values
+    /// of its simplex are within this of each other.
     pub convergence: f64,
-    /// Simplex value-spread stop threshold for the shift and similarity
-    /// stages, which only seed the next stage — looser than
-    /// [`Self::convergence`] (dino_dog_toy: −30% intermediate-stage
-    /// evaluations for a kept-set change under 0.1%).
+    /// The shift and similarity stages stop once the values of their simplex
+    /// are within this of each other. They only give the next stage its start,
+    /// so it can be looser than `convergence`.
+    // dino_dog_toy: 30% fewer evaluations in the intermediate stages for a change
+    // of the kept set under 0.1%.
     pub intermediate_convergence: f64,
-    /// Stall exit for every stage: stop when the best simplex value has not
-    /// improved by more than [`Self::stall_tol`] for this many consecutive
-    /// iterations. Releases the reflect-heavy affine crawl (which otherwise
-    /// runs into [`Self::max_iters`] long after the score stopped moving)
-    /// without truncating members that are still improving.
+    /// Every stage stops when its best value has not improved by more than
+    /// `stall_tol` for this many iterations in a row. That ends a stage whose
+    /// score stopped changing long before `max_iters`, without cutting short
+    /// members that are still improving.
+    #[param(label = "Stall iterations")]
     pub stall_iters: u32,
-    /// Minimum best-value improvement (ZNCC units) that counts as progress
-    /// for the stall exit.
+    /// The least improvement of the best value, in units of ZNCC, that counts
+    /// as progress for `stall_iters`.
+    #[param(label = "Stall tolerance")]
     pub stall_tol: f64,
-    /// The piecewise refinement that follows the cascade for every kept
-    /// member: the nine cells of the template are registered separately at
-    /// the member's cascade shape, and [`ClusterRefineResult::cells`] carries
-    /// what each cell read. By default ([`PiecewiseParams::move_shape`]) the
-    /// cells' shifts refine the member's shape and position where the
-    /// whole-member ZNCC does not fall; with `move_shape` off they stay the
-    /// cascade's. `None` skips the stage, leaving every output the cascade's.
-    ///
-    /// Off (`None`) by default. `sfm cluster-patches --piecewise` turns it on
-    /// and stores the cells as the `.matches` per-cell entries (through
-    /// [`member_cell_data`](super::member_cell_data)). Whether it becomes the
-    /// default is decided once a consumer reads the cells. See
-    /// `specs/core/patch/cluster-patch-refinement.md`.
+    /// The piecewise refinement that follows for every kept member: the nine
+    /// cells of the template are registered separately at the member's refined
+    /// shape, and what each cell reads is reported. With `move_shape` on, as
+    /// by default, the cells' shifts refine the member's shape and position
+    /// where the ZNCC of the whole member does not fall; off, the shape and
+    /// position stay as they were. When unset, the stage does not run.
+    // `ClusterRefineResult::cells` carries what each cell read. `sfm
+    // cluster-patches --piecewise` turns the stage on and stores the cells as the
+    // `.matches` per-cell entries (`member_cell_data`). Whether it becomes the
+    // default is decided once a consumer reads the cells. See
+    // `specs/core/patch/cluster-patch-refinement.md`.
     pub piecewise: Option<PiecewiseParams>,
 }
 
