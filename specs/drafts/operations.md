@@ -10,12 +10,12 @@ the `xform` step specs such as
 Built so far: the `sfmtool-params` crate and its `Params` derive, with the
 field types from bool to tagged variant and the property sheet model,
 described in the standing spec [params.md](../params.md), and the derive on
-the five normal steps' settings structs in core; the `Values` derive on the
+the three normal steps' settings structs in core; the `Values` derive on the
 normal steps' reports and Refine All Normals' report, and the op choice
 field type, also in [params.md](../params.md); and the crate `sfmtool-ops`,
 described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
 and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
-family of the five normal ops, and Refine All Normals as an op whose params
+family of the three normal ops, and Refine All Normals as an op whose params
 choose a member; and the normal family on three surfaces, whose settings and
 refusals come from the family's schema: the MCP tools `refine_all_normals`
 and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
@@ -113,15 +113,11 @@ Each surface exposed a different part of the settings:
 - **MCP** took `method` only.
 - **The viewer** offers each step at its defaults, one submenu entry per step.
 
-Core, Python, `sfm xform` and MCP now take every setting of each of the five
+Core, Python, `sfm xform` and MCP now take every setting of each of the three
 normal ops.
 
 No viewer surface edits the settings of Refine All Normals or of the three
-steps it can run. The only normal-step settings the viewer edits at all are
-Track View's *Layout* choice and its two boxes, *pieces per axis* and *piece
-overlap (%)*, which *Finite Diff Normal* reads
-([`track_view/body/mod.rs`](../../crates/sfm-explorer/src/track_view/body/mod.rs)),
-and those were written by hand for that button.
+steps it can run.
 
 The same pattern repeats for every whole-reconstruction viewer edit. Thirteen
 `AppState::*_job` methods in
@@ -142,7 +138,7 @@ same for settings, and an op layer above core that uses it.
 The crate and its derive are built, and [params.md](../params.md) describes
 them: the `ParamField` and `Params` traits, the schema, the field types from
 bool to tagged variant, the attributes, the errors, the JSON Schema output
-and the property sheet model below. The derive is on the five normal steps'
+and the property sheet model below. The derive is on the three normal steps'
 `*Options` structs in core and every settings type inside them; the derive on
 core's other `*Options` structs and the other field types are not built yet.
 
@@ -488,8 +484,7 @@ run can leave null, such as a calibration's colour test where none was read
 ([The colour steps' values](#the-colour-steps-values)). A number a run can
 leave unmeasured is an `Option` in the report struct, `None` in Python and
 `null` on the wire, never `NaN`: the normal steps' reports already hold
-theirs that way (`NormalEstimate::FiniteDifferenceGrid`'s `off_plane`, the
-grid-plane step's scores and plane, the grown plane's `agreement()`, the
+theirs that way (the grown plane's `agreement()`, the
 pairwise-flow normal's `sigma_deg` and `mean_chi2` with no combined normal,
 `RefineNormalsReport::mean_agreement`), so the derive placed on them in step
 2 writes no `"nan"`. A `NaN` stays only where it is a computed value, or a
@@ -1062,11 +1057,9 @@ binding submodules today.
 
 ## Op families and op choice
 
-The bench has five normal steps with one signature. Four are in the submodules of
-[`bench/normal.rs`](../../crates/sfmtool-core/src/bench/normal.rs)
-(`grown_plane_normal`, `pairwise_flow_normal`, `masked_plane_normal`,
-`grid_plane_normal`) and the fifth, `finite_difference_normal`, is in
-`bench/normal.rs` itself. Each is
+The bench has three normal steps with one signature, in the submodules of
+[`bench/normal.rs`](../../crates/sfmtool-core/src/bench/normal.rs):
+`grown_plane_normal`, `pairwise_flow_normal` and `masked_plane_normal`. Each is
 
 ```rust
 fn …_normal(
@@ -1080,7 +1073,7 @@ fn …_normal(
 ```
 
 Each becomes an op of its own, with its own sheet, MCP tool, Python function
-and Track View button, and all five belong to a **family**: an object-safe
+and Track View button, and all three belong to a **family**: an object-safe
 trait, `TrackNormal`, which a configured op (an op together with its settings)
 implements.
 
@@ -1124,16 +1117,13 @@ the first sentence of its doc, how many settings it holds and what opens it.
 `sfm xform --op-help` and Python's `normal_op_help` print every setting, since a
 person can scroll and the command line has no second call.
 
-A new member then appears on every surface with no other change. Today
-`RefineNormalsStep` has no `GridPlane` or `FiniteDifference` variant, so
-Refine All Normals cannot run those two steps on any surface; as family
-members they become available to it.
+A new member then appears on every surface with no other change.
 
 What has to move out of `RefineNormalsStep`'s `match` arms in
 `refine_normals.rs`:
 
 - **`RefineNormalsStep::fit()`**, which reads each step's `fit:
-  FitOptions`. All five options structs have that field. It becomes a
+  FitOptions`. All three options structs have that field. It becomes a
   required `fit` group in every member's settings and a method of
   `TrackNormal`.
 - **`RefineNormalsStep::check()`** becomes the op's `check`.
@@ -1235,13 +1225,13 @@ share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
-`Operation` has 37 constants, all listed in `Operation::ALL`:
+`Operation` has 36 constants, all listed in `Operation::ALL`:
 
 | Constants | As ops |
 |-----------|--------|
-| Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Refit All Points, Refine All Normals, Fill Surface Gaps, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (16) | ops whose output `Replaces` the reconstruction; slow cost class |
+| Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Retriangulate All Points (consensus), Refit All Points, Refine All Normals, Fill Surface Gaps, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (17) | ops whose output `Replaces` the reconstruction; slow cost class |
 | Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
-| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal, Finite Difference Normal (4) | the same, and with `grid_plane_normal`, which no constant runs, the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
+| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal (3) | the same, and the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
 | Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
@@ -1512,7 +1502,7 @@ One op at a time, each step leaving every surface working:
    to use for it either, came with step 2, since nothing had that type
    before then.
 2. The normal family and Refine All Normals end to end through every surface:
-   the five normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
+   the three normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
    registry, the generic MCP schema and parse for these ops, the Python
    binding, the `xform` step, and the viewer's first egui property sheet, in
    Track View for the normal buttons and in a Refine All Normals dialog.
@@ -1522,7 +1512,7 @@ One op at a time, each step leaving every surface working:
    `Values` derive on both reports and every type inside
    them, the op choice field type with its schema, JSON Schema and sheet
    edits, and `sfmtool-ops` with `ObjectType`, ports, `Op`, `DynOp`, the
-   registry, the `TrackNormal` family and its five ops, and Refine All
+   registry, the `TrackNormal` family and its three ops, and Refine All
    Normals as an op ([ops.md](../ops.md)), with the glossary rows **op**,
    **object type**, **values**, **op family** and **op choice**; and the MCP
    schema and parse, the Python binding and the `xform` step for these ops,

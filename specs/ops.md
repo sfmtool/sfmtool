@@ -15,8 +15,8 @@ JSON params and returns its objects and JSON values. A registry lists every
 op, and an op **family** lets a param choose any member of the family with
 that member's own params.
 
-The ops are the bench's five normal steps (Grown Plane, Pairwise
-Flow, Masked Plane, Grid Plane and Finite Difference Normal), which make up
+The ops are the bench's three normal steps (Grown Plane, Pairwise
+Flow and Masked Plane Normal), which make up
 the `track_normal` family, and Refine All Normals, whose params choose one of
 them. The normal ops are what the MCP tools `refine_all_normals` and
 `fit_bench_track_normal`, Python's `sfmtool.bench.refine_normals` and `sfm
@@ -129,8 +129,6 @@ impl TrackNormalMember {
 pub struct GrownPlaneNormal;      // grown_plane_normal
 pub struct PairwiseFlowNormal;    // pairwise_flow_normal
 pub struct MaskedPlaneNormal;     // masked_plane_normal
-pub struct GridPlaneNormal;       // grid_plane_normal
-pub struct FiniteDifferenceNormal; // finite_difference_normal
 pub struct RefineAllNormals;      // refine_all_normals
 
 pub struct TrackInputs { pub track: Arc<EditableTrack>, pub reconstruction: Arc<EditedReconstruction> }
@@ -221,7 +219,7 @@ let ctx = OpContext { images: &views, pool: &pool };
 let refine = registry::op("refine_all_normals").expect("registered");
 let run = refine.run(
     &[ObjectValue::new(edited)],
-    &json!({ "normal": { "op": "grid_plane_normal", "params": { "max_iterations": 4 } } }),
+    &json!({ "normal": { "op": "grown_plane_normal", "params": { "weak_turn_deg": 20 } } }),
     &ctx,
     &Progress::none(),
 )?;
@@ -231,7 +229,7 @@ println!("{}", run.values["points"][0]["outcome"]["kind"]);
 
 ## The ops
 
-**The normal steps.** Each of the five reads a track and the reconstruction
+**The normal steps.** Each of the three reads a track and the reconstruction
 the track was put on the bench from, and writes the turned track, which
 replaces its input track. Its params are the step's own options struct
 (`GrownPlaneNormalOptions` and the others, which derive `Params` in core), and
@@ -289,11 +287,10 @@ words a report uses for what a step found, such as an estimate's `kind`
 `"grown_plane"`, and the masked-plane normal's param `start`, whose values are
 `grown_plane` and `given`, are other vocabularies and name no op.
 
-The viewer's buttons and submenu run the same members at their defaults, and
-*Finite Diff Normal* at the settings of its boxes, as `NormalStep`, an op id
+The viewer's buttons and submenu run the same members at their defaults, as `NormalStep`, an op id
 with its params ([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)).
 `NormalStep` also passes the masked-plane normal its `warm_start`, which is no
-param. The five step functions of `sfmtool.bench`, such as
+param. The three step functions of `sfmtool.bench`, such as
 `grown_plane_normal`, call core and take each setting as a keyword.
 
 ## Testing
@@ -305,7 +302,7 @@ none is ignored; that an op with no settings is its options struct's default;
 that a nested setting reaches the configured step; and that the old method
 names are refused with the members listed.
 [`tests/normal_setting_limits.rs`](../crates/sfmtool-ops/tests/normal_setting_limits.rs)
-goes through every numeric setting the five schemas list: each integer has a
+goes through every numeric setting the three schemas list: each integer has a
 limit or is named as one that needs none, a value past a limit is refused at
 its full key, and each setting a buffer's size follows runs at its largest value
 on a short track.
@@ -323,12 +320,10 @@ with settings inside their params, says what it is good for; that each normal op
 the estimate of the expected kind, and values that fit its values schema;
 that a swapped or missing object and a bad, unknown or out-of-range param
 are refused by port or by path, on a normal op and on Refine All Normals;
-that Refine All Normals' op choice lists the five members with their schemas
+that Refine All Normals' op choice lists the three members with their schemas
 and defaults to the masked plane; that Refine All Normals through the typed
 op and through `DynOp` gives, for three points, the report and normals of
-`refine_normals` for the three steps `RefineNormalsStep` names and of
-`refine_normals_by` for the other two, the grid plane at settings that turn a
-point; that on an input with deleted, replaced and added points it refines
+`refine_normals` with each step; that on an input with deleted, replaced and added points it refines
 the points at the asked indexes of the input, found again in the output by
 position, and reports them by the output's indexes; that its check and its
 run refuse a deleted, a replaced and an out-of-range index; and that the

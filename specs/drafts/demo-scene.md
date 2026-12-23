@@ -451,18 +451,9 @@ beside the Perlin noise in
 and built only for tests: pseudo-random levels on a square lattice from the
 same hash of the node and the seed, blended between nodes with the smoothstep
 `3t² − 2t³`, a value in `[-1, 1]` that each caller maps to its own range. It
-was two copies in the bench tests, and both now call it: `noise` in
+is what the texture of the bench tests is made of: `noise` in
 [grown_plane_normal.rs](../../crates/sfmtool-core/src/bench/tests/grown_plane_normal.rs)
-as `128 + amplitude · value_noise`, the same bits as its copy gave, and
-`other_texture` in
-[grid_plane_normal.rs](../../crates/sfmtool-core/src/bench/tests/grid_plane_normal.rs)
-as `127.5 + 97.5 · value_noise(x, y, 0.12, 0)`. Its copy had no seed term,
-which is the seeded hash at seed 0, since the seed enters by an XOR with
-`seed · constant`, and blended levels `30 + 195 · l`, which is
-`127.5 + 97.5 · (2l − 1)`. The two forms are equal in exact arithmetic; in
-`f64` they differ in the last bits at 47% of a million sampled points, by at
-most `8.5 · 10⁻¹⁴`, which the bench tests' assertions, all tolerances, do not
-see.
+is `128 + amplitude · value_noise`.
 
 **Colour.** Each surface has its own tint, so that a person looking at the
 viewer can tell from a patch's colour which face it is on. A surface's colour
@@ -1325,8 +1316,7 @@ Each step is one change on its own branch, with its tests.
    makes a node of a value of the scene and puts each decoded photograph in the
    photograph cache, so no test writes a file. Moved to the demo scene, in
    [bench/tests.rs](../../crates/sfm-explorer/src/bench/tests.rs):
-   - the Grown Plane Normal test (which also runs Finite Difference and Grid
-     Plane Normal for their labels) and the Pairwise Flow Normal test: a
+   - the Grown Plane Normal test and the Pairwise Flow Normal test: a
      ground point four cameras see, its patch turned 15 degrees off the
      ground, is turned back to within half a degree of the stored normal
      (0.05 and 0.00 degrees measured), where on the pattern each could only

@@ -136,8 +136,7 @@ run skips every point and says so.
 
 Over MCP the same action is `refine_all_normals`, whose `normal` names the
 step by its op id, with any of its settings (the masked-plane normal at its
-defaults without it). It also runs the grid-plane and finite-difference
-normals, which the submenu does not offer. It defers to the worker
+defaults without it). It defers to the worker
 and comes back with the version.
 
 ---
@@ -339,8 +338,8 @@ over Refit All Points' fixture, and beside the other entries' tests.
   under the operation's name and comes back with the version labelled `… with
   the masked-plane normal`, and is refused at once on a node with
   no patch frames; its `normal` parses to the masked-plane step when absent and
-  to each of the five steps by its op id, a setting reaches the step, and an
-  old method name is refused at the parse with the five ops listed
+  to each of the three steps by its op id, a setting reaches the step, and an
+  old method name is refused at the parse with the three ops listed
   ([`mcp/tests/edit.rs`](../../../crates/sfm-explorer/src/mcp/tests/edit.rs)).
 
 ---
@@ -358,8 +357,7 @@ over Refit All Points' fixture, and beside the other entries' tests.
   one point is *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
   Normal* and *Commit* on
   the bench.
-- **Choosing a step's settings, or the piece steps.** Each entry runs its step
-  at its default options, the ones Track View's entry uses; the
-  finite-difference and grid-plane normals are not offered.
+- **Choosing a step's settings.** Each entry runs its step
+  at its default options, the ones Track View's entry uses.
 - **Going ahead without a photograph.** A photograph that cannot be read fails
   the run.

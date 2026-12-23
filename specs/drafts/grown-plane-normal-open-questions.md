@@ -49,7 +49,8 @@ answer folded into the spec.
   a point from one where the mean is right.
 - **Narrow-view points.** On a point whose views all lie within about 10° of
   the reference, the plane has low precision (dino 933: 2.62° off, σ 3.5°,
-  against the 2×2 Grid Plane Normal's 1.16°). Whether to hand such points to a
+  against 1.16° for the plane through the patch's 2×2 pieces, each fitted along
+  its sightings' rays). Whether to hand such points to a
   cell-based step.
 - **The ladder's settings.** The first rung at 15° held the judged points where
   12° lost one, and the ratios 1.4 and 2.0 moved the dataset medians by 0.15° or

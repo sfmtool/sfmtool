@@ -307,7 +307,7 @@ let next = render_source_tile(&mut view, &mut moved_map, Sampler::Anisotropic, p
   [gui/measurement-view.md](../../gui/measurement-view.md)).
 - Every patch kernel reads a `TiledPhotograph` through its `ProjectedImage`.
 - The bench's own reads go through the entry points: the cluster stage's
-  member grids, the grid-plane normal's context renders, the pairwise-flow
+  member grids, the pairwise-flow
   crops and the grown plane's value and Sobel reads, each bench step making
   the region pool for its kernel call
   ([core/bench/editable-track.md](../bench/editable-track.md) § "Each step

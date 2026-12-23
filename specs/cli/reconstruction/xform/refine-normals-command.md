@@ -45,8 +45,6 @@ member of the `track_normal` family ([ops.md](../../../ops.md)):
 | `masked_plane_normal` (the default) | the grown-plane normal, then the plane of the parts of a wider square that lie on it ([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)) | a few tenths of a second |
 | `grown_plane_normal` | one plane, straight to the photographs ([grown-plane-normal.md](../../../core/bench/grown-plane-normal.md)) | tens of milliseconds |
 | `pairwise_flow_normal` | the optical flow between pairs of the point's views ([pairwise-flow-normal.md](../../../core/bench/pairwise-flow-normal.md)) | seconds |
-| `grid_plane_normal` | the nine cells of the patch ([editable-track.md](../../../core/bench/editable-track.md)) | under a second |
-| `finite_difference_normal` | pieces of the patch, fitted one by one ([editable-track.md](../../../core/bench/editable-track.md)) | under a second |
 
 With no `OP`, the settings are the default op's, so `--refine-normals
 colour_reading=on` and `--refine-normals
@@ -224,11 +222,6 @@ place:
 ```
   Turned 180 of 266 normals (median turn 12.9°; 10 from a single pair); left unchanged: 78 undetermined, 8 unstable, 0 refused or with no bitmap; 14 at infinity skipped
 ```
-
-`grid_plane_normal` can end undetermined or unstable as well, and its line has
-those two counts after the median turn. `finite_difference_normal` turns every
-point it does not refuse, so its line has the median turn and the refused
-count alone.
 
 In a reconstruction that holds patch surfaces, the masked-plane normal's line
 counts the turned points given a measured patch surface as well, as in:

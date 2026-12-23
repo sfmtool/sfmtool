@@ -258,7 +258,7 @@ check cannot foresee, is `NormalError::Flow` from the step. Cancellation through
 for every normal step, reads for example "3 rounds; 6 of 6 pairs agree at 4
 half-extents (χ² 0.3), σ 0.01°", or for one pair "1 round; one pair at 1
 half-extents, σ 0.18°, single pair". A point the step does not turn ends with
-the words `grid_plane_normal` uses for the same two outcomes: "3 rounds; 6
+the outcome: "3 rounds; 6
 pairs, no radius with two determined pairs, normal left unchanged:
 undetermined", for a point with two observations the step renders "1 round; 1
 pair, no determined fit at 1 half-extents, normal left unchanged:
@@ -274,8 +274,7 @@ turns the patch with `tilt_patch`
 ([bench/steps.rs](../../../crates/sfmtool-core/src/bench/steps.rs)) and reads the
 track back through `turn_and_read`, so a caller can swap one step for another
 and compare `NormalReport`s. Under `Undetermined` and `Unstable` it reads back
-the track as given, as `grid_plane_normal` does. The two are kept apart, as
-there, because a caller acts on them differently: missing evidence calls for
+the track as given. The two are kept apart because a caller acts on them differently: missing evidence calls for
 more views or a larger patch, and evidence that does not settle calls for a
 look at the point (a fold, another layer). The read-back renders the bitmap from
 the track's reference observation as every normal step's does; the estimate
@@ -319,13 +318,13 @@ and is `Undetermined` otherwise, so a two-view point on weak texture is not
 turned to a normal its one pair cannot fix.
 
 **The name** follows the glossary's rule for the bench normal steps
-(**finite-difference normal** / **grid-plane normal** / **grown-plane normal**),
+(the **grown-plane normal** entry),
 which names each step for the evidence it reads. This step reads dense optical
 flow between pairs of the point's observations, so it is the *pairwise-flow
 normal*. *Flow normal* alone would not say that the flow is read between views
 rather than along a sequence, which is how
 [optical-flow.md](../features/optical-flow.md) uses it everywhere else. The
-report types are named, like `GridPlaneCells` and `GrownPlaneSequence`, for
+report types are named, like `GrownPlaneSequence`, for
 what they hold: `PairwiseFlowRounds` the rounds, each `PairwiseFlowRound` one
 reading per radius.
 

@@ -575,7 +575,7 @@ GPU uniform block that mirrors a WGSL `struct Params`, the per-keypoint window
 geometry SIFT's histogram fills share, the variational flow settings derived
 for each pyramid level. `*Config` is not a settings suffix
 (`TwoViewGeometryConfig` keeps COLMAP's name for a pair's geometry type), and
-the viewer's `*DisplaySettings` and `SplitSettings` are UI state, not function
+the viewer's `*DisplaySettings` are UI state, not function
 arguments. The words and the reasons for them are
 [GLOSSARY.md](GLOSSARY.md) § "Rust type names", which is the authority on these
 suffixes; this standard is the rule that new code follows it. It exists

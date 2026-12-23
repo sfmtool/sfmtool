@@ -1877,11 +1877,8 @@ when the focused item was already what the call asked for.
 // apply_bench_track_thresholds { "reconstruction_label": "bull", "min_zncc": 0.8 }
 // fit_bench_track           { "reconstruction_label": "bull" }
 // fit_bench_track_normal    { "reconstruction_label": "bull",
-//                             "normal": { "op": "finite_difference_normal",
-//                               "params": { "pieces": 3, "overlap_fraction": 0.25 } } }
-// fit_bench_track_normal    { "reconstruction_label": "bull",
-//                             "normal": { "op": "finite_difference_normal",
-//                               "params": { "layout": "grid", "pieces": 3 } } }
+//                             "normal": { "op": "pairwise_flow_normal",
+//                               "params": { "rounds": 1 } } }
 // fit_bench_track_normal    { "reconstruction_label": "bull",
 //                             "normal": { "op": "grown_plane_normal" } }
 // set_bench_track_stage        { "reconstruction_label": "bull", "stage": "track" }

@@ -357,8 +357,7 @@ which drives the Rust patch kernels through the `sfmtool._sfmtool` bindings.
 
 - **A normal from the patch's pieces.** Each round's normal step is the
   grown plane; the command does not fit the depths of the patch's
-  pieces and take the plane through them. A normal from gated grid pieces is
-  proposed in [piece-gated-grid-normal.md](../../drafts/piece-gated-grid-normal.md).
+  pieces and take the plane through them.
 - **Two patch resolutions.** Every round renders every patch at one grid
   resolution `R`; no round runs on a coarse grid and then moves the patches
   that can support it to a finer one. A coarse and a fine tier over the same

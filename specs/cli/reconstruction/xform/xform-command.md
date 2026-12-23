@@ -808,8 +808,7 @@ patch surfaces each turned point gets the patch surface it measures.
 Normals ▸ Grown Plane* does, tens of milliseconds per point.
 `pairwise_flow_normal` fits the plane to the
 optical flow between pairs of the point's views, as *Refine All Normals ▸
-Pairwise Flow* does, seconds of one thread per point. `grid_plane_normal` and
-`finite_difference_normal` are the bench's other two normal steps. `KEY=VALUE`
+Pairwise Flow* does, seconds of one thread per point. `KEY=VALUE`
 sets any setting of the op, in the text form of
 [params.md](../../../params.md#the-text-form), and `--op-help OP` prints them
 and exits.
