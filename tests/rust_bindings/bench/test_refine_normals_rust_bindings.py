@@ -639,31 +639,28 @@ def _point_two():
 
 
 def test_the_grid_plane_and_finite_difference_normals_run():
-    """The two steps the binding took by no method name turn a point each, and
-    its report has the step's own figures. Point 5 is one whose grid plane
-    holds from one render to the next."""
+    """The two steps the binding took by no method name turn points, and the
+    report has the step's own figures for each. Which points the grid plane
+    turns depends on the last bits of the renders, so the test runs over all of
+    them: under noise of one level it turned 17 to 22 of the 274."""
     recon, images = _point_two()
     common = {"index", "outcome", "surface_discarded", "turn_deg", "unchanged"}
-    for point, normal, own in [
+    for normal, own in [
         (
-            5,
             {"op": "grid_plane_normal", "params": {"max_iterations": np.int64(3)}},
             {"iterations", "score_after", "normal_precision_deg"},
         ),
-        (2, "finite_difference_normal", {"both_axes", "off_plane"}),
+        ("finite_difference_normal", {"both_axes", "off_plane"}),
     ]:
-        out, report = refine_normals(
-            recon, images, normal=normal, point_indexes=[point]
-        )
-        status = report["points"][point]
-        assert status["outcome"] == "turned", status
-        assert set(status) == common | own
-        assert report["turned"] == report["read"] == 1
-        assert not np.array_equal(
-            np.asarray(out.normals)[point], np.asarray(recon.normals)[point]
-        )
-        if "iterations" in own:
-            assert status["iterations"] <= 3
+        out, report = refine_normals(recon, images, normal=normal)
+        turned = [p for p in report["points"] if p and p["outcome"] == "turned"]
+        assert report["turned"] == len(turned) > 0
+        before, after = np.asarray(recon.normals), np.asarray(out.normals)
+        for status in turned:
+            assert set(status) == common | own
+            assert not np.array_equal(after[status["index"]], before[status["index"]])
+            if "iterations" in own:
+                assert status["iterations"] <= 3
 
 
 def test_params_left_out_are_the_steps_own_defaults():
