@@ -1961,8 +1961,12 @@ pub(super) fn calibrate_from_tiles_with(
                 if residual.iter().all(|r| r.is_finite()) {
                     let of_image = &mut of_image[view.image as usize];
                     of_image.residuals.push(residual.map(f64::from));
-                    of_image.own_errors.push(own.map(f64::from));
-                    of_image.weight += weight;
+                    // A view whose point has no other gain has no error of
+                    // its own, and counts for nothing in the weight.
+                    if own.iter().all(|e| e.is_finite()) {
+                        of_image.own_errors.push(own.map(f64::from));
+                        of_image.weight += weight;
+                    }
                 }
             }
         }

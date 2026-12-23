@@ -1000,7 +1000,8 @@ with `colour_model()`. It is three things kept together:
 - **the model**, a `ColourModel`;
 - **the standard errors of each image's record**, of its exposure offset
   and of each of its channel offsets, in stops, as the calibration that
-  fitted the record reported them ([What is kept](#what-is-kept)): `NaN`
+  fitted the record reported them
+  ([The standard errors of a record](#the-standard-errors-of-a-record)): `NaN`
   where they are not known, and for an image that is not calibrated;
 - **the calibration record**, a `ColourCalibrationRecord`: the connected
   set of each image, and the point count, observation count, held-out
