@@ -63,6 +63,7 @@ mod measurement_view;
 mod measurements;
 mod metrics;
 mod motion;
+mod normal_step;
 mod patch_pictures;
 mod platform;
 mod point_ids;

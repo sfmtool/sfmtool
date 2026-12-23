@@ -96,7 +96,7 @@ fn an_enclosed_region_is_included_unless_it_holds_an_occluder() {
     // Cells with no one height, which say nothing about an occluder: filled
     // from the plane around them and included.
     let cells = plane_with(&region, Class::NoHeight, f64::NAN, 2);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     for &k in &region {
         assert!(!cells.analysis.mask[k], "the mask leaves the region out");
         assert!(surface.included[k], "cell {k} is filled and included");
@@ -107,7 +107,7 @@ fn an_enclosed_region_is_included_unless_it_holds_an_occluder() {
     // Off the plane by 1.5 half-extents, past the continuity bound, and
     // measured by two views: an occluder, left out.
     let cells = plane_with(&region, Class::Off, 1.5, 2);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     for &k in &region {
         assert!(!surface.included[k], "cell {k} is an occluder");
     }
@@ -118,7 +118,7 @@ fn an_enclosed_region_is_included_unless_it_holds_an_occluder() {
 
     // The same cells measured by one view only are not evidence enough.
     let cells = plane_with(&region, Class::Off, 1.5, 1);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     for &k in &region {
         assert!(surface.included[k], "cell {k} is filled and included");
         assert!(surface.height[k].abs() < 1e-9, "{}", surface.height[k]);
@@ -128,7 +128,7 @@ fn an_enclosed_region_is_included_unless_it_holds_an_occluder() {
     let g = grid().per_side;
     let edge = [5 * g, 5 * g + 1];
     let cells = plane_with(&edge, Class::NoHeight, f64::NAN, 2);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     for k in edge {
         assert!(!surface.included[k], "cell {k} is on the edge");
     }
@@ -145,7 +145,7 @@ fn a_member_within_its_noise_of_the_local_plane_is_taken_onto_it() {
     heights[near] = 0.03;
     heights[far] = 0.2;
     let cells = reading(vec![Class::Member; n], heights, vec![2; n]);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     assert!(
         surface.height[near].abs() < 1e-9,
         "{}",
@@ -177,7 +177,7 @@ fn a_surface_with_no_centre_texel_or_none_at_all_is_not_measured() {
         }
     }
     let cells = reading(classes, heights, vec![2; n]);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     let centre = cells.centre_plane(&surface);
     assert!(matches!(
         cells.heights(&surface, centre, &patch_frame, 8).err(),
@@ -185,7 +185,7 @@ fn a_surface_with_no_centre_texel_or_none_at_all_is_not_measured() {
     ));
     // No member at all: no mask and nothing to fill from.
     let cells = reading(vec![Class::Unseen; n], vec![f64::NAN; n], vec![0; n]);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     assert!(matches!(
         cells.heights(&surface, None, &patch_frame, 8).err(),
         Some(NoSurface::NothingIncluded)
@@ -196,7 +196,7 @@ fn a_surface_with_no_centre_texel_or_none_at_all_is_not_measured() {
 fn a_plane_reads_flat_with_its_centre_at_zero() {
     let n = grid().cells();
     let cells = reading(vec![Class::Member; n], vec![0.0; n], vec![2; n]);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     let centre = cells.centre_plane(&surface).expect("a centre plane");
     assert!((centre.normal - Vector3::z()).norm() < 1e-9);
     // A frame raised 0.1 half-extents above the plane: the heights are zeroed
@@ -225,7 +225,7 @@ fn the_centre_texels_read_zero_where_the_centre_plane_passes_below_them() {
     let mut heights = vec![0.0; n];
     heights[5 * g + 5] = 0.2;
     let cells = reading(vec![Class::Member; n], heights, vec![2; n]);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     let centre = cells.centre_plane(&surface).expect("a centre plane");
     assert!(centre.height.abs() < 0.05, "{}", centre.height);
     let patch_frame = OrientedPatch::new(Point3::origin(), Vector3::x(), Vector3::y(), [1.0, 1.0]);
@@ -297,7 +297,7 @@ fn a_significant_slope_turns_the_frame_to_the_surface_at_the_centre() {
     // was.
     let (b, c) = (0.3, -0.1);
     let cells = members_at(|x, y| b * x + c * y);
-    let mut surface = cells.cell_surface();
+    let mut surface = cells.cell_surface(&Progress::none());
     let before = surface.height.clone();
     let centre = cells.centre_plane(&surface).expect("a centre plane");
     assert!(
@@ -346,7 +346,7 @@ fn an_insignificant_slope_keeps_the_answer_and_is_taken_out_of_the_heights() {
         }
     };
     let cells = members_at(|x, y| b * x + c * y + checker(x, y));
-    let measured = cells.cell_surface();
+    let measured = cells.cell_surface(&Progress::none());
     let centre = cells.centre_plane(&measured).expect("a centre plane");
     assert!(
         centre.significance < CENTRE_SLOPE_SIGNIFICANCE,
@@ -356,7 +356,7 @@ fn an_insignificant_slope_keeps_the_answer_and_is_taken_out_of_the_heights() {
     let [fb, fc] = centre.slope;
     assert!((fb - b).abs() < 0.05 && (fc - c).abs() < 0.05, "{fb}, {fc}");
 
-    let mut surface = cells.cell_surface();
+    let mut surface = cells.cell_surface(&Progress::none());
     assert!(cells.centre_normal(&mut surface, Some(centre)).is_none());
     // Every height lost the fitted slope, and nothing else.
     for k in 0..grid.cells() {
@@ -396,7 +396,7 @@ fn an_insignificant_slope_keeps_the_answer_and_is_taken_out_of_the_heights() {
     }
 
     // With no centre plane there is nothing to turn to or take out.
-    let mut untouched = cells.cell_surface();
+    let mut untouched = cells.cell_surface(&Progress::none());
     assert!(cells.centre_normal(&mut untouched, None).is_none());
     assert_eq!(untouched.height, measured.height);
 }
@@ -414,7 +414,7 @@ fn the_frame_turns_only_past_the_significance_bar() {
     for (scale, turns) in [(1.001, true), (0.999, false)] {
         let slope = [direction[0] * edge * scale, direction[1] * edge * scale];
         let cells = members_at(|x, y| slope[0] * x + slope[1] * y);
-        let mut surface = cells.cell_surface();
+        let mut surface = cells.cell_surface(&Progress::none());
         let centre = cells.centre_plane(&surface).expect("a centre plane");
         let expected = exact_plane_significance(slope);
         assert!(
@@ -452,7 +452,7 @@ fn the_slopes_noise_weights_each_cell_as_the_fit_did() {
         };
         b * x + c * y + lift
     });
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     assert!(surface.included[raised]);
     let centre = cells.centre_plane(&surface).expect("a centre plane");
     let f = [centre.height, centre.slope[0], centre.slope[1]];
@@ -568,7 +568,7 @@ fn stepped() -> SurfaceHeights {
 fn a_texel_the_surface_hides_from_a_camera_gets_no_bit_and_an_excluded_one_none() {
     let n = grid().cells();
     let cells = reading(vec![Class::Member; n], vec![0.0; n], vec![2; n]);
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     let heights = stepped();
     let r = heights.r;
     let photograph = TiledPhotograph::from_image(
@@ -623,7 +623,7 @@ fn a_view_strongly_against_a_cell_loses_its_bits_there_and_a_missing_match_does_
     // information along both axes: a χ² of 9 over two degrees of freedom,
     // 4.5, over the bar of 4 but under four times it.
     cells.analysis.residual[0][k] = [3.0, 0.0];
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     assert!(!cells.strongly_against(&surface, 0, k));
     // A shift of 6 samples: 36 over two, 18, over four times the bar.
     cells.analysis.residual[0][k] = [6.0, 0.0];
@@ -640,7 +640,7 @@ fn the_stored_bitmaps_reference_is_not_judged_by_its_measured_shift() {
     // The view of image 1 measured a shift strongly against the surface at
     // cell 0, the cell every texel of `stepped` is read at.
     cells.analysis.residual[0][0] = [6.0, 0.0];
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     let photograph = TiledPhotograph::from_image(
         ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap(),
         Gamma::SRGB,
@@ -679,7 +679,7 @@ fn a_view_the_colour_test_judges_is_cleared_where_it_flags_and_not_by_its_cell_s
     // surface at cell 0, the cell every texel of `stepped` is read at.
     cells.analysis.residual[0][0] = [6.0, 0.0];
     cells.analysis.residual[1][0] = [6.0, 0.0];
-    let surface = cells.cell_surface();
+    let surface = cells.cell_surface(&Progress::none());
     let photograph = TiledPhotograph::from_image(
         ImageU8::new(PHOTO, PHOTO, 1, vec![0; 4096]).unwrap(),
         Gamma::SRGB,

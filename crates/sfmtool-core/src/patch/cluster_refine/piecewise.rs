@@ -100,8 +100,8 @@ pub struct PiecewiseParams {
     /// The sub-pixel peak needs a whole-pixel neighbour on each side, so a
     /// cell whose best whole shift lies on the bound is refused as
     /// [`CellStatus::RefusedBound`], and a bound under `1` refuses every cell
-    /// that way.
-    #[param(unit = "px")]
+    /// that way. 0 to 32.
+    #[param(range = 0.0..=32.0, unit = "px")]
     pub cell_shift_bound_px: f32,
     /// A cell whose ZNCC at its optimum is below this is refused as
     /// [`CellStatus::RefusedZncc`]. See [`DEFAULT_MIN_CELL_ZNCC`].
@@ -419,7 +419,16 @@ pub(super) fn refine_member_cells(
             &failure,
             WorkingPatch::render(view, position, shape, layout, step, off, progress),
         )?;
-        let readings = read_cells(templates, src_channels, &patch, layout, &gates);
+        // The render looks for a cancel, and a search at the pass's sizes ends
+        // before another look would matter.
+        let readings = read_cells(
+            templates,
+            src_channels,
+            &patch,
+            layout,
+            &gates,
+            &Progress::none(),
+        );
         fit_pass(readings, layout)
     };
     let score = |shape: &Mat2, position: [f64; 2]| {

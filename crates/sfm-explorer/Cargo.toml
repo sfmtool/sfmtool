@@ -75,6 +75,8 @@ mcp = [
 [dependencies]
 sfmtool-archive-io = { path = "../sfmtool-archive-io" }
 sfmtool-core = { path = "../sfmtool-core" }
+sfmtool-ops = { path = "../sfmtool-ops" }
+sfmtool-params = { path = "../sfmtool-params" }
 sfmtool-sift-format = { path = "../sfmtool-sift-format" }
 sfmtool-matches-format = { path = "../sfmtool-matches-format" }
 # `monochrome_emoji_fonts` keeps the NotoEmoji and emoji-icon-font faces egui

@@ -414,7 +414,7 @@ const REFINE_HOVER_TAIL: &str = "with every observation kept, and render each pa
 /// (`state::edits::refine_refusal`), as a plain button as `Align to` is, since
 /// a greyed submenu would not show why.
 fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
-    use crate::state::edits::RefineAllNormalsStep;
+    use crate::normal_step::NormalStep;
     let id = node.id;
     if let Some(refusal) = crate::state::edits::refine_refusal(node, out.edit_refusal(id)) {
         let entry = ui
@@ -426,7 +426,7 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
     let menu = crate::context_menu::submenu(ui, REFINE_ALL_NORMALS, |ui| {
         let entries = [
             (
-                RefineAllNormalsStep::GrownPlane,
+                NormalStep::grown_plane(),
                 REFINE_BY_GROWN_PLANE,
                 "refine_all_normals_grown_plane",
                 format!(
@@ -435,7 +435,7 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
                 ),
             ),
             (
-                RefineAllNormalsStep::PairwiseFlow,
+                NormalStep::pairwise_flow(),
                 REFINE_BY_PAIRWISE_FLOW,
                 "refine_all_normals_pairwise_flow",
                 format!(
@@ -446,14 +446,14 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
                 ),
             ),
             (
-                RefineAllNormalsStep::MaskedPlane,
+                NormalStep::masked_plane(),
                 REFINE_BY_MASKED_PLANE,
                 "refine_all_normals_masked_plane",
                 format!(
                     "Turn every finite point's patch to its masked-plane normal, as Track \
                      View's Masked Plane Normal does {REFINE_HOVER_TAIL} It runs Grown Plane, \
-                     then fits a plane to only the parts of a square three patch half-extents \
-                     wide that lie on it, so it takes several times longer than Grown Plane. \
+                     then fits a plane to only the parts of a square three patch widths \
+                     across that lie on it, so it takes several times longer than Grown Plane. \
                      Where the reconstruction holds patch surfaces, it also stores the surface \
                      it measures there with each point."
                 ),

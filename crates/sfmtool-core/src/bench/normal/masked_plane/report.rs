@@ -151,12 +151,45 @@ impl MaskedPlaneOutcome {
     }
 }
 
+/// The settings a masked fit's cells were read and classed with, from
+/// [`MaskedPlaneNormalOptions::reading`](super::MaskedPlaneNormalOptions::reading);
+/// each field is the option of its name.
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Params)]
+pub struct MaskedPlaneReading {
+    pub max_views: usize,
+    pub max_view_angle_deg: f64,
+    pub read_half_extents: f64,
+    pub min_read_samples: u32,
+    pub max_read_samples: u32,
+    pub cell_side: u32,
+    pub cell_reach: u32,
+    pub min_view_zncc: f64,
+    pub shift_floor_samples: f64,
+    pub min_cell_coverage: f64,
+    pub height_sigmas: f64,
+    pub max_chi2: f64,
+    pub max_height_sigma: f64,
+    pub off_parallax_px: f64,
+    pub hysteresis_sigmas: f64,
+    pub colour_reading: bool,
+}
+
+/// The reading of the default options.
+impl Default for MaskedPlaneReading {
+    fn default() -> Self {
+        super::MaskedPlaneNormalOptions::default().reading()
+    }
+}
+
 /// The per-cell state a masked fit leaves, for a later call on the same
 /// patch to start from ([`MaskedPlaneNormalOptions`](super::MaskedPlaneNormalOptions)
 /// is not enough: the classes carry the hysteresis, and the mask is what the
 /// first round fits). Held in memory only.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskedPlaneState {
+    /// The settings the cells were read and classed with. A state read with
+    /// others than the call's is not used.
+    pub reading: MaskedPlaneReading,
     /// The patch's half-extent the grid was laid for, scene units. A state
     /// laid for another half-extent is not used.
     pub half_extent: f64,

@@ -58,7 +58,14 @@ fn a_shifted_render_registers_every_cell_at_the_shift() {
     let templates = CellTemplates::from_planes(&reference(texture), 1, &layout);
     let d = [0.3, -0.4];
     let patch = working_patch(&layout, d);
-    let readings = read_cells(&templates, &[0], &patch, &layout, &gates());
+    let readings = read_cells(
+        &templates,
+        &[0],
+        &patch,
+        &layout,
+        &gates(),
+        &Progress::none(),
+    );
     for (row, line) in readings.iter().enumerate() {
         for (col, rd) in line.iter().enumerate() {
             assert_eq!(rd.status, CellStatus::Fitted, "cell ({row}, {col})");
@@ -86,9 +93,16 @@ fn the_bars_and_the_bound_refuse_cells() {
         min_cell_zncc: 1.5,
         ..gates()
     };
-    for rd in read_cells(&templates, &[0], &patch, &layout, &strict)
-        .iter()
-        .flatten()
+    for rd in read_cells(
+        &templates,
+        &[0],
+        &patch,
+        &layout,
+        &strict,
+        &Progress::none(),
+    )
+    .iter()
+    .flatten()
     {
         assert_eq!(rd.status, CellStatus::RefusedZncc);
         assert!(rd.shift.iter().all(|v| v.is_finite()));
@@ -96,9 +110,16 @@ fn the_bars_and_the_bound_refuse_cells() {
 
     // Content moved by the whole search bound peaks on the bound.
     let patch = working_patch(&layout, [2.0, 0.0]);
-    for rd in read_cells(&templates, &[0], &patch, &layout, &gates())
-        .iter()
-        .flatten()
+    for rd in read_cells(
+        &templates,
+        &[0],
+        &patch,
+        &layout,
+        &gates(),
+        &Progress::none(),
+    )
+    .iter()
+    .flatten()
     {
         assert_eq!(rd.status, CellStatus::RefusedBound);
         assert!(rd.shift.iter().all(|v| v.is_nan()));
@@ -107,13 +128,17 @@ fn the_bars_and_the_bound_refuse_cells() {
     // A flat reference refuses every cell for curvature before any search.
     let flat = CellTemplates::from_planes(&reference(|_, _| 100.0), 1, &layout);
     let patch = working_patch(&layout, [0.0, 0.0]);
-    for rd in read_cells(&flat, &[0], &patch, &layout, &gates())
+    for rd in read_cells(&flat, &[0], &patch, &layout, &gates(), &Progress::none())
         .iter()
         .flatten()
     {
         assert_eq!(rd.status, CellStatus::RefusedCurvature);
     }
-    assert!(fit_pass(read_cells(&flat, &[0], &patch, &layout, &gates()), &layout).is_none());
+    assert!(fit_pass(
+        read_cells(&flat, &[0], &patch, &layout, &gates(), &Progress::none()),
+        &layout
+    )
+    .is_none());
 }
 
 /// A grey level in `[0, 251)` that is the same value on every platform: a
@@ -196,8 +221,16 @@ fn a_search_scores_each_shift_as_its_window_alone_scores_and_the_scores_are_pinn
             let tc = &templates.cells[row][col];
             let origin = [b[col] + layout.margin, b[row] + layout.margin];
             let size = [b[col + 1] - b[col], b[row + 1] - b[row]];
-            let scores = score_shifts(tc, &[0, 1], &patch, origin, size, layout.reach)
-                .expect("every shift is scored");
+            let scores = score_shifts(
+                tc,
+                &[0, 1],
+                &patch,
+                origin,
+                size,
+                layout.reach,
+                &Progress::none(),
+            )
+            .expect("every shift is scored");
             for dy in -n..=n {
                 for dx in -n..=n {
                     let at = [
@@ -233,6 +266,22 @@ fn a_search_scores_each_shift_as_its_window_alone_scores_and_the_scores_are_pinn
         ]
     );
 
+    // A cancel stops a search, which then has no answer.
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+    assert_eq!(
+        score_shifts(
+            &templates.cells[0][0],
+            &[0, 1],
+            &patch,
+            [layout.margin; 2],
+            [b[1]; 2],
+            layout.reach,
+            &Progress::none().cancelled_by(&cancel),
+        )
+        .err(),
+        Some(CellStatus::NotAttempted)
+    );
+
     // A missing sample inside a search's span: no shift is scored, as the
     // windows that hold it score nothing on their own.
     let hole = (layout.margin + 2) * side + layout.margin + 2;
@@ -241,7 +290,15 @@ fn a_search_scores_each_shift_as_its_window_alone_scores_and_the_scores_are_pinn
     let origin = [layout.margin, layout.margin];
     let size = [b[1], b[1]];
     assert!(matches!(
-        score_shifts(tc, &[0, 1], &patch, origin, size, layout.reach),
+        score_shifts(
+            tc,
+            &[0, 1],
+            &patch,
+            origin,
+            size,
+            layout.reach,
+            &Progress::none()
+        ),
         Err(CellStatus::NotAttempted)
     ));
     assert!(window_zncc_at(tc, &[0, 1], &patch, origin, size).is_none());

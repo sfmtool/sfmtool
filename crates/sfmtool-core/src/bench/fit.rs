@@ -78,6 +78,14 @@ pub struct FitOptions {
     /// The sub-pixel kernel, chained after the discrete one, and the render of
     /// the patch bitmap: its resolution and sampler shape the reference view's
     /// tile.
+    ///
+    /// The kernels render an `R × R` tile per view, with a warp map and the
+    /// photograph's colour channels as `f32` values for every sample, and the
+    /// grown-plane step's working grid is up to `2R` samples a side, so the
+    /// memory a step holds grows with `R²` per view. At 1024, the largest `R`
+    /// its schema takes, one view's tile is about 20 MB and its working grid
+    /// four times that; stored patch bitmaps are tens of samples a side, and
+    /// the default is 24.
     pub refine: KeypointSubpixelParams,
     /// The evaluation a fit ends with, which is where every number it reports
     /// comes from. A caller that reads with its own search radius fits with the
@@ -145,27 +153,33 @@ impl FitOptions {
         options
     }
 
-    /// Whether the sub-pixel kernel's patch resolution, the `R` of the
-    /// bitmap render, is one the bench's normal steps take: from 2 to
-    /// `MAX_FIT_RESOLUTION` (1024). Below 2 the kernel has no sample to
-    /// interpolate between.
-    pub(crate) fn resolution_is_taken(&self) -> bool {
-        (2..=MAX_FIT_RESOLUTION).contains(&self.refine.resolution)
+    /// Whether sizes that are each within the range their schema states are
+    /// also ones the kernels can run together, for the bench's normal steps;
+    /// the error is the key path of the setting to lower. A search over
+    /// `±m` px of an `R × R` patch grid reads `(2m + 1)² · R²` samples per
+    /// view with no look at a cancel, so `(2m + 1) · R` is at most
+    /// `MAX_SEARCH_SIDES`.
+    pub(crate) fn check_together(&self) -> Result<(), &'static str> {
+        let too_wide = |reach: f64, resolution: u32| {
+            (2.0 * reach.ceil() + 1.0) * f64::from(resolution) > MAX_SEARCH_SIDES
+        };
+        if too_wide(self.localize.search, self.localize.resolution) {
+            return Err("localize.search");
+        }
+        if too_wide(
+            self.evaluate.max_seed_offset_px,
+            self.evaluate.localize.resolution,
+        ) {
+            return Err("evaluate.max_seed_offset_px");
+        }
+        Ok(())
     }
 }
 
-/// The largest patch resolution `R` the bench's normal steps take for their
-/// fit, [`FitOptions::resolution_is_taken`].
-///
-/// The kernels render an `R × R` tile per view, with a warp map and the
-/// photograph's colour channels as `f32` values for every sample, and the
-/// grown-plane step's working grid is up to `2R` samples a side, so the memory
-/// a step holds grows with `R²` per view. At 1024 one view's tile is about
-/// 20 MB and its working grid four times that; far larger values ask for more
-/// memory than a track of tens of views can be given, and from about 2^31 the
-/// sizes overflow. Stored patch bitmaps are tens of samples a side, and the
-/// default `R` is 24.
-pub(crate) const MAX_FIT_RESOLUTION: u32 = 1024;
+/// The most a search's side in shifts times the patch grid's side may be,
+/// [`FitOptions::check_together`]: 2^18, which takes the default 64 px reach
+/// at the largest patch resolution and is some 7·10^10 sample reads per view.
+const MAX_SEARCH_SIDES: f64 = (1u32 << 18) as f64;
 
 /// Why a fit was refused. Every variant names what did not hold, because the
 /// caller is a button that has to say so in one sentence.

@@ -17,6 +17,7 @@
 use crate::features::optical_flow::{
     compute_optical_flow, DisFlowParams, FlowField, GrayImage, OpticalFlowError,
 };
+use crate::progress::Progress;
 
 /// The flow settings the step reads its pairs with by default.
 pub(crate) fn default_flow() -> DisFlowParams {
@@ -38,6 +39,7 @@ pub(crate) fn pair_flow(
     from: &GrayImage,
     to: &GrayImage,
     params: &DisFlowParams,
+    progress: &Progress<'_>,
 ) -> Result<Option<FlowField>, OpticalFlowError> {
     let narrowest = from
         .width()
@@ -47,5 +49,5 @@ pub(crate) fn pair_flow(
     if narrowest < params.patch_size {
         return Ok(None);
     }
-    compute_optical_flow(from, to, params, None).map(Some)
+    compute_optical_flow(from, to, params, None, progress).map(Some)
 }

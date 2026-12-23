@@ -10,6 +10,7 @@
 
 use super::interp::sample_bilinear;
 use super::{FlowField, GrayImage};
+use crate::progress::Progress;
 use rayon::prelude::*;
 
 #[cfg(target_arch = "x86_64")]
@@ -65,11 +66,14 @@ fn psi_deriv(s_sq: f32) -> f32 {
 /// - E_I = intensity constancy term
 /// - E_G = gradient constancy term
 /// - E_S = smoothness term (||nabla u||^2 + ||nabla v||^2)
+///
+/// Stops iterating once `progress` is cancelled.
 pub(crate) fn variational_refine(
     ref_image: &GrayImage,
     tgt_image: &GrayImage,
     flow: &mut FlowField,
     params: &VariationalParams,
+    progress: &Progress<'_>,
 ) {
     let w = flow.width() as usize;
     let h = flow.height() as usize;
@@ -85,6 +89,9 @@ pub(crate) fn variational_refine(
     let (ref_iyx, ref_iyy) = compute_image_gradients(&ref_iy);
 
     for _outer in 0..params.outer_iterations {
+        if progress.is_cancelled() {
+            return;
+        }
         // Warp target image and its gradients by current flow
         let warped = warp_by_flow(tgt_image, flow);
         let (warped_ix, warped_iy) = compute_image_gradients(&warped);
@@ -190,6 +197,9 @@ pub(crate) fn variational_refine(
             let flow_v = flow.v_slice();
 
             for _inner in 0..params.jacobi_iterations {
+                if progress.is_cancelled() {
+                    break;
+                }
                 jacobi_iteration(
                     &du,
                     &dv,

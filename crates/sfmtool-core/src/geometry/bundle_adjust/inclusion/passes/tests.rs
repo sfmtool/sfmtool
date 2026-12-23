@@ -9,7 +9,8 @@
 //! scale or while σ falls, an image whose kept pose did not free it is not
 //! resected again, the caller's exclusions and protected observations are
 //! honoured, each way the passes end, cancellation, determinism and the
-//! refusals; `consensus_start` holds the consensus start's own.
+//! refusals; `consensus_start` holds the consensus start's own, and
+//! `set_aside_floor` the set-aside floor's.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,6 +20,7 @@ use crate::geometry::bundle_adjust::{StuckResectionEnd, DEFAULT_PROTECTED_LOSS_S
 use crate::progress::Event;
 
 mod consensus_start;
+mod set_aside_floor;
 
 /// Deterministic pseudo-random in [-1, 1] from an index.
 fn jitter(i: usize, salt: u64) -> f64 {
@@ -1219,6 +1221,20 @@ fn the_passes_refuse_bad_input() {
                 ..ok()
             },
             "max_passes",
+        ),
+        (
+            AdjustmentPassesOptions {
+                set_aside_floor_fraction: -0.1,
+                ..ok()
+            },
+            "set_aside_floor_fraction",
+        ),
+        (
+            AdjustmentPassesOptions {
+                set_aside_floor_fraction: f64::NAN,
+                ..ok()
+            },
+            "set_aside_floor_fraction",
         ),
         (
             AdjustmentPassesOptions {

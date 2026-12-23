@@ -15,6 +15,7 @@ use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use sfmtool_core::features::optical_flow::{
     self, bench, compute_optical_flow, matcher_gray_from_rgb, DisFlowParams, GrayImage,
 };
+use sfmtool_core::progress::Progress;
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -59,7 +60,15 @@ fn bench_end_to_end(c: &mut Criterion) {
         ("default", DisFlowParams::default_quality()),
     ] {
         group.bench_function(BenchmarkId::new("dino_dog_toy", name), |b| {
-            b.iter(|| compute_optical_flow(black_box(&img_a), black_box(&img_b), &params, None))
+            b.iter(|| {
+                compute_optical_flow(
+                    black_box(&img_a),
+                    black_box(&img_b),
+                    &params,
+                    None,
+                    &Progress::none(),
+                )
+            })
         });
     }
 
@@ -72,7 +81,15 @@ fn bench_end_to_end(c: &mut Criterion) {
         ("default", DisFlowParams::default_quality()),
     ] {
         group.bench_function(BenchmarkId::new("seattle_backyard", name), |b| {
-            b.iter(|| compute_optical_flow(black_box(&small_a), black_box(&small_b), &params, None))
+            b.iter(|| {
+                compute_optical_flow(
+                    black_box(&small_a),
+                    black_box(&small_b),
+                    &params,
+                    None,
+                    &Progress::none(),
+                )
+            })
         });
     }
 

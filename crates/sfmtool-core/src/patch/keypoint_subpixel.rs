@@ -197,8 +197,9 @@ struct ViewState<'s> {
 /// A detailed `progress` times the renders of each sampler in its own detail
 /// phase ([`crate::camera::sampler::render_phase`]). A read of a photograph
 /// polls `progress` for cancellation, as the render entry points of
-/// [`sampler`](crate::camera::sampler) do; the batch callers also poll it
-/// between patches.
+/// [`sampler`](crate::camera::sampler) do, and the refinement polls it at every
+/// step of a view, since a step at a large resolution reads millions of
+/// samples; the batch callers also poll it between patches.
 ///
 /// # Errors
 ///
@@ -343,6 +344,7 @@ fn refine_patch_keypoints_impl<'s>(
             tiles.push(None);
             continue;
         }
+        progress.check_cancel()?;
         let _phase = render_phase(progress, st.sampler, 1);
         tiles.push(try_render_refine_tile(
             &st.patch_frame,
@@ -451,6 +453,7 @@ fn refine_patch_keypoints_impl<'s>(
             if Some(si) == anchor {
                 continue;
             }
+            progress.check_cancel()?;
             // Any surface limits the view to the texels both it and the
             // reference are shown, with the template z-normalized over those
             // alone.
@@ -721,6 +724,7 @@ fn refine_one_view(
     let mut cur = st.off;
 
     for _ in 0..params.max_gn_steps {
+        progress.check_cancel()?;
         prof::count(&prof::N_GN_STEPS, 1);
         // The per-pixel ∂I/∂δ in patch-grid coords: a tile read of the
         // pre-composed ∇_src I · J planes (`g` already holds the value core at
@@ -746,6 +750,7 @@ fn refine_one_view(
         let mut alpha = 1.0;
         let mut accepted = false;
         for _ in 0..params.line_search_max.max(1) {
+            progress.check_cancel()?;
             let cand = [cur[0] + alpha * step[0], cur[1] + alpha * step[1]];
             let (du, dv) = (cand[0], cand[1]);
             if (du * du + dv * dv).sqrt() <= params.max_offset_px {

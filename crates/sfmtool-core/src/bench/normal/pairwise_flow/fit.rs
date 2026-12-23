@@ -35,6 +35,7 @@
 use nalgebra::{Matrix2, Matrix4, Vector3, Vector4};
 
 use crate::numeric::median;
+use crate::progress::Progress;
 
 use super::model::{tangent_basis, PairModel};
 use super::texture::{Disc, Sym2};
@@ -104,11 +105,14 @@ fn carries(w: &Sym2) -> bool {
 
 /// Fit the plane of `model`'s pair to the flow over `disc`; `None` where the
 /// disc holds no information, no grid normal predicts its flow, or the fitted
-/// tilt is not fixed (a singular Hessian).
+/// tilt is not fixed (a singular Hessian). A cancel, looked for at every normal
+/// of the coarse grid and every step tried, stops the fit where it is, and its
+/// answer means nothing.
 pub(crate) fn fit_pair(
     model: &PairModel,
     disc: &Disc,
     options: &PairwiseFlowNormalOptions,
+    progress: &Progress<'_>,
 ) -> Option<PairFit> {
     if !disc.information.iter().any(carries) {
         return None;
@@ -122,9 +126,9 @@ pub(crate) fn fit_pair(
             model.plane.normal
         }
     };
-    let start = grid_start(model, disc, mean_view, options)?;
+    let start = grid_start(model, disc, mean_view, options, progress)?;
     let mut fit = Gauss::new(model, disc, options.tukey_c, start);
-    fit.run();
+    fit.run(progress);
     fit.finish(mean_view)
 }
 
@@ -181,6 +185,7 @@ fn grid_start(
     disc: &Disc,
     mean_view: Vector3<f64>,
     options: &PairwiseFlowNormalOptions,
+    progress: &Progress<'_>,
 ) -> Option<Vector3<f64>> {
     let stride = disc.positions.len().div_ceil(GRID_SAMPLES).max(1);
     let subset: Vec<usize> = (0..disc.positions.len())
@@ -193,6 +198,9 @@ fn grid_start(
     let information: Vec<Sym2> = subset.iter().map(|&k| disc.information[k]).collect();
     let mut best: Option<(f64, Vector3<f64>)> = None;
     for n in grid_normals(mean_view, options) {
+        if progress.is_cancelled() {
+            return None;
+        }
         let residuals: Vec<Option<[f64; 2]>> = subset
             .iter()
             .map(|&k| {
@@ -336,7 +344,7 @@ impl<'a> Gauss<'a> {
         (h, g)
     }
 
-    fn run(&mut self) {
+    fn run(&mut self, progress: &Progress<'_>) {
         for _ in 0..MAX_ITERATIONS {
             let predictions = self.predict(self.normal);
             let residuals = self.residuals(&predictions, self.offset);
@@ -347,6 +355,9 @@ impl<'a> Gauss<'a> {
             let predicted_count = residuals.iter().filter(|r| r.is_some()).count();
             let mut accepted = None;
             for _ in 0..DAMPING_TRIES {
+                if progress.is_cancelled() {
+                    return;
+                }
                 let damped = h + Matrix4::from_diagonal(&h.diagonal()) * self.damping;
                 let Some(step) = damped.cholesky().map(|c| c.solve(&g)) else {
                     self.damping *= 10.0;

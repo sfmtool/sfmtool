@@ -532,6 +532,7 @@ struct VariantInfo {
     name: String,
     label: String,
     doc: String,
+    good_for: String,
     shape: VariantShape,
 }
 
@@ -583,11 +584,25 @@ fn expand_enum(input: &DeriveInput, data: &syn::DataEnum, mode: Mode) -> syn::Re
                 ))
             }
         };
+        let has_settings =
+            matches!(&shape, VariantShape::Named(fields) if fields.iter().any(|f| !f.attrs.skip));
+        if mode == Mode::Params && has_settings && attrs.good_for.is_none() {
+            return Err(syn::Error::new(
+                variant.ident.span(),
+                format!(
+                    "variant `{}` has settings of its own, so it needs `#[param(good_for = \"…\")]`: \
+                     what it is best at, when it does poorly and what it costs, for a reader \
+                     choosing between the variants",
+                    variant.ident
+                ),
+            ));
+        }
         variants.push(VariantInfo {
             ident: variant.ident.clone(),
             name,
             label,
             doc: docs(&variant.attrs),
+            good_for: attrs.good_for.unwrap_or_default(),
             shape,
         });
     }
@@ -613,6 +628,7 @@ fn expand_unit_enum_value(ident: &Ident, variants: &[VariantInfo]) -> TokenStrea
     let idents: Vec<&Ident> = variants.iter().map(|v| &v.ident).collect();
     let labels: Vec<&String> = variants.iter().map(|v| &v.label).collect();
     let docs: Vec<&String> = variants.iter().map(|v| &v.doc).collect();
+    let good_for: Vec<&String> = variants.iter().map(|v| &v.good_for).collect();
     quote! {
         #[automatically_derived]
         impl ::sfmtool_params::ValueField for #ident {
@@ -623,6 +639,7 @@ fn expand_unit_enum_value(ident: &Ident, variants: &[VariantInfo]) -> TokenStrea
                             name: #names,
                             label: #labels,
                             doc: #docs,
+                            good_for: #good_for,
                             fields: ::sfmtool_params::Schema::default(),
                         }
                     ),*],
@@ -695,8 +712,13 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
     let mut from_arms = Vec::new();
     let mut check_arms = Vec::new();
     for variant in variants {
-        let (v_ident, v_name, v_label, v_doc) =
-            (&variant.ident, &variant.name, &variant.label, &variant.doc);
+        let (v_ident, v_name, v_label, v_doc, v_good_for) = (
+            &variant.ident,
+            &variant.name,
+            &variant.label,
+            &variant.doc,
+            &variant.good_for,
+        );
         let fields = match &variant.shape {
             VariantShape::Named(fields) => fields,
             VariantShape::Unit | VariantShape::Newtype(_) => {
@@ -705,6 +727,7 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                         name: #v_name,
                         label: #v_label,
                         doc: #v_doc,
+                        good_for: #v_good_for,
                         fields: ::sfmtool_params::Schema::default(),
                     }
                 });
@@ -739,6 +762,7 @@ fn expand_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream {
                 name: #v_name,
                 label: #v_label,
                 doc: #v_doc,
+                good_for: #v_good_for,
                 fields: ::sfmtool_params::Schema {
                     fields: ::std::vec![#(#schema_fields),*],
                 },
@@ -869,8 +893,13 @@ fn expand_values_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream 
     let mut to_arms = Vec::new();
     let mut kind_checks = TokenStream::new();
     for variant in variants {
-        let (v_ident, v_name, v_label, v_doc) =
-            (&variant.ident, &variant.name, &variant.label, &variant.doc);
+        let (v_ident, v_name, v_label, v_doc, v_good_for) = (
+            &variant.ident,
+            &variant.name,
+            &variant.label,
+            &variant.doc,
+            &variant.good_for,
+        );
         let kind = quote! {
             map.insert(
                 ::std::string::String::from("kind"),
@@ -884,6 +913,7 @@ fn expand_values_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream 
                         name: #v_name,
                         label: #v_label,
                         doc: #v_doc,
+                        good_for: #v_good_for,
                         fields: ::sfmtool_params::Schema::default(),
                     }
                 });
@@ -904,6 +934,7 @@ fn expand_values_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream 
                         name: #v_name,
                         label: #v_label,
                         doc: #v_doc,
+                        good_for: #v_good_for,
                         fields: ::sfmtool_params::__private::newtype_fields::<#ty>(),
                     }
                 });
@@ -928,6 +959,7 @@ fn expand_values_tagged(ident: &Ident, variants: &[VariantInfo]) -> TokenStream 
                         name: #v_name,
                         label: #v_label,
                         doc: #v_doc,
+                        good_for: #v_good_for,
                         fields: ::sfmtool_params::Schema {
                             fields: ::std::vec![#(#schema_fields),*],
                         },

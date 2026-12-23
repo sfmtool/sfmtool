@@ -11,7 +11,7 @@ render is the flat one. See ``specs/core/patch/reference-view.md`` § "The
 stored bitmap" and ``specs/core/patch/patch-cloud.md`` § "Through a patch
 surface".
 
-The surfaces are measured by ``refine_normals(method="masked_plane")`` on a
+The surfaces are measured by ``refine_normals(normal="masked_plane_normal")`` on a
 few points of the seoul_bull v02 ground truth, read in place and never
 written."""
 
@@ -43,7 +43,7 @@ def measured():
         patch_bitmaps=bitmaps, reference_observations=references
     ).to_patch_surfaces()
     out, report = refine_normals(
-        recon, images, method="masked_plane", point_indexes=MEASURED
+        recon, images, normal="masked_plane_normal", point_indexes=MEASURED
     )
     assert report["measured_surfaces"] == len(MEASURED)
     status = np.asarray(out.patch_surface_status)

@@ -22,8 +22,9 @@ expensive, one dense flow per pair of photographs per round, and stands beside
 the cheap per-point step, the grown-plane normal
 ([grown-plane-normal.md](grown-plane-normal.md)), which it does not replace.
 Python runs it through `sfmtool.bench.pairwise_flow_normal`; Track View's
-*Pairwise Flow Normal* and the wire's `fit_bench_track_normal` with `method`
-`pairwise_flow` run it at its default options
+*Pairwise Flow Normal* and the wire's `fit_bench_track_normal` with the op
+`pairwise_flow_normal` run it, the button at its default options and the wire
+at those the call gives
 ([../../gui/track-view.md](../../gui/track-view.md) § "The toolbar",
 [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
 `bench::refine_normals` runs it on every finite point of a reconstruction when
@@ -225,13 +226,14 @@ one with no patch, one at infinity (`NormalError::AtInfinity`) and one with
 fewer than two `in` observations, and `check_views` too few views, as for every
 normal step; an observation naming an image with no view in `images` is
 refused as `EvaluateError::NoView` before any view is read. `check` names the
-first setting the step does not take as
-`NormalError::BadPairwiseFlowOption(name)`, checking in this order: at least
-one round (`rounds`); `max_view_angle_deg` and
+first setting the step does not take, a nested one by its full key, as
+`NormalError::BadPairwiseFlowOption(key)`: every setting outside the range its
+schema states first, and then those the ranges cannot state. The rules are: from
+1 to 1000 rounds (`rounds`); `max_view_angle_deg` and
 `max_normal_from_mean_view_deg` above 0° and at most 90°;
 `min_samples_per_patch` from 2 to `max_samples_per_patch`; a finite
 `crop_half_extents` of at least 1; a finite `min_crop_half_width_px` of at
-least 0; `max_crop_samples` from twice `min_samples_per_patch` to 4,096;
+least 0; `max_crop_samples` from twice `min_samples_per_patch` to 1,024;
 `radii` non-empty, finite, above zero and strictly ascending, and
 `fallback_radius` and `single_pair_radius` each one of its entries;
 `max_pairs` of at least 2; the flow's own settings (below); a finite
@@ -243,9 +245,10 @@ tilts alone pass that, as `grid_azimuth_step_deg` otherwise); a finite
 `noise_false_alarm` strictly between 0 and 1; a finite `flow_floor_px` of at
 least 0; `max_sigma_deg` above 0, infinite allowed; finite
 `agreement_sigmas` and `agreement_margin_deg` of at least 0; `max_mean_chi2`
-above 0, infinite allowed; and a read-back fit at a patch resolution from 2 to
-1024, as the grown-plane normal's, refused as `"resolution"`, the binding's
-keyword that sets it. The flow's own settings are checked as
+above 0, infinite allowed; and a read-back fit within the limits every step's
+has ([refine-normals.md](refine-normals.md#the-limits-of-the-settings)), refused
+as `fit.…`. A flow whose settings and `max_crop_samples` together ask for more
+than 10^11 sample reads a pair is refused as `flow`. The flow's own settings are checked as
 `compute_optical_flow` checks them, except against an image's size, and refused
 as `NormalError::Flow`; a flow refusal for a particular crop size, which the
 check cannot foresee, is `NormalError::Flow` from the step. Cancellation through
@@ -362,8 +365,9 @@ override type (`FlowParamOverrides` in
 [flow/optical.rs](../../../crates/sfmtool-py/src/flow/optical.rs)). The flow
 runs on the CPU, so `gpu_min_pixels` is not a keyword. `fit` is set by
 `resolution` and `fit`'s four keywords, as for the other normal steps.
-`sfmtool.bench.refine_normals` with `method="pairwise_flow"` takes the same
-keywords, through the keyword set the two share (`PairwiseFlowKeywords`)
+`sfmtool.bench.refine_normals` takes the same settings as the params of its
+`normal`, the op `pairwise_flow_normal`, named and nested as the options
+struct names them
 ([refine-normals.md](refine-normals.md) § "Python binding"). A
 keyword left out, or `None`, takes `PairwiseFlowNormalOptions::default()`'s
 value, and a setting `PairwiseFlowNormalOptions::check` refuses raises
@@ -844,10 +848,10 @@ which round went wrong and which pairs disagreed at which radius.
   points (2026-11-13)").
 - **Precision.** The crops, their pyramids and the flow are `f32`, as
   `GrayImage` and `FlowField` are: flow errors are 0.04 px or more, far above
-  `f32`'s rounding at crop coordinates under 4,096. The crop's fill mean and
+  `f32`'s rounding at crop coordinates under 1,024. The crop's fill mean and
   the noise simulation's field variance are summed in `f32`, each row and then
   the row sums, whose rounding is bounded by about `(rows + columns) · 2⁻²⁴` of
-  the sum: `5 · 10⁻⁴` over the largest crop the check allows, for a fill that
+  the sum: `1.2 · 10⁻⁴` over the largest crop the check allows, for a fill that
   only has to be near the crop's grey, and `1.5 · 10⁻⁵` over the simulated
   field, far below the sampling error of its 0.999 quantile. The structure
   tensors are `f32` box sums of at most 32² products. The per-sample

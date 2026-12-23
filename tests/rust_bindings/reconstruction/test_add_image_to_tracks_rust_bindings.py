@@ -269,7 +269,7 @@ def surfaced():
     removable = (imgs == IMAGE) & (remaining[pts] >= 2) & (refs[pts] != row_in_track)
     tried = sorted({int(p) for p in pts[removable]})[:6]
     recon, report = refine_normals(
-        recon, images, method="masked_plane", point_indexes=tried
+        recon, images, normal="masked_plane_normal", point_indexes=tried
     )
     status = np.asarray(recon.patch_surface_status)
     measured = [p for p in tried if status[p]]

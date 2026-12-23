@@ -36,6 +36,7 @@ use super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::steps::{resize_patch, tilt_patch, translate_patch, TiltReport, TrackEditError};
 use super::track::{EditableTrack, Stage, StageKind};
 use sfmtool_sfmr_format::PatchSurfaceStatus;
+use working_memory::{fit_bytes, grid_bytes};
 
 use crate::features::optical_flow::OpticalFlowError;
 
@@ -43,6 +44,9 @@ mod grid_plane;
 mod grown_plane;
 mod masked_plane;
 mod pairwise_flow;
+pub(in crate::bench) mod working_memory;
+
+pub use working_memory::{WorkingCause, WorkingMemory, WorkingSizes, MAX_POINT_WORKING_BYTES};
 
 pub use grid_plane::{
     grid_plane_normal, GridPlaneAcceptance, GridPlaneCell, GridPlaneCells, GridPlaneDetail,
@@ -58,9 +62,9 @@ pub use grown_plane::{
 };
 pub use masked_plane::{
     masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit,
-    MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneShares, MaskedPlaneSkipReason,
-    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
-    MASKED_PLANE_NORMAL,
+    MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading, MaskedPlaneShares,
+    MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
+    MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
 };
 pub use pairwise_flow::{
     pairwise_flow_normal, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
@@ -131,7 +135,9 @@ pub enum PieceLayout {
 }
 
 impl FiniteDifferenceOptions {
-    /// Whether the piece count and the overlap are ones the step takes.
+    /// Whether the settings are ones the step takes: the piece count and the
+    /// overlap, every setting within the range its schema states, and a
+    /// [`Self::fit`] whose sizes the kernels can hold together.
     ///
     /// Published so a caller can refuse settings before it decodes the
     /// photographs; [`finite_difference_normal`] asks the same question.
@@ -142,8 +148,29 @@ impl FiniteDifferenceOptions {
         if !(0.0..=MAX_OVERLAP).contains(&self.overlap_fraction) {
             return Err(NormalError::BadOverlap(self.overlap_fraction));
         }
-        Ok(())
+        check_ranges(self).map_err(NormalError::BadFiniteDifferenceOption)?;
+        self.fit
+            .check_together()
+            .map_err(|key| NormalError::BadFiniteDifferenceOption(under("fit", key)))
     }
+}
+
+/// The most elements a list setting of a normal step takes, such as
+/// [`GrownPlaneNormalOptions::window_fractions`]: each one is a fit.
+const MAX_LIST_LEN: usize = 64;
+
+/// Whether every number of `options`, those of its nested settings included,
+/// is within the range its schema states, and finite where it must be; the
+/// error is the key path of the first that is not. The schema holds the one
+/// statement of each limit, so a caller that builds the options in Rust is
+/// refused at the same values as one that sends JSON.
+fn check_ranges<P: Params>(options: &P) -> Result<(), String> {
+    Params::check(options).map_err(|e| e.path().to_string())
+}
+
+/// The key path of `key` in the nested settings `group`.
+fn under(group: &str, key: &str) -> String {
+    format!("{group}.{key}")
 }
 
 /// Why a normal step was refused. Every variant names what did not hold, in
@@ -165,6 +192,9 @@ pub enum NormalError {
     BadPieces(usize),
     /// [`FiniteDifferenceOptions::overlap_fraction`] is outside 0..=[`MAX_OVERLAP`].
     BadOverlap(f64),
+    /// Another [`FiniteDifferenceOptions`] setting, named by its key path, is
+    /// outside what the step takes ([`FiniteDifferenceOptions::check`]).
+    BadFiniteDifferenceOption(String),
     /// Fewer than two pieces fitted along either axis, so no line through
     /// their centres exists.
     TooFewPieces {
@@ -181,18 +211,26 @@ pub enum NormalError {
         /// How many the grid holds.
         of: usize,
     },
-    /// A [`GridPlaneNormalOptions`] setting, named, is outside what the step
+    /// A [`GridPlaneNormalOptions`] setting, named by its key path, is outside what the step
     /// takes ([`GridPlaneNormalOptions::check`]).
-    BadGridPlaneOption(&'static str),
-    /// A [`GrownPlaneNormalOptions`] setting, named, is outside what the step
+    BadGridPlaneOption(String),
+    /// A run over many points was given a setting that only a single point's
+    /// step reads.
+    NotReadInARun {
+        /// The setting's key.
+        setting: &'static str,
+        /// Why the run does not read it.
+        reason: &'static str,
+    },
+    /// A [`GrownPlaneNormalOptions`] setting, named by its key path, is outside what the step
     /// takes ([`GrownPlaneNormalOptions::check`]).
-    BadGrownPlaneOption(&'static str),
-    /// A [`PairwiseFlowNormalOptions`] setting, named, is outside what the
+    BadGrownPlaneOption(String),
+    /// A [`PairwiseFlowNormalOptions`] setting, named by its key path, is outside what the
     /// pairwise-flow normal takes ([`PairwiseFlowNormalOptions::check`]).
-    BadPairwiseFlowOption(&'static str),
-    /// A [`MaskedPlaneNormalOptions`] setting, named, is outside what the
+    BadPairwiseFlowOption(String),
+    /// A [`MaskedPlaneNormalOptions`] setting, named by its key path, is outside what the
     /// step takes ([`MaskedPlaneNormalOptions::check`]).
-    BadMaskedPlaneOption(&'static str),
+    BadMaskedPlaneOption(String),
     /// The optical flow refused its settings: those of
     /// [`PairwiseFlowNormalOptions::flow`], which no pair of crops could be
     /// read with.
@@ -237,6 +275,12 @@ impl std::fmt::Display for NormalError {
                 o * 100.0,
                 MAX_OVERLAP * 100.0
             ),
+            NormalError::BadFiniteDifferenceOption(name) => {
+                write!(
+                    f,
+                    "the finite difference normal's {name} is outside what it takes"
+                )
+            }
             NormalError::TooFewPieces { u, v } => write!(
                 f,
                 "{u} pieces fitted along u and {v} along v, and a line needs two along one \
@@ -248,6 +292,9 @@ impl std::fmt::Display for NormalError {
             ),
             NormalError::BadGridPlaneOption(name) => {
                 write!(f, "the grid plane normal's {name} is outside what it takes")
+            }
+            NormalError::NotReadInARun { setting, reason } => {
+                write!(f, "`{setting}`: not read: {reason}")
             }
             NormalError::BadGrownPlaneOption(name) => {
                 write!(
@@ -267,7 +314,10 @@ impl std::fmt::Display for NormalError {
                     "the masked plane normal's {name} is outside what it takes"
                 )
             }
-            NormalError::Flow(e) => write!(f, "the optical flow refused its settings: {e}"),
+            NormalError::Flow(e) => write!(
+                f,
+                "the optical flow refused its settings, those under flow: {e}"
+            ),
             NormalError::Tilt(e) => write!(f, "{e}"),
             NormalError::Evaluate(e) => write!(f, "{e}"),
             NormalError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
@@ -484,8 +534,21 @@ pub trait TrackNormal: std::fmt::Debug + Send + Sync {
     /// reads no photograph.
     fn check(&self) -> Result<(), NormalError>;
 
+    /// Whether the settings are ones a run over many points takes: those
+    /// [`Self::check`] accepts, less a setting only a single point's step
+    /// reads, which is refused as [`NormalError::NotReadInARun`] rather than
+    /// ignored.
+    fn check_for_run(&self) -> Result<(), NormalError> {
+        self.check()
+    }
+
     /// The fit the step renders and reads the turned track with.
     fn fit(&self) -> &FitOptions;
+
+    /// An upper bound on the memory [`Self::run`] holds for a point at these
+    /// settings, on a value and photographs of `sizes`. A run over many points works on as many
+    /// at once as its budget holds ([`WorkingMemory::points_at_once`]).
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory;
 
     /// Whether the step measures a patch surface in a value that holds patch
     /// surfaces: only the masked-plane normal does.
@@ -499,6 +562,34 @@ pub trait TrackNormal: std::fmt::Debug + Send + Sync {
     fn colour_reading(&self) -> bool {
         false
     }
+}
+
+/// The largest side a step's working grid can take, and the setting it
+/// follows: `working` where it is given, and otherwise twice the patch
+/// resolution, `stored` or the fit's own `resolution`
+/// ([`working_side`](grid_plane::working_side)). Where that is the stored one,
+/// the stored bitmaps are the cause and `working_resolution` sets a side in
+/// their place.
+fn working_side_at_most(
+    working: Option<u32>,
+    stored: Option<u32>,
+    resolution: u32,
+) -> (u32, WorkingCause) {
+    let (side, cause) = match (working, stored) {
+        (Some(side), _) => (side, WorkingCause::setting("working_resolution")),
+        (None, Some(resolution)) => (
+            resolution.saturating_mul(2),
+            WorkingCause::StoredBitmaps {
+                resolution,
+                instead: Some("working_resolution".to_owned()),
+            },
+        ),
+        (None, None) => (
+            resolution.saturating_mul(2),
+            WorkingCause::setting("fit.refine.resolution"),
+        ),
+    };
+    (side.max(2 * grid_plane::MIN_WORKING_RESOLUTION), cause)
 }
 
 impl TrackNormal for FiniteDifferenceOptions {
@@ -515,6 +606,12 @@ impl TrackNormal for FiniteDifferenceOptions {
 
     fn check(&self) -> Result<(), NormalError> {
         FiniteDifferenceOptions::check(self)
+    }
+
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        // The fits of its pieces run one after another, and the last fit is
+        // no larger than they are.
+        WorkingMemory::of(fit_bytes(&self.fit, sizes), [], (0, 0))
     }
 
     fn fit(&self) -> &FitOptions {
@@ -538,6 +635,48 @@ impl TrackNormal for GridPlaneNormalOptions {
         GridPlaneNormalOptions::check(self)
     }
 
+    fn check_for_run(&self) -> Result<(), NormalError> {
+        GridPlaneNormalOptions::check(self)?;
+        if self.record_detail {
+            return Err(NormalError::NotReadInARun {
+                setting: "record_detail",
+                reason: "a run over many points keeps no point's detail",
+            });
+        }
+        Ok(())
+    }
+
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        let (side, cause) = working_side_at_most(
+            self.working_resolution,
+            sizes.stored_resolution,
+            self.fit.refine.resolution,
+        );
+        // Each view is rendered with the search bound as a margin, one view at
+        // a time: its render, samples and summed-area tables, with the
+        // reference's samples and templates.
+        let margin = self.cell_shift_bound_px.ceil().max(0.0) as u32;
+        let rendered = side.saturating_add(2 * margin);
+        let channels = sizes.channels as u64;
+        let grid = grid_bytes(rendered, 64 + 48 * channels);
+        let detail = if self.record_detail {
+            // Every view's tile of every render.
+            grid_bytes(rendered, 4 * channels)
+                .saturating_mul(sizes.views as u64)
+                .saturating_mul(u64::from(self.max_iterations.max(1)))
+        } else {
+            0
+        };
+        WorkingMemory::of(
+            (grid, cause),
+            [
+                (detail, WorkingCause::setting("record_detail")),
+                fit_bytes(&self.fit, sizes),
+            ],
+            (0, 0),
+        )
+    }
+
     fn fit(&self) -> &FitOptions {
         &self.fit
     }
@@ -559,6 +698,37 @@ impl TrackNormal for GrownPlaneNormalOptions {
         GrownPlaneNormalOptions::check(self)
     }
 
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        let (side, cause) = working_side_at_most(
+            self.working_resolution,
+            sizes.stored_resolution,
+            self.fit.refine.resolution,
+        );
+        let (side, cause) = if self.spot_window > side {
+            (self.spot_window, WorkingCause::setting("spot_window"))
+        } else {
+            (side, cause)
+        };
+        let grid = grid_bytes(side, 500 + 300 * sizes.channels as u64);
+        // What the report and the estimates keep of each view: up to four
+        // copies of its two growths, each an entry per window stage and per
+        // whole-grid round.
+        let growth = 24 * self.window_fractions.len() as u64 + 40 * u64::from(self.max_grid_rounds);
+        let records = (sizes.views as u64).saturating_mul(4096 + 8 * growth);
+        // Every pair of kept views, listed before the widest are taken.
+        let kept = sizes.views.min(self.max_selected_views) as u64;
+        let pairs = kept.saturating_mul(kept).saturating_mul(24);
+        WorkingMemory::of(
+            (grid, cause),
+            [
+                (records, WorkingCause::setting("max_grid_rounds")),
+                (pairs, WorkingCause::setting("max_selected_views")),
+                fit_bytes(&self.fit, sizes),
+            ],
+            (0, 0),
+        )
+    }
+
     fn fit(&self) -> &FitOptions {
         &self.fit
     }
@@ -578,6 +748,17 @@ impl TrackNormal for PairwiseFlowNormalOptions {
 
     fn check(&self) -> Result<(), NormalError> {
         PairwiseFlowNormalOptions::check(self)
+    }
+
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        // Every view of the chosen pairs has a crop and its pyramid.
+        let views = sizes.views.min(self.max_pairs.saturating_mul(2)) as u64;
+        let crops = grid_bytes(self.max_crop_samples, 16).saturating_mul(views);
+        WorkingMemory::of(
+            (crops, WorkingCause::setting("max_crop_samples")),
+            [fit_bytes(&self.fit, sizes)],
+            (self.max_pairs.min(self.pairs_at_once()), self.pair_bytes()),
+        )
     }
 
     fn fit(&self) -> &FitOptions {
@@ -612,6 +793,24 @@ impl TrackNormal for MaskedPlaneNormalOptions {
 
     fn check(&self) -> Result<(), NormalError> {
         MaskedPlaneNormalOptions::check(self)
+    }
+
+    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
+        let read = self.reading_memory(sizes);
+        if self.start == MaskedPlaneStart::Given {
+            return read;
+        }
+        // The two stages run one after the other.
+        let grown = self.grown_plane.working_memory(sizes);
+        if grown.per_point <= read.per_point {
+            return read;
+        }
+        WorkingMemory {
+            per_point: grown.per_point,
+            per_part: read.per_part.max(grown.per_part),
+            parts: read.parts.max(grown.parts),
+            cause: grown.cause.under("grown_plane"),
+        }
     }
 
     fn fit(&self) -> &FitOptions {

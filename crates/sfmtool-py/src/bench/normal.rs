@@ -863,7 +863,7 @@ fn finite_difference_normal(
 ///     edited: The reconstruction the track belongs to.
 ///     images: The photographs, as :func:`fit` takes them.
 ///     working_resolution: The side of the working grid in samples, at most
-///         2048. ``None`` (the default) follows the reference view's
+///         512. ``None`` (the default) follows the reference view's
 ///         footprint of the patch, about one sample per photograph pixel,
 ///         clamped to ``R`` to ``2R`` for ``R`` the bitmap's resolution.
 ///     cell_shift_bound_px: The bound of each cell's shift search, grid px of
@@ -1081,7 +1081,7 @@ fn grid_plane_normal(
 ///         that stores them is worked at theirs.
 ///     working_resolution: :func:`grid_plane_normal`'s.
 ///     spot_window: The side of the first window, centred on the working
-///         grid's centre, in samples (default 7, 1 to 2048).
+///         grid's centre, in samples (default 7, 1 to 512).
 ///     window_fractions: The later windows' half-widths as fractions of the
 ///         grid's side (default ``[1/8, 1/5, 1/3, 1/2]``, ``1/2`` covering
 ///         the whole grid).
@@ -1371,8 +1371,7 @@ fn grown_plane_normal(
 }
 
 /// The grown plane normal's keyword arguments, each `None` where the caller
-/// left it out. [`grown_plane_normal`] and the run over every point,
-/// `refine_normals`, take the same ones.
+/// left it out, as [`grown_plane_normal`] takes them.
 pub(super) struct GrownPlaneKeywords {
     pub(super) resolution: Option<u32>,
     pub(super) working_resolution: Option<u32>,
@@ -1466,47 +1465,6 @@ impl GrownPlaneKeywords {
                 }
             },
         }
-    }
-
-    /// The first keyword given that only the grown plane normal takes, of
-    /// those the pairwise-flow normal does not share, by name.
-    pub(super) fn first_own_given(&self) -> Option<&'static str> {
-        [
-            ("working_resolution", self.working_resolution.is_some()),
-            ("spot_window", self.spot_window.is_some()),
-            ("window_fractions", self.window_fractions.is_some()),
-            ("zncc_tolerance", self.zncc_tolerance.is_some()),
-            (
-                "max_agreement_distance",
-                self.max_agreement_distance.is_some(),
-            ),
-            ("min_held_zncc", self.min_held_zncc.is_some()),
-            (
-                "low_confidence_sigma_deg",
-                self.low_confidence_sigma_deg.is_some(),
-            ),
-            ("weak_turn_deg", self.weak_turn_deg.is_some()),
-            ("min_turn_sigma_ratio", self.min_turn_sigma_ratio.is_some()),
-            ("target_sigma_deg", self.target_sigma_deg.is_some()),
-            ("max_selected_views", self.max_selected_views.is_some()),
-            ("first_rung_deg", self.first_rung_deg.is_some()),
-            ("first_rung_min_deg", self.first_rung_min_deg.is_some()),
-            ("first_rung_max_deg", self.first_rung_max_deg.is_some()),
-            ("rung_ratio", self.rung_ratio.is_some()),
-            ("min_coverage", self.min_coverage.is_some()),
-            ("max_iterations", self.max_iterations.is_some()),
-            ("initial_damping", self.initial_damping.is_some()),
-            ("min_improvement", self.min_improvement.is_some()),
-            ("turned_support", self.turned_support.is_some()),
-            ("stage_turn_cap_deg", self.stage_turn_cap_deg.is_some()),
-            (
-                "min_stage_turn_cap_deg",
-                self.min_stage_turn_cap_deg.is_some(),
-            ),
-            ("max_grid_rounds", self.max_grid_rounds.is_some()),
-        ]
-        .into_iter()
-        .find_map(|(name, given)| given.then_some(name))
     }
 }
 

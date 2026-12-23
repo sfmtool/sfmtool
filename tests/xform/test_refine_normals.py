@@ -3,7 +3,7 @@
 
 """Tests for the ``--refine-normals`` xform operation.
 
-Covers the option's value (empty, or ``method=``), the summary lines of both
+Covers the option's value (an op and its settings), the summary lines of the
 steps, and runs over points of the seoul_bull ground truth and an ``embedded_patches`` conversion of the
 seoul_bull workspace: finite points' normals turn, no position or keypoint
 moves, points at infinity are untouched, and bitmaps are rendered again only
@@ -25,6 +25,7 @@ import pytest
 from _pytest.faulthandler import fault_handler_stderr_fd_key
 from click.testing import CliRunner
 
+from sfmtool.bench import NORMAL_OPS, normal_op_help, parse_normal_text
 from sfmtool.cli import main
 from sfmtool.patches import ImagePyramidSet
 from sfmtool.reconstruction import SfmrReconstruction
@@ -39,113 +40,81 @@ from ..conftest import SEOUL_BULL_GROUND_TRUTH, SEOUL_BULL_POINT_STEP, every_nth
 # ── The option's value ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("param", ["", ",", " , "])
+@pytest.mark.parametrize("param", ["", ",", " , ", "masked_plane_normal"])
 def test_parse_without_keys_is_the_masked_plane(param):
     transform = parse_refine_normals_params(param)
     assert isinstance(transform, RefineNormalsTransform)
-    assert transform.method == "masked_plane"
-    assert transform.description() == "Refine normals (masked plane)"
+    assert transform.normal == parse_normal_text("masked_plane_normal")
+    assert transform.description() == "Refine normals (masked_plane_normal)"
 
 
-@pytest.mark.parametrize("method", ["grown_plane", "pairwise_flow", "masked_plane"])
-def test_parse_method(method):
-    transform = parse_refine_normals_params(f"method={method}")
-    assert transform.method == method
-
-
-def test_pairwise_flow_description():
-    transform = parse_refine_normals_params("method=pairwise_flow,")
-    assert transform.description() == "Refine normals (pairwise flow)"
+@pytest.mark.parametrize("op", NORMAL_OPS)
+def test_parse_op(op):
+    transform = parse_refine_normals_params(f"{op},")
+    assert transform.normal["op"] == op
+    assert transform.description() == f"Refine normals ({op})"
 
 
 @pytest.mark.parametrize(
     "param, on",
     [
-        ("", False),
         ("colour_reading=on", True),
         ("colour_reading=off", False),
-        ("method=masked_plane,colour_reading=yes", True),
-        ("colour_reading=1,method=masked_plane", True),
+        ("masked_plane_normal,colour_reading=yes", True),
+        (" colour_reading=1", True),
     ],
 )
 def test_parse_colour_reading(param, on):
+    """A key with no op in front is the default op's."""
     transform = parse_refine_normals_params(param)
-    assert transform.method == "masked_plane"
-    assert transform.colour_reading is on
-    reading = ", colour reading" if on else ""
-    assert transform.description() == f"Refine normals (masked plane{reading})"
+    assert transform.normal["op"] == "masked_plane_normal"
+    assert transform.normal["params"]["colour_reading"] is on
+    key = param.strip().removeprefix("masked_plane_normal,")
+    assert transform.description() == f"Refine normals (masked_plane_normal,{key})"
+
+
+def test_parse_nested_settings():
+    transform = parse_refine_normals_params(
+        "grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32"
+    )
+    assert transform.normal == {
+        "op": "grown_plane_normal",
+        "params": {"weak_turn_deg": 20.0, "fit": {"localize": {"resolution": 32}}},
+    }
 
 
 @pytest.mark.parametrize(
-    "param, error",
+    "param, says",
     [
-        (
-            "method=grown_plane,colour_reading=on",
-            "colour_reading is a setting of the masked-plane normal, and method "
-            "is grown_plane",
+        *(
+            (old, f'unknown op "{old}"')
+            for old in ("masked_plane", "grown_plane", "pairwise_flow")
         ),
-        (
-            "colour_reading=off,method=pairwise_flow",
-            "colour_reading is a setting of the masked-plane normal, and method "
-            "is pairwise_flow",
-        ),
-        ("colour_reading=maybe", "is not a valid boolean"),
-        ("colour_reading=on,colour_reading=off", "Duplicate --refine-normals key"),
+        ("method=grown_plane", "`method`: unknown key; the keys here are"),
+        ("resolution=32", "`resolution`: unknown key; the keys here are"),
+        ("grown_plane_normal,fit.localize.size=3", "`fit.localize.size`: unknown key"),
+        ("grown_plane_normal,colour_reading=on", "`colour_reading`: unknown key"),
+        ("colour_reading=maybe", "`colour_reading`: expected on or off"),
+        ("colour_reading=on,colour_reading=off", "`colour_reading`: given twice"),
+        ("colour_reading=on,rounds", "`rounds`: no value"),
+        ("finite_difference_normal,pieces=9", "`pieces`: 9 is outside the range"),
     ],
 )
-def test_a_colour_reading_it_cannot_take_is_a_usage_error(param, error):
-    with pytest.raises(click.UsageError, match=error):
-        parse_refine_normals_params(param)
-
-
-@pytest.mark.parametrize("value", ["pairwise-flow", "flow", "Grown_Plane", ""])
-def test_unknown_method_is_a_usage_error(value):
-    with pytest.raises(click.UsageError) as raised:
-        parse_refine_normals_params(f"method={value}")
-    message = str(raised.value)
-    assert f"'{value}' is not masked_plane, grown_plane or pairwise_flow" in message
-
-
-@pytest.mark.parametrize(
-    "param, error",
-    [
-        ("method", "expected key=value"),
-        ("method=grown_plane,method=pairwise_flow", "Duplicate --refine-normals key"),
-    ],
-)
-def test_malformed_method_is_a_usage_error(param, error):
-    with pytest.raises(click.UsageError, match=error):
-        parse_refine_normals_params(param)
-
-
-@pytest.mark.parametrize(
-    "param",
-    [
-        "angular_range_deg=25,init_steps=7",
-        "bitmaps=false",
-        "resolution=32",
-        "quality=fine",
-        "k_neighbors=8",
-        "init_steps",
-        "method=pairwise_flow,bitmaps=false",
-    ],
-)
-def test_any_other_key_is_a_usage_error_naming_the_change(param):
+def test_a_value_it_cannot_take_is_a_usage_error_naming_the_key(param, says):
     with pytest.raises(click.UsageError) as raised:
         parse_refine_normals_params(param)
     message = str(raised.value)
-    assert "takes only the keys method and colour_reading" in message
-    # The message quotes the other keys, and not the method.
-    other = param.removeprefix("method=pairwise_flow,")
-    assert f"was given '{other}'." in message
-    assert "masked-plane normal" in message
-    assert "grown-plane normal" in message
-    assert "pairwise-flow normal" in message
-    assert "--add-patch-bitmaps" in message
+    assert message.startswith("Invalid value for --refine-normals: ")
+    assert says in message
+    assert "--op-help OP" in message
+    if "unknown op" in says:
+        assert all(op in message for op in NORMAL_OPS)
+    if says.endswith("the keys here are"):
+        assert "`colour_reading`" in message
 
 
-def test_cli_key_is_rejected_before_loading(seoul_bull_workspace):
-    output_sfmr = seoul_bull_workspace.with_name("rejected_key.sfmr")
+def test_cli_old_method_is_rejected_before_loading(seoul_bull_workspace):
+    output_sfmr = seoul_bull_workspace.with_name("rejected_op.sfmr")
     result = CliRunner().invoke(
         main,
         [
@@ -154,34 +123,35 @@ def test_cli_key_is_rejected_before_loading(seoul_bull_workspace):
             str(output_sfmr),
             "--to-embedded-patches",
             "--refine-normals",
-            "bitmaps=false",
+            "pairwise_flow",
         ],
     )
     assert result.exit_code == 2
-    assert "takes only the keys method and colour_reading" in result.output
-    assert not output_sfmr.exists()
-
-
-def test_cli_unknown_method_is_rejected_before_loading(seoul_bull_workspace):
-    output_sfmr = seoul_bull_workspace.with_name("rejected_method.sfmr")
-    result = CliRunner().invoke(
-        main,
-        [
-            "xform",
-            str(seoul_bull_workspace),
-            str(output_sfmr),
-            "--to-embedded-patches",
-            "--refine-normals",
-            "method=pairwise-flow",
-        ],
-    )
-    assert result.exit_code == 2
-    assert (
-        "'pairwise-flow' is not masked_plane, grown_plane or pairwise_flow"
-        in result.output
-    )
+    assert 'unknown op "pairwise_flow"' in result.output
     assert "Loading reconstruction" not in result.output
     assert not output_sfmr.exists()
+
+
+def test_cli_op_help_prints_an_ops_settings_and_exits():
+    """``--op-help`` needs no paths, and the command's own help names it and
+    says what every op is good for."""
+    shown = CliRunner().invoke(main, ["xform", "--op-help", "grown_plane_normal"])
+    assert shown.exit_code == 0, shown.output
+    assert shown.output == normal_op_help("grown_plane_normal")
+    assert "\nweak_turn_deg=" in shown.output
+    assert "\nfit.localize.resolution=24  (" in shown.output
+
+    refused = CliRunner().invoke(main, ["xform", "--op-help", "grown_plane"])
+    assert refused.exit_code == 2
+    assert 'unknown op "grown_plane"' in refused.output
+
+    text = CliRunner().invoke(main, ["xform", "--help"]).output
+    assert "--op-help OP" in text
+    # The help is wrapped to the terminal, also after a hyphen, so it is
+    # compared without its white space.
+    letters = "".join(text.split())
+    for paragraph in normal_op_help().split("\n\n"):
+        assert "".join(paragraph.split()) in letters
 
 
 # ── The summary line ────────────────────────────────────────────────────────
@@ -225,7 +195,7 @@ def test_summary_reports_counts_median_turn_and_mean_agreement():
             median_turn_deg=17.04,
             mean_agreement=0.8376,
         ),
-        "grown_plane",
+        "grown_plane_normal",
     )
     assert line == (
         "  Turned 258 of 266 normals (median turn 17.0°, mean agreement 0.84; "
@@ -239,7 +209,7 @@ def test_summary_says_n_a_for_a_turned_run_with_no_agreement():
     # A run whose turned points have no agreement reports it as None, not NaN.
     line = _summary(
         _report(read=2, turned=2, median_turn_deg=4.0, mean_agreement=None),
-        "grown_plane",
+        "grown_plane_normal",
     )
     assert line == (
         "  Turned 2 of 2 normals (median turn 4.0°, mean agreement n/a; "
@@ -249,7 +219,7 @@ def test_summary_says_n_a_for_a_turned_run_with_no_agreement():
 
 
 def test_summary_with_nothing_turned_has_no_median_or_agreement():
-    line = _summary(_report(read=3, none_joined=3), "grown_plane")
+    line = _summary(_report(read=3, none_joined=3), "grown_plane_normal")
     assert line == (
         "  Turned 0 of 3 normals; left unchanged: 3 no view joined, "
         "0 large turn on weak evidence, 0 refused or with no bitmap"
@@ -267,7 +237,7 @@ def test_summary_counts_the_measured_surfaces_discarded():
             median_turn_deg=5.0,
             mean_agreement=0.9,
         ),
-        "grown_plane",
+        "grown_plane_normal",
     )
     assert line == (
         "  Turned 3 of 5 normals (median turn 5.0°, mean agreement 0.90; "
@@ -277,7 +247,7 @@ def test_summary_counts_the_measured_surfaces_discarded():
     )
     one = _summary(
         _report(read=1, turned=1, median_turn_deg=2.0, discarded_surfaces=1),
-        "grown_plane",
+        "grown_plane_normal",
     )
     assert one.endswith("; 1 measured patch surface discarded")
 
@@ -299,7 +269,7 @@ def test_pairwise_flow_summary_reports_its_own_outcomes():
             weak_turn=9,
             mean_agreement=0.5,
         ),
-        "pairwise_flow",
+        "pairwise_flow_normal",
     )
     assert line == (
         "  Turned 30 of 40 normals (median turn 8.2°; 4 from a single pair); "
@@ -309,7 +279,7 @@ def test_pairwise_flow_summary_reports_its_own_outcomes():
 
 
 def test_pairwise_flow_summary_with_nothing_turned_has_no_median():
-    line = _summary(_report(read=2, undetermined=2), "pairwise_flow")
+    line = _summary(_report(read=2, undetermined=2), "pairwise_flow_normal")
     assert line == (
         "  Turned 0 of 2 normals; left unchanged: 2 undetermined, 0 unstable, "
         "0 refused or with no bitmap"
@@ -330,7 +300,7 @@ def test_masked_plane_summary_reports_its_own_outcomes():
             none_joined=8,
             undetermined=6,
         ),
-        "masked_plane",
+        "masked_plane_normal",
     )
     # A reconstruction that holds no patch surface reports none.
     assert line == (
@@ -349,7 +319,7 @@ def test_masked_plane_summary_reports_its_own_outcomes():
             median_turn_deg=3.26,
             points=[{"index": 0, "outcome": "turned", "surface": "measured"}],
         ),
-        "masked_plane",
+        "masked_plane_normal",
     )
     assert line == (
         "  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit; "
@@ -370,12 +340,38 @@ def test_masked_plane_summary_reports_its_own_outcomes():
             median_turn_deg=3.26,
             points=[{"index": 0, **read}, {"index": 1, **read}],
         ),
-        "masked_plane",
+        "masked_plane_normal",
     )
     assert line == (
         "  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit; "
         "14 with a measured patch surface; 2 read by colour); "
         "left unchanged: 1 with no plane found, 2 refused or with no bitmap"
+    )
+
+
+@pytest.mark.parametrize(
+    "op, reasons",
+    [
+        ("grid_plane_normal", "2 undetermined, 3 unstable, "),
+        # It turns every point it does not refuse.
+        ("finite_difference_normal", ""),
+    ],
+)
+def test_the_piece_and_cell_steps_report_their_counts(op, reasons):
+    line = _summary(
+        _report(
+            read=10,
+            turned=4,
+            undetermined=2,
+            unstable=3,
+            kept=1,
+            median_turn_deg=2.04,
+        ),
+        op,
+    )
+    assert line == (
+        "  Turned 4 of 10 normals (median turn 2.0°); "
+        f"left unchanged: {reasons}1 refused or with no bitmap"
     )
 
 
@@ -387,15 +383,15 @@ def ground_truth_refined():
     """Every eighth point of the seoul_bull ground truth
     (``SEOUL_BULL_POINT_STEP``; embedded patches, 35 points, 3 of them at
     infinity), read in place and never written, the transform's output with
-    the grown-plane normal, the cheapest step, and what the run printed. The transform refines each point on its own, so
-    the sample's points get the answers a run over all 280 gives them, at
-    about an eighth of the cost."""
+    the grown-plane normal, the cheapest step, and what the run printed. The
+    transform refines each point on its own, so the sample's points get the
+    answers a run over all 280 gives them, at about an eighth of the cost."""
     recon = every_nth_point(
         SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH)), SEOUL_BULL_POINT_STEP
     )
     printed = io.StringIO()
     with redirect_stdout(printed):
-        out = RefineNormalsTransform("grown_plane").apply(recon)
+        out = RefineNormalsTransform("grown_plane_normal").apply(recon)
     return recon, out, printed.getvalue()
 
 
@@ -437,7 +433,7 @@ def test_refine_normals_leaves_points_at_infinity_untouched(ground_truth_refined
 
 
 def test_the_colour_reading_reaches_the_masked_plane_normal(capsys):
-    """``colour_reading=True`` reaches the binding: over every eighth point of
+    """``colour_reading=on`` reaches the binding: over every eighth point of
     the seoul_bull ground truth with its colour model calibrated, the
     masked-plane normal reads the points by ZNCC without it and by colour
     with it, and the summary counts them."""
@@ -449,7 +445,7 @@ def test_the_colour_reading_reaches_the_masked_plane_normal(capsys):
     off = RefineNormalsTransform().apply(calibrated)
     printed = capsys.readouterr().out
     assert "read by colour" not in printed
-    on = RefineNormalsTransform(colour_reading=True).apply(calibrated)
+    on = RefineNormalsTransform("colour_reading=on").apply(calibrated)
     printed = capsys.readouterr().out
     assert re.search(r"; \d+ read by colour\)", printed), printed
     assert not np.array_equal(np.asarray(off.normals), np.asarray(on.normals))
@@ -475,7 +471,7 @@ _PAIRWISE_FLOW_POINTS = [24, 86]
 
 
 def test_pairwise_flow_turns_finite_normals_and_skips_infinity(capsys):
-    """``method="pairwise_flow"`` reaches the binding: on point 24 of the
+    """``pairwise_flow_normal`` reaches the binding: on point 24 of the
     ground truth, and point 86, which is at infinity, the run writes a normal
     other than the grown plane's, moves no point, leaves the point at
     infinity alone and prints the pairwise-flow summary. The pairwise-flow
@@ -488,9 +484,9 @@ def test_pairwise_flow_turns_finite_normals_and_skips_infinity(capsys):
     at_infinity = np.asarray(recon.point_is_at_infinity, dtype=bool)
     assert at_infinity.sum() == 1
 
-    out = RefineNormalsTransform("pairwise_flow").apply(recon)
+    out = RefineNormalsTransform("pairwise_flow_normal").apply(recon)
     printed = capsys.readouterr().out
-    grown = RefineNormalsTransform("grown_plane").apply(recon)
+    grown = RefineNormalsTransform("grown_plane_normal").apply(recon)
 
     assert "Refining the normals of 2 points across 17 images" in printed
     assert "  Turned 1 of 1 normals" in printed
@@ -574,7 +570,7 @@ def test_cli_refine_normals(seoul_bull_workspace):
         ],
     )
     assert result.exit_code == 0, result.output
-    assert "Refine normals (masked plane)" in result.output
+    assert "Refine normals (masked_plane_normal)" in result.output
     assert "with no plane found" in result.output
     assert "mean agreement" not in result.output
 
@@ -663,7 +659,7 @@ _CTRL_C_TIME_LIMIT_S = 120
 def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
     tmp_path, pytestconfig
 ):
-    """Ctrl-C part way through ``--refine-normals method=pairwise_flow``
+    """Ctrl-C part way through ``--refine-normals pairwise_flow_normal``
     stops the run before it has counted every point, and the command aborts
     without writing.
 
@@ -730,7 +726,7 @@ def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
                     str(SEOUL_BULL_GROUND_TRUTH),
                     str(output_sfmr),
                     "--refine-normals",
-                    "method=pairwise_flow",
+                    "pairwise_flow_normal",
                 ],
             )
     finally:
@@ -752,11 +748,11 @@ def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
     assert not output_sfmr.exists()
 
 
-def test_cli_refine_normals_method_reaches_the_transform(seoul_bull_workspace):
-    """``--refine-normals method=pairwise_flow`` builds a pairwise-flow step,
+def test_cli_refine_normals_op_reaches_the_transform(seoul_bull_workspace):
+    """``--refine-normals pairwise_flow_normal`` builds a pairwise-flow step,
     separated or joined. The refinement is stubbed: this checks the option
     reading."""
-    output_sfmr = seoul_bull_workspace.with_name("refined_method.sfmr")
+    output_sfmr = seoul_bull_workspace.with_name("refined_op.sfmr")
     captured: list[RefineNormalsTransform] = []
 
     def _stub_apply(self, recon, cache=None):
@@ -772,19 +768,20 @@ def test_cli_refine_normals_method_reaches_the_transform(seoul_bull_workspace):
                 str(output_sfmr),
                 "--to-embedded-patches",
                 "--refine-normals",
-                "method=pairwise_flow",
-                "--refine-normals=method=pairwise_flow",
+                "pairwise_flow_normal",
+                "--refine-normals=pairwise_flow_normal,rounds=2",
                 "--refine-normals",
             ],
         )
 
     assert result.exit_code == 0, result.output
-    assert [t.method for t in captured] == [
-        "pairwise_flow",
-        "pairwise_flow",
-        "masked_plane",
+    assert [t.normal["op"] for t in captured] == [
+        "pairwise_flow_normal",
+        "pairwise_flow_normal",
+        "masked_plane_normal",
     ]
-    assert "Refine normals (pairwise flow)" in result.output
+    assert captured[1].normal["params"]["rounds"] == 2
+    assert "Refine normals (pairwise_flow_normal)" in result.output
 
 
 def test_refine_normals_rejects_sift_files(seoul_bull_workspace):

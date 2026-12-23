@@ -67,6 +67,7 @@ pub struct CellPlaneParams {
     #[param(unit = "px")]
     pub ray_noise_floor_px: f64,
     /// Number of IRLS passes before the final plane solve.
+    #[param(range = ..=1000)]
     pub irls_iters: u32,
     /// Tukey biweight tuning constant, in robust scales.
     pub tukey_c: f64,

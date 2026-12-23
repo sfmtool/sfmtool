@@ -282,10 +282,10 @@ class TestGridPlaneNormal:
         with pytest.raises(ValueError, match="acceptance"):
             grid_plane_normal(fitted, edited, images, acceptance="always")
 
-    def test_a_working_grid_past_2048_is_refused(self, fitted, edited, images):
+    def test_a_working_grid_past_512_is_refused(self, fitted, edited, images):
         # Refused rather than allocated, up to a side whose sizes would
         # overflow.
-        for side in (2049, 2**31):
+        for side in (513, 2**31):
             with pytest.raises(ValueError, match="working_resolution"):
                 grid_plane_normal(fitted, edited, images, working_resolution=side)
 
@@ -672,11 +672,11 @@ class TestGrownPlaneNormal:
             # than allocated.
             ("resolution", 1025),
             ("resolution", 2**31),
-            # Past 2048, the working grid and the first window, which the
+            # Past 512, the working grid and the first window, which the
             # grid is at least as wide as.
-            ("working_resolution", 2049),
+            ("working_resolution", 513),
             ("working_resolution", 2**31),
-            ("spot_window", 2049),
+            ("spot_window", 513),
             ("spot_window", 2**31),
         ]:
             with pytest.raises(ValueError, match=name):
@@ -1228,6 +1228,20 @@ class TestMaskedPlaneNormal:
         )
         assert ignored["estimate"]["warm_start"] == "ignored"
         assert "half-extent" in ignored["estimate"]["warm_start_reason"]
+        # A call that reads its cells with another setting does not continue.
+        _, reread = masked_plane_normal(
+            turned,
+            edited,
+            images,
+            start="given",
+            read_half_extents=2.5,
+            warm_start=state,
+        )
+        assert reread["estimate"]["warm_start"] == "ignored"
+        assert "other settings" in reread["estimate"]["warm_start_reason"]
+        unread = {key: value for key, value in state.items() if key != "reading"}
+        with pytest.raises(ValueError, match='no "reading"'):
+            masked_plane_normal(turned, edited, images, warm_start=unread)
         with pytest.raises(ValueError, match="cell class"):
             masked_plane_normal(
                 turned,
@@ -1354,7 +1368,7 @@ class TestMaskedPlaneNormal:
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
         run, run_report = refine_normals(
-            recon, images, point_indexes=[PAIRWISE_POINT], method="masked_plane"
+            recon, images, point_indexes=[PAIRWISE_POINT], normal="masked_plane_normal"
         )
         # The run reports the same answer for its colour test as the step.
         assert run_report["colour_test"] == "not_available"
@@ -1406,7 +1420,7 @@ class TestMaskedPlaneNormal:
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
         run, _ = refine_normals(
-            recon, images, point_indexes=[point], method="masked_plane"
+            recon, images, point_indexes=[point], normal="masked_plane_normal"
         )
         bitmap = bench.patch_bitmaps[row]
         np.testing.assert_array_equal(bitmap, run.patch_bitmaps[point])

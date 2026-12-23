@@ -210,6 +210,23 @@ fn a_second_call_starts_from_the_state_the_first_left() {
         fit_of(&report).warm_start,
         MaskedPlaneWarmStart::Ignored("it was laid for another half-extent")
     );
+    // Nor is one whose cells were read with another setting, each of them,
+    // while one that only steps the fit continues it.
+    let with = |change: &dyn Fn(&mut MaskedPlaneNormalOptions)| {
+        let mut options = MaskedPlaneNormalOptions {
+            warm_start: Some(state.clone()),
+            ..given()
+        };
+        change(&mut options);
+        fit_of(&run(&scene, &edited, &turned, &options).1)
+            .warm_start
+            .clone()
+    };
+    assert_eq!(
+        with(&|o| o.read_half_extents = 2.0),
+        MaskedPlaneWarmStart::Ignored("its cells were read with other settings")
+    );
+    assert_eq!(with(&|o| o.max_rounds = 30), MaskedPlaneWarmStart::Used);
     // A grid wider than the step lays is not taken either.
     let wide = MaskedPlaneNormalOptions {
         warm_start: Some(MaskedPlaneState {
@@ -275,7 +292,7 @@ fn the_step_refuses_a_bearing_and_bad_options_and_stops_when_cancelled() {
     ] {
         assert_eq!(
             call(&track, &options),
-            Some(NormalError::BadMaskedPlaneOption(name))
+            Some(NormalError::BadMaskedPlaneOption(name.to_owned()))
         );
     }
     let cancel = AtomicBool::new(false);
@@ -386,6 +403,18 @@ fn a_state_the_step_can_use_skips_the_grown_plane_stage() {
         patch_frame_of(&turned).normal(),
     );
     assert!(moved < 0.2, "{moved}°\n{second}");
+    // Asked for by name, the stage runs in spite of the state.
+    let asked = MaskedPlaneNormalOptions {
+        always_grown_plane: true,
+        ..warm
+    };
+    let (_, report) = run(&scene, &edited, &turned, &asked);
+    let third = fit_of(&report);
+    assert!(third.grown_plane.is_some() && third.grown_plane_skipped.is_none());
+    assert_eq!(
+        third.warm_start,
+        MaskedPlaneWarmStart::Ignored("the Grown Plane stage was asked for")
+    );
     let other = MaskedPlaneNormalOptions {
         warm_start: Some(MaskedPlaneState {
             half_extent: state.half_extent * 2.0,

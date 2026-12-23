@@ -279,7 +279,7 @@ fn test_zero_flow_for_identical_images() {
         variational_refinement: false,
         ..DisFlowParams::fast()
     };
-    refine_flow_at_level(&img, &img, &mut flow, &params, 0, None);
+    refine_flow_at_level(&img, &img, &mut flow, &params, 0, None, &Progress::none());
 
     let mut max_flow = 0.0f32;
     for row in 0..32 {
@@ -318,4 +318,39 @@ fn a_flow_past_i32_reads_the_clamped_target() {
             assert_eq!(got, scalar, "{u:?} at ({px}, {py})");
         }
     }
+}
+
+/// A cancelled search stops before its first descent iteration, which would
+/// move the flow.
+#[test]
+fn a_cancelled_search_keeps_the_flow_it_started_from() {
+    let ramp = |shift: f32| {
+        let data = (0..32 * 32)
+            .map(|i| {
+                let (x, y) = ((i % 32) as f32 - shift, (i / 32) as f32);
+                0.5 + 0.2 * (0.4 * x).sin() + 0.2 * (0.5 * y).cos()
+            })
+            .collect();
+        GrayImage::new(32, 32, data).unwrap()
+    };
+    let (a, b) = (ramp(0.0), ramp(0.5));
+    let (grad_x, grad_y) = compute_gradients(&a);
+    let search = |cancel: bool| {
+        let flag = std::sync::atomic::AtomicBool::new(cancel);
+        let progress = Progress::none().cancelled_by(&flag);
+        let params = DisFlowParams::default();
+        inverse_search(
+            &a,
+            &b,
+            &grad_x,
+            &grad_y,
+            8,
+            8,
+            (0.0, 0.0),
+            &params,
+            &progress,
+        )
+    };
+    assert!(search(false).0 > 0.2, "{:?}", search(false));
+    assert_eq!(search(true), (0.0, 0.0));
 }

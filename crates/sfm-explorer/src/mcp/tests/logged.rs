@@ -133,6 +133,11 @@ fn each_read_only_command_records_a_query_the_status_line_ignores() {
         },
         Command::GetImageDetailDisplay,
         Command::GetTimingDetail,
+        Command::GetChoiceSettings {
+            tool: "refine_all_normals".to_string(),
+            setting: "normal".to_string(),
+            choice: "grown_plane_normal".to_string(),
+        },
     ];
     for command in commands {
         let (mut state, mut viewer) = quiet_scene();

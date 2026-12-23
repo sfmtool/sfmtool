@@ -41,11 +41,11 @@ gesture per point. This entry does any of them for every point at once.
 Right-click a reconstruction's row in the Scene Graph and open `Refine All
 Normals ▸`, a submenu of three entries, one per normal step:
 
-| Entry | Step | Wire `method` |
+| Entry | Step | Op |
 |---|---|---|
-| `Grown Plane` | the grown-plane normal, as Track View's *Grown Plane Normal* runs it | `grown_plane` |
-| `Pairwise Flow` | the pairwise-flow normal, as Track View's *Pairwise Flow Normal* runs it | `pairwise_flow` |
-| `Masked Plane` | the masked-plane normal, as Track View's *Masked Plane Normal* runs it, each point with no per-cell state | `masked_plane` (the default) |
+| `Grown Plane` | the grown-plane normal, as Track View's *Grown Plane Normal* runs it | `grown_plane_normal` |
+| `Pairwise Flow` | the pairwise-flow normal, as Track View's *Pairwise Flow Normal* runs it | `pairwise_flow_normal` |
+| `Masked Plane` | the masked-plane normal, as Track View's *Masked Plane Normal* runs it, each point with no per-cell state | `masked_plane_normal` (the wire's default) |
 
 Each entry is named as Track View names its step, less the *Normal* the
 submenu already says, and runs that step at its default options, the ones
@@ -57,7 +57,7 @@ moves each point and keeps the way it faces, this turns each patch and keeps
 its centre. It acts on the node the menu was opened on, not on the selection,
 so the panel reports the entry chosen as
 `SceneGraphResponse::refine_all_normals`, the node with the
-`RefineAllNormalsStep` the entry names, and `dock.rs` answers with
+`NormalStep` (an op id with its params, [`normal_step.rs`](../../../crates/sfm-explorer/src/normal_step.rs)) the entry names, and `dock.rs` answers with
 `AppState::start_refine_all_normals`. Opening the submenu runs nothing. The
 hover text of `Grown Plane`:
 
@@ -78,7 +78,7 @@ That of `Masked Plane` names the masked-plane normal and Track View's Masked
 Plane Normal, and ends:
 
 > It runs Grown Plane, then fits a plane to only the parts of a square three
-> patch half-extents wide that lie on it, so it takes several times longer
+> patch widths across that lie on it, so it takes several times longer
 > than Grown Plane. Where the reconstruction holds patch surfaces, it also
 > stores the surface it measures there with each point.
 
@@ -134,8 +134,10 @@ frame the menu is open; the operation refuses it on the worker, as a failed
 entry. A reconstruction whose points are all at infinity is not refused: the
 run skips every point and says so.
 
-Over MCP the same action is `refine_all_normals`, whose `method` names the
-step (`masked_plane` by default, `grown_plane` or `pairwise_flow`), which defers to the worker
+Over MCP the same action is `refine_all_normals`, whose `normal` names the
+step by its op id, with any of its settings (the masked-plane normal at its
+defaults without it). It also runs the grid-plane and finite-difference
+normals, which the submenu does not offer. It defers to the worker
 and comes back with the version.
 
 ---
@@ -157,10 +159,9 @@ naming every image some live point observes; on the worker it
    that cannot be read **fails the run** with *"Cannot read <image>."*, pushing
    no version;
 2. **folds the overlay in** where it is not empty, in a `materialise` phase;
-3. calls [`bench::refine_normals`](../../core/bench/refine-normals.md) on that
-   value with `RefineNormalsOptions::step` set to the chosen step at its
-   default options, `RefineNormalsStep::GrownPlane`,
-   `RefineNormalsStep::PairwiseFlow` or `RefineNormalsStep::MaskedPlane`, the
+3. calls [`bench::refine_normals_by`](../../core/bench/refine-normals.md) on that
+   value with the configured step of the `NormalStep`, which for a menu entry
+   is the chosen step at its default options, the
    options Track View's *Grown Plane Normal*, *Pairwise Flow Normal* and
    *Masked Plane Normal* run, and whose stages (`refine normals` and
    `write back`, with `colour test` before them where the masked-plane
@@ -334,13 +335,12 @@ over Refit All Points' fixture, and beside the other entries' tests.
 - **The operation is cancellable**, held to its claim by the test that cancels
   every operation declaring so
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)).
-- **The wire**: `refine_all_normals` with no `method` defers to the worker
+- **The wire**: `refine_all_normals` with no `normal` defers to the worker
   under the operation's name and comes back with the version labelled `… with
   the masked-plane normal`, and is refused at once on a node with
-  no patch frames; its `method` parses to the masked-plane step when absent or
-  `masked_plane`, to the grown-plane step for `grown_plane` and to the
-  pairwise-flow step for `pairwise_flow`, and a
-  `method` it does not take is refused at the parse
+  no patch frames; its `normal` parses to the masked-plane step when absent and
+  to each of the five steps by its op id, a setting reaches the step, and an
+  old method name is refused at the parse with the five ops listed
   ([`mcp/tests/edit.rs`](../../../crates/sfm-explorer/src/mcp/tests/edit.rs)).
 
 ---

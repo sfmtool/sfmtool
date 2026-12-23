@@ -1043,8 +1043,8 @@ image_prior=None, releases=None, passes=None, max_iters=60, min_obs=12,
 free_points_cross=True, bspline_trend=0.01)` returns `(EditedReconstruction,
 report)`, running the passes. `passes` is a dict of `bundle_adjust_in_passes`'
 settings other than the solve's budget and floor (`loss_scale_sigmas`,
-`guard_sigmas`, `noise`, `classes`, `resection`, `mismatch`, `tracks`,
-`max_passes`, `settled_fraction`, `settled_sigma_fall`, `consensus_start`),
+`guard_sigmas`, `noise`, `classes`, `resection`, `mismatch`,
+`set_aside_floor_fraction`, `tracks`, `max_passes`, `settled_fraction`, `settled_sigma_fall`, `consensus_start`),
 read as that binding reads them; an unknown key is a `ValueError`.
 `max_iters` and `min_obs` are each solve's, and the track test's minimum is
 `passes={"tracks": {"min_track": n}}`. `free_points_cross=False` is

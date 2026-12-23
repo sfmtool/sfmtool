@@ -25,7 +25,7 @@ use sfmtool_core::bench::refit_points::RefitPointsError;
 use sfmtool_core::bench::track_at_pixel::TrackAtPixelError;
 use sfmtool_core::bench::{
     DepthLayerError, EvaluateError, FarFieldError, FillSurfaceGapsError, FitError,
-    NearbyTracksError, PatchReadError, StageError,
+    NearbyTracksError, PatchReadError, StageError, WorkingCause,
 };
 use sfmtool_core::camera::PhotographReadError;
 use sfmtool_core::patch::cloud::PatchCloudError;
@@ -222,6 +222,15 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         RefineNormalsError::Photograph(not_found())
     );
     case!(RefineNormalsError, "input", RefineNormalsError::NoKeypoints);
+    case!(
+        RefineNormalsError,
+        "input",
+        RefineNormalsError::TooLarge {
+            cause: WorkingCause::Setting("fit.refine.resolution".into()),
+            bytes: 6 << 30,
+            budget: 4 << 30,
+        }
+    );
 
     case!(RefitPointsError, "cancelled", RefitPointsError::Cancelled);
     case!(

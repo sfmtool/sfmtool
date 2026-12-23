@@ -232,7 +232,7 @@ class _SolveStrips:
         refined, report = refine_normals(
             recon,
             images,
-            method="grown_plane",
+            normal="grown_plane_normal",
             point_indexes=[int(p) for p in point_ids],
         )
         changed = [

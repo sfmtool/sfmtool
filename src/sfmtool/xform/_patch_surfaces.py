@@ -6,7 +6,7 @@ take it out again.
 
 Holding patch surfaces is a mode a reconstruction is converted into, as it is
 converted into embedded patches. ``--to-patch-surfaces`` gives every point an
-unmeasured patch surface, so a later ``--refine-normals method=masked_plane``
+unmeasured patch surface, so a later ``--refine-normals``
 stores each surface it measures; ``--drop-patch-surfaces`` discards them,
 measured surfaces included, and renders and reads the measured points again on
 their flat squares from the workspace's photographs. Both are

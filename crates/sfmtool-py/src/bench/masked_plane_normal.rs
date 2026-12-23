@@ -13,15 +13,15 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
     masked_plane_normal as core_masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneFit,
-    MaskedPlaneNormalOptions, MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart,
-    MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
+    MaskedPlaneNormalOptions, MaskedPlaneReading, MaskedPlaneShares, MaskedPlaneSkipReason,
+    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_params::{ParamField, ParamPath, Params};
 
 use super::normal::{normal_report_dict, sequence_dict};
 use super::{fit_options, views_of, PyEditableTrack};
-use crate::helpers::kernel_err;
-use crate::helpers::value_err;
+use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::PyEditedReconstruction;
@@ -59,6 +59,7 @@ fn shares_dict<'py>(py: Python<'py>, s: &MaskedPlaneShares) -> PyResult<Bound<'p
 /// The dict form of a per-cell state, the form `warm_start` takes back.
 fn state_dict<'py>(py: Python<'py>, s: &MaskedPlaneState) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
+    d.set_item("reading", serde_to_py(py, &s.reading.to_value())?)?;
     d.set_item("half_extent", s.half_extent)?;
     d.set_item("spacing", s.spacing)?;
     d.set_item("side", s.side)?;
@@ -95,7 +96,14 @@ fn parse_state(d: &Bound<'_, PyDict>) -> PyResult<MaskedPlaneState> {
         },
         None => vec![f64::NAN; classes.len()],
     };
+    let reading = py_to_json(&get("reading")?, "warm_start.reading")?;
+    let reading = MaskedPlaneReading::from_field_value(
+        &reading,
+        &ParamPath::root().key("warm_start").key("reading"),
+    )
+    .map_err(value_err)?;
     Ok(MaskedPlaneState {
+        reading,
         half_extent: get("half_extent")?.extract()?,
         spacing: get("spacing")?.extract()?,
         side: get("side")?.extract()?,
@@ -182,7 +190,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 }
 
 /// Turn a track-stage `track`'s patch to the plane fitted to the cells of a
-/// square three half-extents wide that lie on it: by default after Grown
+/// square three patch widths across that lie on it: by default after Grown
 /// Plane Normal (``start="grown_plane"``), or from the given normal alone
 /// (``start="given"``).
 ///
@@ -220,7 +228,9 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// round's), or ``None``. A state the step can use also skips the Grown Plane
 /// stage under ``start="grown_plane"``: it belongs to the placement it was
 /// left at, which is a masked fit's answer, so pass it only for the track the
-/// call that returned it gave back. The stage is skipped too, with no state,
+/// call that returned it gave back. A state whose cells were read with other
+/// settings (its ``reading``) is not used, and ``warm_start_reason`` says so.
+/// The stage is skipped too, with no state,
 /// on a track that carries a measured patch surface stated in its own frame
 /// (the patch's normal, its centre within the patch's own square), whatever
 /// produced the surface: the masked fit continues from that frame, so a
@@ -247,7 +257,8 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// read square, each ``None`` where the reference sees no cell of it, as
 /// with no fit), ``renders`` and ``samples``, ``warm_start`` (``"not_given"``,
 /// ``"used"`` or ``"ignored"``) with ``warm_start_reason``, and ``state``
-/// (``half_extent``, ``spacing``, ``side``, ``cells_per_side``, ``classes``
+/// (``reading``, the settings its cells were read with, ``half_extent``,
+/// ``spacing``, ``side``, ``cells_per_side``, ``classes``
 /// as words, ``heights`` in half-extents and ``selected``, row-major), or
 /// ``None``, ``surface``, ``included_texels``, ``colour_test``,
 /// ``read_by_colour``, ``left_out`` and ``over_colour_limit``.
@@ -268,7 +279,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 ///
 /// In a reconstruction that holds patch surfaces the step also measures the
 /// patch's surface, as :func:`refine_normals` does for each point it turns
-/// with ``method="masked_plane"``: the patch is turned to the surface's normal
+/// with ``normal="masked_plane_normal"``: the patch is turned to the surface's normal
 /// at its centre where the surface's slope there is significant, and the
 /// returned track carries the surface (:attr:`EditableTrack.patch_surface`),
 /// which a :func:`commit` writes. ``surface`` is ``"measured"``, with
@@ -416,6 +427,7 @@ fn masked_plane_normal(
             depth_likelihood_ratio_threshold,
         ),
         grown_plane: d.grown_plane,
+        always_grown_plane: d.always_grown_plane,
     };
     // Refuse the settings before the photographs are decoded.
     options.check().map_err(value_err)?;

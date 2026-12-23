@@ -47,6 +47,7 @@ fn a_well_formed_struct_expands() {
         enum E {
             #[param(label = "First", rename = "one")]
             A,
+            #[param(good_for = "Soft edges.")]
             B {
                 on: bool,
                 #[param(show_if = "on", default = 1.5)]
@@ -226,7 +227,7 @@ fn bad_attributes_are_compile_errors() {
                     B,
                 }
             ),
-            "a variant takes only the `param` attributes `rename` and `label`",
+            "a variant takes only the `param` attributes `rename`, `label` and `good_for`",
         ),
         (
             parse_quote!(
@@ -245,6 +246,33 @@ fn bad_attributes_are_compile_errors() {
                 }
             ),
             "cannot be named `kind`",
+        ),
+        (
+            parse_quote!(
+                enum E {
+                    A,
+                    B { sigma: f64 },
+                }
+            ),
+            "variant `B` has settings of its own, so it needs `#[param(good_for",
+        ),
+        (
+            parse_quote!(
+                enum E {
+                    #[param(good_for = " ")]
+                    A { sigma: f64 },
+                }
+            ),
+            "`good_for` is empty",
+        ),
+        (
+            parse_quote!(
+                enum E {
+                    #[param(good_for = "A", good_for = "B")]
+                    A { sigma: f64 },
+                }
+            ),
+            "`good_for` is given twice",
         ),
     ];
     let show_if_cases: Vec<(DeriveInput, &str)> = vec![

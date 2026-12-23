@@ -1809,7 +1809,7 @@ class TestTheGeometrySearch:
         recon = SfmrReconstruction.load(str(path)).to_patch_surfaces()
         images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
         recon, _ = refine_normals(
-            recon, images, point_indexes=[2], method="masked_plane"
+            recon, images, point_indexes=[2], normal="masked_plane_normal"
         )
         status = np.asarray(recon.patch_surface_status)
         assert status[2] and not status[1], "test setup: point 2 alone is measured"

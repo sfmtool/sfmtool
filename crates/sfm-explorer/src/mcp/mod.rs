@@ -49,6 +49,7 @@ use crate::viewer_3d::Viewer3D;
 mod add_images;
 mod bench;
 mod call_check;
+mod choices;
 mod display;
 mod edit;
 mod fill_surface_gaps;
@@ -464,13 +465,12 @@ pub(crate) enum Command {
     RefitAllPoints {
         reconstruction_label: String,
     },
-    /// Turn the patch of every finite point of one node to its grown-plane,
-    /// pairwise-flow or masked-plane normal, as Track View's Grown Plane
-    /// Normal, Pairwise Flow Normal or Masked Plane Normal and Commit do for
-    /// one track.
+    /// Turn the patch of every finite point of one node to the normal `step`
+    /// finds, as Track View's button for the step and Commit do for one
+    /// track.
     RefineAllNormals {
         reconstruction_label: String,
-        step: crate::state::edits::RefineAllNormalsStep,
+        step: crate::normal_step::NormalStep,
     },
     /// Add a measured patch between each pair of one node's neighbouring
     /// patch surfaces that look like one surface and overlap little.
@@ -852,7 +852,7 @@ pub(crate) enum Command {
     FitBenchTrackNormal {
         reconstruction_label: String,
         track: Option<String>,
-        step: crate::bench::NormalStep,
+        step: crate::normal_step::NormalStep,
     },
     /// Move the track between its two representations, on a worker.
     SetBenchTrackStage {
@@ -908,6 +908,16 @@ pub(crate) enum Command {
     /// Let go of the node's open index files.
     CloseIndexFiles {
         reconstruction_label: String,
+    },
+    /// The settings of one alternative of a tool's setting that is a choice.
+    /// The parse has already looked it up, so it names one there is.
+    GetChoiceSettings {
+        /// The tool that takes the setting.
+        tool: String,
+        /// The dotted path of the setting.
+        setting: String,
+        /// The alternative, after those chosen on the way to it.
+        choice: String,
     },
     /// What each queue is running and what each ran last, or, with an
     /// `operation_id`, what became of that one task.
@@ -2466,6 +2476,11 @@ pub(crate) fn apply_with_window(
         Command::CloseIndexFiles {
             reconstruction_label,
         } => done(bench::close_index_files(state, &reconstruction_label)),
+        Command::GetChoiceSettings {
+            tool,
+            setting,
+            choice,
+        } => done(choices::get_choice_settings(&tool, &setting, &choice)),
         Command::GetBackgroundTasks { operation_id } => {
             done(read::get_background_tasks(state, operation_id))
         }

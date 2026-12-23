@@ -551,52 +551,61 @@ fn refine_all_normals_defers_and_comes_back_with_a_version() {
     assert!(report.contains("finite points turned"), "{report}");
 }
 
-/// `method` chooses the step: none or `masked_plane` is the masked-plane
-/// normal, `grown_plane` the grown-plane normal, `pairwise_flow` the
-/// pairwise-flow normal, and a method the run does
-/// not take is refused at the parse, naming the three it does. What each step's
-/// run writes is the edit's tests'
-/// (`state/edits/refine_all_normals/tests.rs`).
+/// `normal` chooses the step, as for `fit_bench_track_normal`; with none it
+/// is the masked-plane normal at its defaults. Every normal op is taken, and
+/// an old method name is refused with the ops there are. What each step's run
+/// writes is the edit's tests' (`state/edits/refine_all_normals/tests.rs`).
 #[test]
-fn refine_all_normals_parses_the_step_its_method_names() {
-    use crate::state::edits::RefineAllNormalsStep;
+fn refine_all_normals_parses_the_step_normal_names() {
+    use crate::normal_step::NormalStep;
     let parse = |args: serde_json::Value| {
-        tools::parse(
-            "refine_all_normals",
-            Some(&args.as_object().cloned().expect("an object")),
-        )
+        tools::parse("refine_all_normals", args.as_object()).map(|command| match command {
+            Command::RefineAllNormals { step, .. } => step,
+            other => panic!("not a refinement: {other:?}"),
+        })
     };
-    for (args, want) in [
-        (
-            json!({ "reconstruction_label": "demo" }),
-            RefineAllNormalsStep::MaskedPlane,
-        ),
-        (
-            json!({ "reconstruction_label": "demo", "method": "grown_plane" }),
-            RefineAllNormalsStep::GrownPlane,
-        ),
-        (
-            json!({ "reconstruction_label": "demo", "method": "pairwise_flow" }),
-            RefineAllNormalsStep::PairwiseFlow,
-        ),
-        (
-            json!({ "reconstruction_label": "demo", "method": "masked_plane" }),
-            RefineAllNormalsStep::MaskedPlane,
-        ),
-    ] {
-        let command = parse(args.clone()).expect("a well-formed call");
-        assert!(
-            matches!(command, Command::RefineAllNormals { step, .. } if step == want),
-            "{args} parsed as {command:?}"
+    let step = |args| parse(args).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        step(json!({ "reconstruction_label": "demo" })),
+        NormalStep::masked_plane()
+    );
+    for member in sfmtool_ops::registry::TRACK_NORMAL {
+        let id = member.op.id();
+        let named = step(json!({ "reconstruction_label": "demo", "normal": { "op": id } }));
+        assert_eq!(
+            named.noun().replace(['-', ' '], "_"),
+            id,
+            "{id} parsed as another step"
         );
     }
-    let refused = parse(json!({ "reconstruction_label": "demo", "method": "grid_plane" }))
-        .expect_err("grid_plane is not a step the run takes");
+    let coloured = step(json!({
+        "reconstruction_label": "demo",
+        "normal": { "op": "masked_plane_normal", "params": { "colour_reading": true } },
+    }));
+    assert!(coloured.configured().expect("taken").colour_reading());
+    assert!(!NormalStep::masked_plane()
+        .configured()
+        .expect("taken")
+        .colour_reading());
+
+    let refused = parse(json!({
+        "reconstruction_label": "demo",
+        "normal": { "op": "masked_plane" },
+    }))
+    .expect_err("an old method name is no op")
+    .to_string();
     assert!(
-        refused
-            .to_string()
-            .contains("the methods are grown_plane, pairwise_flow and masked_plane"),
+        refused.starts_with("refine_all_normals refuses `normal.op`: unknown op \"masked_plane\""),
         "{refused}"
+    );
+    for member in sfmtool_ops::registry::TRACK_NORMAL {
+        assert!(refused.contains(member.op.id()), "{refused}");
+    }
+    let retired = parse(json!({ "reconstruction_label": "demo", "method": "masked_plane" }))
+        .expect_err("method is no argument");
+    assert!(
+        retired.to_string().contains("has no argument \"method\""),
+        "{retired}"
     );
 }
 

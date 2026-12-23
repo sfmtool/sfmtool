@@ -8,6 +8,7 @@ use pyo3::prelude::*;
 use std::sync::OnceLock;
 
 use sfmtool_core::features::optical_flow;
+use sfmtool_core::progress::Progress;
 
 use crate::helpers::{u32_size, value_err};
 use crate::sift::image_readings::PyImageToGray;
@@ -162,7 +163,9 @@ pub fn compute_optical_flow(
     let gray_b = gray_image("img_b", &img_b)?;
 
     let flow = py
-        .detach(|| optical_flow::compute_optical_flow(&gray_a, &gray_b, &params, gpu))
+        .detach(|| {
+            optical_flow::compute_optical_flow(&gray_a, &gray_b, &params, gpu, &Progress::none())
+        })
         .map_err(value_err)?;
 
     let shape = (flow.height() as usize, flow.width() as usize);
@@ -265,7 +268,14 @@ pub fn compute_optical_flow_with_init(
 
     let flow = py
         .detach(|| {
-            optical_flow::compute_optical_flow_with_init(&gray_a, &gray_b, &params, &init_flow, gpu)
+            optical_flow::compute_optical_flow_with_init(
+                &gray_a,
+                &gray_b,
+                &params,
+                &init_flow,
+                gpu,
+                &Progress::none(),
+            )
         })
         .map_err(value_err)?;
 
@@ -449,7 +459,15 @@ pub fn compute_optical_flow_timed(
     let gray_b = gray_image("img_b", &img_b)?;
 
     let (flow, timing) = py
-        .detach(|| optical_flow::compute_optical_flow_timed(&gray_a, &gray_b, &params, gpu))
+        .detach(|| {
+            optical_flow::compute_optical_flow_timed(
+                &gray_a,
+                &gray_b,
+                &params,
+                gpu,
+                &Progress::none(),
+            )
+        })
         .map_err(value_err)?;
 
     let shape = (flow.height() as usize, flow.width() as usize);

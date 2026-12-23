@@ -596,6 +596,106 @@ fn the_inlier_fraction_is_over_positions_alone() {
     assert_eq!(f, 0.0);
 }
 
+/// Of each posed image's observations of placed clusters, a direction's among
+/// them, the nearest half by its own residuals are marked, however large they
+/// are, and none of an un-posed image or of an unplaced cluster.
+#[test]
+fn the_nearest_observations_are_each_image_s_own() {
+    let cam = test_cam(F0);
+    let points = vec![
+        [0.0, 0.0, -5.0],
+        [0.5, 0.0, -5.0],
+        [0.0, 0.5, -5.0],
+        [0.6, 0.0, -0.8],
+        [f64::NAN; 3],
+    ];
+    let is_dir = vec![false, false, false, true, false];
+    // The horizontal offsets of the five clusters' keypoints in each image.
+    let offsets = [
+        [1.0, 2.0, 3.0, 0.5, 0.0],
+        [90.0, 60.0, 80.0, 70.0, 0.0],
+        [0.0; 5],
+    ];
+    let (mut cluster, mut image, mut pos) = (Vec::new(), Vec::new(), Vec::new());
+    for (c, x) in points.iter().enumerate() {
+        for (i, offsets) in offsets.iter().enumerate() {
+            let (u, v) = cam.ray_to_pixel(*x).unwrap_or((400.0, 400.0));
+            cluster.push(c as u32);
+            image.push(i as u32);
+            pos.push([u + offsets[c], v]);
+        }
+    }
+    let marked = nearest_observations(
+        &cam,
+        &cluster,
+        &image,
+        &pos,
+        &[UnitQuaternion::identity(); 3],
+        &[Vector3::zeros(); 3],
+        &points,
+        &is_dir,
+        &[true, true, false],
+        0.5,
+    );
+    let of_image = |i: u32| -> Vec<u32> {
+        (0..marked.len())
+            .filter(|&k| marked[k] && image[k] == i)
+            .map(|k| cluster[k])
+            .collect()
+    };
+    assert_eq!(of_image(0), vec![0, 3]);
+    assert_eq!(of_image(1), vec![1, 3]);
+    assert!(of_image(2).is_empty());
+}
+
+/// How far a point moves, over one growth adjustment from the true state,
+/// because one of its observations, displaced by `px`, is there.
+fn pull_of_a_displaced_observation(px: f64) -> f64 {
+    let mut scene = orbit_scene(12, 240, 0.2, 0.4, &mut Lcg(3));
+    let n_img = scene.quats.len();
+    let k = 20;
+    scene.pos[k][0] += px;
+    let point_with = |counted: bool| {
+        let mut quats = scene.quats.clone();
+        let mut trans: Vec<Vector3<f64>> = (0..n_img)
+            .map(|i| -(scene.quats[i] * scene.centers[i]))
+            .collect();
+        let mut points: Vec<[f64; 3]> = scene.world.iter().map(|x| [x.x, x.y, x.z]).collect();
+        let mut ba_mask = vec![true; scene.cluster.len()];
+        ba_mask[k] = counted;
+        run_grow_ba(
+            &test_cam(F0),
+            &scene.cluster,
+            &scene.image,
+            &scene.pos,
+            &mut quats,
+            &mut trans,
+            &mut points,
+            &mut vec![false; scene.world.len()],
+            &vec![true; n_img],
+            &(0..n_img).collect::<Vec<_>>(),
+            &ba_mask,
+            None,
+            &PointOrder::Rank(vec![0.0; scene.world.len()]),
+            &GrowOptions::default(),
+            &mut 0,
+            &Progress::none(),
+        )
+        .unwrap();
+        Vector3::from(points[scene.cluster[k] as usize])
+    };
+    (point_with(true) - point_with(false)).norm()
+}
+
+/// An observation 3 px off, over 5σ, about 1.2 px, and under the guard, 20σ,
+/// is solved over and pulls its point: a growth adjustment's set-aside floor,
+/// 13.3 px here, keeps it from being set aside.
+#[test]
+fn a_growth_adjustment_sets_aside_nothing_under_the_floor() {
+    let pull = pull_of_a_displaced_observation(3.0);
+    assert!(pull > 1e-3, "3 px off moves the point {pull}");
+}
+
 #[test]
 fn a_rollback_restores_the_representation_with_the_rest() {
     let quats = vec![UnitQuaternion::identity(); 2];
@@ -994,87 +1094,146 @@ fn add_turned_neighbour(
     image
 }
 
-/// A force-accept's verification adjustment spares the image's observations
-/// from the guard, so an image the fallback poses well off its true pose is
-/// brought in and kept. The image sits at a neighbour's centre, turned 8° from
-/// it, and 12 of its 22 observations are mismatches tens of pixels off: too
-/// few good ones for a P3P consensus, so its resection refines from the
-/// neighbours' poses and lands where under 0.1 of its observations are within
-/// 3 px, below the gate, while at its true pose 10 of 22 are, above it. So
-/// growth defers it and registers it, if at all, by the force-accept, whose
-/// adjustment has to move it to its true pose: without the sparing growth
-/// leaves it out.
+/// A growth adjustment spares the nearest half of each image's observations
+/// from the guard, so a force-accept's verification adjustment brings in an
+/// image the fallback poses well off its true pose. The image sits at a
+/// neighbour's centre, turned 8° from it, and 12 of its 22 observations are
+/// mismatches tens of pixels off: too few good ones for a P3P consensus, so
+/// its resection refines from the neighbours' poses and lands where under 0.1
+/// of its observations are within 3 px, below the gate, while at its true pose
+/// 10 of 22 are, above it. So growth defers it and registers it, if at all, by
+/// the force-accept, whose adjustment has to move it to its true pose. Over 8
+/// consecutive captures growth brings the image to within 0.1° of its true
+/// pose, its good observations within 1 px, on at least 6, and never keeps it
+/// 1° off or more. With the guard sparing every observation of every image,
+/// mismatches with the rest, it brings it in on 4 of them, and with no sparing
+/// on none. The junk decides single captures, so the count is what is
+/// asserted.
 #[test]
 fn a_force_accepted_image_the_fallback_poses_off_is_brought_in() {
     let cam = test_cam(F0);
-    let mut rng = Lcg(3);
-    let mut scene = orbit_scene(12, 240, 0.2, 0.4, &mut rng);
-    let (n_good, n_junk) = (10, 12);
-    let victim = add_turned_neighbour(&mut scene, 6, 8.0, n_good, n_junk, &mut rng);
-    let rows: Vec<usize> = (0..scene.image.len())
-        .filter(|&k| scene.image[k] as usize == victim)
-        .collect();
+    let seeds = 1..=8;
+    let mut brought_in = Vec::new();
+    for seed in seeds {
+        let mut rng = Lcg(seed);
+        let mut scene = orbit_scene(12, 240, 0.2, 0.4, &mut rng);
+        let (n_good, n_junk) = (10, 12);
+        let victim = add_turned_neighbour(&mut scene, 6, 8.0, n_good, n_junk, &mut rng);
+        let rows: Vec<usize> = (0..scene.image.len())
+            .filter(|&k| scene.image[k] as usize == victim)
+            .collect();
 
-    // Growth's resection, from the neighbour's pose against the true points,
-    // finds no consensus and scores under the gate, which the true pose
-    // clears.
-    let uv: Vec<[f64; 2]> = rows.iter().map(|&k| scene.pos[k]).collect();
-    let world: Vec<[f64; 3]> = rows
-        .iter()
-        .map(|&k| {
-            let x = scene.world[scene.cluster[k] as usize];
-            [x.x, x.y, x.z]
-        })
-        .collect();
-    let bearings: Vec<Vector3<f64>> = uv
-        .iter()
-        .map(|p| Vector3::from(cam.pixel_to_ray(p[0], p[1]).unwrap()))
-        .collect();
-    let neighbour = (scene.quats[6], -(scene.quats[6] * scene.centers[6]));
-    let resected = resect_one(
-        &cam,
-        &uv,
-        &world,
-        &bearings,
-        &[neighbour],
-        &ResectPoseOptions::default(),
-    )
-    .unwrap();
-    assert!(resected.consensus.is_none());
-    assert!(
-        resected.inlier_fraction < 0.1,
-        "the fallback scores {}",
-        resected.inlier_fraction
-    );
-    let truth = inlier_fraction_within(
-        &cam,
-        &scene.quats[victim],
-        &(-(scene.quats[victim] * scene.centers[victim])),
-        &uv,
-        &world,
-        INLIER_PX,
-    );
-    assert_eq!(truth, n_good as f64 / (n_good + n_junk) as f64);
-
-    let out = grow(&scene, &cam, 3, &GrowOptions::default());
-    assert!(out.posed[victim], "the force-accepted image was left out");
-    // At its true pose: relative to image 0, so that the gauge does not
-    // count, and every good observation within 1 px.
-    let rot = |i: usize| {
-        let q = out.quaternions_wxyz[i];
-        UnitQuaternion::from_quaternion(Quaternion::new(q[0], q[1], q[2], q[3]))
-    };
-    let error = ((rot(victim) * rot(0).inverse())
-        * (scene.quats[victim] * scene.quats[0].inverse()).inverse())
-    .angle()
-    .to_degrees();
-    assert!(error < 0.1, "the image ends {error}° off");
-    for &k in &rows[..n_good] {
+        // Growth's resection, from the neighbour's pose against the true points,
+        // finds no consensus and scores under the gate, which the true pose
+        // clears.
+        let uv: Vec<[f64; 2]> = rows.iter().map(|&k| scene.pos[k]).collect();
+        let world: Vec<[f64; 3]> = rows
+            .iter()
+            .map(|&k| {
+                let x = scene.world[scene.cluster[k] as usize];
+                [x.x, x.y, x.z]
+            })
+            .collect();
+        let bearings: Vec<Vector3<f64>> = uv
+            .iter()
+            .map(|p| Vector3::from(cam.pixel_to_ray(p[0], p[1]).unwrap()))
+            .collect();
+        let neighbour = (scene.quats[6], -(scene.quats[6] * scene.centers[6]));
+        let resected = resect_one(
+            &cam,
+            &uv,
+            &world,
+            &bearings,
+            &[neighbour],
+            &ResectPoseOptions::default(),
+        )
+        .unwrap();
+        assert!(resected.consensus.is_none());
         assert!(
-            out.residual_norms[k] < 1.0,
-            "a good observation is {} px off",
-            out.residual_norms[k]
+            resected.inlier_fraction < 0.1,
+            "the fallback scores {}",
+            resected.inlier_fraction
         );
+        let truth = inlier_fraction_within(
+            &cam,
+            &scene.quats[victim],
+            &(-(scene.quats[victim] * scene.centers[victim])),
+            &uv,
+            &world,
+            INLIER_PX,
+        );
+        assert_eq!(truth, n_good as f64 / (n_good + n_junk) as f64);
+
+        let out = grow(&scene, &cam, 3, &GrowOptions::default());
+        if !out.posed[victim] {
+            continue;
+        }
+        // Relative to image 0, so that the gauge does not count.
+        let rot = |i: usize| {
+            let q = out.quaternions_wxyz[i];
+            UnitQuaternion::from_quaternion(Quaternion::new(q[0], q[1], q[2], q[3]))
+        };
+        let error = ((rot(victim) * rot(0).inverse())
+            * (scene.quats[victim] * scene.quats[0].inverse()).inverse())
+        .angle()
+        .to_degrees();
+        assert!(error < 1.0, "seed {seed}: kept {error}° off");
+        let good_fit = rows[..n_good].iter().all(|&k| out.residual_norms[k] < 1.0);
+        if error < 0.1 && good_fit {
+            brought_in.push(seed);
+        }
+    }
+    assert!(
+        brought_in.len() >= 6,
+        "brought in on seeds {brought_in:?} of 8 only"
+    );
+}
+
+/// A seed image whose camera is misplaced, with good keypoints and 10
+/// observations to join it to the rest, is brought to its true pose by
+/// growth's ordinary adjustments. Its residuals all point one way and start
+/// at 9 to 75 px, over a guard of 20σ, about 4 px, and 10 observations are
+/// too few for the passes' resection, so without the sparing of its nearest
+/// ones the adjustments leave it where it started.
+#[test]
+fn a_misplaced_seed_image_with_few_observations_is_brought_in() {
+    let cam = test_cam(F0);
+    let victim = 1;
+    for (seed, delta_deg) in [(3, 1.0f64), (4, 2.0), (5, 6.0)] {
+        let mut scene = orbit_scene(12, 240, 0.2, 0.4, &mut Lcg(seed));
+        // Ten of the image's observations, spread over its run.
+        let own: Vec<usize> = (0..scene.image.len())
+            .filter(|&k| scene.image[k] == victim)
+            .collect();
+        let kept: Vec<usize> = (0..10).map(|j| own[j * own.len() / 10]).collect();
+        let keep = |k: usize| scene.image[k] != victim || kept.contains(&k);
+        let rows: Vec<usize> = (0..scene.image.len()).filter(|&k| keep(k)).collect();
+        scene.cluster = rows.iter().map(|&k| scene.cluster[k]).collect();
+        scene.pos = rows.iter().map(|&k| scene.pos[k]).collect();
+        scene.image = rows.iter().map(|&k| scene.image[k]).collect();
+
+        let (mut q, mut t, idx) = scene.seed(3);
+        let i = victim as usize;
+        let turned = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), delta_deg.to_radians())
+            * scene.quats[i];
+        q[i] = [turned.w, turned.i, turned.j, turned.k];
+        t[i] = (-(turned * scene.centers[i])).into();
+        let out = grow_reconstruction(
+            &scene.cluster,
+            &scene.image,
+            &scene.pos,
+            &cam,
+            &q,
+            &t,
+            &idx,
+            &GrowOptions::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+        assert!(out.posed.iter().all(|&p| p), "seed {seed}");
+        let (max_c, max_r) = camera_errors(&scene, &out);
+        assert!(max_r < 0.3, "seed {seed}: rotation error {max_r}°");
+        assert!(max_c < 0.02, "seed {seed}: center error {max_c} of spread");
     }
 }
 

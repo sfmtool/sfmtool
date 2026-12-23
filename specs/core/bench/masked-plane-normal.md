@@ -22,13 +22,13 @@ editable track at the track stage, as the bench's other normal steps do
 ([editable-track.md](editable-track.md) § "Estimating the normal"), and gives
 the track back turned, with a report of both stages. Python runs it through
 `sfmtool.bench.masked_plane_normal`; Track View's *Masked Plane Normal* and the
-wire's `fit_bench_track_normal` with `method` `masked_plane` run it at its
-default options ([../../gui/track-view.md](../../gui/track-view.md) § "The
+wire's `fit_bench_track_normal` with the op `masked_plane_normal` run it, the
+button at its default options and the wire at those the call gives ([../../gui/track-view.md](../../gui/track-view.md) § "The
 toolbar", [../../gui/mcp-server.md](../../gui/mcp-server.md)); and
 it is the default step of `bench::refine_normals`, which runs it on every
 finite point of a reconstruction ([refine-normals.md](refine-normals.md) §
 "Choosing the step") for the viewer's *Refine All Normals ▸ Masked Plane*,
-the wire's `refine_all_normals` with no `method` and `sfm xform
+the wire's `refine_all_normals` with no `normal` and `sfm xform
 --refine-normals`; and it is the normal step of Surface Tiling Mode's sequence
 ([../../gui/track-view.md](../../gui/track-view.md) § "Surface Tiling
 Mode"). Over a reconstruction
@@ -136,12 +136,14 @@ pub struct MaskedPlaneNormalOptions {
     pub read_back_drop: f64,
     pub max_step_halvings: u32,
     pub warm_start: Option<MaskedPlaneState>,  // None
+    pub always_grown_plane: bool,              // false: skip the first stage where it can be
     pub colour_reading: bool,                  // false: every point read by ZNCC
     pub fit: FitOptions,                       // the reading the step ends with
 }
 
 impl MaskedPlaneNormalOptions {
-    pub fn check(&self) -> Result<(), NormalError>;   // BadMaskedPlaneOption(name)
+    pub fn check(&self) -> Result<(), NormalError>;   // BadMaskedPlaneOption(key)
+    pub fn reading(&self) -> MaskedPlaneReading;      // what a state's cells depend on
 }
 
 pub enum MaskedPlaneStart { GrownPlaneFirst, Given }
@@ -162,7 +164,13 @@ pub struct MaskedPlaneState {
     pub classes: Vec<MaskedPlaneCellClass>,  // row-major
     pub heights: Vec<f64>,                   // half-extents, NaN unmeasured; reported only
     pub selected: Vec<bool>,                 // the cells the last round fitted
+    pub reading: MaskedPlaneReading,         // the settings the cells were read with
 }
+
+/// The settings that decide which views are read, the grid and each cell's
+/// shift, height and class: max_views to hysteresis_sigmas, and
+/// colour_reading.
+pub struct MaskedPlaneReading { /* 16 settings of MaskedPlaneNormalOptions */ }
 
 pub enum MaskedPlaneWarmStart { NotGiven, Used, Ignored(&'static str) }
 
@@ -221,8 +229,9 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   no plane through it to read), fewer than two `in` observations, too few
   views, an observation whose image has no view, and settings
   `MaskedPlaneNormalOptions::check` refuses, named as
-  `NormalError::BadMaskedPlaneOption`, with the Grown Plane stage's own check
-  (`BadGrownPlaneOption`) under `GrownPlaneFirst`.
+  `NormalError::BadMaskedPlaneOption` with the setting's full key, one of the
+  Grown Plane stage's as `grown_plane.…`. The limits are in
+  [refine-normals.md](refine-normals.md#the-limits-of-the-settings).
 - **The settings derive `Params`**: `MaskedPlaneNormalOptions` and every
   settings type inside it have a schema, JSON conversion and range checks
   ([params.md](../../params.md)). `warm_start` is per-track state, not a
@@ -235,8 +244,13 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
 - **The per-cell state is a value the caller holds**, not state in core.
   `MaskedPlaneState` is in the report, and `MaskedPlaneNormalOptions::warm_start`
   takes it back. A state is used only when it was laid for the patch's
-  half-extent and its grid is one the step lays; otherwise it is ignored and
-  `MaskedPlaneWarmStart::Ignored` says why. Used, it fixes the grid, its
+  half-extent, its cells were read with the call's own settings and its grid is
+  one the step lays; otherwise it is ignored and `MaskedPlaneWarmStart::Ignored`
+  says why. The settings compared are `MaskedPlaneReading`, which the state
+  carries: those that decide which views are read, how the grid is laid and
+  what shift, height and class a cell gets. A setting of the loop and the tilt
+  fit alone (`max_rounds`, `damping`, `huber`, …) is not compared, so a call
+  that only allows more rounds continues. Used, it fixes the grid, its
   classes continue the hysteresis in the first round, and its selected cells
   (less any the reference no longer sees) are the first round's fit; and under
   `GrownPlaneFirst` the Grown Plane stage is skipped, the masked fit starting
@@ -248,6 +262,14 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   the track carries the patch frame the step left it at, § "The toolbar"
   of [../../gui/track-view.md](../../gui/track-view.md)). The state is held in
   memory only: no file format stores it.
+- **A setting of the Grown Plane stage that a caller gives makes the stage
+  run.** A skipped stage would ignore the setting, so with
+  `always_grown_plane` the stage runs whatever the track or the caller holds,
+  and a state is ignored because the stage was asked for. A Rust caller sets the
+  field; it is no setting of the schema, and the op `masked_plane_normal` sets
+  it when its params give any key of `grown_plane`, also at the key's default
+  ([../../ops.md](../../ops.md#params-that-are-given)). With `start` at `Given`
+  no such stage runs, and the op refuses a key of `grown_plane`.
 - **A measured patch surface in its own frame is continued from.** Under
   `GrownPlaneFirst`, with no state the step can use, the Grown Plane stage is
   also skipped where the track carries a measured patch surface stated against
@@ -290,11 +312,14 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   calibrated view's bits with the setting on or off (§ "The colour rule").
   Off, the step gives what it gave before the colour reading was built, to
   the bit. `refine_normals` and `fill_surface_gaps` take it in the
-  `MaskedPlaneNormalOptions` they carry, and their Python bindings and the
-  `sfm xform` options `--refine-normals` and `--fill-surface-gaps` as
-  `colour_reading`. The viewer runs the step at its defaults everywhere
+  `MaskedPlaneNormalOptions` they carry. It is the op's param
+  `colour_reading`, which Python's `refine_normals`, `sfm xform
+  --refine-normals` and the wire's `refine_all_normals` and
+  `fit_bench_track_normal` take with the op's others; `fill_surface_gaps`'
+  binding and `--fill-surface-gaps` take it as `colour_reading`. The viewer
+  runs the step at its defaults
   (Track View's press, *Refine All Normals ▸ Masked Plane*, *Fill Surface
-  Gaps* and their wire tools), so it reads by ZNCC.
+  Gaps* and its wire tool), so there it reads by ZNCC.
 - **The colour test is the value's, not an option.** Where the step
   measures a surface it decides a calibrated image's visibility bits by
   colour, against a bar read from the whole reconstruction (§ "The colour
@@ -355,7 +380,8 @@ report)`, the report's `estimate` with `kind` `"masked_plane"` and every field
 of `MaskedPlaneFit`, the Grown Plane stage's estimate dict under `grown_plane`,
 the classes as words (`"member"`, `"off"`, `"no_height"`, `"unknown"`,
 `"unseen"`), `grown_plane_skipped` as `"per_cell_state"`, `"measured_surface"`
-or `None`, and `state` as a dict that `warm_start` takes back. A refusal raises
+or `None`, and `state` as a dict that `warm_start` takes back, whose `reading`
+dict holds the settings its cells were read with. A refusal raises
 `ValueError`. The report's `surface` and `included_texels` say what the step
 measured of the patch surface (§ "The measured patch surface"), both `None`
 over a reconstruction that holds none, and the returned track's
@@ -718,13 +744,13 @@ by being given patch surface columns with every point unmeasured, which
 --to-patch-surfaces` and the viewer's *Convert to Patch Surfaces*, and leaves
 it through `drop_patch_surfaces`
 ([../reconstruction/patch-surface.md](../reconstruction/patch-surface.md)):
-`sfm xform --to-patch-surfaces --refine-normals method=masked_plane` measures
+`sfm xform --to-patch-surfaces --refine-normals` measures
 the surfaces in one command. The callers are Track View's *Masked Plane
-Normal*, the wire's `fit_bench_track_normal` with `method` `masked_plane` and
+Normal*, the wire's `fit_bench_track_normal` with the op `masked_plane_normal` and
 `sfmtool.bench.masked_plane_normal` on the bench, and the viewer's *Refine
-All Normals ▸ Masked Plane*, the wire's `refine_all_normals` with `method`
-`masked_plane`, `sfmtool.bench.refine_normals(method="masked_plane")` and
-`sfm xform --refine-normals method=masked_plane` over a whole
+All Normals ▸ Masked Plane*, the wire's `refine_all_normals`,
+`sfmtool.bench.refine_normals` and `sfm xform --refine-normals`, each at its
+default op, over a whole
 reconstruction. `MaskedPlaneFit::surface` says what the step measured
 (`MaskedPlaneSurface`: `Measured` with its included texels, `NoCellReading`,
 `NoCentreTexel`, `NoIncludedTexel` or `TooFewCells`), `None` over a
@@ -758,7 +784,7 @@ the plane, there are no cells, and the point is stored unmeasured
 
 ### Which cells are the surface
 
-The whole read square, three patch half-extents to a side, is used to decide
+The whole read square, three patch widths to a side, is used to decide
 which cells are the patch's surface, so that a part of the patch's square
 reached around an occluder through the square's outer cells counts as the
 same surface; only the patch's own square is sampled into texels.
@@ -1392,7 +1418,7 @@ Defaults are `MaskedPlaneNormalOptions::default()` in
 | `max_view_angle_deg` | 85° | a view farther than this from a round's plane is not read in it |
 | `read_half_extents` | 3 | the read square's half side, in patch half-extents |
 | `min_read_samples`, `max_read_samples` | 48, 144 | the bounds on the read square's side; at most 1,024; 144 is twice the default fit's patch resolution (24) over the read square (3 patch widths) |
-| `cell_side` | 8 samples | a cell's side, even; cells are half a cell apart |
+| `cell_side` | 8 samples | a cell's side, even; cells are half a cell apart; `max_read_samples` is at most 128 times it |
 | `cell_reach` | 4 samples | how far a cell's shift is searched for: half a cell |
 | `min_view_zncc` | 0.5 | a cell's shift in a view is measured only where its best whole shift scores this; not read at a point read by colour, where the colour test's bar decides (§ "The colour reading") |
 | `shift_floor_samples` | 0.05 | the floor on the precision of one cell's shift |
@@ -1413,6 +1439,7 @@ Defaults are `MaskedPlaneNormalOptions::default()` in
 | `read_back_drop` | 0.01 | a fall in the fitted cells' mean match at the plane over this halves the step: their ZNCC there, or by colour one less their misfit there over twice the reference's variance |
 | `max_step_halvings` | 3 | halvings before the plane before the step is kept |
 | `warm_start` | `None` | a state a call on the same patch left |
+| `always_grown_plane` | `false` | run the Grown Plane stage also where a state or a measured patch surface would skip it |
 | `colour_reading` | `false` | read a point by colour where the colour test judges every view the step reads of it, and leave a view over the limit out of the fit (§ "The colour reading"); off, every point is read by ZNCC |
 | `fit` | `FitOptions::default()` | the reading the step ends with |
 
@@ -1472,10 +1499,11 @@ degree, the track turned once; from starts 6° off on three sides it returns to
 one normal within 0.3°; a second surface beside the patch, stepped back and
 turned 40°, is left out of the mask and the fit stays within a degree; two
 views converge within a degree; a second call from the first's state uses it
-and stays put, and a state for another half-extent or a wider grid is ignored
-with its reason; at the default start a usable state skips the Grown Plane
+and stays put, and a state for another half-extent or a wider grid, or read
+with another value of any setting of `MaskedPlaneReading`, is ignored with its
+reason; at the default start a usable state skips the Grown Plane
 stage and the patch stays within 0.2°, while an unusable one leaves the stage
-to run; a view-angle bar under every camera's angle ends
+to run, and so does `always_grown_plane`; a view-angle bar under every camera's angle ends
 `NoReference` with the start kept; and a bearing, bad options and a cancel
 are refused or stop the step. The Immerkaer estimate is tested in the
 pairwise-flow normal's texture tests on white noise over a slope.

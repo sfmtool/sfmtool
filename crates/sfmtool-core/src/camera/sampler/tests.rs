@@ -369,3 +369,69 @@ fn render_tiles_groups_the_renders_by_sampler() {
     render_tiles(&pyramids, &mut quiet_maps, &samplers, &Progress::to(&sink));
     assert!(seen.lock().unwrap().is_empty());
 }
+
+/// Each choice goes to its wire value and back, as a field of a settings
+/// struct does, and its field type at a default carries the default's own
+/// threshold.
+#[test]
+fn a_sampler_choice_is_a_settings_value() {
+    use sfmtool_params::serde_json::json;
+    use sfmtool_params::{Constraints, FieldType, ParamField, ParamPath, ValueField};
+
+    let path = ParamPath::root().key("sampler");
+    let half = SamplerChoice::PerView {
+        anisotropic_threshold: 0.5,
+    };
+    for (choice, value) in [
+        (
+            half,
+            json!({ "kind": "per_view", "anisotropic_threshold": 0.5 }),
+        ),
+        (Sampler::Bilinear.into(), json!({ "kind": "bilinear" })),
+        (
+            Sampler::BilinearMip.into(),
+            json!({ "kind": "bilinear_mip" }),
+        ),
+        (
+            Sampler::Anisotropic.into(),
+            json!({ "kind": "anisotropic" }),
+        ),
+    ] {
+        assert_eq!(choice.to_field_value(), value);
+        assert_eq!(
+            SamplerChoice::from_field_value(&value, &path).expect("one of the choices"),
+            choice
+        );
+        choice
+            .check_field(&Constraints::default(), &path)
+            .expect("each is in range");
+        assert_eq!(value["kind"], choice.name());
+    }
+
+    let threshold = |field_type: FieldType| match field_type {
+        FieldType::TaggedVariant { variants } => variants[0].fields.fields[0].default.clone(),
+        other => panic!("not a tagged variant: {other:?}"),
+    };
+    assert_eq!(threshold(SamplerChoice::field_type()), json!(A));
+    // A variant states its own field defaults whatever choice a struct holds.
+    assert_eq!(threshold(SamplerChoice::field_type_from(&half)), json!(A));
+
+    let unknown = SamplerChoice::from_field_value(&json!({ "kind": "nearest" }), &path)
+        .unwrap_err()
+        .to_string();
+    assert!(unknown.starts_with("`sampler.kind`"), "{unknown}");
+    let wrong = json!({ "kind": "per_view", "anisotropic_threshold": f64::NAN });
+    let wrong = SamplerChoice::from_field_value(&wrong, &path)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        wrong.starts_with("`sampler.anisotropic_threshold`"),
+        "{wrong}"
+    );
+    let not_finite = SamplerChoice::PerView {
+        anisotropic_threshold: f64::NAN,
+    };
+    assert!(not_finite
+        .check_field(&Constraints::default(), &path)
+        .is_err());
+}

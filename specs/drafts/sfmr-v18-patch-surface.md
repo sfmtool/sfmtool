@@ -78,7 +78,7 @@ surface's heights
 ([core/patch/patch-view-selection.md § Through a measured patch surface](../core/patch/patch-view-selection.md#through-a-measured-patch-surface)).
 The masked-plane normal, run over a reconstruction that holds patch surfaces
 (`bench::refine_normals` with it as the step, and so the viewer's *Refine All
-Normals ▸ Masked Plane* and `sfm xform --refine-normals method=masked_plane`),
+Normals ▸ Masked Plane* and `sfm xform --refine-normals`),
 measures each point's surface from its cells and stores it measured, and on a
 bench track (Track View's *Masked Plane Normal*, the wire's
 `fit_bench_track_normal`, `sfmtool.bench.masked_plane_normal`) it puts the

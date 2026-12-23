@@ -81,7 +81,10 @@ fn test_densify_weights_by_photometric_error() {
         },
     ];
 
-    let dense = densify_flow(&patches, &ref_image, &tgt_image, w, h, patch_size);
+    let densify = |progress: &Progress<'_>| {
+        densify_flow(&patches, &ref_image, &tgt_image, w, h, patch_size, progress)
+    };
+    let dense = densify(&Progress::none());
 
     // Interior pixel of the overlap, away from the clamped edges where both
     // candidates sample the same saturated value and genuinely tie.
@@ -92,6 +95,12 @@ fn test_densify_weights_by_photometric_error() {
         "densified dx {dx} is no closer to the correct flow {truth} than to the \
          unweighted midpoint {midpoint}: the photometric weight is not discriminating"
     );
+
+    // Cancelled, it adds no patch: with wide patches at a small stride adding
+    // them all takes a minute.
+    let cancelled = std::sync::atomic::AtomicBool::new(true);
+    let dense = densify(&Progress::none().cancelled_by(&cancelled));
+    assert_eq!(dense.pixel(1, 1), (0.0, 0.0));
 }
 
 #[test]

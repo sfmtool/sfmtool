@@ -353,7 +353,7 @@ read over its texels with colour as § "What happens to one point" says.
 
 **Measured.** On copies of the Seoul bull (v02), Kerry Park (v02), dino and
 Seattle backyard ground truths converted with `--add-patch-bitmaps
---to-patch-surfaces --refine-normals method=masked_plane`, each image was held
+--to-patch-surfaces --refine-normals`, each image was held
 out in turn (its observations removed from every point that keeps two others
 and whose reference observation it is not) and added back at its pose, with
 the default rule. Through the surface the two templates give the same
