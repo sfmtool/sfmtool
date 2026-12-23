@@ -620,6 +620,13 @@ by filename, so `KdfFile::open` also counts the directory's raw file records
 and rejects a count greater than that index's; otherwise a duplicate name would
 be collapsed before the entry-set check could see it.
 
+The rules for image names are `sfmtool_archive_io::validate_image_names` and
+`validate_unique_image_names`, which the `.sfmr` and `.matches` crates call too.
+`write_kdf` and `KdfFile::open` apply both, and so everything that opens the
+file does: `KdForest::read_kdf`, `LazyKdForest`, `read_kdf_version`,
+`upgrade_kdf`, `verify_sift_sources` and `verify_kdf`. `read_kdf_metadata` and
+`read_kdf_workspace` read no image name.
+
 Full verification is
 [`verify_kdf_counts`](../../crates/sfmtool-kdf-format/src/verify.rs), generic
 over the scalar type, which first calls
