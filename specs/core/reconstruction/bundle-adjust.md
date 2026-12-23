@@ -6,8 +6,8 @@ adjustment is the joint refinement that takes all of that evidence at once: it
 moves every pose and every point together until the pixels they predict sit as
 close as they can to the pixels that were actually measured. This spec describes
 the function that runs one over a whole reconstruction value: what it gathers,
-what it refuses, what it writes back, and what it does with a point the solve can
-no longer support.
+what it refuses, what it writes back, and where it puts a point that the answer
+does not fit.
 
 It is not the solver. The solver is the adjustment in passes of
 [`../geometry/bundle-adjustment.md § The passes`](../geometry/bundle-adjustment.md#the-passes),
@@ -126,7 +126,6 @@ pub struct BundleAdjustReport {
     pub images: usize,
     pub points: usize,
     pub observations: usize,
-    pub points_deleted: usize,
     pub median_residual_before: f64,
     pub median_residual_after: f64,
     pub cameras: Vec<CameraAdjustment>, // one per camera in the solve
@@ -150,7 +149,7 @@ pub struct BundleAdjustPasses {
     pub images: Vec<usize>,        // inclusion.images[k] is image images[k]
     pub observations: Vec<usize>,  // inclusion.observations[o] is track row observations[o]
     pub set_aside: Vec<usize>,     // track rows still set aside as mismatches
-    pub points_set_aside: Vec<usize>, // points still set aside: deleted
+    pub points_set_aside: Vec<usize>, // points the answer does not fit, all kept
     pub stuck: Vec<usize>,         // images
     pub unconstrained: Vec<usize>, // images
 }
@@ -275,8 +274,9 @@ so no setting sits beside the passes'.
 **The report carries the passes' decisions in the reconstruction's
 indexes.** `report.passes` says how the passes ended, the noise level at the
 answer, each pass's report, and the lists a person editing a solve reads:
-the observations still set aside, the points still set aside, which the
-answer no longer holds, and the stuck and unconstrained images. The passes
+the observations still set aside, the points the answer does not fit
+([The points that do not fit](#5-the-points-that-do-not-fit)), and the stuck
+and unconstrained images. The passes
 number images and observations by the solve's own arrays, which leave out the
 unposed images and their observations, so every list is mapped back to the
 image set's indexes and the input's track rows, and the `Inclusion` they ended
@@ -455,8 +455,12 @@ more runs the kernel.
 **The report names three populations.** `images`, `points` and `observations`
 are what went into the solve, which is not the whole reconstruction: an unposed
 image is not in it, and neither is a point nothing posed observes.
-`points_deleted` is what came out short. A caller reporting the edit in one line
-needs all four to write a true sentence.
+
+**Nothing is removed, so there is no row map.** The value returned holds every
+image, point and observation of the input at its own index, so an index in the
+report names the same thing in both values, and a caller that wants the points
+that did not fit gone passes `passes.points_set_aside` to a deletion of its
+own.
 
 **The errors are an enum.** Every variant is a property of the value or the
 options that a caller could have checked, and two of them (`NoKeypoints`,
@@ -478,8 +482,10 @@ let options = BundleAdjustOptions {
 };
 let (next, report) = bundle_adjust(&recon, &options, &Progress::none())?;
 println!(
-    "{} px -> {} px, {} points dropped",
-    report.median_residual_before, report.median_residual_after, report.points_deleted,
+    "{} px -> {} px, {} points do not fit",
+    report.median_residual_before,
+    report.median_residual_after,
+    report.passes.points_set_aside.len(),
 );
 for camera in &report.cameras {
     println!(
@@ -543,7 +549,7 @@ not fit and the points whose tracks do not, re-admit those that fit again,
 and class each image fitting, stuck or unconstrained, resecting a stuck one
 ([`../geometry/bundle-adjustment.md § The passes`](../geometry/bundle-adjustment.md#the-passes)).
 A point no posed image observes starts excluded, so no step decides on it. Step 5
-deletes a point the passes leave set aside, and one that comes back
+places a point the passes leave set aside, and one that comes back
 non-finite or with every observation invalid.
 
 The cameras of the solve are the image set's cameras the posed images use, in
@@ -601,9 +607,10 @@ answer, and after them, where a camera's scanlines are unknown, the races of
 [The rolling-shutter scanlines](#the-rolling-shutter-scanlines), whose last
 winner is the answer.
 
-Both medians are taken over the finite residuals of the points that survive, so
-the two numbers describe one population and their difference is the improvement
-on it.
+Both medians are taken over the finite residuals of every observation in the
+solve's arrays, those the passes set aside and those of the points of step 5
+included, so they describe the whole of the evidence, whatever the passes
+decided about it.
 
 ### The rolling-shutter scanlines
 
@@ -835,7 +842,11 @@ by side.
   point's own finite residuals at the final state. The column describes how well
   the point is reconciled with its observations, and after a solve that moved
   everything the stored value would otherwise describe a geometry the value no
-  longer holds.
+  longer holds. A point of step 5 has the RMS of its residuals at the place it
+  is put, so its error shows how badly it fits. A point none of whose
+  observations projects stores `0`, as the format states
+  ([`../../formats/sfmr-file-format.md`](../../formats/sfmr-file-format.md));
+  `passes.points_set_aside` lists it.
 - **Patch frames.** See "The frame follows the depth" below.
 - **Everything else per point** -- the bitmap, the normal, the colour, the
   constraint, the track and every keypoint in it -- is the point's own and is
@@ -858,19 +869,51 @@ round's costs are over its
 own kept observations at its own loss scale, so the first round's start cost
 and the last round's end cost compare only where the solve ran one round.
 
-### 5. The points that do not come back
+### 5. The points that do not fit
 
-A point in the solve is **deleted** when the passes leave it set aside
+Every point comes back, with its whole track. A point in the solve is listed in
+`report.passes.points_set_aside` when the passes leave it set aside
 (`PointInclusion::Inconsistent`), when its coordinate came back non-finite, or
-when every one of its observations is invalid at the final state. All three
-are the same statement: nothing that saw the point can still be reconciled
-with it. The passes re-triangulate a set-aside point on every pass and
-re-admit it once its track fits, so one still set aside when they end is one
-no place could fit; the report lists it (`passes.points_set_aside`). A held
-or ranged point is never set aside by the track test and never deleted by
-this route: its position or distance is the caller's, so the adjustment keeps
-it, held exactly where it was, ranged at its distance, while its observations
-that do not fit are set aside one by one as mismatches. A ranged point at a
+when every one of its observations is invalid at the final state. Removing such
+a point is a decision for the caller, because a point that does not fit is not
+always a wrong point: where the cameras are misplaced, the points that disagree
+with them are the evidence of it. A person or a script reads the list and
+selects or deletes the points as a step of its own.
+
+The final solve left a listed point out, or solved it at a place its
+observations do not fit and the decisions after the solve set it aside. The
+cameras may have moved, so its input coordinate is no longer where it stood
+relative to them. It is therefore placed in the frame of the adjusted cameras,
+in this order:
+
+1. **Moved with its cameras.** Each camera that observes the point carries it at
+   the place it had in that camera's own frame, `X_i = q₁⁻¹·(q₀·X + t₀ − t₁)`
+   for a position and `q₁⁻¹·q₀·d` for a direction, `(q₀, t₀)` the camera's pose
+   before the adjustment and `(q₁, t₁)` after. The point takes the mean over
+   the cameras classed fitting, or over every camera that observes it where none
+   is; a direction is normalized. A point one camera observes keeps its place
+   in that camera's frame, and so its residual where the lens is held.
+2. **Re-triangulated from its own observations.** Where two or more of its
+   observations are in images classed fitting, the point is placed from them at
+   the final poses, the ones set aside as mismatches included, by the rule the
+   passes re-triangulate a set-aside point by
+   ([`../geometry/bundle-adjustment.md § The passes`](../geometry/bundle-adjustment.md#the-passes)),
+   without that rule's bound on how large a residual may count. The point keeps
+   the representation it has where the crossing is off. The new place replaces the
+   first unless its squared residual over those observations is higher.
+3. **Along its first ray.** Where neither gives a finite coordinate, which needs
+   an input coordinate that is not finite, the point becomes the direction of its
+   first observation's ray, or, for a point ranged at a finite distance, that
+   direction at its distance.
+
+So a coordinate written is finite. Its stored error is measured there, and is
+large where the point fits badly.
+
+A held or ranged point is never set aside by the track test, and its position
+or distance is the caller's, so the adjustment keeps it: held exactly where it
+was, ranged at its distance, while its observations that do not fit are set
+aside one by one as mismatches. It is listed only where none of its
+observations has a valid residual, and it is not moved for that. A ranged point at a
 finite distance with every observation set aside takes no part in the final
 solve, which moves its reference cameras without it; it is then rebuilt from the final poses as the kernel reads a ranged point at the
 start of a round, its row snapped onto the sphere of its distance about its
@@ -879,20 +922,12 @@ distance. A ranged point at infinity is a direction, which the poses do not
 move. An observation the passes set aside stays in its track and counts in
 the stored error and the medians.
 
-Deleting is the honest outcome. A point kept at a coordinate no observation
-supports is a claim about the scene with nothing behind it, and one kept at a
-non-finite coordinate is not a claim at all. The points that survive keep their
-order, so the caller reads what happened off
-`RowMap::by_scan` ([`edited-reconstruction.md`](edited-reconstruction.md)) over
-the input and the output.
-
-Every residual coming back infinite is not a per-point verdict but the kernel's
+Every residual coming back infinite is the kernel's
 **degenerate exit**: fewer than `passes.min_obs` observations were left to
-solve over, and the state passed through untouched. Read as a verdict it
-would delete the whole point set, so it is the call's refusal (`Degenerate`)
-instead, and no value comes back. Passes that end `Degenerate`, a solve's
-degenerate exit or no residual to measure the noise over, are refused the
-same way.
+solve over, and the state passed through untouched. Nothing was solved, so it
+is the call's refusal (`Degenerate`), and no value comes back. Passes that end
+`Degenerate`, a solve's degenerate exit or no residual to measure the noise
+over, are refused the same way.
 
 ### The frame follows the depth
 
@@ -950,10 +985,14 @@ re-implementation here would have to copy exactly -- the ray-path in-front
 measure, the invalid-observation sentinel, the direction rows projecting
 through rotation alone -- and a copy would drift.
 
-**Points not in the solve are not candidates for deletion.** The deletion rule
-reads a point's residuals, and a point no posed image observes has none; treating
-"no finite residual" as the verdict without that guard would delete every point
-of an unposed corner of the capture rather than leaving it alone.
+**A point not in the solve is not one that does not fit.** Step 5 reads a
+point's residuals, and a point no posed image observes has none. It is left as
+it is and not listed.
+
+**The placement changes no other point's numbers.** It runs after the solves,
+over the state they returned, and the residuals measured again after it are
+taken for the placed points alone, so the poses, the cameras and every point
+that fits are those of the solve to the bit.
 
 **The frame rescale reads two different image sets.** The "before" distance is
 measured against the input's poses and the "after" against the output's, because
@@ -1057,7 +1096,8 @@ reports them (`end`, one of `"converged"`, `"settled_at_guard"` or
 `passes` (one dict per pass as `bundle_adjust_in_passes` reports it, its lists
 in the reconstruction's indexes), `inclusion` (an `Inclusion`), and `images`,
 `observations`, `set_aside`, `points_set_aside`, `stuck` and `unconstrained`
-as `int64` arrays, and every refusal is a `ValueError` carrying the sentence
+as `int64` arrays, their indexes the same in the materialised value and in the
+one returned, and every refusal is a `ValueError` carrying the sentence
 the error writes.
 
 ```python
@@ -1201,15 +1241,14 @@ fixture needs no pixels, because the adjustment reads none. What it pins:
 - The passes: a sighting pushed 30 px off set aside as a mismatch, listed by
   its track row in the report and in its pass's list, kept in its track, and
   its point placed within `10⁻⁴` of the truth, where one pass with the
-  sighting kept leaves it more than 0.1 off; a point whose every
-  sighting is scattered set aside, deleted and listed; a setting of the passes
+  sighting kept leaves it more than 0.1 off; a setting of the passes
   out of range refused before anything runs; a first solve under its floor
   refused as `Degenerate`; with the crossing off and the
   mismatch and track tests off, a bearing whose rays have a depth kept a
   bearing; a held point moved off its rays kept exactly where it went in,
-  not set aside and not deleted, its sightings set aside; a ranged point
-  whose other sightings are scattered kept at its distance, not set aside and
-  not deleted, its scattered sightings set aside; a ranged point whose every
+  not set aside, its sightings set aside; a ranged point
+  whose other sightings are scattered kept at its distance, not set aside,
+  its scattered sightings set aside; a ranged point whose every
   sighting, its reference image's included, is set aside rebuilt at its
   distance from the moved reference camera; a bearing crossed to finite by
   the first pass counted in the report's `to_finite`, though the last solve
@@ -1217,9 +1256,22 @@ fixture needs no pixels, because the adjustment reads none. What it pins:
   passes.
 - A held point coming back at exactly the coordinate it went in at, with its
   constraint.
-- A point with one sighting, below the track test's `min_track`, set aside by
-  the passes and deleted, and `RowMap::by_scan` reporting the deletion and
-  the survivors closing up.
+- The points that do not fit (`tests/kept_points.rs`), each listed and each
+  value holding every point and track row it went in with: a point whose every
+  sighting is scattered, its stored error the RMS of its sightings at the place
+  stored and no worse than at its input coordinate, with the crossing on and
+  off, the poses those of the adjustment without it; a point and a bearing with one sighting, below the
+  track test's `min_track`, keeping their place in the frame of the camera that
+  sees them; a bearing that has a depth, set aside with the crossing off, kept a
+  bearing; a point with one sighting and no finite coordinate becoming the
+  direction of its ray, or, ranged, standing on its ray at its distance; and a held point behind every camera listed, not moved,
+  and storing an error of 0.
+- Two groups of cameras joined only by a few established points close to one
+  line, one group turned 8° about it, and new points in front of the line seen
+  by both, their errors a median of 9 px and to one side per group: with the passes at
+  their defaults the new points are set aside, re-triangulated to under half
+  their errors at the start, and the group stays misplaced, with one solve over every observation the group turns back to within a
+  quarter of the turn, and no point is lost either way.
 - A patch frame scaling by the same ratio its placement distance did.
 - Every refusal, by its own variant.
 
@@ -1251,8 +1303,9 @@ solve under a fixed corrections prior and then used as stored, an explicit
   [`../../cli/reconstruction/xform/find-points-at-infinity.md`](../../cli/reconstruction/xform/find-points-at-infinity.md).
 - Adjusting a rig as a rig. Every image keeps its own free pose, whichever
   camera took it.
-- Adding, removing or moving observations. The adjustment reads the track it is
-  given.
+- Adding, removing or moving observations, or removing points. The adjustment
+  reads the tracks it is given, and reports which points and observations do not
+  fit for a caller to select or delete.
 - Running in the background. The function is synchronous, and a caller that
   needs a responsive window runs it where a stall is acceptable.
 

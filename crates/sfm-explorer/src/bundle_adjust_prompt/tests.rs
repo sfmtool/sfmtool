@@ -155,7 +155,7 @@ fn enter_runs_it_with_every_camera_held_and_the_points_crossing_which_is_the_def
             recon: id,
             releases: vec![HELD; 4],
             free_points: FreePointPolicy::CROSS,
-            decision_steps: true,
+            decision_steps: false,
             rolling_shutter_scanlines: vec![None; 4],
         })
     );
@@ -330,13 +330,13 @@ fn enter_answers_the_decision_steps_the_checkbox_states() {
     );
     assert_eq!(
         prompt.decision_steps_box(),
-        Some(true),
-        "the checkbox opens ticked"
+        Some(false),
+        "the checkbox opens clear"
     );
-    prompt.pending.as_mut().unwrap().decision_steps = false;
+    prompt.pending.as_mut().unwrap().decision_steps = true;
 
     let answer = frame(&mut prompt, press(egui::Key::Enter)).expect("one answer");
-    assert!(!answer.decision_steps);
+    assert!(answer.decision_steps);
 }
 
 #[test]
@@ -344,14 +344,14 @@ fn the_dialog_opens_on_a_node_with_the_decision_steps_last_run_there() {
     let mut prompt = BundleAdjustPrompt::default();
     let adjusted = ReconId::next();
     let other = ReconId::next();
-    prompt.remember_decision_steps(adjusted, false);
+    prompt.remember_decision_steps(adjusted, true);
 
     prompt.ask(adjusted, "bull".to_string(), BundleAdjustGates::default());
-    assert_eq!(prompt.decision_steps_box(), Some(false));
+    assert_eq!(prompt.decision_steps_box(), Some(true));
     assert_eq!(frame(&mut prompt, press(egui::Key::Escape)), None);
 
     prompt.ask(other, "other".to_string(), BundleAdjustGates::default());
-    assert_eq!(prompt.decision_steps_box(), Some(true));
+    assert_eq!(prompt.decision_steps_box(), Some(false));
 }
 
 #[test]

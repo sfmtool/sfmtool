@@ -159,6 +159,20 @@ def format_passes(passes: dict) -> str:
     )
 
 
+def format_points_set_aside(points: np.ndarray) -> str | None:
+    """One line naming the points the adjustment set aside, by index in the
+    reconstruction it returns, or ``None`` when there is none.
+
+    ``Points set aside and kept, by index: 12, 40, 97``, up to 50 of them and
+    then ``and 3 more``.
+    """
+    if len(points) == 0:
+        return None
+    shown = ", ".join(str(int(p)) for p in points[:50])
+    more = f" and {len(points) - 50} more" if len(points) > 50 else ""
+    return f"Points set aside and kept, by index: {shown}{more}"
+
+
 def format_free_point_decision(decision: dict | None) -> str | None:
     """One line saying what the storage decision of a bundle adjustment did,
     or ``None`` when the adjustment kept every point's representation.
@@ -373,11 +387,12 @@ class BundleAdjustTransform:
             f"{report['median_residual_after']:.3f} px"
         )
         print(f"    {format_passes(report['passes'])}")
+        line = format_points_set_aside(report["passes"]["points_set_aside"])
+        if line:
+            print(f"    {line}")
         line = format_free_point_decision(report["free_point_decision"])
         if line:
             print(f"    {line}")
-        if report["points_deleted"]:
-            print(f"    Deleted {report['points_deleted']} unsupported point(s)")
         lenses = recon.cameras
         for camera in report["cameras"]:
             released = [
@@ -444,7 +459,7 @@ class BundleAdjustTransform:
 
         # COLMAP's adjustment refuses a point with fewer than two observations,
         # which an image filter such as --include-range routinely leaves. Delete
-        # them here, as sfmtool's adjustment deletes a point under its min_track.
+        # them here.
         supported = np.asarray(recon.observation_counts) >= 2
         n_short = int(np.count_nonzero(~supported))
         if n_short:

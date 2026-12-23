@@ -604,7 +604,7 @@ pub(crate) fn parse(
             rolling_shutter_scanlines: args.scanlines_choice("rolling_shutter_scanlines")?,
             cameras: args.camera_releases("cameras")?,
             free_points_cross: args.optional_bool("free_points_cross")?.unwrap_or(true),
-            decision_steps: args.optional_bool("decision_steps")?.unwrap_or(true),
+            decision_steps: args.optional_bool("decision_steps")?.unwrap_or(false),
             image_prior: args.image_prior("image_prior")?,
         },
         // The proposal form applies the open proposal, whose fit is already

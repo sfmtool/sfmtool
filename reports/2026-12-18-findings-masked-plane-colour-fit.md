@@ -212,3 +212,16 @@ colour where the colour model calibrates its views, on the branch
   > colour test's expected error is too small for dark colours (5 to 6% of
   > the texels read before this change with no channel over 32 are over the
   > bar, against 0.26% of all)._
+  >
+  > _Status (2026-12-22): **Needs decision** — whether the colour test's
+  > expected error should change for dark colours. The cause is found: the
+  > calibration's chromatic leftover, one figure in stops, is more than dino's
+  > bright texels show, which leaves one chroma plane no noise floor. Three
+  > other treatments were built and compared with the step as it is, and none
+  > is clearly better: each lowers dino's dark shares and is less even on the
+  > other three datasets. The choices are to (A) keep the step as it is, which
+  > the measurements favour, or (C) take the fitted share of the leftover in
+  > both the fit and the statistic, the consistent form, which stores three
+  > shares in the `.sfmr`. The figures are in
+  > [clear-inconsistent-colour-measurements.md](../specs/core/reconstruction/clear-inconsistent-colour-measurements.md#dark-colours),
+  > branch `fix-1220-43-dark-colour-measurements`._

@@ -7,15 +7,13 @@
 //!
 //! See `specs/gui/edits/bundle-adjust.md` § "The Action Log". The core
 //! function reports its lists in the indexes of the value it was handed
-//! (`BundleAdjustPasses`). The viewer's node holds that value only when its
-//! overlay was empty, and the version the edit pushes holds fewer points, so
-//! the lists are carried over here: an image keeps its index, a point that
-//! survives is named by its index in the version the edit pushes, and a point
-//! set aside, which the edit deletes, by its index in the version before.
+//! (`BundleAdjustPasses`). The adjustment removes no image and no point, so
+//! those are the indexes of the version the edit pushes, and an observation is
+//! named by its image and its point there.
 
 use sfmtool_core::geometry::PassesEnd;
 use sfmtool_core::reconstruction::bundle_adjust::BundleAdjustPasses;
-use sfmtool_core::{RowMap, SfmrReconstruction};
+use sfmtool_core::SfmrReconstruction;
 
 use super::refit_all_points::counted;
 
@@ -42,11 +40,10 @@ pub(crate) struct AdjustedPasses {
     /// How many passes ran.
     pub(crate) passes: usize,
     /// The observations still set aside, each as its image and its point's
-    /// index in the version the edit pushes, `None` where the point is one
-    /// the edit deleted. In the order of the input's track rows.
-    pub(crate) set_aside_observations: Vec<(usize, Option<u32>)>,
-    /// The points still set aside, which the edit deletes, by their index in
-    /// the version before it, ascending.
+    /// index in the version the edit pushes, in the order of its track rows.
+    pub(crate) set_aside_observations: Vec<(usize, u32)>,
+    /// The points the answer does not fit, which the version the edit pushes
+    /// still holds, by their index in it, ascending.
     pub(crate) set_aside_points: Vec<u32>,
     /// The images classed stuck when the passes ended.
     pub(crate) stuck: Vec<usize>,
@@ -55,37 +52,23 @@ pub(crate) struct AdjustedPasses {
 }
 
 impl AdjustedPasses {
-    /// `passes` carried into the viewer's indexes. `source` is the value the
-    /// core function was handed, `materialised` the map from the version
-    /// before to it where that version's overlay was folded in (`None` where
-    /// the version's base was handed over as it is), and `scan` the map from
-    /// `source` to the value the edit pushes.
+    /// `passes` in the viewer's terms. `source` is the value the core function
+    /// was handed, whose points and tracks the value it returned holds row for
+    /// row.
     pub(crate) fn of(
         passes: &BundleAdjustPasses,
         decision_steps: bool,
         source: &SfmrReconstruction,
-        materialised: Option<&RowMap>,
-        scan: &RowMap,
     ) -> Self {
         let tracks = &source.point_set.tracks;
         let set_aside_observations = passes
             .set_aside
             .iter()
             .filter_map(|&row| tracks.get(row))
-            .map(|obs| (obs.image_index as usize, scan.forward(obs.point_index)))
+            .map(|obs| (obs.image_index as usize, obs.point_index))
             .collect();
-        let mut set_aside_points: Vec<u32> = passes
-            .points_set_aside
-            .iter()
-            .filter_map(|&p| {
-                let p = u32::try_from(p).ok()?;
-                match materialised {
-                    Some(map) => map.inverse(p),
-                    None => Some(p),
-                }
-            })
-            .collect();
-        set_aside_points.sort_unstable();
+        // A track row names its point as a `u32`, so every index is one.
+        let set_aside_points = passes.points_set_aside.iter().map(|&p| p as u32).collect();
         Self {
             decision_steps,
             sigma_px: passes.sigma_px,
@@ -181,12 +164,9 @@ impl AdjustedPasses {
     ///
     /// - `stuck images: IMG_0042.jpg, IMG_0043.jpg`
     /// - `unconstrained images: IMG_0001.jpg`
-    /// - `observations set aside, by image and point after the adjustment:
-    ///   IMG_0003.jpg 17, 25; IMG_0042.jpg 3`, grouped by image in image
-    ///   order, with `; 2 of deleted points` after them where some
-    ///   observation's point was deleted
-    /// - `points set aside and deleted, by index before the adjustment: 12,
-    ///   40, 97`
+    /// - `observations set aside, by image and point: IMG_0003.jpg 17, 25;
+    ///   IMG_0042.jpg 3`, grouped by image in image order
+    /// - `points set aside and kept, by index: 12, 40, 97`
     ///
     /// Each row is one line, cut to the panel's width and shown whole on
     /// hover, as every row of the breakdown is. A person opens an image by
@@ -207,12 +187,8 @@ impl AdjustedPasses {
         }
         if !self.set_aside_observations.is_empty() {
             let mut by_image: std::collections::BTreeMap<usize, Vec<u32>> = Default::default();
-            let mut of_deleted = 0;
             for &(image, point) in &self.set_aside_observations {
-                match point {
-                    Some(point) => by_image.entry(image).or_default().push(point),
-                    None => of_deleted += 1,
-                }
+                by_image.entry(image).or_default().push(point);
             }
             let mut shown = 0;
             let mut groups = Vec::new();
@@ -226,16 +202,13 @@ impl AdjustedPasses {
                 let points: Vec<String> = points.iter().map(u32::to_string).collect();
                 groups.push(format!("{} {}", name(image), points.join(", ")));
             }
-            let kept = self.set_aside_observations.len() - of_deleted;
             let mut text = format!(
-                "observations set aside, by image and point after the adjustment: {}",
+                "observations set aside, by image and point: {}",
                 groups.join("; ")
             );
-            if kept > shown {
-                text.push_str(&format!(" and {} more", kept - shown));
-            }
-            if of_deleted > 0 {
-                text.push_str(&format!("; {of_deleted} of deleted points"));
+            let left = self.set_aside_observations.len() - shown;
+            if left > 0 {
+                text.push_str(&format!(" and {left} more"));
             }
             rows.push(text);
         }
@@ -246,10 +219,7 @@ impl AdjustedPasses {
                 .take(LISTED)
                 .map(u32::to_string)
                 .collect();
-            let mut text = format!(
-                "points set aside and deleted, by index before the adjustment: {}",
-                shown.join(", ")
-            );
+            let mut text = format!("points set aside and kept, by index: {}", shown.join(", "));
             if self.set_aside_points.len() > LISTED {
                 text.push_str(&format!(
                     " and {} more",

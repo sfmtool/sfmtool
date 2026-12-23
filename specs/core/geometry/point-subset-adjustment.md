@@ -195,9 +195,10 @@ this way. When the passes end:
   adjustment was given, keeps its residual norm at the adjusted state, and is
   not an inlier; its row is in `PointSubsetPasses::set_aside`;
 - a point still set aside comes back unplaced, with its flag `false`, and its
-  observations' residual norms are `+∞`, as the reconstruction-level
-  adjustment removes such a point
-  ([bundle-adjust.md § 5](../reconstruction/bundle-adjust.md#5-the-points-that-do-not-come-back));
+  observations' residual norms are `+∞`, where the reconstruction-level
+  adjustment, whose caller has no loop to place it again, keeps such a point at
+  a place its observations give
+  ([bundle-adjust.md § 5](../reconstruction/bundle-adjust.md#5-the-points-that-do-not-fit));
   it is in `PointSubsetPasses::points_set_aside`, for the loop to triangulate
   again;
 - an image the adjustment was given no observation of, such as one

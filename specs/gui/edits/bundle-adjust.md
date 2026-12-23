@@ -190,23 +190,44 @@ observations the solve keeps.
 - **Set aside observations and points that do not fit**, one checkbox under
   the crossing checkbox, the switch for the decision steps
   ([`../../core/geometry/bundle-adjustment.md`](../../core/geometry/bundle-adjustment.md)
-  § "The passes"). **Ticked**, the adjustment runs in passes at their
+  § "The passes"). It is **clear** by default: one solve over every
+  observation, close to least squares. Ticked, the adjustment runs in passes at their
   defaults: between solves it measures the noise of the residuals, sets aside
   the observations and the points that do not fit at that noise, takes back
   those that fit again, and re-poses an image the solve left stuck, until the
-  decisions settle. The points still set aside when the passes end are
-  deleted, and the set-aside observations stay in their tracks. Cleared, one
-  solve over every observation, close to least squares. On a reconstruction
-  whose bad observations have already been removed, the passes can set aside
-  the observations of distant points, which are the ones that hold the focal
+  decisions settle. Nothing is removed: the points still set aside when the
+  passes end are kept, placed among the adjusted cameras, and listed, and the
+  set-aside observations stay in their tracks.
+
+  It is for a reconstruction whose cameras are already close to right and some
+  of whose observations are bad. The steps judge an observation against the
+  noise of the points that already fit, so where a camera or a group of cameras
+  is misplaced, the observations that show it are the ones set aside, and the
+  cameras stay where they are. That is the case of an early solve, and of
+  points added by hand to join two weakly connected groups of cameras. On an
+  early solve of a 143-image capture, patches laid by hand joined two such
+  groups, their observations a median 8 px off, leaning to one side in each
+  photograph. The focal, the distortion and each image's principal point and
+  rolling shutter were released. With the steps on, the passes ended at a noise
+  level of 0.32 px with 62 points set aside, 322 of the patches' 479
+  observations still in the solve, and the patches' errors at a median and 90th
+  percentile of 1.8 and 87 px, from 8.1 and 22 px at the start. With them off,
+  the patches' errors fell to 1.9 and 4.4 px and the other points' from 0.78
+  and 2.7 px to 0.56 and 1.8 px, in about a fifth of the time. Hence the
+  default. Its cost is that a bad observation moves the cameras
+  too, so the checkbox is worth ticking once the cameras have come right
+  ([The checkbox on the test data](#the-checkbox-on-the-test-data)).
+
+  On a reconstruction whose bad observations have already been removed, the
+  passes can also set aside the observations of distant points, which are the ones that hold the focal
   length against the cameras' distance from the scene; with them set aside,
   alternating Refit All Points and Bundle Adjust can move the points back and
   forth on every step, and with the checkbox cleared the alternation settles.
-  Its hover text says both. The checkbox is named by its text in the
+  Its hover text says when to tick it and when to leave it clear. The checkbox is named by its text in the
   accessibility tree and `get_widgets`. It opens as the last adjustment of
   the node this session ran it, from the dialog or the wire (`decision_steps`),
   so a second adjustment of the node repeats the first unless it is changed;
-  a node not adjusted this session opens with it ticked.
+  a node not adjusted this session opens with it clear.
 - **Run** and **Cancel**. `Enter` runs, `Escape` cancels, and clicking the
   window's close button cancels, because this is a step in a gesture rather than
   a window to leave lying open.
@@ -252,7 +273,8 @@ counts every observation of an unconstrained image as consistent, judges the
 observations of every image that has one, and the entry's unconstrained list
 is shorter than the passes' would be. The track test's `min_track`
 stays at 2, so a point with one valid observation, which the solve cannot
-place, is still set aside and deleted. The consensus start does not run,
+place, is still set aside, and keeps its place in the frame of the camera
+that sees it. The consensus start does not run,
 since its bound is the mismatch test's, which is infinite. The passes then
 settle after that pass. The switch is expressed through the passes, so that
 both settings run one function and report through one `BundleAdjustPasses`.
@@ -285,12 +307,9 @@ worker was handed and which nothing is mutating.
 
 A bulk edit. The value is the whole new base the core function produced, with an
 empty overlay; the current value is materialised first when its overlay is not
-empty. The version's map is the chain of that materialisation's map and the
-`RowMap::by_scan` read off the core call's input and output, because the
-adjustment deletes the points it left unsupported, and its report lists the
-points the passes set aside but not those it deleted for coming back
-non-finite. The selection follows that map: it stays on the point it was on, and
-clears if that point is one of the deleted.
+empty. The adjustment removes no point, so the version's map is that
+materialisation's, and with no overlay to fold in every point keeps its index.
+The selection stays on the point it was on.
 
 The image set does not move, so image indexes, the image and camera selections
 and the decoded pixels keyed by them all still mean what they meant. What the
@@ -339,9 +358,7 @@ round stopped on its iteration budget or settled with a distortion held at its
 step guard, `, 2 not scored` after the counts when
 the final round kept too few observations of some free points to score them,
 `, free points not decided` when there was no level, and nothing with the
-crossing off), and `, 12 points deleted`
-when the solve left points unsupported, the passes' set-aside points among
-them. The crossing counts, `to_finite` and `to_direction`, are the whole
+crossing off). The crossing counts, `to_finite` and `to_direction`, are the whole
 adjustment's: the core function reads them by comparing each point the value
 returns with the input, so they count every pass's solve, the passes'
 re-triangulation and a race, and a point that crossed in one pass and back in
@@ -392,19 +409,11 @@ image is not in it, and neither is a point nothing posed observes.
 
 The two medians are the core function's `median_residual_before` and
 `median_residual_after`: the median residual norm, before the adjustment and
-after it, over one population, the finite residuals of the observations of
-the points the adjustment kept, a set-aside observation of a kept point
-included
+after it, each over the finite residuals of every observation that went in,
+the set-aside ones and those of the set-aside points included
 ([`../../core/reconstruction/bundle-adjust.md`](../../core/reconstruction/bundle-adjust.md)
-§ "3. The runs"). Where the adjustment deleted points, that is fewer
-observations than went in, and the line says so after the medians, `, median
-residual 0.285 → 0.255 px over the 584 points kept`, the count being the
-points that went in less those deleted. The breakdown's `residuals before`
-row, `median 0.302 px over 1824 observations`, is over every observation that
-projected, the deleted points' included, so where points were deleted its
-median differs from the line's before-figure, and the difference is what the
-deleted points' observations weighed. Where none was deleted the two
-populations are one, and the line names none.
+§ "3. The runs"). The first is the breakdown's `residuals before` row,
+`median 0.302 px over 1824 observations`.
 
 The passes' clause says how the passes ended and at what noise level, the
 median noise of the residuals at the state written back
@@ -427,14 +436,14 @@ items and then how many more:
 
 - `stuck images: IMG_0042.jpg, IMG_0043.jpg`
 - `unconstrained images: IMG_0001.jpg`
-- `observations set aside, by image and point after the adjustment:
-  IMG_0003.jpg 17, 25; IMG_0042.jpg 3`, grouped by image in image order, each
-  point by its index in the version the edit pushes, which still holds it, and
-  `; 2 of deleted points` after them where a set-aside observation's point was
-  deleted
-- `points set aside and deleted, by index before the adjustment: 12, 40, 97`,
-  each by its index in the version the adjustment started from, which undo
-  returns to
+- `observations set aside, by image and point: IMG_0003.jpg 17, 25;
+  IMG_0042.jpg 3`, grouped by image in image order
+- `points set aside and kept, by index: 12, 40, 97`
+
+Each point is named by its index in the version the edit pushes, which holds
+every one of them with its whole track, so a person can go to it, look at it
+against the adjusted cameras, and delete it or its bad observations as an edit
+of their own.
 
 A row wider than the panel is cut and shown whole on hover, as every
 breakdown row is. A person finds an image by its name in the Scene panel's
@@ -453,6 +462,38 @@ A refusal is one **failed** entry, `Bundle adjust of <node> refused: <reason>`,
 carrying the sentence the core function's error writes, or the viewer's own for a
 menu gate that does not hold.
 
+### The checkbox on the test data
+
+The adjustment with the lens held, over the checked-in ground truths and the
+frozen solve files of `test-data/images`, with the decision steps on and off.
+The camera figures are the median and largest distance of the camera centres
+from the ground truth named, after one similarity fitted to the centres. A
+ground truth compared with itself starts at 0, so its row says how far the
+adjustment moves it.
+
+| File | Against | Start, mm | On, mm | Off, mm | Points set aside, on |
+|------|---------|-----------|--------|---------|----------------------|
+| `seoul_bull` ground truth v01 | itself | 0 | 2.5, 7.8 | 6.8, 12.5 | 4 of 280 |
+| `seoul_bull` ground truth v01 | v02 | 18.3, 49.7 | 17.8, 46.6 | 16.9, 39.7 | 4 of 280 |
+| `seoul_bull` ground truth v02 | itself | 0 | 1.2, 2.7 | 0.0, 0.0 | 3 of 275 |
+| `kerry_park` ground truth v01 | itself | 0 | 6.4, 45.7 | 3.9, 12.9 | 5 of 391 |
+| `kerry_park` ground truth v02 | itself | 0 | 5.0, 95.7 | 1.2, 11.5 | 2 of 387 |
+| `dino_dog_toy` ground truth v01 | itself | 0 | 0.02, 0.2 | 0.00, 0.0 | 0 of 1243 |
+| `seattle_backyard` ground truth v01 | itself | 0 | 0.4, 0.9 | 0.1, 0.3 | 0 of 281 |
+| `seoul_bull` solve | v02 | 41.2, 63.5 | 46.2, 82.7 | 41.4, 95.4 | 43 of 623 |
+| `dino_dog_toy` solve | v01 | 5.9, 25.7 | 5.4, 25.0 | 5.6, 25.3 | 3 of 6626 |
+| `seattle_backyard` solve | v01 | 13.7, 21.2 | 14.0, 20.1 | 13.6, 22.0 | 4 of 966 |
+
+With the steps off the ground truths but one stay closer to where they were.
+The one that moves further is `seoul_bull` v01, which holds two points with
+errors over 3 px, up to 9.4 px, that the steps set aside; its median residual
+goes from 0.256 to 0.309 px with them off and to 0.214 px with them on, though
+it ends closer to v02 with them off. On the solves
+the two settings end within 5 mm of each other at the median, and on
+`seoul_bull`'s the largest distance is 13 mm more with the steps off. A
+reconstruction like `seoul_bull` v01, near its answer with a few bad
+observations left, is the case the checkbox is for.
+
 ---
 
 ## What the viewport shows
@@ -466,8 +507,8 @@ identity") -- unlike a point edit, there is nothing incremental about it.
 
 ## Testing
 
-Core (`sfmtool-core`, headless): the convergence, the write-back, the deletions
-and every refusal. See
+Core (`sfmtool-core`, headless): the convergence, the write-back, the points
+that do not fit, and every refusal. See
 [`../../core/reconstruction/bundle-adjust.md`](../../core/reconstruction/bundle-adjust.md).
 
 Bindings (`tests/rust_bindings/reconstruction/test_edited_reconstruction_rust_bindings.py`): the
@@ -494,15 +535,17 @@ Explorer (`sfm-explorer` lib tests, headless):
   none with the crossing off; the passes' clause saying how they ended and
   at what noise level; observations moved 40 px off their points counted in
   the entry and listed in the breakdown by image name and point index; a
-  point whose every observation was moved off it counted as set aside and
-  listed by its index before the adjustment, past a point deleted below it
-  in the overlay, and the line naming the points kept its medians are over;
-  on the seoul_bull solve file, read in place, the passes deleting points, the
-  line's medians over the points kept and its before under the breakdown's
-  `residuals before`, and with the decision steps off the two before-figures
-  one, the median about unchanged and the poses moved; the decision steps off running one solve that sets
+  point whose every observation was moved off it counted as set aside, kept
+  with its track and listed by its index after the adjustment, one lower than
+  before it where the overlay had deleted a point below it, with the selection
+  on it;
+  on the seoul_bull solve file, read in place, the passes setting points aside
+  and the value pushed holding every point and track row, the line's before
+  the breakdown's `residuals before`, and with the decision steps off the
+  median about unchanged and the poses moved; the dialog opening on a node
+  never adjusted with the steps off, one solve that sets
   nothing aside, saying so in the entry, and the dialog reopened on the node
-  with them off; the label naming the parts released per image, alone and after
+  as its last adjustment ran, off and then on; the label naming the parts released per image, alone and after
   shared ones, over one camera and several; the per-image widths clause
   derived and fixed, with its count of images beyond two widths, and none
   without a per-image release; and the principal point released per image on
@@ -550,12 +593,11 @@ Explorer (`sfm-explorer` lib tests, headless):
   and off one pass of one solve whose steps decide nothing, settings the
   passes accept; `Enter` answering the decision steps the checkbox states, and
   the checkbox opening as the last adjustment of that node ran them and
-  ticked on another.
+  clear on another.
 - `state/edits/bundle_adjust_passes/tests.rs`: the passes' clause with each
   list counted and the first three images named, an empty list left out, a
   pass limit with and without a noise level, the decision steps off; the
-  breakdown rows grouping the set-aside observations by image and naming
-  those of deleted points, a long list cut at 50 with how many more, no row
+  breakdown rows grouping the set-aside observations by image, a long list cut at 50 with how many more, no row
   for an empty list; and the wire's name for each way the passes end.
 - `action_log/tests.rs`: the adjustment's breakdown naming its own stages,
   the passes under the solve and each pass's rounds under a pass.
@@ -578,12 +620,12 @@ Explorer (`sfm-explorer` lib tests, headless):
   scanlines are omitted on a camera storing none, with the given setting and
   no race call-wide, per camera and from the stored setting, and the
   corrections' spreads and widths; and the corrections refused naming the
-  camera on the demo's `PINHOLE`; `decision_steps` on unless cleared, a value
+  camera on the demo's `PINHOLE`; `decision_steps` off unless set, a value
   that is not a boolean refused, and `schedule` refused by name; a run
   answering with `passes`, its end, count, noise level and four lists, and a
   run with the decision steps off answering with one settled pass and empty
-  lists, the report saying one solve, and the dialog opening with the steps
-  off.
+  lists, the report saying one solve, and the dialog opening each time as the
+  run before it ran.
 - `mcp/tests/names.rs`: the decision steps' checkbox named by its text in the
   Bundle Adjust dialog.
 - `scene_graph/tests.rs`: the context-menu entry live on an adjustable node,

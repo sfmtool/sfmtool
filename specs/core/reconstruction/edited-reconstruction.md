@@ -388,7 +388,7 @@ that.
 A bulk edit owes its caller the same thing a materialisation does: where the
 points went. It does not return one, though, because a bulk edit is written as
 a function from a reconstruction to a reconstruction and nothing else -- an
-image subset, a point-mask filter, a similarity transform, a bundle adjustment
+image subset, a point-mask filter or a similarity transform
 -- and giving each of them a second spelling that also returns a map would be
 one more thing to keep in step per edit. Instead the map is derived, once, from
 the two values: `RowMap::by_scan(before, after, image_map)` walks the two point

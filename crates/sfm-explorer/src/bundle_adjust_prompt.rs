@@ -80,7 +80,8 @@ pub(crate) const EVERY_OBSERVATION_LOSS_SCALE_SIGMAS: f64 = 8000.0;
 /// (`min_observations` 1, where the default is 6), and the track test counts
 /// every valid residual of an image with such an observation. The track test's
 /// `min_track` stays at its default of 2, so a point with one valid
-/// observation, which the solve cannot place, is still set aside and deleted.
+/// observation, which the solve cannot place, is still set aside, and keeps its
+/// place in the frame of the camera that sees it.
 /// The one pass settles whatever it changed, so the passes end settled.
 ///
 /// Both settings run the same function and report through the same
@@ -301,7 +302,7 @@ pub(crate) struct BundleAdjustPrompt {
     pending: Option<Pending>,
     /// Whether the decision steps ran in the last adjustment started on each
     /// node this session, from the dialog or the wire, which the dialog's
-    /// checkbox opens on there. A node with no entry opens with them on.
+    /// checkbox opens on there. A node with no entry opens with them off.
     last_decision_steps: HashMap<ReconId, bool>,
 }
 
@@ -449,7 +450,9 @@ impl BundleAdjustPrompt {
     /// reconstruction already makes that claim, and clear elsewhere. Each
     /// Scanlines choice starts on its camera's stored setting, or `Unknown`
     /// where it stores none. The decision steps' checkbox starts as the last
-    /// adjustment of `recon` this session ran them, or ticked.
+    /// adjustment of `recon` this session ran them, or clear: the points and
+    /// observations the steps set aside as bad are, where the cameras are
+    /// misplaced, the ones that would move them.
     pub(crate) fn ask(&mut self, recon: ReconId, label: String, gates: BundleAdjustGates) {
         if self.pending.is_none() {
             let rows = gates.cameras.iter().map(RowState::opening).collect();
@@ -462,7 +465,7 @@ impl BundleAdjustPrompt {
                 free_points_cross: sfmtool_core::BundleAdjustOptions::default()
                     .free_points
                     .cross,
-                decision_steps: decision_steps.unwrap_or(true),
+                decision_steps: decision_steps.unwrap_or(false),
             });
         }
     }
@@ -517,16 +520,17 @@ impl BundleAdjustPrompt {
                 );
                 ui.checkbox(&mut pending.decision_steps, DECISION_STEPS)
                     .on_hover_text(
-                        "Run the adjustment in passes. Between solves it measures the noise \
-                         of the residuals, sets aside the observations and the points that do \
-                         not fit at that noise, takes back those that fit again, and re-poses \
-                         an image the solve left stuck. The points still set aside at the \
-                         end are deleted, and the Action Log lists what was set aside and the \
-                         stuck and unconstrained images. Cleared, one solve over every \
-                         observation, close to least squares: on a reconstruction whose bad \
-                         observations have already been removed, this keeps the observations \
-                         of distant points, which hold the focal length against the cameras' \
-                         distance from the scene.",
+                        "Tick this when the cameras are already close to right and some \
+                         observations are bad. The adjustment then runs in passes: between \
+                         solves it measures the noise of the residuals, sets aside the \
+                         observations and the points that do not fit at that noise, takes \
+                         back those that fit again, and re-poses an image the solve left \
+                         stuck. Nothing is deleted, and the Action Log lists what was set \
+                         aside and the stuck and unconstrained images. Leave it cleared when \
+                         cameras may be misplaced, as in an early solve or after adding \
+                         points that join two groups of cameras: the points that show the \
+                         error would be set aside as bad. Cleared, one solve, close to least \
+                         squares, uses every observation, so bad ones move the cameras too.",
                     );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {

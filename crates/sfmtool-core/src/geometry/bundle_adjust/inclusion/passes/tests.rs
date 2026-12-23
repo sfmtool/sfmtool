@@ -567,6 +567,7 @@ fn the_re_triangulation_moves_only_set_aside_points() {
             &s.obs_pt,
             &Constraints::all_free(start.len()),
             inclusion,
+            &set_aside_points(inclusion),
             Some(1.0),
             2,
             &Progress::none(),

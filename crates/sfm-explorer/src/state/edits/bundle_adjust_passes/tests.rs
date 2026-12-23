@@ -16,7 +16,7 @@ fn outcome() -> AdjustedPasses {
         sigma_px: Some(0.1419),
         end: PassesEnd::Settled,
         passes: 3,
-        set_aside_observations: vec![(4, Some(17)), (2, Some(9)), (4, Some(3)), (5, None)],
+        set_aside_observations: vec![(4, 17), (2, 9), (4, 3), (5, 11)],
         set_aside_points: vec![12, 40],
         stuck: vec![7],
         unconstrained: vec![0, 1, 2, 3, 5],
@@ -80,9 +80,9 @@ fn the_rows_list_every_item_grouped_for_a_person_to_find() {
             "stuck images: IMG_0007.jpg",
             "unconstrained images: IMG_0000.jpg, IMG_0001.jpg, IMG_0002.jpg, IMG_0003.jpg, \
              IMG_0005.jpg",
-            "observations set aside, by image and point after the adjustment: \
-             IMG_0002.jpg 9; IMG_0004.jpg 3, 17; 1 of deleted points",
-            "points set aside and deleted, by index before the adjustment: 12, 40",
+            "observations set aside, by image and point: \
+             IMG_0002.jpg 9; IMG_0004.jpg 3, 17; IMG_0005.jpg 11",
+            "points set aside and kept, by index: 12, 40",
         ]
     );
 }
@@ -90,7 +90,7 @@ fn the_rows_list_every_item_grouped_for_a_person_to_find() {
 #[test]
 fn the_rows_cut_a_long_list_and_say_how_many_more() {
     let passes = AdjustedPasses {
-        set_aside_observations: (0..60).map(|p| (p % 2, Some(p as u32))).collect(),
+        set_aside_observations: (0..60).map(|p| (p % 2, p as u32)).collect(),
         set_aside_points: (0..55).collect(),
         stuck: Vec::new(),
         unconstrained: (0..52).collect(),
