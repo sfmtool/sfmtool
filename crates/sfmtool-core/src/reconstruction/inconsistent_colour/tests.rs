@@ -1051,6 +1051,7 @@ fn readings_of(
             direction: d.into(),
             gain: gain(k, d),
             noise2: 0.0,
+            record2: 0.0,
         })
         .collect()
 }
@@ -1223,6 +1224,65 @@ fn the_spread_of_the_coefficients_and_the_leftover_are_read_from_the_points() {
 }
 
 #[test]
+fn an_image_s_record_error_is_not_in_the_leftover_fitted_beside_the_direction_term() {
+    // Views that vary by 0.05 stops of their own and by the error of their
+    // image's record, 0.08 stops, which their readings state.
+    let mut state = 17;
+    let points: Vec<Vec<DirectionReading>> = (0..300)
+        .map(|p| {
+            let directions: Vec<[f64; 3]> = (0..10)
+                .map(|k| direction_at(10.0 + 5.0 * k as f64, 137.5 * k as f64 + 31.0 * p as f64))
+                .collect();
+            let own = [0; 3].map(|_| 0.4 * f64::from(normal(&mut state)));
+            let mut readings = readings_of(&directions, |_, d| {
+                (0..3).map(|a| own[a] * d[a]).sum::<f64>()
+                    + 0.05 * f64::from(normal(&mut state))
+                    + 0.08 * f64::from(normal(&mut state))
+            });
+            for reading in &mut readings {
+                reading.record2 = 0.08 * 0.08;
+            }
+            readings
+        })
+        .collect();
+    let model = DirectionTermModel::fit(&points, 1.0, &Progress::none())
+        .unwrap()
+        .unwrap();
+    // With the record error left in it the leftover would be 0.094.
+    let leftover = model.leftover_variance.sqrt();
+    assert!((0.03..0.07).contains(&leftover), "{leftover}");
+}
+
+#[test]
+fn the_error_of_an_image_s_record_is_in_the_expected_error_once() {
+    // A calibration whose half fits' records add a quarter to the variance
+    // of its held-out residuals.
+    let mut record = demo().colour_model().calibration().unwrap().clone();
+    record.held_out_leftover_common_stops = 0.1;
+    record.held_out_leftover_chromatic_stops = 0.05;
+    record.held_out_record_variance_ratio = Some(0.25);
+    let model = ErrorModel::with_floors([[0.0; 2]; 3], Some(&record));
+    // One view against another, on a grey, each of an image whose record is
+    // known to 0.03 and 0.02 stops. The level plane takes the views' own
+    // error, 0.1² / 1.25 each, and the records' errors at their own size.
+    let per_stop = 40.0_f32;
+    let known = RecordVariance {
+        exposure: 0.03 * 0.03,
+        channel: 0.02 * 0.02,
+    };
+    let [level, chroma, _] =
+        super::statistic::expected_variance_at([per_stop; 3], 1, 1.0, 1.0, known, known, &model);
+    let want = 3.0 * per_stop.powi(2) * 2.0 * (0.01 / 1.25 + 0.0009);
+    assert!((level / want - 1.0).abs() < 1e-4, "{level} against {want}");
+    let want = 1.5 * per_stop.powi(2) * 2.0 * (0.0025 / 1.25 + 0.0004);
+    assert!((chroma / want - 1.0).abs() < 1e-4, "{chroma}, {want}");
+    // A calibration that did not measure the ratio has its leftover whole.
+    record.held_out_record_variance_ratio = None;
+    let whole = ErrorModel::with_floors([[0.0; 2]; 3], Some(&record));
+    assert_eq!((whole.common_stops, whole.chromatic_stops), (0.1, 0.05));
+}
+
+#[test]
 fn a_view_with_a_term_is_expected_to_be_off_by_the_leftover_it_leaves_and_its_prediction() {
     // A view 60° off the normal against three views at the normal, all of
     // one saturated colour, with a term that says a patch is 0.5 stops
@@ -1309,10 +1369,14 @@ fn the_step_with_the_direction_term_on_reads_its_own_test_and_leaves_five_view_p
     assert_ne!(by_stored.bar, read.bar);
     let term = with_term.view_direction_term.take().unwrap();
     assert_eq!((term.point_count, term.coefficient_spread_stops), (0, 0.0));
-    let leftover = recon.colour_model().calibration().unwrap();
+    // The leftover the step judges with is the calibration's without the
+    // errors of its half fits' records.
+    let record = recon.colour_model().calibration().unwrap();
+    let ratio = record.held_out_record_variance_ratio.unwrap();
+    assert!(ratio > 0.0);
     assert_eq!(
         term.leftover_common_stops,
-        leftover.held_out_leftover_common_stops
+        record.held_out_leftover_common_stops / (1.0 + ratio).sqrt()
     );
     assert_eq!(with_term, read);
     // The point at infinity is judged.

@@ -238,19 +238,20 @@ version:
 
 | Area | Version 20 | Version 21 |
 |------|------------|------------|
-| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Ten: `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)) |
+| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Eleven: `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); and `held_out_record_variance_ratio`, the variance the errors of the image records add to a held-out residual over the rest of it, or `null` |
 
 A version 20 file's `calibration`, where it has one, reads with
+`held_out_record_variance_ratio` `null`, not measured, and with
 `colour_test` `null`: no colour test stored, which is what a calibration
 that read none stores. Nothing else changes, and every other value reads as
 stored. A read followed by a write rewrites it at version 21 with
-`colour_test` `null`, and a new `content_xxh128`; the photographs the test is
+both `null`, and a new `content_xxh128`; the photographs the test is
 read from are not in the file, so neither a reader nor `sfm ws upgrade`
 can supply it, and a file gets a test when its colour model is calibrated
 again. A reader and a verifier refuse a version 20 file whose `calibration`
-holds a `colour_test` key, `null` or not, since no writer of version 20
+holds either key, `null` or not, since no writer of version 20
 wrote one, and a version 21 file whose `calibration` in the state
-`calibrated` lacks it.
+`calibrated` lacks one.
 
 The version changed because a version 20 reader refuses a `calibration`
 key it does not define, so a version 21 file it read under version 20's
@@ -267,6 +268,13 @@ section, so the change keeps version 21
 the refused files are ones development builds wrote. `sfm ws upgrade` does
 not convert such a file and counts it as already current; calibrate its
 reconstruction again from a copy without the colour model.
+
+`held_out_record_variance_ratio` was added in place while version 21 was
+current, for the same reason: no release writes the version and no file
+under `test-data/` holds a `calibration` in the state `calibrated`. A
+version 21 file with a calibrated image that a development build wrote
+before lacks the key and is refused for it, with an error that says to
+calibrate its reconstruction again from a copy without the colour model.
 
 ## Coordinate System Conventions
 
@@ -4049,6 +4057,7 @@ version 21 file it has exactly these seven keys:
     "held_out_leftover_common_stops": 0.084,
     "held_out_leftover_chromatic_stops": 0.048,
     "held_out_leftover_levels_rgb": [3.06, 2.52, 3.15],
+    "held_out_record_variance_ratio": 0.028,
     "options": {
       "min_observations": 3,
       "min_texels": 20,
@@ -4060,10 +4069,10 @@ version 21 file it has exactly these seven keys:
     },
     "colour_test": {
       "resolution": 24,
-      "noise_floor_variances_levels2": [[32.65, 44.7], [6.68, 0.0], [2.93, 0.0]],
+      "noise_floor_variances_levels2": [[32.83, 44.77], [5.68, 0.0], [1.56, 0.0]],
       "noise_floors_fitted": true,
-      "bar": 55.31,
-      "min_region_texels": 15,
+      "bar": 60.58,
+      "min_region_texels": 14,
       "null_source": "near_identical_pairs",
       "null_pair_count": 303,
       "null_view_count": 303,
@@ -4118,9 +4127,10 @@ and a reader takes the nearest `float32` of the number it reads.)
   `state` is `calibrated` exactly when at least one image is calibrated, and
   `not_calibrated` otherwise.
   - With the state `not_calibrated` the object holds `state` alone.
-  - With the state `calibrated` it holds exactly the ten keys above; in a
-    version 20 file the nine that are not `colour_test`, and in a version
-    19 file the eight that are not `colour_test` or
+  - With the state `calibrated` it holds exactly the eleven keys above; in a
+    version 20 file the nine that are not `colour_test` or
+    `held_out_record_variance_ratio`, and in a version
+    19 file the eight that are none of those or
     `held_out_leftover_levels_rgb`.
     `point_count` and `observation_count` are the points and the
     observations that calibration used. `image_connected_sets` gives, per
@@ -4148,7 +4158,17 @@ and a reader takes the nearest `float32` of the number it reads.)
     median. It compares between files whatever their decodes. It is a list
     of three, or `null` in place of the list where the calibration that
     fitted the records did not measure it, as in a file brought from
-    version 19. Each leftover is finite and not negative. `options` are the
+    version 19. Each leftover is finite and not negative.
+    `held_out_record_variance_ratio` (version 21+) is the part of the
+    leftover in stops that the errors of the image records are: each view
+    was read through records fitted to other points, and the error of the
+    record of its image, fitted to `n` views, adds `1/n` of the variance of
+    one view's own error to the view's. The ratio is the mean of `1/n` over
+    the views the leftover was read on whose image had such a record, so
+    the leftover over the square root of one plus the ratio is the spread
+    of the views' own errors. It is a finite number that is not negative,
+    or `null` where the calibration did not measure it, as in a file
+    brought from version 19 or 20. `options` are the
     settings of the fit: the
     fewest views a point needed (`min_observations`, at least `2`), the
     fewest texels the fit read of a point in a view
@@ -4238,6 +4258,9 @@ averages more photograph pixels, `s` being the view's photograph pixels per
 grid pixel. `J²` is the squared slope of the encoded common colour against
 the stored value at the texel; `κ_c` and `κ_x` are this calibration's
 `held_out_leftover_common_stops` and `held_out_leftover_chromatic_stops`,
+each over the square root of one plus its `held_out_record_variance_ratio`
+(`0` for `null`), which takes the errors of the records out of them, since
+`S_p` holds those,
 with `A_p` and `B_p` the squared changes of plane `p`, in levels, for a
 stop of gain at the median's colour, common to the three channels and per
 channel; `S_p` is the record error of the difference carried the same way,
@@ -4438,6 +4461,8 @@ the reader and the verifier all enforce them:
   version, with `image_connected_sets` one entry per image, each leftover
   finite and not negative (`held_out_leftover_levels_rgb` three such
   numbers or `null`), each option in its range, and, from version 21, a
+  `held_out_record_variance_ratio` that is `null` or finite and not
+  negative, and a
   `colour_test` that is `null` or an object whose keys and values are
   those [The colour test](#the-colour-test) defines.
 
@@ -5177,7 +5202,8 @@ describes. Other parts of this spec are implemented by:
   and `SfmrReconstruction.from_data` take, as `colour_model`: a dict of the ten columns under the names of
   their entries and `calibration`, the record as a dict with
   `image_connected_sets` as a `uint32` array and `held_out_leftover_levels_rgb`
-  three numbers or `None`, or `None` where no image is
+  three numbers or `None` and `held_out_record_variance_ratio` a number or
+  `None`, or `None` where no image is
   calibrated; `SfmrReconstruction.colour_model` gives a dict of that form for a
   reconstruction in memory, and a `load` followed by a `save` writes the
   section as it was read.
@@ -5459,7 +5485,9 @@ reads versions 1 to 15; this build reads versions 16 to 21
   model's `calibration` object: the noise floors, the bar and the minimum
   region of the colour test the calibration read from the reconstruction,
   the null they were read from, and the settings, or `null` where it read
-  none. A version 20 file reads with `colour_test` `null`.
+  none; and `held_out_record_variance_ratio`, the part of the held-out
+  leftover that the errors of the image records are, or `null`. A version 20
+  file reads with both `null`.
 - **Version 20**: Adds each camera's response to the
   colour model, three entries in the `colour_model/` section of every file:
   per camera a response coefficient (`camera_response_q2`), the covered

@@ -1789,6 +1789,9 @@ impl PySfmrReconstruction {
     /// ``held_out_leftover_chromatic_stops``,
     /// ``held_out_leftover_levels_rgb`` (three floats, the held-out leftover
     /// in stored levels, ``nan`` when nothing was calibrated),
+    /// ``held_out_record_variance_ratio`` (the variance the errors of the
+    /// half fits' image records add to a held-out residual, over its
+    /// variance without them, ``nan`` when nothing was calibrated),
     /// ``uncorrected_spread_stops_rgb``, ``rounds`` (the rounds the fit on
     /// every point that gave the model ran), ``converged`` (whether that fit
     /// met ``tolerance_stops`` rather than ending on ``max_rounds`` short of
