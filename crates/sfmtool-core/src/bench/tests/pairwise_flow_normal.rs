@@ -586,7 +586,11 @@ fn a_pair_too_coarse_for_the_flow_is_reported_with_no_fit() {
     };
     assert!(2 * pair.half_width + 1 < 12, "{pair:?}");
     assert!(pair.fits.iter().all(Option::is_none), "{pair:?}");
-    assert_eq!(rounds.outcome, PairwiseFlowOutcome::Undetermined, "{detail}");
+    assert_eq!(
+        rounds.outcome,
+        PairwiseFlowOutcome::Undetermined,
+        "{detail}"
+    );
     assert!(degrees(patch_frame_of(&turned).normal(), start) < 1e-9);
 }
 
