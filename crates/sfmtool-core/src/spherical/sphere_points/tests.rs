@@ -218,10 +218,12 @@ fn more_points_than_the_bound_are_refused() {
     let n = MAX_SPHERE_POINTS + 1;
     let refused = Err(SpherePointsError::TooManyPoints { n });
     assert_eq!(random_sphere_points(n, Some(1)), refused);
-    assert_eq!(
-        evenly_distributed_sphere_points(n, &RelaxConfig::default()),
-        refused
-    );
+    // No iterations, so that this fails rather than runs on without the bound.
+    let config = RelaxConfig {
+        iterations: 0,
+        ..Default::default()
+    };
+    assert_eq!(evenly_distributed_sphere_points(n, &config), refused);
     assert_eq!(
         SpherePointsError::TooManyPoints { n }.to_string(),
         "n = 16777217 exceeds the 16777216 sphere points supported"

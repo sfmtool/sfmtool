@@ -244,12 +244,12 @@ count of a two-dimensional array, and an index that no `u32` holds.
   dense `3n × 3n` matrix, 1.2 GB at that count, whose decomposition takes time
   in `n^3`. `average_translations` also refuses zero rounds.
 - For the same two, magnitudes that `f64` arithmetic cannot carry: a form that
-  overflows; lengths whose `a L^2` or `(a L)^2` leaves the range of a normal
-  `f64`, because the elimination of `s` divides one by the other and would
-  silently drop out of a form that is itself finite; and a decomposition,
-  centre, `lambda` or residual that is not finite. The decomposition can give
+  overflows, and a decomposition that is not finite. The decomposition can give
   NaN eigenvalues for a finite form, so it is checked before the eigenvalues
-  are ordered.
+  are ordered. `average_translations` also refuses lengths whose `a L^2` or
+  `(a L)^2` leaves the range of a normal `f64`, because the elimination of `s`
+  divides one by the other and would silently drop out of a form that is itself
+  finite, and a centre, `lambda` or residual that is not finite.
 - For `relative_lengths`: an edge index outside `n_edges`, a depth that is not
   finite and positive, and more than `MAX_LENGTH_EDGES` edges, which is every
   pair of 4096 frames, because it allocates per edge.

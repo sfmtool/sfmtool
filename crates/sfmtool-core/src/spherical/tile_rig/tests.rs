@@ -179,6 +179,12 @@ fn invalid_centre_returns_error() {
 fn rejects_look_directions_that_cannot_be_made() {
     let p = SphericalTileRigParams {
         n: MAX_SPHERE_POINTS + 1,
+        // No iterations, so that this fails rather than runs on without the
+        // bound.
+        relax: Some(RelaxConfig {
+            iterations: 0,
+            ..RelaxConfig::default()
+        }),
         ..Default::default()
     };
     expect_err(

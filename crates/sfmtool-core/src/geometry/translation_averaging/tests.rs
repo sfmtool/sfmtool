@@ -657,13 +657,6 @@ fn a_graph_that_does_not_fit_together_is_refused() {
             "the weights, lengths or length_weights are too large: the form built from them \
              overflows",
         ),
-        (
-            TranslationGraph {
-                n_frames: MAX_AVERAGING_FRAMES + 1,
-                ..TWO_EDGES
-            },
-            "n_frames = 4097 exceeds the 4096 frames the dense solve takes",
-        ),
     ];
     for (graph, message) in cases {
         let error = average_translations(graph, 1).unwrap_err();
@@ -671,6 +664,20 @@ fn a_graph_that_does_not_fit_together_is_refused() {
         let error = direction_reading(graph).unwrap_err();
         assert_eq!(error.to_string(), message);
     }
+}
+
+/// Checked before the form is built: without the limit, a solve of this many
+/// frames would run for hours rather than fail.
+#[test]
+fn more_frames_than_the_bound_are_refused() {
+    let graph = TranslationGraph {
+        n_frames: MAX_AVERAGING_FRAMES + 1,
+        ..TWO_EDGES
+    };
+    assert_eq!(
+        graph.unpack().unwrap_err().to_string(),
+        "n_frames = 4097 exceeds the 4096 frames the dense solve takes"
+    );
 }
 
 #[test]
