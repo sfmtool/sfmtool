@@ -100,10 +100,10 @@ The scheme, concretely (not Fibonacci-lattice or icosahedral):
 
 The three functions return a `SpherePointsError` for input they cannot use:
 more than `MAX_SPHERE_POINTS` (2²⁴) points, a coordinate array whose length is
-not a multiple of three or that holds a value that is not finite, a `step_size`
-that is not finite or whose step overflows when squared, and a
-`cutoff_multiplier` that is NaN. The Python binding raises it as a
-`ValueError`.
+not a multiple of three, a point whose length is zero or not finite, a
+`step_size` that is not finite or whose step overflows when squared, and a
+`cutoff_multiplier` that is NaN. The points given to `relax_sphere_points` must
+be of unit length. The Python bindings raise the error as a `ValueError`.
 
 ### Sizing parameters
 

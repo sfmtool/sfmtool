@@ -335,6 +335,8 @@ def test_the_averaging_inputs_are_checked():
     n = len(TRUE_CENTRES)
     nan_weight = w.copy()
     nan_weight[2] = np.nan
+    negative_weight = w.copy()
+    negative_weight[3] = -1.0
     past_u32 = edges.copy()
     past_u32[1, 1] = 2**32 + 1
     for edge_rows, dirs, weights, n_frames, message in [
@@ -358,7 +360,8 @@ def test_the_averaging_inputs_are_checked():
             n,
             "weights must have one entry per edge, got 27 for 28 edges",
         ),
-        (edges, d, nan_weight, n, r"weights\[2\] = NaN is not finite"),
+        (edges, d, nan_weight, n, r"weights\[2\] = NaN is negative or not finite"),
+        (edges, d, negative_weight, n, r"weights\[3\] = -1 is negative or not finite"),
         (edges, d, np.full(28, 1e308), n, "the form built from them overflows"),
         (edges, d, w, 2**62, "exceeds the 4096 frames"),
         (
@@ -379,6 +382,38 @@ def test_the_averaging_inputs_are_checked():
         average_translations(edges, d, w, w[:-1].copy(), w, n_frames=n)
     with pytest.raises(ValueError, match="length_weights must .* got 27 for 28 edges"):
         average_translations(edges, d, w, w, w[:-1].copy(), n_frames=n)
+
+
+def test_magnitudes_the_solve_cannot_carry_are_refused():
+    # A finite form whose eigenvalues are NaN.
+    with pytest.raises(ValueError, match="the solve gives values that are not finite"):
+        average_translations(
+            np.array([[1, 6]], np.int64),
+            np.array([[-0.6341728218585901, 0.7046374468562167, -0.31829373305779257]]),
+            np.array([1.0]),
+            np.array([6.801001477850509e35]),
+            np.array([6.0912350028708e56]),
+            n_frames=7,
+            rounds=3,
+        )
+    pairs = _all_pairs(len(TRUE_CENTRES))
+    graph = _graph(TRUE_CENTRES, pairs)
+    ell = _lengths(TRUE_CENTRES, pairs)
+    ones = np.ones(len(pairs))
+    for lengths, length_weights, message in [
+        (1e160 * ell, 1e-10 * ones, "the form built from them overflows"),
+        (1e-170 * ell, ones, "the scale of the lengths underflow"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            average_translations(*graph, lengths, length_weights, n_frames=8)
+
+
+def test_a_nan_length_weight_states_no_length():
+    edges, d, w = _graph(TRUE_CENTRES, _all_pairs(len(TRUE_CENTRES)))
+    length_weights = np.ones(len(w))
+    length_weights[4] = np.nan
+    *_, census = average_translations(edges, d, w, w, length_weights, n_frames=8)
+    assert census["n_lengths"] == len(w) - 1
 
 
 def test_a_graph_of_no_frames_states_nothing():
@@ -442,7 +477,11 @@ def test_the_orientation_inputs_are_checked():
             (centres[:2].copy(), rays, pof, fof, TOL),
             r"frame_of_ray\[\d+\] = 2 is outside \[0, 2\)",
         ),
-        ((centres, nan_ray, pof, fof, TOL), "rays_world row 1 has a component"),
+        (
+            (centres, nan_ray, pof, fof, TOL),
+            "rays_world row 1 has norm NaN, which is not unit",
+        ),
+        ((centres, 2.0 * rays, pof, fof, TOL), "rays_world row 0 has norm .* not unit"),
         ((nan_centre, rays, pof, fof, TOL), "centres row 0, which ray 0 is seen from"),
         ((centres, rays, pof, fof, np.nan), "angular_bound is NaN"),
     ]:

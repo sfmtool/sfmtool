@@ -70,10 +70,16 @@ pub const MAX_AVERAGING_FRAMES: usize = 4096;
 /// It allocates per edge, whether or not a row names the edge.
 pub const MAX_LENGTH_EDGES: usize = MAX_AVERAGING_FRAMES * (MAX_AVERAGING_FRAMES - 1) / 2;
 
-/// How far a direction's norm may be from one. The directions come out of a
-/// null-space read, so they are unit to round-off; anything past this is a
-/// caller mistake rather than arithmetic.
+/// How far the norm of a direction or a ray may be from one. A direction comes
+/// out of a null-space read and a ray out of a camera model, both in `f64`, so
+/// they are unit to round-off; anything past this is a caller mistake rather
+/// than arithmetic.
 const UNIT_TOL: f64 = 1e-9;
+
+/// Whether `norm` is that of a unit vector, to [`UNIT_TOL`]. False for NaN.
+fn is_unit(norm: f64) -> bool {
+    (norm - 1.0).abs() <= UNIT_TOL
+}
 
 /// What the operations of this module refuse.
 ///
@@ -142,16 +148,24 @@ pub enum TranslationAveragingError {
         /// The direction's norm.
         norm: f64,
     },
-    /// A direction weight is NaN or infinite.
-    NonFiniteWeight {
+    /// A direction weight is negative, NaN or infinite.
+    Weight {
         /// The first such edge.
         edge: usize,
         /// The weight.
         weight: f64,
     },
-    /// The weights and lengths are so large that the form built from them
-    /// overflows.
+    /// The weights, lengths or length weights are so large that the form built
+    /// from them overflows.
     FormOverflow,
+    /// The lengths or length weights are so small that the products that
+    /// eliminate the scale from the form underflow, which would leave the form
+    /// without the elimination.
+    LengthsUnderflow,
+    /// The form is finite, but its decomposition or the centres read off it are
+    /// not: the weights, lengths and length weights are too large, too small
+    /// or too far apart in size.
+    SolveNotFinite,
     /// A depth row names an edge at or past `n_edges`.
     EdgeOfRow {
         /// The first such row.
@@ -177,11 +191,12 @@ pub enum TranslationAveragingError {
         /// The number of centres.
         n_frames: usize,
     },
-    /// A ray of a point that two or more rays see has a component that is NaN
-    /// or infinite.
-    NonFiniteRay {
+    /// A ray of a point that two or more rays see is not of unit length.
+    RayNotUnit {
         /// The ray.
         ray: usize,
+        /// Its norm.
+        norm: f64,
     },
     /// A ray of a point that two or more rays see comes from a frame whose
     /// centre has a coordinate that is NaN or infinite.
@@ -246,13 +261,23 @@ impl std::fmt::Display for TranslationAveragingError {
             Self::DirectionNotUnit { edge, norm } => {
                 write!(f, "direction row {edge} has norm {norm}, which is not unit")
             }
-            Self::NonFiniteWeight { edge, weight } => {
-                write!(f, "weights[{edge}] = {weight} is not finite")
+            Self::Weight { edge, weight } => {
+                write!(f, "weights[{edge}] = {weight} is negative or not finite")
             }
             Self::FormOverflow => write!(
                 f,
                 "the weights, lengths or length_weights are too large: the form built from \
                  them overflows"
+            ),
+            Self::LengthsUnderflow => write!(
+                f,
+                "the lengths or length_weights are too small: the products that eliminate \
+                 the scale of the lengths underflow"
+            ),
+            Self::SolveNotFinite => write!(
+                f,
+                "the weights, lengths or length_weights are too large, too small or too far \
+                 apart in size: the solve gives values that are not finite"
             ),
             Self::EdgeOfRow { row, edge, n_edges } => {
                 write!(f, "edge_of_row[{row}] = {edge} is outside [0, {n_edges})")
@@ -271,8 +296,8 @@ impl std::fmt::Display for TranslationAveragingError {
                 f,
                 "frame_of_ray[{ray}] = {frame} is outside [0, {n_frames})"
             ),
-            Self::NonFiniteRay { ray } => {
-                write!(f, "rays_world row {ray} has a component that is not finite")
+            Self::RayNotUnit { ray, norm } => {
+                write!(f, "rays_world row {ray} has norm {norm}, which is not unit")
             }
             Self::NonFiniteCentre { frame, ray } => write!(
                 f,
@@ -403,13 +428,14 @@ pub struct TranslationGraph<'a> {
     /// Unit direction from the first centre to the second, three components
     /// per edge.
     pub directions: &'a [f64],
-    /// How far each direction is trusted, `n_edge` finite entries.
+    /// How far each direction is trusted, `n_edge` entries, each finite and not
+    /// negative.
     pub weights: &'a [f64],
     /// Relative baseline length per edge on one common scale, `NaN` where the
     /// edge states none. `None` is no length anywhere.
     pub lengths: Option<&'a [f64]>,
-    /// How far each length is trusted; an entry at or below zero states no
-    /// length. `None` is no length anywhere.
+    /// How far each length is trusted; an entry that is NaN, or at or below
+    /// zero, states no length. `None` is no length anywhere.
     pub length_weights: Option<&'a [f64]>,
     /// How many frames the edge indices address, at most
     /// [`MAX_AVERAGING_FRAMES`].
@@ -452,13 +478,13 @@ impl TranslationGraph<'_> {
                 self.directions[3 * edge + 1],
                 self.directions[3 * edge + 2],
             );
-            let norm = (d.x * d.x + d.y * d.y + d.z * d.z).sqrt();
-            if !norm.is_finite() || (norm - 1.0).abs() > UNIT_TOL {
+            let norm = d.norm();
+            if !is_unit(norm) {
                 return Err(TranslationAveragingError::DirectionNotUnit { edge, norm });
             }
             let weight = self.weights[edge];
-            if !weight.is_finite() {
-                return Err(TranslationAveragingError::NonFiniteWeight { edge, weight });
+            if !weight.is_finite() || weight < 0.0 {
+                return Err(TranslationAveragingError::Weight { edge, weight });
             }
             out.push(d);
         }
@@ -515,10 +541,11 @@ impl TranslationGraph<'_> {
 ///
 /// [`TranslationAveragingError`]: `TooManyFrames`; `Length` or `TriplesLength`
 /// when an array does not match `edge_i`; `EdgeFrame`, `SelfEdge`,
-/// `DirectionNotUnit` or `NonFiniteWeight` for the first edge that has one;
-/// `NoRounds` when `rounds` is zero; and `FormOverflow`. A graph that states no
-/// baseline is not an error: it comes back with [`AveragingCensus::solved`]
-/// false.
+/// `DirectionNotUnit` or `Weight` for the first edge that has one; `NoRounds`
+/// when `rounds` is zero; and `FormOverflow`, `LengthsUnderflow` or
+/// `SolveNotFinite` for magnitudes the arithmetic cannot carry. A graph that
+/// states no baseline is not an error: it comes back with
+/// [`AveragingCensus::solved`] false.
 pub fn average_translations(
     graph: TranslationGraph<'_>,
     rounds: usize,
@@ -547,14 +574,17 @@ pub fn average_translations(
 
     for _round in 0..rounds {
         let (big, vec) = assemble(n, &ii, &jj, &d, &w, &a, &ell)?;
-        let (x, read) = spectrum(&big, &vec, n);
+        let (x, read) = spectrum(&big, &vec, n)?;
         census = AveragingCensus {
             n_lengths,
             solved: false,
             ..read
         };
         let along = vec.dot(&x);
-        if !along.is_finite() || along == 0.0 {
+        if !along.is_finite() {
+            return Err(TranslationAveragingError::SolveNotFinite);
+        }
+        if along == 0.0 {
             return Ok(TranslationAveraging {
                 centres: Vec::new(),
                 lambda: Vec::new(),
@@ -593,6 +623,10 @@ pub fn average_translations(
             let lam = b.dot(&d[e]);
             lambda[e] = lam;
             residual[e] = (b - d[e] * lam).norm();
+        }
+        let mut read = centres.iter().flatten().chain(&lambda).chain(&residual);
+        if !read.all(|v| v.is_finite()) {
+            return Err(TranslationAveragingError::SolveNotFinite);
         }
 
         let floor = median_floor(&residual);
@@ -656,7 +690,7 @@ pub fn direction_reading(
     let jj: Vec<usize> = graph.edge_j.iter().map(|&v| v as usize).collect();
     let zero = vec![0.0; m];
     let (big, vec) = assemble(n, &ii, &jj, &d, graph.weights, &zero, &zero)?;
-    let (_x, read) = spectrum(&big, &vec, n);
+    let (_x, read) = spectrum(&big, &vec, n)?;
     Ok(read)
 }
 
@@ -683,8 +717,12 @@ fn median_floor(values: &[f64]) -> f64 {
 /// is eliminated here, which leaves the form homogeneous and the overall scale
 /// still a gauge. The shift gauge is applied by lifting the three translation
 /// directions out of the spectrum, so the null space read below is never the
-/// trivial one. A form that is not finite is refused, since its decomposition
-/// would read as a graph that states nothing.
+/// trivial one.
+///
+/// A form that is not finite is refused, since its decomposition would read as
+/// a graph that states nothing. So are products of the elimination that leave
+/// the range of a normal `f64`: an infinite or vanished `quad` would drop the
+/// elimination from a form that is itself finite.
 fn assemble(
     n: usize,
     ii: &[usize],
@@ -723,6 +761,16 @@ fn assemble(
     let quad: f64 = (0..ii.len())
         .map(|e| a[e] * (lengths[e] * lengths[e]))
         .sum();
+    if !quad.is_finite() {
+        return Err(TranslationAveragingError::FormOverflow);
+    }
+    let widest = (0..ii.len())
+        .map(|e| (a[e] * lengths[e]).abs())
+        .fold(0.0f64, f64::max);
+    let some_length = (0..ii.len()).any(|e| a[e] > 0.0 && lengths[e] != 0.0);
+    if some_length && quad.min(widest * widest) < f64::MIN_POSITIVE {
+        return Err(TranslationAveragingError::LengthsUnderflow);
+    }
     if quad > 0.0 {
         for p in 0..dim {
             for q in 0..dim {
@@ -756,17 +804,25 @@ fn assemble(
 /// carry. The null space is only the constellation when the WHOLE of it is
 /// shared: one dimension no frame owns half of. Anything else is a frame free
 /// to slide, and there the answer is the range solution.
+///
+/// A finite form can still have a decomposition that is not finite, where its
+/// entries are far apart in size; that is refused before anything orders the
+/// eigenvalues.
 fn spectrum(
     big: &DMatrix<f64>,
     vec: &DVector<f64>,
     n_frames: usize,
-) -> (DVector<f64>, AveragingCensus) {
+) -> Result<(DVector<f64>, AveragingCensus), TranslationAveragingError> {
     let dim = big.nrows();
     if dim == 0 {
         // The decomposition takes no empty matrix.
-        return (DVector::zeros(0), AveragingCensus::empty());
+        return Ok((DVector::zeros(0), AveragingCensus::empty()));
     }
     let eig = SymmetricEigen::new(big.clone());
+    let mut parts = eig.eigenvalues.iter().chain(eig.eigenvectors.iter());
+    if !parts.all(|v| v.is_finite()) {
+        return Err(TranslationAveragingError::SolveNotFinite);
+    }
     let mut order: Vec<usize> = (0..dim).collect();
     order.sort_by(|&p, &q| {
         eig.eigenvalues[p]
@@ -851,7 +907,7 @@ fn spectrum(
         n_lengths: 0,
         solved: false,
     };
-    (x, census)
+    Ok((x, census))
 }
 
 // ── Relative lengths ──────────────────────────────────────────────────────
@@ -1241,7 +1297,7 @@ pub struct OrientationReading {
 ///
 /// [`TranslationAveragingError`]: `Length` or `TriplesLength` when an array
 /// does not match `point_of_ray`; `CentresNotTriples`; `FrameOfRay` for the
-/// first ray whose frame has no centre; `AngularBound`; and `NonFiniteRay` or
+/// first ray whose frame has no centre; `AngularBound`; and `RayNotUnit` or
 /// `NonFiniteCentre` among the rays the reading uses, those of the points two
 /// or more rays see.
 pub fn orientation_reading(
@@ -1297,8 +1353,9 @@ pub fn orientation_reading(
                 rays.rays_world[3 * r + 1],
                 rays.rays_world[3 * r + 2],
             );
-            if !dir.iter().all(|v| v.is_finite()) {
-                return Err(TranslationAveragingError::NonFiniteRay { ray: r });
+            let norm = dir.norm();
+            if !is_unit(norm) {
+                return Err(TranslationAveragingError::RayNotUnit { ray: r, norm });
             }
             let frame = rays.frame_of_ray[r];
             let f = frame as usize;

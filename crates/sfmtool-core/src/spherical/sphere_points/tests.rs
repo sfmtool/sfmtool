@@ -168,7 +168,12 @@ fn points_and_settings_that_cannot_be_relaxed_are_refused() {
         (
             vec![1.0, 0.0, 0.0, 0.0, f32::NAN, 0.0],
             ok,
-            "point 1 has a coordinate that is not finite",
+            "point 1 has length NaN, which cannot be scaled to unit length",
+        ),
+        (
+            vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            with_step(0.0),
+            "point 0 has length 0, which cannot be scaled to unit length",
         ),
         (
             two.clone(),
@@ -221,4 +226,60 @@ fn more_points_than_the_bound_are_refused() {
         SpherePointsError::TooManyPoints { n }.to_string(),
         "n = 16777217 exceeds the 16777216 sphere points supported"
     );
+}
+
+/// One relaxation step of every point against every other, summed in `f64` with
+/// no neighbor lookup.
+fn step_against_every_point(points: &[f32], step_size: f64) -> Vec<f64> {
+    let p: Vec<[f64; 3]> = points
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|c| c.map(f64::from))
+        .collect();
+    let step = step_size * (4.0 * std::f64::consts::PI / p.len() as f64).sqrt();
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let mut out = Vec::new();
+    for (i, a) in p.iter().enumerate() {
+        let mut force = [0.0f64; 3];
+        for (_, b) in p.iter().enumerate().filter(|&(j, _)| j != i) {
+            let away = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            let r2 = dot(away, away);
+            for c in 0..3 {
+                force[c] += away[c] / (r2 * r2.sqrt());
+            }
+        }
+        let radial = dot(force, *a);
+        let tangent: [f64; 3] = std::array::from_fn(|c| force[c] - radial * a[c]);
+        let length = dot(tangent, tangent).sqrt();
+        let moved: [f64; 3] = std::array::from_fn(|c| a[c] + step * tangent[c] / length);
+        let norm = dot(moved, moved).sqrt();
+        out.extend(moved.map(|v| v / norm));
+    }
+    out
+}
+
+#[test]
+fn an_infinite_cutoff_repels_from_every_point() {
+    let start = random_sphere_points(300, Some(5)).unwrap();
+    let step_size = 0.5;
+    let want = step_against_every_point(&start, f64::from(step_size));
+    let largest_gap = |cutoff_multiplier| {
+        let mut points = start.clone();
+        let config = RelaxConfig {
+            iterations: 1,
+            step_size,
+            cutoff_multiplier,
+            seed: None,
+        };
+        relax_sphere_points(&mut points, &config).unwrap();
+        points
+            .iter()
+            .zip(&want)
+            .map(|(&got, want)| (f64::from(got) - want).abs())
+            .fold(0.0, f64::max)
+    };
+    assert!(largest_gap(f32::INFINITY) < 1e-4);
+    // The default cutoff leaves points out, so the bar above can tell.
+    assert!(largest_gap(5.0) > 1e-3);
 }

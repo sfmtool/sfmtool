@@ -633,14 +633,21 @@ fn a_graph_that_does_not_fit_together_is_refused() {
                 weights: &[1.0, f64::NAN],
                 ..TWO_EDGES
             },
-            "weights[1] = NaN is not finite",
+            "weights[1] = NaN is negative or not finite",
         ),
         (
             TranslationGraph {
                 weights: &[f64::INFINITY, 1.0],
                 ..TWO_EDGES
             },
-            "weights[0] = inf is not finite",
+            "weights[0] = inf is negative or not finite",
+        ),
+        (
+            TranslationGraph {
+                weights: &[1.0, -0.5],
+                ..TWO_EDGES
+            },
+            "weights[1] = -0.5 is negative or not finite",
         ),
         (
             TranslationGraph {
@@ -691,6 +698,34 @@ fn lengths_that_do_not_fit_the_edges_are_refused_by_the_solve_alone() {
             "the weights, lengths or length_weights are too large: the form built from them \
              overflows",
         ),
+        // `a L^2` overflows and `(a L)^2` does not, so the form itself is finite.
+        (
+            TranslationGraph {
+                lengths: Some(&[1e160, 1e160]),
+                length_weights: Some(&[1e-10, 1e-10]),
+                ..TWO_EDGES
+            },
+            "the weights, lengths or length_weights are too large: the form built from them \
+             overflows",
+        ),
+        (
+            TranslationGraph {
+                lengths: Some(&[1e-170, 1e-170]),
+                ..TWO_EDGES
+            },
+            "the lengths or length_weights are too small: the products that eliminate the \
+             scale of the lengths underflow",
+        ),
+        // `(a L)^2` underflows and `a L^2` does not.
+        (
+            TranslationGraph {
+                lengths: Some(&[1e20, 1e20]),
+                length_weights: Some(&[1e-200, 1e-200]),
+                ..TWO_EDGES
+            },
+            "the lengths or length_weights are too small: the products that eliminate the \
+             scale of the lengths underflow",
+        ),
     ];
     for (graph, message) in cases {
         let error = average_translations(graph, 1).unwrap_err();
@@ -702,6 +737,118 @@ fn lengths_that_do_not_fit_the_edges_are_refused_by_the_solve_alone() {
         average_translations(TWO_EDGES, 0),
         Err(TranslationAveragingError::NoRounds)
     );
+}
+
+#[test]
+fn a_graph_whose_decomposition_is_not_finite_is_refused() {
+    // Every entry of the form is finite, and its eigenvalues are NaN.
+    let graph = TranslationGraph {
+        edge_i: &[1],
+        edge_j: &[6],
+        directions: &[
+            -0.6341728218585901,
+            0.7046374468562167,
+            -0.31829373305779257,
+        ],
+        weights: &[1.0],
+        lengths: Some(&[6.801001477850509e35]),
+        length_weights: Some(&[6.0912350028708e56]),
+        n_frames: 7,
+    };
+    assert_eq!(
+        average_translations(graph, 3),
+        Err(TranslationAveragingError::SolveNotFinite)
+    );
+}
+
+#[test]
+fn centres_that_are_not_finite_are_refused() {
+    // The decomposition is finite in both rounds. The second puts the centres
+    // about 1e156 apart, so the residuals, whose squares overflow, are infinite.
+    let graph = TranslationGraph {
+        edge_i: &[0, 1],
+        edge_j: &[1, 0],
+        directions: &[0.6, 0.8, 0.0, 1.0, 0.0, 0.0],
+        weights: &[1e-220, 1e-80],
+        lengths: None,
+        length_weights: None,
+        n_frames: 2,
+    };
+    assert!(average_translations(graph, 1).unwrap().census.solved);
+    assert_eq!(
+        average_translations(graph, 2),
+        Err(TranslationAveragingError::SolveNotFinite)
+    );
+}
+
+#[test]
+fn a_gauge_that_overflows_is_refused_and_not_read_as_no_baseline() {
+    // The constellation is read off the null space, scaled like the weights,
+    // so its product with the gauge vector goes with their square.
+    let (ii, jj, d, _) = edges(&TRUE_CENTRES, &all_pairs(TRUE_CENTRES.len()));
+    let solve = |weight: f64| {
+        average_translations(
+            TranslationGraph {
+                edge_i: &ii,
+                edge_j: &jj,
+                directions: &d,
+                weights: &vec![weight; ii.len()],
+                lengths: None,
+                length_weights: None,
+                n_frames: TRUE_CENTRES.len(),
+            },
+            1,
+        )
+    };
+    assert!(solve(1e100).unwrap().census.solved);
+    assert_eq!(solve(1e160), Err(TranslationAveragingError::SolveNotFinite));
+
+    // On this triangle every term of the product that overflows is positive,
+    // so it is infinite rather than NaN, and dividing by it would put every
+    // centre at zero.
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let triangle = |weight: f64| {
+        average_translations(
+            TranslationGraph {
+                edge_i: &[0, 0, 1],
+                edge_j: &[1, 2, 2],
+                directions: &[1.0, 0.0, 0.0, s, s, 0.0, -s, s, 0.0],
+                weights: &[weight; 3],
+                lengths: None,
+                length_weights: None,
+                n_frames: 3,
+            },
+            1,
+        )
+    };
+    assert!(triangle(1.0).unwrap().census.solved);
+    assert_eq!(
+        triangle(1e160),
+        Err(TranslationAveragingError::SolveNotFinite)
+    );
+}
+
+#[test]
+fn zero_weights_and_lengths_are_not_out_of_range() {
+    let graph = TranslationGraph {
+        weights: &[1.0, 0.0],
+        ..TWO_EDGES
+    };
+    assert!(average_translations(graph, 1).unwrap().census.solved);
+    // Lengths of zero leave nothing to eliminate, which is no underflow, and
+    // NaN length weights state no length.
+    for (lengths, length_weights, n_lengths) in [
+        (&[0.0, 0.0], &[1.0, 1.0], 2),
+        (&[1.0, 1.0], &[f64::NAN, f64::NAN], 0),
+    ] {
+        let graph = TranslationGraph {
+            lengths: Some(lengths),
+            length_weights: Some(length_weights),
+            ..TWO_EDGES
+        };
+        let census = average_translations(graph, 1).unwrap().census;
+        assert_eq!(census.n_lengths, n_lengths);
+    }
 }
 
 #[test]
@@ -847,7 +994,14 @@ fn rays_that_do_not_fit_together_are_refused() {
                 rays_world: &[0.6, 0.0, -0.8, f64::NAN, 0.0, -0.8, 0.0, 0.0, -1.0],
                 ..THREE_RAYS
             },
-            "rays_world row 1 has a component that is not finite",
+            "rays_world row 1 has norm NaN, which is not unit",
+        ),
+        (
+            OrientationRays {
+                rays_world: &[1.2, 0.0, -1.6, -0.6, 0.0, -0.8, 0.0, 0.0, -1.0],
+                ..THREE_RAYS
+            },
+            "rays_world row 0 has norm 2, which is not unit",
         ),
         (
             OrientationRays {
@@ -868,11 +1022,12 @@ fn rays_that_do_not_fit_together_are_refused() {
 }
 
 #[test]
-fn a_frame_no_reading_uses_may_have_no_centre() {
+fn a_ray_and_a_centre_no_reading_uses_are_not_checked() {
     // The third frame's one ray is its point's only one, so the point is not
-    // solved and the frame's centre is not read.
+    // solved and neither the ray nor the frame's centre is read.
     let unplaced = OrientationRays {
         centres: &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN],
+        rays_world: &[0.6, 0.0, -0.8, -0.6, 0.0, -0.8, f64::NAN, 0.0, 0.0],
         ..THREE_RAYS
     };
     assert_eq!(

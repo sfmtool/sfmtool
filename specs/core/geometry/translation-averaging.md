@@ -210,7 +210,8 @@ returning NumPy arrays and a census dict:
 - `average_translations(edges, directions, weights, lengths=None,
   length_weights=None, *, n_frames, rounds=...)`: `edges` an `(m, 2)` frame
   index array, `directions` `(m, 3)` unit rows, `weights` `(m,)`, `lengths`
-  `(m,)` with NaN for an edge that states none and `length_weights` `(m,)`.
+  `(m,)` with NaN for an edge that states none and `length_weights` `(m,)`,
+  where NaN, zero or a negative value states no length.
   `n_frames` is keyword-only and has no default, because nothing in the edges
   says how many frames the graph addresses. Returns `(centres (n, 3),
   lambda (m,), residual (m,), census)`, with all three arrays empty and the
@@ -236,19 +237,26 @@ count of a two-dimensional array, and an index that no `u32` holds.
   names the array and gives both lengths.
 - For the two functions that build the form: an edge index outside `n_frames`,
   an edge joining a frame to itself (its block would land twice on one diagonal
-  and once on nothing), a direction whose norm is more than `1e-9` from one, a
-  weight that is NaN or infinite, and weights or lengths so large that the form
-  overflows. More than `MAX_AVERAGING_FRAMES` (4096) frames are refused,
-  because the form is a dense `3n × 3n` matrix, 1.2 GB at that count, whose
-  decomposition takes time in `n^3`. `average_translations` also refuses zero
-  rounds.
+  and once on nothing), a direction whose norm is more than `1e-9` from one, and
+  a direction weight that is negative, NaN or infinite (a negative weight would
+  lower the cost the more the edge disagrees; zero leaves the edge out). More
+  than `MAX_AVERAGING_FRAMES` (4096) frames are refused, because the form is a
+  dense `3n × 3n` matrix, 1.2 GB at that count, whose decomposition takes time
+  in `n^3`. `average_translations` also refuses zero rounds.
+- For the same two, magnitudes that `f64` arithmetic cannot carry: a form that
+  overflows; lengths whose `a L^2` or `(a L)^2` leaves the range of a normal
+  `f64`, because the elimination of `s` divides one by the other and would
+  silently drop out of a form that is itself finite; and a decomposition,
+  centre, `lambda` or residual that is not finite. The decomposition can give
+  NaN eigenvalues for a finite form, so it is checked before the eigenvalues
+  are ordered.
 - For `relative_lengths`: an edge index outside `n_edges`, a depth that is not
   finite and positive, and more than `MAX_LENGTH_EDGES` edges, which is every
   pair of 4096 frames, because it allocates per edge.
 - For `orientation_reading`: a frame index with no centre, an angular bound
-  that is NaN, and a ray or centre that is not finite among those the reading
-  uses. A frame whose rays are each their point's only one is not used, so its
-  centre may be NaN.
+  that is NaN, and, among the rays the reading uses, one whose norm is more
+  than `1e-9` from one or whose centre is not finite. A ray that is its point's
+  only one is not used, so neither it nor its frame's centre is checked.
 
 A graph with no frames is not refused: it states no baseline, so `solved` is
 false and the census is that of an empty form.

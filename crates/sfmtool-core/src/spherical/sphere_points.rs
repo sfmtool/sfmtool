@@ -42,10 +42,13 @@ pub enum SpherePointsError {
         /// The number of points.
         n: usize,
     },
-    /// A point has a coordinate that is NaN or infinite.
-    NonFinitePoint {
+    /// A point has a length that is zero or not finite, so it cannot be scaled
+    /// to the unit sphere.
+    PointLength {
         /// The first such point.
         index: usize,
+        /// Its length.
+        length: f32,
     },
     /// [`RelaxConfig::step_size`] is NaN, infinite, or so large that the
     /// square of a step overflows.
@@ -68,9 +71,10 @@ impl std::fmt::Display for SpherePointsError {
                 f,
                 "n = {n} exceeds the {MAX_SPHERE_POINTS} sphere points supported"
             ),
-            Self::NonFinitePoint { index } => {
-                write!(f, "point {index} has a coordinate that is not finite")
-            }
+            Self::PointLength { index, length } => write!(
+                f,
+                "point {index} has length {length}, which cannot be scaled to unit length"
+            ),
             Self::StepSize { step_size } => write!(
                 f,
                 "step_size = {step_size} is not finite, or too large to step by"
@@ -181,14 +185,15 @@ fn fill_random_sphere_points<R: Rng + ?Sized>(rng: &mut R, n: usize, points: &mu
 /// plane and applied as a fixed-length step of `step_size * √(4π/n)` before
 /// being renormalized back onto the unit sphere.
 ///
-/// `points` must have length `3 * n` for some `n`. No-op for `n < 2`.
+/// `points` must have length `3 * n` for some `n`, and each point must be of
+/// unit length. No-op for `n < 2`.
 ///
 /// # Errors
 ///
 /// [`SpherePointsError`]: `PointsNotTriples` when the length of `points` is not
-/// a multiple of three, `TooManyPoints`, `NonFinitePoint`, and `StepSize` or
-/// `CutoffMultiplier` for a setting of `config`. `points` is unchanged by a
-/// call that fails.
+/// a multiple of three, `TooManyPoints`, `PointLength` for a point whose length
+/// is zero or not finite, and `StepSize` or `CutoffMultiplier` for a setting of
+/// `config`. `points` is unchanged by a call that fails.
 pub fn relax_sphere_points(
     points: &mut [f32],
     config: &RelaxConfig,
@@ -198,8 +203,11 @@ pub fn relax_sphere_points(
     }
     let n = points.len() / 3;
     check_count(n)?;
-    if let Some(at) = points.iter().position(|v| !v.is_finite()) {
-        return Err(SpherePointsError::NonFinitePoint { index: at / 3 });
+    for (index, p) in points.as_chunks::<3>().0.iter().enumerate() {
+        let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        if !length.is_finite() || length == 0.0 {
+            return Err(SpherePointsError::PointLength { index, length });
+        }
     }
     // The spacing is at most `√(4π)`, that of one point, so no step is longer
     // than this, and the factor of four leaves room for the point it moves.

@@ -97,11 +97,12 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 /// Args:
 ///     edges: (n_edge, 2) int64 frame indices, ``i`` then ``j``.
 ///     directions: (n_edge, 3) float64 unit direction from ``c_i`` to ``c_j``.
-///     weights: (n_edge,) float64 direction weights, finite.
+///     weights: (n_edge,) float64 direction weights, each finite and not
+///         negative.
 ///     lengths: (n_edge,) float64 relative baseline lengths on one common
 ///         scale, NaN where the edge states none. None is no length anywhere.
-///     length_weights: (n_edge,) float64 length weights; an entry at or below
-///         zero states no length. None is no length anywhere.
+///     length_weights: (n_edge,) float64 length weights; an entry that is NaN,
+///         or at or below zero, states no length. None is no length anywhere.
 ///     n_frames: How many frames the edge indices address, at most 4096.
 ///     rounds: Reweighting rounds, at least one.
 ///
@@ -119,9 +120,10 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 /// Raises:
 ///     ValueError: If an array's shape or length does not match ``edges``, an
 ///         edge names a frame outside ``n_frames`` or joins a frame to itself,
-///         a direction is not unit, a weight is not finite, ``n_frames`` or
-///         ``rounds`` is out of its range, or the weights and lengths are so
-///         large that the form overflows.
+///         a direction is not unit, a direction weight is negative or not
+///         finite, ``n_frames`` or ``rounds`` is out of its range, or the
+///         weights, lengths and length weights are so large, so small or so
+///         far apart in size that the arithmetic overflows or underflows.
 #[pyfunction]
 #[pyo3(signature = (edges, directions, weights, lengths=None, length_weights=None, *, n_frames, rounds=IRLS_ROUNDS))]
 #[allow(clippy::too_many_arguments)]
@@ -185,7 +187,8 @@ pub fn average_translations<'py>(
 /// Args:
 ///     edges: (n_edge, 2) int64 frame indices.
 ///     directions: (n_edge, 3) float64 unit directions.
-///     weights: (n_edge,) float64 direction weights, finite.
+///     weights: (n_edge,) float64 direction weights, each finite and not
+///         negative.
 ///     n_frames: How many frames the edge indices address, at most 4096.
 ///
 /// Returns:
@@ -351,9 +354,9 @@ pub fn relative_lengths<'py>(
 ///
 /// Raises:
 ///     ValueError: If an array's shape or length does not match the others, a
-///         ray names a frame with no centre, ``angular_bound`` is NaN, or a
-///         ray of a point two or more rays see, or the centre it is seen from,
-///         is not finite.
+///         ray names a frame with no centre, ``angular_bound`` is NaN, or, for
+///         a point two or more rays see, a ray is not unit or the centre it is
+///         seen from is not finite.
 #[pyfunction]
 #[pyo3(signature = (centres, rays_world, point_of_ray, frame_of_ray, angular_bound))]
 pub fn orientation_reading<'py>(
