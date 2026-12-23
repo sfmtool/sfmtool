@@ -7,8 +7,9 @@
 //! through `DynOp` gives what `expand_track_views` gives called directly; a
 //! point gains back the observation taken from it, no point loses or
 //! moves one; the values fit the op's values schema and their totals are
-//! the sums of the per-point statuses; and the params with every source off
-//! are refused by the path of the switch.
+//! the sums of the per-point statuses; an input with a pending point edit
+//! is materialised first; and the params with every source off are refused
+//! by the path of the switch.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -342,9 +343,38 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
 
     // A point an observation was taken out of gains it back where the
     // geometry admits the image and the thresholds take it in. Not every
-    // real track does, so the count is of this data.
+    // real track does: on this data two of the three do, and the third's
+    // candidate is left out by the thresholds. The test asks only that
+    // one does.
     let regained = (shortened.removed.iter().enumerate())
         .filter(|&(p, &image)| observations(&direct, p).iter().any(|(i, _)| *i == image))
         .count();
     assert!(regained >= 1, "{:?}", direct_report.points);
+
+    // An input with a pending point edit is materialised first: with the
+    // last point deleted and not merged, the output holds the other five,
+    // each with the track the run over all six gave it, and no edit.
+    let mut pending = shortened.edited();
+    pending
+        .delete_points(&[POINTS as u32 - 1])
+        .expect("a live point");
+    assert!(pending.has_edits());
+    let (merged, merged_report) = ExpandAllTrackViews::run(
+        ExpandTrackViewsInputs {
+            reconstruction: Arc::new(pending),
+        },
+        &options,
+        &ctx,
+        &Progress::none(),
+    )
+    .expect("the op runs on pending edits");
+    assert!(!merged.reconstruction.has_edits());
+    assert_eq!(merged.reconstruction.base.point_count(), POINTS - 1);
+    assert_eq!(merged_report.points.len(), POINTS - 1);
+    for p in 0..POINTS - 1 {
+        assert_eq!(
+            observations(&merged.reconstruction.base, p),
+            observations(&direct, p)
+        );
+    }
 }

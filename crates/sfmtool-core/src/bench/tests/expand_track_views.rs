@@ -4,7 +4,8 @@
 //! Expanding the views of every track of a reconstruction: a point gains an
 //! observation in an image that sees its patch and holds none in an image
 //! behind it or one whose photograph does not agree, its own observations
-//! are not touched, a bearing is searched as a bearing, the per-point
+//! are not touched, a point the evaluation would take an observation from
+//! is left as it was, a bearing is searched as a bearing, the per-point
 //! statuses add up to the report's totals, and the run reports its stages,
 //! can be cancelled and refuses what it cannot run.
 //!
@@ -216,6 +217,47 @@ fn a_candidate_the_geometry_admits_is_added_only_where_the_evaluation_takes_it_i
     assert_eq!(searched(&report, 0), (2, 1, vec![2]));
     assert_eq!(images_of(&out, 0), [0, 1, 2]);
     assert_eq!((report.candidates, report.added), (2, 1));
+}
+
+#[test]
+fn a_point_whose_own_observation_the_evaluation_turns_out_keeps_every_observation() {
+    // The point also observes image 2, at a keypoint off the photograph.
+    // The geometry admits the fifth image, and the evaluation that judges
+    // it finds the observation in image 2 off its photograph, unpins it and
+    // turns it out. A commit of that track would drop the observation, so
+    // the point is skipped and written as it was.
+    let scene = scene();
+    let mut edited = EditedReconstruction::new(Arc::new(point_value(scene)));
+    let mut record = edited.point(0).expect("the point").to_record();
+    record.observations.push(RecordObservation {
+        image_index: 2,
+        keypoint_xy: Some([-40.0, -40.0]),
+        ..record.observations[0].clone()
+    });
+    edited
+        .replace_point(0, record)
+        .expect("a third observation");
+    let recon = edited.materialize().0;
+    assert_eq!(images_of(&recon, 0), [0, 1, 2]);
+
+    let (out, report) = expand_over(scene, &recon, &ExpandTrackViewsOptions::default());
+    assert_eq!(
+        report.point(0).expect("a status").outcome,
+        ExpandTrackViewsOutcome::Skipped {
+            why: ExpandTrackViewsSkip::ObservationTurnedOut
+        }
+    );
+    assert_eq!(
+        report.skipped,
+        ExpandTrackViewsSkipCounts {
+            observation_turned_out: 1,
+            ..Default::default()
+        }
+    );
+    assert_eq!((report.searched, report.added), (0, 0));
+    assert_eq!(images_of(&out, 0), [0, 1, 2]);
+    assert_eq!(keypoint_in(&out, 0, 2), [-40.0, -40.0]);
+    assert!(record_of(&out, 0).agrees_with(&record_of(&recon, 0)));
 }
 
 /// The one-point fixture over `scene` with two points added: one that

@@ -1526,8 +1526,7 @@ One op at a time, each step leaving every surface working:
    Normals' output carries, and the `ImageSet` port, in place of the
    photographs `OpContext` passes today.
 3. Evaluate the schema, the sheet and the registration tests on that one
-   family before moving any further op. This step is about moving ops that
-   exist: it does not hold back an op that is new. The maintainer has decided
+   family before moving any further op. The maintainer has decided
    to add one new op before this evaluation is made, Expand All Track Views
    (`expand_all_track_views`, [ops.md](../ops.md)), the whole-reconstruction
    form of Track View's Geometry Search, which no surface had. It is built

@@ -31,7 +31,8 @@ geometry"), the evaluation (§ "Evaluating") and the commit. `sfmtool-ops`
 defines the op Expand All Track Views over this function
 ([`../../ops.md`](../../ops.md)). `sfm embed-patches` expands the views of a
 patch cloud it builds, with the same view selection, before it localizes any
-keypoint ([`../patch/view-selection.md`](../patch/patch-view-selection.md)); this
+keypoint
+([`../patch/patch-view-selection.md`](../patch/patch-view-selection.md)); this
 function is the form for a reconstruction that already stores its patches.
 
 ## Rust API
@@ -245,6 +246,14 @@ reference-view rule picks, and the record names that reference: this is what
 every evaluation that renders the bitmap does with such a point
 ([`editable-track.md`](editable-track.md) § "Evaluating").
 
+A reconstruction with no readings column gains one where a grown point's
+record brings a measured reading, by the rule of every point edit
+([`../reconstruction/edited-reconstruction.md`](../reconstruction/edited-reconstruction.md)):
+the column stands under the options the evaluation read the record under, the
+grown points' rows hold their readings, and the rows of every point that did
+not grow are "not measured". [`refit_points`](refit-points.md) adds the
+column the same way. Where no point grows, no column is added.
+
 ### Points at infinity
 
 A point at infinity (`w = 0`) is searched like any other, because the
@@ -334,7 +343,10 @@ behind; that its own keypoints, its position, its patch frame and its bitmap
 are unchanged; that with the fifth camera's pose turned away from where its
 photograph was taken, that image is not added, and that a second run adds
 nothing; that at a bar of zero the geometry admits that image and the
-evaluation leaves it out, so `candidates` is 2 and `added` is 1; that in a
+evaluation leaves it out, so `candidates` is 2 and `added` is 1; that a
+point with an observation whose keypoint is off its photograph, which the
+evaluation turns out, is skipped as `ObservationTurnedOut` and keeps that
+observation and every column it had; that in a
 reconstruction of three points (one that grows, one that already observes the
 third image, one with no patch frame) each status is at its point's index,
 the totals are the sums of the statuses, the skip is counted under its

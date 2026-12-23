@@ -370,5 +370,7 @@ that the check and the run refuse the switch turned off, naming
 values that fit the values schema and totals that are the sums of the
 per-point statuses; that each observation the report says was added is in
 the output and was not in the input; that at least one of the three points
-gains back the observation taken out of it; and that no point loses or moves
-an observation it had.
+gains back the observation taken out of it; that no point loses or moves
+an observation it had; and that an input with a point deletion not yet merged
+is materialised first, the output holding the other points with the same
+tracks and no edit.
