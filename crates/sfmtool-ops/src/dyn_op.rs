@@ -65,7 +65,7 @@ pub trait DynOp: Send + Sync {
 /// Reads the typed inputs and params of `T`.
 fn read<T: Op>(inputs: &[ObjectValue], params: &Value) -> Result<(T::Inputs, T::Params), OpError> {
     let inputs = T::Inputs::from_objects(inputs)?;
-    let params = T::read_params(params)?;
+    let params = T::Params::from_value(params)?;
     Ok((inputs, params))
 }
 

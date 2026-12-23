@@ -17,8 +17,7 @@ use sfmtool_core::bench::{
 use sfmtool_core::camera::sampler::RegionPool;
 
 use super::normal::{maybe_vector, normal_report_dict};
-use super::{fit_options, views_of, PyEditableTrack};
-use crate::flow::optical::FlowParamOverrides;
+use super::{views_of, PyEditableTrack};
 use crate::helpers::kernel_err;
 use crate::helpers::value_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
@@ -167,61 +166,27 @@ pub(super) fn rounds_dict<'py>(
 ///
 /// In each round every ``in`` observation's photograph is rendered onto one
 /// plane through the patch's centre, on one grid all the views share; a view
-/// more than ``max_view_angle_deg`` (default 80.0) from the plane's normal is
-/// left out. For every pair of rendered crops, or ``max_pairs`` (default 10)
-/// of them chosen by a shuffle with a fixed seed, the DIS flow from one crop to
-/// the other is computed at the pyramid level of the pair's coarser view, and
-/// the plane through the point with a free 2D offset is fitted to that flow
-/// over a disc at each of ``radii`` (patch half-extents, ascending; default
-/// ``[0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12]``). At each radius the pairs whose
-/// σ is at most ``max_sigma_deg`` (default 10.0) are combined, and the round's
-/// answer is the combined normal at the largest radius with at least two such
-/// pairs whose mean χ² is at most ``max_mean_chi2`` (default 2.0). The step runs
-/// ``rounds`` (default 3) rounds, the first on the track's normal and each
-/// later one on the round before's answer, or its combination at
-/// ``fallback_radius`` (default 1.0) where it had none; a point with exactly
-/// two observations runs one round, read at ``single_pair_radius`` (default
-/// 1.0). An answer more than ``max_normal_from_mean_view_deg`` (default 80.0)
-/// from the mean viewing direction is no answer.
-///
-/// The grid takes ``min_samples_per_patch`` (default 24) to
-/// ``max_samples_per_patch`` (default 128) samples along one side of the
-/// patch; the crops' half-width is ``crop_half_extents`` (default 3.0) patch
-/// half-extents and at least ``min_crop_half_width_px`` (default 48.0)
-/// photograph px of the finest view, with at most ``max_crop_samples``
-/// (default 512) samples a side. Each pair's fit starts from a grid of normals
-/// up to ``max_grid_tilt_deg`` (default 85.0) in steps of
-/// ``grid_tilt_step_deg`` (default 10.0) and ``grid_azimuth_step_deg``
-/// (default 30.0), weighs its residuals with Tukey's constant ``tukey_c``
-/// (default 4.685), and has a σ from the crops' texture, thresholded against
-/// noise at ``noise_false_alarm`` (default 0.001) over squares of
-/// ``correlation_length_px`` (default 8.0), with a floor of ``flow_floor_px``
-/// (default 0.03) on the flow's precision. A pair joins a radius's combined
-/// normal when it lies within ``agreement_sigmas`` (default 3.0) times its σ
-/// plus ``agreement_margin_deg`` (default 5.0) of the pairs' medoid.
-///
-/// The ``flow_`` keywords set the fields of the DIS flow's settings of the
-/// same name without the prefix, as :func:`sfmtool.flow.compute_optical_flow`
-/// takes them: ``flow_patch_size``, ``flow_patch_stride``,
-/// ``flow_grad_descent_iterations``, ``flow_finest_scale``,
-/// ``flow_coarsest_scale``, ``flow_variational_refinement``,
-/// ``flow_variational_jacobi_iterations``,
-/// ``flow_variational_outer_iterations_base``, ``flow_variational_alpha``,
-/// ``flow_variational_gamma``, ``flow_variational_delta`` and
-/// ``flow_normalize_patches``. Their defaults are the ``"high_quality"``
-/// preset's with ``finest_scale`` 0 and ``patch_stride`` 1. The flow runs on
-/// the CPU, so ``gpu_min_pixels`` is not taken. A pair whose crops at its
-/// level are narrower than ``flow_patch_size`` has no flow and no fits.
-/// Every default is the Rust step's, and a setting outside what the step
-/// takes is refused before the photographs are decoded.
+/// more than 80 degrees from the plane's normal is left out. For every pair of
+/// rendered crops, or ten of them chosen by a shuffle with a fixed seed, the
+/// DIS flow from one crop to the other is computed at the pyramid level of the
+/// pair's coarser view, and the plane through the point with a free 2D offset
+/// is fitted to that flow over a disc at each of ten radii, 0.5 to 12 patch
+/// half-extents. At each radius the pairs whose σ is at most 10 degrees are
+/// combined, and the round's answer is the combined normal at the largest
+/// radius with at least two such pairs whose mean χ² is at most 2. The step
+/// runs three rounds, the first on the track's normal and each later one on
+/// the round before's answer, or its combination at radius 1 where it had
+/// none; a point with exactly two observations runs one round, read at radius
+/// 1. An answer more than 80 degrees from the mean viewing direction is no
+/// answer. ``specs/core/bench/pairwise-flow-normal.md`` § "Constants" gives
+/// every value the step reads with.
 ///
 /// Only the outcomes ``"turned"`` and ``"single_pair"`` turn the patch; under
 /// ``"undetermined"`` and ``"unstable"`` the track is read back at the normal
 /// it was given. The centre does not move and no keypoint is written.
-/// ``images`` and the four keywords after ``resolution`` are :func:`fit`'s,
-/// and ``resolution`` (2 to 1024) is the patch resolution of the reading the
-/// step ends with where the reconstruction stores no patch bitmaps; together
-/// they set that reading.
+/// ``images`` are :func:`fit`'s. ``resolution`` (default 24, 2 to 1024) is the
+/// patch resolution of the reading the step ends with where the reconstruction
+/// stores no patch bitmaps; one that stores them is read at theirs.
 ///
 /// Returns ``(EditableTrack, report)``, the report described under
 /// :func:`grown_plane_normal`. Here ``estimate`` has ``kind``
@@ -271,139 +236,20 @@ pub(super) fn rounds_dict<'py>(
     edited,
     images,
     *,
-    rounds = None,
-    max_view_angle_deg = None,
-    max_normal_from_mean_view_deg = None,
-    fallback_radius = None,
-    min_samples_per_patch = None,
-    max_samples_per_patch = None,
-    crop_half_extents = None,
-    min_crop_half_width_px = None,
-    max_crop_samples = None,
-    radii = None,
-    max_pairs = None,
-    max_grid_tilt_deg = None,
-    grid_tilt_step_deg = None,
-    grid_azimuth_step_deg = None,
-    tukey_c = None,
-    correlation_length_px = None,
-    noise_false_alarm = None,
-    flow_floor_px = None,
-    max_sigma_deg = None,
-    agreement_sigmas = None,
-    agreement_margin_deg = None,
-    max_mean_chi2 = None,
-    single_pair_radius = None,
-    flow_patch_size = None,
-    flow_patch_stride = None,
-    flow_grad_descent_iterations = None,
-    flow_finest_scale = None,
-    flow_coarsest_scale = None,
-    flow_variational_refinement = None,
-    flow_variational_jacobi_iterations = None,
-    flow_variational_outer_iterations_base = None,
-    flow_variational_alpha = None,
-    flow_variational_gamma = None,
-    flow_variational_delta = None,
-    flow_normalize_patches = None,
     resolution = None,
-    max_seed_offset_px = None,
-    max_cache_bytes = None,
-    sigma_px = None,
-    depth_likelihood_ratio_threshold = None,
     progress = None,
 ))]
-#[allow(clippy::too_many_arguments)]
 fn pairwise_flow_normal(
     py: Python<'_>,
     track: &PyEditableTrack,
     edited: &PyEditedReconstruction,
     images: &Bound<'_, PyAny>,
-    rounds: Option<u32>,
-    max_view_angle_deg: Option<f64>,
-    max_normal_from_mean_view_deg: Option<f64>,
-    fallback_radius: Option<f64>,
-    min_samples_per_patch: Option<u32>,
-    max_samples_per_patch: Option<u32>,
-    crop_half_extents: Option<f64>,
-    min_crop_half_width_px: Option<f64>,
-    max_crop_samples: Option<u32>,
-    radii: Option<Vec<f64>>,
-    max_pairs: Option<usize>,
-    max_grid_tilt_deg: Option<f64>,
-    grid_tilt_step_deg: Option<f64>,
-    grid_azimuth_step_deg: Option<f64>,
-    tukey_c: Option<f64>,
-    correlation_length_px: Option<f64>,
-    noise_false_alarm: Option<f64>,
-    flow_floor_px: Option<f64>,
-    max_sigma_deg: Option<f64>,
-    agreement_sigmas: Option<f64>,
-    agreement_margin_deg: Option<f64>,
-    max_mean_chi2: Option<f64>,
-    single_pair_radius: Option<f64>,
-    flow_patch_size: Option<u32>,
-    flow_patch_stride: Option<u32>,
-    flow_grad_descent_iterations: Option<u32>,
-    flow_finest_scale: Option<u32>,
-    flow_coarsest_scale: Option<u32>,
-    flow_variational_refinement: Option<bool>,
-    flow_variational_jacobi_iterations: Option<u32>,
-    flow_variational_outer_iterations_base: Option<u32>,
-    flow_variational_alpha: Option<f32>,
-    flow_variational_gamma: Option<f32>,
-    flow_variational_delta: Option<f32>,
-    flow_normalize_patches: Option<bool>,
     resolution: Option<u32>,
-    max_seed_offset_px: Option<f64>,
-    max_cache_bytes: Option<usize>,
-    sigma_px: Option<f64>,
-    depth_likelihood_ratio_threshold: Option<f64>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
-    let options = PairwiseFlowKeywords {
-        rounds,
-        max_view_angle_deg,
-        max_normal_from_mean_view_deg,
-        fallback_radius,
-        min_samples_per_patch,
-        max_samples_per_patch,
-        crop_half_extents,
-        min_crop_half_width_px,
-        max_crop_samples,
-        radii,
-        max_pairs,
-        max_grid_tilt_deg,
-        grid_tilt_step_deg,
-        grid_azimuth_step_deg,
-        tukey_c,
-        correlation_length_px,
-        noise_false_alarm,
-        flow_floor_px,
-        max_sigma_deg,
-        agreement_sigmas,
-        agreement_margin_deg,
-        max_mean_chi2,
-        single_pair_radius,
-        flow_patch_size,
-        flow_patch_stride,
-        flow_grad_descent_iterations,
-        flow_finest_scale,
-        flow_coarsest_scale,
-        flow_variational_refinement,
-        flow_variational_jacobi_iterations,
-        flow_variational_outer_iterations_base,
-        flow_variational_alpha,
-        flow_variational_gamma,
-        flow_variational_delta,
-        flow_normalize_patches,
-        resolution,
-        max_seed_offset_px,
-        max_cache_bytes,
-        sigma_px,
-        depth_likelihood_ratio_threshold,
-    }
-    .options();
+    let options = PairwiseFlowNormalOptions {
+        resolution: resolution.unwrap_or(PairwiseFlowNormalOptions::default().resolution),
+    };
     // Refuse the settings before the photographs are decoded.
     options.check().map_err(value_err)?;
     let posed = PosedViews::from_reconstruction(&edited.inner.base);
@@ -431,130 +277,6 @@ fn pairwise_flow_normal(
     ))
 }
 
-/// The pairwise-flow normal's keyword arguments, each `None` where the caller
-/// left it out, as [`pairwise_flow_normal`] takes them.
-pub(super) struct PairwiseFlowKeywords {
-    pub(super) rounds: Option<u32>,
-    pub(super) max_view_angle_deg: Option<f64>,
-    pub(super) max_normal_from_mean_view_deg: Option<f64>,
-    pub(super) fallback_radius: Option<f64>,
-    pub(super) min_samples_per_patch: Option<u32>,
-    pub(super) max_samples_per_patch: Option<u32>,
-    pub(super) crop_half_extents: Option<f64>,
-    pub(super) min_crop_half_width_px: Option<f64>,
-    pub(super) max_crop_samples: Option<u32>,
-    pub(super) radii: Option<Vec<f64>>,
-    pub(super) max_pairs: Option<usize>,
-    pub(super) max_grid_tilt_deg: Option<f64>,
-    pub(super) grid_tilt_step_deg: Option<f64>,
-    pub(super) grid_azimuth_step_deg: Option<f64>,
-    pub(super) tukey_c: Option<f64>,
-    pub(super) correlation_length_px: Option<f64>,
-    pub(super) noise_false_alarm: Option<f64>,
-    pub(super) flow_floor_px: Option<f64>,
-    pub(super) max_sigma_deg: Option<f64>,
-    pub(super) agreement_sigmas: Option<f64>,
-    pub(super) agreement_margin_deg: Option<f64>,
-    pub(super) max_mean_chi2: Option<f64>,
-    pub(super) single_pair_radius: Option<f64>,
-    pub(super) flow_patch_size: Option<u32>,
-    pub(super) flow_patch_stride: Option<u32>,
-    pub(super) flow_grad_descent_iterations: Option<u32>,
-    pub(super) flow_finest_scale: Option<u32>,
-    pub(super) flow_coarsest_scale: Option<u32>,
-    pub(super) flow_variational_refinement: Option<bool>,
-    pub(super) flow_variational_jacobi_iterations: Option<u32>,
-    pub(super) flow_variational_outer_iterations_base: Option<u32>,
-    pub(super) flow_variational_alpha: Option<f32>,
-    pub(super) flow_variational_gamma: Option<f32>,
-    pub(super) flow_variational_delta: Option<f32>,
-    pub(super) flow_normalize_patches: Option<bool>,
-    pub(super) resolution: Option<u32>,
-    pub(super) max_seed_offset_px: Option<f64>,
-    pub(super) max_cache_bytes: Option<usize>,
-    pub(super) sigma_px: Option<f64>,
-    pub(super) depth_likelihood_ratio_threshold: Option<f64>,
-}
-
-impl PairwiseFlowKeywords {
-    /// The step's options: each keyword given, and the Rust default for each
-    /// one left out.
-    pub(super) fn options(self) -> PairwiseFlowNormalOptions {
-        let defaults = PairwiseFlowNormalOptions::default();
-        let flow = FlowParamOverrides {
-            patch_size: self.flow_patch_size,
-            patch_stride: self.flow_patch_stride,
-            grad_descent_iterations: self.flow_grad_descent_iterations,
-            finest_scale: self.flow_finest_scale,
-            coarsest_scale: self.flow_coarsest_scale,
-            variational_refinement: self.flow_variational_refinement,
-            variational_jacobi_iterations: self.flow_variational_jacobi_iterations,
-            variational_outer_iterations_base: self.flow_variational_outer_iterations_base,
-            variational_alpha: self.flow_variational_alpha,
-            variational_gamma: self.flow_variational_gamma,
-            variational_delta: self.flow_variational_delta,
-            normalize_patches: self.flow_normalize_patches,
-            gpu_min_pixels: None,
-        }
-        .apply(defaults.flow.clone());
-        let fit = fit_options(
-            self.max_seed_offset_px,
-            self.max_cache_bytes,
-            self.sigma_px,
-            self.depth_likelihood_ratio_threshold,
-        );
-        PairwiseFlowNormalOptions {
-            rounds: self.rounds.unwrap_or(defaults.rounds),
-            max_view_angle_deg: self
-                .max_view_angle_deg
-                .unwrap_or(defaults.max_view_angle_deg),
-            max_normal_from_mean_view_deg: self
-                .max_normal_from_mean_view_deg
-                .unwrap_or(defaults.max_normal_from_mean_view_deg),
-            fallback_radius: self.fallback_radius.unwrap_or(defaults.fallback_radius),
-            min_samples_per_patch: self
-                .min_samples_per_patch
-                .unwrap_or(defaults.min_samples_per_patch),
-            max_samples_per_patch: self
-                .max_samples_per_patch
-                .unwrap_or(defaults.max_samples_per_patch),
-            crop_half_extents: self.crop_half_extents.unwrap_or(defaults.crop_half_extents),
-            min_crop_half_width_px: self
-                .min_crop_half_width_px
-                .unwrap_or(defaults.min_crop_half_width_px),
-            max_crop_samples: self.max_crop_samples.unwrap_or(defaults.max_crop_samples),
-            radii: self.radii.unwrap_or_else(|| defaults.radii.clone()),
-            max_pairs: self.max_pairs.unwrap_or(defaults.max_pairs),
-            max_grid_tilt_deg: self.max_grid_tilt_deg.unwrap_or(defaults.max_grid_tilt_deg),
-            grid_tilt_step_deg: self
-                .grid_tilt_step_deg
-                .unwrap_or(defaults.grid_tilt_step_deg),
-            grid_azimuth_step_deg: self
-                .grid_azimuth_step_deg
-                .unwrap_or(defaults.grid_azimuth_step_deg),
-            tukey_c: self.tukey_c.unwrap_or(defaults.tukey_c),
-            correlation_length_px: self
-                .correlation_length_px
-                .unwrap_or(defaults.correlation_length_px),
-            noise_false_alarm: self.noise_false_alarm.unwrap_or(defaults.noise_false_alarm),
-            flow_floor_px: self.flow_floor_px.unwrap_or(defaults.flow_floor_px),
-            max_sigma_deg: self.max_sigma_deg.unwrap_or(defaults.max_sigma_deg),
-            agreement_sigmas: self.agreement_sigmas.unwrap_or(defaults.agreement_sigmas),
-            agreement_margin_deg: self
-                .agreement_margin_deg
-                .unwrap_or(defaults.agreement_margin_deg),
-            max_mean_chi2: self.max_mean_chi2.unwrap_or(defaults.max_mean_chi2),
-            single_pair_radius: self
-                .single_pair_radius
-                .unwrap_or(defaults.single_pair_radius),
-            flow,
-            fit: match self.resolution {
-                Some(resolution) => fit.at_resolution(resolution),
-                None => fit,
-            },
-        }
-    }
-}
 /// Register the pairwise-flow normal on the `sfmtool.bench` submodule.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pairwise_flow_normal, m)?)?;

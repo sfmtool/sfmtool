@@ -143,7 +143,7 @@ impl NormalStep {
         if self.op == MaskedPlaneNormal::ID && warm_start.is_some() {
             let options = MaskedPlaneNormalOptions {
                 warm_start,
-                ..MaskedPlaneNormal::read_params(&self.params)?
+                ..MaskedPlaneNormalOptions::from_value(&self.params)?
             };
             return sfmtool_core::bench::masked_plane_normal(
                 track, edited, views, pool, &options, progress,

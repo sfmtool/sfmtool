@@ -19,8 +19,8 @@ use crate::features::optical_flow::{
 };
 use crate::progress::Progress;
 
-/// The flow settings the step reads its pairs with by default.
-pub(crate) fn default_flow() -> DisFlowParams {
+/// The flow settings the step reads its pairs with.
+pub(crate) fn flow_settings() -> DisFlowParams {
     DisFlowParams {
         finest_scale: Some(0),
         patch_stride: 1,
@@ -32,9 +32,7 @@ pub(crate) fn default_flow() -> DisFlowParams {
 /// `Ok(None)` where they are narrower or shorter than the flow's
 /// `patch_size`, which is a pair with no flow rather than a refusal.
 ///
-/// Any other refusal of the flow is returned: settings the options' check
-/// passes can still be refused against a particular size, such as a
-/// `finest_scale` deeper than a small crop has levels.
+/// Any other refusal of the flow is returned.
 pub(crate) fn pair_flow(
     from: &GrayImage,
     to: &GrayImage,

@@ -39,7 +39,7 @@ use crate::progress::Progress;
 
 use super::model::{tangent_basis, PairModel};
 use super::texture::{Disc, Sym2};
-use super::PairwiseFlowNormalOptions;
+use super::{GRID_AZIMUTH_STEP_DEG, GRID_TILT_STEP_DEG, MAX_GRID_TILT_DEG, TUKEY_C};
 
 /// The coarse grid is scored on at most this many of the disc's samples,
 /// taken at an even stride; it only picks the start.
@@ -108,12 +108,7 @@ fn carries(w: &Sym2) -> bool {
 /// tilt is not fixed (a singular Hessian). A cancel, looked for at every normal
 /// of the coarse grid and every step tried, stops the fit where it is, and its
 /// answer means nothing.
-pub(crate) fn fit_pair(
-    model: &PairModel,
-    disc: &Disc,
-    options: &PairwiseFlowNormalOptions,
-    progress: &Progress<'_>,
-) -> Option<PairFit> {
+pub(crate) fn fit_pair(model: &PairModel, disc: &Disc, progress: &Progress<'_>) -> Option<PairFit> {
     if !disc.information.iter().any(carries) {
         return None;
     }
@@ -126,23 +121,23 @@ pub(crate) fn fit_pair(
             model.plane.normal
         }
     };
-    let start = grid_start(model, disc, mean_view, options, progress)?;
-    let mut fit = Gauss::new(model, disc, options.tukey_c, start);
+    let start = grid_start(model, disc, mean_view, progress)?;
+    let mut fit = Gauss::new(model, disc, TUKEY_C, start);
     fit.run(progress);
     fit.finish(mean_view)
 }
 
 /// The normals of the coarse grid about `mean_view`.
-fn grid_normals(mean_view: Vector3<f64>, options: &PairwiseFlowNormalOptions) -> Vec<Vector3<f64>> {
+fn grid_normals(mean_view: Vector3<f64>) -> Vec<Vector3<f64>> {
     let (p, q) = tangent_basis(mean_view, Vector3::x());
     let mut normals = vec![mean_view];
-    let step = options.grid_tilt_step_deg;
-    let azimuths = (360.0 / options.grid_azimuth_step_deg).ceil().max(1.0) as usize;
+    let step = GRID_TILT_STEP_DEG;
+    let azimuths = (360.0 / GRID_AZIMUTH_STEP_DEG).ceil().max(1.0) as usize;
     let mut k = 1;
-    while (k as f64) * step <= options.max_grid_tilt_deg + 1e-9 {
+    while (k as f64) * step <= MAX_GRID_TILT_DEG + 1e-9 {
         let tilt = (k as f64 * step).to_radians();
         for a in 0..azimuths {
-            let azimuth = (a as f64 * options.grid_azimuth_step_deg).to_radians();
+            let azimuth = (a as f64 * GRID_AZIMUTH_STEP_DEG).to_radians();
             let side = p * azimuth.cos() + q * azimuth.sin();
             normals.push(mean_view * tilt.cos() + side * tilt.sin());
         }
@@ -184,7 +179,6 @@ fn grid_start(
     model: &PairModel,
     disc: &Disc,
     mean_view: Vector3<f64>,
-    options: &PairwiseFlowNormalOptions,
     progress: &Progress<'_>,
 ) -> Option<Vector3<f64>> {
     let stride = disc.positions.len().div_ceil(GRID_SAMPLES).max(1);
@@ -197,7 +191,7 @@ fn grid_start(
     }
     let information: Vec<Sym2> = subset.iter().map(|&k| disc.information[k]).collect();
     let mut best: Option<(f64, Vector3<f64>)> = None;
-    for n in grid_normals(mean_view, options) {
+    for n in grid_normals(mean_view) {
         if progress.is_cancelled() {
             return None;
         }

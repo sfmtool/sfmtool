@@ -12,7 +12,7 @@
 //! independent quadratic score losses `½·(t − tₑ)ᵀ Iₑ (t − tₑ)` is maximised
 //! by.
 //!
-//! An estimate read on a grid laid at its own plane (the turned support) has
+//! An estimate is read on a grid laid at its own plane and has
 //! its tilt and information carried into the starting frame's chart before
 //! it reaches the combination, so every estimate combined here is in the
 //! starting frame's tilt. `σ` is read from that information at the plane it
@@ -24,7 +24,7 @@
 use nalgebra::{DMatrix, Matrix2, Vector2};
 
 use super::render::Frame;
-use super::{GrownPlaneRefusal, Sequence};
+use super::{GrownPlaneRefusal, Sequence, MAX_AGREEMENT_DISTANCE, MIN_HELD_ZNCC, ZNCC_TOLERANCE};
 use crate::progress::Progress;
 use crate::progress_note;
 
@@ -47,13 +47,10 @@ pub(super) struct Estimate {
     pub(super) information: Matrix2<f64>,
     /// The normal matrix over `[a, b, sx, sy]`, or over
     /// `[a, b, sx, sy, s′x, s′y]` for a joint growth, that information came
-    /// from, in the tilt of `frame`, which moves its shifts to another plane;
-    /// `None` where nothing could be read.
-    pub(super) normal: Option<DMatrix<f64>>,
-    /// The frame of the grid the normal matrix was read on, laid at the
-    /// estimate's own plane; `None` for the starting frame, the grid of a
-    /// step without the turned support.
-    pub(super) frame: Option<Frame>,
+    /// from, which moves its shifts to another plane, with the frame of the
+    /// grid it was read on, laid at the estimate's own plane, whose tilt it
+    /// is in; `None` where nothing could be read.
+    pub(super) normal: Option<(DMatrix<f64>, Frame)>,
     /// For a joint growth, the partner's index among the candidates and its
     /// shift `s′`; `None` for a view grown alone.
     pub(super) partner: Option<(usize, [f64; 2])>,
@@ -208,13 +205,13 @@ impl Sequence<'_, '_> {
     ///
     /// Every view estimate and every pair not refused already is in the
     /// first mean. While some kept estimate lies further than
-    /// [`max_agreement_distance`](super::GrownPlaneNormalOptions::max_agreement_distance)
+    /// [`MAX_AGREEMENT_DISTANCE`]
     /// from the mean of the kept ones, the furthest is left out (`TooFar`),
     /// with any pair holding a view left out (`ViewLeftOut`), and the mean is
     /// read again. Then each kept view is scored at the mean, at its shift
     /// moved there by its own normal matrix, one render each, and a joint
     /// growth's partner the same way; a view under
-    /// [`min_held_zncc`](super::GrownPlaneNormalOptions::min_held_zncc), or a
+    /// [`MIN_HELD_ZNCC`], or a
     /// joint growth either of whose views is, is
     /// left out (`HeldUnderFloor`) and the whole is repeated, until no view
     /// is left out. Leaving out one at a time, the furthest first, makes the
@@ -226,8 +223,7 @@ impl Sequence<'_, '_> {
         pairs: &[PairEstimate],
         progress: &Progress<'_>,
     ) -> Combined {
-        let options = self.options;
-        let tau = options.zncc_tolerance;
+        let tau = ZNCC_TOLERANCE;
         let mut phase = progress.detail_phase("mean");
         let renders_before = phase.is_recording().then(|| self.renders_done());
         let mut v_verdict: Vec<Verdict> = views
@@ -297,7 +293,7 @@ impl Sequence<'_, '_> {
                 }
                 rounds += 1;
                 match worst {
-                    Some((is_view, k, d)) if d > options.max_agreement_distance => {
+                    Some((is_view, k, d)) if d > MAX_AGREEMENT_DISTANCE => {
                         let verdict = if is_view {
                             &mut v_verdict[k]
                         } else {
@@ -324,7 +320,7 @@ impl Sequence<'_, '_> {
                 let (shift, partner_shift) = self.moved_shifts(e, mean);
                 let z = self.score_at(e.index, mean, shift);
                 v_verdict[k].held = Some(z);
-                let under = |z: f64| z.is_nan() || z < options.min_held_zncc;
+                let under = |z: f64| z.is_nan() || z < MIN_HELD_ZNCC;
                 let mut dropped_here = under(z);
                 if let (Some((p, _)), Some(ps)) = (e.partner, partner_shift) {
                     // A joint growth is held by both its views.

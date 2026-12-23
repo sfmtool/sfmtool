@@ -51,12 +51,11 @@ pub struct PairwiseFlowRound {
     pub crop_half_width: u32,
     /// One per observation of the track, in its order.
     pub crops: Vec<PairwiseFlowCrop>,
-    /// The pairs of rendered crops read: every pair, or
-    /// [`PairwiseFlowNormalOptions::max_pairs`](super::PairwiseFlowNormalOptions::max_pairs)
-    /// of them chosen as the options say; in observation order.
+    /// The pairs of rendered crops read: every pair, or 10
+    /// of them chosen by a shuffle with a fixed seed; in observation order.
     pub pairs: Vec<PairwiseFlowPair>,
-    /// One per entry of
-    /// [`PairwiseFlowNormalOptions::radii`](super::PairwiseFlowNormalOptions::radii).
+    /// One per radius the planes are fitted at: 0.5, 0.75, 1, 1.5, 2, 3, 4, 6,
+    /// 8 and 12 patch half-extents.
     pub radii: Vec<PairwiseFlowRadius>,
     /// The round's outcome, by the rule, on this round alone.
     pub outcome: PairwiseFlowOutcome,

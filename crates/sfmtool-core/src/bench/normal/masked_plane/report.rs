@@ -89,21 +89,17 @@ impl MaskedPlaneCellClass {
 /// How the masked fit ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum MaskedPlaneOutcome {
-    /// A round's fitted tilt was under
-    /// [`MaskedPlaneNormalOptions::converged_deg`](super::MaskedPlaneNormalOptions::converged_deg);
-    /// that full tilt was taken.
+    /// A round's fitted tilt was under 0.15°; that full tilt was taken.
     Converged,
-    /// A step turned back against the one before by less than
-    /// [`MaskedPlaneNormalOptions::reversal_sigmas`](super::MaskedPlaneNormalOptions::reversal_sigmas)
-    /// times its σ: the answer is the middle of that swing.
+    /// A step turned back against the one before by less than two of its σ:
+    /// the answer is the middle of that swing.
     ConvergedReversal,
     /// Every shorter step the read-back allowed was refused: no step within
     /// reach raises the fitted cells' ZNCC at the plane, and the plane before
     /// the step is kept.
     ConvergedReadBack,
-    /// [`MaskedPlaneNormalOptions::max_rounds`](super::MaskedPlaneNormalOptions::max_rounds)
-    /// rounds ran without settling; the answer is where the last round left
-    /// it.
+    /// 25 rounds ran without settling; the answer is where the last round
+    /// left it.
     MaxRounds,
     /// Fewer than four member cells in the mask to fit a tilt to: the start
     /// of the round is kept.
@@ -156,22 +152,10 @@ impl MaskedPlaneOutcome {
 /// each field is the option of its name.
 #[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Params)]
 pub struct MaskedPlaneReading {
-    pub max_views: usize,
-    pub max_view_angle_deg: f64,
     pub read_half_extents: f64,
-    pub min_read_samples: u32,
-    pub max_read_samples: u32,
     pub cell_side: u32,
-    pub cell_reach: u32,
-    pub min_view_zncc: f64,
-    pub shift_floor_samples: f64,
-    pub min_cell_coverage: f64,
-    pub height_sigmas: f64,
-    pub max_chi2: f64,
-    pub max_height_sigma: f64,
-    pub off_parallax_px: f64,
-    pub hysteresis_sigmas: f64,
     pub colour_reading: bool,
+    pub resolution: u32,
 }
 
 /// The reading of the default options.

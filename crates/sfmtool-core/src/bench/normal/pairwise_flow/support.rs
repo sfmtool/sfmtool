@@ -19,7 +19,10 @@
 use nalgebra::Vector3;
 
 use super::report::PairwiseFlowOutcome;
-use super::PairwiseFlowNormalOptions;
+use super::{
+    AGREEMENT_MARGIN_DEG, AGREEMENT_SIGMAS, MAX_MEAN_CHI2, MAX_NORMAL_FROM_MEAN_VIEW_DEG,
+    MAX_SIGMA_DEG,
+};
 
 /// The angle between two unit vectors, degrees, accurate at small angles.
 pub(crate) fn angle_deg(a: Vector3<f64>, b: Vector3<f64>) -> f64 {
@@ -71,11 +74,7 @@ impl Combination {
 /// `agreement_sigmas · σ + agreement_margin_deg` of the medoid, `σ` its own;
 /// the combined normal is the mean of those normals weighted by `1/σ²`,
 /// normalised.
-pub(crate) fn combine(
-    fits: &[Option<PairNormal>],
-    max_sigma_deg: f64,
-    options: &PairwiseFlowNormalOptions,
-) -> Combination {
+pub(crate) fn combine(fits: &[Option<PairNormal>], max_sigma_deg: f64) -> Combination {
     let fitted = fits.iter().filter(|f| f.is_some()).count();
     let determined: Vec<bool> = fits
         .iter()
@@ -116,7 +115,7 @@ pub(crate) fn combine(
     let mut sum = Vector3::zeros();
     let mut weight = 0.0;
     for &(k, (n, sigma)) in &chosen {
-        let window = options.agreement_sigmas * sigma + options.agreement_margin_deg;
+        let window = AGREEMENT_SIGMAS * sigma + AGREEMENT_MARGIN_DEG;
         if angle_deg(n, medoid) <= window {
             let w = 1.0 / (sigma * sigma);
             sum += n * w;
@@ -223,9 +222,8 @@ pub(crate) fn decide(
     kind: RoundKind<'_>,
     mean_view: Vector3<f64>,
     more: bool,
-    options: &PairwiseFlowNormalOptions,
 ) -> Decision {
-    let bar = options.max_normal_from_mean_view_deg;
+    let bar = MAX_NORMAL_FROM_MEAN_VIEW_DEG;
     let nothing = |outcome, next_plane| Decision {
         outcome,
         chosen: None,
@@ -260,7 +258,7 @@ pub(crate) fn decide(
     };
     match kind {
         RoundKind::SinglePair { fits, radius } => match fits.get(radius).copied().flatten() {
-            Some((normal, sigma)) if sigma.is_finite() && sigma <= options.max_sigma_deg => {
+            Some((normal, sigma)) if sigma.is_finite() && sigma <= MAX_SIGMA_DEG => {
                 answer(radius, normal, sigma, PairwiseFlowOutcome::SinglePair)
             }
             // The radius the pair was read at, so the report can say where
@@ -271,7 +269,7 @@ pub(crate) fn decide(
             },
         },
         RoundKind::Several { fallback } => {
-            let outcome = match choose_support(combinations, options.max_mean_chi2) {
+            let outcome = match choose_support(combinations, MAX_MEAN_CHI2) {
                 Support::Chosen(k) => {
                     let c = &combinations[k];
                     let normal = c.normal.expect("a chosen radius has a combined normal");

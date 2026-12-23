@@ -17,8 +17,8 @@
 //! than the growth recovers is left out. Fitting the keypoints is a separate
 //! step the caller runs. The growth widens the window outward, fitting tilt
 //! and shift by Levenberg–Marquardt (`solve`) at each size, and ends with a
-//! fit of the whole grid on the robust cell score. With the turned support
-//! (the default), every fitted stage lays the working grid and the template
+//! fit of the whole grid on the robust cell score. Every
+//! fitted stage lays the working grid and the template
 //! again on the patch square turned to the plane the growth has reached
 //! ([`Grid::laid_at`](render::Grid::laid_at)), may turn the plane only a cap
 //! from there, and the whole-grid fit repeats as rounds whose cap halves when
@@ -60,15 +60,15 @@ use crate::progress::Progress;
 use crate::progress_note;
 use crate::reconstruction::edited::EditedReconstruction;
 
+use super::super::evaluate::open_localizer;
 use super::super::evaluate::{
     check_observation_views, check_views, seed_of, stored_patch_resolution, track_reference,
 };
-use super::super::fit::FitOptions;
 use super::super::steps::tilt_degrees;
 use super::super::track::EditableTrack;
 use super::{
-    check_ranges, normal_preconditions, patch_frame_of, turn_and_read, under, NormalError,
-    NormalEstimate, NormalReport, TurnSurface, MAX_LIST_LEN,
+    check_ranges, normal_preconditions, patch_frame_of, turn_and_read, NormalError, NormalEstimate,
+    NormalReport, TurnSurface, DEFAULT_RESOLUTION,
 };
 
 mod combine;
@@ -81,7 +81,7 @@ mod working_grid;
 use combine::{sigmas_deg_at, Estimate};
 use render::{anchored, Grid, Samples, StepReads, ViewImage, ViewRender};
 use solve::{
-    angle_deg, carried_information, disc_of, live_cells, maximise, normal_matrix, schur_tilt,
+    angle_deg, carried_information, disc_of, live_cells, maximise, schur_tilt,
     score_and_normal_matrix, shift_response, Iteration, Reading, Rounds, ViewFit,
 };
 pub(super) use working_grid::working_side_at_most;
@@ -89,7 +89,7 @@ use working_grid::{working_side, MIN_WORKING_RESOLUTION};
 
 /// A growth stops, refused ([`GrownPlaneRefusal::StoppedEarly`]), at a window
 /// stage from [`EARLY_REFUSAL_FROM_STAGE`] on whose ZNCC is under
-/// [`GrownPlaneNormalOptions::min_held_zncc`] less this. On the ground-truth
+/// [`MIN_HELD_ZNCC`] less this. On the ground-truth
 /// sweep, 24 of 5545 growths that passed the floor had such a window stage,
 /// and 496 of 1562 refused growths stop at one.
 const EARLY_REFUSAL_MARGIN: f64 = 0.25;
@@ -102,7 +102,7 @@ const EARLY_REFUSAL_FROM_STAGE: usize = 2;
 
 /// The window a shift-only fit fits the shift over first, as an index into
 /// the stages' half-widths: the second fitted window's, `1/5` of the grid's
-/// side under the default fractions, or the widest on a grid with fewer
+/// side, or the widest on a grid with fewer
 /// windows.
 const SHIFT_ONLY_WINDOW: usize = 2;
 
@@ -110,230 +110,145 @@ const SHIFT_ONLY_WINDOW: usize = 2;
 /// shift-only fit's window fit.
 const SHIFT_ONLY_GRID_ITERATIONS: u32 = 2;
 
-/// How [`grown_plane_normal`] grows its windows, fits its planes and decides
-/// which views it keeps.
+/// Side of the first window, in samples of the working grid, centred on the
+/// grid's centre sample.
+const SPOT_WINDOW: u32 = 7;
+/// Half-widths of the later windows about the same sample, as fractions of
+/// the working grid's side, each rounded to a whole number of samples; one no
+/// wider than the first window's half-width is dropped, and 1/2 covers the
+/// whole grid. They are 6, 10, 16 and 24 samples on a grid of 48.
+const WINDOW_FRACTIONS: [f64; 4] = [1.0 / 8.0, 1.0 / 5.0, 1.0 / 3.0, 1.0 / 2.0];
+/// The ZNCC difference noise can produce, `τ`: an estimate's information
+/// about the tilt, `I`, becomes the covariance `2τ·I⁻¹`.
+const ZNCC_TOLERANCE: f64 = 0.01;
+/// An estimate agrees with the combined plane when the Mahalanobis distance
+/// between the two, with their covariances added, is at most this.
+const MAX_AGREEMENT_DISTANCE: f64 = 3.0;
+/// The least value every whole-grid score is held to: a view's own score,
+/// its score at the combined plane, a pair's score between its two views and
+/// the score, at the final plane, of a view that was only shifted.
+const MIN_HELD_ZNCC: f64 = 0.5;
+/// A plane whose `σ` along its weakest direction is above this is reported as
+/// low confidence, degrees: 4/3 of [`Tuning::target_sigma_deg`]. That does
+/// not by itself stop the turn.
+const LOW_CONFIDENCE_SIGMA_DEG: f64 = 3.67;
+/// How many times the combined plane's weakest-direction `σ`
+/// ([`GrownPlanePrecision::sigma_weak_deg`]) a turn of at least
+/// [`Tuning::weak_turn_deg`] must be for it to be made. A `σ` that is not
+/// finite counts as no evidence, a ratio of 0. Chosen on the points judged by
+/// eye.
+const MIN_TURN_SIGMA_RATIO: f64 = 3.0;
+/// The angle from the reference view the selection aims its first pick at,
+/// degrees: it takes the view nearest this angle, between
+/// [`FIRST_RUNG_MIN_DEG`] and [`FIRST_RUNG_MAX_DEG`]. A sweep over the ground
+/// truths moved it from 12° to 15°.
+const FIRST_RUNG_DEG: f64 = 15.0;
+/// The narrowest angle from the reference view the selection's first pick may
+/// have, degrees.
+const FIRST_RUNG_MIN_DEG: f64 = 10.0;
+/// The widest angle from the reference view the selection's first pick may
+/// have, degrees.
+const FIRST_RUNG_MAX_DEG: f64 = 20.0;
+/// Each later pick of the selection aims at this many times the widest angle
+/// kept so far, and takes views within a factor of its square root of that
+/// aim.
+const RUNG_RATIO: f64 = 1.6;
+/// A ZNCC is read only when at least this share of its samples lands on the
+/// photograph.
+const MIN_COVERAGE: f64 = 0.6;
+/// The most Levenberg–Marquardt iterations one stage takes.
+const MAX_ITERATIONS: u32 = 20;
+/// The damping a stage's fit starts from.
+const INITIAL_DAMPING: f64 = 1e-3;
+/// A stage stops once an iteration raises its score by less than this.
+const MIN_IMPROVEMENT: f64 = 1e-6;
+/// The most a window stage, and the first whole-grid round, may turn the
+/// plane from where the stage began, degrees.
+const STAGE_TURN_CAP_DEG: f64 = 12.0;
+/// The whole-grid rounds stop once their cap would fall under this, degrees,
+/// and after a round that turned less than half of it.
+const MIN_STAGE_TURN_CAP_DEG: f64 = 0.5;
+/// The most whole-grid rounds a growth or a pair runs.
+const MAX_GRID_ROUNDS: u32 = 16;
+
+/// The bytes a report keeps of one growth, at most: an entry per window stage
+/// and one per whole-grid round.
+pub(super) const GROWTH_BYTES: u64 =
+    24 * WINDOW_FRACTIONS.len() as u64 + 40 * MAX_GRID_ROUNDS as u64;
+
+/// How every fit of the step iterates, before a stage's cap is applied.
+const ITERATION: Iteration = Iteration {
+    max_iterations: MAX_ITERATIONS,
+    damping: INITIAL_DAMPING,
+    min_improvement: MIN_IMPROVEMENT,
+    disc: None,
+};
+
+/// The constants of the step that its tests also run at other values, to
+/// reach the selection's end by each of its rules, the pairs and the
+/// weak-turn rule on scenes of a few views. The step itself runs at the
+/// default.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::bench) struct Tuning {
+    /// The smallest turn that must be backed by evidence, degrees. A turn
+    /// from the starting normal to the combined plane of at least this, whose
+    /// ratio to the weakest-direction `σ` is under [`MIN_TURN_SIGMA_RATIO`],
+    /// is not made: the step keeps the starting normal and reports the
+    /// outcome [`GrownPlaneOutcome::WeakTurn`]. Chosen on the points judged
+    /// by eye.
+    pub(in crate::bench) weak_turn_deg: f64,
+    /// The most pairs of kept views matched against each other.
+    pub(in crate::bench) max_pairs: usize,
+    /// The selection stops matching views once the combined plane's
+    /// weakest-direction `σ` is at most this, degrees.
+    pub(in crate::bench) target_sigma_deg: f64,
+    /// The selection stops matching views once this many have reached
+    /// [`MIN_HELD_ZNCC`], a joint growth counting as two.
+    pub(in crate::bench) max_selected_views: usize,
+}
+
+impl Tuning {
+    /// The step's own values.
+    pub(in crate::bench) const DEFAULT: Tuning = Tuning {
+        weak_turn_deg: 70.0,
+        max_pairs: 3,
+        target_sigma_deg: 2.75,
+        max_selected_views: 6,
+    };
+}
+
+/// The settings of the grown-plane normal.
+///
+/// Everything else the step reads is a constant of this module;
+/// `specs/core/bench/grown-plane-normal.md` § "Constants" gives each value
+/// and where it comes from.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Params)]
 pub struct GrownPlaneNormalOptions {
-    /// Side of the working grid the views are sampled on, in samples. When
-    /// unset, it follows how large the reference view sees the patch at the
-    /// starting patch frame, about one sample per photograph pixel: the
-    /// patch's longer side as the reference view sees it, rounded up and held
-    /// between `R` and `2R`, where `R` is the reconstruction's own patch
-    /// resolution if it stores patch bitmaps and otherwise the resolution of
-    /// the fit's sub-pixel step (`fit.refine.resolution`). It is at least
-    /// `spot_window` either way.
+    /// Samples along one side of the patch where the reconstruction stores no
+    /// patch bitmaps, `R`; one that stores them is worked on at their
+    /// resolution. The views are sampled on a working grid of about one
+    /// sample per photograph pixel of the reference view, held between `R`
+    /// and `2R` samples a side, and the patch bitmap is rendered and each
+    /// view read back at `R`.
     ///
-    /// At most 512, over ten times the side an unset value reaches at the
-    /// default fit resolution, and more samples than a patch spans photograph
-    /// pixels. The memory a step holds and the time it takes grow with the
-    /// square of the side.
-    #[param(range = ..=512)]
-    pub working_resolution: Option<u32>,
-    /// Side of the first window, in samples of the working grid, centred on
-    /// the grid's centre sample. At most 512, since the working grid is at
-    /// least this wide.
-    #[param(range = 1..=512, unit = "px")]
-    pub spot_window: u32,
-    /// Half-widths of the later windows about the same sample, as fractions of
-    /// the working grid's side, each rounded to a whole number of samples; one
-    /// no wider than the first window's half-width is dropped, and 1/2 covers
-    /// the whole grid. 1/8, 1/5, 1/3 and 1/2 are 6, 10, 16 and 24 samples on a
-    /// grid of 48. At most 64 of them, each above 0.
-    #[param(range = 0.0..=1.0)]
-    pub window_fractions: Vec<f64>,
-    /// The ZNCC difference noise can produce, `τ`: an estimate's information
-    /// about the tilt, `I`, becomes the covariance `2τ·I⁻¹`. Above 0.
-    #[param(label = "ZNCC tolerance", range = 0.0..)]
-    pub zncc_tolerance: f64,
-    /// An estimate agrees with the combined plane when the Mahalanobis
-    /// distance between the two, with their covariances added, is at most
-    /// this. Infinite (`inf`) tests nothing.
-    #[param(allow_non_finite)]
-    pub max_agreement_distance: f64,
-    /// The least value every whole-grid score is held to: a view's own score,
-    /// its score at the combined plane, a pair's score between its two views
-    /// and the score, at the final plane, of a view that was only shifted. A
-    /// growth stops early at a window stage more than 0.25 under it.
-    #[param(label = "Min held ZNCC")]
-    pub min_held_zncc: f64,
-    /// A plane whose `σ` along its weakest direction is above this is reported
-    /// as low confidence. That does not by itself stop the turn.
-    #[param(label = "Low confidence sigma", allow_non_finite, unit = "deg")]
-    pub low_confidence_sigma_deg: f64,
-    /// The smallest turn that must be backed by evidence. A turn from the
-    /// starting normal to the combined plane of at least this, whose ratio to
-    /// the weakest-direction `σ` is under `min_turn_sigma_ratio`, is not made:
-    /// the step keeps the starting normal and reports the outcome `weak_turn`.
-    /// Infinite (`inf`) never keeps it.
-    #[param(label = "Weak turn", range = 0.0.., allow_non_finite, unit = "deg")]
-    pub weak_turn_deg: f64,
-    /// How many times the combined plane's weakest-direction `σ` a turn of at
-    /// least `weak_turn_deg` must be for it to be made. That `σ` is read from
-    /// the information of every kept estimate added up, with no pair halved. A
-    /// `σ` that is not finite counts as no evidence, a ratio of 0. 0 never
-    /// keeps the starting normal.
-    // The σ is `GrownPlanePrecision::sigma_weak_deg`.
-    #[param(range = 0.0..)]
-    pub min_turn_sigma_ratio: f64,
-    /// The most pairs of kept views matched against each other.
-    pub max_pairs: usize,
-    /// The selection stops matching views once the combined plane's
-    /// weakest-direction `σ` is at most this. Above 0.
-    #[param(label = "Target sigma", range = 0.0.., unit = "deg")]
-    pub target_sigma_deg: f64,
-    /// The selection stops matching views once this many have reached
-    /// `min_held_zncc`, a joint growth counting as two.
-    #[param(range = 1..)]
-    pub max_selected_views: usize,
-    /// The angle from the reference view the selection aims its first pick at:
-    /// it takes the view nearest this angle, between `first_rung_min_deg` and
-    /// `first_rung_max_deg`.
-    #[param(label = "First rung", unit = "deg")]
-    pub first_rung_deg: f64,
-    /// The narrowest angle from the reference view the selection's first pick
-    /// may have.
-    #[param(label = "First rung min", range = 0.0.., unit = "deg")]
-    pub first_rung_min_deg: f64,
-    /// The widest angle from the reference view the selection's first pick may
-    /// have.
-    #[param(label = "First rung max", range = 0.0.., unit = "deg")]
-    pub first_rung_max_deg: f64,
-    /// Each later pick of the selection aims at this many times the widest
-    /// angle kept so far, and takes views within a factor of its square root
-    /// of that aim. Above 1.
-    #[param(range = 1.0..)]
-    pub rung_ratio: f64,
-    /// A ZNCC is read only when at least this share of its samples lands on
-    /// the photograph.
-    #[param(range = 0.0..=1.0)]
-    pub min_coverage: f64,
-    /// The most Levenberg–Marquardt iterations one stage takes.
-    #[param(range = ..=1000)]
-    pub max_iterations: u32,
-    /// The damping a stage's fit starts from.
-    #[param(range = 0.0..)]
-    pub initial_damping: f64,
-    /// A stage stops once an iteration raises its score by less than this.
-    pub min_improvement: f64,
-    /// Lay the working grid and the template again, at the start of every
-    /// fitted window stage and every whole-grid round, on the starting square
-    /// turned to the plane the growth has reached; cap each stage's turn;
-    /// repeat the whole-grid stage as rounds; and read every whole grid at a
-    /// plane on the grid laid there. Off, the step uses one grid laid on the
-    /// starting square, no cap and one whole-grid stage, and
-    /// `stage_turn_cap_deg`, `min_stage_turn_cap_deg` and `max_grid_rounds`
-    /// are not read.
-    pub turned_support: bool,
-    /// The most a window stage, and the first whole-grid round, may turn the
-    /// plane from where the stage began: above 0 and under 90, or infinite
-    /// (`inf`) for no cap.
-    #[param(label = "Stage turn cap", range = 0.0..90.0, allow_non_finite, unit = "deg")]
-    pub stage_turn_cap_deg: f64,
-    /// The whole-grid rounds stop once their cap would fall under this, and
-    /// after a round that turned less than half of it. Finite, above 0 and at
-    /// most `stage_turn_cap_deg`.
-    #[param(label = "Min stage turn cap", range = 0.0.., unit = "deg")]
-    pub min_stage_turn_cap_deg: f64,
-    /// The most whole-grid rounds a growth or a pair runs.
-    #[param(range = 1..=1000)]
-    pub max_grid_rounds: u32,
-    /// The reading the step ends with. Its `localize` settings also give the
-    /// sampler and the limit on grazing views with which the reference view is
-    /// chosen.
-    pub fit: FitOptions,
+    /// The memory a step holds and the time it takes grow with its square.
+    #[param(range = 2..=1024)]
+    pub resolution: u32,
 }
 
 impl Default for GrownPlaneNormalOptions {
     fn default() -> Self {
         Self {
-            working_resolution: None,
-            spot_window: 7,
-            window_fractions: vec![1.0 / 8.0, 1.0 / 5.0, 1.0 / 3.0, 1.0 / 2.0],
-            zncc_tolerance: 0.01,
-            max_agreement_distance: 3.0,
-            min_held_zncc: 0.5,
-            low_confidence_sigma_deg: 3.67,
-            weak_turn_deg: 70.0,
-            min_turn_sigma_ratio: 3.0,
-            max_pairs: 3,
-            target_sigma_deg: 2.75,
-            max_selected_views: 6,
-            first_rung_deg: 15.0,
-            first_rung_min_deg: 10.0,
-            first_rung_max_deg: 20.0,
-            rung_ratio: 1.6,
-            min_coverage: 0.6,
-            max_iterations: 20,
-            initial_damping: 1e-3,
-            min_improvement: 1e-6,
-            turned_support: true,
-            stage_turn_cap_deg: 12.0,
-            min_stage_turn_cap_deg: 0.5,
-            max_grid_rounds: 16,
-            fit: FitOptions::default(),
+            resolution: DEFAULT_RESOLUTION,
         }
     }
 }
 
 impl GrownPlaneNormalOptions {
-    /// Whether the settings are ones the step takes: a working resolution
-    /// of at most 512, a first window of 1 to 512 samples, finite fractions above zero, a positive tolerance
-    /// and target `σ`, a weak-turn bound of at least zero (infinite allowed)
-    /// and a finite turn-to-`σ` ratio of at least zero, at least one selected
-    /// view, a first rung of finite angles of at least zero with its aim
-    /// within its bounds, a finite rung ratio above 1, a coverage in `0 ..= 1`,
-    /// a finite damping of at least zero, a stage turn cap above 0 and under
-    /// 90 or infinite, a finite floor on it above 0 and at most the cap, at
-    /// least one whole-grid round, every setting within the range its schema
-    /// states, and a [`Self::fit`] whose sizes the kernels can hold together.
-    /// The three settings of the turned support are checked with it off too.
-    /// The error names the first setting that fails by its key path.
+    /// Whether the resolution is within the range its schema states, 2 to
+    /// 1024; otherwise [`NormalError::BadGrownPlaneOption`] names it.
     pub fn check(&self) -> Result<(), NormalError> {
-        check_ranges(self).map_err(NormalError::BadGrownPlaneOption)?;
-        let bad = |name: &str| Err(NormalError::BadGrownPlaneOption(name.to_owned()));
-        let positive = |v: f64| v > 0.0;
-        if self.window_fractions.len() > MAX_LIST_LEN
-            || !self.window_fractions.iter().all(|&f| positive(f))
-        {
-            return bad("window_fractions");
-        }
-        if !positive(self.zncc_tolerance) {
-            return bad("zncc_tolerance");
-        }
-        if !positive(self.target_sigma_deg) {
-            return bad("target_sigma_deg");
-        }
-        if self.weak_turn_deg.is_nan() {
-            return bad("weak_turn_deg");
-        }
-        if self.first_rung_min_deg > self.first_rung_max_deg {
-            return bad("first_rung_min_deg");
-        }
-        if !(self.first_rung_min_deg..=self.first_rung_max_deg).contains(&self.first_rung_deg) {
-            return bad("first_rung_deg");
-        }
-        if self.rung_ratio <= 1.0 {
-            return bad("rung_ratio");
-        }
-        let cap = self.stage_turn_cap_deg;
-        if !(cap > 0.0 && (cap < 90.0 || cap == f64::INFINITY)) {
-            return bad("stage_turn_cap_deg");
-        }
-        if !positive(self.min_stage_turn_cap_deg) || self.min_stage_turn_cap_deg > cap {
-            return bad("min_stage_turn_cap_deg");
-        }
-        self.fit
-            .check_together()
-            .map_err(|key| NormalError::BadGrownPlaneOption(under("fit", key)))
-    }
-
-    fn iteration(&self) -> Iteration {
-        Iteration {
-            max_iterations: self.max_iterations,
-            damping: self.initial_damping,
-            min_improvement: self.min_improvement,
-            disc: None,
-        }
+        check_ranges(self).map_err(NormalError::BadGrownPlaneOption)
     }
 }
 
@@ -346,8 +261,8 @@ pub enum GrownPlaneOutcome {
     /// normal and the keypoints are left as given.
     NoneJoined,
     /// A view joined, but the turn to the combined plane is at least
-    /// [`GrownPlaneNormalOptions::weak_turn_deg`] and under
-    /// [`GrownPlaneNormalOptions::min_turn_sigma_ratio`] times its weakest
+    /// 70° and under
+    /// 3 times its weakest
     /// `σ`: a large turn on weak evidence. The step keeps the starting normal
     /// and the keypoints as given, and reports the plane it found.
     WeakTurn,
@@ -366,18 +281,18 @@ pub enum GrownPlaneTiltStart {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum GrownPlaneRefusal {
     /// Its own robust grid score (a pair's: the score between its two views)
-    /// is under [`GrownPlaneNormalOptions::min_held_zncc`].
+    /// is under 0.5.
     UnderFloor,
     /// Its own plane is further than
-    /// [`GrownPlaneNormalOptions::max_agreement_distance`] from the combined
+    /// 3 from the combined
     /// plane; for a joint growth's attempt, one of its views' own planes is
     /// that far from the plane kept before it.
     TooFar,
     /// At the combined plane, at its shift moved there, its robust grid score
-    /// is under [`GrownPlaneNormalOptions::min_held_zncc`].
+    /// is under 0.5.
     HeldUnderFloor,
     /// A window stage of a growth, from the second window fitted on, scored
-    /// under [`GrownPlaneNormalOptions::min_held_zncc`] less 0.25, and the
+    /// under 0.5 less 0.25, and the
     /// growth stopped there with no whole-grid stage.
     StoppedEarly,
     /// A pair one of whose views was left out.
@@ -409,9 +324,8 @@ pub struct GrownPlaneAttempt {
     pub normal: [f64; 3],
     /// The robust grid score there; `None` for a growth that stopped early,
     /// or where no score was read.
-    /// With [`GrownPlaneNormalOptions::turned_support`] it is read on the
-    /// grid laid at that plane, and so can differ slightly from the last
-    /// entry of `stage_zncc`; with it off the two are equal.
+    /// It is read on the grid laid at that plane, and so can differ slightly
+    /// from the last entry of `stage_zncc`.
     pub grid_zncc: Option<f64>,
     /// `σ` along its own plane's weakest direction, degrees, from its own
     /// information at its own plane and shift, in that plane's own angular
@@ -428,7 +342,7 @@ pub struct GrownPlaneAttempt {
     /// window stage after the first, in order, as far as the growth ran.
     pub stage_turn_deg: Vec<f64>,
     /// Each whole-grid round, in order: empty for a growth that stopped
-    /// early, one round with [`GrownPlaneNormalOptions::turned_support`] off.
+    /// early.
     pub grid_rounds: Vec<GrownPlaneGridRound>,
     /// For a joint growth of a pick and its partner
     /// ([`GrownPlaneTry::partner`]), the partner's shift; `shift` is the
@@ -442,7 +356,7 @@ pub struct GrownPlaneAttempt {
     /// views kept before it had a combined plane, each view's own plane's
     /// Mahalanobis distance from that plane, the pick's first: the joint
     /// growth is refused ([`GrownPlaneRefusal::TooFar`]) when either is over
-    /// [`GrownPlaneNormalOptions::max_agreement_distance`]. `None` otherwise.
+    /// 3. `None` otherwise.
     pub view_distance: Option<[f64; 2]>,
 }
 
@@ -459,7 +373,7 @@ pub struct GrownPlanePartner {
 /// One whole-grid round of a growth or a pair.
 #[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub struct GrownPlaneGridRound {
-    /// The cap it was fitted under, degrees; infinite with no cap.
+    /// The cap it was fitted under, degrees.
     pub cap_deg: f64,
     /// The angle from the plane it began at to the plane it ended at,
     /// degrees.
@@ -527,9 +441,7 @@ pub struct GrownPlanePair {
     /// held shifts, image px.
     pub relative_shift: [f64; 2],
     /// The robust score between the two views' renders at the pair's plane,
-    /// on the grid laid there with
-    /// [`GrownPlaneNormalOptions::turned_support`]; `None` where no score was
-    /// read.
+    /// on the grid laid there; `None` where no score was read.
     pub zncc: Option<f64>,
     /// `σ` along the pair's plane's weakest direction, degrees, in that
     /// plane's own angular frame.
@@ -539,8 +451,7 @@ pub struct GrownPlanePair {
     pub distance: Option<f64>,
     /// Why it was not kept; `None` when its plane is in the combined plane.
     pub refusal: Option<GrownPlaneRefusal>,
-    /// Each whole-grid round of its fit, in order; one with
-    /// [`GrownPlaneNormalOptions::turned_support`] off.
+    /// Each whole-grid round of its fit, in order.
     pub grid_rounds: Vec<GrownPlaneGridRound>,
 }
 
@@ -601,7 +512,7 @@ pub enum GrownPlaneView {
     /// plane from its keypoint-implied shift, over a mid-size window and then
     /// for two iterations over the whole grid, and it is not in the plane.
     /// `grid_zncc` is its score there, which
-    /// [`GrownPlaneNormalOptions::min_held_zncc`] is the floor for. Its
+    /// 0.5 is the floor for. Its
     /// keypoint is not written.
     ShiftOnly {
         shift: [f64; 2],
@@ -636,9 +547,9 @@ pub struct GrownPlanePrecision {
     pub discounted_sigma_weak_deg: f64,
     pub discounted_sigma_strong_deg: f64,
     /// `discounted_sigma_weak_deg` is over
-    /// [`GrownPlaneNormalOptions::low_confidence_sigma_deg`]. It does not by
+    /// 3.67°. It does not by
     /// itself decide the turn: that is the rule of
-    /// [`GrownPlaneNormalOptions::weak_turn_deg`], on `sigma_weak_deg`.
+    /// 70°, on `sigma_weak_deg`.
     pub low_confidence: bool,
 }
 
@@ -738,7 +649,7 @@ impl GrownPlaneSequence {
     }
 
     /// The ratio of the turn to the combined plane's weakest-direction `σ`,
-    /// the quantity [`GrownPlaneNormalOptions::min_turn_sigma_ratio`] bounds:
+    /// the quantity 3 bounds:
     /// 0 where that `σ` is not finite. `None` when no view joined.
     pub fn turn_sigma_ratio(&self) -> Option<f64> {
         let turn = self.turn_deg?;
@@ -810,8 +721,8 @@ impl std::fmt::Display for GrownPlaneSequence {
 /// The reference is the fit's: the reference the track holds where its row is
 /// `in` with a keypoint, else the reference-view rule's pick among the `in`
 /// rows, one row per image. Its working grid is the starting patch frame re-anchored
-/// on its keypoint, [`GrownPlaneNormalOptions::working_resolution`] samples a
-/// side. The plane is the starting normal tilted by `(a, b)` along the patch frame's
+/// on its keypoint, `R` to `2R` samples a side for the patch resolution `R`
+/// ([`GrownPlaneNormalOptions::resolution`]). The plane is the starting normal tilted by `(a, b)` along the patch frame's
 /// axes through that anchor. Each other view reads the same tilted patch slid
 /// onto its own keypoint, centred where its keypoint's ray meets the plane
 /// through the patch centre facing that camera, which no tilt moves, and adds
@@ -819,28 +730,23 @@ impl std::fmt::Display for GrownPlaneSequence {
 ///
 /// A view is grown from a plane, the starting plane or the combined plane
 /// of the views kept before it: a 7×7 window at the grid's centre starts from
-/// the shift the view's keypoint implies, the window grows by
-/// [`GrownPlaneNormalOptions::window_fractions`] with tilt and shift fitted
-/// at each size, and a last fit takes the whole grid on the robust cell
+/// the shift the view's keypoint implies, the window grows outward
+/// with tilt and shift fitted at each size, and a last fit takes the whole grid on the robust cell
 /// score. A growth stops, refused, at a window stage from the second fitted
-/// on that scores under [`GrownPlaneNormalOptions::min_held_zncc`] less 0.25.
+/// on that scores under 0.25.
 /// Each growth gives the view's own plane and its information about the
 /// tilt, the Schur complement of its normal matrix.
 ///
-/// With [`GrownPlaneNormalOptions::turned_support`], every fitted window
-/// stage and every whole-grid round starts on the working grid laid again on
+/// Every fitted window stage and every whole-grid round starts on the working grid laid again on
 /// the patch square turned to the plane the growth has reached, with the
 /// reference's template rendered there, and fits the tilt in that grid's own
-/// frame within [`GrownPlaneNormalOptions::stage_turn_cap_deg`] of where it
+/// frame within 12° of where it
 /// began; the whole-grid stage repeats as rounds whose cap halves when a
 /// round turns back against the one before, until the cap would fall under
-/// [`GrownPlaneNormalOptions::min_stage_turn_cap_deg`], a round turns less
-/// than half of that, or [`GrownPlaneNormalOptions::max_grid_rounds`] have
-/// run. Every whole grid read at a plane (a growth's own score and
+/// 0.5°, a round turns less than half of that, or 16 have run. Every whole grid read at a plane (a growth's own score and
 /// information, the held scores, the pairs and the shift-only fits) is read
 /// on the grid laid at that plane, and each estimate is carried into the
-/// starting frame's tilt before it is combined. Without it the grid is laid
-/// once on the starting square.
+/// starting frame's tilt before it is combined.
 ///
 /// The step trusts the keypoints it is given and searches for no other
 /// shift: a view whose keypoint is off by more than the growing windows
@@ -852,11 +758,8 @@ impl std::fmt::Display for GrownPlaneSequence {
 ///
 /// The views grown are a selection, picked one at a time near to far in
 /// rungs of angle from the reference: the view nearest
-/// [`GrownPlaneNormalOptions::first_rung_deg`] within
-/// [`GrownPlaneNormalOptions::first_rung_min_deg`] to
-/// [`GrownPlaneNormalOptions::first_rung_max_deg`], grown from the starting
-/// plane, then rungs each aiming at
-/// [`GrownPlaneNormalOptions::rung_ratio`] times the widest angle kept, out
+/// 15° within 10° to 20°, grown from the starting
+/// plane, then rungs each aiming at 1.6 times the widest angle kept, out
 /// to the widest views, within a rung the view whose predicted information
 /// most raises the weakest information measured so far. Each later pick is
 /// grown from the combined plane of the views kept so far, from its
@@ -867,31 +770,25 @@ impl std::fmt::Display for GrownPlaneSequence {
 /// one plane for the two views, each with its own shift and compared with the
 /// reference only, taken when its mean score and each view's own score reach
 /// the floor and, where the views kept before it have a combined plane, each
-/// view's own plane lies within
-/// [`GrownPlaneNormalOptions::max_agreement_distance`] of it; otherwise the
+/// view's own plane lies within a Mahalanobis distance of 3 of it; otherwise the
 /// view that reaches the floor is grown alone, or both where a view is too
 /// far. A pick whose
 /// rung holds no other view, as on a track of two views, is grown alone. A
 /// rung waits until one of its views is kept. The selection stops when the
-/// combined plane's weakest `σ` reaches
-/// [`GrownPlaneNormalOptions::target_sigma_deg`] or
-/// [`GrownPlaneNormalOptions::max_selected_views`] views have passed the
-/// floor, a joint growth counting two. The growths' planes are combined by a
+/// combined plane's weakest `σ` reaches 2.75° or six views have passed the
+/// floor, a ZNCC of 0.5, a joint growth counting two. The growths' planes are combined by a
 /// robust information-weighted mean, a joint growth's as one estimate: an
-/// estimate more than
-/// [`GrownPlaneNormalOptions::max_agreement_distance`] from the mean by the
+/// estimate more than 3 from the mean by the
 /// Mahalanobis distance is left out, worst first, the mean read again, and
 /// every kept view must still score the floor at the final plane at its shift
-/// moved there. Then up to
-/// [`GrownPlaneNormalOptions::max_pairs`] of the widest pairs of kept views
+/// moved there. Then up to three of the widest pairs of kept views
 /// are matched against each other and their planes added to the mean. Every
 /// view not picked has its shift alone fitted at the final plane from its
 /// keypoint-implied shift: over the second fitted window's samples, then for
 /// two iterations over the whole grid.
 ///
 /// When at least one view joined, the turn to the final plane is judged: a
-/// turn of at least [`GrownPlaneNormalOptions::weak_turn_deg`] under
-/// [`GrownPlaneNormalOptions::min_turn_sigma_ratio`] times the combined
+/// turn of at least 70° under 3 times the combined
 /// plane's weakest `σ` is a large turn on weak evidence and is not made
 /// ([`GrownPlaneOutcome::WeakTurn`]): the normal and the keypoints are left
 /// as given, the views not picked have no shift fitted, the track is read
@@ -954,39 +851,43 @@ pub fn grown_plane_normal(
     options: &GrownPlaneNormalOptions,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError> {
+    options.check()?;
     grown_plane_turning(
         track,
         edited,
         images,
         pool,
-        options,
+        options.resolution,
+        &Tuning::DEFAULT,
         TurnSurface::Flat,
         progress,
     )
 }
 
-/// [`grown_plane_normal`], with what the turn does to the patch surface the
-/// track carries given: the masked-plane normal's Grown Plane stage keeps it
-/// ([`TurnSurface::Carried`]), since that step states its own surface.
-pub(super) fn grown_plane_turning(
+/// [`grown_plane_normal`] at the patch resolution `resolution`, with what the
+/// turn does to the patch surface the track carries given: the masked-plane
+/// normal's Grown Plane stage keeps it ([`TurnSurface::Carried`]), since that
+/// step states its own surface. `tuning` is [`Tuning::DEFAULT`] but in a test.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::bench) fn grown_plane_turning(
     track: &EditableTrack,
     edited: &EditedReconstruction,
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
-    options: &GrownPlaneNormalOptions,
+    resolution: u32,
+    tuning: &Tuning,
     surface: TurnSurface,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, NormalReport), NormalError> {
     check_views(edited, images)?;
     normal_preconditions(track)?;
     check_observation_views(track, images)?;
-    options.check()?;
     let step = progress.phase("grown plane normal");
     let progress: &Progress<'_> = &step;
     let mut setup = progress.detail_phase("setup");
     let patch_frame = patch_frame_of(track);
     let base = stored_patch_resolution(&edited.base)
-        .unwrap_or(options.fit.refine.resolution)
+        .unwrap_or(resolution)
         .max(MIN_WORKING_RESOLUTION);
 
     // One row per image, as the other normal steps read them.
@@ -1005,6 +906,7 @@ pub(super) fn grown_plane_turning(
         .iter()
         .map(|&v| (v, ViewRegions::new(images[v as usize].source, pool)))
         .collect();
+    let localize = open_localizer();
     let reference = resolve_reference(
         &patch_frame,
         images,
@@ -1012,9 +914,9 @@ pub(super) fn grown_plane_turning(
         &seeds,
         |_| None,
         track_reference(track, &rows),
-        options.fit.localize.min_grazing_cos,
+        localize.min_grazing_cos,
         base,
-        options.fit.localize.sampler,
+        localize.sampler,
         &ReferenceViewOptions::default(),
         &setup,
     )?
@@ -1046,7 +948,7 @@ pub(super) fn grown_plane_turning(
             pool,
             patch_frame.normal(),
             NormalEstimate::GrownPlane(Box::new(sequence)),
-            &options.fit,
+            resolution,
             surface,
             &turn,
         );
@@ -1055,20 +957,13 @@ pub(super) fn grown_plane_turning(
     let ref_observation = &track.observations[reference];
     let ref_view = &images[ref_observation.image as usize];
     let ref_keypoint = seed_of(ref_observation);
-    let floor = MIN_WORKING_RESOLUTION.max(options.spot_window);
-    let side = match options.working_resolution {
-        Some(side) => side.max(floor),
-        None => {
-            let anchored_patch_frame = anchored(&patch_frame, ref_view, ref_keypoint);
-            let jacobian = crate::camera::warp_map::patch_grid_jacobian(
-                &anchored_patch_frame,
-                ref_view.camera,
-                ref_view.cam_from_world,
-                base as usize,
-            );
-            working_side(jacobian, base).max(floor)
-        }
-    } as usize;
+    let jacobian = crate::camera::warp_map::patch_grid_jacobian(
+        &anchored(&patch_frame, ref_view, ref_keypoint),
+        ref_view.camera,
+        ref_view.cam_from_world,
+        base as usize,
+    );
+    let side = working_side(jacobian, base).max(SPOT_WINDOW) as usize;
     let grid = Grid::new(&patch_frame, ref_view, ref_keypoint, side);
     let reads = StepReads::new(pool, progress);
     let ref_image = ViewImage::new(
@@ -1080,7 +975,7 @@ pub(super) fn grown_plane_turning(
     );
     let start = Rc::new(Laid::new(grid, &ref_image));
     let grid = &start.grid;
-    let radii = window_radii(side, options);
+    let radii = window_radii(side);
 
     // The candidates: every other row with a keypoint-implied shift, nearest
     // the reference in angle first, ties by row. A row with none is left out
@@ -1153,8 +1048,7 @@ pub(super) fn grown_plane_turning(
     drop(setup);
 
     let state = Sequence {
-        options,
-        iteration: options.iteration(),
+        tuning,
         start: Rc::clone(&start),
         reference: &ref_image,
         radii: &radii,
@@ -1189,14 +1083,14 @@ pub(super) fn grown_plane_turning(
             pool,
             patch_frame.normal(),
             NormalEstimate::GrownPlane(Box::new(sequence)),
-            &options.fit,
+            resolution,
             surface,
             &turn,
         );
     };
 
     // σ at the final plane, in its own angular frame.
-    let tau = options.zncc_tolerance;
+    let tau = ZNCC_TOLERANCE;
     let [weak, strong] = sigmas_deg_at(&outcome.information, &grid.start, tilt, tau);
     let [d_weak, d_strong] = sigmas_deg_at(&outcome.discounted, &grid.start, tilt, tau);
     sequence.precision = Some(GrownPlanePrecision {
@@ -1204,13 +1098,13 @@ pub(super) fn grown_plane_turning(
         sigma_strong_deg: strong,
         discounted_sigma_weak_deg: d_weak,
         discounted_sigma_strong_deg: d_strong,
-        low_confidence: d_weak.is_nan() || d_weak > options.low_confidence_sigma_deg,
+        low_confidence: d_weak.is_nan() || d_weak > LOW_CONFIDENCE_SIGMA_DEG,
     });
     let normal = grid.plane_normal(tilt);
     sequence.normal = Some(normal.into());
     let turn_deg = tilt_degrees(track, edited, normal)?;
     sequence.turn_deg = Some(turn_deg);
-    if weak_turn(turn_deg, weak, options) {
+    if weak_turn(turn_deg, weak, tuning) {
         sequence.outcome = GrownPlaneOutcome::WeakTurn;
         record_views(&mut sequence.views, reference, &candidates, &outcome.fates);
         let mut turn = progress.detail_phase("turn");
@@ -1228,7 +1122,7 @@ pub(super) fn grown_plane_turning(
             pool,
             patch_frame.normal(),
             NormalEstimate::GrownPlane(Box::new(sequence)),
-            &options.fit,
+            resolution,
             surface,
             &turn,
         );
@@ -1249,7 +1143,7 @@ pub(super) fn grown_plane_turning(
         pool,
         normal,
         NormalEstimate::GrownPlane(Box::new(sequence)),
-        &options.fit,
+        resolution,
         surface,
         &turn,
     )
@@ -1313,9 +1207,8 @@ fn turn_sigma_ratio(turn_deg: f64, sigma_deg: f64) -> f64 {
 
 /// Whether a turn of `turn_deg` to a plane of weakest `σ` `sigma_deg` is a
 /// large turn on weak evidence, which the step does not make.
-fn weak_turn(turn_deg: f64, sigma_deg: f64, options: &GrownPlaneNormalOptions) -> bool {
-    turn_deg >= options.weak_turn_deg
-        && turn_sigma_ratio(turn_deg, sigma_deg) < options.min_turn_sigma_ratio
+fn weak_turn(turn_deg: f64, sigma_deg: f64, tuning: &Tuning) -> bool {
+    turn_deg >= tuning.weak_turn_deg && turn_sigma_ratio(turn_deg, sigma_deg) < MIN_TURN_SIGMA_RATIO
 }
 
 /// Which plane a growth started from, in a detail phase's note.
@@ -1340,12 +1233,11 @@ fn verdict_words(refusal: Option<GrownPlaneRefusal>) -> &'static str {
 }
 
 /// The stages' window half-widths on a grid of `side` samples: the first
-/// window's, then each of `window_fractions` of the side rounded, those no
+/// window's, then each of [`WINDOW_FRACTIONS`] of the side rounded, those no
 /// wider than the first dropped, in increasing order without repeats.
-fn window_radii(side: usize, options: &GrownPlaneNormalOptions) -> Vec<usize> {
-    let first = (options.spot_window / 2) as usize;
-    let mut later: Vec<usize> = options
-        .window_fractions
+fn window_radii(side: usize) -> Vec<usize> {
+    let first = (SPOT_WINDOW / 2) as usize;
+    let mut later: Vec<usize> = WINDOW_FRACTIONS
         .iter()
         .map(|f| (side as f64 * f).round() as usize)
         .filter(|&r| r > first)
@@ -1403,8 +1295,7 @@ impl Laid {
 
 /// What every growth of one step shares.
 struct Sequence<'s, 'a> {
-    options: &'s GrownPlaneNormalOptions,
-    iteration: Iteration,
+    tuning: &'s Tuning,
     /// The grid laid on the starting square, with its template.
     start: Rc<Laid>,
     /// The reference's photograph, which every template is rendered from;
@@ -1486,12 +1377,6 @@ struct Outcome {
 }
 
 impl<'a> Sequence<'_, 'a> {
-    /// Whether the working grid is laid again at the plane each stage starts
-    /// at ([`GrownPlaneNormalOptions::turned_support`]).
-    fn turned(&self) -> bool {
-        self.options.turned_support
-    }
-
     /// The grid laid at the plane of unit normal `normal`, with its
     /// template: the starting grid where `normal` is the starting normal,
     /// the last grid laid where it was laid at the same normal, bit for bit,
@@ -1512,14 +1397,12 @@ impl<'a> Sequence<'_, 'a> {
     }
 
     /// The grid a whole grid is read on at the plane `tilt` of the starting
-    /// frame, and that plane's tilt in the grid's frame: with the turned
-    /// support, the grid laid there, at no tilt, the starting grid at the
-    /// starting plane; without it, the starting grid at `tilt`.
-    fn laid_for(&self, tilt: [f64; 2]) -> (Rc<Laid>, [f64; 2]) {
-        if !self.turned() || tilt == [0.0; 2] {
-            return (Rc::clone(&self.start), tilt);
+    /// frame, the one laid there, so the plane is at no tilt in its frame.
+    fn laid_for(&self, tilt: [f64; 2]) -> Rc<Laid> {
+        if tilt == [0.0; 2] {
+            return Rc::clone(&self.start);
         }
-        (self.lay(self.start.grid.plane_normal(tilt)), [0.0; 2])
+        self.lay(self.start.grid.plane_normal(tilt))
     }
 
     /// The starting frame's tilt of the plane of normal `normal`. Every
@@ -1530,32 +1413,17 @@ impl<'a> Sequence<'_, 'a> {
         self.start.grid.start.tilt_of(normal).unwrap_or([0.0; 2])
     }
 
-    /// The whole-grid rounds' schedule: [`Rounds`] from
-    /// [`GrownPlaneNormalOptions::stage_turn_cap_deg`] with the turned
-    /// support, one round with no cap without it.
+    /// The whole-grid rounds' schedule.
     fn rounds(&self) -> Rounds {
-        let options = self.options;
-        if self.turned() {
-            Rounds::new(
-                options.stage_turn_cap_deg,
-                options.min_stage_turn_cap_deg,
-                options.max_grid_rounds,
-            )
-        } else {
-            Rounds::new(f64::INFINITY, 0.0, 1)
-        }
+        Rounds::new(STAGE_TURN_CAP_DEG, MIN_STAGE_TURN_CAP_DEG, MAX_GRID_ROUNDS)
     }
 
-    /// How a stage fitted under the cap `cap_deg` iterates: with the turned
-    /// support, within the disc of that cap about the stage's own `(0, 0)`.
+    /// How a stage fitted under the cap `cap_deg` iterates: within the disc
+    /// of that cap about the stage's own `(0, 0)`.
     fn capped_iteration(&self, cap_deg: f64) -> Iteration {
         Iteration {
-            disc: if self.turned() {
-                disc_of(cap_deg)
-            } else {
-                None
-            },
-            ..self.iteration
+            disc: Some(disc_of(cap_deg)),
+            ..ITERATION
         }
     }
 
@@ -1574,7 +1442,7 @@ impl<'a> Sequence<'_, 'a> {
             live: &laid.live,
             reading,
             held,
-            min_coverage: self.options.min_coverage,
+            min_coverage: MIN_COVERAGE,
         }
     }
 
@@ -1584,36 +1452,16 @@ impl<'a> Sequence<'_, 'a> {
     }
 
     /// The estimate candidate `i`'s growth gives: its own plane and shift,
-    /// and its information about the tilt and normal matrix read there,
-    /// with the score read from the same render where the turned support
-    /// lays the grid at its plane for them.
+    /// and its information about the tilt and normal matrix read there, with
+    /// the score read from the same render.
     ///
-    /// Without the turned support the normal matrix is read on the starting
-    /// grid at the growth's tilt, in the starting frame. With it, the grid is
-    /// laid at the growth's plane, the normal matrix and the score are read
-    /// there at no tilt, the normal matrix stays in that grid's frame, and
-    /// the information is carried into the starting frame's tilt by the
-    /// chart's Jacobian.
-    fn estimate_of(&self, i: usize, grown: &Grown) -> (Estimate, Option<f64>) {
+    /// The grid is laid at the growth's plane and the normal matrix and the
+    /// score are read there at no tilt. The normal matrix stays in that
+    /// grid's frame, and the information is carried into the starting
+    /// frame's tilt by the chart's Jacobian.
+    fn estimate_of(&self, i: usize, grown: &Grown) -> (Estimate, f64) {
         let image = &self.candidates[i].image;
         let shift = grown.attempt.shift;
-        if !self.turned() {
-            let render = ViewRender::new(&self.start.grid, image);
-            let p = [grown.tilt[0], grown.tilt[1], shift[0], shift[1]];
-            let fit = self.fit_on(&self.start, &render, Reading::Grid, None);
-            let normal = normal_matrix(&fit, &p);
-            let information = normal.as_ref().map_or_else(Matrix2::zeros, schur_tilt);
-            let estimate = Estimate {
-                index: i,
-                tilt: grown.tilt,
-                shift,
-                information,
-                normal,
-                frame: None,
-                partner: None,
-            };
-            return (estimate, None);
-        }
         let laid = self.lay(grown.normal);
         let render = ViewRender::new(&laid.grid, image);
         let fit = self.fit_on(&laid, &render, Reading::Grid, None);
@@ -1624,19 +1472,17 @@ impl<'a> Sequence<'_, 'a> {
             tilt: grown.tilt,
             shift,
             information: carried_information(&own, &laid.grid.start_chart_jacobian()),
-            normal,
-            frame: Some(laid.grid.frame),
+            normal: normal.map(|n| (n, laid.grid.frame)),
             partner: None,
         };
-        (estimate, Some(score))
+        (estimate, score)
     }
 
     /// `estimate`'s shift moved to the plane `tilt` of the starting frame by
     /// its own normal matrix: the shift the fit would reach there to first
     /// order, with no render. The tilt change is read in the frame the
-    /// normal matrix is in: `tilt` less the estimate's own in the starting
-    /// frame, or, for an estimate read on a laid grid, the chart of that grid
-    /// at the target plane less at the estimate's own. A target at or past
+    /// normal matrix is in: the chart of the grid it was read on at the
+    /// target plane less at the estimate's own. A target at or past
     /// 90° from that grid's normal leaves the shift unmoved.
     fn moved_shift(&self, estimate: &Estimate, tilt: [f64; 2]) -> [f64; 2] {
         self.moved_shifts(estimate, tilt).0
@@ -1647,18 +1493,12 @@ impl<'a> Sequence<'_, 'a> {
     /// matrix, whose shift rows are the two views' in turn.
     fn moved_shifts(&self, estimate: &Estimate, tilt: [f64; 2]) -> ([f64; 2], Option<[f64; 2]>) {
         let partner = estimate.partner.map(|(_, shift)| shift);
-        let Some(n) = &estimate.normal else {
+        let Some((n, frame)) = &estimate.normal else {
             return (estimate.shift, partner);
         };
-        let dt = match &estimate.frame {
-            None => [tilt[0] - estimate.tilt[0], tilt[1] - estimate.tilt[1]],
-            Some(frame) => {
-                let target = self.start.grid.plane_normal(tilt);
-                match frame.tilt_step(frame.normal, target) {
-                    Some(step) => step,
-                    None => return (estimate.shift, partner),
-                }
-            }
+        let target = self.start.grid.plane_normal(tilt);
+        let Some(dt) = frame.tilt_step(frame.normal, target) else {
+            return (estimate.shift, partner);
         };
         let ds = shift_response(n, dt);
         let moved = |s: [f64; 2], k: usize| match ds.get(k..k + 2) {
@@ -1672,13 +1512,13 @@ impl<'a> Sequence<'_, 'a> {
     }
 
     /// Candidate `i`'s robust grid score at the plane `tilt` of the starting
-    /// frame and `shift`, on the grid laid there with the turned support: one
+    /// frame and `shift`, on the grid laid there: one
     /// render, and one template render where that grid is laid anew.
     fn score_at(&self, i: usize, tilt: [f64; 2], shift: [f64; 2]) -> f64 {
-        let (laid, own) = self.laid_for(tilt);
+        let laid = self.laid_for(tilt);
         let render = ViewRender::new(&laid.grid, &self.candidates[i].image);
         self.fit_on(&laid, &render, Reading::Grid, None)
-            .score_at(own, shift)
+            .score_at([0.0; 2], shift)
     }
 
     /// Each joined view's shift at the final plane `tilt`, moved there with
@@ -1736,14 +1576,12 @@ impl<'a> Sequence<'_, 'a> {
         let shift = self.candidates[i].kp_shift;
         let mut growth = phase.detail_phase("growth");
         let templates_before = self.reference.renders();
-        // Stage 1 reads the grid the growth starts on: the starting grid at
-        // the plane's tilt, or with the turned support the grid laid at the
-        // plane, at no tilt.
-        let (laid, t0) = self.laid_for(from.1);
+        // Stage 1 reads the grid the growth starts on, laid at the plane.
+        let laid = self.laid_for(from.1);
         let rows = laid.grid.window(self.radii[0]);
-        let z = self.spot_zncc(i, &laid, t0, &rows, shift);
+        let z = self.spot_zncc(i, &laid, &rows, shift);
         let renders_before = image.renders();
-        let grown = self.grow(i, from.0, (laid, t0), (z, shift), &growth)?;
+        let grown = self.grow(i, from.0, laid, (z, shift), &growth)?;
         let j = self.judge(i, grown, &growth);
         let attempt = &j.grown.attempt;
         progress_note!(
@@ -1761,11 +1599,10 @@ impl<'a> Sequence<'_, 'a> {
 
     /// Judge a growth of candidate `i` on its own, in a `judge` phase: taken
     /// when its own robust grid score reaches the floor, its information read
-    /// at its own plane. With the turned support that score is read on the
+    /// at its own plane. That score is read on the
     /// grid laid at the growth's plane, with the information. A growth that
     /// stopped early is refused already, and its information is not read.
     fn judge(&self, i: usize, mut grown: Grown, progress: &Progress<'_>) -> Judged {
-        let options = self.options;
         let image = &self.candidates[i].image;
         let mut phase = progress.detail_phase("judge");
         let renders_before = image.renders();
@@ -1779,7 +1616,6 @@ impl<'a> Sequence<'_, 'a> {
                 shift: grown.attempt.shift,
                 information: Matrix2::zeros(),
                 normal: None,
-                frame: None,
                 partner: None,
             };
             return Judged { grown, estimate };
@@ -1790,16 +1626,14 @@ impl<'a> Sequence<'_, 'a> {
             &estimate.information,
             &self.start.grid.start,
             estimate.tilt,
-            options.zncc_tolerance,
+            ZNCC_TOLERANCE,
         )[0];
         let attempt = &mut grown.attempt;
-        if let Some(score) = score {
-            attempt.grid_zncc = crate::bench::normal::measured(score);
-        }
+        attempt.grid_zncc = crate::bench::normal::measured(score);
         attempt.sigma_deg = crate::bench::normal::measured(sigma);
         attempt.refusal = attempt
             .grid_zncc
-            .is_none_or(|z| z < options.min_held_zncc)
+            .is_none_or(|z| z < MIN_HELD_ZNCC)
             .then_some(GrownPlaneRefusal::UnderFloor);
         progress_note!(
             phase,
@@ -1812,50 +1646,39 @@ impl<'a> Sequence<'_, 'a> {
         Judged { grown, estimate }
     }
 
-    /// Grow candidate `i` from `start`, the grid stage 1 was read on and the
-    /// starting plane's tilt there, from the first window's ZNCC and shift in
+    /// Grow candidate `i` from `laid`, the grid stage 1 was read on, laid at
+    /// the starting plane, and from the first window's ZNCC and shift in
     /// `first`: the growing windows, and the whole grid's robust fit, as
     /// rounds ([`Self::rounds`]). A window stage from
     /// [`EARLY_REFUSAL_FROM_STAGE`] on that scores under the floor less
     /// [`EARLY_REFUSAL_MARGIN`] ends the growth there, refused
     /// ([`GrownPlaneRefusal::StoppedEarly`]).
     ///
-    /// Without the turned support every stage fits the tilt on the starting
-    /// grid, from where the stage before ended, and the whole-grid stage is
-    /// one round. With it, every fitted stage lays the grid at the plane the
-    /// growth has reached and fits from that grid's `(0, 0)` within its cap,
-    /// [`GrownPlaneNormalOptions::stage_turn_cap_deg`] for a window stage and
-    /// the round's for a whole-grid round. The shift carries over from stage
-    /// to stage either way.
+    /// Every fitted stage lays the grid at the plane the growth has reached
+    /// and fits from that grid's `(0, 0)` within its cap,
+    /// [`STAGE_TURN_CAP_DEG`] for a window stage and the round's for a
+    /// whole-grid round. The shift carries over from stage to stage.
     fn grow(
         &self,
         i: usize,
         tilt_start: GrownPlaneTiltStart,
-        start: (Rc<Laid>, [f64; 2]),
+        mut laid: Rc<Laid>,
         first: (f64, [f64; 2]),
         progress: &Progress<'_>,
     ) -> Result<Grown, NormalError> {
         let image = &self.candidates[i].image;
-        let turned = self.turned();
-        let (mut laid, t0) = start;
         let (z1, shift) = first;
-        let mut p = vec![t0[0], t0[1], shift[0], shift[1]];
-        let mut normal = if turned {
-            laid.grid.frame.normal
-        } else {
-            laid.grid.plane_normal(t0)
-        };
+        let mut p = vec![0.0, 0.0, shift[0], shift[1]];
+        let mut normal = laid.grid.frame.normal;
         let mut stage_zncc = vec![crate::bench::normal::measured(z1)];
         let mut stage_turn_deg = Vec::new();
-        let window_iteration = self.capped_iteration(self.options.stage_turn_cap_deg);
+        let window_iteration = self.capped_iteration(STAGE_TURN_CAP_DEG);
         for &half in &self.radii[1..] {
             progress.check_cancel()?;
             let mut stage = progress.detail_phase("window stage");
             let renders_before = image.renders();
-            if turned {
-                laid = self.lay(normal);
-                (p[0], p[1]) = (0.0, 0.0);
-            }
+            laid = self.lay(normal);
+            (p[0], p[1]) = (0.0, 0.0);
             let render = ViewRender::new(&laid.grid, image);
             let fit = self.fit_on(
                 &laid,
@@ -1873,15 +1696,10 @@ impl<'a> Sequence<'_, 'a> {
                 "half-width {half}: ZNCC {s:.3}, turned {turn:.2}\u{b0}, {taken} iterations, {} renders",
                 image.renders() - renders_before
             );
-            let early_floor = self.options.min_held_zncc - EARLY_REFUSAL_MARGIN;
+            let early_floor = MIN_HELD_ZNCC - EARLY_REFUSAL_MARGIN;
             if stage_zncc.len() > EARLY_REFUSAL_FROM_STAGE && (s.is_nan() || s < early_floor) {
-                let tilt = if turned {
-                    self.start_tilt(normal)
-                } else {
-                    [p[0], p[1]]
-                };
                 return Ok(Grown {
-                    tilt,
+                    tilt: self.start_tilt(normal),
                     normal,
                     attempt: GrownPlaneAttempt {
                         tilt_start,
@@ -1907,10 +1725,8 @@ impl<'a> Sequence<'_, 'a> {
         loop {
             let mut stage = progress.detail_phase("whole-grid stage");
             let renders_before = image.renders();
-            if turned {
-                laid = self.lay(normal);
-                (p[0], p[1]) = (0.0, 0.0);
-            }
+            laid = self.lay(normal);
+            (p[0], p[1]) = (0.0, 0.0);
             let cap_deg = rounds.cap_deg();
             let render = ViewRender::new(&laid.grid, image);
             let fit = self.fit_on(&laid, &render, Reading::Grid, None);
@@ -1936,20 +1752,15 @@ impl<'a> Sequence<'_, 'a> {
             progress.check_cancel()?;
         }
         stage_zncc.push(crate::bench::normal::measured(score));
-        let tilt = if turned {
-            self.start_tilt(normal)
-        } else {
-            [p[0], p[1]]
-        };
         Ok(Grown {
-            tilt,
+            tilt: self.start_tilt(normal),
             normal,
             attempt: GrownPlaneAttempt {
                 tilt_start,
                 stage_zncc,
                 shift: [p[2], p[3]],
                 normal: normal.into(),
-                grid_zncc: crate::bench::normal::measured(score),
+                grid_zncc: None,
                 sigma_deg: None,
                 refusal: None,
                 stage_turn_deg,
@@ -1961,21 +1772,14 @@ impl<'a> Sequence<'_, 'a> {
         })
     }
 
-    /// The first window's ZNCC on `laid`'s grid at the plane `tilt` of that
-    /// grid and image shift `shift`, against `laid`'s template.
-    fn spot_zncc(
-        &self,
-        i: usize,
-        laid: &Laid,
-        tilt: [f64; 2],
-        rows: &[usize],
-        shift: [f64; 2],
-    ) -> f64 {
+    /// The first window's ZNCC at the plane `laid`'s grid is laid at and
+    /// image shift `shift`, against `laid`'s template.
+    fn spot_zncc(&self, i: usize, laid: &Laid, rows: &[usize], shift: [f64; 2]) -> f64 {
         let image = &self.candidates[i].image;
-        let pixels = laid.grid.project(image, tilt, rows);
+        let pixels = laid.grid.project(image, [0.0; 2], rows);
         let mut samples = Samples::new(laid.grid.side * laid.grid.side, image.channels);
         image.sample(&pixels, rows, shift, &mut samples);
-        render::zncc(&laid.template, &samples, rows, self.options.min_coverage)
+        render::zncc(&laid.template, &samples, rows, MIN_COVERAGE)
     }
 }
 

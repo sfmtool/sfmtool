@@ -152,34 +152,7 @@ impl FitOptions {
         options.evaluate.localize.resolution = resolution;
         options
     }
-
-    /// Whether sizes that are each within the range their schema states are
-    /// also ones the kernels can run together, for the bench's normal steps;
-    /// the error is the key path of the setting to lower. A search over
-    /// `±m` px of an `R × R` patch grid reads `(2m + 1)² · R²` samples per
-    /// view with no look at a cancel, so `(2m + 1) · R` is at most
-    /// `MAX_SEARCH_SIDES`.
-    pub(crate) fn check_together(&self) -> Result<(), &'static str> {
-        let too_wide = |reach: f64, resolution: u32| {
-            (2.0 * reach.ceil() + 1.0) * f64::from(resolution) > MAX_SEARCH_SIDES
-        };
-        if too_wide(self.localize.search, self.localize.resolution) {
-            return Err("localize.search");
-        }
-        if too_wide(
-            self.evaluate.max_seed_offset_px,
-            self.evaluate.localize.resolution,
-        ) {
-            return Err("evaluate.max_seed_offset_px");
-        }
-        Ok(())
-    }
 }
-
-/// The most a search's side in shifts times the patch grid's side may be,
-/// [`FitOptions::check_together`]: 2^18, which takes the default 64 px reach
-/// at the largest patch resolution and is some 7·10^10 sample reads per view.
-const MAX_SEARCH_SIDES: f64 = (1u32 << 18) as f64;
 
 /// Why a fit was refused. Every variant names what did not hold, because the
 /// caller is a button that has to say so in one sentence.

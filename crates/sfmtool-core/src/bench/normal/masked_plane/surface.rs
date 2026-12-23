@@ -69,6 +69,7 @@ use super::super::pairwise_flow::model::CommonPlane;
 use super::cells::{components, quad, rank, Analysis, CellGrid};
 use super::colour::FlaggedViewPolicy;
 use super::report::MaskedPlaneCellClass as Class;
+use super::{MAX_CHI2, OVERLAP};
 use crate::bench::normal::NormalError;
 use crate::camera::sampler::RegionPool;
 use crate::patch::cloud::OrientedPatch;
@@ -126,7 +127,7 @@ pub(crate) const CONTINUITY_SIGMAS: f64 = 2.0;
 /// here so a grazing view does not make it zero.
 pub(crate) const CONTINUITY_MAX_ANGLE_DEG: f64 = 85.0;
 
-/// How many times the masked-plane normal's `max_chi2` a view's χ² per
+/// How many times [`MAX_CHI2`] a view's χ² per
 /// degree of freedom against a cell's height must exceed for its measured
 /// shift there to be strong evidence that it does not see the surface. A
 /// first choice, not tuned.
@@ -160,11 +161,6 @@ pub(crate) struct SurfaceCells {
     /// against the reference.
     pub(super) slot_images: Vec<u32>,
     pub(super) analysis: Analysis,
-    /// The masked-plane normal's `max_chi2`.
-    pub(super) max_chi2: f64,
-    /// The masked-plane normal's `overlap`: neighbouring cells share
-    /// samples, so their heights' information is this many times too large.
-    pub(super) overlap: f64,
 }
 
 /// The cells made into a surface: which are included, at what height.
@@ -186,7 +182,7 @@ pub(crate) struct CentrePlane {
     /// read plane's x and y axes.
     slope: [f64; 2],
     /// How far the slope is from flat against its noise: `sᵀ C⁻¹ s`, `C`
-    /// the slope's covariance scaled by `overlap` and by the fit's χ² per
+    /// the slope's covariance scaled by [`OVERLAP`] and by the fit's χ² per
     /// degree of freedom where that is over 1; infinite where `C` is
     /// singular.
     significance: f64,
@@ -584,7 +580,7 @@ impl SurfaceCells {
             chi2 += w * residual * residual;
         }
         let dof = (cells.len() - 3) as f64;
-        let inflation = self.overlap * (chi2 / dof).max(1.0);
+        let inflation = OVERLAP * (chi2 / dof).max(1.0);
         let [b, c] = [f[1], f[2]];
         let significance = normal_matrix
             .try_inverse()
@@ -691,7 +687,7 @@ impl SurfaceCells {
 
     /// Whether the read view `slot` measured a shift at cell `k` whose
     /// whitened residual from the cell's height has a χ² per degree of
-    /// freedom over [`STRONGLY_AGAINST_FACTOR`] times `max_chi2`. A cell the
+    /// freedom over [`STRONGLY_AGAINST_FACTOR`] times [`MAX_CHI2`]. A cell the
     /// view found no match at is no evidence.
     fn strongly_against(&self, surface: &CellSurface, slot: usize, k: usize) -> bool {
         let a = &self.analysis;
@@ -708,7 +704,7 @@ impl SurfaceCells {
         let e = a.residual[slot][k];
         let r = [e[0] - h * b[0], e[1] - h * b[1]];
         let chi = quad(r, w, r) / (a.scale * a.scale);
-        chi / dof as f64 > STRONGLY_AGAINST_FACTOR * self.max_chi2
+        chi / dof as f64 > STRONGLY_AGAINST_FACTOR * MAX_CHI2
     }
 
     /// The surface's height codes in `patch_frame` at resolution `r`, zeroed on

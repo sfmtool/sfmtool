@@ -32,7 +32,7 @@ use super::super::pairwise_flow::texture::{eigen, floored, significant, Sym2};
 use super::cells::{
     parabola, parallax_of, quad, rank, CellGrid, ViewCells, GRADIENT_NOISE_GAIN, RANK_EPS,
 };
-use super::MaskedPlaneNormalOptions;
+use super::SHIFT_FLOOR_SAMPLES;
 
 /// What the step does with what the colour test flags: the bar a sample or a
 /// texel is flagged over, and the flagged share over which a view is not
@@ -602,7 +602,6 @@ pub(super) fn read_view_at(
     offset: [f64; 2],
     plane: &CommonPlane,
     grid: &CellGrid,
-    options: &MaskedPlaneNormalOptions,
     progress: &Progress<'_>,
 ) -> ViewCells {
     // The view's crop moved by its offset, `reach` samples wider than the
@@ -721,7 +720,7 @@ pub(super) fn read_view_at(
         let left = (best - (1.0 - texture.noise_floor)).max(texture.noise_floor);
         let w = texture.tensor.map(|v| v / left);
         let information = with_shared_error(
-            floored(w, options.shift_floor_samples, 1.0),
+            floored(w, SHIFT_FLOOR_SAMPLES, 1.0),
             texture.whole,
             texture.shared,
         );
