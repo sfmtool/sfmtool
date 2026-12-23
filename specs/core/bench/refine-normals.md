@@ -71,7 +71,7 @@ pub enum RefineNormalsStep {
     GrownPlane(GrownPlaneNormalOptions),
     PairwiseFlow(PairwiseFlowNormalOptions),
     // The default, at its defaults; boxed: twice the others' size.
-    MaskedPlane(Box<MaskedPlaneNormalOptions>),
+    MaskedPlane(MaskedPlaneNormalOptions),
 }
 
 impl RefineNormalsStep {

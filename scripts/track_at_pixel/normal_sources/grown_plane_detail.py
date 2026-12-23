@@ -15,21 +15,21 @@ and half-extent, turned to the start's normal and fitted once), and
 
     pixi run -e test python scripts/track_at_pixel/normal_sources/grown_plane_detail.py \\
         DATASET POINT [POINT ...] --out DIR [--label NAME] \\
-        [--start mean_view|ground_truth ...] [--opt KEY=VALUE ...]
+        [--start mean_view|ground_truth ...] [--resolution R]
 
 ``DATASET`` is a name ``dataset.py`` knows (``seoul_bull``) or the path of a
 ground-truth ``.sfmr``, as for ``grown_plane_eval.py``; ``prepare`` copies it
 into its cache workspace. A ``POINT`` is a point index or a
 ``pt3d_<hash>_<index>`` id, whose hash must be the first eight hex digits of
-the ``.sfmr``'s content hash. ``--opt KEY=VALUE``, repeated, passes a
-keyword to ``grown_plane_normal``, as in the evaluation. ``--start``, repeated,
+the ``.sfmr``'s content hash. ``--resolution`` is the patch resolution
+``grown_plane_normal`` runs at, as in the evaluation. ``--start``, repeated,
 picks the starts (both by default).
 
-Output goes to ``DIR/<start>/<label>/``, with ``<label>`` ``defaults`` when no
-``--opt`` is given and otherwise the options joined (or ``--label``).
+Output goes to ``DIR/<start>/<label>/``, with ``<label>`` ``resolution_<R>``, or
+what ``--label`` gives.
 ``point_<index>.json`` there is the evaluation's row for the point (its
 ``grown_*`` fields, the trace with each plane's error to the ground truth),
-plus ``point_id``, ``start``, ``grown_options``, ``grown_phases`` (the step's
+plus ``point_id``, ``start``, ``grown_resolution``, ``grown_phases`` (the step's
 recorded phases, each a dict of ``name``, ``depth``, ``note``, ``start_s``,
 ``duration_s`` and ``messages``, a list of dicts of ``level`` and ``text``)
 and ``grown_phase_ms`` (each phase name's summed ``ms`` and ``count``).
@@ -66,7 +66,6 @@ from context import DatasetContext  # noqa: E402
 from dataset import prepare  # noqa: E402
 from grown_plane_eval import (  # noqa: E402
     add_step_argument,
-    parse_option,
     run_grown,
     start_track,
     write_cameras,
@@ -99,14 +98,21 @@ def parse_points(specs, recon):
     return points, hash8
 
 
-def run(ds, edited, p, start, grown_options):
+def run(ds, edited, p, start, resolution):
     """The evaluation's row for ``p`` from ``start``, with the step's phases."""
     row, track, to_cam, gt = start_track(ds, edited, p, start=start)
     if track is None:
         return row
     progress = Progress(detailed=True)
     grown = run_grown(
-        row, track, edited, ds, {**grown_options, "progress": progress}, to_cam, gt
+        row,
+        track,
+        edited,
+        ds,
+        to_cam,
+        gt,
+        resolution=resolution,
+        progress=progress,
     )
     if grown is not None:
         phases = [phase_dict(p) for p in progress.collected().phases()]
@@ -188,7 +194,7 @@ def main():
     ap.add_argument("dataset")
     ap.add_argument("points", nargs="+", help="point indices or pt3d ids")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--label", default=None, help="the options' directory name")
+    ap.add_argument("--label", default=None, help="the run's directory name")
     ap.add_argument(
         "--start",
         action="append",
@@ -198,9 +204,7 @@ def main():
     )
     add_step_argument(ap)
     args = ap.parse_args()
-    grown_options = dict(parse_option(o) for o in args.opt)
-    # As written, so a list keeps its commas and no brackets or spaces.
-    label = args.label or (",".join(args.opt) or "defaults")
+    label = args.label or f"resolution_{args.resolution}"
     from sfmtool.reconstruction import EditedReconstruction
 
     prepared = prepare(args.dataset, None, quiet=True)
@@ -222,10 +226,10 @@ def main():
         directory.mkdir(parents=True, exist_ok=True)
         lines = []
         for p in points:
-            row = run(ds, edited, p, start, grown_options)
+            row = run(ds, edited, p, start, args.resolution)
             row["point_id"] = f"pt3d_{hash8}_{p}"
             row["start"] = start
-            row["grown_options"] = grown_options
+            row["grown_resolution"] = args.resolution
             with open(directory / f"point_{p}.json", "w") as sink:
                 json.dump(row, sink, indent=1)
             text = row.get("grown_text") or row.get("grown_reason") or row["status"]

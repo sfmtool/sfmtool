@@ -98,13 +98,12 @@ pub enum RefineNormalsStep {
     /// it measures none ([`MaskedPlaneSurface`]). In a value that holds none,
     /// no surface is measured or stored. The default, at
     /// `MaskedPlaneNormalOptions::default()`.
-    /// Boxed, being twice the size of the other steps' options.
-    MaskedPlane(Box<MaskedPlaneNormalOptions>),
+    MaskedPlane(MaskedPlaneNormalOptions),
 }
 
 impl Default for RefineNormalsStep {
     fn default() -> Self {
-        RefineNormalsStep::MaskedPlane(Box::default())
+        RefineNormalsStep::MaskedPlane(Default::default())
     }
 }
 
@@ -115,7 +114,7 @@ impl RefineNormalsStep {
         match self {
             RefineNormalsStep::GrownPlane(options) => options,
             RefineNormalsStep::PairwiseFlow(options) => options,
-            RefineNormalsStep::MaskedPlane(options) => &**options,
+            RefineNormalsStep::MaskedPlane(options) => options,
         }
     }
 
@@ -136,8 +135,9 @@ pub enum NormalTurned {
     GrownPlane {
         /// How many views joined the plane.
         joined: usize,
-        /// The plane's weakest `σ`, with each view counted once, is over
-        /// [`GrownPlaneNormalOptions::low_confidence_sigma_deg`].
+        /// The plane's weakest `σ`, with each view counted once, is over the
+        /// bar for a normal of low confidence
+        /// ([`GrownPlaneSequence::low_confidence`](super::GrownPlaneSequence::low_confidence)).
         low_confidence: bool,
         /// How well the views agree at the plane the step found
         /// ([`GrownPlaneSequence::agreement`](super::GrownPlaneSequence::agreement)):

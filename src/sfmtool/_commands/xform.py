@@ -97,17 +97,15 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     help=(
         "Turn each finite point's patch to the normal that OP finds, "
         "masked_plane_normal where none is named. KEY=VALUE sets a setting of "
-        "OP, as in 'grown_plane_normal,weak_turn_deg=20', with dots for a "
-        # Each quoted text fits the help's column, so that it is printed whole
+        # The quoted text fits the help's column, so that it is printed whole
         # and can be copied.
-        "nested one, as in 'fit.localize.resolution=32'; "
+        "OP, as in 'grown_plane_normal,resolution=32'; "
         "--op-help OP lists them. What each OP is good for:\n\n"
         + normal_op_help()
         + "\n\nIn a reconstruction that holds patch surfaces, each point "
         "masked_plane_normal turns gets the patch surface it measures, and a "
         "point that already holds one skips the grown-plane normal and "
-        "continues from its own frame, unless a 'grown_plane' setting is "
-        "given. Its 'colour_reading=on' "
+        "continues from its own frame. Its 'colour_reading=on' "
         "reads a point by colour, through the colour model, where every "
         "view is of a calibrated image, leaving out of its fit a view whose "
         "colour is inconsistent over too much of the surface; off by default, "
@@ -658,10 +656,9 @@ def xform(ctx, input_path, output_path, **kwargs):
 
     \b
         # Refine normals with the grown-plane normal alone (tens of milliseconds
-        # per point), with two of the settings --op-help lists
+        # per point), with a patch of 32 texels a side, the setting --op-help lists
         sfm xform --op-help grown_plane_normal
-        sfm xform in.sfmr out.sfmr \\
-            --refine-normals grown_plane_normal,weak_turn_deg=20,fit.localize.resolution=32
+        sfm xform in.sfmr out.sfmr --refine-normals grown_plane_normal,resolution=32
 
     \b
         # Measure every patch's surface, then fill the gaps between them in

@@ -1207,7 +1207,7 @@ fn refine_by_mask(
     list: &[u32],
 ) -> (SfmrReconstruction, RefineNormalsReport) {
     let options = RefineNormalsOptions {
-        step: RefineNormalsStep::MaskedPlane(Box::new(options.clone())),
+        step: RefineNormalsStep::MaskedPlane(options.clone()),
         point_indexes: Some(list.to_vec()),
     };
     refine_normals(
@@ -1607,7 +1607,7 @@ fn the_masked_plane_normal_skips_a_point_at_infinity_and_stops_when_cancelled() 
                 &scene.views(),
                 &RegionPool::for_kernel_call(),
                 &RefineNormalsOptions {
-                    step: RefineNormalsStep::MaskedPlane(Box::default()),
+                    step: RefineNormalsStep::MaskedPlane(Default::default()),
                     point_indexes: None,
                 },
                 &Progress::to(&sink).cancelled_by(&stop),

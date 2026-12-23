@@ -494,31 +494,27 @@ pub fn compute_optical_flow_timed(
 }
 
 /// The keyword-only overrides of a `DisFlowParams`' fields that the flow
-/// functions take, each named as the field it sets, and that
-/// `sfmtool.bench.pairwise_flow_normal` takes with a `flow_` prefix; `None`
-/// keeps the value it is applied to. The core checks the values that result.
-pub(crate) struct FlowParamOverrides {
-    pub(crate) patch_size: Option<u32>,
-    pub(crate) patch_stride: Option<u32>,
-    pub(crate) grad_descent_iterations: Option<u32>,
-    pub(crate) finest_scale: Option<u32>,
-    pub(crate) coarsest_scale: Option<u32>,
-    pub(crate) variational_refinement: Option<bool>,
-    pub(crate) variational_jacobi_iterations: Option<u32>,
-    pub(crate) variational_outer_iterations_base: Option<u32>,
-    pub(crate) variational_alpha: Option<f32>,
-    pub(crate) variational_gamma: Option<f32>,
-    pub(crate) variational_delta: Option<f32>,
-    pub(crate) normalize_patches: Option<bool>,
-    pub(crate) gpu_min_pixels: Option<u32>,
+/// functions take, each named as the field it sets; `None` keeps the value it is
+/// applied to. The core checks the values that result.
+struct FlowParamOverrides {
+    patch_size: Option<u32>,
+    patch_stride: Option<u32>,
+    grad_descent_iterations: Option<u32>,
+    finest_scale: Option<u32>,
+    coarsest_scale: Option<u32>,
+    variational_refinement: Option<bool>,
+    variational_jacobi_iterations: Option<u32>,
+    variational_outer_iterations_base: Option<u32>,
+    variational_alpha: Option<f32>,
+    variational_gamma: Option<f32>,
+    variational_delta: Option<f32>,
+    normalize_patches: Option<bool>,
+    gpu_min_pixels: Option<u32>,
 }
 
 impl FlowParamOverrides {
     /// `params` with each override that is given in place of its field.
-    pub(crate) fn apply(
-        self,
-        mut params: optical_flow::DisFlowParams,
-    ) -> optical_flow::DisFlowParams {
+    fn apply(self, mut params: optical_flow::DisFlowParams) -> optical_flow::DisFlowParams {
         let FlowParamOverrides {
             patch_size,
             patch_stride,

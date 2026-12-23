@@ -607,7 +607,7 @@ fn refine_all_normals_by_masked_plane_is_refine_normals() {
         "masked_plane_normal",
         json!({}),
         "masked_plane",
-        RefineNormalsStep::MaskedPlane(Box::default()),
+        RefineNormalsStep::MaskedPlane(Default::default()),
     );
 }
 

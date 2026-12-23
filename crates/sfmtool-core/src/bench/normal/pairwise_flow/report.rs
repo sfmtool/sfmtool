@@ -86,12 +86,12 @@ pub enum PairwiseFlowOutcome {
     /// The patch was turned to the combined normal at the chosen radius: the
     /// largest radius with at least two determined pairs whose mean χ² is at
     /// most `max_mean_chi2`, its normal within
-    /// `max_normal_from_mean_view_deg` of the mean viewing direction.
+    /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` of the mean viewing direction.
     Turned,
     /// A point with two observations the step renders, one pair, read in one
     /// round at `single_pair_radius` with no agreement to test: its σ is at
     /// most `max_sigma_deg` and its normal within
-    /// `max_normal_from_mean_view_deg` of the mean viewing direction, and the
+    /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` of the mean viewing direction, and the
     /// patch was turned to it.
     SinglePair,
     /// Too little evidence: no radius has two determined pairs (each with σ
@@ -104,7 +104,7 @@ pub enum PairwiseFlowOutcome {
     /// The evidence does not settle on a plane the views can see: some
     /// radius has two or more determined pairs but at every such radius they
     /// disagree (mean χ² over `max_mean_chi2`), or the answer is more than
-    /// `max_normal_from_mean_view_deg` from the mean viewing direction. The
+    /// `MAX_NORMAL_FROM_MEAN_VIEW_DEG` from the mean viewing direction. The
     /// track as given.
     Unstable,
 }
@@ -126,7 +126,7 @@ pub enum PairwiseFlowCrop {
         /// The share of the crop's samples that fell on the photograph.
         coverage: f64,
     },
-    /// More than `max_view_angle_deg` from the round's plane normal, and so
+    /// More than `MAX_VIEW_ANGLE_DEG` from the round's plane normal, and so
     /// left out of the round.
     TooOblique {
         /// The observation's image.
