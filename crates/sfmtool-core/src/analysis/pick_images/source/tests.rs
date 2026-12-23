@@ -127,6 +127,8 @@ impl TimedSource {
 
     /// Start a wait for `frames` that `cancel` cancels, and return once it
     /// has asked for them all, so it is past its check of the flag on entry.
+    /// That holds only if some frame of `frames` was not asked for before: a
+    /// prefetched frame already has a status.
     fn start_wait(
         &mut self,
         frames: &[(FrameId, &CaptureFrame)],
@@ -201,9 +203,11 @@ impl Drop for TimedSource {
         });
         // A test that has already failed reports that failure at once.
         if !std::thread::panicking() {
-            dropped
-                .recv_timeout(HANG)
-                .unwrap_or_else(|_| panic!("the drop did not return within {HANG:?}"));
+            match dropped.recv_timeout(HANG) {
+                Ok(()) => {}
+                Err(RecvTimeoutError::Timeout) => panic!("the drop did not return within {HANG:?}"),
+                Err(RecvTimeoutError::Disconnected) => panic!("the drop panicked"),
+            }
         }
     }
 }
@@ -439,7 +443,7 @@ fn a_cancelled_wait_stops_the_workers_promptly() {
     // takes about 50 ms, the interval at which it reads the flag.
     assert_eq!(source.end(waiting), Err(FrameSourceError::Cancelled));
     let took = cancelled.elapsed();
-    assert!(took < Duration::from_secs(20), "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
     // Three frames started and were stopped; none was written.
     assert_eq!(ran.lock().unwrap().len(), 3);
     assert!(source.finish().written.is_empty());
