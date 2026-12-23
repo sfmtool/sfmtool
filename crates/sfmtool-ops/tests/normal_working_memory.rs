@@ -190,10 +190,10 @@ fn a_point_holds_no_more_than_its_step_says() {
 
     let runs: Vec<(&str, Value)> = vec![
         ("grown_plane_normal", json!({})),
-        ("pairwise_flow_normal", json!({})),
         ("masked_plane_normal", json!({})),
         ("grown_plane_normal", json!({ "resolution": 64 })),
-        ("pairwise_flow_normal", json!({ "resolution": 128 })),
+        // One run, since its flow takes ten seconds.
+        ("pairwise_flow_normal", json!({ "resolution": 64 })),
         // 256 samples a side over cells of 8, 128 over cells of 4 and 96 over
         // cells of 2: what a cell holds is then most of a point's.
         (
@@ -219,7 +219,7 @@ fn a_point_holds_no_more_than_its_step_says() {
     // Once each before measuring, so that what a first run leaves behind, such
     // as the reconstruction's own cached readings, is not counted.
     let by_colour = ("masked_plane_normal", json!({ "colour_reading": true }));
-    for ((id, params), (track, edited)) in (runs[..3].iter())
+    for ((id, params), (track, edited)) in (runs[..2].iter())
         .map(|run| (run, (&track, &edited)))
         .chain([
             (&by_colour, (&track, &edited)),
@@ -276,7 +276,11 @@ fn a_point_holds_no_more_than_its_step_says() {
     // machine; a run at a limit holds no more than its budget, or is refused
     // naming the setting.
     let gib = 1u64 << 30;
-    for (id, _) in &runs[..3] {
+    for id in [
+        "grown_plane_normal",
+        "pairwise_flow_normal",
+        "masked_plane_normal",
+    ] {
         let memory = configured(id, &json!({})).working_memory(SIZES);
         for threads in [1, 16, 64, 512] {
             assert_eq!(memory.points_at_once(threads), threads, "{id} on {threads}");

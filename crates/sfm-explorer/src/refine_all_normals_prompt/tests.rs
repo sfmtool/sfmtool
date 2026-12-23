@@ -8,7 +8,7 @@
 use egui::accesskit::Role;
 use sfmtool_ops::TrackNormalFamily;
 use sfmtool_params::serde_json::{json, Value};
-use sfmtool_params::OpChoice;
+use sfmtool_params::{FieldType, Limit, OpChoice};
 
 use super::*;
 use crate::scene_graph::tests::prunable_node;
@@ -33,6 +33,28 @@ impl Open {
             answer: None,
         };
         open.ask();
+        open
+    }
+
+    /// The dialog on a form whose *Read half extents* has an end it does not
+    /// take, 90, as no setting of a normal step has: a value past an end that is
+    /// taken is held to it as it is typed, and one at 90 or past it is refused.
+    fn with_an_open_end(size: egui::Vec2) -> Self {
+        let mut schema = RefineAllNormalsOptions::schema();
+        schema.fields.retain(|field| field.name == "normal");
+        let FieldType::OpChoice(choice) = &mut schema.fields[0].field_type else {
+            panic!("`normal` is an op choice");
+        };
+        let settings = choice.members.iter_mut().flat_map(|m| &mut m.params.fields);
+        for field in settings.filter(|field| field.name == "read_half_extents") {
+            let range = field.range.as_mut().expect("a range");
+            (range.end, range.end_inclusive) = (Some(Limit::Float(90.0)), false);
+        }
+        let mut open = Self::new(size);
+        let sheet = PropertySheet::new(schema);
+        let step = step_of(&sheet);
+        open.prompt.form = Some(Form { sheet, step });
+        open.settle();
         open
     }
 
@@ -198,37 +220,35 @@ fn run_is_refused_while_a_setting_has_a_problem() {
 fn a_drag_stays_in_its_box_when_a_problem_appears_above() {
     let mut open = Open::new(LARGE);
     let from = open.driver.the(Role::SpinButton, "Cell side").rect.center();
-    open.with(|driver, draw| driver.drag(from, 10.0, 60, draw));
+    open.with(|driver, draw| driver.drag(from, 10.0, 11, draw));
     assert!(open.driver.paints("Cannot run. cell_side: "));
     let params = &open.prompt.form.as_ref().unwrap().sheet.value()["normal"]["params"];
-    assert_eq!(*params, json!({ "cell_side": 23 }));
+    assert_eq!(*params, json!({ "cell_side": 17 }));
 }
 
-/// Tab after a value that puts a problem above the box goes on to the next box,
-/// and what is typed there is that box's.
+/// Tab after a value that puts a problem above the box goes on to the next
+/// control, here a check box, and the key pressed there is that control's.
 #[test]
-fn tab_goes_to_the_next_box_when_a_problem_appears_above() {
+fn tab_goes_to_the_next_control_when_a_problem_appears_above() {
     let mut open = Open::new(LARGE);
     open.click(Role::SpinButton, "Cell side");
     open.with(|driver, draw| {
         driver.frame(vec![egui::Event::Text("9".to_string())], draw);
         driver.press(egui::Key::Tab, draw);
-        driver.frame(vec![egui::Event::Text("32".to_string())], draw);
-        driver.press(egui::Key::Tab, draw);
+        driver.press(egui::Key::Space, draw);
     });
     assert!(open.driver.paints("Cannot run. cell_side: "));
     let params = &open.prompt.form.as_ref().unwrap().sheet.value()["normal"]["params"];
-    assert_eq!(*params, json!({ "cell_side": 9, "resolution": 32 }));
+    assert_eq!(*params, json!({ "cell_side": 9, "colour_reading": true }));
 }
 
 /// An edit that is refused leaves the settings as they were, so they run; its
 /// row says why until the dialog is opened again.
 #[test]
 fn a_refused_edit_does_not_block_run() {
-    let mut open = Open::new(LARGE);
-    let message = "2000 is outside the range 2..=1024";
-    open.scroll_to_end();
-    open.type_number("Resolution", "2000");
+    let mut open = Open::with_an_open_end(LARGE);
+    let message = "90.0 is outside the range 1.0..90.0";
+    open.type_number("Read half extents", "90");
     assert!(open.driver.texts.iter().any(|text| text == message));
     assert!(!open.driver.paints("Cannot run."));
     assert!(open.driver.the(Role::Button, "Run").enabled);
@@ -238,8 +258,7 @@ fn a_refused_edit_does_not_block_run() {
     assert!(!open.up());
     open.ask();
     assert!(!open.driver.paints(message));
-    open.scroll_to_end();
-    open.type_number("Resolution", "2000");
+    open.type_number("Read half extents", "90");
     open.settle();
     open.click(Role::Button, "Run");
     assert_eq!(
@@ -253,14 +272,14 @@ fn a_refused_edit_does_not_block_run() {
 /// available.
 #[test]
 fn a_refusal_is_in_sight_when_its_row_is_not() {
-    let mut open = Open::new(egui::vec2(1200.0, 330.0));
-    let message = "2000 is outside the range 2..=1024";
-    let line = format!("Not set. resolution: {message}");
+    let mut open = Open::with_an_open_end(egui::vec2(1200.0, 330.0));
+    let message = "90.0 is outside the range 1.0..90.0";
+    let line = format!("Not set. read_half_extents: {message}");
     let painted = |open: &Open, text: &str| open.driver.texts.iter().any(|t| t == text);
     open.scroll_to_end();
     open.type_number("Cell side", "10");
-    open.click(Role::SpinButton, "Resolution");
-    open.with(|driver, draw| driver.frame(vec![egui::Event::Text("2000".to_string())], draw));
+    open.click(Role::SpinButton, "Read half extents");
+    open.with(|driver, draw| driver.frame(vec![egui::Event::Text("90".to_string())], draw));
     open.click(Role::Button, "Reset Cell side");
     assert!(painted(&open, message) && painted(&open, &line));
     let params = &open.prompt.form.as_ref().unwrap().sheet.value()["normal"]["params"];
@@ -270,7 +289,8 @@ fn a_refusal_is_in_sight_when_its_row_is_not() {
     assert!(!painted(&open, message), "its row is out of sight");
     assert!(painted(&open, &line));
     assert!(open.driver.the(Role::Button, "Run").enabled);
-    open.type_number("Read half extents", "2");
+    open.scroll_to_end();
+    open.type_number("Resolution", "32");
     assert!(!painted(&open, &line));
 }
 
@@ -279,7 +299,7 @@ fn a_refusal_is_in_sight_when_its_row_is_not() {
 /// by the step, before it runs with anything else.
 #[test]
 fn run_ends_the_typing_first() {
-    let mut open = Open::new(LARGE);
+    let mut open = Open::with_an_open_end(LARGE);
     open.click(Role::SpinButton, "Cell side");
     open.with(|driver, draw| driver.frame(vec![egui::Event::Text("9".to_string())], draw));
     open.click(Role::Button, "Run");
@@ -288,7 +308,6 @@ fn run_ends_the_typing_first() {
     open.click(Role::Button, "Reset Cell side");
 
     let mut run_after = |name: &str, text: &str| {
-        open.scroll_to_end();
         open.click(Role::SpinButton, name);
         open.with(|driver, draw| driver.frame(vec![egui::Event::Text(text.to_string())], draw));
         open.click(Role::Button, "Run");
@@ -298,10 +317,13 @@ fn run_ends_the_typing_first() {
         }
         (up, open.answer.take().map(|(_, step)| step))
     };
-    assert_eq!(run_after("Resolution", "2000"), (true, None));
-    let taken = step("masked_plane_normal", json!({ "resolution": 32 }));
-    assert_eq!(run_after("Resolution", "32"), (false, Some(taken.clone())));
-    assert_eq!(run_after("Resolution", "2000"), (true, None));
+    assert_eq!(run_after("Read half extents", "90"), (true, None));
+    let taken = step("masked_plane_normal", json!({ "read_half_extents": 2.0 }));
+    assert_eq!(
+        run_after("Read half extents", "2"),
+        (false, Some(taken.clone()))
+    );
+    assert_eq!(run_after("Read half extents", "90"), (true, None));
     open.click(Role::Button, "Run");
     assert_eq!(open.answer.take().expect("ran").1, taken);
 }
