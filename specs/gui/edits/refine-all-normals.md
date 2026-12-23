@@ -20,8 +20,8 @@ is built as), [../scene-graph.md](../scene-graph.md) (the reconstruction row's
 menu), [../background-tasks.md](../background-tasks.md) (the worker),
 [../track-view.md](../track-view.md) (the bench's *Grown Plane Normal*,
 *Pairwise Flow Normal*, *Masked Plane Normal* and *Commit*, for one track),
-[../mcp-server.md](../mcp-server.md) § "`refine_all_normals`" (the wire), [README.md](README.md) (the other edit
-families).
+[../mcp-server.md](../mcp-server.md) § "`refine_all_normals`" (the wire), [../property-sheet.md](../property-sheet.md) (the form the settings dialog
+draws), [README.md](README.md) (the other edit families).
 
 ---
 
@@ -39,7 +39,9 @@ gesture per point. This entry does any of them for every point at once.
 ## Invocation
 
 Right-click a reconstruction's row in the Scene Graph and open `Refine All
-Normals ▸`, a submenu of three entries, one per normal step:
+Normals ▸`, a submenu of three entries, one per normal step, and below a
+separator a fourth, `With Settings...`, which opens
+[the settings dialog](#the-settings-dialog):
 
 | Entry | Step | Op |
 |---|---|---|
@@ -47,7 +49,7 @@ Normals ▸`, a submenu of three entries, one per normal step:
 | `Pairwise Flow` | the pairwise-flow normal, as Track View's *Pairwise Flow Normal* runs it | `pairwise_flow_normal` |
 | `Masked Plane` | the masked-plane normal, as Track View's *Masked Plane Normal* runs it, each point with no per-cell state | `masked_plane_normal` (the wire's default) |
 
-Each entry is named as Track View names its step, less the *Normal* the
+Each step's entry is named as Track View names its step, less the *Normal* the
 submenu already says, and runs that step at its default options, the ones
 Track View's entry runs. The whole-reconstruction entries read `Bundle
 Adjust...`, `Retriangulate All Points ▸`, `Refit All Points`, `Refine All
@@ -55,7 +57,7 @@ Normals ▸`, `Fill Surface Gaps`, `Prune Covered Observations`. It sits directl
 Points` because it is the same kind of run over the bench's steps: the refit
 moves each point and keeps the way it faces, this turns each patch and keeps
 its centre. It acts on the node the menu was opened on, not on the selection,
-so the panel reports the entry chosen as
+so the panel reports the step chosen as
 `SceneGraphResponse::refine_all_normals`, the node with the
 `NormalStep` (an op id with its params, [`normal_step.rs`](../../../crates/sfm-explorer/src/normal_step.rs)) the entry names, and `dock.rs` answers with
 `AppState::start_refine_all_normals`. Opening the submenu runs nothing. The
@@ -139,6 +141,48 @@ step by its op id, with any of its settings (the masked-plane normal at its
 defaults without it). It defers to the worker
 and comes back with the version.
 
+### The settings dialog
+
+`With Settings...` opens a dialog, *Refine All Normals*, in which the reviewer
+chooses the step, reads what each step is good for, and changes any of its
+settings before it runs. It is
+[`refine_all_normals_prompt.rs`](../../../crates/sfm-explorer/src/refine_all_normals_prompt.rs),
+opened by `AppState::open_refine_all_normals` on the node the menu was opened
+on. From the top it holds a line that names the node, the
+[property sheet](../property-sheet.md) of the op's `normal` param, and `Run`
+and `Cancel`. The op's other param, `point_indexes`, is not on the form: the
+dialog refines every point, as the other entries do.
+
+The sheet's first row is the op choice, on *Masked Plane Normal* to start with,
+with the chosen step's settings below it. The dialog is 620 by 680 points, less
+where the window is smaller, and keeps that size. The settings scroll, and the
+buttons stay in sight below them.
+
+**`Run` sends only the settings that were set.** Its answer is a `NormalStep`
+with the params the sheet's value holds, and it goes to
+`AppState::start_refine_all_normals` as an entry's step does, so what follows,
+the job, the version and the Action Log entry, is the same. With nothing set it
+is the same step as the submenu's entry for that op. A setting set to its
+default is sent too, since a step can act differently where a setting is given
+([../../ops.md § Params that are given](../../ops.md#params-that-are-given)): any
+`grown_plane` setting makes the masked-plane normal's Grown Plane stage run.
+
+**`Run` is greyed while something is wrong**, and the line above the buttons
+says what, first the gate's sentence, the one that greys the submenu, and then
+the first setting at fault: *"Cannot run. cell_side: …"*. The settings are
+checked against their schema and by the step's own check
+(`NormalStep::configured`), which reads no photograph, so what the worker would
+refuse is refused here. The same text stands at the setting's row.
+
+**The settings are kept for the session**, each step's own while another is
+chosen and all of them after `Run` or `Cancel`, one set for every
+reconstruction. They are not written to disk, as the other dialogs' are not.
+
+Enter runs and Escape cancels, as in the other dialogs, except while a box is
+being typed into or a drop-down is open: there they end the typing or close the
+list. The dialog closes when its node is closed. No MCP tool opens it, as none
+opens the Bundle Adjust dialog: `refine_all_normals` takes the same settings.
+
 ---
 
 ## Mechanism
@@ -159,8 +203,8 @@ naming every image some live point observes; on the worker it
    no version;
 2. **folds the overlay in** where it is not empty, in a `materialise` phase;
 3. calls [`bench::refine_normals_by`](../../core/bench/refine-normals.md) on that
-   value with the configured step of the `NormalStep`, which for a menu entry
-   is the chosen step at its default options, the
+   value with the configured step of the `NormalStep`, which for a step's menu
+   entry is the chosen step at its default options, the
    options Track View's *Grown Plane Normal*, *Pairwise Flow Normal* and
    *Masked Plane Normal* run, and whose stages (`refine normals` and
    `write back`, with `colour test` before them where the masked-plane
@@ -331,6 +375,17 @@ over Refit All Points' fixture, and beside the other entries' tests.
   reports the node the menu was opened on while another is selected, with its
   own step. It is drawn and dead, with the gate's sentence, on a `sift_files`
   node, a node with no frames and a busy node.
+- **The settings entry** is the submenu's last, below the steps; it reports the
+  node the menu was opened on, runs no step, and the dialog opens on that node.
+- **The dialog**
+  ([`refine_all_normals_prompt/tests.rs`](../../../crates/sfm-explorer/src/refine_all_normals_prompt/tests.rs)):
+  `Run` with nothing set gives the submenu's masked-plane step with no param;
+  after edits it gives only the params set, each step's own, also after another
+  step was chosen and after `Cancel`; it is refused, by its button and by
+  Enter, for a value the step's own check refuses, for a `grown_plane` setting
+  with `start` at `given`, and while the node is busy; Enter and Escape in a box
+  leave the dialog up; it closes with its node; and in a small window the
+  settings scroll while the buttons keep their place inside the window.
 - **The operation is cancellable**, held to its claim by the test that cancels
   every operation declaring so
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)).
@@ -357,7 +412,7 @@ over Refit All Points' fixture, and beside the other entries' tests.
   one point is *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
   Normal* and *Commit* on
   the bench.
-- **Choosing a step's settings.** Each entry runs its step
-  at its default options, the ones Track View's entry uses.
+- **Settings in Track View.** Its three buttons run their steps at the
+  defaults.
 - **Going ahead without a photograph.** A photograph that cannot be read fails
   the run.

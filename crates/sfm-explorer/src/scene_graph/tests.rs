@@ -4309,6 +4309,38 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
     }
 }
 
+/// `With Settings...` is the submenu's last entry, below the three steps. It
+/// opens the dialog on the node the menu was opened on and runs nothing.
+#[test]
+fn the_refine_submenus_settings_entry_asks_for_the_dialog() {
+    let mut state = AppState::new();
+    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    state.append_node(prunable_node("/runs/run_b.sfmr"));
+    let id = state.scene[1].id;
+    state.selected_recon = Some(state.scene[0].id);
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    click(
+        &mut panel,
+        &ctx,
+        &mut state,
+        row_id(id, "refine_all_normals"),
+    );
+    run_frame(&mut panel, &ctx, &mut state, Vec::new());
+    let settings = row_id(id, "refine_all_normals_with_settings");
+    let above = panel
+        .hit_rect(row_id(id, "refine_all_normals_masked_plane"))
+        .expect("the masked-plane entry");
+    let entry = panel.hit_rect(settings).expect("the settings entry");
+    assert!(entry.top() >= above.bottom() - 1.0);
+    let response = click(&mut panel, &ctx, &mut state, settings);
+    assert_eq!(response.refine_all_normals_with_settings, Some(id));
+    assert_eq!(response.refine_all_normals, None);
+
+    state.open_refine_all_normals(id);
+    assert_eq!(state.refine_all_normals_prompt.recon(), Some(id));
+}
+
 /// The refine entry's dead state and its hover sentence on a node it cannot
 /// run on, and that clicking it reports nothing.
 fn assert_refine_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: &str) {

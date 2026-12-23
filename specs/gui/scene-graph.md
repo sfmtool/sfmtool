@@ -393,7 +393,8 @@ fixed-height for virtualization.
   palette of distinguishable colors),
   `Bundle Adjust...`, `Retriangulate All Points ▸` (All Observations /
   Consensus), `Refit All Points`,
-  `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane), `Fill
+  `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane /
+  With Settings...), `Fill
   Surface Gaps`, `Prune Covered
   Observations`, `Add Images...`, `Sort Images by Name`, `Build SIFT Files`,
   `Build Index Files`,
@@ -484,7 +485,8 @@ fixed-height for virtualization.
   the operation refuses both on the worker.
 - **`Refine All Normals ▸`** turns the patch of every finite point of the node
   to its grown-plane normal (the `Grown Plane` entry), its pairwise-flow
-  normal (`Pairwise Flow`) or its masked-plane normal (`Masked Plane`), as
+  normal (`Pairwise Flow`) or its masked-plane normal (`Masked Plane`), or by
+  the step and the settings chosen in a dialog (`With Settings...`), as
   Track View's *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
   Normal* does for one track with every observation kept, and commits it,
   as the node's next version and on a worker thread
@@ -1874,7 +1876,7 @@ bundle from `retain_nodes` on the next frame.
   frames: a live submenu on an embedded_patches node with patch frames, drawn
   directly **under** `Refit All Points` and **above** `Fill Surface Gaps`,
   holding `Grown Plane`, `Pairwise Flow` and `Masked Plane` in
-  that order, each entry
+  that order and `With Settings...` last, each entry
   reporting the node the menu was opened on while another node is selected,
   with its own step;
   drawn and dead, with the gate's sentence, on a `sift_files` node, on a node

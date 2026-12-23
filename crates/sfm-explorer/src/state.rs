@@ -829,6 +829,9 @@ pub(crate) struct AppState {
     /// The dialog `Bundle Adjust...` opens, and the one decision it takes. See
     /// [`crate::bundle_adjust_prompt`].
     pub(crate) bundle_adjust_prompt: crate::bundle_adjust_prompt::BundleAdjustPrompt,
+    /// The dialog `Refine All Normals ▸ With Settings...` opens; see
+    /// [`crate::refine_all_normals_prompt`].
+    pub(crate) refine_all_normals_prompt: crate::refine_all_normals_prompt::RefineAllNormalsPrompt,
 
     /// The dialog `Scale to Median Measurement...` opens, and the unit it
     /// asks for. See [`crate::measurement_scale_prompt`].
@@ -1189,6 +1192,7 @@ impl AppState {
             save_patch: crate::save_patch::SavePatchState::default(),
             close_prompt: crate::close_prompt::ClosePrompt::default(),
             bundle_adjust_prompt: crate::bundle_adjust_prompt::BundleAdjustPrompt::default(),
+            refine_all_normals_prompt: Default::default(),
             measurement_scale_prompt:
                 crate::measurement_scale_prompt::MeasurementScalePrompt::default(),
             add_images_prompt: crate::add_images::AddImagesPrompt::default(),
@@ -1985,6 +1989,14 @@ impl AppState {
         let label = node.label.clone();
         let gates = crate::bundle_adjust_prompt::BundleAdjustGates::of(node.edited());
         self.bundle_adjust_prompt.ask(id, label, gates);
+    }
+
+    /// Open the Refine All Normals dialog on `id`, on the settings it was last
+    /// left with this session.
+    pub(crate) fn open_refine_all_normals(&mut self, id: ReconId) {
+        let Some(node) = self.node(id) else { return };
+        let label = node.label.clone();
+        self.refine_all_normals_prompt.ask(id, label);
     }
 
     /// Open the Scale to Median Measurement dialog on `id`, on the unit the

@@ -788,3 +788,163 @@ pub(crate) fn framed(points: usize) -> sfmtool_core::SfmrReconstruction {
     recon.rebuild_derived_fields();
     recon
 }
+
+/// One widget of a frame that has a name, as the accessibility tree carries
+/// it.
+#[derive(Debug, Clone)]
+pub(crate) struct NamedWidget {
+    pub(crate) name: String,
+    pub(crate) role: egui::accesskit::Role,
+    /// Where it was laid out, clipped or not.
+    pub(crate) rect: egui::Rect,
+    pub(crate) enabled: bool,
+}
+
+/// A form drawn headless in one place frame after frame, whose controls a test
+/// finds by name and presses as a person does.
+pub(crate) struct FormDriver {
+    pub(crate) ctx: egui::Context,
+    pub(crate) size: egui::Vec2,
+    /// The widgets the last frame drew.
+    pub(crate) widgets: Vec<NamedWidget>,
+    /// The texts the last frame painted.
+    pub(crate) texts: Vec<String>,
+}
+
+impl FormDriver {
+    /// A screen of `size` points, with tooltips at once and no animation.
+    pub(crate) fn new(size: egui::Vec2) -> Self {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        ctx.all_styles_mut(|style| {
+            style.interaction.tooltip_delay = 0.0;
+            style.interaction.show_tooltips_only_when_still = false;
+            style.animation_time = 0.0;
+        });
+        Self {
+            ctx,
+            size,
+            widgets: Vec::new(),
+            texts: Vec::new(),
+        }
+    }
+
+    /// One frame with `events` delivered.
+    pub(crate) fn frame(&mut self, events: Vec<egui::Event>, draw: &mut dyn FnMut(&mut egui::Ui)) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+            events,
+            ..Default::default()
+        };
+        let mut output = self.ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, &mut *draw);
+        });
+        output.textures_delta.clear();
+        self.texts = output_texts(&output);
+        let update = output.platform_output.accesskit_update;
+        let nodes = update.expect("AccessKit is on").nodes;
+        let own = |node: &egui::accesskit::Node| {
+            let own = node.label().or(node.value());
+            own.filter(|name| !name.is_empty()).map(str::to_string)
+        };
+        let named = |node: &egui::accesskit::Node| {
+            node.label().map(str::to_string).or_else(|| {
+                let by = node.labelled_by().first()?;
+                let (_, label) = nodes.iter().find(|(id, _)| id == by)?;
+                own(label)
+            })
+        };
+        self.widgets = nodes
+            .iter()
+            .filter_map(|(_, node)| {
+                let bounds = node.bounds()?;
+                Some(NamedWidget {
+                    name: named(node).or_else(|| own(node)).unwrap_or_default(),
+                    role: node.role(),
+                    rect: egui::Rect::from_min_max(
+                        egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                        egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                    ),
+                    enabled: !node.is_disabled(),
+                })
+            })
+            .collect();
+    }
+
+    /// The widgets of `role` named `name` in the last frame.
+    pub(crate) fn all(&self, role: egui::accesskit::Role, name: &str) -> Vec<NamedWidget> {
+        self.widgets
+            .iter()
+            .filter(|widget| widget.role == role && widget.name == name)
+            .cloned()
+            .collect()
+    }
+
+    /// The one widget of `role` named `name` in the last frame.
+    #[track_caller]
+    pub(crate) fn the(&self, role: egui::accesskit::Role, name: &str) -> NamedWidget {
+        let found = self.all(role, name);
+        assert_eq!(found.len(), 1, "{role:?} {name:?} in {:#?}", self.widgets);
+        found.into_iter().next().expect("one")
+    }
+
+    /// Presses and releases the mouse at `pos`, then settles.
+    pub(crate) fn click_at(&mut self, pos: egui::Pos2, draw: &mut dyn FnMut(&mut egui::Ui)) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.frame(vec![egui::Event::PointerMoved(pos)], draw);
+        self.frame(vec![button(true)], draw);
+        self.frame(vec![button(false)], draw);
+        // The pointer leaves, so that no tooltip covers what is read next.
+        self.frame(vec![egui::Event::PointerGone], draw);
+        self.frame(Vec::new(), draw);
+    }
+
+    /// Clicks the one widget of `role` named `name`.
+    #[track_caller]
+    pub(crate) fn click(
+        &mut self,
+        role: egui::accesskit::Role,
+        name: &str,
+        draw: &mut dyn FnMut(&mut egui::Ui),
+    ) {
+        let pos = self.the(role, name).rect.center();
+        self.click_at(pos, draw);
+    }
+
+    /// Presses `key`, then settles.
+    pub(crate) fn press(&mut self, key: egui::Key, draw: &mut dyn FnMut(&mut egui::Ui)) {
+        let event = egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.frame(vec![event], draw);
+        self.frame(Vec::new(), draw);
+    }
+
+    /// Clicks the number box named `name`, which selects what it shows, types
+    /// `text` over it and presses Enter.
+    #[track_caller]
+    pub(crate) fn type_number(
+        &mut self,
+        name: &str,
+        text: &str,
+        draw: &mut dyn FnMut(&mut egui::Ui),
+    ) {
+        self.click(egui::accesskit::Role::SpinButton, name, draw);
+        self.frame(vec![egui::Event::Text(text.to_string())], draw);
+        self.press(egui::Key::Enter, draw);
+    }
+
+    /// Whether the last frame painted a text that holds `part`.
+    pub(crate) fn paints(&self, part: &str) -> bool {
+        self.texts.iter().any(|text| text.contains(part))
+    }
+}

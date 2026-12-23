@@ -74,6 +74,20 @@ pub(super) fn show(root_ui: &mut egui::Ui, parts: &mut UiParts<'_>, requests: &m
             app_state.start_bundle_adjust(answer.recon, &answer.options(), answer.decision_steps);
     }
 
+    // The Refine All Normals dialog. `Run` starts the edit on a worker through
+    // the function the submenu's other entries go to, which writes a refusal
+    // to the Action Log itself.
+    let pending = app_state.refine_all_normals_prompt.recon();
+    let busy = pending.and_then(|id| app_state.edit_refusal(id));
+    let node = pending.and_then(|id| crate::scene::node_by_id(&app_state.scene, id));
+    if let Some((id, step)) =
+        app_state
+            .refine_all_normals_prompt
+            .show(root_ui.ctx(), node, busy.as_deref())
+    {
+        let _ = app_state.start_refine_all_normals(id, step);
+    }
+
     // The Add Images dialog. `Add` starts the edit on a worker, whose version
     // is installed by a later frame's poll; `Browse...` asks for files here,
     // through the native dialog, and lists each in the dialog or says there
