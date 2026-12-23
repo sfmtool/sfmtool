@@ -82,7 +82,10 @@ A missing match, or an index beyond the file's point count, is a clear error.
   point-or-bearing test that reclassification, discovery and the bench decide
   with (see
   [`specs/core/reconstruction/batch-triangulation-api.md`](../../core/reconstruction/batch-triangulation-api.md)
-  § "Point or bearing").
+  § "Point or bearing"). It returns an `InspectPointError`, which the binding
+  raises as `IndexError` for a point index past the points, `ValueError` for a
+  reconstruction whose columns disagree with each other, and `OSError` for a
+  `.sift` file that cannot be read.
 
 ## Point Strips (`--strips`)
 

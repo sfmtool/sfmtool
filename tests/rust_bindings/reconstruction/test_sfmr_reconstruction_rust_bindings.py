@@ -1058,3 +1058,22 @@ class TestFromDataNormals:
         built = self._build(data)
         assert not built.has_normals
         assert not np.asarray(built.normals).any()
+
+
+def test_inspect_point_refuses_bad_indexes_and_inconsistent_counts():
+    recon = SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
+    n = recon.point_count
+    assert len(recon.inspect_point(n - 1)["observations"]) > 0
+    for index in (n, 2**63):
+        with pytest.raises(
+            IndexError,
+            match=f"^point index {index} is past the reconstruction's {n} points$",
+        ):
+            recon.inspect_point(index)
+
+    # clone_with_changes keeps counts that run past the observations.
+    counts = recon.observation_counts.copy()
+    counts[-1] += 1
+    longer = recon.clone_with_changes(observation_counts=counts)
+    with pytest.raises(ValueError, match=f"point {n - 1}'s observations"):
+        longer.inspect_point(n - 1)
