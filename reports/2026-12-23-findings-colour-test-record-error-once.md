@@ -19,3 +19,10 @@ change.
 - Proposed fix: divide the spread the errors are read from by `√(1 + ρ)` after the images are decided, for a joint calibration; an image calibrated on its own reads its spread through the settled records, so only its floor needs it.
 - Effort: small.
 - Risk: low.
+
+**Keep a phase's end inside its parent's in the grown-plane normal's timing test**
+- Location: `tests/rust_bindings/bench/test_bench_normal_rust_bindings.py` (`TestGrownPlaneNormal::test_a_detailed_progress_records_the_phases_and_changes_nothing`); `crates/sfmtool-progress/src/phase_log.rs` (`PhaseLog::record`).
+- Problem: the test asserts that each phase's start plus its duration is at most the step's end plus 1 ms, and it failed in one of two full runs of the Python suite on 2026-12-23, with other builds running, by 0.4 ms past that allowance. A phase's start is read from the log's clock when the enter event is recorded, and its duration is timed by the phase's own guard, so the two are read at different moments, and a thread that is descheduled between them puts the sum past the end of the phase around it.
+- Proposed fix: assert the nesting from the order and depth of the phases and each duration being at most the step's, which one clock gives, or have the log record the time of each leave and compare those.
+- Effort: small.
+- Risk: low.
