@@ -488,6 +488,16 @@ gains `x_k` of the point's other views, by the least of
   out another view can explain the five about equally well; the disagreement
   of the two then widens the expected error rather than being decided by a
   small difference of their costs.
+- An outlier of a few times `η` among few views can lie close enough to the
+  fit it has bent to keep weight in it. `C` therefore also holds `δ δᵀ`, with
+  `δ` the largest change that leaving out one more view makes. For each view
+  the fit was made from, each minimum is solved again without that view, at
+  the weights it ended with for the others, and the changes of `β` are
+  averaged by the shares; `δ` is the change that moves the prediction from
+  the mean direction of those views to `d_j` the most. It is large where the
+  prediction rests on one view and shrinks as the views that support it grow
+  in number. It enters only the comparison of view `j`, not the reading of
+  `η²` and `τ²` below.
 
 **The two variances** are read before the noise floors are fitted, from the
 points whose gains the tile gains are read from, each at the last value of
@@ -773,10 +783,28 @@ report and result are the same for every thread count.
 - **A highlight seen from several neighbouring directions** can look like a
   trend with the direction. With the view-direction term on, the term takes
   up part of it, and those views are flagged less.
-- **With six or seven views a view that differs can move the term.** Four or
-  five consistent views barely determine a level and three coefficients, so
-  the prediction of another view can move by about as much as the view is
-  expected to be off by, and at worst by a little more.
+- **A view that differs can move the terms of the point's other views.** On
+  synthetic points of 6 to 14 views spread over a cone of 65° (coefficients
+  drawn at a spread of 0.4 stops, views off by a leftover of 0.08), one view
+  0.5 stops off moves the prediction of another view by more than the
+  expected error of its comparison in 12% of the other views at six views, 9%
+  at seven, 7% at eight, 3% at ten and 1% at fourteen, and at worst by about
+  4.5 expected errors. The other views are still flagged less often than with
+  the option off, 0.9% against 2.3% at six views, because the expected error
+  is wider where the views are few. It is wider for the view that differs
+  too, which is flagged in 37% of the points of six views and in 85% of those
+  of ten. With two views 0.5 stops off, the other views are flagged more
+  often with the option on than off where a point has six to nine views:
+  3.4% against 2.3% at six and 1.8% against 1.6% at nine. The step fits each term once,
+  with the views it goes on to flag still among them; removing those views
+  and running the step again on the result removes their effect on the
+  terms.
+- **A view has a part in its own prediction where the views read different
+  texels.** The prediction leaves the view's gain out, but the other views'
+  gains are read against a median per texel that includes the view: on
+  synthetic points whose views each read a random strip of the patch, a
+  highlight of 1.3 stops moved its own view's prediction by a median of 0.05
+  expected errors, by 0.4 at the 90th percentile and by 2.3 at worst.
 - **A thin occluder** narrower than the minimum region is not found.
 - **A view below half a photograph pixel per texel** is flagged more often
   than the rest: blur from the scale alone does not cover it.

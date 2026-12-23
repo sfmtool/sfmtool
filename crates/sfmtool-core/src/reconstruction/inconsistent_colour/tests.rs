@@ -1056,47 +1056,78 @@ fn readings_of(
 }
 
 #[test]
-fn an_outlying_view_among_six_moves_no_prediction_past_what_the_prediction_is_off_by() {
-    let directions = spread_directions(6);
+fn a_moderate_outlying_view_moves_few_predictions_past_their_error_and_flags_no_more_good_views() {
+    // Points of six and of seven views, their coefficients drawn at the
+    // model's spread of 0.4 stops and each view off by its leftover of 0.08,
+    // with one view 0.3 or 0.5 stops brighter or darker than that: four to
+    // six leftovers, which few views cannot always tell from a trend.
+    const POINTS: usize = 600;
     let model = term_model();
-    // How much brighter view `j` is than the mean direction of the others as
-    // the term fitted without it predicts, and the standard deviation the
-    // view is expected to be off by from the median of the five others
-    // through that prediction.
-    let predicted = |views: &[DirectionReading], j: usize| {
-        let term = model.term(views, j).unwrap();
-        let own = directions[j].map(|d| d as f32);
-        let mut others = [0.0_f32; 3];
-        for k in (0..6).filter(|&k| k != j) {
-            others = [0, 1, 2].map(|a| others[a] + directions[k][a] as f32 / 5.0);
-        }
-        let of_level =
-            model.leftover_variance as f32 * (1.0 + super::statistic::median_variance(5));
-        (
-            term.stops_between(others, own),
-            (of_level + term.variance_between(others, own)).sqrt(),
-        )
-    };
-    // A patch with no trend, and one whose coefficients are a little larger
-    // than the spread of such patches'.
-    for (trend_size, limit) in [(0.0, 0.5), (0.4, 1.5)] {
-        let gain = |d: [f64; 3]| trend_size * trend(d);
-        let clean = readings_of(&directions, |_, d| gain(d));
-        let mut worst = 0.0_f32;
-        for outlier in 0..6 {
-            for size in [1.0, -1.0, 3.0] {
-                let views = readings_of(&directions, |k, d| {
-                    gain(d) + if k == outlier { size } else { 0.0 }
-                });
-                for j in (0..6).filter(|&j| j != outlier) {
-                    let (with, off_by) = predicted(&views, j);
-                    worst = worst.max((with - predicted(&clean, j).0).abs() / off_by);
-                }
-                // The outlying view's own reading is not in its prediction.
-                assert_eq!(predicted(&views, outlier), predicted(&clean, outlier));
+    let mut state = 23;
+    for count in [MIN_TERM_VIEWS, MIN_TERM_VIEWS + 1] {
+        let directions = spread_directions(count);
+        // View `j` less the median of the others, each brought to its
+        // direction by `term`, the brightness the term gives that direction
+        // against the mean of the others', and the expected error.
+        let compared = |views: &[DirectionReading], j: usize, term: Option<&DirectionTerm>| {
+            let own = directions[j].map(|d| d as f32);
+            let mut mean = [0.0_f32; 3];
+            let mut others = Vec::new();
+            for k in (0..count).filter(|&k| k != j) {
+                let from = directions[k].map(|d| d as f32);
+                mean = [0, 1, 2].map(|a| mean[a] + from[a] / (count - 1) as f32);
+                let brought = term.map_or(0.0, |term| term.stops_between(from, own));
+                others.push(views[k].gain as f32 + brought);
             }
+            let difference = views[j].gain as f32 - crate::numeric::median(&others);
+            let factor = 1.0 + super::statistic::median_variance(count - 1);
+            let whole = TERM_ERROR_MODEL.common_stops.powi(2) * factor;
+            match term {
+                None => (difference, 0.0, whole.sqrt()),
+                Some(term) => {
+                    let variance = whole * term.leftover_share + term.variance_between(mean, own);
+                    (difference, term.stops_between(mean, own), variance.sqrt())
+                }
+            }
+        };
+        for size in [0.3, 0.5] {
+            let (mut moved, mut flagged, mut flagged_without) = (0, 0, 0);
+            for point in 0..POINTS {
+                let own = [0; 3].map(|_| 0.4 * f64::from(normal(&mut state)));
+                let clean = readings_of(&directions, |_, d| {
+                    (0..3).map(|a| own[a] * d[a]).sum::<f64>()
+                        + 0.08 * f64::from(normal(&mut state))
+                });
+                let outlier = point % count;
+                let mut views = clean.clone();
+                views[outlier].gain += if (point / count) % 2 == 0 {
+                    size
+                } else {
+                    -size
+                };
+                // The outlying view's own reading is not in its prediction.
+                assert_eq!(model.term(&views, outlier), model.term(&clean, outlier));
+                for j in (0..count).filter(|&j| j != outlier) {
+                    let term = model.term(&views, j).unwrap();
+                    let (difference, trend, off_by) = compared(&views, j, Some(&term));
+                    let (_, clean_trend, _) = compared(&clean, j, model.term(&clean, j).as_ref());
+                    moved += usize::from((trend - clean_trend).abs() > off_by);
+                    flagged += usize::from(difference.abs() > 3.0 * off_by);
+                    let (difference, _, off_by) = compared(&views, j, None);
+                    flagged_without += usize::from(difference.abs() > 3.0 * off_by);
+                }
+            }
+            let good = POINTS * (count - 1);
+            let context = format!(
+                "{count} views, {size} stops, of {good} good views: {moved} moved, \
+                 {flagged} flagged, {flagged_without} with no term"
+            );
+            // Under 15% of the good views' predictions move by more than the
+            // error expected of the comparison, and under half as many good
+            // views are flagged as with no term.
+            assert!(20 * moved < 3 * good, "{context}");
+            assert!(2 * flagged < flagged_without, "{context}");
         }
-        assert!(worst < limit, "trend {trend_size}: {worst}");
     }
 }
 

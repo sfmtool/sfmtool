@@ -80,7 +80,8 @@ pub(super) struct DirectionTerm {
     /// normal, in stops: a view from the unit direction `d` is `β · d` stops
     /// brighter than the level.
     pub coefficients: [f32; 3],
-    /// The covariance of their error, in stops².
+    /// The covariance of their error, in stops², with what one of the views
+    /// they are fitted to can change them by.
     pub covariance: [[f32; 3]; 3],
     /// The share of the variance of the common leftover that the term
     /// leaves.
@@ -284,6 +285,57 @@ impl Fits {
             .sum();
         (mean, variance)
     }
+
+    /// The largest change that leaving one more view out makes to the
+    /// brightness the coefficients give `direction` against the mean
+    /// direction of the views fitted, as the change of the coefficients. The
+    /// views are those of `views` but `skip`, and the arguments the ones the
+    /// fits were found with.
+    ///
+    /// Each minimum is solved again without the view, at the weights it ended
+    /// with for the others.
+    fn change_without_one_view(
+        &self,
+        direction: &Vector3<f64>,
+        views: &[DirectionReading],
+        skip: usize,
+        leftover_variance: f64,
+        coefficient_variance: f64,
+    ) -> Vector3<f64> {
+        let used = || {
+            (views.iter().enumerate())
+                .filter(|&(k, _)| k != skip)
+                .map(|(_, view)| view)
+        };
+        let count = used().count().max(1) as f64;
+        let mean = used().map(|view| view.direction).sum::<Vector3<f64>>() / count;
+        let from_mean = direction - mean;
+        let mut largest = Vector3::zeros();
+        for view in used() {
+            let weight = fit_weight(view, leftover_variance);
+            let change: Vector3<f64> = (self.0.iter())
+                .map(|fit| {
+                    let residual = view.gain - fit.level - fit.coefficients.dot(&view.direction);
+                    let (_, kept) = biweight(residual * residual * weight);
+                    let mut rest = fit.sums;
+                    rest.add(view, -weight * kept);
+                    let without = (rest.solve(coefficient_variance))
+                        .map_or(Vector3::zeros(), |(_, coefficients)| coefficients);
+                    (without - fit.coefficients) * fit.share
+                })
+                .sum();
+            if change.dot(&from_mean).abs() > largest.dot(&from_mean).abs() {
+                largest = change;
+            }
+        }
+        largest
+    }
+}
+
+/// The weight of a view in a fit before the biweight's: one over the variance
+/// of its gain about the point's level and term.
+fn fit_weight(view: &DirectionReading, leftover_variance: f64) -> f64 {
+    1.0 / (leftover_variance + view.noise2).max(MIN_LEFTOVER_VARIANCE)
 }
 
 /// The level and coefficients of a point from `views`, without the view
@@ -308,10 +360,7 @@ fn fit_views(
 ) -> Option<Fits> {
     let used: Vec<(&DirectionReading, f64)> = (views.iter().enumerate())
         .filter(|&(k, _)| Some(k) != skip)
-        .map(|(_, view)| {
-            let variance = leftover_variance + view.noise2;
-            (view, 1.0 / variance.max(MIN_LEFTOVER_VARIANCE))
-        })
+        .map(|(_, view)| (view, fit_weight(view, leftover_variance)))
         .collect();
     let mut gains: Vec<f64> = used.iter().map(|(view, _)| view.gain).collect();
     if gains.is_empty() {
@@ -579,6 +628,12 @@ impl DirectionTermModel {
 
     /// The term view `left_out` of a point read as `views` is compared
     /// through, fitted to the other views.
+    ///
+    /// The covariance of its error holds, beside the fit's own, the square of
+    /// the largest change that leaving out one of those views makes
+    /// ([`Fits::change_without_one_view`]): where the prediction rests on one
+    /// view, and that view may be an outlier too small to be told from the
+    /// rest, the error is wide.
     pub(super) fn term(
         &self,
         views: &[DirectionReading],
@@ -594,6 +649,14 @@ impl DirectionTermModel {
             self.coefficient_variance,
         )?;
         let (coefficients, covariance) = fit.coefficients(self.coefficient_variance);
+        let change = fit.change_without_one_view(
+            &views[left_out].direction,
+            views,
+            left_out,
+            self.leftover_variance,
+            self.coefficient_variance,
+        );
+        let covariance = covariance + change * change.transpose();
         Some(DirectionTerm {
             coefficients: [0, 1, 2].map(|a| coefficients[a] as f32),
             covariance: [0, 1, 2].map(|a| [0, 1, 2].map(|b| covariance[(a, b)] as f32)),
