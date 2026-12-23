@@ -182,6 +182,8 @@ def grown_line(row):
 
 
 def main():
+    # The step's sentence has a σ, which a Windows pipe's encoding lacks.
+    sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("dataset")
     ap.add_argument("points", nargs="+", help="point indices or pt3d ids")
