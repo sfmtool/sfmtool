@@ -2324,25 +2324,26 @@ leave out a group of photographs, in one pass or two; then the images.
   ```
 
   with `n_i` the number of the image's used views that have a gain in every
-  channel, of points another view of which has one too, `s_t,i` the robust standard deviation of those views' held-out
-  residuals' means over the three channels, `s_x,i` that of each residual's
-  difference from its mean, and `κ_c` and `κ_x` the pooled held-out
-  leftover over every image, common and chromatic
+  channel, of points another view of which has one too, `s_t,i` the robust
+  standard deviation of those views' held-out residuals' means over the
+  three channels, `s_x,i` that of each residual's difference from its mean,
+  and `κ_c` and `κ_x` the pooled held-out leftover over every image, common
+  and chromatic
   ([The held-out leftover](#the-held-out-leftover)): the image's own spread
   is split as the leftover is. That is `n_i > (max(s, κ) / κ)²` for each
   part, a comparison of the image's views with everyone's in which both
   sides hold the noise of the other views and of the half fits' records. The
   larger of the two spreads is taken so that a few views that happen to agree
-  do not count as a tight measurement. One view never passes, two pass where they scatter no more
-  than the pooled leftover, and an image whose views scatter `k` times the
-  pooled leftover needs more than `k²` of them. An image with no such
-  view is not calibrated. A view that is the only one of its point with a gain
-  in every channel is not counted: the fit has a term for the point, which
-  takes all of what one view measures, so the view says nothing of its image's
-  record. Where a part of the pooled leftover is exactly zero,
-  an image of two or more views whose own spread in that part is zero too
-  passes it. An image that fails holds the identity record and is not
-  calibrated.
+  do not count as a tight measurement. One view never passes, two pass where
+  they scatter no more than the pooled leftover, and an image whose views
+  scatter `k` times the pooled leftover needs more than `k²` of them. An
+  image with no such view is not calibrated. A view that is the only one of
+  its point with a gain in every channel is not counted: the fit has a term
+  for the point, which takes all of what one view measures, so the view says
+  nothing of its image's record. Where a part of the pooled leftover is
+  exactly zero, an image of two or more views whose own spread in that part
+  is zero too passes it. An image that fails holds the identity record and is
+  not calibrated.
 
   The residuals and `κ_c` and `κ_x` are those of the pair of half fits that holds
   the vignetting and the responses kept and fits every observed image: one
@@ -2658,9 +2659,9 @@ its exposure offset and `σ_x` of each of its channel offsets:
 `n` is the number of views of the view's point that have a gain in every
 channel. A view counted for its image weighs a half or more, since `n` is two
 or more, so a calibrated image, which has two such views at least, has finite
-standard errors. `τ_c` and `τ_x` are the spreads of one view's own error, common and
-chromatic, over every view, and `τ_t,i` and `τ_x,i` the same over the views of
-the image, each residual of
+standard errors. `τ_c` and `τ_x` are the spreads of one view's own error,
+common and chromatic, over every view, and `τ_t,i` and `τ_x,i` the same over
+the views counted for the image, each residual of
 [the section above](#the-spread-of-one-views-own-error) first divided by the
 root of one plus the variance its half fit's record of its image adds
 ([below](#the-records-part-of-the-leftover)). The residuals are those of the
