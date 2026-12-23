@@ -16,9 +16,10 @@ for a point index past the points, on the branch
   [`crates/sfmtool-py/src/reconstruction/clone.rs`](../crates/sfmtool-py/src/reconstruction/clone.rs).
 - **Problem:** `from_sfmr_data` returns `Ok` for a camera index past the
   cameras (its adjustment check skips such an image), for observation counts
-  whose sum is not the observation count, and for a track row whose point
-  index is past the points. Methods that index by them then panic. From
-  Python, on the seoul_bull ground truth, `SfmrReconstruction.from_data` with
+  whose sum is not the observation count or that give a point another point's
+  observations, and for a track row whose point index is past the points.
+  Methods that index by them then panic, or read another point's
+  observations as the point's own. From Python, on the seoul_bull ground truth, `SfmrReconstruction.from_data` with
   `camera_indexes[0] = 9`, or with 5 added to the last `observation_counts`
   entry, raises `PanicException` from the error recomputation it ends with.
   `clone_with_changes(observation_counts=...)` with the same counts returns a
@@ -27,8 +28,8 @@ for a point index past the points, on the branch
   [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics).
 - **Proposed fix:** Have `validate_observation_columns`, which both paths
   already run, check that `observation_counts` has one entry per point and
-  sums to the observation count and that every track row's point index is
-  below the point count, and have `from_sfmr_data` refuse a camera index past
+  sums to the observation count and that every track row names the point whose
+  run it is in, and have `from_sfmr_data` refuse a camera index past
   the cameras. `check_inspectable` in
   [`analysis/point_inspect.rs`](../crates/sfmtool-core/src/analysis/point_inspect.rs)
   then has less to check.

@@ -46,8 +46,18 @@ type Edit = fn(&mut SfmrData);
 #[test]
 fn refuses_a_reconstruction_whose_columns_disagree() {
     let demo = SfmrReconstruction::demo(5);
-    let edits: [(&str, Edit); 3] = [
-        ("point 4's observations", |d| d.observation_counts[4] += 1),
+    let edits: [(&str, Edit); 4] = [
+        ("observation_counts add up to", |d| {
+            d.observation_counts[4] += 1
+        }),
+        // The sum is right, but point 0's last observation falls to point 1.
+        (
+            "of point 0, but observation_counts gives it to point 1",
+            |d| {
+                d.observation_counts[0] -= 1;
+                d.observation_counts[1] += 1;
+            },
+        ),
         ("image 7 ", |d| d.camera_indexes[7] = 1),
         ("point index 5 out of range", |d| d.point_indexes[0] = 5),
     ];
@@ -56,6 +66,33 @@ fn refuses_a_reconstruction_whose_columns_disagree() {
         edit(&mut data);
         let recon = SfmrReconstruction::from_sfmr_data(data).unwrap();
         let e = refused(&recon, 4);
+        assert!(matches!(e, InspectPointError::Inconsistent(_)), "{e:?}");
+        assert!(e.to_string().contains(names), "{e}");
+    }
+}
+
+/// A change to a reconstruction's public columns.
+type ReconEdit = fn(&mut SfmrReconstruction);
+
+/// The columns are public fields, so a caller can put them out of step.
+#[test]
+fn refuses_a_reconstruction_edited_out_of_step() {
+    let edits: [(&str, ReconEdit); 3] = [
+        ("image index 8 out of range", |r| {
+            r.point_set.tracks[0].image_index = 8
+        }),
+        ("observation_counts has 4 entries for 5 points", |r| {
+            r.point_set.points.push(r.point_set.points[0].clone())
+        }),
+        ("max_track_feature_index has 0 entries for 8 images", |r| {
+            r.point_set.keypoints_xy = None;
+            r.point_set.max_track_feature_index.clear();
+        }),
+    ];
+    for (names, edit) in edits {
+        let mut recon = SfmrReconstruction::demo(4);
+        edit(&mut recon);
+        let e = refused(&recon, 3);
         assert!(matches!(e, InspectPointError::Inconsistent(_)), "{e:?}");
         assert!(e.to_string().contains(names), "{e}");
     }

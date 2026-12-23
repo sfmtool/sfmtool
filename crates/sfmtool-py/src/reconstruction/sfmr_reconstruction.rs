@@ -2634,7 +2634,8 @@ impl PySfmrReconstruction {
     /// Raises:
     ///     IndexError: ``point_index`` is not below ``point_count``.
     ///     ValueError: The reconstruction's arrays disagree with each other,
-    ///         such as ``observation_counts`` that run past the observations.
+    ///         such as ``observation_counts`` that do not give each point its
+    ///         own observations.
     ///     OSError: A ``.sift`` file the pixels come from cannot be read.
     #[pyo3(signature = (point_index, noise_px=1.0))]
     fn inspect_point(

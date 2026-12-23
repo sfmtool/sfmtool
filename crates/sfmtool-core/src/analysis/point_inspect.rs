@@ -135,9 +135,9 @@ impl SfmrReconstruction {
     ///
     /// [`InspectPointError::PointIndexOutOfRange`] when `point_idx` is not
     /// below the point count, [`InspectPointError::Inconsistent`] when the
-    /// reconstruction's columns disagree (observation counts that run past the
-    /// observations, an observation of an image or point that is not there, an
-    /// image whose camera is not there), and
+    /// reconstruction's columns disagree (observation counts that do not give
+    /// each point its own observations, an observation of an image or point
+    /// that is not there, an image whose camera is not there), and
     /// [`InspectPointError::Reconstruction`] when a `.sift` file the pixels
     /// come from cannot be read.
     pub fn inspect_point(
@@ -154,16 +154,9 @@ impl SfmrReconstruction {
         };
         self.check_inspectable()
             .map_err(InspectPointError::Inconsistent)?;
-        let (Some(&start), Some(observations)) = (
-            self.point_set.observation_offsets.get(point_idx),
-            self.observations_for_point(point_idx),
-        ) else {
-            return Err(InspectPointError::Inconsistent(format!(
-                "the observation counts do not place point {point_idx}'s observations within \
-                 the {} there are",
-                self.point_set.tracks.len()
-            )));
-        };
+        let offsets = &self.point_set.observation_offsets;
+        let start = offsets[point_idx];
+        let observations = &self.point_set.tracks[start..offsets[point_idx + 1]];
         let noise = (pt.rms_reprojection_error as f64).max(noise_floor_px);
         let feature_indexes = self.feature_indexes();
         let mut wanted = vec![false; self.image_set.images.len()];
@@ -285,25 +278,48 @@ impl SfmrReconstruction {
     }
 
     /// Check what [`Self::inspect_point`] and the noise measurement behind its
-    /// verdict index by: every observation names an image and a point of the
-    /// reconstruction, with its pixel columns parallel to the observations,
-    /// and every image can be read through its camera. The noise is measured
-    /// over all observations, so this covers more than the inspected point's.
+    /// verdict index by: every observation names an image of the
+    /// reconstruction and the point whose run of `observation_counts` it is
+    /// in, the pixel columns are parallel to the observations, and every image
+    /// can be read through its camera. The noise is measured over all
+    /// observations, so this covers more than the inspected point's.
     fn check_inspectable(&self) -> Result<(), String> {
         self.validate_observation_columns()?;
         self.image_set.check_image_intrinsics()?;
-        let tracks = &self.point_set.tracks;
-        let point_count = self.point_set.points.len();
-        match tracks
-            .iter()
-            .position(|t| t.point_index as usize >= point_count)
-        {
-            Some(row) => Err(format!(
-                "track row {row}: point index {} out of range for {point_count} points",
-                tracks[row].point_index
-            )),
-            None => Ok(()),
+        let set = &self.point_set;
+        set.validate_observation_offsets()?;
+        let point_count = set.points.len();
+        if set.observation_counts.len() < point_count {
+            return Err(format!(
+                "observation_counts has {} entries for {point_count} points",
+                set.observation_counts.len()
+            ));
         }
+        for (p, run) in set.observation_offsets.windows(2).enumerate() {
+            for row in run[0]..run[1] {
+                let named = set.tracks[row].point_index as usize;
+                if named >= point_count {
+                    return Err(format!(
+                        "track row {row}: point index {named} out of range for {point_count} points"
+                    ));
+                }
+                if named != p {
+                    return Err(format!(
+                        "track row {row} is an observation of point {named}, but \
+                         observation_counts gives it to point {p}"
+                    ));
+                }
+            }
+        }
+        // Without inline keypoints, the `.sift` reads are sized by this column.
+        let image_count = self.image_set.images.len();
+        if set.keypoints_xy.is_none() && set.max_track_feature_index.len() != image_count {
+            return Err(format!(
+                "max_track_feature_index has {} entries for {image_count} images",
+                set.max_track_feature_index.len()
+            ));
+        }
+        Ok(())
     }
 }
 
