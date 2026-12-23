@@ -2093,7 +2093,12 @@ impl PySfmrReconstruction {
     /// ``min_null_pairs`` 100, ``pair_max_angle_deg`` 5 (in ``(0, 180]``),
     /// ``pair_max_scale_ratio`` 1.15 (finite, at least 1) and ``sampler``
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
-    /// ``"anisotropic"``).
+    /// ``"anisotropic"``), and ``view_direction_term`` ``False``. With
+    /// ``view_direction_term=True`` a view of a point with at least six views
+    /// is compared with its other views through three coefficients, fitted
+    /// to those other views, that say how the patch's brightness varies with
+    /// the direction it is viewed from; the step then reads the test itself,
+    /// since the stored one is read without them.
     ///
     /// Returns ``(SfmrReconstruction, report)``. The report is a dict:
     /// ``bar`` (the bar on ``q``, ``inf`` where no null view was read),
@@ -2102,7 +2107,12 @@ impl PySfmrReconstruction {
     /// ``null_pair_count``, ``null_view_count``, ``noise_floors_levels``
     /// (``(3, 2)`` float32: per plane, level and two chroma, the floor that
     /// does not depend on a view's scale and the one that falls with it, in
-    /// stored levels), ``noise_floors_fitted``; ``counts``, ``flat`` and
+    /// stored levels), ``noise_floors_fitted``; ``view_direction_term``
+    /// (``None`` where the option is off, and otherwise a dict of
+    /// ``point_count``, the points compared through coefficients,
+    /// ``coefficient_spread_stops``, the standard deviation of a coefficient
+    /// between points, and ``leftover_common_stops``, the common leftover
+    /// their views were judged with); ``counts``, ``flat`` and
     /// ``surface``, the decisions over every view, the views of flat points
     /// and those of points with a measured surface, each a dict of
     /// ``judged``, ``clean``, ``kept_whole``, ``retired``,
@@ -2165,6 +2175,7 @@ impl PySfmrReconstruction {
         pair_max_angle_deg = None,
         pair_max_scale_ratio = None,
         sampler = None,
+        view_direction_term = None,
         progress = None,
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -2180,6 +2191,7 @@ impl PySfmrReconstruction {
         pair_max_angle_deg: Option<f64>,
         pair_max_scale_ratio: Option<f64>,
         sampler: Option<&str>,
+        view_direction_term: Option<bool>,
         progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<(Self, Bound<'py, PyDict>)> {
         use crate::progress::{run, Watch};
@@ -2197,6 +2209,7 @@ impl PySfmrReconstruction {
             pair_max_angle_deg,
             pair_max_scale_ratio,
             sampler,
+            view_direction_term,
         )?;
         // Refuse the settings, and a reconstruction the step cannot read,
         // before the photographs are decoded; the step refuses both itself.

@@ -53,6 +53,7 @@ use crate::{progress_info, progress_note};
 
 mod colour_test;
 mod crop;
+mod direction_term;
 mod rule;
 mod statistic;
 #[cfg(test)]
@@ -127,6 +128,11 @@ pub struct ClearInconsistentColourOptions {
     pub pair_max_scale_ratio: f64,
     /// The sampler the views are rendered with.
     pub sampler: SamplerChoice,
+    /// Whether a view is compared with what its point's other views agree on
+    /// through the point's view-direction term: three coefficients, fitted
+    /// to the other views, that say how the brightness of the patch varies
+    /// with the direction it is viewed from.
+    pub view_direction_term: bool,
 }
 
 impl Default for ClearInconsistentColourOptions {
@@ -140,6 +146,7 @@ impl Default for ClearInconsistentColourOptions {
             pair_max_angle_deg: 5.0,
             pair_max_scale_ratio: 1.15,
             sampler: SamplerChoice::default(),
+            view_direction_term: false,
         }
     }
 }
@@ -562,6 +569,23 @@ pub enum RemadeBitmaps {
     Cleared,
 }
 
+/// What a run with
+/// [`view_direction_term`](ClearInconsistentColourOptions::view_direction_term)
+/// on read of the points' view-direction terms.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewDirectionTermReport {
+    /// The points whose views were compared through a term.
+    pub point_count: usize,
+    /// The standard deviation, between points and about zero, of each of the
+    /// three coefficients, in stops: how far the brightness of a patch
+    /// varies per unit of direction. `0` where no point has a term.
+    pub coefficient_spread_stops: f32,
+    /// The common leftover the views of those points were judged with, in
+    /// stops: what the terms leave of the calibration's held-out leftover
+    /// common to the channels.
+    pub leftover_common_stops: f32,
+}
+
 /// What [`clear_inconsistent_colour`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClearInconsistentColourReport {
@@ -586,6 +610,9 @@ pub struct ClearInconsistentColourReport {
     /// differences; `false` where it has too few compared texels, and the
     /// floors are one stored level and zero.
     pub noise_floors_fitted: bool,
+    /// What the run read of the points' view-direction terms; `None` where
+    /// [`ClearInconsistentColourOptions::view_direction_term`] is off.
+    pub view_direction_term: Option<ViewDirectionTermReport>,
     /// One entry per observation of the input, in its track order.
     pub observations: Vec<ObservationColourDecision>,
     /// The counts over every view.
@@ -754,7 +781,12 @@ pub(crate) fn read_colour_test_to_store(
     if !every_calibrated_image_seen {
         return Ok(None);
     }
-    let options = ClearInconsistentColourOptions::default();
+    // A stored test is one read with no view-direction term, whatever the
+    // default is: the file has no place for the term's model.
+    let options = ClearInconsistentColourOptions {
+        view_direction_term: false,
+        ..Default::default()
+    };
     let test = ColourTest::of_reconstruction(recon, views, pool, &options, progress)?;
     Ok(Some(test.to_stored(&options)))
 }
@@ -860,13 +892,20 @@ pub fn clear_inconsistent_colour_at_views(
     progress.check_cancel()?;
 
     // ---- The rule on every point ----
-    let judged = {
+    let (judged, term_points) = {
         let mut phase = p_judge.phase("judge views");
         let judged = context.over_points(&phase, |point| {
-            judge_point(point, r, &error_model, bar, min_region, options)
+            let term = (test.direction_term.as_ref())
+                .and_then(|terms| terms.take_terms(&mut point.views, r));
+            (
+                judge_point(point, r, &error_model, bar, min_region, options),
+                term.is_some(),
+            )
         })?;
         progress_note!(phase, "bar {bar:.3}, minimum region {min_region} texels");
-        judged
+        let term_points = judged.iter().filter(|(_, term)| *term).count();
+        let judged: Vec<JudgedPoint> = judged.into_iter().map(|(point, _)| point).collect();
+        (judged, term_points)
     };
     progress.check_cancel()?;
 
@@ -939,6 +978,16 @@ pub fn clear_inconsistent_colour_at_views(
         null_view_count: test.null_view_count,
         noise_floors_levels: test.noise_floors_levels(),
         noise_floors_fitted: test.noise_floors_fitted,
+        view_direction_term: options.view_direction_term.then(|| {
+            let terms = test.direction_term;
+            ViewDirectionTermReport {
+                point_count: term_points,
+                coefficient_spread_stops: terms
+                    .map_or(0.0, |t| t.coefficient_variance.sqrt() as f32),
+                leftover_common_stops: error_model.common_stops
+                    * terms.map_or(1.0, |t| t.leftover_share.sqrt() as f32),
+            }
+        }),
         observations,
         counts,
         flat,
@@ -1324,7 +1373,7 @@ impl<'a> Context<'a> {
     fn over_points<T: Send>(
         &self,
         progress: &Progress<'_>,
-        f: impl Fn(&PointRead) -> T + Sync,
+        f: impl Fn(&mut PointRead) -> T + Sync,
     ) -> Result<Vec<T>, ClearInconsistentColourError> {
         self.over_thinned_points(1, progress, f)
     }
@@ -1337,7 +1386,7 @@ impl<'a> Context<'a> {
         &self,
         stride: usize,
         progress: &Progress<'_>,
-        f: impl Fn(&PointRead) -> T + Sync,
+        f: impl Fn(&mut PointRead) -> T + Sync,
     ) -> Result<Vec<T>, ClearInconsistentColourError> {
         let kept: Vec<usize> = (0..self.cloud.patches.len())
             .filter(|&i| (self.cloud.point_indexes[i] as usize).is_multiple_of(stride.max(1)))
@@ -1349,7 +1398,7 @@ impl<'a> Context<'a> {
                 if progress.is_cancelled() {
                     return None;
                 }
-                let result = self.read_point(i, progress).map(|point| f(&point));
+                let result = self.read_point(i, progress).map(|mut point| f(&mut point));
                 counter.finished();
                 Some(result)
             })
@@ -1534,6 +1583,9 @@ fn read_view(
             (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs().sqrt() as f32
         }),
         direction: [direction.x, direction.y, direction.z],
+        direction_in_patch: [patch.u_axis, patch.v_axis, patch.normal()]
+            .map(|axis| axis.dot(&direction) as f32),
+        direction_term: None,
         record_variance,
     })
 }

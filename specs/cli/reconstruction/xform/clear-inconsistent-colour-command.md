@@ -40,13 +40,15 @@ step's default:
 | `pair_max_angle_deg` | 5 | The widest angle between the viewing directions of a near-identical pair. In `(0, 180]`. |
 | `pair_max_scale_ratio` | 1.15 | The largest ratio of the scales of a near-identical pair. Finite, at least 1. |
 | `sampler` | `per_view` | The sampler the views are rendered with: `per_view`, `bilinear`, `bilinear_mip` or `anisotropic`. |
+| `view_direction_term` | `false` | Whether a view of a point with at least six views is compared through the point's [view-direction term](../../../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term). `true` or `false`. |
 
 An unknown key, a malformed token, a repeated key, a value that is not a
-number of its key's kind and a negative `min_null_pairs` are usage errors
-before the reconstruction is loaded:
+number of its key's kind (for `view_direction_term`, not a boolean) and a
+negative `min_null_pairs` are usage errors before the reconstruction is
+loaded:
 
 ```
-Error: Unknown --clear-inconsistent-colour key 'bar' (expected one of: max_flagged_share_flat, max_flagged_share_surface, min_null_pairs, pair_max_angle_deg, pair_max_scale_ratio, sampler, texel_quantile, view_quantile)
+Error: Unknown --clear-inconsistent-colour key 'bar' (expected one of: max_flagged_share_flat, max_flagged_share_surface, min_null_pairs, pair_max_angle_deg, pair_max_scale_ratio, sampler, texel_quantile, view_direction_term, view_quantile)
 ```
 
 A value out of its range, and a sampler that is not one of the four, reach
@@ -171,6 +173,11 @@ near-identical pairs, too few to read them from; noise floors fitted`.
   consensus, with P near-identical pairs, too few to read them from`. It
   ends with `noise floors fitted`, or `noise floors not fitted, too few
   compared texels` where the step took its fallback floors.
+- **`View-direction term`**, printed only with `view_direction_term=true`,
+  gives the points compared through a term, the spread of a coefficient
+  between points and the common leftover their views were judged with:
+  `View-direction term at 1021 points: coefficients spread by 0.41 stops,
+  common leftover 0.100 stops`.
 - **`Judged`** gives the views judged of the reconstruction's views, and the
   judged views that are clean, kept whole and retired. A kept-whole view is
   flagged and keeps its observation, so the line tells it from a clean one.

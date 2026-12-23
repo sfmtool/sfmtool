@@ -13,8 +13,9 @@
 
 use std::borrow::Cow;
 
+use super::direction_term::DirectionTerm;
 use super::POSITION_TOLERANCE_TEXELS;
-use crate::numeric::{leave_one_out_medians, median, splitmix64};
+use crate::numeric::{leave_one_out_medians, median, median_in_place, splitmix64};
 use crate::reconstruction::colour_model::{srgb_encode, ImageRecordStandardErrors};
 
 /// The level-and-chroma basis differences are taken in: `Y = (R+G+B)/√3`,
@@ -76,6 +77,12 @@ pub(super) struct View {
     pub scale: f32,
     /// The unit direction from the patch to the camera.
     pub direction: [f64; 3],
+    /// The same direction in the patch's frame: along its `u` axis, its `v`
+    /// axis and its normal.
+    pub direction_in_patch: [f32; 3],
+    /// The view-direction term the view is compared through, fitted to its
+    /// point's other views; `None` where the view is compared with none.
+    pub direction_term: Option<DirectionTerm>,
     /// The squared standard errors of the image's colour record.
     pub record_variance: RecordVariance,
 }
@@ -560,6 +567,84 @@ pub(super) fn averaging(scale: f32) -> f32 {
     (1.0 / scale.max(1e-3).powi(2)).min(1.0)
 }
 
+/// A change of the light of an encoded colour by a gain common to its
+/// channels. Over the power segment of the encoding it is an affine map of
+/// the encoded value, `(e + 0.055 · 255) g^(1/2.4) − 0.055 · 255`, so a tile
+/// is scaled without a decode of each value; [`scale_light`] gives the rest.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LightGain {
+    factor: f32,
+    encoded_factor: f32,
+}
+
+impl LightGain {
+    /// The change by `stops`.
+    pub(super) fn of_stops(stops: f32) -> Self {
+        Self {
+            factor: stops.exp2(),
+            encoded_factor: (stops / 2.4).exp2(),
+        }
+    }
+
+    pub(super) fn apply(self, encoded: f32) -> f32 {
+        const OFFSET: f32 = 0.055 * 255.0;
+        const POWER_SEGMENT: f32 = 0.040_45 * 255.0;
+        let scaled = (encoded + OFFSET) * self.encoded_factor - OFFSET;
+        if encoded > POWER_SEGMENT && scaled > POWER_SEGMENT {
+            scaled
+        } else {
+            scale_light(encoded, self.factor)
+        }
+    }
+}
+
+/// The consensus the level plane of view `j` is read against at one texel,
+/// where the view has a view-direction term.
+#[derive(Debug, Clone, Copy)]
+struct DirectedConsensus {
+    /// The per-channel median of the other views, each with its light
+    /// changed by what the term says the patch differs in brightness between
+    /// its direction and view `j`'s. `NaN` where no other view is a member.
+    rgb: [f32; 3],
+    /// The variance of the error of that change, in stops², at the mean
+    /// direction of those views.
+    variance: f32,
+}
+
+/// Per texel, the [`DirectedConsensus`] of view `j` through its term `term`,
+/// over the texels `members` marks of the other views' tiles `tiles`.
+fn directed_consensus(
+    j: usize,
+    term: &DirectionTerm,
+    views: &[&View],
+    tiles: &[Cow<'_, [[f32; 3]]>],
+    members: &[&[bool]],
+    texels: usize,
+) -> Vec<DirectedConsensus> {
+    let own = views[j].direction_in_patch;
+    let gains: Vec<LightGain> = (views.iter())
+        .map(|view| LightGain::of_stops(term.stops_between(view.direction_in_patch, own)))
+        .collect();
+    let mut values: [Vec<f32>; 3] = Default::default();
+    (0..texels)
+        .map(|t| {
+            values.iter_mut().for_each(Vec::clear);
+            let mut direction = [0.0_f32; 3];
+            for k in (0..views.len()).filter(|&k| k != j && members[k][t]) {
+                for c in 0..3 {
+                    values[c].push(gains[k].apply(tiles[k][t][c]));
+                    direction[c] += views[k].direction_in_patch[c];
+                }
+            }
+            let count = values[0].len().max(1) as f32;
+            DirectedConsensus {
+                rgb: [0, 1, 2].map(|c| median_in_place(&mut values[c])),
+                variance: term.variance_between(direction.map(|d| d / count), own),
+            }
+        })
+        .collect()
+}
+
 /// `q` of each view of `views` against the leave-one-out consensus of the
 /// others.
 ///
@@ -570,6 +655,13 @@ pub(super) fn averaging(scale: f32) -> f32 {
 /// part of the view's value outside the range its consensus takes within
 /// [`POSITION_TOLERANCE_TEXELS`] of the texel, per plane, over the expected
 /// error of `model`.
+///
+/// The level plane of a view with a view-direction term
+/// ([`View::direction_term`]) is read against the other views each brought
+/// to the brightness the term predicts from the view's own direction
+/// ([`directed_consensus`]). Its expected error holds the share of the common
+/// leftover the term leaves, and the variance of the prediction. The chroma
+/// planes are read as those of a view with no term.
 pub(super) fn compare(
     views: &[&View],
     read: &[&[bool]],
@@ -599,6 +691,7 @@ pub(super) fn compare(
         .collect();
     let mut consensus = vec![vec![[f32::NAN; 3]; texels]; n];
     let mut others = vec![vec![0_u16; texels]; n];
+    let mut directed: Vec<Option<Vec<DirectedConsensus>>> = vec![None; n];
     let mut own: Vec<Cow<'_, [[f32; 3]]>> = Vec::with_capacity(n);
     let mut levels = level_of.clone();
     levels.sort_by(f32::total_cmp);
@@ -616,6 +709,10 @@ pub(super) fn compare(
             &mut consensus,
             &mut others,
         );
+        for j in (0..n).filter(|&j| wanted[j]) {
+            directed[j] = (views[j].direction_term.as_ref())
+                .map(|term| directed_consensus(j, term, views, &blurred, members, texels));
+        }
     }
     for j in 0..n {
         own.push(blur_to(&views[j].encoded, read[j], r, blur[j], level_of[j]));
@@ -625,12 +722,22 @@ pub(super) fn compare(
         let planes: Vec<[f32; 3]> = (0..texels)
             .map(|t| {
                 if others[j][t] >= 1 {
-                    to_planes(consensus[j][t])
+                    let mut planes = to_planes(consensus[j][t]);
+                    if let Some(directed) = &directed[j] {
+                        planes[0] = to_planes(directed[t].rgb)[0];
+                    }
+                    planes
                 } else {
                     [f32::NAN; 3]
                 }
             })
             .collect();
+        // The error of the level plane of a view with a term: the common
+        // leftover the term leaves in place of the whole.
+        let directed_model = views[j].direction_term.map(|term| ErrorModel {
+            common_stops: model.common_stops * term.leftover_share.max(0.0).sqrt(),
+            ..*model
+        });
         let keep = averaging(views[j].scale);
         let out = &mut compared[j];
         for t in (0..texels).filter(|&t| read[j][t] && others[j][t] >= 1) {
@@ -653,7 +760,7 @@ pub(super) fn compare(
                 }
             }
             let value = to_planes(own[j][t]);
-            let expected = expected_variance(
+            let mut expected = expected_variance(
                 consensus[j][t],
                 usize::from(others[j][t]),
                 views[j].slope2[t],
@@ -662,6 +769,19 @@ pub(super) fn compare(
                 consensus_records[j][t],
                 model,
             );
+            if let (Some(directed), Some(directed_model)) = (&directed[j], &directed_model) {
+                let a = directed[t].rgb.map(levels_per_stop);
+                let per_stop = BASIS[0][0] * a[0] + BASIS[0][1] * a[1] + BASIS[0][2] * a[2];
+                expected[0] = expected_variance_at(
+                    a,
+                    usize::from(others[j][t]),
+                    views[j].slope2[t],
+                    keep,
+                    views[j].record_variance,
+                    consensus_records[j][t],
+                    directed_model,
+                )[0] + directed[t].variance * per_stop * per_stop;
+            }
             let mut q = 0.0;
             for p in 0..3 {
                 let difference = outside_range(value[p], lo[p], hi[p]);
@@ -724,7 +844,7 @@ impl FitRows {
 /// The encoded value `encoded` of a colour channel with its light times
 /// `factor`. The linear segment of the encoding scales with the light, so a
 /// value at or under zero is scaled as it is, unclamped.
-fn scale_light(encoded: f32, factor: f32) -> f32 {
+pub(super) fn scale_light(encoded: f32, factor: f32) -> f32 {
     let linear = sfmtool_sfmr_format::colour_srgb_decode(encoded);
     if linear <= 0.0 {
         encoded * factor

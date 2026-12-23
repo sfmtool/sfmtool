@@ -12,11 +12,14 @@ what the returned reconstruction holds. See
 `specs/python-bindings.md` § "Clearing inconsistent colour".
 """
 
+import cv2
 import numpy as np
 import pytest
 
 from sfmtool.progress import Event, Progress
-from sfmtool.reconstruction import DemoScene
+from sfmtool.reconstruction import DemoScene, SfmrReconstruction
+
+from tests.conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH
 
 # The settings under which the demo scene's five cameras, far apart, give
 # near-identical pairs: each view pairs with the view nearest it, whatever
@@ -33,6 +36,7 @@ DEFAULTS = {
     "pair_max_angle_deg": 5.0,
     "pair_max_scale_ratio": 1.15,
     "sampler": "per_view",
+    "view_direction_term": False,
 }
 
 # The report's per-observation, per-image, per-point and per-change arrays,
@@ -284,6 +288,38 @@ def test_the_options_reach_the_step(calibrated, images, cleared):
     # A lower texel quantile gives a lower bar.
     _, low = calibrated.clear_inconsistent_colour(images, texel_quantile=0.9)
     assert low["bar"] < report["bar"]
+    # The report states the view-direction term only where it is on. The
+    # scene's five views of a point are too few for one.
+    assert report["view_direction_term"] is None
+    _, term = calibrated.clear_inconsistent_colour(images, view_direction_term=True)
+    assert set(term["view_direction_term"]) == {
+        "point_count",
+        "coefficient_spread_stops",
+        "leftover_common_stops",
+    }
+    assert term["view_direction_term"]["point_count"] == 0
+
+
+def test_the_view_direction_term_is_used_at_points_with_six_views_or_more():
+    # Photographs in memory, so that nothing is written beside them.
+    recon = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
+    photographs = [
+        cv2.cvtColor(cv2.imread(str(SEOUL_BULL_DIR / name)), cv2.COLOR_BGR2RGB)
+        for name in recon.image_names
+    ]
+    recon, calibration = recon.calibrate_colour_model(photographs)
+    _, off = recon.clear_inconsistent_colour(photographs)
+    _, on = recon.clear_inconsistent_colour(photographs, view_direction_term=True)
+    term = on["view_direction_term"]
+    # Every view of this file that is judged has a gain.
+    assert term["point_count"] == np.count_nonzero(on["point_judged"] >= 6) > 20
+    assert term["coefficient_spread_stops"] > 0
+    # The term leaves a part of the leftover the views are judged with.
+    whole = calibration["held_out_leftover_common_stops"]
+    assert 0 < term["leftover_common_stops"] < 0.95 * whole
+    # It changes what the views are found to be, and not which are judged.
+    assert (on["point_judged"] == off["point_judged"]).all()
+    assert (on["observation_flagged_texels"] != off["observation_flagged_texels"]).any()
 
 
 def test_options_out_of_range_are_refused(calibrated, images):

@@ -54,11 +54,14 @@ def test_the_option_takes_the_bindings_settings():
         "min_null_pairs": 5,
         "sampler": "bilinear",
     }
+    term = parse_clear_inconsistent_colour_params("view_direction_term=true")
+    assert term.options == {"view_direction_term": True}
     for bad, match in (
         ("bar=3", "Unknown --clear-inconsistent-colour key 'bar'"),
         ("texel_quantile", "expected key=value"),
         ("min_null_pairs=1.5", "is not a valid int"),
         ("min_null_pairs=-1", "must not be negative"),
+        ("view_direction_term=maybe", "view_direction_term"),
         ("view_quantile=0.9,view_quantile=0.8", "Duplicate"),
     ):
         with pytest.raises(click.UsageError, match=match):
@@ -141,6 +144,7 @@ def test_the_summary_states_each_part_of_a_report():
         "null_pair_count": 120,
         "null_view_count": 240,
         "noise_floors_fitted": True,
+        "view_direction_term": None,
         "counts": counts,
         "reference_outcome_names": [
             "replaced_by_unflagged",
@@ -166,6 +170,16 @@ def test_the_summary_states_each_part_of_a_report():
         "  Stored bitmaps dropped, and the readings of the points given another "
         "reference view cleared: an image has no photograph",
     ]
+    # A run with the view-direction term on says what it read of it.
+    term = {
+        "point_count": 1,
+        "coefficient_spread_stops": 0.4123,
+        "leftover_common_stops": 0.10063,
+    }
+    assert _summary(dict(report, view_direction_term=term), 14)[1] == (
+        "  View-direction term at 1 point: coefficients spread by 0.41 stops, "
+        "common leftover 0.101 stops"
+    )
     # A report with nothing flagged, its bars read from every view.
     quiet = dict(
         report,

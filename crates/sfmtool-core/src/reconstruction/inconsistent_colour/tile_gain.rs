@@ -30,7 +30,7 @@ const HALF_BLOCK_TEXELS: usize = 4;
 
 /// The median of a χ² of one degree of freedom, by which the median of
 /// squared normal differences is brought to their mean.
-const MEDIAN_CHI2_1: f64 = 0.454_936;
+pub(super) const MEDIAN_CHI2_1: f64 = 0.454_936;
 
 /// The standard deviation of a normal over the median of its absolute
 /// deviations from its median.
@@ -63,6 +63,14 @@ pub(super) struct GainReading {
     /// The median, over the view's texels, of how many views the median
     /// there was taken over, the view among them.
     pub views: usize,
+}
+
+impl GainReading {
+    /// The variance of the gain from its texels' noise, `factor` times their
+    /// squared spread over their count ([`TileGains::noise_factor`]).
+    pub(super) fn noise2(&self, factor: f32) -> f32 {
+        factor * self.spread * self.spread / self.texels.max(1) as f32
+    }
 }
 
 /// The variance of a view's own deviation less the median of `views`
@@ -219,7 +227,10 @@ impl TileGains {
             .iter()
             .map(|(image, g)| g.gain - gains.trend.get(*image as usize).copied().unwrap_or(0.0))
             .collect();
-        let noise: Vec<f32> = readings.iter().map(|(_, g)| gains.noise2(g)).collect();
+        let noise: Vec<f32> = readings
+            .iter()
+            .map(|(_, g)| g.noise2(gains.noise_factor))
+            .collect();
         let factor: Vec<f32> = readings
             .iter()
             .map(|(_, g)| reference_factor(g.views))
@@ -271,11 +282,6 @@ impl TileGains {
         gains
     }
 
-    /// The variance of the gain `reading` from its texels' noise.
-    fn noise2(&self, reading: &GainReading) -> f32 {
-        self.noise_factor * reading.spread * reading.spread / reading.texels.max(1) as f32
-    }
-
     /// The gain divided out of a view of image `image` read as `reading`:
     /// the image's trend plus `w` times the view's deviation from it,
     /// `w = σ_i² / (σ_i² + k s²/n)` the share of the deviation's variance
@@ -292,7 +298,7 @@ impl TileGains {
             return trend;
         };
         let own = self.spread2.get(image).copied().unwrap_or(self.pooled2);
-        let total = own + self.noise2(reading);
+        let total = own + reading.noise2(self.noise_factor);
         let w = if total > 0.0 { own / total } else { 0.0 };
         trend + w * (reading.gain - trend)
     }

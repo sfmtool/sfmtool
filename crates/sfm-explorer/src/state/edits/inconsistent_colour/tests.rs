@@ -376,6 +376,7 @@ fn report(
         null_view_count: 80,
         noise_floors_levels: [[1.0, 0.0]; 3],
         noise_floors_fitted: true,
+        view_direction_term: None,
         observations: vec![
             ObservationColourDecision {
                 point: 0,
