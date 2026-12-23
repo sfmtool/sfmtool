@@ -907,6 +907,9 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
     - Lines 1166–1172 "When a command produces a `.matches` file without an explicit output path, it writes to the `matches/` directory … the default output directory is `tvg-matches/`": defaults of this tool's commands (`_run.py:239–241`, `_derive_pairs.py:113`) in the format proper. State it as a workspace convention a consumer must not rely on, and name the commands under Implementations.
     - Deferred meaning with no definition here: `member_zncc` (line 870) is the "achieved windowed ZNCC", and no line says what the window is; `max_shift_scales` (734) and `rejected_shift` (797–799) are in units of "the member's refined scale", which this spec never defines (`cluster-patch-refinement.md:616,1296` gives `√|det S|`; line 659 here calls `sqrt(|det|)` the member's "radius"). Define both in this spec.
   - Line 61 "like `.sift`, `.sfmr` and `.camrig`" omits `.kdf`, which `kdf-file-format.md:24` also puts on the archive container.
+
+> _Status (2026-12-23): **Partially done** — the first item: the writers, readers and verifier refuse a repeated image name, and the spec states the rule under `images/names.json.zst` and as Ordering Requirement 6; the other items are open, branch `fix-1220-25-matches-kdf-unique-names`._
+
 **Third copies:** `types.rs:615–624` (`ClusterPatchData`, 10 lines) restates § 6's opening, including "what became of every other, and the signals behind those verdicts"; small, shrink it with the spec sentence. Otherwise none.
 **Opening:** Passes.
 **Mannered prose (failure 7):** 679–681 "what became of every other, and the signals behind those verdicts" → "the status of every other member, and the measurements each status was decided from"; 616 "`member_status` is the sole authority" → "only `member_status` says which reading a row holds"; 688–689 "which members stand" → "which members were kept".
@@ -925,6 +928,9 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
     - Lines 343–348 "The writer defaults to a 2 KiB decoded descriptor-block target, giving Q = 16 … The forest builder defaults to 16-feature leaves", with a link to `../core/features/lazy-kdforest-query-measurements.md` for why: this library's defaults in § "Descriptor and geometry addressing". Both are right (`types.rs:163` `2 << 10`; `crates/sfmtool-core/src/features/kdforest/mod.rs:155` `leaf_size: 16`). The format statement is the next sentence ("readers use Q from metadata and accept files built with other positive block targets"); move the defaults to Implementations.
     - Lines 73–74 "`sfm ws upgrade` rewrites a version 3 index as version 4", with a link to `../cli/workspace/ws-upgrade-command.md`, in § "Version 3 → Version 4". The format statement is 75–79 (which two entries change and how the digests are recomputed); name the command under Implementations.
   - Lines 518–520 "a trial that folded the descriptors into the chunk entry was reverted" is the history of a change (failure 5) → "one zstd frame holding both compresses each worse than two frames do".
+
+> _Status (2026-12-23): **Partially done** — the first item and "the image table's read": a reader refuses a repeated image name at open, the verifier reports it, and the row says so; the other items are open, branch `fix-1220-25-matches-kdf-unique-names`._
+
 **Third copies:** none.
 **Opening:** Passes.
 **Mannered prose (failure 7):** 376 "the same handful of hundred bytes" → "the same few hundred bytes"; 454–456 "What this buys is that a block read is a seek, a decode and a bounds check" → "So a block read is a seek, a decode and a bounds check"; 466–468 "so that no entry can hide behind another of the same name from the entry-set check" → "so that the entry-set check sees every entry".
