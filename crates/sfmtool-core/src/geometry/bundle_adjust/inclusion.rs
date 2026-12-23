@@ -23,6 +23,7 @@ use crate::progress::Progress;
 
 mod passes;
 mod resection;
+pub(crate) use passes::retriangulate_points_at;
 pub use passes::{
     bundle_adjust_in_passes, AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions,
     ConsensusStart, PassReport, PassesEnd, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,

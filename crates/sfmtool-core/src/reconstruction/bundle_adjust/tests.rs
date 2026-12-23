@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Bundle-adjusting a whole reconstruction: what the value that comes back
-//! holds, what it no longer holds, and every refusal.
+//! holds, the points it does not fit, and every refusal.
 //!
 //! The fixture is a synthetic scene whose truth is known -- cameras on a
 //! shallow arc looking at a cloud of points, every observation the exact
@@ -26,6 +26,7 @@ use super::*;
 use crate::geometry::rotation_only::test_scenes::similarity_residuals;
 
 mod corrections;
+mod kept_points;
 
 const IMG_W: u32 = 640;
 const IMG_H: u32 = 480;
@@ -283,7 +284,7 @@ fn the_poses_and_the_points_converge_on_the_truth() {
     assert_eq!(report.images, IMAGES);
     assert_eq!(report.points, POINTS);
     assert_eq!(report.observations, source.point_set.tracks.len());
-    assert_eq!(report.points_deleted, 0);
+    assert!(report.passes.points_set_aside.is_empty());
     assert!(
         report.median_residual_after < report.median_residual_before,
         "{report:?}"
@@ -389,7 +390,7 @@ fn a_point_at_infinity_comes_back_a_direction_with_the_crossing_off() {
     // honours the representation it was handed, so this one must not be given
     // a depth. Its rays have a depth, so as a bearing it fits none of its
     // observations, and the passes' mismatch and track tests would set it
-    // aside and delete it; they are off, so that the point stays in the solve
+    // aside; they are off, so that the point stays in the solve
     // and what is tested is its representation.
     let source = with_a_bearing_that_has_a_depth();
     let mut options = BundleAdjustOptions {
@@ -401,7 +402,7 @@ fn a_point_at_infinity_comes_back_a_direction_with_the_crossing_off() {
     let (out, report) = bundle_adjust(&source, &options, &Progress::none()).expect("well posed");
     assert!(report.free_point_decision.is_none());
 
-    assert_eq!(report.points_deleted, 0);
+    assert!(report.passes.points_set_aside.is_empty());
     let point = &out.point_set.points[0];
     assert_eq!(point.w, 0.0, "the bearing was given a depth");
     assert!(
@@ -411,20 +412,6 @@ fn a_point_at_infinity_comes_back_a_direction_with_the_crossing_off() {
     );
     assert_eq!(out.point_set.infinity_point_count, 1);
     assert_eq!(out.metadata.infinity_point_count, 1);
-
-    // With the passes' tests at their defaults the bearing, which fits none
-    // of its observations, is set aside and deleted rather than kept as a
-    // direction no observation supports.
-    let options = BundleAdjustOptions {
-        free_points: FreePointPolicy::NO_CROSS,
-        ..BundleAdjustOptions::default()
-    };
-    let (out, report) = bundle_adjust(&source, &options, &Progress::none()).expect("well posed");
-    let passes = &report.passes;
-    assert_eq!(passes.points_set_aside, [0], "{passes:?}");
-    assert_eq!(report.points_deleted, 1);
-    assert_eq!(out.point_set.infinity_point_count, 0);
-    assert_eq!(out.metadata.infinity_point_count, 0);
 }
 
 #[test]
@@ -443,7 +430,6 @@ fn a_bearing_whose_rays_have_a_depth_crosses_to_finite() {
     assert_eq!((decision.to_finite, decision.to_direction), (1, 0));
     let passes = &report.passes;
     assert!(passes.points_set_aside.is_empty(), "{passes:?}");
-    assert_eq!(report.points_deleted, 0);
     assert_eq!(out.point_set.infinity_point_count, 0);
     assert_eq!(out.metadata.infinity_point_count, 0);
     let point = &out.point_set.points[0];
@@ -508,10 +494,10 @@ fn a_held_point_comes_back_exactly() {
 }
 
 #[test]
-fn a_held_point_off_its_rays_is_kept_and_not_set_aside() {
+fn a_held_point_off_its_rays_is_not_moved_and_not_set_aside() {
     // Point 3 held 3 and 2 units off the place its rays meet: none of its
     // observations fits it. The point is the caller's, so the track test does
-    // not set it aside and the adjustment does not delete it; it comes back
+    // not set it aside; it comes back
     // exactly as it went in, and only its observations are set aside.
     let mut source = perturbed();
     let mut columns = PointConstraintColumns::all_free(source.point_set.points.len());
@@ -525,7 +511,6 @@ fn a_held_point_off_its_rays_is_kept_and_not_set_aside() {
         .expect("well posed");
     let passes = &report.passes;
     assert!(passes.points_set_aside.is_empty(), "{passes:?}");
-    assert_eq!(report.points_deleted, 0);
     assert_eq!(out.point_set.points.len(), source.point_set.points.len());
     assert_eq!(out.point_set.points[3].position, held);
     let rows: Vec<usize> = (0..source.point_set.tracks.len())
@@ -538,12 +523,12 @@ fn a_held_point_off_its_rays_is_kept_and_not_set_aside() {
 }
 
 #[test]
-fn a_ranged_point_whose_track_does_not_fit_is_kept_and_not_set_aside() {
+fn a_ranged_point_whose_track_does_not_fit_keeps_its_distance_and_is_not_set_aside() {
     // Point 4 ranged at its distance from image 0's camera, and its sightings
     // in the other images scattered far from where any one place would put
-    // them, as in the deleted point's test above: a free point would be set
-    // aside and deleted. A ranged point is the caller's, so it is neither set
-    // aside nor deleted, comes back at its distance, and its scattered
+    // them: a free point would be set
+    // aside. A ranged point is the caller's, so it is not set
+    // aside, comes back at its distance, and its scattered
     // sightings are set aside one by one.
     let mut source = perturbed();
     let centre = |set: &SfmrReconstruction| {
@@ -575,7 +560,6 @@ fn a_ranged_point_whose_track_does_not_fit_is_kept_and_not_set_aside() {
         .expect("well posed");
     let passes = &report.passes;
     assert!(passes.points_set_aside.is_empty(), "{passes:?}");
-    assert_eq!(report.points_deleted, 0);
     assert_eq!(out.point_set.points.len(), source.point_set.points.len());
     let now = (out.point_set.points[4].position.coords - centre(&out)).norm();
     assert!(
@@ -635,34 +619,13 @@ fn a_ranged_point_whose_every_sighting_is_set_aside_comes_back_at_its_distance()
         rows.iter().all(|row| passes.set_aside.contains(row)),
         "{passes:?}"
     );
-    assert_eq!(report.points_deleted, 0);
+    assert!(report.passes.points_set_aside.is_empty());
     assert_ne!(centre(&out), centre(&source), "the reference camera moved");
     let now = (out.point_set.points[4].position.coords - centre(&out)).norm();
     assert!(
         (now - distance).abs() < 1e-9 * distance,
         "{now} against {distance}"
     );
-}
-
-#[test]
-fn a_point_below_the_track_minimum_is_deleted_and_the_scan_says_so() {
-    // Point 5 keeps one sighting, which is below the track test's
-    // `min_track`: the passes set it aside, and a point still set aside when
-    // they end is deleted.
-    let source = with_one_sighting(perturbed(), 5);
-
-    let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
-        .expect("well posed");
-
-    assert_eq!(report.points_deleted, 1);
-    assert_eq!(
-        out.point_set.points.len(),
-        source.point_set.points.len() - 1
-    );
-
-    let map = crate::RowMap::by_scan(&source, &out, None).expect("the tables match");
-    assert_eq!(map.forward(5), None, "the deleted point still maps forward");
-    assert_eq!(map.forward(6), Some(5), "the survivors did not close up");
 }
 
 #[test]
@@ -1038,32 +1001,6 @@ fn the_passes_set_aside_a_mismatched_sighting_and_list_it() {
 }
 
 #[test]
-fn a_point_the_passes_leave_set_aside_is_deleted_and_listed() {
-    // Every sighting of point 7 scattered far from where any one place would
-    // put it: the track test sets the point aside, re-triangulation finds no
-    // place that fits two of its sightings, and the point is deleted and
-    // listed.
-    let mut source = perturbed();
-    let rows: Vec<usize> = (0..source.point_set.tracks.len())
-        .filter(|&r| source.point_set.tracks[r].point_index == 7)
-        .collect();
-    let Some(keypoints_xy) = source.point_set.keypoints_xy.as_mut() else {
-        panic!("the fixture is embedded_patches");
-    };
-    for (k, &row) in rows.iter().enumerate() {
-        let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
-        keypoints_xy[[row, 0]] += sign * (40.0 + 25.0 * k as f32);
-        keypoints_xy[[row, 1]] -= sign * (30.0 + 35.0 * k as f32);
-    }
-    let (out, report) = bundle_adjust(&source, &BundleAdjustOptions::default(), &Progress::none())
-        .expect("well posed");
-    let passes = &report.passes;
-    assert_eq!(passes.points_set_aside, [7], "{passes:?}");
-    assert_eq!(report.points_deleted, 1);
-    assert_eq!(out.point_set.points.len(), POINTS - 1);
-}
-
-#[test]
 fn a_recorded_run_in_passes_names_its_passes() {
     let source = perturbed();
     let collector = Collector::recording();
@@ -1117,10 +1054,10 @@ fn a_setting_of_the_passes_out_of_range_is_refused_before_anything_runs() {
 }
 
 #[test]
-fn a_solve_that_exits_degenerate_is_refused_rather_than_emptying_the_value() {
+fn a_solve_that_exits_degenerate_is_refused() {
     // A first solve given fewer observations than its floor exits
     // degenerate, the state passing through with every residual infinite, and
-    // the call refuses rather than deleting every point.
+    // the call refuses rather than handing back an unsolved value.
     let source = perturbed();
     let mut options = BundleAdjustOptions::default();
     options.passes.min_obs = source.point_set.tracks.len() + 1;
@@ -1340,7 +1277,7 @@ fn report_bits(report: &BundleAdjustReport) -> Vec<u64> {
         report.images as u64,
         report.points as u64,
         report.observations as u64,
-        report.points_deleted as u64,
+        report.passes.points_set_aside.len() as u64,
         report.median_residual_before.to_bits(),
         report.median_residual_after.to_bits(),
     ];
@@ -2413,7 +2350,7 @@ fn a_moved_point_has_its_patch_surface_resampled_and_a_still_one_keeps_it() {
     let options = BundleAdjustOptions::default();
     let (out, report) =
         bundle_adjust(&source, &options, &Progress::none()).expect("the fixture is well posed");
-    assert_eq!(report.points_deleted, 0);
+    assert!(report.passes.points_set_aside.is_empty());
     // The fixture moved every point by up to 0.02 units, about a texel of
     // its patch, so every point the solve moves back is resampled.
     let counts =

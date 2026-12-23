@@ -53,6 +53,7 @@ use crate::reconstruction::triangulation::{
 use crate::CameraIntrinsics;
 
 mod inclusion;
+pub(crate) use inclusion::retriangulate_points_at;
 pub use inclusion::{
     bundle_adjust_in_passes, bundle_adjust_solve, classify_images, decide_mismatches,
     decide_tracks, median_noise, resect_stuck_images, AdjustmentPasses, AdjustmentPassesError,

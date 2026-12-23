@@ -1222,9 +1222,9 @@ fn bundle_adjusting_pushes_a_version_with_a_new_base_and_keeps_the_images() {
     // The perturbed camera came back toward the pose its own observations were
     // computed at.
     assert!(centre_offset(&state, 1, truth) < moved, "{moved}");
-    // The selection followed the map onto a live point.
+    // Every point kept its index, so the selection names the same one.
     let selected = state.selected_point.expect("the point survived");
-    assert_eq!(selected.recon, id);
+    assert_eq!(selected, PointRef::new(id, 11));
     assert!(state.scene[0].edited().point(selected.point).is_some());
 }
 
@@ -1249,9 +1249,6 @@ fn the_log_entry_carries_the_counts_and_the_residuals() {
     assert!(!last.contains("focal"), "the focal was held: {last}");
     // The passes say how they ended, at what noise level.
     assert!(last.contains(" at a noise level of "), "{last}");
-    // Nothing was deleted, so the medians are over every observation and
-    // the line names no population.
-    assert!(!last.contains("points kept"), "{last}");
     assert!(
         last.contains(", settled after ") || last.contains(" without settling"),
         "{last}"
@@ -1323,9 +1320,7 @@ fn the_entry_counts_the_set_aside_observations_and_the_breakdown_lists_them() {
     let messages = last_messages(&state);
     let listed = messages
         .iter()
-        .find(|m| {
-            m.starts_with("observations set aside, by image and point after the adjustment: ")
-        })
+        .find(|m| m.starts_with("observations set aside, by image and point: "))
         .unwrap_or_else(|| panic!("no list row: {messages:?}"));
     let names: Vec<String> = (state.scene[0].recon().image_set.images.iter())
         .map(|image| image.name.clone())
@@ -1333,25 +1328,25 @@ fn the_entry_counts_the_set_aside_observations_and_the_breakdown_lists_them() {
     for (image, _) in &observed {
         assert!(listed.contains(&names[*image]), "{listed}");
     }
-    // No point was deleted, so every index is the one it had.
-    assert!(!last.contains("points deleted"), "{last}");
+    // Every point's index is the one it had.
     for (_, point) in &observed {
         assert!(listed.contains(&point.to_string()), "{listed}");
     }
 }
 
 /// A point every observation of which is moved off it, each a different way,
-/// is set aside and deleted, and the breakdown names it by its index in the
-/// version before the adjustment, which a deleted point below it in that
-/// version's overlay does not shift.
+/// is set aside and kept with its whole track, and the breakdown names it by
+/// its index in the version the adjustment pushed, one lower than before it
+/// where the overlay folded in had deleted a point below it. The selection
+/// follows it there.
 #[test]
-fn a_set_aside_point_is_named_by_its_index_before_the_adjustment() {
+fn a_set_aside_point_is_kept_and_named_by_its_index_after_the_adjustment() {
     let (mut state, id) = adjustable_state();
-    let point = 30u32;
+    let point = 30usize;
     {
         let point_set = &mut state.scene[0].recon_mut().point_set;
         let rows: Vec<usize> = (0..point_set.tracks.len())
-            .filter(|&r| point_set.tracks[r].point_index == point)
+            .filter(|&r| point_set.tracks[r].point_index as usize == point)
             .collect();
         assert!(rows.len() >= 3, "{rows:?}");
         let keypoints = point_set.keypoints_xy.as_mut().expect("inline keypoints");
@@ -1364,6 +1359,8 @@ fn a_set_aside_point_is_named_by_its_index_before_the_adjustment() {
     state
         .delete_point(PointRef::new(id, 3))
         .expect("a live point");
+    state.selected_point = Some(PointRef::new(id, point));
+    let live = state.scene[0].edited().materialize().0;
 
     state
         .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
@@ -1372,37 +1369,31 @@ fn a_set_aside_point_is_named_by_its_index_before_the_adjustment() {
 
     let last = texts(&state).last().expect("one entry").clone();
     assert!(last.contains("1 point set aside"), "{last}");
-    // The medians leave the deleted point out, before and after, and the
-    // line says so, since the breakdown's `residuals before` row counts it.
-    let points: usize = last
-        .split(" images, ")
-        .nth(1)
-        .and_then(|rest| rest.split(' ').next())
-        .and_then(|n| n.parse().ok())
-        .expect("the point count");
-    assert!(
-        last.contains(&format!(" px over the {} points kept", points - 1)),
-        "{last}"
-    );
     let messages = last_messages(&state);
     assert!(
         messages.contains(&format!(
-            "points set aside and deleted, by index before the adjustment: {point}"
+            "points set aside and kept, by index: {}",
+            point - 1
         )),
         "{messages:?}"
     );
+    let adjusted = state.scene[0].recon();
+    assert_eq!(adjusted.point_set.points.len(), live.point_set.points.len());
+    assert_eq!(adjusted.point_set.tracks, live.point_set.tracks);
+    assert_eq!(state.selected_point, Some(PointRef::new(id, point - 1)));
 }
 
 /// With the decision steps off, the same observations stay in the one solve,
-/// the entry says so, and the dialog opens on the node with the steps off.
+/// the entry says so, and the dialog opens on the node with the steps as its
+/// last adjustment ran them.
 #[test]
-fn the_decision_steps_off_run_one_solve_and_the_dialog_opens_with_them_off() {
+fn the_decision_steps_off_run_one_solve_and_the_dialog_opens_on_the_last_run() {
     let (mut state, id) = mismatched_state(&[0, 40, 80]);
     state.open_bundle_adjust(id);
     assert_eq!(
         state.bundle_adjust_prompt.decision_steps_box(),
-        Some(true),
-        "a node never adjusted opens with the steps on"
+        Some(false),
+        "a node never adjusted opens with the steps off"
     );
     // Taken down, as Escape would, so the next open asks afresh.
     state.bundle_adjust_prompt = Default::default();
@@ -1425,8 +1416,13 @@ fn the_decision_steps_off_run_one_solve_and_the_dialog_opens_with_them_off() {
         "{last}"
     );
 
+    // The dialog opens as the last adjustment ran, on as well as off.
+    state
+        .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
+        .expect("well posed");
+    state.finish_background_tasks();
     state.open_bundle_adjust(id);
-    assert_eq!(state.bundle_adjust_prompt.decision_steps_box(), Some(false));
+    assert_eq!(state.bundle_adjust_prompt.decision_steps_box(), Some(true));
 }
 
 #[test]
@@ -4088,7 +4084,7 @@ pub(crate) fn surfaced_state() -> AppState {
 }
 
 /// The frozen seoul_bull solve, read in place: a solve's defects, so the
-/// passes set points aside and delete them.
+/// passes set points aside.
 const SEOUL_BULL_SOLVE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr"
@@ -4114,15 +4110,13 @@ fn breakdown_before(state: &AppState) -> f64 {
         .expect("the residuals before row")
 }
 
-/// On the seoul_bull solve the passes delete points, so the line's medians
-/// are over the points kept, which leaves out the deleted points' large
-/// residuals before as after: the line names that population, and its
-/// before is under the breakdown's, which is over every observation. With the
-/// decision steps off nothing is deleted, the line's before is the
-/// breakdown's, and one solve close to least squares leaves the median about
-/// where it was while it moves the poses.
+/// On the seoul_bull solve the passes set points aside, and the value pushed
+/// holds every one of them with its whole track, the decision steps on or
+/// off. The line's medians are over every observation, so its before is the
+/// breakdown's. With the decision steps off, one solve close to least squares
+/// leaves the median about where it was while it moves the poses.
 #[test]
-fn the_medians_on_a_solve_are_over_the_points_kept_and_say_so() {
+fn an_adjusted_solve_keeps_every_point_and_its_medians_are_over_all_of_them() {
     let load = || {
         let path = std::path::Path::new(SEOUL_BULL_SOLVE);
         let recon = SfmrReconstruction::load(path, &sfmtool_core::progress::Progress::none())
@@ -4134,25 +4128,20 @@ fn the_medians_on_a_solve_are_over_the_points_kept_and_say_so() {
     };
 
     let (mut state, id) = load();
+    let tracks = state.scene[0].recon().point_set.tracks.clone();
     state
         .start_bundle_adjust(id, &sfmtool_core::BundleAdjustOptions::default(), true)
         .expect("well posed");
     state.finish_background_tasks();
     let last = texts(&state).last().expect("one entry").clone();
-    let deleted: usize = last
-        .split(" points deleted")
-        .next()
-        .and_then(|head| head.rsplit(' ').next())
-        .and_then(|n| n.parse().ok())
-        .expect("the passes delete points on the solve");
-    assert!(
-        last.contains(&format!(" px over the {} points kept", 623 - deleted)),
-        "{last}"
-    );
+    assert!(last.contains(" points set aside"), "{last}");
+    let adjusted = state.scene[0].recon();
+    assert_eq!(adjusted.point_set.points.len(), 623);
+    assert_eq!(adjusted.point_set.tracks, tracks);
     let (before, after) = headline_medians(&last);
     let every = breakdown_before(&state);
     assert!((every - 0.302).abs() < 0.002, "{every}");
-    assert!(before < every - 0.01, "{before} against {every}: {last}");
+    assert!((before - every).abs() < 0.0005, "{before} against {every}");
     assert!(after < before, "{last}");
 
     let (mut state, id) = load();
@@ -4162,11 +4151,11 @@ fn the_medians_on_a_solve_are_over_the_points_kept_and_say_so() {
         .expect("well posed");
     state.finish_background_tasks();
     let last = texts(&state).last().expect("one entry").clone();
-    assert!(!last.contains("points kept"), "{last}");
     assert!(
         last.contains(", one solve over every observation"),
         "{last}"
     );
+    assert_eq!(state.scene[0].recon().point_set.tracks, tracks);
     let (before, after) = headline_medians(&last);
     assert!((before - breakdown_before(&state)).abs() < 0.0005, "{last}");
     assert!((after - before).abs() < 0.005, "{last}");

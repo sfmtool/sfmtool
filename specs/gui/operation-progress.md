@@ -412,14 +412,14 @@ range; a split narrows the range and keeps the depth. Either may contain the
 other.
 
 **A fraction is about work remaining, and it does not compose by addition.** If
-every nested call reported 0 to 1 on its own terms, a bundle adjustment's bar
+every nested call reported 0 to 1 on its own terms, a resection's bar
 would run to full during `materialise`, snap back to zero for `solve`, and do it
 again for the row map. So a caller **carves a share of its own range** for each
 child, and the child reports within that share without ever learning it is a
 child:
 
 ```rust
-fn bundle_adjust(recon: &R, opts: &O, progress: &Progress) -> Result<…> {
+fn resect(recon: &R, opts: &O, progress: &Progress) -> Result<…> {
     let [p_mat, p_solve, p_map] = progress.split([0.05, 0.90, 0.05]);
     let value = materialize(recon, &p_mat);
     let solved = solve(&value, opts, &p_solve)?;   // its 0..1 lands in 0.05..0.95
@@ -717,8 +717,7 @@ and with detail on, a bundle adjustment reads as a transcript:
             94.4 s   12.1 s       linearise x180
            201.7 s   26.4 s       normal equations x180
                       1.7 s       damping ladder x180
-                              • median 0.318 px over 198 328 observations
-                              ! 3 points left unsupported and were dropped
+                              • median 0.318 px over 198 331 observations
                      71.3 ms  write back
                     302.1 ms  push version
                       8.4 ms  elsewhere

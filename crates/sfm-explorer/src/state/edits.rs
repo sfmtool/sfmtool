@@ -1942,10 +1942,10 @@ impl AppState {
     ///
     /// A bulk edit: every posed image's pose, every point's position and, when
     /// the options release them, the cameras' focals and lens distortion move
-    /// together, so the next version is a whole new base under the row map `RowMap::by_scan` reads off
-    /// the call's input and output. The map is not decoration here -- a point
-    /// the solve leaves unsupported is deleted, and the map is what carries a
-    /// selection over that.
+    /// together, so the next version is a whole new base. The adjustment
+    /// removes no point, so every point keeps its index in the value the solve
+    /// was handed: the edit's map is the materialisation's where the version
+    /// at the cursor held an overlay, and changes nothing where it held none.
     ///
     /// Returns as soon as the worker is running, and **nothing is logged
     /// here**: the entry is the outcome's, written by
@@ -1989,9 +1989,9 @@ impl AppState {
     /// everything between the value at the cursor and the version the GUI
     /// thread will push.
     ///
-    /// The closure owns what it reads. The overlay fold, the solve and the row
-    /// map are all pure functions of the value at the cursor, so what crosses
-    /// to the worker is a clone of [`EditedReconstruction`] -- whose `base` is
+    /// The closure owns what it reads. The overlay fold and the solve are pure
+    /// functions of the value at the cursor, so what crosses to the worker is
+    /// a clone of [`EditedReconstruction`] -- whose `base` is
     /// the very `Arc` the node goes on drawing, not a copy of it -- and the
     /// options. There is no reference into the scene here, and so nothing for
     /// the GUI thread to be kept out of.
@@ -2047,27 +2047,10 @@ impl AppState {
                 }
                 Err(e) => return Finished::Failed(refuse(e.to_string())),
             };
-            // The solve drops the points it left unsupported and says how many,
-            // not which; the map is read off its input and its output. The image
-            // set is untouched, so no image map.
-            let scan = {
-                let _phase = progress.phase("row map");
-                match RowMap::by_scan(source, &adjusted, None) {
-                    Ok(scan) => scan,
-                    Err(e) => return Finished::Failed(refuse(e.to_string())),
-                }
-            };
-            // The passes' lists, in the indexes of the version before and of
-            // the one this pushes; each list also goes into the entry's
-            // breakdown as a row, where the entry's own text names only the
-            // first few images.
-            let passes = AdjustedPasses::of(
-                &report.passes,
-                decision_steps,
-                source,
-                mat_map.as_ref(),
-                &scan,
-            );
+            // The passes' lists, in the indexes of the version this pushes;
+            // each list also goes into the entry's breakdown as a row, where
+            // the entry's own text names only the first few images.
+            let passes = AdjustedPasses::of(&report.passes, decision_steps, source);
             let image_name = |i: usize| {
                 source
                     .image_set
@@ -2080,10 +2063,9 @@ impl AppState {
                 sfmtool_core::progress_info!(progress, "{row}");
             }
 
-            let mut steps = Vec::new();
-            steps.extend(mat_map.map(PointMap::Rows));
-            steps.push(PointMap::Rows(scan));
-            let map = PointMap::Chain(steps);
+            // The solve kept every point at its index, so only folding the
+            // overlay in moved any.
+            let map = PointMap::Chain(mat_map.map(PointMap::Rows).into_iter().collect());
 
             let version_label =
                 format!("Bundle adjusted {label}{}", release_clause(&report.cameras));
@@ -2099,26 +2081,8 @@ impl AppState {
             );
             let scanlines = scanlines_clause(&report.cameras);
             let free_points = free_point_clause(report.free_point_decision.as_ref());
-            let deleted = if report.points_deleted > 0 {
-                format!(", {} points deleted", report.points_deleted)
-            } else {
-                String::new()
-            };
-            // Both medians are over the observations of the points the
-            // adjustment kept, so they compare with each other; where it
-            // deleted points that is not every observation that went in, and
-            // not the population of the breakdown's `residuals before` row,
-            // so the line says which.
-            let over = if report.points_deleted > 0 {
-                format!(
-                    " over the {} points kept",
-                    report.points.saturating_sub(report.points_deleted)
-                )
-            } else {
-                String::new()
-            };
             let text = format!(
-                "{version_label}: {} images, {} points, {} observations, median residual {:.3} → {:.3} px{over}{passes_text}{focal}{principal_point}{image_prior}{scanlines}{free_points}{deleted}",
+                "{version_label}: {} images, {} points, {} observations, median residual {:.3} → {:.3} px{passes_text}{focal}{principal_point}{image_prior}{scanlines}{free_points}",
                 report.images,
                 report.points,
                 report.observations,
