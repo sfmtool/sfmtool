@@ -366,9 +366,9 @@ pub struct ColourCalibrationRecord {
     /// The variance the errors of the half fits' image records add to a
     /// held-out residual, over the residual's variance without them. A
     /// leftover, or a view spread, over the square root of one plus this is
-    /// the same with that part taken out. Finite and not negative. `None` where the
-    /// calibration did not measure it, which is what a file older than
-    /// [`crate::COLOUR_TEST_FORMAT_VERSION`] reads as.
+    /// the same with that part taken out. Finite and not negative. `None`
+    /// where the calibration did not measure it, which is what a file older
+    /// than [`crate::COLOUR_TEST_FORMAT_VERSION`] reads as.
     pub held_out_record_variance_ratio: Option<f32>,
     /// The settings the calibration ran with.
     pub options: StoredColourCalibrationOptions,

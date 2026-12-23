@@ -2637,8 +2637,10 @@ what the colour test uses, the view spread over `√(1 + ρ)`, last (measured on
 
 Three limits. The medians are taken per channel, so where the three
 channels' errors are much alike the chromatic part of a median's error is
-larger than `v(m)` times one view's: with a correlation of 0.5 between the
-channels the chromatic variance reads up to 7% high, and with 0.9 up to 22%.
+larger than `v(m)` times one view's. On 300,000 simulated points of normal
+errors per view count, from 2 to 20 views, the chromatic variance reads at
+most 7% high with a correlation of 0.5 between the channels and at most 23%
+with 0.9, and the common variance at most 4% low (measured on 2026-12-23).
 The colour test's consensus is a median per channel too, so its differences
 hold the same excess. The medians are also taken per texel, over the views
 that have the texel, and `n` counts the views that have a gain, so a point

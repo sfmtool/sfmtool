@@ -2044,9 +2044,10 @@ pub(super) fn calibrate_from_tiles_with(
 /// What a calibration settles once the vignetting and the responses are
 /// decided: the responses and images kept, each image's standard error, the
 /// held-out leftover of the pair of half fits with the terms kept, the spread
-/// of one view's own error in the same residuals, the share of both the errors of their image records are, the fit on every point with
-/// them, and whether that fit is the one the terms were
-/// judged in or holds no vignetting and no response.
+/// of one view's own error in the same residuals, the share of both the
+/// errors of their image records are, the fit on every point with them, and
+/// whether that fit is the one the terms were judged in or holds no
+/// vignetting and no response.
 struct Settled {
     keep_response: Vec<bool>,
     keep_image: Vec<bool>,

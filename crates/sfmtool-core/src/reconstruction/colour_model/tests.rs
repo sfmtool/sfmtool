@@ -846,7 +846,16 @@ fn the_view_spread_of_a_calibration_is_one_view_s_error_at_any_view_count() {
             max_radius: 1.0,
             seed: 40 + views as u64,
         };
-        synthetic_tiles(&truth, &spec)
+        let mut rendered = synthetic_tiles(&truth, &spec);
+        // A view's error is one gain of its whole tile, so a few texels read
+        // it.
+        for point in &mut rendered.points {
+            point.texels = 16;
+            for view in &mut point.views {
+                view.rgb.truncate(3 * 16);
+            }
+        }
+        rendered
     };
     // The leftover, which holds the noise of the other views, is 1.2 to 2
     // times the views' own variance on these.
