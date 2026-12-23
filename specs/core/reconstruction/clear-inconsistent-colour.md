@@ -547,7 +547,10 @@ terms, as the judged views are.
 
 With the option on the step reads the test itself, as a calibration's stored
 test is read with no term and has no place for `η²` and `τ²`. A calibration,
-and the masked-plane normal, read and use the test with the term off.
+and the masked-plane normal, read and use the test with the term off. The
+coefficients last for one run and are stored nowhere;
+[view-direction-term-stored.md](../../drafts/view-direction-term-stored.md)
+proposes storing them and fitting them in a loop with the calibration.
 
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has
