@@ -661,6 +661,44 @@ def test_params_left_out_are_the_steps_own_defaults():
     assert not np.array_equal(nested, alone)
 
 
+@pytest.mark.parametrize(
+    "op, setting, given, plain, points",
+    [
+        (
+            "grown_plane_normal",
+            "window_fractions",
+            np.array([0.25, 0.5]),
+            [0.25, 0.5],
+            None,
+        ),
+        ("grown_plane_normal", "max_selected_views", np.int64(2), 2, None),
+        # Points the step turns with a small σ at one round and at three.
+        ("pairwise_flow_normal", "rounds", np.int64(1), 1, [0, 3, 5, 7, 20]),
+    ],
+    ids=["array", "scalar", "pairwise_flow_scalar"],
+)
+def test_a_numpy_value_is_taken_as_the_plain_one(
+    sample, images, op, setting, given, plain, points
+):
+    """A numpy array or scalar in ``params`` gives the normals and the report
+    the list or number it holds gives. Those are not the defaults' normals, so
+    the setting was read; every point run is compared, since which points a
+    step turns can depend on the platform's rounding."""
+
+    def run(params):
+        out, report = refine_normals(
+            sample, images, normal={"op": op, "params": params}, point_indexes=points
+        )
+        return np.asarray(out.normals), report
+
+    normals, report = run({setting: given})
+    plain_normals, plain_report = run({setting: plain})
+    np.testing.assert_array_equal(normals, plain_normals)
+    assert report == plain_report
+    defaults, _ = run({})
+    assert not np.array_equal(normals, defaults)
+
+
 _OPS_LISTED = '"grown_plane_normal", "pairwise_flow_normal" or "masked_plane_normal"'
 
 
