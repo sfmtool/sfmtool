@@ -61,8 +61,8 @@ fn refusal(e: OpError) -> PyErr {
 /// its settings as ``{"op": "grown_plane_normal", "params": {"weak_turn_deg":
 /// 20.0, "fit": {"localize": {"resolution": 32}}}}``. ``NORMAL_OPS`` lists the
 /// ids, one per step function of this module: ``masked_plane_normal``,
-/// ``grown_plane_normal`` and ``pairwise_flow_normal``. A setting left out, or ``params`` left out,
-/// is the step's default, and ``None`` (the default) is
+/// ``grown_plane_normal`` and ``pairwise_flow_normal``. A setting left out, or
+/// ``params`` left out, is the step's default, and ``None`` (the default) is
 /// ``"masked_plane_normal"``. ``normal_op_help()`` says what each op is good
 /// for, and ``normal_op_help(op)`` gives an op's settings, with their types,
 /// defaults, units and ranges.

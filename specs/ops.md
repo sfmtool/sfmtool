@@ -287,11 +287,12 @@ words a report uses for what a step found, such as an estimate's `kind`
 `"grown_plane"`, and the masked-plane normal's param `start`, whose values are
 `grown_plane` and `given`, are other vocabularies and name no op.
 
-The viewer's buttons and submenu run the same members at their defaults, as `NormalStep`, an op id
-with its params ([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)).
-`NormalStep` also passes the masked-plane normal its `warm_start`, which is no
-param. The three step functions of `sfmtool.bench`, such as
-`grown_plane_normal`, call core and take each setting as a keyword.
+The viewer's buttons and submenu run the same members at their defaults, as
+`NormalStep`, an op id with its params
+([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)). `NormalStep`
+also passes the masked-plane normal its `warm_start`, which is no param. The
+three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
+and take each setting as a keyword.
 
 ## Testing
 
@@ -299,34 +300,33 @@ param. The three step functions of `sfmtool.bench`, such as
 sets every setting of every member through the text form and through JSON, the
 cases made from the schemas, and checks that the two give one value and that
 none is ignored; that an op with no settings is its options struct's default;
-that a nested setting reaches the configured step; and that the old method
-names are refused with the members listed.
+that a nested setting reaches the configured step; and that the old method names
+are refused with the members listed.
 [`tests/normal_setting_limits.rs`](../crates/sfmtool-ops/tests/normal_setting_limits.rs)
 goes through every numeric setting the three schemas list: each integer has a
-limit or is named as one that needs none, a value past a limit is refused at
-its full key, and each setting a buffer's size follows runs at its largest value
-on a short track.
+limit or is named as one that needs none, a value past a limit is refused at its
+full key, and each setting a buffer's size follows runs at its largest value on
+a short track.
 [`tests/normal_working_memory.rs`](../crates/sfmtool-ops/tests/normal_working_memory.rs)
-counts what each step holds on a track of 11 observations and checks it
-against the bound a run over many points keeps to
+counts what each step holds on a track of 11 observations and checks it against
+the bound a run over many points keeps to
 ([refine-normals.md](core/bench/refine-normals.md#memory)).
-[`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on
-the seoul_bull ground truth and its checked-in photographs, loaded once,
-with the first point that has eight observations evaluated on the bench. It
-checks that the registry lists every op and the family's members in order,
-with consistent ports and params schemas; that every member, and every variant
-with settings inside their params, says what it is good for; that each normal op through
-`DynOp` gives the same track and values as its core step called directly,
-the estimate of the expected kind, and values that fit its values schema;
-that a swapped or missing object and a bad, unknown or out-of-range param
-are refused by port or by path, on a normal op and on Refine All Normals;
-that Refine All Normals' op choice lists the three members with their schemas
-and defaults to the masked plane; that Refine All Normals through the typed
-op and through `DynOp` gives, for three points, the report and normals of
-`refine_normals` with each step; that on an input with deleted, replaced and added points it refines
+[`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on the
+seoul_bull ground truth and its checked-in photographs, loaded once, with the
+first point that has eight observations evaluated on the bench. It checks that
+the registry lists every op and the family's members in order, with consistent
+ports and params schemas; that every member, and every variant with settings
+inside their params, says what it is good for; that each normal op through
+`DynOp` gives the same track and values as its core step called directly, the
+estimate of the expected kind, and values that fit its values schema; that a
+swapped or missing object and a bad, unknown or out-of-range param are refused
+by port or by path, on a normal op and on Refine All Normals; that Refine All
+Normals' op choice lists the three members with their schemas and defaults to
+the masked plane; that Refine All Normals through the typed op and through
+`DynOp` gives, for three points, the report and normals of `refine_normals` with
+each step; that on an input with deleted, replaced and added points it refines
 the points at the asked indexes of the input, found again in the output by
-position, and reports them by the output's indexes; that its check and its
-run refuse a deleted, a replaced and an out-of-range index; and that the
-reports' schemas state
-no default and no range and write `null` for a measurement the run did not
-make.
+position, and reports them by the output's indexes; that its check and its run
+refuse a deleted, a replaced and an out-of-range index; and that the reports'
+schemas state no default and no range and write `null` for a measurement the run
+did not make.

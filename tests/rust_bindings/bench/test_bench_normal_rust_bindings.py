@@ -4,10 +4,11 @@
 """Tests for the bindings of the bench's normal steps.
 
 ``grown_plane_normal``, ``pairwise_flow_normal`` and ``masked_plane_normal``
-are proved in Rust on synthetic planes; what is checked here is that each binding hands back a new track and a report that carries the
-step's numbers in the documented words, and that the settings reach the step. One
-test runs the grown plane normal on a ground-truth point whose repeated
-passes did not settle before the working grid was laid at each stage's plane.
+are proved in Rust on synthetic planes; what is checked here is that each
+binding hands back a new track and a report that carries the step's numbers in
+the documented words, and that the settings reach the step. One test runs the
+grown plane normal on a ground-truth point whose repeated passes did not settle
+before the working grid was laid at each stage's plane.
 """
 
 from pathlib import Path

@@ -66,18 +66,17 @@ In outline, for the views it picks:
 
 ## Why the views are fitted directly
 
-A plane's normal can also be measured by parallax: render each view once
-through the current plane, register each of nine cells of the patch by a shift
-search within a small bound, refuse a cell a robust affine fit of its view
-gives no weight, triangulate the cells, fit a plane through them, turn the
-patch and repeat. Each part of that chain needs the starting plane to be near
-enough that every cell of a view
-lands within the shift bound and that each cell's picture in the view differs
-from the reference's by little more than a shift. In a wide view a wrong plane
-breaks both: the cells far from the centre are displaced past the bound, and
-the cells whose picture is stretched or turned against the reference's fall
-under the cell ZNCC bar. Such a step, run from the mean viewing direction,
-left most points near where they started
+A plane's normal can also be measured by parallax: render each view once through
+the current plane, register each of nine cells of the patch by a shift search
+within a small bound, refuse a cell a robust affine fit of its view gives no
+weight, triangulate the cells, fit a plane through them, turn the patch and
+repeat. Each part of that chain needs the starting plane to be near enough that
+every cell of a view lands within the shift bound and that each cell's picture
+in the view differs from the reference's by little more than a shift. In a wide
+view a wrong plane breaks both: the cells far from the centre are displaced past
+the bound, and the cells whose picture is stretched or turned against the
+reference's fall under the cell ZNCC bar. Such a step, run from the mean viewing
+direction, left most points near where they started
 ([measurements](grown-plane-normal-measurements.md#combining-the-planes-and-the-selection-2026-10-17)).
 
 This step fits the plane to the photographs directly instead. It
@@ -377,21 +376,21 @@ println!("{report}"); // "6 of 7 views joined, 1 left out, 10 shift only, 3 of 3
 `GrownPlaneNormalOptions` setting as a keyword of the same name, defaulting to
 the Rust default, and `fit`'s four keywords (`max_seed_offset_px`,
 `max_cache_bytes`, `sigma_px`, `depth_likelihood_ratio_threshold`), which set
-the reading the step ends with. `resolution` (default `None`, the fit's 24)
-sets the patch resolution `R` with `FitOptions::at_resolution`; it counts only
-where the reconstruction stores no patch bitmaps, and one under 2 is refused.
-It returns `(EditableTrack, report)`; the
-report's `estimate` has `kind` `"grown_plane"` and carries the sequence's
-fields, `agreement`, `turn_sigma_ratio`, the counts, and one dict per view, per
-try, per pick and per pair, each attempt with its `stage_turn_deg` and
-`grid_rounds` and each pair with its `grid_rounds`;
-[editable-track.md](editable-track.md) § "Estimating the normal" lists its
-fields. `turned_support`, `stage_turn_cap_deg`, `min_stage_turn_cap_deg` and
-`max_grid_rounds` are keywords of `grown_plane_normal` and
-`sfmtool.bench.refine_normals` alike, through the keyword set the two share
-(`GrownPlaneKeywords`). Given a `sfmtool.progress.Progress` as `progress`,
-the step reports its phases through it, the detail phases when it is
-detailed, and `progress.collected().phases()` reads them after the call. The evaluation scripts `grown_plane_eval.py` and
+the reading the step ends with. `resolution` (default `None`, the fit's 24) sets
+the patch resolution `R` with `FitOptions::at_resolution`; it counts only where
+the reconstruction stores no patch bitmaps, and one under 2 is refused. It
+returns `(EditableTrack, report)`; the report's `estimate` has `kind`
+`"grown_plane"` and carries the sequence's fields, `agreement`,
+`turn_sigma_ratio`, the counts, and one dict per view, per try, per pick and per
+pair, each attempt with its `stage_turn_deg` and `grid_rounds` and each pair
+with its `grid_rounds`; [editable-track.md](editable-track.md) § "Estimating the
+normal" lists its fields. `turned_support`, `stage_turn_cap_deg`,
+`min_stage_turn_cap_deg` and `max_grid_rounds` are keywords of
+`grown_plane_normal` and `sfmtool.bench.refine_normals` alike, through the
+keyword set the two share (`GrownPlaneKeywords`). Given a
+`sfmtool.progress.Progress` as `progress`, the step reports its phases through
+it, the detail phases when it is detailed, and `progress.collected().phases()`
+reads them after the call. The evaluation scripts `grown_plane_eval.py` and
 `grown_plane_detail.py` in
 [scripts/track_at_pixel/normal_sources](../../../scripts/track_at_pixel/normal_sources)
 run it over a ground truth and, phase by phase, on a few points.
@@ -416,22 +415,22 @@ candidates.
 **The working grid** is the starting frame re-anchored on the reference keypoint
 (`OrientedPatch::anchored_at_keypoint`), `W` samples a side, sample `(col, row)`
 at grid position `(col + ½ − W/2, row + ½ − W/2)`: the reference render's grid.
-`W` is `working_resolution`, or with `None` it follows
-the reference view's footprint of the patch at the starting frame, about
-one sample per photograph pixel: the reference render map's Jacobian at the
-patch centre, on the `R`-sample grid at the reference's keypoint, gives the
-photograph px each grid px spans along the patch's `u` and `v` axes, and the
-side is `R` times the longer of the two, rounded up and clamped to `R ..= 2R` for the patch resolution
-`R`, the edge of the reconstruction's stored patch bitmaps or, where it
-stores none, `fit.refine.resolution`, and at least 3; `W` is at least `spot_window`
+`W` is `working_resolution`, or with `None` it follows the reference view's
+footprint of the patch at the starting frame, about one sample per photograph
+pixel: the reference render map's Jacobian at the patch centre, on the
+`R`-sample grid at the reference's keypoint, gives the photograph px each grid
+px spans along the patch's `u` and `v` axes, and the side is `R` times the
+longer of the two, rounded up and clamped to `R ..= 2R` for the patch resolution
+`R`, the edge of the reconstruction's stored patch bitmaps or, where it stores
+none, `fit.refine.resolution`, and at least 3; `W` is at least `spot_window`
 either way. The upper clamp bounds the cost, which grows with the square of the
 side, for a patch seen close up across hundreds of pixels; the lower keeps the
 grid no coarser than the bitmap's. A side given is at most 512, for the reasons
 [refine-normals.md](refine-normals.md#the-limits-of-the-settings) gives; the
 `None` rule follows the patch resolution and is not held to 512. This is the
-starting grid; each fitted stage reads a grid laid
-again on the square turned to the plane the growth has reached
-(§ [The working grid turned with the plane](#the-working-grid-turned-with-the-plane)).
+starting grid; each fitted stage reads a grid laid again on the square turned to
+the plane the growth has reached (§ [The working grid turned with the
+plane](#the-working-grid-turned-with-the-plane)).
 
 **The plane** has two unknowns, a tilt `(a, b)` of a frame's normal `n` along
 the frame's own axes `u` and `v`:

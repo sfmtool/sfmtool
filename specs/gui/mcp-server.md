@@ -5874,8 +5874,8 @@ each is good for and leaves out their settings, by the rule in
 given on request"; `get_choice_settings` gives one op's settings (§
 "`get_choice_settings`"). The parse goes through the op's own
 schema, so a refusal names the setting's path and what it takes, as in
-*"fit_bench_track_normal refuses `normal.params.pieces`: 9 is outside the
-range 2..=8"*.
+*"fit_bench_track_normal refuses `normal.params.rounds`: 0 is outside the
+range 1..=1000"*.
 
 An op id that names no member, such as `grown_plane`, is refused with the three
 ids. Settings that are each in range and that the step refuses together, such
@@ -6584,45 +6584,41 @@ a fit or upgrade there without it fails, saying so.
 
 **`fit_bench_track_normal` turns the patch and keeps its centre.** It runs the
 normal step its required `normal` names, with that step's settings (§ "The
-`normal` argument"). `grown_plane_normal`,
-`pairwise_flow_normal` and `masked_plane_normal` are Track View's
-*Grown Plane Normal*, *Pairwise Flow Normal* and *Masked Plane
-Normal*. `grown_plane_normal`
-moves no keypoint, so a `fit_bench_track` after it relocalizes the keypoints
-on the turned patch, and its `report` gives the plane's σ along its weakest and strongest directions
-and says *low confidence* when that precision is low, as Track View's Action
-Log row does ([track-view.md](track-view.md) § "The toolbar").
-`pairwise_flow_normal` reads no keypoint and
-moves none, and its `report` gives the rounds run and then either the radius
-the pairs agree at, or the one pair it read, with the normal's σ, or *normal
-left unchanged: undetermined* or *normal left unchanged: unstable*, as Track
-View's Action Log row does.
-`masked_plane_normal` runs Grown Plane Normal, then the plane fitted to the member
-cells of a square three patch widths across around the point, round by round.
-It reads no keypoint and moves none. A later call on the same track in the
-session starts from the per-cell state the last one left, and skips the
-Grown Plane stage, while the track still has the patch frame that call left
-it at; a call that sets any of the params under `grown_plane` runs that stage
-instead, since those settings have no effect without it ([track-view.md](track-view.md)
-§ "The toolbar"). Its `report` gives the Grown Plane stage's turn, how the
-masked fit ended and after how many rounds, its σ along its weakest and
-strongest directions, the member cells, the mask's share of the patch, the
-share of it off the plane, and the masked fit's own turn, and, on a node that
-holds patch surfaces, ends with what the step measured of the patch's
-surface (`; with a measured patch surface of 512 texels`, or `; with no
-measured patch surface, as …`): there the track carries that surface, which
-`get_bench_track`'s `stage_data.patch_surface` reports and `commit_bench_track`
-writes ([track-view.md](track-view.md) § "The toolbar"). It is refused in
-the call, before a photograph is
-read, at the cluster stage, with no patch yet, at infinity and with fewer than
-two `in` observations, in a sentence that starts *"Cannot take the
-grown-plane normal of …"*, *"Cannot take the pairwise-flow
-normal of …"* or *"Cannot take the masked-plane normal of …"*. It runs on a worker and answers in the two levels `fit_bench_track`
-does: inside the reply window, an edit's reply (`serial`, `cursor`, `label`,
-`dirty`, `report`, `changed`), and after it a `running: true` handle whose
-`operation` is `Grown plane normal`, `Pairwise
-flow normal` or `Masked plane normal`.
-Like the other bench steps that run on a worker, the reply carries no `item`.
+`normal` argument"). `grown_plane_normal`, `pairwise_flow_normal` and
+`masked_plane_normal` are Track View's *Grown Plane Normal*, *Pairwise Flow
+Normal* and *Masked Plane Normal*. `grown_plane_normal` moves no keypoint, so a
+`fit_bench_track` after it relocalizes the keypoints on the turned patch, and
+its `report` gives the plane's σ along its weakest and strongest directions and
+says *low confidence* when that precision is low, as Track View's Action Log row
+does ([track-view.md](track-view.md) § "The toolbar"). `pairwise_flow_normal`
+reads no keypoint and moves none, and its `report` gives the rounds run and then
+either the radius the pairs agree at, or the one pair it read, with the normal's
+σ, or *normal left unchanged: undetermined* or *normal left unchanged:
+unstable*, as Track View's Action Log row does. `masked_plane_normal` runs Grown
+Plane Normal, then the plane fitted to the member cells of a square three patch
+widths across around the point, round by round. It reads no keypoint and moves
+none. A later call on the same track in the session starts from the per-cell
+state the last one left, and skips the Grown Plane stage, while the track still
+has the patch frame that call left it at; a call that sets any of the params
+under `grown_plane` runs that stage instead, since those settings have no effect
+without it ([track-view.md](track-view.md) § "The toolbar"). Its `report` gives
+the Grown Plane stage's turn, how the masked fit ended and after how many
+rounds, its σ along its weakest and strongest directions, the member cells, the
+mask's share of the patch, the share of it off the plane, and the masked fit's
+own turn, and, on a node that holds patch surfaces, ends with what the step
+measured of the patch's surface (`; with a measured patch surface of 512
+texels`, or `; with no measured patch surface, as …`): there the track carries
+that surface, which `get_bench_track`'s `stage_data.patch_surface` reports and
+`commit_bench_track` writes ([track-view.md](track-view.md) § "The toolbar"). It
+is refused in the call, before a photograph is read, at the cluster stage, with
+no patch yet, at infinity and with fewer than two `in` observations, in a
+sentence that starts *"Cannot take the grown-plane normal of …"*, *"Cannot take
+the pairwise-flow normal of …"* or *"Cannot take the masked-plane normal of …"*.
+It runs on a worker and answers in the two levels `fit_bench_track` does: inside
+the reply window, an edit's reply (`serial`, `cursor`, `label`, `dirty`,
+`report`, `changed`), and after it a `running: true` handle whose `operation` is
+`Grown plane normal`, `Pairwise flow normal` or `Masked plane normal`. Like the
+other bench steps that run on a worker, the reply carries no `item`.
 
 **A fit's sentence names the representation the rays earned.** Finite or at
 infinity is the decision a fit makes over a distant track

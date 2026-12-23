@@ -1784,11 +1784,12 @@ fn a_descriptor_search_with_no_index_is_refused_before_the_worker() {
 
 /// Each normal step runs on the worker and comes home under its own name.
 ///
-/// On the demo scene, a ground point that four cameras see, its patch turned
-/// 15 degrees off the ground. The grown plane turns it back onto the ground,
-/// to within half a degree, pushes one version, and its Action Log row names
-/// the step and says how many views joined. Settings core would refuse are
-/// refused before a task starts. How close each estimate comes over other surfaces is core's to test.
+/// On the demo scene, a ground point that four cameras see, its patch turned 15
+/// degrees off the ground. The grown plane turns it back onto the ground, to
+/// within half a degree, pushes one version, and its Action Log row names the
+/// step and says how many views joined. Settings core would refuse are refused
+/// before a task starts. How close each estimate comes over other surfaces is
+/// core's to test.
 #[test]
 fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
     use super::NormalStep;

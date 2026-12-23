@@ -34,16 +34,16 @@ recorded phases, each a dict of ``name``, ``depth``, ``note``, ``start_s``,
 ``duration_s`` and ``messages``, a list of dicts of ``level`` and ``text``)
 and ``grown_phase_ms`` (each phase name's summed ``ms`` and ``count``).
 
-``DIR/cameras.json`` holds each image's name, pose and lens, as the
-evaluation writes it. The step's sentence and its
-time per phase name (summed, slowest first, each with its share of the step;
-a phase's time includes the phases inside it) are printed for each point as
-it finishes, and at the end a table for each start: the
-point, the errors of the start and of the step, the
-step's outcome and the error of the plane it found, its weakest ``σ``
-(every kept estimate's information summed, and with each kept pair's halved) and confidence, its views joined of those tried, the
-views it grew against the reference of those beside the reference, the pairs
-kept of those matched, and its wall time.
+``DIR/cameras.json`` holds each image's name, pose and lens, as the evaluation
+writes it. The step's sentence and its time per phase name (summed, slowest
+first, each with its share of the step; a phase's time includes the phases
+inside it) are printed for each point as it finishes, and at the end a table
+for each start: the point, the errors of the start and of the step, the step's
+outcome and the error of the plane it found, its weakest ``σ`` (every kept
+estimate's information summed, and with each kept pair's halved) and
+confidence, its views joined of those tried, the views it grew against the
+reference of those beside the reference, the pairs kept of those matched, and
+its wall time.
 
 The 16 hand-picked points the grown-plane normal was designed on are
 ``dino_dog_toy`` (the candidate ground truth, given by its path)

@@ -22,22 +22,22 @@ own angular frame; and the three-way ladder.
 
 Except where a section says otherwise, the step was run on every finite point of
 three ground truths, 1609 points in all: `dino_dog_toy` (the candidate ground
-truth `dino_dog_toy_ground_truth_candidate_v006.sfmr`, 961 points),
-`kerry_park` (382) and `seoul_bull_sculpture` (266), each started from the mean
-viewing direction and fitted once, in an optimised build on a 32-core machine.
-The error of a point is the angle between the step's normal and the file's
-stored normal. The stored normals are themselves estimates, and some were set to
-fit the point's position rather than the surface: most of the dino file's were
-set with a step that fitted the patch in 3×3 square pieces, each placed along
-its sightings' rays, and took the plane through the pieces' centres, and the
-dino file is a candidate, not an approved ground truth. "Judged right" counts the points, 62 or 63 depending on the round,
-whose normals the maintainer judged by eye on the photographs, scored against
-the normal judged right; 49 of them are points on which the judged run's own
-grown normal was right, so a form that moves many points loses more of them
-than it gains whether or not it is better, and the shares within 5° are read
-over every point. "Moved" counts the points more than 1° better or worse than
-the form compared against. Where several forms ran at once on the machine, only
-the ratios of their times within that run hold.
+truth `dino_dog_toy_ground_truth_candidate_v006.sfmr`, 961 points), `kerry_park`
+(382) and `seoul_bull_sculpture` (266), each started from the mean viewing
+direction and fitted once, in an optimised build on a 32-core machine. The error
+of a point is the angle between the step's normal and the file's stored normal.
+The stored normals are themselves estimates, and some were set to fit the
+point's position rather than the surface: most of the dino file's were set with
+a step that fitted the patch in 3×3 square pieces, each placed along its
+sightings' rays, and took the plane through the pieces' centres, and the dino
+file is a candidate, not an approved ground truth. "Judged right" counts the
+points, 62 or 63 depending on the round, whose normals the maintainer judged by
+eye on the photographs, scored against the normal judged right; 49 of them are
+points on which the judged run's own grown normal was right, so a form that
+moves many points loses more of them than it gains whether or not it is better,
+and the shares within 5° are read over every point. "Moved" counts the points
+more than 1° better or worse than the form compared against. Where several forms
+ran at once on the machine, only the ratios of their times within that run hold.
 
 Each measurement compared the step as it then stood with one change. Later
 changes moved the absolute numbers, so a figure in one section is compared only
@@ -121,14 +121,15 @@ which way of combining the views' planes without it does best for its cost?
 
 **Setup.** Six forms of the step, each at its defaults: the joint fit, and five
 ways of combining the views' planes by their information without one, in
-sequence or independently, with and without the wide pairs, and with a
-selection of views by predicted information (`selected_pairs`). For comparison, two other
+sequence or independently, with and without the wide pairs, and with a selection
+of views by predicted information (`selected_pairs`). For comparison, two other
 estimators were run from the same fitted track. *2×2 pieces* cut the patch into
 2×2 square pieces, fitted each one along its sightings' rays and took the plane
 through their centres. *Nine cells* registered the nine cells of the patch in
 every view by a shift search within 2 grid px on one render per view, took the
 plane through the triangulated cells, turned the patch and repeated, and kept a
-turn only when the loop converged. All 18 runs shared one machine, so only the ratios of the times hold.
+turn only when the loop converged. All 18 runs shared one machine, so only the
+ratios of the times hold.
 
 | Form | Median | Mean | < 2° | < 5° | < 10° | Beats 2×2 | Confident | Total time |
 |---|---|---|---|---|---|---|---|---|

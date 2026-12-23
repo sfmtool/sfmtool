@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Refine All Normals as an op: a member of the [`TrackNormal`](crate::TrackNormal) family,
-//! chosen by its params, run on each finite point of a reconstruction and
-//! committed.
+//! Refine All Normals as an op: a member of the
+//! [`TrackNormal`](crate::TrackNormal) family, chosen by its params, run on
+//! each finite point of a reconstruction and committed.
 
 use std::sync::Arc;
 

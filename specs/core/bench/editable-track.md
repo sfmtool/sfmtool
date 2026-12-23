@@ -3096,17 +3096,17 @@ its options, its report and its theory. In a few rounds it renders every `in`
 view on one plane through the point, reads the flow between pairs of the
 renders, fits the plane to each pair's flow over discs of several radii, and
 turns the patch to the combined normal at the largest disc on which the pairs
-agree within their σ; with too little evidence or pairs that disagree at
-every disc it reads the track back at the normal it was given, and reports `NormalEstimate::PairwiseFlow` as
-undetermined or unstable. It reads no reference view and no keypoint. It is
-deliberately expensive. It has a Python binding
-(`sfmtool.bench.pairwise_flow_normal`); it is Track View's *Pairwise Flow
-Normal* and the wire's `fit_bench_track_normal` with the op
+agree within their σ; with too little evidence or pairs that disagree at every
+disc it reads the track back at the normal it was given, and reports
+`NormalEstimate::PairwiseFlow` as undetermined or unstable. It reads no
+reference view and no keypoint. It is deliberately expensive. It has a Python
+binding (`sfmtool.bench.pairwise_flow_normal`); it is Track View's *Pairwise
+Flow Normal* and the wire's `fit_bench_track_normal` with the op
 `pairwise_flow_normal`, both at its default options where the call gives no
-params; and `bench::refine_normals` runs it on every
-finite point when its options choose it as the step
-([refine-normals.md](refine-normals.md) § "Choosing the step"). The tests it
-does not have yet and the questions still open about it are in
+params; and `bench::refine_normals` runs it on every finite point when its
+options choose it as the step ([refine-normals.md](refine-normals.md) §
+"Choosing the step"). The tests it does not have yet and the questions still
+open about it are in
 [pairwise-flow-normal-amendment.md](../../drafts/pairwise-flow-normal-amendment.md).
 
 **`masked_plane_normal` fits the plane to the cells of a wider square that lie

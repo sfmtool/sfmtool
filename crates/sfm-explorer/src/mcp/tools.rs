@@ -2430,11 +2430,12 @@ impl Args<'_> {
         }
     }
 
-    /// The normal step `normal` names, `{ "op": <id>, "params": {…} }`, read
-    /// as the `track_normal` op choice (`sfmtool_params::OpChoice`), whose
-    /// refusal names the setting's path; `omitted` where the call gives no
-    /// `normal`, and a refusal listing the ops where there is none. The step's
-    /// own check of its settings together is run here too, in the words its toolbar button's refusal has.
+    /// The normal step `normal` names, `{ "op": <id>, "params": {…} }`, read as
+    /// the `track_normal` op choice (`sfmtool_params::OpChoice`), whose refusal
+    /// names the setting's path; `omitted` where the call gives no `normal`,
+    /// and a refusal listing the ops where there is none. The step's own check
+    /// of its settings together is run here too, in the words its toolbar
+    /// button's refusal has.
     fn normal_step(
         &self,
         omitted: Option<crate::normal_step::NormalStep>,

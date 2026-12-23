@@ -1473,9 +1473,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           masked_plane_normal are Track View's Grown Plane Normal, \
                           Pairwise Flow Normal and Masked Plane Normal, at the settings \
                           those buttons run when params is left out. The description of op \
-                          says what each step is good for. Every step takes the keypoints it is given and moves \
-                          none, so fit the track first where they may be off, and again \
-                          afterwards to relocalize them against the turned patch. The \
+                          says what each step is good for. Every step takes the \
+                          keypoints it is given and moves none, so fit the track first \
+                          where they may be off, and again afterwards to relocalize \
+                          them against the turned patch. The \
                           report says what the step found: for grown_plane_normal the \
                           plane's sigma along its weakest and strongest directions, and \
                           when that precision is low; for pairwise_flow_normal the rounds \
