@@ -447,14 +447,16 @@ pub struct ColourCalibration {
     /// to the channels and chromatic, each the larger of the image's own and
     /// the pooled one, read from the views' held-out errors
     /// (`own_errors`) without the part the errors of the half fits' records
-    /// add. `INFINITY` for an image with no such view, and for every image
-    /// where fewer than two points are usable.
+    /// add. `INFINITY` for an image with no view of positive weight, and for
+    /// every image where fewer than two points are usable.
     ///
     /// An image is calibrated where its views determine its record, which is
     /// judged on the held-out leftover and not on these figures: where the
     /// larger of the leftover of the image's own views and the pooled one,
     /// over the square root of their number, is below the pooled one, for
-    /// the part common to the channels and for the chromatic part.
+    /// the part common to the channels and for the chromatic part. A view of
+    /// weight zero, the only one of its point with a gain in every channel,
+    /// determines nothing and is not counted.
     ///
     /// The figures are optimistic: they take an image's views as
     /// independent, and nearby patches of one photograph share part of the
@@ -1956,17 +1958,20 @@ pub(super) fn calibrate_from_tiles_with(
         let pooled_own = leftover(&own);
         let mut of_image = vec![ImageViews::default(); image_count];
         for ((point, residuals), own) in points.iter().zip(chosen).zip(&own) {
+            // The only view of a point with a gain in every channel says
+            // nothing of its image's record: the point's own term takes all
+            // of it in the fit. So it neither counts for the image nor tells
+            // of its spread, and each view that does weighs a half or more.
             let weight = view_weight(residuals);
+            if weight == 0.0 {
+                continue;
+            }
             for ((view, residual), own) in point.views.iter().zip(residuals).zip(own) {
                 if residual.iter().all(|r| r.is_finite()) {
                     let of_image = &mut of_image[view.image as usize];
                     of_image.residuals.push(residual.map(f64::from));
-                    // A view whose point has no other gain has no error of
-                    // its own, and counts for nothing in the weight.
-                    if own.iter().all(|e| e.is_finite()) {
-                        of_image.own_errors.push(own.map(f64::from));
-                        of_image.weight += weight;
-                    }
+                    of_image.own_errors.push(own.map(f64::from));
+                    of_image.weight += weight;
                 }
             }
         }
@@ -2120,7 +2125,8 @@ fn leftover_levels(held_out: &HeldOut) -> [f32; 3] {
 }
 
 /// What the views of one image say of its record in a pair of half fits:
-/// one row of three channels per view with a gain in every channel.
+/// one row of three channels per view with a gain in every channel, of a
+/// point another view of which has one too.
 #[derive(Clone, Default)]
 struct ImageViews {
     /// The held-out residuals, as the leftover reads them.

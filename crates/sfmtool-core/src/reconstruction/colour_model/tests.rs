@@ -998,6 +998,50 @@ fn a_record_s_squared_error_is_its_squared_standard_error() {
 }
 
 #[test]
+fn an_image_whose_views_are_each_alone_at_their_points_is_not_calibrated() {
+    // Images 1 to 5 see fifty points together. Image 0 sees ten more, whose
+    // other two views have no red and no green: each channel has a gain, and
+    // image 0's view is the only one with a gain in all three. The first of
+    // the ten has whole views when `whole` is 1.
+    let truth = random_model(6, 0.0, 0.0, vec![CameraVignetting::default()], 5);
+    let image_cameras = vec![0u32; 6];
+    let spec = Synthetic {
+        image_sets: vec![(1..6).collect()],
+        image_cameras: image_cameras.clone(),
+        points: 60,
+        views: 3,
+        noise_stops: 0.1,
+        wrong_surface_share: 0.0,
+        max_radius: 1.0,
+        seed: 1,
+    };
+    for whole in [0, 1, 10] {
+        let mut tiles = synthetic_tiles(&truth, &spec);
+        for (k, point) in tiles.points[50..].iter_mut().enumerate() {
+            point.views[0].image = 0;
+            for (view, channel) in [(1, 0), (2, 1)] {
+                if k >= whole {
+                    for texel in point.views[view].rgb.chunks_mut(3) {
+                        texel[channel] = 0;
+                    }
+                }
+            }
+        }
+        let c = calibrate_tiles(&tiles, &image_cameras, 1, &Default::default());
+        assert_eq!(c.image_observation_counts[0], 10);
+        // One view that counts does not determine a record; ten do.
+        let calibrated: Vec<bool> = c.model.images().iter().map(|r| r.calibrated).collect();
+        assert_eq!(calibrated[0], whole == 10, "{whole} whole points");
+        assert_eq!(calibrated[1..], [true; 5]);
+        let errors = c.image_record_standard_errors[0].to_array();
+        assert_eq!(errors[0].is_finite(), whole > 0, "{whole}: {errors:?}");
+        assert_eq!(errors[1].is_finite(), whole > 0, "{whole}: {errors:?}");
+        // What the calibration returns can be stored.
+        StoredColourModel::from_calibration(&c).unwrap();
+    }
+}
+
+#[test]
 fn each_connected_set_is_recentred_and_an_image_the_data_do_not_determine_is_not_calibrated() {
     // Images 0 to 5 and 6 to 11 share no point. Image 12 is observed by one
     // point only. Image 13 is observed by twelve, each time at another
