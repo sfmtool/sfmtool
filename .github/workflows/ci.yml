@@ -1567,7 +1567,8 @@ jobs:
   # job that failed, reached its timeout-minutes or was cancelled for another
   # reason, and a Linux or Windows job that never got a runner. On a push to
   # main ci-ok accepts no such job, and rerun-no-runner.yml re-runs the jobs
-  # that got no runner, at most twice, so that the macOS suites run after the merge.
+  # that got no runner, at most twice, so that the macOS suites run after the
+  # merge.
   # scripts/ci_ok.sh makes the decision, and scripts/ci_no_runner.sh holds the
   # rule for "never got a runner", which rerun-no-runner.yml uses too.
   #
