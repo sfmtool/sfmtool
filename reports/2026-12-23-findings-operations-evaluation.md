@@ -21,5 +21,8 @@ Not fixed there, since that change edits specs only.
   over about a second needs a reconstruction many times that size.
 - **Proposed fix:** take `progress` as the other bindings do and pass it to core,
   with a test that a cancelled run raises. Step 4 of the draft's migration plan
-  replaces this binding with one that runs any op, and would fix it there.
+  proposes one binding that runs any op in place of this one, which would fix it
+  too. The binding is also one of the sites listed under "Give whole-file I/O
+  and the solver entry points a `&Progress`" in
+  [`2026-12-21-hygiene-audit.md`](2026-12-21-hygiene-audit.md).
 - **Effort:** S. **Risk:** low.
