@@ -6,12 +6,17 @@
 //! data do not determine, the points with no term, the figures, what the
 //! reconstruction holds, and a settled calibration that keeps them.
 
-use nalgebra::{Matrix3, Vector3};
+use nalgebra::{Matrix3, Point3, Vector3};
 
+use super::super::calibrate::render_points;
 use super::super::fit::{fit_increment, FitRow, FitTerms, TermRows};
 use super::super::gains::PointDirections;
 use super::*;
 use crate::reconstruction::inconsistent_colour::direction_term::MIN_TERM_VIEWS;
+use crate::reconstruction::PointConstraintColumns;
+use crate::{
+    NO_REFERENCE_IMAGE, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
+};
 
 /// A scene of points whose patches look brighter from one side than from
 /// another, photographed by [`IMAGES`] images with known records.
@@ -300,8 +305,8 @@ fn a_point_with_few_views_or_at_infinity_has_no_term_and_does_not_bend_the_recor
         spread: 0.5,
         ..Scene::new(300, &[3, 5, 8], 21)
     });
-    // Point 2 is at infinity, or held by a constraint, and point 5 is seen
-    // from one direction alone.
+    // Point 2 can have no term, as a point at infinity or one held by a
+    // constraint, and point 5 is seen from one direction alone.
     let of = |points: &mut Vec<PointTiles>, p: usize| points[p].directions.take().unwrap();
     let mut at_infinity = of(&mut made.tiles.points, 2);
     at_infinity.can_have_term = false;
@@ -318,6 +323,72 @@ fn a_point_with_few_views_or_at_infinity_has_no_term_and_does_not_bend_the_recor
     // few views would put the records off by 0.03.
     let off = exposure_error(&got.model, &exposures(&made.records));
     assert!(off < 0.015, "records off by {off}");
+}
+
+/// The directions the calibration reads of each point of `recon` it uses.
+fn rendered_directions(recon: &SfmrReconstruction) -> Vec<Option<PointDirections>> {
+    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.0)));
+    let cloud = PatchCloud::from_stored_patch_frames(recon)
+        .unwrap()
+        .unwrap();
+    let rendered = render_points(
+        &cloud,
+        recon,
+        &photographs.views(),
+        test_pool(),
+        &ColourCalibrationOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    let mut directions = vec![None; recon.point_count()];
+    for point in rendered.points {
+        directions[point.point as usize] = point.directions;
+    }
+    directions
+}
+
+#[test]
+fn a_point_held_ranged_or_at_infinity_can_have_no_term() {
+    let demo = demo_recon();
+    let before = rendered_directions(demo);
+    let used: Vec<usize> = (0..before.len()).filter(|&p| before[p].is_some()).collect();
+    assert!(used.len() > 100, "{}", used.len());
+    for &p in &used {
+        assert!(before[p].as_ref().unwrap().can_have_term, "point {p}");
+    }
+    let [held, ranged, far] = [used[0], used[1], used[2]];
+    let mut recon = demo.clone_for_edit();
+    let set = &mut recon.point_set;
+    let mut constraints = PointConstraintColumns {
+        point_constraints: vec![POINT_CONSTRAINT_FREE; before.len()],
+        constraint_distances: vec![f64::NAN; before.len()],
+        constraint_reference_images: vec![NO_REFERENCE_IMAGE; before.len()],
+    };
+    constraints.point_constraints[held] = POINT_CONSTRAINT_HELD;
+    constraints.point_constraints[ranged] = POINT_CONSTRAINT_RANGED;
+    constraints.constraint_distances[ranged] = f64::INFINITY;
+    set.point_constraints = Some(constraints);
+    // The third point goes to infinity along its ray from image 0, its patch
+    // as wide from there as it was.
+    let ray = set.points[far].position - demo.images[0].camera_center();
+    set.points[far].position = Point3::from(ray.normalize());
+    set.points[far].w = 0.0;
+    for column in [&mut set.patch_u_halfvec_xyz, &mut set.patch_v_halfvec_xyz] {
+        for value in column.as_mut().unwrap().row_mut(far) {
+            *value /= ray.norm() as f32;
+        }
+    }
+    recon.rebuild_derived_fields();
+    let after = rendered_directions(&recon);
+    for &p in &used {
+        let directions = after[p].as_ref().expect("a point still used");
+        let free = ![held, ranged, far].contains(&p);
+        assert_eq!(directions.can_have_term, free, "point {p}");
+        // Of the point at infinity every view has one direction.
+        let first = directions.of_views[0];
+        let one = (directions.of_views.iter()).all(|d| (d - first).norm() < 1e-9);
+        assert_eq!(one, p == far, "point {p}: {:?}", directions.of_views);
+    }
 }
 
 #[test]

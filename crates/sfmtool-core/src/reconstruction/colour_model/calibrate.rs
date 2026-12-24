@@ -60,7 +60,9 @@ use super::{
 /// camera has data for one; the second pass, where the first dropped no term
 /// or kept none; a pair of folds or a fit on every point already run with
 /// the same terms; and the last five, where the fit on every point converged
-/// or holds no response), are counted without being run.
+/// or holds no response), are counted without being run. The fits that settle
+/// the shrinkage of the view-direction terms (`Fitter::held_out_settled`)
+/// count as part of the pair they settle.
 const FIT_COUNT: u64 = 14 + 2 * (1 + JACKKNIFE_GROUPS as u64);
 
 /// The rounds of a fit in which each view's gain is trimmed afresh. The
@@ -80,8 +82,8 @@ const TRIM_FREE_ROUNDS: usize = 6;
 /// refit in turn ([`jackknife_groups`]).
 const JACKKNIFE_GROUPS: usize = 8;
 
-/// The relative difference under which the shrinkage a pair of half fits was
-/// fitted under and the one its held-out gains give agree.
+/// The relative change of the shrinkage a pair of half fits is fitted under
+/// that is not worth another fit of the pair.
 const SHRINKAGE_TOLERANCE: f64 = 0.02;
 
 /// The most times a pair of half fits is fitted again under the shrinkage
@@ -403,7 +405,9 @@ pub struct ColourCalibration {
     /// The held-out leftover per channel, in stops: the robust standard
     /// deviation of the gains of held-out points about their per-point
     /// median, read through a model fitted on the other half of the points.
-    /// `NaN` when not calibrated. The stops are those of the model's own
+    /// `NaN` when not calibrated. Only the model is divided out: the
+    /// residual of a view of a point with a view-direction term holds what
+    /// the term says of it. The stops are those of the model's own
     /// decode: where a camera's response is calibrated a stored level in
     /// the highlights is more stops than under the sRGB decode, so this
     /// figure does not compare a model with a response against one without;
@@ -442,7 +446,9 @@ pub struct ColourCalibration {
     /// The variance the errors of the half fits' image records add to the
     /// part of a held-out residual common to the three channels, over that
     /// part's variance without them, meaned over the held-out views of
-    /// calibrated images. The held-out leftover common to the channels, or
+    /// calibrated images. The residual holds what the point's view-direction
+    /// term says of the view, and so does its variance here. The held-out
+    /// leftover common to the channels, or
     /// the held-out view spread, over the square root of one plus this is
     /// the same without those errors. `NaN` when not calibrated.
     ///
@@ -488,6 +494,14 @@ pub struct ColourCalibration {
     /// (`own_errors`) without the part the errors of the half fits' records
     /// add. `INFINITY` for an image with no view of positive weight, and for
     /// every image where fewer than two points are usable.
+    ///
+    /// Where points have view-direction terms, the exposure offset's figure
+    /// is that of a fit with them: `sqrt(Σ a T) / Σ a` over the same views,
+    /// with `a` the `1 - 1/n` less the view's leverage on its point's
+    /// coefficients and `T` the variance of its gain about its point's level
+    /// and term, times the robust standard deviation of its views' errors
+    /// over what is expected of them where that is above one. The channel
+    /// offsets' figure is the same with and without terms.
     ///
     /// An image is calibrated where its views determine its record, which is
     /// judged on the held-out leftover and not on these figures: where the
@@ -3019,12 +3033,13 @@ impl Fitter<'_, '_> {
     ///
     /// It starts from the shrinkage of `from`, or with no terms, and from
     /// `pair`, a pair already fitted under `terms` and that shrinkage. The
-    /// figures are read from the pair; where their shrinkage is within
-    /// [`SHRINKAGE_TOLERANCE`] of the one the pair was fitted under the two
-    /// agree, and otherwise the pair is fitted again under theirs, at most
-    /// [`SHRINKAGE_ROUNDS`] times. Once a step goes back on the one before,
-    /// each is half as long in the logarithm: the figures can otherwise
-    /// alternate between two values.
+    /// figures are read from the pair, and the pair is fitted again under
+    /// their shrinkage until that would change the shrinkage by no more than
+    /// [`SHRINKAGE_TOLERANCE`], at most [`SHRINKAGE_ROUNDS`] times. Each time
+    /// a step goes back on the one before, the steps from then on are half as
+    /// long in the logarithm: the figures are medians, which can jump between
+    /// two values where the shrinkage passes one, and the steps then close in
+    /// on that one.
     fn held_out_settled(
         &self,
         terms: FitTerms<'_>,
@@ -3048,40 +3063,39 @@ impl Fitter<'_, '_> {
                 figures.as_ref(),
                 self.progress,
             )?;
-            match (read, prior) {
-                (None, None) => return Ok((pair, None)),
-                (None, Some(_)) => return Ok((self.held_out(terms, None, None)?, None)),
-                (Some(read), Some(held))
-                    if (read.shrinkage() / held.shrinkage - 1.0).abs() <= SHRINKAGE_TOLERANCE
-                        || round >= SHRINKAGE_ROUNDS =>
-                {
-                    let direction = DirectionTerms {
-                        prior: held,
-                        figures: read,
-                    };
-                    return Ok((pair, Some(direction)));
+            let Some(read) = read else {
+                let pair = match prior {
+                    None => pair,
+                    Some(_) => self.held_out(terms, None, None)?,
+                };
+                return Ok((pair, None));
+            };
+            let shrinkage = match prior {
+                None => read.shrinkage(),
+                Some(held) => {
+                    let wanted = (read.shrinkage() / held.shrinkage).ln();
+                    if wanted * step < 0.0 {
+                        length *= 0.5;
+                    }
+                    step = wanted;
+                    let change = (length * wanted).exp();
+                    if (change - 1.0).abs() <= SHRINKAGE_TOLERANCE || round >= SHRINKAGE_ROUNDS {
+                        let direction = DirectionTerms {
+                            prior: held,
+                            figures: read,
+                        };
+                        return Ok((pair, Some(direction)));
+                    }
+                    held.shrinkage * change
                 }
-                (Some(read), held) => {
-                    let shrinkage = match held {
-                        None => read.shrinkage(),
-                        Some(held) => {
-                            let wanted = (read.shrinkage() / held.shrinkage).ln();
-                            if wanted * step < 0.0 {
-                                length *= 0.5;
-                            }
-                            step = wanted;
-                            held.shrinkage * (length * wanted).exp()
-                        }
-                    };
-                    let next = DirectionPrior {
-                        has_term: has_term.clone(),
-                        shrinkage,
-                    };
-                    pair = self.held_out(terms, Some(&next), Some(&pair))?;
-                    prior = Some(next);
-                    figures = Some(read);
-                }
-            }
+            };
+            let next = DirectionPrior {
+                has_term: has_term.clone(),
+                shrinkage,
+            };
+            pair = self.held_out(terms, Some(&next), Some(&pair))?;
+            prior = Some(next);
+            figures = Some(read);
         }
         unreachable!("the rounds end")
     }
