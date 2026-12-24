@@ -263,7 +263,8 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    chromatic, in stops: the calibration's
    `held_out_view_spread_common_stops` and
    `held_out_view_spread_chromatic_stops`, each over `√(1 + ρ)`, with `ρ` its
-   `held_out_record_variance_ratio`. Neither is the held-out leftover the
+   `held_out_record_variance_ratio_common` for the first and
+   `held_out_record_variance_ratio_chromatic` for the second. Neither is the held-out leftover the
    calibration reports. The leftover is the spread of gains read against the
    median of a point's other views, so it holds the noise of those views,
    which `f(m)` adds; the view spread is without it
@@ -573,10 +574,14 @@ With the option on the step reads the test itself, as a calibration's stored
 test is read with no term, which its settings state. A calibration,
 and the masked-plane normal, read and use the test with the term off. The
 coefficients last for one run, and the step neither reads nor writes the
-terms a reconstruction holds
-([colour-model.md § The view-direction terms](colour-model.md#the-view-direction-terms));
+terms a reconstruction holds, which a joint calibration fits beside its records
+([colour-model.md § The view-direction terms in the fit](colour-model.md#the-view-direction-terms-in-the-fit)).
+Those records leave the dependence on the direction to the terms, so with the
+option off the views of a point that has one disagree by more than they do
+under records fitted without terms; that section gives the views flagged under
+both.
 [view-direction-term-stored.md](../../drafts/view-direction-term-stored.md)
-proposes fitting those in a loop with the calibration and reading them here.
+proposes reading the stored terms here.
 
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has

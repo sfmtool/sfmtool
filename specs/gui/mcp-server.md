@@ -5553,7 +5553,8 @@ and `Drop Colour Model`
 ```
 
 `calibrate_colour_model` runs `SfmrReconstruction::calibrate_colour_model`,
-the joint calibration, and `calibrate_uncalibrated_images` runs
+the joint calibration, which also fits the points' view-direction terms, and
+`calibrate_uncalibrated_images` runs
 `calibrate_uncalibrated_images`, which fits only the images the model holds as
 not calibrated against its calibrated records; each reads the photograph of
 every image some point observes, at the calibration's default settings, and
@@ -5566,19 +5567,20 @@ whose deleted slots close up first (§ "The editing family").
 does, with `"operation": "Calibrate colour model"`, `"Calibrate images not
 calibrated"` or `"Drop colour model"` in a handle; a cancelled one pushes no
 version. The `report` is the Action Log sentence and the `label` the version's,
-which for the joint calibration carries the held-out leftover, and says
+which for the joint calibration carries the held-out leftover, and the
+report also how many points it gave a view-direction term, and says
 where the fit on every point did not converge in the words of
 [calibrate-colour-model.md](edits/calibrate-colour-model.md#the-version):
 
 ```jsonc
 { "reconstruction_label": "seoul_bull", "cursor": "v4", "serial": "v4",
-  "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.087, G 0.076, B 0.116 stops",
-  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.087, G 0.076, B 0.116 stops and R 3.0, G 2.5, B 3.2 stored levels, from 259 points and 1235 observations in 3 rounds; vignetting kept: camera 0 to radius 0.83; response calibrated: by no camera; response not calibrated: camera 0 (not better: held-out leftover 2.93 stored levels with the response, not below 2.92 without) (v3 → v4)",
+  "label": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.088, G 0.079, B 0.117 stops",
+  "report": "Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.088, G 0.079, B 0.117 stops and R 3.1, G 2.6, B 3.1 stored levels, from 259 points and 1235 observations in 4 rounds; view-direction terms: at 80 of 259 points, leftover 0.048 stops with them and 0.058 without; vignetting kept: by no camera; vignetting not kept: camera 0 (not determined: its curve is not told from none, p 0.142, not under the 0.05 needed); response calibrated: by no camera; response not calibrated: camera 0 (not better: held-out leftover 2.90 stored levels with the response, not below 2.89 without) (v3 → v4)",
   "dirty": true, "changed": true }
 ```
 
 The other two report *"Calibrated 1 image of seoul_bull that was not
-calibrated: judged against the held-out leftover 0.084 common and 0.047
+calibrated: judged against the held-out leftover 0.090 common and 0.048
 chromatic stops, 16 images calibrated already"*, with the images left not calibrated and
 their reasons where there are any, and *"Dropped the colour model of
 seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera had a vignetting

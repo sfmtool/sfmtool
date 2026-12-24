@@ -555,9 +555,16 @@ operation of the same name on `SfmrReconstruction`
   `held_out_view_spread_chromatic_stops`, the spread of one view's own error
   in stops, common to the channels and chromatic (`NaN` where nothing was
   calibrated);
-  `held_out_record_variance_ratio`, the variance the errors of the half
-  fits' image records add to a held-out residual over its variance without
+  `held_out_record_variance_ratio_common` and
+  `held_out_record_variance_ratio_chromatic`, the variance the errors of the
+  half fits' image records add to the part of a held-out residual common to the
+  channels and to its chromatic part, over the part's variance without
   them (`NaN` where nothing was calibrated);
+  `view_direction_term`, the figures the points' view-direction terms were
+  fitted under, as the dict of the same name in `colour_model["calibration"]`,
+  or `None` where no point has one; the terms themselves are the returned
+  reconstruction's `point_view_direction_coefficients` and
+  `point_view_direction_status`;
   `camera_response_coefficients`, `camera_response_covered_levels` and
   `camera_response_calibrated`, per camera, the response the model holds;
   `camera_response_log2_gains_at_covered_levels`, per camera, the
@@ -649,8 +656,9 @@ calibrated and `1` calibrated. The `calibration` dict holds
 `held_out_leftover_levels_rgb`, three numbers, or `None` where the
 calibration that fitted the records did not measure it, as for a version 19
 file read; `held_out_view_spread_common_stops`,
-`held_out_view_spread_chromatic_stops` and
-`held_out_record_variance_ratio`, each a float, or `None` where the
+`held_out_view_spread_chromatic_stops`,
+`held_out_record_variance_ratio_common` and
+`held_out_record_variance_ratio_chromatic`, each a float, or `None` where the
 calibration did not measure it, as for a version 19 or 20 file read; and `colour_test`, the colour test the calibration read through
 the model, or `None` where it read none, as for a version 19 or 20 file
 read; and `view_direction_term`, the figures the points' view-direction terms

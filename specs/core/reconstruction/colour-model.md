@@ -60,9 +60,12 @@ still open to review, and what was not measured, are in
 [drafts/colour-model-response-term.md](../../drafts/colour-model-response-term.md).
 A reconstruction also holds, per point, the coefficients of how its patch's
 brightness varies with the direction it is seen from
-([The view-direction terms](#the-view-direction-terms)). No calibration fits
-them; [drafts/view-direction-term-stored.md](../../drafts/view-direction-term-stored.md)
-proposes the fit and its readers.
+([The view-direction terms](#the-view-direction-terms)). The joint calibration
+fits them in one system with the records
+([The view-direction terms in the fit](#the-view-direction-terms-in-the-fit));
+[drafts/view-direction-term-stored.md](../../drafts/view-direction-term-stored.md)
+proposes the other readers of them, and a loop that leaves out the views they
+do not describe.
 
 ## Rust API
 
@@ -293,7 +296,10 @@ pub struct ColourCalibration {
     pub held_out_leftover_levels_rgb: [f32; 3],
     pub held_out_view_spread_common_stops: f32,
     pub held_out_view_spread_chromatic_stops: f32,
-    pub held_out_record_variance_ratio: f32,
+    pub held_out_record_variance_ratio_common: f32,
+    pub held_out_record_variance_ratio_chromatic: f32,
+    pub view_direction_term: Option<ViewDirectionTermFigures>, // None: no point has a term
+    pub point_view_direction_terms: Vec<Option<[f32; 3]>>, // per point, up to the last one used
     pub uncorrected_spread_stops_rgb: [f32; 3],
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
     pub camera_vignetting_log2_gains_at_covered_radii_rgb: Vec<[f32; 3]>,
@@ -349,7 +355,17 @@ pub struct SettledColourCalibration<'a> {
     pub image_connected_sets: &'a [u32],
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
-    pub held_out_record_variance_ratio: f32, // 0: not measured
+    pub held_out_record_variance_ratios: [f32; 2], // common, chromatic; 0: not measured
+    pub view_direction_terms: Option<SettledViewDirectionTerms<'a>>,
+}
+
+/// The view-direction terms fitted beside the settled records.
+pub struct SettledViewDirectionTerms<'a> {
+    pub coefficients: &'a [Option<[f32; 3]>], // per point, in stops
+    pub leftover_share: f32, // φ
+}
+impl<'a> SettledViewDirectionTerms<'a> {
+    pub fn new(coefficients: &'a [Option<[f32; 3]>], figures: &ViewDirectionTermFigures) -> Self;
 }
 
 pub enum ImageCalibrationOutcome { AlreadyCalibrated, NewlyCalibrated, NotCalibrated }
@@ -446,7 +462,8 @@ pub struct ColourCalibrationRecord {
     pub held_out_leftover_levels_rgb: Option<[f32; 3]>, // None: not measured
     pub held_out_view_spread_common_stops: Option<f32>, // None: not measured
     pub held_out_view_spread_chromatic_stops: Option<f32>, // None: not measured
-    pub held_out_record_variance_ratio: Option<f32>, // None: not measured
+    pub held_out_record_variance_ratio_common: Option<f32>, // None: not measured
+    pub held_out_record_variance_ratio_chromatic: Option<f32>, // None: not measured
     pub options: StoredColourCalibrationOptions,
     pub colour_test: Option<StoredColourTest>, // None: read none
     pub view_direction_term: Option<ViewDirectionTermFigures>, // None: no point has a term
@@ -729,7 +746,13 @@ let added = calibrate_uncalibrated_images(
         image_connected_sets: &sets,
         held_out_leftover_common_stops: calibration.held_out_leftover_common_stops,
         held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
-        held_out_record_variance_ratio: calibration.held_out_record_variance_ratio,
+        held_out_record_variance_ratios: [
+            calibration.held_out_record_variance_ratio_common,
+            calibration.held_out_record_variance_ratio_chromatic,
+        ],
+        view_direction_terms: calibration.view_direction_term.as_ref().map(|figures| {
+            SettledViewDirectionTerms::new(&calibration.point_view_direction_terms, figures)
+        }),
     },
     &ColourCalibrationOptions::default(),
     &Progress::none(),
@@ -1042,8 +1065,11 @@ with `colour_model()`. It is three things kept together:
   leftover in stops and in stored levels, the spread of one view's own
   error
   ([The spread of one view's own error](#the-spread-of-one-views-own-error)),
-  the ratio of the variance the half fits' records add to both
+  the ratios of the variance the half fits' records add to the common and to
+  the chromatic part of both
   ([The records' part of the leftover](#the-records-part-of-the-leftover)),
+  the figures the view-direction terms were fitted under
+  ([The view-direction terms](#the-view-direction-terms)),
   and options of the last joint
   calibration, and the colour test that calibration read through the model
   ([The colour test of a calibration](#the-colour-test-of-a-calibration)).
@@ -1051,7 +1077,7 @@ with `colour_model()`. It is three things kept together:
   stored levels is `None` where the calibration that fitted the records did
   not measure it, which is what a version 19 file's record reads as, and its
   colour test is `None` where the calibration read none, which is what a
-  version 19 or 20 file's record reads as, as the spread and the ratio are
+  version 19 or 20 file's record reads as, as the spread and the ratios are
   there.
 
 A reconstruction that was never calibrated holds
@@ -1125,7 +1151,11 @@ defines it for a reader of the file). The option of clearing inconsistent
 colour that fits such terms fits its own in each run and neither reads nor
 stores these
 ([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
-No operation of this crate fits a stored term: a caller states them.
+`calibrate_colour_model` fits the stored terms
+([The view-direction terms in the fit](#the-view-direction-terms-in-the-fit)),
+and a caller can state its own.
+`calibrate_uncalibrated_images` reads them
+([The record of an image](#the-record-of-an-image)); no other operation does.
 
 The file holds the terms in the colour model's section. In memory they are
 in two places:
@@ -1187,8 +1217,9 @@ point and scaled its patch with the distance drops the term.
 `set_colour_model`, and through it `with_colour_model`,
 `calibrate_colour_model` and `drop_colour_model`, keeps the terms only where
 the new model holds the figures the old one held:
-`calibrate_uncalibrated_images` and `with_colour_test` keep them, and a joint
-calibration, which stores no figures, leaves every point not fitted.
+`calibrate_uncalibrated_images` and `with_colour_test` keep them.
+`calibrate_colour_model` then replaces the terms of every point by those it
+fitted, a point it gave none being not fitted.
 `subset_by_image_indices` drops them when it leaves no calibrated image, with
 the calibration record.
 
@@ -1227,7 +1258,9 @@ println!("{} images were calibrated", dropped.calibrated_images);
   ([The colour test of a calibration](#the-colour-test-of-a-calibration)). It returns the
   `ColourCalibration` beside the reconstruction as the report of what was
   done: the images calibrated, the held-out leftover per channel with its
-  common and chromatic parts and in stored levels, the rounds of the fit on
+  common and chromatic parts and in stored levels, the view-direction terms
+  with their figures, which it stores with `set_view_direction_terms`, the
+  rounds of the fit on
   every point and whether that fit met its tolerance (`converged`), each
   camera's curve and covered radius and its response and covered level in
   its model, why each camera that keeps no vignetting keeps none
@@ -1238,7 +1271,8 @@ println!("{} images were calibrated", dropped.calibrated_images);
   (`keep_passes`), and the counts.
 - **`calibrate_uncalibrated_images`** takes its settled calibration from
   the model the reconstruction holds: the model, the calibration record's
-  connected sets and its held-out leftover. It runs
+  connected sets, its held-out leftover and the ratios of the records' part
+  of it, and the points' view-direction terms. It runs
   `calibrate_uncalibrated_images_at_views` and stores the result with
   `StoredColourModel::with_newly_calibrated_images`, and returns the
   `UncalibratedImageCalibration` as its report. Where it calibrated an
@@ -1456,6 +1490,12 @@ The rule of each operation:
 
 ## The calibration
 
+The tables and figures of this section, but for those of
+[The view-direction terms in the fit](#the-view-direction-terms-in-the-fit),
+were measured by a calibration that fits no view-direction term, as this one
+does where no point has one. What the terms change of the leftovers, the
+records, the rounds and the time is measured in that section.
+
 ### What is used
 
 1. **Points.** Every point that has a patch frame and at least
@@ -1629,7 +1669,10 @@ stored and no reading uses it.
 (n − 1) / n · y = s_p,ch + Δt_i + c_i,ch + α_k,ch · (mean r², mean r⁴, mean r⁶) + δb_k · φ_ch
 ```
 
-with `s_p,ch` one term per point and channel, the surface's own level, `n`
+to which a calibration with view-direction terms adds `b_p · d`, equal in the
+three channels
+([The view-direction terms in the fit](#the-view-direction-terms-in-the-fit)).
+Here `s_p,ch` is one term per point and channel, the surface's own level, `n`
 the number of the point's views that have a gain, the radius powers
 averaged over the view's own texels, `δb_k` the increment of the
 coefficient of camera `k`'s response, where the fit holds that camera's
@@ -1641,12 +1684,14 @@ standard deviations of the residuals and that bound over the residual's size
 beyond. The robust standard deviation is `1.4826` times the median absolute
 deviation from the median, taken per channel.
 
-**One system or three.** A fit that holds no camera's response solves the
+**One system or three.** A fit that holds no camera's response and no
+view-direction term solves the
 three channels as three systems, which share no unknown once each image's
 unknown is `u_i,ch = Δt_i + c_i,ch`
 ([Implementation notes](#implementation-notes)), and gives the same numbers
 to the bit as a model without the term. A response coefficient is one
-number for the three channels, so a fit that holds one solves the three
+number for the three channels, as a point's view-direction coefficients are,
+so a fit that holds either solves the three
 channels as one system: a block of unknowns per channel, one per image and
 three per camera, and after the three blocks one coefficient per camera
 whose response is fitted. Its rows are the fit's rows once per channel, the
@@ -1657,7 +1702,9 @@ The fit runs in **rounds**. Each round reads every gain again through the
 model so far, fits an increment, adds it and recentres. A fit stops after
 the round that changes no exposure offset, channel offset, vignetting
 value (at half the corner radius and at the corner) or response value (at
-the camera's covered level, `log2 w_k(M_k)`) by `tolerance_stops` or more,
+the camera's covered level, `log2 w_k(M_k)`), and nothing a view-direction
+term says of a view against the mean of its point's, by `tolerance_stops` or
+more,
 and after `max_rounds` at the latest. A fit that stops on its tolerance is
 **converged**; one that reaches the cap without meeting it returns its last
 round's model and is flagged as not converged. A fit that holds a response
@@ -1938,6 +1985,170 @@ zero.
   each channel's held-out leftover within 0.001 stops.
 - **A view past the covered level** enters as the curve applies: `m̂_t` is
   held at `M_k`, where `q` stops growing.
+
+### The view-direction terms in the fit
+
+A patch does not look equally bright from every side, and an image sees each
+patch from one direction. A calibration that knows nothing of the direction
+puts part of that variation into the records: an image that sees most of its
+patches from their darker side is given a lower exposure offset. The joint
+calibration therefore fits each point's **view-direction coefficients** `b_p`
+together with the records and the curves, as unknowns of one system. The code
+is in
+[colour_model/fit.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/fit.rs)
+and
+[colour_model/direction_prior.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/direction_prior.rs).
+
+**The system.** With `d` the unit direction from the patch centre to the
+view's camera, along the patch's unit `u`, unit `v` and outward normal, the
+fit of a round is the one of [The fit](#the-fit) with `b_p · d` added to every
+channel, and its cost is
+
+```
+Σ over rows and channels of  w · residual²   +   3 λ · Σ_p |b_p|²
+```
+
+under the Huber weights `w`. The three channels share `b_p`, so they are one
+system. A point's three levels `s_p,ch` and its `b_p` are eliminated from it,
+which leaves the images, the cameras' curves and the responses as the unknowns
+the conjugate gradients solve for. A round fits the whole `b_p` and not an
+increment of it: where the gains were read with a term divided out, what that
+term says of the view is added back to its row.
+
+**The shrinkage** is `λ = T / τ²`, the variance of one view's gain about its
+point's level and term over the variance of a coefficient between points, with
+`T = η² + k s²/n` at the median view. It is the least-cost form of a normal
+prior on the coefficients: zero mean, one variance `τ²` for all three. Being
+one number for the three axes, it does not depend on which way the patch's `u`
+axis points. There is one term `λ|b_p|²` per channel because each channel's
+sum of squares is one reading of the same `b_p`, whose common error the three
+channels share.
+
+**Which points have a term.** A point has one where it has a patch frame that
+gives a normal, is not at infinity, is not held or given a range by a
+constraint, and has at least six used views (`MIN_TERM_VIEWS`) of images the
+fit holds, not all from one direction. It is the rule of the term that
+clearing inconsistent colour fits, read on the calibration's own views. Only
+these points' terms are divided out of the gains, counted, and stored. A
+rerun of the fit that leaves a group of photographs out
+([What is kept](#what-is-kept)) keeps the choice made on all of them.
+
+**The other points' coefficients are eliminated too, and then not kept.** A
+point of three to five views has too few to say what its coefficients are, but
+its patch looks different from each side as much as any other's. Fitted with a
+level alone, its views would be taken to err by the noise of a reading,
+0.02 stops on `seattle_backyard`, where a coefficient has a spread of a stop
+between points, and these points would outweigh the ones that have
+terms. Eliminating `b_p` under the prior gives the views of the point the
+covariance they have, `T I + τ² D Dᵀ` with `D` their directions, so
+that what they say along the directions counts for little. It leaves the
+chromatic part alone, which a lower weight for the point would not. Nothing is
+reported for such a point: it is not fitted in the file, its coefficients are
+zero, and it is in no figure.
+In a simulation with the views and directions of `seattle_backyard`'s ground
+truth, `τ` of 1.0 and `η` of 0.022 stops, the exposure offsets came out 0.006
+to 0.008 stops off with these points' coefficients eliminated and 0.015 to
+0.19 off with those points fitted by a level alone, against 0.036 to 0.115
+with no term at any point (four draws, measured on 2026-12-23). The views of a
+point at infinity share one direction, so its coefficients change nothing.
+
+**The figures** `η`, `η₀`, `τ` and `k` are read by the code that reads them for
+clearing inconsistent colour, `DirectionTermModel::fit`
+([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)),
+on the points that have a term. It reads each view's gain as that step does:
+the median over its texels of the base-2 logarithm of its light over the
+per-texel median light of its point's views. The gains are held-out ones: a
+point's views are read through the records of the half fit that did not see the
+point, with no term divided out. A record's error is part of such a gain, and
+its variance in that half fit is taken out of `η²`. The coefficients
+themselves are fitted to the gains the records are fitted to
+([The gain of a view](#the-gain-of-a-view)), since they are unknowns of the
+same rows.
+
+**The figures and the fit agree.** The figures depend on the records, and the
+records on `λ`. The calibration first runs the pair of half fits with no term
+and reads the figures from it. It then fits the pair again under the `λ` they
+give, each half fit from its last model, and reads them again, until the next
+change of `λ` would be at most 2% (`SHRINKAGE_TOLERANCE`), eight times at most
+(`SHRINKAGE_ROUNDS`). The figures are medians over the views, and can jump
+between two values where `λ` passes one; so each time a step goes back on the
+one before, the steps from then on are half as long in `log λ`, and they close
+in on the value where the figures jump. The pair with the responses, the fits on every point and the
+refits of the passes run under that `λ`, and it is settled again, from where it
+is, on the pair that holds the terms kept. Every step is a function of the
+photographs and the options, so two runs give the same bits. On the four ground
+truths of the table below a settling takes one to five pairs.
+
+**Where no point has a term.** Where the first pair's figures give none (fewer
+than twenty points could have one, `τ²` comes out zero, or `η²` is not below
+`η₀²`), no fit holds a term and the calibration is, to the bit, the one that
+knows no direction. `view_direction_term` is then `None`, as it is where no
+image is calibrated.
+
+**What the data do not determine.** Move one vector `a` from every point's
+coefficients to the images, adding to each image's exposure offset what
+`a · d` comes to in it. Where every patch in an image is seen from one
+direction in its own frame, as on one flat wall far from the camera, every
+view is predicted as before. The prior decides there: the cost is least where
+the coefficients sum to zero, so the shared part is in the records. With
+`λ > 0` the system then has no freedom but the records' own gauge, one
+constant per channel and connected set, and
+[recentring](#the-gauge) fixes that as it does without terms. In a scene whose
+patches face many ways most of the freedom goes, and the data say how much of
+the shared part is the patches'.
+
+**Outliers.** The Huber weights are the only thing that bounds a view, as for
+the records. A highlight on one view of six bends its point's coefficients.
+
+**Measured** with the default options on copies of the ground truths on
+2026-12-23. `η`, `η₀` and `τ` are in stops, and the exposure offsets' changes
+are against the calibration that fits no term:
+
+| Ground truth | Points with a term, of those used | `η` | `η₀` | `τ` | `k` | Exposure offsets move, median / largest |
+|---|---|---|---|---|---|---|
+| `seoul_bull_sculpture`, second | 73 of 253 | 0.041 | 0.066 | 0.189 | 1.42 | 0.037 / 0.081 |
+| `seattle_backyard` | 180 of 275 | 0.022 | 0.062 | 0.992 | 1.84 | 0.055 / 0.123 |
+| `kerry_park`, first | 233 of 380 | 0.094 | 0.138 | 0.264 | 1.81 | 0.034 / 0.287 |
+| `dino_dog_toy` | 1020 of 1231 | 0.069 | 0.162 | 0.403 | 1.76 | 0.099 / 0.326 |
+
+Without terms → with them, the leftovers and spreads in stops, `ρ` as common /
+chromatic, the rounds of the fit on every point, and the seconds of rendering
+and calibrating with the photographs decoded (the better of two runs):
+
+| Ground truth | `κ_c` | `κ_x` | View spread, common | View spread, chromatic | `ρ` | Rounds | Seconds |
+|---|---|---|---|---|---|---|---|
+| `seoul_bull_sculpture`, second | 0.080 → 0.086 | 0.050 → 0.049 | 0.072 → 0.081 | 0.044 → 0.043 | 0.038 → 0.013 / 0.038 | 3 → 4 | 1.0 → 2.3 |
+| `seattle_backyard` | 0.064 → 0.084 | 0.040 → 0.040 | 0.060 → 0.079 | 0.037 → 0.037 | 0.026 → 0.003 / 0.026 | 3 → 7 | 1.9 → 6.8 |
+| `kerry_park`, first | 0.191 → 0.170 | 0.051 → 0.049 | 0.180 → 0.163 | 0.045 → 0.045 | 0.029 → 0.012 / 0.029 | 7 → 8 | 7.1 → 12.4 |
+| `dino_dog_toy` | 0.180 → 0.182 | 0.059 → 0.059 | 0.174 → 0.175 | 0.057 → 0.057 | 0.008 → 0.002 / 0.008 | 6 → 7 | 22 → 56 |
+
+- **The records are closer to the exposures.** On `dino_dog_toy`, the one of
+  the four whose photographs hold their exposure, the exposure offsets less
+  `log2(time × ISO)`, which the fit does not read, have a standard deviation
+  of 0.229 stops with the terms and 0.307 without, and a slope against it of
+  0.98 and 1.10.
+- **A weak vignetting is no longer told from none.** Both ground truths of
+  `seoul_bull_sculpture` keep their camera's curve without the terms, at a `p`
+  of 0.032 and 0.016, and not with them, at 0.142 and 0.133. The cameras of the
+  other three keep theirs either way, and the same cameras' responses are
+  calibrated.
+- **A consumer that compares views through the records alone sees more
+  disagreement at the points with a term**, until it reads the terms: the
+  records no longer hold the part of the dependence they held. Clearing
+  inconsistent colour at its defaults, which reads no term, and with
+  `view_direction_term` on, which fits its own, gives (bar; views flagged /
+  kept whole / retired):
+
+| Ground truth | At the defaults, without → with the terms fitted | With its own term, without → with |
+|---|---|---|
+| `seoul_bull_sculpture`, second | 61.66; 47 / 47 / 0 → 61.79; 47 / 47 / 0 | 61.66; 47 / 47 / 0 → 61.79; 47 / 47 / 0 |
+| `seattle_backyard` | 11.25; 330 / 330 / 0 → 10.13; 463 / 457 / 6 | 12.02; 344 / 344 / 0 → 11.62; 371 / 370 / 1 |
+| `kerry_park`, first | 96.56; 96 / 89 / 7 → 97.27; 87 / 79 / 8 | 102.02; 100 / 93 / 7 → 102.75; 96 / 89 / 7 |
+| `dino_dog_toy` | 6.95; 1810 / 1414 / 396 → 6.93; 1974 / 1527 / 447 | 7.84; 1590 / 1245 / 345 → 7.99; 1650 / 1284 / 366 |
+
+  On `seattle_backyard` the flagged texels at the defaults go from 12,117 to
+  22,592, and of the views that become flagged 134 of 147 are of points with a
+  term.
 
 ### What is kept
 
@@ -2534,6 +2745,15 @@ stops are those of the model's own decode, its cameras' responses included,
 so the figure compares models with one decode only
 ([The gauge](#the-gauge)).
 
+The residuals are read through the half fits' records and curves alone. A half
+fit has no term for a point it did not see, and none is divided out of the
+point's gains, so where points have view-direction terms the common part holds
+the whole of what they say, and a reader that compares a view through its term
+takes the share `φ = η²/η₀²` of its variance. The records of a fit without
+terms hold part of the dependence, so its common part holds less of it. The
+chromatic part holds nothing of the terms, which are equal in the three
+channels.
+
 **The held-out leftover in stored levels**, `held_out_leftover_levels_rgb`,
 is the same reading on the photographs' own scale, in steps of the stored
 8-bit value, on the same views of the same pair of half fits. For a held-out
@@ -2812,6 +3032,25 @@ variance `σ_x,i²`. That covariance takes the exposure offset's error as
 uncorrelated with the channel offsets' errors, and those errors as spread
 alike over the three channels; two numbers per image hold no more.
 
+**With view-direction terms** the exposure offset's standard error is that of
+the fit that holds them, and the channel offsets' stays `σ_x,i`, since the
+terms are equal in the three channels:
+
+```
+σ_t,i = max(q_i, 1) · sqrt(Σ a_v T_v) / Σ a_v        over the image's views v
+a_v   = 1 − 1/n − h_v        h_v = (d_v − d̄)ᵀ (Σ_k (d_k − d̄)(d_k − d̄)ᵀ + λ I)⁻¹ (d_v − d̄)
+T_v   = η² + k s_v²/n_v
+```
+
+with `d̄` the mean of the directions of the point's `n` views and `h_v` how much
+of the view its point's coefficients take. A view of a point with
+a term says less of its image than `1 − 1/n`, and errs by less than it would
+about a level alone. `h_v` is taken at every point, as the fit eliminates the
+coefficients of every point. `q_i` is the robust standard deviation of the
+errors of the image's views, each against the fit of its point's level and term
+to the other views and over the standard deviation expected of it; it is
+floored at one for the reason the pooled spread is a floor below.
+
 **What was measured.** Synthetic tiles of twelve images that need no record,
 every view off by 0.1 stops per channel, on points of `n` views, 200
 calibrations of 12 and of 40 views of each image and 40 of 120 (on
@@ -2865,13 +3104,33 @@ view of a point of `n` views counting `1 − 1/n`.
 The views a residual is read against are off in the same way, so the ratio
 holds for the residual too. The leftover is a robust standard deviation over
 residuals whose variances differ, and its square is that of their mean
-variance to first order in `1/w_i`. `held_out_record_variance_ratio` is `ρ`,
+variance to first order in `1/w_i`. `ρ` is
 counted over the views with a residual whose image has a record in the half
 fit they are read through. A half holds about half of an image's views, so
 `ρ` is a little over twice the calibrated images over the observations used.
-It is one number for the common and the chromatic part, since the errors of both
-fall by the same weight, and an image whose views scatter more than the
+An image whose views scatter more than the
 others' has the same ratio, its record's error being that much larger too.
+
+**One ratio per part.** `held_out_record_variance_ratio_chromatic` is that
+`ρ`. Where no point has a view-direction term the errors of the common and of
+the chromatic part fall by the same weight, and
+`held_out_record_variance_ratio_common` is the same number. With terms the two
+are different quantities. The exposure offset has the error of a fit that holds
+the terms, `V_i = Σ a T / (Σ a)²` over the image's views in the half
+([above](#the-standard-errors-of-a-record)), while `κ_c²` holds what the terms
+say, so
+
+```
+ρ_common = V̄ / (S² − V̄)        S the common view spread, V̄ the mean of V_i over the held-out views
+```
+
+On the ground truths with terms it is an eighth to two fifths of the chromatic
+ratio.
+One ratio for both would take that many times too much out of the common part,
+or leave the records' part in the chromatic one. Each reader takes the ratio of
+the part it reads: the colour test divides the square of each spread by one plus
+its own, and so does [the calibration of the images that are not
+calibrated](#the-record-of-an-image) with the two leftovers.
 
 `κ²` is the square of the leftover or of the view spread: the records' errors
 are the same share of both. A reader that counts an image's record error as
@@ -3126,6 +3385,13 @@ the point's own term: the median, over the point's calibrated views, of the
 calibration reads a point of those views alone, each on its own texels
 among them, whether or not the added view sees them.
 
+Where the point has a stored view-direction term, what the term says of each
+view, `b_p · d` for the view's direction, is divided out of the added view and
+of every calibrated one before the gains are read. The settled records were
+fitted beside those terms, so a record fitted without them would hold the
+dependence the others leave to the points. The term is held as it is, and so
+are the figures.
+
 The image's record in a channel, `u_i,ch = Δt_i + c_i,ch`, is the **Huber
 estimate of the location** of the `z` of its views that have one in every
 channel: the weighted mean under the weights of
@@ -3221,8 +3487,10 @@ fitted and one of the two is not below its leftover, with the part
 where it is furthest above it (as the ratio of the two, a part whose
 leftover is 0 counting as furthest, the exposure offset of two as far)
 and the two figures there. `image_record_standard_errors` holds the
-standard errors `σ_t,i` and `σ_x,i`, the same two with `κ / √(1 + ρ)` in
-place of `κ` under the `max`, for each image that was not calibrated,
+standard errors `σ_t,i` and `σ_x,i`, the same two with `κ_c √(φ̄ / (1 +
+ρ_common))` and `κ_x / √(1 + ρ_chromatic)` in place of `κ_c` and `κ_x` under
+the `max`, `φ̄` being the mean over the image's views of the share `φ = η²/η₀²`
+for a view of a point with a view-direction term and of `1` for any other, for each image that was not calibrated,
 `INFINITY` where it has no usable view, and `NaN` for an image that was
 calibrated already.
 
@@ -3232,7 +3500,10 @@ calibrated already.
   is taken out of the spread, and `n_i` is the number of the views. The
   leftover that stands for it does hold the errors of half fits' records, and
   `1 + ρ` takes them out, `ρ` being the settled calibration's
-  `held_out_record_variance_ratio`. On synthetic images added to twelve
+  `held_out_record_variance_ratio_common` or `_chromatic`. The common leftover
+  holds what the view-direction terms say as well, which is divided out of the
+  views, and `φ̄` takes that out. The image is judged against the leftover whole
+  on both sides, `e_t,i` and `κ_c` alike. On synthetic images added to twelve
   settled ones, on points of 3 to 8 views, a record's squared error was 0.88 to
   1.07 times its squared standard error with 12 views and 0.94 to 1.07 times
   with 40 (1,500 images each, measured on 2026-12-23).
@@ -3258,11 +3529,12 @@ and while the gains are read, and per image.
 
 Too little data is a result here too: a model with no calibrated image
 calibrates nothing and returns every image `NotCalibrated`. The errors are
-those of the joint calibration, and four of its own for a
+those of the joint calibration, and five of its own for a
 `SettledColourCalibration` that does not fit: `ModelSize` where the model
 does not hold one record per image and one vignetting per camera of the
 reconstruction, `ConnectedSetCount` where the sets are not one per image,
-`HeldOutLeftover`, and `HeldOutRecordVarianceRatio`.
+`HeldOutLeftover`, `HeldOutRecordVarianceRatio`, and `ViewDirectionTerms` where
+a coefficient is not finite or the share is not from 0 to 1.
 
 Measured with the default options, on images withheld from a joint
 calibration (their photographs not given), which leaves them not
@@ -3305,9 +3577,10 @@ more between sets of runs.
 
 ## Implementation notes
 
-- **Without a response the three channels are solved separately.** No
+- **Without a response or view-direction terms the three channels are solved
+  separately.** No
   unknown is shared between channels once each image's unknown is
-  `u_i,ch = Δt_i + c_i,ch`, so a fit that holds no response is three
+  `u_i,ch = Δt_i + c_i,ch`, so a fit that holds neither is three
   systems of one unknown per image and three per camera. A fit that holds a
   response is one system of the three channels' blocks and one coefficient
   per fitted camera, whose rows are the fit's rows once per channel
@@ -3320,7 +3593,13 @@ more between sets of runs.
   its point's weighted mean row subtracted. They are solved by conjugate
   gradients with a diagonal preconditioner, applying the matrix as one pass
   over the rows. Memory grows with the image count, where the matrix would
-  grow with its square.
+  grow with its square. A point's view-direction coefficients are eliminated
+  in the same pass, after its levels: the three numbers are one 3 × 3 solve
+  under the weights, whose inverse is made once per set of weights, so 3,693
+  coefficients on `dino_dog_toy` add no unknown to the conjugate gradients.
+- **Under a fit with terms a view of an image not fitted has no row**, since
+  its record would stay at the identity and its point's coefficients would take
+  the difference.
 - **The system is singular along the gauge**, and consistent, so the
   conjugate gradients converge to one of its solutions; which one does not
   matter, because every round ends by recentring. An image or camera with
@@ -3423,7 +3702,7 @@ more between sets of runs.
 - **A cancel is checked where the time goes**: per point while rendering,
   per point while the gains are read, and at every iteration of every
   conjugate-gradient solve, of which one fit runs nine a round, or three
-  where it holds a response.
+  where it holds a response or view-direction terms.
 - **The fits are counted, thirty-two in all** (`FIT_COUNT`), in this
   order: two half fits with every camera's vignetting; two that add a
   response for every camera that has data for one; for each of the two
@@ -3443,7 +3722,9 @@ more between sets of runs.
   every point holds a response and does not converge. Every fit's count is
   reported whether or not it runs, so the last count a collector sees is
   the same for every input: the phase `fit colour model` counts fits of
-  thirty-two. A count is reported once, so the counts rise strictly. On
+  thirty-two. The fits that settle the shrinkage of the view-direction terms
+  are part of the pair they settle and are not counted. A count is reported once, so the counts rise strictly. With no
+  view-direction term, on
   the checked-in reconstructions 13 fits run where a response is kept
   (`dino_dog_toy`, `kerry_park`, `seattle_backyard`'s solve file) and
   where none is proposed (the ground truths of `seoul_bull_sculpture` and
@@ -3504,6 +3785,9 @@ mean of at most a few thousand values of under a few stops, taken in `f64`
 by the same Huber location and robust standard deviation the fit applies to
 its `f64` residuals, and stored as `f32`. The images are fitted one
 after another in image order.
+
+The view-direction coefficients are solved for in `f64` with the records and
+held as `f32`, which a save rounds to `float16`.
 
 ## Testing
 
@@ -3680,8 +3964,8 @@ holds the response, from the curve to the calibration that decides it:
   not calibrated, for a reason the test does not name, its covered level
   207, the fit on every point converged, and the model, the figures in
   stops and the rounds those of the calibration that fits no response, to
-  the bit, with the leftover in stops within 0.002 of 0.087, 0.076 and
-  0.116 and in stored levels within 0.05 of 2.99, 2.52 and 3.17. The reason
+  the bit, with the leftover in stops within 0.002 of 0.088, 0.079 and
+  0.117 and in stored levels within 0.05 of 3.11, 2.56 and 3.15. The reason
   is not pinned because on real photographs the figures each condition
   compares can sit near their bars (here `NotBetter`, the pooled leftover
   in stored levels higher with the response by 0.013); each reason is
@@ -3753,6 +4037,37 @@ holds the response, from the curve to the calibration that decides it:
   of the form allows: every fit ends on the last increasing coefficient,
   the response is `NotIncreasing` and the model holds the identity
   response.
+
+[colour_model/tests/direction_terms.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/direction_terms.rs)
+holds the tests of
+[the view-direction terms in the fit](#the-view-direction-terms-in-the-fit), on
+synthetic tiles of 24 images with known records, coefficients and errors but
+where it says otherwise:
+
+- **Recovery** at 6, 8 and 14 views a point: `η` and `τ` within 15% and 10% of
+  those the tiles were made with, the squared error of the coefficients within
+  a quarter of what the errors and the prior leave, `T (Σ off offᵀ + λ I)⁻¹`,
+  and the exposure offsets within 0.01 stops and within half of what their
+  stated standard errors expect.
+- **What the data do not determine**: every patch in an image seen from the
+  image's one direction and every patch brighter from the same side. The
+  records take the shared part, the coefficients have a mean of zero, and the
+  records are recentred as without terms. The same on the linear system alone:
+  its coefficients sum to zero to within a millionth of the largest.
+- **Which points have a term**: a point of 3 or 5 views, one that can have
+  none and one seen from one direction have none and are not counted, although
+  they look as different from each side as the others, and the exposure offsets
+  are within 0.015 stops, where they are 0.03 off with the views of those points
+  taken to err by the reading alone. On the demo scene's photographs, a point
+  held by a constraint, one given a range and one at infinity can have no term
+  and every other point can, and the point at infinity alone has one direction
+  in all its views.
+- **No term**: with nineteen points that could have one, the calibration is, to
+  the bit, that of the same tiles with no direction.
+- **The reconstruction's terms**, on a copy of `seoul_bull_sculpture` with one
+  image withheld: the points hold the reported terms, as many as the figures
+  count, a second run gives the same content hash, and the image added on its
+  own is calibrated with every term and figure as it was.
 
 [colour_model/tests/keep_rule.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/keep_rule.rs)
 holds the rule that keeps a camera's vignetting, and the passes:

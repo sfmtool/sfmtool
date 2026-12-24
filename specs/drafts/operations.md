@@ -853,8 +853,10 @@ Every other field is a value:
   and `held_out_leftover_chromatic_stops`, the same leftover in stored
   levels, `held_out_leftover_levels_rgb`, the spread of one view's own
   error, `held_out_view_spread_common_stops` and
-  `held_out_view_spread_chromatic_stops`, the ratio
-  `held_out_record_variance_ratio`, the spread with no model applied,
+  `held_out_view_spread_chromatic_stops`, the ratios
+  `held_out_record_variance_ratio_common` and
+  `held_out_record_variance_ratio_chromatic`, the figures of the view-direction
+  terms, `view_direction_term`, the spread with no model applied,
   `uncorrected_spread_stops_rgb`, how the fit went (`keep_passes`,
   `judged_fit_returned`, `rounds`, `converged`), and `options`, the
   settings the calibration ran with;
