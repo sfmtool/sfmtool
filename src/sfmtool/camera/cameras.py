@@ -177,11 +177,13 @@ def _unread_colmap_model_message(model: str) -> str:
 
     The first form is for a model COLMAP has, and is the Rust COLMAP reader's
     message for it but for the camera and the model ID."""
+    names = ", ".join(CAMERA_MODEL_NAMES)
     if model in COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES:
-        what = f"sfmtool does not read COLMAP's camera model {model}"
-    else:
-        what = f"unknown COLMAP camera model {model}"
-    return f"{what}; the models it reads are {', '.join(CAMERA_MODEL_NAMES)}"
+        return (
+            f"sfmtool does not read COLMAP's camera model {model}; "
+            f"the models it reads are {names}"
+        )
+    return f"unknown COLMAP camera model {model}; the models sfmtool reads are {names}"
 
 
 def get_intrinsic_matrix(camera) -> np.ndarray:

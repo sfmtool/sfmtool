@@ -118,7 +118,9 @@ camera by its COLMAP ID:
 
 In Python, `pycolmap_camera_to_intrinsics`
 ([`cameras.py`](../../src/sfmtool/camera/cameras.py)) refuses a pycolmap camera
-of one of the four with the same message, without the model ID. The names are
+of one of the four with the same message, without the model ID. It refuses a
+model in neither list, such as one a later COLMAP adds, as an unknown COLMAP
+camera model. The names are
 `sfmtool.fileio.COLMAP_CAMERA_MODEL_NAMES`, the models that are read, and
 `COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES`, the four.
 
@@ -227,11 +229,11 @@ and cross unchanged. Keypoint coordinates are also copied unchanged.
   must be expanded to pairs first), and stores an all-zero F, E or H matrix,
   an identity rotation and a zero translation as SQL `NULL`.
 - **Database read** takes only the image size from a camera, so it reads the
-  matches of a database whose cameras have any model. It skips pairs with no match rows and pairs that name an image
-  missing from the `images` table, and refuses a match blob whose length does
-  not equal `rows × 8` bytes. COLMAP does not store descriptor distances, SIFT
-  hashes, image sizes or workspace metadata, so the returned `MatchesData` holds
-  zero distances, zero hashes, no image sizes and placeholder metadata (mostly
-  empty strings; `matching_method` is `"unknown"` and `matching_tool` is
+  matches of a database whose cameras have any model. It skips pairs with no
+  match rows and pairs that name an image missing from the `images` table, and
+  refuses a match blob whose length does not equal `rows × 8` bytes. COLMAP does
+  not store descriptor distances, SIFT hashes or workspace metadata, so the
+  returned `MatchesData` holds zero distances, zero hashes and placeholder
+  metadata (mostly empty strings; `matching_method` is `"unknown"` and `matching_tool` is
   `"colmap"`); the caller fills these in from the `.sift` files before writing
   a `.matches` file.
