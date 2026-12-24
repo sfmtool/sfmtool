@@ -37,7 +37,9 @@ use super::evaluate::{evaluate_rendering_bitmap, EvaluateError};
 use super::fit::FitOptions;
 use super::geometry_search::{search_geometry, GeometrySearchError, GeometrySearchOptions};
 use super::read_failure::ReadFailure;
-use super::refit_points::{check_preconditions, stored_in_record_order, RefitPointsError};
+use super::refit_points::{
+    check_edited_value, check_preconditions, stored_in_record_order, RefitPointsError,
+};
 use super::steps::track_of_point;
 use super::track::{EditableTrack, Verdict};
 
@@ -158,8 +160,9 @@ pub enum ExpandTrackViewsOutcome {
 /// share, and what the expansion did to it.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct ExpandedTrack {
-    /// The point's index in the reconstruction the run returned, which is
-    /// also its index in the one it was handed.
+    /// The point's index in the reconstruction the run worked on, which is the
+    /// input with its pending point edits merged, and in the next version
+    /// where the run made one.
     pub index: u32,
     /// What happened to it.
     pub outcome: ExpandTrackViewsOutcome,
@@ -596,6 +599,32 @@ pub fn expand_track_views(
         report.skipped.total()
     );
     Ok((out, report))
+}
+
+/// Whether [`expand_track_views`] can run on `edited`, its pending point edits
+/// included, judged on the value alone: the refusals that need no photograph,
+/// for a caller that would decode the photographs first to refuse in front of
+/// that work. The settings have a check of their own
+/// ([`ExpandTrackViewsOptions::check`]).
+///
+/// # Example
+///
+/// ```no_run
+/// # use sfmtool_core::bench::expand_track_views_preconditions;
+/// # fn run(edited: &sfmtool_core::EditedReconstruction) -> Result<(), Box<dyn std::error::Error>> {
+/// expand_track_views_preconditions(edited)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// The [`ExpandTrackViewsError`] the run would return, a point named by its
+/// index in `edited`.
+pub fn expand_track_views_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), ExpandTrackViewsError> {
+    Ok(check_edited_value(edited)?)
 }
 
 /// One point's expansion: its status, and the record to write where it

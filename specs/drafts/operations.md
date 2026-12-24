@@ -21,7 +21,11 @@ choose a member, and beside it Expand All Track Views, an op that adds to each
 point's track observations in the images that see its patch, on two surfaces,
 `sfmtool.bench.expand_track_views`, which takes the op's params as a dict and
 returns its values, and `sfm xform --expand-track-views`, which reads the
-params in the text form; and the normal family on three surfaces, whose settings and
+params in the text form; and Prune Covered Observations, which no surface runs
+through the crate yet; and what one run path needs of any op: checks that
+refuse all that a run refuses without reading a file, the resources a run
+reads, the point map and "unchanged" in the output, one cancelled error, and
+the texts; and the normal family on three surfaces, whose settings and
 refusals come from the family's schema: the MCP tools `refine_all_normals`
 and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
@@ -106,7 +110,7 @@ of each row still stands
 | `sfm xform` flags | [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py) | `--refine-normals method=NAME,colour_reading=on`, the keys `_REFINE_NORMALS_KEYS` lists, and their refusals |
 | `sfm xform` runner | [`xform/_apply.py`](../../src/sfmtool/xform/_apply.py) | `apply_transforms` reads the two attributes above: it checks `required_feature_source` against the current value before each step, and passes one shared photograph cache to every step with `reads_photographs` |
 | Viewer operation | [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) | `Operation::REFINE_ALL_NORMALS`: its name, cancellable, kind, queue and lock |
-| Viewer edit | [`state/edits/refine_all_normals.rs`](../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs) | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain, the version label), and `refine_summary`, the Action Log's sentence |
+| Viewer edit | [`state/edits/refine_all_normals.rs`](../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs) | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain); the version label and the Action Log's sentence are the op's (`Op::text`) |
 | MCP catalog | [`mcp/tools/catalog/edit.rs`](../../crates/sfm-explorer/src/mcp/tools/catalog/edit.rs) | the `refine_all_normals` entry: a hand-written description and JSON schema with `reconstruction_label` and `method`, and its examples |
 | MCP parse | [`mcp/tools.rs`](../../crates/sfm-explorer/src/mcp/tools.rs) | `"refine_all_normals" => Command::RefineAllNormals { .. }` and `refine_all_normals_step`, which maps `method` onto the viewer enum |
 | MCP dispatch | [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs), [`mcp/edit.rs`](../../crates/sfm-explorer/src/mcp/edit.rs) | the `Command::RefineAllNormals` variant, its dispatch arm, and `edit::refine_all_normals`, which resolves the label and answers with a version or a background handle |
@@ -471,10 +475,11 @@ op's outputs are of three sorts:
     which the report computes from its per-point records rather than
     storing, so as a value it becomes a field the run fills.
 - **The narrative**: the sentence a person reads in the Action Log, built
-  from the values. It replaces the three summary sentences Refine All Normals
-  has today, core's `progress_info!`, the viewer's `refine_summary` and
-  Python's `_summary` ([What one operation costs today](#what-one-operation-costs-today)),
-  with one, written once beside the values it reads.
+  from the values. It is built (`Op::text`, [ops.md](../ops.md)), and the
+  viewer writes it for Refine All Normals and Prune Covered Observations. It
+  is to replace the other summary sentences Refine All Normals has, core's
+  `progress_info!` and Python's `_summary`
+  ([What one operation costs today](#what-one-operation-costs-today)).
 
 Values are described in the same schema language as params: field types
 ([Field types](#field-types)), units and doc comments. So `sfmtool-params` describes both the settings that go into
@@ -995,6 +1000,12 @@ decided: an image set held for a whole pipeline costs memory that a step
 reading its own photographs through the shared photograph cache does not.
 
 ## The `Op` trait
+
+This section is the proposal. The trait as built, in `sfmtool-ops`, is in
+[ops.md](../ops.md#rust-api), and differs: `check` has a part for the settings
+alone, a run takes the resources its op declares rather than the whole
+context, the output has the point map and can say "unchanged", and the op
+writes its texts. `OpMeta`'s category, cost class and facts are not built.
 
 A new crate, `sfmtool-ops`, sits above core and defines:
 
@@ -1542,6 +1553,10 @@ xform`, and the MCP reply gives the viewer's and none of the values.
 
 ### What the `Op` trait lacks
 
+Part 1 of [step 4](#migration-plan) has since built all seven
+([ops.md](../ops.md#why-it-is-shaped-this-way)). The list describes the trait
+as it was evaluated.
+
 1. **The index map** from the input's points to the output's, which the viewer
    carries the selection and point ids through. Both reconstruction ops fold
    pending edits in and drop the map of the fold.
@@ -1588,34 +1603,27 @@ help, and the MCP catalog and parse. The two in MCP leave out
 | Retriangulate All Points | rules, and a fit that is a choice | no | the fold only | on neither Python nor `sfm xform`; the viewer reads its report to select points |
 | Bundle Adjust | nested, with lists per camera | no | the fold only | its settings depend on the cameras of the input, which the schema cannot say |
 
-### Open choices
+### Settled choices
 
-Step 4 needs these settled. The last, on Python's names, is decided; the others
-are given with the recommended answer:
+Part 1 of step 4 built these, and [ops.md](../ops.md#why-it-is-shaped-this-way)
+gives the reasons:
 
-- **Where the index map lives**: in the `Replaces` output, covering the fold, not
-  among the values, since it describes the object and not a measurement.
-- **How a run says it changed nothing**: in the output too, not as a value, so
-  that a surface decides about the version without knowing the op. Whether Refine
-  All Normals, which always pushes one, then stops is to decide in step 5.
-- **How an op declares what its run reads**: one static declaration of context
-  resources (photographs, with which images, and the SIFT index), each required
-  or optional, which the caller prepares. A missing required one refuses the run
-  before it starts; a missing optional one is refused only where the settings
-  ask for it, and is otherwise reported in the values. Step 4 adds the
-  declaration, with which Prune Covered Observations says that it reads neither;
-  the photographs are first prepared from it in step 5.
-- **What `check` covers**: two functions, one of the settings alone and one of
-  the settings with the inputs, which refuses all that the run refuses without
-  reading a file. The op gives the reason; a surface may add its own remedy.
-- **How a cancel is told from a failure**: one `OpError::Cancelled`, which each
-  op's own error converts to, so that no surface has to know those errors.
-- **Who writes the sentence**: the op, by a function from its settings and values
-  to text, which the Action Log, MCP and `sfm xform` print. It gives the
-  version's label too, to which the viewer adds the node's name.
-- **What MCP returns**: the sentence and the values that are not per element, and
-  the others on request. The values schema has to mark which those are.
-- **Python's names** (decided by the maintainer): a generic `sfmtool.ops.run`,
+- **Where the index map lives, and how a run says it changed nothing**: both in
+  the output, whose variants are "unchanged" and the next value. Each has the
+  map, which leads to the indexes the values use, the fold of pending edits
+  included.
+- **How an op declares what its run reads**: by the type of the resources its
+  run takes. Photographs are the one resource built. The rule for an optional
+  one, the SIFT index, comes with it: a missing optional resource is refused
+  only where the settings ask for it, and is otherwise reported in the values.
+- **What `check` covers**: the settings alone (`check_params`), and the settings
+  with the inputs, which refuses all that the run refuses without reading a
+  file. The op gives the reason; a surface may add its own remedy.
+- **How a cancel is told from a failure**: `OpError::Cancelled`.
+- **Who writes the sentence**: the op (`Op::text`), with the version's label, to
+  which the surface adds the name of the node.
+- **Python's names**, decided by the maintainer and not built: a generic
+  `sfmtool.ops.run`,
   not also a method written for each op. It replaces
   `EditedReconstruction.prune_covered_observations`, which breaks scripts that
   call that method. The function takes an `EditedReconstruction`, since the
@@ -1626,6 +1634,14 @@ are given with the recommended answer:
   `run`. So `run` holds everything such a function needs. How an editor completes
   the names of functions made at import, for example from a generated stub file,
   is open.
+
+### Open choices
+
+- **Whether Refine All Normals says "unchanged"** where no normal turned. It
+  always writes a next version, as it did. To decide in step 5.
+- **What MCP returns**: the sentence and the values that are not per element, and
+  the others on request. The values schema has to mark which those are. The
+  recommended answer; part 3 of step 4 needs it settled.
 
 ## Migration plan
 
@@ -1690,8 +1706,11 @@ One op at a time, each step leaving every surface working:
    params hold one group of settings per source of views, each with its own
    switch, and the one source built is the geometry.
 4. One run path that a surface calls, and Prune Covered Observations on every
-   surface through it. The `Op` trait gains the seven things
-   [the evaluation](#what-the-op-trait-lacks) lists. The viewer gains one
+   surface through it, in three parts: the crate, then Python and `sfm xform`,
+   then the viewer and MCP. Part 1 is built: the `Op` trait has the seven things
+   [the evaluation](#what-the-op-trait-lacks) lists, the ops of that time
+   implement them, and Prune Covered Observations is an op, with the schema of
+   its settings and values on core's own structs. In the other two, the viewer gains one
    `start_op`, which runs a `DynOp` in the present queues and holds, once, the
    gate, the fold, the map, the version, the cancel and the Action Log row. MCP
    gains one `Command` variant that every op's tool parses to, with its schema
@@ -1716,7 +1735,8 @@ One op at a time, each step leaving every surface working:
      run that changes nothing pushing no version, and a cancelled one reported as
      cancelled;
    - what each surface returns, prints and refuses is as before, apart from what
-     the [open choices](#open-choices) change, which the PR lists.
+     the [settled](#settled-choices) and [open choices](#open-choices) change,
+     which the PR lists.
 5. Refine All Normals and Expand All Track Views moved onto the same path, which
    adds the photographs. The surfaces written by hand for Expand All Track Views
    stay as they are until then. Done when no surface calls `refine_normals_by`
@@ -1733,4 +1753,4 @@ One op at a time, each step leaving every surface working:
 7. The rest of the ops, one at a time, each with its exposed settings chosen
    before it goes on a surface.
 8. A Python function for each registered op, made from the registry
-   ([Open choices](#open-choices)). It needs only step 4 and can come earlier.
+   ([Settled choices](#settled-choices)). It needs only step 4 and can come earlier.

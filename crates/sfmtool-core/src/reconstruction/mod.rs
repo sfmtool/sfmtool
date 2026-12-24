@@ -43,8 +43,8 @@ pub use patch_surfaces::DroppedSurfaces;
 pub use move_camera::{move_camera, MoveCameraError, MoveCameraReport, ReprojectionSample};
 
 pub use prune_covered::{
-    prune_covered_observations, PruneCoveredBand, PruneCoveredError, PruneCoveredOptions,
-    PruneCoveredReport,
+    prune_covered_observations, prune_covered_preconditions, PruneCoveredBand, PruneCoveredError,
+    PruneCoveredOptions, PruneCoveredReport,
 };
 
 pub use point_subset::{

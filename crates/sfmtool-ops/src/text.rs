@@ -1,0 +1,64 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a person reads of a finished run.
+
+/// What a finished run did, in words: the label of the version it made, and
+/// the outcome sentence. [`Op::text`](crate::Op::text) writes it from the
+/// run's settings and values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpText {
+    /// The label of the version the run made, which needs the name of what
+    /// it ran on.
+    pub label: VersionLabel,
+    /// What the run did, starting in lower case and with no full stop, as it
+    /// follows the label and a colon.
+    pub outcome: String,
+}
+
+/// The label of the version a run made, without the name of the node or
+/// track it ran on, which only the surface knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionLabel {
+    before: String,
+    after: String,
+}
+
+impl VersionLabel {
+    /// The label that reads `before`, the name, then `after`, a space
+    /// between each two that are not empty.
+    pub(crate) fn around(before: impl Into<String>, after: impl Into<String>) -> Self {
+        Self {
+            before: before.into(),
+            after: after.into(),
+        }
+    }
+
+    /// The label with `name` in its place: "Refined the normals of bull with
+    /// the grown-plane normal".
+    pub fn with_name(&self, name: &str) -> String {
+        let mut label = format!("{} {name}", self.before);
+        if !self.after.is_empty() {
+            label.push(' ');
+            label.push_str(&self.after);
+        }
+        label
+    }
+}
+
+/// `n` of what `one` or `many` names: "1 point", "2 points".
+pub(crate) fn counted(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The non-zero `counts` with their words, "2 undetermined, 1 unstable".
+pub(crate) fn reasons<W: std::fmt::Display>(
+    counts: impl IntoIterator<Item = (usize, W)>,
+) -> String {
+    let parts: Vec<String> = counts
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, words)| format!("{n} {words}"))
+        .collect();
+    parts.join(", ")
+}

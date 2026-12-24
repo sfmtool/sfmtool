@@ -44,11 +44,12 @@ use super::normal::{
     MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError, NormalEstimate,
     NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome, TrackNormal,
 };
-use super::normal::{WorkingCause, WorkingSizes, MAX_POINT_WORKING_BYTES};
+use super::normal::{WorkingCause, WorkingMemory, WorkingSizes, MAX_POINT_WORKING_BYTES};
 use super::patch_surface::TrackPatchSurface;
 use super::read_failure::ReadFailure;
 use super::refit_points::{
-    check_preconditions, stored_in_record_order, write_in_place, RefitPointsError,
+    check_edited_value, check_preconditions, stored_in_record_order, write_in_place,
+    RefitPointsError,
 };
 use super::steps::track_of_point;
 
@@ -265,8 +266,8 @@ pub enum RefineNormalsOutcome {
 /// share, and what the refinement did to it.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct RefinedNormal {
-    /// The point's index in the reconstruction the run returned, which is also
-    /// its index in the one [`refine_normals`] was handed.
+    /// The point's index in the reconstruction the run worked on, which is the
+    /// input with its pending point edits merged, and in the one it returned.
     pub index: u32,
     /// What happened to it.
     pub outcome: RefineNormalsOutcome,
@@ -933,22 +934,16 @@ fn run_in(
     let asked = asked_points(point_indexes, point_count)?;
     // How many points the run works on at once, from what one of them holds.
     let offsets = &recon.point_set.observation_offsets;
-    let memory = step.working_memory(WorkingSizes {
-        stored_resolution: stored_patch_resolution(recon),
-        surface_resolution: (recon.point_set.patch_surface())
-            .map(|s| u32::try_from(s.resolution).unwrap_or(u32::MAX)),
-        channels: (images.iter().map(|i| i.source.channels() as usize))
+    let memory = checked_working_memory(
+        recon,
+        step,
+        // Only the images a point observes are read, so only theirs count.
+        (recon.point_set.tracks.iter())
+            .map(|o| images[o.image_index as usize].source.channels() as usize)
             .max()
-            .unwrap_or(0),
-        views: (offsets.windows(2).map(|w| w[1] - w[0])).max().unwrap_or(0),
-    });
-    if !memory.fits() {
-        return Err(RefineNormalsError::TooLarge {
-            bytes: memory.one_point(),
-            cause: memory.cause,
-            budget: MAX_POINT_WORKING_BYTES,
-        });
-    }
+            .unwrap_or(FEWEST_CHANNELS),
+        (offsets.windows(2).map(|w| w[1] - w[0])).max().unwrap_or(0),
+    )?;
     let at_once = memory.points_at_once(rayon::current_num_threads());
     let sampler = FitOptions::default().refine.sampler;
     // The copy the write needs, wrapped once for every point's steps.
@@ -1160,6 +1155,72 @@ fn run_in(
         report.at_infinity()
     );
     Ok((out, report))
+}
+
+/// The fewest channels a photograph has, a grey one's.
+const FEWEST_CHANNELS: usize = 1;
+
+/// Whether [`refine_normals_by`] can run `step` on `edited`, its pending point
+/// edits included, judged on the value and the step's settings alone: the
+/// refusals that need no photograph, for a caller that would decode the
+/// photographs first to refuse in front of that work.
+///
+/// The memory of one point ([`RefineNormalsError::TooLarge`]) grows with the
+/// channels of the photographs, which are not known here. It is judged at one
+/// channel, so nothing is refused that a run could do, and the run may still
+/// refuse the value for memory, before it works on any point, once it has the
+/// photographs and their channel count.
+///
+/// # Example
+///
+/// ```no_run
+/// # use sfmtool_core::bench::{refine_normals_preconditions, GrownPlaneNormalOptions};
+/// # fn run(edited: &sfmtool_core::EditedReconstruction) -> Result<(), Box<dyn std::error::Error>> {
+/// refine_normals_preconditions(edited, &GrownPlaneNormalOptions::default())?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// The [`RefineNormalsError`] the run would return, a point named by its
+/// index in `edited`; `TooLarge` with the bytes at one channel.
+pub fn refine_normals_preconditions(
+    edited: &EditedReconstruction,
+    step: &dyn TrackNormal,
+) -> Result<(), RefineNormalsError> {
+    check_edited_value(edited)?;
+    step.check().map_err(RefineNormalsError::BadOption)?;
+    let live = edited.live_indexes().filter_map(|i| edited.point(i));
+    let views = live.map(|p| p.observations().len()).max().unwrap_or(0);
+    checked_working_memory(&edited.base, step, FEWEST_CHANNELS, views)?;
+    Ok(())
+}
+
+/// What one point's `step` holds in memory, on a value with `recon`'s columns,
+/// photographs of `channels` channels and at most `views` observations a
+/// point; refused where it is more than a run may give a point.
+fn checked_working_memory(
+    recon: &SfmrReconstruction,
+    step: &dyn TrackNormal,
+    channels: usize,
+    views: usize,
+) -> Result<WorkingMemory, RefineNormalsError> {
+    let memory = step.working_memory(WorkingSizes {
+        stored_resolution: stored_patch_resolution(recon),
+        surface_resolution: (recon.point_set.patch_surface())
+            .map(|s| u32::try_from(s.resolution).unwrap_or(u32::MAX)),
+        channels,
+        views,
+    });
+    if !memory.fits() {
+        return Err(RefineNormalsError::TooLarge {
+            bytes: memory.one_point(),
+            cause: memory.cause,
+            budget: MAX_POINT_WORKING_BYTES,
+        });
+    }
+    Ok(memory)
 }
 
 /// Which points the run refines, one flag per point; `None` for every point.

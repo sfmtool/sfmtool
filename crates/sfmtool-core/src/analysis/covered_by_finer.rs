@@ -73,12 +73,32 @@ impl Default for CoveredOptions {
     }
 }
 
+impl CoveredOptions {
+    /// Whether the rule takes the thresholds.
+    ///
+    /// # Errors
+    ///
+    /// [`CoveredByFinerError::BadRatio`] and
+    /// [`CoveredByFinerError::BadMinFineRadius`].
+    pub fn check(&self) -> Result<(), CoveredByFinerError> {
+        if !(self.ratio.is_finite() && self.ratio >= 1.0) {
+            return Err(CoveredByFinerError::BadRatio(self.ratio));
+        }
+        if !(self.min_fine_radius_px.is_finite() && self.min_fine_radius_px >= 0.0) {
+            return Err(CoveredByFinerError::BadMinFineRadius(
+                self.min_fine_radius_px,
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// What one reading of the rule saw and did.
 ///
 /// The three owner counts are over owners that hold at least one row. An owner
 /// the caller declared but that no row names is in none of them: nothing was
 /// read about it, so nothing is claimed about it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sfmtool_params::Values)]
 pub struct CoveredCensus {
     /// Rows read.
     pub rows: usize,
@@ -295,14 +315,7 @@ pub fn covered_by_finer(
             protected: rows.protected.map(<[bool]>::len),
         });
     }
-    if !(options.ratio.is_finite() && options.ratio >= 1.0) {
-        return Err(CoveredByFinerError::BadRatio(options.ratio));
-    }
-    if !(options.min_fine_radius_px.is_finite() && options.min_fine_radius_px >= 0.0) {
-        return Err(CoveredByFinerError::BadMinFineRadius(
-            options.min_fine_radius_px,
-        ));
-    }
+    options.check()?;
     for (row, &owner) in rows.owner_of_row.iter().enumerate() {
         if owner < 0 || owner as usize >= owner_count {
             return Err(CoveredByFinerError::OwnerOutOfRange {

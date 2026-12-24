@@ -7,19 +7,25 @@ use sfmtool_params::serde_json::Value;
 use sfmtool_params::{Params, Schema, Values};
 use sfmtool_progress::Progress;
 
+use crate::context::{OpContext, OpReads, Resources};
 use crate::error::OpError;
-use crate::object::ObjectValue;
-use crate::op::{Op, OpContext, OpMeta};
-use crate::port::{Port, Ports};
+use crate::object::{ObjectValue, OutputValue};
+use crate::op::{Op, OpMeta};
+use crate::port::{Inputs, Outputs, Port};
+use crate::text::OpText;
 
-/// What a [`DynOp`] run gives: its output objects, one per output port in
-/// order, and its values as JSON, as [`Values::to_value`] writes them.
+/// What a [`DynOp`] run gives: its outputs, one per output port in order, its
+/// values as JSON, as [`Values::to_value`] writes them, and what it did in
+/// words.
 #[derive(Debug, Clone)]
 pub struct DynRun {
-    /// One object per output port.
-    pub outputs: Vec<ObjectValue>,
+    /// One output per output port: the input's next version, or that the
+    /// input stands unchanged.
+    pub outputs: Vec<OutputValue>,
     /// The run's values.
     pub values: Value,
+    /// [`Op::text`] of the run.
+    pub text: OpText,
 }
 
 /// An [`Op`] with its types erased, which the [registry](crate::registry)
@@ -39,6 +45,16 @@ pub trait DynOp: Send + Sync {
     fn inputs(&self) -> &'static [Port];
     /// The output ports, in the order [`DynRun::outputs`] holds them.
     fn outputs(&self) -> &'static [Port];
+    /// What the run reads besides its ports, which its [`OpContext`] has to
+    /// hold.
+    fn reads(&self) -> OpReads;
+    /// [`Op::check_params`] on `params`, after reading them.
+    ///
+    /// # Errors
+    ///
+    /// [`OpError::Params`] naming the param's path, then the op's own
+    /// refusal.
+    fn check_params(&self, params: &Value) -> Result<(), OpError>;
     /// [`Op::check`] on `inputs` and `params`, after reading them.
     ///
     /// # Errors
@@ -52,7 +68,9 @@ pub trait DynOp: Send + Sync {
     ///
     /// # Errors
     ///
-    /// As [`DynOp::check`], then what the run fails on.
+    /// As [`DynOp::check`], then [`OpError::MissingResource`] where `ctx`
+    /// lacks a resource the op needs, then [`OpError::Cancelled`] for a run
+    /// that was asked to stop, and what the run fails on.
     fn run(
         &self,
         inputs: &[ObjectValue],
@@ -94,6 +112,14 @@ impl<T: Op> DynOp for T {
         T::Outputs::PORTS
     }
 
+    fn reads(&self) -> OpReads {
+        <T::Resources<'static> as Resources<'static>>::READS
+    }
+
+    fn check_params(&self, params: &Value) -> Result<(), OpError> {
+        T::check_params(&T::Params::from_value(params)?)
+    }
+
     fn check(&self, inputs: &[ObjectValue], params: &Value) -> Result<(), OpError> {
         let (inputs, params) = read::<T>(inputs, params)?;
         T::check(&inputs, &params)
@@ -108,9 +134,11 @@ impl<T: Op> DynOp for T {
     ) -> Result<DynRun, OpError> {
         let (inputs, params) = read::<T>(inputs, params)?;
         T::check(&inputs, &params)?;
-        let (outputs, values) = T::run(inputs, &params, ctx, progress)?;
+        let resources = T::Resources::from_context(ctx)?;
+        let (outputs, values) = T::run(inputs, &params, resources, progress)?;
         Ok(DynRun {
-            outputs: outputs.into_objects(),
+            text: T::text(&params, &values),
+            outputs: outputs.into_values(),
             values: values.to_value(),
         })
     }

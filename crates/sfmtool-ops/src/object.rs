@@ -10,6 +10,8 @@ use std::sync::Arc;
 use sfmtool_core::bench::EditableTrack;
 use sfmtool_core::EditedReconstruction;
 
+use crate::reconstruction::ReconstructionOutput;
+
 /// The type of an object on a port.
 ///
 /// A closed enum, since every object type lives in this workspace: a surface
@@ -55,8 +57,8 @@ impl Object for EditableTrack {
     const TYPE: ObjectType = ObjectType::Track;
 }
 
-/// An object on a port, of any object type: what [`DynOp`](crate::DynOp)
-/// takes and returns. Cloning it shares the object.
+/// An object on an input port, of any object type: what
+/// [`DynOp`](crate::DynOp) takes. Cloning it shares the object.
 #[derive(Clone)]
 pub struct ObjectValue {
     object_type: ObjectType,
@@ -99,4 +101,15 @@ impl fmt::Debug for ObjectValue {
             .field("object_type", &self.object_type)
             .finish_non_exhaustive()
     }
+}
+
+/// What a run did on an output port that replaces an input, one variant per
+/// object type.
+#[derive(Debug, Clone)]
+pub enum OutputValue {
+    /// What a run did to a reconstruction: its next version, or that it
+    /// changed nothing, with the map of the points in either case.
+    Reconstruction(ReconstructionOutput),
+    /// The next version of a track.
+    Track(Arc<EditableTrack>),
 }

@@ -40,13 +40,14 @@ use sfmtool_core::progress::Cancelled;
 use sfmtool_core::progress_note;
 use sfmtool_core::readable::Readable;
 use sfmtool_core::reconstruction::prune_covered::{
-    prune_covered_observations, PruneCoveredError, PruneCoveredOptions, PruneCoveredReport,
+    prune_covered_observations, PruneCoveredError, PruneCoveredOptions,
 };
 use sfmtool_core::reconstruction::triangulation::{
     retriangulate_points, PointVerdict, RetriangulateOptions, RetriangulateReport,
     RetriangulateWhich,
 };
 use sfmtool_core::{EditedReconstruction, RowMap, SfmrReconstruction};
+use sfmtool_ops::{Op, PruneCoveredObservations};
 
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation, Retriangulated};
@@ -483,34 +484,6 @@ pub(crate) fn prune_covered_refusal(
     }
     (edited.posed_lens_count() == 0)
         .then(|| "No image of this reconstruction carries a pose.".to_string())
-}
-
-/// What one prune did, as the Action Log says it.
-fn prune_covered_summary(report: &PruneCoveredReport) -> String {
-    if !report.changed {
-        return "no effect, no observation is covered by a finer one".to_string();
-    }
-    let mut text = format!(
-        "{} of {} observations retired",
-        report.census.rows_removed, report.observations_before
-    );
-    let dropped = report.points_before - report.points_after;
-    if dropped > 0 {
-        text.push_str(&format!(", {dropped} points dropped"));
-    }
-    if report.protected_rows_spared > 0 {
-        text.push_str(&format!(
-            ", {} pinned rows spared",
-            report.protected_rows_spared
-        ));
-    }
-    if report.degenerate_rows > 0 {
-        text.push_str(&format!(
-            ", {} rows without a usable footprint",
-            report.degenerate_rows
-        ));
-    }
-    text
 }
 
 /// What deleting an image did to the bench, as a clause the delete's own
@@ -1458,8 +1431,9 @@ impl AppState {
                 Err(e) => return Finished::Failed(refuse(e.to_string())),
             };
 
-            let version_label = format!("Pruned covered observations in {label}");
-            let text = format!("{version_label}: {}", prune_covered_summary(&report));
+            let said = PruneCoveredObservations::text(&options, &report);
+            let version_label = said.label.with_name(&label);
+            let text = format!("{version_label}: {}", said.outcome);
             if !report.changed {
                 // A prune that retires nothing has run and found nothing to do.
                 // A version for it would be a row in the history nobody can

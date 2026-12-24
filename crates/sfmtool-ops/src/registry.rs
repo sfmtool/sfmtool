@@ -11,6 +11,7 @@
 use crate::dyn_op::DynOp;
 use crate::expand::ExpandAllTrackViews;
 use crate::normal::{GrownPlaneNormal, MaskedPlaneNormal, PairwiseFlowNormal, TrackNormalMember};
+use crate::prune_covered::PruneCoveredObservations;
 use crate::refine::RefineAllNormals;
 
 /// Every op, in the order a surface lists them.
@@ -20,6 +21,7 @@ pub static OPS: &[&dyn DynOp] = &[
     &MaskedPlaneNormal,
     &RefineAllNormals,
     &ExpandAllTrackViews,
+    &PruneCoveredObservations,
 ];
 
 /// The members of the [`TrackNormal`](crate::TrackNormal) family, the

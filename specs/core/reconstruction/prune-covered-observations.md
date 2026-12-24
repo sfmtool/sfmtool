@@ -28,17 +28,28 @@ bound as `EditedReconstruction.prune_covered_observations` on
 [Prune Covered Observations](../../gui/edits/prune-covered-observations.md)
 edit and by `sfm xform --prune-covered-observations`
 ([prune-covered-observations-command.md](../../cli/reconstruction/xform/prune-covered-observations-command.md)).
+`sfmtool-ops` defines the op `prune_covered_observations` over it
+([ops.md](../../ops.md)).
 
 ```rust
 /// The rules one prune judges each observation by.
+#[derive(Params)]
 pub struct PruneCoveredOptions {
-    pub footprint_fraction: f64,
-    pub ratio: f64,
+    #[param(range = 0.0..)]
+    pub footprint_fraction: f64, // 1 by default
+    #[param(label = "Scale ratio", range = 1.0..)]
+    pub ratio: f64, // 2 by default
+    #[param(label = "Min fine radius", range = 0.0.., unit = "px", advanced)]
     pub min_fine_radius_px: f64,
-    pub min_observations: usize,
+    #[param(range = 1..)]
+    pub min_observations: usize, // 2 by default
+}
+impl PruneCoveredOptions {
+    pub fn check(&self) -> Result<(), PruneCoveredError>;
 }
 
 /// What one prune did.
+#[derive(Values)]
 pub struct PruneCoveredReport {
     pub census: CoveredCensus,
     pub degenerate_rows: usize,
@@ -51,6 +62,11 @@ pub struct PruneCoveredReport {
     pub changed: bool,
     pub bands: Vec<PruneCoveredBand>,
 }
+
+/// The refusals of a prune that are read off the value alone.
+pub fn prune_covered_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), PruneCoveredError>;
 
 pub fn prune_covered_observations(
     edited: &EditedReconstruction,
@@ -71,6 +87,15 @@ to move is how far an observation reaches, and it is stated as a fraction of the
 observation's own projected extent rather than in pixels, because the right
 answer scales with the feature: a wide feature claims a wide disk and a narrow
 one a narrow disk, which is the whole content of the rule.
+
+**The refusals can be asked before a run.** `PruneCoveredOptions::check` takes
+the settings alone and `prune_covered_preconditions` the value alone, and the
+prune asks both, so a caller that asks first is refused for the same reasons.
+Neither reads a footprint. The derived schema refuses the same settings except
+one: a range there includes its start, so a `footprint_fraction` of 0 is left
+to the check. `min_fine_radius_px` is the one *advanced* setting, since it only
+excludes measurements that have collapsed and no scene asks for another value;
+the other three decide how much a prune removes.
 
 **Named errors, one sentence each**, because the caller is a menu entry that has
 to say why the entry is greyed:
@@ -338,6 +363,9 @@ observation's projected radius is a known multiple of its neighbour's.
 - **Every refusal**: no patch frames, no inline keypoints, no posed images, an
   unusable fraction, a minimum of no observations, and a cancelled prune,
   which writes nothing.
+- **The op is this function**: `sfmtool-ops`' tests run it through the op's
+  type-erased form and find the same value, map and report, with the checks
+  refusing what the prune refuses ([ops.md](../../ops.md#testing)).
 - **A point with no frame of its own** is counted degenerate and read past,
   covering nothing.
 

@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
-    grown_plane_normal, masked_plane_normal, normal_preconditions, pairwise_flow_normal,
+    grown_plane_normal, masked_plane_normal, pairwise_flow_normal, track_normal_preconditions,
     EditableTrack, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalReport,
     PairwiseFlowNormalOptions, TrackNormal,
 };
@@ -23,11 +23,13 @@ use sfmtool_params::{
 };
 use sfmtool_progress::Progress;
 
+use crate::context::{ObservedPhotographs, Photographs};
 use crate::dyn_op::DynOp;
 use crate::error::OpError;
-use crate::object::{ObjectType, ObjectValue};
-use crate::op::{Op, OpContext, OpMeta};
-use crate::port::{check_count, take, Port, PortRole, Ports};
+use crate::object::{ObjectType, ObjectValue, OutputValue};
+use crate::op::{Op, OpMeta};
+use crate::port::{check_count, take, Inputs, Outputs, Port, PortRole};
+use crate::text::{OpText, VersionLabel};
 
 /// The inputs of a normal step: the track, and the reconstruction it was put
 /// on the bench from.
@@ -39,7 +41,7 @@ pub struct TrackInputs {
     pub reconstruction: Arc<EditedReconstruction>,
 }
 
-impl Ports for TrackInputs {
+impl Inputs for TrackInputs {
     const PORTS: &'static [Port] = &[
         Port {
             name: "track",
@@ -62,13 +64,6 @@ impl Ports for TrackInputs {
             reconstruction: take(Self::PORTS, objects, 1)?,
         })
     }
-
-    fn into_objects(self) -> Vec<ObjectValue> {
-        vec![
-            ObjectValue::from_arc(self.track),
-            ObjectValue::from_arc(self.reconstruction),
-        ]
-    }
 }
 
 /// The output of a normal step: the turned track.
@@ -78,7 +73,7 @@ pub struct TrackOutputs {
     pub track: Arc<EditableTrack>,
 }
 
-impl Ports for TrackOutputs {
+impl Outputs for TrackOutputs {
     const PORTS: &'static [Port] = &[Port {
         name: "track",
         object_type: ObjectType::Track,
@@ -86,16 +81,29 @@ impl Ports for TrackOutputs {
         role: Some(PortRole::Replaces("track")),
     }];
 
-    fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError> {
-        check_count(Self::PORTS, objects)?;
-        Ok(Self {
-            track: take(Self::PORTS, objects, 0)?,
-        })
+    fn into_values(self) -> Vec<OutputValue> {
+        vec![OutputValue::Track(self.track)]
     }
+}
 
-    fn into_objects(self) -> Vec<ObjectValue> {
-        vec![ObjectValue::from_arc(self.track)]
+/// The normal step titled `title` in a sentence, "grown-plane normal": the
+/// title in lower case, the words before its last joined with hyphens.
+pub(crate) fn noun(title: &str) -> String {
+    let title = title.to_lowercase();
+    match title.rsplit_once(' ') {
+        Some((words, last)) => format!("{} {last}", words.replace(' ', "-")),
+        None => title,
     }
+}
+
+/// The label of the version a normal step titled `title` made, "Grown-plane
+/// normal of".
+fn version_label(title: &str) -> VersionLabel {
+    let mut noun = noun(title);
+    if let Some(first) = noun.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    VersionLabel::around(format!("{noun} of"), "")
 }
 
 /// Declares the op `$op` for a normal step: its id, title, doc,
@@ -112,6 +120,7 @@ macro_rules! normal_op {
             type Inputs = TrackInputs;
             type Outputs = TrackOutputs;
             type Values = NormalReport;
+            type Resources<'a> = ObservedPhotographs<'a>;
 
             fn meta() -> OpMeta {
                 OpMeta {
@@ -121,23 +130,28 @@ macro_rules! normal_op {
                 }
             }
 
-            fn check(inputs: &TrackInputs, params: &$options) -> Result<(), OpError> {
-                normal_preconditions(&inputs.track)?;
-                TrackNormal::check(params)?;
-                Ok(())
+            fn check_params(params: &$options) -> Result<(), OpError> {
+                Ok(TrackNormal::check(params)?)
+            }
+
+            fn check_inputs(inputs: &TrackInputs, _params: &$options) -> Result<(), OpError> {
+                Ok(track_normal_preconditions(
+                    &inputs.track,
+                    &inputs.reconstruction,
+                )?)
             }
 
             fn run(
                 inputs: TrackInputs,
                 params: &$options,
-                ctx: &OpContext<'_>,
+                ObservedPhotographs(Photographs { images, pool }): ObservedPhotographs<'_>,
                 progress: &Progress<'_>,
             ) -> Result<(TrackOutputs, NormalReport), OpError> {
                 let (track, report) = $step(
                     &inputs.track,
                     &inputs.reconstruction,
-                    ctx.images,
-                    ctx.pool,
+                    images,
+                    pool,
                     params,
                     progress,
                 )?;
@@ -147,6 +161,13 @@ macro_rules! normal_op {
                     },
                     report,
                 ))
+            }
+
+            fn text(_params: &$options, report: &NormalReport) -> OpText {
+                OpText {
+                    label: version_label($title),
+                    outcome: report.to_string(),
+                }
             }
         }
     };

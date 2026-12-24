@@ -21,11 +21,12 @@ use sfmtool_core::bench::{
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
+use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry;
 use sfmtool_ops::{
-    ExpandAllTrackViews, ExpandTrackViewsInputs, ObjectType, ObjectValue, Op, OpContext, OpError,
-    PortRole,
+    AllPhotographs, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
+    OutputValue, Photographs, PortRole, ReconstructionInput, ReconstructionOutput,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{ParamPath, Params, ParamsErrorKind, Values};
@@ -157,6 +158,65 @@ fn observations(recon: &SfmrReconstruction, p: usize) -> Vec<(u32, [f32; 2])> {
         .collect()
 }
 
+/// The next reconstruction of `output`, with its map.
+fn next_of(output: ReconstructionOutput) -> (Arc<EditedReconstruction>, PointMap) {
+    match output {
+        ReconstructionOutput::Next {
+            reconstruction,
+            map,
+        } => (reconstruction, map),
+        ReconstructionOutput::Unchanged { .. } => panic!("the run changed something"),
+    }
+}
+
+/// A run that adds nothing says that its input stands, pending edits and all,
+/// and its map leads from each live index of the input to the point's status.
+/// No image of a real track agrees with it perfectly, so a bar of 1 admits
+/// none.
+#[test]
+fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
+    let shortened = Shortened::get();
+    let views = shortened.views();
+    let pool = RegionPool::for_kernel_call();
+    let mut pending = shortened.edited();
+    pending.delete_points(&[0, 1]).expect("live points");
+    let record = pending.point(3).expect("a live point").to_record();
+    let replaced = pending.replace_point(3, record).expect("a live point");
+    let live: Vec<u32> = pending.live_indexes().collect();
+    assert_eq!((&live[..], replaced), (&[2, 4, 5, 6][..], 6));
+    let run = registry::op("expand_all_track_views")
+        .unwrap()
+        .run(
+            &[ObjectValue::new(pending.clone())],
+            &json!({ "geometry": { "min_relative_zncc": 1.0 } }),
+            &OpContext::new().with_photographs(Photographs {
+                images: &views,
+                pool: &pool,
+            }),
+            &Progress::none(),
+        )
+        .expect("the op runs");
+    let [OutputValue::Reconstruction(ReconstructionOutput::Unchanged { map })] = &run.outputs[..]
+    else {
+        panic!("an unchanged reconstruction, not {:?}", run.outputs);
+    };
+    // The values number the points of the merged input. The same position at
+    // both ends of the map says it is the same point.
+    let merged = pending.materialize().0;
+    let reported: Vec<u32> = live.iter().map(|&i| map.forward(i).unwrap()).collect();
+    assert_eq!(reported, [0, 2, 3, 1]);
+    for (&i, &k) in live.iter().zip(&reported) {
+        assert_eq!(
+            merged.point_set.points[k as usize].position,
+            pending.point(i).unwrap().point().position
+        );
+        assert_eq!(run.values["points"][k as usize]["index"], json!(k));
+    }
+    assert_eq!((map.forward(0), map.forward(3)), (None, None));
+    assert_eq!(run.values["searched"], json!(4));
+    assert_eq!(run.values["added"], json!(0));
+}
+
 #[test]
 fn the_op_is_registered_with_a_geometry_source_that_is_on() {
     let op = registry::op("expand_all_track_views").expect("registered");
@@ -188,10 +248,11 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
     let inputs = [ObjectValue::new(shortened.edited())];
     let views = shortened.views();
     let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext {
+    let photographs = Photographs {
         images: &views,
         pool: &pool,
     };
+    let ctx = OpContext::new().with_photographs(photographs);
     let off = json!({ "geometry": { "enabled": false } });
     let expected = OpError::NoViewSource {
         path: ParamPath::root().key("geometry").key("enabled"),
@@ -239,7 +300,7 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
             ..Default::default()
         },
     };
-    let typed_inputs = ExpandTrackViewsInputs {
+    let typed_inputs = ReconstructionInput {
         reconstruction: Arc::new(shortened.edited()),
     };
     assert_eq!(
@@ -261,20 +322,21 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     let shortened = Shortened::get();
     let views = shortened.views();
     let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext {
+    let photographs = Photographs {
         images: &views,
         pool: &pool,
     };
+    let ctx = OpContext::new().with_photographs(photographs);
     let options = ExpandTrackViewsOptions::default();
     let (direct, direct_report) =
         expand_track_views(&shortened.recon, &views, &pool, &options, &Progress::none())
             .expect("the run expands");
     let (typed, typed_report) = ExpandAllTrackViews::run(
-        ExpandTrackViewsInputs {
+        ReconstructionInput {
             reconstruction: Arc::new(shortened.edited()),
         },
         &options,
-        &ctx,
+        AllPhotographs(photographs),
         &Progress::none(),
     )
     .expect("the op runs");
@@ -291,13 +353,19 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     // The three give one report and one reconstruction.
     assert_eq!(typed_report, direct_report);
     assert_eq!(dynamic.values, direct_report.to_value());
-    let output = dynamic.outputs[0]
-        .get::<EditedReconstruction>()
-        .expect("a reconstruction");
-    assert!(!output.has_edits() && !typed.reconstruction.has_edits());
+    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
+        reconstruction: output,
+        map,
+    })] = &dynamic.outputs[..]
+    else {
+        panic!("one next reconstruction, not {:?}", dynamic.outputs);
+    };
+    assert_eq!(map.forward(2), Some(2));
+    let (typed, _) = next_of(typed);
+    assert!(!output.has_edits() && !typed.has_edits());
     for p in 0..POINTS {
         let expected = observations(&direct, p);
-        assert_eq!(observations(&typed.reconstruction.base, p), expected);
+        assert_eq!(observations(&typed.base, p), expected);
         assert_eq!(observations(&output.base, p), expected);
     }
 
@@ -373,21 +441,20 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
         .expect("a live point");
     assert!(pending.has_edits());
     let (merged, merged_report) = ExpandAllTrackViews::run(
-        ExpandTrackViewsInputs {
+        ReconstructionInput {
             reconstruction: Arc::new(pending),
         },
         &options,
-        &ctx,
+        AllPhotographs(photographs),
         &Progress::none(),
     )
     .expect("the op runs on pending edits");
-    assert!(!merged.reconstruction.has_edits());
-    assert_eq!(merged.reconstruction.base.point_count(), POINTS - 1);
+    let (merged, map) = next_of(merged);
+    assert_eq!(map.forward(POINTS as u32 - 1), None);
+    assert!(!merged.has_edits());
+    assert_eq!(merged.base.point_count(), POINTS - 1);
     assert_eq!(merged_report.points.len(), POINTS - 1);
     for p in 0..POINTS - 1 {
-        assert_eq!(
-            observations(&merged.reconstruction.base, p),
-            observations(&direct, p)
-        );
+        assert_eq!(observations(&merged.base, p), observations(&direct, p));
     }
 }

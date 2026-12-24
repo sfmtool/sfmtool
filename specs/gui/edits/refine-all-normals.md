@@ -363,8 +363,10 @@ unstable, in the glossary's words for those outcomes; for the masked-plane
 normal, no plane found by either stage); the points the step refused or rendered no bitmap for, with
 the reason for each group; the points at infinity skipped; and the median turn. The
 words for each reason a point is left as it was come from one exhaustive match
-over `NormalError` in `refine_all_normals.rs`, so a refusal added to the normal
-steps does not compile until the sentence has words for it.
+over `NormalError`, so a refusal added to the normal steps does not compile
+until the sentence has words for it. The label and the counts are the texts of
+the op Refine All Normals ([ops.md](../../ops.md)), written in
+[`refine/outcome.rs`](../../../crates/sfmtool-ops/src/refine/outcome.rs).
 
 A **cancelled** run pushes no version and writes one failed entry, `Refine all
 normals of seoul_bull cancelled`. A **refusal**, from the gate or on the
@@ -400,13 +402,14 @@ over Refit All Points' fixture, and beside the other entries' tests.
 - **A photograph that cannot be read** fails the run and names the image.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
-- **The entry's counts**: over a report holding one point of each kind, the
-  sentence names every count; over one holding the pairwise-flow normal's
-  outcomes, it names the single pair, undetermined and unstable counts and
-  the measured patch surfaces discarded; over
-  one holding the masked-plane normal's, the Grown Plane alone, measured
-  patch surface and no plane found counts; a run
-  that turned nothing says so.
+- **The entry's counts**, tested with the op in
+  [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs):
+  over a report holding one point of each kind, the sentence names every
+  count; over one holding the pairwise-flow normal's outcomes, it names the
+  single pair, undetermined and unstable counts and the measured patch
+  surfaces discarded; over one holding the masked-plane normal's, the Grown
+  Plane alone, measured patch surface and no plane found counts; a run that
+  turned nothing says so.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is a live submenu on an embedded_patches node with frames, drawn directly
