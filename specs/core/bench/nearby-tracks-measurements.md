@@ -4,15 +4,16 @@ These are the measurements behind the operation that finds the nearby tracks:
 for a pixel in one photograph, it finds the 3D points near it that other
 photographs see, groups them into depth layers and builds a track for each one
 to put on the bench, where an item is held and judged before it is committed.
-The measurements justify three things in that operation's design. The
+The measurements justify four things in that operation's design. The
 operation is `find_nearby_tracks`, and its design is in
-[nearby-tracks.md](nearby-tracks.md). The three things that spec states are:
+[nearby-tracks.md](nearby-tracks.md). The four things that spec states are:
 that the track-at-pixel harness can call the operation in core in place of its
 own Python loop over the pieces' bindings, that a caller that only reads the
-layers turns the building of tracks off, and that the built tracks are compared
-so a duplicate is kept off the bench.
+layers turns the building of tracks off, that the built tracks are compared
+so a duplicate is kept off the bench, and how much of the progress bar each
+stage is given.
 
-All three were taken with the track-at-pixel harness
+The first three were taken with the track-at-pixel harness
 ([`scripts/track_at_pixel/harness.py`](../../../scripts/track_at_pixel/harness.py))
 on two ground truths:
 
@@ -97,3 +98,46 @@ The far-field sweep's own check dropped no reading in either ground truth.
 and a duplicate is left off the bench order, as
 [nearby-tracks.md](nearby-tracks.md#how-the-pieces-combine) specifies under
 **Duplicates**.
+
+## How a query's time divides
+
+**Question.** What share of the progress bar should each stage of a query have?
+
+**Method.** Measured on 2026-12-23, on Windows with 32 hardware threads, with
+the code of PR #1849, on the `_v01` ground truths of the four `test-data`
+datasets, each copied to a workspace with a `.sift` file per image, a SIFT
+index and a cluster-patches file. Six points drawn at random were held out of
+each, one at a time, and the query was made at the first observation of each
+with every source run (`stop` at `never`) through the Python binding, with the
+photographs' pyramids in memory. The stage times are the report's, the fastest
+of three runs, averaged over the six queries. Each run had a new
+`NearbyTrackSources`, so guided matching built every image's keypoint rays, as
+it does in every run of the viewer.
+
+**Result.** The milliseconds of each stage, and each stage's share of its
+dataset's total averaged over the four datasets:
+
+| Stage | seoul_bull (17 images) | dino_dog_toy (85) | kerry_park (48) | seattle_backyard (26) | Mean share |
+|-------|------|------|------|------|------|
+| points | 0.1 | 0.7 | 0.7 | 0.3 | 0.3% |
+| clusters | 0.0 | 0.1 | 0.2 | 0.4 | 0.1% |
+| guided | 4.9 | 337 | 43.6 | 112 | 40.3% |
+| constellation | 11.0 | 34.9 | 27.0 | 16.9 | 16.0% |
+| far-field sweep | 0.8 | 26.8 | 22.4 | 14.1 | 7.4% |
+| depth layers | 9.4 | 101 | 37.1 | 11.9 | 19.1% |
+| bench tracks | 9.4 | 49.6 | 15.0 | 42.4 | 16.8% |
+
+The sweep ran in 18 of the 24 queries and counts as 0 ms in the others. Most of
+guided matching's time is the building of the rays: with one set of rays kept
+across the runs it takes 2.5, 4.4, 5.9 and 3.4 ms. Without `.sift` files, index or
+clusters, only the points, the sweep and the layers have work, and the layers
+take from about as long as the sweep (seattle_backyard) to seven times as long
+(seoul_bull).
+
+**Decision.** The weights are the mean shares, rounded, with the points and the
+clusters at 0.5 each: 40, 16, 7, 19 and 17 for the others. The datasets differ
+from one another by more than the rounding, so on any one of them the bar moves
+unevenly, as it is allowed to
+([operation-progress.md](../../gui/operation-progress.md#what-the-weights-are-and-are-not)).
+Guided matching keeps the weight it has with no rays cached, because the viewer,
+which draws the bar, never has them cached.

@@ -680,6 +680,31 @@ pub fn nearby_track_label(group: &str, rank: usize, order: usize, point: Option<
     }
 }
 
+/// What a source, or the far-field sweep, weighs when a find divides its bar.
+///
+/// The stages' weights are each one's share, in percent, of the time of a
+/// query that runs every source, averaged over the four `test-data` ground
+/// truths (`specs/core/bench/nearby-tracks-measurements.md` § "How a query's
+/// time divides"). Guided matching's is for a query that finds no keypoint
+/// rays cached, which is every query of the viewer: building them for every
+/// image is most of its time. A query that finds them passes its share
+/// quickly.
+fn source_weight(source: NearbySource) -> f32 {
+    match source {
+        NearbySource::Points | NearbySource::Clusters => 0.5,
+        NearbySource::Guided => 40.0,
+        NearbySource::Constellation => 16.0,
+        NearbySource::FarField => 7.0,
+    }
+}
+
+/// What the depth layers weigh beside [`source_weight`].
+const LAYERS_WEIGHT: f32 = 19.0;
+
+/// What building the bench tracks weighs beside [`source_weight`], when there
+/// are tracks to build.
+const TRACKS_WEIGHT: f32 = 17.0;
+
 /// Find the tracks near `pixel` in `image`: 3D points that several of the
 /// photographs agree on, grouped into depth layers and ranked by how well the
 /// pixel's own patch reads at each, each ready for the bench.
@@ -699,6 +724,12 @@ pub fn nearby_track_label(group: &str, rank: usize, order: usize, point: Option<
 ///
 /// `views` holds one entry per image of `edited`, in its order, and every
 /// photograph is read through `pool`. Nothing is committed.
+///
+/// Each stage reports to `progress` over a share of the bar of its own, which
+/// it takes from what the stages before it left: a source with no input takes
+/// none, and what a stage that turns out not to run would have had goes to the
+/// stages after it. So the bar only moves forward, and is full when the call
+/// returns its answer.
 // The arguments are `build_track_at_pixel`'s.
 #[allow(clippy::too_many_arguments)]
 pub fn find_nearby_tracks(
@@ -771,9 +802,35 @@ pub fn find_nearby_tracks(
     let mut tracks: Vec<NearbyTrack> = Vec::new();
     let mut report = NearbyTracksReport::default();
 
-    for &source in &options.sources {
+    // Which stages run is learned on the way: the stopping rule can end the
+    // sources early, and the sweep waits on what they found. So each stage
+    // splits what is left of the bar between itself and the stages that may
+    // still follow it, rather than all of them splitting it up front, and a
+    // stage that does not run leaves no gap.
+    let mut left = *progress;
+    let weight = |source| match sources.missing(source) {
+        Some(_) => 0.0,
+        None => source_weight(source),
+    };
+    let build_weight = if options.tracks.build {
+        TRACKS_WEIGHT
+    } else {
+        0.0
+    };
+    let sweep_weight = match options.far_field_when {
+        FarFieldWhen::Never => 0.0,
+        FarFieldWhen::Needed | FarFieldWhen::Always => source_weight(NearbySource::FarField),
+    };
+
+    for (n, &source) in options.sources.iter().enumerate() {
         progress.check_cancel().map_err(cancelled)?;
-        let phase = progress.phase(source.name());
+        let later: f32 = options.sources[n + 1..].iter().map(|&s| weight(s)).sum();
+        let [share, after] = left.split([
+            weight(source),
+            later + sweep_weight + LAYERS_WEIGHT + build_weight,
+        ]);
+        left = after;
+        let phase = share.phase(source.name());
         let start = Instant::now();
         if let Some(missing) = sources.missing(source) {
             report.sources.push(SourceReport {
@@ -807,6 +864,7 @@ pub fn find_nearby_tracks(
                 range_seconds: ranged.elapsed().as_secs_f64(),
             });
         }
+        share.set_fraction(1.0);
         let close = tracks
             .iter()
             .filter(|t| t.usable() && t.distance_px() <= options.enough_px)
@@ -821,7 +879,7 @@ pub fn find_nearby_tracks(
         FarFieldWhen::Never => None,
         FarFieldWhen::Always => Some(FarFieldTrigger::Always),
         FarFieldWhen::Needed => {
-            let grouped = group_count(views, pool, image, pixel, &tracks, progress)?;
+            let grouped = group_count(views, pool, image, pixel, &tracks, &left)?;
             if grouped == 0 {
                 Some(FarFieldTrigger::NoLayer)
             } else if grouped > 1 {
@@ -838,6 +896,8 @@ pub fn find_nearby_tracks(
     };
     if let Some(trigger) = trigger {
         progress.check_cancel().map_err(cancelled)?;
+        let [share, after] = left.split([sweep_weight, LAYERS_WEIGHT + build_weight]);
+        left = after;
         let start = Instant::now();
         let sweep = far_field_sweep(
             edited,
@@ -846,7 +906,7 @@ pub fn find_nearby_tracks(
             image,
             pixel,
             &options.far_field,
-            progress,
+            &share,
         )?;
         let ranged = Instant::now();
         let n = sweep.readings.len();
@@ -882,12 +942,17 @@ pub fn find_nearby_tracks(
             },
             dropped: sweep.dropped.len(),
         });
+        share.set_fraction(1.0);
     }
 
     progress.check_cancel().map_err(cancelled)?;
+    // Only a usable track that is not an existing point is built.
+    let any_to_build = tracks.iter().any(|t| t.usable() && t.point.is_none());
+    let build_weight = if any_to_build { build_weight } else { 0.0 };
+    let [layers_share, tracks_share] = left.split([LAYERS_WEIGHT, build_weight]);
     let start = Instant::now();
     let found = {
-        let phase = progress.phase("depth layers");
+        let phase = layers_share.phase("depth layers");
         let candidates: Vec<LayerCandidate<'_>> =
             tracks.iter().map(NearbyTrack::layer_candidate).collect();
         depth_layers(
@@ -901,6 +966,7 @@ pub fn find_nearby_tracks(
         )?
     };
     report.layers_seconds = start.elapsed().as_secs_f64();
+    layers_share.set_fraction(1.0);
     for (t, support) in tracks.iter_mut().zip(found.support) {
         t.support = support;
     }
@@ -925,7 +991,7 @@ pub fn find_nearby_tracks(
     let start = Instant::now();
     if options.tracks.build {
         let failure = ReadFailure::default();
-        let phase = progress.phase("bench tracks");
+        let phase = tracks_share.phase("bench tracks");
         let stem = image_stem(edited, image);
         let todo: Vec<usize> = (0..tracks.len())
             .filter(|&k| tracks[k].layer.is_some() && tracks[k].point.is_none())
@@ -987,6 +1053,7 @@ pub fn find_nearby_tracks(
         }
     }
 
+    progress.set_fraction(1.0);
     Ok(NearbyTracks {
         group_label,
         tracks,

@@ -623,20 +623,18 @@ struct Plan {
 ///
 /// The reads count their files to the end of the range they are handed, so
 /// without a share of their own they would leave a full bar before the find
-/// had begun. The find is most of the run: on `dino_dog_toy`'s 85 images the
+/// had begun. A run that reads none, because a file is missing, leaves the find
+/// the whole of it. The find is most of the run: on `dino_dog_toy`'s 85 images the
 /// reads took 15 ms of files the system had cached, and the find 0.7 to 1.3 s.
 const READ_AND_FIND: [f32; 2] = [1.0, 9.0];
 
-/// Every image's `.sift` keypoints and descriptors, when every file is on
-/// disk and reads; `None` otherwise, and guided matching and the
-/// constellation source are then skipped.
+/// Every image's `.sift` keypoints and descriptors; `None` when a file does
+/// not read, and guided matching and the constellation source are then
+/// skipped.
 fn read_sift(
     files: &[PathBuf],
     progress: &Progress<'_>,
 ) -> Option<(Vec<ImageKeypoints>, Vec<ImageDescriptors>)> {
-    if files.is_empty() || !files.iter().all(|path| path.is_file()) {
-        return None;
-    }
     let phase = progress.phase("read .sift files");
     match read_sift_files(files, &phase) {
         Ok(read) => Some(read),
@@ -661,8 +659,13 @@ fn run(
     views: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
     progress: &Progress<'_>,
 ) -> Finished {
-    let [p_read, p_find] = progress.split(READ_AND_FIND);
-    let sift = read_sift(&plan.sift_files, &p_read);
+    let files = &plan.sift_files;
+    let (sift, p_find) = if !files.is_empty() && files.iter().all(|path| path.is_file()) {
+        let [p_read, p_find] = progress.split(READ_AND_FIND);
+        (read_sift(files, &p_read), p_find)
+    } else {
+        (None, *progress)
+    };
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }

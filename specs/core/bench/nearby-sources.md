@@ -192,8 +192,9 @@ phase it opens for the source, and stops with `Cancelled` when it is
 cancelled: the points source checks it before indexing the observations and
 before each point it vets, the clusters source before each cluster, guided
 matching before each other image, which it also counts (`image`), and the
-constellation before each query, passing it to `search_descriptors`, which
-reports its `query index` phase into it and checks it inside the search.
+constellation before each query, passing `search_descriptors` an equal share of
+it per query, which reports its `query index` phase into that and checks it
+inside the search.
 
 **Why guided matching reads the `.sift` descriptors.** Guided matching compares
 the descriptor of each keypoint near the pixel with those of the keypoints in
