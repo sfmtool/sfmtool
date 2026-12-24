@@ -192,7 +192,7 @@ fn focused(state: &AppState, id: ReconId) -> Option<String> {
 // can be held to the surface it was run on.
 
 /// A ground point of the demo scene, which four of its five cameras see.
-fn scene_ground_point() -> usize {
+pub(crate) fn scene_ground_point() -> usize {
     crate::test_support::demo_scene_point([0.0, 0.0, 1.0], 4)
 }
 
@@ -226,7 +226,7 @@ fn bench_normal(state: &AppState, id: ReconId, label: &str) -> nalgebra::Vector3
 /// about its own `u` axis, so its normal starts that far from the surface's,
 /// and `point` put on the bench. Gives back the state, the node, the label
 /// and the surface's normal.
-fn scene_bench_with_turned_normal(
+pub(crate) fn scene_bench_with_turned_normal(
     point: usize,
     by: f64,
 ) -> (AppState, ReconId, String, nalgebra::Vector3<f64>) {

@@ -126,7 +126,8 @@ impl MatchesData {
     /// Errors when the source stores the pairwise backbone, when
     /// `min_span < 2`, when a restriction name is not in the source image
     /// table, when a requested cluster id is outside the source's cluster
-    /// range, or when the source's arrays disagree with one another: the
+    /// range, when two of the source's images have one name, or when the
+    /// source's arrays disagree with one another: the
     /// image arrays differ in length, `cluster_starts` is not a CSR offset
     /// array over the members, a cluster has fewer than two members, a
     /// member-parallel or cluster-parallel array has another length, a
@@ -151,6 +152,10 @@ impl MatchesData {
             )));
         }
         validate_cluster_arrays(self, clusters)?;
+        // `restrict_images` finds an image by its name, and the derived image
+        // table holds each name once only if the source's does.
+        sfmtool_archive_io::validate_unique_image_names(&self.image_names)
+            .map_err(MatchesError::InvalidFormat)?;
 
         let n_img = self.image_names.len();
 

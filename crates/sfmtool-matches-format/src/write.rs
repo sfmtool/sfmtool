@@ -28,7 +28,8 @@ use sfmtool_archive_io::{
 /// correspondence backbone); `cluster_patches` requires `clusters`, and
 /// `two_view_geometries` requires `image_pairs`. The metadata `has_*` flags
 /// and summary counts must be consistent with the supplied sections.
-/// `image_dims` is `(N, 2)` width/height with every value ≥ 1. A
+/// `image_names` holds each image once. `image_dims` is `(N, 2)` width/height
+/// with every value ≥ 1. A
 /// cluster-backbone file additionally requires the members' geometry:
 /// `member_positions` `(M, 2)` and `member_affine_shapes` `(M, 2, 2)`. A
 /// `cluster_patches` section's `member_status` holds canonical
@@ -71,7 +72,8 @@ pub fn write_matches(path: &Path, data: &MatchesData, zstd_level: i32) -> Result
 /// file, so the same errors reach the caller: a `cluster_starts` that is not a
 /// CSR offset array over the members, a `member_images` entry at or past the
 /// image count, a `member_features` entry at or past its image's
-/// `feature_counts` entry, and image or member arrays whose lengths disagree.
+/// `feature_counts` entry, an image name given twice, and image or member
+/// arrays whose lengths disagree.
 ///
 /// ```no_run
 /// # fn example(data: sfmtool_matches_format::ClustersMatchesData) {

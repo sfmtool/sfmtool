@@ -392,8 +392,8 @@ fn the_dialogs_name_their_fields() {
             .goto_point
             .show(ctx, &state.scene, state.selected_recon);
         let _ = state.bundle_adjust_prompt.show(ctx);
+        state.show_normal_settings(ctx);
         let node = crate::scene::node_by_id(&state.scene, id);
-        let _ = state.refine_all_normals_prompt.show(ctx, node, None);
         let _ = state.expand_all_track_views_prompt.show(ctx, node, None);
         let _ = state.save_minimal_prompt.show(ctx);
     });
@@ -420,8 +420,11 @@ fn the_dialogs_name_their_fields() {
     );
     assert_eq!(steps["path"][0], json!("Bundle Adjust"), "{listing:#}");
     let normal = the_role(&listing, "combo_box", "Normal");
-    let title = crate::refine_all_normals_prompt::TITLE;
-    assert_eq!(normal["path"][0], json!(title), "{listing:#}");
+    assert_eq!(
+        normal["path"][0],
+        json!("Refine All Normals"),
+        "{listing:#}"
+    );
     // The section of the geometry's settings, closed until it is opened.
     let title = crate::expand_all_track_views_prompt::TITLE;
     assert!(

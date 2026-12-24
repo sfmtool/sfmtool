@@ -97,7 +97,7 @@ impl<S: KdfScalar> LazyKdForest<S> {
     pub fn resolve_feature_geometry(&self, feature_ids: &[u32])
         -> Result<Option<Vec<FeatureGeometry>>, KdfError>;
     pub fn resolve_descriptors(&self, feature_ids: &[u32]) -> Result<Vec<S>, KdfError>;
-    pub fn image_table(&self) -> Result<Option<&KdfImageTable>, KdfError>;
+    pub fn image_table(&self) -> Option<&KdfImageTable>;
     pub fn io_stats(&self) -> KdfIoStats;
     pub fn reset_io_stats(&self);
     pub fn content_xxh128(&self) -> &str;
@@ -253,9 +253,10 @@ of reopening a `.sift` file; consecutive IDs in one block share a cache pin. The
 what the eager forest's matching `resolve_descriptors` exists for.
 
 Origin and geometry blocks are cached on demand under the same byte budget as tree chunks;
-only blocks covering requested result IDs are read. Image metadata/hashes load
-on first source-table access, within the metadata budget. Normal ANN reads
-neither origins, geometry, nor image tables. Offline KDF verification recomputes
+only blocks covering requested result IDs are read. The image table (names and
+hashes) loads at open, within the metadata budget, where its names are checked
+once: a file in which a name breaks the image name rule or repeats another is
+refused. Normal ANN reads neither origins, geometry, nor the image table. Offline KDF verification recomputes
 every section digest from the bytes on disk and checks origin ranges, uniqueness,
 and every geometry block; a separate explicit source verifier checks referenced
 SIFT hashes, feature bounds, vector equality, and keypoint/affine equality,
@@ -377,8 +378,9 @@ latency-budgeted search would need to report incompleteness explicitly.
 ## Reads, cache, and memory accounting
 
 Open reads the ZIP central directory, metadata and content-hash entry once,
-builds a chunk-to-entry index, and validates their bounded sizes. It does not
-decode trees or descriptors. ZIP metadata/index memory is O(number of entries),
+and the row map and the image table where the file has them, builds a
+chunk-to-entry index, and validates their bounded sizes. It does not decode
+trees or descriptors. ZIP metadata/index memory is O(number of entries),
 not constant; the metadata budget applies to both decoded JSON and index
 allocations, and excess directory entries are rejected before unbounded
 allocation.

@@ -29,7 +29,8 @@ sfm match --merge FILE1.matches FILE2.matches ... -o OUTPUT.matches
 
 `PATHS` are image directories or files; when omitted, the current directory is used
 (except with `--merge`, which requires explicit `.matches` paths, and `--derive-pairs`,
-which requires exactly one). Exactly one matching method must be specified, or `--merge`
+which requires exactly one). An image that `PATHS` names more than once, such as
+by its directory and by its own path, is matched once. Exactly one matching method must be specified, or `--merge`
 to combine existing `.matches` files.
 
 `-r/--range` also accepts the name of one of the workspace's named image lists:

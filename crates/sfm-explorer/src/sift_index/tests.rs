@@ -408,7 +408,6 @@ fn a_build_indexes_every_sift_file_and_opens_what_it_wrote() {
     let names = index
         .forest
         .image_table()
-        .expect("a readable table")
         .expect("the build wrote one")
         .names
         .clone();

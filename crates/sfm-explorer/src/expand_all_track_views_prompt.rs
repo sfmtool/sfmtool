@@ -10,7 +10,7 @@
 //! greys `Run`: the schema's, the op's own, and the gate the menu's entry
 //! asks. The answer is the op's params, which go to the start function the
 //! wire's tool goes to. It is built the way the Refine All Normals dialog is
-//! ([`crate::refine_all_normals_prompt`]).
+//! ([`crate::normal_settings_prompt`]).
 
 use sfmtool_core::bench::ExpandTrackViewsOptions;
 use sfmtool_ops::{ExpandAllTrackViews, OpError};

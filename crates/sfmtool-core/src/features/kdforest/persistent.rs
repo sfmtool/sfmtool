@@ -444,7 +444,10 @@ where
     pub fn reset_io_stats(&self) {
         self.file.reset_io_stats();
     }
-    pub fn image_table(&self) -> Result<Option<&KdfImageTable>, KdfError> {
+    /// The names and hashes of the images the corpus's features come from,
+    /// read at open ([`KdfFile::image_table`]); `None` for a corpus with no
+    /// source images.
+    pub fn image_table(&self) -> Option<&KdfImageTable> {
         self.file.image_table()
     }
     /// How many images the corpus's features come from

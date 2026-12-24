@@ -137,6 +137,18 @@ pub(crate) fn view_only_sentence(label: &str, step: ViewOnlyStep) -> String {
     )
 }
 
+/// Why no normal step can run on `track`, or `None`: `busy`, why the track takes
+/// no edit now, and then core's own check that reads no photograph.
+///
+/// What greys Track View's normal entries and the `Run` of their settings
+/// dialog.
+pub(crate) fn normal_refusal(busy: Option<&str>, track: &EditableTrack) -> Option<String> {
+    busy.map(str::to_string).or_else(|| {
+        let refused = bench::normal_preconditions(track).err()?;
+        Some(refused.to_string())
+    })
+}
+
 /// The refusal `why` of a step that logs its own refusals, as the step's
 /// failed row says it: led by `lead`, the step's opening (`"Cannot fit pt3d_7: "`),
 /// unless it already opens with `stem`, the start every sentence of that step

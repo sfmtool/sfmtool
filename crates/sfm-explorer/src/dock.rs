@@ -525,6 +525,9 @@ impl TabContext<'_> {
             // A refusal is logged by the starter, as the fit's is.
             let _ = self.state.start_bench_normal(id, &label, step);
         }
+        if response.normal_with_settings {
+            self.state.open_bench_normal_settings(id, &label);
+        }
         if let Some(observation) = response.search_descriptors {
             let _ = self
                 .state

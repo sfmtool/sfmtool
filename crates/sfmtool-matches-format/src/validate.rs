@@ -270,10 +270,14 @@ pub(crate) fn config_type_errors(config_types: &[String], errors: &mut Vec<Strin
 
 /// Check that every entry of `images/names.json.zst` is an image name, a path
 /// relative to the workspace directory
-/// ([`sfmtool_archive_io::validate_image_name`]), reporting the first that is
-/// not.
+/// ([`sfmtool_archive_io::validate_image_name`]), and that none repeats
+/// another ([`sfmtool_archive_io::validate_unique_image_names`]), reporting
+/// the first entry that breaks each rule.
 pub(crate) fn image_name_errors(image_names: &[String], errors: &mut Vec<String>) {
     if let Err(error) = sfmtool_archive_io::validate_image_names(image_names) {
+        errors.push(error);
+    }
+    if let Err(error) = sfmtool_archive_io::validate_unique_image_names(image_names) {
         errors.push(error);
     }
 }

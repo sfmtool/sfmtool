@@ -108,7 +108,7 @@ a non-zero value of either is refused before anything is written, with an error
 naming the camera and the correction and pointing at `sfm undistort`, which
 removes both with the distortion. This check comes before the split and the
 rig check, so no path through the export, rig or not, writes an image without
-its corrections. A camera whose model COLMAP cannot hold, such as an
+its corrections. A camera whose model sfmtool does not write to COLMAP, such as an
 `SFMTOOL_PINHOLE` or `SFMTOOL_FISHEYE` camera with no corrections, is refused
 by the Rust writer, also before anything is written
 ([colmap-interop.md § Camera models](../../formats/colmap-interop.md#camera-models)).

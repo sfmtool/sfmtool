@@ -230,7 +230,8 @@ writer's message for the same fault: image arrays of different lengths
 the cluster or member count (`ShapeMismatch`), and, as `InvalidFormat`, a
 `cluster_starts` that is not a CSR offset array over the members, a cluster of
 fewer than two members, a member whose image or feature index is out of range,
-and a `NaN` in the members' positions or affine shapes. The counts are read
+a `NaN` in the members' positions or affine shapes, and an image name that
+repeats another. The counts are read
 from the arrays (`image_names`, `cluster_starts`, `member_images`), not from
 the metadata, and the members' positions and affine shapes may be absent. A
 source that `read_matches` returned passes these checks, and so does every

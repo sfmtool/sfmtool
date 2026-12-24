@@ -61,6 +61,16 @@ def test_cluster_lists_images_in_the_image_name_order(frames_workspace, tmp_path
     assert list(data["image_names"]) == FRAMES
 
 
+def test_an_image_the_paths_name_twice_is_matched_once(frames_workspace, tmp_path):
+    """The workspace directory and a file in it name that file twice; a
+    `.matches` file holds each image once."""
+    twice = str(frames_workspace / FRAMES[0])
+    data = _match(frames_workspace, tmp_path / "c.matches", "--cluster", twice)
+    assert list(data["image_names"]) == FRAMES
+    data = _match(frames_workspace, tmp_path / "e.matches", "--exhaustive", twice)
+    assert list(data["image_names"]) == FRAMES
+
+
 def test_flow_runs_along_the_image_name_order(frames_workspace, tmp_path):
     """With a window of one image, flow matches only neighbours in its
     sequence: `f_9999` with `f_10000`, never `f_1018` with `f_10000`."""

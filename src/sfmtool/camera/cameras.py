@@ -26,27 +26,25 @@ FOCAL_PRINCIPAL_PARAM_NAMES = frozenset(
 _PARAMETER_NAMES = camera_model_parameter_names()
 
 # Canonical COLMAP camera-model vocabulary accepted by the `--camera-model`
-# flag of `solve`, `match`, `to-colmap-db` and `camrig create`: COLMAP's own
-# models, as `sfmtool-colmap` lists them, in the order of their COLMAP model
-# IDs.
+# flag of `solve`, `match`, `to-colmap-db` and `camrig create`: the COLMAP
+# models `sfmtool-colmap` translates, in the order of their COLMAP model IDs.
 #
-# sfmtool's own non-COLMAP models (`EQUIRECTANGULAR`, `EQUIDISTANT_FISHEYE`)
-# are deliberately absent: the flag feeds `pycolmap.CameraModelId`, which only
-# knows COLMAP's models.
+# sfmtool's own `EQUIRECTANGULAR` and `EQUIDISTANT_FISHEYE` are deliberately
+# absent: the flag feeds `pycolmap.CameraModelId`, which has no
+# `EQUIDISTANT_FISHEYE`, and whose `EQUIRECTANGULAR` has other parameters.
 CAMERA_MODEL_NAMES = COLMAP_CAMERA_MODEL_NAMES
 
 # The parameter names of each COLMAP model, which are also the order of
 # COLMAP's positional parameter array.
 _CAMERA_PARAM_NAMES = {model: _PARAMETER_NAMES[model] for model in CAMERA_MODEL_NAMES}
 
-# sfmtool-native (non-COLMAP) camera models, with their parameter names. These
-# are storable in `.sfmr` and understood by the Rust core, but have to cross
-# the COLMAP boundary as a carrier model.
+# The sfmtool models that cross the COLMAP boundary as a carrier model, with
+# their parameter names.
 EQUIDISTANT_FISHEYE = "EQUIDISTANT_FISHEYE"
 
-# COLMAP has no distortion-free equidistant model, so `SIMPLE_RADIAL_FISHEYE`
-# at `k = 0` — the identical `theta = r/f` map — carries it in both
-# directions. Mirrors `sfmtool-colmap`'s `EQUIDISTANT_FISHEYE_CARRIER`.
+# `SIMPLE_RADIAL_FISHEYE` at `k = 0`, the identical `theta = r/f` map, carries it
+# in both directions, as `sfmtool-colmap`'s `EQUIDISTANT_FISHEYE_CARRIER` does;
+# `specs/formats/colmap-interop.md` § "Camera models" says why.
 EQUIDISTANT_FISHEYE_CARRIER = "SIMPLE_RADIAL_FISHEYE"
 
 _NATIVE_CAMERA_PARAM_NAMES = {
