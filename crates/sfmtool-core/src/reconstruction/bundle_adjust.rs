@@ -1602,7 +1602,7 @@ pub fn bundle_adjust(
     out.point_set
         .carry_patch_surface_in_place(
             &recon.point_set,
-            crate::reconstruction::PatchFrameEdit::Compared,
+            crate::reconstruction::PatchFrameEdit::MovedAtAngularSize,
             &p_write,
         )
         .map_err(|_| BundleAdjustError::Cancelled)?;

@@ -920,7 +920,7 @@ fn a_demotion_measures_from_the_posed_cameras_alone() {
 #[test]
 fn a_point_that_crosses_becomes_unmeasured() {
     use crate::reconstruction::data::test_support::{
-        assert_carried_in_place, with_test_patch_surface,
+        assert_carried_in_place, with_test_patch_surface, with_test_view_direction_terms,
     };
     use crate::reconstruction::PatchFrameEdit;
     // Point 5 observed as if a million units away, which the classification
@@ -932,11 +932,19 @@ fn a_point_that_crosses_becomes_unmeasured() {
     observe(&mut recon, [NOISE_PX, NOISE_PX], 2);
     store_as_bearing(&mut recon, 9, Vector3::new(0.2, -0.3, 1.0));
     with_test_patch_surface(&mut recon, 4);
+    let recon = with_test_view_direction_terms(&recon);
+    let term = |r: &SfmrReconstruction, p: usize| r.point_set.view_direction_term(p);
 
     let (classified, _) = recon
         .classify_points_at_infinity(None, &Progress::none())
         .unwrap();
     assert!(classified.point_set.points[5].is_at_infinity());
+    // The demoted point loses its view-direction term and no other does.
+    assert!(term(&recon, 5).is_some());
+    for p in 0..30 {
+        let expected = term(&recon, p).filter(|_| p != 5);
+        assert_eq!(term(&classified, p), expected, "point {p}");
+    }
     let counts = assert_carried_in_place(
         &recon.point_set,
         &classified.point_set,
@@ -950,6 +958,8 @@ fn a_point_that_crosses_becomes_unmeasured() {
 
     let placed = recon.materialize_points_at_infinity();
     assert!(!placed.point_set.points[9].is_at_infinity());
+    // A point at infinity has no term, and one placed has none yet.
+    assert_eq!((term(&recon, 9), term(&placed, 9)), (None, None));
     let counts = assert_carried_in_place(
         &recon.point_set,
         &placed.point_set,

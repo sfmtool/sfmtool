@@ -33,10 +33,10 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
 
 use super::data::{
-    carry_patch_surface_rows, carry_visibility_row, ImageSet, ObservationReading,
-    ObservationReadings, ObservationSource, OldPatchRows, PatchFrameEdit, PatchSurfaceCarry,
-    Point3D, PointConstraintColumns, PointSet, ReconstructionError, SfmrReconstruction,
-    StoredPatchFrame, TrackObservation,
+    carry_patch_surface_rows, carry_view_direction_term, carry_visibility_row, ImageSet,
+    ObservationReading, ObservationReadings, ObservationSource, OldPatchRows, PatchFrameEdit,
+    PatchSurfaceCarry, Point3D, PointConstraintColumns, PointSet, ReconstructionError,
+    SfmrReconstruction, StoredPatchFrame, TrackObservation,
 };
 use super::inconsistent_colour::{
     can_clear_inconsistent_colour, ClearInconsistentColourError, ClearInconsistentColourOptions,
@@ -561,6 +561,13 @@ impl<'a> PointView<'a> {
         self.set.normal_confidence.as_ref().map(|c| c[self.local])
     }
 
+    /// This point's view-direction coefficients, or `None` where its term is
+    /// not fitted ([`PointSet::view_direction_term`]). A [`PointRecord`] does
+    /// not state them: they follow the point's frame.
+    pub fn view_direction_term(&self) -> Option<[f32; 3]> {
+        self.set.view_direction_term(self.local)
+    }
+
     /// The constraint triple, when the columns are carried.
     pub fn constraint(&self) -> Option<(u8, f64, u32)> {
         self.set.point_constraints.as_ref().map(|c| {
@@ -788,6 +795,7 @@ fn point_sets_equal(a: &PointSet, b: &PointSet) -> bool {
         && a.reference_observations == b.reference_observations
         && a.display_only_references == b.display_only_references
         && a.patch_surface.as_deref() == b.patch_surface.as_deref()
+        && a.view_direction_terms == b.view_direction_terms
 }
 
 /// Whether two constraint columns say the same thing.
@@ -1450,8 +1458,23 @@ impl EditedReconstruction {
     /// Where the base carries the patch surface, the record's rows and status
     /// are stored as stated or refused ([`PointRecord::patch_surface_status`]);
     /// rows it does not state are carried from the replaced point by the rule
-    /// every edit follows.
+    /// every edit follows. So is the point's view-direction term, which a
+    /// record does not state ([`carry_view_direction_term`], with
+    /// [`PatchFrameEdit::Compared`]).
     pub fn replace_point(&mut self, index: u32, record: PointRecord) -> Result<u32, EditError> {
+        self.replace_point_by(index, record, Some(PatchFrameEdit::Compared))
+    }
+
+    /// [`Self::replace_point`] for a caller that says how the record's patch
+    /// frame came from the replaced point's, for its view-direction term:
+    /// `None` where the record is not that point's patch alone, as a merge of
+    /// several points is, and the term is then not fitted.
+    pub(crate) fn replace_point_by(
+        &mut self,
+        index: u32,
+        record: PointRecord,
+        edit: Option<PatchFrameEdit>,
+    ) -> Result<u32, EditError> {
         let base_count = self.base.point_count() as u32;
         if self.point(index).is_none() {
             return Err(EditError::NoSuchPoint(index));
@@ -1461,8 +1484,17 @@ impl EditedReconstruction {
         } else {
             self.replaces[(index - base_count) as usize]
         };
-        let old = self.point(index).and_then(|view| OldPatch::of(&view));
-        let new_index = self.push_record(record, replaces, old.as_ref())?;
+        let view = self.point(index);
+        let old = view.as_ref().and_then(OldPatch::of);
+        let term = view.zip(edit).and_then(|(view, edit)| {
+            carry_view_direction_term(
+                view.view_direction_term(),
+                &view.stored_patch_frame()?,
+                &frame_of_record(&record),
+                edit,
+            )
+        });
+        let new_index = self.push_record(record, replaces, old.as_ref(), term)?;
         self.deleted_points.insert(index);
         Ok(new_index)
     }
@@ -1474,9 +1506,9 @@ impl EditedReconstruction {
     /// new point has the rows the record states, and is unmeasured where it
     /// states none, since nothing says which patch's rows it would continue;
     /// a record that states the patch measured with no height row is refused
-    /// for that reason.
+    /// for that reason. A new point's view-direction term is not fitted.
     pub fn add_point(&mut self, record: PointRecord) -> Result<u32, EditError> {
-        self.push_record(record, None, None)
+        self.push_record(record, None, None, None)
     }
 
     /// Append `record` to the addition set and record what it replaces.
@@ -1491,12 +1523,14 @@ impl EditedReconstruction {
     /// so the materialised tracks stay sorted by point then image.
     ///
     /// `old` is the patch of the point the record replaces, for the patch
-    /// surface ([`Self::surface_rows`]).
+    /// surface ([`Self::surface_rows`]), and `term` the view-direction
+    /// coefficients the new point has.
     fn push_record(
         &mut self,
         record: PointRecord,
         replaces: Option<u32>,
         old: Option<&OldPatch>,
+        term: Option<[f32; 3]>,
     ) -> Result<u32, EditError> {
         self.validate_record(&record)?;
         let record = record.into_image_order();
@@ -1609,6 +1643,9 @@ impl EditedReconstruction {
                     .expect("a visibility row of the surface's width");
             }
         }
+        if let Some(terms) = &mut set.view_direction_terms {
+            terms.push(term);
+        }
         set.rebuild_derived_fields(image_count);
         self.replaces.push(replaces);
         Ok(base_count as u32 + local as u32)
@@ -1668,16 +1705,7 @@ impl EditedReconstruction {
                 bits.len()
             )));
         }
-        let new_frame = StoredPatchFrame {
-            position: [
-                record.point.position.x,
-                record.point.position.y,
-                record.point.position.z,
-            ],
-            w: record.point.w,
-            u: record.patch_u_halfvec.unwrap_or_default(),
-            v: record.patch_v_halfvec.unwrap_or_default(),
-        };
+        let new_frame = frame_of_record(record);
         let stated: Option<Vec<i8>> = record
             .patch_height_codes_y_x
             .as_ref()
@@ -2241,6 +2269,14 @@ impl EditedReconstruction {
                 }
             }),
             patch_surface: self.merge_patch_surface(&point_rows, &obs_rows),
+            view_direction_terms: base.view_direction_terms.as_ref().map(|_| {
+                point_rows
+                    .iter()
+                    .map(|&(is_base, i)| {
+                        if is_base { base } else { &self.added }.view_direction_term(i)
+                    })
+                    .collect()
+            }),
             // Restored below from everything above.
             observation_offsets: Vec::new(),
             image_feature_to_point: Vec::new(),
@@ -2638,6 +2674,17 @@ fn append_keypoints(kp: &mut Array2<f32>, observations: &[RecordObservation]) {
     }
 }
 
+/// The patch frame `record` states, with zero vectors where it states none.
+fn frame_of_record(record: &PointRecord) -> StoredPatchFrame {
+    let position = &record.point.position;
+    StoredPatchFrame {
+        position: [position.x, position.y, position.z],
+        w: record.point.w,
+        u: record.patch_u_halfvec.unwrap_or_default(),
+        v: record.patch_v_halfvec.unwrap_or_default(),
+    }
+}
+
 /// Append one row to a `(P, 3)` half-vector column.
 fn push_halfvec(arr: &mut Array2<f32>, v: [f32; 3]) {
     arr.push_row(ndarray::ArrayView1::from(&v))
@@ -2715,6 +2762,7 @@ fn empty_like(base: &PointSet, image_count: usize) -> PointSet {
                 status: Array1::zeros(0),
             })
         }),
+        view_direction_terms: base.view_direction_terms.as_ref().map(|_| Vec::new()),
         observation_offsets: vec![0],
         image_feature_to_point: vec![HashMap::new(); image_count],
         max_track_feature_index: vec![0; image_count],

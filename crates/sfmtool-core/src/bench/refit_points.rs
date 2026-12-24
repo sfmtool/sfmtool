@@ -573,10 +573,12 @@ pub(super) fn refit_points_in(
         write_in_place(&mut out, writes);
         // A refit point moved, so its patch is carried by the rule (kept,
         // resampled into its new frame or left unmeasured); a point the run
-        // left as it was keeps its rows.
+        // left as it was keeps its rows. The fit scales the half-extents of a
+        // point it moves to keep the size the patch looks, and changes them
+        // for no other reason.
         out.point_set.carry_patch_surface_in_place(
             &recon.point_set,
-            crate::reconstruction::PatchFrameEdit::Compared,
+            crate::reconstruction::PatchFrameEdit::MovedAtAngularSize,
             progress,
         )?;
         // The fit rendered and read each point through the surface its track

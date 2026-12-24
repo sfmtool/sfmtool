@@ -661,6 +661,9 @@ impl SfmrReconstruction {
                 ),
                 display_only_references: None,
                 patch_surface: data.patch_surface.map(Arc::new),
+                // Set below, once the points and frames it is checked
+                // against are in place.
+                view_direction_terms: None,
                 observations,
                 // Filled by `rebuild_derived_fields` below, once every track
                 // row is known to name an image of the image set.
@@ -685,6 +688,11 @@ impl SfmrReconstruction {
             .point_set
             .validate_patch_surface()
             .map_err(SfmrError::InvalidFormat)?;
+        if let Some(terms) = &data.view_direction_terms {
+            recon
+                .set_view_direction_terms(terms)
+                .map_err(|e| SfmrError::InvalidFormat(e.to_string()))?;
+        }
         recon.rebuild_derived_fields();
         Ok(recon)
     }
@@ -715,6 +723,8 @@ impl SfmrReconstruction {
         self.image_set
             .measurements
             .set_metadata_counts(&mut metadata);
+
+        let colour_model = self.colour_model_columns();
 
         // Images
         let image_names: Vec<String> = self
@@ -955,7 +965,8 @@ impl SfmrReconstruction {
             depth_statistics: self.image_set.depth_statistics.clone(),
             observed_depth_histogram_counts,
             measurements: self.image_set.measurements.clone(),
-            colour_model: Some(self.image_set.colour_model_in_step().to_columns()),
+            colour_model: Some(colour_model),
+            view_direction_terms: Some(self.point_set.view_direction_term_columns()),
         }
     }
 }

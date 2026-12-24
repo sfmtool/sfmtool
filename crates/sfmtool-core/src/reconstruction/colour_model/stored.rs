@@ -9,6 +9,7 @@ use ndarray::{Array1, Array2, Array3};
 use sfmtool_sfmr_format::{
     validate_colour_model, ColourCalibrationRecord, ColourImageStatus, ColourModelColumns,
     ColourResponseStatus, ReadingSampler, StoredColourCalibrationOptions, StoredColourTest,
+    ViewDirectionTermFigures,
 };
 
 use crate::camera::sampler::{Sampler, SamplerChoice};
@@ -162,6 +163,7 @@ impl StoredColourModel {
                 held_out_record_variance_ratio: Some(calibration.held_out_record_variance_ratio),
                 options: stored_options(&calibration.options),
                 colour_test: None,
+                view_direction_term: None,
             }),
         )
     }
@@ -313,6 +315,32 @@ impl StoredColourModel {
             self.image_record_standard_errors.clone(),
             Some(ColourCalibrationRecord {
                 colour_test: test,
+                ..record.clone()
+            }),
+        )
+    }
+
+    /// This model with `figures`, those the points' view-direction terms were
+    /// fitted under, in its calibration record in place of the ones it held.
+    /// A model with no calibration record holds none, and is returned as it
+    /// is.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::Stored`] where a figure is out of its range
+    /// ([`ViewDirectionTermFigures`]).
+    pub fn with_view_direction_figures(
+        &self,
+        figures: Option<ViewDirectionTermFigures>,
+    ) -> Result<Self, ColourModelError> {
+        let Some(record) = &self.calibration else {
+            return Ok(self.clone());
+        };
+        Self::new(
+            self.model.clone(),
+            self.image_record_standard_errors.clone(),
+            Some(ColourCalibrationRecord {
+                view_direction_term: figures,
                 ..record.clone()
             }),
         )
@@ -589,6 +617,7 @@ impl StoredColourModel {
                 held_out_record_variance_ratio: Some(0.0275),
                 options: stored_options(&ColourCalibrationOptions::default()),
                 colour_test: None,
+                view_direction_term: None,
             }),
         )
         .unwrap()

@@ -522,8 +522,8 @@ pub struct StoredColourTest {
 }
 
 /// The colour model of a `.sfmr` file: the ten per-image and per-camera
-/// columns of its
-/// `colour_model/` section and the calibration its metadata records.
+/// columns of its `colour_model/` section and the calibration its metadata
+/// records.
 ///
 /// `N` is the image count and `C` the camera count. Equality compares the
 /// standard errors with two `NaN`s equal, since both say the same thing is
