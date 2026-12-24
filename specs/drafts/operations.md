@@ -91,8 +91,10 @@ point to the normal one of the bench's normal steps finds
 stated in the places below, as they stood before any surface was derived. The
 rows of the Python binding, the `sfm xform` step and flags, the MCP catalog
 and the MCP parse no longer restate the settings: they take them from the
-`track_normal` family's schema ([ops.md](../ops.md#the-surfaces)). The rest of
-each row still stands.
+`track_normal` family's schema ([ops.md](../ops.md#the-surfaces)), and the
+viewer's enum is replaced by `NormalStep`, an op's id with its params. The rest
+of each row still stands
+([Evaluation of the first op family](#evaluation-of-the-first-op-family)).
 
 | Layer | Where | What it restates |
 |-------|-------|------------------|
@@ -117,13 +119,14 @@ Each surface exposed a different part of the settings:
   list; the masked fit itself ran at its defaults.
 - **`sfm xform`** took `method` and `colour_reading` and nothing else.
 - **MCP** took `method` only.
-- **The viewer** offers each step at its defaults, one submenu entry per step.
+- **The viewer** offered each step at its defaults, one submenu entry per step.
 
 Core, Python, `sfm xform` and MCP now take every setting of each of the three
 normal ops.
 
-The viewer's Refine All Normals has a dialog of the settings of the three steps.
-Track View's buttons run them at their defaults.
+So does the viewer, in one dialog that Refine All Normals and Track View both
+open. Track View's buttons and the other submenu entries run the steps at their
+defaults.
 
 The same pattern repeats for every whole-reconstruction viewer edit. Thirteen
 `AppState::*_job` methods in
@@ -1212,7 +1215,7 @@ that name is left.
 
 The per-task `Job` closure goes with it. Today each starter builds a `Job`
 (`Box<dyn FnOnce(&Progress) -> Finished + Send>`) that captures its inputs,
-and the job returns one of fifteen `Finished` variants. The common one is
+and the job returns one of sixteen `Finished` variants. The common one is
 `Finished::Produced { value, map, version_label, text }`: the next value, its
 `PointMap`, the version's label and the Action Log sentence. The others
 carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
@@ -1480,6 +1483,185 @@ does not change.
   any workspace takes a relative `Input` or `Output` path against
   ([Paths](#paths)).
 
+## Evaluation of the first op family
+
+Step 3 of the [migration plan](#migration-plan) asks for this evaluation, made
+on 2026-12-23. It reads the code on `main` with the settings dialog of Track
+View (PR #1852). It also reads the surfaces of Expand All Track Views, which
+are being built by hand and are not on `main` yet: Python and `sfm xform` in PR
+#1851, and the viewer and MCP on the branch `expand-track-views-viewer`. That op
+is evidence too, since it is not in the family and was an op from the start.
+
+**In short**: describing settings once works on every surface, and should be
+used for the next ops as it is. Running an op is not shared: every surface
+still writes the run by hand. The next step is therefore one run path that a
+surface calls, tried on a second kind of op, before the background queues.
+
+### Settings
+
+One `*Options` struct per op gives the names, types, defaults, ranges, tooltips
+and help, the refusals that name a setting by its path, the MCP schema and
+parse, the Python dict, the text form and the property sheet.
+
+The best test was a change to the settings. PR #1840 cut the settings of Masked
+Plane from 227 to 5, of Grown Plane from 112 to 1 and of Pairwise Flow from 124
+to 1. Outside tests, the MCP code changed only in descriptions and examples,
+`src/sfmtool` in help text and in one caller that passes a setting, and the
+viewer in 22 added lines, none of which handles a setting that stayed. The
+binding `refine_normals` changed only in its docstring. The large change in
+`crates/sfmtool-py` was in the three step functions of `sfmtool.bench`, such as
+`grown_plane_normal`, which take each setting as a keyword written by hand and do
+not use the schema: 68 lines added and 675 removed.
+
+The weak point is that exposing a setting costs nothing, so nobody chooses. 176
+of Masked Plane's 227 settings were two copies of the 88 settings of the bench's
+`fit` group, exposed because the options struct held it. Which settings an op
+exposes has to be decided for each op, before it goes on a surface.
+
+### The property sheet
+
+The sheet holds. The second op's dialog names none of its settings. Three faults
+found in use were each fixed once, in the shared code: a control's egui id came
+from its position, so an edit could reach another box; a typed value could be
+dropped without a message; and `Run` moved when a message appeared. The first
+two are fixed in the sheet and so for every later form. The third is fixed in
+the dialog around it, which is not shared: `normal_settings_prompt.rs` and the
+dialog of Expand All Track Views each write their own window, `Run`, `Cancel`
+and problem text.
+
+### Running an op
+
+No surface calls `DynOp::check` or `DynOp::run`, and none goes through
+`registry::OPS`. `RefineAllNormals` is run only by the tests of `sfmtool-ops`:
+the viewer's job and the Python binding, and `sfm xform` through the binding,
+call core's `refine_normals_by`. Expand All Track Views is run through the typed
+`Op::run`, and each surface around it is still written by hand, in about 380
+lines for Python and `sfm xform` and about 760 for the viewer and MCP, without
+tests. What a surface writes for each op:
+
+| Surface | Written by hand for each op |
+|---|---|
+| Viewer | the refusal, the start function, and the job: decode the photographs, fold in pending edits, chain the `PointMap`, tell a cancel from a failure, decide whether a version is pushed, the label and the sentence; the `background::Operation` constant; the menu entry and its dispatch |
+| MCP | the `Command` variant, its dispatch arm and start function, three `match` arms in `logged.rs`, the parse arm and the catalog entry |
+| Python | a binding file, with a parser of the text form, a help function and an id constant; a row in the `kernel_err` table |
+| `sfm xform` | the transform class, the parser function, the option, and a branch of `--op-help`, which picks the help function by the op's id |
+
+**Values are described and mostly not read.** `RefineNormalsReport` derives
+`Values`, but its counts, such as `turned()`, are methods and so are not among
+the values, and the binding writes its dict field by field. Expand All Track
+Views' report holds its totals as fields, and its binding returns the values as
+they are. The sentence about a run is written up to three times for each op: in
+core, in the viewer and in `sfm xform`. The MCP reply gives the viewer's
+sentence and none of the values.
+
+**The normal steps** have two special cases of their own: `NormalStep::operation()`
+maps each member's id to a constant, and a run from the last run's cells
+(`warm_start`) calls core's function in place of the op.
+
+### What the `Op` trait lacks
+
+1. **The index map** from the input's points to the output's. The viewer carries
+   the selection, the bench items' origins and point ids through it. Both
+   reconstruction ops fold pending edits in and drop the map of the fold, so the
+   viewer's job of Expand All Track Views folds them itself first.
+2. **"Nothing changed."** An op returns an output either way. Expand All Track
+   Views and Prune Covered Observations push no version then; Refine All Normals
+   always pushes one.
+3. **What the run reads besides its ports.** `OpContext` always holds decoded
+   images, and nothing says whether an op reads them, or which: Refine All
+   Normals needs the images some point observes, Expand All Track Views every
+   image.
+4. **A check of the settings alone.** `Op::check` takes the inputs, and a command
+   line refuses settings before it loads a reconstruction. PR #1851 makes the
+   op's own `check_params` public for this.
+5. **A check of the input.** The checks of both reconstruction ops leave out what
+   their runs refuse: no inline keypoints, no patch frames, no posed image. The
+   viewer asks these in a gate of its own.
+6. **The sentence** that says what a run did, and what it changed that the values
+   do not count. A point that gains an observation also gets a new colour and
+   reprojection error, which only the core spec says.
+
+### Registration tests
+
+| Test | What it catches when an op is added |
+|---|---|
+| `the_registry_lists_every_op_and_the_family_s_members` (`sfmtool-ops`) | an op registered without a line in the test, bad defaults, an empty title, an output that replaces no input |
+| `every_alternative_with_settings_says_what_it_is_good_for`, `no_settings_text_holds_rust_syntax` (`sfmtool-ops`) | a missing or unreadable text |
+| `the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away` (viewer) | a member of the family that the two MCP tools do not list |
+| `every_member_of_the_family_has_its_names_and_its_operation` (viewer) | a member with no background operation |
+| `test_the_ops_are_listed_the_default_first` (Python) | a member missing from `NORMAL_OPS` |
+
+They cover the family and not the registry. PR #1849 registered an op that was
+on no surface, and the only registration test it had to change was the list of
+ids. Missing is the test the draft proposes
+([The `Op` trait](#the-op-trait)): each op has an MCP tool, a Python name, an
+`sfm xform` step and a menu entry, or states that it has none and why.
+`sfmtool.bench` also has no `test_bench_registration.py`.
+
+### Cost so far
+
+Without their tests and with their comments, `sfmtool-params` is about 5,000
+lines, `sfmtool-params-derive` 1,500 and `sfmtool-ops` 1,250; the sheet's
+renderer is another 1,250. For five ops that is more code than it replaces. It
+pays only as more ops use it, and until the run is shared each new op still
+costs the lines counted above.
+
+### The next op: Prune Covered Observations
+
+The run path should be tried on an op that is not in the family. Prune Covered
+Observations ([core/reconstruction/prune-covered-observations.md](../core/reconstruction/prune-covered-observations.md))
+has four scalar settings, reads no photographs, renumbers the points it keeps,
+and may change nothing. So it needs items 1, 2, 4, 5 and 6 above, and it needs
+item 3 answered with "none".
+
+Its settings are written by hand in six places: the Python signature, the
+`xform` parser's keys, the transform class, the `xform` option's help, the MCP
+catalog and the MCP parse. The two in MCP leave out `min_observations`. The
+viewer's entry runs the defaults only. Its sentence is written three times.
+
+| Candidate | Settings | Photographs | Index map | Why not first |
+|---|---|---|---|---|
+| Prune Covered Observations | 4 numbers | no | drops points | |
+| Clear Inconsistent Colour | 9, of which the viewer and MCP offer none | yes | drops points | the same needs, with photographs and a stored measurement whose staleness is open |
+| Retriangulate All Points | rules, and a fit that is a choice | no | the fold only | on neither Python nor `sfm xform`; the viewer reads its report to select a point |
+| Bundle Adjust | nested, with lists per camera | no | the fold only | its settings depend on the cameras of the input, which the schema cannot say |
+
+### Open choices
+
+None of these is decided. Each has a recommendation.
+
+- **Where the index map lives.** In the `Replaces` output, or among the values.
+  Recommended: a typed part of the output, since it describes the object and not
+  a measurement, and a surface needs it for every op. It covers the fold.
+- **How a run says it changed nothing.** A third answer of the `Replaces`
+  output, or a value named `changed`. Recommended: part of the output, beside the
+  map, so that a surface decides about the version without knowing the op.
+  Whether Refine All Normals then pushes no version when every normal is as
+  stored is a change of behaviour, to decide in step 5.
+- **How an op declares what its run reads.** Recommended: one static declaration
+  of context resources, for photographs and for the reconstruction's SIFT index
+  alike, each required or optional, and for photographs which images. The caller
+  prepares what is declared. A required resource that is missing refuses the run
+  before it starts, naming the resource. An optional one that is missing is
+  refused by the check only where the settings ask for it, naming the setting,
+  and otherwise the run goes on and its values say it was absent. A declaration
+  is an upper bound, since settings can switch a source off; whether a caller may
+  ask again with the settings, to prepare less, is open too.
+- **What `check` covers.** Recommended: two functions, one of the settings alone
+  and one of the settings with the inputs, the second refusing all that the run
+  refuses without reading a file. The op gives the reason; a surface may add its
+  own remedy, such as the name of a menu entry or a flag.
+- **Who writes the sentence.** Recommended: a function of the op from its settings
+  and values to text, which the Action Log, MCP and `sfm xform` print.
+- **What MCP returns.** Recommended: the values that are not per element, beside
+  the sentence, and per-element values on request.
+- **Python's names.** A generic `sfmtool.ops.run`, the method
+  `EditedReconstruction.prune_covered_observations`, or both. Recommended: the
+  generic function, with the transform calling it, and the method removed, which
+  is a break for scripts. The function should take the edited value, which
+  shares its base, since the binding in PR #1851 copies the reconstruction to
+  make the op's input.
+
 ## Migration plan
 
 One op at a time, each step leaving every surface working:
@@ -1521,15 +1703,16 @@ One op at a time, each step leaving every surface working:
    property sheet is built too
    ([gui/property-sheet.md](../gui/property-sheet.md)), in one dialog that
    Refine All Normals and Track View's normal entries both open. Left of this
-   step: the `PerPoint` value (the report's
+   step: the narrative and the index map, which step 4 builds and step 5 gives
+   to Refine All Normals; the masked plane's `warm_start` as an optional input
+   port, in step 6 with the bench's tasks; the `PerPoint` value (the report's
    per-point records are already keyed by point index, so it waits for a
-   surface that reads one); the narrative; the masked plane's `warm_start`
-   as an optional input port; and the facts, the index map Refine All
-   Normals' output carries, and the `ImageSet` port, in place of the
-   photographs `OpContext` passes today.
+   surface that reads one); the facts, which wait for pipelines; and the
+   `ImageSet` port, in place of the photographs `OpContext` passes today.
 3. Evaluate the schema, the sheet and the registration tests on that one
-   family before moving any further op. The maintainer has decided
-   to add one new op before this evaluation is made, Expand All Track Views
+   family before moving any further op. Done:
+   [Evaluation of the first op family](#evaluation-of-the-first-op-family).
+   The maintainer decided to add one new op before this evaluation is made, Expand All Track Views
    (`expand_all_track_views`, [ops.md](../ops.md)), the whole-reconstruction
    form of Track View's Geometry Search, which no surface had. It is built
    as an op from the start, in `sfmtool-ops` over the core function
@@ -1538,10 +1721,41 @@ One op at a time, each step leaving every surface working:
    with its params and values derived, and it is on no surface yet. Its
    params hold one group of settings per source of views, each with its own
    switch, and the one source built is the geometry.
-4. Move the viewer's background queues onto `DynOp`
+4. One run path that a surface calls, and Prune Covered Observations on every
+   surface through it. The `Op` trait gains the six things
+   [the evaluation](#what-the-op-trait-lacks) lists. The viewer gains one
+   `start_op`, which runs a `DynOp` in the present queues and holds, once, the
+   gate, the fold, the map, the version, the cancel and the Action Log row. MCP
+   gains one command that names an op, with its schema and parse from the
+   registry. Python gains one binding that runs an op by id, with its text form
+   and help. `sfm xform` gains one transform that takes an op's id and settings,
+   and one `--op-help`. The normal steps' dialog becomes one that any op uses.
+   The step is done when:
+   - `PruneCoveredOptions` is the only place that states the four settings and
+     their defaults, and MCP takes `min_observations`;
+   - these are gone for this op: the `Command` variant with its dispatch,
+     `logged.rs` and parse arms, its start and job functions, its gate, two of
+     its three sentences, its dict written field by field, and its `xform` key
+     table and transform class;
+   - the viewer's entry offers the settings, in the shared dialog;
+   - the op adds nothing to a surface but its texts and examples, its place in
+     the menu, its `sfm xform` option, and its `background::Operation` constant,
+     which step 6 removes;
+   - a test walks `registry::OPS` and finds each op on each surface, or a stated
+     reason why it is not there;
+   - what each surface returns, prints and refuses is as before, apart from the
+     changes its spec names.
+5. Refine All Normals and Expand All Track Views moved onto the same path, which
+   adds the photographs. The surfaces written by hand for Expand All Track Views
+   stay as they are until then. Done when no surface calls `refine_normals_by`
+   for a whole reconstruction, and the counts of `RefineNormalsReport` are
+   values.
+6. Move the viewer's background queues onto `DynOp`
    ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
    This need not wait for every op: an adapter, a `DynOp` that wraps an
    existing `Operation` constant and its `Job`, lets the queues, the
    Background Tasks panel, the lock and the cancel test run on `DynOp` while
    the constants are converted one at a time, and the adapter and
    `background::Operation` are removed with the last of them.
+7. The rest of the ops, one at a time, each with its exposed settings chosen
+   before it goes on a surface.
