@@ -1559,34 +1559,55 @@ jobs:
   # Single stable check to mark as required in branch protection. Always runs
   # and reports a status, so docs-only PRs (which skip lint/test) aren't blocked:
   # a skipped job counts as passed.
-  # A run that failed only because GitHub never gave some jobs a runner is
-  # re-run by rerun-no-runner.yml.
   #
-  # The `needs` results are not enough on their own. For a matrix job,
-  # `needs.<job>.result` sums up its legs, and a leg that was cancelled before
-  # it started (GitHub never gave it a runner) makes it neither `failure` nor
-  # `cancelled`. In main run 48363198185, attempt 1, `test-os-rust (macos-latest,
-  # rest)` and `test-os-python (macos-latest)` were cancelled that way, the run
-  # concluded `failure`, and this job passed. So the second step reads every
-  # job of this run attempt from the API, legs included, and fails unless each
-  # one succeeded or was skipped. A re-run attempt lists the jobs it carried
-  # over from the earlier attempt with their results, so it is judged on all of
-  # them. It leaves out this job and `prune-caches`, which runs on main only
-  # and may still be running. Every other job must be in `needs`, so that it
-  # has finished by the time the step reads the list. On a push to main that
-  # includes viewer-coverage, so main's ci-ok reports about 20-35 min after a
-  # pull request's would, and a failure there turns main's ci-ok red.
+  # On a pull request, a macOS job that GitHub never gave a runner counts as
+  # passed too, because macOS runners are often so scarce that waiting for them
+  # held up pull requests. ci-ok then shows a warning naming the jobs whose
+  # tests did not run. Any other unsuccessful job still fails ci-ok: a macOS
+  # job that failed, reached its timeout-minutes or was cancelled for another
+  # reason, and a Linux or Windows job that never got a runner. On a push to
+  # main ci-ok accepts no such job, and rerun-no-runner.yml re-runs the jobs
+  # that got no runner, at most twice, so that the macOS suites run after the merge.
+  # scripts/ci_ok.sh makes the decision, and scripts/ci_no_runner.sh holds the
+  # rule for "never got a runner", which rerun-no-runner.yml uses too.
+  #
+  # GitHub concludes a run as `failure` when it cancelled a job that never got
+  # a runner, even when ci-ok passed: pull request run 48187806225, attempt 1,
+  # was such a run, with only `ui-test-macos` cancelled. So the run still
+  # shows as failed, and rerun-no-runner.yml still starts for it, but it
+  # re-runs nothing once ci-ok has passed.
+  #
+  # The `needs` results are not enough on their own. A job or matrix leg that
+  # GitHub never gave a runner makes `needs.<job>.result` neither `failure` nor
+  # `cancelled`. In main run 48363198185, attempt 1, `test-os-rust
+  # (macos-latest, rest)` and `test-os-python (macos-latest)` were cancelled
+  # that way, the run concluded `failure`, and this job, which then read only
+  # the `needs` results, passed. In run 51435017280, attempt 3, the same held
+  # for `ui-test-macos`, which has no matrix. So the script reads every job of
+  # this run attempt from the API, legs included. A re-run attempt lists the
+  # jobs it carried over from the earlier attempt with their results, so it is
+  # judged on all of them. The script leaves out this job and `prune-caches`,
+  # which runs on main only and may still be running. Every other job must be
+  # in `needs`, so that it has finished by the time the script reads the list.
+  # On a push to main that includes viewer-coverage, so main's ci-ok reports
+  # about 20-35 min after a pull request's would, and a failure there turns
+  # main's ci-ok red.
+  #
+  # The first step does not depend on the script or on the API. It fails this
+  # job on a job that failed or was cancelled after it started, and because of
+  # the observation above it does not fire for a macOS job that never got a
+  # runner. If GitHub ever reports such a job as `cancelled` in `needs`, that
+  # step fails pull requests again, and has to leave the job to the script.
   #
   # The jobs API lags a few seconds behind the jobs themselves. In pull request
   # #1631's run 49028188947, attempt 1, `test-linux-rust` completed at 21:47:08,
   # this job started at 21:47:10, and at 21:47:12 the API still listed
   # `test-linux-rust` with no conclusion, so this job failed though every job
   # had succeeded. Since GitHub starts this job only after every job in `needs`
-  # is done, a job listed with no conclusion is that lag. So while every job
-  # that did not succeed is one with no conclusion yet, the step reads the
-  # list again, 10 s apart, for up to 60 s, and fails if one is still
-  # unfinished then. A job that concluded with anything but success or
-  # skipped fails the step at once. The wait is far inside the job's
+  # is done, a job listed with no conclusion is that lag, and the script reads
+  # the list again, 10 s apart, for up to 60 s. It waits the same way for the
+  # annotation of a cancelled macOS job on a pull request, in case annotations
+  # lag too, which has not been observed. The wait is far inside the job's
   # timeout-minutes.
   ci-ok:
     needs:
@@ -1607,45 +1628,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      # Reading the run's jobs needs this. It replaces the workflow default of
-      # `contents: read` rather than adding to it, so a step that checks out
-      # the repository needs `contents: read` added here. The read-only token
-      # of a pull request from a fork still has `actions: read`.
+      # These replace the workflow default. The token of a pull request from a
+      # fork is read-only, and may be given each of these.
+      # Checking out the scripts.
+      contents: read
+      # Reading the run's jobs.
       actions: read
+      # Reading a job's annotations.
+      checks: read
     steps:
       - name: Fail if any required job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+      # On a pull request this is the pull request's own version of the
+      # scripts. That gives it no more say over ci-ok than it has already, since
+      # GitHub also takes this workflow file from the pull request.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/ci_no_runner.sh
+            scripts/ci_ok.sh
+          sparse-checkout-cone-mode: false
       - name: Fail if any job or matrix leg of this run did not succeed
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          # Read the list up to 7 times, 10 s apart, while the only jobs that
-          # did not succeed are ones the API does not yet show as finished.
-          for try in 1 2 3 4 5 6 7; do
-            bad=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
-              --jq '.jobs[]
-                | select(.name != "ci-ok" and .name != "prune-caches")
-                | select(.conclusion != "success" and .conclusion != "skipped")
-                | "\(.name): \(.conclusion // "not finished")"')
-            if [ -z "$bad" ]; then
-              exit 0
-            fi
-            if grep -qv ': not finished$' <<< "$bad"; then
-              echo "These jobs did not succeed:"
-              echo "$bad"
-              exit 1
-            fi
-            if [ "$try" -lt 7 ]; then
-              echo "The API does not show these jobs as finished yet; reading it again in 10 s:"
-              echo "$bad"
-              sleep 10
-            fi
-          done
-          echo "These jobs were still not finished after 60 s:"
-          echo "$bad"
-          exit 1
-      - run: echo "CI passed"
+        run: bash scripts/ci_ok.sh "${{ github.run_id }}" "${{ github.run_attempt }}" "${{ github.event_name }}"

@@ -6,14 +6,16 @@
 # acquired by Runner of type hosted even after multiple attempts", most often
 # on macOS). Such a run failed though no test did, and before this workflow
 # each one needed a manual "Re-run failed jobs". scripts/ci_rerun_no_runner.sh
-# holds the rule for when to re-run, and stops after two automatic re-runs.
+# holds the rule for when to re-run, and stops after two automatic re-runs. It
+# leaves alone a pull request run whose ci-ok passed without its macOS jobs:
+# that run concludes `failure` too, but nothing waits for those jobs.
 #
 # Security: a workflow_run workflow runs from the default branch with this
 # repository's token, also for runs of pull requests from forks. So this job
-# checks out only the script, from the default branch (actions/checkout's
-# default for this event), and never the code of the run it looks at: do not
-# add a `ref:` taken from the event. The script only reads the run's metadata
-# through the API and asks GitHub to re-run it.
+# checks out only the script and the file it sources, from the default branch
+# (actions/checkout's default for this event), and never the code of the run it
+# looks at: do not add a `ref:` taken from the event. The script only reads the
+# run's metadata through the API and asks GitHub to re-run it.
 
 name: Re-run jobs that got no runner
 
@@ -35,10 +37,13 @@ jobs:
       contents: read
       # `gh run rerun` needs this.
       actions: write
+      # Reading a job's annotations.
+      checks: read
     steps:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
+            scripts/ci_no_runner.sh
             scripts/ci_rerun_no_runner.sh
           sparse-checkout-cone-mode: false
       - name: Re-run the failed jobs if none of them got a runner

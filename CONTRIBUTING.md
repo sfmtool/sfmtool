@@ -74,7 +74,11 @@ with the variable unset every test runs.
 The lint job gates the test matrix, so a formatting slip won't burn the
 full test budget. When a run fails only because GitHub cancelled jobs it
 never gave a runner, `.github/workflows/rerun-no-runner.yml` re-runs the
-failed jobs, at most twice.
+failed jobs, at most twice. On a pull request, though, the required check
+`ci-ok` passes without the macOS jobs that never got a runner, and a run whose
+`ci-ok` passed is not re-run. The run itself still shows as failed, and a
+warning on `ci-ok` names the macOS jobs whose tests did not run; CI on main
+runs them after the merge.
 
 ## Specs
 
