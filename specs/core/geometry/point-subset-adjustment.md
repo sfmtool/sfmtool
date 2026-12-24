@@ -281,7 +281,8 @@ default trim schedule the step ran before them (§ "Measurements").
 `grow_reconstruction`'s growth adjustments and its finishing adjustment are
 this step in passes, at the passes' defaults in the finishing one, and in a
 growth adjustment at most three, with the nearest half of each image's
-observations spared by the guard and a set-aside floor
+observations spared by the guard and a set-aside floor; neither fits the
+poses the set-aside observations agree on
 ([grow-reconstruction.md](grow-reconstruction.md) § "Bounded adjustments",
 § "Finishing").
 

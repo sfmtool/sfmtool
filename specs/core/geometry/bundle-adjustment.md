@@ -1458,9 +1458,9 @@ Its phase is "set-aside poses", with a count of the images over the last
 consensus start has the first 5%; the phase is opened only where an image is
 listed, so that the passes' progress shows it only where an observation was
 set aside. A cancel is read before each image, and the passes then end
-`Stopped`, for which nothing is reported. A caller that does not read the
-report turns it off, as growth's adjustments and the rotation-only start's
-finishing adjustment do.
+`Stopped`, for which nothing is reported. Growth's adjustments and the
+rotation-only start's finishing adjustment, which return no report, turn it
+off.
 
 **Points at infinity** take part in every step: a direction's observation has
 a residual in pixels, counts toward σ and the classes' shares, is set aside

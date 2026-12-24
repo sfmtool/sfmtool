@@ -173,9 +173,10 @@ held, in passes at their defaults but `max_passes`, which is 3
 (`GROW_MAX_PASSES`): a growth adjustment is followed by more growth and
 another adjustment, and the finishing adjustment runs the passes to their
 end. Neither fits the poses the set-aside observations agree on
-(`set_aside_poses` is off in both): growth reads no such report. Growth's refill places a point through every observation of its
-cluster, mismatches included, and the passes' consensus start places it
-again through the observations that agree before the first solve
+(`set_aside_poses` is off in both): growth reads no such report. Growth's
+refill places a point through every observation of its cluster, mismatches
+included, and the passes' consensus start places it again through the
+observations that agree before the first solve
 ([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)), so
 the noise level the passes read their loss and guard in is the tracks' and
 not the mismatches'
@@ -283,10 +284,10 @@ posed camera.
 ## Finishing
 
 A final adjustment, the same step with the focal released where the camera's
-model admits it, in passes at their defaults, runs on a covisibility-spread
-subset of
-the posed cameras (capped at 120; the focal is a single global parameter,
-so a spread subset conditions it) — at or below that many posed cameras,
+model admits it, in passes at their defaults but `set_aside_poses`, which
+is off, runs on a covisibility-spread subset of the posed cameras (capped
+at 120; the focal is a single global parameter, so a spread subset
+conditions it) — at or below that many posed cameras,
 and wherever the covisibility is unavailable, the subset is every posed
 camera. It is followed by the same refill the growth adjustments use, at
 the released focal: only the clusters the finishing adjustment wiped are

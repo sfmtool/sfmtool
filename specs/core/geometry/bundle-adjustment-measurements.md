@@ -2858,17 +2858,19 @@ the 2° groups, 5.01° (4.97° to 5.85°) for 5° and 10.01° (9.22° to 11.20°
 outside it: both sides of the boundary see a part of their observations fit
 another pose, and the report does not say which side moved. Images inside
 the group with few observations of points outside it set none aside and are
-not flagged. Of the 38 runs that end with the group off, 2 have no flag; in
-one of those two of the group's three images are classed stuck, so one run
-of 38, the seoul bull solve file's 5° group of five images, ends with the
-group off and nothing reported. The one run with a flag and the group back is
+not flagged. Of the 38 runs that end with the group off, 2 have no flag. In
+one, a group of three images, two of them are classed stuck; the other, the
+seoul bull solve file's 5° group of five images, ends with the group off and
+nothing reported. The one run with a flag and the group back is
 the dino solve file's 13-image 2° group, where two images outside the group
 are flagged. A single displaced image that ends off is classed stuck (19 of
 27) or ends 1.0° to 1.5° off and is reported neither way (8 of 27): five have
 3 to 10 set-aside observations, under the floor, and three, in runs with 20%
 of the keypoints moved, have 14 to 37 on which the RANSAC finds no pose; none
-was flagged. The one image flagged in a run with single images displaced is
-one that was not displaced, in the seoul bull solve file. The report is for
+was flagged. Two images are flagged in the runs with single images
+displaced: one that was not displaced, in the seoul bull solve file, and in
+the dino solve file one of three images turned 1° that ends 0.04° from its
+place, at a pose 0.40° from its own. The report is for
 misplaced groups, which the passes leave fitting because the points the
 group alone observes move with it.
 
