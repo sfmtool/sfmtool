@@ -502,6 +502,63 @@ fn the_buttons_do_not_move_when_a_problem_appears() {
     assert_eq!(button_top(&open), top);
 }
 
+/// The height is the one the chosen step needs with nothing wrong, whatever is
+/// wrong when it is chosen, so the buttons stay where they are, and a press
+/// there reaches `Run`, once the node is free or the value is put right. Text
+/// longer than the spare lines makes no difference.
+#[test]
+fn the_height_is_the_chosen_steps_whatever_is_wrong_when_it_is_chosen() {
+    const STEPS: [&str; 2] = ["Grown Plane Normal", "Masked Plane Normal"];
+    let mut clean = Open::new(LARGE);
+    let tops = STEPS.map(|step| {
+        clean.choose("Normal", step);
+        clean.settle();
+        button_top(&clean)
+    });
+    assert!(tops[0] < tops[1] - 50.0, "{tops:?}");
+
+    // The gate's sentence, short and wrapped onto more lines than are spare.
+    let long = "run_a is busy with another task. ".repeat(20);
+    for why in ["run_a is busy", long.as_str()] {
+        let mut open = Open::new(LARGE);
+        open.busy = Some(why.to_string());
+        open.settle();
+        for (step, top) in STEPS.iter().zip(tops) {
+            open.choose("Normal", step);
+            open.settle();
+            assert!(!open.driver.the(Role::Button, "Run").enabled);
+            assert_eq!(button_top(&open), top, "{step}, busy");
+        }
+        open.choose("Normal", STEPS[0]);
+        open.settle();
+        let at = open.driver.the(Role::Button, "Run").rect.center();
+        open.busy = None;
+        open.settle();
+        assert_eq!(button_top(&open), tops[0], "free");
+        open.with(|driver, draw| driver.click_at(at, draw));
+        assert_eq!(open.answer, Some(NormalStep::grown_plane()));
+    }
+
+    // A value the chosen step refuses, there as soon as the step is chosen.
+    let mut open = Open::new(LARGE);
+    open.type_number("Cell side", "9");
+    open.settle();
+    open.choose("Normal", STEPS[0]);
+    open.settle();
+    assert!(!open.driver.paints("Cannot run."));
+    assert_eq!(button_top(&open), tops[0]);
+    open.choose("Normal", STEPS[1]);
+    open.settle();
+    assert!(open.driver.paints("Cannot run. cell_side: "));
+    assert_eq!(button_top(&open), tops[1], "with a problem");
+    let at = open.driver.the(Role::Button, "Run").rect.center();
+    open.click(Role::Button, "Reset Cell side");
+    open.settle();
+    assert_eq!(button_top(&open), tops[1], "put right");
+    open.with(|driver, draw| driver.click_at(at, draw));
+    assert_eq!(open.answer, Some(NormalStep::masked_plane()));
+}
+
 /// While a pointer button is down the dialog keeps its height, so nothing under
 /// the pointer moves between a press and its release.
 #[test]
@@ -713,6 +770,29 @@ fn run_is_refused_on_a_track_no_step_can_turn() {
     assert!(!on.driver.the(Role::Button, "Run").enabled);
     on.with(|driver, draw| driver.press(egui::Key::Enter, draw));
     assert!(on.up() && on.state.running_tasks().next().is_none());
+}
+
+/// While a task holds the track's reconstruction the dialog stays up with `Run`
+/// greyed, and it closes when the reconstruction does.
+#[test]
+fn a_track_dialog_waits_for_a_task_and_closes_with_the_reconstruction() {
+    let mut on = OnTrack::small();
+    on.state
+        .start_bench_normal(on.id, &on.label, NormalStep::grown_plane())
+        .expect("a framed finite track");
+    on.settle();
+    assert!(on.up());
+    assert!(!on.driver.the(Role::Button, "Run").enabled);
+    let busy = on.state.bench_edit_refusal(on.id, ViewOnlyStep::Track);
+    let busy = busy.expect("a task holds it");
+    assert!(on.driver.paints(&busy), "{busy}: {:?}", on.driver.texts);
+    on.state.finish_background_tasks();
+    on.settle();
+    assert!(on.up());
+    assert!(on.driver.the(Role::Button, "Run").enabled);
+    on.state.close_node(on.id).expect("nothing holds it");
+    on.settle();
+    assert!(!on.up());
 }
 
 /// The settings are one set for tracks and reconstructions, and a dialog that

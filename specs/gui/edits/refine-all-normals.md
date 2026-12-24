@@ -163,12 +163,13 @@ with the chosen step's settings below it.
 **The dialog is as high as the chosen step's settings need**, up to 680 points
 and less where the window is smaller; past that the settings scroll, and the
 buttons stay in sight below them. It is 620 points wide. The height has room for
-three lines of text beyond what the dialog says while nothing is wrong, and it
-does not change when a problem's text appears or goes: the text takes those
-lines, and longer text makes the settings scroll. The buttons therefore keep
+three lines of text beyond what the dialog says while nothing is wrong, and the
+text of a problem is never part of it, also when a step is chosen while
+something is wrong: the text takes those lines, and longer text makes the
+settings scroll. The buttons therefore keep
 their place, and a second press of `Run` lands where the first did. The height
 changes when another step is chosen, or when a section of the form is opened or
-closed while nothing is wrong, and never while a pointer button is down. The top
+closed, and never while a pointer button is down. The top
 of the dialog does not move with the height, so the rows stay where they are.
 
 **`Run` sends only the settings that were set.** Its answer is a `NormalStep`
@@ -430,15 +431,17 @@ over Refit All Points' fixture, and beside the other entries' tests.
   settings scroll while the buttons keep their place inside the window; it is
   as high as the chosen step's settings need, its rows staying in place when
   another step is chosen; the buttons keep their place when a problem's text, a
-  refused value's or the gate's comes or goes; and the height does not change
-  while a pointer button is down.
+  refused value's or the gate's comes or goes, also when the step was chosen
+  while that text was there or it wraps onto more lines than are spare; and the
+  height does not change while a pointer button is down.
 - **The dialog on a bench track** (the same file): `Run` runs the step on the
   worker with the settings set, under the version label and the Action Log row
   of the toolbar's button; a masked-plane run continues from the cells of the
   run before it where that read them with the same settings, and does not where
   the settings differ, from the dialog or from the button; the dialog stays on
   its track through a rename and a change of focused item and closes when the
-  track is discarded; `Run` is greyed with `normal_preconditions`' sentence when
+  track is discarded or its reconstruction is closed; `Run` is greyed while a
+  task holds the reconstruction, and with `normal_preconditions`' sentence when
   the track goes to the cluster stage; and the settings are shared with the
   reconstruction's dialog, which takes the dialog's place.
 - **The operation is cancellable**, held to its claim by the test that cancels

@@ -57,6 +57,7 @@ pub(crate) struct PropertySheet {
     /// back.
     kept: HashMap<(ParamPath, String), Value>,
     refused: Option<Refusal>,
+    problem_height: f32,
 }
 
 /// Why the last edit was refused. The value is as it was before the edit, so
@@ -78,6 +79,7 @@ impl PropertySheet {
             schema,
             kept: HashMap::new(),
             refused: None,
+            problem_height: 0.0,
         }
     }
 
@@ -124,6 +126,12 @@ impl PropertySheet {
     /// frame, such as one that ended the typing, was made without knowing.
     pub(crate) fn just_refused(&self) -> bool {
         self.refused.as_ref().is_some_and(|refusal| refusal.fresh)
+    }
+
+    /// How much of the height of the last frame drawn was the text of problems
+    /// and of a refusal, for a form whose size does not follow that text.
+    pub(crate) fn problem_height(&self) -> f32 {
+        self.problem_height
     }
 
     /// Stops showing why the last edit was refused, for a form that is opened
@@ -205,7 +213,12 @@ impl PropertySheet {
         let sheet = Sheet::build(&self.schema, &self.value);
         let refused = self.refused.iter().map(|refusal| &refusal.problem);
         let problems: Vec<Problem> = refused.chain(problems).cloned().collect();
-        let SheetResponse { edits, focused } = show_sheet(ui, &sheet, &problems);
+        let SheetResponse {
+            edits,
+            focused,
+            problem_height,
+        } = show_sheet(ui, &sheet, &problems);
+        self.problem_height = problem_height;
         if let Some(refusal) = &mut self.refused {
             refusal.fresh = false;
             if focused.as_ref() == Some(&refusal.problem.path) {
@@ -322,6 +335,8 @@ pub(crate) struct SheetResponse {
     pub(crate) edits: Vec<(ParamPath, Edit)>,
     /// The row whose box has the keyboard.
     pub(crate) focused: Option<ParamPath>,
+    /// How much of the height drawn is the text of problems.
+    pub(crate) problem_height: f32,
 }
 
 /// Draws `sheet` and returns the edits a person made in this frame, for the
@@ -345,6 +360,7 @@ pub(crate) fn show_sheet(ui: &mut egui::Ui, sheet: &Sheet, problems: &[Problem])
         key_base: 0,
         edits: Vec::new(),
         focused: None,
+        problem_height: 0.0,
     };
     let unplaced: Vec<Problem> = form
         .problems
@@ -358,7 +374,7 @@ pub(crate) fn show_sheet(ui: &mut egui::Ui, sheet: &Sheet, problems: &[Problem])
         } else {
             format!("{}: {}", problem.path, problem.message)
         };
-        ui.colored_label(ui.visuals().error_fg_color, text);
+        form.problem_height += show_problem(ui, &text);
     }
     form.group(ui, &sheet.root, &ParamPath::root());
     let mut edits = form.edits;
@@ -366,7 +382,16 @@ pub(crate) fn show_sheet(ui: &mut egui::Ui, sheet: &Sheet, problems: &[Problem])
     SheetResponse {
         edits,
         focused: form.focused,
+        problem_height: form.problem_height,
     }
+}
+
+/// Draws `text`, saying what is wrong, as a line of its own, and returns the
+/// height it adds to `ui`, with the space between it and the next line.
+pub(crate) fn show_problem(ui: &mut egui::Ui, text: &str) -> f32 {
+    let top = ui.cursor().top();
+    ui.colored_label(ui.visuals().error_fg_color, text);
+    ui.cursor().top() - top
 }
 
 /// Adds the problem of every row of `group` to `out`.
@@ -413,6 +438,7 @@ struct Form {
     key_base: usize,
     edits: Vec<(ParamPath, Edit)>,
     focused: Option<ParamPath>,
+    problem_height: f32,
 }
 
 /// Draws `contents` with ids that follow from `id` alone. egui numbers the
@@ -768,9 +794,9 @@ impl Form {
     }
 
     /// What is wrong at `row` itself, under it.
-    fn problem_of(&self, ui: &mut egui::Ui, row: &Row) {
+    fn problem_of(&mut self, ui: &mut egui::Ui, row: &Row) {
         for problem in self.problems.iter().filter(|p| p.path == row.path) {
-            ui.colored_label(ui.visuals().error_fg_color, &problem.message);
+            self.problem_height += show_problem(ui, &problem.message);
         }
     }
 

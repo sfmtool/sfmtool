@@ -79,7 +79,9 @@ that is closed and opened again calls `forget_refusal`. The press of a button
 can itself end the typing of the value that is refused, so a button that runs the
 settings asks `just_refused` and lets that one press only show the refusal.
 `refusal` is the text the row shows, for a form that also says it outside the
-scroll area, where it stays in sight.
+scroll area, where it stays in sight. `problem_height` is how much of the height
+drawn was such text and the text of problems, for a form that keeps its size when
+the text comes or goes.
 
 ## The rows
 

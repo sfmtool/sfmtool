@@ -15,12 +15,11 @@
 
 use sfmtool_core::bench::NormalError;
 use sfmtool_ops::{OpError, RefineAllNormalsOptions};
-use sfmtool_params::serde_json::Value;
 use sfmtool_params::{ParamPath, Params};
 
 use crate::bench::{FocusedItem, ViewOnlyStep};
 use crate::normal_step::NormalStep;
-use crate::property_sheet::{keyed, Problem, PropertySheet};
+use crate::property_sheet::{keyed, show_problem, Problem, PropertySheet};
 use crate::scene::ReconId;
 use crate::state::AppState;
 
@@ -38,8 +37,8 @@ const MARGIN: egui::Vec2 = egui::vec2(40.0, 70.0);
 /// The height of the title bar and the frame around the contents, about.
 const TITLE_BAR: f32 = 44.0;
 
-/// How many lines of text the dialog has room for beyond what it says while
-/// nothing is wrong: a problem's text at its row, and above the buttons.
+/// How many lines of a problem's text the dialog has room for, at its row and
+/// above the buttons.
 const SPARE_LINES: f32 = 3.0;
 
 /// What the chosen step runs on.
@@ -105,9 +104,9 @@ struct Form {
     sheet: PropertySheet,
     /// What the settings make: a step to run, or what is wrong with them.
     step: Result<NormalStep, Problem>,
-    /// The height the dialog's contents were last fitted to, and the op chosen
-    /// then; `None` until they have been drawn.
-    fitted: Option<(f32, Value)>,
+    /// The height the dialog's contents were last fitted to; `None` until they
+    /// have been drawn.
+    fitted: Option<f32>,
 }
 
 impl Form {
@@ -125,25 +124,13 @@ impl Form {
         }
     }
 
-    /// Fits the dialog to contents that need `height` and were drawn with the
-    /// op `op` chosen, from the next frame on.
-    ///
-    /// The height changes only while no pointer button is down, and, unless
-    /// another op was chosen, only while `nothing_wrong`: a problem's text goes
-    /// into the spare lines, or the form scrolls, so the buttons stay where they
-    /// are when it comes or goes.
-    fn fit(&mut self, ctx: &egui::Context, height: f32, op: Value, nothing_wrong: bool) {
-        let fits = match &self.fitted {
-            None => true,
-            Some((_, fitted_op)) => {
-                (nothing_wrong || *fitted_op != op) && !ctx.input(|i| i.pointer.any_down())
-            }
-        };
-        if !fits {
+    /// Fits the dialog to contents that need `height`, from the next frame on,
+    /// and not while a pointer button is down.
+    fn fit(&mut self, ctx: &egui::Context, height: f32) {
+        if self.fitted.is_some() && ctx.input(|i| i.pointer.any_down()) {
             return;
         }
-        let before = self.fitted.replace((height, op)).map(|(height, _)| height);
-        if before != Some(height) {
+        if self.fitted.replace(height) != Some(height) {
             ctx.request_repaint();
         }
     }
@@ -236,7 +223,7 @@ impl NormalSettingsPrompt {
         let mut still_open = true;
         let screen = ctx.content_rect().size();
         let most = SIZE.min(screen - MARGIN);
-        let height = form.fitted.as_ref().map_or(most.y, |(height, _)| *height);
+        let height = form.fitted.unwrap_or(most.y);
         let size = egui::vec2(most.x, height.min(most.y));
         // The top is where that of a dialog of the full height is, so a change
         // of height moves the buttons and none of the rows.
@@ -260,7 +247,11 @@ impl NormalSettingsPrompt {
                 };
                 let refused = form.sheet.refusal();
                 let refused = refused.map(|refused| format!("Not set. {}", problem_text(refused)));
-                let nothing_wrong = why.is_none() && refused.is_none();
+                // The height of what is said to be wrong, which the dialog's
+                // own leaves out: the text goes into the spare lines, or the
+                // form scrolls, so the buttons stay where they are when it
+                // comes or goes.
+                let mut problem_height = 0.0;
                 // The buttons take their place first, so the form scrolls in
                 // what is left and they stay in sight.
                 let buttons = egui::Panel::bottom("normal_settings_buttons").show(ui, |ui| {
@@ -268,7 +259,7 @@ impl NormalSettingsPrompt {
                     // The refused value is said here too, since its row can be
                     // out of sight.
                     for text in why.iter().chain(&refused) {
-                        ui.colored_label(ui.visuals().error_fg_color, text);
+                        problem_height += show_problem(ui, text);
                     }
                     // The buttons' ids do not depend on whether a line above is
                     // there, so a press during which it comes or goes is one.
@@ -289,7 +280,6 @@ impl NormalSettingsPrompt {
                 });
                 ui.label(pending.target.does(&now.label));
                 ui.add_space(6.0);
-                let op = form.sheet.value()["normal"]["op"].clone();
                 let above = ui.cursor().top() - rect.top();
                 let rows = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -299,12 +289,11 @@ impl NormalSettingsPrompt {
                             form.step = step_of(&form.sheet);
                         }
                     });
-                let mut height = above + rows.content_size.y + buttons.response.rect.height();
-                if nothing_wrong {
-                    let line = ui.text_style_height(&egui::TextStyle::Body);
-                    height += SPARE_LINES * (line + ui.spacing().item_spacing.y);
-                }
-                form.fit(ctx, height, op, nothing_wrong);
+                problem_height += form.sheet.problem_height();
+                let drawn = above + rows.content_size.y + buttons.response.rect.height();
+                let line = ui.text_style_height(&egui::TextStyle::Body);
+                let spare = SPARE_LINES * (line + ui.spacing().item_spacing.y);
+                form.fit(ctx, drawn - problem_height + spare);
             });
         pending.keyboard_taken =
             ctx.memory(|memory| memory.focused().is_some()) || egui::Popup::is_any_open(ctx);
