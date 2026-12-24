@@ -24,8 +24,8 @@ use sfmtool_core::bench::refine_normals::RefineNormalsError;
 use sfmtool_core::bench::refit_points::RefitPointsError;
 use sfmtool_core::bench::track_at_pixel::TrackAtPixelError;
 use sfmtool_core::bench::{
-    DepthLayerError, EvaluateError, FarFieldError, FillSurfaceGapsError, FitError,
-    NearbyTracksError, PatchReadError, StageError, WorkingCause,
+    DepthLayerError, EvaluateError, ExpandTrackViewsError, FarFieldError, FillSurfaceGapsError,
+    FitError, NearbyTracksError, PatchReadError, StageError, WorkingCause,
 };
 use sfmtool_core::camera::PhotographReadError;
 use sfmtool_core::patch::cloud::PatchCloudError;
@@ -133,6 +133,27 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         GeometrySearchError,
         "photograph",
         GeometrySearchError::Photograph(not_found())
+    );
+
+    case!(
+        ExpandTrackViewsError,
+        "cancelled",
+        ExpandTrackViewsError::Cancelled
+    );
+    case!(
+        ExpandTrackViewsError,
+        "cancelled",
+        ExpandTrackViewsError::Photograph(ReadCancelled)
+    );
+    case!(
+        ExpandTrackViewsError,
+        "photograph",
+        ExpandTrackViewsError::Photograph(not_found())
+    );
+    case!(
+        ExpandTrackViewsError,
+        "input",
+        ExpandTrackViewsError::NoKeypoints
     );
 
     case!(FarFieldError, "cancelled", FarFieldError::Cancelled);

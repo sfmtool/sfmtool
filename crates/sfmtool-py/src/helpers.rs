@@ -200,6 +200,9 @@ photograph_failure! {
     sfmtool_core::bench::geometry_search::GeometrySearchError {
         cancelled: [Cancelled], photograph: [Photograph], wraps: [],
     },
+    sfmtool_core::bench::ExpandTrackViewsError {
+        cancelled: [Cancelled], photograph: [Photograph], wraps: [],
+    },
     sfmtool_core::bench::FarFieldError {
         cancelled: [Cancelled], photograph: [Photograph], wraps: [],
     },

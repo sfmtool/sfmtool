@@ -205,6 +205,19 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
         expected.to_string().starts_with("`geometry.enabled`:"),
         "{expected}"
     );
+    // The check of the params alone, which needs no reconstruction, refuses
+    // the same and passes the defaults.
+    let all_off = ExpandTrackViewsOptions {
+        geometry: GeometryViewSourceOptions {
+            enabled: false,
+            ..Default::default()
+        },
+    };
+    assert_eq!(
+        ExpandAllTrackViews::check_params(&all_off).unwrap_err(),
+        expected
+    );
+    ExpandAllTrackViews::check_params(&ExpandTrackViewsOptions::default()).unwrap();
     // With the switch on, the same params pass the check.
     op.check(&inputs, &json!({ "geometry": { "enabled": true } }))
         .unwrap();

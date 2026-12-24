@@ -753,6 +753,8 @@ says, with or without a `Progress`:
   ([refine-normals.md](core/bench/refine-normals.md)),
   `sfmtool.bench.fill_surface_gaps`
   ([fill-surface-gaps.md](core/bench/fill-surface-gaps.md)),
+  `sfmtool.bench.expand_track_views`
+  ([expand-track-views.md](core/bench/expand-track-views.md)),
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are
   adjusted on the pool
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
@@ -1005,6 +1007,7 @@ Paths in the *Source* column are relative to
 | [bench/refit_points.rs](../crates/sfmtool-py/src/bench/refit_points.rs) | `refit_points` | [refit-points.md](core/bench/refit-points.md) |
 | [bench/refine_normals.rs](../crates/sfmtool-py/src/bench/refine_normals.rs) | `refine_normals`, `parse_normal_text`, `normal_op_help`, `NORMAL_OPS` | [refine-normals.md](core/bench/refine-normals.md) |
 | [bench/fill_surface_gaps.rs](../crates/sfmtool-py/src/bench/fill_surface_gaps.rs) | `fill_surface_gaps` | [fill-surface-gaps.md](core/bench/fill-surface-gaps.md) § "Python binding" |
+| [bench/expand_track_views.rs](../crates/sfmtool-py/src/bench/expand_track_views.rs) | `expand_track_views`, which runs the op Expand All Track Views with its params as a dict and returns the op's values as its report, `parse_expand_track_views_text`, `expand_track_views_help`, `EXPAND_TRACK_VIEWS_OP` | [expand-track-views.md](core/bench/expand-track-views.md) § "Python binding" |
 | [bench/layers.rs](../crates/sfmtool-py/src/bench/layers.rs) | `depth_layers` | [depth-layers.md](core/bench/depth-layers.md) |
 | [bench/far_field.rs](../crates/sfmtool-py/src/bench/far_field.rs), [patch_read.rs](../crates/sfmtool-py/src/bench/patch_read.rs) | `far_field_sweep`, `read_patch_along_ray` | [far-field-sweep.md](core/bench/far-field-sweep.md) |
 

@@ -26,6 +26,7 @@ from pathlib import Path
 import click
 import numpy as np
 
+from .._sfmtool.bench import EXPAND_TRACK_VIEWS_OP
 from .._sfmtool.reconstruction import RangeExpr
 from ._colour_model import CALIBRATE_COLOUR_MODEL_IMAGES
 from . import (
@@ -44,6 +45,7 @@ from . import (
     DropThumbnailsTransform,
     ExcludeGlobFilter,
     ExcludeRangeFilter,
+    ExpandTrackViewsTransform,
     FillSurfaceGapsTransform,
     FilterByPatchSizeTransform,
     FilterByReprojectionErrorTransform,
@@ -185,6 +187,24 @@ def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
         raise click.UsageError(
             f"Invalid value for --refine-normals: {e} "
             "(`sfm xform --op-help OP` lists an op's settings)"
+        )
+
+
+def parse_expand_track_views_params(param: str) -> ExpandTrackViewsTransform:
+    """Parse a ``--expand-track-views`` value, ``[KEY=VALUE][,KEY=VALUE]...``:
+    the settings of the op Expand All Track Views in the text form of
+    ``specs/params.md``.
+
+    An empty value is the op's defaults. An unknown key, a value a setting
+    does not take, or every source of views switched off raises
+    ``click.UsageError`` with the refusal, which names the key.
+    """
+    try:
+        return ExpandTrackViewsTransform(param)
+    except ValueError as e:
+        raise click.UsageError(
+            f"Invalid value for --expand-track-views: {e} "
+            f"(`sfm xform --op-help {EXPAND_TRACK_VIEWS_OP}` lists the settings)"
         )
 
 
@@ -827,6 +847,12 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
         "optional",
         lambda p, _: _parse_optional(
             p, "--refine-normals", parse_refine_normals_params
+        ),
+    ),
+    "--expand-track-views": (
+        "optional",
+        lambda p, _: _parse_optional(
+            p, "--expand-track-views", parse_expand_track_views_params
         ),
     ),
     "--refine-keypoints": (

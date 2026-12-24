@@ -36,7 +36,7 @@ sfm xform in.sfmr out.sfmr --translate 3,5,-2 --rotate 0,1,0,+25deg
 
 The steps that read photographs through pyramids (`--refine-normals`,
 `--refine-keypoints`, `--localize-keypoints`, `--fill-surface-gaps`,
-`--add-patch-bitmaps`, `--drop-patch-surfaces`, `--calibrate-colour-model` and
+`--expand-track-views`, `--add-patch-bitmaps`, `--drop-patch-surfaces`, `--calibrate-colour-model` and
 `--clear-inconsistent-colour`) read
 them with
 `ImagePyramidSet.read(recon, cache=…)`
@@ -932,6 +932,30 @@ which writes the run's report as JSON.
 
 See [fill-surface-gaps-command.md](fill-surface-gaps-command.md) for the
 keys, the output and the report file.
+
+#### `--expand-track-views [KEY=VALUE][,KEY=VALUE]...`
+
+Adds to each point's track an observation in every image that sees the
+point's patch and that the track's thresholds take in, the op Expand All
+Track Views through `sfmtool.bench.expand_track_views`
+([expand-track-views.md](../../../core/bench/expand-track-views.md)). The
+value sets the op's settings in the text form
+([params.md](../../../params.md#the-text-form)), a key being a source of
+views, a dot and a setting, as in `geometry.min_relative_zncc=0.5`; `sfm
+xform --op-help expand_all_track_views` lists them. It removes and moves no
+observation and moves no point. It reads the workspace's photographs
+(§ "Photographs") and requires an `embedded_patches` reconstruction. A key
+that does not exist, a value a setting does not take, or every source
+switched off is a usage error.
+
+```bash
+--expand-track-views
+--expand-track-views geometry.min_relative_zncc=0.5
+--expand-track-views --refine-keypoints
+```
+
+See [expand-track-views-command.md](expand-track-views-command.md) for what
+it writes and prints.
 
 ### Representation
 

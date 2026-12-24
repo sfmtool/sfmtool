@@ -16,7 +16,8 @@ viewer's collector keeps.
 The bindings that take one, each as `progress: Progress | None = None`, are
 `sfmtool.analysis.pick_images`
 ([core/analysis/pick-images.md § Python bindings](core/analysis/pick-images.md#python-bindings)),
-`sfmtool.bench.refine_normals`, `find_nearby_tracks`, `nearby_points`,
+`sfmtool.bench.refine_normals`, `expand_track_views`, `find_nearby_tracks`,
+`nearby_points`,
 `nearby_cluster_tracks`, `guided_matches` and `constellation_seeds`
 ([core/bench/nearby-sources.md](core/bench/nearby-sources.md)),
 `PhotographCache.read_level`, `read_tile`,
@@ -295,7 +296,8 @@ where the counts are made, rather than by a collector that guesses which count
 is current. A kernel that counts from several threads either counts through
 `PatchCounter` (in `sfmtool_core::patch`), which reports about every hundredth
 of the way under a lock and drops a count lower than one it has reported --
-`refine_normals`' and `refit_points`' points, the patch kernels' patches, the
+`refine_normals`', `refit_points`' and `expand_track_views`' points, the patch
+kernels' patches, the
 cluster refinement's clusters, `read_cloud_observations`,
 `render_patch_cloud_bitmaps`, the focals of
 `bundle_adjust_point_subset_at_focals`, the candidates of
@@ -460,7 +462,8 @@ nothing: the `Progress` reports nothing, as Rust's `silenced` does, but the
 signal check is the binding's rather than a report. A panic on the call's
 thread is resumed on the calling thread.
 
-The bindings that pass `Watch::Polled` are `refine_normals`, `find_nearby_tracks`,
+The bindings that pass `Watch::Polled` are `refine_normals`,
+`expand_track_views`, `find_nearby_tracks`,
 `bundle_adjust_point_subset_at_focals`,
 `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
 `ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s

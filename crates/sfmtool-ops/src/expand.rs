@@ -84,6 +84,21 @@ impl Ports for ExpandTrackViewsOutputs {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandAllTrackViews;
 
+impl ExpandAllTrackViews {
+    /// The part of [`Op::check`] that reads the params alone, for a surface
+    /// that refuses its settings before it has a reconstruction, as a command
+    /// line does.
+    ///
+    /// # Errors
+    ///
+    /// [`OpError::NoViewSource`], naming `geometry.enabled`, where every
+    /// source of views is off, and [`OpError::ExpandTrackViews`] for a bar
+    /// that is not a number in `0 ..= 1`.
+    pub fn check_params(params: &ExpandTrackViewsOptions) -> Result<(), OpError> {
+        params.check().map_err(refusal)
+    }
+}
+
 impl Op for ExpandAllTrackViews {
     const ID: &'static str = "expand_all_track_views";
     type Params = ExpandTrackViewsOptions;
@@ -107,7 +122,7 @@ impl Op for ExpandAllTrackViews {
         _inputs: &ExpandTrackViewsInputs,
         params: &ExpandTrackViewsOptions,
     ) -> Result<(), OpError> {
-        params.check().map_err(refusal)
+        Self::check_params(params)
     }
 
     fn run(
@@ -116,7 +131,7 @@ impl Op for ExpandAllTrackViews {
         ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ExpandTrackViewsOutputs, ExpandTrackViewsReport), OpError> {
-        params.check().map_err(refusal)?;
+        Self::check_params(params)?;
         let edited = &inputs.reconstruction;
         let materialized;
         let recon = if edited.has_edits() {

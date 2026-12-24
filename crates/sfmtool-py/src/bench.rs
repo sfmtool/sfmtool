@@ -56,6 +56,7 @@ use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 use crate::spatial::constellation_query::DEFAULTS as QUERY_DEFAULTS;
 use crate::spatial::kdf::PyLazyKdForest;
 
+mod expand_track_views;
 mod far_field;
 mod fill_surface_gaps;
 mod layers;
@@ -2590,6 +2591,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(search_descriptors, m)?)?;
     m.add_function(wrap_pyfunction!(search_geometry, m)?)?;
     m.add_function(wrap_pyfunction!(commit, m)?)?;
+    expand_track_views::register(m)?;
     far_field::register(m)?;
     fill_surface_gaps::register(m)?;
     layers::register(m)?;
