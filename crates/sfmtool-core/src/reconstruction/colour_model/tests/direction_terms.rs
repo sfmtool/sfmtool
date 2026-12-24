@@ -448,9 +448,11 @@ fn a_calibration_stores_its_terms_and_images_added_later_are_read_through_them()
     // The image added on its own is read against views the terms are taken
     // out of, and the terms and their figures stay.
     views[9] = withheld;
-    let (added, settled) = held
-        .calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
-        .unwrap();
+    let add_to = |held: &SfmrReconstruction| {
+        held.calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
+            .unwrap()
+    };
+    let (added, settled) = add_to(&held);
     assert_eq!(
         settled.image_outcomes[9],
         ImageCalibrationOutcome::NewlyCalibrated
@@ -460,4 +462,19 @@ fn a_calibration_stores_its_terms_and_images_added_later_are_read_through_them()
         held.point_set.view_direction_term_columns()
     );
     assert_eq!(added.view_direction_figures(), Some(&figures));
+    // Read through the terms its record is nearer the one a joint
+    // calibration of every image gives it than read without them.
+    let mut dropped = held.clone_for_edit();
+    dropped.point_set.view_direction_terms = None;
+    let (without, _) = add_to(&dropped);
+    let (joint, _) = recon
+        .calibrate_colour_model(&views, test_pool(), &options, &Progress::none())
+        .unwrap();
+    let of_image_9 = |recon: &SfmrReconstruction| {
+        let all = exposures(recon.colour_model().model());
+        let others = all.iter().sum::<f64>() - all[9];
+        all[9] - others / (all.len() - 1) as f64
+    };
+    let [with, without] = [&added, &without].map(|r| (of_image_9(r) - of_image_9(&joint)).abs());
+    assert!(with < 0.5 * without, "{with} with the terms, {without} without");
 }
