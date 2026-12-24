@@ -277,7 +277,7 @@ fn read_cameras_bin(path: &Path) -> Result<(Vec<SfmrCamera>, HashMap<u32, u32>),
         let width = read_u64(&mut r)?;
         let height = read_u64(&mut r)?;
 
-        let model_name = colmap_model_name(model_id)?;
+        let model_name = colmap_model_name(camera_id, model_id)?;
         let num_params = colmap_num_params(model_name)?;
 
         let mut params = Vec::with_capacity(num_params);

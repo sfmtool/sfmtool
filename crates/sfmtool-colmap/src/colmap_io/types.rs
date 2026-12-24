@@ -20,8 +20,21 @@ pub enum ColmapIoError {
         path: std::path::PathBuf,
         source: std::io::Error,
     },
-    #[error("Unknown camera model ID: {0}")]
-    UnknownModelId(i32),
+    /// A camera read from a file has a model COLMAP defines and this crate does
+    /// not translate.
+    #[error(
+        "camera {camera_id}: sfmtool does not read COLMAP's camera model {model} (ID {model_id}); \
+         the models it reads are {}",
+        colmap_camera_model_names().collect::<Vec<_>>().join(", ")
+    )]
+    UnsupportedModel {
+        camera_id: u32,
+        model_id: i32,
+        model: &'static str,
+    },
+    /// A camera read from a file has a model ID COLMAP does not define.
+    #[error("camera {camera_id}: unknown COLMAP camera model ID {model_id}")]
+    UnknownModelId { camera_id: u32, model_id: i32 },
     #[error("Unknown camera model name: {0}")]
     UnknownModelName(String),
     #[error("Unexpected end of file in {0}")]
@@ -328,6 +341,16 @@ const CAMERA_MODELS: &[(i32, &str, usize, &[&str])] = &[
     (17, EQUIRECTANGULAR, 2, &["w", "h"]),
 ];
 
+/// The COLMAP camera models the crate does not translate: (model_id,
+/// model_name). With [`CAMERA_MODELS`] these are all the models of COLMAP
+/// 4.2.1; `tests/test_colmap_interop.py` compares them with pycolmap's.
+const UNSUPPORTED_CAMERA_MODELS: &[(i32, &str)] = &[
+    (7, "FOV"),
+    (12, "SIMPLE_DIVISION"),
+    (13, "DIVISION"),
+    (16, "EUCM"),
+];
+
 /// COLMAP's full 360° × 180° panorama.
 const EQUIRECTANGULAR: &str = "EQUIRECTANGULAR";
 
@@ -351,13 +374,38 @@ pub fn colmap_camera_model_names() -> impl ExactSizeIterator<Item = &'static str
     CAMERA_MODELS.iter().map(|(_, name, _, _)| *name)
 }
 
-/// Look up the model name string from a COLMAP integer model ID.
-pub(crate) fn colmap_model_name(model_id: i32) -> Result<&'static str, ColmapIoError> {
-    CAMERA_MODELS
-        .iter()
-        .find(|(id, _, _, _)| *id == model_id)
-        .map(|(_, name, _, _)| *name)
-        .ok_or(ColmapIoError::UnknownModelId(model_id))
+/// The names of the COLMAP camera models the crate does not translate, in the
+/// order of their COLMAP model IDs. A camera of one is refused on read with
+/// [`ColmapIoError::UnsupportedModel`].
+pub fn colmap_unsupported_camera_model_names() -> impl ExactSizeIterator<Item = &'static str> {
+    UNSUPPORTED_CAMERA_MODELS.iter().map(|(_, name)| *name)
+}
+
+/// Look up the model name string from the COLMAP integer model ID of the camera
+/// `camera_id`, which an error names.
+pub(crate) fn colmap_model_name(
+    camera_id: u32,
+    model_id: i32,
+) -> Result<&'static str, ColmapIoError> {
+    if let Some((_, name, _, _)) = CAMERA_MODELS.iter().find(|(id, ..)| *id == model_id) {
+        return Ok(name);
+    }
+    Err(
+        match UNSUPPORTED_CAMERA_MODELS
+            .iter()
+            .find(|(id, _)| *id == model_id)
+        {
+            Some((_, model)) => ColmapIoError::UnsupportedModel {
+                camera_id,
+                model_id,
+                model,
+            },
+            None => ColmapIoError::UnknownModelId {
+                camera_id,
+                model_id,
+            },
+        },
+    )
 }
 
 /// Return the number of parameters for a given camera model name.

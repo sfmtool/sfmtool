@@ -4,12 +4,19 @@
 """Tests for COLMAP interop CLI commands."""
 
 import shutil
+import struct
 
 import numpy as np
 import pytest
 from click.testing import CliRunner
 
+from sfmtool.camera.cameras import pycolmap_camera_to_intrinsics
 from sfmtool.cli import main
+from sfmtool.fileio import (
+    COLMAP_CAMERA_MODEL_NAMES,
+    COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES,
+    read_colmap_binary,
+)
 
 
 # =============================================================================
@@ -190,6 +197,101 @@ class TestFromColmapBinCLI:
             ["from-colmap-bin", str(colmap_dir), "-o", "out.sfmr"],
         )
         assert result.exit_code != 0
+
+    def test_a_camera_model_that_is_not_read_is_named(self, tmp_path):
+        """The command ends with the reader's message, with no traceback."""
+        (tmp_path / "cameras.bin").write_bytes(_cameras_bin(7))
+        runner = CliRunner()
+        assert runner.invoke(main, ["ws", "init", str(tmp_path)]).exit_code == 0
+        result = runner.invoke(
+            main,
+            [
+                "from-colmap-bin",
+                str(tmp_path),
+                "--image-dir",
+                str(tmp_path),
+                "-o",
+                str(tmp_path / "out.sfmr"),
+            ],
+        )
+        assert result.exit_code == 1
+        assert result.output.splitlines()[-1] == (
+            "Error: camera 3: sfmtool does not read COLMAP's camera model FOV (ID 7); "
+            f"the models it reads are {', '.join(COLMAP_CAMERA_MODEL_NAMES)}"
+        )
+        assert not (tmp_path / "out.sfmr").exists()
+
+
+# =============================================================================
+# COLMAP camera models that sfmtool does not read
+# =============================================================================
+
+
+def _cameras_bin(model_id: int) -> bytes:
+    """A `cameras.bin` of one camera, camera 3, up to its image size. The
+    parameters are left out, since a model that is not read ends the read
+    before them."""
+    return struct.pack("<QIiQQ", 1, 3, model_id, 640, 480)
+
+
+def _colmap_models() -> dict[str, int]:
+    """Every camera model of the installed COLMAP, by name, with its ID."""
+    import pycolmap
+
+    members = pycolmap.CameraModelId.__members__
+    return {name: int(m) for name, m in members.items() if name != "INVALID"}
+
+
+class TestUnsupportedCameraModels:
+    def test_every_colmap_model_is_read_or_refused_by_name(self):
+        """The two lists of the Rust reader are COLMAP's models, in ID order."""
+        models = _colmap_models()
+        by_id = sorted(models, key=models.get)
+        unsupported = COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES
+        assert unsupported == ("FOV", "SIMPLE_DIVISION", "DIVISION", "EUCM")
+        assert COLMAP_CAMERA_MODEL_NAMES == tuple(
+            m for m in by_id if m not in unsupported
+        )
+        assert unsupported == tuple(m for m in by_id if m in unsupported)
+
+    @pytest.mark.parametrize("model", COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES)
+    def test_a_binary_model_and_a_pycolmap_camera_are_refused_alike(
+        self, tmp_path, model
+    ):
+        """The Rust reader, given COLMAP's own ID for the model, names it, and
+        the conversion of a pycolmap camera says the same but for the ID."""
+        import pycolmap
+
+        model_id = _colmap_models()[model]
+        (tmp_path / "cameras.bin").write_bytes(_cameras_bin(model_id))
+        with pytest.raises(OSError) as from_file:
+            read_colmap_binary(tmp_path)
+        what = f"camera 3: sfmtool does not read COLMAP's camera model {model}"
+        reads = f"; the models it reads are {', '.join(COLMAP_CAMERA_MODEL_NAMES)}"
+        assert str(from_file.value) == f"{what} (ID {model_id}){reads}"
+
+        camera = pycolmap.Camera.create_from_model_name(3, model, 500.0, 640, 480)
+        with pytest.raises(ValueError) as from_pycolmap:
+            pycolmap_camera_to_intrinsics(camera)
+        assert str(from_pycolmap.value) == what + reads
+
+        # A camera that no reconstruction or database holds has no ID to name.
+        camera.camera_id = pycolmap.INVALID_CAMERA_ID
+        with pytest.raises(ValueError, match="^sfmtool does not read"):
+            pycolmap_camera_to_intrinsics(camera)
+
+    def test_a_model_colmap_does_not_define_is_unknown(self, tmp_path):
+        import pycolmap
+
+        model_id = max(_colmap_models().values()) + 1
+        (tmp_path / "cameras.bin").write_bytes(_cameras_bin(model_id))
+        with pytest.raises(OSError) as error:
+            read_colmap_binary(tmp_path)
+        assert str(error.value) == (
+            f"camera 3: unknown COLMAP camera model ID {model_id}"
+        )
+        with pytest.raises(ValueError, match="^unknown COLMAP camera model INVALID;"):
+            pycolmap_camera_to_intrinsics(pycolmap.Camera())
 
 
 # =============================================================================
