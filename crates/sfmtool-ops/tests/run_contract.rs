@@ -1,0 +1,656 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a surface needs to run any op through `DynOp`, on every op whose one
+//! input is a reconstruction: a check of the settings alone, a check that
+//! refuses what the run refuses, the resources a run is refused without, the
+//! map from the input's points to the output's, "nothing changed", a cancel
+//! told from a failure, and the texts.
+//!
+//! The reconstruction is seoul_bull's checked-in solve file, 623 points. No
+//! test here reads a photograph: the views are placeholders of one pixel, and
+//! every run that would read one is refused or cancelled first.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
+
+use sfmtool_core::bench::{
+    ExpandTrackViewsError, ExpandTrackViewsReport, ExpandTrackViewsSkipCounts, MaskedPlaneOutcome,
+    MaskedPlaneSurface, NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
+    RefineNormalsOutcome, RefineNormalsReport, RefinedNormal,
+};
+use sfmtool_core::camera::image::ImageU8;
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::camera::{Gamma, TiledPhotograph};
+use sfmtool_core::patch::normal_refine::ProjectedImage;
+use sfmtool_core::reconstruction::prune_covered::{
+    prune_covered_observations, PruneCoveredError, PruneCoveredOptions, PruneCoveredReport,
+};
+use sfmtool_core::reconstruction::ObservationSource;
+use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
+use sfmtool_ops::{
+    registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
+    OutputValue, Photographs, PruneCoveredObservations, ReconstructionInput, RefineAllNormals,
+    RefineAllNormalsOptions, Resource, Resources,
+};
+use sfmtool_params::serde_json::{json, Value};
+use sfmtool_params::{Params, ParamsErrorKind, Values};
+use sfmtool_progress::{Event, Progress};
+
+static SOLVE: LazyLock<Arc<SfmrReconstruction>> = LazyLock::new(|| {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-data/images/seoul_bull_sculpture/",
+        "seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr"
+    );
+    let recon = SfmrReconstruction::load(path.as_ref(), &Progress::none());
+    Arc::new(recon.expect("the solve file loads"))
+});
+
+fn solve() -> EditedReconstruction {
+    EditedReconstruction::new(Arc::clone(&SOLVE))
+}
+
+/// The solve file changed by `change`.
+fn changed(change: impl FnOnce(&mut SfmrReconstruction)) -> EditedReconstruction {
+    let mut recon = SfmrReconstruction::clone(&SOLVE);
+    change(&mut recon);
+    EditedReconstruction::new(Arc::new(recon))
+}
+
+/// Calls `f` with one placeholder view per image of the solve file.
+fn with_placeholders<R>(f: impl FnOnce(&OpContext<'_>) -> R) -> R {
+    let pixel = ImageU8::new(1, 1, 3, vec![0; 3]).expect("one pixel");
+    let source = TiledPhotograph::from_image(pixel, Gamma::SRGB);
+    let pose = RigidTransform::from_wxyz_translation([1.0, 0.0, 0.0, 0.0], [0.0; 3]);
+    let views = vec![
+        ProjectedImage {
+            camera: &SOLVE.image_set.cameras[0],
+            cam_from_world: &pose,
+            source: &source,
+        };
+        SOLVE.image_count()
+    ];
+    let pool = RegionPool::for_kernel_call();
+    f(&OpContext::new().with_photographs(Photographs {
+        images: &views,
+        pool: &pool,
+    }))
+}
+
+/// The ops whose one input is a reconstruction.
+fn reconstruction_ops() -> Vec<&'static dyn DynOp> {
+    let ops: Vec<_> = (registry::OPS.iter().copied())
+        .filter(|op| {
+            let types: Vec<_> = op.inputs().iter().map(|p| p.object_type).collect();
+            types == [ObjectType::Reconstruction]
+        })
+        .collect();
+    let ids: Vec<&str> = ops.iter().map(|op| op.id()).collect();
+    assert_eq!(
+        ids,
+        [
+            "refine_all_normals",
+            "expand_all_track_views",
+            "prune_covered_observations"
+        ]
+    );
+    ops
+}
+
+/// The refusal of `T`'s run called directly, which asks no [`Op::check`].
+fn run_refusal<T: Op<Inputs = ReconstructionInput>>(
+    edited: &EditedReconstruction,
+    params: &Value,
+) -> OpError {
+    with_placeholders(|ctx| {
+        T::run(
+            ReconstructionInput {
+                reconstruction: Arc::new(edited.clone()),
+            },
+            &T::Params::from_value(params).expect("the schema takes the params"),
+            T::Resources::from_context(ctx).expect("the context has every resource"),
+            &Progress::none(),
+        )
+        .map(|_| ())
+        .expect_err("the run refuses the input")
+    })
+}
+
+/// [`run_refusal`] of the op `id`.
+fn run_refusal_of(id: &str, edited: &EditedReconstruction, params: &Value) -> OpError {
+    match id {
+        RefineAllNormals::ID => run_refusal::<RefineAllNormals>(edited, params),
+        ExpandAllTrackViews::ID => run_refusal::<ExpandAllTrackViews>(edited, params),
+        PruneCoveredObservations::ID => run_refusal::<PruneCoveredObservations>(edited, params),
+        other => panic!("no typed run of {other} here; add it"),
+    }
+}
+
+/// Settings are refused with no input to run on, by the schema and then by the
+/// op's own check.
+#[test]
+fn settings_are_checked_without_an_input() {
+    for op in reconstruction_ops() {
+        assert_eq!(op.check_params(&json!({})), Ok(()), "{}", op.id());
+        let Err(OpError::Params(e)) = op.check_params(&json!({ "guess": 1 })) else {
+            panic!("{} takes an unknown setting", op.id());
+        };
+        assert!(matches!(e.kind(), ParamsErrorKind::UnknownKey { .. }));
+    }
+    let expand = registry::op("expand_all_track_views").unwrap();
+    let off = json!({ "geometry": { "enabled": false } });
+    assert!(matches!(
+        expand.check_params(&off),
+        Err(OpError::NoViewSource { .. })
+    ));
+
+    let prune = registry::op("prune_covered_observations").unwrap();
+    for (key, bad) in [
+        ("footprint_fraction", json!(-0.1)),
+        ("ratio", json!(0.99)),
+        ("min_fine_radius_px", json!(-1.0)),
+        ("min_observations", json!(0)),
+    ] {
+        let Err(OpError::Params(e)) = prune.check_params(&json!({ key: bad })) else {
+            panic!("{key} of {bad} is refused");
+        };
+        assert_eq!(e.path().to_string(), key);
+        assert!(matches!(e.kind(), ParamsErrorKind::OutOfRange { .. }));
+    }
+    // A range has an inclusive start, so the op's own check refuses 0.
+    let zero = json!({ "footprint_fraction": 0.0 });
+    let refused = Err(OpError::PruneCovered(
+        PruneCoveredError::BadFootprintFraction(0.0),
+    ));
+    assert_eq!(prune.check_params(&zero), refused);
+    // The check with an input asks the settings too.
+    let inputs = [ObjectValue::new(solve())];
+    assert_eq!(prune.check(&inputs, &zero), refused);
+}
+
+/// Every input that a run refuses before it reads a photograph is refused by
+/// the op's check, with the same error.
+#[test]
+fn the_check_refuses_each_input_the_run_refuses() {
+    let sift_files = changed(|recon| {
+        let (rows, images) = (recon.point_set.tracks.len(), recon.image_count());
+        recon.point_set.keypoints_xy = None;
+        recon.point_set.observations = ObservationSource::SiftFiles {
+            feature_indexes: vec![0; rows],
+            feature_tool_hashes: vec![[0; 16]; images],
+            sift_content_hashes: vec![[0; 16]; images],
+        };
+    });
+    let no_frames = changed(|recon| {
+        recon.point_set.patch_u_halfvec_xyz = None;
+        recon.point_set.patch_v_halfvec_xyz = None;
+    });
+    let no_pose = changed(|recon| {
+        for image in &mut recon.image_set.images {
+            image.translation_xyz.x = f64::NAN;
+        }
+    });
+    for (what, input) in [
+        ("no inline keypoints", &sift_files),
+        ("no patch frames", &no_frames),
+        ("no posed image", &no_pose),
+    ] {
+        for op in reconstruction_ops() {
+            let refused = op
+                .check(&[ObjectValue::new(input.clone())], &json!({}))
+                .expect_err(what);
+            assert_eq!(
+                refused,
+                run_refusal_of(op.id(), input, &json!({})),
+                "{what}"
+            );
+        }
+    }
+    // What is left passes the check of each.
+    for op in reconstruction_ops() {
+        assert_eq!(
+            op.check(&[ObjectValue::new(solve())], &json!({})),
+            Ok(()),
+            "{}",
+            op.id()
+        );
+    }
+
+    // An observation of an image the value does not hold, which the prune
+    // reads as one with no footprint and does not refuse.
+    let lost_image = changed(|recon| recon.point_set.tracks[7].image_index = 99);
+    let point = lost_image.base.point_set.tracks[7].point_index;
+    let image_count = SOLVE.image_count();
+    for (id, expected) in [
+        (
+            "refine_all_normals",
+            OpError::RefineNormals(RefineNormalsError::ImageOutOfRange {
+                point,
+                image: 99,
+                image_count,
+            }),
+        ),
+        (
+            "expand_all_track_views",
+            OpError::ExpandTrackViews(ExpandTrackViewsError::ImageOutOfRange {
+                point,
+                image: 99,
+                image_count,
+            }),
+        ),
+    ] {
+        let op = registry::op(id).unwrap();
+        let refused = op.check(&[ObjectValue::new(lost_image.clone())], &json!({}));
+        assert_eq!(refused, Err(expected.clone()));
+        assert_eq!(run_refusal_of(id, &lost_image, &json!({})), expected);
+        // With its point deleted, though not yet merged, the run does not
+        // see the observation.
+        let mut deleted = lost_image.clone();
+        deleted.delete_points(&[point]).unwrap();
+        assert_eq!(op.check(&[ObjectValue::new(deleted)], &json!({})), Ok(()));
+    }
+
+    // A point whose step would hold more memory than a run may give it.
+    let refine = registry::op("refine_all_normals").unwrap();
+    let wide =
+        json!({ "normal": { "op": "masked_plane_normal", "params": { "resolution": 1024 } } });
+    let no_bitmaps = changed(|recon| recon.point_set.drop_patch_bitmaps());
+    let refused = refine
+        .check(&[ObjectValue::new(no_bitmaps.clone())], &wide)
+        .expect_err("a point is over the budget");
+    assert!(
+        matches!(
+            refused,
+            OpError::RefineNormals(RefineNormalsError::TooLarge { .. })
+        ),
+        "{refused}"
+    );
+    assert_eq!(refused, run_refusal::<RefineAllNormals>(&no_bitmaps, &wide));
+}
+
+/// A run whose context lacks what the op reads is refused by name before it
+/// reports anything; an op that reads nothing runs with an empty context.
+#[test]
+fn a_run_without_a_resource_the_op_reads_is_refused() {
+    for op in reconstruction_ops() {
+        let events = AtomicUsize::new(0);
+        let count = |_: Event<'_>| {
+            events.fetch_add(1, Ordering::Relaxed);
+        };
+        let run = op.run(
+            &[ObjectValue::new(solve())],
+            &json!({}),
+            &OpContext::new(),
+            &Progress::to(&count),
+        );
+        if op.reads().photographs.is_none() {
+            run.expect("the op reads only its input");
+            assert!(events.into_inner() > 0);
+            continue;
+        }
+        let refused = run.expect_err("the op reads photographs");
+        assert_eq!(
+            refused,
+            OpError::MissingResource {
+                resource: Resource::Photographs
+            }
+        );
+        assert!(refused.to_string().contains("photographs"));
+        assert_eq!(events.into_inner(), 0, "{}", op.id());
+    }
+}
+
+/// A cancel is [`OpError::Cancelled`] from every op, whether it comes before
+/// the run or during it.
+#[test]
+fn a_cancelled_run_is_told_from_a_failed_one() {
+    let mut pending = solve();
+    pending.delete_points(&[0]).unwrap();
+    for op in reconstruction_ops() {
+        for input in [solve(), pending.clone()] {
+            let run = |progress: &Progress<'_>| {
+                with_placeholders(|ctx| {
+                    op.run(
+                        &[ObjectValue::new(input.clone())],
+                        &json!({}),
+                        ctx,
+                        progress,
+                    )
+                    .map(|_| ())
+                })
+            };
+            let flag = AtomicBool::new(true);
+            let before = run(&Progress::none().cancelled_by(&flag));
+            assert_eq!(before, Err(OpError::Cancelled), "{}", op.id());
+
+            // Cancelled as the run enters its first stage, so it is core's
+            // own cancelled error that converts.
+            flag.store(false, Ordering::Relaxed);
+            let cancel = |event: Event<'_>| {
+                if matches!(event, Event::Enter { .. }) {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            };
+            let during = run(&Progress::to(&cancel).cancelled_by(&flag));
+            assert!(flag.load(Ordering::Relaxed), "{} entered a stage", op.id());
+            assert_eq!(during, Err(OpError::Cancelled), "{}", op.id());
+        }
+    }
+}
+
+/// Runs the prune through `DynOp` with no resource.
+fn prune(edited: &EditedReconstruction, params: Value) -> sfmtool_ops::DynRun {
+    registry::op("prune_covered_observations")
+        .unwrap()
+        .run(
+            &[ObjectValue::new(edited.clone())],
+            &params,
+            &OpContext::new(),
+            &Progress::none(),
+        )
+        .expect("the prune runs")
+}
+
+/// A footprint wide enough to retire observations of the solve file, which
+/// was pruned at the defaults.
+fn wide() -> PruneCoveredOptions {
+    PruneCoveredOptions {
+        footprint_fraction: 3.0,
+        ..Default::default()
+    }
+}
+
+/// The prune through `DynOp` is the core step, and its map takes each point of
+/// the input, pending edits included, to the same point of the output.
+#[test]
+fn a_prune_s_map_follows_the_points_of_an_edited_input() {
+    // A point that the prune of the unedited value keeps, moved to a new index
+    // by a pending replacement, behind a pending deletion of point 0.
+    let (_, kept, _) = prune_covered_observations(&solve(), &wide(), &Progress::none()).unwrap();
+    let survivor = (1..SOLVE.point_count() as u32)
+        .find(|&i| kept.forward(i).is_some())
+        .expect("a point is kept");
+    let mut edited = solve();
+    let record = edited.point(survivor).unwrap().to_record();
+    edited.delete_points(&[0]).unwrap();
+    let replaced = edited.replace_point(survivor, record).unwrap();
+
+    let run = prune(&edited, wide().to_value());
+    let [OutputValue::Reconstruction { next, map }] = &run.outputs[..] else {
+        panic!("one next reconstruction, not {:?}", run.outputs);
+    };
+    assert!(!next.has_edits());
+    let position =
+        |recon: &EditedReconstruction, i: u32| recon.point(i).map(|p| p.point().position);
+    let mut reached = Vec::new();
+    for i in edited.live_indexes() {
+        if let Some(j) = map.forward(i) {
+            assert_eq!(position(next, j), position(&edited, i), "point {i}");
+            assert_eq!(map.inverse(j), Some(i));
+            reached.push(j);
+        }
+    }
+    // Every point of the output is reached once, and some point was dropped.
+    reached.sort_unstable();
+    assert_eq!(reached, (0..next.point_count() as u32).collect::<Vec<_>>());
+    assert!(reached.len() < edited.point_count());
+    // The pending edits are in the map: the deleted point and the index the
+    // replacement retired lead nowhere, and the replacement's index does.
+    assert_eq!((map.forward(0), map.forward(survivor)), (None, None));
+    let landed = map.forward(replaced).expect("the replaced point is kept");
+    assert_eq!(position(next, landed), position(&solve(), survivor));
+
+    // The core step gives the same value, map and report.
+    let (direct, direct_map, report) =
+        prune_covered_observations(&edited, &wide(), &Progress::none()).unwrap();
+    assert_eq!(*map, direct_map);
+    assert_eq!(run.values, report.to_value());
+    PruneCoveredReport::schema()
+        .check_values(&run.values)
+        .unwrap();
+    let hash = |recon: &EditedReconstruction| {
+        let hashes = recon.base.content_xxh128().expect("hashes");
+        hashes.content_xxh128
+    };
+    assert_eq!(hash(next), hash(&direct));
+    assert_eq!(
+        run.text.outcome,
+        format!(
+            "{} of {} observations retired, {} points dropped",
+            report.census.rows_removed,
+            report.observations_before,
+            report.points_before - report.points_after
+        )
+    );
+}
+
+/// A prune that retires nothing says that the input stands, pending edits and
+/// all, and gives no value to push.
+#[test]
+fn a_prune_that_retires_nothing_leaves_its_input_unchanged() {
+    let mut edited = solve();
+    edited.delete_points(&[0]).unwrap();
+    for input in [solve(), edited] {
+        let run = prune(&input, json!({}));
+        assert!(matches!(run.outputs[..], [OutputValue::Unchanged]));
+        assert_eq!(run.values["changed"], json!(false));
+        assert_eq!(
+            run.text.outcome,
+            "no effect, no observation is covered by a finer one"
+        );
+    }
+}
+
+/// The settings of the prune as a form and a help text show them.
+#[test]
+fn the_prune_s_settings_are_described() {
+    let op = registry::op("prune_covered_observations").unwrap();
+    let schema = op.params_schema();
+    let shown: Vec<_> = (schema.fields.iter())
+        .map(|f| (f.name, f.label, f.unit, f.advanced))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("footprint_fraction", "Footprint fraction", None, false),
+            ("ratio", "Scale ratio", None, false),
+            ("min_fine_radius_px", "Min fine radius", Some("px"), true),
+            ("min_observations", "Min observations", None, false),
+        ]
+    );
+    assert_eq!(
+        schema.default_value(),
+        PruneCoveredOptions::default().to_value()
+    );
+}
+
+#[test]
+fn a_prune_s_text_leaves_out_the_counts_of_zero() {
+    let options = PruneCoveredOptions::default();
+    let mut report = PruneCoveredReport {
+        census: Default::default(),
+        degenerate_rows: 0,
+        protected_rows: 9,
+        protected_rows_spared: 0,
+        points_before: 20,
+        points_after: 20,
+        observations_before: 100,
+        observations_after: 88,
+        changed: true,
+        bands: Vec::new(),
+    };
+    report.census.rows_removed = 12;
+    let text = PruneCoveredObservations::text(&options, &report);
+    assert_eq!(
+        text.label.with_name("bull"),
+        "Pruned covered observations in bull"
+    );
+    assert_eq!(text.outcome, "12 of 100 observations retired");
+    report.points_after = 17;
+    report.protected_rows_spared = 4;
+    report.degenerate_rows = 5;
+    assert_eq!(
+        PruneCoveredObservations::text(&options, &report).outcome,
+        "12 of 100 observations retired, 3 points dropped, 4 pinned rows spared, 5 rows \
+         without a usable footprint"
+    );
+}
+
+#[test]
+fn an_expansion_s_text_names_the_skipped_points_by_reason() {
+    let mut report = ExpandTrackViewsReport {
+        searched: 6,
+        expanded: 2,
+        candidates: 5,
+        added: 3,
+        ..Default::default()
+    };
+    let text = ExpandAllTrackViews::text(&Default::default(), &report);
+    assert_eq!(
+        text.label.with_name("bull"),
+        "Expanded the track views of bull"
+    );
+    assert_eq!(
+        text.outcome,
+        "added 3 observations to 2 of 6 points (5 candidates)"
+    );
+    report.skipped = ExpandTrackViewsSkipCounts {
+        no_patch_frame: 4,
+        observation_turned_out: 1,
+        ..Default::default()
+    };
+    assert_eq!(
+        ExpandAllTrackViews::text(&Default::default(), &report).outcome,
+        "added 3 observations to 2 of 6 points (5 candidates); skipped: 4 no patch frame, 1 \
+         observation turned out"
+    );
+}
+
+/// The outcome sentence of a refinement whose points came out as `outcomes`,
+/// those at `discarded` with their measured surface discarded.
+fn refined(outcomes: Vec<RefineNormalsOutcome>, discarded: &[usize]) -> String {
+    let points = outcomes.into_iter().enumerate();
+    let report = RefineNormalsReport {
+        points: points
+            .map(|(k, outcome)| RefinedNormal {
+                index: k as u32,
+                outcome,
+                surface_discarded: discarded.contains(&k),
+            })
+            .collect(),
+        colour_test: None,
+    };
+    RefineAllNormals::text(&Default::default(), &report).outcome
+}
+
+#[test]
+fn a_refinement_s_text_counts_what_happened_to_each_point() {
+    for (normal, label) in [
+        (
+            json!({}),
+            "Refined the normals of bull with the masked-plane normal",
+        ),
+        (
+            json!({ "normal": { "op": "pairwise_flow_normal" } }),
+            "Refined the normals of bull with the pairwise-flow normal",
+        ),
+    ] {
+        let options = RefineAllNormalsOptions::from_value(&normal).unwrap();
+        let text = RefineAllNormals::text(&options, &Default::default());
+        assert_eq!(text.label.with_name("bull"), label);
+    }
+
+    let turned = |turn_deg, unchanged, by| RefineNormalsOutcome::Turned {
+        turn_deg,
+        unchanged,
+        by,
+    };
+    let grown = |low_confidence| NormalTurned::GrownPlane {
+        joined: 3,
+        low_confidence,
+        agreement: Some(0.8),
+    };
+    let weak = RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::WeakTurn {
+        turn_deg: Some(80.0),
+        agreement: Some(0.7),
+    });
+    assert_eq!(
+        refined(
+            vec![
+                turned(4.0, false, grown(false)),
+                turned(10.0, false, grown(true)),
+                turned(2.0, true, grown(false)),
+                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined),
+                weak.clone(),
+                weak,
+                RefineNormalsOutcome::NotRefined(NormalError::TooFewObservations(1)),
+                RefineNormalsOutcome::NoBitmap,
+                RefineNormalsOutcome::AtInfinity,
+                RefineNormalsOutcome::AtInfinity,
+            ],
+            &[]
+        ),
+        "3 of 8 finite points turned, 1 of them as stored, 1 of them with low confidence, \
+         3 points left their normal unchanged (1 with no view joined, \
+         2 with a large turn on weak evidence), 2 points left as they were (1 with too few \
+         observations, 1 with no bitmap to render), 2 points at infinity skipped, median \
+         turn 4.0\u{b0}"
+    );
+
+    let flow = |single_pair| NormalTurned::PairwiseFlow {
+        single_pair,
+        chosen_radius: Some(1.0),
+        sigma_deg: Some(2.0),
+    };
+    assert_eq!(
+        refined(
+            vec![
+                turned(6.0, false, flow(false)),
+                turned(6.0, false, flow(true)),
+                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Undetermined),
+                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Undetermined),
+                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Unstable),
+            ],
+            &[0, 2]
+        ),
+        "2 of 5 finite points turned, 1 of them from a single pair, 2 measured patch \
+         surfaces discarded, 3 points left their normal unchanged (2 undetermined, \
+         1 unstable), median turn 6.0\u{b0}"
+    );
+
+    let masked = |outcome, masked_rounds, surface| NormalTurned::MaskedPlane {
+        grown_plane_turned: true,
+        outcome,
+        masked_rounds,
+        member_cells: 120,
+        sigma_deg: Some(0.5),
+        surface,
+        read_by_colour: false,
+    };
+    let measured = Some(MaskedPlaneSurface::Measured {
+        included_texels: 500,
+    });
+    assert_eq!(
+        refined(
+            vec![
+                turned(
+                    4.0,
+                    false,
+                    masked(MaskedPlaneOutcome::Converged, 5, measured)
+                ),
+                turned(4.0, false, masked(MaskedPlaneOutcome::TooFewCells, 0, None)),
+                turned(
+                    4.0,
+                    false,
+                    masked(MaskedPlaneOutcome::NoReference, 2, measured)
+                ),
+                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit),
+            ],
+            &[]
+        ),
+        "3 of 4 finite points turned, 1 of them by Grown Plane alone, 2 of them with a \
+         measured patch surface, 1 point left its normal unchanged (1 with no plane found), \
+         median turn 4.0\u{b0}"
+    );
+}

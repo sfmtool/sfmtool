@@ -9,12 +9,13 @@
 //! path; and the values a run writes fit the op's values schema.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 
 use sfmtool_core::bench::{
     create_track, evaluate, grown_plane_normal, masked_plane_normal, pairwise_flow_normal,
-    refine_normals, Bench, CreateTrackOptions, EditableTrack, EvaluateOptions, FitOptions,
-    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalReport,
+    refine_normals, Bench, CreateTrackOptions, EditableTrack, EvaluateError, EvaluateOptions,
+    FitOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalReport,
     PairwiseFlowNormalOptions, RefineNormalsOptions, RefineNormalsReport, RefineNormalsStep,
 };
 use sfmtool_core::camera::sampler::RegionPool;
@@ -24,7 +25,9 @@ use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::{self, OPS, TRACK_NORMAL};
 use sfmtool_ops::{
-    DynOp, ObjectType, ObjectValue, OpContext, OpError, PortRole, RefineAllNormalsOptions,
+    DynOp, GrownPlaneNormal, ObjectType, ObjectValue, ObservedPhotographs, Op, OpContext, OpError,
+    OutputValue, PhotographScope, Photographs, PortRole, ReconstructionInput, ReconstructionOutput,
+    RefineAllNormals, RefineAllNormalsOptions, Resource, TrackInputs,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, ParamPath, Params, ParamsErrorKind, Values};
@@ -160,6 +163,7 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "masked_plane_normal",
             "refine_all_normals",
             "expand_all_track_views",
+            "prune_covered_observations",
         ]
     );
     for id in &ids {
@@ -179,7 +183,13 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             assert!(op.inputs().iter().any(|p| p.name == input));
         }
         assert!(op.inputs().iter().all(|port| port.role.is_none()));
+        // The defaults run with no choice made.
+        assert_eq!(op.check_params(&json!({})), Ok(()));
     }
+    let scopes: Vec<_> = OPS.iter().map(|op| op.reads().photographs).collect();
+    let observed = Some(PhotographScope::Observed);
+    let all = Some(PhotographScope::All);
+    assert_eq!(scopes, [observed, observed, observed, observed, all, None]);
     let normal = registry::op("grown_plane_normal").unwrap();
     let types: Vec<ObjectType> = normal.inputs().iter().map(|p| p.object_type).collect();
     assert_eq!(types, [ObjectType::Track, ObjectType::Reconstruction]);
@@ -203,18 +213,29 @@ fn assert_op_is_the_step(
     let truth = GroundTruth::get();
     let views = truth.views();
     let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext {
+    let ctx = OpContext::new().with_photographs(Photographs {
         images: &views,
         pool: &pool,
-    };
+    });
     let op = registry::op(id).unwrap();
     let run = op
         .run(&truth.track_inputs(), &params, &ctx, &Progress::none())
         .unwrap();
     let (track, report) = direct(&truth.track, &truth.edited, &views, &pool).unwrap();
     assert_eq!(run.outputs.len(), 1);
-    let turned = run.outputs[0].get::<EditableTrack>().expect("a track");
-    assert_eq!(*turned, track);
+    let OutputValue::Track(turned) = &run.outputs[0] else {
+        panic!("a next track, not {:?}", run.outputs[0]);
+    };
+    assert_eq!(**turned, track);
+    // The text: the op's title in the words of a sentence, and the report's.
+    let label = run.text.label.with_name("a");
+    let title = op.meta().title.to_lowercase();
+    assert_eq!(
+        label.replace('-', " ").to_lowercase(),
+        format!("{title} of a")
+    );
+    assert!(label.starts_with(title[..1].to_uppercase().as_str()) && label.contains('-'));
+    assert_eq!(run.text.outcome, report.to_string());
     assert_eq!(run.values, report.to_value());
     assert_eq!(run.values["estimate"]["kind"], kind);
     NormalReport::schema().check_values(&run.values).unwrap();
@@ -315,6 +336,55 @@ fn a_wrong_object_or_a_bad_param_is_refused_by_port_or_path() {
     let e = params_error(refine, &recon, json!({ "point_indexes": [1, -2] }));
     assert_eq!(e.path().to_string(), "point_indexes[1]");
     assert!(refine.check(&recon, &json!({})).is_ok());
+}
+
+/// A normal op refuses in its check, and in its run before it reads a
+/// photograph, a track that names an image the reconstruction does not hold;
+/// a run with no photographs is refused by name; and a cancel is
+/// [`OpError::Cancelled`].
+#[test]
+fn a_normal_op_that_cannot_run_says_why() {
+    let truth = GroundTruth::get();
+    let views = truth.views();
+    let pool = RegionPool::for_kernel_call();
+    let photographs = Photographs {
+        images: &views,
+        pool: &pool,
+    };
+    let mut lost = truth.track.clone();
+    lost.observations[1].image = 99;
+    let refused = OpError::Normal(NormalError::Evaluate(EvaluateError::NoView { image: 99 }));
+    let run = <GrownPlaneNormal as Op>::run(
+        TrackInputs {
+            track: Arc::new(lost.clone()),
+            reconstruction: Arc::new(truth.edited.clone()),
+        },
+        &GrownPlaneNormalOptions::default(),
+        ObservedPhotographs(photographs),
+        &Progress::none(),
+    );
+    assert_eq!(run.map(|_| ()), Err(refused.clone()));
+    let lost = [
+        ObjectValue::new(lost),
+        ObjectValue::new(truth.edited.clone()),
+    ];
+    let cancelled = AtomicBool::new(true);
+    for member in TRACK_NORMAL {
+        assert_eq!(member.op.check(&lost, &json!({})), Err(refused.clone()));
+        let run = |ctx: OpContext<'_>, progress| {
+            let inputs = truth.track_inputs();
+            (member.op.run(&inputs, &json!({}), &ctx, &progress)).map(|_| ())
+        };
+        assert_eq!(
+            run(OpContext::new(), Progress::none()),
+            Err(OpError::MissingResource {
+                resource: Resource::Photographs
+            })
+        );
+        let ctx = OpContext::new().with_photographs(photographs);
+        let progress = Progress::none().cancelled_by(&cancelled);
+        assert_eq!(run(ctx, progress), Err(OpError::Cancelled));
+    }
 }
 
 #[test]
@@ -496,21 +566,27 @@ fn refine_through_op(
     let truth = GroundTruth::get();
     let views = truth.views();
     let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext {
+    let ctx = OpContext::new().with_photographs(Photographs {
         images: &views,
         pool: &pool,
-    };
+    });
     let params = json!({ "normal": normal, "point_indexes": points });
     let typed = RefineAllNormalsOptions::from_value(&params).unwrap();
-    let (outputs, report) = <sfmtool_ops::RefineAllNormals as sfmtool_ops::Op>::run(
-        sfmtool_ops::ReconstructionPorts {
+    let (output, report) = <RefineAllNormals as Op>::run(
+        ReconstructionInput {
             reconstruction: Arc::new(truth.edited.clone()),
         },
         &typed,
-        &ctx,
+        ObservedPhotographs(Photographs {
+            images: &views,
+            pool: &pool,
+        }),
         &Progress::none(),
     )
     .unwrap();
+    let ReconstructionOutput::Next { reconstruction, .. } = output else {
+        panic!("a refinement always writes a next version");
+    };
     let dynamic = registry::op("refine_all_normals")
         .unwrap()
         .run(
@@ -524,7 +600,7 @@ fn refine_through_op(
     RefineNormalsReport::schema()
         .check_values(&dynamic.values)
         .unwrap();
-    (outputs.reconstruction, report, dynamic.values)
+    (reconstruction, report, dynamic.values)
 }
 
 /// Each point's normal and patch axes, as stored.
@@ -658,14 +734,16 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
                 "normal": { "op": "grown_plane_normal" },
                 "point_indexes": asked,
             }),
-            &OpContext {
+            &OpContext::new().with_photographs(Photographs {
                 images: &views,
                 pool: &pool,
-            },
+            }),
             &Progress::none(),
         )
         .unwrap();
-    let output = run.outputs[0].get::<EditedReconstruction>().unwrap();
+    let [OutputValue::Reconstruction { next: output, map }] = &run.outputs[..] else {
+        panic!("one next reconstruction, not {:?}", run.outputs);
+    };
     assert!(!output.has_edits());
 
     // The report has one status per point of the output, at its index there.
@@ -686,6 +764,11 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
     let refined_at: Vec<_> = refined.iter().map(|&i| position(output, i)).collect();
     let asked_at = [replacement, 5, added].map(|i| position(&edited, i));
     assert_eq!(refined_at, asked_at);
+    // The map leads from the asked indexes to the rows that were refined, and
+    // from a deleted point nowhere.
+    let mapped = [replacement, 5, added].map(|i| map.forward(i).expect("a live point"));
+    assert_eq!(refined, mapped);
+    assert_eq!(map.forward(0), None);
     // A turned point's status is at the row whose normal changed.
     let before = normals(&edited.materialize().0);
     let after = normals(&output.base);
@@ -705,10 +788,10 @@ fn refine_all_normals_refuses_an_index_that_names_no_point_of_the_input() {
     let (edited, _, added) = edited_with_pending_points();
     let views = truth.views();
     let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext {
+    let photographs = ObservedPhotographs(Photographs {
         images: &views,
         pool: &pool,
-    };
+    });
     let op = registry::op("refine_all_normals").unwrap();
     // A deleted point, the index a replacement retired, and one past the
     // last index, which materialising would have made another point's or
@@ -730,12 +813,12 @@ fn refine_all_normals_refuses_an_index_that_names_no_point_of_the_input() {
         };
         assert_eq!(op.check(&inputs, &params), Err(refusal.clone()));
         // The typed op, which a caller can run without a check first.
-        let run = <sfmtool_ops::RefineAllNormals as sfmtool_ops::Op>::run(
-            sfmtool_ops::ReconstructionPorts {
+        let run = <RefineAllNormals as Op>::run(
+            ReconstructionInput {
                 reconstruction: Arc::new(input.clone()),
             },
             &RefineAllNormalsOptions::from_value(&params).unwrap(),
-            &ctx,
+            photographs,
             &Progress::none(),
         );
         assert_eq!(run.map(|_| ()), Err(refusal.clone()));
