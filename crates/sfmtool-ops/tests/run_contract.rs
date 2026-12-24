@@ -376,6 +376,7 @@ fn a_scope_names_the_images_of_the_input_as_it_stands() {
     let deleted: Vec<u32> = edited.live_indexes().filter(|&i| i != kept).collect();
     edited.delete_points(&deleted).unwrap();
     let mut observed: Vec<usize> = SOLVE
+        .point_set
         .tracks
         .iter()
         .filter(|t| t.point_index == kept)

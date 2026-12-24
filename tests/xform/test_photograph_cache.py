@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """The photometric ``sfm xform`` steps read their photographs through one
-photograph cache per run (``ImagePyramidSet.read``), as the viewer reads
-them. See ``specs/cli/reconstruction/xform/xform-command.md``."""
+photograph cache per run (``ImagePyramidSet.read``, or ``sfmtool.ops.run`` for a
+step that runs an op), as the viewer reads them. See ``specs/cli/reconstruction/xform/xform-command.md``."""
 
 from __future__ import annotations
 
@@ -59,11 +59,12 @@ def test_xform_through_the_photograph_cache_writes_the_file_the_arrays_gave(
     seoul_bull_workspace: Path, monkeypatch, tmp_path: Path
 ):
     """In core, the steps reading their photographs through
-    `ImagePyramidSet.read` write the same file, byte for byte, as the
-    `read_image_rgb` arrays they read before; and the run's steps share one
+    `ImagePyramidSet.read` or `ops.run` write the same file, byte for byte, as
+    from `read_image_rgb` arrays; and the run's steps share one
     cache, which decodes each photograph once."""
     import sfmtool.patches as patches_module
     from sfmtool.fileio import read_image_rgb
+    from sfmtool.xform import _op
 
     src = _subset(seoul_bull_workspace)
     runner = CliRunner()
@@ -76,14 +77,21 @@ def test_xform_through_the_photograph_cache_writes_the_file_the_arrays_gave(
     assert "The cache decoded" not in through_cache.output
 
     class _Arrays:
-        """The photographs as the steps read them before: whole arrays."""
+        """The photographs as whole arrays."""
 
         @staticmethod
         def read(recon, cache=None, progress=None):
             workspace_dir = Path(recon.workspace_dir)
             return [read_image_rgb(workspace_dir / name) for name in recon.image_names]
 
+    run = _op.run
+
+    def run_on_arrays(op_id, edited, params, *, cache, progress):
+        images = _Arrays.read(edited.materialize()[0])
+        return run(op_id, edited, params, images=images, progress=progress)
+
     monkeypatch.setattr(patches_module, "ImagePyramidSet", _Arrays)
+    monkeypatch.setattr(_op, "run", run_on_arrays)
     from_arrays = runner.invoke(
         main, ["xform", str(src), str(tmp_path / "arrays.sfmr"), *_STEPS]
     )
