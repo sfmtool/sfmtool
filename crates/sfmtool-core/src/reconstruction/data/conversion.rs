@@ -688,7 +688,10 @@ impl SfmrReconstruction {
             .point_set
             .validate_patch_surface()
             .map_err(SfmrError::InvalidFormat)?;
-        if let Some(terms) = &data.view_direction_terms {
+        // Columns with no term say the same thing whatever their point count,
+        // here as in the writer, so that a value whose points were replaced
+        // after it was read still converts.
+        if let Some(terms) = (data.view_direction_terms.as_ref()).filter(|t| !t.is_not_fitted()) {
             recon
                 .set_view_direction_terms(terms)
                 .map_err(|e| SfmrError::InvalidFormat(e.to_string()))?;

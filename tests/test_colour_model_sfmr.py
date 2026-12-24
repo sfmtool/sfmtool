@@ -345,6 +345,47 @@ def test_the_view_direction_terms_a_dict_holds_are_checked(tmp_path):
     )
 
 
+def test_a_dict_whose_points_were_dropped_converts_and_writes(tmp_path):
+    """The dict of a file with no term, one point taken out of every column
+    but the two of the terms, is taken by `from_data` as by `write_sfmr`; with
+    a term, both refuse it."""
+    names = ["point_view_direction_coefficients", "point_view_direction_status"]
+    plain = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
+    points, last = len(plain["positions_xyzw"]), len(plain["positions_xyzw"]) - 1
+    keep = plain["point_indexes"] != last
+    rows = {points: slice(last), len(keep): keep}
+    assert len(rows) == 2
+
+    def without_last_point(data):
+        out = {
+            key: value[rows[len(value)]]
+            if isinstance(value, np.ndarray) and key not in names and len(value) in rows
+            else value
+            for key, value in data.items()
+        }
+        out["metadata"] = {
+            **data["metadata"],
+            "point_count": last,
+            "observation_count": int(keep.sum()),
+        }
+        return out
+
+    path = tmp_path / "out.sfmr"
+    data = without_last_point(plain)
+    assert [len(data[name]) for name in names] == [points, points]
+    recon = SfmrReconstruction.from_data(tmp_path, data)
+    assert recon.point_count == last
+    assert recon.point_view_direction_status.tolist() == [0] * last
+    write_sfmr(path, data)
+    assert read_sfmr(path)[names[0]].shape == (last, 3)
+
+    termed = without_last_point(with_view_direction_terms(plain))
+    with pytest.raises(ValueError, match="shape"):
+        SfmrReconstruction.from_data(tmp_path, termed)
+    with pytest.raises(ValueError, match="shape"):
+        write_sfmr(path, termed)
+
+
 def test_clone_with_changes_carries_the_view_direction_terms(tmp_path):
     data = with_view_direction_terms(read_sfmr(SEOUL_BULL_GROUND_TRUTH))
     terms = data["point_view_direction_coefficients"]
@@ -969,6 +1010,52 @@ def test_a_merge_keeps_the_first_inputs_model_and_no_curve_on_another_lens(
     assert not got["image_exposure_offsets"][[*range(6), *range(13, 17)]].any()
     assert got["calibration"]["point_count"] == 259
     assert second["colour_model"]["image_status"].sum() > 0
+
+
+def test_a_merge_leaves_no_point_with_an_input_points_term(
+    seoul_bull_workspace, monkeypatch
+):
+    """A merge renumbers the points, so where it gives as many as its first
+    input has, no row keeps the term or the measured surface of the input's
+    point of that index."""
+    from sfmtool.merge import reconstructions as merge
+
+    # The poses are not what is tested, and refining them is the slow step.
+    monkeypatch.setattr(
+        merge, "refine_camera_poses", lambda **kwargs: kwargs["merged_images"]
+    )
+    recon = SfmrReconstruction.load(seoul_bull_workspace)
+    n, m = recon.point_count, len(recon.track_point_indexes)
+    axis = np.tile(np.float32([0.125, 0.0, 0.0]), (n, 1))
+    model = calibrated_model(recon.image_count, recon.camera_count)
+    model["calibration"]["view_direction_term"] = dict(FIGURES)
+    first = recon.clone_with_changes(
+        patches=PatchCloud.from_halfvec_arrays(
+            axis, axis[:, [1, 0, 2]], recon.positions_xyzw
+        )
+    ).clone_with_changes(
+        colour_model=model,
+        point_view_direction_coefficients=np.full((n, 3), 0.25, np.float32),
+        point_view_direction_status=np.ones(n, np.uint8),
+        patch_height_codes_y_x=np.zeros((n, 4, 4), np.int8),
+        patch_visibility_y_x_bits=np.full((m, 2), 255, np.uint8),
+        patch_surface_status=np.ones(n, np.uint8),
+    )
+    assert first.point_view_direction_status.all()
+    assert first.patch_surface_status.all()
+    second = first.subset_by_image_indices(
+        np.arange(recon.image_count - 1, dtype=np.uint32), drop_orphaned_points=True
+    )
+
+    merged = merge.merge_reconstructions([first, second])
+
+    # As many points, in another order.
+    assert merged.point_count == n
+    assert (np.abs(merged.positions - first.positions).max(axis=1) > 1e-6).any()
+    assert not merged.point_view_direction_status.any()
+    assert not merged.point_view_direction_coefficients.any()
+    assert merged.colour_model["calibration"]["view_direction_term"] is None
+    assert not merged.patch_surface_status.any()
 
 
 def test_a_command_that_removes_images_carries_the_model(calibrated):
