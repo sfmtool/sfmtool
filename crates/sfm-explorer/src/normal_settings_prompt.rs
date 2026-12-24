@@ -19,7 +19,7 @@ use sfmtool_params::{ParamPath, Params};
 
 use crate::bench::{FocusedItem, ViewOnlyStep};
 use crate::normal_step::NormalStep;
-use crate::property_sheet::{keyed, show_problem, Problem, PropertySheet};
+use crate::property_sheet::{keyed, Problem, PropertySheet};
 use crate::scene::ReconId;
 use crate::state::AppState;
 
@@ -40,6 +40,9 @@ const TITLE_BAR: f32 = 44.0;
 /// How many lines of a problem's text the dialog has room for, at its row and
 /// above the buttons.
 const SPARE_LINES: f32 = 3.0;
+
+/// The space above what is said over the buttons.
+const BUTTONS_GAP: f32 = 6.0;
 
 /// What the chosen step runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,19 +250,25 @@ impl NormalSettingsPrompt {
                 };
                 let refused = form.sheet.refusal();
                 let refused = refused.map(|refused| format!("Not set. {}", problem_text(refused)));
-                // The height of what is said to be wrong, which the dialog's
-                // own leaves out: the text goes into the spare lines, or the
-                // form scrolls, so the buttons stay where they are when it
-                // comes or goes.
-                let mut problem_height = 0.0;
+                // The refused value is said here too, since its row can be
+                // out of sight.
+                let wrong: Vec<&String> = why.iter().chain(&refused).collect();
                 // The buttons take their place first, so the form scrolls in
-                // what is left and they stay in sight.
-                let buttons = egui::Panel::bottom("normal_settings_buttons").show(ui, |ui| {
-                    ui.add_space(6.0);
-                    // The refused value is said here too, since its row can be
-                    // out of sight.
-                    for text in why.iter().chain(&refused) {
-                        problem_height += show_problem(ui, text);
+                // what is left and they stay in sight. The height is measured
+                // here because the panel would otherwise be placed by the
+                // height it had in the last frame, which moves the buttons for
+                // a frame when a line above them comes or goes.
+                let frame = egui::Frame::side_top_panel(ui.style());
+                let buttons_height = buttons_height(ui, &frame);
+                let text_height = lines_height(ui, &wrong, frame.total_margin().sum().x);
+                let panel = egui::Panel::bottom("normal_settings_buttons")
+                    .frame(frame)
+                    .resizable(false)
+                    .exact_size(buttons_height + text_height);
+                panel.show(ui, |ui| {
+                    ui.add_space(BUTTONS_GAP);
+                    for text in wrong {
+                        ui.colored_label(ui.visuals().error_fg_color, text);
                     }
                     // The buttons' ids do not depend on whether a line above is
                     // there, so a press during which it comes or goes is one.
@@ -289,11 +298,13 @@ impl NormalSettingsPrompt {
                             form.step = step_of(&form.sheet);
                         }
                     });
-                problem_height += form.sheet.problem_height();
-                let drawn = above + rows.content_size.y + buttons.response.rect.height();
+                // The dialog's height leaves out what is said to be wrong: the
+                // text goes into the spare lines, or the form scrolls, so the
+                // buttons stay where they are when it comes or goes.
+                let rows = rows.content_size.y - form.sheet.problem_height();
                 let line = ui.text_style_height(&egui::TextStyle::Body);
                 let spare = SPARE_LINES * (line + ui.spacing().item_spacing.y);
-                form.fit(ctx, drawn - problem_height + spare);
+                form.fit(ctx, above + rows + buttons_height + spare);
             });
         pending.keyboard_taken =
             ctx.memory(|memory| memory.focused().is_some()) || egui::Popup::is_any_open(ctx);
@@ -309,6 +320,33 @@ impl NormalSettingsPrompt {
         }
         answer
     }
+}
+
+/// The height of the panel of `Run` and `Cancel` in `frame`, with nothing said
+/// above them.
+fn buttons_height(ui: &egui::Ui, frame: &egui::Frame) -> f32 {
+    let separator = ui.visuals().widgets.noninteractive.bg_stroke.width.round();
+    let spacing = ui.spacing();
+    let button = ui.text_style_height(&egui::TextStyle::Button) + 2.0 * spacing.button_padding.y;
+    let row = button.max(spacing.interact_size.y);
+    frame.total_margin().sum().y + separator + BUTTONS_GAP + row
+}
+
+/// The height that `lines` add above the buttons, each wrapped to the width of
+/// `ui` less `margin`.
+fn lines_height(ui: &egui::Ui, lines: &[&String], margin: f32) -> f32 {
+    let width = ui.available_width() - margin;
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let color = ui.visuals().error_fg_color;
+    lines
+        .iter()
+        .map(|line| {
+            let galley = ui
+                .painter()
+                .layout(line.to_string(), font.clone(), color, width);
+            galley.size().y + ui.spacing().item_spacing.y
+        })
+        .sum()
 }
 
 impl AppState {

@@ -559,6 +559,105 @@ fn the_height_is_the_chosen_steps_whatever_is_wrong_when_it_is_chosen() {
     assert_eq!(open.answer, Some(NormalStep::masked_plane()));
 }
 
+/// The buttons are in their place in every frame, the first with a changed
+/// text included: a busy sentence that comes and goes, of one line and of more
+/// than are spare, a value the step refuses, one the setting cannot hold, and a
+/// reset.
+#[test]
+fn the_buttons_keep_their_place_in_every_frame() {
+    let mut open = Open::with_an_open_end(LARGE);
+    let place =
+        |open: &Open| ["Run", "Cancel"].map(|name| open.driver.the(Role::Button, name).rect);
+    let at = place(&open);
+    // Delivers each of `frames` and compares the place after every one.
+    let each = |open: &mut Open, frames: Vec<Vec<egui::Event>>, what: &str| {
+        for (i, events) in frames.into_iter().enumerate() {
+            open.with(|driver, draw| driver.frame(events, draw));
+            assert_eq!(place(open), at, "{what}, frame {i}");
+        }
+    };
+    let still = || vec![Vec::new(); 3];
+    let key = |pressed| egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let long = "run_a is busy with another task. ".repeat(20);
+
+    for why in ["run_a is busy", long.as_str()] {
+        open.busy = Some(why.to_string());
+        each(&mut open, still(), "busy");
+        assert!(open.driver.paints("run_a is busy"));
+        open.busy = None;
+        each(&mut open, still(), "free");
+    }
+    for (name, text, says) in [
+        ("Cell side", "9", "Cannot run. cell_side: "),
+        ("Read half extents", "90", "Not set. read_half_extents: "),
+    ] {
+        open.click(Role::SpinButton, name);
+        let typed = vec![vec![egui::Event::Text(text.to_string())], vec![key(true)]];
+        each(&mut open, typed, says);
+        each(&mut open, still(), says);
+        assert!(open.driver.paints(says));
+    }
+    open.busy = Some(long.clone());
+    each(&mut open, still(), "all three");
+    open.busy = None;
+    each(&mut open, still(), "free with a problem");
+    // Text taller than the dialog, which has no room for the buttons under it.
+    open.busy = Some(long.repeat(5));
+    open.settle();
+    open.busy = None;
+    each(&mut open, still(), "free after text taller than the dialog");
+
+    let reset = open
+        .driver
+        .the(Role::Button, "Reset Cell side")
+        .rect
+        .center();
+    each(&mut open, press_at(reset), "reset");
+    each(&mut open, still(), "reset");
+    assert!(!open.driver.paints("Cannot run.") && !open.driver.paints("Not set."));
+}
+
+/// The frames of a click at `pos` with the pointer moved there first.
+fn press_at(pos: egui::Pos2) -> Vec<Vec<egui::Event>> {
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    vec![
+        vec![egui::Event::PointerMoved(pos)],
+        vec![button(true)],
+        vec![button(false)],
+    ]
+}
+
+/// A press of `Run` right after the frame in which the node becomes free runs
+/// the step.
+#[test]
+fn a_press_right_after_the_node_is_free_runs() {
+    let mut open = Open::new(LARGE);
+    open.busy = Some("run_a is busy".to_string());
+    open.settle();
+    let at = open.driver.the(Role::Button, "Run").rect.center();
+    let mut frames = press_at(at).into_iter();
+    let moved = frames.next().expect("the move");
+    open.with(|driver, draw| driver.frame(moved, draw));
+    open.settle();
+    open.busy = None;
+    open.with(|driver, draw| driver.frame(Vec::new(), draw));
+    for events in frames {
+        open.with(|driver, draw| driver.frame(events, draw));
+    }
+    assert_eq!(open.answer, Some(NormalStep::masked_plane()));
+}
+
 /// While a pointer button is down the dialog keeps its height, so nothing under
 /// the pointer moves between a press and its release.
 #[test]

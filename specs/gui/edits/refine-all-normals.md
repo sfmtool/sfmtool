@@ -432,7 +432,9 @@ over Refit All Points' fixture, and beside the other entries' tests.
   as high as the chosen step's settings need, its rows staying in place when
   another step is chosen; the buttons keep their place when a problem's text, a
   refused value's or the gate's comes or goes, also when the step was chosen
-  while that text was there or it wraps onto more lines than are spare; and the
+  while that text was there or it wraps onto more lines than are spare, in the
+  first frame with the changed text as in the later ones, so that a press right
+  after the node becomes free runs the step; and the
   height does not change while a pointer button is down.
 - **The dialog on a bench track** (the same file): `Run` runs the step on the
   worker with the settings set, under the version label and the Action Log row

@@ -388,7 +388,7 @@ pub(crate) fn show_sheet(ui: &mut egui::Ui, sheet: &Sheet, problems: &[Problem])
 
 /// Draws `text`, saying what is wrong, as a line of its own, and returns the
 /// height it adds to `ui`, with the space between it and the next line.
-pub(crate) fn show_problem(ui: &mut egui::Ui, text: &str) -> f32 {
+fn show_problem(ui: &mut egui::Ui, text: &str) -> f32 {
     let top = ui.cursor().top();
     ui.colored_label(ui.visuals().error_fg_color, text);
     ui.cursor().top() - top
