@@ -2908,4 +2908,6 @@ together), and read a median of 2.6% of the observations, at most 32%; on
 the early solve, 28 to 41 of about 136 images and 759 to 1,212 of about
 16,000 observations. With the report on, the state, the inclusion and the
 pass reports are the same as with it off, which the passes' tests check
-bit for bit.
+bit for bit; so are the reconstruction-level adjustment's poses and points
+on the nine test-data files, stored and with 20% of the keypoints moved,
+where it listed 16 to 85 images and flagged none.
