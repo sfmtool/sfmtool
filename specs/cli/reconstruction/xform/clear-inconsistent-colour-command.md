@@ -178,8 +178,8 @@ near-identical pairs, too few to read them from; noise floors fitted`.
   between points and the common leftover their views were judged with, which
   is what the terms leave of the calibration's view spread, not of the
   held-out leftover it reports:
-  `View-direction term at 1021 points: coefficients spread by 0.41 stops,
-  common leftover 0.095 stops`.
+  `View-direction term at 1021 points: coefficients spread by 0.39 stops,
+  common leftover 0.074 stops`.
 - **`Judged`** gives the views judged of the reconstruction's views, and the
   judged views that are clean, kept whole and retired. A kept-whole view is
   flagged and keeps its observation, so the line tells it from a clean one.
