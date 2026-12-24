@@ -3,7 +3,7 @@
 Findings made on branch `op-run-photographs` while running Refine All Normals
 and Expand All Track Views through `sfmtool.ops.run`, outside that change.
 
-## CLI
+## Hygiene
 
 **`--fill-surface-gaps` on a reconstruction with no patch surface exits 1, not 2**
 - Location: `src/sfmtool/xform/_fill_surface_gaps.py`, `FillSurfaceGapsTransform.apply`, the `ValueError` "the reconstruction holds no patch surface".
