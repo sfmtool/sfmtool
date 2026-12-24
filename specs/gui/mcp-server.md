@@ -5566,10 +5566,10 @@ whose deleted slots close up first (§ "The editing family").
 **All three run on a worker thread** and answer as `convert_to_patch_surfaces`
 does, with `"operation": "Calibrate colour model"`, `"Calibrate images not
 calibrated"` or `"Drop colour model"` in a handle; a cancelled one pushes no
-version. The `report` is the Action Log sentence and the `label` the version's,
-which for the joint calibration carries the held-out leftover, and the
-report also how many points it gave a view-direction term, and says
-where the fit on every point did not converge in the words of
+version. The `report` is the Action Log sentence and the `label` the version's.
+For the joint calibration both carry the held-out leftover. Its report also
+says how many points have a view-direction term, and, where the fit on every
+point did not converge, says so in the words of
 [calibrate-colour-model.md](edits/calibrate-colour-model.md#the-version):
 
 ```jsonc
