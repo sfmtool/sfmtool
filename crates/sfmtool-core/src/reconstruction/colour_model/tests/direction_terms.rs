@@ -591,16 +591,31 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
     let (held, report) = run();
     let figures = report.view_direction_term.unwrap();
     assert_eq!(held.view_direction_figures(), Some(&figures));
+    // The views of an image that is not calibrated do not count toward
+    // the six a term needs, though some points have six only with them.
+    let calibrated = |image: usize| held.colour_model().model().images()[image].calibrated;
+    let mut six_only_with_the_others = 0;
     let mut fitted = 0;
     for p in 0..held.point_count() {
         let term = held.point_set.view_direction_term(p);
         let reported = report.point_view_direction_terms.get(p).copied().flatten();
         assert_eq!(term, reported);
         fitted += u64::from(term.is_some());
+        let observed_by = |counts: &dyn Fn(usize) -> bool| {
+            (held.point_set.observations_for_point(p).unwrap().iter())
+                .filter(|o| counts(o.image_index as usize))
+                .count()
+        };
+        if observed_by(&calibrated) < MIN_TERM_VIEWS {
+            assert_eq!(term, None, "point {p}");
+            six_only_with_the_others +=
+                usize::from(observed_by(&|image| image != 9) >= MIN_TERM_VIEWS);
+        }
     }
     assert_eq!(fitted, figures.point_count);
+    assert!(six_only_with_the_others > 0);
     assert!(
-        (20..recon.point_count() as u64).contains(&fitted),
+        (30..recon.point_count() as u64).contains(&fitted),
         "{fitted}"
     );
     // Run again it gives the same bits.

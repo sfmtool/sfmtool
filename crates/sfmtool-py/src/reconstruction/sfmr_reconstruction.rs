@@ -1811,7 +1811,9 @@ impl PySfmrReconstruction {
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
     /// ``"anisotropic"``). ``progress``, a :class:`sfmtool.progress.Progress`,
     /// receives the phases ``render tiles``, with a count of ``points``, and
-    /// ``fit colour model``, with a count of ``fits`` up to 32, then
+    /// ``fit colour model``, with a count of ``fits`` up to 32 and, inside it
+    /// where points have view-direction terms, ``settle direction terms`` with
+    /// a count of ``repeats``, then
     /// ``read noise floors`` and ``read null views`` of the colour test, each
     /// with a count of ``points``; cancelling it stops the call. The points are rendered in parallel with the GIL
     /// released, while the calling thread takes the GIL every 50 ms to run

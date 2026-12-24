@@ -4079,8 +4079,10 @@ where it says otherwise:
   the bit, that of the same tiles with no direction.
 - **The reconstruction's terms**, on a copy of `seoul_bull_sculpture` with every
   other point of six views or more and one image withheld: the points hold the
-  reported terms, as many as the figures count, a second run gives the same content hash, and the image added on its
-  own is calibrated with every term and figure as it was.
+  reported terms, as many as the figures count, and none where fewer than six
+  of a point's observations are by calibrated images, a second run gives the
+  same content hash, and the image added on its own is calibrated with every
+  term and figure as it was.
 - **An added image**: on the demo scene, image 0 calibrated against the same
   records with one term at every point and without. Its exposure offset moves by
   what the terms say of its views against the others', to within a tenth. On
@@ -4264,8 +4266,8 @@ every other record, standard error and curve bit for bit, the record's
 counts, leftover and options kept and its connected sets the
 calibration's, saved and read again bit for bit, its record more than 0.05
 stops away where the reconstruction holds a view-direction term at every
-point, and the same image with its photograph withheld left not calibrated, with the reason
-`NoComparableView`, and the model unchanged; the same image judged against
+point, and the same image with its photograph withheld left not calibrated,
+with the reason `NoComparableView`, and the model unchanged; the same image judged against
 a leftover far below what its views scatter left not calibrated with the
 reason `StandardError` naming the channel furthest above the leftover and
 the two figures, and the channel whose leftover is 0 where one is;
