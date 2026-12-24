@@ -277,6 +277,6 @@ def test_expand_track_views_rejects_sift_files(seoul_bull_workspace):
         main,
         ["xform", str(seoul_bull_workspace), str(output_sfmr), "--expand-track-views"],
     )
-    assert result.exit_code != 0
+    assert result.exit_code == 2, result.output
     assert "--to-embedded-patches" in result.output
     assert not output_sfmr.exists()

@@ -7,15 +7,26 @@ registry fails here until it is on both surfaces or has a reason. The viewer's
 menu and its MCP tools are gone through by two Rust tests of ``sfm-explorer``,
 ``every_op_is_on_the_menu_or_says_why_not`` and ``every_op_has_a_tool``."""
 
+import shutil
+from pathlib import Path
+
+import click
 import numpy as np
 import pytest
+from click.testing import CliRunner
 
 from sfmtool import bench, ops
+from sfmtool.cli import main
+from sfmtool.fileio import write_image_rgb
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from sfmtool.xform import OpTransform
 from sfmtool.xform._arg_parser import parse_transform_args
 
-from .conftest import SEOUL_BULL_GROUND_TRUTH, with_shortened_tracks
+from .conftest import (
+    SEOUL_BULL_DIR,
+    SEOUL_BULL_GROUND_TRUTH,
+    with_shortened_tracks,
+)
 
 # The ops that `sfmtool.ops.run` refuses, and the function that does the same.
 PYTHON_FUNCTIONS = {
@@ -95,3 +106,46 @@ def test_an_op_does_the_same_from_xform_as_from_python(op_id, capsys):
         "keypoints_xy",
     ):
         np.testing.assert_array_equal(getattr(out, column), getattr(expected, column))
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    """A workspace in ``tmp_path`` with six points of the ground truth in it and
+    no photographs: the reconstruction and its file."""
+    for name in (".sfm-workspace.json", SEOUL_BULL_GROUND_TRUTH.name):
+        shutil.copy(SEOUL_BULL_DIR / name, tmp_path / name)
+    whole = SfmrReconstruction.load(str(tmp_path / SEOUL_BULL_GROUND_TRUTH.name))
+    assert Path(whole.workspace_dir).samefile(tmp_path)
+    recon, _ = with_shortened_tracks(whole)
+    path = tmp_path / "few.sfmr"
+    recon.save(str(path), operation="test subset")
+    return recon, path
+
+
+def _xform(path, option):
+    out = path.with_name("out.sfmr")
+    result = CliRunner().invoke(main, ["xform", str(path), str(out), option])
+    assert not out.exists()
+    return result
+
+
+@pytest.mark.parametrize("option", XFORM_OPTIONS.values())
+def test_a_reconstruction_the_op_refuses_is_a_usage_error(workspace, option):
+    """An embedded_patches value with no patch frames, which no file holds,
+    refused before a photograph is read, since the workspace holds none."""
+    recon, _ = workspace
+    (step,) = parse_transform_args([option])
+    with pytest.raises(click.UsageError, match="patch frame") as raised:
+        step.apply(recon.clone_with_changes(patches=None))
+    # It is no sift_files reconstruction, so the conversion is no remedy.
+    assert "--to-embedded-patches" not in str(raised.value)
+
+
+@pytest.mark.parametrize("option", ["--refine-normals", "--expand-track-views"])
+def test_a_photograph_of_another_size_is_a_failure_of_the_step(workspace, option):
+    recon, path = workspace
+    for name in recon.image_names:
+        write_image_rgb(path.parent / name, np.zeros((8, 6, 3), np.uint8))
+    result = _xform(path, option)
+    assert result.exit_code == 1, result.output
+    assert "is 6x8 but its camera is" in result.output

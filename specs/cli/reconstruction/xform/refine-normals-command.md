@@ -130,9 +130,10 @@ refines and then bundle-adjusts.
   A missing image is a `FileNotFoundError`. The file of an image that no point
   observes need not exist.
 
-Any refusal the op makes of the run as a whole (no posed image, for one) is
-raised as a `ValueError` with the refusal's sentence; `sfm xform` reports it as
-an error and writes nothing.
+A reconstruction the op refuses, as one with no posed image is too, is a usage
+error with the refusal's sentence: `sfm xform` exits with status 2 and writes
+nothing. A photograph that is missing or not its camera's size is a failure of
+the step, status 1.
 
 ## What it writes
 

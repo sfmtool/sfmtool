@@ -570,7 +570,7 @@ def test_refine_normals_rejects_sift_files(seoul_bull_workspace):
     result = CliRunner().invoke(
         main, ["xform", str(seoul_bull_workspace), str(output_sfmr), "--refine-normals"]
     )
-    assert result.exit_code != 0
+    assert result.exit_code == 2, result.output
     assert "embedded_patches" in result.output
     assert not output_sfmr.exists()
 
@@ -589,6 +589,6 @@ def test_refine_normals_rejects_wrong_chain_order(seoul_bull_workspace):
             "--to-embedded-patches",
         ],
     )
-    assert result.exit_code != 0
+    assert result.exit_code == 2, result.output
     assert "embedded_patches" in result.output
     assert not output_sfmr.exists()

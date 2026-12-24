@@ -16,16 +16,20 @@ from sfmtool._photograph_cache_report import photograph_cache_lines
 
 class _Cache:
     """A cache that decoded its photographs whole ``decodes`` times, those in
-    ``in_core`` in core and the others out of core."""
+    ``in_core`` in core, those in ``missing`` with no file and the others out
+    of core."""
 
-    def __init__(self, decodes: int, in_core: set[Path]):
+    def __init__(self, decodes: int, in_core: set[Path], missing: set[Path] = set()):
         self.decodes = decodes
         self.in_core = in_core
+        self.missing = missing
 
     def stats(self) -> dict:
         return {"decodes": self.decodes, "mipmaps_made": 0, "budget_bytes": 2**30}
 
     def layout(self, path):
+        if Path(path) in self.missing:
+            raise FileNotFoundError(path)
         return SimpleNamespace(out_of_core=Path(path) not in self.in_core)
 
 
@@ -51,3 +55,13 @@ def test_a_line_counts_the_in_core_photographs_decoded_more_than_once(tmp_path):
         "more than its budget."
     )
     assert len(photograph_cache_lines(_Cache(2, {a, b}), [a, b, c])) == 1
+
+
+def test_a_photograph_that_cannot_be_read_is_not_counted(tmp_path):
+    """The photograph of an image that no point observes need not exist, for a
+    step that reads the observed images only."""
+    a, missing = tmp_path / "a.jpg", tmp_path / "missing.jpg"
+
+    assert len(photograph_cache_lines(_Cache(1, {a}, {missing}), [a, missing])) == 1
+    lines = photograph_cache_lines(_Cache(2, {a}, {missing}), [a, missing])
+    assert lines[1].startswith("The cache decoded 1 photographs whole 2 times")

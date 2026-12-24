@@ -8,6 +8,8 @@ option of ``sfm xform`` that runs one names the op in ``_arg_parser.py`` and
 needs no other code. See ``specs/ops.md`` § "The surfaces".
 """
 
+import click
+
 from .._progress import _poll_counts
 from .._sfmtool.ops import op_info, parse_op_text, run
 from .._sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
@@ -20,7 +22,8 @@ class OpTransform:
     ``setting`` names the one setting of the op that ``settings`` gives, where
     its value is itself an op: ``settings`` is then ``[OP][,KEY=VALUE]...``.
 
-    Raises ``ValueError`` for a setting the op does not take.
+    Raises ``ValueError`` for a setting the op does not take. :meth:`apply`
+    raises ``click.UsageError`` for a reconstruction the op cannot run on.
     """
 
     def __init__(self, op_id: str, settings: str = "", setting: str | None = None):
@@ -45,12 +48,20 @@ class OpTransform:
                     progress=progress,
                 )
         except ValueError as e:
-            if recon.feature_source != "sift_files":
+            # The op checks the reconstruction before the run reports anything.
+            # Its refusal there says that the chain does not fit this
+            # reconstruction, a usage error; a later one, such as a photograph
+            # of another size, is a failure of the step.
+            collected = progress.collected()
+            if collected.count() is not None or collected.phases():
                 raise
-            raise ValueError(
-                f"{e} (this is a sift_files reconstruction; "
-                "`sfm xform --to-embedded-patches` converts it)"
-            ) from e
+            message = str(e)
+            if recon.feature_source == "sift_files":
+                message += (
+                    " (this is a sift_files reconstruction; "
+                    "`sfm xform --to-embedded-patches` converts it)"
+                )
+            raise click.UsageError(message) from e
         print(f"  {done.outcome}")
         return done.reconstruction.materialize()[0] if done.changed else recon
 
