@@ -2157,7 +2157,7 @@ impl PySfmrReconstruction {
     /// ``min_null_pairs`` 100, ``pair_max_angle_deg`` 5 (in ``(0, 180]``),
     /// ``pair_max_scale_ratio`` 1.15 (finite, at least 1) and ``sampler``
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
-    /// ``"anisotropic"``), and ``view_direction_term`` ``False``. With
+    /// ``"anisotropic"``), and ``view_direction_term`` ``True``. With
     /// ``view_direction_term=True`` a view of a point the colour model stores
     /// a view-direction term for (``point_view_direction_status`` 1) is
     /// compared with its other views through three coefficients that say how

@@ -11,8 +11,8 @@ Calibrate Colour Model fits a term per point together with the image records
 and stores it. Of the readers, the colour test of clearing inconsistent
 colour is built
 ([core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)),
-in an option that is off by default. The masked-plane normal, the 3D view and
-the outer loop are not.
+in an option that is on by default. The masked-plane normal's colour reading,
+the 3D view and the outer loop are not.
 
 Amends:
 [core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term),
@@ -174,7 +174,7 @@ system, and it goes on measuring the common leftover `κ_c` with no term divided
 out, so a reader that compares a view through its term applies `φ`.
 
 **2. The colour test of clearing inconsistent colour** is built, in an option
-that is off by default ([open question 9](#open-questions)): the step reads
+that is on by default ([open question 9](#open-questions)): the step reads
 which points have a term and the figures, and solves each point's term again
 without the view it judges. A view the loop left out of the calibration's fits
 would be judged the same way, since the file does not say which views took
@@ -189,8 +189,8 @@ holds `κ_c`.
   visibility bits it writes by the colour test already follow reader 2: they
   are judged as clearing inconsistent colour judges at its default options.
   The crops are compared with no term, and against the bar of that same test,
-  so with reader 2 on by default they are held to a bar read from views
-  compared through terms.
+  so they are held to a bar read from views compared through terms, which is
+  higher on three of the four ground truths.
 - *Must not assume* that the coefficients are in the frame it is trying. The
   fit turns the plane every round, while the stored coefficients are in the
   stored frame. It has to hold `R β`, the same vector in world axes, fixed
@@ -221,7 +221,7 @@ rules out after the colour model is applied. That adjustment is fitted to the
 tile being compared; the term is fitted per point, from the other views. It
 does, however, relax that section's second consequence, that view dependence
 is measured as disagreement and not tolerated: a smooth first-order part is
-now expected. If the term becomes the default, that section has to say so.
+now expected, and that section says so.
 
 ## Part B: the outer loop
 
@@ -440,11 +440,15 @@ its number.
    built.
 8. **What the bar is read from:** near-identical pairs (proposed) or all
    views. Decided by the views each leaves out of the labelled cases.
-9. **The default of `view_direction_term`,** off today. Decided by more
-   labelled views, not chosen for having changed, and by looking at the glare
-   views that are no longer flagged. The calibration's stored test and the
-   step have to change their defaults together, or the step declines the
-   stored test on every run.
+9. **The default of `view_direction_term`.** Settled by the maintainer
+   (2026-12-24): on, together with the calibration's fit of the terms, since
+   records fitted beside the terms leave the dependence to them. The
+   calibration reads the test it stores at the same defaults, so the step
+   judges by it. The labels of
+   [Measurements so far](#measurements-so-far) agree with the step as often
+   with the term on as with it off, so they do not support the default by
+   themselves; more labelled views, not chosen for having changed, would
+   test it.
 10. **What fits the terms outside the loop.** Settled (2026-12-23) with
     question 7: Calibrate Colour Model run alone fits the terms and stores
     them.

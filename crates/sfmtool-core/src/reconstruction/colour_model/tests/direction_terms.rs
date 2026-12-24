@@ -618,6 +618,10 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
         (30..recon.point_count() as u64).contains(&fitted),
         "{fitted}"
     );
+    // The colour test it stores is read through the terms it stores, as
+    // clearing inconsistent colour asks for it at its defaults.
+    let test = held.colour_model().colour_test().unwrap();
+    assert!(test.options.view_direction_term);
     // Run again it gives the same bits.
     let (again, report_again) = run();
     assert_eq!(format!("{report_again:?}"), format!("{report:?}"));

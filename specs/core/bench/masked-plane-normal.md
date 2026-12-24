@@ -1061,7 +1061,15 @@ bits' rule.
   surface is the one the bits are a statement about, and it is the surface
   a later run of clearing inconsistent colour renders the same views
   through. The two reference views are read and count in the others'
-  consensus; only their own bits are left to the geometry.
+  consensus; only their own bits are left to the geometry. Where the bar
+  below was read with the views compared through their points'
+  view-direction terms, as it is at the default options in a reconstruction
+  that stores terms, the views of a point the reconstruction stores a term
+  for are compared through one here too, solved from the views judged here
+  ([../reconstruction/clear-inconsistent-colour.md § The view-direction term](../reconstruction/clear-inconsistent-colour.md#the-view-direction-term)).
+  The track says whether its point has one
+  (`TrackPayload::has_view_direction_term`, read off the point when the track
+  is put on the bench).
 - **What it flags.** A view's `q` at a texel is the part of its colour
   outside the range the leave-one-out median of the point's other judged
   views takes within one texel, over the expected error. Its flagged texels

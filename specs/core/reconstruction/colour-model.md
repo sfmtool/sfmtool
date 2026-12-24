@@ -1153,7 +1153,7 @@ defines it for a reader of the file).
 and a caller can state its own.
 `calibrate_uncalibrated_images` reads them
 ([The record of an image](#the-record-of-an-image)). Clearing inconsistent
-colour, with its option `view_direction_term` on, reads which points have one
+colour, with its option `view_direction_term` on as by default, reads which points have one
 and the figures they were fitted under, and solves each point's coefficients
 again without the view it judges
 ([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
@@ -2146,8 +2146,8 @@ and calibrating with the photographs decoded (the better of two runs):
 - **A consumer that compares views through the records alone sees more
   disagreement at the points with a term**, until it reads the terms: the
   records no longer hold the part of the dependence they held. Clearing
-  inconsistent colour with `view_direction_term` off, which is its default,
-  and with it on, which reads the terms, gives (bar; views flagged /
+  inconsistent colour with `view_direction_term` off, and with it on, which
+  is its default and reads the terms, gives (bar; views flagged /
   kept whole / retired):
 
 | Ground truth | No term fitted | Terms fitted, option off | Terms fitted, option on |

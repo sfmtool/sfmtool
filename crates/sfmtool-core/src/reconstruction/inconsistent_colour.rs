@@ -148,7 +148,7 @@ impl Default for ClearInconsistentColourOptions {
             pair_max_angle_deg: 5.0,
             pair_max_scale_ratio: 1.15,
             sampler: SamplerChoice::default(),
-            view_direction_term: false,
+            view_direction_term: true,
         }
     }
 }

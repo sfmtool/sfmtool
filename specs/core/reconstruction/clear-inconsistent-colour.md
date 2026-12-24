@@ -64,7 +64,7 @@ pub struct ClearInconsistentColourOptions {
     pub pair_max_angle_deg: f64,        // 5
     pub pair_max_scale_ratio: f64,      // 1.15
     pub sampler: SamplerChoice,         // the sampler rule, per view
-    pub view_direction_term: bool,      // false
+    pub view_direction_term: bool,      // true
 }
 
 pub fn clear_inconsistent_colour(
@@ -457,9 +457,9 @@ next section says.
 
 A patch does not look equally bright from every side: an uneven surface
 scatters more light in some directions than in others, by an amount of its
-own. With `view_direction_term` on, a view is compared with what its point's
-other views say the patch looks like **from the view's own direction**. With
-it off, which is the default, nothing in this section takes part.
+own. With `view_direction_term` on, which is the default, a view is compared
+with what its point's other views say the patch looks like **from the view's
+own direction**. With it off, nothing in this section takes part.
 
 With `d` the unit direction from the patch centre to a view's camera, in the
 patch's frame (along `u`, along `v` and along the normal), the view's

@@ -424,6 +424,10 @@ impl ColourTest {
     /// inconsistent colour reads a view of a measured point; the views are
     /// then flagged by that step's rule, against the leave-one-out consensus
     /// of the others, the bar and the minimum region of this test.
+    /// `has_term` says whether the patch is of a point the reconstruction
+    /// stores a view-direction term for: where it is, and the test compares
+    /// views through terms, the views are compared through the patch's, fitted
+    /// again to `views` as that step fits it.
     /// `reference` is the index in `views` of the patch's reference view:
     /// with exactly two judged views, every flag of either goes to the one
     /// that is not the reference.
@@ -436,11 +440,13 @@ impl ColourTest {
     /// [`ClearInconsistentColourError::Cancelled`] and
     /// [`ClearInconsistentColourError::Photograph`] for a cancelled call and
     /// a photograph read that failed.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn flag_surface_views(
         &self,
         patch: &OrientedPatch,
         heights: &PatchSurfaceHeights,
         views: &[SurfaceView<'_>],
+        has_term: bool,
         reference: Option<usize>,
         pool: &RegionPool,
         progress: &Progress<'_>,
@@ -483,7 +489,7 @@ impl ColourTest {
                 progress,
             )?);
         }
-        if let Some(terms) = &self.direction_term {
+        if let (Some(terms), true) = (&self.direction_term, has_term) {
             terms.take_terms(&mut read, r);
         }
         let refs: Vec<&View> = read.iter().collect();

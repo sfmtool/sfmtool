@@ -931,6 +931,13 @@ pub struct TrackPayload {
     pub color_is_explicit: bool,
     /// Confidence in the patch frame's normal, in the stored column's byte scale.
     pub normal_confidence: Option<u8>,
+    /// Whether the reconstruction stores a view-direction term for the point
+    /// the track was put on the bench from. The colour test of a
+    /// reconstruction whose views are compared through their points' terms
+    /// compares the track's views through one where this is set. The
+    /// coefficients are not here: that test solves them from the track's
+    /// views.
+    pub has_view_direction_term: bool,
     /// The last triangulation's condition number.
     pub condition_number: Option<f64>,
     /// The patch surface a commit writes for the track, in a reconstruction

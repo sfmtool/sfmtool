@@ -1715,7 +1715,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           renumbered where a point is dropped. On a worker thread, replying as \
                           prune_covered_observations does, with the Action Log's sentence as \
                           report: the views retired (also in the version's label), the bar \
-                          and the minimum region and what they were read from, the views \
+                          and the minimum region and what they were read from, the points \
+                          whose views were compared through a view-direction term, the views \
                           judged, clean, kept whole and retired, the directions of the flagged \
                           views, the views not judged with their reasons, the points whose \
                           reference view was flagged and the points dropped. A run that changes \

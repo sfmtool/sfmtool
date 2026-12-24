@@ -15,6 +15,7 @@ use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::reconstruction::inconsistent_colour::{
     ClearInconsistentColourReport, ColourDecision, ColourDecisionCounts, NullSource,
     ObservationColourDecision, ReferenceChange, ReferenceOutcome, RemadeBitmaps,
+    ViewDirectionTermReport,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -431,6 +432,11 @@ fn the_sentence_reads_for_one_and_for_many() {
     ];
     many.dropped_points = vec![7, 11];
     many.remade = RemadeBitmaps::Cleared;
+    many.view_direction_term = Some(ViewDirectionTermReport {
+        point_count: 1021,
+        coefficient_spread_stops: 0.3949,
+        leftover_common_stops: 0.0741,
+    });
     assert_eq!(
         clear_inconsistent_colour_label("bull", &many),
         "Cleared inconsistent colour in bull: 2 of 100 judged views retired"
@@ -439,8 +445,9 @@ fn the_sentence_reads_for_one_and_for_many() {
         clear_inconsistent_colour_text("bull", &many),
         "Cleared inconsistent colour in bull: 2 of 100 judged views retired; bar 3.25, \
          minimum region 9 texels, read from 80 null views of 40 near-identical pairs; noise \
-         floors fitted; judged 100 of 120 views: 95 clean, 3 kept whole, 2 retired; flagged 5 \
-         views: 3 brighter, 1 darker, 1 mostly chroma; not judged: 9 views (image not \
+         floors fitted; view-direction term at 1021 points: coefficients spread by 0.39 \
+         stops, common leftover 0.074 stops; judged 100 of 120 views: 95 clean, 3 kept whole, \
+         2 retired; flagged 5 views: 3 brighter, 1 darker, 1 mostly chroma; not judged: 9 views (image not \
          calibrated 4, no patch frame 3, no texel read 2); reference view flagged: 4 points \
          (replaced by a view with no flagged texel 2, kept 1, left with no reference 1); \
          dropped 2 points left with fewer than two observations; stored bitmaps dropped, and \
@@ -463,12 +470,17 @@ fn the_sentence_reads_for_one_and_for_many() {
     ];
     one.dropped_points = vec![0];
     one.remade = RemadeBitmaps::RenderedAgain;
+    one.view_direction_term = Some(ViewDirectionTermReport {
+        point_count: 0,
+        coefficient_spread_stops: 0.0,
+        leftover_common_stops: 0.17,
+    });
     assert_eq!(
         clear_inconsistent_colour_text("bull", &one),
         "Cleared inconsistent colour in bull: 1 of 1 judged view retired; bar 3.25, minimum \
          region 1 texel, read from 1 view against their consensus, with 1 near-identical \
          pair, too few to read them from; noise floors not fitted, too few compared texels; \
-         judged 1 of 1 view: 0 clean, 0 kept whole, 1 retired; flagged 1 view: 1 brighter, 0 \
+         view-direction term at no point; judged 1 of 1 view: 0 clean, 0 kept whole, 1 retired; flagged 1 view: 1 brighter, 0 \
          darker, 0 mostly chroma; not judged: 3 views (no photograph 1, point held or ranged \
          1, too few calibrated views 1); reference view flagged: 2 points (replaced by the \
          least flagged view 1, replaced by a view not judged 1); dropped 1 point left with \

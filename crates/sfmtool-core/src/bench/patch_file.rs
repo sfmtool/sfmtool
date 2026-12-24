@@ -1010,6 +1010,8 @@ pub fn track_from_patch(
         normal_confidence: edited
             .has_normal_confidence()
             .then(|| data.normal_confidence.filter(|_| !at_infinity).unwrap_or(0)),
+        // A patch file holds no view-direction term.
+        has_view_direction_term: false,
         condition_number: None,
         patch_surface: track_surface.map(Box::new),
         patch_file_rows: None,

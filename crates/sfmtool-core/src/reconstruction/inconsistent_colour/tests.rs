@@ -1365,7 +1365,7 @@ fn a_gain_of_the_light_is_the_change_of_the_encoded_value() {
 
 /// The figures [`with_terms`] stores: a leftover of a third of the one with
 /// no term, and a term at the five views the demo scene's points have.
-const FIGURES: ViewDirectionTermFigures = ViewDirectionTermFigures {
+pub(crate) const FIGURES: ViewDirectionTermFigures = ViewDirectionTermFigures {
     leftover_stops: 0.05,
     leftover_without_term_stops: 0.15,
     coefficient_spread_stops: 0.4,
@@ -1376,7 +1376,7 @@ const FIGURES: ViewDirectionTermFigures = ViewDirectionTermFigures {
 
 /// `recon` storing `figures` and, for each point but those of `without`, a
 /// view-direction term of the coefficients `b`.
-fn with_terms(
+pub(crate) fn with_terms(
     recon: &SfmrReconstruction,
     figures: ViewDirectionTermFigures,
     b: [f32; 3],
@@ -1406,7 +1406,7 @@ fn term_off_and_on() -> [ClearInconsistentColourOptions; 2] {
 }
 
 /// `recon` with the test of `pixels` stored at `options`.
-fn with_test_at(
+pub(crate) fn with_test_at(
     recon: &SfmrReconstruction,
     pixels: &[Pixels],
     options: &ClearInconsistentColourOptions,
@@ -1420,7 +1420,10 @@ fn with_test_at(
 }
 
 /// `recon` with `test` in its colour model.
-fn with_model_test(recon: &SfmrReconstruction, test: StoredColourTest) -> SfmrReconstruction {
+pub(crate) fn with_model_test(
+    recon: &SfmrReconstruction,
+    test: StoredColourTest,
+) -> SfmrReconstruction {
     let model = (recon.colour_model().with_colour_test(Some(test))).unwrap();
     recon.with_colour_model(model).unwrap()
 }
@@ -1589,6 +1592,66 @@ fn stored_figures_at_the_ends_of_their_ranges_give_a_report() {
     let model = DirectionTermModel::of_figures(&largest);
     model.take_terms(&mut one, R);
     assert_eq!(one[0].direction_term, None);
+}
+
+#[test]
+fn the_masked_plane_normal_s_flags_are_the_step_s_with_and_without_a_term() {
+    let [_, on] = term_off_and_on();
+    let pixels = with_block(OTHER_ROW, 12, 235);
+    let photographs = Photographs::new(demo(), &pixels);
+    let views = photographs.views();
+    let flat = measured();
+    let heights = BitmapSurface::of_observation(&flat.point_set, POINT, OTHER_ROW)
+        .unwrap()
+        .heights;
+    let cloud = PatchCloud::from_stored_patch_frames(&flat)
+        .unwrap()
+        .unwrap();
+    let i = cloud
+        .point_indexes
+        .iter()
+        .position(|&p| p as usize == POINT);
+    let patch = &cloud.patches[i.unwrap()];
+    let keypoints = flat.keypoints_xy().unwrap();
+    let surface_views: Vec<SurfaceView<'_>> = (0..5)
+        .map(|row| {
+            let view = views[row].unwrap();
+            SurfaceView {
+                image: row as u32,
+                view,
+                keypoint: Some([0, 1].map(|a| f64::from(keypoints[[row, a]]))),
+                seen: stored_surface_seen_texels(patch, &heights, view.camera, view.cam_from_world),
+            }
+        })
+        .collect();
+    let mut counts = Vec::new();
+    for without in [&[][..], &[POINT]] {
+        let recon = with_test_at(&with_terms(&flat, FIGURES, [0.0; 3], without), &pixels, &on);
+        let (_, report) = run(&recon, &pixels, &on);
+        let test = ColourTest::of_stored(&recon, &on).unwrap();
+        let has_term = recon.point_set.view_direction_term(POINT).is_some();
+        let flags = test
+            .flag_surface_views(
+                patch,
+                &heights,
+                &surface_views,
+                has_term,
+                Some(REFERENCE_ROW),
+                test_pool(),
+                &Progress::none(),
+            )
+            .unwrap();
+        let flagged: Vec<u32> = (flags.iter().flatten())
+            .map(|view| view.flag.iter().filter(|&&f| f).count() as u32)
+            .collect();
+        let by_the_step: Vec<u32> = (report.observations[..5].iter())
+            .map(|o| o.flagged_texels)
+            .collect();
+        assert_eq!(flagged, by_the_step);
+        assert!(flagged[OTHER_ROW] > 0);
+        counts.push(flagged);
+    }
+    assert_ne!(counts[0], counts[1]);
 }
 
 // ---- The step on the demo scene ----

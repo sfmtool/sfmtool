@@ -185,7 +185,12 @@ earlier form of this draft decided otherwise:
 - **View dependence is measured as disagreement, not tolerated.** A surface
   that is not diffuse anywhere (a mirror-like table top) is photometric
   evidence only as far as its views agree, and diffuse patches with
-  contrast are the preferred evidence for poses.
+  contrast are the preferred evidence for poses. One smooth part is
+  expected rather than counted as disagreement: a change of a patch's
+  brightness that is a first-order function of the viewing direction, its
+  view-direction term, which is fitted per point from the point's other views
+  and not from the tile being compared
+  ([core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)).
 
 ## The four stages
 
