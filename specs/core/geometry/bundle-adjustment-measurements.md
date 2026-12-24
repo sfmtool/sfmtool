@@ -2776,6 +2776,7 @@ the dino solve file better. The finishing adjustment keeps the passes'
 default bound. Not measured: 7.5σ and 15σ on the halves, and whether the
 observations over 5σ fit badly because growth has no per-image camera
 adjustment, which the ground truths have.
+
 ## The poses the set-aside observations agree on
 
 These runs chose the statistic of `AdjustmentPasses::set_aside_poses`
