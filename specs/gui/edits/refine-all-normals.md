@@ -403,13 +403,13 @@ over Refit All Points' fixture, and beside the other entries' tests.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
 - **The entry's counts**, tested with the op in
-  [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs): over a report holding one point of each kind, the
-  sentence names every count; over one holding the pairwise-flow normal's
-  outcomes, it names the single pair, undetermined and unstable counts and
-  the measured patch surfaces discarded; over
-  one holding the masked-plane normal's, the Grown Plane alone, measured
-  patch surface and no plane found counts; a run
-  that turned nothing says so.
+  [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs):
+  over a report holding one point of each kind, the sentence names every
+  count; over one holding the pairwise-flow normal's outcomes, it names the
+  single pair, undetermined and unstable counts and the measured patch
+  surfaces discarded; over one holding the masked-plane normal's, the Grown
+  Plane alone, measured patch surface and no plane found counts; a run that
+  turned nothing says so.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is a live submenu on an embedded_patches node with frames, drawn directly

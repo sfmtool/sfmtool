@@ -43,8 +43,7 @@ impl Op for ExpandAllTrackViews {
                   not observe, and add an observation in each one that the track's thresholds \
                   take in. No observation a point has is removed or moved. The report's \
                   `index` numbers the points of the input with its pending point edits merged, \
-                  which are the points of the output where the run added an observation. The \
-                  output's map leads from the input's indexes to them, whether or not it did.",
+                  which are the points of the output where the run added an observation.",
             good_for: "",
         }
     }

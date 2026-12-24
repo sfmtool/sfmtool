@@ -20,8 +20,8 @@ Flow and Masked Plane Normal), which make up
 the `track_normal` family, Refine All Normals, whose params choose one of
 them, Expand All Track Views, which adds to each point's track
 observations in the images that see its patch, and Prune Covered
-Observations, which retires the observations that finer ones cover. The normal ops are what the
-MCP tools `refine_all_normals` and
+Observations, which retires the observations that finer ones cover. The
+normal ops are what the MCP tools `refine_all_normals` and
 `fit_bench_track_normal`, Python's `sfmtool.bench.refine_normals` and `sfm
 xform --refine-normals` run, and Expand All Track Views is what Python's
 `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views` run
@@ -346,7 +346,8 @@ replaces its input track. Its params are the step's own options struct
 its values are the step's `NormalReport`, which derives `Values`. Its check is
 the step's own check of its options and `track_normal_preconditions`: a track
 at the track stage with a finite patch frame and two `in` observations, each
-of whose observations names an image of the reconstruction. Its run calls the core step function.
+of whose observations names an image of the reconstruction. Its run calls the
+core step function.
 The masked-plane normal's `warm_start` is no param, so through `DynOp` it is
 always `None`; a typed caller that sets it gives the step its state.
 
@@ -369,11 +370,11 @@ The input's points and the output's are numbered separately. `point_indexes`
 are indexes into the input as it is given, pending edits included, and the
 run maps them to the materialised rows with the `RowMap` that
 `EditedReconstruction::materialize` returns. The report's per-point `index`
-is the index in the output. The two numberings agree for an input with no pending edits;
-otherwise a deletion moves the later points down, a replacement takes the row
-of the point it replaced, and an added point follows the base's. The output's
-map leads from the first numbering to the second. The op always writes a next
-version, also where no normal turned.
+is the index in the output. The two numberings agree for an input with no
+pending edits; otherwise a deletion moves the later points down, a replacement
+takes the row of the point it replaced, and an added point follows the base's.
+The output's map leads from the first numbering to the second. The op always
+writes a next version, also where no normal turned.
 
 **Expand All Track Views.** It reads a reconstruction and writes the next
 version of it, in which each point's track also observes the images that see
