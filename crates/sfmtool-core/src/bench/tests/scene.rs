@@ -512,7 +512,18 @@ pub(in crate::bench) fn fixture_with_columns(
     world: Point3<f64>,
     r: usize,
 ) -> SfmrReconstruction {
-    let mut recon = with_columns(fixture(scene, world), r);
+    with_rendered_columns(fixture(scene, world), scene, r)
+}
+
+/// `recon`, a value over `scene`, carrying the columns [`with_columns`] adds
+/// with the real bitmaps [`fixture_with_columns`] describes, each point's
+/// reference recorded.
+pub(in crate::bench) fn with_rendered_columns(
+    recon: SfmrReconstruction,
+    scene: &Scene,
+    r: usize,
+) -> SfmrReconstruction {
+    let mut recon = with_columns(recon, r);
     let edited = EditedReconstruction::new(Arc::new(recon.clone()));
     let views = scene.views();
     let params = KeypointSubpixelParams {

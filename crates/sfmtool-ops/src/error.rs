@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use sfmtool_core::bench::{NormalError, RefineNormalsError};
+use sfmtool_core::bench::{ExpandTrackViewsError, NormalError, RefineNormalsError};
 use sfmtool_params::{ParamPath, ParamsError};
 
 use crate::object::ObjectType;
@@ -48,6 +48,15 @@ pub enum OpError {
     /// Refine All Normals refused the reconstruction or its settings, or
     /// failed.
     RefineNormals(RefineNormalsError),
+    /// Expand All Track Views has every source of views switched off, so
+    /// there is nothing to ask for views.
+    NoViewSource {
+        /// The path of a source's switch in the params, `geometry.enabled`.
+        path: ParamPath,
+    },
+    /// Expand All Track Views refused the reconstruction or its settings, or
+    /// failed.
+    ExpandTrackViews(ExpandTrackViewsError),
 }
 
 impl fmt::Display for OpError {
@@ -69,6 +78,12 @@ impl fmt::Display for OpError {
             ),
             OpError::Normal(e) => e.fmt(f),
             OpError::RefineNormals(e) => e.fmt(f),
+            OpError::NoViewSource { path } => write!(
+                f,
+                "`{path}`: no source of views is switched on, so there is nothing to ask \
+                 for views; switch one on"
+            ),
+            OpError::ExpandTrackViews(e) => e.fmt(f),
         }
     }
 }
@@ -90,5 +105,11 @@ impl From<NormalError> for OpError {
 impl From<RefineNormalsError> for OpError {
     fn from(e: RefineNormalsError) -> Self {
         OpError::RefineNormals(e)
+    }
+}
+
+impl From<ExpandTrackViewsError> for OpError {
+    fn from(e: ExpandTrackViewsError) -> Self {
+        OpError::ExpandTrackViews(e)
     }
 }

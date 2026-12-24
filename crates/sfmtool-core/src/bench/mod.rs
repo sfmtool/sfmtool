@@ -43,13 +43,16 @@
 //! of behind it. The step itself calls its own, so the two answers cannot
 //! drift.
 //!
-//! Two functions run bench steps over a whole reconstruction rather than one
+//! Three functions run bench steps over a whole reconstruction rather than one
 //! track: [`refit_points`](refit_points::refit_points()), which fits every
 //! point as a track put on the bench from it and writes each answer a commit
 //! would write into a copy of the value, at the point's own row; and
 //! [`refine_normals`](refine_normals::refine_normals()), which does the same
 //! with a normal step (the masked-plane normal by default) in place of the
-//! fit, for every finite point.
+//! fit, for every finite point; and
+//! [`expand_track_views`](expand_track_views::expand_track_views()), which
+//! runs the geometry search and the evaluation on every point's track and
+//! writes each grown track as a commit would, at the point's own index.
 //!
 //! One function adds points with bench steps:
 //! [`fill_surface_gaps`](fill_surface_gaps::fill_surface_gaps()), which finds
@@ -60,6 +63,7 @@
 pub mod classify;
 pub mod commit;
 pub mod evaluate;
+pub mod expand_track_views;
 pub mod fill_surface_gaps;
 pub mod fit;
 pub mod geometry_search;
@@ -90,6 +94,11 @@ pub use evaluate::{
     bitmap_target, evaluate, evaluate_preconditions, evaluate_rendering_bitmap, open_localizer,
     score_bitmap, stored_patch_resolution, EvaluateError, EvaluateOptions, EvaluateReport,
     DEFAULT_MAX_CACHE_BYTES, DEFAULT_MAX_SEED_OFFSET_PX,
+};
+pub use expand_track_views::{
+    expand_track_views, ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsOutcome,
+    ExpandTrackViewsReport, ExpandTrackViewsSkip, ExpandTrackViewsSkipCounts, ExpandedTrack,
+    GeometryViewSourceOptions,
 };
 pub use fill_surface_gaps::{
     fill_surface_gaps, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsError,

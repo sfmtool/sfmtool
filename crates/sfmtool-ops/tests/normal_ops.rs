@@ -159,6 +159,7 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "pairwise_flow_normal",
             "masked_plane_normal",
             "refine_all_normals",
+            "expand_all_track_views",
         ]
     );
     for id in &ids {
