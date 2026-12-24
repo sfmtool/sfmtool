@@ -73,7 +73,7 @@ request"](../../../params.md#alternatives-are-listed-and-their-settings-given-on
 `sfm xform --op-help OP` prints what an op does and is good for, then every key
 of it with its default, what it takes, its unit, its range and what it is, and
 exits; it needs no paths. The op texts are the registry's, through
-`normal_op_help`, and the names, types, units and ranges are the op's schema, so neither the parser nor
+`sfmtool.ops.op_help`, and the names, types, units and ranges are the op's schema, so neither the parser nor
 the help holds a list of keys in Python.
 
 `colour_reading`, a setting of `masked_plane_normal`, is off by default: on, a

@@ -128,6 +128,7 @@ the same objects:
 | [`sfmtool.flow`](../src/sfmtool/flow.py) | `_sfmtool.flow` |
 | [`sfmtool.geometry`](../src/sfmtool/geometry.py) | `_sfmtool.geometry` |
 | [`sfmtool.matching`](../src/sfmtool/matching.py) | `_sfmtool.matching` |
+| [`sfmtool.ops`](../src/sfmtool/ops.py) | `_sfmtool.ops` |
 | [`sfmtool.patches`](../src/sfmtool/patches.py) | `_sfmtool.patches` |
 | [`sfmtool.photographs`](../src/sfmtool/photographs.py) | `_sfmtool.photographs` |
 | [`sfmtool.progress`](../src/sfmtool/progress.py) | `_sfmtool.progress` |
@@ -791,6 +792,7 @@ says, with or without a `Progress`:
   ([fill-surface-gaps.md](core/bench/fill-surface-gaps.md)),
   `sfmtool.bench.expand_track_views`
   ([expand-track-views.md](core/bench/expand-track-views.md)),
+  `sfmtool.ops.run` ([ops.md](ops.md#the-surfaces)),
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are
   adjusted on the pool
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
@@ -998,7 +1000,6 @@ Paths in the *Source* column are relative to
 | [reconstruction/edited.rs](../crates/sfmtool-py/src/reconstruction/edited.rs) | `EditedReconstruction`, `PointMap` | [edited-reconstruction.md](core/reconstruction/edited-reconstruction.md) |
 | | `EditedReconstruction.bundle_adjust` | [bundle-adjust.md](core/reconstruction/bundle-adjust.md) |
 | | `EditedReconstruction.move_camera` | [move-camera.md](core/reconstruction/move-camera.md) |
-| | `EditedReconstruction.prune_covered_observations` | [prune-covered-observations.md](core/reconstruction/prune-covered-observations.md) |
 | | `EditedReconstruction.resect_image_in_place` | [resect-image.md](gui/edits/resect-image.md) |
 | [reconstruction/bundle_adjust.rs](../crates/sfmtool-py/src/reconstruction/bundle_adjust.rs) | `focal_is_releasable`, `distortion_is_releasable` | [bundle-adjust.md](core/reconstruction/bundle-adjust.md) |
 | [reconstruction/add_image_to_tracks.rs](../crates/sfmtool-py/src/reconstruction/add_image_to_tracks.rs) | `EditedReconstruction.add_image_to_tracks` | [add-image-to-tracks.md](core/reconstruction/add-image-to-tracks.md) |
@@ -1050,9 +1051,15 @@ Paths in the *Source* column are relative to
 | [bench/refit_points.rs](../crates/sfmtool-py/src/bench/refit_points.rs) | `refit_points` | [refit-points.md](core/bench/refit-points.md) |
 | [bench/refine_normals.rs](../crates/sfmtool-py/src/bench/refine_normals.rs) | `refine_normals`, `parse_normal_text`, `normal_op_help`, `NORMAL_OPS` | [refine-normals.md](core/bench/refine-normals.md) |
 | [bench/fill_surface_gaps.rs](../crates/sfmtool-py/src/bench/fill_surface_gaps.rs) | `fill_surface_gaps` | [fill-surface-gaps.md](core/bench/fill-surface-gaps.md) § "Python binding" |
-| [bench/expand_track_views.rs](../crates/sfmtool-py/src/bench/expand_track_views.rs) | `expand_track_views`, which runs the op Expand All Track Views with its params as a dict and returns the op's values as its report, `parse_expand_track_views_text`, `expand_track_views_help`, `EXPAND_TRACK_VIEWS_OP` | [expand-track-views.md](core/bench/expand-track-views.md) § "Python binding" |
+| [bench/expand_track_views.rs](../crates/sfmtool-py/src/bench/expand_track_views.rs) | `expand_track_views`, which runs the op Expand All Track Views with its params as a dict and returns the op's values as its report, `parse_expand_track_views_text`, `EXPAND_TRACK_VIEWS_OP` | [expand-track-views.md](core/bench/expand-track-views.md) § "Python binding" |
 | [bench/layers.rs](../crates/sfmtool-py/src/bench/layers.rs) | `depth_layers` | [depth-layers.md](core/bench/depth-layers.md) |
 | [bench/far_field.rs](../crates/sfmtool-py/src/bench/far_field.rs), [patch_read.rs](../crates/sfmtool-py/src/bench/patch_read.rs) | `far_field_sweep`, `read_patch_along_ray` | [far-field-sweep.md](core/bench/far-field-sweep.md) |
+
+### `ops`
+
+| Source | Exposes | Spec |
+|--------|---------|------|
+| [ops.rs](../crates/sfmtool-py/src/ops.rs) | `run`, which runs a registered op by its id and returns an `OpRun`, `OPS`, `op_info`, `op_help`, `parse_op_text` | [ops.md](ops.md) § "The surfaces" |
 
 ### `matching`
 

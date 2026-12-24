@@ -24,8 +24,9 @@ returns its values, `sfm xform --expand-track-views`, which reads the
 params in the text form, the viewer's `Expand All Track Views...`, a
 background task behind a dialog that is the property sheet of the params, and
 the MCP tool `expand_all_track_views`, whose schema and parse are the
-params'; and Prune Covered Observations, which no surface runs
-through the crate yet; and what one run path needs of any op: checks that
+params'; and Prune Covered Observations, which Python runs by
+its id through `sfmtool.ops.run` and `sfm xform --prune-covered-observations`
+through that function; and what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the resources a run
 reads, the point map and "unchanged" in the output, one cancelled error, and
 the texts; and the normal family on three surfaces, whose settings and
@@ -1626,18 +1627,20 @@ gives the reasons:
 - **How a cancel is told from a failure**: `OpError::Cancelled`.
 - **Who writes the sentence**: the op (`Op::text`), with the version's label, to
   which the surface adds the name of the node.
-- **Python's names**, decided by the maintainer and not built: a generic
-  `sfmtool.ops.run`,
-  not also a method written for each op. It replaces
+- **Python's names**, decided by the maintainer: a generic `sfmtool.ops.run`,
+  not also a method written for each op. Part 2 of step 4 built it
+  ([ops.md](../ops.md#the-surfaces)) and removed
   `EditedReconstruction.prune_covered_observations`, which breaks scripts that
   call that method. The function takes an `EditedReconstruction`, since the
   binding of PR #1851 copies its `SfmrReconstruction` on each call. Later, each
   registered op may also become a Python function of its own, such as
   `sfmtool.ops.prune_covered_observations(recon, ratio=3)`, made from the
   registry with the signature and the docstring its schema gives, and calling
-  `run`. So `run` holds everything such a function needs. How an editor completes
-  the names of functions made at import, for example from a generated stub file,
-  is open.
+  `run`. `op_info`, whose `defaults` name the settings and give their defaults,
+  and `op_help`, whose text describes them, hold what the signature and the
+  docstring need, except type annotations, which need the field types of the
+  schema. How an editor completes the names of functions made at import, for
+  example from a generated stub file, is open.
 
 ### Open choices
 
@@ -1719,14 +1722,16 @@ One op at a time, each step leaving every surface working:
    then the viewer and MCP. Part 1 is built: the `Op` trait has the seven things
    [the evaluation](#what-the-op-trait-lacks) lists, the ops of that time
    implement them, and Prune Covered Observations is an op, with the schema of
-   its settings and values on core's own structs. In the other two, the viewer gains one
-   `start_op`, which runs a `DynOp` in the present queues and holds, once, the
-   gate, the fold, the map, the version, the cancel and the Action Log row. MCP
-   gains one `Command` variant that every op's tool parses to, with its schema
-   and parse from the registry; the tool keeps its name. Python gains one binding
-   that runs an op by id, with its text form and help. `sfm xform` gains one
-   transform that takes an op's id and settings, and one `--op-help`. The normal
-   steps' dialog becomes one that any op uses.
+   its settings and values on core's own structs. Part 2 is built: the Python
+   module `sfmtool.ops`, whose `run` runs an op by its id where the op takes one
+   reconstruction and reads no photograph, with its help and text form, and
+   `sfm xform`'s `OpTransform`, which holds an op's id and settings, and its one
+   `--op-help` for every op ([ops.md](../ops.md#the-surfaces)). In part 3, the
+   viewer gains one `start_op`, which runs a `DynOp` in the present queues and
+   holds, once, the gate, the fold, the map, the version, the cancel and the
+   Action Log row. MCP gains one `Command` variant that every op's tool parses
+   to, with its schema and parse from the registry; the tool keeps its name. The
+   normal steps' dialog becomes one that any op uses.
    The step is done when:
    - `PruneCoveredOptions` is the only place that states the four settings and
      their defaults, and MCP takes `min_observations`;

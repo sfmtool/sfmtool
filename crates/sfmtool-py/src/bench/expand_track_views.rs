@@ -4,13 +4,13 @@
 //! Python binding for expanding the views of every track of a
 //! reconstruction: the op Expand All Track Views of `sfmtool-ops`, run on a
 //! reconstruction and written back as one new value; and what `sfm xform
-//! --expand-track-views` reads the op's settings and prints its help from.
+//! --expand-track-views` reads the op's settings from.
 
 use std::sync::Arc;
 
 use pyo3::prelude::*;
 
-use sfmtool_core::bench::{ExpandTrackViewsError, ExpandTrackViewsOptions};
+use sfmtool_core::bench::ExpandTrackViewsOptions;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{
@@ -21,34 +21,18 @@ use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{ParamPath, Params, Values};
 
 use super::views_of;
-use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
+use crate::helpers::{py_to_json, serde_to_py, value_err};
+use crate::ops::op_err;
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
-
-/// The op's refusal or failure as Python raises it: a setting's refusal
-/// without [`OpError`]'s "bad params:", and the run's own error, a cancel
-/// included, as [`kernel_err`] raises a kernel's.
-fn op_err(e: OpError) -> PyErr {
-    match e {
-        OpError::Params(e) => value_err(e),
-        OpError::ExpandTrackViews(e) => kernel_err(e),
-        OpError::Cancelled => kernel_err(ExpandTrackViewsError::Cancelled),
-        e => value_err(e),
-    }
-}
 
 /// The op's params `value` holds, checked by their schema and then together
 /// by the op. A refusal names the setting by its path under `at`, where the
 /// caller wrote the params.
 fn checked_params(value: &Value, at: &ParamPath) -> Result<ExpandTrackViewsOptions, OpError> {
     let params = ExpandTrackViewsOptions::from_value(value).map_err(|e| e.under(at))?;
-    ExpandAllTrackViews::check_params(&params).map_err(|e| match e {
-        OpError::NoViewSource { path } => OpError::NoViewSource {
-            path: at.join(&path),
-        },
-        e => e,
-    })?;
+    ExpandAllTrackViews::check_params(&params).map_err(|e| e.under(at))?;
     Ok(params)
 }
 
@@ -78,8 +62,8 @@ fn checked_params(value: &Value, at: &ParamPath) -> Result<ExpandTrackViewsOptio
 /// switches it, and ``min_relative_zncc``, 0.7 by default, is the fraction
 /// of a track's own self-agreement that an image's ZNCC to the track's
 /// reference appearance has to reach for the geometry to admit it, in ``0``
-/// to ``1``. :func:`expand_track_views_help` gives every setting with its
-/// type, default and range.
+/// to ``1``. :func:`sfmtool.ops.op_help` gives every setting with its type,
+/// default and range.
 ///
 /// A point at infinity is searched like any other. A point with no
 /// observation or no patch frame, one a step refused, and one whose
@@ -190,26 +174,9 @@ fn parse_expand_track_views_text(py: Python<'_>, text: &str) -> PyResult<Py<PyAn
     serde_to_py(py, &params.to_value())
 }
 
-/// What :func:`expand_track_views` does and its settings, as text for a
-/// person: the op's id and title, what it does, then one entry per setting,
-/// ``KEY=DEFAULT``, with what the setting takes, its unit, its range and what
-/// it is. The keys are the ones :func:`parse_expand_track_views_text` reads.
-#[pyfunction]
-fn expand_track_views_help() -> String {
-    let meta = ExpandAllTrackViews::meta();
-    format!(
-        "{}: {}\n{}\n\n{}",
-        ExpandAllTrackViews::ID,
-        meta.title,
-        meta.doc,
-        ExpandTrackViewsOptions::schema().describe_text()
-    )
-}
-
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(expand_track_views, m)?)?;
     m.add_function(wrap_pyfunction!(parse_expand_track_views_text, m)?)?;
-    m.add_function(wrap_pyfunction!(expand_track_views_help, m)?)?;
     m.add("EXPAND_TRACK_VIEWS_OP", ExpandAllTrackViews::ID)?;
     Ok(())
 }

@@ -26,3 +26,10 @@ Not fixed there, since that change edits specs only.
   and the solver entry points a `&Progress`" in
   [`2026-12-21-hygiene-audit.md`](2026-12-21-hygiene-audit.md).
 - **Effort:** S. **Risk:** low.
+
+> _Status (2026-12-23): **Done** — `sfmtool.ops.run` runs the op in place of the
+> removed `EditedReconstruction.prune_covered_observations`. It takes
+> `progress=None`, reports the op's phases through it and raises
+> `InterruptedError` when it is cancelled, and Ctrl+C stops it with or without one,
+> so it stops `sfm xform --prune-covered-observations` too, branch
+> `op-run-python`._

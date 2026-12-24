@@ -72,7 +72,11 @@ impl Schema {
     /// key it names, a JSON group with the keys it holds and no other, and the
     /// whole of an optional group, a tagged variant or an op choice it sets a
     /// key inside, since those are read whole.
-    fn parse_given_text(&self, text: &str) -> Result<Value, ParamsError> {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parse_text`].
+    pub fn parse_given_text(&self, text: &str) -> Result<Value, ParamsError> {
         let (value, given) = self.parse_pairs(split(text)?)?;
         let root = FieldType::Struct(self.clone());
         let mut out = Value::Object(Map::new());

@@ -73,6 +73,25 @@ pub enum OpError {
     PruneCovered(PruneCoveredError),
 }
 
+impl OpError {
+    /// The same error where the params are themselves at `at` in a larger
+    /// value: a path it names in the params is under `at`.
+    pub fn under(self, at: &ParamPath) -> Self {
+        match self {
+            OpError::Params(e) => OpError::Params(e.under(at)),
+            OpError::NoSuchPoint { path, port, point } => OpError::NoSuchPoint {
+                path: at.join(&path),
+                port,
+                point,
+            },
+            OpError::NoViewSource { path } => OpError::NoViewSource {
+                path: at.join(&path),
+            },
+            e => e,
+        }
+    }
+}
+
 impl fmt::Display for OpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -162,5 +181,35 @@ impl From<PruneCoveredError> for OpError {
             PruneCoveredError::Cancelled => OpError::Cancelled,
             e => OpError::PruneCovered(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn under_moves_every_path_into_the_params_and_no_other() {
+        let at = ParamPath::root().key("params");
+        let point = |path| OpError::NoSuchPoint {
+            path,
+            port: "reconstruction",
+            point: 7,
+        };
+        let index = ParamPath::root().key("point_indexes").index(1);
+        assert_eq!(
+            point(index.clone()).under(&at),
+            point(at.key("point_indexes").index(1))
+        );
+        assert_eq!(
+            OpError::NoViewSource {
+                path: index.clone()
+            }
+            .under(&at),
+            OpError::NoViewSource {
+                path: at.join(&index)
+            }
+        );
+        assert_eq!(OpError::Cancelled.under(&at), OpError::Cancelled);
     }
 }

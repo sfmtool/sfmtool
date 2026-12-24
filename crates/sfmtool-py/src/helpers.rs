@@ -263,6 +263,12 @@ photograph_failure! {
     sfmtool_core::bench::StageError {
         cancelled: [], photograph: [], wraps: [Fit],
     },
+    // Every op's own cancel converts to `Cancelled`, so `wraps` names the ops
+    // that read photographs.
+    sfmtool_ops::OpError {
+        cancelled: [Cancelled], photograph: [],
+        wraps: [Normal, RefineNormals, ExpandTrackViews],
+    },
 }
 
 /// A kernel's error as Python raises it: a run its `Progress` cancelled is an

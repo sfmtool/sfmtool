@@ -23,13 +23,13 @@ which knows nothing about a reconstruction; this is that rule asked of a value.
 
 The operation lives in
 [prune_covered.rs](../../../crates/sfmtool-core/src/reconstruction/prune_covered.rs),
-bound as `EditedReconstruction.prune_covered_observations` on
-`sfmtool.reconstruction`, and run by the viewer's
+and run by the viewer's
 [Prune Covered Observations](../../gui/edits/prune-covered-observations.md)
-edit and by `sfm xform --prune-covered-observations`
-([prune-covered-observations-command.md](../../cli/reconstruction/xform/prune-covered-observations-command.md)).
-`sfmtool-ops` defines the op `prune_covered_observations` over it
-([ops.md](../../ops.md)).
+edit. `sfmtool-ops` defines the op `prune_covered_observations` over it
+([ops.md](../../ops.md)), which Python's `sfmtool.ops.run` and `sfm xform
+--prune-covered-observations`
+([prune-covered-observations-command.md](../../cli/reconstruction/xform/prune-covered-observations-command.md))
+run.
 
 ```rust
 /// The rules one prune judges each observation by.
@@ -309,25 +309,23 @@ Defined by `PruneCoveredOptions::default()` in
 
 ## Python bindings
 
-`EditedReconstruction.prune_covered_observations(*, footprint_fraction=1.0,
-ratio=2.0, min_fine_radius_px=1.0, min_observations=2)` returns
-`(EditedReconstruction, report)`.
-
-The map travels inside the report, under `"map"`, as a `PointMap` -- the same
-shape `commit` hands its map back in -- so the tuple stays the two the other
-bulk edits on this class return. The report also carries `changed`,
+`sfmtool.ops.run("prune_covered_observations", edited, params)`
+([ops.md](../../ops.md#the-surfaces)) takes the parameters above as a dict and
+returns an `OpRun`. Its `values` are `PruneCoveredReport` as a dict: `changed`,
 `points_before`, `points_after`, `observations_before`, `observations_after`,
 `degenerate_rows`, `protected_rows`, `protected_rows_spared`, `census` and
 `bands`.
 
 ```python
-after, report = edited.prune_covered_observations(footprint_fraction=0.4545)
-if report["changed"]:
-    value = after.materialize()[0]
-    survivor = report["map"].forward(old_index)
+from sfmtool import ops
+
+done = ops.run("prune_covered_observations", edited, {"footprint_fraction": 0.4545})
+if done.changed:
+    value = done.reconstruction.materialize()[0]
+    survivor = done.map.forward(old_index)
 ```
 
-Every refusal is a `ValueError` carrying the Rust error's sentence.
+A refused reconstruction is a `ValueError` carrying the Rust error's sentence.
 
 ## Testing
 
@@ -369,7 +367,7 @@ observation's projected radius is a known multiple of its neighbour's.
 - **A point with no frame of its own** is counted degenerate and read past,
   covering nothing.
 
-`tests/rust_bindings/reconstruction/test_edited_reconstruction_rust_bindings.py` holds the
+`tests/rust_bindings/ops/test_ops_rust_bindings.py` holds the
 binding over the 17-image solve converted to `embedded_patches`: the report
 accounts for every row, a prune that retires nothing hands the value back, a
 prune that bites shortens tracks while moving no point and keeping the survivors
