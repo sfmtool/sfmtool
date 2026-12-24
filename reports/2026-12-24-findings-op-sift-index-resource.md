@@ -27,6 +27,31 @@ that change adds only those two pieces.
   defined elsewhere, make `VersionLabel::around` public.
 - **Effort:** S. **Risk:** low.
 
+### The paths that run an op by its id take every resource for photographs
+
+- **Location:** `crates/sfm-explorer/src/state/edits/run_op.rs`,
+  `operation_of`; `crates/sfmtool-py/src/ops.rs`, `refuse_unless_runnable`
+  and `op_info`.
+- **Problem:** both paths refuse an op whose `DynOp::reads()` is not
+  `OpReads::NONE`, and were written when photographs were the one resource.
+  With the SIFT index in `OpReads`, an op that reads the index and no
+  photograph would be refused by `operation_of` with "The operation reads
+  photographs, which the viewer does not give it yet.", which is false of
+  it; by `refuse_unless_runnable` with a sentence that names its ports and
+  no resource; and `op_info` would give it an empty `reads`, which its
+  docstring and [`specs/ops.md`](../specs/ops.md) say is an op that reads
+  nothing. Both paths also go by the declaration and not by
+  `DynOp::run_reads`, so an op that holds a resource in an `Option` would be
+  refused at settings whose run reads nothing. No registered op reads the
+  index or overrides `run_reads`, so nothing is wrong today and no standard
+  in [`specs/STANDARDS.md`](../specs/STANDARDS.md) is broken; the first op
+  that does either meets this.
+- **Proposed fix:** name the resource in each refusal from the `OpReads`
+  (`sift_index` as well as `photographs`), add `sift_index` to `op_info`'s
+  `reads` and to the spec's sentence on it, and decide whether these paths
+  ask `run_reads` at the params.
+- **Effort:** S. **Risk:** low.
+
 ### Rustdoc links into `sfmtool_core` have no page as their target
 
 - **Location:** the pages `pixi run doc` writes under `target/doc/`. In
