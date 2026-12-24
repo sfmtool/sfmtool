@@ -1045,6 +1045,7 @@ pub struct AdjustmentPassesOptions {
     pub settled_fraction: f64,       // (0.003)
     pub settled_sigma_fall: f64,     // σ falling by more over a solve holds the passes open (0.1)
     pub consensus_start: bool,       // place the points again by the consensus fit first (true)
+    pub set_aside_poses: bool,       // end by fitting a pose to each image's set-aside observations (true)
 }
 
 pub const CONSENSUS_START_MAX_ROUNDS: usize = 4;
@@ -1091,6 +1092,20 @@ pub struct AdjustmentPasses {
     pub passes: Vec<PassReport>,
     pub end: PassesEnd,
     pub moved_radial_bspline: Vec<[f64; 2]>, // per camera, summed over every pass's solve
+    pub set_aside_poses: Vec<SetAsidePoseReport>, // one per fitting image with an observation set aside
+}
+
+pub struct SetAsidePoseReport {
+    pub image: usize,
+    pub set_aside: usize,        // its mismatches of included points, directions among them
+    pub correspondences: usize,  // of those, of finite points: what the RANSAC reads
+    pub included: usize,         // its included observations of included points
+    pub pose: Option<(UnitQuaternion<f64>, Vector3<f64>)>, // the RANSAC pose from the set-aside ones alone
+    pub agreeing: Option<usize>, // set-aside ones within classes.inlier_sigmas · σ at pose
+    pub included_agreeing: Option<usize>, // included ones within the same bound at pose
+    pub rotation_deg: Option<f64>,        // pose's rotation from the image's
+    pub centre_shift_depths: Option<f64>, // its centre's move over the median distance to the image's points
+    pub other_pose: bool,        // the set-aside ones agree on pose and the included ones do not
 }
 
 impl AdjustmentPassesOptions {
@@ -1359,6 +1374,88 @@ measurements. With `max_passes` 1 and every step off (no guard, a
 the call is one plain solve over `inclusion` at the start's σ, bit for bit,
 and ends at the pass limit, since its one pass read the first of the loss
 scales.
+
+**The poses the set-aside observations agree on.** The passes read σ from
+the observations that already fit, so where a camera is misplaced against
+the established points, they set aside exactly the observations that show
+it, and the answer alone does not say so. With `set_aside_poses` on, the
+default, the passes end, when they settle or reach the pass limit with a σ
+measured by the last pass, by fitting one pose to each image's set-aside observations and reporting it in
+`set_aside_poses`, one `SetAsidePoseReport` per image classed fitting that
+has an observation set aside as a mismatch of an included point, in image
+order. It moves nothing: the state, the inclusion and the pass reports are
+the same, bit for bit, with it off. A stuck image is not listed, since the
+passes already report it and resect it.
+
+For each such image the fit is the resection of a stuck image, in
+[bundle_adjust/inclusion/resection.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/inclusion/resection.rs)
+(`fit_set_aside_poses`, which shares the RANSAC and the count with
+`resect_stuck_images`), applied to the set-aside observations alone: a
+RANSAC pose (`resect_pose`, no initial pose, seeded from
+`(resection.resect.seed, image)`) from those of finite points with a finite
+row and pixel, attempted only where there are at least the resection's
+floor, `max(resection.resect.min_consensus, 6)`, 12 by default. At that pose
+it counts the set-aside observations (`agreeing`) and the image's included
+observations of included points (`included_agreeing`) whose residual,
+through the image's intrinsics, is within `classes.inlier_sigmas · σ`, σ the
+capture's noise level the last pass's decisions read. It reports the pose,
+its rotation from the image's in degrees, and the move of its centre over the
+median distance from the image's centre to the finite points of the image's
+observations counted, a share that reads the same at every scale of the
+scene. The image's set-aside observations agree on another pose,
+`other_pose`, where at least the floor's count of them agree, at least
+`classes.stuck_fraction` of them do, and under `classes.stuck_fraction` of
+its included observations do: each set would class the image stuck at the
+pose the other fits.
+
+Every bound is a setting the passes already read, and the counts that decide
+`other_pose` are in units of σ or are shares, so the report reads the same
+at every resolution. The floor is the count the passes already place a stuck
+image from; under it a pose fitted to a handful of observations in one region
+of the frame is fitted as well by a pose a few tenths of a degree from the
+image's own, and on the test data's stored files floors of 6 and 8 named such
+poses for 20 and 2 images where 12 named none. The share of the set-aside
+observations keeps a few that agree by chance among many scattered ones from
+naming a pose; the share of the included ones keeps a pose the set-aside
+observations agree on only because they were just over the set-aside bound
+from naming it, since the image's own observations then fit it too. A point
+at infinity's observation constrains only the rotation, which the P3P
+estimator cannot take, so it is no correspondence, but it is counted in
+`set_aside`, `agreeing`, `included` and `included_agreeing`, and it is left
+out of the distance the centre's move is read over.
+
+The statistic is agreement on a pose rather than a shared direction of the
+residuals. A misplaced camera gives a smooth field of residuals, a rotation
+about the optical axis or a translation in a scene with depth, rather than one
+vector, and observations moved to random pixels share a direction of their
+own, toward the middle of the frame: on the test data's tracks with 10–30% of
+keypoints moved, the shared direction at five standard errors over 12 or more
+observations flagged 209 of 2,214 images, where the pose flagged none. On
+starts with a group of images and the points only they see displaced together
+by 2°, 5° or 10°, the pose was named in 35 of the 38 runs that ended with the
+group off, at a median rotation of 2.19°, 5.01° and 10.02°, on images on both
+sides of the boundary between the group and the rest. A single displaced
+image that ends off its pose is classed stuck, or ends within 1.5° of it with
+too few set-aside observations to agree on a pose, and none was named: the
+report is for a misplaced group, which the passes leave fitting because the
+points only the group observes move with it
+([bundle-adjustment-measurements.md § The poses the set-aside observations agree on](bundle-adjustment-measurements.md#the-poses-the-set-aside-observations-agree-on)).
+On an early solve of a 143-image capture it named one to seven images per
+run, among them, in every run with the lenses released, an image whose
+set-aside observations name a pose about 2° from its own and which one solve
+over every observation moves three times as far as the median image; most of
+the observations that capture sets aside more than 20 px off do not agree on
+one pose per image.
+
+The fit runs once, after the last pass, at most one RANSAC per listed image,
+the work the resection does for one stuck image on each pass; on the test
+data's starts it attempted a median of 4 images per run, 15% of them, and
+read a median of 2.6% of the observations, at most 32%, and on the early
+solve 28 to 41 of 136 images and about 1,000 of 16,000 observations. Its
+phase is "set-aside poses", with a phase "fit poses to set-aside
+observations" and a count of the images inside it; a cancel is read before
+each image, and the passes then end `Stopped`, for which nothing is
+reported. A caller that does not read the report can turn it off.
 
 **Points at infinity** take part in every step: a direction's observation has
 a residual in pixels, counts toward σ and the classes' shares, is set aside
@@ -2813,8 +2910,8 @@ bundle_adjust_in_passes(
     min_obs=12, noise=None, classes=None, resection=None, mismatch=None,
     set_aside_floor_fraction=0.0, tracks=None, max_passes=8,
     settled_fraction=0.003, settled_sigma_fall=0.1, consensus_start=True,
-    progress=None,
-) -> {"solve", "consensus_start", "inclusion", "passes", "end"}
+    set_aside_poses=True, progress=None,
+) -> {"solve", "consensus_start", "inclusion", "passes", "end", "set_aside_poses"}
 ```
 
 **The inclusion as codes.** An `Inclusion` holds its three arrays as `uint8`
@@ -2864,9 +2961,12 @@ poses, points, cameras and image adjustments are the state the passes ended
 at, or `None` where no solve ran and the state is the input's; their `end` is
 `"settled"`, `"pass_limit"` or `"degenerate"`; their `consensus_start` is
 `None` where the consensus start did not run, and otherwise a dict of
-`ConsensusStart`'s fields, `bounds_px` a list of floats.
-`EditedReconstruction.bundle_adjust` takes the setting as the `passes` dict's
-key `consensus_start`.
+`ConsensusStart`'s fields, `bounds_px` a list of floats; their
+`set_aside_poses` is a list with one dict of `SetAsidePoseReport`'s fields
+per image, its `pose` as `quaternion_wxyz` (four floats, W first) and
+`translation` (three), each `None` where there is no pose.
+`EditedReconstruction.bundle_adjust` takes the settings as the `passes`
+dict's keys `consensus_start` and `set_aside_poses`.
 
 **Progress and cancellation.** The three that can run longer than a second
 take `progress`: `bundle_adjust_solve` runs on the calling thread, watched at

@@ -980,8 +980,9 @@ impl PyEditedReconstruction {
     ///         its keyword arguments ``loss_scale_sigmas``, ``guard_sigmas``,
     ///         ``noise``, ``classes``, ``resection``, ``mismatch``,
     ///         ``set_aside_floor_fraction``, ``tracks``, ``max_passes``,
-    ///         ``settled_fraction``, ``settled_sigma_fall`` and
-    ///         ``consensus_start``, a missing key at its default.
+    ///         ``settled_fraction``, ``settled_sigma_fall``,
+    ///         ``consensus_start`` and ``set_aside_poses``, a missing key at
+    ///         its default.
     ///     max_iters: LM iteration budget of each solve (default 60).
     ///     min_obs: Below this many observations to solve over a solve exits
     ///         degenerate, which this call raises on rather than handing back
@@ -1068,7 +1069,10 @@ impl PyEditedReconstruction {
     ///     observations still set aside, which stay in their tracks),
     ///     ``points_set_aside`` (the points the answer does not fit: those
     ///     still set aside, and any with no valid residual), ``stuck`` and
-    ///     ``unconstrained`` (image indexes). The adjustment removes no point
+    ///     ``unconstrained`` (image indexes) and ``set_aside_poses`` (as
+    ///     ``geometry.bundle_adjust_in_passes`` reports it, each ``image`` an
+    ///     index of this value's images, measured at the state the passes
+    ///     ended at, before any scanlines race). The adjustment removes no point
     ///     and no observation, so every index means the same in this value,
     ///     materialised, and in the returned one, which holds each point of
     ///     ``points_set_aside`` with its whole track, at the place its
@@ -1300,7 +1304,7 @@ fn passes_report_to_py<'py>(
     passes: &sfmtool_core::BundleAdjustPasses,
 ) -> PyResult<Bound<'py, PyDict>> {
     use crate::geometry::bundle_adjust_in_passes::{
-        consensus_start_to_py, pass_to_py, passes_end_name,
+        consensus_start_to_py, pass_to_py, passes_end_name, set_aside_poses_to_py,
     };
     use crate::geometry::bundle_adjust_inclusion::{indexes_to_py, PyInclusion};
     let d = PyDict::new(py);
@@ -1334,6 +1338,10 @@ fn passes_report_to_py<'py>(
     )?;
     d.set_item("stuck", indexes_to_py(py, &passes.stuck))?;
     d.set_item("unconstrained", indexes_to_py(py, &passes.unconstrained))?;
+    d.set_item(
+        "set_aside_poses",
+        set_aside_poses_to_py(py, &passes.set_aside_poses)?,
+    )?;
     Ok(d)
 }
 

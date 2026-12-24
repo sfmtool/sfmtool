@@ -29,8 +29,8 @@ use crate::geometry::bundle_adjust::{
     AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BundleAdjustment,
     BundleSolveOptions, ConsensusStart, DistanceReference, FreePointDecision, FreePointPolicy,
     ImageClass, Inclusion, ObservationInclusion, PassReport, PassesEnd, PointConstraint,
-    PointConstraints, PointConstraintsError, PointInclusion, RoundReport, SplineTrendOptions,
-    DEFAULT_PROTECTED_LOSS_SCALE, INVALID_RESIDUAL,
+    PointConstraints, PointConstraintsError, PointInclusion, RoundReport, SetAsidePoseReport,
+    SplineTrendOptions, DEFAULT_PROTECTED_LOSS_SCALE, INVALID_RESIDUAL,
 };
 pub use crate::geometry::bundle_adjust::{
     CameraRelease, ImagePrior, ImagePriorOptions, ImagePriorWidths,
@@ -485,6 +485,12 @@ pub struct BundleAdjustPasses {
     pub stuck: Vec<usize>,
     /// The images classed unconstrained when the passes ended.
     pub unconstrained: Vec<usize>,
+    /// The poses the set-aside observations of each image agree on
+    /// ([`AdjustmentPasses::set_aside_poses`]), each `image` the image's
+    /// index in the image set. They are measured at the state the passes
+    /// ended at: where a scanlines race solved again after them, against the
+    /// poses that race started from.
+    pub set_aside_poses: Vec<SetAsidePoseReport>,
 }
 
 /// What one adjustment did to one camera.
@@ -1714,6 +1720,14 @@ fn passes_in_reconstruction(
             .collect(),
         stuck: of_class(ImageClass::Stuck),
         unconstrained: of_class(ImageClass::Unconstrained),
+        set_aside_poses: passes
+            .set_aside_poses
+            .into_iter()
+            .map(|pose| SetAsidePoseReport {
+                image: posed[pose.image],
+                ..pose
+            })
+            .collect(),
         inclusion,
     }
 }

@@ -152,6 +152,7 @@ pub struct BundleAdjustPasses {
     pub points_set_aside: Vec<usize>, // points the answer does not fit, all kept
     pub stuck: Vec<usize>,         // images
     pub unconstrained: Vec<usize>, // images
+    pub set_aside_poses: Vec<SetAsidePoseReport>, // image an image set index
 }
 
 pub struct CameraAdjustment {
@@ -276,8 +277,12 @@ so no setting sits beside the passes'.
 indexes.** `report.passes` says how the passes ended, the noise level at the
 answer, each pass's report, and the lists a person editing a solve reads:
 the observations still set aside, the points the answer does not fit
-([The points that do not fit](#5-the-points-that-do-not-fit)), and the stuck
-and unconstrained images. The passes
+([The points that do not fit](#5-the-points-that-do-not-fit)), the stuck
+and unconstrained images, and the poses the set-aside observations of each
+fitting image agree on
+([bundle-adjustment.md § The passes](../geometry/bundle-adjustment.md#the-passes)),
+measured at the state the passes ended at; where a scanlines race solved
+again after the passes, against the poses that race started from. The passes
 number images and observations by the solve's own arrays, which leave out the
 unposed images and their observations, so every list is mapped back to the
 image set's indexes and the input's track rows, and the `Inclusion` they ended
@@ -1050,7 +1055,7 @@ free_points_cross=True, bspline_trend=0.01)` returns `(EditedReconstruction,
 report)`, running the passes. `passes` is a dict of `bundle_adjust_in_passes`'
 settings other than the solve's budget and floor (`loss_scale_sigmas`,
 `guard_sigmas`, `noise`, `classes`, `resection`, `mismatch`,
-`set_aside_floor_fraction`, `tracks`, `max_passes`, `settled_fraction`, `settled_sigma_fall`, `consensus_start`),
+`set_aside_floor_fraction`, `tracks`, `max_passes`, `settled_fraction`, `settled_sigma_fall`, `consensus_start`, `set_aside_poses`),
 read as that binding reads them; an unknown key is a `ValueError`.
 `max_iters` and `min_obs` are each solve's, and the track test's minimum is
 `passes={"tracks": {"min_track": n}}`. `free_points_cross=False` is
@@ -1102,8 +1107,9 @@ reports them (`end`, one of `"converged"`, `"settled_at_guard"` or
 `passes` (one dict per pass as `bundle_adjust_in_passes` reports it, its lists
 in the reconstruction's indexes), `inclusion` (an `Inclusion`), and `images`,
 `observations`, `set_aside`, `points_set_aside`, `stuck` and `unconstrained`
-as `int64` arrays, their indexes the same in the materialised value and in the
-one returned, and every refusal is a `ValueError` carrying the sentence
+as `int64` arrays, and `set_aside_poses` (one dict per image as
+`bundle_adjust_in_passes` reports it, `image` an image set index), their
+indexes the same in the materialised value and in the one returned, and every refusal is a `ValueError` carrying the sentence
 the error writes.
 
 ```python
