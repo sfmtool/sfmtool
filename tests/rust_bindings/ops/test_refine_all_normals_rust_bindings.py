@@ -1,10 +1,10 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the op Refine All Normals run by ``sfmtool.ops.run``: every finite point of a
-reconstruction, or the points of a list, turned to its masked-plane normal,
-the default, or its grown-plane or pairwise-flow normal, and written back as
-one new value. Most of the tests run the grown-plane normal, the cheapest.
+"""Tests for the op Refine All Normals run by ``sfmtool.ops.run``: every finite
+point of a reconstruction, or the points of a list, turned to its masked-plane
+normal, the default, or its grown-plane or pairwise-flow normal, and written back
+as one new value. Most of the tests run the grown-plane normal, the cheapest.
 
 They run on the seoul_bull ground truths and their photographs. The ground
 truths are read in place and never written, so one load serves the module.

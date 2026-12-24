@@ -142,10 +142,11 @@ observation taken out of three of the tracks.
 ## Progress and Ctrl-C
 
 While the run goes, it prints every 5 s how many of the photographs it has read
-and then how many of the points it has counted, as `--refine-normals` does. A run shorter than 5 s prints no such line. Ctrl-C
-stops the run: the binding runs Python's signal handlers every 50 ms while it
-waits for the points, the `KeyboardInterrupt` cancels the run, and `sfm
-xform` prints `Aborted!`, exits with status 1 and writes nothing.
+and then how many of the points it has counted, as `--refine-normals` does. A
+run shorter than 5 s prints no such line. Ctrl-C stops the run: the binding runs
+Python's signal handlers every 50 ms while it waits for the points, the
+`KeyboardInterrupt` cancels the run, and `sfm xform` prints `Aborted!`, exits
+with status 1 and writes nothing.
 
 ## Ordering and interactions
 
@@ -175,14 +176,14 @@ on the command line, and every source switched off, an unknown key, a value
 of the wrong type or range, a repeated key and a key with no value are usage
 errors that name the key, refused on the command line before the
 reconstruction is loaded; what `--op-help expand_all_track_views` prints and
-what the command's help says; on six points of the seoul_bull ground truth with one observation
-taken out of three of the tracks, that the transform adds observations and
-prints their count, that the output's observation count is the input's plus
-the count printed, and that every observation the input had is in the output
-at its keypoint; that a setting given to the transform reaches the run, which
-adds nothing at a bar of 1; that the command writes that output with the step in its
-metadata; a bare option before another; and the refusal of a `sift_files`
-input. The op's tests from Python are in
+what the command's help says; on six points of the seoul_bull ground truth with
+one observation taken out of three of the tracks, that the transform adds
+observations and prints their count, that the output's observation count is the
+input's plus the count printed, and that every observation the input had is in
+the output at its keypoint; that a setting given to the transform reaches the
+run, which adds nothing at a bar of 1; that the command writes that output with
+the step in its metadata; a bare option before another; and the refusal of a
+`sift_files` input. The op's tests from Python are in
 [`tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py`](../../../../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py)
 ([expand-track-views.md](../../../core/bench/expand-track-views.md#testing)).
 

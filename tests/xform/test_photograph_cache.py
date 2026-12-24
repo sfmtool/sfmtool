@@ -3,7 +3,8 @@
 
 """The photometric ``sfm xform`` steps read their photographs through one
 photograph cache per run (``ImagePyramidSet.read``, or ``sfmtool.ops.run`` for a
-step that runs an op), as the viewer reads them. See ``specs/cli/reconstruction/xform/xform-command.md``."""
+step that runs an op), as the viewer reads them. See
+``specs/cli/reconstruction/xform/xform-command.md``."""
 
 from __future__ import annotations
 

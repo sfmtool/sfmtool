@@ -19,11 +19,11 @@ and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
 family of the three normal ops, Refine All Normals as an op whose params
 choose a member, and beside it Expand All Track Views, an op that adds to each
 point's track observations in the images that see its patch, on four surfaces,
-`sfmtool.ops.run`, `sfm xform --expand-track-views`, the viewer's `Expand All Track Views...`, a
-background task behind a dialog that is the property sheet of the params, and
-the MCP tool `expand_all_track_views`, whose schema and parse are the
-params'; and Prune Covered Observations, on every surface through code that
-names no op: `sfmtool.ops.run`, which runs an op by its id and reads the
+`sfmtool.ops.run`, `sfm xform --expand-track-views`, the viewer's `Expand All
+Track Views...`, a background task behind a dialog that is the property sheet of
+the params, and the MCP tool `expand_all_track_views`, whose schema and parse
+are the params'; and Prune Covered Observations, on every surface through code
+that names no op: `sfmtool.ops.run`, which runs an op by its id and reads the
 photographs the op declares, `sfm xform
 --prune-covered-observations`, the viewer's `AppState::start_op` with its menu
 entry and settings dialog, and the MCP tool `prune_covered_observations`; and
@@ -1595,10 +1595,10 @@ as it was evaluated.
 `the_registry_lists_every_op_and_the_family_s_members` and two tests of the
 texts, in `sfmtool-ops`, check every registered op. The tests of the surfaces
 check only that each member of the family is in the two MCP tools, has a
-background operation and was in Python's `NORMAL_OPS`, since removed: PR #1849 registered an op
-that was on no surface, and no test objected. Missing are the test the draft
-proposes ([The `Op` trait](#the-op-trait)), that each op is on each surface or
-states why not, and one that each surface offers every setting.
+background operation and was in Python's `NORMAL_OPS`, since removed: PR #1849
+registered an op that was on no surface, and no test objected. Missing are the
+test the draft proposes ([The `Op` trait](#the-op-trait)), that each op is on
+each surface or states why not, and one that each surface offers every setting.
 
 ### The next op: Prune Covered Observations
 

@@ -281,11 +281,12 @@ pub struct GeometryViewSourceOptions {
   gives the same declaration as an `OpReads`, from which a caller knows what to
   prepare: no photographs, those of the images that the replaced object
   observes, or every image's. For a reconstruction `PhotographScope::images`
-  lists them, its pending edits included. The caller puts them in an `OpContext`, which
-  starts empty. A run whose context lacks a resource the op needs is refused
-  with `OpError::MissingResource`, naming it, before any work. `OpReads` and
-  `Resource` are `#[non_exhaustive]` and the fields of `OpContext` are private,
-  so a new resource changes no op and no caller that does not read it.
+  lists them, its pending edits included. The caller puts them in an
+  `OpContext`, which starts empty. A run whose context lacks a resource the op
+  needs is refused with `OpError::MissingResource`, naming it, before any work.
+  `OpReads` and `Resource` are `#[non_exhaustive]` and the fields of `OpContext`
+  are private, so a new resource changes no op and no caller that does not read
+  it.
 - **The photographs and the region pool are a resource, not a port.** The
   normal steps borrow each image's camera, pose and decoded photograph as a
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the caller
@@ -678,9 +679,9 @@ memory a run is refused by the channels of the photographs it is given, and
 not by those of an image that no point observes; that a run
 without the photographs its op reads is refused, naming them, before it
 reports any progress; the images whose photographs each scope names, for an
-input with deleted points too; that a run cancelled before it starts, and one cancelled
-at its first stage, are both `OpError::Cancelled`; that the map of a prune
-takes every point of an input with pending edits to the point at the same
+input with deleted points too; that a run cancelled before it starts, and one
+cancelled at its first stage, are both `OpError::Cancelled`; that the map of a
+prune takes every point of an input with pending edits to the point at the same
 position, and the dropped and deleted ones nowhere; that the prune's output,
 map and values are the core step's; that a prune which retires nothing gives
 `Unchanged`, whose map keeps every index; and the labels and sentences of
@@ -692,8 +693,9 @@ them, and the resources that each registered op declares.
 registry and checks that each op runs from Python, through `sfmtool.ops.run` or
 a named function of `sfmtool.bench`, and from `sfm xform`, or that a reason is
 stated why it does not; and that each op an option runs gives the same
-reconstruction and sentence from `sfm xform` as from Python. Two Rust tests of the viewer go through it for the other
-surfaces: `every_op_is_on_the_menu_or_says_why_not`
+reconstruction and sentence from `sfm xform` as from Python. Two Rust tests of
+the viewer go through it for the other surfaces:
+`every_op_is_on_the_menu_or_says_why_not`
 ([scene_graph/tests.rs](../crates/sfm-explorer/src/scene_graph/tests.rs)), which
 opens the menu, and `every_op_has_a_tool`
 ([mcp/tests/catalog.rs](../crates/sfm-explorer/src/mcp/tests/catalog.rs)), which

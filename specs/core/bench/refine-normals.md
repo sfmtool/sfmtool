@@ -965,10 +965,11 @@ The points are refined on the rayon pool while the calling thread runs the
 signal handlers every 50 ms, so Ctrl-C stops `sfm xform --refine-normals`, the
 rounds of `sfm embed-patches` and the refinement of `inspect --strips` and
 `compare --strips`
-([python-bindings.md § Signal handlers during a run](../../python-bindings.md#signal-handlers-during-a-run)).
-The `refine normals` stage's count of `points` climbs, never backwards, to that
-stage's `n` (§ "Stages and progress"): the points listed, each counted once,
-or every point, those at infinity included.
+([python-bindings.md § Signal handlers during a
+run](../../python-bindings.md#signal-handlers-during-a-run)). The `refine
+normals` stage's count of `points` climbs, never backwards, to that stage's `n`
+(§ "Stages and progress"): the points listed, each counted once, or every point,
+those at infinity included.
 
 `sfmtool.ops.op_help("refine_all_normals", "normal")` gives a paragraph per
 normal op with what it is good for, and `op_help` of a normal op its settings;
@@ -1086,43 +1087,43 @@ on the grown plane normal's synthetic textured plane seen from six views out to
 
 [`tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py`](../../../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)
 checks the op from Python on the seoul_bull ground truth, with
-the op `grown_plane_normal` unless a test names another or none. On every eighth point, a
-sample with turned, low-confidence, no-view-joined and at-infinity points: no
-position, keypoint or index moves, only the rewritten points' normals change,
-and the input is unchanged; the report's statuses and counts; each turned
-point's agreement is finite and `mean_agreement` is their mean; point 180, whose plane is 79° from its normal at a weakest `σ` of 90°, is a
-weak turn and keeps its normal; a list of points gets
-the statuses a run over every point gives them, and the other points keep
-their normals and are `"not_asked"`. On all of its points: the refusals; a
-refused point's `error` and `reason`; the progress counter; that a detailed
-masked-plane run over twenty points of the value with patch surfaces, its
-photographs read through a cache, collects `refine normals`, `write back`,
-`photograph reads` and `photograph cache` at the top and no render there,
-with the renders of the written points as `render …` rows under `write back`
-whose runs add up to at least twenty, the reads' rows adding up to the row
-above them, every tile read answered from the tiles the read of the photographs
-kept (which reported the whole decodes, one for each image) and one message
-saying what the sums are, while a run without detail collects its two stages
-alone and saves a value with the same content hash; that a SIGINT raised from another thread 0.3 s into a
-pairwise-flow run over every point stops it within seconds, before every
-point is counted, and raises what the test's own handler raised; and `"pairwise_flow_normal"` on seoul_bull v02, where
-point 2 is turned with the step's numbers, and point 255 is `"unstable"` and
-point 84 `"undetermined"`, each keeping its normal; no op, the
-default masked-plane normal,
-on the same point, turned with the masked fit's numbers, no surface measured
-or added, and no other point touched, and on the same file given patch
-surfaces, with a measured patch surface from `"masked_plane_normal"`, which the returned value holds and a
-saved file of it verifies, and which the grown plane run on that value then
-discards, leaving the point unmeasured with every code 0; on that file
-calibrated, point 2 read by ZNCC by default and by colour with
-its setting `colour_reading` on, its `read_by_colour` saying so and its normal
-another; that an op alone, with no params and with
-every param written out give one normal, and another resolution another; the old method names refused with the three ops listed, and
-an unknown key, a wrong type, a value out of range, a value with no JSON form
-and the step's own refusals raised with the setting's path; that the lines of
-an op's help list its settings and
-read back through the text form; and that the help of the setting `normal` has
-a paragraph for each op, the default first.
+the op `grown_plane_normal` unless a test names another or none. On every eighth
+point, a sample with turned, low-confidence, no-view-joined and at-infinity
+points: no position, keypoint or index moves, only the rewritten points' normals
+change, and the input is unchanged; the report's statuses and counts; each
+turned point's agreement is finite and `mean_agreement` is their mean; point
+180, whose plane is 79° from its normal at a weakest `σ` of 90°, is a weak turn
+and keeps its normal; a list of points gets the statuses a run over every point
+gives them, and the other points keep their normals and are `"not_asked"`. On
+all of its points: the refusals; a refused point's `error` and `reason`; the
+progress counter; that a detailed masked-plane run over twenty points of the
+value with patch surfaces, its photographs read through a cache, collects
+`refine normals`, `write back`, `photograph reads` and `photograph cache` at the
+top and no render there, with the renders of the written points as `render …`
+rows under `write back` whose runs add up to at least twenty, the reads' rows
+adding up to the row above them, every tile read answered from the tiles the
+read of the photographs kept (which reported the whole decodes, one for each
+image) and one message saying what the sums are, while a run without detail
+collects its two stages alone and saves a value with the same content hash; that
+a SIGINT raised from another thread 0.3 s into a pairwise-flow run over every
+point stops it within seconds, before every point is counted, and raises what
+the test's own handler raised; and `"pairwise_flow_normal"` on seoul_bull v02,
+where point 2 is turned with the step's numbers, and point 255 is `"unstable"`
+and point 84 `"undetermined"`, each keeping its normal; no op, the default
+masked-plane normal, on the same point, turned with the masked fit's numbers, no
+surface measured or added, and no other point touched, and on the same file
+given patch surfaces, with a measured patch surface from
+`"masked_plane_normal"`, which the returned value holds and a saved file of it
+verifies, and which the grown plane run on that value then discards, leaving the
+point unmeasured with every code 0; on that file calibrated, point 2 read by
+ZNCC by default and by colour with its setting `colour_reading` on, its
+`read_by_colour` saying so and its normal another; that an op alone, with no
+params and with every param written out give one normal, and another resolution
+another; the old method names refused with the three ops listed, and an unknown
+key, a wrong type, a value out of range, a value with no JSON form and the
+step's own refusals raised with the setting's path; that the lines of an op's
+help list its settings and read back through the text form; and that the help of
+the setting `normal` has a paragraph for each op, the default first.
 
 ## Non-goals
 

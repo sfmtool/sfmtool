@@ -123,8 +123,9 @@ refines and then bundle-adjusts.
   observation and the patch frame of each point, which the step reads.
 - **The photographs**, `workspace_dir / image_name`, read by the run through
   the run's photograph cache
-  ([xform-command.md § "Photographs"](xform-command.md#photographs)): those of the images that a point observes. In core
-  their pixels are those `read_image_rgb` decodes
+  ([xform-command.md § "Photographs"](xform-command.md#photographs)): those of
+  the images that a point observes. In core their pixels are those
+  `read_image_rgb` decodes
   ([reading-and-writing-images.md](../../../core/camera/reading-and-writing-images.md)).
   A missing image is a `FileNotFoundError`. The file of an image that no point
   observes need not exist.
@@ -287,23 +288,24 @@ without settings, written separated or joined on the command line, a key with
 no op is the default op's, a setting reaches the step, and an old method name, an
 unknown key, a value of the wrong type or range, a repeated key and a key with
 no value are usage errors that name the key, refused on the command line
-before the reconstruction is loaded; what `--op-help` prints; on two points of the seoul_bull ground truth, one of them at
-infinity, that the pairwise-flow normal turns the finite normal to a normal
-other than the grown plane's, moves no point, skips the point at infinity and
-prints the op's outcome; that the transform's progress counter reaches every
-point; that a SIGINT raised once a pairwise-flow run over the ground truth has
-counted a point aborts the command with nothing written; on every eighth point
-of the seoul_bull ground truth with `grown_plane_normal`, that the finite points' normals turn while no
-position, keypoint or track moves, that the points at infinity keep their
-normals and colours, and that the run prints the op's outcome; on the same
-points with the colour model calibrated, that the masked-plane normal reads
-them by colour with `colour_reading=on` alone, which finds other normals; on an
-embedded-patches conversion of the seoul_bull workspace, that a reconstruction
-without bitmaps gets none and one with bitmaps has the rewritten points'
-bitmaps rendered again and the others kept; a missing image; the
-`--to-embedded-patches --refine-normals` chain, which runs the masked-plane
-normal and prints the outcome; a bare option before another;
-and the refusals of a `sift_files` input and of the wrong chain order.
+before the reconstruction is loaded; what `--op-help` prints; on two points of
+the seoul_bull ground truth, one of them at infinity, that the pairwise-flow
+normal turns the finite normal to a normal other than the grown plane's, moves
+no point, skips the point at infinity and prints the op's outcome; that the
+transform's progress counter reaches every point; that a SIGINT raised once a
+pairwise-flow run over the ground truth has counted a point aborts the command
+with nothing written; on every eighth point of the seoul_bull ground truth with
+`grown_plane_normal`, that the finite points' normals turn while no position,
+keypoint or track moves, that the points at infinity keep their normals and
+colours, and that the run prints the op's outcome; on the same points with the
+colour model calibrated, that the masked-plane normal reads them by colour with
+`colour_reading=on` alone, which finds other normals; on an embedded-patches
+conversion of the seoul_bull workspace, that a reconstruction without bitmaps
+gets none and one with bitmaps has the rewritten points' bitmaps rendered again
+and the others kept; a missing image; the `--to-embedded-patches
+--refine-normals` chain, which runs the masked-plane normal and prints the
+outcome; a bare option before another; and the refusals of a `sift_files` input
+and of the wrong chain order.
 [`tests/xform/test_observation_readings_writers.py`](../../../../tests/xform/test_observation_readings_writers.py)
 checks that only the rewritten points' observations are measured, and
 [`tests/xform/test_stored_references.py`](../../../../tests/xform/test_stored_references.py)

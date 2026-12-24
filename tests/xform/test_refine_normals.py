@@ -3,7 +3,8 @@
 
 """Tests for the ``--refine-normals`` xform operation.
 
-Covers the option's value (an op and its settings), and runs over points of the seoul_bull ground truth and an ``embedded_patches`` conversion of the
+Covers the option's value (an op and its settings), and runs over points of the
+seoul_bull ground truth and an ``embedded_patches`` conversion of the
 seoul_bull workspace: finite points' normals turn, no position or keypoint
 moves, points at infinity are untouched, and bitmaps are rendered again only
 where the reconstruction stores them. See

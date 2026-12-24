@@ -3,11 +3,12 @@
 
 """Tests for the ``--expand-track-views`` xform operation.
 
-Covers the option's value (the op's settings in the text form), and runs of the command on six points of the seoul_bull ground truth
-with one observation taken out of three of the tracks: the step adds
-observations and prints how many, the output's counts are the report's, no
-observation the input had is gone or moved, and the step is in the output's
-metadata. See specs/cli/reconstruction/xform/expand-track-views-command.md.
+Covers the option's value (the op's settings in the text form), and runs of the
+command on six points of the seoul_bull ground truth with one observation taken
+out of three of the tracks: the step adds observations and prints how many, the
+output's counts are the report's, no observation the input had is gone or
+moved, and the step is in the output's metadata. See
+specs/cli/reconstruction/xform/expand-track-views-command.md.
 """
 
 import io
