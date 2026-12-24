@@ -1,0 +1,860 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The adjustment of an image subset on the four test-data ground truths:
+//! perturbed poses come back from one run, a rig's frames are chosen
+//! together, an explicit subset is the one adjusted, the result is a function
+//! of the seed alone, a subset that cannot be adjusted and images with too few
+//! observations are reported, cancellation and the phases, and refusals.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use nalgebra::{Matrix3, SVD};
+
+use super::*;
+use crate::camera::{IntrinsicAdjustment, RollingShutterScanlines};
+use crate::progress::Event;
+use crate::reconstruction::SfmrReconstruction;
+use crate::CameraIntrinsics;
+
+/// Deterministic pseudo-random in [-1, 1] from an index.
+fn jitter(i: usize, salt: u64) -> f64 {
+    let mut z = (i as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ salt.wrapping_mul(0x2545f4914f6cdd1d);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    z ^= z >> 27;
+    ((z % 20001) as f64 / 10000.0) - 1.0
+}
+
+/// A ground truth's arrays as the bundle adjuster takes them, every image
+/// posed, with its rig frames where it has them and the extent of its camera
+/// centres.
+#[derive(Clone)]
+struct Scene {
+    cameras: Vec<CameraIntrinsics>,
+    image_camera: Vec<u32>,
+    adjustments: Vec<IntrinsicAdjustment>,
+    scanlines: Vec<Option<RollingShutterScanlines>>,
+    quats: Vec<UnitQuaternion<f64>>,
+    trans: Vec<Vector3<f64>>,
+    points: Vec<[f64; 3]>,
+    at_infinity: Vec<bool>,
+    uv: Vec<[f64; 2]>,
+    obs_img: Vec<u32>,
+    obs_pt: Vec<u32>,
+    frames: Option<Vec<u32>>,
+    extent: f64,
+}
+
+/// The pose and point state one call writes.
+#[derive(Clone, Debug, PartialEq)]
+struct State {
+    quats: Vec<UnitQuaternion<f64>>,
+    trans: Vec<Vector3<f64>>,
+    points: Vec<[f64; 3]>,
+}
+
+impl Scene {
+    fn load(path: &str) -> Scene {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/images")
+            .join(path);
+        let recon =
+            SfmrReconstruction::load(&path, &Progress::none()).expect("the ground truth loads");
+        let images = &recon.image_set.images;
+        assert!(images.iter().all(|i| i.is_posed()), "every image is posed");
+        let keypoints = recon.point_set.keypoints_xy().expect("inline keypoints");
+        let tracks = &recon.point_set.tracks;
+        let mut scene = Scene {
+            cameras: recon.image_set.cameras.clone(),
+            image_camera: images.iter().map(|i| i.camera_index).collect(),
+            adjustments: images.iter().map(|i| i.intrinsic_adjustment).collect(),
+            scanlines: recon.image_set.rolling_shutter_scanlines(),
+            quats: images.iter().map(|i| i.quaternion_wxyz).collect(),
+            trans: images.iter().map(|i| i.translation_xyz).collect(),
+            points: recon
+                .point_set
+                .points
+                .iter()
+                .map(|p| [p.position.x, p.position.y, p.position.z])
+                .collect(),
+            at_infinity: recon
+                .point_set
+                .points
+                .iter()
+                .map(|p| p.is_at_infinity())
+                .collect(),
+            uv: (0..tracks.len())
+                .map(|r| [f64::from(keypoints[[r, 0]]), f64::from(keypoints[[r, 1]])])
+                .collect(),
+            obs_img: tracks.iter().map(|t| t.image_index).collect(),
+            obs_pt: tracks.iter().map(|t| t.point_index).collect(),
+            frames: recon
+                .image_set
+                .rig_frame_data
+                .as_ref()
+                .map(|r| r.image_frame_indexes.to_vec()),
+            extent: f64::NAN,
+        };
+        let centres: Vec<Vector3<f64>> = (0..scene.quats.len()).map(|i| scene.centre(i)).collect();
+        let span = |a: usize| {
+            let (lo, hi) = centres
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| {
+                    (lo.min(c[a]), hi.max(c[a]))
+                });
+            hi - lo
+        };
+        scene.extent = Vector3::new(span(0), span(1), span(2)).norm();
+        scene
+    }
+
+    fn cameras(&self) -> BaCameras<'_> {
+        BaCameras {
+            cameras: &self.cameras,
+            image_camera: self.image_camera.as_slice().into(),
+            releases: None,
+            image_adjustments: Some(self.adjustments.as_slice().into()),
+            rolling_shutter_scanlines: Some(&self.scanlines),
+            bspline_trend: None,
+        }
+    }
+
+    fn centre(&self, i: usize) -> Vector3<f64> {
+        -(self.quats[i].inverse() * self.trans[i])
+    }
+
+    fn n_img(&self) -> usize {
+        self.quats.len()
+    }
+
+    /// The ground truth with every pose moved by a rotation of about
+    /// `rot_deg` and a centre offset of about `centre_share` of the extent,
+    /// from `seed`; the points as they are.
+    fn perturbed(&self, seed: u64, rot_deg: f64, centre_share: f64) -> State {
+        let mut quats = self.quats.clone();
+        let mut trans = self.trans.clone();
+        for i in 0..quats.len() {
+            let axis = Vector3::new(jitter(i, seed), jitter(i, seed + 1), jitter(i, seed + 2));
+            let offset = Vector3::new(
+                jitter(i, seed + 3),
+                jitter(i, seed + 4),
+                jitter(i, seed + 5),
+            );
+            let dq = UnitQuaternion::from_scaled_axis(axis.normalize() * rot_deg.to_radians());
+            let c = self.centre(i) + offset.normalize() * centre_share * self.extent;
+            quats[i] = dq * quats[i];
+            trans[i] = -(quats[i] * c);
+        }
+        State {
+            quats,
+            trans,
+            points: self.points.clone(),
+        }
+    }
+
+    /// One run from `state`, written in place.
+    fn run(
+        &self,
+        state: &mut State,
+        subset: &ImageSubset,
+        options: &ImageSubsetAdjustmentOptions,
+        progress: &Progress<'_>,
+    ) -> Result<ImageSubsetAdjustment, ImageSubsetAdjustmentError> {
+        bundle_adjust_image_subset(
+            &self.cameras(),
+            &mut state.quats,
+            &mut state.trans,
+            &mut state.points,
+            &self.uv,
+            &self.obs_img,
+            &self.obs_pt,
+            Some(&self.at_infinity),
+            self.frames.as_deref(),
+            subset,
+            options,
+            progress,
+        )
+    }
+
+    /// Per image, the rotation error in degrees and the centre error as a
+    /// share of the extent against the ground truth, in the frame that best
+    /// maps the state's poses of the images `by` onto the ground truth's: the
+    /// rotation that is the chordal mean of their rotation differences, then
+    /// the scale and offset that best map their centres. The subset's
+    /// adjustment fixes no gauge, and an image the run did not place would
+    /// pull a frame fitted to every image.
+    fn errors(&self, state: &State, by: &[usize]) -> Vec<(f64, f64)> {
+        let n = state.quats.len();
+        let rot = |q: &UnitQuaternion<f64>| q.to_rotation_matrix().into_inner();
+        let sum: Matrix3<f64> = by
+            .iter()
+            .map(|&i| rot(&state.quats[i]).transpose() * rot(&self.quats[i]))
+            .sum();
+        let svd = SVD::new(sum, true, true);
+        let (u, v_t) = (svd.u.unwrap(), svd.v_t.unwrap());
+        let mut d = Matrix3::identity();
+        if (u * v_t).determinant() < 0.0 {
+            d[(2, 2)] = -1.0;
+        }
+        let g = u * d * v_t;
+        let ours: Vec<Vector3<f64>> = (0..n)
+            .map(|i| g.transpose() * -(state.quats[i].inverse() * state.trans[i]))
+            .collect();
+        let theirs: Vec<Vector3<f64>> = (0..n).map(|i| self.centre(i)).collect();
+        let m = by.len() as f64;
+        let mx = by.iter().map(|&i| ours[i]).sum::<Vector3<f64>>() / m;
+        let my = by.iter().map(|&i| theirs[i]).sum::<Vector3<f64>>() / m;
+        let (num, den) = by.iter().fold((0.0, 0.0), |(num, den), &i| {
+            let x = ours[i] - mx;
+            (num + x.dot(&(theirs[i] - my)), den + x.norm_squared())
+        });
+        let k = if den > 0.0 { num / den } else { 1.0 };
+        (0..n)
+            .map(|i| {
+                let q = UnitQuaternion::from_matrix(&(rot(&state.quats[i]) * g));
+                let c = my + k * (ours[i] - mx);
+                (
+                    q.angle_to(&self.quats[i]).to_degrees(),
+                    (c - theirs[i]).norm() / self.extent,
+                )
+            })
+            .collect()
+    }
+}
+
+/// The median and the largest of each column of `errors`.
+fn summary(errors: &[(f64, f64)]) -> [f64; 4] {
+    let mut rot: Vec<f64> = errors.iter().map(|e| e.0).collect();
+    let mut ctr: Vec<f64> = errors.iter().map(|e| e.1).collect();
+    let max = |v: &[f64]| v.iter().copied().fold(0.0, f64::max);
+    let (rot_max, ctr_max) = (max(&rot), max(&ctr));
+    [
+        crate::numeric::median_in_place(&mut rot),
+        rot_max,
+        crate::numeric::median_in_place(&mut ctr),
+        ctr_max,
+    ]
+}
+
+const SEOUL_BULL: &str = "seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v02.sfmr";
+const DINO: &str = "dino_dog_toy/dino_dog_toy_ground_truth_v01.sfmr";
+const SEATTLE: &str = "seattle_backyard/seattle_backyard_ground_truth_v01.sfmr";
+const KERRY: &str = "kerry_park/kerry_park_ground_truth_v02.sfmr";
+
+/// Each ground truth is read once per test binary.
+fn scene(path: &'static str) -> &'static Scene {
+    static SCENES: OnceLock<Mutex<Vec<(&'static str, &'static Scene)>>> = OnceLock::new();
+    let scenes = SCENES.get_or_init(Default::default);
+    let mut scenes = scenes.lock().unwrap();
+    if let Some((_, s)) = scenes.iter().find(|(p, _)| *p == path) {
+        return s;
+    }
+    let s: &'static Scene = Box::leak(Box::new(Scene::load(path)));
+    scenes.push((path, s));
+    s
+}
+
+/// `v` with the entries `keep` marks.
+fn retain_by<T>(v: &mut Vec<T>, keep: &[bool]) {
+    let mut it = keep.iter();
+    v.retain(|_| *it.next().unwrap());
+}
+
+/// The images the run left fitting: the subset's the passes class fitting
+/// and the others whose refinement ended fitting.
+fn fitting(out: &ImageSubsetAdjustment) -> Vec<usize> {
+    let mut fit: Vec<usize> = out
+        .subset
+        .iter()
+        .zip(&out.subset_classes)
+        .filter(|(_, c)| **c == ImageClass::Fitting)
+        .map(|(&i, _)| i)
+        .collect();
+    fit.extend(out.refined.iter().filter(|r| r.fits()).map(|r| r.image));
+    fit.sort_unstable();
+    fit
+}
+
+/// `errors` of the images `of`.
+fn errors_of(errors: &[(f64, f64)], of: &[usize]) -> Vec<(f64, f64)> {
+    of.iter().map(|&i| errors[i]).collect()
+}
+
+/// Every point is adjusted, triangulated or kept, and the report's arrays
+/// are as long as what they describe.
+fn assert_report_shape(s: &Scene, out: &ImageSubsetAdjustment) {
+    assert_eq!(
+        out.adjusted() + out.triangulated() + out.kept(),
+        s.points.len()
+    );
+    assert_eq!(out.points.len(), s.points.len());
+    assert_eq!(out.point_at_infinity.len(), s.points.len());
+    assert_eq!(out.residual_norms.len(), s.uv.len());
+    assert_eq!(out.subset_classes.len(), out.subset.len());
+    let mut images: Vec<usize> = out.subset.clone();
+    images.extend(out.refined.iter().map(|r| r.image));
+    images.sort_unstable();
+    assert_eq!(images, (0..s.n_img()).collect::<Vec<_>>());
+}
+
+#[test]
+fn one_run_brings_perturbed_poses_back_on_each_ground_truth() {
+    // Every pose turned by 0.2° and moved by 0.5% of the extent; one run from
+    // a random subset of 10 images. The bounds are one and a half to two and
+    // a half times what was measured, against a start whose median image is
+    // 0.18° to 0.2° and 0.5% off.
+    // (path, start seed, subset seed, fitting images, median rotation, worst
+    // rotation and median centre of the fitting images)
+    let cases = [
+        // Measured: 15 fitting, 0.097°, 0.155°, 0.18%. The seoul bull's subset
+        // of 10 is itself 0.08° off: its points, seen by few images of a
+        // narrow view, leave the rotations loosely held.
+        (SEOUL_BULL, 10, 0, 13, 0.15, 0.25, 0.003),
+        // Measured: 80 fitting, 0.012°, 0.054°, 0.0046%.
+        (DINO, 12, 2, 75, 0.025, 0.1, 0.0001),
+        // Measured: 26 fitting, 0.028°, 0.062°, 0.033%.
+        (SEATTLE, 11, 1, 24, 0.05, 0.12, 0.0006),
+    ];
+    for (path, start_seed, seed, min_fitting, rot_med, rot_max, ctr_med) in cases {
+        let s = scene(path);
+        let mut state = s.perturbed(start_seed, 0.2, 0.005);
+        let all: Vec<usize> = (0..s.n_img()).collect();
+        let [start_rot, _, start_ctr, _] = summary(&s.errors(&state, &all));
+        assert!(start_rot > 0.18 && start_ctr > 0.0045, "{path}: start");
+        let out = s
+            .run(
+                &mut state,
+                &ImageSubset::Random { size: 10, seed },
+                &Default::default(),
+                &Progress::none(),
+            )
+            .unwrap();
+        assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed, "{path}");
+        assert_eq!(out.subset.len(), 10);
+        assert_report_shape(s, &out);
+        assert!(out.adjusted() > 0 && out.triangulated() > 0, "{path}");
+        assert!(
+            out.inliers as f64 > 0.7 * s.uv.len() as f64,
+            "{path}: {} of {} inliers",
+            out.inliers,
+            s.uv.len()
+        );
+        let fit = fitting(&out);
+        assert!(fit.len() >= min_fitting, "{path}: {} fitting", fit.len());
+        let errors = s.errors(&state, &fit);
+        let [rot, worst, ctr, _] = summary(&errors_of(&errors, &fit));
+        assert!(
+            rot < rot_med && worst < rot_max && ctr < ctr_med,
+            "{path}: {rot}°, worst {worst}°, {ctr} of the extent"
+        );
+    }
+}
+
+#[test]
+fn a_rigs_frames_are_chosen_together_and_its_images_come_back() {
+    // Kerry park's 24 frames of two fisheyes, perturbed as above; a random
+    // subset of 6 frames is 12 images. Measured: all 48 fitting, the median
+    // 0.055° and 0.07% off, the worst 0.42°.
+    let s = scene(KERRY);
+    let frames = s.frames.as_deref().unwrap();
+    let mut state = s.perturbed(12, 0.2, 0.005);
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Random { size: 6, seed: 2 },
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed);
+    assert_report_shape(s, &out);
+    let mut chosen: Vec<u32> = out.subset.iter().map(|&i| frames[i]).collect();
+    chosen.sort_unstable();
+    chosen.dedup();
+    assert_eq!(chosen.len(), 6);
+    for (i, frame) in frames.iter().enumerate() {
+        assert_eq!(
+            out.subset.contains(&i),
+            chosen.contains(frame),
+            "image {i} of frame {frame}"
+        );
+    }
+    let fit = fitting(&out);
+    assert!(fit.len() >= 45, "{} fitting", fit.len());
+    let errors = s.errors(&state, &fit);
+    let [rot, worst, ctr, _] = summary(&errors_of(&errors, &fit));
+    assert!(
+        rot < 0.1 && worst < 0.8 && ctr < 0.002,
+        "{rot}°, worst {worst}°, {ctr} of the extent"
+    );
+
+    // Without the frames, a subset of 6 is 6 images.
+    let units = choose_subset(s.n_img(), None, &ImageSubset::Random { size: 6, seed: 2 });
+    assert_eq!(units.unwrap().len(), 6);
+    // A size past the units takes every image.
+    let every = choose_subset(
+        s.n_img(),
+        Some(frames),
+        &ImageSubset::Random { size: 99, seed: 2 },
+    );
+    assert_eq!(every.unwrap(), (0..s.n_img()).collect::<Vec<_>>());
+}
+
+#[test]
+fn points_at_infinity_are_read_as_directions() {
+    // Seattle with 20 directions added per image, each projected through its
+    // image's pose: the run keeps each a direction and places it within the
+    // capture's noise, where a direction read as a position would not fit.
+    let mut s = scene(SEATTLE).clone();
+    let first_dir = s.points.len();
+    for i in 0..s.n_img() {
+        let camera = s.cameras().image_intrinsics(i).into_owned();
+        let (mut added, mut k) = (0, 0);
+        while added < 20 {
+            k += 1;
+            let d_cam = Vector3::new(jitter(k, 300 + i as u64), jitter(k, 400 + i as u64), -1.0)
+                .normalize();
+            let Some((u, v)) = camera.ray_to_pixel([d_cam.x, d_cam.y, d_cam.z]) else {
+                continue;
+            };
+            if !(0.0..camera.width as f64).contains(&u) || !(0.0..camera.height as f64).contains(&v)
+            {
+                continue;
+            }
+            // Each direction is seen by this image and the next.
+            let d = s.quats[i].inverse() * d_cam;
+            let j = (i + 1) % s.n_img();
+            let camera_j = s.cameras().image_intrinsics(j).into_owned();
+            let d_j = s.quats[j] * d;
+            let Some((uj, vj)) = camera_j.ray_to_pixel([d_j.x, d_j.y, d_j.z]) else {
+                continue;
+            };
+            let p = s.points.len() as u32;
+            s.points.push([d.x, d.y, d.z]);
+            s.at_infinity.push(true);
+            for (img, px) in [(i, [u, v]), (j, [uj, vj])] {
+                s.obs_img.push(img as u32);
+                s.obs_pt.push(p);
+                s.uv.push(px);
+            }
+            added += 1;
+        }
+    }
+    let start = s.perturbed(11, 0.2, 0.005);
+    let subset = ImageSubset::Random { size: 10, seed: 1 };
+    // With crossing, a direction whose two rays meet ahead of both images,
+    // as they can at poses that are off, may become a far position: 90 of
+    // 520 did.
+    let mut state = start.clone();
+    let out = s
+        .run(&mut state, &subset, &Default::default(), &Progress::none())
+        .unwrap();
+    let crossed = (first_dir..s.points.len())
+        .filter(|&p| !out.point_at_infinity[p])
+        .count();
+    assert!(
+        crossed > 0 && crossed * 4 < s.points.len() - first_dir,
+        "{crossed} crossed"
+    );
+    // Without it, each stays a direction, of unit norm, fitted within the
+    // capture's noise.
+    let mut options = ImageSubsetAdjustmentOptions::default();
+    options.free_points.cross = false;
+    let mut state = start.clone();
+    let out = s
+        .run(&mut state, &subset, &options, &Progress::none())
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed);
+    let sigma = out.sigma_px.unwrap();
+    let mut placed = 0;
+    for p in first_dir..s.points.len() {
+        assert!(out.point_at_infinity[p], "direction {p} became a position");
+        if out.points[p] == ImageSubsetPoint::Kept {
+            continue;
+        }
+        placed += 1;
+        let n =
+            (state.points[p][0].powi(2) + state.points[p][1].powi(2) + state.points[p][2].powi(2))
+                .sqrt();
+        assert!((n - 1.0).abs() < 1e-9, "direction {p} has norm {n}");
+    }
+    assert!(placed > s.n_img() * 10, "{placed} directions placed");
+    // The directions' observations fit as well as the rest.
+    let mut dir_norms: Vec<f64> = (0..s.uv.len())
+        .filter(|&o| {
+            s.obs_pt[o] as usize >= first_dir
+                && out.points[s.obs_pt[o] as usize] != ImageSubsetPoint::Kept
+        })
+        .map(|o| out.residual_norms[o])
+        .collect();
+    let median = crate::numeric::median_in_place(&mut dir_norms);
+    assert!(
+        median < 5.0 * sigma,
+        "median direction residual {median} px at σ {sigma}"
+    );
+}
+
+#[test]
+fn an_explicit_subset_is_the_one_adjusted_and_repeats_a_random_one() {
+    let s = scene(SEATTLE);
+    let start = s.perturbed(11, 0.2, 0.005);
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Images(vec![9, 1, 5, 3]),
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_eq!(out.subset, vec![1, 3, 5, 9]);
+    assert_report_shape(s, &out);
+    let in_subset = |i: u32| [1, 3, 5, 9].contains(&i);
+    assert!(out
+        .subset_observations
+        .iter()
+        .all(|&o| in_subset(s.obs_img[o])));
+    // An observation of a subset image is given to the adjustment where its
+    // point is seen by two subset images, and not otherwise.
+    let mut subset_views = vec![Vec::new(); s.points.len()];
+    for o in 0..s.uv.len() {
+        if in_subset(s.obs_img[o]) {
+            subset_views[s.obs_pt[o] as usize].push(s.obs_img[o]);
+        }
+    }
+    let expected: Vec<usize> = (0..s.uv.len())
+        .filter(|&o| {
+            in_subset(s.obs_img[o]) && {
+                let mut v = subset_views[s.obs_pt[o] as usize].clone();
+                v.sort_unstable();
+                v.dedup();
+                v.len() >= 2
+            }
+        })
+        .collect();
+    assert_eq!(out.subset_observations, expected);
+    // An adjusted point is one the adjustment was given.
+    for (p, &end) in out.points.iter().enumerate() {
+        if end == ImageSubsetPoint::Adjusted {
+            assert!(out
+                .subset_observations
+                .iter()
+                .any(|&o| s.obs_pt[o] as usize == p));
+        }
+    }
+
+    // A random subset, named, is the same run.
+    let mut random = start.clone();
+    let a = s
+        .run(
+            &mut random,
+            &ImageSubset::Random { size: 10, seed: 1 },
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    let mut named = start.clone();
+    let b = s
+        .run(
+            &mut named,
+            &ImageSubset::Images(a.subset.iter().map(|&i| i as u32).collect()),
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_eq!(random, named);
+    assert_eq!(a.residual_norms, b.residual_norms);
+}
+
+#[test]
+fn a_run_is_the_same_on_any_thread_count_and_another_seed_is_another_run() {
+    let s = scene(SEATTLE);
+    let start = s.perturbed(11, 0.2, 0.005);
+    let on = |threads: usize, seed: u64| {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        let mut state = start.clone();
+        let out = pool.install(|| {
+            s.run(
+                &mut state,
+                &ImageSubset::Random { size: 6, seed },
+                &Default::default(),
+                &Progress::none(),
+            )
+            .unwrap()
+        });
+        (state, out)
+    };
+    let (one, a) = on(1, 1);
+    let (four, b) = on(4, 1);
+    assert_eq!(one, four);
+    assert_eq!(a.subset, b.subset);
+    assert_eq!(a.points, b.points);
+    assert_eq!(a.residual_norms, b.residual_norms);
+    assert_eq!(a.sigma_px, b.sigma_px);
+    let ends = |o: &ImageSubsetAdjustment| o.refined.iter().map(|r| r.end).collect::<Vec<_>>();
+    assert_eq!(ends(&a), ends(&b));
+    let (other, c) = on(4, 2);
+    assert_ne!(a.subset, c.subset);
+    assert_ne!(one, other);
+}
+
+#[test]
+fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_reported() {
+    // As in an early solve: seattle with image 2 left no observation and image
+    // 20 three, both posed.
+    let mut s = scene(SEATTLE).clone();
+    let mut left_20 = 3;
+    let keep: Vec<bool> = (0..s.uv.len())
+        .map(|o| match s.obs_img[o] {
+            2 => false,
+            20 if left_20 > 0 => {
+                left_20 -= 1;
+                true
+            }
+            20 => false,
+            _ => true,
+        })
+        .collect();
+    retain_by(&mut s.obs_img, &keep);
+    retain_by(&mut s.obs_pt, &keep);
+    retain_by(&mut s.uv, &keep);
+    let start = s.perturbed(11, 0.2, 0.005);
+    // A random run's subset of 10, with image 20 swapped for image 2.
+    let images = vec![2, 4, 8, 10, 14, 15, 21, 23, 24, 25];
+    let mut whole = start.clone();
+    let before = scene(SEATTLE)
+        .run(
+            &mut whole,
+            &ImageSubset::Images(images.clone()),
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+
+    // Image 2 in the subset is not fitted by its adjustment and keeps its
+    // pose; image 20 outside it is unconstrained and keeps its pose; the
+    // run places the rest.
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Images(images),
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed);
+    assert_eq!(out.subset[0], 2);
+    assert_eq!(out.subset_classes[0], ImageClass::Unconstrained);
+    let r20 = out.refined.iter().find(|r| r.image == 20).unwrap();
+    assert_eq!(r20.end, ImagePoseRefinementEnd::Unconstrained);
+    for i in [2, 20] {
+        assert_eq!(
+            (state.quats[i], state.trans[i]),
+            (start.quats[i], start.trans[i])
+        );
+    }
+    // The other images are placed about as well as with images 2 and 20
+    // whole.
+    let (with, without) = (fitting(&out).len(), fitting(&before).len());
+    assert!(
+        with + 3 >= without && with >= 15,
+        "{with} fitting, {without} with images 2 and 20 whole"
+    );
+
+    // Two images that share no point: nothing to adjust, so the run ends
+    // degenerate with every array as it was.
+    let shared = |a: u32, b: u32| {
+        let seen = |i: u32| -> Vec<u32> {
+            (0..s.uv.len())
+                .filter(|&o| s.obs_img[o] == i)
+                .map(|o| s.obs_pt[o])
+                .collect()
+        };
+        let sa = seen(a);
+        seen(b).iter().any(|p| sa.contains(p))
+    };
+    let (a, b) = (0..s.n_img() as u32)
+        .flat_map(|a| (a + 1..s.n_img() as u32).map(move |b| (a, b)))
+        .find(|&(a, b)| a != 2 && b != 2 && !shared(a, b))
+        .expect("two images that share no point");
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Images(vec![a, b]),
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Degenerate);
+    assert!(out.subset_observations.is_empty() && out.sigma_px.is_none());
+    assert!(out.refined.is_empty());
+    assert_eq!(out.kept(), s.points.len());
+    assert_eq!(state, start);
+
+    // Fewer than two images is refused, chosen or given.
+    for subset in [
+        ImageSubset::Images(vec![3]),
+        ImageSubset::Random { size: 1, seed: 0 },
+    ] {
+        let mut state = start.clone();
+        let e = s.run(&mut state, &subset, &Default::default(), &Progress::none());
+        assert!(matches!(
+            e,
+            Err(ImageSubsetAdjustmentError::SubsetTooSmall { images: 1 })
+        ));
+        assert_eq!(state, start);
+    }
+}
+
+#[test]
+fn a_cancel_ends_the_run_where_it_was_and_each_step_is_a_phase() {
+    let s = scene(SEATTLE);
+    let start = s.perturbed(11, 0.2, 0.005);
+    let subset = ImageSubset::Random { size: 6, seed: 1 };
+
+    // Cancelled before the call: nothing is adjusted or moved.
+    let flag = AtomicBool::new(true);
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &subset,
+            &Default::default(),
+            &Progress::none().cancelled_by(&flag),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
+    assert!(out.passes.is_none() && out.refined.is_empty());
+    assert_eq!(state, start);
+
+    // Cancelled as the other images' placement opens: the subset is adjusted,
+    // no other image is moved, and no point is triangulated.
+    let flag = AtomicBool::new(false);
+    let phases = Mutex::new(Vec::new());
+    let sink = |e: Event<'_>| {
+        if let Event::Enter { phase, depth: 0 } = e {
+            phases.lock().unwrap().push(phase.to_string());
+            if phase == "place the other images" {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+    };
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &subset,
+            &Default::default(),
+            &Progress::to(&sink).cancelled_by(&flag),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
+    assert!(out.passes.is_some() && out.adjusted() > 0);
+    assert_eq!(out.triangulated(), 0);
+    for i in 0..s.n_img() {
+        let moved = (state.quats[i], state.trans[i]) != (start.quats[i], start.trans[i]);
+        assert_eq!(moved, out.subset.contains(&i), "image {i}");
+    }
+    assert!(out
+        .refined
+        .iter()
+        .all(|r| r.end == ImagePoseRefinementEnd::Cancelled));
+    assert_eq!(
+        *phases.lock().unwrap(),
+        ["adjust the image subset", "place the other images"]
+    );
+
+    // Uncancelled, the three steps are the three phases, in order.
+    phases.lock().unwrap().clear();
+    let flag = AtomicBool::new(false);
+    let sink = |e: Event<'_>| {
+        if let Event::Enter { phase, depth: 0 } = e {
+            phases.lock().unwrap().push(phase.to_string());
+        }
+    };
+    let mut state = start.clone();
+    s.run(
+        &mut state,
+        &subset,
+        &Default::default(),
+        &Progress::to(&sink).cancelled_by(&flag),
+    )
+    .unwrap();
+    assert_eq!(
+        *phases.lock().unwrap(),
+        [
+            "adjust the image subset",
+            "place the other images",
+            "triangulate the other points"
+        ]
+    );
+}
+
+#[test]
+fn bad_input_is_refused_and_nothing_is_written() {
+    let s = scene(SEATTLE);
+    let start = s.perturbed(11, 0.2, 0.005);
+    let subset = ImageSubset::Random { size: 6, seed: 1 };
+    let refused =
+        |s: &Scene, state: &State, subset: &ImageSubset, options: &ImageSubsetAdjustmentOptions| {
+            let mut after = state.clone();
+            let e = s
+                .run(&mut after, subset, options, &Progress::none())
+                .unwrap_err();
+            // Compared as text, so that a NaN in the state compares equal.
+            assert_eq!(format!("{after:?}"), format!("{state:?}"), "{e}");
+            e
+        };
+    let defaults = ImageSubsetAdjustmentOptions::default();
+
+    let mut bad = s.clone();
+    bad.obs_img[0] = s.n_img() as u32;
+    assert!(matches!(
+        refused(&bad, &start, &subset, &defaults),
+        ImageSubsetAdjustmentError::Input(_)
+    ));
+
+    let mut bad = s.clone();
+    bad.frames = Some(vec![0; s.n_img() - 1]);
+    assert!(matches!(
+        refused(&bad, &start, &subset, &defaults),
+        ImageSubsetAdjustmentError::ImageFrameLength { len, num_images } if len + 1 == num_images
+    ));
+
+    let mut nan = start.clone();
+    nan.trans[4].x = f64::NAN;
+    assert!(matches!(
+        refused(s, &nan, &subset, &defaults),
+        ImageSubsetAdjustmentError::StartPose { image: 4 }
+    ));
+
+    let n = s.n_img() as u32;
+    assert!(matches!(
+        refused(s, &start, &ImageSubset::Images(vec![0, n]), &defaults),
+        ImageSubsetAdjustmentError::SubsetImageOutOfRange { entry: 1, image, .. } if image == n
+    ));
+    assert!(matches!(
+        refused(s, &start, &ImageSubset::Images(vec![0, 3, 0]), &defaults),
+        ImageSubsetAdjustmentError::SubsetImageRepeated { image: 0 }
+    ));
+
+    let mut options = defaults.clone();
+    options.passes.max_passes = 0;
+    assert!(matches!(
+        refused(s, &start, &subset, &options),
+        ImageSubsetAdjustmentError::Passes(_)
+    ));
+    let mut options = defaults.clone();
+    options.refinement.inlier_sigmas = -1.0;
+    assert!(matches!(
+        refused(s, &start, &subset, &options),
+        ImageSubsetAdjustmentError::Refinement(_)
+    ));
+}

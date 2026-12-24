@@ -62,6 +62,7 @@ _EXPECTED_FUNCTIONS = (
     "resect_stuck_images",
     "bundle_adjust_in_passes",
     "refine_image_poses",
+    "bundle_adjust_image_subset",
 )
 
 

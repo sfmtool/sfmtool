@@ -10,6 +10,7 @@ use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_progress::Progress;
 
+use crate::dyn_op::DynOp;
 use crate::error::OpError;
 use crate::object::{ObjectType, ObjectValue, OutputValue};
 use crate::port::{check_count, take, Inputs, Outputs, Port, PortRole};
@@ -49,6 +50,20 @@ impl ReconstructionInput {
         let (merged, rows) = self.reconstruction.materialize();
         (Arc::new(merged), PointMap::Rows(rows))
     }
+}
+
+/// Whether `op` reads one reconstruction and writes its next version, which is
+/// what a caller that holds one reconstruction can run. The op may read
+/// photographs besides ([`DynOp::reads`]).
+pub fn edits_one_reconstruction(op: &dyn DynOp) -> bool {
+    let is_reconstruction = |port: &Port| port.object_type == ObjectType::Reconstruction;
+    matches!(
+        (op.inputs(), op.outputs()),
+        ([input], [output])
+            if is_reconstruction(input)
+                && is_reconstruction(output)
+                && output.role == Some(PortRole::Replaces(input.name))
+    )
 }
 
 /// What an op did to the one reconstruction it replaces.

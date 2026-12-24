@@ -1191,11 +1191,9 @@ fn real_task(operation: Operation) -> RealTask {
             let mut state = AppState::new();
             state.append_node(crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr"));
             let id = state.scene[0].id;
-            let job = state
-                .prune_covered_observations_job(
-                    id,
-                    &sfmtool_core::reconstruction::prune_covered::PruneCoveredOptions::default(),
-                )
+            let op = &sfmtool_ops::PruneCoveredObservations;
+            let (_, job) = state
+                .op_job(id, &crate::state::edits::ConfiguredOp::at_defaults(op))
                 .expect("the fixture carries frames, pixels and poses");
             RealTask {
                 state,

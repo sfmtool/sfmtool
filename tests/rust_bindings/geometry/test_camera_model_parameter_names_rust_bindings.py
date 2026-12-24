@@ -124,6 +124,12 @@ _REGISTRY = {
     ),
     "EQUIRECTANGULAR": (),
     "SIMPLE_FISHEYE": ("focal_length", "principal_point_x", "principal_point_y"),
+    "FISHEYE": (
+        "focal_length_x",
+        "focal_length_y",
+        "principal_point_x",
+        "principal_point_y",
+    ),
 }
 
 
@@ -187,6 +193,7 @@ def test_colmap_models_in_colmap_id_order():
         "THIN_PRISM_FISHEYE",
         "RAD_TAN_THIN_PRISM_FISHEYE",
         "SIMPLE_FISHEYE",
+        "FISHEYE",
         "EQUIRECTANGULAR",
     )
     assert set(COLMAP_CAMERA_MODEL_NAMES) == set(camera_model_parameter_names())

@@ -21,6 +21,7 @@ use sfmtool_params::{OpChoice, OpFamily, ParamField, ParamPath, ParamsError, Val
 
 use super::views_of;
 use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
+use crate::ops::{help_text, op_err};
 use crate::patches::views::{resolve_pyramids, PosedViews};
 use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
@@ -42,14 +43,6 @@ fn configured_step(
         .map_err(|e| e.under(params_at))?;
     step.check()?;
     Ok((choice, step))
-}
-
-/// The refusal of a step's settings, without [`OpError`]'s "bad params:".
-fn refusal(e: OpError) -> PyErr {
-    match e {
-        OpError::Params(e) => value_err(e),
-        e => value_err(e),
-    }
 }
 
 /// Turn the patch of every finite point of `recon`, or of every finite point
@@ -210,7 +203,7 @@ fn refine_normals(
     };
     // Refuse the settings before the photographs are decoded.
     let at = ParamPath::root().key("normal");
-    let (_, step) = configured_step(&normal, &at, &at.key("params")).map_err(refusal)?;
+    let (_, step) = configured_step(&normal, &at, &at.key("params")).map_err(op_err)?;
     let posed = PosedViews::from_reconstruction(recon.inner());
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
@@ -386,7 +379,7 @@ fn parse_normal_text(py: Python<'_>, text: &str) -> PyResult<Py<PyAny>> {
         .parse_text(text)
         .map_err(value_err)?;
     let (choice, _) =
-        configured_step(&value, &ParamPath::root(), &ParamPath::root()).map_err(refusal)?;
+        configured_step(&value, &ParamPath::root(), &ParamPath::root()).map_err(op_err)?;
     serde_to_py(py, &json!({ "op": choice.op(), "params": choice.given() }))
 }
 
@@ -424,15 +417,7 @@ fn normal_op_help(op: Option<&str>) -> PyResult<String> {
             Ok(_) => value_err(format!("unknown op {op:?}")),
         }
     })?;
-    let meta = member.op.meta();
-    Ok(format!(
-        "{}: {}\n{}\n\nGood for: {}\n\n{}",
-        member.op.id(),
-        meta.title,
-        meta.doc,
-        meta.good_for,
-        member.op.params_schema().describe_text()
-    ))
+    Ok(help_text(member.op))
 }
 
 /// Every op id [`refine_normals`] takes, the default first.

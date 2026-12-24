@@ -4,7 +4,8 @@
 //! The two camera models that the versions before 21 store another way: the
 //! one named `SIMPLE_FISHEYE` from version 21 and `EQUIDISTANT_FISHEYE` before
 //! it, and `EQUIRECTANGULAR`, which has no parameters from version 21 and four
-//! before it.
+//! before it. Also `FISHEYE`, which is new in version 21 and reads as stored in
+//! an older file.
 
 use super::*;
 
@@ -144,6 +145,49 @@ fn an_older_file_reads_its_equidistant_camera_under_the_current_name() {
         let stored: serde_json::Value = serde_json::from_slice(&stored).unwrap();
         assert_eq!(stored[0]["model"], "SIMPLE_FISHEYE", "version {version}");
         assert_eq!(verify_sfmr(&again).unwrap(), (true, vec![]));
+    }
+}
+
+/// A camera of the model `FISHEYE`, new in the current version, reads as stored
+/// from a file of any version, and is written back unchanged.
+#[test]
+fn a_fisheye_camera_reads_as_stored_from_a_file_of_any_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut data = data_with_model("FISHEYE");
+    data.cameras[0].parameters = [
+        ("focal_length_x".to_string(), 130.12345678901234),
+        ("focal_length_y".to_string(), 129.7),
+        ("principal_point_x".to_string(), 321.5),
+        ("principal_point_y".to_string(), 239.1),
+    ]
+    .into_iter()
+    .collect();
+    let stored = |data: SfmrData| {
+        let camera = &data.cameras[0];
+        (camera.model.clone(), camera.parameters.clone())
+    };
+    let expected = ("FISHEYE".to_string(), data.cameras[0].parameters.clone());
+    let current = tmp.path().join("current.sfmr");
+    write_sfmr(&current, &mut data).unwrap();
+    assert_eq!(stored(read_sfmr(&current).unwrap()), expected);
+
+    for version in SFMR_OLDEST_READ_VERSION..COLMAP_CAMERA_MODELS_FORMAT_VERSION {
+        let old = tmp.path().join(format!("v{version}.sfmr"));
+        write_restamped(
+            &as_older_version(decompressed_entries(&current), version),
+            &old,
+        );
+        assert_eq!(
+            verify_sfmr(&old).unwrap(),
+            (true, vec![]),
+            "version {version}"
+        );
+        let mut read = read_sfmr(&old).unwrap();
+        assert_eq!(read.metadata.version, version);
+        let again = tmp.path().join(format!("v{version}_again.sfmr"));
+        write_sfmr(&again, &mut read).unwrap();
+        assert_eq!(stored(read), expected, "version {version}");
+        assert_eq!(stored(read_sfmr(&again).unwrap()), expected);
     }
 }
 

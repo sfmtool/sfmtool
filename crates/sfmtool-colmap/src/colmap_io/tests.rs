@@ -668,10 +668,10 @@ fn test_implicit_rigs_frames_round_trip() {
 }
 
 // ---------------------------------------------------------------------------
-// SIMPLE_FISHEYE and SIMPLE_RADIAL_FISHEYE each cross as themselves
+// SIMPLE_FISHEYE, FISHEYE and SIMPLE_RADIAL_FISHEYE each cross as themselves
 //
-// The two are the same projection where `k1 = 0`, and neither is ever written
-// or read as the other.
+// The first and the last are the same projection where `k1 = 0`, and neither is
+// ever written or read as the other.
 // ---------------------------------------------------------------------------
 
 fn simple_fisheye_camera() -> SfmrCamera {
@@ -688,6 +688,21 @@ fn simple_fisheye_camera() -> SfmrCamera {
         ]
         .into_iter()
         .collect(),
+    }
+}
+
+fn fisheye_camera() -> SfmrCamera {
+    SfmrCamera {
+        model: "FISHEYE".into(),
+        parameters: [
+            ("focal_length_x".into(), 130.12345678901234),
+            ("focal_length_y".into(), 129.7),
+            ("principal_point_x".into(), 321.5),
+            ("principal_point_y".into(), 239.1),
+        ]
+        .into_iter()
+        .collect(),
+        ..simple_fisheye_camera()
     }
 }
 
@@ -750,18 +765,29 @@ fn simple_fisheye_is_colmap_model_14_with_its_own_three_parameters() {
     );
 }
 
-/// Through a real write and read of `cameras.bin`, a `SIMPLE_FISHEYE` camera
-/// and a `SIMPLE_RADIAL_FISHEYE` one keep their model and exact parameters,
-/// the latter with `k1 = 0` too.
 #[test]
-fn simple_fisheye_and_simple_radial_fisheye_cameras_read_back_as_written() {
+fn fisheye_is_colmap_model_15_with_its_own_four_parameters() {
+    let cam = fisheye_camera();
+    assert_eq!(colmap_model_id(&cam.model).unwrap(), 15);
+    assert_eq!(
+        camera_params_to_array(&cam).unwrap(),
+        vec![130.12345678901234, 129.7, 321.5, 239.1]
+    );
+}
+
+/// Through a real write and read of `cameras.bin`, a `SIMPLE_FISHEYE`,
+/// a `FISHEYE` and a `SIMPLE_RADIAL_FISHEYE` camera keep their model and exact
+/// parameters, the last with `k1 = 0` too.
+#[test]
+fn fisheye_cameras_of_no_or_one_coefficient_read_back_as_written() {
     let cameras = vec![
         simple_fisheye_camera(),
         simple_radial_fisheye_camera(0.0),
         simple_radial_fisheye_camera(-0.017),
+        fisheye_camera(),
     ];
     let loaded = colmap_camera_round_trip(&cameras);
-    assert_eq!(loaded.len(), 3);
+    assert_eq!(loaded.len(), 4);
     for (loaded, written) in loaded.iter().zip(&cameras) {
         assert_eq!(loaded.model, written.model);
         assert_eq!(
@@ -879,6 +905,66 @@ fn an_equirectangular_camera_that_is_not_its_image_size_is_refused() {
              image width and height"
         ),
         other => panic!("{:?}", other.map(|r| r.cameras)),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Camera model IDs that are not read
+// ---------------------------------------------------------------------------
+
+/// The error of reading a `cameras.bin` whose second camera, camera 9, has the
+/// model ID `model_id`. The file ends at that camera's size, since the reader
+/// cannot know how many parameters follow.
+fn error_reading_model_id(model_id: i32) -> String {
+    let mut bytes = Vec::new();
+    bytes.extend(2u64.to_le_bytes());
+    for (camera_id, model_id) in [(4u32, 0), (9, model_id)] {
+        bytes.extend(camera_id.to_le_bytes());
+        bytes.extend(model_id.to_le_bytes());
+        bytes.extend(640u64.to_le_bytes());
+        bytes.extend(480u64.to_le_bytes());
+        if camera_id == 4 {
+            for value in [500.0f64, 320.0, 240.0] {
+                bytes.extend(value.to_le_bytes());
+            }
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("cameras.bin"), bytes).unwrap();
+    match read_colmap_binary(tmp.path()) {
+        Err(error) => error.to_string(),
+        Ok(recon) => panic!("read {:?}", recon.cameras),
+    }
+}
+
+#[test]
+fn a_colmap_model_that_is_not_translated_is_refused_by_name() {
+    for (id, name) in [
+        (7, "FOV"),
+        (12, "SIMPLE_DIVISION"),
+        (13, "DIVISION"),
+        (16, "EUCM"),
+    ] {
+        assert_eq!(
+            error_reading_model_id(id),
+            format!(
+                "camera 9: sfmtool does not read COLMAP's camera model {name} (ID {id}); the \
+                 models it reads are SIMPLE_PINHOLE, PINHOLE, SIMPLE_RADIAL, RADIAL, OPENCV, \
+                 OPENCV_FISHEYE, FULL_OPENCV, SIMPLE_RADIAL_FISHEYE, RADIAL_FISHEYE, \
+                 THIN_PRISM_FISHEYE, RAD_TAN_THIN_PRISM_FISHEYE, SIMPLE_FISHEYE, FISHEYE, \
+                 EQUIRECTANGULAR"
+            )
+        );
+    }
+}
+
+#[test]
+fn a_model_id_colmap_does_not_define_is_refused_as_unknown() {
+    for id in [-1, 18, i32::MAX] {
+        assert_eq!(
+            error_reading_model_id(id),
+            format!("camera 9: unknown COLMAP camera model ID {id}")
+        );
     }
 }
 

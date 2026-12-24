@@ -22,6 +22,7 @@ use sfmtool_core::geometry::reconstruction_growth::{
 use crate::geometry::bundle_adjust::free_point_decision_to_py;
 use crate::geometry::bundle_adjust_in_passes::{
     consensus_start_to_py, pass_to_py, passes_end_name, passes_options_from_py,
+    set_aside_poses_to_py,
 };
 use crate::geometry::bundle_adjust_inclusion::indexes_to_py;
 use crate::geometry::reconstruction_growth::{read_rows, rows_to_py};
@@ -149,8 +150,9 @@ impl AdjustmentArgs {
 ///         ``max_iters`` and ``min_obs`` (``loss_scale_sigmas``,
 ///         ``guard_sigmas``, ``noise``, ``classes``, ``resection``,
 ///         ``mismatch``, ``set_aside_floor_fraction``, ``tracks``,
-///         ``max_passes``, ``settled_fraction``, ``settled_sigma_fall`` and
-///         ``consensus_start``), each at its default where it is missing.
+///         ``max_passes``, ``settled_fraction``, ``settled_sigma_fall``,
+///         ``consensus_start`` and ``set_aside_poses``), each at its default
+///         where it is missing.
 ///     guard_spared: Optional (n_obs,) bool, the observations each solve's
 ///         guard spares, as ``bundle_adjust_in_passes`` takes it.
 ///     max_iters: LM iteration budget per solve of the passes (default 60).
@@ -187,7 +189,8 @@ impl AdjustmentArgs {
 ///     ``points_set_aside`` (the points still set aside, which come back
 ///     unplaced), ``stuck`` and ``unconstrained`` (image indexes; an image
 ///     the adjustment was given no observation of is unconstrained), each
-///     ``int64``.
+///     ``int64``, and ``set_aside_poses`` (as ``bundle_adjust_in_passes``
+///     reports it, each ``image`` a pose's index).
 ///
 /// Raises:
 ///     ValueError: When an array has the wrong shape or length, a candidate's
@@ -399,6 +402,10 @@ fn passes_to_py<'py>(py: Python<'py>, passes: &PointSubsetPasses) -> PyResult<Bo
     )?;
     d.set_item("stuck", indexes_to_py(py, &passes.stuck))?;
     d.set_item("unconstrained", indexes_to_py(py, &passes.unconstrained))?;
+    d.set_item(
+        "set_aside_poses",
+        set_aside_poses_to_py(py, &passes.set_aside_poses)?,
+    )?;
     Ok(d)
 }
 

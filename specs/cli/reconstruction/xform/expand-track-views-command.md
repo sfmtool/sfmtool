@@ -52,10 +52,9 @@ A setting left out keeps its default, and a bare `--expand-track-views` runs
 the op at its defaults. `sfm xform --op-help expand_all_track_views` prints
 what the op does, then every key with its default, what it takes, its range
 and what it is, and exits; it needs no paths. The text is the op's, through
-`expand_track_views_help`, and the names, types and ranges are the op's
+`sfmtool.ops.op_help`, and the names, types and ranges are the op's
 schema, so neither the parser nor the help holds a list of keys in Python.
-`--op-help` with a name that is no op says so, lists the normal ops and names
-`expand_all_track_views`.
+`--op-help` with a name that is no op says so and lists the ops.
 
 The option is declared with an optional value (`is_flag=False,
 flag_value=""`), as the other `xform` options with `key=value` strings are.

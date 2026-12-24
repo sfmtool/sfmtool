@@ -21,9 +21,10 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
-from sfmtool.bench import expand_track_views_help, parse_expand_track_views_text
+from sfmtool.bench import parse_expand_track_views_text
 from sfmtool.cli import main
 from sfmtool.fileio import read_sfmr_metadata
+from sfmtool.ops import OPS, op_help
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.xform import ExpandTrackViewsTransform
 from sfmtool.xform._arg_parser import (
@@ -102,15 +103,13 @@ def test_cli_op_help_prints_the_ops_settings_and_exits():
     own help names the option, its op and a setting to copy."""
     shown = CliRunner().invoke(main, ["xform", "--op-help", "expand_all_track_views"])
     assert shown.exit_code == 0, shown.output
-    assert shown.output == expand_track_views_help()
+    assert shown.output == op_help("expand_all_track_views")
     assert "\ngeometry.min_relative_zncc=0.7  (" in shown.output
 
     refused = CliRunner().invoke(main, ["xform", "--op-help", "expand_track_views"])
     assert refused.exit_code == 2
     assert 'unknown op "expand_track_views"' in refused.output
-    assert "expand_all_track_views is the op of --expand-track-views" in "".join(
-        refused.output.replace("\n", " ")
-    )
+    assert all(op_id in refused.output for op_id in OPS)
 
     text = CliRunner().invoke(main, ["xform", "--help"]).output
     assert "--expand-track-views [KEY=VALUE][,KEY=VALUE]..." in text

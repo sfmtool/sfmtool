@@ -226,6 +226,20 @@ fn simple_fisheye() -> CameraIntrinsics {
     }
 }
 
+fn fisheye() -> CameraIntrinsics {
+    CameraIntrinsics {
+        model: CameraModel::Fisheye {
+            focal_length_x: 500.0,
+            focal_length_y: 502.0,
+            principal_point_x: 320.0,
+            principal_point_y: 240.0,
+        },
+        width: 640,
+        height: 480,
+        rolling_shutter: None,
+    }
+}
+
 fn sfmtool_fisheye() -> CameraIntrinsics {
     CameraIntrinsics {
         model: CameraModel::SfmtoolFisheye {
@@ -277,6 +291,7 @@ pub(crate) fn all_cameras() -> Vec<CameraIntrinsics> {
         full_opencv(),
         equirectangular(),
         simple_fisheye(),
+        fisheye(),
         sfmtool_fisheye(),
         sfmtool_pinhole(),
     ]
@@ -369,6 +384,7 @@ fn model_name_all_variants() {
         "FULL_OPENCV",
         "EQUIRECTANGULAR",
         "SIMPLE_FISHEYE",
+        "FISHEYE",
         "SFMTOOL_FISHEYE",
         "SFMTOOL_PINHOLE",
     ];
@@ -717,6 +733,15 @@ const GOLDEN_MODEL_PARAMETERS: &[(&str, &[&str])] = &[
         &["focal_length", "principal_point_x", "principal_point_y"],
     ),
     (
+        "FISHEYE",
+        &[
+            "focal_length_x",
+            "focal_length_y",
+            "principal_point_x",
+            "principal_point_y",
+        ],
+    ),
+    (
         "SFMTOOL_FISHEYE",
         &[
             "bspline_c0",
@@ -994,7 +1019,7 @@ fn error_display_invalid_parameter() {
 
 #[test]
 fn focal_lengths_dual_focal_distortion_models() {
-    for cam in [opencv(), opencv_fisheye(), full_opencv()] {
+    for cam in [opencv(), opencv_fisheye(), fisheye(), full_opencv()] {
         let (fx, fy) = cam.focal_lengths();
         assert_relative_eq!(fx, 500.0);
         assert_relative_eq!(fy, 502.0);
@@ -1008,6 +1033,7 @@ fn focal_lengths_dual_focal_distortion_models() {
 #[test]
 fn is_fisheye_true_for_fisheye_models() {
     assert!(simple_fisheye().model.is_fisheye());
+    assert!(fisheye().model.is_fisheye());
     assert!(sfmtool_fisheye().model.is_fisheye());
     assert!(simple_radial_fisheye().model.is_fisheye());
     assert!(radial_fisheye().model.is_fisheye());
@@ -1082,17 +1108,21 @@ fn has_distortion_true_for_distortion_fisheye_models() {
 
 #[test]
 fn simple_fisheye_classification() {
-    let m = simple_fisheye().model;
-    assert_eq!(m.model_name(), "SIMPLE_FISHEYE");
-    assert!(m.is_fisheye());
-    assert!(!m.is_equirectangular());
-    assert!(m.needs_ray_path());
-    // The `θ = r/f` map carries no distortion coefficients at all.
-    assert!(!m.has_distortion());
-    // …yet differentiates in closed form, as does the one-coefficient
-    // `θ_d = θ·(1 + k1·θ²)` that extends it. The multi-coefficient fisheye
-    // models and equirectangular do not.
-    assert!(m.supports_pixel_jacobian());
+    for (m, name) in [
+        (simple_fisheye().model, "SIMPLE_FISHEYE"),
+        (fisheye().model, "FISHEYE"),
+    ] {
+        assert_eq!(m.model_name(), name);
+        assert!(m.is_fisheye());
+        assert!(!m.is_equirectangular());
+        assert!(m.needs_ray_path());
+        // The `θ = r/f` map carries no distortion coefficients at all.
+        assert!(!m.has_distortion());
+        // …yet differentiates in closed form, as does the one-coefficient
+        // `θ_d = θ·(1 + k1·θ²)` that extends it. The multi-coefficient fisheye
+        // models and equirectangular do not.
+        assert!(m.supports_pixel_jacobian());
+    }
     assert!(simple_radial_fisheye().model.supports_pixel_jacobian());
     assert!(!radial_fisheye().model.supports_pixel_jacobian());
     assert!(!equirectangular().model.supports_pixel_jacobian());
@@ -1113,7 +1143,7 @@ fn sfmtool_fisheye_classification() {
     assert!(m.needs_ray_path());
     // The radial spline counts as distortion when any coefficient is live…
     assert!(m.has_distortion());
-    // …and the θ-map differentiates in closed form like the rest of the trio.
+    // …and the θ-map differentiates in closed form like the others.
     assert!(m.supports_pixel_jacobian());
 }
 
@@ -1931,6 +1961,7 @@ fn with_focal_moves_only_a_single_focal() {
             CameraModel::Pinhole { .. }
                 | CameraModel::OpenCV { .. }
                 | CameraModel::OpenCVFisheye { .. }
+                | CameraModel::Fisheye { .. }
                 | CameraModel::ThinPrismFisheye { .. }
                 | CameraModel::RadTanThinPrismFisheye { .. }
                 | CameraModel::FullOpenCV { .. }

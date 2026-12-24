@@ -8,8 +8,8 @@
 //! (k) and `RADIAL_FISHEYE` (k1, k2) — share one Newton inverse,
 //! [`recover_theta_equidistant`]. Below them sit the ray-direction helpers
 //! those models project through, and the distortion-free `θ = r/f` map with
-//! its exact ray-space entry point and 2×3 Jacobian, which the
-//! `SFMTOOL_FISHEYE` spline models use as their base.
+//! its exact ray-space entry point and 2×3 Jacobian, which are
+//! `SIMPLE_FISHEYE` and `FISHEYE` and the base of `SFMTOOL_FISHEYE`.
 
 use super::radial_ray::{radial_ray_jacobian, NormalizedRayJacobian};
 use super::{blend_fisheye_ray, checked_equidistant_to_ray, equidistant_to_ray};

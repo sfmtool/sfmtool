@@ -19,7 +19,7 @@ use super::super::{
     BaInputError, BundleAdjustment, Constraints, FreePointPolicy, ImagePriorOptions,
     PointConstraint, PointConstraints, RoundEnd, INVALID_RESIDUAL,
 };
-use super::resection::resect_stuck_images_except;
+use super::resection::{fit_set_aside_poses, resect_stuck_images_except, SetAsidePoseReport};
 use super::{
     bundle_adjust_solve, check_len, classify_images, decide_mismatches, decide_tracks,
     median_noise, BundleSolveOptions, ImageClass, ImageClassOptions, Inclusion,
@@ -138,6 +138,12 @@ pub struct AdjustmentPassesOptions {
     /// consensus for are set aside before the first solve, where that lowers
     /// σ. On by default, measured.
     pub consensus_start: bool,
+    /// Whether the passes end by fitting a pose to each fitting image's
+    /// set-aside observations and reporting it
+    /// ([`AdjustmentPasses::set_aside_poses`]). It moves nothing. On by
+    /// default; a caller that does not read the report can turn it off to
+    /// save its resections.
+    pub set_aside_poses: bool,
 }
 
 impl Default for AdjustmentPassesOptions {
@@ -157,6 +163,7 @@ impl Default for AdjustmentPassesOptions {
             settled_fraction: 0.003,
             settled_sigma_fall: 0.1,
             consensus_start: true,
+            set_aside_poses: true,
         }
     }
 }
@@ -385,6 +392,16 @@ pub struct AdjustmentPasses {
     /// of the camera that was not in the passes keeps its spline by taking
     /// this off its own correction.
     pub moved_radial_bspline: Vec<[f64; 2]>,
+    /// For each image classed fitting when the passes ended with an
+    /// observation set aside as a mismatch, the pose its set-aside
+    /// observations agree on, in image order. A misplaced camera shows here:
+    /// the passes read σ from the observations that fit, so where an image
+    /// is misplaced against the established points they set aside the
+    /// observations that show it, and those agree on the image's other pose,
+    /// where mismatches scattered over the frame agree on none. Empty where
+    /// `set_aside_poses` is off, the passes ended stopped or degenerate, or
+    /// the last pass had no σ.
+    pub set_aside_poses: Vec<SetAsidePoseReport>,
 }
 
 /// Why [`bundle_adjust_in_passes`] refused its input.
@@ -481,6 +498,12 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 /// to the same observations. A solve's degenerate exit, or a pass that
 /// finds no residual to measure σ over, ends them as
 /// [`PassesEnd::Degenerate`].
+///
+/// With `options.set_aside_poses` on, the default, settled passes and passes
+/// that reached the limit end by fitting a pose to each fitting image's
+/// set-aside observations ([`AdjustmentPasses::set_aside_poses`]), which
+/// moves nothing; a cancel during that fit ends the call
+/// [`PassesEnd::Stopped`].
 ///
 /// The arguments are the plain solve's, which every pass passes on, with the
 /// cameras, image adjustments and point representations each solve returns
@@ -618,13 +641,16 @@ pub fn bundle_adjust_in_passes(
         obs_pt,
     );
 
-    // The consensus start, before the first pass, over a share of the range
-    // only where it runs.
-    let [p_consensus, p_passes] = progress.split(if options.consensus_start {
-        [0.05, 0.95]
-    } else {
-        [0.0, 1.0]
-    });
+    // The consensus start, before the first pass, and the fit of the poses
+    // set-aside observations agree on, after the last, each over a share of
+    // the range only where it runs.
+    let consensus_share = if options.consensus_start { 0.05 } else { 0.0 };
+    let poses_share = if options.set_aside_poses { 0.02 } else { 0.0 };
+    let [p_consensus, p_passes, p_poses] = progress.split([
+        consensus_share,
+        1.0 - consensus_share - poses_share,
+        poses_share,
+    ]);
     let consensus_start = if options.consensus_start && !progress.is_cancelled() {
         let intrinsics = ImageIntrinsicsList::new(
             &cams_now,
@@ -946,6 +972,35 @@ pub fn bundle_adjust_in_passes(
             break;
         }
     }
+    // The poses the set-aside observations agree on, at the state returned
+    // and the σ the last decisions read.
+    let last_sigma = reports.last().and_then(|r| r.sigma_px);
+    let mut set_aside_poses = Vec::new();
+    if let (PassesEnd::Settled | PassesEnd::PassLimit, Some(sigma)) = (end, last_sigma) {
+        if options.set_aside_poses {
+            set_aside_poses = fit_set_aside_poses(
+                &pass_cameras(cameras, &cams_now, adj_now.as_deref()),
+                quats,
+                trans,
+                points,
+                Some(&is_dir),
+                uv,
+                obs_img,
+                obs_pt,
+                &inclusion,
+                sigma,
+                &options.classes,
+                &options.resection.resect,
+                &p_poses,
+            );
+            // A cancel during the fit leaves images out of it: the call is
+            // a cancelled one, and reports none.
+            if progress.is_cancelled() {
+                end = PassesEnd::Stopped;
+                set_aside_poses.clear();
+            }
+        }
+    }
     progress_info!(
         progress,
         "the passes ended {} after {} passes",
@@ -964,6 +1019,7 @@ pub fn bundle_adjust_in_passes(
         passes: reports,
         end,
         moved_radial_bspline: moved_radial,
+        set_aside_poses,
     })
 }
 

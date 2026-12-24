@@ -693,5 +693,10 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "COLMAP_CAMERA_MODEL_NAMES",
         pyo3::types::PyTuple::new(m.py(), colmap_io::colmap_camera_model_names())?,
     )?;
+    // The other COLMAP camera models, which a camera cannot be read as.
+    m.add(
+        "COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES",
+        pyo3::types::PyTuple::new(m.py(), colmap_io::colmap_unsupported_camera_model_names())?,
+    )?;
     Ok(())
 }

@@ -14,14 +14,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use nalgebra::{UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
+use super::super::camera_centre;
 use super::{
     check_bound, check_indexes, check_len, check_mask, check_noise, flag, BaCameras, ImageClass,
-    Inclusion, InclusionInputError, MedianNoise, ObservationInclusion, PointInclusion,
+    ImageClassOptions, Inclusion, InclusionInputError, MedianNoise, ObservationInclusion,
+    PointInclusion,
 };
 use crate::geometry::pose_residual::pose_residual_norm;
 use crate::geometry::reconstruction_growth::{gather_rows, per_image_seed};
 use crate::geometry::resect_pose::{resect_pose, ResectPoseOptions};
+use crate::numeric::median_in_place;
 use crate::progress::Progress;
+use crate::CameraIntrinsics;
 
 /// The fewest correspondences the absolute-pose estimator returns a pose
 /// from, whatever the consensus floor asked for
@@ -434,65 +438,30 @@ fn resect_one_stuck(
     resect: &ResectPoseOptions,
 ) -> (StuckResection, Option<Pose>) {
     let camera = cameras.image_intrinsics(image);
-    let within = |r: &UnitQuaternion<f64>, t: &Vector3<f64>| {
-        rows.iter()
-            .filter(|&&o| {
-                let p = obs_pt[o] as usize;
-                pose_residual_norm(
-                    &camera,
-                    r,
-                    t,
-                    &points[p],
-                    flag(point_at_infinity, p),
-                    &uv[o],
-                )
-                .is_some_and(|rn| rn <= bound)
-            })
-            .count()
-    };
-    let finite = |o: usize| {
-        let p = obs_pt[o] as usize;
-        points[p].iter().all(|c| c.is_finite()) && uv[o].iter().all(|c| c.is_finite())
-    };
-    let correspondences = gather_rows(
-        rows.iter().copied().filter(|&o| finite(o)),
-        obs_pt,
-        uv,
+    let rows_of = RowsOf {
+        camera: &camera,
         points,
-        |p| flag(point_at_infinity, p),
-    );
-    let before = within(r, t);
+        point_at_infinity,
+        uv,
+        obs_pt,
+    };
+    let before = rows_of.within(rows, (r, t), bound);
+    let (correspondences, pose) = rows_of.ransac_pose(image, rows, floor, resect);
     let mut entry = StuckResection {
         image,
         end: StuckResectionEnd::TooFewCorrespondences,
-        correspondences: correspondences.uv.len(),
+        correspondences,
         observations: rows.len(),
         inliers_before: Some(before),
         inliers_after: None,
     };
-    if entry.correspondences < floor {
-        return (entry, None);
-    }
-    let options = ResectPoseOptions {
-        // The image is in `obs_img`, a `u32`, since it has correspondences.
-        seed: per_image_seed(resect.seed, image as u32),
-        ..resect.clone()
-    };
-    // Every row is finite and `uv` and `points` are parallel, so none of the
-    // refusals of `resect_pose` can arise.
-    let Some(pose) = resect_pose(
-        &camera,
-        &correspondences.uv,
-        &correspondences.points,
-        &[],
-        &options,
-    )
-    .ok()
-    .flatten() else {
-        entry.end = StuckResectionEnd::NoConsensus;
+    let Some(pose) = pose else {
+        if correspondences >= floor {
+            entry.end = StuckResectionEnd::NoConsensus;
+        }
         return (entry, None);
     };
-    let after = within(&pose.rotation, &pose.translation);
+    let after = rows_of.within(rows, (&pose.0, &pose.1), bound);
     entry.inliers_after = Some(after);
     if after <= before {
         entry.end = StuckResectionEnd::NotBetter;
@@ -502,8 +471,252 @@ fn resect_one_stuck(
         (entry, None)
     } else {
         entry.end = StuckResectionEnd::Kept;
-        (entry, Some((pose.rotation, pose.translation)))
+        (entry, Some(pose))
     }
+}
+
+/// One image's intrinsics with the point and observation arrays its rows
+/// index: what the resection of a stuck image and the fit of a set-aside pose
+/// both read an image's observations through.
+struct RowsOf<'a> {
+    camera: &'a CameraIntrinsics,
+    points: &'a [[f64; 3]],
+    point_at_infinity: Option<&'a [bool]>,
+    uv: &'a [[f64; 2]],
+    obs_pt: &'a [u32],
+}
+
+impl RowsOf<'_> {
+    /// The observations of `rows` whose residual at the pose `(r, t)`, through
+    /// the image's intrinsics, is at most `bound` px; a point behind the camera
+    /// or outside the lens's domain is not within.
+    fn within(
+        &self,
+        rows: &[usize],
+        (r, t): (&UnitQuaternion<f64>, &Vector3<f64>),
+        bound: f64,
+    ) -> usize {
+        rows.iter()
+            .filter(|&&o| {
+                let p = self.obs_pt[o] as usize;
+                pose_residual_norm(
+                    self.camera,
+                    r,
+                    t,
+                    &self.points[p],
+                    flag(self.point_at_infinity, p),
+                    &self.uv[o],
+                )
+                .is_some_and(|rn| rn <= bound)
+            })
+            .count()
+    }
+
+    /// The RANSAC pose ([`resect_pose`], with no initial pose) from the
+    /// correspondences among `rows`, the observations of finite points whose
+    /// point row and pixel are finite, seeded from `(resect.seed, image)`: the
+    /// count of correspondences, and the pose, `None` where there are fewer
+    /// than `floor` correspondences or the RANSAC found no consensus.
+    fn ransac_pose(
+        &self,
+        image: usize,
+        rows: &[usize],
+        floor: usize,
+        resect: &ResectPoseOptions,
+    ) -> (usize, Option<Pose>) {
+        let finite = |o: usize| {
+            let p = self.obs_pt[o] as usize;
+            self.points[p].iter().all(|c| c.is_finite()) && self.uv[o].iter().all(|c| c.is_finite())
+        };
+        let correspondences = gather_rows(
+            rows.iter().copied().filter(|&o| finite(o)),
+            self.obs_pt,
+            self.uv,
+            self.points,
+            |p| flag(self.point_at_infinity, p),
+        );
+        let count = correspondences.uv.len();
+        if count < floor {
+            return (count, None);
+        }
+        let options = ResectPoseOptions {
+            // The image is in `obs_img`, a `u32`, since it has correspondences.
+            seed: per_image_seed(resect.seed, image as u32),
+            ..resect.clone()
+        };
+        // Every row is finite and `uv` and `points` are parallel, so none of
+        // the refusals of `resect_pose` can arise.
+        let pose = resect_pose(
+            self.camera,
+            &correspondences.uv,
+            &correspondences.points,
+            &[],
+            &options,
+        )
+        .ok()
+        .flatten()
+        .map(|pose| (pose.rotation, pose.translation));
+        (count, pose)
+    }
+}
+
+/// What [`bundle_adjust_in_passes`](super::bundle_adjust_in_passes) found
+/// when it fitted a pose to one image's set-aside observations
+/// ([`AdjustmentPasses::set_aside_poses`](super::AdjustmentPasses::set_aside_poses)):
+/// how many of them there are, how many agree on one pose, that pose, and how
+/// far it is from the image's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetAsidePoseReport {
+    /// The image's index.
+    pub image: usize,
+    /// The image's observations set aside as mismatches whose point is
+    /// included, of finite points and of points at infinity.
+    pub set_aside: usize,
+    /// Of `set_aside`, the observations of finite points with a finite point
+    /// row and pixel: what the RANSAC reads.
+    pub correspondences: usize,
+    /// The image's included observations whose point is included.
+    pub included: usize,
+    /// The RANSAC pose from the `correspondences`, world to camera. `None`
+    /// where there are fewer than the floor,
+    /// `max(resection.resect.min_consensus, 6)`, or the RANSAC found no
+    /// consensus of the floor's size.
+    pub pose: Option<(UnitQuaternion<f64>, Vector3<f64>)>,
+    /// Of `set_aside`, those within `classes.inlier_sigmas · σ` at `pose`;
+    /// `None` where there is no pose.
+    pub agreeing: Option<usize>,
+    /// Of `included`, those within the same bound at `pose`; `None` where
+    /// there is no pose.
+    pub included_agreeing: Option<usize>,
+    /// The angle of the rotation from the image's pose to `pose`, degrees;
+    /// `None` where there is no pose.
+    pub rotation_deg: Option<f64>,
+    /// The distance from the image's camera centre to `pose`'s, over the
+    /// median distance from the image's centre to the finite points of its
+    /// set-aside and included observations; `None` where there is no pose or
+    /// no such point.
+    pub centre_shift_depths: Option<f64>,
+    /// Whether the set-aside observations agree on another pose: `pose` has
+    /// at least the floor's count of `agreeing`, at least
+    /// `classes.stuck_fraction` of `set_aside` agree with it, and under
+    /// `classes.stuck_fraction` of `included` do, so that each set of
+    /// observations would class the image stuck at the pose the other fits.
+    pub other_pose: bool,
+}
+
+/// For each image `inclusion` classes fitting that has an observation set
+/// aside as a [`ObservationInclusion::Mismatch`] of an included point, the
+/// pose its set-aside observations agree on: a RANSAC pose from them alone,
+/// as [`resect_stuck_images`] finds one for a stuck image, and how many of
+/// the set-aside and of the included observations are within
+/// `classes.inlier_sigmas · sigma_px` at it. Reads the state, moves nothing.
+/// One entry per such image, in image order; the images run in parallel,
+/// each seeded from `(resect.seed, image)`, so the result does not depend on
+/// the thread count.
+///
+/// The arrays are those the passes checked. `progress` carries one phase,
+/// "set-aside poses", with a count of the images, opened only where there is
+/// an image to list; a cancel is read before each image, and an image not
+/// begun is left out.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fit_set_aside_poses(
+    cameras: &BaCameras<'_>,
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    points: &[[f64; 3]],
+    point_at_infinity: Option<&[bool]>,
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    inclusion: &Inclusion,
+    sigma_px: f64,
+    classes: &ImageClassOptions,
+    resect: &ResectPoseOptions,
+    progress: &Progress<'_>,
+) -> Vec<SetAsidePoseReport> {
+    let n_img = inclusion.images.len();
+    // Per image, its set-aside and its included observations of included
+    // points, in observation order.
+    let mut rows: Vec<(Vec<usize>, Vec<usize>)> = vec![(Vec::new(), Vec::new()); n_img];
+    for (o, (&i, &p)) in obs_img.iter().zip(obs_pt).enumerate() {
+        let i = i as usize;
+        if inclusion.images[i] != ImageClass::Fitting
+            || inclusion.points[p as usize] != PointInclusion::Included
+        {
+            continue;
+        }
+        match inclusion.observations[o] {
+            ObservationInclusion::Mismatch => rows[i].0.push(o),
+            ObservationInclusion::Included => rows[i].1.push(o),
+            ObservationInclusion::Excluded => {}
+        }
+    }
+    let images: Vec<usize> = (0..n_img).filter(|&i| !rows[i].0.is_empty()).collect();
+    if images.is_empty() {
+        return Vec::new();
+    }
+    let bound = classes.inlier_sigmas * sigma_px;
+    let floor = resect.min_consensus.max(ESTIMATOR_MIN_INLIERS);
+    let phase = progress.phase("set-aside poses");
+    let total = images.len() as u64;
+    let done = AtomicUsize::new(0);
+    let reports: Vec<Option<SetAsidePoseReport>> = images
+        .par_iter()
+        .map(|&image| {
+            if phase.is_cancelled() {
+                return None;
+            }
+            let (set_aside, included) = &rows[image];
+            let camera = cameras.image_intrinsics(image);
+            let rows_of = RowsOf {
+                camera: &camera,
+                points,
+                point_at_infinity,
+                uv,
+                obs_pt,
+            };
+            let (correspondences, pose) = rows_of.ransac_pose(image, set_aside, floor, resect);
+            let mut report = SetAsidePoseReport {
+                image,
+                set_aside: set_aside.len(),
+                correspondences,
+                included: included.len(),
+                pose,
+                agreeing: None,
+                included_agreeing: None,
+                rotation_deg: None,
+                centre_shift_depths: None,
+                other_pose: false,
+            };
+            if let Some((r, t)) = &pose {
+                let agreeing = rows_of.within(set_aside, (r, t), bound);
+                let included_agreeing = rows_of.within(included, (r, t), bound);
+                let (r0, t0) = (&quats[image], &trans[image]);
+                let centre = camera_centre(r0, t0);
+                let mut depths: Vec<f64> = set_aside
+                    .iter()
+                    .chain(included)
+                    .map(|&o| obs_pt[o] as usize)
+                    .filter(|&p| !flag(point_at_infinity, p))
+                    .map(|p| (Vector3::from(points[p]) - centre).norm())
+                    .filter(|d| d.is_finite())
+                    .collect();
+                let depth = (!depths.is_empty()).then(|| median_in_place(&mut depths));
+                let shift = (camera_centre(r, t) - centre).norm();
+                report.rotation_deg = Some((r * r0.inverse()).angle().to_degrees());
+                report.centre_shift_depths = depth.filter(|&d| d > 0.0).map(|d| shift / d);
+                report.other_pose = agreeing >= floor
+                    && agreeing as f64 >= classes.stuck_fraction * set_aside.len() as f64
+                    && (included_agreeing as f64) < classes.stuck_fraction * included.len() as f64;
+                report.agreeing = Some(agreeing);
+                report.included_agreeing = Some(included_agreeing);
+            }
+            let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+            phase.count(d as u64, Some(total), "image");
+            Some(report)
+        })
+        .collect();
+    reports.into_iter().flatten().collect()
 }
 
 #[cfg(test)]

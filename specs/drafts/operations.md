@@ -24,8 +24,11 @@ returns its values, `sfm xform --expand-track-views`, which reads the
 params in the text form, the viewer's `Expand All Track Views...`, a
 background task behind a dialog that is the property sheet of the params, and
 the MCP tool `expand_all_track_views`, whose schema and parse are the
-params'; and Prune Covered Observations, which no surface runs
-through the crate yet; and what one run path needs of any op: checks that
+params'; and Prune Covered Observations, on every surface through code that
+names no op: `sfmtool.ops.run`, which runs an op by its id, `sfm xform
+--prune-covered-observations`, the viewer's `AppState::start_op` with its menu
+entry and settings dialog, and the MCP tool `prune_covered_observations`; and
+what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the resources a run
 reads, the point map and "unchanged" in the output, one cancelled error, and
 the texts; and the normal family on three surfaces, whose settings and
@@ -34,8 +37,9 @@ and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
 standing spec [gui/property-sheet.md](../gui/property-sheet.md), in the dialog
 of the normal steps' settings that the viewer opens over a reconstruction, from
-Refine All Normals, and over one bench track, from Track View, and in the
-settings dialog of the viewer's Expand All Track Views. Nothing else in it
+Refine All Normals, and over one bench track, from Track View, in the
+settings dialog of the viewer's Expand All Track Views, and in the one settings
+dialog that any op `start_op` runs has. Nothing else in it
 is built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
@@ -1502,6 +1506,13 @@ does not change.
 - **Relative paths outside a workspace.** What a pipeline file run outside
   any workspace takes a relative `Input` or `Output` path against
   ([Paths](#paths)).
+- **How the viewer presents its operations.** The reconstruction row's context
+  menu holds nearly every operation on a whole reconstruction and is about 700
+  points high, so it is already higher than a small window. Each further op
+  adds an entry. The maintainer wants a deeper study of this later: menus,
+  submenus, a search over the operations, and groupings by task. Until then the
+  simplest form that works is used: one entry per op, which opens its settings
+  dialog ([ops.md](../ops.md#the-surfaces)).
 
 ## Evaluation of the first op family
 
@@ -1595,10 +1606,10 @@ states why not, and one that each surface offers every setting.
 9,000 lines without tests, for five ops, so the design pays only as more ops use
 it. Prune Covered Observations
 ([core/reconstruction/prune-covered-observations.md](../core/reconstruction/prune-covered-observations.md))
-needs every item above, item 3 with the answer "none". Its settings are written
-by hand in the Python signature, the `xform` parser's keys, transform class and
-help, and the MCP catalog and parse. The two in MCP leave out
-`min_observations`, and the viewer's entry runs the defaults only.
+needs every item above, item 3 with the answer "none". Before step 4 its
+settings were written by hand in the Python signature, the `xform` parser's
+keys, transform class and help, and the MCP catalog and parse, the two in MCP
+left out `min_observations`, and the viewer's one entry ran the defaults only.
 
 | Candidate | Settings | Photographs | Index map | Why not first |
 |---|---|---|---|---|
@@ -1629,18 +1640,20 @@ gives the reasons:
 - **How a cancel is told from a failure**: `OpError::Cancelled`.
 - **Who writes the sentence**: the op (`Op::text`), with the version's label, to
   which the surface adds the name of the node.
-- **Python's names**, decided by the maintainer and not built: a generic
-  `sfmtool.ops.run`,
-  not also a method written for each op. It replaces
+- **Python's names**, decided by the maintainer: a generic `sfmtool.ops.run`,
+  not also a method written for each op. Part 2 of step 4 built it
+  ([ops.md](../ops.md#the-surfaces)) and removed
   `EditedReconstruction.prune_covered_observations`, which breaks scripts that
   call that method. The function takes an `EditedReconstruction`, since the
   binding of PR #1851 copies its `SfmrReconstruction` on each call. Later, each
   registered op may also become a Python function of its own, such as
   `sfmtool.ops.prune_covered_observations(recon, ratio=3)`, made from the
   registry with the signature and the docstring its schema gives, and calling
-  `run`. So `run` holds everything such a function needs. How an editor completes
-  the names of functions made at import, for example from a generated stub file,
-  is open.
+  `run`. `op_info`, whose `defaults` name the settings and give their defaults,
+  and `op_help`, whose text describes them, hold what the signature and the
+  docstring need, except type annotations, which need the field types of the
+  schema. How an editor completes the names of functions made at import, for
+  example from a generated stub file, is open.
 
 ### Open choices
 
@@ -1648,7 +1661,9 @@ gives the reasons:
   always writes a next version, as it did. To decide in step 5.
 - **What MCP returns**: the sentence and the values that are not per element, and
   the others on request. The values schema has to mark which those are. The
-  recommended answer; part 3 of step 4 needs it settled.
+  recommended answer. Part 3 of step 4 left it open: the tool of an op returns
+  the sentence and no values, as before. To decide in step 5, whose two ops have
+  values per point.
 
 ## Migration plan
 
@@ -1722,25 +1737,30 @@ One op at a time, each step leaving every surface working:
    then the viewer and MCP. Part 1 is built: the `Op` trait has the seven things
    [the evaluation](#what-the-op-trait-lacks) lists, the ops of that time
    implement them, and Prune Covered Observations is an op, with the schema of
-   its settings and values on core's own structs. In the other two, the viewer gains one
-   `start_op`, which runs a `DynOp` in the present queues and holds, once, the
-   gate, the fold, the map, the version, the cancel and the Action Log row. MCP
-   gains one `Command` variant that every op's tool parses to, with its schema
-   and parse from the registry; the tool keeps its name. Python gains one binding
-   that runs an op by id, with its text form and help. `sfm xform` gains one
-   transform that takes an op's id and settings, and one `--op-help`. The normal
-   steps' dialog becomes one that any op uses.
-   The step is done when:
+   its settings and values on core's own structs. Part 2 is built: the Python
+   module `sfmtool.ops`, whose `run` runs an op by its id where the op takes one
+   reconstruction and reads no photograph, with its help and text form, and
+   `sfm xform`'s `OpTransform`, which holds an op's id and settings, and its one
+   `--op-help` for every op ([ops.md](../ops.md#the-surfaces)). Part 3 is built:
+   the viewer's one `start_op`, which runs a `DynOp` in the present queues and
+   holds, once, the gate, the map, the version, the cancel and the
+   Action Log row (the fold of pending edits is the op's); MCP's one `Command`
+   variant, `RunOp`, that every such op's tool parses to, with its schema and
+   parse from the registry; and one settings dialog for any op, beside the two
+   of the normal steps and of Expand All Track Views, whose ops step 5 moves.
+   `start_op` refuses an op that reads photographs, and has the place where
+   step 5 prepares them.
+   The step is done, since each of these holds:
    - `PruneCoveredOptions` is the only place that states the four settings and
      their defaults, and MCP takes `min_observations`;
-   - these are gone for this op: the `Command` variant with its dispatch,
+   - these are gone for this op: its own `Command` variant with its dispatch,
      `logged.rs` and parse arms, its start and job functions, its gate, two of
      its three sentences, its dict written field by field, and its `xform` key
      table and transform class;
    - the viewer's entry offers the settings, in the shared dialog;
    - the op adds nothing to a surface but its texts and examples, its place in
-     the menu, its `sfm xform` option, and its `background::Operation` constant,
-     which step 6 removes;
+     the menu, its `sfm xform` option, and its `background::Operation` constant
+     with the line of `Operation::of_op` that finds it, which step 6 removes;
    - a test walks `registry::OPS` and finds each op on each surface, or a stated
      reason why it is not there;
    - a test runs the op through each surface and finds the same reconstruction, a

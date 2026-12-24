@@ -53,7 +53,7 @@ impl Open {
             (range.end, range.end_inclusive) = (Some(Limit::Float(90.0)), false);
         }
         let mut open = Self::new(size);
-        open.prompt.form = Some(crate::settings_prompt::Form::new(schema));
+        open.prompt.form = Some(crate::settings_prompt::Form::new(&NormalSettings, schema));
         open.settle();
         open
     }

@@ -172,7 +172,7 @@ def test_switch_prints_the_report(seoul_bull_ground_truth_sfmr, capsys):
 
 
 def test_switch_names_the_target_vocabulary():
-    for name in ("SFMTOOL_FISHEYE", "sfmtool_pinhole", "SIMPLE_FISHEYE", "radial"):
+    for name in ("SFMTOOL_FISHEYE", "sfmtool_pinhole", "SIMPLE_FISHEYE", "fisheye"):
         SwitchCameraModelTransform(name)
     with pytest.raises(ValueError, match="Unknown camera model"):
         SwitchCameraModelTransform("NOT_A_MODEL")

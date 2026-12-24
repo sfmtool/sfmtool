@@ -404,8 +404,9 @@ impl PyCameraIntrinsics {
     /// pixels per scene unit in the least-magnified tangent direction, so the
     /// result meets the pixel budget however the surface is oriented. One rule
     /// for every camera model; it reduces to ``radius_px·|z|/f`` for a pinhole
-    /// and ``radius_px·‖p_cam‖/f`` for ``SIMPLE_FISHEYE`` (finite past
-    /// 90°, where ``|z|`` collapses), and picks up the local distortion
+    /// with one focal length, and to ``radius_px·‖p_cam‖/f`` for
+    /// ``SIMPLE_FISHEYE`` and for ``FISHEYE`` with equal focal lengths
+    /// (finite past 90°, where ``|z|`` collapses), and picks up the local
     /// magnification for every other model. This is the sizing rule for a patch
     /// anchored to a POSITION; :meth:`pixel_radius_to_angle_batch` is its
     /// range-free sibling for a patch anchored to a direction.
@@ -460,8 +461,8 @@ impl PyCameraIntrinsics {
     /// each ray matters (``σ_min`` goes as ``1/‖p_cam‖``, so the range cancels).
     /// This is the sizing rule for a patch anchored to a direction rather than a
     /// position, i.e. a point at infinity. For a pinhole it is
-    /// ``radius_px·cos θ/f``; for ``SIMPLE_FISHEYE`` it is ``radius_px/f``
-    /// at every θ.
+    /// ``radius_px·cos θ/f``; for ``SIMPLE_FISHEYE``, and ``FISHEYE`` with
+    /// equal focal lengths, it is ``radius_px/f`` at every θ.
     ///
     /// Args:
     ///     rays: Nx3 numpy array of bearings in camera space (need not be unit).
@@ -516,8 +517,10 @@ impl PyCameraIntrinsics {
     ///     where the lens maps no ray to the pixel: past the reach of an
     ///     ``SFMTOOL_FISHEYE`` spline (the radius it maps 180° off the axis
     ///     to), past ``focal_length * pi`` from the principal point for
-    ///     ``SIMPLE_FISHEYE``, or where a spline that is not monotone
-    ///     has no preimage.
+    ///     ``SIMPLE_FISHEYE``, outside the ellipse of half-axes
+    ///     ``focal_length_x * pi`` and ``focal_length_y * pi`` around it for
+    ///     ``FISHEYE``, or where a spline that is not monotone has no
+    ///     preimage.
     fn pixel_to_ray(&self, u: f64, v: f64) -> Option<[f64; 3]> {
         self.inner.pixel_to_ray(u, v)
     }

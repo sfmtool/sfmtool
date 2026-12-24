@@ -805,3 +805,24 @@ fn a_cancel_during_a_stage_stops_the_call() {
         assert!(entered.len() - stage_at - 1 <= 1, "{stage}: {entered:?}");
     }
 }
+
+/// The call returns no report of the poses set-aside observations agree on,
+/// so its default finishing adjustment does not fit them; the rest of the
+/// passes' settings are their defaults.
+#[test]
+fn the_finishing_adjustment_fits_no_set_aside_poses() {
+    let passes = RotationInitOptions::default().passes;
+    assert!(!passes.set_aside_poses);
+    let defaults = AdjustmentPassesOptions::default();
+    assert!(defaults.set_aside_poses);
+    assert_eq!(
+        format!("{passes:?}"),
+        format!(
+            "{:?}",
+            AdjustmentPassesOptions {
+                set_aside_poses: false,
+                ..defaults
+            }
+        )
+    );
+}

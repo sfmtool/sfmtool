@@ -17,10 +17,10 @@ import pytest
 from sfmtool.bench import (
     EXPAND_TRACK_VIEWS_OP,
     expand_track_views,
-    expand_track_views_help,
     parse_expand_track_views_text,
 )
 from sfmtool.fileio import read_image_rgb
+from sfmtool.ops import op_help
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import (
@@ -293,7 +293,7 @@ def test_the_text_form_refuses_what_the_op_does_not_take(text, says):
 
 
 def test_the_help_lists_every_setting_as_the_text_form_reads_it():
-    text = expand_track_views_help()
+    text = op_help(EXPAND_TRACK_VIEWS_OP)
     assert text.startswith("expand_all_track_views: Expand All Track Views\n")
     keys = [
         line.split("  ")[0]

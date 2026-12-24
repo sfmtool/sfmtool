@@ -66,6 +66,7 @@ mod metrics;
 mod motion;
 mod normal_settings_prompt;
 mod normal_step;
+mod op_settings_prompt;
 mod patch_pictures;
 mod platform;
 mod point_ids;

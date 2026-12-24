@@ -203,8 +203,9 @@ the same image, and drops the points left with fewer than `min_observations`
 (default 2). Nothing moves and nothing is added. It reads each observation's
 size off the point's patch frame, so it needs patch frames: run it on an
 `embedded_patches` reconstruction or after `--to-embedded-patches`. The
-defaults are those of `EditedReconstruction.prune_covered_observations` and of
-the viewer's edit of the same name.
+defaults are those of the op `prune_covered_observations`, which the viewer's
+edit of the same name shares, and `--op-help prune_covered_observations` prints
+them.
 
 ```bash
 --prune-covered-observations
@@ -424,7 +425,7 @@ the transform calls `SfmrReconstruction.switch_camera_model`
 
 The first comma-separated field is the model, case-insensitive: any COLMAP lens
 model in `CAMERA_MODEL_NAMES` (`SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`,
-`RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `SIMPLE_FISHEYE`, ...),
+`RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `SIMPLE_FISHEYE`, `FISHEYE`, ...),
 `SFMTOOL_FISHEYE` or `SFMTOOL_PINHOLE`. The two spline models are targets here
 and nowhere else: they are still never a `solve` or `match` camera model, which
 is why `CAMERA_MODEL_NAMES` leaves them out. `EQUIRECTANGULAR` is refused: it is

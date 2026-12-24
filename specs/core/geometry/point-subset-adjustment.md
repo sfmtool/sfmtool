@@ -71,6 +71,7 @@ pub struct PointSubsetPasses {
     pub points_set_aside: Vec<usize>,  // points still set aside, unplaced
     pub stuck: Vec<usize>,
     pub unconstrained: Vec<usize>,
+    pub set_aside_poses: Vec<SetAsidePoseReport>, // image a pose index
 }
 
 pub enum PointSubsetAdjustmentError {
@@ -280,7 +281,8 @@ default trim schedule the step ran before them (§ "Measurements").
 `grow_reconstruction`'s growth adjustments and its finishing adjustment are
 this step in passes, at the passes' defaults in the finishing one, and in a
 growth adjustment at most three, with the nearest half of each image's
-observations spared by the guard and a set-aside floor
+observations spared by the guard and a set-aside floor; neither fits the
+poses the set-aside observations agree on
 ([grow-reconstruction.md](grow-reconstruction.md) § "Bounded adjustments",
 § "Finishing").
 
@@ -534,7 +536,8 @@ dict of `camera`, `quaternions_wxyz`, `translations`, `points`,
 `inlier_bound_px`, `inlier_count`, `inlier_denominator`, `inlier_fraction`,
 `free_point_decision` and `passes`, a dict of `sigma_px`, `end`, `passes` (one dict per
 pass, as `bundle_adjust_in_passes` reports it), `set_aside`,
-`points_set_aside`, `stuck` and `unconstrained`; it returns new arrays and
+`points_set_aside`, `stuck`, `unconstrained` and `set_aside_poses` (as
+`bundle_adjust_in_passes` reports them); it returns new arrays and
 changes no argument; its selection keywords are
 `select_point_subset_of_tracks`'s and its release keywords
 `EditedReconstruction.bundle_adjust`'s) and
@@ -555,7 +558,8 @@ The adjustment's keywords are `EditedReconstruction.bundle_adjust`'s
 of `bundle_adjust_in_passes`' keyword arguments other than `max_iters` and
 `min_obs` (`loss_scale_sigmas`, `guard_sigmas`, `noise`, `classes`,
 `resection`, `mismatch`, `set_aside_floor_fraction`, `tracks`, `max_passes`,
-`settled_fraction`, `settled_sigma_fall` and `consensus_start`), each at its
+`settled_fraction`, `settled_sigma_fall`, `consensus_start` and
+`set_aside_poses`), each at its
 default where it is missing; `max_iters` and `min_obs` are the passes' iteration budget and
 degenerate floor.
 

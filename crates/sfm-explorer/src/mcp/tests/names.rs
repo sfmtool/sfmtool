@@ -363,7 +363,8 @@ fn track_view_names_its_boxes_and_its_icon_buttons() {
 // ── Dialogs ─────────────────────────────────────────────────────────────
 
 /// The controls of the Go to Point, Save As Minimal, Bundle Adjust, Refine
-/// All Normals and Expand All Track Views dialogs are named: each text input
+/// All Normals and Expand All Track Views dialogs, and of an op's settings
+/// dialog, are named: each text input
 /// by the label before it, the Bundle Adjust dialog's decision steps' checkbox
 /// by its text, and a setting of a property sheet by its label. Load Demo Data's
 /// number box is checked with the chrome that draws it, in the input tests.
@@ -380,6 +381,7 @@ fn the_dialogs_name_their_fields() {
     state.open_bundle_adjust(id);
     state.open_refine_all_normals(id);
     state.open_expand_all_track_views(id);
+    state.open_op_settings(id, &sfmtool_ops::PruneCoveredObservations);
     state.save_minimal_prompt.ask(
         id,
         "demo".to_string(),
@@ -394,6 +396,7 @@ fn the_dialogs_name_their_fields() {
         let _ = state.bundle_adjust_prompt.show(ctx);
         state.show_normal_settings(ctx);
         state.show_expand_all_track_views(ctx);
+        state.show_op_settings(ctx, &mut crate::viewer_3d::Viewer3D::new());
         let _ = state.save_minimal_prompt.show(ctx);
     });
     let titles: Vec<&Value> = listing["dialogs"]
@@ -402,7 +405,7 @@ fn the_dialogs_name_their_fields() {
         .iter()
         .map(|dialog| &dialog["title"])
         .collect();
-    assert_eq!(titles.len(), 5, "{listing:#}");
+    assert_eq!(titles.len(), 6, "{listing:#}");
 
     let field = the_role(&listing, "text_input", "Point index, or full ID with hash:");
     assert_eq!(field["path"][0], json!("Go to Point"), "{listing:#}");
@@ -422,6 +425,12 @@ fn the_dialogs_name_their_fields() {
     assert_eq!(
         normal["path"][0],
         json!("Refine All Normals"),
+        "{listing:#}"
+    );
+    let ratio = the_role(&listing, "spin_button", "Scale ratio");
+    assert_eq!(
+        ratio["path"][0],
+        json!("Prune Covered Observations"),
         "{listing:#}"
     );
     // The section of the geometry's settings, closed until it is opened.

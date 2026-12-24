@@ -128,6 +128,7 @@ the same objects:
 | [`sfmtool.flow`](../src/sfmtool/flow.py) | `_sfmtool.flow` |
 | [`sfmtool.geometry`](../src/sfmtool/geometry.py) | `_sfmtool.geometry` |
 | [`sfmtool.matching`](../src/sfmtool/matching.py) | `_sfmtool.matching` |
+| [`sfmtool.ops`](../src/sfmtool/ops.py) | `_sfmtool.ops` |
 | [`sfmtool.patches`](../src/sfmtool/patches.py) | `_sfmtool.patches` |
 | [`sfmtool.photographs`](../src/sfmtool/photographs.py) | `_sfmtool.photographs` |
 | [`sfmtool.progress`](../src/sfmtool/progress.py) | `_sfmtool.progress` |
@@ -791,6 +792,7 @@ says, with or without a `Progress`:
   ([fill-surface-gaps.md](core/bench/fill-surface-gaps.md)),
   `sfmtool.bench.expand_track_views`
   ([expand-track-views.md](core/bench/expand-track-views.md)),
+  `sfmtool.ops.run` ([ops.md](ops.md#the-surfaces)),
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are
   adjusted on the pool
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
@@ -801,6 +803,9 @@ says, with or without a `Progress`:
   ([bundle-adjustment.md](core/geometry/bundle-adjustment.md#bindings)),
   `sfmtool.geometry.refine_image_poses`, whose images are refined on the
   pool ([image-pose-refinement.md](core/geometry/image-pose-refinement.md#python-bindings)),
+  `sfmtool.geometry.bundle_adjust_image_subset`, whose passes resect stuck
+  images and whose other images are refined on the pool
+  ([image-subset-adjustment.md](core/geometry/image-subset-adjustment.md#python-bindings)),
   `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
   `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
   the patch kernels `sfmtool.matching.refine_cluster_patches`
@@ -958,6 +963,7 @@ Paths in the *Source* column are relative to
 | [geometry/baseline_direction.rs](../crates/sfmtool-py/src/geometry/baseline_direction.rs) | `baseline_directions` | [baseline-direction.md](core/geometry/baseline-direction.md) |
 | [geometry/reconstruction_growth.rs](../crates/sfmtool-py/src/geometry/reconstruction_growth.rs), [point_subset_adjustment.rs](../crates/sfmtool-py/src/geometry/point_subset_adjustment.rs), [point_subset_adjustment_at_focals.rs](../crates/sfmtool-py/src/geometry/point_subset_adjustment_at_focals.rs), [most_correspondences_first.rs](../crates/sfmtool-py/src/geometry/most_correspondences_first.rs), [resect_images.rs](../crates/sfmtool-py/src/geometry/resect_images.rs) | `grow_reconstruction`, `count_observations_of_finite_points`, `gather_image_correspondences`, `pose_inlier_fraction`, `triangulate_unplaced_points`, `resect_images_most_correspondences_first`, `bundle_adjust_point_subset`, `bundle_adjust_point_subset_at_focals`, `resect_images_batch`, `resect_images` | [reconstruction-growth.md](core/geometry/reconstruction-growth.md), [growth-steps.md](core/geometry/growth-steps.md), [most-correspondences-first-resection.md](core/geometry/most-correspondences-first-resection.md), [point-subset-adjustment.md](core/geometry/point-subset-adjustment.md), [batch-resection.md](core/geometry/batch-resection.md), [grow-reconstruction.md](core/geometry/grow-reconstruction.md) |
 | [geometry/image_pose_refinement.rs](../crates/sfmtool-py/src/geometry/image_pose_refinement.rs) | `refine_image_poses`, with `progress` | [image-pose-refinement.md](core/geometry/image-pose-refinement.md) |
+| [geometry/image_subset_adjustment.rs](../crates/sfmtool-py/src/geometry/image_subset_adjustment.rs) | `bundle_adjust_image_subset`, with `progress` | [image-subset-adjustment.md](core/geometry/image-subset-adjustment.md) |
 | [geometry/pose_verification.rs](../crates/sfmtool-py/src/geometry/pose_verification.rs) | `verify_poses`, `repair_poses` | [pose-verification.md](core/geometry/pose-verification.md) |
 | [geometry/relative_pose.rs](../crates/sfmtool-py/src/geometry/relative_pose.rs) | `estimate_essential_rays`, `fit_ray_rotation` | [relative-pose.md](core/geometry/relative-pose.md) |
 | [geometry/translation_averaging.rs](../crates/sfmtool-py/src/geometry/translation_averaging.rs) | `average_translations`, `relative_lengths`, `direction_reading`, `orientation_reading` and their solver constants | [translation-averaging.md](core/geometry/translation-averaging.md) |
@@ -972,7 +978,7 @@ Paths in the *Source* column are relative to
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |
 | [fileio/kdf.rs](../crates/sfmtool-py/src/fileio/kdf.rs) | `read_kdf` (a `.kdf` loaded whole as a `KdForest`, whose `progress=None` receives the count of tree chunks and descriptor blocks read, as `block`), `read_kdf_metadata` (the metadata and each section's size, from the JSON entries and the ZIP directory alone), `write_kdf` (from a `KdForest`), `verify_kdf`, whose `progress=None` receives the count of blocks whose digests were checked, as `block`, and then of trees walked, as `tree`, and `verify_sift_sources`, which checks the `.sift` files a `.kdf`'s provenance names and returns a dict of what it checked, and whose `progress=None` receives the count of images checked, as `image` | [kdf-file-format.md](formats/kdf-file-format.md), [lazy-kdforest-query.md](core/features/lazy-kdforest-query.md) |
 | [fileio/sfmr_patch.rs](../crates/sfmtool-py/src/fileio/sfmr_patch.rs) | `read_sfmr_patch`, `read_sfmr_patch_metadata`, `write_sfmr_patch`, `verify_sfmr_patch`; the dict is columnar, one array per per-observation value | [sfmr-patch-file-format.md](formats/sfmr-patch-file-format.md) |
-| [fileio/colmap_binary.rs](../crates/sfmtool-py/src/fileio/colmap_binary.rs), [colmap_db.rs](../crates/sfmtool-py/src/fileio/colmap_db.rs) | `read_colmap_binary`, `write_colmap_binary`, `write_colmap_db`, `read_colmap_db_matches`, `COLMAP_CAMERA_MODEL_NAMES` | [colmap-interop.md](formats/colmap-interop.md); `COLMAP_CAMERA_MODEL_NAMES` in [camera-model-registry.md § "Python"](core/camera/camera-model-registry.md#python) |
+| [fileio/colmap_binary.rs](../crates/sfmtool-py/src/fileio/colmap_binary.rs), [colmap_db.rs](../crates/sfmtool-py/src/fileio/colmap_db.rs) | `read_colmap_binary`, `write_colmap_binary`, `write_colmap_db`, `read_colmap_db_matches`, `COLMAP_CAMERA_MODEL_NAMES`, `COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES` | [colmap-interop.md](formats/colmap-interop.md); the two tuples of names in [camera-model-registry.md § "Python"](core/camera/camera-model-registry.md#python) |
 | [fileio/image.rs](../crates/sfmtool-py/src/fileio/image.rs) | `image_dimensions`, `image_has_alpha`, `read_image_rgb`, `read_image_rgba`, `write_image_rgb`, `write_image_rgba`, `write_image_from_hdr`, `HDR_TO_SRGB_RECIPE`, `HDR_TO_SRGB_RECIPE_VERSION`, `HDR_EXPOSURE_STOPS_LIMIT` | [reading-and-writing-images.md](core/camera/reading-and-writing-images.md); `write_image_from_hdr` and the three constants in [hdr-to-srgb.md](core/camera/hdr-to-srgb.md) |
 | [fileio/web_export.rs](../crates/sfmtool-py/src/fileio/web_export.rs) | `write_web_export(recon, out_dir, *, …, cache=None)`, reading the photographs through the `PhotographCache` it is given, or a cache of the default budget it makes for the call | [web-export-command.md](cli/visualization/web-export-command.md) |
 
@@ -998,7 +1004,6 @@ Paths in the *Source* column are relative to
 | [reconstruction/edited.rs](../crates/sfmtool-py/src/reconstruction/edited.rs) | `EditedReconstruction`, `PointMap` | [edited-reconstruction.md](core/reconstruction/edited-reconstruction.md) |
 | | `EditedReconstruction.bundle_adjust` | [bundle-adjust.md](core/reconstruction/bundle-adjust.md) |
 | | `EditedReconstruction.move_camera` | [move-camera.md](core/reconstruction/move-camera.md) |
-| | `EditedReconstruction.prune_covered_observations` | [prune-covered-observations.md](core/reconstruction/prune-covered-observations.md) |
 | | `EditedReconstruction.resect_image_in_place` | [resect-image.md](gui/edits/resect-image.md) |
 | [reconstruction/bundle_adjust.rs](../crates/sfmtool-py/src/reconstruction/bundle_adjust.rs) | `focal_is_releasable`, `distortion_is_releasable` | [bundle-adjust.md](core/reconstruction/bundle-adjust.md) |
 | [reconstruction/add_image_to_tracks.rs](../crates/sfmtool-py/src/reconstruction/add_image_to_tracks.rs) | `EditedReconstruction.add_image_to_tracks` | [add-image-to-tracks.md](core/reconstruction/add-image-to-tracks.md) |
@@ -1050,9 +1055,15 @@ Paths in the *Source* column are relative to
 | [bench/refit_points.rs](../crates/sfmtool-py/src/bench/refit_points.rs) | `refit_points` | [refit-points.md](core/bench/refit-points.md) |
 | [bench/refine_normals.rs](../crates/sfmtool-py/src/bench/refine_normals.rs) | `refine_normals`, `parse_normal_text`, `normal_op_help`, `NORMAL_OPS` | [refine-normals.md](core/bench/refine-normals.md) |
 | [bench/fill_surface_gaps.rs](../crates/sfmtool-py/src/bench/fill_surface_gaps.rs) | `fill_surface_gaps` | [fill-surface-gaps.md](core/bench/fill-surface-gaps.md) § "Python binding" |
-| [bench/expand_track_views.rs](../crates/sfmtool-py/src/bench/expand_track_views.rs) | `expand_track_views`, which runs the op Expand All Track Views with its params as a dict and returns the op's values as its report, `parse_expand_track_views_text`, `expand_track_views_help`, `EXPAND_TRACK_VIEWS_OP` | [expand-track-views.md](core/bench/expand-track-views.md) § "Python binding" |
+| [bench/expand_track_views.rs](../crates/sfmtool-py/src/bench/expand_track_views.rs) | `expand_track_views`, which runs the op Expand All Track Views with its params as a dict and returns the op's values as its report, `parse_expand_track_views_text`, `EXPAND_TRACK_VIEWS_OP` | [expand-track-views.md](core/bench/expand-track-views.md) § "Python binding" |
 | [bench/layers.rs](../crates/sfmtool-py/src/bench/layers.rs) | `depth_layers` | [depth-layers.md](core/bench/depth-layers.md) |
 | [bench/far_field.rs](../crates/sfmtool-py/src/bench/far_field.rs), [patch_read.rs](../crates/sfmtool-py/src/bench/patch_read.rs) | `far_field_sweep`, `read_patch_along_ray` | [far-field-sweep.md](core/bench/far-field-sweep.md) |
+
+### `ops`
+
+| Source | Exposes | Spec |
+|--------|---------|------|
+| [ops.rs](../crates/sfmtool-py/src/ops.rs) | `run`, which runs a registered op by its id and returns an `OpRun`, `OPS`, `op_info`, `op_help`, `parse_op_text` | [ops.md](ops.md) § "The surfaces" |
 
 ### `matching`
 

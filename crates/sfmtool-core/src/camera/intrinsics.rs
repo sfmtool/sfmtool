@@ -173,6 +173,24 @@ pub enum CameraModel {
         principal_point_x: f64,
         principal_point_y: f64,
     },
+    /// Distortion-free equidistant fisheye with separate focal lengths:
+    /// [`CameraModel::SimpleFisheye`]'s projection with `focal_length_x`
+    /// scaling the image's `x` and `focal_length_y` its `y`.
+    ///
+    /// Carries [`CameraModel::Pinhole`]'s exact parameter list. A ray at
+    /// incidence angle `θ` and image azimuth `φ` lands at
+    /// `(cx + fx·θ·cos φ, cy + fy·θ·sin φ)`, exactly, at every `θ` up to π,
+    /// so the rays at one angle land on an ellipse where the two differ. With
+    /// equal focal lengths it is `SIMPLE_FISHEYE`, bit for bit.
+    ///
+    /// This is COLMAP's `FISHEYE` (model ID 15), which COLMAP has from version
+    /// 4.0 (`specs/formats/colmap-interop.md` § "Camera models").
+    Fisheye {
+        focal_length_x: f64,
+        focal_length_y: f64,
+        principal_point_x: f64,
+        principal_point_y: f64,
+    },
     /// Equidistant fisheye with a monotone radial spline:
     /// `r(θ) = f·(θ + δ(θ))` with `δ(θ) = Σ cᵢ·Bᵢ(θ)` over a cubic
     /// open-uniform B-spline basis on `[0, bspline_theta_max]`.
@@ -332,7 +350,8 @@ impl CameraModel {
             CameraModel::Pinhole { .. }
             | CameraModel::SimplePinhole { .. }
             | CameraModel::Equirectangular
-            | CameraModel::SimpleFisheye { .. } => false,
+            | CameraModel::SimpleFisheye { .. }
+            | CameraModel::Fisheye { .. } => false,
             CameraModel::SimpleRadial {
                 radial_distortion_k1: k1,
                 ..
@@ -461,6 +480,7 @@ impl CameraModel {
         matches!(
             self,
             CameraModel::SimpleFisheye { .. }
+                | CameraModel::Fisheye { .. }
                 | CameraModel::SfmtoolFisheye { .. }
                 | CameraModel::SimpleRadialFisheye { .. }
                 | CameraModel::RadialFisheye { .. }
@@ -486,10 +506,10 @@ impl CameraModel {
     /// analytic pixel Jacobian for this model. True for the perspective family
     /// (pinhole, polynomial-distortion and [`CameraModel::SfmtoolPinhole`],
     /// whose radial spline enters the family's shared `x_d = x·g(r²)` form as
-    /// `g(ρ) = 1 + δ(ρ)/ρ`) and for the θ-map fisheye
-    /// trio [`CameraModel::SimpleFisheye`],
+    /// `g(ρ) = 1 + δ(ρ)/ρ`) and for the four θ-map fisheye models
+    /// [`CameraModel::SimpleFisheye`], [`CameraModel::Fisheye`],
     /// [`CameraModel::SimpleRadialFisheye`] (`θ_d = θ·(1 + k1·θ²)`, `k1 = 0`
-    /// for the first) and [`CameraModel::SfmtoolFisheye`]
+    /// for the first two) and [`CameraModel::SfmtoolFisheye`]
     /// (`θ_d = θ + δ(θ)`, with the spline's `δ'` in closed form), all of
     /// which differentiate at every `θ`; false for the multi-coefficient
     /// polynomial fisheye models and equirectangular, whose forward map takes
@@ -497,6 +517,7 @@ impl CameraModel {
     pub fn supports_pixel_jacobian(&self) -> bool {
         match self {
             CameraModel::SimpleFisheye { .. }
+            | CameraModel::Fisheye { .. }
             | CameraModel::SimpleRadialFisheye { .. }
             | CameraModel::SfmtoolFisheye { .. } => true,
             _ => !self.needs_ray_path(),
@@ -700,6 +721,11 @@ impl CameraIntrinsics {
                 focal_length_y,
                 ..
             }
+            | CameraModel::Fisheye {
+                focal_length_x,
+                focal_length_y,
+                ..
+            }
             | CameraModel::ThinPrismFisheye {
                 focal_length_x,
                 focal_length_y,
@@ -753,6 +779,11 @@ impl CameraIntrinsics {
                 ..
             }
             | CameraModel::OpenCVFisheye {
+                principal_point_x,
+                principal_point_y,
+                ..
+            }
+            | CameraModel::Fisheye {
                 principal_point_x,
                 principal_point_y,
                 ..
@@ -832,6 +863,7 @@ impl CameraIntrinsics {
             CameraModel::Pinhole { .. }
             | CameraModel::OpenCV { .. }
             | CameraModel::OpenCVFisheye { .. }
+            | CameraModel::Fisheye { .. }
             | CameraModel::ThinPrismFisheye { .. }
             | CameraModel::RadTanThinPrismFisheye { .. }
             | CameraModel::FullOpenCV { .. }
@@ -917,6 +949,11 @@ impl CameraIntrinsics {
                 principal_point_y,
                 ..
             }
+            | CameraModel::Fisheye {
+                principal_point_x,
+                principal_point_y,
+                ..
+            }
             | CameraModel::SimpleFisheye {
                 principal_point_x,
                 principal_point_y,
@@ -997,6 +1034,11 @@ impl CameraIntrinsics {
                 ..
             }
             | CameraModel::OpenCVFisheye {
+                focal_length_x,
+                focal_length_y,
+                ..
+            }
+            | CameraModel::Fisheye {
                 focal_length_x,
                 focal_length_y,
                 ..
@@ -1130,6 +1172,12 @@ impl CameraIntrinsics {
                 principal_point_x,
                 principal_point_y,
                 ..
+            }
+            | CameraModel::Fisheye {
+                focal_length_x,
+                focal_length_y,
+                principal_point_x,
+                principal_point_y,
             }
             | CameraModel::ThinPrismFisheye {
                 focal_length_x,

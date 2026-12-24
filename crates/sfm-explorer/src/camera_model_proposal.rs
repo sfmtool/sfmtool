@@ -60,10 +60,11 @@ pub(crate) const PROPOSAL_OPEN_HINT: &str = "Apply or cancel the camera model pr
 
 /// Every model a camera can be switched to, in the order the Model list offers
 /// them to a fisheye source. A perspective source sees `SFMTOOL_PINHOLE` first.
-pub(crate) const TARGET_MODELS: [&str; 14] = [
+pub(crate) const TARGET_MODELS: [&str; 15] = [
     "SFMTOOL_FISHEYE",
     "SFMTOOL_PINHOLE",
     "SIMPLE_FISHEYE",
+    "FISHEYE",
     "OPENCV_FISHEYE",
     "SIMPLE_RADIAL_FISHEYE",
     "RADIAL_FISHEYE",

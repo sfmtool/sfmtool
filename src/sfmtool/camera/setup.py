@@ -65,6 +65,7 @@ def _infer_camera(
         if target_model.name in (
             "OPENCV_FISHEYE",
             "SIMPLE_FISHEYE",
+            "FISHEYE",
             "SIMPLE_RADIAL_FISHEYE",
             "RADIAL_FISHEYE",
             "THIN_PRISM_FISHEYE",
@@ -89,7 +90,7 @@ def _infer_camera(
             new_cam.params = [fx, fy, cx, cy, 0, 0, 0, 0]
         elif model_name in ("SIMPLE_PINHOLE", "SIMPLE_FISHEYE"):
             new_cam.params = [fx, cx, cy]
-        elif model_name == "PINHOLE":
+        elif model_name in ("PINHOLE", "FISHEYE"):
             new_cam.params = [fx, fy, cx, cy]
         elif model_name == "THIN_PRISM_FISHEYE":
             new_cam.params = [fx, fy, cx, cy, 0, 0, 0, 0, 0, 0, 0, 0]

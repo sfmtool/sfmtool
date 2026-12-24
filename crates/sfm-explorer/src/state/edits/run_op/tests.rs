@@ -1,0 +1,198 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! An op run through [`AppState::start_op`]: the reconstruction core gives as
+//! one version, none for a run that changes nothing or is cancelled, pending
+//! edits merged with the selection following the op's map, and the refusals.
+//! Prune Covered Observations is the op, as the one this path takes so far.
+
+use std::sync::Arc;
+
+use sfmtool_core::progress::Progress;
+use sfmtool_core::reconstruction::prune_covered::{
+    prune_covered_observations, PruneCoveredOptions,
+};
+use sfmtool_core::reconstruction::PointMap;
+use sfmtool_core::EditedReconstruction;
+use sfmtool_ops::{registry, PruneCoveredObservations};
+
+use super::*;
+use crate::action_log::Entry;
+use crate::scene::PointRef;
+use crate::scene_graph::tests::{prunable_node, resectable_node};
+
+const PRUNE: &dyn DynOp = &PruneCoveredObservations;
+
+/// A state holding one node the prune runs on.
+fn prunable_state() -> (AppState, ReconId) {
+    let mut state = AppState::new();
+    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    (state, id)
+}
+
+fn prune(params: Value) -> ConfiguredOp {
+    ConfiguredOp::new(PRUNE, params).expect("the op takes the settings")
+}
+
+/// What core's prune gives for the value `state` shows.
+fn by_core(state: &AppState, options: PruneCoveredOptions) -> (EditedReconstruction, PointMap) {
+    let edited = state.scene[0].edited();
+    let (next, map, report) = prune_covered_observations(edited, &options, &Progress::none())
+        .expect("the fixture carries frames, pixels and poses");
+    assert!(report.changed, "the fixture has nothing to retire");
+    (next, map)
+}
+
+fn newest(state: &AppState) -> &Entry {
+    state.action_log.entries().next_back().expect("an entry")
+}
+
+fn versions(state: &AppState) -> usize {
+    state.scene[0].history.versions().len()
+}
+
+/// The version holds what core gives at the same settings, which are not the
+/// defaults, and the history and the log say what ran in the op's words.
+#[test]
+fn a_run_pushes_the_reconstruction_core_gives_as_one_version() {
+    let (mut state, id) = prunable_state();
+    let options = PruneCoveredOptions {
+        ratio: 4.0,
+        ..Default::default()
+    };
+    let (expected, _) = by_core(&state, options);
+    let (at_defaults, _) = by_core(&state, PruneCoveredOptions::default());
+    assert!(expected != at_defaults, "the setting makes no difference");
+    let before = Arc::clone(&state.scene[0].edited().base);
+
+    state
+        .start_op(id, &prune(json!({ "ratio": 4.0 })))
+        .expect("the fixture carries frames, pixels and poses");
+    state.finish_background_tasks();
+
+    assert_eq!(versions(&state), 2);
+    let node = &state.scene[0];
+    assert!(*node.edited() == expected);
+    assert!(!Arc::ptr_eq(&before, &node.edited().base));
+    let label = "Pruned covered observations in run_a";
+    assert_eq!(node.history.current_version().label, label);
+    let entry = newest(&state);
+    assert!(!entry.failed, "{}", entry.text);
+    let outcome = entry.text.strip_prefix(&format!("{label}: "));
+    let outcome = outcome.unwrap_or_else(|| panic!("{}", entry.text));
+    assert!(outcome.contains("observations retired"), "{outcome}");
+}
+
+#[test]
+fn a_run_that_changes_nothing_pushes_no_version() {
+    let (mut state, id) = prunable_state();
+    // A footprint of a fiftieth of the projected radius reaches nothing.
+    state
+        .start_op(id, &prune(json!({ "footprint_fraction": 0.02 })))
+        .expect("the fixture carries frames, pixels and poses");
+    state.finish_background_tasks();
+
+    assert_eq!(versions(&state), 1);
+    let entry = newest(&state);
+    assert!(!entry.failed, "{}", entry.text);
+    assert_eq!(
+        entry.text,
+        "Pruned covered observations in run_a: no effect, no observation is covered by a finer \
+         one"
+    );
+}
+
+#[test]
+fn a_cancelled_run_is_reported_as_cancelled_and_pushes_no_version() {
+    let (mut state, id) = prunable_state();
+    let before = state.scene[0].edited().clone();
+    state
+        .start_op(id, &ConfiguredOp::at_defaults(PRUNE))
+        .expect("the fixture carries frames, pixels and poses");
+    state.cancel_background_tasks();
+    state.finish_background_tasks();
+
+    assert_eq!(versions(&state), 1);
+    assert!(*state.scene[0].edited() == before);
+    let entry = newest(&state);
+    assert!(entry.failed, "{}", entry.text);
+    let cancelled = "Prune covered observations of run_a cancelled";
+    assert!(entry.text.contains(cancelled), "{}", entry.text);
+}
+
+/// The run merges the pending edits, and the selection moves by the op's map
+/// from an index of the value the run was given.
+#[test]
+fn the_selection_follows_the_map_through_pending_edits() {
+    let (mut state, id) = prunable_state();
+    state.delete_point(PointRef::new(id, 1)).expect("a point");
+    let (expected, map) = by_core(&state, PruneCoveredOptions::default());
+    let count = state.scene[0].edited().base.point_count() as u32;
+    let (selected, after) = (2..count)
+        .rev()
+        .find_map(|p| Some((p as usize, map.forward(p)? as usize)))
+        .expect("a point is kept");
+    assert_ne!(selected, after, "the run moved no index");
+    state.selected_point = Some(PointRef::new(id, selected));
+
+    state
+        .start_op(id, &ConfiguredOp::at_defaults(PRUNE))
+        .expect("the fixture carries frames, pixels and poses");
+    state.finish_background_tasks();
+
+    assert_eq!(versions(&state), 3);
+    assert!(*state.scene[0].edited() == expected);
+    assert!(state.scene[0].edited().deleted_points.is_empty());
+    assert_eq!(state.selected_point, Some(PointRef::new(id, after)));
+}
+
+/// The refusal to begin is the op's own, a sentence, the same one that greys
+/// the menu entry, and one failed row; a busy node is refused before it.
+#[test]
+fn a_refused_run_says_why_in_the_op_s_words() {
+    let mut state = AppState::new();
+    state.append_node(resectable_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    let op = ConfiguredOp::at_defaults(PRUNE);
+    let checked = PRUNE.check(&[input_of(&state.scene[0])], &op.params);
+    let reason = checked.expect_err("no patch frame").to_string();
+    let why = op_refusal(&state.scene[0], None, &op).expect("refused");
+    assert_eq!(why.to_lowercase(), format!("{}.", reason.to_lowercase()));
+    assert!(why.starts_with(char::is_uppercase), "{why}");
+
+    let rows = state.action_log.entries().len();
+    let refused = state.start_op(id, &op).expect_err("no patch frame");
+    assert_eq!(
+        refused,
+        format!("Prune covered observations of run_a refused: {why}")
+    );
+    assert_eq!(state.action_log.entries().len(), rows + 1);
+    assert!(newest(&state).failed);
+    assert_eq!(newest(&state).text, refused);
+    assert_eq!(versions(&state), 1);
+
+    let busy = op_refusal(&state.scene[0], Some("run_a is busy"), &op);
+    assert_eq!(busy.as_deref(), Some("run_a is busy"));
+}
+
+/// An op this path does not take is refused by what it declares, before its
+/// own check: one that takes a track, and one that reads photographs, on a
+/// node where the op's own check passes.
+#[test]
+fn an_op_is_refused_by_what_it_declares() {
+    let (mut state, id) = prunable_state();
+    for (op_id, why) in [
+        ("grown_plane_normal", "one reconstruction"),
+        ("expand_all_track_views", "reads photographs"),
+    ] {
+        let op = registry::op(op_id).expect("registered");
+        let refused = operation_of(op).expect_err("not taken");
+        assert!(refused.contains(why), "{op_id}: {refused}");
+        let op = ConfiguredOp::at_defaults(op);
+        let refusal = op_refusal(&state.scene[0], None, &op);
+        assert_eq!(refusal.as_deref(), Some(refused), "{op_id}");
+        assert!(state.start_op(id, &op).is_err(), "{op_id}");
+    }
+    assert!(state.running_tasks().next().is_none());
+}

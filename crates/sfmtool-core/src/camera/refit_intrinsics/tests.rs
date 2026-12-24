@@ -207,6 +207,65 @@ fn a_colmap_target_equal_to_its_source_is_unchanged() {
     assert!(refit.dropped.is_empty());
 }
 
+fn fisheye(fx: f64, fy: f64) -> CameraIntrinsics {
+    CameraIntrinsics {
+        model: CameraModel::Fisheye {
+            focal_length_x: fx,
+            focal_length_y: fy,
+            principal_point_x: 240.0,
+            principal_point_y: 236.0,
+        },
+        ..equidistant(fx)
+    }
+}
+
+/// `FISHEYE` holds a `SIMPLE_FISHEYE` camera and an `OPENCV_FISHEYE` one
+/// without distortion exactly, and goes back to both, over a fit past 90°.
+#[test]
+fn fisheye_is_the_same_camera_as_the_models_that_hold_it() {
+    let refit = |source: &CameraIntrinsics, target: &str| {
+        let target = RefitTarget::from_name(target, None).unwrap();
+        let options = RefitOptions {
+            theta_fit_deg: Some(110.0),
+            ..RefitOptions::default()
+        };
+        refit_camera_intrinsics(source, &target, &options).unwrap()
+    };
+    let equal = refit(&equidistant(130.0), "FISHEYE");
+    assert_eq!(equal.camera, fisheye(130.0, 130.0));
+    assert!(equal.dropped.is_empty());
+    let back = refit(&equal.camera, "SIMPLE_FISHEYE");
+    assert!((back.camera.focal_lengths().0 - 130.0).abs() < 1e-9);
+    assert!(back.max_px < 1e-9 && back.dropped.is_empty());
+
+    let source = fisheye(130.0, 97.0);
+    let polynomial = refit(&source, "opencv_fisheye");
+    assert_eq!(polynomial.camera.focal_lengths(), (130.0, 97.0));
+    assert!(!polynomial.camera.has_distortion());
+    assert_eq!(refit(&polynomial.camera, "fisheye").camera, source);
+}
+
+/// A model of one focal length cannot hold two: the fit lies between them,
+/// and its report says the aspect is dropped.
+#[test]
+fn a_fisheye_of_unequal_focal_lengths_fitted_with_one_drops_the_aspect() {
+    let refit = refit_camera_intrinsics(
+        &fisheye(130.0, 120.0),
+        &RefitTarget::SimpleFisheye,
+        &RefitOptions::default(),
+    )
+    .unwrap();
+    let (f, _) = refit.camera.focal_lengths();
+    assert!(120.0 < f && f < 130.0, "focal {f}");
+    assert!(refit.max_px > 1.0);
+    assert_eq!(
+        refit.dropped,
+        [DroppedTerm::FocalAspect {
+            fy_over_fx: 120.0 / 130.0
+        }]
+    );
+}
+
 #[test]
 fn a_polynomial_is_fitted_to_a_spline() {
     let source = sfmtool_fisheye(130.0, 2.6, vec![0.0, -0.003, -0.01, -0.02, -0.035]);

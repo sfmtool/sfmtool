@@ -13,9 +13,10 @@ mod write;
 
 pub use read::read_colmap_binary;
 pub use types::{
-    camera_params_to_array, colmap_camera_model_names, colmap_model_id, ColmapDataId, ColmapFrame,
-    ColmapIoError, ColmapReconstruction, ColmapRig, ColmapRigSensor, ColmapSensor,
-    ColmapSensorType, ColmapWriteData, Keypoint2D,
+    camera_params_to_array, colmap_camera_model_names, colmap_model_id,
+    colmap_unsupported_camera_model_names, ColmapDataId, ColmapFrame, ColmapIoError,
+    ColmapReconstruction, ColmapRig, ColmapRigSensor, ColmapSensor, ColmapSensorType,
+    ColmapWriteData, Keypoint2D,
 };
 pub use write::{write_colmap_binary, write_frames_bin, write_rigs_bin};
 

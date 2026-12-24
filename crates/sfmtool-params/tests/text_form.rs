@@ -330,3 +330,15 @@ fn the_description_lists_every_setting_at_its_default() {
     let pairs: Vec<&str> = pairs.into_iter().filter(|p| *p != "outer={}").collect();
     assert_eq!(parsed(&pairs.join(",")), AllOptions::default());
 }
+
+#[test]
+fn the_given_text_holds_only_the_settings_it_names() {
+    let schema = AllOptions::schema();
+    assert_eq!(schema.parse_given_text("").unwrap(), json!({}));
+    assert_eq!(
+        schema.parse_given_text("on=off").unwrap(),
+        json!({ "on": false })
+    );
+    let unknown = schema.parse_given_text("no_such=1").unwrap_err();
+    assert_eq!(unknown, schema.parse_text("no_such=1").unwrap_err());
+}

@@ -37,6 +37,7 @@ from ._expand_track_views import ExpandTrackViewsTransform
 from ._fill_surface_gaps import FillSurfaceGapsTransform
 from ._interface import Transform
 from ._localize_keypoints import LocalizeKeypointsTransform
+from ._op import OpTransform
 from ._patch_surfaces import DropPatchSurfacesTransform, ToPatchSurfacesTransform
 from ._point_filters import (
     RemoveIsolatedPointsFilter,
@@ -44,7 +45,6 @@ from ._point_filters import (
     RemoveNarrowTracksFilter,
     RemoveShortTracksFilter,
 )
-from ._prune_covered_observations import PruneCoveredObservationsTransform
 from ._refine_keypoints import RefineKeypointsTransform
 from ._refine_normals import RefineNormalsTransform
 from ._rotate import RotateTransform
@@ -79,7 +79,7 @@ __all__ = [
     "ExcludeGlobFilter",
     "SelectByDistributionFilter",
     "SelectPointsFilter",
-    "PruneCoveredObservationsTransform",
+    "OpTransform",
     "ExpandTrackViewsTransform",
     "FillSurfaceGapsTransform",
     "BundleAdjustTransform",

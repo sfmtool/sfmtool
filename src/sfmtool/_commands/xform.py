@@ -6,11 +6,8 @@
 import click
 
 from .._cli_utils import timed_command
-from .._sfmtool.bench import (
-    EXPAND_TRACK_VIEWS_OP,
-    expand_track_views_help,
-    normal_op_help,
-)
+from .._sfmtool.bench import normal_op_help
+from .._sfmtool.ops import op_help
 from ._sfmr_path import check_sfmr_path
 from ..xform import apply_transforms
 from ..xform._arg_parser import (
@@ -26,16 +23,10 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     """Print what the op ``op`` does and its settings, and exit."""
     if op is None or ctx.resilient_parsing:
         return
-    if op == EXPAND_TRACK_VIEWS_OP:
-        text = expand_track_views_help()
-    else:
-        try:
-            text = normal_op_help(op)
-        except ValueError as e:
-            raise click.UsageError(
-                f"Invalid value for --op-help: {e}; {EXPAND_TRACK_VIEWS_OP} is "
-                "the op of --expand-track-views"
-            )
+    try:
+        text = op_help(op)
+    except ValueError as e:
+        raise click.UsageError(f"Invalid value for --op-help: {e}")
     click.echo(text, nl=False)
     ctx.exit()
 
@@ -135,10 +126,11 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     is_eager=True,
     callback=_print_op_help,
     help=(
-        "Print what an op, such as grown_plane_normal, is good for, and its "
+        "Print what an op, such as grown_plane_normal, does, and its "
         "settings with their defaults, units and ranges, and exit. OP is an "
-        "op of --refine-normals or expand_all_track_views, the op of "
-        "--expand-track-views."
+        "op of --refine-normals, expand_all_track_views, the op of "
+        "--expand-track-views, or prune_covered_observations, the op of "
+        "--prune-covered-observations."
     ),
 )
 @click.option(
@@ -485,11 +477,12 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     multiple=True,
     help=(
         "Retire every observation that a finer observation of another point "
-        "covers in the same image, and drop the points left with fewer than "
-        "min_observations. Optional comma-separated key=value params "
-        "(footprint_fraction=1, ratio=2, min_fine_radius_px=1, "
-        "min_observations=2 by default). Requires patch frames (convert first "
-        "with --to-embedded-patches). Moves no point and reads no files."
+        "covers in the same image, and drop the points left with too few "
+        "observations. Optional comma-separated KEY=VALUE settings of the op "
+        "prune_covered_observations, as in 'footprint_fraction=0.333,ratio=3'; "
+        "--op-help prune_covered_observations lists them. Requires patch frames "
+        "(convert first with --to-embedded-patches). Moves no point and reads no "
+        "files."
     ),
 )
 @click.option(
@@ -578,7 +571,7 @@ def xform(ctx, input_path, output_path, **kwargs):
       --filter-by-patch-size MULT         Remove points with world-space patch size > MULT x median
       --include-by-distribution COUNT[,verbose]  Keep COUNT well-distributed cameras/rig frames
       --select-points COUNT[,KEY=VAL...]  Keep COUNT points and their observations (per_image=, min_per_image=, order=, seed=)
-      --prune-covered-observations [PARAMS]  Retire observations a finer one covers (footprint_fraction=, ratio=, min_fine_radius_px=, min_observations=)
+      --prune-covered-observations [PARAMS]  Retire observations a finer one covers ([KEY=VAL...], see --op-help)
 
     \b
     Points at infinity:
@@ -595,7 +588,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     Optimization:
       --bundle-adjust [PARAMS]            Apply bundle adjustment (cameras=, cross=, principal_point=, image_*=, scanlines=, trend=)
       --refine-normals [OP][,KEY=VAL...]  Turn each patch to the normal OP finds (reads source images); OP is masked_plane_normal (the default), grown_plane_normal or pairwise_flow_normal
-      --op-help OP                        Say what OP is good for, list its KEY=VAL settings, and exit
+      --op-help OP                        Say what OP does, list its KEY=VAL settings, and exit
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)
       --fill-surface-gaps [PARAMS]        Add a measured patch between neighbouring patch surfaces (reads source images)

@@ -44,24 +44,24 @@ pub(crate) trait Settings {
     type Run: Clone;
 
     /// The name the ids of the dialog's own widgets are made of: the buttons'
-    /// panel is `<ID>_buttons` and the buttons are keyed by `<ID>_run`.
-    const ID: &'static str;
+    /// panel is `<id>_buttons` and the buttons are keyed by `<id>_run`.
+    fn id(&self) -> &'static str;
 
     /// The schema of the params on the form.
-    fn schema() -> Schema;
+    fn schema(&self) -> Schema;
 
     /// What the settings of `sheet` make, or the first thing wrong with them.
     /// Runs when the dialog is first opened and after each edit.
-    fn check(sheet: &PropertySheet) -> Result<Self::Run, Problem>;
+    fn check(&self, sheet: &PropertySheet) -> Result<Self::Run, Problem>;
 
     /// The dialog's title on `target`.
-    fn title(target: Self::Target) -> &'static str;
+    fn title(&self, target: Self::Target) -> &'static str;
 
     /// The dialog's first line: what `Run` does to the target called `label`.
-    fn does(target: Self::Target, label: &str) -> String;
+    fn does(&self, target: Self::Target, label: &str) -> String;
 
     /// The setting `problem` is at, as a line above the buttons names it.
-    fn key(problem: &Problem) -> String {
+    fn key(&self, problem: &Problem) -> String {
         problem.path.to_string()
     }
 }
@@ -77,6 +77,7 @@ pub(crate) struct TargetNow {
 
 /// The dialog of the settings `S`, and the settings it opens on.
 pub(crate) struct SettingsPrompt<S: Settings> {
+    pub(crate) settings: S,
     pending: Option<Pending<S::Target>>,
     /// The settings as they were last left, by `Run` or by `Cancel`, and what
     /// they make; `None` until the dialog is first opened. One set for every
@@ -84,12 +85,9 @@ pub(crate) struct SettingsPrompt<S: Settings> {
     pub(crate) form: Option<Form<S>>,
 }
 
-impl<S: Settings> Default for SettingsPrompt<S> {
+impl<S: Settings + Default> Default for SettingsPrompt<S> {
     fn default() -> Self {
-        Self {
-            pending: None,
-            form: None,
-        }
+        Self::new(S::default())
     }
 }
 
@@ -112,10 +110,10 @@ pub(crate) struct Form<S: Settings> {
 }
 
 impl<S: Settings> Form<S> {
-    /// The form of `schema`, at its defaults.
-    pub(crate) fn new(schema: Schema) -> Self {
+    /// The form of `schema`, at its defaults, checked as `settings` says.
+    pub(crate) fn new(settings: &S, schema: Schema) -> Self {
         let sheet = PropertySheet::new(schema);
-        let made = S::check(&sheet);
+        let made = settings.check(&sheet);
         Self {
             sheet,
             made,
@@ -136,13 +134,29 @@ impl<S: Settings> Form<S> {
 }
 
 impl<S: Settings> SettingsPrompt<S> {
+    /// The dialog of `settings`, closed and at their defaults.
+    pub(crate) fn new(settings: S) -> Self {
+        Self {
+            settings,
+            pending: None,
+            form: None,
+        }
+    }
+
+    /// What the settings make, where the dialog has been opened and nothing is
+    /// wrong with them.
+    pub(crate) fn made(&self) -> Option<&S::Run> {
+        self.form.as_ref()?.made.as_ref().ok()
+    }
+
     /// Ask about `target`, on the settings as they were last left. A dialog
     /// that is up on another target moves to this one.
     pub(crate) fn ask(&mut self, target: S::Target) {
         if self.target() == Some(target) {
             return;
         }
-        let form = self.form.get_or_insert_with(|| Form::new(S::schema()));
+        let settings = &self.settings;
+        let form = (self.form).get_or_insert_with(|| Form::new(settings, settings.schema()));
         form.sheet.forget_refusal();
         self.pending = Some(Pending {
             target,
@@ -167,6 +181,7 @@ impl<S: Settings> SettingsPrompt<S> {
             self.pending = None;
             return None;
         };
+        let settings = &self.settings;
         let refusal = &now.refusal;
         let mut run = false;
         let mut cancel = false;
@@ -179,7 +194,7 @@ impl<S: Settings> SettingsPrompt<S> {
         // of height moves the buttons and none of the rows.
         let top = (screen.y - most.y - TITLE_BAR) / 2.0;
 
-        egui::Window::new(S::title(pending.target))
+        egui::Window::new(settings.title(pending.target))
             .open(&mut still_open)
             .collapsible(false)
             .resizable(false)
@@ -193,13 +208,13 @@ impl<S: Settings> SettingsPrompt<S> {
                 let why = match (refusal, &form.made) {
                     (Some(refusal), _) => Some(refusal.clone()),
                     (None, Err(problem)) => {
-                        Some(format!("Cannot run. {}", problem_text::<S>(problem)))
+                        Some(format!("Cannot run. {}", problem_text(settings, problem)))
                     }
                     (None, Ok(_)) => None,
                 };
                 let refused = form.sheet.refusal();
                 let refused =
-                    refused.map(|refused| format!("Not set. {}", problem_text::<S>(refused)));
+                    refused.map(|refused| format!("Not set. {}", problem_text(settings, refused)));
                 // The refused value is said here too, since its row can be
                 // out of sight.
                 let wrong: Vec<&String> = why.iter().chain(&refused).collect();
@@ -211,7 +226,7 @@ impl<S: Settings> SettingsPrompt<S> {
                 let frame = egui::Frame::side_top_panel(ui.style());
                 let buttons_height = buttons_height(ui, &frame);
                 let text_height = lines_height(ui, &wrong, frame.total_margin().sum().x);
-                let panel = egui::Panel::bottom(format!("{}_buttons", S::ID))
+                let panel = egui::Panel::bottom(format!("{}_buttons", settings.id()))
                     .frame(frame)
                     .resizable(false)
                     .exact_size(buttons_height + text_height);
@@ -222,7 +237,7 @@ impl<S: Settings> SettingsPrompt<S> {
                     }
                     // The buttons' ids do not depend on whether a line above is
                     // there, so a press during which it comes or goes is one.
-                    let id = egui::Id::unique(format!("{}_run", S::ID));
+                    let id = egui::Id::unique(format!("{}_run", settings.id()));
                     keyed(ui, id, |ui| {
                         ui.horizontal(|ui| {
                             run = ui
@@ -237,7 +252,7 @@ impl<S: Settings> SettingsPrompt<S> {
                         cancel |= ui.input(|i| i.key_pressed(egui::Key::Escape));
                     }
                 });
-                ui.label(S::does(pending.target, &now.label));
+                ui.label(settings.does(pending.target, &now.label));
                 ui.add_space(6.0);
                 let above = ui.cursor().top() - rect.top();
                 let rows = egui::ScrollArea::vertical()
@@ -245,7 +260,7 @@ impl<S: Settings> SettingsPrompt<S> {
                     .show(ui, |ui| {
                         let problem = form.made.as_ref().err().cloned();
                         if form.sheet.show(ui, problem.as_slice()) {
-                            form.made = S::check(&form.sheet);
+                            form.made = settings.check(&form.sheet);
                         }
                     });
                 // The dialog's height leaves out what is said to be wrong: the
@@ -299,7 +314,11 @@ fn lines_height(ui: &egui::Ui, lines: &[&String], margin: f32) -> f32 {
         .sum()
 }
 
-/// `problem` as a line above the buttons says it, with the setting's key.
-fn problem_text<S: Settings>(problem: &Problem) -> String {
-    format!("{}: {}", S::key(problem), problem.message)
+/// `problem` as a line above the buttons says it, with the setting's key, or
+/// alone where it is at no one setting.
+fn problem_text<S: Settings>(settings: &S, problem: &Problem) -> String {
+    if problem.path.is_root() {
+        return problem.message.clone();
+    }
+    format!("{}: {}", settings.key(problem), problem.message)
 }

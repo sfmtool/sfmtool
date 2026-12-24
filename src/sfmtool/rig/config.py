@@ -23,7 +23,12 @@ import json
 import os
 from pathlib import Path
 
-from ..camera.cameras import _COLMAP_PARAM_NAMES, CAMERA_MODEL_NAMES
+from .._sfmtool.fileio import COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES
+from ..camera.cameras import (
+    _COLMAP_PARAM_NAMES,
+    _unread_colmap_model_message,
+    CAMERA_MODEL_NAMES,
+)
 
 
 class RigConfigError(Exception):
@@ -170,6 +175,11 @@ def _validate_sensor(cam, where: str, seen_prefixes: dict[str, str]) -> bool:
     if model_name is not None:
         if not isinstance(model_name, str):
             raise RigConfigError(f"{where}: 'camera_model_name' must be a string")
+        if model_name.upper() in COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES:
+            # A real COLMAP model, so no near name is what was meant.
+            raise RigConfigError(
+                f"{where}: {_unread_colmap_model_message(model_name.upper())}"
+            )
         if model_name not in _COLMAP_PARAM_NAMES:
             hint = difflib.get_close_matches(
                 model_name.upper(), CAMERA_MODEL_NAMES, n=1, cutoff=0.6

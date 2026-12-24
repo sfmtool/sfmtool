@@ -13,7 +13,7 @@ error value in Rust and returns the exception the bindings raise for it.
 
 from sfmtool.progress import _kernel_err_cases
 
-# Every core error type the bindings map through `kernel_err`.
+# Every error type the bindings map through `kernel_err`.
 _ERROR_TYPES = {
     "PhotographReadError",
     "DepthLayerError",
@@ -41,6 +41,7 @@ _ERROR_TYPES = {
     "CloudRenderError",
     "NormalError",
     "StageError",
+    "OpError",
 }
 
 _EXCEPTIONS = {

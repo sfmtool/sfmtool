@@ -73,6 +73,50 @@ pub enum OpError {
     PruneCovered(PruneCoveredError),
 }
 
+impl OpError {
+    /// The setting the refusal names, by its path in the params, and what is
+    /// wrong with it without that path, for a surface that shows the setting
+    /// itself; `None` for an error that does not say which setting it is about,
+    /// or is about the input.
+    pub fn setting(&self) -> Option<(ParamPath, String)> {
+        let path = match self {
+            OpError::Params(e) => e.path().clone(),
+            OpError::NoSuchPoint { path, .. } | OpError::NoViewSource { path } => path.clone(),
+            OpError::PruneCovered(PruneCoveredError::BadFootprintFraction(_)) => {
+                ParamPath::root().key("footprint_fraction")
+            }
+            OpError::PruneCovered(PruneCoveredError::ZeroMinObservations) => {
+                ParamPath::root().key("min_observations")
+            }
+            _ => return None,
+        };
+        let text = match self {
+            OpError::Params(e) => e.to_string(),
+            e => e.to_string(),
+        };
+        let named = format!("`{path}`: ");
+        let text = text.strip_prefix(&named).unwrap_or(&text).to_string();
+        Some((path, text))
+    }
+
+    /// The same error where the params are themselves at `at` in a larger
+    /// value: a path it names in the params is under `at`.
+    pub fn under(self, at: &ParamPath) -> Self {
+        match self {
+            OpError::Params(e) => OpError::Params(e.under(at)),
+            OpError::NoSuchPoint { path, port, point } => OpError::NoSuchPoint {
+                path: at.join(&path),
+                port,
+                point,
+            },
+            OpError::NoViewSource { path } => OpError::NoViewSource {
+                path: at.join(&path),
+            },
+            e => e,
+        }
+    }
+}
+
 impl fmt::Display for OpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -162,5 +206,70 @@ impl From<PruneCoveredError> for OpError {
             PruneCoveredError::Cancelled => OpError::Cancelled,
             e => OpError::PruneCovered(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn under_moves_every_path_into_the_params_and_no_other() {
+        let at = ParamPath::root().key("params");
+        let point = |path| OpError::NoSuchPoint {
+            path,
+            port: "reconstruction",
+            point: 7,
+        };
+        let index = ParamPath::root().key("point_indexes").index(1);
+        assert_eq!(
+            point(index.clone()).under(&at),
+            point(at.key("point_indexes").index(1))
+        );
+        assert_eq!(
+            OpError::NoViewSource {
+                path: index.clone()
+            }
+            .under(&at),
+            OpError::NoViewSource {
+                path: at.join(&index)
+            }
+        );
+        assert_eq!(OpError::Cancelled.under(&at), OpError::Cancelled);
+    }
+
+    /// A refusal of a setting gives the setting's path and the reason without
+    /// it, whether the error's own text writes the path or not, and a refusal
+    /// of the input gives none.
+    #[test]
+    fn a_refused_setting_is_named_apart_from_the_reason() {
+        use crate::{DynOp, ExpandAllTrackViews, PruneCoveredObservations};
+        use sfmtool_params::serde_json::json;
+        let prune: &dyn DynOp = &PruneCoveredObservations;
+        let expand: &dyn DynOp = &ExpandAllTrackViews;
+        for (op, params, path, why) in [
+            (prune, json!({ "ratio": 0.5 }), "ratio", "0.5 is outside"),
+            (
+                prune,
+                json!({ "footprint_fraction": 0 }),
+                "footprint_fraction",
+                "the footprint fraction must be",
+            ),
+            (
+                expand,
+                json!({ "geometry": { "enabled": false } }),
+                "geometry.enabled",
+                "no source of views is switched on",
+            ),
+        ] {
+            let error = op.check_params(&params).expect_err("refused");
+            let (at, reason) = error.setting().expect("a setting");
+            assert_eq!(at.to_string(), path);
+            assert!(reason.starts_with(why), "{path}: {reason}");
+        }
+        assert_eq!(
+            OpError::PruneCovered(PruneCoveredError::NoPatchFrames).setting(),
+            None
+        );
     }
 }

@@ -59,6 +59,11 @@ structure through the import: non-camera sensors are dropped, camera and image I
 remapped to the `.sfmr`'s 0-based indexes, and the rig/frame tables are carried into the
 output file.
 
+A camera of a COLMAP model that sfmtool does not read (`FOV`, `SIMPLE_DIVISION`,
+`DIVISION` or `EUCM`) stops the import with an error that names the camera and its
+model and lists the models that are read; nothing is written. See
+[colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).
+
 ## Point errors
 
 Each point stores the RMS of its observations' reprojection errors, measured

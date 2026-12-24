@@ -574,7 +574,7 @@ fn settled(state: &mut AppState) -> (crate::scene_graph::SceneGraphPanel, egui::
     (panel, ctx)
 }
 
-/// `Add Images...` sits directly under `Prune Covered Observations`, reports
+/// `Add Images...` sits directly under `Prune Covered Observations...`, reports
 /// the node its menu was opened on, and opens the dialog on it; on a node with
 /// no workspace it is drawn and dead.
 #[test]
