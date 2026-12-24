@@ -81,6 +81,9 @@ point's RMS again over what it keeps; this runs before `--detect-infinity`.
 When it drops anything it prints `Dropped N repeat observation(s) from M
 point(s)`. The rule, its tie-break and its handling of points at infinity are
 in [drop-repeat-observations.md](../../core/reconstruction/drop-repeat-observations.md).
+While `--detect-infinity` runs longer than 5 s, it prints every 5 s how many
+images it has read or how many observations, points or patches it has handled,
+as `    12/85 images (14%)`.
 `sfm solve` writes its models through the same import, so a solve's output has
 no repeat observations either.
 

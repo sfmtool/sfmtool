@@ -80,9 +80,13 @@ class SelectPointsFilter:
                 f"  {len(below)} images have fewer observations than the "
                 f"per-image minimum to give: {listed}{more}"
             )
-        return recon.filter_observations_by_mask(
-            subset["keep_point"], subset["keep_observation"]
-        )
+        from .._progress import _poll_counts
+
+        # Every few seconds, the images read or the points scored so far.
+        with _poll_counts(print) as progress:
+            return recon.filter_observations_by_mask(
+                subset["keep_point"], subset["keep_observation"], progress=progress
+            )
 
     def description(self) -> str:
         parts = [f"Select {self.count} points in {self.order} order (seed {self.seed})"]

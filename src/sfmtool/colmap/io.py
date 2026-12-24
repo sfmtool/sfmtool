@@ -476,7 +476,11 @@ def _detect_infinity_points(recon):
     downstream consumers see the homogeneous model. See
     ``specs/formats/sfmr-file-format.md``.
     """
-    classified, summary = recon.classify_points_at_infinity()
+    from .._progress import _poll_counts
+
+    # Every few seconds, the images read or the points handled so far.
+    with _poll_counts(print) as progress:
+        classified, summary = recon.classify_points_at_infinity(progress=progress)
     if summary["demoted"]:
         print(f"  Detected {summary['demoted']} point(s) at infinity")
     return classified

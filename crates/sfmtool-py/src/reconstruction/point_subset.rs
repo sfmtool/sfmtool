@@ -344,8 +344,12 @@ impl PySfmrReconstruction {
     /// observations it keeps (from the inline keypoints, or else from the
     /// ``.sift`` files of its images), and the depth statistics are computed
     /// again. ``progress``, a ``sfmtool.progress.Progress``, receives its
-    /// two phases: taking out the rows, and scoring the points again.
-    /// Cancelling it stops the call. The GIL is released while it runs.
+    /// three phases: ``Take out rows``; ``Score points again``, with a count
+    /// of the ``images`` whose ``.sift`` file is read, where there are no
+    /// inline keypoints, and then of the ``points`` scored; and ``Compute
+    /// depth statistics``. Cancelling it stops the call, between ``.sift``
+    /// reads and between blocks of points too. The GIL is released while it
+    /// runs.
     ///
     /// Raises:
     ///     ValueError: A mask has the wrong length or keeps a point with none

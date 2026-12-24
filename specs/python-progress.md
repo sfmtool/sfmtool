@@ -26,7 +26,9 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `reconstruction` and `write_workspace`, `SfmrReconstruction`'s
 `read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces`,
 `drop_patch_surfaces`, `select_point_subset`, `filter_observations_by_mask`,
-`save`, `find_image_file_hashes` and `find_points_at_infinity`,
+`save`, `find_image_file_hashes`, `reprojection_noise_px`,
+`reprojection_noise`, `point_or_bearing_scores`, `inspect_point`,
+`classify_points_at_infinity` and `find_points_at_infinity`,
 `sfmtool.reconstruction.select_point_subset_of_tracks`,
 `sfmtool.geometry.grow_reconstruction`
 ([core/geometry/grow-reconstruction.md](core/geometry/grow-reconstruction.md)),
@@ -391,6 +393,13 @@ ended reports no `Leave` of the stage it was in
 A command that calls one binding and prints its count on a timer reads
 `progress.collected()` from a thread instead (`_poll_count` in the same
 module), which starts no thread for a binding that runs on the calling thread.
+`_poll_counts` does the same for a call that counts more than one unit: every
+5 s it prints the newest count against its own total and in its own unit, so a
+call that ends sooner prints nothing. `sfm xform
+--classify-points-at-infinity` and `--select-points` and the COLMAP import's
+reclassification print those lines to stdout, and `sfm analyze
+--depth-reliability` and `sfm inspect` print them to stderr, so that their
+reports on stdout hold no count line.
 
 How a user of the command line asks for detail is an open question
 (§ "Open questions").
@@ -634,7 +643,8 @@ on to about 0.29 s.
 has a Ctrl+C during a save's gather answered before the gather ends, and one
 pending as the save starts answered before it reads an image, nothing written
 either way. [`tests/test_progress.py`](../tests/test_progress.py) has
-`_StageEcho`'s lines and their rate, and the tests of `embed_patches` and
+`_StageEcho`'s lines and their rate and the lines of `_poll_count` and
+`_poll_counts`, and the tests of `embed_patches` and
 `render_patches` read the phases, notes, messages and counts they report.
 
 [`test_progress_registration.py`](../tests/rust_bindings/progress/test_progress_registration.py)

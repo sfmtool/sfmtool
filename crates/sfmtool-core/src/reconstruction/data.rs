@@ -91,6 +91,7 @@ pub use sift_keypoints::SiftKeypointFill;
 // `crate::reconstruction::data::observation_reprojection_error`.
 pub(crate) use recompute::{
     observation_reprojection_error, observation_reprojection_residual, rms_reprojection_error_px,
+    track_blocks, OBSERVATION_BLOCK, PARALLEL_OBSERVATION_BLOCK,
 };
 
 pub use conversion::unit_quaternion_preserving;

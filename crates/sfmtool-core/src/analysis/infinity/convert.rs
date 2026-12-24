@@ -20,16 +20,14 @@ use std::sync::Arc;
 use nalgebra::{Point3, Vector3};
 use ndarray::{Array2, Array4, Axis};
 
-use crate::analysis::point_or_bearing::{
-    fit_usable_point, is_usable_point, track_rays, PointOrBearingError,
-};
+use crate::analysis::point_or_bearing::{fit_usable_point, is_usable_point, PointOrBearingError};
 use crate::analysis::reprojection_noise::ReprojectionNoise;
 use crate::numeric::median_in_place;
 use crate::progress::Progress;
-use crate::reconstruction::data::{count_points_at_infinity, observation_reprojection_error};
-use crate::reconstruction::triangulation::{
-    bearing_score_batch, is_finite, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
+use crate::reconstruction::data::{
+    count_points_at_infinity, observation_reprojection_error, track_blocks, OBSERVATION_BLOCK,
 };
+use crate::reconstruction::triangulation::{is_finite, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD};
 use crate::reconstruction::SfmrReconstruction;
 use crate::CameraIntrinsics;
 
@@ -46,6 +44,12 @@ use crate::CameraIntrinsics;
 /// stored finite point nearest a camera sits at 13%, 42% and 39% of that
 /// median, so 1% leaves an order of magnitude below any stored point.
 pub const DEFAULT_MIN_DEPTH_FRACTION: f64 = 0.01;
+
+/// The shares of [`SfmrReconstruction::classify_points_at_infinity`]'s
+/// progress range given to reading the pixels, to measuring the noise, to
+/// scoring the points, to storing the verdicts and to carrying the patch
+/// surfaces. A stage the call does not run gives its share to the others.
+const READ_MEASURE_SCORE_STORE_AND_CARRY: [f32; 5] = [0.7, 0.2, 0.03, 0.05, 0.02];
 
 /// What [`SfmrReconstruction::classify_points_at_infinity`] did.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -255,7 +259,8 @@ impl SfmrReconstruction {
     /// reconstruction and what changed.
     ///
     /// Every point, finite or at infinity, is scored with
-    /// [`bearing_score_batch`] on the rays of its observed pixels at the noise
+    /// [`bearing_score_batch`](crate::reconstruction::triangulation::bearing_score_batch)
+    /// on the rays of its observed pixels at the noise
     /// level `sigma_px` (the reconstruction's
     /// [`reprojection_noise`](Self::reprojection_noise) when `None`), and
     /// [`is_finite`] at [`DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD`] gives the
@@ -296,20 +301,34 @@ impl SfmrReconstruction {
     /// is the reconstruction unchanged, with a summary whose `sigma_px` is
     /// `None`.
     ///
+    /// `progress` receives the phases `read pixels`, with a count of the
+    /// `images` whose `.sift` file is read; `residuals`, with a count of the
+    /// `observations` the noise is measured over, when `sigma_px` is `None`;
+    /// `score points` and `store verdicts`, each with a count of the `points`;
+    /// and `carry patch surfaces`, with a count of the `patches` where the
+    /// reconstruction holds surfaces. Each has a share of the range of its
+    /// own. The cancel flag is read before each `.sift` read, between blocks
+    /// of 65,536 observations while the noise is measured and the verdicts are
+    /// stored, between blocks of 262,144 while the points are scored, and
+    /// before each patch.
+    ///
     /// # Errors
     ///
     /// [`PointOrBearingError::InvalidNoiseLevel`] for a `sigma_px` that is not
     /// finite and positive, and [`PointOrBearingError::Reconstruction`] when the
     /// observations' pixels cannot be read (a `sift_files` reconstruction
     /// without its inline keypoints whose `.sift` files are not in the
-    /// workspace).
+    /// workspace) or `progress` was cancelled
+    /// ([`ReconstructionError::Cancelled`](crate::reconstruction::ReconstructionError::Cancelled)).
     ///
     /// # Example
     ///
     /// ```no_run
+    /// use sfmtool_core::progress::Progress;
     /// use sfmtool_core::SfmrReconstruction;
     /// # fn run(recon: &SfmrReconstruction) -> Result<(), Box<dyn std::error::Error>> {
-    /// let (reclassified, summary) = recon.classify_points_at_infinity(None)?;
+    /// let (reclassified, summary) =
+    ///     recon.classify_points_at_infinity(None, &Progress::none())?;
     /// println!(
     ///     "{} promoted, {} demoted at {:?} px",
     ///     summary.promoted, summary.demoted, summary.sigma_px
@@ -320,6 +339,7 @@ impl SfmrReconstruction {
     pub fn classify_points_at_infinity(
         &self,
         sigma_px: Option<f64>,
+        progress: &Progress<'_>,
     ) -> Result<(Self, InfinityReclassification), PointOrBearingError> {
         if let Some(s) = sigma_px {
             if !(s.is_finite() && s > 0.0) {
@@ -327,44 +347,48 @@ impl SfmrReconstruction {
             }
         }
         let mut summary = InfinityReclassification::default();
+        progress.check_cancel()?;
+        let [read, measure, score, store, carry] = READ_MEASURE_SCORE_STORE_AND_CARRY;
+        let [p_read, p_measure, p_score, p_store, p_carry] = progress.split([
+            if self.keypoints_xy().is_some() {
+                0.0
+            } else {
+                read
+            },
+            if sigma_px.is_some() { 0.0 } else { measure },
+            score,
+            store,
+            carry,
+        ]);
 
-        let pixels =
-            self.observation_pixels(&vec![true; self.image_set.images.len()], &Progress::none())?;
+        let pixels = {
+            let phase = p_read.phase("read pixels");
+            self.observation_pixels(&vec![true; self.image_set.images.len()], &phase)?
+        };
         let sigma = match sigma_px {
             Some(s) => s,
             None => {
-                let noise = self.reprojection_noise_from_pixels(&pixels, &Progress::none())?;
+                let noise = self.reprojection_noise_from_pixels(&pixels, &p_measure)?;
                 let measured = noise.sigma_px;
                 summary.noise = Some(noise);
                 match measured {
                     Some(s) => s,
-                    None => return Ok((self.clone(), summary)),
+                    None => {
+                        progress.set_fraction(1.0);
+                        return Ok((self.clone(), summary));
+                    }
                 }
             }
         };
         summary.sigma_px = Some(sigma);
 
         let point_count = self.point_set.points.len();
-        let mut observations = Vec::with_capacity(self.point_set.tracks.len());
-        let mut offsets = Vec::with_capacity(point_count + 1);
-        offsets.push(0);
-        for p in 0..point_count {
-            let start = self.point_set.observation_offsets[p];
-            let track = self
-                .observations_for_point(p)
-                .expect("p runs over the point set");
-            for (k, obs) in track.iter().enumerate() {
-                let row = start + k;
-                observations.push((
-                    obs.image_index as usize,
-                    [pixels[[row, 0]] as f64, pixels[[row, 1]] as f64],
-                ));
-            }
-            offsets.push(observations.len());
-        }
-        let rays = track_rays(&self.image_set, &observations, &offsets, sigma)?;
-        let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?;
+        let every_point: Vec<usize> = (0..point_count).collect();
+        let (rays, scores) = self.score_points(&every_point, &pixels, sigma, &p_score)?;
 
+        progress.check_cancel()?;
+        let storing = p_store.phase("store verdicts");
+        let total = point_count as u64;
         // The reference both conversions measure point distances from: the
         // posed cameras' centroid, which every edit that resizes a patch frame
         // also measures from.
@@ -375,7 +399,12 @@ impl SfmrReconstruction {
 
         let mut recon = self.clone_for_edit();
         let mut patch_fixes: Vec<(usize, PatchFix)> = Vec::new();
+        let mut blocks = track_blocks(&rays.offsets, OBSERVATION_BLOCK).peekable();
         for (p, score) in scores.iter().enumerate() {
+            if blocks.next_if(|block| block.start == p).is_some() {
+                storing.check_cancel()?;
+                storing.count(p as u64, Some(total), "points");
+            }
             let Some(score) = score else {
                 summary.unscored += 1;
                 continue;
@@ -473,6 +502,10 @@ impl SfmrReconstruction {
                 self.observed_error(p, &point.position, point.w == 0.0, &pixels, &intrinsics);
         }
 
+        storing.count(total, Some(total), "points");
+        drop(storing);
+        progress.check_cancel()?;
+
         // A changed point's normal was just zeroed, so its confidence drops to
         // zero too: the format keeps the two coherent for `w = 0` rows, and a
         // promoted point's zero normal is a placeholder until one is fitted.
@@ -491,17 +524,19 @@ impl SfmrReconstruction {
         apply_patch_fixes(&mut recon, patch_fixes);
         // A changed point crossed between finite and infinite, so its patch
         // is unmeasured.
-        // The pass stops only for a cancelled progress, and `Progress::none()`
-        // is never cancelled.
-        let _ = recon.point_set.carry_patch_surface_in_place(
-            &self.point_set,
-            crate::reconstruction::PatchFrameEdit::Compared,
-            &crate::progress::Progress::none(),
-        );
+        {
+            let phase = p_carry.phase("carry patch surfaces");
+            recon.point_set.carry_patch_surface_in_place(
+                &self.point_set,
+                crate::reconstruction::PatchFrameEdit::Compared,
+                &phase,
+            )?;
+        }
         recon.point_set.infinity_point_count = count_points_at_infinity(&recon.point_set.points);
         // The metadata states the count too, and a consumer that reads the
         // value in memory (the viewer's counts) reads it there.
         recon.metadata.infinity_point_count = recon.point_set.infinity_point_count as u32;
+        progress.set_fraction(1.0);
         Ok((recon, summary))
     }
 

@@ -17,6 +17,7 @@
 //! pure bookkeeping over the track arrays with no camera model involved.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use ndarray::Array2;
@@ -27,6 +28,45 @@ use crate::camera::CameraIntrinsics;
 use crate::progress::Progress;
 
 use super::{ReconstructionError, SfmrReconstruction};
+
+/// The most observations a serial loop over tracks handles between two reads of
+/// its cancel flag, unless one track alone holds more: under a tenth of a
+/// second at the microsecond or so an observation costs through a spline lens.
+pub(crate) const OBSERVATION_BLOCK: usize = 65_536;
+
+/// [`OBSERVATION_BLOCK`] for a loop that handles the tracks of a block in
+/// parallel. It is larger because each block ends with a wait for the slowest
+/// worker: over a million observations, blocks of 65,536 made the
+/// point-or-bearing scores a tenth slower than one pass over all of them.
+pub(crate) const PARALLEL_OBSERVATION_BLOCK: usize = 4 * OBSERVATION_BLOCK;
+
+/// The shares of [`SfmrReconstruction::rescore_points`]'s progress range given
+/// to reading `.sift` files, where it reads any, and to scoring the points.
+const READ_AND_SCORE: [f32; 2] = [0.8, 0.2];
+
+/// The tracks of `offsets` (track `t` owns rows `offsets[t]..offsets[t + 1]`)
+/// in runs of consecutive tracks holding at most `block` rows each, or of one
+/// track where that track alone holds more: what a loop over tracks handles
+/// between two counts and two reads of its cancel flag.
+pub(crate) fn track_blocks(
+    offsets: &[usize],
+    block: usize,
+) -> impl Iterator<Item = Range<usize>> + '_ {
+    let track_count = offsets.len().saturating_sub(1);
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        if start >= track_count {
+            return None;
+        }
+        let mut end = start + 1;
+        while end < track_count && offsets[end + 1] - offsets[start] <= block {
+            end += 1;
+        }
+        let run = start..end;
+        start = end;
+        Some(run)
+    })
+}
 
 impl SfmrReconstruction {
     /// Compute per-observation reprojection errors for a single image.
@@ -262,7 +302,7 @@ impl SfmrReconstruction {
         let start = self.point_set.observation_offsets[point_idx];
         let observations = self
             .observations_for_point(point_idx)
-            .expect("both callers pass a point index that runs over the point set")
+            .expect("every caller passes a point index of the point set")
             .iter()
             .enumerate()
             .map(|(k, obs)| {
@@ -322,26 +362,60 @@ impl SfmrReconstruction {
     /// [`Self::recompute_point_errors`] scores, so a point with no observation
     /// that projects stores `0.0`.
     ///
+    /// `progress` receives a count of the `images` whose `.sift` file is read,
+    /// where any is, and then a count of the marked `points` scored, each in a
+    /// share of the range of its own. The cancel flag is read before each
+    /// `.sift` read and between blocks of [`OBSERVATION_BLOCK`] observations.
+    /// The errors are written once all are computed, so a call that fails or
+    /// is cancelled leaves every point as it was.
+    ///
     /// # Errors
     ///
-    /// [`ReconstructionError::SiftRead`] when a `.sift` file cannot be read.
-    pub(crate) fn rescore_points(&mut self, points: &[bool]) -> Result<(), ReconstructionError> {
-        if self.rescore_points_from_inline_keypoints(points) {
+    /// [`ReconstructionError::SiftRead`] when a `.sift` file cannot be read,
+    /// and [`ReconstructionError::Cancelled`] when `progress` was cancelled.
+    pub(crate) fn rescore_points(
+        &mut self,
+        points: &[bool],
+        progress: &Progress<'_>,
+    ) -> Result<(), ReconstructionError> {
+        progress.check_cancel()?;
+        let marked: Vec<usize> = (0..points.len()).filter(|&p| points[p]).collect();
+        if marked.is_empty() {
+            progress.set_fraction(1.0);
             return Ok(());
         }
+        let inline = self.keypoints_xy().is_some();
+        let [_, score_share] = READ_AND_SCORE;
+        let [p_read, p_score] = progress.split(if inline {
+            [0.0, score_share]
+        } else {
+            READ_AND_SCORE
+        });
         let mut images = vec![false; self.image_set.images.len()];
         for observation in &self.point_set.tracks {
             if points[observation.point_index as usize] {
                 images[observation.image_index as usize] = true;
             }
         }
-        let pixels = self.observation_pixels(&images, &Progress::none())?;
+        let pixels = self.observation_pixels(&images, &p_read)?;
         let intrinsics = self.image_set.all_image_intrinsics();
-        let errors: Vec<(usize, f32)> = points
-            .iter()
-            .enumerate()
-            .filter(|&(_, &rescore)| rescore)
-            .map(|(p, _)| {
+        let mut offsets = Vec::with_capacity(marked.len() + 1);
+        offsets.push(0);
+        let mut observation_count = 0;
+        for &p in &marked {
+            observation_count +=
+                self.point_set.observation_offsets[p + 1] - self.point_set.observation_offsets[p];
+            offsets.push(observation_count);
+        }
+        let total = marked.len() as u64;
+        let mut errors: Vec<f32> = Vec::with_capacity(marked.len());
+        for block in track_blocks(&offsets, OBSERVATION_BLOCK) {
+            p_score.check_cancel()?;
+            p_score.count(block.start as u64, Some(total), "points");
+            errors.extend(marked[block].iter().map(|&p| {
+                if inline {
+                    return self.inline_point_error(&pixels, &intrinsics, p);
+                }
                 let start = self.point_set.observation_offsets[p];
                 let observations = self
                     .observations_for_point(p)
@@ -356,18 +430,18 @@ impl SfmrReconstruction {
                         )
                     })
                     .filter(|(_, xy)| xy[0].is_finite() && xy[1].is_finite());
-                let error = rms_reprojection_error_px(
+                rms_reprojection_error_px(
                     &self.image_set,
                     &intrinsics,
                     &self.point_set.points[p],
                     observations,
-                );
-                (p, error)
-            })
-            .collect();
+                )
+            }));
+        }
+        p_score.count(total, Some(total), "points");
         drop(intrinsics);
         drop(pixels);
-        for (p, error) in errors {
+        for (p, error) in marked.into_iter().zip(errors) {
             self.point_set.points[p].rms_reprojection_error = error;
         }
         Ok(())

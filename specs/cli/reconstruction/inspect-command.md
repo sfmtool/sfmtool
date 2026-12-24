@@ -84,8 +84,12 @@ A missing match, or an index beyond the file's point count, is a clear error.
   [`specs/core/reconstruction/batch-triangulation-api.md`](../../core/reconstruction/batch-triangulation-api.md)
   § "Point or bearing"). It returns an `InspectPointError`, which the binding
   raises as `IndexError` for a point index past the points, `ValueError` for a
-  reconstruction whose columns disagree with each other, and `OSError` for a
-  `.sift` file that cannot be read.
+  reconstruction whose columns disagree with each other, `OSError` for a
+  `.sift` file that cannot be read, and `InterruptedError` for a cancelled
+  `progress`. The noise level the verdict uses is measured over the whole
+  reconstruction, so on a large one, or one whose `.sift` files must be read,
+  the command prints on stderr every 5 s how many images it has read or
+  observations it has measured.
 
 ## Point Strips (`--strips`)
 
@@ -385,7 +389,9 @@ The default output is a compact label/value block. The fields per type:
   and the default threshold, compared with how each point is stored. Nothing
   is fitted and nothing in the file changes; the disagreements are what
   `sfm xform --classify-points-at-infinity` would change, less the points it
-  declines to (see [analyze-command.md](analyze-command.md)). On the
+  declines to (see [analyze-command.md](analyze-command.md)). While the test
+  runs longer than 5 s, it prints on stderr every 5 s how many images it has
+  read, or how many observations or points it has handled. On the
   [Kerry Park ground truth](../../../test-data/images/kerry_park/kerry_park_ground_truth_v01.sfmr)
   with its finite points 298, 294 and 295 stored as bearings, the copy
   described in [analyze-command.md](analyze-command.md) § "The point-or-bearing test":
