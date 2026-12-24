@@ -45,6 +45,7 @@ mod dock;
 mod document;
 mod edit_history_panel;
 mod elide;
+mod expand_all_track_views_prompt;
 mod filter_3d;
 mod fonts;
 mod goto_point;

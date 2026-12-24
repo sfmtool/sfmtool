@@ -629,6 +629,163 @@ fn refine_all_normals_is_refused_without_patch_frames() {
     assert_eq!(version_count(&state), 1);
 }
 
+/// The expansion of every track's views goes to a worker under the operation
+/// name the Background Tasks panel shows, on six points of the seoul_bull
+/// ground truth with an observation taken out of three of the tracks. The
+/// version it comes back with is the node's next one, its report the Action
+/// Log's sentence with the run's counts, and the value holds the observations
+/// the report says were added. A second call, which finds nothing to add,
+/// answers with the version the node stands at and `changed: false`.
+#[test]
+fn expand_all_track_views_adds_observations_and_comes_back_with_a_version() {
+    let (mut state, _, _) = crate::state::edits::expand_state();
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1280, 720];
+    state.window = Some(FakeWindow::default().info());
+    let observations = |state: &AppState| state.scene[0].edited().base.observation_count();
+    let before = observations(&state);
+    let mut call = |state: &mut AppState| {
+        let map = json!({ "reconstruction_label": "demo" })
+            .as_object()
+            .cloned()
+            .expect("an object");
+        let command =
+            tools::parse("expand_all_track_views", Some(&map)).expect("a well-formed call");
+        let pending = match agent(state, &mut viewer, command) {
+            Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
+            Outcome::Done(Err(e)) => panic!("expected a deferral, got refusal: {e}"),
+            _ => panic!("the expansion must defer"),
+        };
+        assert_eq!(pending.operation_name, "Expand all track views");
+        state.finish_background_tasks();
+        match super::super::edit::background_reply(state, &pending).expect("it finished") {
+            Ok(ToolOutput::Json(value)) => value,
+            Ok(ToolOutput::Png { .. }) => panic!("expected JSON, got an image"),
+            Err(e) => panic!("expected success, got refusal: {e}"),
+        }
+    };
+
+    let reply = call(&mut state);
+    assert_eq!(version_count(&state), 2);
+    assert_eq!(reply["changed"], json!(true), "{reply}");
+    assert_eq!(
+        reply["label"],
+        json!("Expanded the track views of demo"),
+        "{reply}"
+    );
+    let added = observations(&state) - before;
+    assert!(added > 0, "{reply}");
+    let report = reply["report"].as_str().expect("a report");
+    let counts = format!(
+        "Expanded the track views of demo: {added} observation{} added to ",
+        if added == 1 { "" } else { "s" }
+    );
+    assert!(report.starts_with(&counts), "{report}");
+    for said in [
+        " of 6 points searched, out of ",
+        " candidate",
+        ", from the geometry at a minimum relative ZNCC of 0.7",
+    ] {
+        assert!(report.contains(said), "{report}");
+    }
+    let version = reply["serial"].clone();
+    assert!(version.is_string(), "{reply}");
+
+    let again = call(&mut state);
+    assert_eq!(version_count(&state), 2, "{again}");
+    assert_eq!(again["changed"], json!(false), "{again}");
+    assert_eq!(again["serial"], version, "{again}");
+    let report = again["report"].as_str().expect("a report");
+    assert!(
+        report.starts_with("Expanded the track views of demo: 0 observations added to 0 of 6 "),
+        "{report}"
+    );
+}
+
+/// The tool's settings are its op's params, read by their schema: a setting
+/// left out is its default, and one the op does not take is refused by its
+/// path under the arguments, as is every source of views switched off.
+#[test]
+fn expand_all_track_views_parses_its_op_s_params_and_refuses_by_path() {
+    use sfmtool_core::bench::ExpandTrackViewsOptions;
+    let parse = |args: serde_json::Value| {
+        tools::parse("expand_all_track_views", args.as_object()).map(|command| match command {
+            Command::ExpandAllTrackViews { params, .. } => params,
+            other => panic!("not an expansion: {other:?}"),
+        })
+    };
+    let defaults = ExpandTrackViewsOptions::default();
+    assert_eq!(
+        parse(json!({ "reconstruction_label": "demo" })).expect("taken"),
+        defaults
+    );
+    let set = parse(json!({
+        "reconstruction_label": "demo",
+        "geometry": { "min_relative_zncc": 0.5 },
+    }))
+    .expect("taken");
+    assert_eq!(set.geometry.min_relative_zncc, 0.5);
+    assert!(set.geometry.enabled);
+
+    for (geometry, says) in [
+        (
+            json!({ "min_relative_zncc": 1.5 }),
+            "expand_all_track_views refuses `geometry.min_relative_zncc`: 1.5 is outside the \
+             range 0.0..=1.0",
+        ),
+        (
+            json!({ "min_relative_zncc": "high" }),
+            "expand_all_track_views refuses `geometry.min_relative_zncc`: ",
+        ),
+        (
+            json!({ "enabled": false }),
+            "expand_all_track_views refuses `geometry.enabled`: no source of views is switched on",
+        ),
+        (
+            json!({ "bar": 0.5 }),
+            "expand_all_track_views refuses `geometry.bar`: unknown key; the keys here are \
+             `enabled`, `min_relative_zncc`",
+        ),
+    ] {
+        let refused = parse(json!({ "reconstruction_label": "demo", "geometry": geometry }))
+            .expect_err("the op does not take it")
+            .to_string();
+        assert!(refused.starts_with(says), "{refused}");
+    }
+    let flat = parse(json!({ "reconstruction_label": "demo", "min_relative_zncc": 0.5 }))
+        .expect_err("the bar is the geometry's");
+    assert!(
+        flat.to_string()
+            .contains("has no argument \"min_relative_zncc\""),
+        "{flat}"
+    );
+}
+
+/// A node whose points carry no patch frame is refused at once, in the greyed
+/// menu entry's words, and nothing starts.
+#[test]
+fn expand_all_track_views_is_refused_without_patch_frames() {
+    let (mut state, mut viewer) = editable();
+    let map = json!({ "reconstruction_label": "run_a" })
+        .as_object()
+        .cloned()
+        .expect("an object");
+    let command = tools::parse("expand_all_track_views", Some(&map)).expect("a well-formed call");
+    match agent(&mut state, &mut viewer, command) {
+        Outcome::Done(Err(e)) => {
+            let refused = e.to_string();
+            assert!(
+                refused.starts_with("Expand all track views of run_a refused: "),
+                "{refused}"
+            );
+            assert!(refused.contains("no patch frame"), "{refused}");
+        }
+        _ => panic!("a node with no patch frames must be refused"),
+    }
+    assert!(state.running_tasks().next().is_none());
+    assert_eq!(version_count(&state), 1);
+}
+
 /// The prune goes to a worker, and the version it comes back with is the
 /// node's next one.
 #[test]

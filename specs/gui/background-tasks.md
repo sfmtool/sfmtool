@@ -180,6 +180,7 @@ pub(crate) struct Operation {
 | Refit all points | slow | yes | no |
 | Refine all normals | slow | yes | no |
 | Fill surface gaps | slow | yes | no |
+| Expand all track views | slow | yes | no |
 | Switch camera model | slow | yes | no |
 | Prune covered observations | slow | yes | no |
 | Add image to tracks | slow | yes | no |
@@ -1231,6 +1232,18 @@ on either side of the decode, between the photographs, and, inside
 fit, and turns `RefitPointsError::Cancelled` into `Finished::Cancelled`. A
 photograph that cannot be read fails it in its `decode images` phase.
 
+`Expand all track views` reports the same `decode images`, of every image of
+the node, and `materialise`, then the `expand track views` (which counts the
+points and sets its fraction) and `write back` of the op Expand All Track
+Views, which the job runs, and the same `read regions`
+([edits/expand-all-track-views.md](edits/expand-all-track-views.md)). It
+polls the flag in the same places, the core polling inside
+`sfmtool_core::bench::expand_track_views` in front of each stage and of each
+point and inside the point's steps, and turns the op's
+`ExpandTrackViewsError::Cancelled` into `Finished::Cancelled`. A photograph
+that cannot be read fails it in its `decode images` phase. A run that adds
+no observation lands as `Finished::NoChange`.
+
 `Fill surface gaps` reports the same `decode images` and `materialise`, then
 the core run's `find sites` (which counts the candidate pairs),
 `measure fill-ins` (which counts the sites and sets its fraction),
@@ -1301,7 +1314,7 @@ the end of the range it is handed, and the collector never lets the fraction go
 back, so a step that handed it the whole range would show a full bar from the
 moment the photographs were read until the step ended. Each step splits its
 range first and hands the decode one part: `Refit all points`, `Refine all
-normals` and `Fill surface gaps` give it 1 part in 10 and the run over the
+normals`, `Fill surface gaps` and `Expand all track views` give it 1 part in 10 and the run over the
 points or the sites the other 9, since that is most of the run; the
 bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in

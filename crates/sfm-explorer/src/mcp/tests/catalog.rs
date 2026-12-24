@@ -263,6 +263,13 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha" }),
         ),
         (
+            "expand_all_track_views",
+            json!({
+                "reconstruction_label": "alpha",
+                "geometry": { "min_relative_zncc": 0.5 },
+            }),
+        ),
+        (
             "prune_covered_observations",
             json!({ "reconstruction_label": "alpha" }),
         ),
@@ -992,11 +999,14 @@ fn nested_argument_names_agree_with_the_catalog() {
         element(&mut arguments, &field, is_array)["unknown_argument"] = json!(true);
         let error = tools::parse(tool, arguments.as_object()).expect_err("unknown nested key");
         // A normal step is read through its params schema, which words the
-        // refusal itself.
+        // refusal itself, and so are the settings of `expand_all_track_views`,
+        // which are its op's params.
         let expected = if field == "normal" {
             format!(
                 "{tool} refuses `normal.unknown_argument`: unknown key; the keys here are `op`, `params`"
             )
+        } else if tool == "expand_all_track_views" {
+            format!("{tool} refuses `{field}.unknown_argument`: unknown key; the keys here are ")
         } else {
             format!("{tool}.{field} has no argument \"unknown_argument\" — ")
         };
@@ -1233,6 +1243,39 @@ fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
             assert_eq!(given, own, "{tool} {id}");
         }
     }
+}
+
+/// `expand_all_track_views` advertises its op's params and nothing else
+/// beside the node's label: each setting's schema is the one the params'
+/// own JSON Schema gives, with its description, default and range, and no
+/// setting is required.
+#[test]
+fn expand_all_track_views_advertises_its_op_s_params() {
+    use sfmtool_params::Params;
+    let spec = tools::catalog()
+        .iter()
+        .find(|spec| spec.name == "expand_all_track_views")
+        .expect("advertised");
+    assert_eq!(spec.schema["required"], json!(["reconstruction_label"]));
+    let mut advertised = spec.schema["properties"]
+        .as_object()
+        .cloned()
+        .expect("an object schema");
+    assert!(advertised.remove("reconstruction_label").is_some());
+    let op = sfmtool_ops::registry::op("expand_all_track_views").expect("registered");
+    let params = op.params_schema().to_json_schema("");
+    assert_eq!(Value::Object(advertised), params["properties"]);
+    assert_eq!(
+        params,
+        sfmtool_core::bench::ExpandTrackViewsOptions::schema().to_json_schema("")
+    );
+    let bar = &spec.schema["properties"]["geometry"]["properties"]["min_relative_zncc"];
+    assert_eq!(bar["default"], json!(0.7), "{bar}");
+    assert_eq!(
+        (&bar["minimum"], &bar["maximum"]),
+        (&json!(0.0), &json!(1.0))
+    );
+    assert!(bar["description"].is_string(), "{bar}");
 }
 
 /// A name `get_choice_settings` knows nothing by is refused by the parse, with
@@ -1561,15 +1604,15 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Twenty-eight JSON reads, the one read that hands back a picture,
-    // ninety-five writes, six input tools, the two that write a file, the one
+    // ninety-six writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 134, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 135, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        95
+        96
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads

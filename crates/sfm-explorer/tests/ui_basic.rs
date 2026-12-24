@@ -1813,6 +1813,7 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Refit All Points", true),
             ("Refine All Normals", true),
             ("Fill Surface Gaps", false),
+            ("Expand All Track Views...", true),
             ("Prune Covered Observations", true),
             ("Add Images...", true),
             ("Sort Images by Name", false),

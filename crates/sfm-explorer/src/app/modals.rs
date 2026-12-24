@@ -88,6 +88,20 @@ pub(super) fn show(root_ui: &mut egui::Ui, parts: &mut UiParts<'_>, requests: &m
         let _ = app_state.start_refine_all_normals(id, step);
     }
 
+    // The Expand All Track Views dialog. `Run` starts the edit on a worker
+    // through the function the wire's tool goes to, which writes a refusal to
+    // the Action Log itself.
+    let pending = app_state.expand_all_track_views_prompt.recon();
+    let busy = pending.and_then(|id| app_state.edit_refusal(id));
+    let node = pending.and_then(|id| crate::scene::node_by_id(&app_state.scene, id));
+    if let Some((id, params)) =
+        app_state
+            .expand_all_track_views_prompt
+            .show(root_ui.ctx(), node, busy.as_deref())
+    {
+        let _ = app_state.start_expand_all_track_views(id, &params);
+    }
+
     // The Add Images dialog. `Add` starts the edit on a worker, whose version
     // is installed by a later frame's poll; `Browse...` asks for files here,
     // through the native dialog, and lists each in the dialog or says there

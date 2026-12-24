@@ -59,6 +59,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_refit_entry(ui, node, out);
     show_refine_normals_entry(ui, node, out);
     show_fill_surface_gaps_entry(ui, node, out);
+    show_expand_track_views_entry(ui, node, out);
     show_prune_covered_entry(ui, node, out);
     show_add_images_entry(ui, node, out);
     show_sort_images_entry(ui, node, out);
@@ -524,6 +525,43 @@ fn show_fill_surface_gaps_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut T
     }
 }
 
+/// What the entry that expands the track views of every point of a node is
+/// called, in the menu and in the tests that aim at it. It opens a dialog,
+/// so it ends in three dots as `Bundle Adjust...` does.
+pub(crate) const EXPAND_ALL_TRACK_VIEWS: &str = "Expand All Track Views...";
+
+/// `Expand All Track Views...`: every point of the node given an observation
+/// in each image that sees its patch and that its track's thresholds take
+/// in, as Track View's *Geometry Search* does with every observation kept,
+/// and committed. The entry opens the dialog of the run's settings.
+///
+/// Directly under [`show_fill_surface_gaps_entry`], since it is a run over
+/// the bench's steps as that one is: that one adds points, this one adds
+/// observations to the points there are, and the entry under it retires
+/// observations. Greyed rather than hidden when it cannot run, on the gate
+/// the dialog, the job and the wire ask (`state::edits::expand_refusal`).
+fn show_expand_track_views_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
+    let refusal = crate::state::edits::expand_refusal(node, out.edit_refusal(node.id));
+    let entry = ui
+        .add_enabled(refusal.is_none(), egui::Button::new(EXPAND_ALL_TRACK_VIEWS))
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(
+            "Add to every point an observation in each image that sees its patch and that \
+             its track's thresholds take in, as Track View's Geometry Search does with every \
+             observation kept, as one version. Opens the run's settings first. Removes and \
+             moves no observation, and moves no point and no camera. Reads the photograph of \
+             every image. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) removes \
+             the added observations.",
+        );
+    if out
+        .hit(row_id(node.id, "expand_all_track_views"), entry)
+        .clicked()
+    {
+        out.response.expand_all_track_views = Some(node.id);
+        ui.close();
+    }
+}
+
 /// What the entry that retires a node's covered observations is called, in the
 /// menu and in the tests that aim at it.
 pub(crate) const PRUNE_COVERED_OBSERVATIONS: &str = "Prune Covered Observations";
@@ -531,8 +569,8 @@ pub(crate) const PRUNE_COVERED_OBSERVATIONS: &str = "Prune Covered Observations"
 /// `Prune Covered Observations`: every observation of the node a finer tracked
 /// one covers, handed over to the feature that supersedes it.
 ///
-/// Sits directly under [`show_fill_surface_gaps_entry`], after the three
-/// entries that re-read the points and the one that adds to them, because it
+/// Sits directly under [`show_expand_track_views_entry`], after the three
+/// entries that re-read the points and the two that add to them, because it
 /// is what a reviewer reaches for with them: they re-read what each track
 /// says, and this decides which tracks should still be saying it. Greyed rather than hidden when it cannot run, on `AppState`'s own
 /// sentence.

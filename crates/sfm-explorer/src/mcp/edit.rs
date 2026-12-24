@@ -359,6 +359,35 @@ pub(super) fn refine_all_normals(
     }
 }
 
+/// `expand_all_track_views`: start the expansion of every point's track views
+/// at `params`, and answer with its version or with a handle, whichever the
+/// clock reaches first.
+///
+/// It replies the way [`refine_all_normals`] does: every point is a bench
+/// geometry search and an evaluation, so any node of real size outlives
+/// [`REPLY_DIRECTLY_WITHIN`] and answers with a [`BackgroundReply`] the frame
+/// resolves. A run that adds no observation pushes no version, and answers
+/// with the version the node stands at and the Action Log row's sentence. A
+/// refusal to begin is immediate and in `AppState`'s own words, which are the
+/// greyed menu entry's.
+pub(super) fn expand_all_track_views(
+    state: &mut AppState,
+    label: &str,
+    params: &sfmtool_core::bench::ExpandTrackViewsOptions,
+) -> super::Outcome {
+    let id = match resolve_reconstruction(state, Some(label)) {
+        Ok(id) => id,
+        Err(error) => return super::Outcome::Done(Err(error)),
+    };
+    let since = state.action_log.revision();
+    match state.start_expand_all_track_views(id, params) {
+        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
+        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
+            unchanged_reply(state, id, since)
+        }),
+    }
+}
+
 /// `prune_covered_observations`: start the prune, and answer with its version
 /// or with a handle, whichever the clock reaches first.
 ///

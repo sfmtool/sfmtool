@@ -395,7 +395,7 @@ fixed-height for virtualization.
   Consensus), `Refit All Points`,
   `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane /
   With Settings...), `Fill
-  Surface Gaps`, `Prune Covered
+  Surface Gaps`, `Expand All Track Views...`, `Prune Covered
   Observations`, `Add Images...`, `Sort Images by Name`, `Build SIFT Files`,
   `Build Index Files`,
   `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
@@ -404,7 +404,7 @@ fixed-height for virtualization.
   While a camera model proposal is open on the node
   ([edits/switch-camera-model.md](edits/switch-camera-model.md)), the entries
   that edit it (`Reset Transform`, `Bake Transform`, `Scale to Median
-  Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps`, `Prune
+  Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps`, `Expand All Track Views...`, `Prune
   Covered Observations`, `Add Images...`, `Sort Images by Name`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`, `Calibrate Colour Model`, `Calibrate Images Not Calibrated`, `Drop
   Colour Model`) are greyed with *"Apply or cancel the camera
@@ -520,6 +520,22 @@ fixed-height for virtualization.
   writes no fill-in pushes no version and says so in the Action Log. The
   run's report stays with the version it makes, and the Action Log's entry
   names the fill-ins that agree worst with their neighbours.
+- **`Expand All Track Views...`** adds to every point of the node an
+  observation in each image that sees its patch and that its track's
+  thresholds take in, as Track View's *Geometry Search* and *Commit* do for
+  one track with every observation kept, as the node's next version and on a
+  worker thread ([background-tasks.md](background-tasks.md),
+  [edits/expand-all-track-views.md](edits/expand-all-track-views.md)). It
+  removes and moves no observation and moves no point and no camera, and
+  reads the photograph of every image. The entry opens a dialog of the run's
+  settings, the property sheet of the params of the op Expand All Track Views
+  ([../ops.md](../ops.md)), whose `Run` starts the run. It sits directly
+  under `Fill Surface Gaps`, which adds points where this adds observations.
+  It is greyed for the refit's reasons in the refit's order, in sentences
+  that name its own work; the gate is `state::edits::expand_refusal`, which
+  the dialog, the wire's `expand_all_track_views` and the operation itself
+  also ask. A run that adds no observation pushes no version and says so in
+  the Action Log.
 - **`Prune Covered Observations`** retires every observation of the node a
   finer tracked one covers in the same photograph, and drops the points left
   with fewer than two, as the node's next version and on a worker thread
@@ -527,9 +543,9 @@ fixed-height for virtualization.
   [edits/prune-covered-observations.md](edits/prune-covered-observations.md)).
   It re-solves nothing and moves nothing; the surviving points are renumbered,
   so the panel caches for the node are dropped when the version lands. It sits
-  directly under `Fill Surface Gaps`, after the three entries that re-read
-  the points and the one that adds to them, because it is what a reviewer
-  reaches for with them. It is **live
+  directly under `Expand All Track Views...`, after the three entries that
+  re-read the points and the two that add to them, because it is what a
+  reviewer reaches for with them. It is **live
   only on a node whose points carry a patch frame, whose observations carry a
   pixel, that has a posed image, and that nothing is running on**, and greyed
   with the reason otherwise. The gate is `state::edits::prune_covered_refusal`,
@@ -1883,11 +1899,18 @@ bundle from `retain_nodes` on the next frame.
   with no patch frames and on a busy one.
 - **The reconstruction row's `Fill Surface Gaps`**, through the same whole
   frames: live on a node that holds patch surfaces, drawn directly **under**
-  `Refine All Normals` and **above** `Prune Covered Observations`, and
+  `Refine All Normals` and **above** `Expand All Track Views...`, and
   reporting the node the menu was opened on while another node is selected;
   drawn and dead, with the gate's sentence, on a node that holds no patch
   surfaces, on a `sift_files` node, on a node with no patch frames and on a
   busy one.
+- **The reconstruction row's `Expand All Track Views...`**, through the same
+  whole frames: live on an embedded_patches node with patch frames, drawn
+  directly **under** `Fill Surface Gaps` and **above** `Prune Covered
+  Observations`, reporting the node the menu was opened on while another node
+  is selected, and opening its dialog on that node with nothing started;
+  drawn and dead, with the gate's sentence, on a `sift_files` node, on a node
+  with no patch frames and on a busy one.
 - **The reconstruction row's `Convert to Patch Surfaces` and `Drop Patch
   Surfaces`**, through the same whole frames: drawn directly **under**
   `Convert to Embedded Patches`, in that order; on a node with patch frames and
@@ -1991,7 +2014,8 @@ bundle from `retain_nodes` on the next frame.
   stores a distance measurement, and `Bundle Adjust...` and `Retriangulate All Points`
   enabled on it, since its observations carry their inline keypoints. The demo
   is the demo scene, an `embedded_patches` file with patch frames and
-  photographs, so `Refit All Points`, `Refine All Normals`, `Prune Covered
+  photographs, so `Refit All Points`, `Refine All Normals`, `Expand All Track
+  Views...`, `Prune Covered
   Observations`, `Add Images...` and `Build SIFT Files` are enabled, `Sort Images by
   Name` is greyed since the demo's images are in order, `Convert to Embedded
   Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no

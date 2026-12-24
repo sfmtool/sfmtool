@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and thirty-four tools. Twenty-nine read -- twenty-eight that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- ninety-five
+One hundred and thirty-five tools. Twenty-nine read -- twenty-eight that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- ninety-six
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -248,6 +248,7 @@ spelling").
 | `refine_all_normals` | write | Turn every finite 3D point's patch to the normal the step `normal` names finds (masked-plane by default) and commit it, as Track View's button for the step and Commit do for one track, on a worker thread |
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
+| `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
 | `prune_covered_observations` | write | Retire every observation a finer tracked one covers, and drop the points left with fewer than two, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -359,7 +360,7 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the twenty-eight reads and `screenshot` carry
-`readOnlyHint: true`, the ninety-five writes `destructiveHint: false` (none of
+`readOnlyHint: true`, the ninety-six writes `destructiveHint: false` (none of
 them deletes or overwrites a file the person made or loses a change no undo
 brings back: `set_window_layout` changes the window and the
 dock, not the layout file the menu saves; an **edit** makes a new version of a
@@ -4449,7 +4450,8 @@ to the base slot it replaced, and a point new to the base follows the last
 surviving base point ([document-model.md](document-model.md) § "Two kinds of
 edit"). The fold moves no image index. So `move_camera_image`, `switch_camera_model`,
 `add_camera_image_to_tracks`, `add_camera_images`, `retriangulate_all_points`, `refit_all_points`,
-`refine_all_normals`, `fill_surface_gaps`, `convert_to_embedded_patches`,
+`refine_all_normals`, `fill_surface_gaps`, `expand_all_track_views`,
+`convert_to_embedded_patches`,
 `convert_to_patch_surfaces`, `drop_patch_surfaces`, `calibrate_colour_model`,
 `calibrate_uncalibrated_images`, `drop_colour_model`,
 `bake_reconstruction_transform` and
@@ -5088,7 +5090,7 @@ got.
 table that say so: this one, `open_reconstruction`,
 `add_camera_image_to_tracks`, `add_camera_images`, `prune_covered_observations`,
 `retriangulate_all_points`, `refit_all_points`, `refine_all_normals`,
-`fill_surface_gaps`,
+`fill_surface_gaps`, `expand_all_track_views`,
 `convert_to_embedded_patches`, `convert_to_patch_surfaces`,
 `drop_patch_surfaces`, `calibrate_colour_model`, `calibrate_uncalibrated_images`,
 `drop_colour_model`, `clear_inconsistent_colour`, `create_track_at_pixel`,
@@ -6086,6 +6088,63 @@ was added"). It is implemented in
   camera poses are right
   ([../core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md)
   § "What agreement shows").
+
+### `expand_all_track_views`
+
+The Scene tree's `Expand All Track Views...`
+([edits/expand-all-track-views.md](edits/expand-all-track-views.md)): every
+point of the reconstruction gains an observation in each image that sees its
+patch and that its track's thresholds take in, as Track View's *Geometry
+Search* and *Commit* do for one track with every observation kept. No
+observation is removed or moved, and no point and no camera moves. The tool
+runs what the dialog's `Run` runs, the op Expand All Track Views
+([../ops.md](../ops.md)).
+
+```json
+{ "reconstruction_label": "seoul_bull" }
+{ "reconstruction_label": "seoul_bull", "geometry": { "min_relative_zncc": 0.9 } }
+```
+
+**The arguments beside `reconstruction_label` are the op's params**, under
+the op's names: one object per source of views. The schema of each is the
+one the params' own JSON Schema gives (`op_params_object` in
+[`catalog/mod.rs`](../../crates/sfm-explorer/src/mcp/tools/catalog/mod.rs)),
+with each setting's description, default and range, and the parse reads them
+by the params' schema and then asks the op's own check, so a setting added to
+the op is an argument of the tool with no change here.
+
+| Argument | Type | Default | What it is |
+|---|---|---|---|
+| `reconstruction_label` | string | required | the node to expand |
+| `geometry.enabled` | boolean | `true` | whether the geometry is asked for views: the images whose camera sees the point's patch and whose render of it matches the track |
+| `geometry.min_relative_zncc` | number, 0 to 1 | `0.7` | the bar an image's match score has to clear, relative to the track's own |
+
+The geometry is the only source, so `"geometry": { "enabled": false }` leaves
+no source on and is refused.
+
+**A refusal of a setting names it by its path**, at the parse, so `sfm
+explorer-call` refuses it without a viewer:
+
+```text
+expand_all_track_views refuses `geometry.min_relative_zncc`: 1.5 is outside the range 0.0..=1.0
+expand_all_track_views refuses `geometry.bar`: unknown key; the keys here are `enabled`, `min_relative_zncc`
+expand_all_track_views refuses `geometry.enabled`: no source of views is switched on, so there is nothing to ask for views; switch one on
+```
+
+It runs on a worker thread and comes back with the version, as
+`refine_all_normals` does (§ "`refine_all_normals`"): the reply is the
+version reply, whose `label` is `Expanded the track views of <label>` and
+whose `report` is the Action Log's sentence, which carries the op's values:
+the observations added, the points that gained one out of the points
+searched, the candidates, the points skipped by reason, and the geometry's
+bar. A run that adds no observation pushes no version: the reply names the
+version the node stands at, with `changed: false` and the same sentence.
+
+It is refused at once, starting nothing, for the reasons that grey the menu
+entry, in a sentence beginning `Expand all track views of <label> refused:`:
+a busy node, an open camera model proposal, observations with no inline
+keypoints, points with no patch frame, no posed image. A photograph that
+cannot be read fails the run on the worker.
 
 ### `prune_covered_observations`
 
@@ -8173,7 +8232,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and thirty-four tools**, twenty-nine of them reads, six of the
+- **The catalog is one hundred and thirty-five tools**, twenty-nine of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

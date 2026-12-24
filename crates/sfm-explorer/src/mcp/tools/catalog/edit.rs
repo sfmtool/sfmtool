@@ -683,6 +683,57 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "expand_all_track_views",
+            description: "Add to every 3D point of one reconstruction an observation in each \
+                          camera image that sees the point's patch and that its track's \
+                          thresholds take in, as the Scene panel's Expand All Track Views... \
+                          does, whose dialog holds these settings. For each point it does what \
+                          Track View's Geometry Search followed by Commit does for one track \
+                          with every observation kept: the geometry admits each camera image \
+                          that sees the patch from its front and whose ZNCC to the track's \
+                          reference appearance reaches geometry.min_relative_zncc times the \
+                          track's self-agreement, each admitted camera image the track does not \
+                          observe is a candidate observation at the projection of the patch \
+                          centre, and the evaluation adds the candidates that clear the default \
+                          thresholds of a track. Removes and moves no observation, and moves no \
+                          point, no patch and no camera. An added keypoint is the projection, \
+                          not localized, so refit_all_points afterwards relocalizes it. Points \
+                          at infinity are searched too. A point that is skipped keeps every \
+                          column it had. Reads the photograph of every camera image; one that \
+                          cannot be read refuses the run. A bulk edit giving the node a whole \
+                          new base, but it deletes no point and creates none, so every index \
+                          still means what it meant unless a point edit is pending, in which \
+                          case the deleted slots close up first, as delete_point describes. \
+                          The report counts the observations added, the points that gained one \
+                          out of those searched, the candidates, and the points skipped and \
+                          why, and names the geometry's bar. A run that adds no observation \
+                          pushes no version and says so. One version, and it runs on a worker \
+                          thread, so a run still going after 200 ms replies with running: true \
+                          and an operation_id instead of the version; cancel_background_tasks \
+                          stops it. Needs inline keypoints, a patch frame per point, at least \
+                          one posed image and a source of views switched on.",
+            kind: Write,
+            category: ToolCategory::Editing,
+            schema: op_params_object::<sfmtool_core::bench::ExpandTrackViewsOptions>(&[(
+                "reconstruction_label",
+                edited_label_schema(),
+            )]),
+            examples: vec![
+                example(
+                    "Add to every point the observations the geometry finds, at the defaults",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+                example(
+                    "Admit only camera images that match a track's reference appearance \
+                     closely",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "geometry": { "min_relative_zncc": 0.9 },
+                    }),
+                ),
+            ],
+        },
+        ToolSpec {
             name: "prune_covered_observations",
             description: "Retire every observation of one reconstruction that a finer tracked \
                           observation covers in the same image, and drop the points left with \

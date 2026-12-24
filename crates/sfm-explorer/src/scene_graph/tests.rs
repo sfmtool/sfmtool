@@ -4409,8 +4409,8 @@ fn surfaced_scene() -> AppState {
 }
 
 /// `Fill Surface Gaps` is live on a node that holds patch surfaces, is drawn
-/// directly under `Refine All Normals` and above `Prune Covered
-/// Observations`, and reports the node it was opened on rather than the
+/// directly under `Refine All Normals` and above `Expand All Track
+/// Views...`, and reports the node it was opened on rather than the
 /// selection.
 #[test]
 fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
@@ -4433,15 +4433,15 @@ fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
             )
         });
     let below = panel
-        .hit_rect(row_id(id, "prune_covered_observations"))
-        .expect("the prune entry");
+        .hit_rect(row_id(id, "expand_all_track_views"))
+        .expect("the expand entry");
     assert!(
         entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
         "the fill entry is not directly under the refinement of the normals"
     );
     assert!(
         below.top() >= entry.bottom() - 1.0 && below.top() - entry.bottom() < entry.height(),
-        "the fill entry is not directly above the prune"
+        "the fill entry is not directly above the expansion of the track views"
     );
     let response = click(
         &mut panel,
@@ -4513,10 +4513,125 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
     state.finish_background_tasks();
 }
 
+/// `Expand All Track Views...` is live on a node that carries inline
+/// keypoints and a patch frame per point, is drawn directly under `Fill
+/// Surface Gaps` and above `Prune Covered Observations`, and reports the node
+/// it was opened on rather than the selection, which opens the dialog of the
+/// run's settings on that node and starts nothing.
+#[test]
+fn the_expand_entry_is_live_on_a_node_with_patch_frames_and_opens_its_dialog() {
+    let mut state = AppState::new();
+    for path in ["/runs/run_a.sfmr", "/runs/run_b.sfmr"] {
+        state.append_node(prunable_node(path));
+    }
+    let selected = state.scene[0].id;
+    let id = state.scene[1].id;
+    state.selected_recon = Some(selected);
+    let (mut panel, ctx) = settled(&mut state);
+
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let above = panel
+        .hit_rect(row_id(id, "fill_surface_gaps"))
+        .expect("the fill entry");
+    let entry = panel
+        .hit_rect(row_id(id, "expand_all_track_views"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the reconstruction row's menu offered no {}",
+                super::menus::EXPAND_ALL_TRACK_VIEWS
+            )
+        });
+    let below = panel
+        .hit_rect(row_id(id, "prune_covered_observations"))
+        .expect("the prune entry");
+    assert!(
+        entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
+        "the expand entry is not directly under the fill of the surface gaps"
+    );
+    assert!(
+        below.top() >= entry.bottom() - 1.0 && below.top() - entry.bottom() < entry.height(),
+        "the expand entry is not directly above the prune"
+    );
+    let response = click(
+        &mut panel,
+        &ctx,
+        &mut state,
+        row_id(id, "expand_all_track_views"),
+    );
+    assert_eq!(
+        response.expand_all_track_views,
+        Some(id),
+        "the entry reported the selection rather than the row it was opened on"
+    );
+
+    assert_eq!(state.expand_all_track_views_prompt.recon(), None);
+    state.open_expand_all_track_views(id);
+    assert_eq!(state.expand_all_track_views_prompt.recon(), Some(id));
+    assert!(state.running_tasks().next().is_none(), "the entry ran");
+}
+
+/// The expand entry's dead state and its hover sentence on a node it cannot
+/// run on, and that clicking it reports nothing.
+fn assert_expand_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: &str) {
+    let node = state.node(id).expect("loaded");
+    let refusal = crate::state::edits::expand_refusal(node, state.busy_refusal(id).as_deref())
+        .expect("the entry is refused");
+    assert!(refusal.contains(why), "{refusal}");
+    let (mut panel, ctx) = settled(state);
+    open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+    assert!(
+        panel
+            .hit_rect(row_id(id, "expand_all_track_views"))
+            .is_some(),
+        "the entry was hidden rather than greyed"
+    );
+    let response = click(
+        &mut panel,
+        &ctx,
+        state,
+        row_id(id, "expand_all_track_views"),
+    );
+    assert_eq!(response.expand_all_track_views, None, "the entry was live");
+}
+
+/// It is greyed, with the gate's sentence, for the refit's reasons: a node
+/// with no inline keypoints, naming the conversion, and one with no patch
+/// frame; and while an operation is running on the node, in the busy
+/// sentence.
+#[test]
+fn the_expand_entry_is_greyed_without_keypoints_or_patch_frames_and_while_busy() {
+    let mut state = keypointless_shoot();
+    let id = state.scene[0].id;
+    assert_expand_entry_dead(&mut state, id, "Convert to Embedded Patches");
+
+    let mut state = resectable_scene();
+    let id = state.scene[0].id;
+    assert_expand_entry_dead(&mut state, id, "no patch frame");
+
+    let mut state = AppState::new();
+    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    let (open, held) = std::sync::mpsc::channel::<()>();
+    state
+        .start_background_task(
+            crate::background::Operation::EXPAND_ALL_TRACK_VIEWS,
+            id,
+            Box::new(move |_progress| {
+                let _ = held.recv();
+                crate::background::Finished::Failed("nothing".to_string())
+            }),
+        )
+        .expect("nothing else is running");
+    assert_expand_entry_dead(&mut state, id, "is busy");
+
+    open.send(()).expect("the worker is waiting");
+    state.finish_background_tasks();
+}
+
 /// `Prune Covered Observations` is live on a node that carries a patch frame
-/// per point, sits directly under `Fill Surface Gaps`, after the entries that
-/// re-read the points and the one that adds to them, and reports the node it
-/// was opened on.
+/// per point, sits directly under `Expand All Track Views...`, after the
+/// entries that re-read the points and the two that add to them, and reports
+/// the node it was opened on.
 #[test]
 fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
     let mut state = AppState::new();
@@ -4526,8 +4641,8 @@ fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
     let above = panel
-        .hit_rect(row_id(id, "fill_surface_gaps"))
-        .expect("the fill entry");
+        .hit_rect(row_id(id, "expand_all_track_views"))
+        .expect("the expand entry");
     let entry = panel
         .hit_rect(row_id(id, "prune_covered_observations"))
         .unwrap_or_else(|| {
@@ -4538,7 +4653,7 @@ fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
         });
     assert!(
         entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
-        "the prune entry is not directly under the fill of the surface gaps"
+        "the prune entry is not directly under the expansion of the track views"
     );
     let response = click(
         &mut panel,

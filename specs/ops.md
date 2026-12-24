@@ -22,7 +22,8 @@ them, and Expand All Track Views, which adds to each point's track
 observations in the images that see its patch. The normal ops are what the
 MCP tools `refine_all_normals` and
 `fit_bench_track_normal`, Python's `sfmtool.bench.refine_normals` and `sfm
-xform --refine-normals` run, and Expand All Track Views is what Python's
+xform --refine-normals` run, and Expand All Track Views is what the viewer's
+`Expand All Track Views...`, the MCP tool `expand_all_track_views`, Python's
 `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views` run
 ([The surfaces](#the-surfaces)). The
 design in
@@ -333,23 +334,33 @@ also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
 
-**Expand All Track Views** is on two surfaces, each of which reads the op's
+**Expand All Track Views** is on four surfaces, each of which reads the op's
 params, checks them with `ExpandAllTrackViews::check_params` and runs the op
 through `Op`. The names, types, defaults and ranges of the settings, and the
 refusals, are the op's, so a second source of views added to
-`ExpandTrackViewsOptions` is a group of settings on both:
+`ExpandTrackViewsOptions` is a group of settings on each:
 
 | Surface | How the params are given | An example |
 |---|---|---|
 | Python: `sfmtool.bench.expand_track_views` | the argument `params`, a dict ([core/bench/expand-track-views.md](core/bench/expand-track-views.md#python-binding)) | `params={"geometry": {"min_relative_zncc": 0.5}}` |
 | `sfm xform --expand-track-views` | the text form ([cli/reconstruction/xform/expand-track-views-command.md](cli/reconstruction/xform/expand-track-views-command.md)) | `geometry.min_relative_zncc=0.5` |
+| The viewer: `Expand All Track Views...` on a reconstruction row's menu | a dialog, the property sheet of the params ([gui/edits/expand-all-track-views.md](gui/edits/expand-all-track-views.md) § "The settings dialog") | the *Geometry* section's *Min relative zncc* set to 0.5 |
+| MCP: `expand_all_track_views` | the params' keys as arguments beside `reconstruction_label`, each with the params' own JSON Schema ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "reconstruction_label": "seoul_bull", "geometry": { "min_relative_zncc": 0.5 } }` |
 
 Python's report is the op's values as `Values::to_value` writes them, read
 into a dict, and a refused setting is a `ValueError` that names it by its
 path, under `params` in Python and as the key on the command line.
 `expand_track_views_help` and `sfm xform --op-help expand_all_track_views`
-print the op's title and doc and every setting. The op is not in the viewer
-and has no MCP tool.
+print the op's title and doc and every setting.
+
+The viewer runs the op as a background task, `Operation::EXPAND_ALL_TRACK_VIEWS`,
+whose job decodes the photographs, folds the node's pending point edits in
+and then calls `ExpandAllTrackViews::run` with them as the op's `OpContext`.
+The dialog and the tool hold no name of a setting: the dialog draws the sheet
+of `ExpandTrackViewsOptions::schema()` and the tool advertises and parses by
+the same schema. The viewer's Action Log sentence, which is also the tool's
+`report`, is written from the op's values in the viewer; the tool's reply
+does not carry the values as an object.
 
 ## Testing
 

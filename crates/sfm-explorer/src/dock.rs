@@ -1624,6 +1624,9 @@ impl TabContext<'_> {
                 &sfmtool_core::bench::FillSurfaceGapsOptions::default(),
             );
         }
+        if let Some(id) = response.expand_all_track_views {
+            self.state.open_expand_all_track_views(id);
+        }
         if let Some(id) = response.prune_covered_observations {
             let _ = self.state.start_prune_covered_observations(
                 id,
