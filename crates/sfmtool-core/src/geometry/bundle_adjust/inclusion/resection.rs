@@ -9,7 +9,6 @@
 //! `specs/core/geometry/bundle-adjustment.md` § "The resection of stuck
 //! images".
 
-use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nalgebra::{UnitQuaternion, Vector3};
@@ -23,7 +22,6 @@ use crate::geometry::pose_residual::pose_residual_norm;
 use crate::geometry::reconstruction_growth::{gather_rows, per_image_seed};
 use crate::geometry::resect_pose::{resect_pose, ResectPoseOptions};
 use crate::progress::Progress;
-use crate::CameraIntrinsics;
 
 /// The fewest correspondences the absolute-pose estimator returns a pose
 /// from, whatever the consensus floor asked for
@@ -435,7 +433,7 @@ fn resect_one_stuck(
     keep_fraction: f64,
     resect: &ResectPoseOptions,
 ) -> (StuckResection, Option<Pose>) {
-    let camera = image_intrinsics(cameras, image);
+    let camera = cameras.image_intrinsics(image);
     let within = |r: &UnitQuaternion<f64>, t: &Vector3<f64>| {
         rows.iter()
             .filter(|&&o| {
@@ -505,21 +503,6 @@ fn resect_one_stuck(
     } else {
         entry.end = StuckResectionEnd::Kept;
         (entry, Some((pose.rotation, pose.translation)))
-    }
-}
-
-/// Image `image`'s intrinsics as the solve reads it: its camera with its
-/// adjustment applied on its camera's scanlines setting. The cameras are
-/// checked, so the adjustment is one its camera can take.
-fn image_intrinsics<'c>(cameras: &'c BaCameras<'_>, image: usize) -> Cow<'c, CameraIntrinsics> {
-    let c = cameras.image_camera[image] as usize;
-    let camera = &cameras.cameras[c];
-    match &cameras.image_adjustments {
-        Some(adjustments) if !adjustments[image].is_zero() => {
-            let scanlines = cameras.rolling_shutter_scanlines.and_then(|s| s[c]);
-            Cow::Owned(camera.with_adjustment(&adjustments[image], scanlines))
-        }
-        _ => Cow::Borrowed(camera),
     }
 }
 

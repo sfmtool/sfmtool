@@ -13,6 +13,7 @@ use super::*;
 use crate::camera::{CameraModel, IntrinsicAdjustment, RollingShutterScanlines};
 use crate::geometry::BaInputError;
 use crate::progress::Event;
+use crate::CameraIntrinsics;
 
 /// Deterministic pseudo-random in [-1, 1] from an index.
 fn jitter(i: usize, salt: u64) -> f64 {

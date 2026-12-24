@@ -40,15 +40,16 @@ pub use batch_resection::{
 };
 pub use bundle_adjust::{
     bundle_adjust_in_passes, bundle_adjust_solve, classify_images, decide_mismatches,
-    decide_tracks, median_noise, resect_stuck_images, AdjustmentPasses, AdjustmentPassesError,
-    AdjustmentPassesOptions, BaCameras, BaInputError, BundleAdjustment, BundleSolveOptions,
-    CameraRelease, ConsensusStart, DistanceReference, FreePointDecision, FreePointPolicy,
-    ImageClass, ImageClassOptions, ImageClassification, ImagePrior, ImagePriorOptions,
-    ImagePriorWidths, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
-    MismatchOptions, MismatchReport, ObservationInclusion, PassReport, PassesEnd, PointConstraint,
-    PointConstraints, PointConstraintsError, PointInclusion, RoundEnd, RoundReport,
-    SplineTrendOptions, StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions,
-    TrackReport, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,
+    decide_tracks, median_noise, refine_image_poses, resect_stuck_images, AdjustmentPasses,
+    AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaInputError, BundleAdjustment,
+    BundleSolveOptions, CameraRelease, ConsensusStart, DistanceReference, FreePointDecision,
+    FreePointPolicy, ImageClass, ImageClassOptions, ImageClassification, ImagePoseRefinement,
+    ImagePoseRefinementEnd, ImagePoseRefinementError, ImagePoseRefinementOptions, ImagePrior,
+    ImagePriorOptions, ImagePriorWidths, Inclusion, InclusionInputError, MedianNoise,
+    MedianNoiseOptions, MismatchOptions, MismatchReport, ObservationInclusion, PassReport,
+    PassesEnd, PointConstraint, PointConstraints, PointConstraintsError, PointInclusion, RoundEnd,
+    RoundReport, SplineTrendOptions, StuckResection, StuckResectionEnd, StuckResectionOptions,
+    TrackOptions, TrackReport, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,
     DEFAULT_PASS_LOSS_SCALE_SIGMAS, DEFAULT_PROTECTED_LOSS_SCALE,
 };
 pub use estimate_intrinsics::{

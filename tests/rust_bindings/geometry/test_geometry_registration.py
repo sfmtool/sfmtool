@@ -61,6 +61,7 @@ _EXPECTED_FUNCTIONS = (
     "decide_tracks",
     "resect_stuck_images",
     "bundle_adjust_in_passes",
+    "refine_image_poses",
 )
 
 
