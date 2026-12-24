@@ -14,7 +14,7 @@ use crate::context::{AllPhotographs, Photographs};
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
 use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
-use crate::text::{reasons, OpText, VersionLabel};
+use crate::text::{counted, reasons, OpText, VersionLabel};
 
 /// Expand All Track Views: [`expand_track_views()`] on every point of a
 /// reconstruction.
@@ -91,8 +91,11 @@ impl Op for ExpandAllTrackViews {
 /// then the points skipped, by reason, where there are any.
 fn outcome(report: &ExpandTrackViewsReport) -> String {
     let mut text = format!(
-        "added {} observations to {} of {} points ({} candidates)",
-        report.added, report.expanded, report.searched, report.candidates
+        "added {} to {} of {} points ({})",
+        counted(report.added, "observation", "observations"),
+        report.expanded,
+        report.searched,
+        counted(report.candidates, "candidate", "candidates")
     );
     let ExpandTrackViewsSkipCounts {
         no_observations,

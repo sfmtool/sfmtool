@@ -515,6 +515,7 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
         text.outcome,
         "added 3 observations to 2 of 6 points (5 candidates)"
     );
+    (report.expanded, report.candidates, report.added) = (1, 1, 1);
     report.skipped = ExpandTrackViewsSkipCounts {
         no_patch_frame: 4,
         observation_turned_out: 1,
@@ -522,7 +523,7 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
     };
     assert_eq!(
         ExpandAllTrackViews::text(&Default::default(), &report).outcome,
-        "added 3 observations to 2 of 6 points (5 candidates); skipped: 4 no patch frame, 1 \
+        "added 1 observation to 1 of 6 points (1 candidate); skipped: 4 no patch frame, 1 \
          observation turned out"
     );
 }

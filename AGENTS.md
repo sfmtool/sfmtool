@@ -206,10 +206,10 @@ empty-handed". Name the thing and say what it does.
     values, the type-erased `DynOp` a surface calls, and the registry of ops
     and op families; so far the three bench normal steps, Refine All
     Normals, Expand All Track Views and Prune Covered Observations. Above
-    core; the viewer, its MCP
-    tools and the Python bindings run the normal steps through it, and the
-    Python binding `sfmtool.bench.expand_track_views` and `sfm xform
-    --expand-track-views` run Expand All Track Views (`specs/ops.md`)
+    core; the viewer, its MCP tools and the Python bindings run the normal
+    steps through it, and the Python binding
+    `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
+    run Expand All Track Views (`specs/ops.md`)
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title
     "SfM Explorer", or "SfM Explorer - <file>.sfmr" once a file is loaded
   - `sfmtool-py` — PyO3 bindings, compiled as `sfmtool._sfmtool`; also carries
