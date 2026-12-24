@@ -28,7 +28,8 @@ from .conftest import (
     with_shortened_tracks,
 )
 
-# The ops that `sfmtool.ops.run` refuses, and the function that does the same.
+# The ops that `sfmtool.ops.run` refuses, since they take a track too, and the
+# function that does the same.
 PYTHON_FUNCTIONS = {
     "grown_plane_normal": bench.grown_plane_normal,
     "pairwise_flow_normal": bench.pairwise_flow_normal,
@@ -65,6 +66,8 @@ def test_every_op_runs_from_python():
     edited = EditedReconstruction(SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH)))
     not_run = {op_id for op_id in ops.OPS if not _run_takes(op_id, edited)}
     assert not_run == set(PYTHON_FUNCTIONS)
+    # Each op it runs is also a function of the module, and no other op is.
+    assert {op_id for op_id in ops.OPS if not hasattr(ops, op_id)} == not_run
     # The refusal sends the caller to `sfmtool.bench`.
     assert all(f.__module__ == "sfmtool.bench" for f in PYTHON_FUNCTIONS.values())
 

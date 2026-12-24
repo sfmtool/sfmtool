@@ -18,10 +18,14 @@ _EXPECTED = {
 
 
 def test_all_ops_bindings_registered():
-    """`_sfmtool.ops` registers these names and no other, and the public
-    module holds the same objects."""
-    assert set(extension_ops.__all__) == _EXPECTED
-    for name in _EXPECTED:
+    """`_sfmtool.ops` registers these names, functions named by an op's id and
+    no other, and the public module holds the same objects."""
+    # An op of one of these names would replace the binding.
+    assert not _EXPECTED & set(extension_ops.OPS)
+    names = extension_ops.__all__
+    assert len(names) == len(set(names))
+    assert _EXPECTED <= set(names) <= _EXPECTED | set(extension_ops.OPS)
+    for name in names:
         assert getattr(sfmtool.ops, name) is getattr(extension_ops, name)
 
 
