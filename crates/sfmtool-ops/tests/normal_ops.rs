@@ -741,7 +741,11 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
             &Progress::none(),
         )
         .unwrap();
-    let [OutputValue::Reconstruction { next: output, map }] = &run.outputs[..] else {
+    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
+        reconstruction: output,
+        map,
+    })] = &run.outputs[..]
+    else {
         panic!("one next reconstruction, not {:?}", run.outputs);
     };
     assert!(!output.has_edits());

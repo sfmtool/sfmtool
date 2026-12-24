@@ -15,9 +15,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use sfmtool_core::bench::{
-    ExpandTrackViewsError, ExpandTrackViewsReport, ExpandTrackViewsSkipCounts, MaskedPlaneOutcome,
-    MaskedPlaneSurface, NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
-    RefineNormalsOutcome, RefineNormalsReport, RefinedNormal,
+    ExpandTrackViewsError, ExpandTrackViewsReport, ExpandTrackViewsSkipCounts,
+    MaskedPlaneColourTest, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError,
+    NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOutcome,
+    RefineNormalsReport, RefinedNormal,
 };
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::sampler::RegionPool;
@@ -30,8 +31,8 @@ use sfmtool_core::reconstruction::ObservationSource;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::{
     registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
-    OutputValue, Photographs, PruneCoveredObservations, ReconstructionInput, RefineAllNormals,
-    RefineAllNormalsOptions, Resource, Resources,
+    OutputValue, Photographs, PruneCoveredObservations, ReconstructionInput, ReconstructionOutput,
+    RefineAllNormals, RefineAllNormalsOptions, Resource, Resources,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -47,6 +48,9 @@ static SOLVE: LazyLock<Arc<SfmrReconstruction>> = LazyLock::new(|| {
     Arc::new(recon.expect("the solve file loads"))
 });
 
+/// The solve file's images.
+const IMAGES: usize = 17;
+
 fn solve() -> EditedReconstruction {
     EditedReconstruction::new(Arc::clone(&SOLVE))
 }
@@ -60,17 +64,23 @@ fn changed(change: impl FnOnce(&mut SfmrReconstruction)) -> EditedReconstruction
 
 /// Calls `f` with one placeholder view per image of the solve file.
 fn with_placeholders<R>(f: impl FnOnce(&OpContext<'_>) -> R) -> R {
-    let pixel = ImageU8::new(1, 1, 3, vec![0; 3]).expect("one pixel");
-    let source = TiledPhotograph::from_image(pixel, Gamma::SRGB);
+    with_channels(&[3; IMAGES], f)
+}
+
+/// Calls `f` with a placeholder view per image, of these channel counts.
+fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> R) -> R {
+    let sources = channels.map(|n| {
+        let pixel = ImageU8::new(1, 1, n, vec![0; n as usize]).expect("one pixel");
+        TiledPhotograph::from_image(pixel, Gamma::SRGB)
+    });
     let pose = RigidTransform::from_wxyz_translation([1.0, 0.0, 0.0, 0.0], [0.0; 3]);
-    let views = vec![
-        ProjectedImage {
+    let views: Vec<ProjectedImage<'_>> = (sources.iter())
+        .map(|source| ProjectedImage {
             camera: &SOLVE.image_set.cameras[0],
             cam_from_world: &pose,
-            source: &source,
-        };
-        SOLVE.image_count()
-    ];
+            source,
+        })
+        .collect();
     let pool = RegionPool::for_kernel_call();
     f(&OpContext::new().with_photographs(Photographs {
         images: &views,
@@ -99,11 +109,12 @@ fn reconstruction_ops() -> Vec<&'static dyn DynOp> {
 }
 
 /// The refusal of `T`'s run called directly, which asks no [`Op::check`].
+/// The placeholders are grey, the channel count the check judges memory at.
 fn run_refusal<T: Op<Inputs = ReconstructionInput>>(
     edited: &EditedReconstruction,
     params: &Value,
 ) -> OpError {
-    with_placeholders(|ctx| {
+    with_channels(&[1; IMAGES], |ctx| {
         T::run(
             ReconstructionInput {
                 reconstruction: Arc::new(edited.clone()),
@@ -269,6 +280,56 @@ fn the_check_refuses_each_input_the_run_refuses() {
     assert_eq!(refused, run_refusal::<RefineAllNormals>(&no_bitmaps, &wide));
 }
 
+/// Whether a point's memory fits is judged by the channels of the photographs
+/// a run is given, and by the check, which has none, at one channel. A run
+/// that is not refused is cancelled at its first stage, which comes after.
+#[test]
+fn a_run_is_refused_for_memory_by_the_channels_of_its_photographs() {
+    let refine = registry::op("refine_all_normals").unwrap();
+    let input = changed(|recon| recon.point_set.drop_patch_bitmaps());
+    // Image 0 observed by no point, so its photograph can be a placeholder.
+    let unobserved = changed(|recon| {
+        recon.point_set.drop_patch_bitmaps();
+        for observation in &mut recon.point_set.tracks {
+            observation.image_index = observation.image_index.max(1);
+        }
+    });
+    let mut one_rgb = [1; IMAGES];
+    one_rgb[0] = 3;
+    let refused = |input: &EditedReconstruction, params: &Value, channels: &[u32; IMAGES]| {
+        let flag = AtomicBool::new(false);
+        let cancel = |event: Event<'_>| {
+            if matches!(event, Event::Enter { .. }) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        };
+        let progress = Progress::to(&cancel).cancelled_by(&flag);
+        let inputs = [ObjectValue::new(input.clone())];
+        match with_channels(channels, |ctx| refine.run(&inputs, params, ctx, &progress)) {
+            Err(OpError::RefineNormals(RefineNormalsError::TooLarge { .. })) => true,
+            Err(OpError::Cancelled) => false,
+            other => panic!("neither refused for memory nor cancelled: {other:?}"),
+        }
+    };
+    // Resolutions between the largest that fit at one, three and four channels.
+    for (op, resolution, by_channels) in [
+        ("grown_plane_normal", 900, [false, true, true]),
+        ("grown_plane_normal", 800, [false, false, true]),
+        ("masked_plane_normal", 900, [false, true, true]),
+        ("masked_plane_normal", 740, [false, false, true]),
+    ] {
+        let params = json!({ "normal": { "op": op, "params": { "resolution": resolution } } });
+        assert_eq!(
+            refine.check(&[ObjectValue::new(input.clone())], &params),
+            Ok(())
+        );
+        let runs = [1, 3, 4].map(|n| refused(&input, &params, &[n; IMAGES]));
+        assert_eq!(runs, by_channels, "{op} at {resolution}");
+        assert_eq!(refused(&input, &params, &one_rgb), by_channels[1]);
+        assert!(!refused(&unobserved, &params, &one_rgb));
+    }
+}
+
 /// A run whose context lacks what the op reads is refused by name before it
 /// reports anything; an op that reads nothing runs with an empty context.
 #[test]
@@ -377,7 +438,11 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
     let replaced = edited.replace_point(survivor, record).unwrap();
 
     let run = prune(&edited, wide().to_value());
-    let [OutputValue::Reconstruction { next, map }] = &run.outputs[..] else {
+    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
+        reconstruction: next,
+        map,
+    })] = &run.outputs[..]
+    else {
         panic!("one next reconstruction, not {:?}", run.outputs);
     };
     assert!(!next.has_edits());
@@ -433,7 +498,13 @@ fn a_prune_that_retires_nothing_leaves_its_input_unchanged() {
     edited.delete_points(&[0]).unwrap();
     for input in [solve(), edited] {
         let run = prune(&input, json!({}));
-        assert!(matches!(run.outputs[..], [OutputValue::Unchanged]));
+        let [OutputValue::Reconstruction(ReconstructionOutput::Unchanged { map })] =
+            &run.outputs[..]
+        else {
+            panic!("an unchanged reconstruction, not {:?}", run.outputs);
+        };
+        // The input is not renumbered, and the values name no point.
+        assert!(input.live_indexes().all(|i| map.forward(i) == Some(i)));
         assert_eq!(run.values["changed"], json!(false));
         assert_eq!(
             run.text.outcome,
@@ -640,7 +711,15 @@ fn a_refinement_s_text_counts_what_happened_to_each_point() {
                     false,
                     masked(MaskedPlaneOutcome::Converged, 5, measured)
                 ),
-                turned(4.0, false, masked(MaskedPlaneOutcome::TooFewCells, 0, None)),
+                turned(
+                    4.0,
+                    false,
+                    masked(
+                        MaskedPlaneOutcome::TooFewCells,
+                        0,
+                        Some(MaskedPlaneSurface::TooFewCells)
+                    )
+                ),
                 turned(
                     4.0,
                     false,
@@ -653,5 +732,40 @@ fn a_refinement_s_text_counts_what_happened_to_each_point() {
         "3 of 4 finite points turned, 1 of them by Grown Plane alone, 2 of them with a \
          measured patch surface, 1 point left its normal unchanged (1 with no plane found), \
          median turn 4.0\u{b0}"
+    );
+
+    assert_eq!(
+        refined(
+            vec![
+                RefineNormalsOutcome::AtInfinity,
+                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined),
+            ],
+            &[]
+        ),
+        "0 of 1 finite points turned, 1 point left its normal unchanged (1 with no view \
+         joined), 1 point at infinity skipped"
+    );
+}
+
+/// A run whose colour test could not be read says so at the end of its
+/// sentence; one that applied it, or whose value has none, adds nothing.
+#[test]
+fn a_refinement_s_text_says_that_its_colour_test_was_not_read() {
+    let said = |colour_test| {
+        let report = RefineNormalsReport {
+            points: Vec::new(),
+            colour_test,
+        };
+        RefineAllNormals::text(&Default::default(), &report).outcome
+    };
+    let plain = said(None);
+    assert_eq!(said(Some(MaskedPlaneColourTest::Applied)), plain);
+    assert_eq!(said(Some(MaskedPlaneColourTest::NotAvailable)), plain);
+    assert_eq!(
+        said(Some(MaskedPlaneColourTest::PhotographsMissing)),
+        format!(
+            "{plain}, visibility bits decided by cell shift, as the colour test was not read \
+             and needs the photograph of every image a point observes"
+        )
     );
 }

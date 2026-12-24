@@ -52,10 +52,9 @@ impl ObjectValue {
     pub fn get<T: Object>(&self) -> Option<&T>;
     pub fn get_arc<T: Object>(&self) -> Option<Arc<T>>;
 }
-// What a run put on an output port.
+// What a run did on an output port.
 pub enum OutputValue {
-    Unchanged, // the input stands
-    Reconstruction { next: Arc<EditedReconstruction>, map: PointMap },
+    Reconstruction(ReconstructionOutput),
     Track(Arc<EditableTrack>),
 }
 
@@ -187,8 +186,12 @@ pub struct TrackOutputs { pub track: Arc<EditableTrack> } // Replaces("track")
 // The ports of the ops that read one reconstruction and write its next version:
 pub struct ReconstructionInput { pub reconstruction: Arc<EditedReconstruction> }
 pub enum ReconstructionOutput { // Replaces("reconstruction")
-    Unchanged,
+    Unchanged { map: PointMap }, // the input stands
     Next { reconstruction: Arc<EditedReconstruction>, map: PointMap },
+}
+impl ReconstructionOutput {
+    // From an index of the input to the index the values use, in both cases.
+    pub fn map(&self) -> &PointMap;
 }
 
 #[derive(Params)]
@@ -250,7 +253,12 @@ pub struct GeometryViewSourceOptions {
   `prune_covered_preconditions`, `track_normal_preconditions`), so a surface
   needs no gate of its own: a reconstruction with no inline keypoints, patch
   frames or posed image is refused before any photograph is decoded. `check`
-  costs at most a pass over the observations.
+  costs at most a pass over the observations. A check never refuses what a run
+  could do. The one refusal that depends on the photographs is Refine All
+  Normals' for the memory of a point, which grows with their channels: the
+  check judges it at one channel, and the run by the photographs it is given,
+  so a run whose check passed can still be refused for memory, before it works
+  on any point.
 - **What a run reads besides its ports is a type.** `Op::Resources` names the
   context resources the op reads, and `run` receives that type and not the
   context, so an op cannot read a resource it has not declared. `DynOp::reads`
@@ -266,12 +274,19 @@ pub struct GeometryViewSourceOptions {
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the caller
   decodes them and passes them with the run. The draft proposes an `ImageSet`
   port in their place.
-- **A next reconstruction comes with its map.** `OutputValue` is an enum, so a
-  surface that takes a next reconstruction gets the `PointMap` from the
-  input's points to its points in the same variant. The map covers the merge
-  of the input's pending point edits, so it takes an index of the input as it
-  was given. `Unchanged` says that the run found nothing to change: there is
-  no value to push as a version, and the input stands with its edits pending.
+- **A reconstruction output always has a map.** It leads from the input's
+  points, by their indexes in the input as it was given, to the indexes by
+  which the run's values name them. A surface shows a per-point value on the
+  input's points by this one rule, without knowing the op or whether the run
+  changed anything. For a `Next` those are also the indexes of the next
+  reconstruction, so the map carries a selection to it. `Unchanged` says that
+  the run found nothing to change: there is no value to push as a version, and
+  the input stands with its edits pending, its selection where it was. A run
+  that merged the pending edits before it read the points numbers them in the
+  merged value also then, and the map says so. The values are not renumbered
+  to the input's indexes instead, since a report holds one entry per point in
+  the order of its indexes, which the live indexes of an edited input do not
+  run through without gaps, and a surface would then need a second rule.
 - **A cancel is one error.** Each op's own cancelled error converts to
   `OpError::Cancelled` in its `From` impl, so a caller of `DynOp` tells a
   cancel from a failure without knowing the op.
@@ -314,8 +329,10 @@ let run = refine.run(
     &ctx,
     &Progress::none(),
 )?;
-if let OutputValue::Reconstruction { next, map } = &run.outputs[0] {
-    println!("point 5 is now {:?} of {}", map.forward(5), next.point_count());
+if let OutputValue::Reconstruction(output) = &run.outputs[0] {
+    if let Some(k) = output.map().forward(5) {
+        println!("point 5: {}", run.values["points"][k as usize]["outcome"]["kind"]);
+    }
 }
 println!("{}: {}", run.text.label.with_name("bull"), run.text.outcome);
 ```
@@ -340,7 +357,8 @@ whose default is the masked-plane normal at its defaults, as
 refine, `None` for every finite point. Its check of the settings builds the
 chosen member and runs the member's check. Its check of the input is
 `refine_normals_preconditions`, which also refuses a member whose settings
-would hold too much memory for one point of this input, and it refuses a
+would hold too much memory for one point of this input even with grey
+photographs, and it refuses a
 `point_indexes` entry that names no
 live point of the input: one deleted or replaced, or past the last. Its run
 makes the same check of `point_indexes`, materialises a reconstruction with
@@ -351,7 +369,7 @@ The input's points and the output's are numbered separately. `point_indexes`
 are indexes into the input as it is given, pending edits included, and the
 run maps them to the materialised rows with the `RowMap` that
 `EditedReconstruction::materialize` returns. The report's per-point `index`
-is the index in the output. The two agree for an input with no pending edits;
+is the index in the output. The two numberings agree for an input with no pending edits;
 otherwise a deletion moves the later points down, a replacement takes the row
 of the point it replaced, and an added point follows the base's. The output's
 map leads from the first numbering to the second. The op always writes a next
@@ -376,13 +394,13 @@ the input is `expand_track_views_preconditions`. Its run makes the same check,
 materialises a reconstruction with pending point edits, runs
 `expand_track_views`, and writes a reconstruction with no edits. A run that
 adds no observation says that its input is unchanged. Its values
-are core's `ExpandTrackViewsReport`: one status per point of the output, with
+are core's `ExpandTrackViewsReport`: one status per point, with
 how many candidate observations the sources admitted, how many were added and
 in which images, or why the point was skipped; and the totals over the points,
-with the count of points skipped for each reason. The report's `index` is a
-row of the materialised value, which is the output's numbering; after a run
-that added nothing there is no output, and the index is into the input with
-its pending edits merged.
+with the count of points skipped for each reason. The report's `index` numbers
+the points of the materialised value, which are those of the output where the
+run added an observation. The output's map leads to them from the input's
+indexes, also where the run added nothing.
 
 **Prune Covered Observations.** It reads a reconstruction and writes the next
 version of it, without the observations that a finer observation of another
@@ -391,7 +409,8 @@ point covers in the same image, and without the points left with too few
 Its params are core's `PruneCoveredOptions`, its values core's
 `PruneCoveredReport`, and it reads no photograph. Its two checks are core's
 `PruneCoveredOptions::check` and `prune_covered_preconditions`. A prune that
-retires nothing says that its input is unchanged. The output's map leads from
+retires nothing says that its input is unchanged, with the identity as its
+map, since its values name no point. The map to a next version leads from
 the input's points to the kept ones, and from a dropped point to nothing.
 
 ## The surfaces
@@ -425,7 +444,10 @@ and the dialog that the submenu's `With Settings...` and Track View's *Normal Wi
 Settings...* open runs them at the settings a person sets in it
 ([gui/edits/refine-all-normals.md](gui/edits/refine-all-normals.md) § "The
 settings dialog"), as `NormalStep`, an op id with its params
-([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)). `NormalStep`
+([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)). The label of
+the version that Refine All Normals or Prune Covered Observations pushes, and
+its Action Log sentence, are the op's (`Op::text`), though their jobs call
+core. `NormalStep`
 also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
@@ -497,20 +519,25 @@ gains back the observation taken out of it; that no point loses or moves
 an observation it had; and that an input with a point deletion not yet merged
 is materialised first, the output holding the other points with the same
 tracks and no edit. A run at a bar of 1, which no image reaches, says that
-its input is unchanged.
+its input is unchanged, and on an input with points deleted and replaced its
+map leads from each live index to the status of the same point.
 [`tests/run_contract.rs`](../crates/sfmtool-ops/tests/run_contract.rs) checks
 what a surface relies on for any op, on every op whose one input is a
 reconstruction, over seoul_bull's solve file and with no photograph read. It
 checks that settings are refused with no input at hand; that each input that a
 run refuses (no inline keypoints, no patch frames, no posed image, an
 observation of an image the value does not hold, too much memory for one
-point) is refused by the check with the same error as the run's; that a run
+point) is refused by the check with the same error as the run's; that for
+memory a run is refused by the channels of the photographs it is given, and
+not by those of an image that no point observes; that a run
 without the photographs its op reads is refused, naming them, before it
 reports any progress; that a run cancelled before it starts, and one cancelled
 at its first stage, are both `OpError::Cancelled`; that the map of a prune
 takes every point of an input with pending edits to the point at the same
 position, and the dropped and deleted ones nowhere; that the prune's output,
 map and values are the core step's; that a prune which retires nothing gives
-`Unchanged`; and the labels and sentences of each op.
+`Unchanged`, whose map keeps every index; and the labels and sentences of
+each op, which are also the ones the viewer writes for Refine All Normals and
+Prune Covered Observations.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them, and the resources that each registered op declares.

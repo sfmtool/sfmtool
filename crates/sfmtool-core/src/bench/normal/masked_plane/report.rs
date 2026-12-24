@@ -383,6 +383,19 @@ pub enum MaskedPlaneColourTest {
 }
 
 impl MaskedPlaneColourTest {
+    /// What a run's sentence adds at its end about its colour test: nothing
+    /// where the test was applied or the value has none, and why every
+    /// visibility bit was decided by cell shift where it could not be read.
+    pub fn sentence_clause(self) -> &'static str {
+        match self {
+            Self::PhotographsMissing => {
+                ", visibility bits decided by cell shift, as the colour test was not read and \
+                 needs the photograph of every image a point observes"
+            }
+            Self::Applied | Self::NotAvailable => "",
+        }
+    }
+
     /// What a step that was given `answer` for its value's colour test did.
     pub(crate) fn of_answer(answer: &BaseColourTest) -> Self {
         match answer {

@@ -160,8 +160,9 @@ pub enum ExpandTrackViewsOutcome {
 /// share, and what the expansion did to it.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct ExpandedTrack {
-    /// The point's index in the reconstruction the run returned, which is
-    /// also its index in the one it was handed.
+    /// The point's index in the reconstruction the run worked on, which is the
+    /// input with its pending point edits merged, and in the next version
+    /// where the run made one.
     pub index: u32,
     /// What happened to it.
     pub outcome: ExpandTrackViewsOutcome,

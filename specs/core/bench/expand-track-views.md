@@ -96,7 +96,7 @@ impl ExpandTrackViewsReport {
 
 #[derive(Values)]
 pub struct ExpandedTrack {
-    pub index: u32, // in the input and in the returned value alike
+    pub index: u32, // in the value the run worked on and the returned one alike
     pub outcome: ExpandTrackViewsOutcome,
 }
 

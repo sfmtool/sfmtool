@@ -165,11 +165,12 @@ fn next_of(output: ReconstructionOutput) -> (Arc<EditedReconstruction>, PointMap
             reconstruction,
             map,
         } => (reconstruction, map),
-        ReconstructionOutput::Unchanged => panic!("the run changed something"),
+        ReconstructionOutput::Unchanged { .. } => panic!("the run changed something"),
     }
 }
 
-/// A run that adds nothing says that its input stands, pending edits and all.
+/// A run that adds nothing says that its input stands, pending edits and all,
+/// and its map leads from each live index of the input to the point's status.
 /// No image of a real track agrees with it perfectly, so a bar of 1 admits
 /// none.
 #[test]
@@ -178,11 +179,15 @@ fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
     let views = shortened.views();
     let pool = RegionPool::for_kernel_call();
     let mut pending = shortened.edited();
-    pending.delete_points(&[1, 2, 3, 4]).expect("live points");
+    pending.delete_points(&[0, 1]).expect("live points");
+    let record = pending.point(3).expect("a live point").to_record();
+    let replaced = pending.replace_point(3, record).expect("a live point");
+    let live: Vec<u32> = pending.live_indexes().collect();
+    assert_eq!((&live[..], replaced), (&[2, 4, 5, 6][..], 6));
     let run = registry::op("expand_all_track_views")
         .unwrap()
         .run(
-            &[ObjectValue::new(pending)],
+            &[ObjectValue::new(pending.clone())],
             &json!({ "geometry": { "min_relative_zncc": 1.0 } }),
             &OpContext::new().with_photographs(Photographs {
                 images: &views,
@@ -191,8 +196,24 @@ fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
             &Progress::none(),
         )
         .expect("the op runs");
-    assert!(matches!(run.outputs[..], [OutputValue::Unchanged]));
-    assert_eq!(run.values["searched"], json!(2));
+    let [OutputValue::Reconstruction(ReconstructionOutput::Unchanged { map })] = &run.outputs[..]
+    else {
+        panic!("an unchanged reconstruction, not {:?}", run.outputs);
+    };
+    // The values number the points of the merged input. The same position at
+    // both ends of the map says it is the same point.
+    let merged = pending.materialize().0;
+    let reported: Vec<u32> = live.iter().map(|&i| map.forward(i).unwrap()).collect();
+    assert_eq!(reported, [0, 2, 3, 1]);
+    for (&i, &k) in live.iter().zip(&reported) {
+        assert_eq!(
+            merged.point_set.points[k as usize].position,
+            pending.point(i).unwrap().point().position
+        );
+        assert_eq!(run.values["points"][k as usize]["index"], json!(k));
+    }
+    assert_eq!((map.forward(0), map.forward(3)), (None, None));
+    assert_eq!(run.values["searched"], json!(4));
     assert_eq!(run.values["added"], json!(0));
 }
 
@@ -332,7 +353,11 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     // The three give one report and one reconstruction.
     assert_eq!(typed_report, direct_report);
     assert_eq!(dynamic.values, direct_report.to_value());
-    let [OutputValue::Reconstruction { next: output, map }] = &dynamic.outputs[..] else {
+    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
+        reconstruction: output,
+        map,
+    })] = &dynamic.outputs[..]
+    else {
         panic!("one next reconstruction, not {:?}", dynamic.outputs);
     };
     assert_eq!(map.forward(2), Some(2));

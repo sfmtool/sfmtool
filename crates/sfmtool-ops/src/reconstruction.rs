@@ -55,20 +55,36 @@ impl ReconstructionInput {
 #[derive(Debug, Clone)]
 pub enum ReconstructionOutput {
     /// The run changed nothing, and the input stands as it was given, its
-    /// pending point edits still pending.
-    Unchanged,
+    /// pending point edits still pending. There is no next version to keep.
+    Unchanged {
+        /// From an index of the input to the index by which the run's values
+        /// name the point. The two differ where the run merged the pending
+        /// edits before it read the points. It is the identity for an op
+        /// whose values name no point. The input is not renumbered, so a
+        /// selection of its points stands.
+        map: PointMap,
+    },
     /// The next version of the input.
     Next {
         /// The reconstruction, with no pending point edits.
         reconstruction: Arc<EditedReconstruction>,
         /// Where each point of the input is in it: an index of the input as
         /// it was given, pending point edits included, to an index of
-        /// `reconstruction`.
+        /// `reconstruction`, which is also the index by which the run's
+        /// values name the point.
         map: PointMap,
     },
 }
 
 impl ReconstructionOutput {
+    /// From an index of the input as it was given to the index by which the
+    /// run's values name the point, whether or not the run changed anything.
+    pub fn map(&self) -> &PointMap {
+        match self {
+            ReconstructionOutput::Unchanged { map } | ReconstructionOutput::Next { map, .. } => map,
+        }
+    }
+
     /// `next`, reached from the input's points by `map`.
     pub(crate) fn next(next: SfmrReconstruction, map: PointMap) -> Self {
         ReconstructionOutput::Next {
@@ -87,15 +103,6 @@ impl Outputs for ReconstructionOutput {
     }];
 
     fn into_values(self) -> Vec<OutputValue> {
-        vec![match self {
-            ReconstructionOutput::Unchanged => OutputValue::Unchanged,
-            ReconstructionOutput::Next {
-                reconstruction,
-                map,
-            } => OutputValue::Reconstruction {
-                next: reconstruction,
-                map,
-            },
-        }]
+        vec![OutputValue::Reconstruction(self)]
     }
 }

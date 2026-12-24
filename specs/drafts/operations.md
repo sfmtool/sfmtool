@@ -110,7 +110,7 @@ of each row still stands
 | `sfm xform` flags | [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py) | `--refine-normals method=NAME,colour_reading=on`, the keys `_REFINE_NORMALS_KEYS` lists, and their refusals |
 | `sfm xform` runner | [`xform/_apply.py`](../../src/sfmtool/xform/_apply.py) | `apply_transforms` reads the two attributes above: it checks `required_feature_source` against the current value before each step, and passes one shared photograph cache to every step with `reads_photographs` |
 | Viewer operation | [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) | `Operation::REFINE_ALL_NORMALS`: its name, cancellable, kind, queue and lock |
-| Viewer edit | [`state/edits/refine_all_normals.rs`](../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs) | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain, the version label), and `refine_summary`, the Action Log's sentence |
+| Viewer edit | [`state/edits/refine_all_normals.rs`](../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs) | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain); the version label and the Action Log's sentence are the op's (`Op::text`) |
 | MCP catalog | [`mcp/tools/catalog/edit.rs`](../../crates/sfm-explorer/src/mcp/tools/catalog/edit.rs) | the `refine_all_normals` entry: a hand-written description and JSON schema with `reconstruction_label` and `method`, and its examples |
 | MCP parse | [`mcp/tools.rs`](../../crates/sfm-explorer/src/mcp/tools.rs) | `"refine_all_normals" => Command::RefineAllNormals { .. }` and `refine_all_normals_step`, which maps `method` onto the viewer enum |
 | MCP dispatch | [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs), [`mcp/edit.rs`](../../crates/sfm-explorer/src/mcp/edit.rs) | the `Command::RefineAllNormals` variant, its dispatch arm, and `edit::refine_all_normals`, which resolves the label and answers with a version or a background handle |
@@ -475,10 +475,11 @@ op's outputs are of three sorts:
     which the report computes from its per-point records rather than
     storing, so as a value it becomes a field the run fills.
 - **The narrative**: the sentence a person reads in the Action Log, built
-  from the values. It replaces the three summary sentences Refine All Normals
-  has today, core's `progress_info!`, the viewer's `refine_summary` and
-  Python's `_summary` ([What one operation costs today](#what-one-operation-costs-today)),
-  with one, written once beside the values it reads.
+  from the values. It is built (`Op::text`, [ops.md](../ops.md)), and the
+  viewer writes it for Refine All Normals and Prune Covered Observations. It
+  is to replace the other summary sentences Refine All Normals has, core's
+  `progress_info!` and Python's `_summary`
+  ([What one operation costs today](#what-one-operation-costs-today)).
 
 Values are described in the same schema language as params: field types
 ([Field types](#field-types)), units and doc comments. So `sfmtool-params` describes both the settings that go into
@@ -1000,7 +1001,7 @@ reading its own photographs through the shared photograph cache does not.
 This section is the proposal. The trait as built, in `sfmtool-ops`, is in
 [ops.md](../ops.md#rust-api), and differs: `check` has a part for the settings
 alone, a run takes the resources its op declares rather than the whole
-context, the output says "unchanged" or carries the point map, and the op
+context, the output has the point map and can say "unchanged", and the op
 writes its texts. `OpMeta`'s category, cost class and facts are not built.
 
 A new crate, `sfmtool-ops`, sits above core and defines:
@@ -1605,8 +1606,9 @@ Part 1 of step 4 built these, and [ops.md](../ops.md#why-it-is-shaped-this-way)
 gives the reasons:
 
 - **Where the index map lives, and how a run says it changed nothing**: both in
-  the output, whose variants are "unchanged" and the next value with its map,
-  the fold of pending edits included.
+  the output, whose variants are "unchanged" and the next value. Each has the
+  map, which leads to the indexes the values use, the fold of pending edits
+  included.
 - **How an op declares what its run reads**: by the type of the resources its
   run takes. Photographs are the one resource built. The rule for an optional
   one, the SIFT index, comes with it: a missing optional resource is refused

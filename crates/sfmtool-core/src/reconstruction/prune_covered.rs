@@ -37,8 +37,8 @@ pub struct PruneCoveredOptions {
     /// observation of another point inside the footprint retires it. At 1 the
     /// footprint is the whole projected patch, so a finer observation anywhere
     /// inside a coarse patch retires it. Smaller values retire less: 0.333
-    /// asks only within a keypoint's own support in a file embedded at patch
-    /// size 15, and 0.4545 in one embedded at 11. It has to be above 0.
+    /// asks only within a keypoint's own support in a file embedded at the
+    /// default patch size of 15, and 0.4545 in one embedded at 11. It has to be above 0.
     // The patch frame's half-extent is 7.5 feature sizes at patch size 15 and
     // 5.5 at 11, and a keypoint's support is stated at 2.5: 2.5 / 7.5 and
     // 2.5 / 5.5. The core spec gives the measurements behind the default.

@@ -8,8 +8,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use sfmtool_core::bench::EditableTrack;
-use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::EditedReconstruction;
+
+use crate::reconstruction::ReconstructionOutput;
 
 /// The type of an object on a port.
 ///
@@ -102,24 +103,13 @@ impl fmt::Debug for ObjectValue {
     }
 }
 
-/// What a run did on an output port that replaces an input: left the input
-/// as it was, or wrote its next version, one variant per object type. A next
-/// reconstruction always comes with its map, so a surface can push it as a
-/// version and carry a selection over without knowing the op.
+/// What a run did on an output port that replaces an input, one variant per
+/// object type.
 #[derive(Debug, Clone)]
 pub enum OutputValue {
-    /// The run changed nothing: the input stands as it was given, and there
-    /// is no next version to keep.
-    Unchanged,
-    /// The next version of a reconstruction.
-    Reconstruction {
-        /// The reconstruction, with no pending point edits.
-        next: Arc<EditedReconstruction>,
-        /// Where each point of the input is in it: an index of the input as
-        /// it was given, pending point edits included, to an index of
-        /// `next`.
-        map: PointMap,
-    },
+    /// What a run did to a reconstruction: its next version, or that it
+    /// changed nothing, with the map of the points in either case.
+    Reconstruction(ReconstructionOutput),
     /// The next version of a track.
     Track(Arc<EditableTrack>),
 }

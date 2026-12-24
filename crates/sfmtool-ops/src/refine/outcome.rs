@@ -3,9 +3,7 @@
 
 //! The outcome sentence of Refine All Normals.
 
-use sfmtool_core::bench::{
-    MaskedPlaneColourTest, NormalError, RefineNormalsOutcome, RefineNormalsReport,
-};
+use sfmtool_core::bench::{NormalError, RefineNormalsOutcome, RefineNormalsReport};
 
 use crate::text::{counted, reasons};
 
@@ -137,20 +135,8 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
     if let Some(median) = report.median_turn_deg() {
         text.push_str(&format!(", median turn {median:.1}\u{b0}"));
     }
-    text.push_str(colour_test_clause(report.colour_test));
-    text
-}
-
-/// What a run's sentence says of its colour test: nothing where the test
-/// was applied, the value has none, or the run measured no surface, and why
-/// every visibility bit was decided by cell shift where the test could not
-/// be read.
-fn colour_test_clause(colour_test: Option<MaskedPlaneColourTest>) -> &'static str {
-    match colour_test {
-        Some(MaskedPlaneColourTest::PhotographsMissing) => {
-            ", visibility bits decided by cell shift, as the colour test was not read and \
-             needs the photograph of every image a point observes"
-        }
-        Some(MaskedPlaneColourTest::Applied | MaskedPlaneColourTest::NotAvailable) | None => "",
+    if let Some(colour_test) = report.colour_test {
+        text.push_str(colour_test.sentence_clause());
     }
+    text
 }

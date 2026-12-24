@@ -22,9 +22,8 @@ use crate::text::{counted, reasons, OpText, VersionLabel};
 /// A reconstruction with point edits not yet merged is materialised first,
 /// and the output is a reconstruction with none. The report's
 /// [`index`](sfmtool_core::bench::ExpandedTrack::index) is a point's index
-/// in the materialised value, which is its index in the output and, where
-/// the input has no pending edits, in the input. A run that adds no
-/// observation leaves the input unchanged
+/// in the materialised value, to which the output's map leads from the
+/// input's. A run that adds no observation leaves the input unchanged
 /// ([`ReconstructionOutput::Unchanged`]).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandAllTrackViews;
@@ -43,8 +42,9 @@ impl Op for ExpandAllTrackViews {
             doc: "For each point, find the images that see its patch and that its track does \
                   not observe, and add an observation in each one that the track's thresholds \
                   take in. No observation a point has is removed or moved. The report's \
-                  `index` numbers the output's points, which differ from the input's where the \
-                  input has pending point edits.",
+                  `index` numbers the points of the input with its pending point edits merged, \
+                  which are the points of the output where the run added an observation. The \
+                  output's map leads from the input's indexes to them, whether or not it did.",
             good_for: "",
         }
     }
@@ -71,7 +71,7 @@ impl Op for ExpandAllTrackViews {
         let (recon, map) = inputs.merged(progress);
         let (next, report) = expand_track_views(&recon, images, pool, params, progress)?;
         let output = if report.added == 0 {
-            ReconstructionOutput::Unchanged
+            ReconstructionOutput::Unchanged { map }
         } else {
             ReconstructionOutput::next(next, map)
         };

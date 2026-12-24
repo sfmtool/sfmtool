@@ -266,8 +266,8 @@ pub enum RefineNormalsOutcome {
 /// share, and what the refinement did to it.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct RefinedNormal {
-    /// The point's index in the reconstruction the run returned, which is also
-    /// its index in the one [`refine_normals`] was handed.
+    /// The point's index in the reconstruction the run worked on, which is the
+    /// input with its pending point edits merged, and in the one it returned.
     pub index: u32,
     /// What happened to it.
     pub outcome: RefineNormalsOutcome,
@@ -937,9 +937,11 @@ fn run_in(
     let memory = checked_working_memory(
         recon,
         step,
-        (images.iter().map(|i| i.source.channels() as usize))
+        // Only the images a point observes are read, so only theirs count.
+        (recon.point_set.tracks.iter())
+            .map(|o| images[o.image_index as usize].source.channels() as usize)
             .max()
-            .unwrap_or(0),
+            .unwrap_or(FEWEST_CHANNELS),
         (offsets.windows(2).map(|w| w[1] - w[0])).max().unwrap_or(0),
     )?;
     let at_once = memory.points_at_once(rayon::current_num_threads());
@@ -1155,17 +1157,19 @@ fn run_in(
     Ok((out, report))
 }
 
-/// The channels of a photograph read from a file, which is decoded to RGB.
-const FILE_CHANNELS: usize = 3;
+/// The fewest channels a photograph has, a grey one's.
+const FEWEST_CHANNELS: usize = 1;
 
 /// Whether [`refine_normals_by`] can run `step` on `edited`, its pending point
 /// edits included, judged on the value and the step's settings alone: the
 /// refusals that need no photograph, for a caller that would decode the
 /// photographs first to refuse in front of that work.
 ///
-/// The memory of one point ([`RefineNormalsError::TooLarge`]) is that of
-/// photographs read from files, which have three channels; photographs built in
-/// memory can have fewer, and need less.
+/// The memory of one point ([`RefineNormalsError::TooLarge`]) grows with the
+/// channels of the photographs, which are not known here. It is judged at one
+/// channel, so nothing is refused that a run could do, and the run may still
+/// refuse the value for memory, before it works on any point, once it has the
+/// photographs and their channel count.
 ///
 /// # Example
 ///
@@ -1180,7 +1184,7 @@ const FILE_CHANNELS: usize = 3;
 /// # Errors
 ///
 /// The [`RefineNormalsError`] the run would return, a point named by its
-/// index in `edited`.
+/// index in `edited`; `TooLarge` with the bytes at one channel.
 pub fn refine_normals_preconditions(
     edited: &EditedReconstruction,
     step: &dyn TrackNormal,
@@ -1189,7 +1193,7 @@ pub fn refine_normals_preconditions(
     step.check().map_err(RefineNormalsError::BadOption)?;
     let live = edited.live_indexes().filter_map(|i| edited.point(i));
     let views = live.map(|p| p.observations().len()).max().unwrap_or(0);
-    checked_working_memory(&edited.base, step, FILE_CHANNELS, views)?;
+    checked_working_memory(&edited.base, step, FEWEST_CHANNELS, views)?;
     Ok(())
 }
 

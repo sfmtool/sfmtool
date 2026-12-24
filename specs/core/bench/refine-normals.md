@@ -99,7 +99,8 @@ pub fn refine_normals_by(
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError>;
 
 // What either refuses of the value, its pending edits included, and the step
-// without a photograph; the memory of a point is that of 3-channel photographs.
+// without a photograph. The memory of a point is judged at one channel, so the
+// run may still refuse (`TooLarge`) once it has the photographs.
 pub fn refine_normals_preconditions(
     edited: &EditedReconstruction,
     step: &dyn TrackNormal,
@@ -124,7 +125,7 @@ pub struct RefineNormalsReport {
 }
 
 pub struct RefinedNormal {
-    pub index: u32, // in the input and in the returned value alike
+    pub index: u32, // in the value the run worked on and the returned one alike
     pub outcome: RefineNormalsOutcome,
     pub surface_discarded: bool, // a measured patch surface the run discarded
 }
@@ -716,8 +717,8 @@ A run works on one point per thread only while the points' buffers together
 stay within a budget. Before it starts, it asks the step for an upper bound on
 the memory one point holds at the step's settings
 (`TrackNormal::working_memory`), given the resolutions of the value's stored
-patch bitmaps and patch surfaces, the photographs' channels and the largest
-number of observations of a point:
+patch bitmaps and patch surfaces, the most channels of a photograph some point
+observes and the largest number of observations of a point:
 
 ```rust
 pub struct WorkingSizes {
