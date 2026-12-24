@@ -186,10 +186,17 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
     # image's views, so the mean of one over their weight is near twice the
     # images over the observations, and more where the halves are uneven or a
     # point has few views, each view of `n` counting `1 - 1/n`.
-    ratio = report["held_out_record_variance_ratio"]
-    assert record["held_out_record_variance_ratio"] == ratio
+    ratio = report["held_out_record_variance_ratio_chromatic"]
+    assert record["held_out_record_variance_ratio_chromatic"] == ratio
     even = 2 * recon.image_count / report["observation_count"]
     assert 0.9 * even < ratio < 1.5 * even
+    # Five images give no point the six views a view-direction term needs, so
+    # there is no term, and the records are the same part of both parts.
+    assert report["held_out_record_variance_ratio_common"] == ratio
+    assert record["held_out_record_variance_ratio_common"] == ratio
+    assert report["view_direction_term"] is None
+    assert record["view_direction_term"] is None
+    assert not out.point_view_direction_status.any()
     # The spread of one view's own error, without the noise of the views each
     # view is read against, is near the leftover and not equal to it.
     for part in ("common", "chromatic"):
@@ -392,7 +399,9 @@ def test_the_images_not_calibrated_are_calibrated_and_the_rest_kept(calibrated, 
         "held_out_leftover_chromatic_stops",
         "held_out_view_spread_common_stops",
         "held_out_view_spread_chromatic_stops",
-        "held_out_record_variance_ratio",
+        "held_out_record_variance_ratio_common",
+        "held_out_record_variance_ratio_chromatic",
+        "view_direction_term",
         "options",
     ):
         assert after["calibration"][key] == before["calibration"][key]
