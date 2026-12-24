@@ -160,6 +160,7 @@ _SUBMODULES = (
     "flow",
     "geometry",
     "matching",
+    "ops",
     "patches",
     "photographs",
     "progress",

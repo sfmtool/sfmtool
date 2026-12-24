@@ -36,9 +36,11 @@ use sfmtool_core::patch::{PatchInputError, PatchKernelError};
 use sfmtool_core::reconstruction::add_image_to_tracks::AddImageToTracksError;
 use sfmtool_core::reconstruction::colour_model::ColourCalibrationError;
 use sfmtool_core::reconstruction::inconsistent_colour::ClearInconsistentColourError;
+use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
 use sfmtool_core::spherical::consensus_atlas::ConsensusAtlasBatchError;
 use sfmtool_core::spherical::per_tile_source_stack::BuildError;
 use sfmtool_core::spherical::photometric_ransac::RansacPhotometricError;
+use sfmtool_ops::OpError;
 
 use crate::helpers::kernel_err;
 
@@ -472,6 +474,33 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         StageError::Fit(FitError::Photograph(not_found()))
     );
     case!(StageError, "input", StageError::NoPatchFrame);
+
+    case!(OpError, "cancelled", OpError::Cancelled);
+    case!(
+        OpError,
+        "cancelled",
+        OpError::ExpandTrackViews(ExpandTrackViewsError::Photograph(ReadCancelled))
+    );
+    case!(
+        OpError,
+        "photograph",
+        OpError::Normal(NormalError::Photograph(not_found()))
+    );
+    case!(
+        OpError,
+        "photograph",
+        OpError::RefineNormals(RefineNormalsError::Photograph(not_found()))
+    );
+    case!(
+        OpError,
+        "photograph",
+        OpError::ExpandTrackViews(ExpandTrackViewsError::Photograph(not_found()))
+    );
+    case!(
+        OpError,
+        "input",
+        OpError::PruneCovered(PruneCoveredError::NoPatchFrames)
+    );
 
     Ok(cases)
 }

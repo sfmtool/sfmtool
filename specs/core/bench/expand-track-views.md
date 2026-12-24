@@ -383,9 +383,10 @@ the reconstruction, or an `ImagePyramidSet`.
 `parse_expand_track_views_text(text)` reads the params from the text form,
 `geometry.min_relative_zncc=0.5`
 ([`../../params.md`](../../params.md#the-text-form)), with the same refusals,
-and returns the dict with every setting. `expand_track_views_help()` gives
-the op's id, title and doc and one entry per setting as the text form writes
-it. `EXPAND_TRACK_VIEWS_OP` is the op's id, `"expand_all_track_views"`.
+and returns the dict with every setting.
+`sfmtool.ops.op_help("expand_all_track_views")` gives the op's id, title and
+doc and one entry per setting as the text form writes it.
+`EXPAND_TRACK_VIEWS_OP` is the op's id, `"expand_all_track_views"`.
 
 ## Testing
 

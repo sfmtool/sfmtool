@@ -98,6 +98,8 @@ impl Schema {
     pub fn to_json(&self) -> Value;
     pub fn to_json_schema(&self, how: &str) -> Value;
     pub fn parse_text(&self, text: &str) -> Result<Value, ParamsError>;
+    // As parse_text, with only the settings the text gives.
+    pub fn parse_given_text(&self, text: &str) -> Result<Value, ParamsError>;
     pub fn describe_text(&self) -> String;
 }
 
@@ -585,9 +587,9 @@ alternatives and `get_choice_settings` gives the settings
 ([gui/mcp-server.md](gui/mcp-server.md)); `sfm xform`'s help lists the ops and
 `--op-help OP` gives the settings
 ([cli/reconstruction/xform/refine-normals-command.md](cli/reconstruction/xform/refine-normals-command.md)),
-as Python's `normal_op_help` does, both with every group written out, since a
-person can scroll through the text and the command line has no second call that
-opens a group;
+as Python's `sfmtool.ops.op_help` does, both with every group written out, since
+a person can scroll through the text and the command line has no second call
+that opens a group;
 and a property sheet shows the alternatives as choices and only the selected
 one's rows ([below](#the-property-sheet-model)).
 
@@ -603,9 +605,10 @@ masked_plane_normal,colour_reading=on,resolution=32
 ```
 
 Both return the JSON value that `from_value` takes: a settings struct's with
-every key, and an op choice's with only the params the text gives, as any value
-of an op choice has: `part={}`, for a group `part`, gives none, as `{"part": {}}` does. With no
-op the pairs are the family's default member's, so the empty text is that
+every key (`Schema::parse_given_text` gives one with only the settings the text
+gives), and an op choice's with only the params the text gives, as any value
+of an op choice has: `part={}`, for a group `part`, gives none, as
+`{"part": {}}` does. With no op the pairs are the family's default member's, so the empty text is that
 member at its defaults. The paths of an error under an op choice are relative
 to the member's params, as the keys are, and an op that is no member is
 refused at `op`.

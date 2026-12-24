@@ -26,8 +26,10 @@ normal ops are what the MCP tools `refine_all_normals` and
 xform --refine-normals` run, and Expand All Track Views is what the viewer's
 `Expand All Track Views...`, the MCP tool `expand_all_track_views`, Python's
 `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views` run
-([The surfaces](#the-surfaces)). No surface runs Prune Covered Observations
-through this crate yet: the ones that offer it call core. The design in
+([The surfaces](#the-surfaces)). Python's `sfmtool.ops.run` runs an op by its
+id, and `sfm xform --prune-covered-observations` runs Prune Covered
+Observations through it; the viewer and its MCP tool still call core for that
+one. The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
 
@@ -154,6 +156,10 @@ pub enum OpError {
     NoViewSource { path: ParamPath },
     ExpandTrackViews(ExpandTrackViewsError),
     PruneCovered(PruneCoveredError),
+}
+impl OpError {
+    // Each path into the params moved under `at`, where the caller wrote them.
+    pub fn under(self, at: &ParamPath) -> Self;
 }
 
 pub mod registry {
@@ -454,6 +460,57 @@ also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
 
+**Any op by its id** runs from Python with
+`sfmtool.ops.run(op_id, reconstruction, params=None, *, progress=None)`
+([ops.rs](../crates/sfmtool-py/src/ops.rs)), which goes through `DynOp` and
+names no op:
+
+```python
+from sfmtool import ops
+
+done = ops.run("prune_covered_observations", edited, {"ratio": 3})
+if done.changed:
+    survivor = done.map.forward(old_index)
+    print(done.label("bull"), done.outcome, done.values["census"])
+    value = done.reconstruction.materialize()[0]
+```
+
+- **The input** is an `EditedReconstruction`, whose base is shared with the
+  run and not copied, and which is not changed.
+- **The result** is an `OpRun`, read by name: `reconstruction`, `changed`,
+  `map` (a `PointMap`), `values` (a dict), `outcome` (the op's sentence) and
+  `label(name)`, the label of the version with the name of what the op ran on.
+  Where the run changed nothing, `reconstruction` is the input's value with its
+  edits pending, as an object of its own, since the class can be edited in
+  place.
+- **What it refuses**: an id that names no op, listing the ids, and an op whose
+  ports and reads ask for more than one reconstruction, before it reads the
+  settings; then settings the op refuses, named by their path
+  (`params.ratio`); then a reconstruction the op refuses. Each is a
+  `ValueError`. A cancelled run is an `InterruptedError`, and a photograph that
+  could not be read a `RuntimeError`.
+- **What it can run** is an op that takes one reconstruction, writes its next
+  version and reads no photograph: Prune Covered Observations, of the ops there
+  are. The refusal of another says what it takes and points to `sfmtool.bench`,
+  which has a function that does the same.
+
+Beside `run`, `OPS` is the ids in the registry's order. `op_info(op_id)` is a
+dict of an op's `id`, `title`, `doc`, `inputs`, `reads` (`{"photographs":
+"observed"}` or `"all"`, or empty) and `defaults`, every setting at its default
+in the schema's order. `op_help(op_id)` is the text that `sfm xform --op-help`
+prints. `parse_op_text(op_id, text)` reads the text form into the `params` of
+`run`, with only the settings the text gives, and checks them.
+
+**`sfm xform`** runs such an op as an `OpTransform`
+([_op.py](../src/sfmtool/xform/_op.py)), which holds the op's id and its
+checked settings. An option that runs one is a row of `_TRANSFORM_OPTIONS` with
+the op's id and a Click option for its help. The step prints the op's outcome,
+and its description, which the output's metadata records, is the op's title in
+sentence case with the settings the option gives. The one such option is
+`--prune-covered-observations`
+([prune-covered-observations-command.md](cli/reconstruction/xform/prune-covered-observations-command.md)).
+`--op-help` takes the id of any op in the registry.
+
 **Expand All Track Views** is on four surfaces, each of which reads the op's
 params, checks them with `ExpandAllTrackViews::check_params` and runs the op
 through `Op`. The names, types, defaults and ranges of the settings, and the
@@ -470,8 +527,8 @@ refusals, are the op's, so a second source of views added to
 Python's report is the op's values as `Values::to_value` writes them, read
 into a dict, and a refused setting is a `ValueError` that names it by its
 path, under `params` in Python and as the key on the command line.
-`expand_track_views_help` and `sfm xform --op-help expand_all_track_views`
-print the op's title and doc and every setting.
+`op_help("expand_all_track_views")` and `sfm xform --op-help
+expand_all_track_views` print the op's title and doc and every setting.
 
 The viewer runs the op as a background task, `Operation::EXPAND_ALL_TRACK_VIEWS`,
 whose job decodes the photographs and calls `ExpandAllTrackViews::run` with
@@ -555,3 +612,10 @@ each op, which are also the ones the viewer writes for Refine All Normals,
 Expand All Track Views and Prune Covered Observations.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them, and the resources that each registered op declares.
+[`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the
+registry and checks that each op runs from Python, through `sfmtool.ops.run` or
+a named function of `sfmtool.bench`, and from `sfm xform`, or that a reason is
+stated why it does not.
+[`test_ops_rust_bindings.py`](../tests/rust_bindings/ops/test_ops_rust_bindings.py)
+checks what `run` gives and refuses, on Prune Covered Observations, and
+`op_info`, `op_help` and `parse_op_text`.

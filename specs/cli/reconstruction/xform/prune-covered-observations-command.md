@@ -19,14 +19,19 @@ The operation and its rule are in
 
 ```
 sfm xform <input.sfmr> [<output.sfmr>] --prune-covered-observations[=KEY=VALUE,...] [...]
+sfm xform --op-help prune_covered_observations
 ```
 
-The value is optional; with none the step takes every default.
+The value is optional; with none the step takes every default. The keys are the
+settings of the op `prune_covered_observations`
+([ops.md](../../../ops.md)), in the text form of
+[params.md](../../../params.md#the-text-form), and `--op-help
+prune_covered_observations` prints them and exits.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `footprint_fraction` | `1.0` | The share of an observation's projected patch radius within which another observation counts as covered by it. Finite and above 0. The default, the whole projected patch, retires a coarse patch whenever a finer feature lies anywhere inside it. |
-| `ratio` | `2.0` | How many times finer the covering observation's projected radius must be. |
+| `ratio` | `2.0` | How many times finer the covering observation's projected radius must be. At least 1. |
 | `min_fine_radius_px` | `1.0` | A covering observation whose projected radius is below this, in pixels, covers nothing: a patch that projects to a fraction of a pixel is a collapsed measurement. |
 | `min_observations` | `2` | The fewest observations a point keeps and stays; a point left with fewer is dropped with its observations. At least 1. |
 
@@ -41,29 +46,26 @@ A smaller value retires less: on a file embedded at the default size of 15,
 at
 ([why the fraction defaults to one](../../../core/reconstruction/prune-covered-observations.md#why-the-fraction-defaults-to-one)).
 
-A key other than the four, a malformed token, a repeated key, a value that does
-not parse and a negative `min_observations` are usage errors before the
-reconstruction is loaded. A value the operation refuses, a `footprint_fraction`
-that is not finite and above 0 or a `min_observations` of 0, fails when the
-step runs, with the operation's message, and writes nothing:
+A key other than the four, a key with no value, a repeated key, a value of
+another type and one the op refuses are usage errors before the reconstruction
+is loaded, each with the op's refusal:
 
 ```
-Error: the footprint fraction must be finite and above zero, and 0 is not
-Error: the minimum observations a point keeps must be at least 1, and 0 would keep points with no observation
+Error: Invalid value for --prune-covered-observations: `min_observations`: 0 is outside the range 1.. (`sfm xform --op-help prune_covered_observations` lists the settings)
+Error: Invalid value for --prune-covered-observations: the footprint fraction must be finite and above zero, and 0 is not (`sfm xform --op-help prune_covered_observations` lists the settings)
 ```
 
 A point the reconstruction ranges or holds keeps every observation, and still
 covers other points' observations.
 
-The step is `PruneCoveredObservationsTransform` in
-[_prune_covered_observations.py](../../../../src/sfmtool/xform/_prune_covered_observations.py),
-registered in `_TRANSFORM_OPTIONS` in
-[_arg_parser.py](../../../../src/sfmtool/xform/_arg_parser.py), whose
-`parse_prune_covered_params` reads the keys, and declared as the
-`--prune-covered-observations` Click option in
-[xform.py](../../../../src/sfmtool/_commands/xform.py). It calls
-`EditedReconstruction.prune_covered_observations` and takes the plain
-reconstruction of the version it returns; it decides nothing itself.
+The step is an `OpTransform`
+([_op.py](../../../../src/sfmtool/xform/_op.py)) of the op, registered in
+`_TRANSFORM_OPTIONS` in
+[_arg_parser.py](../../../../src/sfmtool/xform/_arg_parser.py) and declared as
+the `--prune-covered-observations` Click option in
+[xform.py](../../../../src/sfmtool/_commands/xform.py). It runs the op through
+`sfmtool.ops.run` ([ops.md](../../../ops.md#the-surfaces)); it decides nothing
+itself.
 
 ```bash
 # Prune with the defaults
@@ -76,24 +78,27 @@ sfm xform solve.sfmr out.sfmr --to-embedded-patches \
 
 ## Output
 
-The step prints what it retired. On the `seoul_bull_sculpture` ground truth,
-with `footprint_fraction=2,ratio=1.5`:
+The step prints the op's sentence about what it did. On the
+`seoul_bull_sculpture` ground truth, with `footprint_fraction=2,ratio=1.5`:
 
 ```
   [1/1] Prune covered observations (footprint_fraction=2.0, ratio=1.5)
-  Retired 219 of 1277 observations and dropped 32 of 280 points
+  219 of 1277 observations retired, 32 points dropped
 ```
 
-The line adds, in parentheses, how many observations of ranged or held points
-were spared and how many observations had no usable footprint, when either is
-non-zero. A prune that retires nothing writes the reconstruction unchanged.
+The line adds how many observations of ranged or held points were spared
+(`3 pinned rows spared`) and how many had no usable footprint (`2 rows without a
+usable footprint`), and leaves out a count of zero. A prune that retires nothing
+prints `no effect, no observation is covered by a finer one` and writes the
+reconstruction unchanged.
 
 ## Testing
 
 [tests/xform/test_prune_covered_observations.py](../../../../tests/xform/test_prune_covered_observations.py)
 checks that every key reaches the step and that a bare option takes the
-defaults, that each bad value is a usage error, that the command writes the
-reconstruction the binding gives for the same options, that a refused
-`footprint_fraction` and a `min_observations` of 0 each fail with the
-operation's message and write nothing, and that a
+defaults, that each bad value is a usage error, what `--op-help` prints, that
+the command writes the reconstruction and prints the sentence that
+`sfmtool.ops.run` gives for the same settings, that a refused
+`footprint_fraction` and a `min_observations` of 0 are refused before the
+reconstruction is loaded and write nothing, and that a
 reconstruction without patch frames is refused.

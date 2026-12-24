@@ -203,8 +203,9 @@ the same image, and drops the points left with fewer than `min_observations`
 (default 2). Nothing moves and nothing is added. It reads each observation's
 size off the point's patch frame, so it needs patch frames: run it on an
 `embedded_patches` reconstruction or after `--to-embedded-patches`. The
-defaults are those of `EditedReconstruction.prune_covered_observations` and of
-the viewer's edit of the same name.
+defaults are those of the op `prune_covered_observations`, which the viewer's
+edit of the same name shares, and `--op-help prune_covered_observations` prints
+them.
 
 ```bash
 --prune-covered-observations

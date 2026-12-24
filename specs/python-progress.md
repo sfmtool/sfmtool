@@ -16,6 +16,7 @@ viewer's collector keeps.
 The bindings that take one, each as `progress: Progress | None = None`, are
 `sfmtool.analysis.pick_images`
 ([core/analysis/pick-images.md § Python bindings](core/analysis/pick-images.md#python-bindings)),
+`sfmtool.ops.run` ([ops.md](ops.md#the-surfaces)),
 `sfmtool.bench.refine_normals`, `expand_track_views`, `find_nearby_tracks`,
 `nearby_points`,
 `nearby_cluster_tracks`, `guided_matches` and `constellation_seeds`
@@ -472,7 +473,7 @@ signal check is the binding's rather than a report. A panic on the call's
 thread is resumed on the calling thread.
 
 The bindings that pass `Watch::Polled` are `refine_normals`,
-`expand_track_views`, `find_nearby_tracks`,
+`expand_track_views`, `sfmtool.ops.run`, `find_nearby_tracks`,
 `bundle_adjust_point_subset_at_focals`,
 `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
 `ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s
@@ -553,7 +554,7 @@ It is internal and exists for the tests below: it is what lets them drive `run`
 without a real binding, and it lives in this module rather than a module of its
 own because it is part of nothing else.
 
-`sfmtool.progress._kernel_err_cases()` returns, for each core error type the
+`sfmtool.progress._kernel_err_cases()` returns, for each error type the
 bindings turn into an exception through `kernel_err`
 ([helpers.rs](../crates/sfmtool-py/src/helpers.rs)), each way that type
 reports a cancel (its own `Cancelled` variant, a cancelled photograph read, or

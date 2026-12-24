@@ -19,8 +19,9 @@
 //! The viewer's `Expand All Track Views...`, its MCP tool
 //! `expand_all_track_views`, the Python binding
 //! `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
-//! run Expand All Track Views. No surface runs Prune Covered Observations
-//! through this crate yet.
+//! run Expand All Track Views. The Python binding `sfmtool.ops.run` runs an
+//! op by its id, and `sfm xform --prune-covered-observations` runs Prune
+//! Covered Observations through it.
 //! `specs/ops.md` describes the crate.
 //!
 //! # Example

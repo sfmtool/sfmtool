@@ -12,7 +12,7 @@
 //! `_sfmtool.patches`, `_sfmtool.bench`, `_sfmtool.matching`,
 //! `_sfmtool.analysis`, `_sfmtool.flow`, `_sfmtool.spatial`,
 //! `_sfmtool.spherical`, `_sfmtool.explorer`, `_sfmtool.workspace`,
-//! `_sfmtool.photographs`, `_sfmtool.progress`). The
+//! `_sfmtool.photographs`, `_sfmtool.progress`, `_sfmtool.ops`). The
 //! extension is internal to the Python package:
 //! each submodule's public home is the Python module `sfmtool.<name>`, which
 //! re-exports it (`sfmtool/sift/__init__.py` for `sift`). Each submodule's
@@ -123,6 +123,10 @@ mod progress;
 // ── The bench beside a reconstruction, and the editable track on it ───────
 
 mod bench;
+
+// ── Operations by id, through the registry of `sfmtool-ops` ───────────────
+
+mod ops;
 
 // ── Optical flow + warp maps ─────────────────────────────────────────────
 
@@ -327,6 +331,9 @@ fn _sfmtool(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // The bench beside a reconstruction: the item list and its labels, the
     // editable track, and the steps that work one up to a point and commit it.
     helpers::install_submodule(m, "sfmtool.bench", bench::register)?;
+
+    // Operations by id: the run of a registered op, its help and its text form.
+    helpers::install_submodule(m, "sfmtool.ops", ops::register)?;
 
     // Feature matching: descriptor + image-pair + sweep + cluster.
     helpers::install_submodule(m, "sfmtool.matching", matching::register)?;
