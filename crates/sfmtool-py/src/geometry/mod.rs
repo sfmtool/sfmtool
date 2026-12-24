@@ -19,6 +19,7 @@ pub mod epipolar_estimation;
 pub mod estimate_intrinsics;
 pub mod focal_vote;
 pub mod homography_estimation;
+pub mod image_pose_refinement;
 pub mod most_correspondences_first;
 pub mod point_subset_adjustment;
 pub mod point_subset_adjustment_at_focals;
@@ -62,6 +63,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     rotation_only::register(m)?;
     bundle_adjust_inclusion::register(m)?;
     bundle_adjust_in_passes::register(m)?;
+    image_pose_refinement::register(m)?;
     baseline_direction::register(m)?;
     reconstruction_growth::register(m)?;
     most_correspondences_first::register(m)?;

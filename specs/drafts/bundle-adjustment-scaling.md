@@ -606,27 +606,31 @@ flag reads only the spread between the runs.
 
 ### What exists and what is missing
 
-The pipeline is a composition of pieces that exist, the inclusion draft's
-steps, and one piece that does not.
+The pipeline is a composition of pieces that exist: the inclusion draft's
+steps, and the parallel pose-only refinement of step 7 below.
 
 | Step | What exists | What it lacks for the pipeline |
 |------|-------------|--------------------------------|
 | 1 | A random choice needs nothing. `ClusterCovisibility::thin_to` ([cluster-covisibility.md](../core/features/cluster-covisibility.md), [covisibility-selection.md](../core/features/covisibility-selection.md)) thins to about a target count by covisibility; `select_point_subset_of_tracks` ([point-subset.md](../core/reconstruction/point-subset.md)) chooses points, not images. | The dense cluster covisibility is built only up to 4096 images. |
 | 2 | The kernel `bundle_adjust`, or the inclusion draft's `bundle_adjust_solve`, over the subset's observations. | Nothing. |
-| 3, resection | `refine_absolute_pose` ([absolute-pose.md](../core/geometry/absolute-pose.md)) refines one image's pose from a start through the camera it is given, which can be the image's own intrinsics with its rolling shutter. `resect_pose` resects one image from no pose by RANSAC. `resect_images_batch` ([batch-resection.md](../core/geometry/batch-resection.md)) resects many images in parallel against fixed points. | `refine_absolute_pose` has no batch form, and trims by a share kept and a pixel bound rather than in units of σ; `resect_images_batch` takes one `CameraIntrinsics` for every image, so it cannot use per-image intrinsics. |
+| 3, resection | `refine_image_poses` ([image-pose-refinement.md](../core/geometry/image-pose-refinement.md)) refines many images' poses in parallel from their start poses against fixed points, each through its own intrinsics with its rolling shutter, under the bundle adjuster's loss at scales in units of σ, and reports the images it could not place. `resect_pose` resects one image from no pose by RANSAC, and `resect_stuck_images` ([bundle-adjustment.md](../core/geometry/bundle-adjustment.md#the-resection-of-stuck-images)) many, each through its own intrinsics. | Nothing. |
 | 3, triangulation | `triangulate_unplaced_points` ([growth-steps.md](../core/geometry/growth-steps.md)) and `retriangulate_points` ([triangulation-rules.md](../core/reconstruction/triangulation-rules.md#retriangulating-a-reconstruction)). | Nothing. |
 | 4 | `estimate_alignment` and `fit_robust_similarity` ([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md)) fit a similarity between corresponded points, such as two runs' camera centres; medians come from `sfmtool_core::numeric`. | The median pose, the spread flag and the forced subset. |
-| 5 | `bundle_adjust_in_passes` ([bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes)), from the inclusion draft's step 2. | Its Python binding and measured defaults, that draft's steps 2c-ii and 2c-iii. |
+| 5 | `bundle_adjust_in_passes` ([bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes)), from the inclusion draft's step 2, with its Python binding and its measured defaults (that draft's steps 2c-ii and 2c-iii). | Nothing. |
 | 6 | The reconstruction-level adjustment. | Nothing. |
 
-The missing piece is a **parallel pose-only refinement**: many images' poses
-refined at once against fixed points, each through its own intrinsics with
-its rolling shutter, under a robust loss in units of σ. The experiment used
-the bundle adjuster with every point held instead, and its resection step was
-the slowest part of the pipeline, 3.1 to 4.3 s on the walking video, against
-1.4 to 1.8 s for the subset's adjustment. Each image's refinement is
-independent of every other, a 6-wide system, so the step should take a small
-part of that time.
+The piece that was missing, a **parallel pose-only refinement** of many
+images at once against fixed points, each through its own intrinsics with
+its rolling shutter, under a robust loss in units of σ, is `refine_image_poses`,
+built in step 7. The experiment used the bundle adjuster with every point
+held instead, and its resection step was the slowest part of the pipeline,
+3.1 to 4.3 s on the walking video, against 1.4 to 1.8 s for the subset's
+adjustment. Each image's refinement is independent of every other, a 6-wide
+system, and on the whole walking video it takes 0.53 to 0.60 s against 3.2 to
+4.4 s for the passes with every point held, reaching the same poses within
+0.0051° and 0.0068% of the extent at the worst image
+([image-pose-refinement-measurements.md](../core/geometry/image-pose-refinement-measurements.md),
+also on the test data).
 
 ### Measurements
 
@@ -781,9 +785,14 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
 - **How the subset's size scales to 10,000 images.** The smallest useful
   subset ranged from 2 to 35 images, or rig frames, on captures of 26 to 349
   images, and did not follow the image count.
-- **The parallel pose-only refinement.** Its interface, its name, and whether
-  it extends `refine_absolute_pose` with a batch form or
-  `resect_images_batch` with per-image intrinsics.
+- **The parallel pose-only refinement.** Answered by step 7: it is
+  `refine_image_poses`, a new function on the bundle adjuster's arrays beside
+  `resect_stuck_images`, and neither a batch form of `refine_absolute_pose`,
+  whose trim by a share and a pixel bound its callers depend on, nor
+  `resect_images_batch` with per-image intrinsics, which resects from no pose
+  (§ "Why it is not a form of `refine_absolute_pose` or
+  `resect_images_batch`" of
+  [image-pose-refinement.md](../core/geometry/image-pose-refinement.md#rust-api)).
 
 ## Steps
 
@@ -809,7 +818,14 @@ and the passes, and on none of the steps above. Its own steps:
 7. **The parallel pose-only refinement**, each image through its own
    intrinsics and rolling shutter, under a robust loss in units of σ,
    measured against the bundle adjuster with its points held on the walking
-   video.
+   video. Built: `refine_image_poses` and its Python binding, with σ the
+   caller's, the passes' loss schedule and mismatch bounds, a minimum count
+   below which an image is reported and keeps its pose, a stuck test on the
+   pose it reaches, and a report per image
+   ([image-pose-refinement.md](../core/geometry/image-pose-refinement.md)),
+   measured against the plain solve and the passes with every point held on
+   the four test-data ground truths and the walking video
+   ([image-pose-refinement-measurements.md](../core/geometry/image-pose-refinement-measurements.md)).
 8. **The pipeline** with random subsets, several seeds, the consensus and its
    flag, and the forced subset, reporting the flagged images; measured again
    on the test data and on captures not used here, with the threshold's units

@@ -63,6 +63,11 @@ pub use inclusion::{
     StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions, TrackReport,
     CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
+mod pose_refinement;
+pub use pose_refinement::{
+    refine_image_poses, ImagePoseRefinement, ImagePoseRefinementEnd, ImagePoseRefinementError,
+    ImagePoseRefinementOptions,
+};
 mod reduced_system;
 use reduced_system::{
     camera_normal_equations, eliminate_points, image_points, solve_reduced, PointElimination,
@@ -925,6 +930,23 @@ impl<'a> BaCameras<'a> {
             image_adjustments: None,
             rolling_shutter_scanlines: None,
             bspline_trend: Some(SplineTrendOptions::default()),
+        }
+    }
+
+    /// Image `image`'s intrinsics as the solve reads it: its camera with its
+    /// entry of [`Self::image_adjustments`] applied on its camera's entry of
+    /// [`Self::rolling_shutter_scanlines`], borrowed where the adjustment is
+    /// zero. The cameras are checked first ([`Self::check`]), so the camera
+    /// index is in range and the adjustment is one its camera can take.
+    pub(crate) fn image_intrinsics(&self, image: usize) -> Cow<'_, CameraIntrinsics> {
+        let c = self.image_camera[image] as usize;
+        let camera = &self.cameras[c];
+        match &self.image_adjustments {
+            Some(adjustments) if !adjustments[image].is_zero() => {
+                let scanlines = self.rolling_shutter_scanlines.and_then(|s| s[c]);
+                Cow::Owned(camera.with_adjustment(&adjustments[image], scanlines))
+            }
+            _ => Cow::Borrowed(camera),
         }
     }
 
