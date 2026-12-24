@@ -4139,7 +4139,7 @@ version 21 file it has exactly these eight keys:
     "held_out_leftover_levels_rgb": [3.06, 2.52, 3.15],
     "held_out_view_spread_common_stops": 0.081,
     "held_out_view_spread_chromatic_stops": 0.041,
-    "held_out_record_variance_ratio_common": 0.036,
+    "held_out_record_variance_ratio_common": 0.013,
     "held_out_record_variance_ratio_chromatic": 0.036,
     "options": {
       "min_observations": 3,
