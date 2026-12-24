@@ -3,10 +3,10 @@
 
 //! Expand All Track Views in the viewer: one version per run that adds an
 //! observation and none for a run that adds nothing, Undo back out of it,
-//! the overlay folded in with the selection following it, the failed entry
-//! of an unreadable photograph, and the refusals in the menu's words and by
-//! the setting's path. The version's label and the Action Log's sentence are
-//! the op's, and are tested with it
+//! the overlay folded in with the selection following it, a cancel inside
+//! the op, the failed entry of an unreadable photograph, and the refusals in
+//! the menu's words and by the setting's path. The version's label and the
+//! Action Log's sentence are the op's, and are tested with it
 //! (`crates/sfmtool-ops/tests/run_contract.rs`); here the entry's counts are
 //! checked against the value the run installed.
 //!
@@ -266,6 +266,36 @@ fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
     );
     assert_eq!(node.edited().base.point_count(), POINTS - 1);
     assert_eq!(state.selected_point, Some(PointRef::new(id, 4)));
+}
+
+/// A cancel that arrives while the op runs ends the job as cancelled, not
+/// as a failure: the flag is set as the run enters `expand track views`,
+/// after the job's own polls around the decode, so it is the op's
+/// `OpError::Cancelled` that the job answers.
+#[test]
+fn a_cancel_inside_the_op_ends_the_job_as_cancelled() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use sfmtool_core::progress::Event;
+
+    use crate::background::Finished;
+
+    let (state, id, _) = expand_state();
+    let job = state
+        .expand_all_track_views_job(id, &ExpandTrackViewsOptions::default())
+        .expect("the fixture carries keypoints, frames and poses");
+    let flag = AtomicBool::new(false);
+    let cancel = |event: Event<'_>| {
+        if matches!(event, Event::Enter { phase, .. } if phase == "expand track views") {
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let finished = job(&Progress::to(&cancel).cancelled_by(&flag));
+    assert!(flag.load(Ordering::Relaxed), "the run never entered the op");
+    assert!(
+        matches!(finished, Finished::Cancelled),
+        "a cancel inside the op did not end the job as cancelled"
+    );
 }
 
 #[test]

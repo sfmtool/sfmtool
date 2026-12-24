@@ -480,9 +480,9 @@ op's outputs are of three sorts:
     storing, so as a value it becomes a field the run fills.
 - **The narrative**: the sentence a person reads in the Action Log, built
   from the values. It is built (`Op::text`, [ops.md](../ops.md)), and the
-  viewer writes it for Refine All Normals and Prune Covered Observations. It
-  is to replace the other summary sentences Refine All Normals has, core's
-  `progress_info!` and Python's `_summary`
+  viewer writes it for Refine All Normals, Expand All Track Views and Prune
+  Covered Observations. It is to replace the other summary sentences Refine
+  All Normals has, core's `progress_info!` and Python's `_summary`
   ([What one operation costs today](#what-one-operation-costs-today)).
 
 Values are described in the same schema language as params: field types

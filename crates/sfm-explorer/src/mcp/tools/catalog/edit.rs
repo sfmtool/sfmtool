@@ -706,7 +706,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           case the deleted slots close up first, as delete_point describes. \
                           The report counts the observations added, the points that gained one \
                           out of those searched, the candidates, and the points skipped and \
-                          why, and names the geometry's bar. A run that adds no observation \
+                          why. A run that adds no observation \
                           pushes no version and says so. One version, and it runs on a worker \
                           thread, so a run still going after 200 ms replies with running: true \
                           and an operation_id instead of the version; cancel_background_tasks \

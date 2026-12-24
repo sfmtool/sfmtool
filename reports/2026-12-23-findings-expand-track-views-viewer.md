@@ -21,6 +21,13 @@ and outside that change.
 - Effort: low.
 - Risk: low: the words of one sentence, which `run_contract.rs` pins.
 
+**The reconstruction row's menu does not scroll to an entry that Tab focuses below the window's edge**
+- Location: `crates/sfm-explorer/src/context_menu.rs`, `scroll_to_fit`; `crates/sfm-explorer/src/scene_graph/mod.rs`, `show_node_header`, which draws the row's menu through it.
+- Problem: in a window too short for the menu, the wheel, a trackpad and the scroll bar bring every entry into the window, but the keyboard does not. Tab moves the focus onto an entry outside the scroll area's visible part, and Enter presses it there, while the menu stays where it was scrolled, so the focused entry is not drawn. Seen in a headless run of the Scene panel in a window 400 points high: after 17 presses of Tab, Enter pressed `Close` while its rectangle was still 247 points below the window's bottom edge. egui scrolls a scroll area to a widget only when asked (`Response::scroll_to_me`), not when the widget gains focus. Before the menu scrolled, such an entry was clipped at the window's edge and focused the same way, so this is not a regression.
+- Proposed fix: have the menu's entries ask for the scroll when they gain focus (`response.gained_focus()` then `response.scroll_to_me(None)`), in one helper the entries are drawn through or in `scroll_to_fit` by the focused widget's rectangle, with a headless test that tabs to `Close` in a short window and finds it inside the window.
+- Effort: low.
+- Risk: low: it changes nothing in a window the menu fits.
+
 ## Spec
 
 **The Scene panel spec's list of the reconstruction row's menu entries omits `Clear Inconsistent Colour`**

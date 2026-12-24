@@ -272,6 +272,8 @@ photographs and never written.
   candidates than at a bar of 0.
 - **A pending point edit is folded in**, and the selection follows the fold,
   by the map in the op's output.
+- **A cancel inside the op**, set as the run enters `expand track views`,
+  ends the job as `Finished::Cancelled`.
 - **A photograph that cannot be read** fails the run and names the image,
   also one no track observes.
 - **A node with no inline keypoints** is refused in the sentence the greyed
