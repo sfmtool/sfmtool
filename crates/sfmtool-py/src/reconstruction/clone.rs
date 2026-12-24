@@ -212,6 +212,12 @@ struct DeferredChanges {
     /// the outer `Option` is "was the kwarg passed", the inner one "with a
     /// dict, or with `None` for the identity model".
     colour_model: Option<Option<sfmtool_sfmr_format::ColourModelColumns>>,
+    /// `point_view_direction_coefficients` and `point_view_direction_status`,
+    /// applied after `colour_model`, whose figures they are checked against:
+    /// the outer `Option` is "was the kwarg passed", the inner one "with an
+    /// array, or with `None` to drop the terms".
+    point_view_direction_coefficients: Option<Option<ndarray::Array2<f32>>>,
+    point_view_direction_status: Option<Option<ndarray::Array1<u8>>>,
 }
 
 /// Apply one per-point keyword argument (positions, colors,
@@ -434,6 +440,22 @@ fn apply_point_field(
             } else {
                 let arr = extract_array2!(value, "patch_visibility_y_x_bits", u8)?;
                 Some(arr.as_array().as_standard_layout().into_owned())
+            });
+        }
+        "point_view_direction_coefficients" => {
+            deferred.point_view_direction_coefficients = Some(if value.is_none() {
+                None
+            } else {
+                let arr = extract_array2!(value, "point_view_direction_coefficients", f32)?;
+                Some(arr.as_array().to_owned())
+            });
+        }
+        "point_view_direction_status" => {
+            deferred.point_view_direction_status = Some(if value.is_none() {
+                None
+            } else {
+                let arr = extract_array1!(value, "point_view_direction_status", u8)?;
+                Some(arr.as_array().to_owned())
             });
         }
         "patch_surface_status" => {
@@ -859,6 +881,8 @@ fn apply_observation_field(
 ///     ([`settle_reference_observations`]).
 /// 11. The checks that every per-observation and per-point column matches its
 ///     count.
+/// 12. The colour model, and then the view-direction terms, which are checked
+///     against its calibration record.
 fn finalize(
     inner: &SfmrReconstruction,
     mut recon: SfmrReconstruction,
@@ -896,6 +920,8 @@ fn finalize(
         gradient_structure_tensors_xx_yy_xy,
         measurements,
         colour_model,
+        point_view_direction_coefficients,
+        point_view_direction_status,
     } = deferred;
 
     apply_image_count_changes(&mut recon, image_names, camera_indexes)?;
@@ -1058,6 +1084,11 @@ fn finalize(
         Some(given) => set_colour_model(&mut recon, given)?,
         None => settle_colour_model(inner, &mut recon)?,
     }
+    set_view_direction_terms(
+        &mut recon,
+        point_view_direction_coefficients,
+        point_view_direction_status,
+    )?;
 
     Ok(recon)
 }
@@ -1162,7 +1193,7 @@ fn settle_colour_model(inner: &SfmrReconstruction, recon: &mut SfmrReconstructio
         pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
     };
     let model = old_model.rearranged(&images, &cameras).map_err(error)?;
-    recon.image_set.set_colour_model(model).map_err(error)
+    recon.set_colour_model(model).map_err(error)
 }
 
 /// Set the colour model `clone_with_changes(colour_model=...)` was passed:
@@ -1187,7 +1218,37 @@ fn set_colour_model(
             StoredColourModel::from_columns(&columns, images, cameras).map_err(error)?
         }
     };
-    recon.image_set.set_colour_model(model).map_err(error)
+    recon.set_colour_model(model).map_err(error)
+}
+
+/// Set the view-direction terms `clone_with_changes` was passed: two arrays
+/// replace them, checked by the format's rules against `recon`'s points,
+/// patch frames and calibration record, two `None`s drop them, and one
+/// without the other is refused with `ValueError`.
+fn set_view_direction_terms(
+    recon: &mut SfmrReconstruction,
+    coefficients: Option<Option<ndarray::Array2<f32>>>,
+    status: Option<Option<ndarray::Array1<u8>>>,
+) -> PyResult<()> {
+    match (coefficients, status) {
+        (None, None) => Ok(()),
+        (Some(None), Some(None)) => {
+            recon.point_set.view_direction_terms = None;
+            Ok(())
+        }
+        (Some(Some(coefficients)), Some(Some(status))) => recon
+            .set_view_direction_terms(&sfmtool_sfmr_format::ViewDirectionTermColumns {
+                coefficients,
+                status,
+            })
+            .map_err(|e| {
+                pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
+            }),
+        _ => Err(pyo3::exceptions::PyValueError::new_err(
+            "clone_with_changes(): 'point_view_direction_coefficients' and \
+             'point_view_direction_status' are passed together, each an array or each None",
+        )),
+    }
 }
 
 /// Apply `image_names`, which may change the image count, then check
@@ -1685,6 +1746,10 @@ type DeferredPatchSurface = (
 /// of the result is (`-1` for none), so a call that drops, reorders or adds
 /// points keeps the rows of each point it names: its observations are then
 /// matched to the named point's by image name.
+///
+/// The view-direction terms go with the same points, turned into the new
+/// patch frames or dropped by [`sfmtool_core::PointSet::carry_view_direction_terms`],
+/// whether or not a surface is passed.
 fn settle_patch_surface(
     inner: &SfmrReconstruction,
     recon: &mut SfmrReconstruction,
@@ -1724,6 +1789,13 @@ fn settle_patch_surface(
             (0..point_count).map(|p| same_points.then_some(p)).collect()
         }
     };
+    // The view-direction terms follow the same points by the same rule
+    // whatever becomes of the surface.
+    (recon.point_set).carry_view_direction_terms(
+        &inner.point_set,
+        &point_rows,
+        PatchFrameEdit::Compared,
+    );
     match (heights, bits, status) {
         (None, None, None) => {}
         (Some(None), Some(None), Some(None)) => {

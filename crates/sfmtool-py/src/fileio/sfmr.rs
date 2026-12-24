@@ -9,7 +9,8 @@ use pyo3::types::{PyDict, PyList};
 use std::path::PathBuf;
 
 use sfmtool_sfmr_format::{
-    self, ContentHash, DepthStatistics, SfmrData, SfmrMetadata, WriteOptions,
+    self, ContentHash, DepthStatistics, SfmrData, SfmrMetadata, ViewDirectionTermColumns,
+    WriteOptions,
 };
 
 use crate::format_errors::{read_err, write_err};
@@ -89,7 +90,11 @@ where
 ///   colour_model (a dict of the ten columns of the file's `colour_model/`
 ///   section, named as the file names them, and `calibration`, the record
 ///   of the last joint calibration as a dict, or `None` where no image is
-///   calibrated).
+///   calibrated), and
+///   point_view_direction_coefficients and point_view_direction_status (the
+///   `(P, 3)` float32 coefficients and `(P,)` uint8 status of the points'
+///   view-direction terms, from the same section; `0` is not fitted, whose
+///   row is zero, and `1` fitted).
 ///
 /// The per-image intrinsic adjustments: `focal_adjustments` is
 /// the `(N,)` float64 focal scale `s` of each image (its focal is its camera's
@@ -355,6 +360,16 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
         )?,
         None => dict.set_item("colour_model", py.None())?,
     }
+    // The points' view-direction terms, from the same section.
+    let terms = data
+        .view_direction_terms
+        .clone()
+        .unwrap_or_else(|| ViewDirectionTermColumns::not_fitted(data.positions_xyzw.nrows()));
+    dict.set_item(
+        "point_view_direction_coefficients",
+        terms.coefficients.into_pyarray(py),
+    )?;
+    dict.set_item("point_view_direction_status", terms.status.into_pyarray(py))?;
 
     Ok(dict.into())
 }
@@ -742,6 +757,29 @@ pub(crate) fn parse_sfmr_data_from_dict(
 
     // The colour model, absent or `None` for the identity model
     let colour_model = crate::colour_model::extract_colour_model(py, data)?;
+    let view_direction_terms =
+        match (
+            optional_array::<f32, ndarray::Ix2>(
+                data,
+                "point_view_direction_coefficients",
+                "a 2D float32 array",
+            )?,
+            optional_array::<u8, ndarray::Ix1>(
+                data,
+                "point_view_direction_status",
+                "a 1D uint8 array",
+            )?,
+        ) {
+            (None, None) => None,
+            (Some(coefficients), Some(status)) => Some(ViewDirectionTermColumns {
+                coefficients,
+                status,
+            }),
+            _ => return Err(pyo3::exceptions::PyValueError::new_err(
+                "'point_view_direction_coefficients' and 'point_view_direction_status' are given \
+                 together or not at all",
+            )),
+        };
 
     Ok(SfmrData {
         workspace_dir: None,
@@ -810,6 +848,7 @@ pub(crate) fn parse_sfmr_data_from_dict(
         observed_depth_histogram_counts,
         measurements,
         colour_model,
+        view_direction_terms,
     })
 }
 
@@ -836,6 +875,10 @@ pub(crate) fn parse_sfmr_data_from_dict(
 /// key per kind present: `"distance"`, a dict with `distances`, `units`,
 /// `image_indexes`, `endpoints_xy` and `labels`, where `units` holds canonical
 /// codes indexing `LENGTH_UNIT_NAMES`).
+/// The view-direction terms (`point_view_direction_coefficients` and
+/// `point_view_direction_status`) are given together or not at all, which
+/// writes every point as not fitted; the coefficients are rounded to the
+/// nearest `float16`.
 /// Apart from `normals_xyz` (see below), a missing
 /// or `None` value means the column is absent — which is what a `sift_files` dict carries for the patch frame,
 /// while an `embedded_patches` dict must carry it, since the format requires
