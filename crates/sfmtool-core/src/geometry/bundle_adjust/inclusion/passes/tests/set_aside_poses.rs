@@ -4,8 +4,8 @@
 //! The set-aside poses on the passes' synthetic scene: where part of an
 //! image's observations fit another pose, the passes set them aside and
 //! report that pose; observations moved to scattered pixels agree on none;
-//! a cancel during the fit reports none;
-//! and the report moves nothing.
+//! a cancel during the fit reports none; the fit counts over its own share
+//! of the progress range; and the report moves nothing.
 
 use super::*;
 
@@ -168,4 +168,54 @@ fn a_cancel_during_the_fit_reports_none() {
     .unwrap();
     assert_eq!(bits(&cancelled), bits(&off));
     assert_eq!(out.inclusion, quiet.inclusion);
+}
+
+/// The fit reports its count over the last 2% of the passes' range, its own:
+/// the bar does not move back when it starts, and it reaches the whole. With
+/// two or more images listed, a count over the whole range would put the
+/// first image at half the bar or less.
+#[test]
+fn the_fit_moves_the_bar_forward() {
+    use std::sync::Mutex;
+
+    // A second image listed: half of image 4's observations of finite points
+    // moved to scattered pixels, as in the test above.
+    let (mut s, _) = split_scene();
+    for (k, o) in s.rows_of_image(4).into_iter().enumerate() {
+        if (s.obs_pt[o] as usize) < N_FINITE && k.is_multiple_of(2) {
+            s.uv[o] = [320.0 + 300.0 * jitter(k, 60), 240.0 + 220.0 * jitter(k, 61)];
+        }
+    }
+    let seen = Mutex::new((false, 0.0f32, Vec::new()));
+    let sink = |e: Event<'_>| {
+        let mut seen = seen.lock().unwrap();
+        match e {
+            Event::Enter {
+                phase: "set-aside poses",
+                ..
+            } => seen.0 = true,
+            Event::Fraction { of_whole } if seen.0 => seen.2.push(of_whole),
+            Event::Fraction { of_whole } => seen.1 = seen.1.max(of_whole),
+            _ => {}
+        }
+    };
+    let out = passes_with(
+        &mut s.clone(),
+        s.everything(),
+        None,
+        &AdjustmentPassesOptions::default(),
+        &Progress::to(&sink),
+    )
+    .unwrap();
+    assert!(out.set_aside_poses.len() >= 2, "{:?}", out.set_aside_poses);
+    let (entered, before, during) = seen.into_inner().unwrap();
+    assert!(entered);
+    assert!(!during.is_empty());
+    assert!(before < 0.98, "{before}");
+    assert!(
+        during.iter().all(|&f| f >= 0.98 - 1e-6),
+        "{before} then {during:?}"
+    );
+    let last = during.iter().copied().fold(0.0, f32::max);
+    assert!(last > 0.999, "{last}");
 }

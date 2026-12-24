@@ -96,13 +96,18 @@ pub struct RotationInitOptions {
 impl Default for RotationInitOptions {
     /// Seed 0, the core size bounds [`DEFAULT_MIN_IMAGES`] and
     /// [`DEFAULT_MAX_IMAGES`], and the finishing adjustment in passes at the
-    /// passes' own defaults, with the consensus start.
+    /// passes' own defaults, with the consensus start, but with no fit of the
+    /// poses set-aside observations agree on, whose report the call does not
+    /// return.
     fn default() -> Self {
         Self {
             seed: 0,
             min_images: DEFAULT_MIN_IMAGES,
             max_images: DEFAULT_MAX_IMAGES,
-            passes: AdjustmentPassesOptions::default(),
+            passes: AdjustmentPassesOptions {
+                set_aside_poses: false,
+                ..AdjustmentPassesOptions::default()
+            },
         }
     }
 }

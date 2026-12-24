@@ -641,13 +641,16 @@ pub fn bundle_adjust_in_passes(
         obs_pt,
     );
 
-    // The consensus start, before the first pass, over a share of the range
-    // only where it runs.
-    let [p_consensus, p_passes] = progress.split(if options.consensus_start {
-        [0.05, 0.95]
-    } else {
-        [0.0, 1.0]
-    });
+    // The consensus start, before the first pass, and the fit of the poses
+    // set-aside observations agree on, after the last, each over a share of
+    // the range only where it runs.
+    let consensus_share = if options.consensus_start { 0.05 } else { 0.0 };
+    let poses_share = if options.set_aside_poses { 0.02 } else { 0.0 };
+    let [p_consensus, p_passes, p_poses] = progress.split([
+        consensus_share,
+        1.0 - consensus_share - poses_share,
+        poses_share,
+    ]);
     let consensus_start = if options.consensus_start && !progress.is_cancelled() {
         let intrinsics = ImageIntrinsicsList::new(
             &cams_now,
@@ -988,7 +991,7 @@ pub fn bundle_adjust_in_passes(
                 sigma,
                 &options.classes,
                 &options.resection.resect,
-                progress,
+                &p_poses,
             );
             // A cancel during the fit leaves images out of it: the call is
             // a cancelled one, and reports none.

@@ -172,7 +172,8 @@ A growth adjustment runs every few accepted images. It is the adjustment step
 held, in passes at their defaults but `max_passes`, which is 3
 (`GROW_MAX_PASSES`): a growth adjustment is followed by more growth and
 another adjustment, and the finishing adjustment runs the passes to their
-end. Growth's refill places a point through every observation of its
+end. Neither fits the poses the set-aside observations agree on
+(`set_aside_poses` is off in both): growth reads no such report. Growth's refill places a point through every observation of its
 cluster, mismatches included, and the passes' consensus start places it
 again through the observations that agree before the first solve
 ([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)), so

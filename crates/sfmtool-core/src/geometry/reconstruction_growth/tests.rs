@@ -1908,3 +1908,55 @@ fn options_without_a_meaning_are_refused() {
     })
     .is_ok());
 }
+
+/// Growth reads no report of the poses set-aside observations agree on, so
+/// neither its growth adjustments nor its finishing adjustment fit them: with
+/// 5% of the keypoints moved to random pixels the passes set observations
+/// aside, and no "set-aside poses" phase is entered.
+#[test]
+fn growth_fits_no_set_aside_poses() {
+    use crate::progress::Event;
+    use std::sync::Mutex;
+
+    let mut rng = Lcg(11);
+    let mut scene = orbit_scene(12, 200, 0.2, 0.4, &mut rng);
+    let mut moved = Lcg(1003);
+    for p in scene.pos.iter_mut() {
+        if moved.uniform(0.0, 1.0) < 0.05 {
+            *p = [moved.uniform(0.0, W as f64), moved.uniform(0.0, H as f64)];
+        }
+    }
+    let cam = test_cam(F0);
+    let (q, t, idx) = scene.seed(3);
+    let entered = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { phase, .. } = event {
+            entered.lock().unwrap().push(phase.to_string());
+        }
+    };
+    grow_reconstruction(
+        &scene.cluster,
+        &scene.image,
+        &scene.pos,
+        &cam,
+        &q,
+        &t,
+        &idx,
+        &GrowOptions::default(),
+        &Progress::to(&sink),
+    )
+    .unwrap();
+    let entered = entered.into_inner().unwrap();
+    assert!(
+        entered.iter().any(|p| p == "Finishing adjustment"),
+        "{entered:?}"
+    );
+    assert!(
+        entered.iter().any(|p| p == "decide inclusion"),
+        "{entered:?}"
+    );
+    assert!(
+        !entered.iter().any(|p| p == "set-aside poses"),
+        "{entered:?}"
+    );
+}

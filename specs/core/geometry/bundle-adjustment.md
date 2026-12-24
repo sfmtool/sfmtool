@@ -1430,17 +1430,18 @@ about the optical axis or a translation in a scene with depth, rather than one
 vector, and observations moved to random pixels share a direction of their
 own, toward the middle of the frame: on the test data's tracks with 10–30% of
 keypoints moved, the shared direction at five standard errors over 12 or more
-observations flagged 209 of 2,214 images, where the pose flagged none. On
+observations flagged 209 of 2,214 images in a prototype of the fit, where
+the pose flagged none. On
 starts with a group of images and the points only they see displaced together
-by 2°, 5° or 10°, the pose was named in 35 of the 38 runs that ended with the
-group off, at a median rotation of 2.19°, 5.01° and 10.02°, on images on both
+by 2°, 5° or 10°, the pose was named in 36 of the 38 runs that ended with the
+group off, at a median rotation of 2.20°, 5.01° and 10.01°, on images on both
 sides of the boundary between the group and the rest. A single displaced
 image that ends off its pose is classed stuck, or ends within 1.5° of it with
-too few set-aside observations to agree on a pose, and none was named: the
-report is for a misplaced group, which the passes leave fitting because the
-points only the group observes move with it
+too few set-aside observations or none that agree on a pose, and none was
+named: the report is for a misplaced group, which the passes leave fitting
+because the points only the group observes move with it
 ([bundle-adjustment-measurements.md § The poses the set-aside observations agree on](bundle-adjustment-measurements.md#the-poses-the-set-aside-observations-agree-on)).
-On an early solve of a 143-image capture it named one to seven images per
+On an early solve of a 143-image capture it named none to seven images per
 run, among them, in every run with the lenses released, an image whose
 set-aside observations name a pose about 2° from its own and which one solve
 over every observation moves three times as far as the median image; most of
@@ -1452,11 +1453,14 @@ the work the resection does for one stuck image on each pass; on the test
 data's starts it attempted a median of 4 images per run, 15% of them, and
 read a median of 2.6% of the observations, at most 32%, and on the early
 solve 28 to 41 of about 136 images and about 1,000 of 16,000 observations.
-Its phase is "set-aside poses", with a count of the images, opened only
-where an image is listed, so that the passes' progress shows it only where
-an observation was set aside; a cancel is read before each image, and the
-passes then end `Stopped`, for which nothing is reported. A caller that does
-not read the report can turn it off.
+Its phase is "set-aside poses", with a count of the images over the last
+2% of the passes' range, which the fit has only where it is on, as the
+consensus start has the first 5%; the phase is opened only where an image is
+listed, so that the passes' progress shows it only where an observation was
+set aside. A cancel is read before each image, and the passes then end
+`Stopped`, for which nothing is reported. A caller that does not read the
+report turns it off, as growth's adjustments and the rotation-only start's
+finishing adjustment do.
 
 **Points at infinity** take part in every step: a direction's observation has
 a residual in pixels, counts toward σ and the classes' shares, is set aside

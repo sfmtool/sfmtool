@@ -2791,6 +2791,17 @@ unit vectors; and (b) agreement on a pose, a RANSAC pose from the set-aside
 observations of finite points through the stuck-image resection, and the
 counts of set-aside and of included observations within 5σ at that pose.
 
+The statistics were first computed by a prototype of the fit, in Python over
+the passes' answer. It differs from the fit the passes run in three ways: its
+RANSAC accepted a consensus of 6 correspondences rather than the resection's
+floor of 12, so that lower floors could be read from the same runs; it seeded
+every RANSAC with 0 rather than from the image; and it read every image with
+a set-aside observation of a point not set aside, the stuck ones among them,
+where the fit reads only images classed fitting and points classed included.
+The comparison of (a) with (b) and the rows of the thresholds' table for
+floors of 6 and 8 come from the prototype. Every other figure is the report
+of the passes as they are built, read from `EditedReconstruction.bundle_adjust`.
+
 **Starts.** `EditedReconstruction.bundle_adjust` at its defaults with every
 camera held, on the six ground truths and the three solve files: the file as
 stored; six with 10%, 20% or 30% of the keypoints moved to uniformly random
@@ -2807,11 +2818,11 @@ camera centres.
 **The shared direction flags scattered matches.** Keypoints moved to random
 pixels have residuals that point toward the middle of the frame, from where
 the point projects to where the random pixel tends to be, so their mean is
-far from zero. At five standard errors over 12 or more observations, (a)
-flagged 209 of the 2,214 images in the 54 runs with keypoints moved; a
-misplaced camera's residuals are a field, a rotation about the optical axis
-or a translation seen through points at several depths, whose mean can be
-near zero. (b) was kept.
+far from zero. In the prototype, at five standard errors over 12 or more
+observations, (a) flagged 209 of the 2,214 images in the 54 runs with
+keypoints moved, where (b) flagged none; a misplaced camera's residuals are a
+field, a rotation about the optical axis or a translation seen through points
+at several depths, whose mean can be near zero. (b) was kept.
 
 **The pose's thresholds.** (b) names a pose where at least `M` set-aside
 observations agree, at least a share `F` of them, and under a share `G` of
@@ -2820,84 +2831,91 @@ displaced starts the displaced images that end off and how they are reported:
 
 | `M`, `F`, `G` | Stored: images flagged of 369 | Keypoints moved: flagged of 2,214 | One or three displaced (72 runs): end off, stuck, flagged; others flagged | Displaced and keypoints moved (18 runs): end off, stuck, flagged | Group displaced (54 runs): group ends off, runs with a flag among those; group back, runs with a flag |
 |---|---|---|---|---|---|
-| 12, ½, ½ | 0 | 0 | 11, 8, 0; 1 | 16, 11, 0 | 38, 35; 16, 1 |
-| 6, ½, ½ | 20 | 1 | 11, 8, 1; 119 | 16, 11, 0 | 38, 38; 16, 6 |
-| 8, ½, ½ | 2 | 0 | 11, 8, 0; 23 | 16, 11, 0 | 38, 38; 16, 1 |
-| 12, 0, ½ | 0 | 4 | 11, 8, 0; 1 | 16, 11, 0 | 38, 36; 16, 2 |
-| 12, ½, none | 0 | 0 | 11, 8, 0; 1 | 16, 11, 0 | 38, 35; 16, 1 |
+| 12, ½, ½ | 0 | 0 | 11, 8, 0; 1 | 16, 11, 0 | 38, 36; 16, 1 |
+| 6, ½, ½ (prototype) | 20 | 1 | 11, 8, 1; 119 | 16, 11, 0 | 38, 38; 16, 6 |
+| 8, ½, ½ (prototype) | 2 | 0 | 11, 8, 0; 23 | 16, 11, 0 | 38, 38; 16, 1 |
+| 12, 0, ½ | 0 | 3 | 11, 8, 0; 1 | 16, 11, 0 | 38, 37; 16, 2 |
+| 12, ½, none | 0 | 0 | 11, 8, 0; 1 | 16, 11, 0 | 38, 36; 16, 1 |
 
 The first row is the default: `M` the resection's floor, `F` and `G` the
-image classes' `stuck_fraction`. A lower floor names poses on the stored
-files: an image of the dino solve file with nine set-aside observations in
-one region of the frame was given a pose 0.19° from its own that fitted 9 of
-them and 33 of its 366 included ones. Without the share of the set-aside
-observations, four images in two runs with keypoints moved were flagged on 12
-of many scattered observations. The share of the included observations
-changed one flag here; it keeps the set-aside observations from naming a pose
-that the image's own observations fit as well, as where they were set aside
-only just over the bound.
+image classes' `stuck_fraction`. The rows with `F` of 0 and with no `G` apply
+those rules to the counts of the fit as built. A lower floor names poses on
+the stored files: in the prototype an image of the dino solve file with nine
+set-aside observations in one region of the frame was given a pose 0.19° from
+its own that fitted 9 of them and 33 of its 366 included ones. Without the
+share of the set-aside observations, three images in two runs with keypoints
+moved were flagged on 12 or more of many scattered observations. The share of
+the included observations changed no flag in these runs; it is the rule that
+keeps the set-aside observations from naming a pose the image's own
+observations fit as well, as where they were set aside only just over the
+bound, which the fit's tests construct.
 
 **What is flagged, and what is missed.** On the group starts the pose named
 is the group's displacement: over the flagged images the rotation from the
-image's pose is a median 2.19° (10th to 90th percentile 1.95° to 2.51°) for
-the 2° groups, 5.01° (4.97° to 5.84°) for 5° and 10.02° (9.18° to 11.13°) for
-10°. Of the 322 images flagged in the 54 runs, 158 are in the group and 164
+image's pose is a median 2.20° (10th to 90th percentile 1.95° to 2.51°) for
+the 2° groups, 5.01° (4.97° to 5.85°) for 5° and 10.01° (9.22° to 11.20°) for
+10°. Of the 326 images flagged in the 54 runs, 160 are in the group and 166
 outside it: both sides of the boundary see a part of their observations fit
 another pose, and the report does not say which side moved. Images inside
 the group with few observations of points outside it set none aside and are
-not flagged. Of the 38 runs that end with the group off, 3 have no flag; in
-two of those the group's off images are classed stuck, so one run of 38 ends
-with the group off and nothing reported. The one run with a flag and the
-group back is the dino solve file's 13-image 2° group, where two images name
-a pose 0.31° from their own. A single displaced image that ends off is
-classed stuck (19 of 27) or ends 1.0° to 1.5° off and is reported neither
-way (8 of 27): five have 3 to 10 set-aside observations, under the floor,
-and three, in runs with 20% of the keypoints moved, have 14 to 37 on which
-the RANSAC finds no pose; none was flagged. The report
-is for misplaced groups, which the passes leave fitting because the points
-the group alone observes move with it.
+not flagged. Of the 38 runs that end with the group off, 2 have no flag; in
+one of those two of the group's three images are classed stuck, so one run
+of 38, the seoul bull solve file's 5° group of five images, ends with the
+group off and nothing reported. The one run with a flag and the group back is
+the dino solve file's 13-image 2° group, where two images outside the group
+are flagged. A single displaced image that ends off is classed stuck (19 of
+27) or ends 1.0° to 1.5° off and is reported neither way (8 of 27): five have
+3 to 10 set-aside observations, under the floor, and three, in runs with 20%
+of the keypoints moved, have 14 to 37 on which the RANSAC finds no pose; none
+was flagged. The one image flagged in a run with single images displaced is
+one that was not displaced, in the seoul bull solve file. The report is for
+misplaced groups, which the passes leave fitting because the points the
+group alone observes move with it.
 
 **An early solve of a 143-image capture.** Six saved stages of an early solve
-of a 143-image capture, each at the defaults and with each
-camera's focal length, distortion, per-image principal point and per-image
-rolling-shutter rates released, 11 runs (the first stage's file refuses the
-release of its `SIMPLE_RADIAL` camera's focal length). Stages are numbered
-in the order they were saved. There is no ground truth, so
-the comparison is with one solve over every observation, the passes'
-decision steps off.
+of a 143-image capture, each at the defaults and with each camera's focal
+length, distortion, per-image principal point and per-image rolling-shutter
+rates released, 11 runs (the first stage's file refuses the release of its
+`SIMPLE_RADIAL` camera's focal length). Stages are numbered in the order they
+were saved. There is no ground truth, so the comparison is with one solve
+over every observation, the passes' decision steps off.
 
-| Stage, run | σ px | Images with a set-aside observation | Attempted | Flagged | One image's other pose: rotation, set-aside agreeing, included agreeing | One solve moves it; the median over images not flagged |
+| Stage, run | σ px | Images listed | Attempted | Flagged | One image's other pose: rotation, set-aside agreeing, included agreeing | One solve moves it; the median over images not flagged |
 |---|---|---|---|---|---|---|
-| 1, defaults | 0.68 | 105 | 33 | 4 | not flagged | 0.34°; 0.15° |
-| 2, defaults | 0.56 | 104 | 39 | 7 | 0.53°, 14 of 18, 149 of 378 | 0.22°; 0.22° |
-| 2, releases | 0.32 | 105 | 37 | 3 | 2.76°, 15 of 20, 0 of 371 | 2.07°; 0.75° |
-| 3, defaults | 0.57 | 101 | 30 | 6 | 0.52°, 14 of 18, 152 of 378 | 0.22°; 0.24° |
-| 3, releases | 0.32 | 102 | 32 | 3 | 2.49°, 16 of 21, 0 of 370 | 1.96°; 0.70° |
-| 4, defaults | 0.31 | 108 | 41 | 2 | not flagged | 0.37°; 0.18° |
-| 4, releases | 0.29 | 109 | 37 | 2 | 2.09°, 13 of 26, 4 of 358 | 2.05°; 0.69° |
-| 5, defaults | 0.38 | 109 | 28 | 1 | 1.01°, 16 of 17, 9 of 368 | 0.05°; 0.04° |
-| 5, releases | 0.33 | 109 | 29 | 1 | 1.81°, 14 of 24, 6 of 359 | 1.39°; 0.46° |
+| 1, defaults | 0.68 | 104 | 33 | 6 | not flagged | 0.34°; 0.16° |
+| 2, defaults | 0.56 | 98 | 39 | 7 | 0.53°, 14 of 18, 149 of 378 | 0.22°; 0.22° |
+| 2, releases | 0.32 | 100 | 37 | 4 | 2.77°, 17 of 20, 0 of 371 | 2.07°; 0.75° |
+| 3, defaults | 0.57 | 98 | 30 | 5 | 0.52°, 14 of 18, 152 of 378 | 0.22°; 0.24° |
+| 3, releases | 0.32 | 99 | 32 | 4 | 2.65°, 17 of 21, 1 of 370 | 1.96°; 0.70° |
+| 4, defaults | 0.31 | 104 | 41 | 2 | not flagged: 2.09°, 11 of 26, 3 of 357 | 0.37°; 0.18° |
+| 4, releases | 0.29 | 108 | 37 | 2 | 2.09°, 13 of 26, 4 of 358 | 2.05°; 0.69° |
+| 5, defaults | 0.38 | 106 | 28 | 0 | not flagged: 0.52°, 8 of 17, 15 of 368 | 0.05°; 0.04° |
+| 5, releases | 0.33 | 107 | 29 | 1 | 1.81°, 14 of 24, 6 of 359 | 1.39°; 0.46° |
 | 6, defaults | 0.39 | 107 | 31 | 2 | 1.13°, 12 of 14, 3 of 371 | 0.07°; 0.07° |
-| 6, releases | 0.33 | 108 | 34 | 2 | 1.92°, 12 of 22, 5 of 360 | 1.55°; 0.44° |
+| 6, releases | 0.33 | 107 | 34 | 2 | 1.92°, 12 of 22, 5 of 360 | 1.55°; 0.44° |
 
-One image is flagged in every run with the releases, and in four of the six
+*Images listed* are those classed fitting with a set-aside observation of an
+included point; *attempted* those with at least 12 of them of finite points.
+One image is flagged in every run with the releases, and in three of the six
 at the defaults; the table follows it. With the releases its set-aside
-observations name a pose 1.8° to 2.8° from its own that at most 4 of its
+observations name a pose 1.8° to 2.8° from its own that at most 6 of its
 about 360 included observations fit, one solve over every observation moves
-it 1.4° to 2.1°, three times the median over the images not flagged, and in
-four of the five runs it is the image with a pose fitted that the solve moves
-most. At the defaults, where the camera's lens is held and σ is higher, the
-same image's other pose is 0.5° to 1.1° away and the solve moves it no more
-than the rest. The images one solve moves most of all, 18° to 80°, have 4 to
-25 observations and none or one set aside: they are weakly held, not
-misplaced against the points. The observations more than 20 px off that the
-finding behind this report counts are mostly in images not flagged: in
-stage 2 with the releases, 188 such observations are set aside in 48 images,
-23 of them in flagged images, and the four images with most of them (17, 16,
-12 and 9) have 20 to 78 set-aside observations of which 2 to 18 agree on one
-pose. One solve over every observation brings those observations to a median
-of 1.5 px, at a σ of 0.49 px against the passes' 0.32 px, by moving points
-and cameras together: no one image's rigid pose explains them.
+it 1.4° to 2.1°, about three times the median over the images not flagged,
+and in four of the five runs it is the image with a pose fitted that the
+solve moves most. At the defaults, where the camera's lens is held and σ is
+higher, the same image's other pose is 0.5° to 1.1° away where it is flagged,
+and the solve moves it no more than the rest. The images one solve moves most
+of all, 18° to 80°, have 4 to 25 observations and none or one set aside: they
+are weakly held, not misplaced against the points. The observations more
+than 20 px off that the finding behind this report counts are mostly in
+images not flagged: in stage 2 with the releases, 188 such observations are
+set aside in 48 images, 25 of them in the four flagged images. Of the three
+images not flagged that hold most of them, with 17, 16 and 12, two have 24
+and 20 set-aside observations on which the RANSAC finds no pose, and the
+third has 78, of which 12 agree on one. One solve over every observation
+brings those observations to a median of 1.5 px, at a σ of 0.49 px against
+the passes' 0.32 px, by moving points and cameras together: no one image's
+rigid pose explains them.
 
 **Cost.** The fit runs once, after the last pass: at most one RANSAC and
 refinement per image with at least the floor's set-aside observations of
