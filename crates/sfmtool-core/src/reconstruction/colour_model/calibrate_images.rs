@@ -241,7 +241,7 @@ pub struct UncalibratedImageCalibration {
 /// use sfmtool_core::progress::Progress;
 /// use sfmtool_core::reconstruction::colour_model::{
 ///     calibrate_colour_model, calibrate_uncalibrated_images, ColourCalibrationOptions,
-///     SettledColourCalibration,
+///     SettledColourCalibration, SettledViewDirectionTerms,
 /// };
 /// use sfmtool_core::SfmrReconstruction;
 ///
