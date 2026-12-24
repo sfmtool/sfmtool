@@ -201,13 +201,17 @@ fn walk(root: &Path, progress: &Progress<'_>) -> Result<Walk, UpgradeWorkspaceEr
 /// What the run does to the `.sfmr` file at `path`: rewrite it when it is
 /// below the current version and loads as the run will load it.
 ///
+/// The image names are read with the metadata, so a file at the current
+/// version whose names the reader refuses is reported as refused, not as
+/// current.
+///
 /// A version 16 `sift_files` file without `tracks/keypoints_xy` whose `.sift`
 /// files the load could not fill the column from fails here, with the reason
 /// the run's save gives, so a dry run reports what a run does.
 fn plan_sfmr(path: &Path) -> Action {
-    match sfmtool_sfmr_format::read_sfmr_metadata(path) {
+    match sfmtool_sfmr_format::read_sfmr_image_names(path) {
         Err(e) => Action::Leave(read_failure(e)),
-        Ok(metadata) if metadata.version >= sfmtool_sfmr_format::SFMR_FORMAT_VERSION => {
+        Ok((metadata, _)) if metadata.version >= sfmtool_sfmr_format::SFMR_FORMAT_VERSION => {
             Action::Leave(UpgradeOutcome::AlreadyCurrent)
         }
         Ok(_) => match crate::SfmrReconstruction::load(path, &Progress::none()) {
@@ -222,11 +226,12 @@ fn plan_sfmr(path: &Path) -> Action {
 }
 
 /// What the run does to the `.matches` file at `path`: rewrite it when it is
-/// below the current version and the reader reads it whole.
+/// below the current version and the reader reads it whole. The image names
+/// are read with the metadata, as [`plan_sfmr`] reads them.
 fn plan_matches(path: &Path) -> Action {
-    match sfmtool_matches_format::read_matches_metadata(path) {
+    match sfmtool_matches_format::read_matches_image_names(path) {
         Err(e) => Action::Leave(read_failure(e)),
-        Ok(metadata) if metadata.version >= sfmtool_matches_format::MATCHES_FORMAT_VERSION => {
+        Ok((metadata, _)) if metadata.version >= sfmtool_matches_format::MATCHES_FORMAT_VERSION => {
             Action::Leave(UpgradeOutcome::AlreadyCurrent)
         }
         Ok(_) => match sfmtool_matches_format::read_matches(path) {
@@ -237,17 +242,15 @@ fn plan_matches(path: &Path) -> Action {
 }
 
 /// What the run does to the `.camrig` file at `path`: rewrite it when it is
-/// below the current version and the reader reads it whole.
+/// below the current version. The file is small, so it is read whole at every
+/// version, and one the reader refuses is never reported as current.
 fn plan_camrig(path: &Path) -> Action {
-    match sfmtool_camrig_format::read_camrig_metadata(path) {
+    match sfmtool_camrig_format::read_camrig(path) {
         Err(e) => Action::Leave(read_failure(e)),
-        Ok((metadata, _)) if metadata.version >= sfmtool_camrig_format::CAMRIG_FORMAT_VERSION => {
+        Ok(rig) if rig.metadata.version >= sfmtool_camrig_format::CAMRIG_FORMAT_VERSION => {
             Action::Leave(UpgradeOutcome::AlreadyCurrent)
         }
-        Ok(_) => match sfmtool_camrig_format::read_camrig(path) {
-            Ok(_) => Action::Rewrite,
-            Err(e) => Action::Leave(read_failure(e)),
-        },
+        Ok(_) => Action::Rewrite,
     }
 }
 

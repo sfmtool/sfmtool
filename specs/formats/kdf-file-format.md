@@ -665,6 +665,18 @@ under the rejected tree-local layout and under the shared corpus, and why the
 corpus is compressed in blocks rather than stored as a flat array — are recorded
 in [KDF layout measurements](../core/features/kdf-layout-measurements.md).
 
+### Files with refused image names
+
+A file in which a name breaks the image name rule or repeats another is refused
+at every version read
+([format-versions.md § Refusing a file that breaks a rule](format-versions.md#refusing-a-file-that-breaks-a-rule)).
+No release could write a repeated name: the writer has always refused one. The
+writer of sfmtool 0.4 and earlier refused every name the rule refuses but one
+that starts with a Windows drive prefix or holds a control character, so an
+index that their viewer or Python `write_kdf` built over a photograph of such a
+name is refused, as sfmtool 0.4.1 refuses its image table. Rename the
+photograph and build the index again.
+
 ## Version History
 
 One line per version, newest first. A writer writes version 4 and a reader

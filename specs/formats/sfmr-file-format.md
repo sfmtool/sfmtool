@@ -1183,7 +1183,9 @@ renumbering by it and a merge or an alignment pairs the images of two
 reconstructions by it; two images of one name would leave that lookup two
 answers. The rule took no version change, as the image name rule above took
 none: a reader of an earlier version reads a file that follows it unchanged
-([format-versions.md § When a format's version changes](format-versions.md#when-a-formats-version-changes)).
+([format-versions.md § Refusing a file that breaks a rule](format-versions.md#refusing-a-file-that-breaks-a-rule)).
+[Files with refused image names](#files-with-refused-image-names) says which
+releases could write such a file, and what to do with one.
 
 The [`.matches`](matches-file-format.md#imagesnamesjsonzst) and
 [`.kdf`](kdf-file-format.md#sift-references-and-descriptor-origins) formats
@@ -5306,6 +5308,29 @@ The viewer accepts a pasted [Point ID](#point-id-portable-3d-point-references)
 in `Go ▸ Go to Point…` (Ctrl/Cmd+G) and selects that point, switching to the
 reconstruction the hash names when several are loaded
 ([goto-point.md](../gui/goto-point.md)).
+
+### Files with refused image names
+
+A file that breaks either rule for
+[`images/names.json.zst`](#imagesnamesjsonzst) is refused at every version
+read, though a released sfmtool could write one:
+
+- **A repeated name**: `sfm from-colmap-bin` of sfmtool 0.4 and 0.4.1, from a
+  COLMAP reconstruction whose `images.bin` lists one image twice, by the same
+  name or by two paths to one file, and their Python
+  `SfmrReconstruction.from_data`, `clone_with_changes` and `write_sfmr`, given
+  a repeated name. Take the repeat out of the COLMAP reconstruction, or out of
+  the values given, and make the file again.
+- **An entry that is not an image name**: `sfm solve` and `sfm
+  from-colmap-bin` of sfmtool 0.4, for a photograph whose file name breaks the
+  rule, such as one holding a control character, and the same Python functions
+  of that release. sfmtool 0.4.1 refuses such a file too. Rename the
+  photograph, and in a COLMAP reconstruction the image's name in `images.bin`
+  too, and make the file again.
+
+A file that a command or the viewer of those releases made from such a file,
+such as an `sfm xform` output or an edited reconstruction, has the same fault
+and the same remedy.
 
 ## Point ID: Portable 3D Point References
 

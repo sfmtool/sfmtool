@@ -1231,6 +1231,8 @@ The open findings under `## Spec` in the `reports/*-findings-*.md` files, moved 
 - **Risk:** Low.
 
 > _Status (2026-12-23): **Needs decision** — whether a reader may refuse, with no version change, a file that a released command wrote. The proposed wording covers only files that no sfmtool command writes, and `.matches` now goes past it: sfmtool 0.4.1's `sfm match --cluster images images/a.jpg` writes `a.jpg` twice, 0.4.1's `sfm cluster-patches` reads that file and writes another with the repeat, and both are refused on branch `fix-1220-25-matches-kdf-unique-names`, though § "The read window" says that a file from the release before always reads. No solve could be made from such a file, and matching again replaces it._
+>
+> _Status (2026-12-23): **Done** — the maintainer decided that a file in which an image appears twice is refused, even where a released sfmtool wrote it. `format-versions.md` § "Refusing a file that breaks a rule" says when a reader may refuse files of a version it reads with no version change, and § "The read window" no longer says that every file of the release before reads. The `.sfmr`, `.matches` and `.kdf` specs say which releases could write a repeated name or one that breaks the image name rule, and the `.camrig` spec which wrote a rotation that is not a number, with what to do with such a file. `sfm ws upgrade` lists such a `.sfmr`, `.matches` or `.camrig` file at the current version as refused, with the reason, where it called it already current; it already refused such a `.kdf`. Branch `fix-1220-46-refusal-rule`._
 
 **The point-subset adjustment's measurement table predates the consensus start**
 - Source: `reports/2026-12-20-findings-growth-passes.md`, removed by this fold; its text is in git history.

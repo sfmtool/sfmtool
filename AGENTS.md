@@ -659,6 +659,8 @@ backlog and keep them honest as findings get addressed:
   Even a new optional entry or a new legend name changes the format's
   version, and the change brings its reader conversion, `sfm ws upgrade`
   support, tests and spec sections with it. A reader accepts the current
-  version and every version the previous release wrote; an older version is
-  dropped one release after the release notes announce it, so a format spec's
-  migration subsections disappear while its Version History stays.
+  version and every version the previous release wrote, refusing a file of
+  those versions only for breaking a rule its format spec states; an older
+  version is dropped one release after the release notes announce it, so a
+  format spec's migration subsections disappear while its Version History
+  stays.
