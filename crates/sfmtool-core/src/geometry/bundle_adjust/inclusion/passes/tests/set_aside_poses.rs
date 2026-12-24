@@ -34,7 +34,7 @@ fn split_scene() -> (Scene, Vec<usize>) {
     let mut moved = Vec::new();
     for o in s.rows_of_image(SPLIT) {
         let p = s.obs_pt[o] as usize;
-        if p < N_FINITE && p % 2 == 0 {
+        if p < N_FINITE && p.is_multiple_of(2) {
             let c = q * Vector3::from(s.truth_points[p]) + t;
             let (u, v) = s.cam.ray_to_pixel([c.x, c.y, c.z]).unwrap();
             s.uv[o] = [u, v];
@@ -89,7 +89,7 @@ fn scattered_mismatches_agree_on_no_pose() {
     // scattered over the frame.
     let mut moved = 0;
     for (k, o) in s.rows_of_image(4).into_iter().enumerate() {
-        if (s.obs_pt[o] as usize) < N_FINITE && k % 2 == 0 {
+        if (s.obs_pt[o] as usize) < N_FINITE && k.is_multiple_of(2) {
             s.uv[o] = [320.0 + 300.0 * jitter(k, 60), 240.0 + 220.0 * jitter(k, 61)];
             moved += 1;
         }
