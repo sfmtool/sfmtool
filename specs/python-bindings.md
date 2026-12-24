@@ -796,7 +796,9 @@ says, with or without a `Progress`:
   `PatchCloud.from_reconstruction` and `from_tracks`
   ([patch-cloud.md](core/patch/patch-cloud.md)),
   `SfmrReconstruction.to_patch_surfaces`, `select_point_subset`,
-  `filter_observations_by_mask` and `find_image_file_hashes`,
+  `filter_observations_by_mask`, `find_image_file_hashes`,
+  `point_or_bearing_scores`, `inspect_point` and
+  `classify_points_at_infinity`,
   `sfmtool.reconstruction.select_point_subset_of_tracks`,
   `sfmtool.geometry.grow_reconstruction`
   ([grow-reconstruction.md](core/geometry/grow-reconstruction.md)),

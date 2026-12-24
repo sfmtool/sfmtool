@@ -8,7 +8,9 @@
 use nalgebra::{Matrix2x3, Point3, Vector3};
 
 use super::*;
-use crate::analysis::reprojection_noise::tests::{as_embedded, as_sift_only, noisy_demo};
+use crate::analysis::reprojection_noise::tests::{
+    as_embedded, as_sift_only, cancel_at_each_entry, noisy_demo, reported,
+};
 use crate::reconstruction::triangulation::point_or_bearing::{
     bearing_score, fit_point_and_bearing,
 };
@@ -52,7 +54,7 @@ fn matches_the_primitives_called_by_hand() {
         ..PointBearingFitOptions::default()
     };
     let result = recon
-        .point_or_bearing_scores(None, Some(sigma), Some(&options))
+        .point_or_bearing_scores(None, Some(sigma), Some(&options), &Progress::none())
         .unwrap();
     assert_eq!(result.sigma_px, sigma);
     assert_eq!(result.point_indexes, (0..40).collect::<Vec<_>>());
@@ -78,9 +80,11 @@ fn defaults_to_the_measured_noise_level() {
         .reprojection_noise_px(&crate::progress::Progress::none())
         .unwrap()
         .unwrap();
-    let by_default = recon.point_or_bearing_scores(None, None, None).unwrap();
+    let by_default = recon
+        .point_or_bearing_scores(None, None, None, &Progress::none())
+        .unwrap();
     let given = recon
-        .point_or_bearing_scores(None, Some(measured), None)
+        .point_or_bearing_scores(None, Some(measured), None, &Progress::none())
         .unwrap();
     assert_eq!(by_default.sigma_px, measured);
     assert_eq!(by_default, given);
@@ -91,7 +95,12 @@ fn defaults_to_the_measured_noise_level() {
 fn results_follow_the_indexes_asked_for() {
     let recon = noisy_demo(20, [0.5, 0.5], 13);
     let all = recon
-        .point_or_bearing_scores(None, Some(0.5), Some(&PointBearingFitOptions::default()))
+        .point_or_bearing_scores(
+            None,
+            Some(0.5),
+            Some(&PointBearingFitOptions::default()),
+            &Progress::none(),
+        )
         .unwrap();
     let idx = [7, 2, 7, 19];
     let some = recon
@@ -99,6 +108,7 @@ fn results_follow_the_indexes_asked_for() {
             Some(&idx),
             Some(0.5),
             Some(&PointBearingFitOptions::default()),
+            &Progress::none(),
         )
         .unwrap();
     assert_eq!(some.point_indexes, idx.to_vec());
@@ -109,7 +119,7 @@ fn results_follow_the_indexes_asked_for() {
         assert_eq!(some_fits[k], all_fits[p]);
     }
     let none = recon
-        .point_or_bearing_scores(Some(&[]), Some(0.5), None)
+        .point_or_bearing_scores(Some(&[]), Some(0.5), None, &Progress::none())
         .unwrap();
     assert!(none.scores.is_empty());
 }
@@ -123,7 +133,12 @@ fn fewer_than_two_usable_rays_gives_none() {
         k[[row, 0]] = f32::NAN;
     }
     let result = recon
-        .point_or_bearing_scores(None, Some(0.5), Some(&PointBearingFitOptions::default()))
+        .point_or_bearing_scores(
+            None,
+            Some(0.5),
+            Some(&PointBearingFitOptions::default()),
+            &Progress::none(),
+        )
         .unwrap();
     assert_eq!(result.scores[3], None);
     assert_eq!(result.fits.as_ref().unwrap()[3], None);
@@ -139,7 +154,7 @@ fn points_at_infinity_are_scored() {
     recon.rebuild_derived_fields();
     let options = PointBearingFitOptions::default();
     let result = recon
-        .point_or_bearing_scores(None, Some(0.5), Some(&options))
+        .point_or_bearing_scores(None, Some(0.5), Some(&options), &Progress::none())
         .unwrap();
     // Its keypoints still say where the finite point was, so it is scored, and
     // its fit has no stored position to start from.
@@ -158,13 +173,15 @@ fn points_at_infinity_are_scored() {
 #[test]
 fn every_observation_source_gives_the_same_scores() {
     let recon = noisy_demo(30, [0.5, 0.5], 16);
-    let inline = recon.point_or_bearing_scores(None, None, None).unwrap();
+    let inline = recon
+        .point_or_bearing_scores(None, None, None, &Progress::none())
+        .unwrap();
     let embedded = as_embedded(&recon)
-        .point_or_bearing_scores(None, None, None)
+        .point_or_bearing_scores(None, None, None, &Progress::none())
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let from_sift = as_sift_only(&recon, &dir)
-        .point_or_bearing_scores(Some(&[3, 5]), None, None)
+        .point_or_bearing_scores(Some(&[3, 5]), None, None, &Progress::none())
         .unwrap();
     assert_eq!(inline, embedded);
     assert_eq!(from_sift.scores, vec![inline.scores[3], inline.scores[5]]);
@@ -174,7 +191,7 @@ fn every_observation_source_gives_the_same_scores() {
 fn refuses_what_it_cannot_run() {
     let recon = noisy_demo(5, [0.5, 0.5], 17);
     assert!(matches!(
-        recon.point_or_bearing_scores(Some(&[1, 5]), None, None),
+        recon.point_or_bearing_scores(Some(&[1, 5]), None, None, &Progress::none()),
         Err(PointOrBearingError::PointIndexOutOfRange {
             index: 5,
             point_count: 5
@@ -182,7 +199,7 @@ fn refuses_what_it_cannot_run() {
     ));
     for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            recon.point_or_bearing_scores(None, Some(bad), None),
+            recon.point_or_bearing_scores(None, Some(bad), None, &Progress::none()),
             Err(PointOrBearingError::InvalidNoiseLevel(_))
         ));
     }
@@ -194,11 +211,11 @@ fn refuses_what_it_cannot_run() {
     }
     bearings.rebuild_derived_fields();
     assert!(matches!(
-        bearings.point_or_bearing_scores(None, None, None),
+        bearings.point_or_bearing_scores(None, None, None, &Progress::none()),
         Err(PointOrBearingError::NoNoiseLevel)
     ));
     assert!(bearings
-        .point_or_bearing_scores(None, Some(0.5), None)
+        .point_or_bearing_scores(None, Some(0.5), None, &Progress::none())
         .is_ok());
 }
 
@@ -335,7 +352,7 @@ fn bad_fit_input_is_refused() {
         ..PointBearingFitOptions::default()
     };
     let err = recon
-        .point_or_bearing_scores(None, Some(0.5), Some(&bad))
+        .point_or_bearing_scores(None, Some(0.5), Some(&bad), &Progress::none())
         .unwrap_err();
     assert!(
         matches!(err, PointOrBearingError::Fit(PointBearingInputError::SoftL1Scale(s)) if s == -1.0),
@@ -350,4 +367,133 @@ fn bad_fit_input_is_refused() {
             rays: 3
         }
     );
+}
+
+// ── Progress and cancellation ───────────────────────────────────────────
+
+fn is_cancelled<T>(result: &Result<T, PointOrBearingError>) -> bool {
+    matches!(
+        result,
+        Err(PointOrBearingError::Reconstruction(
+            ReconstructionError::Cancelled
+        ))
+    )
+}
+
+/// The counts of `total` items of `unit` from none up to all, one at a time.
+fn one_at_a_time(total: usize, unit: &str) -> impl Iterator<Item = String> + '_ {
+    (0..=total).map(move |k| format!("{k}/{total} {unit}"))
+}
+
+/// The scores report each stage as a phase with its count, the fraction
+/// running once from the start to the end, and give what they give unwatched.
+#[test]
+fn the_scores_report_their_phases_and_counts() {
+    let recon = noisy_demo(20, [0.5, 0.5], 21);
+    let dir = tempfile::tempdir().unwrap();
+    let sift_only = as_sift_only(&recon, &dir);
+    let options = PointBearingFitOptions::default();
+    let (result, seen) = reported(None, |p| {
+        sift_only.point_or_bearing_scores(None, None, Some(&options), p)
+    });
+    assert_eq!(
+        result.unwrap(),
+        recon
+            .point_or_bearing_scores(None, None, Some(&options), &Progress::none())
+            .unwrap()
+    );
+    let mut expected = vec!["> read pixels".to_string()];
+    expected.extend(one_at_a_time(recon.image_count(), "images"));
+    for entry in [
+        "> residuals",
+        "0/40 observations",
+        "40/40 observations",
+        "> score points",
+        "0/20 points",
+        "20/20 points",
+        "> fit points",
+        "0/20 points",
+        "20/20 points",
+    ] {
+        expected.push(entry.to_string());
+    }
+    assert_eq!(seen.entries, expected);
+    seen.check_fraction();
+
+    // With inline pixels, a given noise level and no fit, scoring is the only
+    // stage with a share of the range.
+    let (_, seen) = reported(None, |p| {
+        recon.point_or_bearing_scores(Some(&[3, 5]), Some(0.5), None, p)
+    });
+    assert_eq!(
+        seen.entries,
+        [
+            "> read pixels",
+            "> score points",
+            "0/2 points",
+            "2/2 points"
+        ]
+    );
+    seen.check_fraction();
+    assert_eq!(seen.fractions[0], 0.0);
+}
+
+/// A cancel in any stage stops the scores there with the crate's own error.
+#[test]
+fn the_scores_are_cancelled_in_every_phase() {
+    let recon = noisy_demo(20, [0.5, 0.5], 22);
+    let dir = tempfile::tempdir().unwrap();
+    let sift_only = as_sift_only(&recon, &dir);
+    let options = PointBearingFitOptions::default();
+    // Every point fits in one block, so the count that opens the fits is the
+    // first entry with no read of the flag after it.
+    cancel_at_each_entry(
+        "0/20 points",
+        |p| sift_only.point_or_bearing_scores(None, None, Some(&options), p),
+        |result, at| assert!(is_cancelled(&result), "cancelled at {at}"),
+    );
+}
+
+/// More observations than one block holds are scored and fitted in blocks,
+/// each counted, with a read of the cancel flag between them, and give the
+/// scores the points have on their own.
+#[test]
+fn many_points_are_scored_and_fitted_in_blocks() {
+    let recon = noisy_demo(20, [0.5, 0.5], 23);
+    // Two observations a point: 280,000 of them, over one block of 262,144.
+    let count = 140_000;
+    let first_block = PARALLEL_OBSERVATION_BLOCK / 2;
+    let indexes: Vec<usize> = (0..count).map(|k| k % 20).collect();
+    let options = PointBearingFitOptions {
+        max_iterations: 1,
+        ..PointBearingFitOptions::default()
+    };
+    let score = |p: &Progress<'_>| {
+        recon.point_or_bearing_scores(Some(&indexes), Some(0.5), Some(&options), p)
+    };
+    let (result, seen) = reported(None, score);
+    let result = result.unwrap();
+    let counts = [0, first_block, count].map(|k| format!("{k}/{count} points"));
+    assert_eq!(seen.entries[1], "> score points");
+    assert_eq!(seen.entries[2..5], counts);
+    assert_eq!(seen.entries[5], "> fit points");
+    assert_eq!(seen.entries[6..], counts);
+    seen.check_fraction();
+    let alone = recon
+        .point_or_bearing_scores(None, Some(0.5), Some(&options), &Progress::none())
+        .unwrap();
+    let (fits, fits_alone) = (result.fits.unwrap(), alone.fits.unwrap());
+    assert_eq!(result.scores.len(), count);
+    assert_eq!(fits.len(), count);
+    for (k, &p) in indexes.iter().enumerate() {
+        assert_eq!(result.scores[k], alone.scores[p]);
+        assert_eq!(fits[k], fits_alone[p]);
+    }
+    // Cancelled as the first block of either stage is counted, the second
+    // block is not started.
+    for at in [2, 6] {
+        let (result, stopped) = reported(Some(at), score);
+        assert!(is_cancelled(&result));
+        assert_eq!(stopped.entries.len(), at + 1);
+    }
 }

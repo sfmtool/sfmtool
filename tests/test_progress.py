@@ -8,7 +8,12 @@ from __future__ import annotations
 import re
 import threading
 
-from sfmtool._progress import _poll_count, _progress_poll_loop, _StageEcho
+from sfmtool._progress import (
+    _poll_count,
+    _poll_counts,
+    _progress_poll_loop,
+    _StageEcho,
+)
 from sfmtool.progress import Progress
 
 
@@ -95,6 +100,27 @@ def test_poll_count_echoes_the_newest_count_of_its_unit():
         # Every line after it still reads the last count of points.
         for _ in range(3):
             assert log.next() == "    2/4 patches (50%)"
+
+
+def test_poll_counts_echoes_the_newest_count_of_any_unit():
+    """``_poll_counts`` echoes the newest count against its own total and in
+    its own unit, whichever unit is being counted, and a body that ends within
+    the interval prints nothing."""
+    log = _Lines()
+    with _poll_counts(log, interval=0.01) as progress:
+        assert isinstance(progress, Progress)
+        progress.count(1, 4, "images")
+        assert log.next() == "    1/4 images (25%)"
+        progress.count(3, 6, "points")
+        while (line := log.next()) != "    3/6 points (50%)":
+            assert line == "    1/4 images (25%)"
+        for _ in range(3):
+            assert log.next() == "    3/6 points (50%)"
+
+    lines: list[str] = []
+    with _poll_counts(lines.append) as progress:
+        progress.count(1, 4, "images")
+    assert lines == []
 
 
 def test_ws_echo_progress_echoes_each_change_of_its_reading(monkeypatch):

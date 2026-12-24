@@ -6,6 +6,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from click.testing import CliRunner
 
@@ -309,3 +310,62 @@ def test_analyze_point_or_bearing_flags_need_depth_reliability(
         result = CliRunner().invoke(main, ["analyze", "--coviz", flag, value, path])
         assert result.exit_code != 0
         assert flag in result.output
+
+
+def test_analyze_count_lines_go_to_stderr(seoul_bull_ground_truth_sfmr, monkeypatch):
+    """The count lines of a long call are printed on stderr, so the report on
+    stdout is the one a quick call prints, and a cancelled call is not
+    reported as unreadable pixels."""
+    import time
+
+    from sfmtool import _progress
+    from sfmtool.analyze import point_or_bearing
+    from sfmtool.progress import Progress
+
+    args = ["analyze", "--depth-reliability", str(seoul_bull_ground_truth_sfmr)]
+    quick = CliRunner().invoke(main, args)
+    assert quick.exit_code == 0, quick.output
+
+    def slow(log):
+        """``_poll_counts`` polling often, around a body that counts and waits."""
+        poll = _progress._poll_counts(log, interval=0.01)
+
+        class Slow:
+            def __enter__(self):
+                progress = poll.__enter__()
+                progress.count(1, 4, "images")
+                time.sleep(0.1)
+                return progress
+
+            def __exit__(self, *exc):
+                return poll.__exit__(*exc)
+
+        return Slow()
+
+    monkeypatch.setattr("sfmtool.analyze.depth._poll_counts", slow)
+    watched = CliRunner().invoke(main, args)
+    assert watched.exit_code == 0, watched.output
+    # The last line names the time the command took.
+    assert watched.stdout.splitlines()[:-1] == quick.stdout.splitlines()[:-1]
+    assert "    1/4 images (25%)" in watched.stderr.splitlines()
+
+    recon = SfmrReconstruction.load(str(seoul_bull_ground_truth_sfmr))
+    cancelled = Progress()
+    cancelled.cancel()
+    for sigma_px in (None, 0.5):
+        with pytest.raises(InterruptedError):
+            point_or_bearing.point_or_bearing_report(
+                recon, sigma_px=sigma_px, progress=cancelled
+            )
+
+    class CancelledWhileScoring:
+        """The reconstruction, whose scoring ends as a cancelled one does."""
+
+        def __getattr__(self, name):
+            return getattr(recon, name)
+
+        def point_or_bearing_scores(self, **_kwargs):
+            raise InterruptedError("cancelled")
+
+    with pytest.raises(InterruptedError):
+        point_or_bearing.point_or_bearing_report(CancelledWhileScoring())

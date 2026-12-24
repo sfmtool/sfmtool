@@ -883,13 +883,14 @@ impl SfmrReconstruction {
         point_indexes: Option<&[usize]>,
         sigma_px: Option<f64>,
         fit: Option<&PointBearingFitOptions>,
+        progress: &Progress<'_>,
     ) -> Result<PointOrBearingScores, PointOrBearingError>;
 }
 ```
 
 ```rust
 let plain = PointBearingFitOptions { soft_l1_scale: None, ..Default::default() };
-let result = recon.point_or_bearing_scores(None, None, Some(&plain))?;
+let result = recon.point_or_bearing_scores(None, None, Some(&plain), &Progress::none())?;
 for (k, &point) in result.point_indexes.iter().enumerate() {
     let finite = result.scores[k]
         .as_ref()
@@ -927,6 +928,15 @@ for (k, &point) in result.point_indexes.iter().enumerate() {
   measured, the pixels are read once for both the measure and the rays, so a
   `sift_files` reconstruction without the inline column reads each `.sift`
   file once.
+- **It reports and stops through `progress`.** Its phases are `read pixels`,
+  which counts the `images` whose `.sift` file is read; `residuals`, which
+  counts `observations`, when the noise is measured; `score points`; and,
+  with a fit, `fit points`, both counting `points`. Each has a share of the
+  range, and a stage a call does not run gives its share to the others. The
+  scores and the fits run in blocks of 262,144 observations, each block in
+  parallel, and the cancel flag is read before each block and each `.sift`
+  read. A cancelled call returns
+  `PointOrBearingError::Reconstruction(ReconstructionError::Cancelled)`.
 
 On the Kerry Park ground truth the method reproduces the `depth_score` column
 of "Score against `Λ`" under "Theory": at the measured 0.2142 px, points 298,
@@ -986,11 +996,11 @@ recon.reprojection_noise(*, progress=None)     # sigma_px, observation_count, ou
                                                # per_camera_observation_count (C,)
 out = recon.point_or_bearing_scores(point_indexes=None, sigma_px=None, fit=False,
                                     threshold=25.0, soft_l1_scale=None,
-                                    max_iterations=20)
+                                    max_iterations=20, *, progress=None)
 #   bearing_score_batch's dict, one row per point index, plus sigma_px and
 #   point_indexes (M,) int64; with fit=True, out["fit"] is
 #   fit_point_and_bearing_batch's dict, aligned the same way
-reclassified, summary = recon.classify_points_at_infinity(sigma_px=None)
+reclassified, summary = recon.classify_points_at_infinity(sigma_px=None, *, progress=None)
 #   summary: sigma_px (float or None), noise (reprojection_noise()'s dict when
 #   measured, else None), promoted, demoted, kept, refitted,
 #   bearing_behind_camera, no_usable_point, left_unusable, unscored
@@ -1003,11 +1013,11 @@ found, summary = recon.find_points_at_infinity(eps_deg, desc_thresh=200.0,
 `OUTLIER_GATE` and `DEFAULT_MIN_DEPTH_FRACTION` are in `sfmtool.analysis`
 as `REPROJECTION_NOISE_OUTLIER_GATE` and `DEFAULT_MIN_DEPTH_FRACTION`.
 `classify_points_at_infinity` and `find_points_at_infinity` raise `ValueError`
-for a `sigma_px` that is not finite and positive and `OSError` when the pixels
-cannot be read (and `find_points_at_infinity` for an `embedded_patches`
+for a `sigma_px` that is not finite and positive, `OSError` when the pixels
+cannot be read and `InterruptedError` for a cancelled `progress` (and
+`find_points_at_infinity` raises `OSError` for an `embedded_patches`
 reconstruction, which has no `.sift` files to search). `find_points_at_infinity`
-also raises `ValueError` for a search parameter out of range and
-`InterruptedError` for a cancelled `progress`, as
+also raises `ValueError` for a search parameter out of range, as
 [find-points-at-infinity.md](../../cli/reconstruction/xform/find-points-at-infinity.md#cli-surface)
 says.
 
@@ -1038,7 +1048,8 @@ says.
   and positive, and `observed_rays`' `pixels` and `cam_from_world_wxyz` of
   the wrong shape. `point_or_bearing_scores` raises `IndexError` for a point
   index that is negative or past the points, `TypeError` for `point_indexes`
-  that are not integers, and `OSError` when the pixels cannot be read.
+  that are not integers, `OSError` when the pixels cannot be read and
+  `InterruptedError` for a cancelled `progress`.
 
 The GUI (`sfm-explorer`, Rust) consumes the core functions directly; the binding
 is for the CLI/inspect/analyze/notebook paths.
@@ -1080,12 +1091,13 @@ impl SfmrReconstruction {
     pub fn classify_points_at_infinity(
         &self,
         sigma_px: Option<f64>,
+        progress: &Progress<'_>,
     ) -> Result<(Self, InfinityReclassification), PointOrBearingError>;
 }
 ```
 
 ```rust
-let (reclassified, summary) = recon.classify_points_at_infinity(None)?;
+let (reclassified, summary) = recon.classify_points_at_infinity(None, &Progress::none())?;
 println!("{} promoted, {} demoted", summary.promoted, summary.demoted);
 ```
 
@@ -1095,6 +1107,15 @@ measured noise level when `None`), each track is scored with
 `DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD` gives the verdict. A point is
 *usable* where it lies in front of every observing camera, along the ray its
 pixel gives, and no closer to any of their centres than the minimum depth.
+
+The pass reports the phases `read pixels`, `residuals` and `score points` as
+`point_or_bearing_scores` does, then `store verdicts`, which applies the rules
+below and counts `points`, and `carry patch surfaces`, which counts `patches`
+where the reconstruction holds surfaces. Verdicts are stored in blocks of
+65,536 observations, and the cancel flag is read before each block and each
+patch. The pass works on a copy, so a cancelled call, which returns
+`ReconstructionError::Cancelled` inside `PointOrBearingError::Reconstruction`,
+leaves `self` as it was.
 
 - **Agreement keeps the point.** A finite point with a finite verdict at a
   usable stored position, and a point at infinity with a bearing verdict, are

@@ -84,8 +84,12 @@ A missing match, or an index beyond the file's point count, is a clear error.
   [`specs/core/reconstruction/batch-triangulation-api.md`](../../core/reconstruction/batch-triangulation-api.md)
   § "Point or bearing"). It returns an `InspectPointError`, which the binding
   raises as `IndexError` for a point index past the points, `ValueError` for a
-  reconstruction whose columns disagree with each other, and `OSError` for a
-  `.sift` file that cannot be read.
+  reconstruction whose columns disagree with each other, `OSError` for a
+  `.sift` file that cannot be read, and `InterruptedError` for a cancelled
+  `progress`. The noise level the verdict uses is measured over the whole
+  reconstruction, so on a large one, or one whose `.sift` files must be read,
+  the command prints on stderr every 5 s how many images it has read or
+  observations it has measured.
 
 ## Point Strips (`--strips`)
 

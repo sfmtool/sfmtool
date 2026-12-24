@@ -24,8 +24,9 @@ use ndarray::Array2;
 use rayon::prelude::*;
 
 use crate::analysis::infinity::InfinityInputError;
-use crate::progress::Progress;
+use crate::progress::{Cancelled, Progress};
 use crate::readable::Readable;
+use crate::reconstruction::data::{track_blocks, PARALLEL_OBSERVATION_BLOCK};
 use crate::reconstruction::triangulation::point_or_bearing::{
     bearing_score_batch, check_batch_offsets, check_options, fit_point_and_bearing,
     fit_point_and_bearing_batch, observed_ray, BearingScore, PointBearingFit,
@@ -33,6 +34,11 @@ use crate::reconstruction::triangulation::point_or_bearing::{
 };
 use crate::reconstruction::{ImageSet, ReconstructionError, SfmrReconstruction};
 use crate::CameraIntrinsics;
+
+/// The shares of [`SfmrReconstruction::point_or_bearing_scores`]'s progress
+/// range given to reading the pixels, to measuring the noise, to scoring and
+/// to fitting. A stage the call does not run gives its share to the others.
+const READ_MEASURE_SCORE_AND_FIT: [f32; 4] = [0.7, 0.2, 0.05, 0.05];
 
 /// One observation as the point-or-bearing test reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -147,8 +153,37 @@ pub fn track_rays(
     sigma_px: f64,
 ) -> Result<RayBatch, PointBearingInputError> {
     check_batch_offsets(offsets, observations.len())?;
-    let m = offsets.len().saturating_sub(1);
+    let mut rays = RayBatch {
+        dirs: Vec::with_capacity(observations.len()),
+        centers: Vec::with_capacity(observations.len()),
+        weights: Vec::with_capacity(observations.len()),
+        offsets: Vec::with_capacity(offsets.len().max(1)),
+    };
+    rays.offsets.push(0);
     let intrinsics = image_set.all_image_intrinsics();
+    append_track_rays(
+        &mut rays,
+        image_set,
+        &intrinsics,
+        observations,
+        offsets,
+        sigma_px,
+    );
+    Ok(rays)
+}
+
+/// Append to `rays`, which holds its first offset already, the rays of the
+/// tracks [`track_rays`] takes, whose offsets the caller has checked, through
+/// `intrinsics`, which is [`ImageSet::all_image_intrinsics`] of `image_set`.
+fn append_track_rays(
+    rays: &mut RayBatch,
+    image_set: &ImageSet,
+    intrinsics: &[Cow<'_, CameraIntrinsics>],
+    observations: &[(usize, [f64; 2])],
+    offsets: &[usize],
+    sigma_px: f64,
+) {
+    let m = offsets.len().saturating_sub(1);
     let per_track: Vec<Vec<ObservationRay>> = (0..m)
         .into_par_iter()
         .map(|t| {
@@ -161,14 +196,6 @@ pub fn track_rays(
                 .collect()
         })
         .collect();
-    let total: usize = per_track.iter().map(Vec::len).sum();
-    let mut rays = RayBatch {
-        dirs: Vec::with_capacity(total),
-        centers: Vec::with_capacity(total),
-        weights: Vec::with_capacity(total),
-        offsets: Vec::with_capacity(m + 1),
-    };
-    rays.offsets.push(0);
     for track in per_track {
         for r in track {
             rays.dirs.push(r.dir);
@@ -177,7 +204,6 @@ pub fn track_rays(
         }
         rays.offsets.push(rays.dirs.len());
     }
-    Ok(rays)
 }
 
 /// Whether `x` is a position a consumer of the test stores for a track with
@@ -303,7 +329,8 @@ pub enum PointOrBearingError {
         /// How many points the reconstruction has.
         point_count: usize,
     },
-    /// Reading the observations' pixels failed.
+    /// Reading the observations' pixels failed, or the caller's `progress`
+    /// was cancelled ([`ReconstructionError::Cancelled`]).
     Reconstruction(ReconstructionError),
     /// The fit options were refused: a `soft_l1_scale` that is not finite and
     /// positive.
@@ -348,6 +375,12 @@ impl From<ReconstructionError> for PointOrBearingError {
     }
 }
 
+impl From<Cancelled> for PointOrBearingError {
+    fn from(e: Cancelled) -> Self {
+        Self::Reconstruction(e.into())
+    }
+}
+
 impl From<PointBearingInputError> for PointOrBearingError {
     fn from(e: PointBearingInputError) -> Self {
         Self::Fit(e)
@@ -382,15 +415,35 @@ impl SfmrReconstruction {
     /// is not finite and positive is refused with [`PointOrBearingError::Fit`],
     /// before any pixel is read.
     ///
+    /// `progress` receives the phases `read pixels`, with a count of the
+    /// `images` whose `.sift` file is read; `residuals`, with a count of the
+    /// `observations` the noise is measured over, when `sigma_px` is `None`;
+    /// `score points`, with a count of the `points`; and `fit points`, with
+    /// the same count, when `fit` is given. Each has a share of the range of
+    /// its own. The cancel flag is read before each `.sift` read and between
+    /// blocks of 262,144 observations.
+    ///
+    /// # Errors
+    ///
+    /// [`PointOrBearingError::PointIndexOutOfRange`],
+    /// [`PointOrBearingError::InvalidNoiseLevel`] and
+    /// [`PointOrBearingError::Fit`] for input it refuses,
+    /// [`PointOrBearingError::NoNoiseLevel`] when `sigma_px` is `None` and no
+    /// observation of a finite point gives one, and
+    /// [`PointOrBearingError::Reconstruction`] for a `.sift` file that cannot
+    /// be read or a cancelled `progress`
+    /// ([`ReconstructionError::Cancelled`]).
+    ///
     /// # Example
     ///
     /// ```no_run
+    /// use sfmtool_core::progress::Progress;
     /// use sfmtool_core::reconstruction::triangulation::{
     ///     is_finite, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
     /// };
     /// use sfmtool_core::SfmrReconstruction;
     /// # fn run(recon: &SfmrReconstruction) -> Result<(), Box<dyn std::error::Error>> {
-    /// let result = recon.point_or_bearing_scores(None, None, None)?;
+    /// let result = recon.point_or_bearing_scores(None, None, None, &Progress::none())?;
     /// for (&point, score) in result.point_indexes.iter().zip(&result.scores) {
     ///     let finite = score
     ///         .as_ref()
@@ -405,6 +458,7 @@ impl SfmrReconstruction {
         point_indexes: Option<&[usize]>,
         sigma_px: Option<f64>,
         fit: Option<&PointBearingFitOptions>,
+        progress: &Progress<'_>,
     ) -> Result<PointOrBearingScores, PointOrBearingError> {
         let point_count = self.point_set.points.len();
         let point_indexes: Vec<usize> = match point_indexes {
@@ -425,6 +479,19 @@ impl SfmrReconstruction {
             check_options(options)?;
         }
 
+        progress.check_cancel()?;
+        let [read, measure, score, fitting] = READ_MEASURE_SCORE_AND_FIT;
+        let [p_read, p_measure, p_score, p_fit] = progress.split([
+            if self.keypoints_xy().is_some() {
+                0.0
+            } else {
+                read
+            },
+            if sigma_px.is_some() { 0.0 } else { measure },
+            score,
+            if fit.is_some() { fitting } else { 0.0 },
+        ]);
+
         // The images whose pixels are read: those of the points asked for and,
         // when the noise level is to be measured, those that observe a finite
         // point, so that a `.sift` file is read once for both.
@@ -440,35 +507,20 @@ impl SfmrReconstruction {
                 wanted[obs.image_index as usize] = true;
             }
         }
-        let pixels: Cow<'_, Array2<f32>> = self.observation_pixels(&wanted, &Progress::none())?;
+        let pixels = {
+            let phase = p_read.phase("read pixels");
+            self.observation_pixels(&wanted, &phase)?
+        };
         let sigma_px = match sigma_px {
             Some(s) => s,
             None => self
-                .reprojection_noise_from_pixels(&pixels, &Progress::none())?
+                .reprojection_noise_from_pixels(&pixels, &p_measure)?
                 .sigma_px
                 .ok_or(PointOrBearingError::NoNoiseLevel)?,
         };
 
-        let mut observations = Vec::new();
-        let mut offsets = Vec::with_capacity(point_indexes.len() + 1);
-        offsets.push(0);
-        for &p in &point_indexes {
-            let start = self.point_set.observation_offsets[p];
-            let track = self
-                .observations_for_point(p)
-                .expect("point_indexes were checked against the point count above");
-            for (k, obs) in track.iter().enumerate() {
-                let row = start + k;
-                observations.push((
-                    obs.image_index as usize,
-                    [pixels[[row, 0]] as f64, pixels[[row, 1]] as f64],
-                ));
-            }
-            offsets.push(observations.len());
-        }
-        let rays = track_rays(&self.image_set, &observations, &offsets, sigma_px)?;
-
-        let scores = bearing_score_batch(&rays.dirs, &rays.centers, &rays.offsets, &rays.weights)?;
+        let (rays, scores) = self.score_points(&point_indexes, &pixels, sigma_px, &p_score)?;
+        progress.check_cancel()?;
         let fits = fit
             .map(|options| {
                 let starts: Vec<Point3<f64>> = point_indexes
@@ -482,23 +534,104 @@ impl SfmrReconstruction {
                         }
                     })
                     .collect();
-                fit_point_and_bearing_batch(
-                    &rays.dirs,
-                    &rays.centers,
-                    &rays.offsets,
-                    &rays.weights,
-                    Some(&starts),
-                    None,
-                    options,
-                )
+                let phase = p_fit.phase("fit points");
+                let total = point_indexes.len() as u64;
+                let mut fits = Vec::with_capacity(point_indexes.len());
+                for block in track_blocks(&rays.offsets, PARALLEL_OBSERVATION_BLOCK) {
+                    phase.check_cancel()?;
+                    phase.count(block.start as u64, Some(total), "points");
+                    fits.extend(fit_point_and_bearing_batch(
+                        &rays.dirs,
+                        &rays.centers,
+                        &rays.offsets[block.start..=block.end],
+                        &rays.weights,
+                        Some(&starts[block]),
+                        None,
+                        options,
+                    )?);
+                }
+                phase.count(total, Some(total), "points");
+                Ok::<_, PointOrBearingError>(fits)
             })
             .transpose()?;
+        progress.set_fraction(1.0);
         Ok(PointOrBearingScores {
             sigma_px,
             point_indexes,
             scores,
             fits,
         })
+    }
+
+    /// The rays of each point of `point_indexes`, in order, weighted at
+    /// `sigma_px`, and the points' scores: [`track_rays`] and then
+    /// [`bearing_score_batch`] over the observations' `pixels` (rows as
+    /// `tracks`). Every index is below the point count.
+    ///
+    /// Reports a `score points` phase through `progress`, counting the
+    /// `points`, and handles them in blocks of [`PARALLEL_OBSERVATION_BLOCK`]
+    /// observations, reading the cancel flag before each.
+    pub(crate) fn score_points(
+        &self,
+        point_indexes: &[usize],
+        pixels: &Array2<f32>,
+        sigma_px: f64,
+        progress: &Progress<'_>,
+    ) -> Result<(RayBatch, Vec<Option<BearingScore>>), PointOrBearingError> {
+        progress.check_cancel()?;
+        let progress = progress.phase("score points");
+        let point_offsets = &self.point_set.observation_offsets;
+        let mut offsets = Vec::with_capacity(point_indexes.len() + 1);
+        let mut observation_count = 0;
+        offsets.push(0);
+        for &p in point_indexes {
+            observation_count += point_offsets[p + 1] - point_offsets[p];
+            offsets.push(observation_count);
+        }
+        let intrinsics = self.image_set.all_image_intrinsics();
+        let mut rays = RayBatch {
+            dirs: Vec::with_capacity(observation_count),
+            centers: Vec::with_capacity(observation_count),
+            weights: Vec::with_capacity(observation_count),
+            offsets: Vec::with_capacity(offsets.len()),
+        };
+        rays.offsets.push(0);
+        let mut scores = Vec::with_capacity(point_indexes.len());
+        let total = point_indexes.len() as u64;
+        let mut observations = Vec::new();
+        let mut block_offsets = Vec::new();
+        for block in track_blocks(&offsets, PARALLEL_OBSERVATION_BLOCK) {
+            progress.check_cancel()?;
+            progress.count(block.start as u64, Some(total), "points");
+            observations.clear();
+            block_offsets.clear();
+            block_offsets.push(0);
+            for &p in &point_indexes[block.clone()] {
+                for row in point_offsets[p]..point_offsets[p + 1] {
+                    observations.push((
+                        self.point_set.tracks[row].image_index as usize,
+                        [pixels[[row, 0]] as f64, pixels[[row, 1]] as f64],
+                    ));
+                }
+                block_offsets.push(observations.len());
+            }
+            append_track_rays(
+                &mut rays,
+                &self.image_set,
+                &intrinsics,
+                &observations,
+                &block_offsets,
+                sigma_px,
+            );
+            scores.extend(bearing_score_batch(
+                &rays.dirs,
+                &rays.centers,
+                &rays.offsets[block.start..=block.end],
+                &rays.weights,
+            )?);
+        }
+        progress.count(total, Some(total), "points");
+        Ok((rays, scores))
     }
 }
 

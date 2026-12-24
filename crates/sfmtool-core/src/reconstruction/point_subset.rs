@@ -356,6 +356,16 @@ impl From<ReconstructionError> for PointSubsetError {
     }
 }
 
+/// The shares of [`SfmrReconstruction::filter_observations_by_mask`]'s
+/// progress range given to taking out the rows, to scoring the points again
+/// and to the depth statistics, where the keypoints are inline: about the
+/// time each took on a reconstruction of 940,000 observations.
+const ROWS_SCORES_AND_DEPTHS: [f32; 3] = [0.1, 0.1, 0.8];
+
+/// [`ROWS_SCORES_AND_DEPTHS`] where scoring the points again reads the
+/// `.sift` files first.
+const ROWS_READS_AND_DEPTHS: [f32; 3] = [0.05, 0.75, 0.2];
+
 /// How many points a loop handles between two cancellation checks.
 const CHECK_EVERY: usize = 1 << 14;
 
@@ -689,6 +699,13 @@ impl SfmrReconstruction {
     /// masks [`Self::select_point_subset`] returns never do this. Masks that
     /// keep no point at all give a value with no points, which saves.
     ///
+    /// `progress` receives three phases, each in a share of its range:
+    /// `Take out rows`; `Score points again`, with a count of the `images`
+    /// whose `.sift` file is read, where there are no inline keypoints, and
+    /// then of the `points` scored; and `Compute depth statistics`. The cancel
+    /// flag is read before each phase, before each `.sift` read and between
+    /// blocks of the points scored.
+    ///
     /// # Errors
     ///
     /// [`PointSubsetError::MaskLength`] for a mask of the wrong length,
@@ -727,16 +744,24 @@ impl SfmrReconstruction {
             return Err(PointSubsetError::PointWithoutObservations { point });
         }
         progress.check_cancel()?;
+        let [p_rows, p_scores, p_depths] = progress.split(if self.keypoints_xy().is_some() {
+            ROWS_SCORES_AND_DEPTHS
+        } else {
+            ROWS_READS_AND_DEPTHS
+        });
         let (mut out, lost) = {
-            let _phase = progress.phase("Take out rows");
-            self.select_rows(keep_observation, keep_point)
+            let phase = p_rows.phase("Take out rows");
+            let taken = self.select_rows(keep_observation, keep_point);
+            phase.set_fraction(1.0);
+            taken
         };
         progress.check_cancel()?;
         {
-            let _phase = progress.phase("Score points again");
-            out.rescore_points(&lost)?;
+            let phase = p_scores.phase("Score points again");
+            out.rescore_points(&lost, &phase)?;
         }
         progress.check_cancel()?;
+        let phase = p_depths.phase("Compute depth statistics");
         // The histograms count one entry per observation. The derivation also
         // fills each missing normal with the point's mean viewing normal when
         // the value carries normals, and this call does not mean to touch any
@@ -745,6 +770,7 @@ impl SfmrReconstruction {
         let derived = out.recompute_depth_statistics();
         out.point_set.has_normals = has_normals;
         derived.map_err(|e| ReconstructionError::Unsupported(e.to_string()))?;
+        phase.set_fraction(1.0);
         Ok(out)
     }
 }
