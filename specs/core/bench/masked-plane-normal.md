@@ -608,6 +608,15 @@ colours are not consistent, and the colour model is what makes them so.
   the limit (below) lie over the test's bar: the view shows something else
   over the cell. Its shift is also not measured on the search bound, as by
   ZNCC, or where the reference's texture locks no direction.
+- **No view-direction term.** The crops are compared as they are also at a
+  point the reconstruction stores a
+  [view-direction term](../reconstruction/clear-inconsistent-colour.md#the-view-direction-term)
+  for, so a difference in brightness that the viewing direction explains
+  counts in the misfit and against the bar. The bar is the colour test's,
+  which is read from views compared through their terms where the
+  reconstruction stores some (§ "Visibility bits").
+  [view-direction-term-stored.md](../../drafts/view-direction-term-stored.md#who-reads-it)
+  proposes reading the terms here.
 - **The information** of a measured shift is the reference's structure
   tensor over the cell, summed over the three planes with each gradient
   weighted by one over its expected variance, with the noise's share taken
