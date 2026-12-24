@@ -104,7 +104,22 @@ on `seoul_bull_sculpture`, 0.064 to 0.037 on `seattle_backyard` and 0.191 to
 **Against 32 cases labelled by hand** over the four captures, the exact
 decision agreed with the label in 14 cases with the term off and 16 with it
 on, and flagged-or-not in 18 and 21. Five cases changed, four of them towards
-the label. These counts are small.
+the label. These counts are small. That was before the calibration fitted
+the terms, with figures the step read itself.
+
+**The same cases after the calibration fits the terms** (2026-12-24):
+
+| Views compared through | Exact decision | Flagged or not |
+|---|---|---|
+| No term | 15 | 19 |
+| A term solved without the judged view, as built | 15 | 19 |
+| The stored coefficients as they are | 15 | 20 |
+
+Between no term and the term as built two labelled cases change, both on
+`dino_dog_toy` and both labelled *keep*: one goes from retired to clean and one
+from clean to flagged and kept. The cases of `dino_dog_toy` are judged in its
+ground truth with 14,300 views added by a search on the geometry alone, where
+the views flagged go from 5623 to 4344 of 37,732.
 
 **The coefficients are not centred on zero.** On `dino_dog_toy` the
 coefficient along the normal has a median of about −0.25 stops: a patch is
@@ -124,8 +139,8 @@ sees more disagreement at the points with a term than it did before the
 calibration fitted them, since the records no longer hold part of the
 dependence. The standing spec
 [gives the size of it](../core/reconstruction/colour-model.md#the-view-direction-terms-in-the-fit):
-at its defaults the colour test flags 463 views of `seattle_backyard`, where it
-flagged 330.
+with no term the colour test flags 463 views of `seattle_backyard`, where it
+flagged 330, and 372 with the terms read.
 
 - **No covariance is stored.** The consumers that need the error of a
   prediction (the colour test and the masked-plane normal) hold the
@@ -393,7 +408,16 @@ its number.
    part in their fit: solve again without the view under the stored figures
    (proposed); use them as they are and accept a difference that is too
    small; or store, per observation, whether it took part. Decided by whether
-   the first two flag the same views of the labelled cases.
+   the first two flag the same views of the labelled cases. The first is
+   built. Measured on 2026-12-24, the two decide 30 of the 32 labelled cases
+   alike. On `dino_dog_toy`, a view labelled *remove* is retired by the first and
+   flagged but kept by the second, and one labelled *keep* is flagged and kept
+   by the first and clean by the second, so the labels favour neither. The
+   second flags fewer views, as expected of coefficients fitted with the
+   judged view: 4080 against 4344 on that file with the added views, and 1518
+   against 1640 on the ground truth itself
+   ([clear-inconsistent-colour.md](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)
+   has the other captures).
 2. **Shrink toward zero or toward the capture's mean.** Settled by the
    maintainer (2026-12-23): toward zero, as proposed and as built.
 3. **The minimum view count.** Settled (2026-12-23): six, as proposed and as
