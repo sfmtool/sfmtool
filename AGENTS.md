@@ -205,7 +205,8 @@ empty-handed". Name the thing and say what it does.
   - `sfmtool-ops` — operations defined once: each op's params, ports and
     values, the type-erased `DynOp` a surface calls, and the registry of ops
     and op families; so far the three bench normal steps, Refine All
-    Normals and Expand All Track Views. Above core; the viewer, its MCP
+    Normals, Expand All Track Views and Prune Covered Observations. Above
+    core; the viewer, its MCP
     tools and the Python bindings run the normal steps through it, and the
     Python binding `sfmtool.bench.expand_track_views` and `sfm xform
     --expand-track-views` run Expand All Track Views (`specs/ops.md`)

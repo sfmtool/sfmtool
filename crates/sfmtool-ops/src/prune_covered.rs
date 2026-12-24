@@ -40,7 +40,9 @@ impl Op for PruneCoveredObservations {
                   fine one. Nothing is solved again and nothing moves: a point that is kept \
                   keeps its position, patch, colour and constraint, and only its list of \
                   observations is shorter. The observations of a point the reconstruction holds \
-                  or ranges are never retired, though they still cover others.",
+                  or ranges are never retired, though they still cover others. The kept points are \
+                  numbered again. It needs a patch frame per point and a stored pixel per \
+                  observation.",
             good_for: "",
         }
     }

@@ -68,6 +68,7 @@ schema comes from, and the op choice field type. It is a built part of
 its params, its ports and their object types, and its values; the
 type-erased `DynOp` every surface would call; the registry of ops and of op
 families; and the ops built so far, the three bench normal steps, Refine
-All Normals, which chooses one of them, and Expand All Track Views. It is a
+All Normals, which chooses one of them, Expand All Track Views and Prune Covered
+Observations. It is a
 built part of
 [drafts/operations.md](drafts/operations.md).

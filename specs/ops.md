@@ -18,14 +18,15 @@ that member's own params.
 The ops are the bench's three normal steps (Grown Plane, Pairwise
 Flow and Masked Plane Normal), which make up
 the `track_normal` family, Refine All Normals, whose params choose one of
-them, and Expand All Track Views, which adds to each point's track
-observations in the images that see its patch. The normal ops are what the
+them, Expand All Track Views, which adds to each point's track
+observations in the images that see its patch, and Prune Covered
+Observations, which retires the observations that finer ones cover. The normal ops are what the
 MCP tools `refine_all_normals` and
 `fit_bench_track_normal`, Python's `sfmtool.bench.refine_normals` and `sfm
 xform --refine-normals` run, and Expand All Track Views is what Python's
 `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views` run
-([The surfaces](#the-surfaces)). The
-design in
+([The surfaces](#the-surfaces)). No surface runs Prune Covered Observations
+through this crate yet: the ones that offer it call core. The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
 
@@ -51,6 +52,12 @@ impl ObjectValue {
     pub fn get<T: Object>(&self) -> Option<&T>;
     pub fn get_arc<T: Object>(&self) -> Option<Arc<T>>;
 }
+// What a run put on an output port.
+pub enum OutputValue {
+    Unchanged, // the input stands
+    Reconstruction { next: Arc<EditedReconstruction>, map: PointMap },
+    Track(Arc<EditableTrack>),
+}
 
 pub struct Port {
     pub name: &'static str,
@@ -60,10 +67,13 @@ pub struct Port {
 }
 pub enum PortRole { Replaces(&'static str), New }
 
-pub trait Ports: Sized {
+pub trait Inputs: Sized {
     const PORTS: &'static [Port];
     fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError>;
-    fn into_objects(self) -> Vec<ObjectValue>;
+}
+pub trait Outputs {
+    const PORTS: &'static [Port];
+    fn into_values(self) -> Vec<OutputValue>;
 }
 
 pub struct OpMeta {
@@ -71,21 +81,49 @@ pub struct OpMeta {
     pub doc: &'static str,
     pub good_for: &'static str,
 }
-pub struct OpContext<'a> {
+
+pub struct Photographs<'a> {
     pub images: &'a [ProjectedImage<'a>], // one per image of the reconstruction
     pub pool: &'a RegionPool,
 }
+pub struct OpContext<'a> { /* one optional field per resource */ }
+impl<'a> OpContext<'a> {
+    pub fn new() -> Self; // no resource
+    pub fn with_photographs(self, photographs: Photographs<'a>) -> Self;
+}
+pub enum PhotographScope { Observed, All }
+#[non_exhaustive]
+pub struct OpReads { pub photographs: Option<PhotographScope> }
+impl OpReads { pub const NONE: OpReads; }
+#[non_exhaustive]
+pub enum Resource { Photographs }
+pub trait Resources<'a>: Sized {
+    const READS: OpReads;
+    fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError>;
+}
+// Implemented by (), which reads nothing, and by:
+pub struct ObservedPhotographs<'a>(pub Photographs<'a>);
+pub struct AllPhotographs<'a>(pub Photographs<'a>);
+
+pub struct OpText { pub label: VersionLabel, pub outcome: String }
+pub struct VersionLabel { /* the words before and after the name */ }
+impl VersionLabel { pub fn with_name(&self, name: &str) -> String; }
 
 pub trait Op: Send + Sync + 'static {
     const ID: &'static str;
     type Params: Params;
-    type Inputs: Ports;
-    type Outputs: Ports;
+    type Inputs: Inputs;
+    type Outputs: Outputs;
     type Values: Values;
+    type Resources<'a>: Resources<'a>;
     fn meta() -> OpMeta;
+    fn check_params(params: &Self::Params) -> Result<(), OpError>;
+    fn check_inputs(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
+    // Provided: check_params, then check_inputs.
     fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
-    fn run(inputs: Self::Inputs, params: &Self::Params, ctx: &OpContext<'_>,
+    fn run(inputs: Self::Inputs, params: &Self::Params, resources: Self::Resources<'_>,
         progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
+    fn text(params: &Self::Params, values: &Self::Values) -> OpText;
 }
 
 pub trait DynOp: Send + Sync { // implemented for every Op
@@ -95,11 +133,13 @@ pub trait DynOp: Send + Sync { // implemented for every Op
     fn values_schema(&self) -> Schema;
     fn inputs(&self) -> &'static [Port];
     fn outputs(&self) -> &'static [Port];
+    fn reads(&self) -> OpReads;
+    fn check_params(&self, params: &Value) -> Result<(), OpError>;
     fn check(&self, inputs: &[ObjectValue], params: &Value) -> Result<(), OpError>;
     fn run(&self, inputs: &[ObjectValue], params: &Value, ctx: &OpContext<'_>,
         progress: &Progress<'_>) -> Result<DynRun, OpError>;
 }
-pub struct DynRun { pub outputs: Vec<ObjectValue>, pub values: Value }
+pub struct DynRun { pub outputs: Vec<OutputValue>, pub values: Value, pub text: OpText }
 
 #[non_exhaustive]
 pub enum OpError {
@@ -107,10 +147,13 @@ pub enum OpError {
     PortCount { expected: usize, got: usize },
     WrongObjectType { port: &'static str, expected: ObjectType, got: ObjectType },
     NoSuchPoint { path: ParamPath, port: &'static str, point: u32 },
+    MissingResource { resource: Resource },
+    Cancelled,
     Normal(NormalError),
     RefineNormals(RefineNormalsError),
     NoViewSource { path: ParamPath },
     ExpandTrackViews(ExpandTrackViewsError),
+    PruneCovered(PruneCoveredError),
 }
 
 pub mod registry {
@@ -137,11 +180,16 @@ pub struct PairwiseFlowNormal;    // pairwise_flow_normal
 pub struct MaskedPlaneNormal;     // masked_plane_normal
 pub struct RefineAllNormals;      // refine_all_normals
 pub struct ExpandAllTrackViews;   // expand_all_track_views
+pub struct PruneCoveredObservations; // prune_covered_observations
 
 pub struct TrackInputs { pub track: Arc<EditableTrack>, pub reconstruction: Arc<EditedReconstruction> }
 pub struct TrackOutputs { pub track: Arc<EditableTrack> } // Replaces("track")
-pub struct ReconstructionPorts { pub reconstruction: Arc<EditedReconstruction> }
-pub struct RefinedReconstruction { pub reconstruction: Arc<EditedReconstruction> } // Replaces("reconstruction")
+// The ports of the ops that read one reconstruction and write its next version:
+pub struct ReconstructionInput { pub reconstruction: Arc<EditedReconstruction> }
+pub enum ReconstructionOutput { // Replaces("reconstruction")
+    Unchanged,
+    Next { reconstruction: Arc<EditedReconstruction>, map: PointMap },
+}
 
 #[derive(Params)]
 pub struct RefineAllNormalsOptions {
@@ -150,12 +198,6 @@ pub struct RefineAllNormalsOptions {
     pub point_indexes: Option<Vec<u32>>,
 }
 
-pub struct ExpandTrackViewsInputs { pub reconstruction: Arc<EditedReconstruction> }
-pub struct ExpandTrackViewsOutputs { pub reconstruction: Arc<EditedReconstruction> } // Replaces("reconstruction")
-impl ExpandAllTrackViews {
-    // The part of the check that reads the params alone.
-    pub fn check_params(params: &ExpandTrackViewsOptions) -> Result<(), OpError>;
-}
 // Expand All Track Views' params are core's ExpandTrackViewsOptions:
 #[derive(Params)]
 pub struct ExpandTrackViewsOptions {
@@ -167,6 +209,9 @@ pub struct GeometryViewSourceOptions {
     #[param(show_if = "enabled", range = 0.0..=1.0)]
     pub min_relative_zncc: f64, // 0.7 by default
 }
+
+// Prune Covered Observations' params are core's PruneCoveredOptions, described
+// in core/reconstruction/prune-covered-observations.md.
 ```
 
 ### Why it is shaped this way
@@ -196,11 +241,46 @@ pub struct GeometryViewSourceOptions {
   has to handle it. An `ObjectValue` holds its object behind an `Arc<dyn Any>`
   and its type beside it; the `Object` trait ties each Rust type to its
   object type, so `ObjectValue::new` cannot mislabel one.
-- **The photographs and the region pool come in `OpContext`.** The normal
-  steps borrow each image's camera, pose and decoded photograph as a
-  `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the images
-  are not a port: the caller decodes them and passes them with the run.
-  The draft proposes an `ImageSet` port in their place.
+- **The checks refuse what the run refuses without reading a file.** A
+  command line has settings and no reconstruction yet, so `check_params` takes
+  the settings alone. `check` asks it first and then `check_inputs`, and is
+  provided, so an op cannot leave the settings out of it. The conditions are
+  core's own functions, which the core steps ask too
+  (`refine_normals_preconditions`, `expand_track_views_preconditions`,
+  `prune_covered_preconditions`, `track_normal_preconditions`), so a surface
+  needs no gate of its own: a reconstruction with no inline keypoints, patch
+  frames or posed image is refused before any photograph is decoded. `check`
+  costs at most a pass over the observations.
+- **What a run reads besides its ports is a type.** `Op::Resources` names the
+  context resources the op reads, and `run` receives that type and not the
+  context, so an op cannot read a resource it has not declared. `DynOp::reads`
+  gives the same declaration as an `OpReads`, from which a caller knows what to
+  prepare: no photographs, those of the images that the replaced object
+  observes, or every image's. The caller puts them in an `OpContext`, which
+  starts empty. A run whose context lacks a resource the op needs is refused
+  with `OpError::MissingResource`, naming it, before any work. `OpReads` and
+  `Resource` are `#[non_exhaustive]` and the fields of `OpContext` are private,
+  so a new resource changes no op and no caller that does not read it.
+- **The photographs and the region pool are a resource, not a port.** The
+  normal steps borrow each image's camera, pose and decoded photograph as a
+  `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the caller
+  decodes them and passes them with the run. The draft proposes an `ImageSet`
+  port in their place.
+- **A next reconstruction comes with its map.** `OutputValue` is an enum, so a
+  surface that takes a next reconstruction gets the `PointMap` from the
+  input's points to its points in the same variant. The map covers the merge
+  of the input's pending point edits, so it takes an index of the input as it
+  was given. `Unchanged` says that the run found nothing to change: there is
+  no value to push as a version, and the input stands with its edits pending.
+- **A cancel is one error.** Each op's own cancelled error converts to
+  `OpError::Cancelled` in its `From` impl, so a caller of `DynOp` tells a
+  cancel from a failure without knowing the op.
+- **The op writes its texts.** `Op::text` gives, from the settings and the
+  values, the label of the version and a sentence that says what the run did.
+  The label is a `VersionLabel`, two pieces of text around a name that only
+  the surface has: "Refined the normals of" *name* "with the masked-plane
+  normal". Values cannot be read back from JSON, so `DynOp` has no such
+  function, and a `DynRun` carries the text of its run.
 - **A family is registered by hand.** Whether a type implements a trait
   cannot be asked at run time, so `registry::TRACK_NORMAL` lists the members
   of the `track_normal` family beside `registry::OPS`. A member is an op
@@ -222,11 +302,11 @@ pub struct GeometryViewSourceOptions {
 ### Example
 
 ```rust
-use sfmtool_ops::{registry, ObjectValue, OpContext};
+use sfmtool_ops::{registry, ObjectValue, OpContext, OutputValue, Photographs};
 use sfmtool_params::serde_json::json;
 use sfmtool_progress::Progress;
 
-let ctx = OpContext { images: &views, pool: &pool };
+let ctx = OpContext::new().with_photographs(Photographs { images: &views, pool: &pool });
 let refine = registry::op("refine_all_normals").expect("registered");
 let run = refine.run(
     &[ObjectValue::new(edited)],
@@ -234,8 +314,10 @@ let run = refine.run(
     &ctx,
     &Progress::none(),
 )?;
-let next = run.outputs[0].get::<EditedReconstruction>().expect("a reconstruction");
-println!("{}", run.values["points"][0]["outcome"]["kind"]);
+if let OutputValue::Reconstruction { next, map } = &run.outputs[0] {
+    println!("point 5 is now {:?} of {}", map.forward(5), next.point_count());
+}
+println!("{}: {}", run.text.label.with_name("bull"), run.text.outcome);
 ```
 
 ## The ops
@@ -245,9 +327,9 @@ the track was put on the bench from, and writes the turned track, which
 replaces its input track. Its params are the step's own options struct
 (`GrownPlaneNormalOptions` and the others, which derive `Params` in core), and
 its values are the step's `NormalReport`, which derives `Values`. Its check is
-the steps' shared precondition on the track (`normal_preconditions`: a track
-at the track stage with a finite patch frame and two `in` observations) and
-the step's own check of its options; its run calls the core step function.
+the step's own check of its options and `track_normal_preconditions`: a track
+at the track stage with a finite patch frame and two `in` observations, each
+of whose observations names an image of the reconstruction. Its run calls the core step function.
 The masked-plane normal's `warm_start` is no param, so through `DynOp` it is
 always `None`; a typed caller that sets it gives the step its state.
 
@@ -255,8 +337,11 @@ always `None`; a typed caller that sets it gives the step its state.
 of it. Its params are `normal`, an op choice of the `track_normal` family
 whose default is the masked-plane normal at its defaults, as
 `RefineNormalsOptions::default()` is, and `point_indexes`, the points to
-refine, `None` for every finite point. Its check builds the chosen member and
-runs the member's check, and refuses a `point_indexes` entry that names no
+refine, `None` for every finite point. Its check of the settings builds the
+chosen member and runs the member's check. Its check of the input is
+`refine_normals_preconditions`, which also refuses a member whose settings
+would hold too much memory for one point of this input, and it refuses a
+`point_indexes` entry that names no
 live point of the input: one deleted or replaced, or past the last. Its run
 makes the same check of `point_indexes`, materialises a reconstruction with
 pending point edits, runs `refine_normals_by` with the member, and writes a
@@ -268,9 +353,9 @@ run maps them to the materialised rows with the `RowMap` that
 `EditedReconstruction::materialize` returns. The report's per-point `index`
 is the index in the output. The two agree for an input with no pending edits;
 otherwise a deletion moves the later points down, a replacement takes the row
-of the point it replaced, and an added point follows the base's. The op
-returns the output reconstruction and the report, and not the map between the
-two numberings; the draft proposes that the output carry it.
+of the point it replaced, and an added point follows the base's. The output's
+map leads from the first numbering to the second. The op always writes a next
+version, also where no normal turned.
 
 **Expand All Track Views.** It reads a reconstruction and writes the next
 version of it, in which each point's track also observes the images that see
@@ -286,17 +371,28 @@ Geometry Search's bar at its default of 0.7. Its check refuses params whose
 every source is off with `OpError::NoViewSource`, which names
 `geometry.enabled`; a bar outside `0 ..= 1` is refused by the params schema
 when the params are read from JSON, and by the check as
-`OpError::ExpandTrackViews` for a typed caller. The check reads nothing of
-the reconstruction, and `ExpandAllTrackViews::check_params` is the same check
-without one, for a surface that refuses its settings before it has loaded a
-reconstruction, as a command line does. Its run makes the same check,
+`OpError::ExpandTrackViews` for a typed caller. Its check of
+the input is `expand_track_views_preconditions`. Its run makes the same check,
 materialises a reconstruction with pending point edits, runs
-`expand_track_views`, and writes a reconstruction with no edits. Its values
+`expand_track_views`, and writes a reconstruction with no edits. A run that
+adds no observation says that its input is unchanged. Its values
 are core's `ExpandTrackViewsReport`: one status per point of the output, with
 how many candidate observations the sources admitted, how many were added and
 in which images, or why the point was skipped; and the totals over the points,
-with the count of points skipped for each reason. It takes no `point_indexes`,
-so the report's `index` is the only point numbering it has, the output's.
+with the count of points skipped for each reason. The report's `index` is a
+row of the materialised value, which is the output's numbering; after a run
+that added nothing there is no output, and the index is into the input with
+its pending edits merged.
+
+**Prune Covered Observations.** It reads a reconstruction and writes the next
+version of it, without the observations that a finer observation of another
+point covers in the same image, and without the points left with too few
+([core/reconstruction/prune-covered-observations.md](core/reconstruction/prune-covered-observations.md)).
+Its params are core's `PruneCoveredOptions`, its values core's
+`PruneCoveredReport`, and it reads no photograph. Its two checks are core's
+`PruneCoveredOptions::check` and `prune_covered_preconditions`. A prune that
+retires nothing says that its input is unchanged. The output's map leads from
+the input's points to the kept ones, and from a dropped point to nothing.
 
 ## The surfaces
 
@@ -400,4 +496,21 @@ the output and was not in the input; that at least one of the three points
 gains back the observation taken out of it; that no point loses or moves
 an observation it had; and that an input with a point deletion not yet merged
 is materialised first, the output holding the other points with the same
-tracks and no edit.
+tracks and no edit. A run at a bar of 1, which no image reaches, says that
+its input is unchanged.
+[`tests/run_contract.rs`](../crates/sfmtool-ops/tests/run_contract.rs) checks
+what a surface relies on for any op, on every op whose one input is a
+reconstruction, over seoul_bull's solve file and with no photograph read. It
+checks that settings are refused with no input at hand; that each input that a
+run refuses (no inline keypoints, no patch frames, no posed image, an
+observation of an image the value does not hold, too much memory for one
+point) is refused by the check with the same error as the run's; that a run
+without the photographs its op reads is refused, naming them, before it
+reports any progress; that a run cancelled before it starts, and one cancelled
+at its first stage, are both `OpError::Cancelled`; that the map of a prune
+takes every point of an input with pending edits to the point at the same
+position, and the dropped and deleted ones nowhere; that the prune's output,
+map and values are the core step's; that a prune which retires nothing gives
+`Unchanged`; and the labels and sentences of each op.
+`tests/normal_ops.rs` checks the same of the normal ops, where it applies to
+them, and the resources that each registered op declares.

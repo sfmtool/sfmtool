@@ -144,6 +144,12 @@ pub enum ExpandTrackViewsError {
     Photograph(PhotographReadError),
     Cancelled,
 }
+
+// What the run refuses of the value without a photograph; the settings have
+// `ExpandTrackViewsOptions::check`.
+pub fn expand_track_views_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), ExpandTrackViewsError>;
 ```
 
 ### Why it is shaped this way

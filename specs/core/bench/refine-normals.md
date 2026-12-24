@@ -98,6 +98,13 @@ pub fn refine_normals_by(
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError>;
 
+// What either refuses of the value, its pending edits included, and the step
+// without a photograph; the memory of a point is that of 3-channel photographs.
+pub fn refine_normals_preconditions(
+    edited: &EditedReconstruction,
+    step: &dyn TrackNormal,
+) -> Result<(), RefineNormalsError>;
+
 // In bench/normal.rs; each step's options struct implements it.
 pub trait TrackNormal: Debug + Send + Sync {
     fn run(&self, track: &EditableTrack, edited: &EditedReconstruction,
