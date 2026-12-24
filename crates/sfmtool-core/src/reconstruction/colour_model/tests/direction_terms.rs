@@ -349,10 +349,17 @@ fn a_point_with_few_views_or_at_infinity_has_no_term_and_does_not_bend_the_recor
     made.tiles.points[9].directions = Some(one_direction);
     let repeats = std::sync::Mutex::new(Vec::new());
     let sink = |event: Event<'_>| match event {
-        Event::Enter { phase, .. } if phase == "settle direction terms" => {
+        Event::Enter {
+            phase: "settle direction terms",
+            ..
+        } => {
             repeats.lock().unwrap().push(Vec::new());
         }
-        Event::Count { done, unit, .. } if unit == "repeats" => {
+        Event::Count {
+            done,
+            unit: "repeats",
+            ..
+        } => {
             repeats.lock().unwrap().last_mut().unwrap().push(done);
         }
         _ => {}
