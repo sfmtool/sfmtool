@@ -100,9 +100,12 @@ impl Reader<'_, '_> {
         let k = t.rows[i];
         let image = self.obs.obs_image[k] as usize;
         let c = self.rotations[i] * local;
-        match self.lenses.of(image).ray_to_pixel([c.x, c.y, c.z]) {
+        let cam = self.lenses.of(image);
+        match cam.ray_to_pixel([c.x, c.y, c.z]) {
             Some((u, v)) => {
-                let r = (u - self.obs.uv[2 * k]).hypot(v - self.obs.uv[2 * k + 1]);
+                let [du, dv] =
+                    cam.pixel_offset([self.obs.uv[2 * k], self.obs.uv[2 * k + 1]], [u, v]);
+                let r = du.hypot(dv);
                 if r.is_finite() {
                     r
                 } else {

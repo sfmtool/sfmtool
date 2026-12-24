@@ -237,7 +237,8 @@ impl RayError<'_, '_> {
             let Some(q) = q else {
                 return f64::INFINITY;
             };
-            worst = worst.max((q[0] - p[0]).hypot(q[1] - p[1]));
+            let [du, dv] = camera.pixel_offset(*p, q);
+            worst = worst.max(du.hypot(dv));
         }
         worst
     }

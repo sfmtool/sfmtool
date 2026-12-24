@@ -1068,7 +1068,8 @@ side, `radial_bspline` the radial correction's two coefficients `[e_0, e_1]`
 and `rolling_shutter` the rates `[ωx, ωy, ωz]` in radians per short side of
 readout, all zero for an image read through its camera as it is. Beside it,
 `image_intrinsics` gives what the adjustment comes to: the image's
-`focal_lengths` `[fx, fy]` and `principal_point` `[cx, cy]` in pixels, its
+`focal_lengths` `[fx, fy]`, in pixels, or in pixels per radian for a fisheye or
+an `EQUIRECTANGULAR` camera, and `principal_point` `[cx, cy]` in pixels, its
 `params`, every parameter of its intrinsics by name as `get_camera_intrinsics`
 names the camera's (so an `SFMTOOL_PINHOLE` image's `bspline_c*` are the
 camera's spline with the image's radial correction added), and its

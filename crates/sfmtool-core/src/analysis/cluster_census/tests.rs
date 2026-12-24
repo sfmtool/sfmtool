@@ -1389,3 +1389,63 @@ fn input_validation_rejects_thresholds_the_census_cannot_read() {
         assert_eq!(run(params).unwrap_err().to_string(), message);
     }
 }
+
+/// Bridges straight behind two groups of panoramas, whose sightings sit up to
+/// half a pixel off on the other side of the seam, are satisfied as they stand:
+/// their residuals are the half pixels, not the width of the photograph.
+#[test]
+fn bridges_across_a_panorama_s_seam_are_satisfied() {
+    let camera = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 2000,
+        height: 1000,
+        rolling_shutter: None,
+    };
+    // Four panoramas on the plane the seam lies in, two to a group.
+    let centers = [
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(0.0, 0.8, 0.0),
+        Point3::new(0.0, 0.0, 1.0),
+        Point3::new(0.0, 0.8, 1.0),
+    ];
+    let quats = [UnitQuaternion::identity(); 4];
+    let (mut dirs, mut obs_center, mut obs_image) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut obs_uv, mut seg_offsets) = (Vec::new(), vec![0]);
+    for k in 0..12 {
+        // Behind every camera, whose forward axis is `-z`.
+        let point = Point3::new(0.0, -1.0 + 0.2 * f64::from(k), 6.0 + 0.1 * f64::from(k));
+        for (i, c) in centers.iter().enumerate() {
+            let d = point - c;
+            let (_, y) = camera.ray_to_pixel([d.x, d.y, d.z]).unwrap();
+            // Every other sighting on each side of the seam.
+            let x = if (i + k as usize).is_multiple_of(2) {
+                0.3
+            } else {
+                1999.7
+            };
+            dirs.push(Vector3::from(camera.pixel_to_ray(x, y).unwrap()));
+            obs_center.push(*c);
+            obs_image.push(i as u32);
+            obs_uv.extend([x, y]);
+        }
+        seg_offsets.push(dirs.len());
+    }
+    let found = group_consistency::group_consistency(&group_consistency::GroupConsistencyInput {
+        camera: &camera,
+        quats: &quats,
+        group_of: &[0, 0, 1, 1],
+        n_groups: 2,
+        posed_centers: &centers,
+        dirs: &dirs,
+        obs_center: &obs_center,
+        obs_image: &obs_image,
+        obs_uv: &obs_uv,
+        seg_offsets: &seg_offsets,
+        eval_segs: &(0..12).collect::<Vec<_>>(),
+        eval_hi_parallax: &[true; 12],
+        sat_px: 2.0,
+    })
+    .expect("two groups and their bridges");
+    assert_eq!((found.net_before, found.net_after), (12, 12));
+    assert_eq!(found.n_unsatisfied_before, 0);
+}

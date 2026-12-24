@@ -483,6 +483,39 @@ fn two_points_at_one_place_keep_one_observation() {
     assert_eq!(shared, 1);
 }
 
+/// Of two candidates either side of a panorama's seam, a fraction of a pixel
+/// apart, the one with the higher score is kept; on a lens they are a width
+/// apart, and both are.
+#[test]
+fn two_candidates_across_a_panorama_s_seam_keep_one_observation() {
+    let mut recon = capture(&[(Point3::new(0.0, 0.0, PLANE_Z), FOUR)]).recon;
+    let mut refused = |model: Option<CameraModel>| {
+        if let Some(model) = model {
+            for camera in &mut recon.image_set.cameras {
+                camera.model = model.clone();
+            }
+        }
+        let mut candidates: Vec<CandidateReport> =
+            [([0.2, 64.0], 0.8), ([f64::from(IMG) - 0.2, 64.0], 0.9)]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (keypoint, zncc))| CandidateReport {
+                    keypoint: Some(keypoint),
+                    zncc,
+                    ..CandidateReport::new(i as u32)
+                })
+                .collect();
+        let none = Array2::zeros((recon.point_set.tracks.len(), 2));
+        separate(&recon, TARGET, &none, &mut candidates, &fixed());
+        candidates.iter().map(|c| c.refusal).collect::<Vec<_>>()
+    };
+    assert_eq!(refused(None), [None, None]);
+    assert_eq!(
+        refused(Some(CameraModel::Equirectangular)),
+        [Some(Refusal::SharedKeypoint), None]
+    );
+}
+
 #[test]
 fn a_score_is_stored_on_the_confidence_byte_scale() {
     // A measured score is never the `0` that means unmeasured; a score that

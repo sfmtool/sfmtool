@@ -96,6 +96,7 @@ pub enum RefitError {
     NotMonotone,
     TrustedBoundShort { trusted_deg: f64, theta_fit_deg: f64 },
     NotSplineSource { camera_model: &'static str },
+    PanoramaSource,
     Degenerate { reason: &'static str },
 }
 
@@ -145,6 +146,11 @@ coefficient count and every other model must not have one, and the spline fits
 and the polynomial fits are different solvers. `RefitTarget::from_name` is the
 one place a name becomes a target, so the viewer, MCP and the CLI refuse the
 same names with the same sentences.
+
+**`EQUIRECTANGULAR` is neither a target nor a source.** It is a full 360° × 180°
+panorama with no parameters, so there is nothing to fit when it is the target
+(`UnknownTarget`), and no lens model describes the whole sphere when it is the
+source (`PanoramaSource`), whatever angle the fit is asked to cover.
 
 **Angles are in degrees.** The trusted bound, the fold and every report angle
 are in degrees already, and so is every place a person types one. A spline

@@ -97,6 +97,33 @@ fn patch_frame() -> OrientedPatch {
     )
 }
 
+/// A view whose panorama's seam crosses the grid's centre has the scale the same
+/// view has with the seam on the far side, whichever of the grid's axes crosses.
+#[test]
+fn a_view_s_scale_across_a_panorama_s_seam_is_its_scale_ahead() {
+    let pool = RegionPool::for_kernel_call();
+    let reads = StepReads::new(&pool, &Progress::none());
+    for right in [Vector3::x(), Vector3::y()] {
+        let [ahead, behind] = [0.0, std::f64::consts::PI].map(|turn| {
+            let scene = Scene::panoramas(&[[WORLD.x + 1e-4, WORLD.y, 0.0]], PLANE_Z, turn);
+            let views = scene.views();
+            let facing = -Vector3::z();
+            let patch = OrientedPatch::from_center_normal(WORLD, facing, right, [0.4, 0.4]);
+            let grid = Grid::new(&patch, &views[0], None, 32);
+            let frame = &grid.anchored_patch_frame;
+            let image = ViewImage::new(&views[0], &reads, frame, 32, Vector3::zeros());
+            grid.scale_px(&image)
+        });
+        // 1024 px round at a distance of 4.
+        let expected = 1024.0 / std::f64::consts::TAU / DISTANCE;
+        assert!((ahead - expected).abs() < 1e-3 * expected, "{ahead}");
+        assert!(
+            (ahead - behind).abs() < 1e-6,
+            "{ahead} ahead, {behind} behind"
+        );
+    }
+}
+
 /// The largest relative difference of a column of `a` from the same column
 /// of `b`, `‖a_i − b_i‖ / ‖b_i‖`, over the columns.
 fn worst_column(a: &DMatrix<f64>, b: &DMatrix<f64>) -> f64 {

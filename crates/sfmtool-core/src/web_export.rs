@@ -983,7 +983,7 @@ struct LensGrid {
 /// A pinhole camera without distortion is its four far-plane corners. Any
 /// other is a [`LENS_GRID_SIZE`] square grid of its pixels' rays, on the far
 /// plane for a perspective lens and on the sphere of radius `frustum_length`
-/// for a fisheye, as SfM Explorer draws them
+/// for a fisheye or a full panorama, as SfM Explorer draws them
 /// ([`compute_distorted_frustum_grid`]).
 fn lens_grid(
     image: &crate::SfmrImage,
@@ -993,7 +993,7 @@ fn lens_grid(
 ) -> LensGrid {
     let c = image.camera_center();
     let apex = [c.x - centre.x, c.y - centre.y, c.z - centre.z];
-    let size = if camera.has_distortion() || camera.model.is_fisheye() {
+    let size = if camera.has_distortion() || camera.model.needs_ray_path() {
         LENS_GRID_SIZE
     } else {
         2

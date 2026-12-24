@@ -678,8 +678,9 @@ fn read_top_level(
     Ok((metadata, content_hash))
 }
 
-/// Read `cameras/metadata.json`, with the camera model name that a file older
-/// than [`SIMPLE_FISHEYE_FORMAT_VERSION`] uses converted to the current one.
+/// Read `cameras/metadata.json`, with the camera models that a file older than
+/// [`COLMAP_CAMERA_MODELS_FORMAT_VERSION`] stores another way converted to
+/// their current form.
 fn read_cameras(
     archive: &mut zip::ZipArchive<std::fs::File>,
     metadata: &SfmrMetadata,
@@ -692,12 +693,10 @@ fn read_cameras(
             cameras.len()
         )));
     }
-    if metadata.version < SIMPLE_FISHEYE_FORMAT_VERSION {
-        for camera in &mut cameras {
-            sfmtool_archive_io::convert_former_camera_model_name(&mut camera.model);
-        }
+    if metadata.version < COLMAP_CAMERA_MODELS_FORMAT_VERSION {
+        convert_former_cameras(&mut cameras).map_err(SfmrError::InvalidFormat)?;
     }
-    validate_camera_model_names(&cameras).map_err(SfmrError::InvalidFormat)?;
+    validate_stored_cameras(&cameras).map_err(SfmrError::InvalidFormat)?;
     Ok(cameras)
 }
 

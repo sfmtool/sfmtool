@@ -53,6 +53,7 @@ mod plot;
 mod projection_plot;
 pub(crate) mod proposal;
 
+pub(crate) use parameters::NO_PARAMETERS;
 pub(crate) use proposal::ProposalAction;
 
 #[cfg(test)]
@@ -323,8 +324,10 @@ impl IntrinsicsDetail {
                     }
                 }
                 ui.separator();
-                parameters::show_k(ui, camera);
-                ui.separator();
+                if parameters::has_k(camera) {
+                    parameters::show_k(ui, camera);
+                    ui.separator();
+                }
                 let comparison = match (
                     proposed_camera.as_ref(),
                     proposed_derived.as_ref(),

@@ -16,6 +16,7 @@ import pytest
 import sfmtool.strips._solve as solve_module
 from sfmtool.bench import refine_normals
 from sfmtool.fileio import read_image_rgb
+from sfmtool.geometry import CameraIntrinsics, RotQuaternion
 from sfmtool.patches import BitmapSurface
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.strips._ncc import gauss_window, masked_wncc, render_track_strip
@@ -292,3 +293,81 @@ def test_refine_renders_a_point_left_unturned_as_the_run_left_it(measured, monke
     image = _observations(recon, p)[0][1]
     assert engine._surface(p, image) is None
     assert engine._surface(kept, _observations(recon, kept)[0][1]) is not None
+
+
+# The offset each panorama keypoint is given from its point's projection, in px.
+_OFF = np.array([0.3, 0.4])
+
+
+def _panorama_engine(turn_wxyz):
+    """The strips of the v01 ground truth with every camera a full panorama
+    turned by ``turn_wxyz`` in place, and every keypoint ``_OFF`` from its
+    point's projection. Returns the engine and the reconstruction."""
+    recon = SfmrReconstruction.load(
+        str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v01.sfmr")
+    )
+    camera = CameraIntrinsics("EQUIRECTANGULAR", 2000, 1000, {})
+    turn = RotQuaternion.from_wxyz_array(np.array(turn_wxyz))
+    poses = [
+        turn * RotQuaternion.from_wxyz_array(q)
+        for q in np.asarray(recon.quaternions_wxyz)
+    ]
+    turn = np.asarray(turn.to_rotation_matrix())
+    translations = np.asarray(recon.translations) @ turn.T
+    rotations = np.stack([np.asarray(q.to_rotation_matrix()) for q in poses])
+    points = np.asarray(recon.positions_xyzw)[recon.track_point_indexes]
+    images = np.asarray(recon.track_image_indexes)
+    rays = np.einsum("nij,nj->ni", rotations[images], points[:, :3])
+    rays += translations[images] * points[:, 3:]
+    keypoints = camera.ray_to_pixel_batch(rays) + _OFF
+    keypoints[:, 0] %= camera.width
+    recon = recon.clone_with_changes(
+        cameras=[camera] * len(recon.cameras),
+        quaternions_wxyz=np.stack([q.to_wxyz_array() for q in poses]),
+        translations=translations,
+        keypoints_xy=keypoints.astype(np.float32),
+    )
+    return _engine(recon), recon, rays
+
+
+def test_a_panorama_s_annotations_are_the_same_behind_as_ahead():
+    """A point behind a panorama, or across its seam, has the reprojection
+    error, image radius and feature size it has: the annotations are the same
+    with every camera turned half way round, but for the radius, which is
+    measured from the image's middle."""
+    # The poses look at the sculpture along ``-z``; half a turn about the
+    # vertical puts it behind.
+    ahead, recon, front = _panorama_engine([1.0, 0.0, 0.0, 0.0])
+    behind, _, back = _panorama_engine([0.0, 0.0, 1.0, 0.0])
+    assert (front[:, 2] < 0).all() and (back[:, 2] > 0).all()
+    points = np.asarray(recon.track_point_indexes)
+    images = np.asarray(recon.track_image_indexes)
+    pixels = CameraIntrinsics("EQUIRECTANGULAR", 2000, 1000, {}).ray_to_pixel_batch(
+        back
+    )
+    # Some keypoints are past the seam from where their points project.
+    assert (pixels[:, 0] > 2000 - _OFF[0]).any()
+    for engine in (ahead, behind):
+        errors = [
+            engine.reproj_error(int(p), int(i))
+            for p, i in zip(points, images, strict=True)
+        ]
+        np.testing.assert_allclose(errors, 0.5, atol=1e-3)
+
+    pid = int(points[0])
+    mine = points == pid
+    middle = np.hypot(1000, 500)
+    want = np.median(np.hypot(*(pixels[mine] - [1000, 500]).T)) / middle
+    assert behind.image_radius(pid) == pytest.approx(want, abs=1e-9)
+    assert behind.image_radius(pid) > 0.7 > ahead.image_radius(pid)
+
+    # A feature 3 px across at the point's distance, by the panorama's scale.
+    image = int(images[mine][0])
+    sizes = []
+    for engine in (ahead, behind):
+        engine.feat_obs[pid] = [(image, 0)]
+        engine._feat_sizes[image] = np.array([3.0])
+        sizes.append(engine.world_feature_size(pid))
+    distance = np.linalg.norm(front[mine][0])
+    assert sizes[0] == pytest.approx(3.0 * distance * 2 * np.pi / 2000, rel=0.1)
+    assert sizes[1] == pytest.approx(sizes[0], rel=1e-9)

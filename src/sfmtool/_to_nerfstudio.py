@@ -229,7 +229,7 @@ def export_to_nerfstudio(
 ) -> dict:
     """Write a complete nerfstudio dataset directory derived from `recon`.
 
-    A camera with lens distortion, or one whose images carry a radial
+    A full panorama, a camera with lens distortion, or one whose images carry a radial
     correction or rolling-shutter rates, is refused with ``ValueError`` before
     any file is written: each frame's lens is an undistorted pinhole.
 
@@ -241,9 +241,12 @@ def export_to_nerfstudio(
 
     Returns a small summary dict (counts, output_dir) for the CLI to print.
     """
-    from .camera.cameras import _refuse_lens_corrections
+    from .camera.cameras import _refuse_lens_corrections, _refuse_panorama
 
     for i, cam in enumerate(recon.cameras):
+        _refuse_panorama(
+            cam.model, f"transforms.json needs a pinhole lens for camera {i},"
+        )
         if cam.has_distortion:
             raise ValueError(
                 f"Camera {i} ({cam.model}) has nonzero distortion. "

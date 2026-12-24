@@ -66,7 +66,10 @@ endpoint behavior (epipole / vanishing point), and degeneracies.
 `--rectify` requires a rectifying homography, which only exists for
 pinhole/radial models; it is rejected for fisheye cameras. `--undistort` works
 for fisheye but discards the wide-FOV periphery, so the default (curves on the
-original images) is preferred for those cameras.
+original images) is preferred for those cameras. A full panorama
+(`EQUIRECTANGULAR`) has the default only: `--rectify`, `--undistort` and
+sort-and-sweep matching are refused for a pair with one, since each needs a
+perspective image.
 
 ## Usage Examples
 

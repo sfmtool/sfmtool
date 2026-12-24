@@ -82,7 +82,7 @@ pub struct WarpMap {
     /// `compute_svd()` from the same differences.
     jacobians: Option<Vec<f32>>,
     /// The period, in source px, at which the source image's x wraps:
-    /// `Some(2π·fx)` for an equirectangular source camera, `None` otherwise.
+    /// `Some(width)` for an equirectangular source camera, `None` otherwise.
     /// See "Jacobian / SVD Data".
     x_period: Option<f64>,
     /// Per pixel, whether it is off the patch surface a map built by
@@ -172,21 +172,22 @@ major direction and `(1, 0)` is stored; where they nearly are, the footprint is
 nearly round, and any direction describes it.
 
 An equirectangular source image's x wraps at the longitude ±180°, a period of
-`2π·fx` px. A destination texel beside that seam has neighbours near `x = 0` and
-near `x = width`, so a plain difference would give it a singular value about the
-panorama's width, and `remap_bilinear_mip` would read the coarsest pyramid level
-there, a blurred stripe down the tile. The constructors whose source camera is
-equirectangular (`from_cameras`, `from_cameras_with_rotation`,
+the image width. A destination texel beside that seam has neighbours near `x =
+0` and near `x = width`, so a plain difference would give it a singular value
+about the panorama's width, and `remap_bilinear_mip` would read the coarsest
+pyramid level there, a blurred stripe down the tile. The constructors whose
+source camera is equirectangular (`from_cameras`, `from_cameras_with_rotation`,
 `from_cameras_with_pose`, `from_patch`) record that period in `x_period`, and
 each x difference is brought into `±period/2` before it is divided, the same
-rule `patch_grid_jacobian` applies to its four points (one private
-`wrap_difference` serves both). `WarpMap::new` and every other source camera
-leave `x_period` at `None`, which takes the unchanged `f32` difference, so their
-Jacobians and SVDs are the plain differences. The wrap is what samples the
-texels beside the seam at their own level wherever a mip or anisotropic remap,
-or a reader of `get_jacobian`, uses a map with an equirectangular source: the
-Track View tile and its hover view, the bench's `render_bitmap`, and the patch
-kernels that render tiles through `from_patch`.
+rule `patch_grid_jacobian` applies to its four points and
+`CameraIntrinsics::pixel_offset` to a reprojection residual (one private
+`wrap_difference` serves all three). `WarpMap::new` and every other source
+camera leave `x_period` at `None`, which takes the unchanged `f32` difference,
+so their Jacobians and SVDs are the plain differences. The wrap is what samples
+the texels beside the seam at their own level wherever a mip or anisotropic
+remap, or a reader of `get_jacobian`, uses a map with an equirectangular source:
+the Track View tile and its hover view, the bench's `render_bitmap`, and the
+patch kernels that render tiles through `from_patch`.
 
 ```rust
 impl WarpMap {
@@ -462,24 +463,35 @@ undistorting wide-angle fisheye cameras.
 
 Equirectangular projection maps longitude and latitude linearly to pixel
 coordinates. It fits the same `pixel_to_ray` / `ray_to_pixel` framework as
-fisheye models, with no distortion parameters — just focal lengths and principal
-point controlling the angular-to-pixel scaling.
+fisheye models. The variant has no parameters: a camera of it is always the full
+360° x 180° sphere, and the image size that `CameraIntrinsics` holds sets its
+scale and centre. No camera of it covers part of the sphere, so no value can
+disagree with the image size. It is COLMAP's `EQUIRECTANGULAR`
+([colmap-interop.md](../../formats/colmap-interop.md#camera-models)).
 
-```rust
-CameraModel::Equirectangular {
-    focal_length_x: f64,   // pixels per radian (horizontal / longitude)
-    focal_length_y: f64,   // pixels per radian (vertical / latitude)
-    principal_point_x: f64,
-    principal_point_y: f64,
-}
+`CameraIntrinsics::focal_lengths()` gives its angular scales in pixels per radian
+and `principal_point()` the image centre, which is where the ray straight ahead
+lands:
+
 ```
+fx = width / (2 * pi)     cx = width / 2
+fy = height / pi          cy = height / 2
+```
+
+A caller that asks a camera for its scale, such as the bench's pixel-to-angle
+readings, so needs no case for it. Because those values follow from the size, a
+camera of the model has nothing to release or adjust: `with_focal`,
+`with_principal_point` and `scaled` change none of them but through the size,
+`check_adjustment` refuses a focal scale or principal-point offset, and the
+bundle adjustment holds the camera. Code that needs a lens refuses it: a refit
+in either direction, a view frustum, a fundamental matrix, a best-fit pinhole.
 
 **`ray_to_pixel`:**
 ```
 longitude = atan2(rx, -rz)           # 0 straight ahead (along −Z)
 latitude  = asin(clamp(ry / |ray|, -1, 1))   # positive = up (+Y)
-u = focal_length_x * longitude + principal_point_x
-v = focal_length_y * (-latitude) + principal_point_y
+u = fx * longitude + cx
+v = fy * (-latitude) + cy
 ```
 
 Note the negated latitude: `v` increases downward while latitude increases upward.
@@ -487,24 +499,23 @@ The forward direction (`ray_to_pixel`) is always valid — every ray maps to a p
 (returns `Some` for all non-zero rays). This makes equirectangular ideal as an
 output format: no pixels are wasted on out-of-bounds regions.
 
+At a pole, straight up or down, the longitude is undefined and every pixel of the
+top or bottom row is the same direction: the projection gives the row exactly and
+some column in it. The left and right edges are both longitude ±180°, the
+**seam** straight behind the camera, so two pixels beside it can be nearly the
+image width apart and nearly the same direction. `CameraIntrinsics::pixel_offset`
+is the offset between two pixels that takes `x` the shorter way round, which
+every reprojection residual outside the bundle adjustment and every size of a
+projected patch uses. `CameraIntrinsics::pixel_beside` is a pixel on the same side
+of the seam as another, up to a width outside the image, which keeps an outline or
+a box across the seam in one piece.
+
 **`pixel_to_ray`:**
 ```
-longitude = (u - principal_point_x) / focal_length_x
-latitude  = -(v - principal_point_y) / focal_length_y
+longitude = (u - cx) / fx
+latitude  = -(v - cy) / fy
 ray = [sin(longitude) * cos(latitude), sin(latitude), -cos(longitude) * cos(latitude)]
 ```
-
-**Standard full-sphere panorama** (360° x 180°) at a given resolution:
-```
-focal_length_x = width / (2 * pi)
-focal_length_y = height / pi
-principal_point_x = width / 2
-principal_point_y = height / 2
-```
-
-The focal length and principal point parameterization allows sub-regions of a
-panorama to be represented (e.g. a 120° horizontal strip), or non-square pixel
-aspect ratios, using the same model.
 
 **Distortion:** `distort()` and `undistort()` are identity operations (no
 distortion coefficients). `has_distortion()` returns false.

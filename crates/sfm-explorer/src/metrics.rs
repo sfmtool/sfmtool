@@ -68,8 +68,7 @@ pub(crate) fn compute_observation_metrics(
     };
 
     // Reprojection error in pixels
-    let du = u_proj - feature_xy[0] as f64;
-    let dv = v_proj - feature_xy[1] as f64;
+    let [du, dv] = camera.pixel_offset(feature_xy.map(f64::from), [u_proj, v_proj]);
     let reproj_error = (du * du + dv * dv).sqrt() as f32;
 
     // Ray angle: angle between the observation ray and the actual point direction

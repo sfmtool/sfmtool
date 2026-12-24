@@ -122,12 +122,7 @@ _REGISTRY = {
         "radial_distortion_k5",
         "radial_distortion_k6",
     ),
-    "EQUIRECTANGULAR": (
-        "focal_length_x",
-        "focal_length_y",
-        "principal_point_x",
-        "principal_point_y",
-    ),
+    "EQUIRECTANGULAR": (),
     "SIMPLE_FISHEYE": ("focal_length", "principal_point_x", "principal_point_y"),
 }
 
@@ -177,8 +172,8 @@ def test_a_spline_camera_names_its_coefficients_by_index():
 
 def test_colmap_models_in_colmap_id_order():
     """The COLMAP models `sfmtool-colmap` translates, by COLMAP model ID, are the
-    registry's fixed-arity models except the one its table does not hold; the
-    `--camera-model` vocabulary is exactly these."""
+    registry's fixed-arity models; the `--camera-model` vocabulary is exactly
+    these."""
     assert COLMAP_CAMERA_MODEL_NAMES == (
         "SIMPLE_PINHOLE",
         "PINHOLE",
@@ -192,12 +187,9 @@ def test_colmap_models_in_colmap_id_order():
         "THIN_PRISM_FISHEYE",
         "RAD_TAN_THIN_PRISM_FISHEYE",
         "SIMPLE_FISHEYE",
+        "EQUIRECTANGULAR",
     )
-    # COLMAP's own EQUIRECTANGULAR has other parameters (the image's width and
-    # height).
-    assert set(COLMAP_CAMERA_MODEL_NAMES) == set(camera_model_parameter_names()) - {
-        "EQUIRECTANGULAR"
-    }
+    assert set(COLMAP_CAMERA_MODEL_NAMES) == set(camera_model_parameter_names())
     assert CAMERA_MODEL_NAMES == COLMAP_CAMERA_MODEL_NAMES
 
 
@@ -210,7 +202,8 @@ def test_colmap_parameter_array_is_in_the_registry_s_order(tmp_path, model):
     array in `cameras.bin` counts up from 1. The order is checked on the bytes,
     since `read_colmap_binary` uses the same table as the writer and so gives an
     equal camera whatever order the table has; reading the file back checks the
-    table's parameter count, which only the reader uses. A failure is fixed
+    table's parameter count, which only the reader uses. `EQUIRECTANGULAR` has
+    no parameters here and two there, its image size. A failure is fixed
     without reordering `CAMERA_MODELS`, whose order is COLMAP's.
     """
     names = camera_model_parameter_names()[model]
@@ -238,6 +231,8 @@ def test_colmap_parameter_array_is_in_the_registry_s_order(tmp_path, model):
     data = (tmp_path / "cameras.bin").read_bytes()
     count, _, _, width, height = header.unpack_from(data)
     assert (count, width, height) == (1, 640, 480)
+    if model == "EQUIRECTANGULAR":
+        values = [640.0, 480.0]
     assert np.frombuffer(data, "<f8", offset=header.size).tolist() == values
     (read_back,) = read_colmap_binary(tmp_path)["cameras"]
     assert (read_back.model, read_back.parameters) == (model, camera.parameters)

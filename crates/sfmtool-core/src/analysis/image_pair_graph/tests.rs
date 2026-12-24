@@ -526,3 +526,17 @@ fn reconstruction_frustum_intersection_pairs_reads_the_intrinsics_and_histograms
     assert_eq!(from_recon, from_slices);
     assert!(from_recon.iter().all(|&(i, _, _)| i != 0));
 }
+
+#[test]
+fn frustum_pairs_of_a_panorama_are_refused() {
+    let mut recon = SfmrReconstruction::demo(50);
+    recon.recompute_depth_statistics().unwrap();
+    recon.image_set.cameras[0].model = crate::camera::CameraModel::Equirectangular;
+    let options = FrustumIntersectionOptions::default();
+    let err = reconstruction_frustum_intersection_pairs(&recon, &options).unwrap_err();
+    let image = (0..recon.image_count())
+        .find(|&i| recon.image_set.images[i].camera_index == 0)
+        .unwrap();
+    assert_eq!(err, ImagePairGraphError::NoFrustum { image, camera: 0 });
+    assert!(err.to_string().contains("covisibility"), "{err}");
+}

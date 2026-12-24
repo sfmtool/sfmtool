@@ -8,7 +8,11 @@ import os
 import numpy as np
 from pathlib import Path
 
-from ..camera.cameras import colmap_camera_from_intrinsics, get_intrinsic_matrix
+from ..camera.cameras import (
+    EQUIRECTANGULAR,
+    colmap_camera_from_intrinsics,
+    get_intrinsic_matrix,
+)
 from .._filenames import normalize_workspace_path
 from .._workspace import require_version_2_workspace
 from .._sfmtool.analysis import build_covisibility_pairs
@@ -110,6 +114,9 @@ def create_colmap_db_from_reconstruction(
     from the database begins at each image's intrinsics. A reconstruction whose
     images carry a radial correction or rolling-shutter rates is refused with
     ``ValueError`` before the database is created, as that export refuses it.
+
+    A pair with a full panorama (``EQUIRECTANGULAR``) in it gets no two-view
+    geometry, since no fundamental matrix relates its pixels to another image's.
 
     Args:
         recon: SfmrReconstruction containing camera parameters, poses, and tracks
@@ -223,6 +230,15 @@ def create_colmap_db_from_reconstruction(
         print("\nComputing two-view geometries from reconstruction...")
         unique_pairs = [(i, j) for i, j, _count in covisibility_pairs]
         print(f"  Found {len(unique_pairs)} image pairs with common 3D points")
+        is_panorama = [cameras_meta[c].model == EQUIRECTANGULAR for c in camera_indexes]
+        lens_pairs = [
+            (i, j) for i, j in unique_pairs if not (is_panorama[i] or is_panorama[j])
+        ]
+        if len(lens_pairs) < len(unique_pairs):
+            print(
+                f"  Left out {len(unique_pairs) - len(lens_pairs)} pairs with an "
+                "EQUIRECTANGULAR panorama, which have no fundamental matrix"
+            )
 
         pycolmap_cameras = {}
         for idx, camera_meta in enumerate(cameras_meta):
@@ -230,7 +246,7 @@ def create_colmap_db_from_reconstruction(
             pycolmap_cameras[idx] = camera
 
         two_view_geometries = []
-        for img_idx1, img_idx2 in unique_pairs:
+        for img_idx1, img_idx2 in lens_pairs:
             qvec_wxyz, tvec, F = _compute_two_view_geometry(
                 img_idx1,
                 img_idx2,

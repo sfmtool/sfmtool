@@ -19,19 +19,19 @@ the workspace lookup in
 [sfmtool-archive-io/src/workspace.rs](../../crates/sfmtool-archive-io/src/workspace.rs),
 the image-name rule in
 [sfmtool-archive-io/src/image_name.rs](../../crates/sfmtool-archive-io/src/image_name.rs),
-and the renamed camera model in
-[sfmtool-archive-io/src/camera_model_name.rs](../../crates/sfmtool-archive-io/src/camera_model_name.rs). The
-five archive format crates
+and the conversion of older files' cameras in
+[sfmtool-archive-io/src/stored_camera.rs](../../crates/sfmtool-archive-io/src/stored_camera.rs).
+The five archive format crates
 ([sfmtool-sift-format](../../crates/sfmtool-sift-format/),
 [sfmtool-matches-format](../../crates/sfmtool-matches-format/),
 [sfmtool-sfmr-format](../../crates/sfmtool-sfmr-format/),
 [sfmtool-camrig-format](../../crates/sfmtool-camrig-format/),
 [sfmtool-kdf-format](../../crates/sfmtool-kdf-format/)) build their readers,
 writers and verifiers on them. The sixth,
-[sfmtool-sfmr-patch-format](../../crates/sfmtool-sfmr-patch-format/), writes
-one JSON text rather than an archive and uses `validate_image_name`,
-`write_atomically` and `parse_hash`. Two other crates use only the hashing functions.
-`sfmtool-core`'s in-memory reconstruction hash in
+[sfmtool-sfmr-patch-format](../../crates/sfmtool-sfmr-patch-format/), writes one
+JSON text rather than an archive and uses `validate_image_name`,
+`write_atomically` and `parse_hash`. Two other crates use only the hashing
+functions. `sfmtool-core`'s in-memory reconstruction hash in
 [reconstruction/edited.rs](../../crates/sfmtool-core/src/reconstruction/edited.rs)
 calls `format_hash` so it spells a digest the way the files do, and both
 `sfmtool-core` and `sfm-explorer` call `parse_hash_bytes` to compare a `.sift`
@@ -364,27 +364,43 @@ image-name rule, because the two COLMAP readers in `sfmtool-colmap` need
 it and that crate depends on no crate above this one; `sfmtool-core`
 re-exports it for the bindings.
 
-### A renamed camera model
+### Cameras of older files
 
-`.sfmr` and `.camrig` each store a camera's model by name, and both changed one
-name at a version: `EQUIDISTANT_FISHEYE` became `SIMPLE_FISHEYE`, COLMAP's name
-for the model, at `.sfmr` version 21
-([sfmr-file-format.md § Format versions](sfmr-file-format.md#format-versions))
-and `.camrig` version 3
-([camrig-file-format.md § Format versions](camrig-file-format.md#format-versions)).
-The two functions here hold the pair of names once, and each format crate holds
-the version at which its files changed and decides which function applies:
+`.sfmr` and `.camrig` each store a camera as a model name and a map of named
+parameters, and both changed two models at one version, to agree with COLMAP:
+`EQUIDISTANT_FISHEYE` became `SIMPLE_FISHEYE`, and `EQUIRECTANGULAR` lost its
+four parameters and became the full panorama of the camera's image size, at
+`.sfmr` version 21 ([sfmr-file-format.md § Format
+versions](sfmr-file-format.md#format-versions)) and `.camrig` version 3
+([camrig-file-format.md § Format
+versions](camrig-file-format.md#format-versions)). The two functions here hold
+both conversions once, and each format crate holds the version at which its
+files changed and decides which function applies:
 
 ```rust
-/// Replace the former name by the current one; any other name stays.
-pub fn convert_former_camera_model_name(model: &mut String);
+/// Bring one camera of an older file to its current model and parameters; any
+/// other camera stays. A panorama of part of the sphere is an error naming the
+/// camera, by its index `camera`.
+pub fn convert_former_camera(
+    camera: usize,
+    model: &mut String,
+    width: u32,
+    height: u32,
+    parameters: &mut BTreeMap<String, f64>,
+) -> Result<(), String>;
 
-/// The first of a file's camera models that has the former name is an error
-/// naming the camera and the current name.
-pub fn validate_camera_model_names<'a>(
-    models: impl IntoIterator<Item = &'a str>,
+/// The first of a file's cameras that has the former name, or is an
+/// `EQUIRECTANGULAR` one with a parameter, is an error naming the camera.
+pub fn validate_stored_cameras<'a>(
+    cameras: impl IntoIterator<Item = (&'a str, &'a BTreeMap<String, f64>)>,
 ) -> Result<(), String>;
 ```
+
+The four values describe the full sphere when no pixel of the image moves by more
+than 0.01 px between the two cameras. Values computed from the size in `f64`, in
+any order, are within about `1e-12` of it, and ones printed to four decimals
+within about `0.0002` px, while a panorama that leaves out one row or column of
+the sphere moves some pixel by half a pixel or more.
 
 A reader calls the first on the cameras of a file below that version, and the
 reader, writer and verifier of a file at or above it call the second. Neither
@@ -661,9 +677,10 @@ tests, including, for the `.sift`, `.sfmr` and `.matches` writers, a value whose
 arrays are all out of standard layout, which must write the same section hashes
 as its standard-layout twin.
 
-[camera_model_name/tests.rs](../../crates/sfmtool-archive-io/src/camera_model_name/tests.rs)
-checks that only the exact former name is converted, and that a list holding it
-is refused with the index of its camera.
+[stored_camera/tests.rs](../../crates/sfmtool-archive-io/src/stored_camera/tests.rs)
+checks that only the exact former name is converted, that a panorama is
+converted within the tolerance and refused beyond it, and that a list holding a
+camera of the older form is refused with its index.
 
 ## Non-goals
 

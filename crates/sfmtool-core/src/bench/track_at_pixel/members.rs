@@ -119,7 +119,12 @@ pub(super) fn clusters(
             "no cluster-patches .matches clusters were given to read",
         ));
     };
-    let near = clusters.near(image, pixel, opts.search_radius_px);
+    let near = clusters.near(
+        image,
+        ctx.views[image as usize].camera,
+        pixel,
+        opts.search_radius_px,
+    );
     stages.push(StageRecord::NearbyClusters { count: near.len() });
     if near.is_empty() {
         return Err(Refusal::new(
@@ -200,7 +205,7 @@ fn cluster_sightings(
         return None;
     }
     let scale = det.abs().sqrt();
-    let offset = [pixel[0] - m.position[0], pixel[1] - m.position[1]];
+    let offset = ctx.cameras[image as usize].pixel_offset(m.position, pixel);
     if (offset[0] * offset[0] + offset[1] * offset[1]).sqrt() > opts.max_offset_in_scales * scale {
         return None;
     }
@@ -223,7 +228,9 @@ fn cluster_sightings(
             o.position[0] + t[0][0] * step[0] + t[0][1] * step[1],
             o.position[1] + t[1][0] * step[0] + t[1][1] * step[1],
         ];
-        if !ctx.cameras[other as usize].in_frame(pred, IN_FRAME_MARGIN_PX) {
+        let there = &ctx.cameras[other as usize];
+        let pred = there.pixel_in_image(pred);
+        if !there.in_frame(pred, IN_FRAME_MARGIN_PX) {
             continue;
         }
         let z = if o.zncc.is_finite() { o.zncc } else { 1.0 };
@@ -421,9 +428,15 @@ fn transfer_sightings(
         }
         let src: Vec<[f64; 2]> = rows
             .iter()
-            .map(|r| [r.0[0] - pixel[0], r.0[1] - pixel[1]])
+            .map(|r| ctx.cameras[image as usize].pixel_offset(pixel, r.0))
             .collect();
-        let dst: Vec<[f64; 2]> = rows.iter().map(|r| r.1).collect();
+        // Beside the first of them, so that a neighbourhood across a panorama's
+        // seam is fitted as one piece.
+        let there = &ctx.cameras[other as usize];
+        let dst: Vec<[f64; 2]> = rows
+            .iter()
+            .map(|r| there.pixel_beside(rows[0].1, r.1))
+            .collect();
         let w: Vec<f64> = rows.iter().map(|r| r.2).collect();
         let mut keep = vec![true; rows.len()];
         let mut model = None;
@@ -460,7 +473,8 @@ fn transfer_sightings(
             continue;
         }
         // The pixel is the origin of the source coordinates, so it lands at b.
-        if !ctx.cameras[other as usize].in_frame(b, IN_FRAME_MARGIN_PX) {
+        let b = there.pixel_in_image(b);
+        if !there.in_frame(b, IN_FRAME_MARGIN_PX) {
             continue;
         }
         sightings.push((other, b));

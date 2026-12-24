@@ -167,7 +167,7 @@ fn show_copy_menu(ui: &mut egui::Ui, camera: &CameraIntrinsics, pose: Option<&Po
             ui.ctx().copy_text(parameters_json(camera));
             ui.close();
         }
-        if ui.button("K matrix").clicked() {
+        if super::parameters::has_k(camera) && ui.button("K matrix").clicked() {
             let k = camera.intrinsic_matrix();
             let rows: Vec<Vec<f64>> = (0..3)
                 .map(|r| (0..3).map(|c| k[(r, c)]).collect())
@@ -191,6 +191,9 @@ fn show_copy_menu(ui: &mut egui::Ui, camera: &CameraIntrinsics, pose: Option<&Po
 /// lines up with `sfm inspect` output beside it.
 pub(super) fn parameters_text(camera: &CameraIntrinsics) -> String {
     let parameters = camera.parameters();
+    if parameters.is_empty() {
+        return super::parameters::NO_PARAMETERS.to_string();
+    }
     let width = parameters
         .iter()
         .map(|(name, _)| name.chars().count())
@@ -219,8 +222,13 @@ pub(super) fn parameters_json(camera: &CameraIntrinsics) -> String {
         .map(|(name, value)| format!("    \"{name}\": {value}"))
         .collect::<Vec<_>>()
         .join(",\n");
+    let parameters = if parameters.is_empty() {
+        "{}".to_string()
+    } else {
+        format!("{{\n{parameters}\n  }}")
+    };
     format!(
-        "{{\n  \"model\": \"{}\",\n  \"width\": {},\n  \"height\": {},\n  \"parameters\": {{\n{}\n  }}\n}}",
+        "{{\n  \"model\": \"{}\",\n  \"width\": {},\n  \"height\": {},\n  \"parameters\": {}\n}}",
         camera.model.model_name(),
         camera.width,
         camera.height,

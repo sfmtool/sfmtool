@@ -98,17 +98,16 @@ pub struct FieldOfView {
     pub vertical: f64,
     /// Corner to opposite corner: `(0, 0)` to `(w, h)`.
     pub diagonal: f64,
-    /// The largest incidence angle `θ` over the four corners — the angle off
-    /// the optical axis, which is what answers "is this fisheye really 180°?".
+    /// The largest incidence angle `θ` in the image — the angle off the
+    /// optical axis, which is what answers "is this fisheye really 180°?". It is
+    /// the largest over the four corners, except that a full panorama holds
+    /// every direction and so reaches 180°, straight behind the camera, at the
+    /// middle of its left and right edges.
     ///
     /// Note this is a *half*-angle and so is roughly half of
     /// [`Self::diagonal`], and only roughly: the two differ whenever the
     /// principal point is off centre, since then no corner is opposite
     /// another through the optical axis.
-    ///
-    /// For an equirectangular panorama the four corners are the two poles, so
-    /// this is 90° whatever the panorama covers — the one span for which the
-    /// corners are not where the extreme angles are.
     pub max_off_axis: f64,
 }
 
@@ -170,10 +169,15 @@ pub fn field_of_view(cam: &CameraIntrinsics) -> Option<FieldOfView> {
         angle_between_deg(ray(from.0, from.1), centre) + angle_between_deg(centre, ray(to.0, to.1))
     };
 
-    let max_off_axis = [[0.0, 0.0], [w, 0.0], [0.0, h], [w, h]]
-        .into_iter()
-        .map(|[u, v]| angle_between_deg(ray(u, v), FORWARD))
-        .fold(0.0_f64, f64::max);
+    let max_off_axis = if cam.model.is_equirectangular() {
+        // Its corners are the two poles, 90° off the axis.
+        180.0
+    } else {
+        [[0.0, 0.0], [w, 0.0], [0.0, h], [w, h]]
+            .into_iter()
+            .map(|[u, v]| angle_between_deg(ray(u, v), FORWARD))
+            .fold(0.0_f64, f64::max)
+    };
 
     Some(FieldOfView {
         horizontal: sweep((0.0, h / 2.0), (w, h / 2.0)),
@@ -541,7 +545,7 @@ pub fn trustworthy_max_theta_deg(cam: &CameraIntrinsics) -> Option<f64> {
     match &cam.model {
         CameraModel::Pinhole { .. }
         | CameraModel::SimplePinhole { .. }
-        | CameraModel::Equirectangular { .. }
+        | CameraModel::Equirectangular
         | CameraModel::SimpleFisheye { .. }
         | CameraModel::SimpleRadial { .. }
         | CameraModel::Radial { .. }

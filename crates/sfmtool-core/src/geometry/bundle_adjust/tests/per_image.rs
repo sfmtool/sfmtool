@@ -229,7 +229,7 @@ fn image_adjustment_columns_match_a_central_difference() {
     // One image at the identity pose, read through its camera with an
     // adjustment applied, and one point off the axis. The log focal scale's
     // column is checked on the models whose focal the kernel releases, the
-    // offset's on every model.
+    // offset's on every model but the panorama, which has no principal point.
     let point = Vector3::new(0.3, -0.2, -5.0);
     let adjustment = IntrinsicAdjustment {
         focal: 0.012,
@@ -250,6 +250,7 @@ fn image_adjustment_columns_match_a_central_difference() {
     let spline_pinhole = sfmtool_pinhole(250.0, &[0.002, 0.007, 0.014, 0.024, 0.036, 0.05]);
     let cases = crate::camera::intrinsics::tests::all_cameras()
         .into_iter()
+        .filter(|cam| principal_point_is_releasable(&cam.model))
         .map(|cam| (cam, adjustment, None))
         .chain(
             [

@@ -332,8 +332,9 @@ fn rows(
             match projected {
                 Some(((u, v), jp)) => {
                     let j = compose_pose_jacobian(&jp, &rotated);
-                    out.push((u - pair.uv[0], j[0]));
-                    out.push((v - pair.uv[1], j[1]));
+                    let [du, dv] = camera.pixel_offset(pair.uv, [u, v]);
+                    out.push((du, j[0]));
+                    out.push((dv, j[1]));
                 }
                 // Not seen or outside the domain: a large residual with no
                 // derivative, so it is penalized without steering the step.

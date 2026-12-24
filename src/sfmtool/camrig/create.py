@@ -156,6 +156,11 @@ def _camera_from_explicit_params(
     """Build a camera dict from `--camera-model` plus a COLMAP-ordered list."""
     model = camera_model.upper()
     names = _CAMERA_PARAM_NAMES[model]
+    if not names:
+        raise CamrigCreateError(
+            f"camera model {model} takes no --params: it is always the full "
+            "panorama of the images' own size."
+        )
     try:
         values = [
             float(token) for token in params_text.split(",") if token.strip() != ""
@@ -239,6 +244,10 @@ def _camera_from_inference(
         parameters[name] = value
 
     if focal_length is not None:
+        if not param_names:
+            raise CamrigCreateError(
+                f"--focal-length is not a parameter of camera model {model}"
+            )
         if "focal_length" in param_names:
             parameters["focal_length"] = focal_length
         else:

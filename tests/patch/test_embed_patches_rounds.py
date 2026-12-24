@@ -11,10 +11,13 @@ from __future__ import annotations
 import re
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from sfmtool._embed_patches import _mean_keypoint_shift
+from sfmtool.geometry import CameraIntrinsics
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.fileio import verify_sfmr
 from sfmtool.progress import Event, Progress
@@ -377,3 +380,36 @@ def test_embed_patches_reports_its_stages_as_phases(scene, one_round):
     assert ("points", n) in counts[names[1]]
     for name in names[2:5]:
         assert {unit for unit, _ in counts[name]} == {"patches"}, name
+
+
+def test_the_mean_keypoint_shift_wraps_on_a_panorama_only():
+    """A keypoint that crosses a panorama's seam moved by the pixels between its
+    two places, not by the width, which is what it moved by on a lens."""
+    panorama = CameraIntrinsics("EQUIRECTANGULAR", 2000, 1000, {})
+    lens = CameraIntrinsics(
+        "SIMPLE_PINHOLE",
+        2000,
+        1000,
+        {
+            "focal_length": 900.0,
+            "principal_point_x": 1000.0,
+            "principal_point_y": 500.0,
+        },
+    )
+
+    def shift(camera):
+        recon = SimpleNamespace(cameras=[camera], camera_indexes=np.array([0]))
+        before, after = (
+            [
+                {
+                    "point_index": 4,
+                    "views": np.array([0]),
+                    "keypoints": np.array([[x, 7.0]]),
+                }
+            ]
+            for x in (1999.0, 2.0)
+        )
+        return _mean_keypoint_shift(recon, before, after)
+
+    assert shift(panorama) == pytest.approx(3.0)
+    assert shift(lens) == pytest.approx(1997.0)

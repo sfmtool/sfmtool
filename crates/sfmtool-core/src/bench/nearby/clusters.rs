@@ -138,7 +138,12 @@ pub fn nearby_cluster_tracks(
     let policy = options.members;
     let mut out = Vec::new();
     for near in clusters
-        .near(image, pixel, options.radius_px)
+        .near(
+            image,
+            views[image as usize].camera,
+            pixel,
+            options.radius_px,
+        )
         .into_iter()
         .take(options.max_clusters)
     {

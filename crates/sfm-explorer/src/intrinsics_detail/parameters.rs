@@ -75,6 +75,9 @@ pub(super) fn show_parameters(
         .map(|p| statistics_rows(camera, p))
         .unwrap_or_default();
     let parameters = camera.parameters();
+    if parameters.is_empty() {
+        ui.add(egui::Label::new(NO_PARAMETERS).wrap());
+    }
     let anchors = anchors(&parameters);
     const SPACING: f32 = 12.0;
     let beside = histograms_fit_beside(ui, &parameters, &rows, SPACING);
@@ -109,6 +112,10 @@ pub(super) fn show_parameters(
         });
     response
 }
+
+/// What stands in for the parameter table of `EQUIRECTANGULAR`, the one model
+/// that has no parameters.
+pub(crate) const NO_PARAMETERS: &str = "None: a full 360° × 180° panorama, set by the image size.";
 
 /// Whether the table, each row's statistics on one line, leaves room at the
 /// width it is given for the histograms in a third column beside them.
@@ -623,11 +630,17 @@ pub(super) fn show_derived(
             ui.end_row();
 
             if let Some(fov) = &derived.fov {
+                // A panorama's corners are the poles, so its diagonal is the
+                // vertical span again.
+                let diagonal =
+                    (!camera.model.is_equirectangular()).then_some(("diagonal FOV", fov.diagonal));
                 for (label, value) in [
                     ("horizontal FOV", fov.horizontal),
                     ("vertical FOV", fov.vertical),
-                    ("diagonal FOV", fov.diagonal),
-                ] {
+                ]
+                .into_iter()
+                .chain(diagonal)
+                {
                     ui.label(label);
                     ui.monospace(format!("{value:.1}°"));
                     ui.end_row();
@@ -635,9 +648,8 @@ pub(super) fn show_derived(
                 ui.label("max off-axis angle");
                 ui.monospace(format!("{:.1}°", fov.max_off_axis))
                     .on_hover_text(
-                        "The largest incidence angle over the four image corners — a half-angle, \
-                         so roughly half the diagonal span. For an equirectangular panorama the \
-                         corners are the poles, so it reads 90° whatever the panorama covers.",
+                        "The largest incidence angle in the image — a half-angle, measured from \
+                         the optical axis, so roughly half the widest span.",
                     );
                 ui.end_row();
             }
@@ -704,8 +716,15 @@ fn wrapped(ui: &mut egui::Ui, text: String) -> egui::Response {
     ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap())
 }
 
-/// Table 3: `K`, and the two sentences that keep it from being pasted into the
-/// wrong frame.
+/// Whether `K` means anything for `camera`: not for a full panorama, whose
+/// longitude and latitude no matrix applies to.
+pub(super) fn has_k(camera: &CameraIntrinsics) -> bool {
+    !camera.model.is_equirectangular()
+}
+
+/// Table 3: `K`, and the sentences that keep it from being pasted into the
+/// wrong frame. The projection matrix is stated only for a model that has one,
+/// the rule the extrinsics section's `P` follows.
 pub(super) fn show_k(ui: &mut egui::Ui, camera: &CameraIntrinsics) {
     ui.label(egui::RichText::new("K").strong());
     let k = camera.intrinsic_matrix();
@@ -713,15 +732,15 @@ pub(super) fn show_k(ui: &mut egui::Ui, camera: &CameraIntrinsics) {
         .map(|r| (0..3).map(|c| k[(r, c)]).collect())
         .collect();
     format::matrix_grid(ui, "intrinsics_k", &rows);
-    ui.label(
-        egui::RichText::new(
-            "K is in the optical frame (+Z forward, +Y down). Stored poses are canonical \
-             (−Z forward, +Y up), so the projection matrix is P = K · S · [R|t] with \
-             S = diag(1, −1, −1) — not K · [R|t].",
-        )
-        .weak()
-        .small(),
-    );
+    let note = if camera.model.needs_ray_path() {
+        "K is in the optical frame (+Z forward, +Y down). Stored poses are canonical \
+         (−Z forward, +Y up)."
+    } else {
+        "K is in the optical frame (+Z forward, +Y down). Stored poses are canonical \
+         (−Z forward, +Y up), so the projection matrix is P = K · S · [R|t] with \
+         S = diag(1, −1, −1) — not K · [R|t]."
+    };
+    ui.label(egui::RichText::new(note).weak().small());
 }
 
 /// `px`, or `px/rad` for the models whose focal length is pixels per radian.
@@ -739,22 +758,28 @@ pub(super) fn focal_unit(camera: &CameraIntrinsics) -> &'static str {
 
 /// The tooltip behind [`focal_unit`].
 fn focal_unit_note(camera: &CameraIntrinsics) -> &'static str {
-    if camera.model.needs_ray_path() {
+    if camera.model.is_equirectangular() {
+        "A full panorama has no focal length. These are its pixels per radian: width / 2π of \
+         longitude and height / π of latitude."
+    } else if camera.model.needs_ray_path() {
         "This model maps an incidence angle to a radius, so its focal length is pixels per radian."
     } else {
         "This model maps an image-plane coordinate to a pixel, so its focal length is pixels."
     }
 }
 
-/// Whether the model carries `fx` and `fy` separately.
+/// Whether the model has an `fx` and an `fy` that can differ: it carries both,
+/// or it is `EQUIRECTANGULAR`, whose two scales follow the image's width and
+/// height.
 ///
 /// Read off `parameter_names()` rather than compared numerically: a two-focal
 /// model whose two values happen to be equal still has an aspect ratio the file
 /// can express, and a single-focal model never does.
 pub(super) fn has_two_focal_lengths(camera: &CameraIntrinsics) -> bool {
-    camera
-        .model
-        .parameter_names()
-        .iter()
-        .any(|name| name == "focal_length_y")
+    camera.model.is_equirectangular()
+        || camera
+            .model
+            .parameter_names()
+            .iter()
+            .any(|name| name == "focal_length_y")
 }

@@ -246,7 +246,7 @@ def triangulate(ctx, sightings):
     for image, px in sightings:
         cam = ctx.camera(image)
         p = cam.project(X)
-        if p is None or cam.depth(X) <= 0:
+        if p is None:
             return None, None
         errs.append(float(np.linalg.norm(p - np.asarray(px, float))))
     return X, errs
@@ -990,7 +990,7 @@ def read_patch(ctx, image, pixel, radius, depths, views=None, samples=False):
                 pc = (cam.center + rays * (t / along)[:, None]) @ oc.R.T + oc.t
             else:
                 pc = rays @ oc.R.T
-            if np.any(-pc[:, 2] <= 1e-9):
+            if not oc.wide_angle and np.any(-pc[:, 2] <= 1e-9):
                 continue
             px = np.asarray(
                 oc.intrinsics.ray_to_pixel_batch(
@@ -1128,7 +1128,7 @@ def _zncc_along(ctx, image, pixel, views, depths, opts):
         for other in views:
             oc = ctx.camera(other)
             pc = pts @ oc.R.T + oc.t
-            if np.any(-pc[:, 2] <= 1e-9):
+            if not oc.wide_angle and np.any(-pc[:, 2] <= 1e-9):
                 continue
             px = np.asarray(
                 oc.intrinsics.ray_to_pixel_batch(
@@ -1487,7 +1487,7 @@ def _ff_group(ctx, image, pixel, a, patches, middle, opts):
         land = cq.project(X, 0.0)
     else:
         X, w = np.asarray(track.position, float), 1.0
-        land = cq.project(X) if cq.depth(X) > 0 else None
+        land = cq.project(X)
     if land is None or not in_frame(ctx, image, land):
         a["refit"] = "off the image"
         return []

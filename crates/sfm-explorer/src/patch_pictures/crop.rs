@@ -124,6 +124,10 @@ pub(crate) struct CropPicture {
 /// bearing's patch tangent to the direction sphere, projects homogeneously as
 /// its point does. Where the keypoint's ray does not meet the patch's plane in
 /// front of the camera the outline is the patch as it stands.
+///
+/// On a full panorama every pixel is given on `keypoint`'s side of the seam, so
+/// one across it lies past the photograph's edge rather than at the other one,
+/// and the outline, its axes and the crop around it keep their size.
 pub(crate) fn patch_outline(
     patch_frame: &OrientedPatch,
     camera: &CameraIntrinsics,
@@ -133,7 +137,11 @@ pub(crate) fn patch_outline(
     projection_of: ProjectionOf,
 ) -> Outline {
     let square = geometry::SeenSquare::at_keypoint(patch_frame, camera, pose, Some(keypoint));
-    let (samples, per_edge) = square.outline(camera, pose);
+    let (mut samples, per_edge) = square.outline(camera, pose);
+    let beside_keypoint = |p: [f64; 2]| camera.pixel_beside(keypoint, p);
+    for sample in samples.iter_mut().flatten() {
+        *sample = beside_keypoint(*sample);
+    }
     // Each axis sampled as densely as the edges beside it, so a fisheye's bent
     // axis is measured along its bend.
     let axis = |along: fn(f64) -> (f64, f64)| {
@@ -142,7 +150,7 @@ pub(crate) fn patch_outline(
         for i in 0..=n {
             let (s, t) = along(2.0 * i as f64 / n as f64 - 1.0);
             let (xyz, w) = square.patch.corner_homogeneous(s, t);
-            points.push(square.project(camera, pose, xyz, w)?);
+            points.push(beside_keypoint(square.project(camera, pose, xyz, w)?));
         }
         Some(polyline_length(&points))
     };
@@ -150,7 +158,9 @@ pub(crate) fn patch_outline(
         samples,
         axes_px: [axis(|a| (a, 0.0)), axis(|a| (0.0, a))],
         keypoint,
-        projection: camera.project_homogeneous(pose, target.coords, patch_frame.w),
+        projection: camera
+            .project_homogeneous(pose, target.coords, patch_frame.w)
+            .map(beside_keypoint),
         projection_of: Some(projection_of),
     }
 }

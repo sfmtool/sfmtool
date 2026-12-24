@@ -425,10 +425,19 @@ def _cull_by_zncc_self_similarity_radius(
 
 
 def _mean_keypoint_shift(
-    before: list[dict[str, Any]], after: list[dict[str, Any]]
+    recon: SfmrReconstruction,
+    before: list[dict[str, Any]],
+    after: list[dict[str, Any]],
 ) -> float:
     """Mean per-observation keypoint displacement (source px) between two
-    localization lists, matched by ``(point_index, image_index)``."""
+    localization lists of ``recon``'s images, matched by ``(point_index,
+    image_index)``, the shorter way round on a panorama."""
+    cameras = recon.cameras
+    # The width of each image that is a full panorama, whose x wraps there.
+    periods = [
+        cameras[int(c)].width if cameras[int(c)].model == "EQUIRECTANGULAR" else None
+        for c in recon.camera_indexes
+    ]
     after_by_pid = {int(loc["point_index"]): loc for loc in after}
     shifts: list[float] = []
     for lb in before:
@@ -443,7 +452,10 @@ def _mean_keypoint_shift(
         for i, v in enumerate(b_views):
             a = a_map.get(int(v))
             if a is not None:
-                shifts.append(float(np.hypot(a[0] - b_kpts[i, 0], a[1] - b_kpts[i, 1])))
+                dx, dy = a[0] - b_kpts[i, 0], a[1] - b_kpts[i, 1]
+                if (period := periods[int(v)]) is not None:
+                    dx -= period * np.round(dx / period)
+                shifts.append(float(np.hypot(dx, dy)))
     return float(np.mean(shifts)) if shifts else 0.0
 
 
@@ -773,7 +785,7 @@ def embed_patches(
         )
     if report_rounds:
         ndeg = _mean_angle_deg(n_before, _patch_normals(cloud))
-        kpx = _mean_keypoint_shift(seed_loc, localizations)
+        kpx = _mean_keypoint_shift(recon, seed_loc, localizations)
         progress.message(
             "info",
             f"round 1/{rounds}: normal Δ {ndeg:.3f}°, keypoint Δ {kpx:.3f}px (vs seed)",
@@ -849,7 +861,7 @@ def embed_patches(
             )
         if report_rounds:
             ndeg = _mean_angle_deg(n_before, _patch_normals(cloud_r))
-            kpx = _mean_keypoint_shift(base_loc, loc_r)
+            kpx = _mean_keypoint_shift(recon, base_loc, loc_r)
             drop_note = f", dropped {n_dropped} grazing obs" if n_dropped else ""
             progress.message(
                 "info",

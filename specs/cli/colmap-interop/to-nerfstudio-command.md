@@ -54,7 +54,8 @@ option](../README.md#the-shared--r--range-option).
 
 Input cameras must all be pinhole (zero distortion). The command rejects any
 reconstruction with a distorted camera and tells the user to run
-`sfm undistort` first. It rejects the same way, naming the camera and the
+`sfm undistort` first. A full panorama (`EQUIRECTANGULAR`) is rejected too, since
+no pinhole describes it. It rejects the same way, naming the camera and the
 correction, a reconstruction whose images carry a radial correction or
 rolling-shutter rates
 ([sfmr-file-format.md](../../formats/sfmr-file-format.md#per-image-intrinsic-adjustments-optional)),

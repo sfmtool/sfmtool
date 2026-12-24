@@ -149,6 +149,10 @@ pub struct ColmapWriteData<'a> {
 /// names are a copy of those in `sfmtool-core`'s camera model registry, which
 /// this crate does not depend on. The Python suite, which loads both crates,
 /// compares the two in `test_camera_model_parameter_names_rust_bindings.py`.
+/// `EQUIRECTANGULAR` is the exception: COLMAP's `w` and `h` are the size of the
+/// panorama, which an [`SfmrCamera`] holds as its `width` and `height` and not
+/// as parameters, so [`camera_params_to_array`] and
+/// [`camera_params_from_array`] read and check them there.
 const CAMERA_MODELS: &[(i32, &str, usize, &[&str])] = &[
     (
         0,
@@ -310,7 +314,16 @@ const CAMERA_MODELS: &[(i32, &str, usize, &[&str])] = &[
         3,
         &["focal_length", "principal_point_x", "principal_point_y"],
     ),
+    (17, EQUIRECTANGULAR, 2, &["w", "h"]),
 ];
+
+/// COLMAP's full 360° × 180° panorama.
+const EQUIRECTANGULAR: &str = "EQUIRECTANGULAR";
+
+/// How far, in pixels, an `EQUIRECTANGULAR` camera's `w` and `h` may be from
+/// its image size and still describe that image: far above the rounding COLMAP
+/// leaves when it rescales a camera, and far below a visible shift.
+const PANORAMA_SIZE_TOLERANCE_PX: f64 = 0.01;
 
 /// Look up the COLMAP integer model ID from a model name string.
 pub fn colmap_model_id(model_name: &str) -> Result<i32, ColmapIoError> {
@@ -346,12 +359,22 @@ pub(crate) fn colmap_num_params(model_name: &str) -> Result<usize, ColmapIoError
 }
 
 /// Convert an `SfmrCamera`'s named parameters to a positional array
-/// matching the COLMAP binary format ordering.
+/// matching the COLMAP binary format ordering. An `EQUIRECTANGULAR` camera has
+/// no parameters of its own, and gives its image width and height as COLMAP's
+/// `w` and `h`; one that has any is refused.
 pub fn camera_params_to_array(camera: &SfmrCamera) -> Result<Vec<f64>, ColmapIoError> {
     let entry = CAMERA_MODELS
         .iter()
         .find(|(_, name, _, _)| *name == camera.model)
         .ok_or_else(|| ColmapIoError::UnknownModelName(camera.model.clone()))?;
+    if entry.1 == EQUIRECTANGULAR {
+        if let Some(name) = camera.parameters.keys().next() {
+            return Err(ColmapIoError::InvalidData(format!(
+                "Camera model EQUIRECTANGULAR has no parameters, but '{name}' was given"
+            )));
+        }
+        return Ok(vec![f64::from(camera.width), f64::from(camera.height)]);
+    }
     entry
         .3
         .iter()
@@ -366,9 +389,16 @@ pub fn camera_params_to_array(camera: &SfmrCamera) -> Result<Vec<f64>, ColmapIoE
         .collect()
 }
 
-/// Convert a positional parameter array to a named `BTreeMap` for a given camera model.
+/// Convert a positional parameter array to a named `BTreeMap` for a camera of
+/// the given model and image size.
+///
+/// COLMAP accepts an `EQUIRECTANGULAR` camera whose `w` and `h` are not its
+/// image size, and projects into a `w × h` panorama then. An [`SfmrCamera`]
+/// cannot hold one, so it is refused.
 pub(crate) fn camera_params_from_array(
     model_name: &str,
+    width: u32,
+    height: u32,
     params: &[f64],
 ) -> Result<BTreeMap<String, f64>, ColmapIoError> {
     let entry = CAMERA_MODELS
@@ -383,6 +413,21 @@ pub(crate) fn camera_params_from_array(
             param_names.len(),
             params.len()
         )));
+    }
+    if model_name == EQUIRECTANGULAR {
+        let (w, h) = (params[0], params[1]);
+        let off = (w - f64::from(width))
+            .abs()
+            .max((h - f64::from(height)).abs());
+        // `max` drops a NaN, so each value is asked about on its own.
+        if !w.is_finite() || !h.is_finite() || off > PANORAMA_SIZE_TOLERANCE_PX {
+            return Err(ColmapIoError::InvalidData(format!(
+                "an EQUIRECTANGULAR camera has w = {w}, h = {h} on a {width}x{height} image; \
+                 sfmtool reads only a panorama that covers its whole image, whose w and h are \
+                 the image width and height"
+            )));
+        }
+        return Ok(BTreeMap::new());
     }
     let map = param_names
         .iter()

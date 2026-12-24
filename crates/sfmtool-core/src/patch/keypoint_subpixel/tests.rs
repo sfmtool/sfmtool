@@ -2406,3 +2406,38 @@ fn a_view_mostly_off_the_photograph_keeps_its_start_unscored() {
     assert!(res.scores[k].is_nan(), "score {}", res.scores[k]);
     assert_eq!(res.keypoints[k].map(f64::to_bits), start.map(f64::to_bits));
 }
+
+/// A patch straight behind a panorama steps through its pixels at the scale it
+/// has ahead, so the gate that picks the tile path picks it there too.
+#[test]
+fn a_patch_across_a_panorama_s_seam_has_the_scale_it_has_ahead() {
+    let camera = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 1024,
+        height: 512,
+        rolling_shutter: None,
+    };
+    let scene = Scene::new(&[[0.0; 3]], &[[0.0; 2]], &[texture]);
+    let patch = OrientedPatch::from_center_normal(
+        Point3::new(1e-3, 0.0, PLANE_Z),
+        Vector3::new(0.0, 0.0, -1.0),
+        Vector3::y(),
+        [0.1, 0.1],
+    );
+    // A camera's forward axis is `-z`: the identity has the patch behind, and
+    // half a turn about the vertical has it ahead.
+    let [behind, ahead] = [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]].map(|wxyz| {
+        let pose = RigidTransform::from_wxyz_translation(wxyz, [0.0; 3]);
+        let view = ProjectedImage {
+            camera: &camera,
+            cam_from_world: &pose,
+            source: &scene.sources[0],
+        };
+        grid_to_source_scale(&patch, &view, RES).expect("a panorama sees everything")
+    });
+    assert!(ahead < TILE_MAX_GRID_TO_SOURCE, "{ahead}");
+    assert!(
+        (ahead - behind).abs() < 1e-9,
+        "{ahead} ahead, {behind} behind"
+    );
+}

@@ -376,6 +376,27 @@ fn a_fisheye_replaces_the_p_row_with_a_statement() {
         "Not a linear projection — this model has no 3×4 P"
     ));
     assert!(!says(&painted, "P = K · S · [ R | t ]"));
+    // The note under `K` states no projection matrix either.
+    assert!(says(&painted, "K is in the optical frame"));
+    assert!(!says(&painted, "P = K"), "{painted:?}");
+}
+
+/// A panorama has no `K`, sees 180° off its axis, and has no diagonal apart
+/// from its vertical span.
+#[test]
+fn a_panorama_shows_its_whole_sphere_and_no_k() {
+    let painted = show(&equirectangular_node(), Some(0), Some(0));
+    for shown in ["horizontal FOV", "360.0°", "vertical FOV", "180.0°"] {
+        assert!(says(&painted, shown), "{shown}: {painted:?}");
+    }
+    for absent in ["diagonal FOV", "K is in", "P = K", "corner "] {
+        assert!(!says(&painted, absent), "{absent}: {painted:?}");
+    }
+    assert!(says(&painted, "Not a linear projection"));
+    let row = painted.iter().position(|t| t == "max off-axis angle");
+    assert_eq!(painted[row.expect("the row") + 1], "180.0°");
+    // The Projection plot runs to the left and right edges.
+    assert!(says(&painted, "h edge 180.0°"), "{painted:?}");
 }
 
 #[test]
@@ -701,6 +722,37 @@ fn the_copied_parameter_json_names_the_model_and_the_size() {
     assert!(json.contains("0.038113353966529886"));
 }
 
+/// A full panorama has no parameters: the panel, both copies and the reason
+/// its model cannot be switched say so, and its derived rows give the angular
+/// scales of its image size, 2048 / 2π and 1024 / π.
+#[test]
+fn a_panorama_shows_that_it_has_no_parameters() {
+    let node = equirectangular_node();
+    let none = "None: a full 360° × 180° panorama, set by the image size.";
+    let painted = show(&node, Some(0), None);
+    assert!(says(&painted, none));
+    assert!(says(&painted, "325.949, 325.949 px/rad"), "{painted:?}");
+    let camera = &node.recon().image_set.cameras[0];
+    assert_eq!(super::header::parameters_text(camera), none);
+    let json: serde_json::Value =
+        serde_json::from_str(&super::header::parameters_json(camera)).expect("valid JSON");
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "model": "EQUIRECTANGULAR", "width": 2048, "height": 1024, "parameters": {},
+        })
+    );
+    let refusal = |node| crate::camera_model_proposal::open_refusal(node, 0, None, None);
+    assert_eq!(
+        refusal(&node).as_deref(),
+        Some(
+            "Camera 0 is a full EQUIRECTANGULAR panorama, which no lens model describes, so its \
+             model cannot be switched."
+        )
+    );
+    assert_eq!(refusal(&fisheye_node()), None);
+}
+
 // ── Caching ─────────────────────────────────────────────────────────────
 
 #[test]
@@ -744,12 +796,7 @@ fn equidistant_node() -> SceneNode {
 fn equirectangular_node() -> SceneNode {
     let mut node = pinhole_node();
     node.recon_mut().image_set.cameras[0] = CameraIntrinsics {
-        model: CameraModel::Equirectangular {
-            focal_length_x: 2048.0 / std::f64::consts::TAU,
-            focal_length_y: 1024.0 / std::f64::consts::PI,
-            principal_point_x: 1024.0,
-            principal_point_y: 512.0,
-        },
+        model: CameraModel::Equirectangular,
         width: 2048,
         height: 1024,
         rolling_shutter: None,

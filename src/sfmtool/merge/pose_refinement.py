@@ -20,7 +20,7 @@ from pathlib import Path
 import click
 import numpy as np
 
-from ..camera.cameras import _CAMERA_PARAM_NAMES
+from ..camera.cameras import _colmap_params
 
 
 def _camera_dict_to_pycolmap(cam_dict):
@@ -35,18 +35,12 @@ def _camera_dict_to_pycolmap(cam_dict):
     if cam_dict.get("rolling_shutter") is not None:
         raise ValueError("pycolmap has no camera model with a rolling shutter")
     model = cam_dict["model"]
-    params = cam_dict["parameters"]
-    param_names = _CAMERA_PARAM_NAMES.get(model)
-    if param_names is None:
-        raise ValueError(f"Unsupported camera model: {model}")
-
-    param_list = [params[name] for name in param_names]
-
+    width, height = cam_dict["width"], cam_dict["height"]
     return pycolmap.Camera(
         model=model,
-        width=cam_dict["width"],
-        height=cam_dict["height"],
-        params=param_list,
+        width=width,
+        height=height,
+        params=_colmap_params(model, width, height, cam_dict["parameters"]),
     )
 
 

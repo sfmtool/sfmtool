@@ -51,15 +51,8 @@ fn simple_radial_fisheye(width: u32, height: u32, focal: f64, k1: f64) -> Camera
 
 /// Helper: build an equirectangular camera (full sphere).
 fn equirectangular(width: u32, height: u32) -> CameraIntrinsics {
-    let fx = width as f64 / (2.0 * std::f64::consts::PI);
-    let fy = height as f64 / std::f64::consts::PI;
     CameraIntrinsics {
-        model: CameraModel::Equirectangular {
-            focal_length_x: fx,
-            focal_length_y: fy,
-            principal_point_x: width as f64 / 2.0,
-            principal_point_y: height as f64 / 2.0,
-        },
+        model: CameraModel::Equirectangular,
         width,
         height,
         rolling_shutter: None,
@@ -1027,14 +1020,8 @@ fn the_grid_jacobian_is_the_warps_at_the_tile_centre() {
 #[test]
 fn the_grid_jacobian_wraps_across_the_equirectangular_seam() {
     use nalgebra::Point3;
-    use std::f64::consts::PI;
     let camera = CameraIntrinsics {
-        model: CameraModel::Equirectangular {
-            focal_length_x: 2000.0 / (2.0 * PI),
-            focal_length_y: 1000.0 / PI,
-            principal_point_x: 1000.0,
-            principal_point_y: 500.0,
-        },
+        model: CameraModel::Equirectangular,
         width: 2000,
         height: 1000,
         rolling_shutter: None,

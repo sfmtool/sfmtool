@@ -2261,3 +2261,71 @@ fn the_cull_keeps_a_view_only_the_surface_reaches_into() {
     assert!(!view_could_see_patch(&patch, None, &cam, &pose));
     assert!(view_could_see_patch(&patch, Some(&far), &cam, &pose));
 }
+
+/// The square round `(x, 0, 4)` whose own `y` axis is along `up`, seen
+/// by a panorama from the origin whose forward axis is world `+z` turned by
+/// `turn` about the vertical: its projected frame, and whether an affine map
+/// stands for its render.
+fn frame_from_a_panorama(x: f64, up: Vector3<f64>, turn: f64) -> (([f64; 2], [[f64; 2]; 2]), bool) {
+    let camera = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 1024,
+        height: 512,
+        rolling_shutter: None,
+    };
+    let ahead = RigidTransform::from_wxyz_translation([0.0, 1.0, 0.0, 0.0], [0.0; 3]);
+    let turned = nalgebra::Rotation3::from_axis_angle(&Vector3::y_axis(), turn);
+    let pose = RigidTransform {
+        rotation: crate::geometry::RotQuaternion::from_rotation_matrix(
+            turned * ahead.rotation.to_rotation_matrix(),
+        ),
+        translation: Vector3::zeros(),
+    };
+    let pyramid = ImageU8Pyramid::build(
+        &ImageU8::new(1024, 512, 1, vec![0; 1024 * 512]).unwrap(),
+        1,
+        Gamma::SRGB,
+    )
+    .unwrap();
+    let source = TiledPhotograph::cut(&pyramid, crate::camera::PHOTOGRAPH_TILE_SIZE);
+    let view = ProjectedImage {
+        camera: &camera,
+        cam_from_world: &pose,
+        source: &source,
+    };
+    let patch = OrientedPatch::from_center_normal(
+        Point3::new(x, 0.0, 4.0),
+        Vector3::new(0.0, 0.0, -1.0),
+        up,
+        [0.1, 0.1],
+    );
+    (
+        projected_patch_frame(&patch, &view).expect("a panorama sees everything"),
+        affine_core_map(&patch, &view, 16, Sampler::Bilinear).is_some(),
+    )
+}
+
+/// A patch across a panorama's seam has the frame it has ahead. Its corners are
+/// at both edges of the image, so no one affine map covers its render, although
+/// their differences cancel in the fourth corner's residual.
+#[test]
+fn a_patch_across_a_panorama_s_seam_has_its_frame_and_no_affine_map() {
+    // To each side of the seam, and upright or stood on a corner, so that each
+    // half-vector crosses it in one of them.
+    let upright = Vector3::y();
+    let on_a_corner = Vector3::new(1.0, 1.0, 0.0);
+    for (x, up) in [(1e-3, upright), (1e-3, on_a_corner), (-1e-3, on_a_corner)] {
+        let ((_, ahead), mapped) = frame_from_a_panorama(x, up, 0.0);
+        assert!(mapped, "a small patch ahead is an affine one");
+        let ((center, behind), mapped) = frame_from_a_panorama(x, up, std::f64::consts::PI);
+        assert!(!mapped, "a map across the seam samples the whole width");
+        assert!(center[0] < 1.0 || center[0] > 1023.0, "{center:?}");
+        assert!(
+            (ahead[0][0].hypot(ahead[1][0]) - 4.07).abs() < 0.05,
+            "{ahead:?}"
+        );
+        for (a, b) in ahead.iter().flatten().zip(behind.iter().flatten()) {
+            assert!((a - b).abs() < 1e-9, "{ahead:?} ahead, {behind:?} behind");
+        }
+    }
+}

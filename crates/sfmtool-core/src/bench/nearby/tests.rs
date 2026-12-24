@@ -350,8 +350,9 @@ fn a_reading_with_a_kept_readings_sightings_is_dropped_as_repeating_it() {
     fewer.views.pop();
 
     let mut sweep = FarFieldSweep::default();
+    let views = scene.views();
     for reading in [first, again, apart, fewer] {
-        sweep.keep_unless_repeated(reading);
+        sweep.keep_unless_repeated(&views, reading);
     }
     let kept: Vec<usize> = sweep.readings.iter().map(|r| r.metrics.peak_rank).collect();
     assert_eq!(kept, vec![1, 3, 4]);
@@ -695,6 +696,55 @@ fn average_linkage_splits_two_groups() {
     assert_eq!(average_linkage(&similar, n, 0.1).len(), 1);
     // A flat similarity (NaN) merges nothing.
     assert_eq!(average_linkage(&[f64::NAN; 4], 2, 0.9).len(), 2);
+}
+
+/// The refit of a peak on the other images, where the query image's middle
+/// carries a pattern they do not, stands behind a panorama as it does ahead.
+#[test]
+fn a_refit_behind_a_panorama_stands_as_it_does_ahead() {
+    use crate::bench::tests::scene::texture;
+
+    let depth = widest_rate() / 6.0;
+    // About 40 px off the middle, and off the seam where the plane is behind.
+    let towards = Vector3::new(0.25, 0.0, 1.0);
+    for ahead in [1.0, -1.0] {
+        let camera = CameraIntrinsics {
+            model: CameraModel::Equirectangular,
+            width: 1024,
+            height: 512,
+            rolling_shutter: None,
+        };
+        let target = Point3::new(0.0, 0.0, 1e6 * ahead);
+        let scene = Scene::looking_at(&CENTERS, target, camera, |c, d| {
+            if d[2] < 0.5 {
+                return 128.0;
+            }
+            let (x, y) = (d[0] / d[2], d[1] / d[2]);
+            let v = texture(c[0] + depth * x, c[1] + depth * y, depth);
+            let (px, py) = ((x - towards.x) * 160.0, y * 160.0);
+            if c == CENTERS[0] && px.abs() < 6.0 && py.abs() < 6.0 {
+                v + 60.0 * (px * 0.45).sin() * (py * 0.35 + 0.7).cos()
+            } else {
+                v
+            }
+        });
+        let point = Point3::from(Vector3::from(CENTERS[0]) + towards * depth);
+        let edited = edited(&scene, point);
+        let found = far_field_sweep(
+            &edited,
+            &scene.views(),
+            &RegionPool::for_kernel_call(),
+            0,
+            scene.project(0, point),
+            &FarFieldOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the query is valid");
+        let first = found.readings.first().expect("a reading");
+        assert_eq!(first.refit, Some(Refit::Stands), "{ahead}: {first:?}");
+        let off = (first.position - point.coords).norm();
+        assert!(off < 0.1 * depth, "{ahead}: {off} from the point");
+    }
 }
 
 /// A cancel that lands while the sweep refits a peak stops the refit's fits,

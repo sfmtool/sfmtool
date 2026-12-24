@@ -271,7 +271,11 @@ fn camera_tooltip(ui: &mut egui::Ui, camera: &CameraIntrinsics, varies: PerImage
     for (name, value) in &parameters {
         table.push_str(&format!("{name:<width$}  {value:>14.6}\n"));
     }
-    ui.label(egui::RichText::new(table.trim_end()).monospace());
+    if parameters.is_empty() {
+        ui.label(crate::intrinsics_detail::NO_PARAMETERS);
+    } else {
+        ui.label(egui::RichText::new(table.trim_end()).monospace());
+    }
     if let Some(names) = per_image_names(varies) {
         ui.label(names);
     }

@@ -388,7 +388,6 @@ def _camera_the_registry_refuses(case: str) -> dict:
     elif case == "unknown_model":
         camera["model"] = "BOGUS"
     else:  # "no_parameters"
-        camera["model"] = "EQUIRECTANGULAR"
         camera["parameters"] = {}
     return camera
 
@@ -405,7 +404,7 @@ _REGISTRY_REFUSALS = [
     ("unknown_model", "unknown camera model: BOGUS"),
     (
         "no_parameters",
-        "missing parameter 'focal_length_x' for camera model 'EQUIRECTANGULAR'",
+        "missing parameter 'focal_length_x' for camera model 'PINHOLE'",
     ),
 ]
 

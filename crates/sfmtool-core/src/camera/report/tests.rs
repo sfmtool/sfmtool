@@ -177,12 +177,7 @@ fn undistorted_cameras(f_fish: f64) -> Vec<CameraIntrinsics> {
             bspline_theta_max: 2.0,
             bspline: Vec::new(),
         }),
-        cam(CameraModel::Equirectangular {
-            focal_length_x: f64::from(W) / (2.0 * PI),
-            focal_length_y: f64::from(H) / PI,
-            principal_point_x: CX,
-            principal_point_y: CY,
-        }),
+        cam(CameraModel::Equirectangular),
     ]
 }
 
@@ -428,15 +423,27 @@ fn field_of_view_does_not_fold_past_180_degrees() {
 /// image actually covers.
 #[test]
 fn field_of_view_on_a_full_panorama_is_360_by_180() {
-    let cam = cam(CameraModel::Equirectangular {
-        focal_length_x: f64::from(W) / (2.0 * PI),
-        focal_length_y: f64::from(H) / PI,
-        principal_point_x: CX,
-        principal_point_y: CY,
-    });
+    let cam = cam(CameraModel::Equirectangular);
     let fov = field_of_view(&cam).unwrap();
     assert_relative_eq!(fov.horizontal, 360.0, epsilon = 1e-9);
     assert_relative_eq!(fov.vertical, 180.0, epsilon = 1e-9);
+    // Straight behind the camera, at the middle of the left and right edges.
+    // The corners are the poles, 90° off the axis.
+    assert_eq!(fov.max_off_axis, 180.0);
+    assert_relative_eq!(
+        off_axis_angle_deg(&cam, 0.0, 0.5 * f64::from(cam.height)),
+        180.0,
+        epsilon = 1e-9
+    );
+    // The radial profile reaches that far, along the equator, to half a width.
+    let profile = radial_profile(&cam, 0.0, 33);
+    assert_eq!(profile.len(), 33);
+    assert_eq!(profile[32].theta_deg, 180.0);
+    assert_relative_eq!(
+        profile[32].radius_px,
+        0.5 * f64::from(cam.width),
+        epsilon = 1e-9
+    );
 }
 
 #[test]

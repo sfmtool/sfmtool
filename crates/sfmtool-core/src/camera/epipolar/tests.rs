@@ -510,3 +510,40 @@ fn fundamental_matrix_none_for_singular_intrinsics() {
     // Two valid intrinsics still yield a matrix.
     assert!(compute_fundamental_matrix(&k_ok, &r, &t1, &k_ok, &r, &t2).is_some());
 }
+
+/// A panorama sees behind itself, so its curve passes through a match behind
+/// camera 2, on either side, and never runs across the image over the seam.
+#[test]
+fn epipolar_curve_of_a_panorama_reaches_matches_behind_it() {
+    let cam = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 2000,
+        height: 1000,
+        rolling_shutter: None,
+    };
+    let pose1 = RigidTransform::identity();
+    let pose2 = RigidTransform::new(RotQuaternion::identity(), Vector3::new(1.0, 0.1, 0.2));
+    // Ahead, to the side, and behind camera 1. The last two are behind camera
+    // 2 on opposite sides of its seam, which the last one's ray crosses.
+    for x in [
+        Point3::new(0.3, -0.2, -4.0),
+        Point3::new(5.0, 1.0, 0.5),
+        Point3::new(2.0, 0.4, 4.0),
+        Point3::new(-2.0, 0.4, 4.0),
+    ] {
+        let c2 = pose2.transform_point(&x);
+        let (u1, v1) = cam.ray_to_pixel([x.x, x.y, x.z]).unwrap();
+        let (u2, v2) = cam.ray_to_pixel([c2.x, c2.y, c2.z]).unwrap();
+        let options = EpipolarCurveOptions::default();
+        let depth = x.coords.norm();
+        let curve = plot_epipolar_curve([u1, v1], &cam, &pose1, &cam, &pose2, depth, &options);
+        assert!(curve.len() >= 2, "{x}");
+        let d = polyline_distance(&curve, [u2, v2]);
+        assert!(d < 1.0, "{x}: the match is {d} px from its curve");
+        let step = curve
+            .windows(2)
+            .map(|w| (w[1][0] - w[0][0]).abs())
+            .fold(0.0, f64::max);
+        assert!(step < 1000.0, "{x}: a segment {step} px wide");
+    }
+}

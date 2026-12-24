@@ -1479,7 +1479,13 @@ pub fn sight_observation(
         }
     }
     target.pinned = true;
-    let moved_px = was.map(|was| (pixel[0] - was[0]).hypot(pixel[1] - was[1]));
+    let moved_px = was.map(|was| {
+        let [du, dv] = match view_of(edited, image) {
+            Ok((camera, _)) => camera.pixel_offset(was, pixel),
+            Err(_) => [pixel[0] - was[0], pixel[1] - was[1]],
+        };
+        du.hypot(dv)
+    });
     Ok((
         next,
         SightReport {
@@ -1801,7 +1807,11 @@ pub fn resize_patch_to_pixel(
             }
             // The pointer's offset from the sighting, written in the shape's own
             // two columns: one coefficient per axis, in keypoint-frame units.
-            let (dx, dy) = (pixel[0] - site[0], pixel[1] - site[1]);
+            let camera = view_of(edited, image).ok().map(|(camera, _)| camera);
+            let [dx, dy] = match &camera {
+                Some(camera) => camera.pixel_offset(site, pixel),
+                None => [pixel[0] - site[0], pixel[1] - site[1]],
+            };
             let along = match edge.axis() {
                 Axis::U => (shape[1][1] * dx - shape[0][1] * dy) / det,
                 Axis::V => (-shape[1][0] * dx + shape[0][0] * dy) / det,
@@ -1838,6 +1848,11 @@ pub fn resize_patch_to_pixel(
                 site[0] + reach[0] * (scale - 1.0),
                 site[1] + reach[1] * (scale - 1.0),
             ];
+            // Back into a panorama's image where the move crossed its seam.
+            let position = match &camera {
+                Some(camera) => camera.pixel_beside([0.5 * f64::from(camera.width), 0.0], position),
+                None => position,
+            };
             let scaled = [
                 [shape[0][0] * scale, shape[0][1] * scale],
                 [shape[1][0] * scale, shape[1][1] * scale],
@@ -1959,12 +1974,12 @@ pub fn translate_patch_to_pixel(
             ) else {
                 break;
             };
-            let miss = [at[0] - pointed.pixel[0], at[1] - pointed.pixel[1]];
+            let miss = camera.pixel_offset(pointed.pixel, at);
             if miss[0].hypot(miss[1]) <= CARRY_TOLERANCE_PX {
                 break;
             }
-            let ju = [(at_u[0] - at[0]) / step, (at_u[1] - at[1]) / step];
-            let jv = [(at_v[0] - at[0]) / step, (at_v[1] - at[1]) / step];
+            let ju = camera.pixel_offset(at, at_u).map(|d| d / step);
+            let jv = camera.pixel_offset(at, at_v).map(|d| d / step);
             let det = ju[0] * jv[1] - jv[0] * ju[1];
             if !det.is_finite() || det.abs() < 1e-300 {
                 break;
@@ -2715,6 +2730,9 @@ pub const CLAMP_INSET_PX: f64 = 1e-6;
 /// step carries it through the patch and back (a ray, a slide onto it, a
 /// projection), which returns it a rounding error to either side, and a pixel
 /// on the edge would then land off the photograph as often as on it.
+///
+/// A panorama goes all the way round, so nothing is past its left or right
+/// edge: a pixel there is the one a whole width back, and is not a clamp.
 pub fn clamp_to_photograph(
     camera: &crate::camera::CameraIntrinsics,
     pixel: [f64; 2],
@@ -2729,11 +2747,17 @@ pub fn clamp_to_photograph(
             value
         }
     };
+    let named = match camera.x_period() {
+        Some(period) if !(0.0..period).contains(&pixel[0]) => {
+            [pixel[0].rem_euclid(period), pixel[1]]
+        }
+        _ => pixel,
+    };
     let landed = [
-        inside(pixel[0], camera.width),
-        inside(pixel[1], camera.height),
+        inside(named[0], camera.width),
+        inside(named[1], camera.height),
     ];
-    ((landed != pixel).then_some(pixel), landed)
+    ((landed != named).then_some(pixel), landed)
 }
 
 /// [`clamp_to_photograph`] against the camera of the image `observation` is in, and a

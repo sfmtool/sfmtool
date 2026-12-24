@@ -98,7 +98,7 @@ pub(super) fn frustum_colors(
 
 /// One reconstruction's frustum geometry: the wireframe edges and, once
 /// thumbnails exist, the image quads, flat for a pinhole camera and
-/// tessellated for a distorted or fisheye one.
+/// tessellated for a distorted, fisheye or panorama one.
 pub(super) struct FrustumGeometry {
     pub(super) edges: Vec<FrustumEdge>,
     pub(super) pinhole_quads: Vec<ImageQuadInstance>,
@@ -140,9 +140,9 @@ pub(super) fn frustum_geometry(
         let center_arr = [center.x, center.y, center.z];
         let apex = [center.x as f32, center.y as f32, center.z as f32];
 
-        if camera.has_distortion() || camera.model.is_fisheye() {
-            // ── Distorted or fisheye camera: tessellated grid ──
-            let subdivisions = if camera.model.is_fisheye() {
+        if camera.has_distortion() || camera.model.needs_ray_path() {
+            // ── Distorted, fisheye or panorama camera: tessellated grid ──
+            let subdivisions = if camera.model.needs_ray_path() {
                 FISHEYE_SUBDIVISIONS
             } else {
                 DISTORTION_SUBDIVISIONS

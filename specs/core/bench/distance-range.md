@@ -125,7 +125,8 @@ reason, to put its probe point a thousand spreads out.
 `ViewCamera::project_homogeneous` at `w = 1` and infinity with
 `project_direction`, the rule under which a wide-angle lens (fisheye,
 equirectangular) sees past 90 degrees off its axis. The track-at-pixel members
-keep the stricter `project`, which refuses anything behind the image plane.
+keep the stricter `project`, which refuses anything behind the image plane of
+any camera but a panorama.
 
 **Parity with the harness.** The search does the same arithmetic in the same
 order as the Python. Over every anchor of both ground truths, full and empty

@@ -11,7 +11,12 @@ import cv2
 import numpy as np
 import pycolmap
 
-from ..camera.cameras import colmap_camera_from_intrinsics, get_intrinsic_matrix
+from ..camera.cameras import (
+    EQUIRECTANGULAR,
+    _refuse_panorama,
+    colmap_camera_from_intrinsics,
+    get_intrinsic_matrix,
+)
 from .._sfmtool.fileio import read_image_rgb, write_image_rgb
 from ..sift.file import get_sift_path_from_recon
 from ..fileio import SiftFile
@@ -62,15 +67,18 @@ def _curve_anchor_depths(
     t_from: np.ndarray,
     R_other: np.ndarray,
     t_other: np.ndarray,
+    from_panorama: bool = False,
 ) -> np.ndarray:
     """Per-feature seed depth for epipolar-curve sampling, in `R_from` coords.
 
     Uses the reconstructed track depth when a finite triangulated 3D point is
     available (and is in front of the camera); otherwise, as for a point at
     infinity, which has no depth, the baseline length
-    `‖C_other − C_from‖`. `track_point_indexes` is one entry per feature pair with
-    `-1` marking unmatched features. See specs/core/camera/epipolar-curves.md
-    ("Caller-side seeding strategy") for the rationale.
+    `‖C_other − C_from‖`. A panorama (`from_panorama`) sees points on every
+    side, so its depth is the distance to the point. `track_point_indexes` is
+    one entry per feature pair with `-1` marking unmatched features. See
+    specs/core/camera/epipolar-curves.md ("Caller-side seeding strategy") for
+    the rationale.
     """
     c_from = -R_from.T @ t_from
     c_other = -R_other.T @ t_other
@@ -89,7 +97,10 @@ def _curve_anchor_depths(
     points = np.asarray(recon.positions)[pids]
     # Canonical cameras look down -Z, so depth (positive in front) is -z, where
     # z = R_from[2, :] · X + t_from[2] is the camera-space z of the track point.
-    track_depths = -(points @ R_from[2, :] + t_from[2])
+    if from_panorama:
+        track_depths = np.linalg.norm(points - c_from, axis=1)
+    else:
+        track_depths = -(points @ R_from[2, :] + t_from[2])
     in_front = track_depths > 0
     if in_front.any():
         valid_idx = np.where(valid)[0]
@@ -541,10 +552,22 @@ def _draw_on_original(
         R1, t1, quat1 = poses.R1, poses.t1, poses.quat1
         R2, t2, quat2 = poses.R2, poses.t2, poses.quat2
         anchors_from_cam1 = _curve_anchor_depths(
-            recon, track_point_indexes, R1, t1, R2, t2
+            recon,
+            track_point_indexes,
+            R1,
+            t1,
+            R2,
+            t2,
+            from_panorama=cam1_intrinsics.model == EQUIRECTANGULAR,
         )
         anchors_from_cam2 = _curve_anchor_depths(
-            recon, track_point_indexes, R2, t2, R1, t1
+            recon,
+            track_point_indexes,
+            R2,
+            t2,
+            R1,
+            t1,
+            from_panorama=cam2_intrinsics.model == EQUIRECTANGULAR,
         )
         curves_in_2 = epipolar_curves(
             pts1,
@@ -680,6 +703,12 @@ def draw_epipolar_visualization(
     cam1_intrinsics = recon.image_intrinsics(image1_idx)
     cam2_intrinsics = recon.image_intrinsics(image2_idx)
 
+    if rectify or undistort or sweep_max_features is not None:
+        for intrinsics in (cam1_intrinsics, cam2_intrinsics):
+            _refuse_panorama(
+                intrinsics.model,
+                "--rectify, --undistort and sort-and-sweep matching need lens images,",
+            )
     if rectify and (
         "FISHEYE" in cam1_intrinsics.model or "FISHEYE" in cam2_intrinsics.model
     ):

@@ -155,6 +155,7 @@ pub fn constellation_seeds(
     let mut from: Vec<(Option<u32>, [f64; 2])> = vec![(None, pixel)];
     if options.at == ConstellationAt::Keypoints {
         for k in keypoints_near(
+            views[image as usize].camera,
             keypoints,
             pixel,
             options.lateral_radius_px,

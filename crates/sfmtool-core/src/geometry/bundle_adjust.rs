@@ -763,7 +763,7 @@ pub struct CameraRelease {
     /// Release the lens distortion: `k1` on `SIMPLE_RADIAL_FISHEYE`, the radial
     /// spline on `SFMTOOL_FISHEYE` and `SFMTOOL_PINHOLE`.
     pub distortion: bool,
-    /// Release the principal point, `(cx, cy)`, on any model.
+    /// Release the principal point, `(cx, cy)`, on any model that has one.
     pub principal_point: bool,
     /// Release each image's focal scale, the `focal` of its
     /// [`IntrinsicAdjustment`], on the models the focal itself is released on.
@@ -771,7 +771,8 @@ pub struct CameraRelease {
     /// mean after every round, so this moves the shared focal as well, and with
     /// [`Self::focal`] it is the same release.
     pub image_focal: bool,
-    /// Release each image's principal-point offset, on any model. The camera's
+    /// Release each image's principal-point offset, on any model that has a
+    /// principal point. The camera's
     /// shared principal point is held during the solve and takes the images'
     /// mean after every round, so this moves the shared principal point as
     /// well, and with [`Self::principal_point`] it is the same release.
@@ -2568,7 +2569,7 @@ fn observation_blocks<const CAM_COLS: usize>(
             }
         }
         if pp_cols && lens.opt_pp {
-            // ∂(u, v)/∂(cx, cy) = I on every model: each projects as
+            // ∂(u, v)/∂(cx, cy) = I on every model released here: each projects as
             // `u = fx·x_d + cx`, `v = fy·y_d + cy` with `(x_d, y_d)` read off
             // the ray alone -- direction rows included. An image's offset
             // `a·m` is added to the shared `(cx, cy)`, so its column is the
@@ -2792,8 +2793,15 @@ pub(crate) fn focal_is_releasable(model: &CameraModel) -> bool {
         | CameraModel::ThinPrismFisheye { .. }
         | CameraModel::RadTanThinPrismFisheye { .. }
         | CameraModel::FullOpenCV { .. }
-        | CameraModel::Equirectangular { .. } => false,
+        | CameraModel::Equirectangular => false,
     }
+}
+
+/// Whether the principal point, shared or each image's, can be released on a
+/// camera of this model: every one but `EQUIRECTANGULAR`, which has no
+/// principal point to move. Read like [`focal_is_releasable`].
+pub(crate) fn principal_point_is_releasable(model: &CameraModel) -> bool {
+    !model.is_equirectangular()
 }
 
 /// Whether each image's radial correction can be released on a camera of this
@@ -2866,8 +2874,9 @@ impl<'a> Lens<'a> {
     /// `base` with the releases its own model admits. Each request is decided
     /// on this camera alone, and a model a release is not exact for keeps that
     /// parameter fixed, whatever the other cameras of the solve do. The
-    /// principal point is released on every model, shared or per image. A
-    /// per-image release holds the shared value of its kind.
+    /// principal point is released, shared or per image, on every model that
+    /// has one ([`principal_point_is_releasable`]). A per-image release holds
+    /// the shared value of its kind.
     #[allow(clippy::too_many_arguments)]
     fn new(
         base: &'a CameraIntrinsics,
@@ -2888,7 +2897,8 @@ impl<'a> Lens<'a> {
         // keeps the parameter fixed here; the binding rejects the request first.
         let opt_image_f = opt_image_f && focal_is_releasable(&base.model);
         let opt_f = opt_f && focal_is_releasable(&base.model) && !opt_image_f;
-        let opt_pp = opt_pp && !opt_image_pp;
+        let opt_image_pp = opt_image_pp && principal_point_is_releasable(&base.model);
+        let opt_pp = opt_pp && principal_point_is_releasable(&base.model) && !opt_image_pp;
         let opt_k1 = opt_k1 && matches!(base.model, CameraModel::SimpleRadialFisheye { .. });
         let opt_bspline = opt_bspline
             && base

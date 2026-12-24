@@ -277,7 +277,8 @@ pub(super) fn parallax_rate(
             else {
                 continue;
             };
-            let rate = (pixel[0] - base[0]).hypot(pixel[1] - base[1]) / step;
+            let [du, dv] = into.camera.pixel_offset(base, pixel);
+            let rate = du.hypot(dv) / step;
             if rate.is_finite() {
                 rates.push(rate);
             }

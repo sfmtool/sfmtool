@@ -774,5 +774,5 @@ pub(crate) fn observation_reprojection_residual(
         rotation * point.coords + translation
     };
     let (u_proj, v_proj) = camera.ray_to_pixel([p_cam.x, p_cam.y, p_cam.z])?;
-    Some([u_proj - observed_xy[0], v_proj - observed_xy[1]])
+    Some(camera.pixel_offset(observed_xy, [u_proj, v_proj]))
 }

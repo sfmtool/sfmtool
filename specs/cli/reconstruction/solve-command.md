@@ -291,6 +291,14 @@ and the solved camera is `SIMPLE_FISHEYE`. To refine a radial distortion term as
 pass `--camera-model SIMPLE_RADIAL_FISHEYE`, whose refit of the camera is the same
 projection with `radial_distortion_k1 = 0`, or a fisheye model with more terms.
 
+Images that are full 360° × 180° panoramas are solved with
+`--camera-model EQUIRECTANGULAR`, or with a `.camrig` or `camera_config.json` of
+that model. The camera is COLMAP's `EQUIRECTANGULAR`, whose only parameters are
+the image size, so the solve refines the poses and points and leaves the camera
+as it is. A `.camrig` or `camera_config.json` camera of another model cannot be
+refitted to it, nor it to another model, and `--camera-model` then stops the
+command with an error.
+
 ## Camera Rig Files (`.camrig`)
 
 `sfm solve` auto-discovers `.camrig` files in the workspace and uses those whose

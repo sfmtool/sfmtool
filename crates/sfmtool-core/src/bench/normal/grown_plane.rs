@@ -991,7 +991,7 @@ pub(in crate::bench) fn grown_plane_turning(
             let image = ViewImage::new(view, &reads, &seen, side, seen.center.coords - grid.anchor);
             let Some(kp_shift) = keypoint.and_then(|kp| {
                 grid.anchor_pixel(&image)
-                    .map(|at| [kp[0] - at[0], kp[1] - at[1]])
+                    .map(|at| view.camera.pixel_offset(at, kp))
             }) else {
                 views[row] = GrownPlaneView::LeftOut {
                     reason: GrownPlaneRefusal::NoKeypoint,

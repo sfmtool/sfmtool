@@ -139,6 +139,22 @@ def test_a_version_16_or_17_file_is_read(tmp_path, version):
     assert verify_sfmr(out) == (True, [])
 
 
+def _with_camera(src: Path, dst: Path, model: str, parameters: dict) -> Path:
+    """Copy the `.sfmr` file `src` to `dst` with its one camera a `model` one
+    holding `parameters`."""
+    with zipfile.ZipFile(src) as z:
+        entries = {name: z.read(name) for name in z.namelist()}
+    key = "cameras/metadata.json.zst"
+    (camera,) = json.loads(zstd.decompress(entries[key]))
+    camera["model"] = model
+    camera["parameters"] = parameters
+    entries[key] = zstd.compress(json.dumps([camera]).encode())
+    with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
+        for name, data in entries.items():
+            z.writestr(name, data)
+    return dst
+
+
 def test_an_older_equidistant_camera_reads_under_the_current_name(tmp_path):
     """`EQUIDISTANT_FISHEYE` in a file older than version 21, as sfmtool 0.4.1
     wrote it, loads as `SIMPLE_FISHEYE` with the stored parameters and is saved
@@ -154,18 +170,7 @@ def test_an_older_equidistant_camera_reads_under_the_current_name(tmp_path):
     }
 
     def with_old_name(src: Path, dst: Path) -> Path:
-        """Copy `src` to `dst` with its camera an `EQUIDISTANT_FISHEYE` one."""
-        with zipfile.ZipFile(src) as z:
-            entries = {name: z.read(name) for name in z.namelist()}
-        key = "cameras/metadata.json.zst"
-        (camera,) = json.loads(zstd.decompress(entries[key]))
-        camera["model"] = "EQUIDISTANT_FISHEYE"
-        camera["parameters"] = parameters
-        entries[key] = zstd.compress(json.dumps([camera]).encode())
-        with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
-            for name, data in entries.items():
-                z.writestr(name, data)
-        return dst
+        return _with_camera(src, dst, "EQUIDISTANT_FISHEYE", parameters)
 
     v16 = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "gt.sfmr", 16, widen=False)
     recon = SfmrReconstruction.load(with_old_name(v16, tmp_path / "v16.sfmr"))
@@ -181,6 +186,53 @@ def test_an_older_equidistant_camera_reads_under_the_current_name(tmp_path):
     for read in (read_sfmr, SfmrReconstruction.load):
         with pytest.raises(OSError, match="this version names the same model"):
             read(wrong)
+
+
+def test_an_older_panorama_is_read_if_it_is_the_full_sphere(tmp_path):
+    """The four values of an `EQUIRECTANGULAR` camera in a file older than
+    version 21, as sfmtool 0.4.1 wrote them, are dropped when they describe the
+    full sphere, and the file is refused, naming the camera, when they do not.
+    In a version 21 file they are refused."""
+    shutil.copy(
+        SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
+        tmp_path / ".sfm-workspace.json",
+    )
+    full = {
+        "focal_length_x": 270 / (2 * np.pi),
+        "focal_length_y": 480 / np.pi,
+        "principal_point_x": 135.0,
+        "principal_point_y": 240.0,
+    }
+
+    def panorama(src: Path, name: str, parameters: dict) -> Path:
+        return _with_camera(src, tmp_path / name, "EQUIRECTANGULAR", parameters)
+
+    v16 = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "gt.sfmr", 16, widen=False)
+    recon = SfmrReconstruction.load(panorama(v16, "v16.sfmr", full))
+    (camera,) = recon.cameras
+    assert (camera.model, camera.parameters) == ("EQUIRECTANGULAR", {})
+    assert (camera.width, camera.height) == (270, 480)
+    saved = tmp_path / "saved.sfmr"
+    recon.save(saved)
+    assert read_sfmr(saved)["cameras"][0].to_dict() == camera.to_dict()
+    assert verify_sfmr(saved) == (True, [])
+
+    # The right half of the sphere on the same image.
+    partial = panorama(
+        v16,
+        "partial.sfmr",
+        dict(full, focal_length_x=270 / np.pi, principal_point_x=0.0),
+    )
+    current = panorama(saved, "current.sfmr", full)
+    for path, message in (
+        (partial, "camera 0 .*partial panoramas are no longer supported"),
+        (current, "camera 0 .*has no parameters in this format version"),
+    ):
+        for read in (read_sfmr, SfmrReconstruction.load):
+            with pytest.raises(OSError, match=message):
+                read(path)
+        ok, errors = verify_sfmr(path)
+        assert not ok and any("EQUIRECTANGULAR" in e for e in errors), errors
 
 
 # `model.apply` as a version 19 file states it, before the response term.

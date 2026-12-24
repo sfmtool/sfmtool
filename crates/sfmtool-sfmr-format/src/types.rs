@@ -76,12 +76,30 @@ pub enum SfmrError {
 
 sfmtool_archive_io::impl_from_archive_io_error!(SfmrError);
 
-/// Check that no camera of a current file has a model name only an older
-/// format version uses. The reader, the writer and the verifier share it.
-pub(crate) fn validate_camera_model_names(cameras: &[SfmrCamera]) -> Result<(), String> {
-    sfmtool_archive_io::validate_camera_model_names(
-        cameras.iter().map(|camera| camera.model.as_str()),
+/// Check that no camera of a current file has a form only an older format
+/// version uses. The reader, the writer and the verifier share it.
+pub(crate) fn validate_stored_cameras(cameras: &[SfmrCamera]) -> Result<(), String> {
+    sfmtool_archive_io::validate_stored_cameras(
+        cameras
+            .iter()
+            .map(|camera| (camera.model.as_str(), &camera.parameters)),
     )
+}
+
+/// Convert the cameras of a file older than
+/// [`COLMAP_CAMERA_MODELS_FORMAT_VERSION`] to their current form, or say which
+/// one has none. The reader and the verifier share it.
+pub(crate) fn convert_former_cameras(cameras: &mut [SfmrCamera]) -> Result<(), String> {
+    for (index, camera) in cameras.iter_mut().enumerate() {
+        sfmtool_archive_io::convert_former_camera(
+            index,
+            &mut camera.model,
+            camera.width,
+            camera.height,
+            &mut camera.parameters,
+        )?;
+    }
+    Ok(())
 }
 
 /// Camera intrinsics as stored in the `.sfmr` JSON format.
@@ -652,9 +670,15 @@ pub fn parse_per_image_adjustment_names<S: AsRef<str>>(names: &[S]) -> Result<[b
 /// model's image plane alone.
 const PER_IMAGE_CORRECTION_MODEL: &str = "SFMTOOL_PINHOLE";
 
+/// The camera model with no parameters, whose `per_image_adjustments` may list
+/// neither `"focal"` nor `"principal_point"`: every image of it is the full
+/// panorama of the camera's size.
+const PARAMETERLESS_MODEL: &str = "EQUIRECTANGULAR";
+
 /// Check the per-image intrinsic adjustment columns against the cameras that
 /// list them: each camera's `per_image_adjustments` well formed, with
-/// `"radial_bspline"` only on an `SFMTOOL_PINHOLE` camera and
+/// `"radial_bspline"` only on an `SFMTOOL_PINHOLE` camera, `"focal"` and
+/// `"principal_point"` on none that is `EQUIRECTANGULAR`, and
 /// `"rolling_shutter"` only on a camera with a `rolling_shutter_scanlines`
 /// setting; a column present exactly when some camera lists its parameter,
 /// one row per image (two values per row for the principal point and the
@@ -684,6 +708,15 @@ pub fn validate_per_image_adjustments(
                  and only an {PER_IMAGE_CORRECTION_MODEL} camera may list it",
                 camera.model
             ));
+        }
+        if camera.model == PARAMETERLESS_MODEL {
+            if let Some(k) = (0..2).find(|&k| camera_flags[k]) {
+                return Err(format!(
+                    "camera {c}: per_image_adjustments lists {:?} on an {PARAMETERLESS_MODEL} \
+                     camera, which has no focal length or principal point to adjust",
+                    PER_IMAGE_ADJUSTMENT_NAMES[k]
+                ));
+            }
         }
         if camera_flags[3] && camera.rolling_shutter_scanlines.is_none() {
             return Err(format!(
@@ -880,11 +913,13 @@ pub const VIEW_DIRECTION_TERM_FORMAT_VERSION: u32 = 21;
 /// no such key and reads with no colour test stored.
 pub const COLOUR_TEST_FORMAT_VERSION: u32 = 21;
 
-/// First `.sfmr` format version that names the distortion-free equidistant
-/// fisheye camera model `SIMPLE_FISHEYE`. A file of an older version names it
-/// `EQUIDISTANT_FISHEYE`, which [`crate::read_sfmr`] converts; a file of this
-/// version or later that holds the old name is refused.
-pub const SIMPLE_FISHEYE_FORMAT_VERSION: u32 = 21;
+/// First `.sfmr` format version whose `SIMPLE_FISHEYE` and `EQUIRECTANGULAR`
+/// camera models are COLMAP's models of those names. A file of an older
+/// version names the first `EQUIDISTANT_FISHEYE` and gives the second four
+/// parameters where it has none now. [`crate::read_sfmr`] converts both, and
+/// refuses an older panorama that is not a full one; a file of this version or
+/// later that holds either old form is refused.
+pub const COLMAP_CAMERA_MODELS_FORMAT_VERSION: u32 = 21;
 
 /// First `.sfmr` format version whose `colour_model/` section holds the
 /// camera response: the three `camera_response_*` entries, the

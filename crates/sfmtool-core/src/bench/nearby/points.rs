@@ -101,7 +101,7 @@ pub fn nearby_points(
                 cameras[i as usize]
                     .project_homogeneous(&x, w)
                     .map_or(f64::INFINITY, |q| {
-                        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+                        let [dx, dy] = cameras[i as usize].pixel_offset(p, q);
                         (dx * dx + dy * dy).sqrt()
                     })
             })

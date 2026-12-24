@@ -139,7 +139,7 @@ impl CameraModel {
         match self {
             CameraModel::Pinhole { .. }
             | CameraModel::SimplePinhole { .. }
-            | CameraModel::Equirectangular { .. } => (x, y),
+            | CameraModel::Equirectangular => (x, y),
 
             CameraModel::SimpleRadial {
                 radial_distortion_k1: k1,
@@ -473,7 +473,7 @@ impl CameraModel {
         match self {
             CameraModel::Pinhole { .. }
             | CameraModel::SimplePinhole { .. }
-            | CameraModel::Equirectangular { .. } => (x_d, y_d),
+            | CameraModel::Equirectangular => (x_d, y_d),
 
             CameraModel::OpenCVFisheye {
                 radial_distortion_k1: k1,
@@ -610,9 +610,11 @@ impl CameraModel {
     /// principal monotonic branch, where the forward map folds; for the
     /// polynomial fisheye family and a live [`CameraModel::SfmtoolFisheye`]
     /// spline, only where `θ_d` falls to zero or below at a positive `θ`.
-    /// [`CameraModel::SimpleFisheye`], the two thin-prism fisheye models
-    /// and [`CameraModel::Equirectangular`] have no invalid domain and always
-    /// return `Some`.
+    /// [`CameraModel::SimpleFisheye`] and the two thin-prism fisheye models
+    /// have no invalid domain and always return `Some`.
+    /// [`CameraModel::Equirectangular`] refuses only a ray of zero or
+    /// non-finite length, which has no direction. At a pole every longitude is
+    /// the same ray, so the one returned there is arbitrary.
     pub fn distort_ray(&self, ray: [f64; 3]) -> Option<(f64, f64)> {
         // Canonical → optical frame: (rx, ry, rz) ← S · ray. Every branch
         // below operates in the legacy optical frame (+Z forward, y down).
@@ -621,9 +623,12 @@ impl CameraModel {
             // Equirectangular: longitude/latitude mapping. Pano-up is camera
             // +Y (optical −y): a ray above the horizon must land above the
             // image centre (y_d < 0), hence `asin(ry_optical)` here.
-            CameraModel::Equirectangular { .. } => {
+            CameraModel::Equirectangular => {
                 let longitude = rx.atan2(rz);
                 let r_len = (rx * rx + ry * ry + rz * rz).sqrt();
+                if !(r_len > 0.0 && r_len.is_finite()) {
+                    return None;
+                }
                 let latitude = (ry / r_len).clamp(-1.0, 1.0).asin();
                 Some((longitude, latitude))
             }
@@ -750,7 +755,7 @@ impl CameraModel {
         // Equirectangular is derived directly in the canonical frame; every
         // other model runs the legacy optical-frame kernels and maps the
         // result back through S = diag(1, −1, −1) (module docs, D7).
-        if let CameraModel::Equirectangular { .. } = self {
+        if let CameraModel::Equirectangular = self {
             // x_d is longitude (0 at −Z, +π/2 at +X); y_d is negated
             // latitude (pixel v grows down, latitude grows up).
             let longitude = x_d;
@@ -771,7 +776,7 @@ impl CameraModel {
     /// must use [`Self::undistort_to_ray`].
     fn undistort_to_ray_optical(&self, x_d: f64, y_d: f64) -> Option<[f64; 3]> {
         Some(match self {
-            CameraModel::Equirectangular { .. } => {
+            CameraModel::Equirectangular => {
                 unreachable!("equirectangular is handled canonically in undistort_to_ray")
             }
 

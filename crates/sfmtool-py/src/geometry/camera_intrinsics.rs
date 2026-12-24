@@ -79,7 +79,13 @@ impl PyCameraIntrinsics {
     ///     model: The `.sfmr` model name (e.g. "PINHOLE", "OPENCV", "SFMTOOL_PINHOLE")
     ///     width: Image width in pixels
     ///     height: Image height in pixels
-    ///     params: Dict mapping parameter names to float values
+    ///     params: Dict mapping parameter names to float values. An
+    ///         ``EQUIRECTANGULAR`` camera takes none, so pass ``{}``: it is
+    ///         always the full 360° × 180° panorama of its image size.
+    ///
+    /// Raises:
+    ///     ValueError: When the model is unknown, or a parameter is missing or
+    ///         is not one of the model's.
     #[new]
     fn new(model: &str, width: u32, height: u32, params: BTreeMap<String, f64>) -> PyResult<Self> {
         let sfmr_camera = SfmrCamera {
@@ -113,12 +119,16 @@ impl PyCameraIntrinsics {
     }
 
     /// Focal lengths as (fx, fy). For single-focal models, fx == fy.
+    ///
+    /// For ``EQUIRECTANGULAR``, which stores none, its angular scales in
+    /// pixels per radian: ``(width / (2π), height / π)``.
     #[getter]
     fn focal_lengths(&self) -> (f64, f64) {
         self.inner.focal_lengths()
     }
 
-    /// Principal point as (cx, cy).
+    /// Principal point as (cx, cy); the image centre for
+    /// ``EQUIRECTANGULAR``, which stores none.
     #[getter]
     fn principal_point(&self) -> (f64, f64) {
         self.inner.principal_point()
@@ -131,6 +141,11 @@ impl PyCameraIntrinsics {
     }
 
     /// Return the 3x3 intrinsic matrix K as a numpy array.
+    ///
+    /// K maps the model's own coordinates to pixels: the image-plane position
+    /// for a perspective model, angles for a fisheye, and the longitude and
+    /// latitude for ``EQUIRECTANGULAR``. Only a perspective camera's K
+    /// projects camera-space points.
     fn intrinsic_matrix<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, numpy::PyArray2<f64>>> {
         let mat = self.inner.intrinsic_matrix();
         let data: Vec<Vec<f64>> = (0..3)
@@ -580,8 +595,10 @@ impl PyCameraIntrinsics {
     ///     ValueError: When the camera cannot take the adjustment (a radial
     ///         coefficient or a rate that is not finite, a radial correction
     ///         or rates on another model, a degenerate spline domain, or rates
-    ///         without a scanlines setting), as ``from_dict`` and pickling
-    ///         refuse a rolling shutter they cannot apply.
+    ///         without a scanlines setting, or a focal scale or offset on an
+    ///         ``EQUIRECTANGULAR`` camera, which has neither to adjust), as
+    ///         ``from_dict`` and pickling refuse a rolling shutter they cannot
+    ///         apply.
     #[pyo3(signature = (
         focal=0.0,
         principal_point=(0.0, 0.0),
@@ -665,7 +682,8 @@ impl PyCameraIntrinsics {
     ///     ``active_angles`` and ``range_deg`` (the ``(from, to)`` incidence
     ///     angles where the fit held the lens's slope at its floor to keep it
     ///     invertible, departing from this camera there, or ``None``). Raises
-    ///     ``ValueError`` naming the rule and the value when the fit is refused.
+    ///     ``ValueError`` naming the rule and the value when the fit is refused,
+    ///     as it always is to or from ``EQUIRECTANGULAR``.
     #[pyo3(signature = (camera_model, *, coeff_count=None, theta_fit_deg=None, spline_domain_deg=None))]
     fn refit<'py>(
         &self,
@@ -802,8 +820,9 @@ pub(crate) fn monotone_constraint_to_py<'py>(
 ///
 /// ``SFMTOOL_FISHEYE`` and ``SFMTOOL_PINHOLE`` are not keys: their parameter
 /// names depend on a camera's coefficient count, so read them from
-/// :attr:`CameraIntrinsics.parameter_names` on a camera of one. A new dict on
-/// every call.
+/// :attr:`CameraIntrinsics.parameter_names` on a camera of one.
+/// ``EQUIRECTANGULAR`` has none, so its tuple is empty. A new dict on every
+/// call.
 #[pyfunction]
 pub fn camera_model_parameter_names(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     let dict = PyDict::new(py);

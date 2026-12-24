@@ -89,6 +89,14 @@ reader which rules an older file follows. The cases met so far:
   `SIMPLE_FISHEYE` that version 2 named `EQUIDISTANT_FISHEYE`. A version 2
   reader does not know the new name, and the version tells the current reader
   that a file with the old name is an older file to convert, not a wrong one.
+- **A value narrowed to fewer cases.** `.camrig` version 3 and `.sfmr` version 21
+  store an `EQUIRECTANGULAR` camera with no parameters, always the full
+  panorama of its image size, where older versions store four values that can
+  describe a panorama of part of the sphere. An older file whose values describe
+  the full one is converted; one that describes part of it is refused with an
+  error naming the camera, since the current version has nothing to convert it
+  to. Dropping a case that way needs a decision that the case is no longer
+  supported, and the format spec says which files are refused.
 - **A changed meaning, unit, data type or entry name.** `.sfmr` version 16
   stores the sharpness and five observation-reading columns as `float16` and
   the two bitmap scores as their ZNCC deficits `1 − z`; `.sfmr` version 5,

@@ -52,7 +52,7 @@ pub(super) fn bg_image_mesh(
     let img = &recon.image_set.images[image_index];
     let camera = recon.image_set.image_intrinsics(image_index);
     let r = img.camera_to_world_rotation_flat();
-    let subdivisions = if camera.model.is_fisheye() {
+    let subdivisions = if camera.model.needs_ray_path() {
         BG_FISHEYE_SUBDIVISIONS
     } else if camera.has_distortion() {
         BG_DISTORTION_SUBDIVISIONS

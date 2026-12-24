@@ -94,7 +94,7 @@ pub struct SplineTrendOptions {
 pub struct CameraRelease {
     pub focal: bool,
     pub distortion: bool,      // k1 or the spline, whichever the model carries
-    pub principal_point: bool, // (cx, cy), on any model
+    pub principal_point: bool, // (cx, cy), on any model that has one
     pub image_focal: bool,           // each image's focal scale; holds the shared focal
     pub image_principal_point: bool, // each image's offset; holds the shared principal point
 }
@@ -1738,12 +1738,14 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   What the damping ladder does with a candidate that fails the guard is the
   next item.
 - **The principal-point release.** `opt_pp` releases each camera's principal
-  point, on every model. Every model projects as `u = fx·x_d + cx`,
-  `v = fy·y_d + cy` with a distorted coordinate `(x_d, y_d)` read off the ray
-  alone, so `∂(u, v)/∂(cx, cy)` is the identity, exact at every incidence angle
-  and for a direction as for a finite point. It is not a scale, so it needs no
-  focal release beside it, and on a two-focal model, whose focal cannot be
-  released, it is released all the same. The camera's lens block carries `cx`
+  point, on every model that has one, which is all but `EQUIRECTANGULAR`
+  (`principal_point_is_releasable`): that one is always the full panorama of its
+  image size, so its camera is held. Every other model projects as `u = fx·x_d +
+  cx`, `v = fy·y_d + cy` with a distorted coordinate `(x_d, y_d)` read off the
+  ray alone, so `∂(u, v)/∂(cx, cy)` is the identity, exact at every incidence
+  angle and for a direction as for a finite point. It is not a scale, so it
+  needs no focal release beside it, and on a two-focal model, whose focal cannot
+  be released, it is released all the same. The camera's lens block carries `cx`
   and `cy` after its spline slots (`[f, k1, c₀..c_{N−1}, cx, cy]`), so the
   focal, `k1` and spline slots keep their places; unreleased, the two slots are
   pinned like an unreleased focal. The `k1` step guard's imaged field is
@@ -2158,7 +2160,8 @@ refused with the other shape checks.
 
 `opt_image_f` and `opt_image_pp` release each image's intrinsic adjustment:
 its focal scale `s_i` on the models `opt_f` admits (`focal_is_releasable`), and
-its principal-point offset `a_i` on every model, narrowed per camera by
+its principal-point offset `a_i` on the models `opt_pp` admits, narrowed per
+camera by
 `CameraRelease::image_focal` and `CameraRelease::image_principal_point`. They
 are for a lens whose focal and principal point move a little from one
 photograph to the next: a phone camera's autofocus changes its focal with the
@@ -2628,9 +2631,9 @@ bundle_adjust_solve(
     opt_bspline=False,         # every camera SFMTOOL_FISHEYE or
                                # SFMTOOL_PINHOLE with a defined spline;
                                # exclusive with opt_k1
-    opt_pp=False,              # any camera model
+    opt_pp=False,              # any camera model but EQUIRECTANGULAR
     opt_image_f=False,         # each image's focal scale, on the opt_f models
-    opt_image_pp=False,        # each image's principal-point offset, any model
+    opt_image_pp=False,        # each image's principal-point offset, as opt_pp
     image_adjustments=None,    # (n_img, 3) [focal, a_x, a_y]; None = none
     image_prior=None,          # {"loose", "floor", "fixed"}: dicts of focal,
                                # principal_point, radial_bspline and
@@ -3060,19 +3063,19 @@ as re-admitting a point with no estimate, runs the passes.
   bit. In a solve with per-image corrections, whose derived prior runs its
   round twice, each `RoundReport` holds the values its round reported live: its kept count, its
   noise level, its first cost and its last.
-- **The principal-point release**: on every model, the `cx` and `cy` columns
-  match a central difference of the projection in the principal point to
-  `10⁻⁶`, and point at the camera's `cx` and `cy` slots; on a distortion-free
-  `SIMPLE_PINHOLE` scene whose points fill a 60° field, a principal point
-  planted 2% of the width off centre is recovered to within 0.05 px from the
-  centre with the focal held and noise-free observations; the same scene
-  narrowed to a 5° field converges with the principal point on the image and
-  a median residual no higher than with it held; the guard accepts the
+- **The principal-point release**: on every model that has one, the `cx` and
+  `cy` columns match a central difference of the projection in the principal
+  point to `10⁻⁶`, and point at the camera's `cx` and `cy` slots; on a
+  distortion-free `SIMPLE_PINHOLE` scene whose points fill a 60° field, a
+  principal point planted 2% of the width off centre is recovered to within 0.05
+  px from the centre with the focal held and noise-free observations; the same
+  scene narrowed to a 5° field converges with the principal point on the image
+  and a median residual no higher than with it held; the guard accepts the
   image's edges and rejects a non-finite or off-image principal point, and a
   solve pulled toward a principal point 40 px left of the image ends with it
-  still on the image; in a solve with every flag on, a camera whose release
-  has only the principal point recovers its own and keeps its focal, and a
-  held camera beside it comes back bit for bit.
+  still on the image; in a solve with every flag on, a camera whose release has
+  only the principal point recovers its own and keeps its focal, and a held
+  camera beside it comes back bit for bit.
 - **Held image adjustments**: with each image read through its own focal scale
   and principal-point offset, the focal, `k1`, spline and principal-point
   columns of the `SIMPLE_RADIAL_FISHEYE`, `SFMTOOL_PINHOLE` and

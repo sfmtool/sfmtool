@@ -285,7 +285,13 @@ fn read_cameras_bin(path: &Path) -> Result<(Vec<SfmrCamera>, HashMap<u32, u32>),
             params.push(read_f64(&mut r)?);
         }
 
-        let parameters = camera_params_from_array(model_name, &params)?;
+        let parameters = camera_params_from_array(model_name, width as u32, height as u32, &params)
+            .map_err(|error| match error {
+                ColmapIoError::InvalidData(message) => {
+                    ColmapIoError::InvalidData(format!("camera {camera_id}: {message}"))
+                }
+                other => other,
+            })?;
         cameras.push(SfmrCamera {
             model: model_name.to_string(),
             width: width as u32,

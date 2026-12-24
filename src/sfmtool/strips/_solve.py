@@ -26,7 +26,7 @@ from .._sfmtool.patches import (
     OrientedPatch,
     PatchCloud,
 )
-from .._sfmtool.geometry import RigidTransform
+from .._sfmtool.geometry import RigidTransform, reprojection_residuals
 
 # One rendered strip: (strip image, mean pairwise NCC, number of views shown).
 Strip = tuple[np.ndarray, float, int]
@@ -429,12 +429,11 @@ class _SolveStrips:
         radii = []
         for i in set(self.obs.get(int(pid), [])):
             pc = self.rot_of[i] @ (center - self.centers[i])
-            # Canonical cameras look down -Z, so in-front depth is -z.
-            depth = -pc[2]
-            if depth <= 1e-9:
-                continue
             cam = self.cam_of[i]
-            u, v = cam.project(pc[0] / depth, pc[1] / depth)
+            pixel = cam.ray_to_pixel(pc.tolist())
+            if pixel is None:
+                continue
+            u, v = pixel
             cx, cy = cam.principal_point
             half_diag = 0.5 * float(np.hypot(cam.width, cam.height))
             radii.append(float(np.hypot(u - cx, v - cy)) / half_diag)
@@ -442,10 +441,11 @@ class _SolveStrips:
 
     def reproj_error(self, pid: int, i: int) -> float:
         """Reprojection error (px) of point ``pid`` in image ``i``: the distance
-        between the point's projection and its stored 2D keypoint. ``nan`` when
-        the recon carries no keypoint for the observation or the point is behind
-        the camera. For a point at infinity (``w == 0``) the camera-frame point is
-        ``R · direction`` (no translation)."""
+        between the point's projection and its stored 2D keypoint, the shorter
+        way round on a panorama. ``nan`` when the recon carries no keypoint for
+        the observation or the camera does not see the point. For a point at
+        infinity (``w == 0``) the camera-frame point is ``R · direction`` (no
+        translation)."""
         kpt = self.kpt_obs.get(int(pid), {}).get(int(i))
         if kpt is None:
             return float("nan")
@@ -454,12 +454,18 @@ class _SolveStrips:
             pc = self.rot_of[i] @ center
         else:
             pc = self.rot_of[i] @ (center - self.centers[i])
-        # Canonical cameras look down -Z, so in-front depth is -z.
-        depth = -pc[2]
-        if depth <= 1e-9:
-            return float("nan")
-        u, v = self.cam_of[i].project(pc[0] / depth, pc[1] / depth)
-        return float(np.hypot(u - kpt[0], v - kpt[1]))
+        # Already in the camera frame, so the pose handed over is the identity.
+        residual = reprojection_residuals(
+            self.cam_of[i],
+            np.array([[1.0, 0.0, 0.0, 0.0]]),
+            np.zeros((1, 3)),
+            np.asarray(pc, dtype=np.float64).reshape(1, 3),
+            np.asarray(kpt, dtype=np.float64).reshape(1, 2),
+            np.zeros(1, dtype=np.uint32),
+            np.zeros(1, dtype=np.uint32),
+            invalid_residual=float("nan"),
+        )
+        return float(np.hypot(*residual[0]))
 
     def _image_feature_sizes(self, i: int) -> np.ndarray:
         """Per-keypoint image-plane feature size (pixels) for image ``i``,
@@ -495,7 +501,9 @@ class _SolveStrips:
         """Median metric footprint of the point's features: image feature size
         scaled by depth / focal length, i.e. the world-space extent each
         keypoint covers on the surface (gauge-dependent, but consistent within
-        this reconstruction)."""
+        this reconstruction). A panorama has no axis to take a depth along, nor
+        has a fisheye for a point more than 90 degrees off its own, and there it
+        is the extent the lens's own scale at the point gives."""
         center = self.positions[int(pid)]
         vals = []
         for im, feat in self.feat_obs.get(int(pid), []):
@@ -503,10 +511,19 @@ class _SolveStrips:
             if not (0 <= feat < len(fs)):
                 continue
             pc = self.rot_of[im] @ (center - self.centers[im])
-            focal = float(np.mean(self.cam_of[im].focal_lengths))
+            cam = self.cam_of[im]
+            focal = float(np.mean(cam.focal_lengths))
             # Canonical cameras look down -Z, so in-front depth is -z.
             depth = -float(pc[2])
-            if depth <= 1e-9 or focal <= 0:
+            if cam.model == "EQUIRECTANGULAR" or depth <= 1e-9:
+                if cam.ray_to_pixel(pc.tolist()) is not None:
+                    radius = cam.pixel_radius_to_world_batch(
+                        np.asarray(pc, dtype=np.float64).reshape(1, 3),
+                        np.array([float(fs[feat])]),
+                    )
+                    vals.append(float(radius[0]))
+                continue
+            if focal <= 0:
                 continue
             vals.append(float(fs[feat]) * depth / focal)
         return float(np.median(vals)) if vals else 0.0

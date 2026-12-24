@@ -14,8 +14,8 @@
 //! ([`resolve_workspace_dir`]), and the rule an image name obeys
 //! ([`validate_image_name`]), which the formats that store image names share,
 //! with the image name order ([`compare_image_names`]) that every list of
-//! image names sorted by name is in, and the camera model name that changed
-//! in the two formats that store cameras ([`convert_former_camera_model_name`]).
+//! image names sorted by name is in, and the camera models whose stored form
+//! changed in the two formats that store cameras ([`convert_former_camera`]).
 //!
 //! See `specs/formats/archive-container.md` for the container contract and
 //! `specs/formats/archive-io-crate.md` for this crate's interface.
@@ -36,17 +36,17 @@ use xxhash_rust::xxh3::Xxh3;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-mod camera_model_name;
 mod canonical_json;
 mod image_name;
+mod stored_camera;
 mod workspace;
 
-pub use camera_model_name::{convert_former_camera_model_name, validate_camera_model_names};
 pub use canonical_json::canonical_json_bytes;
 pub use image_name::{
     compare_image_names, file_number_span, image_name_order, image_name_parts, validate_image_name,
     validate_image_names, validate_unique_image_names, ImageNameParts,
 };
+pub use stored_camera::{convert_former_camera, validate_stored_cameras};
 pub use workspace::{find_workspace_for_path, resolve_workspace_dir, WORKSPACE_MARKER};
 
 /// Workspace contents configuration embedded in archive metadata.

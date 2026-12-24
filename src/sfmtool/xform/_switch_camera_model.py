@@ -11,14 +11,17 @@ keypoints are unchanged; the report says how the reprojection errors moved.
 
 import math
 
-from ..camera.cameras import CAMERA_MODEL_NAMES
+from ..camera.cameras import CAMERA_MODEL_NAMES, EQUIRECTANGULAR
 from .._sfmtool.reconstruction import SfmrReconstruction
 
 # The spline models are user-chosen targets here, and only here: they are still
 # never a `solve` or `match` camera model, which is why `CAMERA_MODEL_NAMES`
-# leaves them out.
+# leaves them out. `EQUIRECTANGULAR` is the other way round: a full panorama is
+# no lens, so no camera can be fitted to it.
 SPLINE_TARGETS = ("SFMTOOL_FISHEYE", "SFMTOOL_PINHOLE")
-SWITCH_TARGETS = frozenset(CAMERA_MODEL_NAMES).union(SPLINE_TARGETS)
+SWITCH_TARGETS = (
+    frozenset(CAMERA_MODEL_NAMES).union(SPLINE_TARGETS).difference({EQUIRECTANGULAR})
+)
 
 
 class SwitchCameraModelTransform:
@@ -54,6 +57,11 @@ class SwitchCameraModelTransform:
         cameras: list[int] | None = None,
     ):
         target_upper = target_model.strip().upper()
+        if target_upper == EQUIRECTANGULAR:
+            raise ValueError(
+                "No camera can be switched to EQUIRECTANGULAR: it is a full "
+                "360° × 180° panorama, and no lens is one"
+            )
         if target_upper not in SWITCH_TARGETS:
             supported = ", ".join(sorted(SWITCH_TARGETS))
             raise ValueError(

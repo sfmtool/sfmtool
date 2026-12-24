@@ -573,7 +573,8 @@ pub fn spawn_candidate_tracks(
         for (&image, &kp) in obs_views.iter().zip(keypoints) {
             match project_unclipped(&views[image as usize], &position, 1.0) {
                 Some((px, py)) => {
-                    sum_sq += (px - kp[0]).powi(2) + (py - kp[1]).powi(2);
+                    let [du, dv] = views[image as usize].camera.pixel_offset(kp, [px, py]);
+                    sum_sq += du.powi(2) + dv.powi(2);
                 }
                 None => {
                     sum_sq = f64::INFINITY;

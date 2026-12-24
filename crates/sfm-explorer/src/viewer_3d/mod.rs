@@ -2092,7 +2092,7 @@ impl Viewer3D {
         // world_up = up direction of the end orientation
         let end_world_up = end_orientation.inverse() * Vector3::new(0.0, 1.0, 0.0);
 
-        let end_fov = if !camera.model.is_fisheye() {
+        let end_fov = if !camera.model.needs_ray_path() {
             let (fx, fy) = camera.focal_lengths();
             let vfov_cam = (camera.height as f64 / (2.0 * fy)).atan() * 2.0;
             let hfov_cam = (camera.width as f64 / (2.0 * fx)).atan() * 2.0;

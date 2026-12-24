@@ -117,3 +117,42 @@ def test_a_version_2_equidistant_camera_reads_under_the_current_name(tmp_path):
     relabel_camrig(path, 3)
     with pytest.raises(OSError, match="this version names the same model"):
         read_camrig(path)
+
+
+def test_a_version_2_panorama_is_read_if_it_is_the_full_sphere(tmp_path):
+    """An `EQUIRECTANGULAR` camera of a version 2 file, whose four values
+    sfmtool 0.4.1 wrote, reads as the panorama of its image size; one that
+    covers part of the sphere is refused, as the four values are in version 3."""
+    full = {
+        "focal_length_x": 640 / (2 * np.pi),
+        "focal_length_y": 320 / np.pi,
+        "principal_point_x": 320.0,
+        "principal_point_y": 160.0,
+    }
+    camera = {
+        "model": "EQUIRECTANGULAR",
+        "width": 640,
+        "height": 320,
+        "parameters": {},
+    }
+    path = tmp_path / "rig.camrig"
+    write_camrig(
+        path=str(path),
+        name="rig",
+        rig_type="generic",
+        cameras=[camera],
+        sensor_image_patterns=["%04d.jpg"],
+        camera_indexes=[0],
+        quaternions_wxyz=np.array([[1.0, 0.0, 0.0, 0.0]]),
+        translations_xyz=np.zeros((1, 3)),
+    )
+    assert read_camrig(path)["cameras"] == [camera]
+    relabel_camrig(path, 2, "EQUIRECTANGULAR", full)
+    assert read_camrig(path)["cameras"] == [camera]
+    relabel_camrig(path, 3)
+    with pytest.raises(OSError, match="camera 0 .*has no parameters in this format"):
+        read_camrig(path)
+    partial = dict(full, focal_length_x=full["focal_length_x"] * 2)
+    relabel_camrig(path, 2, "EQUIRECTANGULAR", partial)
+    with pytest.raises(OSError, match="camera 0 .*partial panoramas are no longer"):
+        read_camrig(path)

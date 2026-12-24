@@ -265,13 +265,15 @@ pub(super) fn focal_search_runs(split: &EssentialSplitOutcome) -> bool {
 /// kept is the one with the smallest parallax P50 among those with at least
 /// [`MIN_INLIERS`] inliers, the earliest on a tie, the camera's own first.
 /// It is returned with its focal as a factor of the camera's: 1 for the
-/// camera's own.
+/// camera's own. An `EQUIRECTANGULAR` camera's scale is known exactly, so the
+/// split at the camera is the only one measured.
 pub(super) fn focal_searched_split<E>(
     split: &EssentialSplitOptions,
     mut measure: impl FnMut(&EssentialSplitOptions) -> Result<EssentialSplitOutcome, E>,
 ) -> Result<(EssentialSplitOutcome, f64), E> {
     let given = measure(split)?;
-    if !focal_search_runs(&given) {
+    // A full panorama has no focal to search over.
+    if split.camera.model.is_equirectangular() || !focal_search_runs(&given) {
         return Ok((given, 1.0));
     }
     let p50 = |outcome: &EssentialSplitOutcome| match outcome {

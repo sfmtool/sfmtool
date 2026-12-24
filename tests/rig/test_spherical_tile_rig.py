@@ -12,17 +12,7 @@ from sfmtool.spherical import SphericalTileRig
 
 
 def _equirect(width: int, height: int) -> CameraIntrinsics:
-    return CameraIntrinsics(
-        "EQUIRECTANGULAR",
-        width,
-        height,
-        {
-            "focal_length_x": width / (2.0 * np.pi),
-            "focal_length_y": height / np.pi,
-            "principal_point_x": width / 2.0,
-            "principal_point_y": height / 2.0,
-        },
-    )
+    return CameraIntrinsics("EQUIRECTANGULAR", width, height, {})
 
 
 def _smooth_pattern(dx: np.ndarray, dy: np.ndarray, dz: np.ndarray) -> np.ndarray:

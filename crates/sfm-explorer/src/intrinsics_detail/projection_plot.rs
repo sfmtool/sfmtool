@@ -14,8 +14,9 @@
 //!
 //! # The shaded region is the point
 //!
-//! The x axis runs to the frame's own corner angle, which on `kerry_park`'s
-//! circular fisheye is 150.5° — and past 84.1° of that the `k1..k4` polynomial
+//! The x axis runs to the largest angle the frame reaches, its corner's, which
+//! on `kerry_park`'s circular fisheye is 150.5° — and past 84.1° of that the
+//! `k1..k4` polynomial
 //! is not describing a lens any more but folding, because the image
 //! rectangle's corners are outside the lens's image circle where nothing
 //! constrained it. Plotting that stretch as though it were the same kind of
@@ -610,10 +611,13 @@ fn markers(camera: &CameraIntrinsics, derived: &Derived, x_max: f64) -> Vec<Mark
                 label: "v edge".to_string(),
             });
         }
-        markers.push(Marker {
-            theta_deg: fov.max_off_axis,
-            label: "corner".to_string(),
-        });
+        // A panorama's corners are the poles, where its vertical edge is.
+        if !camera.model.is_equirectangular() {
+            markers.push(Marker {
+                theta_deg: fov.max_off_axis,
+                label: "corner".to_string(),
+            });
+        }
     }
 
     // Past the spline's domain end `δ` continues along its end tangent, so the

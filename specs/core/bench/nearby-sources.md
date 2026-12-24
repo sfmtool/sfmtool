@@ -110,7 +110,7 @@ pub struct NearbyCandidate {
     pub distance_px: f64,                // from the pixel asked about
     pub max_reproj_px: f64,
     pub max_ray_angle_deg: f64,          // widest angle between two sightings' rays; 0 for a bearing
-    pub depth: f64,                      // along the queried camera's axis; infinite for a bearing
+    pub depth: f64,                      // along the queried camera's axis, or a panorama's distance; infinite for a bearing
     pub point: Option<u32>,              // the reconstruction's point, for Points
 }
 
@@ -355,11 +355,10 @@ image disagrees with is not near the pixel.
 
 **The projection is the harness camera's.** Errors are measured with
 `ViewCamera::project_homogeneous`, as [distance ranges](distance-range.md) are.
-In the points source, under it a wide-angle lens sees past 90 degrees off its
-axis, and a point a camera cannot see has an infinite error, so it is left
-out. The triangulation the other sources share also needs the point in front
-of every sighting's camera, whatever the lens, so a point it meets past 90
-degrees off a camera's axis is no point.
+Under it a wide-angle lens sees past 90 degrees off its axis, in the points
+source and in the triangulation the other sources share. A point a camera
+cannot see has an infinite error in the points source, so it is left out, and
+is no point in the triangulation.
 
 **Parity with the harness.** The harness selects the sources'
 implementation with `sources_impl` (`"rust"` by default, `"python"` for the
@@ -387,6 +386,10 @@ degrees apart meeting 9 km out), because the least-squares system of nearly
 parallel rays is ill-conditioned and the harness solves it with LAPACK and core
 with nalgebra's LU. The layers' keys and confidences differ by as little in
 turn.
+
+The comparison and the costs below were measured when the triangulation, in
+both implementations, refused a point past 90 degrees off a fisheye's axis.
+Kerry Park's queries now find more tracks and take longer.
 
 **Cost.** Mean milliseconds a query, full pass, every source run, Python
 against core through the binding:

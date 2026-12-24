@@ -821,14 +821,20 @@ pub fn fit_preconditions(track: &EditableTrack) -> Result<(), FitError> {
 /// homogeneous with the patch frame's own `w`, so a bearing's project as directions.
 /// `None` where one of them does not project or the size is not a positive
 /// finite number.
-fn projected_size_px(patch_frame: &OrientedPatch, view: &ProjectedImage<'_>) -> Option<f64> {
+pub(super) fn projected_size_px(
+    patch_frame: &OrientedPatch,
+    view: &ProjectedImage<'_>,
+) -> Option<f64> {
     let project = |s: f64, t: f64| -> Option<[f64; 2]> {
         let (xyz, w) = patch_frame.corner_homogeneous(s, t);
         let cam = view.cam_from_world.transform_point_homogeneous(xyz, w);
         let (x, y) = view.camera.ray_to_pixel([cam.x, cam.y, cam.z])?;
         Some([x, y])
     };
-    let half_axis = |a: [f64; 2], b: [f64; 2]| 0.5 * (a[0] - b[0]).hypot(a[1] - b[1]);
+    let half_axis = |a: [f64; 2], b: [f64; 2]| {
+        let [dx, dy] = view.camera.pixel_offset(b, a);
+        0.5 * dx.hypot(dy)
+    };
     let u = half_axis(project(1.0, 0.0)?, project(-1.0, 0.0)?);
     let v = half_axis(project(0.0, 1.0)?, project(0.0, -1.0)?);
     let size = (u * v).sqrt();

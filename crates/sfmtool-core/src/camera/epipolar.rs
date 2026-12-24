@@ -149,6 +149,12 @@ impl Default for EpipolarCurveOptions {
 /// when the baseline is degenerate or no in-image interval is found within
 /// `±BRACKET_MAX_STEPS` octaves of `anchor_depth`.
 ///
+/// A perspective or fisheye camera 2 has no curve behind it. An
+/// `EQUIRECTANGULAR` camera 2 sees every direction, so its curve runs behind
+/// it too, up to the seam where the image's left and right edges meet: a curve
+/// that crosses the seam is returned on `anchor_depth`'s side of it, since a
+/// polyline over the seam would run across the whole image.
+///
 /// The returned polyline is fully inside `[0, cam2.width) × [0, cam2.height)`;
 /// no further image-rectangle clipping is needed at draw time. `pose1`/`pose2`
 /// are `cam_from_world` transforms. See `specs/core/camera/epipolar-curves.md` for
@@ -182,12 +188,25 @@ pub fn plot_epipolar_curve(
 
     let width = cam2.width as f64;
     let height = cam2.height as f64;
+    let panorama = cam2.model.is_equirectangular();
+    // The depth at which the ray crosses the seam of a panorama, the half
+    // plane x = 0 behind camera 2. A line crosses it at most once.
+    let start = pose2.transform_point(&c1).coords;
+    let step = pose2.rotation.rotate_vector(&d1_world);
+    let seam = panorama
+        .then(|| -start.x / step.x)
+        .filter(|&lambda| lambda > 0.0 && lambda.is_finite() && start.z + lambda * step.z > 0.0);
+    let anchor = anchor_depth.abs().max(MIN_ANCHOR);
     let project = |log_lambda: f64| -> Option<[f64; 2]> {
         let lambda = log_lambda.exp();
+        if seam.is_some_and(|s| (lambda < s) != (anchor < s)) {
+            return None;
+        }
         let world = Point3::from(c1.coords + lambda * d1_world);
         let xc = pose2.transform_point(&world);
-        // Cheirality: a point in front of a canonical camera has z < 0.
-        if xc.z >= 0.0 {
+        // Cheirality: a point in front of a canonical camera has z < 0. A
+        // panorama has a pixel for a point behind it as well.
+        if xc.z >= 0.0 && !panorama {
             return None;
         }
         let (u, v) = cam2.ray_to_pixel([xc.x, xc.y, xc.z])?;
@@ -197,7 +216,7 @@ pub fn plot_epipolar_curve(
         Some([u, v])
     };
 
-    let log_anchor = anchor_depth.abs().max(MIN_ANCHOR).ln();
+    let log_anchor = anchor.ln();
 
     // Phase 1 (bracket in log-depth — robust to wide dynamic range): find an
     // in-image seed, then bisect each side to find the in-image boundaries.
@@ -229,16 +248,48 @@ pub fn plot_epipolar_curve(
     let t_in = (-log_in).exp();
     let t_out = (-log_out).exp();
     let project_t = |t: f64| -> Option<[f64; 2]> { project(-t.ln()) };
+    // A panorama's curve can cover nearly half a great circle, which bends both
+    // ways: its middle can lie on the chord between its ends, and the
+    // subdivision would stop there. It starts from pieces of equal angle
+    // instead, each too short to bend twice by a visible amount.
+    let inner = if panorama {
+        equal_angle_split(&start, &step, t_in, t_out)
+    } else {
+        Vec::new()
+    };
     let tol2 = opts.curvature_tolerance.max(0.0).powi(2);
     subdivide_worst_first(
         t_in,
         p_in,
         t_out,
         p_out,
+        &inner,
         &project_t,
         tol2,
         opts.max_vertices,
     )
+}
+
+/// How many pieces of equal angle a panorama's curve is first split into.
+const PANORAMA_PIECES: usize = 16;
+
+/// The parameters `t` strictly between `t_in` and `t_out`, in that order, at
+/// which the directions `t·start + step` split the angle from the first end's
+/// to the last's into [`PANORAMA_PIECES`] equal parts. Empty when `start` and
+/// `step` are parallel, where the curve is one pixel.
+fn equal_angle_split(start: &Vector3<f64>, step: &Vector3<f64>, t_in: f64, t_out: f64) -> Vec<f64> {
+    let full = start.angle(step);
+    let (sin_full, ratio) = (full.sin(), step.norm() / start.norm());
+    if !(sin_full > 1e-9 && ratio.is_finite()) {
+        return Vec::new();
+    }
+    let angle = |t: f64| (t * start + step).angle(step);
+    let (a_in, a_out) = (angle(t_in), angle(t_out));
+    (1..PANORAMA_PIECES)
+        .map(|k| a_in + (a_out - a_in) * k as f64 / PANORAMA_PIECES as f64)
+        .map(|a| ratio * a.sin() / (full - a).sin())
+        .filter(|&t| t.is_finite() && t < t_in && t > t_out)
+        .collect()
 }
 
 /// Phase 1 seed search: probe `log_anchor`, then walk outward in ±octaves
@@ -338,12 +389,15 @@ struct GapCandidate {
 /// and splits it, until every gap is within tolerance or the vertex cap is
 /// reached. Splitting the worst gap first means a tight `max_vertices` budget
 /// is spent where curvature is highest, rather than biased to one end like a
-/// depth-first traversal.
+/// depth-first traversal. `inner` holds the parameters of the vertices to
+/// start with between the two ends, in order.
+#[allow(clippy::too_many_arguments)]
 fn subdivide_worst_first(
     t_in: f64,
     p_in: [f64; 2],
     t_out: f64,
     p_out: [f64; 2],
+    inner: &[f64],
     project_t: &impl Fn(f64) -> Option<[f64; 2]>,
     tol2: f64,
     max_vertices: usize,
@@ -351,9 +405,15 @@ fn subdivide_worst_first(
     let max_v = max_vertices.max(2);
     let mut verts: Vec<(f64, [f64; 2])> = Vec::with_capacity(max_v.min(64));
     verts.push((t_in, p_in));
+    let inner = inner.iter().take(max_v - 2);
+    verts.extend(inner.filter_map(|&t| Some((t, project_t(t)?))));
     verts.push((t_out, p_out));
     let mut gaps: Vec<GapCandidate> = Vec::with_capacity(max_v.min(64));
-    gaps.push(eval_gap(t_in, p_in, t_out, p_out, project_t));
+    gaps.extend(
+        verts
+            .windows(2)
+            .map(|w| eval_gap(w[0].0, w[0].1, w[1].0, w[1].1, project_t)),
+    );
 
     while verts.len() < max_v {
         // Find the gap with maximum deviation above tolerance.

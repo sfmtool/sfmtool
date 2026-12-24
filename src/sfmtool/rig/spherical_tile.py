@@ -24,17 +24,7 @@ if TYPE_CHECKING:
 
 def _equirect_camera(width: int, height: int) -> CameraIntrinsics:
     """Build a full-sphere equirectangular camera at the given resolution."""
-    return CameraIntrinsics(
-        "EQUIRECTANGULAR",
-        width,
-        height,
-        {
-            "focal_length_x": width / (2.0 * np.pi),
-            "focal_length_y": height / np.pi,
-            "principal_point_x": width / 2.0,
-            "principal_point_y": height / 2.0,
-        },
-    )
+    return CameraIntrinsics("EQUIRECTANGULAR", width, height, {})
 
 
 def resample_atlas_to_equirect(

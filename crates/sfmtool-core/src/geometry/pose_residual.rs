@@ -84,7 +84,8 @@ pub(crate) fn residual_norm(
         return None;
     }
     let (u, v) = cam.ray_to_pixel([c.x, c.y, c.z])?;
-    Some((u - uv[0]).hypot(v - uv[1]))
+    let [du, dv] = cam.pixel_offset(*uv, [u, v]);
+    Some(du.hypot(dv))
 }
 
 /// [`residual_norm`] of the observation at `uv` of the world row `x` under

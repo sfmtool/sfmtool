@@ -271,13 +271,15 @@ fn verify_cameras_section<R: Read + Seek>(
             stored.cameras_xxh128
         ));
     }
-    // The name an older file uses is that version's own, which the reader
-    // converts; its hash above is over the bytes the file stores.
-    if metadata.version >= SIMPLE_FISHEYE_FORMAT_VERSION {
-        if let Err(e) = validate_camera_model_names(&cameras) {
-            errors.push(e);
-        }
-    }
+    // The models an older file stores another way are that version's own, which
+    // the reader converts, so one it cannot convert is reported. The hash above
+    // is over the bytes the file stores.
+    let checked = if metadata.version < COLMAP_CAMERA_MODELS_FORMAT_VERSION {
+        convert_former_cameras(&mut cameras.clone())
+    } else {
+        validate_stored_cameras(&cameras)
+    };
+    errors.extend(checked.err());
 
     Ok((cameras_hash, cameras))
 }

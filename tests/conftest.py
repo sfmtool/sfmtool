@@ -273,9 +273,15 @@ def cancel_as_called(name: str, progress, call: Callable[[], object]) -> list[st
     return ended
 
 
-def relabel_camrig(path: Path, version: int, camera_model: str | None = None) -> None:
+def relabel_camrig(
+    path: Path,
+    version: int,
+    camera_model: str | None = None,
+    parameters: dict | None = None,
+) -> None:
     """Rewrite the `.camrig` file at ``path`` with ``metadata.json`` at
-    ``version``, and with ``camera_model`` every camera named that. The reader
+    ``version``, with ``camera_model`` every camera named that, and beside it
+    with ``parameters`` every camera holding those. The reader
     does not check the content hashes, so an older writer's file is made this
     way."""
     import zipfile
@@ -290,6 +296,8 @@ def relabel_camrig(path: Path, version: int, camera_model: str | None = None) ->
         cameras = json.loads(zstd.decompress(entries["cameras/metadata.json.zst"]))
         for camera in cameras:
             camera["model"] = camera_model
+            if parameters is not None:
+                camera["parameters"] = parameters
         entries["cameras/metadata.json.zst"] = zstd.compress(
             json.dumps(cameras).encode()
         )

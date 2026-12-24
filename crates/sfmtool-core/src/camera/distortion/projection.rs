@@ -12,6 +12,7 @@
 
 use rayon::prelude::*;
 
+use crate::camera::warp_map::wrap_difference;
 use crate::camera::{CameraIntrinsics, CameraModel};
 
 use super::bspline::bspline_is_inactive;
@@ -363,13 +364,20 @@ impl CameraIntrinsics {
     /// [`Self::ray_to_pixel`] otherwise.
     ///
     /// `None` when `p_cam` (or a difference probe around it) falls outside the
-    /// model's domain, or when `p_cam` is the origin.
+    /// model's domain, or when `p_cam` is the origin. An `EQUIRECTANGULAR`
+    /// camera has its derivative in closed form here, since a difference of
+    /// its pixels jumps by the image width at the seam; it is `None` within
+    /// `1e-6` radians of a pole, where the longitude has no derivative that
+    /// means anything at the scale of a pixel.
     pub(crate) fn pixel_jacobian(&self, p_cam: [f64; 3]) -> Option<[[f64; 3]; 2]> {
         if self.model.supports_pixel_jacobian() {
             return self.ray_to_pixel_with_jacobian(p_cam).map(|(_, j)| j);
         }
-        // Polynomial fisheye / equirectangular: no analytic derivative, so
-        // difference the projection itself. The step is relative to ‖p‖ because
+        if self.model.is_equirectangular() {
+            return self.equirectangular_jacobian(p_cam);
+        }
+        // Polynomial fisheye: no analytic derivative, so difference the
+        // projection itself. The step is relative to ‖p‖ because
         // the projection is scale-invariant in the ray — `1e-6·‖p‖` sits near
         // the central-difference optimum for f64 (truncation ~1e-12 relative,
         // round-off ~1e-10 relative).
@@ -392,6 +400,62 @@ impl CameraIntrinsics {
         Some(jac)
     }
 
+    /// [`Self::pixel_jacobian`] of an `EQUIRECTANGULAR` camera.
+    ///
+    /// With `u = cx + fx·atan2(X, −Z)` and `v = cy − fy·atan2(Y, ρ)`,
+    /// `ρ = √(X² + Z²)` the distance from the vertical axis.
+    fn equirectangular_jacobian(&self, [x, y, z]: [f64; 3]) -> Option<[[f64; 3]; 2]> {
+        let (fx, fy) = self.focal_lengths();
+        let rho2 = x * x + z * z;
+        let n2 = rho2 + y * y;
+        if !(rho2 > 1e-12 * n2 && n2.is_finite()) {
+            return None;
+        }
+        let rho = rho2.sqrt();
+        let (du, dv) = (fx / rho2, fy / (n2 * rho));
+        Some([[-z * du, 0.0, x * du], [x * y * dv, -rho2 * dv, y * z * dv]])
+    }
+
+    /// The period, in pixels, at which this camera's `x` wraps: the image
+    /// width for `EQUIRECTANGULAR`, whose left and right edges are the same
+    /// longitude `±π`, and `None` for every other model.
+    pub(crate) fn x_period(&self) -> Option<f64> {
+        self.model
+            .is_equirectangular()
+            .then(|| f64::from(self.width))
+    }
+
+    /// The offset `(du, dv)` from pixel `from` to pixel `to`: the difference
+    /// of the two, except that on an `EQUIRECTANGULAR` camera `du` is taken the
+    /// shorter way round the panorama. A keypoint just inside the left edge and
+    /// a projection just inside the right one are a pixel or two apart, not the
+    /// image width. A reprojection residual is this offset, from the keypoint
+    /// to the point's projection.
+    pub fn pixel_offset(&self, from: [f64; 2], to: [f64; 2]) -> [f64; 2] {
+        let du = to[0] - from[0];
+        let du = match self.x_period() {
+            Some(period) => wrap_difference(du, period),
+            None => du,
+        };
+        [du, to[1] - from[1]]
+    }
+
+    /// `pixel` as the copy of it nearest to `anchor` on an unrolled panorama:
+    /// on an `EQUIRECTANGULAR` camera, `pixel` with a whole number of image
+    /// widths added to its `x`, so that it lies within half a width of
+    /// `anchor`'s and may fall outside the image; on every other model, `pixel`
+    /// itself. A line, a box or a fitted map through several pixels reads them
+    /// all beside one anchor, which keeps a shape that crosses the seam whole.
+    pub fn pixel_beside(&self, anchor: [f64; 2], pixel: [f64; 2]) -> [f64; 2] {
+        match self.x_period() {
+            Some(period) => {
+                let turns = ((pixel[0] - anchor[0]) / period).round();
+                [pixel[0] - turns * period, pixel[1]]
+            }
+            None => pixel,
+        }
+    }
+
     /// The local **pixel scale** at the camera-frame point `p_cam`: the smaller
     /// singular value `σ_min` of the pixel Jacobian `J = ∂(u, v)/∂p_cam`, in
     /// pixels per scene unit.
@@ -409,7 +473,22 @@ impl CameraIntrinsics {
     /// model's domain (behind a perspective camera, past a distortion
     /// polynomial's principal branch, at the equidistant antipode) or `p_cam` is
     /// the camera centre.
+    ///
+    /// At latitude `φ` an `EQUIRECTANGULAR` camera has `fy/‖p_cam‖` along the
+    /// meridian and `fx/(‖p_cam‖·cos φ)` along the parallel, so `σ_min` is the
+    /// smaller of the two in closed form. That holds at the poles too, where
+    /// the second grows without bound and `σ_min` is the first.
     pub fn min_pixel_scale(&self, p_cam: [f64; 3]) -> Option<f64> {
+        if self.model.is_equirectangular() {
+            let (fx, fy) = self.focal_lengths();
+            let n = ray_range(p_cam);
+            if !(n > 0.0 && n.is_finite()) {
+                return None;
+            }
+            // `ρ = ‖p_cam‖·cos φ`, the distance from the vertical axis.
+            let rho = p_cam[0].hypot(p_cam[2]);
+            return Some((fx / rho).min(fy / n));
+        }
         let j = self.pixel_jacobian(p_cam)?;
         // Singular values of the 2×3 `J` are the square roots of the eigenvalues
         // of the symmetric 2×2 `J·Jᵀ` — a closed form, no SVD needed.

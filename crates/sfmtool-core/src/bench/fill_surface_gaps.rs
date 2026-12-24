@@ -1058,7 +1058,8 @@ impl Measure<'_> {
         let mut radius = 0.0;
         for axis in [across, up] {
             let edge = project(centre + axis * half_extent)?;
-            radius += 0.5 * (edge[0] - pixel[0]).hypot(edge[1] - pixel[1]);
+            let [du, dv] = view.camera.pixel_offset(pixel, edge);
+            radius += 0.5 * du.hypot(dv);
         }
         (radius.is_finite() && radius > 0.0).then_some((pixel, radius))
     }

@@ -662,7 +662,8 @@ pub(crate) fn targets_for(source: &CameraIntrinsics) -> Vec<&'static str> {
 /// The three greyed cases every entry carries: the node busy with a background
 /// task (`busy`, the sentence the busy node's other edits carry), a proposal
 /// already open on another camera of the node, and a node with no posed
-/// image; and a camera the image set does not have.
+/// image; a camera the image set does not have; and a full panorama, which no
+/// lens model describes.
 pub(crate) fn open_refusal(
     node: &crate::scene::SceneNode,
     camera: usize,
@@ -679,10 +680,17 @@ pub(crate) fn open_refusal(
             node.label
         ));
     }
-    let cameras = node.recon().image_set.cameras.len();
-    if camera >= cameras {
+    let cameras = &node.recon().image_set.cameras;
+    let Some(intrinsics) = cameras.get(camera) else {
         return Some(format!(
-            "Camera {camera} does not exist; the reconstruction has {cameras} camera(s)."
+            "Camera {camera} does not exist; the reconstruction has {} camera(s).",
+            cameras.len()
+        ));
+    };
+    if intrinsics.model.is_equirectangular() {
+        return Some(format!(
+            "Camera {camera} is a full EQUIRECTANGULAR panorama, which no lens model describes, \
+             so its model cannot be switched."
         ));
     }
     let posed = node

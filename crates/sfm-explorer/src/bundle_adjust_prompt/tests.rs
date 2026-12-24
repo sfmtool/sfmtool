@@ -98,6 +98,8 @@ fn gate(camera: usize, camera_model: &'static str) -> CameraGate {
         focal_refusal: (!focal).then(|| format!("camera {camera} cannot release its focal")),
         distortion_refusal: (!distortion)
             .then(|| format!("camera {camera} has no distortion to release")),
+        principal_point_refusal: (camera_model == "EQUIRECTANGULAR")
+            .then(|| format!("camera {camera} has no principal point")),
         image_radial_bspline_refusal: (!pinhole)
             .then(|| format!("camera {camera} cannot release a radial correction")),
         image_rolling_shutter_refusal: (!pinhole)
@@ -206,7 +208,7 @@ fn a_release_the_camera_s_model_cannot_take_is_never_answered() {
 }
 
 #[test]
-fn the_principal_point_is_answered_on_every_model_and_needs_no_focal() {
+fn the_principal_point_is_answered_without_a_focal() {
     // Camera 0 ticks the principal point alone; camera 1, the OPENCV_FISHEYE
     // that can release neither its focal nor its distortion, ticks it too;
     // camera 3 ticks it with its focal.
@@ -229,6 +231,36 @@ fn the_principal_point_is_answered_on_every_model_and_needs_no_focal() {
         ..FOCAL
     };
     assert_eq!(answer.releases, vec![pp, pp, HELD, focal_and_pp]);
+}
+
+/// A panorama's row releases nothing whatever its boxes hold, and its gate
+/// says why for each of them.
+#[test]
+fn a_panorama_releases_nothing() {
+    let mut prompt = BundleAdjustPrompt::default();
+    let gates = BundleAdjustGates {
+        camera_count: 1,
+        cameras: vec![gate(0, "EQUIRECTANGULAR")],
+    };
+    prompt.ask(ReconId::next(), "panorama".to_string(), gates);
+    prompt.pending.as_mut().unwrap().rows[0] = RowState {
+        focal: true,
+        distortion: true,
+        principal_point: true,
+        image_focal: true,
+        image_principal_point: true,
+        ..RowState::default()
+    };
+    let answer = frame(&mut prompt, press(egui::Key::Enter)).expect("one answer");
+    assert_eq!(answer.releases, vec![HELD]);
+
+    let mut recon = sfmtool_core::SfmrReconstruction::demo(50);
+    recon.image_set.cameras[0].model = CameraModel::Equirectangular;
+    let gates = camera_gates(&EditedReconstruction::new(std::sync::Arc::new(recon)));
+    let panorama = &gates[0];
+    assert!(panorama.focal_refusal.is_some() && panorama.distortion_refusal.is_some());
+    let why = panorama.principal_point_refusal.as_deref().unwrap();
+    assert!(why.contains("Camera 0, an EQUIRECTANGULAR camera"), "{why}");
 }
 
 #[test]

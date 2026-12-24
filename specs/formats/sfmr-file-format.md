@@ -241,6 +241,7 @@ version:
 | `colour_model/` | Eleven entries | Thirteen: `point_view_direction_coefficients` and `point_view_direction_status`, each point's [view-direction term](#the-view-direction-term), with the legend `point_view_direction_status_names` in `metadata.json` |
 | `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Fourteen: `view_direction_term`, the figures the view-direction terms were fitted under, or `null`; `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); `held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`, the spread of one view's own error, each a number or `null`; and `held_out_record_variance_ratio`, the variance the errors of the image records add to a held-out residual over the rest of it, or `null` |
 | A camera's `model` in `cameras/metadata.json.zst` | The distortion-free equidistant fisheye model is named `EQUIDISTANT_FISHEYE` in every version from 16 to 20 | The same model is named `SIMPLE_FISHEYE`, the name COLMAP 4.0 gave it |
+| The `parameters` of an `EQUIRECTANGULAR` camera | `focal_length_x`, `focal_length_y`, `principal_point_x` and `principal_point_y` in every version from 16 to 20, which can describe a panorama of part of the sphere | Empty: the camera is the full 360° × 180° panorama of its image size, as COLMAP's model of that name is |
 
 A version 20 file reads with every point's view-direction term
 `not_fitted`. Its `calibration`, where it has one, reads with
@@ -248,7 +249,7 @@ the two view spreads and
 `held_out_record_variance_ratio` `null`, not measured, with
 `view_direction_term` `null`, no point having a term, and with
 `colour_test` `null`: no colour test stored, which is what a calibration
-that read none stores. Apart from the camera model name below, nothing else
+that read none stores. Apart from the two camera models below, nothing else
 changes, and every other value reads as stored. A read followed by a write
 rewrites it at version 21 with
 all five `null`, and a new `content_xxh128`; the photographs the test is
@@ -316,6 +317,36 @@ the old name, but a build from before that change also wrote no view-direction
 entries, so a reader refuses the result for those, as the paragraph above
 says. `sfm ws upgrade` does not convert such a file and counts it as already
 current.
+
+An `EQUIRECTANGULAR` camera of a version 16 to 20 file whose four values describe
+the full sphere of its image size, which is `focal_length_x = width / (2π)`,
+`focal_length_y = height / π`, `principal_point_x = width / 2` and
+`principal_point_y = height / 2`, reads with an empty `parameters`: the same
+camera. The values may differ from those by as much as moves a pixel of the image
+by 0.01 px, which allows for rounding and is far below any difference that means
+another panorama. One that covers part of the sphere, or more than it, has no
+counterpart in version 21, so a reader refuses the file, naming the camera and
+saying that partial panoramas are no longer supported, and `sfm ws upgrade` lists
+it as not converted with that reason and leaves it as it is. A file holds one if
+it was made through the Python or Rust API or by hand, or if sfmtool 0.4.1's own
+bundle adjustment, in the viewer or through
+`EditedReconstruction.bundle_adjust`, released each image's principal point on a
+full panorama, as described next. In a version 21 file an `EQUIRECTANGULAR`
+camera with any parameter is refused by a reader, a verifier and a writer.
+
+An `EQUIRECTANGULAR` camera has no focal length or principal point for its images
+to adjust, so a file of any version whose camera of that model lists `"focal"` or
+`"principal_point"` in `per_image_adjustments` is refused. sfmtool 0.4.1's bundle
+adjustment writes such a file, at version 16, when it releases the principal
+point of each image of a panorama (it refuses to release the focal), which also
+moves the shared one off the image centre, so that the camera is no longer the
+full sphere. Such a file is not converted: adjust the original reconstruction
+again without that release.
+
+This changed in place while version 21 was current, for the reason the name did:
+no release writes the version and no file under `test-data/` holds a camera of
+the model. The refused files are version 21 files that development builds wrote
+with the four values; for a full panorama, empty the camera's `parameters`.
 
 ## Coordinate System Conventions
 
@@ -918,7 +949,9 @@ B-spline correction in
 (only on an `SFMTOOL_PINHOLE` camera) and `"rolling_shutter"` when each has its
 own rolling-shutter rates in
 [`images/rolling_shutter_rates_xyz`](#imagesrolling_shutter_rates_xyzn3float64zst-optional).
-It names only those four, each at most once, in that order. A camera that
+It names only those four, each at most once, in that order. An
+`EQUIRECTANGULAR` camera lists neither `"focal"` nor `"principal_point"`, since
+it has neither. A camera that
 varies none has no key. The key is what tells a zero adjustment
 that was solved for apart from one that was never enabled; every other
 parameter stays the camera's for all its images.
@@ -950,7 +983,7 @@ advances in: a scan that advances the other way fits with every rate negated.
 | `THIN_PRISM_FISHEYE` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y`, `radial_distortion_k1`, `radial_distortion_k2`, `tangential_distortion_p1`, `tangential_distortion_p2`, `radial_distortion_k3`, `radial_distortion_k4`, `thin_prism_sx1`, `thin_prism_sy1` | fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, sx1, sy1 |
 | `RAD_TAN_THIN_PRISM_FISHEYE` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y`, `radial_distortion_k0`, `radial_distortion_k1`, `radial_distortion_k2`, `radial_distortion_k3`, `radial_distortion_k4`, `radial_distortion_k5`, `tangential_distortion_p0`, `tangential_distortion_p1`, `thin_prism_s0`, `thin_prism_s1`, `thin_prism_s2`, `thin_prism_s3` | fx, fy, cx, cy, k0, k1, k2, k3, k4, k5, p0, p1, s0, s1, s2, s3 |
 | `SIMPLE_FISHEYE` | `focal_length`, `principal_point_x`, `principal_point_y` | f, cx, cy |
-| `EQUIRECTANGULAR` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y` | — (sfmtool model) |
+| `EQUIRECTANGULAR` | none: `{}` | w, h: the image width and height |
 | `SFMTOOL_FISHEYE` | `focal_length`, `principal_point_x`, `principal_point_y`, `bspline_theta_max`, `bspline_coeff_count`, `bspline_c0` … `bspline_c{N−1}` | — (sfmtool model) |
 | `SFMTOOL_PINHOLE` | `focal_length`, `principal_point_x`, `principal_point_y`, `bspline_rho_max`, `bspline_coeff_count`, `bspline_c0` … `bspline_c{N−1}` | — (sfmtool model) |
 
@@ -958,10 +991,14 @@ The "pycolmap" column shows the corresponding short parameter names from COLMAP/
 
 This table is the authoritative list of models and their parameter keys.
 
-`EQUIRECTANGULAR` is an sfmtool model for panoramic
-imagery, used by the spherical-tile rig pipeline: longitude and latitude map
-linearly to pixels, focal lengths are in pixels per radian, and there are no
-distortion parameters. COLMAP's model of the same name has other parameters
+`EQUIRECTANGULAR` is COLMAP's model of that name, which COLMAP has from 4.1: a
+panorama of the full 360° × 180° sphere. Longitude, 0 straight ahead and positive
+to the right, maps linearly to `x`, `−π` at `0` and `π` at `width`, and
+latitude, positive up, to `y`, `π/2` at `0` and `−π/2` at `height`. `width`
+and `height` describe the camera whole, so `parameters` is `{}`; no camera of the
+model covers part of the sphere. Files of versions 16 to 20 store four values for
+it ([Version 20 → Version 21](#version-20--version-21)). COLMAP's two parameters
+are the image size
 ([colmap-interop.md § Camera models](colmap-interop.md#camera-models)).
 
 `SIMPLE_FISHEYE` is COLMAP's model of that name, which COLMAP has from 4.0: the
@@ -5045,9 +5082,9 @@ gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model gate as
 `COLOUR_MODEL_FORMAT_VERSION` (`19`), the camera response gate as
 `COLOUR_RESPONSE_FORMAT_VERSION` (`20`), the colour test gate as
 `COLOUR_TEST_FORMAT_VERSION` (`21`), the view-direction term gate as
-`VIEW_DIRECTION_TERM_FORMAT_VERSION` (`21`), the gate of the camera model
-name `SIMPLE_FISHEYE` as `SIMPLE_FISHEYE_FORMAT_VERSION` (`21`), the
-version from which a
+`VIEW_DIRECTION_TERM_FORMAT_VERSION` (`21`), the gate of the camera models
+`SIMPLE_FISHEYE` and `EQUIRECTANGULAR` as they are now as
+`COLMAP_CAMERA_MODELS_FORMAT_VERSION` (`21`), the version from which a
 `sift_files` file must carry `tracks/keypoints_xy` as
 `SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
 `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
@@ -5802,7 +5839,9 @@ reads versions 1 to 15; this build reads versions 16 to 21
   `not_fitted` and the five keys of `calibration` `null`. The camera model
   `EQUIDISTANT_FISHEYE` is named `SIMPLE_FISHEYE`, with the same parameters and
   the same projection; an older file's camera of the old name reads under the
-  new one.
+  new one. An `EQUIRECTANGULAR` camera has no parameters and is always the full
+  panorama of its image size; an older file's reads so when its four values
+  describe that, and is refused when they describe part of the sphere.
 - **Version 20**: Adds each camera's response to the
   colour model, three entries in the `colour_model/` section of every file:
   per camera a response coefficient (`camera_response_q2`), the covered

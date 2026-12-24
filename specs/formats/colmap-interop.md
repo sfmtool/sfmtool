@@ -97,16 +97,43 @@ not be contiguous. sfmtool uses 0-based indexes into arrays.
 
 ## Camera models
 
-The crate translates the COLMAP models with IDs 0–6, 8–11 and 14
+The crate translates the COLMAP models with IDs 0–6, 8–11, 14 and 17
 (`SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`,
 `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`,
-`THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`, `SIMPLE_FISHEYE`), mapping
+`THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`, `SIMPLE_FISHEYE`,
+`EQUIRECTANGULAR`), mapping
 each positional parameter list to the named parameters of an `SfmrCamera`. A
 camera crosses in both directions under its own model name with its parameters
-unchanged. A camera with any other model ID is refused on read with
-`UnknownModelId`. COLMAP 4.2.1 has six models that the crate does not translate:
-`FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12), `DIVISION` (13) and
-`FISHEYE` (15); and from COLMAP 4.1, `EUCM` (16) and `EQUIRECTANGULAR` (17).
+unchanged, but for `EQUIRECTANGULAR`, below. A camera with any other model ID is
+refused on read with `UnknownModelId`. COLMAP 4.2.1 has five models that the
+crate does not translate: `FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12),
+`DIVISION` (13) and `FISHEYE` (15); and from COLMAP 4.1, `EUCM` (16).
+
+**`EQUIRECTANGULAR`** is a panorama of the full 360° × 180° sphere in both.
+COLMAP gives it two parameters, `w` and `h`, the size in pixels the sphere is
+spread over. sfmtool's camera has no parameters, since the image size, which
+every camera holds, is that size ([sfmr-file-format.md §
+Cameras](sfmr-file-format.md#4-cameras-camerasmetadatajsonzst)). So:
+
+- On write, `w` and `h` are the camera's image width and height.
+- On read, `w` and `h` must be the image width and height to within 0.01 px, and
+  the camera reads with no parameters. The tolerance is there because COLMAP
+  multiplies the two by a scale factor when it resizes a camera, which can leave
+  them a rounding error away from the whole numbers it stores as the size.
+- COLMAP does not require the two to be equal: it accepts a camera whose `w` and
+  `h` differ from its image size, and projects onto `w × h` whatever the size
+  says. sfmtool has no camera for that, so it is refused on read with an error
+  that names the camera and gives both sizes. Set the camera's `width` and
+  `height`, or its parameters, in COLMAP so that they agree.
+
+pycolmap solves and bundle-adjusts such cameras, and changes neither value, since
+COLMAP counts them as metadata, not as a focal length, principal point or extra
+parameter.
+So the model is accepted wherever a COLMAP camera model is chosen to solve or
+match with: `--camera-model`, `camera_config.json` and `sfm camrig create`.
+
+COLMAP before 4.1 does not have `EQUIRECTANGULAR`, and cannot read a binary model
+or a database that holds such a camera. sfmtool requires pycolmap 4.1.1 or later.
 
 **COLMAP before 4.0 does not have `SIMPLE_FISHEYE`**, and cannot read a binary
 model or a database that holds such a camera. For such a COLMAP, switch the
@@ -122,15 +149,8 @@ A `SIMPLE_RADIAL_FISHEYE` camera whose `k1` is 0 reads back as
 `SIMPLE_RADIAL_FISHEYE`.
 
 A model name that is not in the table is refused on write with
-`UnknownModelName`:
-
-- [`SFMTOOL_PINHOLE` and `SFMTOOL_FISHEYE`](sfmtool-camera-models.md), whose
-  spline no COLMAP model holds.
-- sfmtool's `EQUIRECTANGULAR`, whose parameters are not those of COLMAP's model
-  of that name. COLMAP's takes only a width `w` and a height `h`, and is the
-  projection of sfmtool's with `focal_length_x = w / (2π)`,
-  `focal_length_y = h / π` and the principal point at `(w / 2, h / 2)`: a full
-  sphere. sfmtool's takes any focal lengths and principal point.
+`UnknownModelName`: [`SFMTOOL_PINHOLE` and
+`SFMTOOL_FISHEYE`](sfmtool-camera-models.md), whose spline no COLMAP model holds.
 
 ## Coordinate conventions
 

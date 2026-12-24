@@ -16,12 +16,14 @@ use sfmtool_matches_format::{
     WorkspaceContents, WorkspaceMetadata, MATCHES_FORMAT_VERSION,
 };
 
-use crate::bench::tests::scene::{fixture_points, Scene, PLANE_Z};
+use crate::bench::tests::scene::{fixture_points, Scene, PANORAMA_W, PLANE_Z};
 use crate::bench::track::Verdict;
+use crate::bench::{create_track, Bench, CreateTrackOptions};
 use crate::camera::sampler::RegionPool;
 use crate::progress::Progress;
 use crate::reconstruction::edited::EditedReconstruction;
 
+use super::finish::query_offset;
 use super::members::{depth_modes, fit_affine};
 use super::neighbourhood::{ObservationIndex, ViewCamera};
 use super::*;
@@ -274,8 +276,10 @@ fn clusters_are_found_by_their_nearest_member_and_matched_to_images_by_name() {
         MatchesClusters::new(&file, &["image_0.jpg", "image_1.jpg"]).expect("a cluster file");
     assert_eq!(clusters.cluster_count(), 3);
 
+    let scene = Scene::new();
+    let camera = scene.views()[0].camera;
     // Image 0 of the reconstruction is the file's image 2.
-    let near = clusters.near(0, [53.0, 50.0], 10.0);
+    let near = clusters.near(0, camera, [53.0, 50.0], 10.0);
     let found: Vec<(u32, f64)> = near.iter().map(|c| (c.cluster, c.distance_px)).collect();
     assert_eq!(found, vec![(1, 1.0), (0, 3.0)]);
     // Cluster 1's nearest member in the image is the second of its two there.
@@ -284,8 +288,52 @@ fn clusters_are_found_by_their_nearest_member_and_matched_to_images_by_name() {
     // The member in the image the reconstruction does not hold has no image
     // and is never found.
     assert_eq!(clusters.member(2).image, None);
-    assert!(clusters.near(0, [51.0, 50.0], 0.5).is_empty());
+    assert!(clusters.near(0, camera, [51.0, 50.0], 0.5).is_empty());
     assert!(clusters.member(1).is_kept_or_reference());
+}
+
+/// A cluster's member at a panorama's right edge is near a pixel at its left
+/// one, by the distance across the seam.
+#[test]
+fn a_cluster_is_near_a_pixel_across_a_panorama_s_seam() {
+    let w = f64::from(PANORAMA_W);
+    let scene = Scene::panoramas(&[[0.0; 3]], PLANE_Z, 0.0);
+    let camera = scene.views()[0].camera;
+    let file = matches_file(
+        &["image_0.jpg"],
+        &[vec![(0, [w as f32 - 1.0, 50.0], 0)]],
+        1.0,
+        true,
+    );
+    let clusters = MatchesClusters::new(&file, &["image_0.jpg"]).expect("a cluster file");
+    let near = clusters.near(0, camera, [2.0, 54.0], 6.0);
+    assert_eq!(near.len(), 1);
+    assert_eq!(near[0].distance_px, 5.0);
+    assert!(clusters.near(0, camera, [2.0, 54.0], 4.9).is_empty());
+}
+
+/// How far a queried sighting's keypoint is from the pixel is measured across a
+/// panorama's seam.
+#[test]
+fn a_query_offset_crosses_a_panorama_s_seam() {
+    let w = f64::from(PANORAMA_W);
+    let scene = Scene::panoramas(&[[0.1, 0.0, 0.0]; 1], PLANE_Z, std::f64::consts::PI);
+    let edited = EditedReconstruction::new(Arc::new(fixture_points(
+        &scene,
+        &[Point3::new(0.0, 0.0, PLANE_Z)],
+    )));
+    let (bench, report) = create_track(&Bench::new(), &edited, 0, &CreateTrackOptions::default())
+        .expect("the fixture holds this point");
+    let track = bench.track(&report.label).expect("a track by that label");
+    let views = scene.views();
+    let cameras = [ViewCamera::new(&views[0])];
+    // The point is 0.1 to one side of the seam, and the pixel mirrors it.
+    let keypoint = scene.project(0, Point3::new(0.0, 0.0, PLANE_Z));
+    let off = keypoint[0].min(w - keypoint[0]);
+    assert!((3.0..5.0).contains(&off), "{keypoint:?}");
+    let pixel = [w - keypoint[0], keypoint[1]];
+    let found = query_offset(&cameras, track, 0, pixel).expect("a keypoint");
+    assert!((found - 2.0 * off).abs() < 1e-3, "{found} for {off}");
 }
 
 #[test]

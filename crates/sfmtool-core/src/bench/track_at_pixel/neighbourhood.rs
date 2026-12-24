@@ -16,6 +16,7 @@ use std::cell::OnceCell;
 use nalgebra::{Matrix3, Point3, Vector3};
 use sfmtool_matches_format::{MatchesData, CLUSTER_REFERENCE_UNREFINABLE};
 
+use crate::camera::CameraIntrinsics;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::reconstruction::edited::EditedReconstruction;
 use crate::spatial::PointCloud;
@@ -23,7 +24,8 @@ use crate::spatial::PointCloud;
 /// One image's camera, as the members do arithmetic with it: `cam_from_world`
 /// as a matrix and a translation, the centre, the mean focal length and the
 /// frame size. Cameras look down their own `-Z` axis, so a point's depth is
-/// `-z` in the camera frame.
+/// `-z` in the camera frame, except on a panorama, which sees equally well all
+/// round and whose depth is the distance from its centre.
 ///
 /// Shared with the nearby-tracks building blocks in
 /// [`crate::bench::nearby`], which project directions as well as points.
@@ -34,6 +36,9 @@ pub(crate) struct ViewCamera<'a> {
     /// Whether the lens maps rays by angle (a fisheye or an equirectangular
     /// panorama), and so can see past 90 degrees off its axis.
     wide_angle: bool,
+    /// Whether the camera is a full panorama, which has no image plane to be in
+    /// front of.
+    panorama: bool,
     /// The camera centre in world coordinates.
     pub(crate) center: Vector3<f64>,
     /// The mean of the two focal lengths, in px.
@@ -55,6 +60,7 @@ impl<'a> ViewCamera<'a> {
             rotation,
             translation,
             wide_angle: model.is_fisheye() || model.is_equirectangular(),
+            panorama: model.is_equirectangular(),
             center: -(rotation.transpose() * translation),
             focal: 0.5 * (fx + fy),
             width: view.camera.width,
@@ -73,16 +79,23 @@ impl<'a> ViewCamera<'a> {
         self.to_camera_homogeneous(xyz, 1.0)
     }
 
-    /// Distance in front of the camera along its axis.
+    /// Distance in front of the camera along its axis, or for a panorama the
+    /// distance from its centre in any direction. A length `s` across the line
+    /// of sight at this depth covers about `s · focal / depth` pixels.
     pub(crate) fn depth(&self, xyz: &Vector3<f64>) -> f64 {
-        -self.to_camera(xyz).z
+        let p = self.to_camera(xyz);
+        if self.panorama {
+            p.norm()
+        } else {
+            -p.z
+        }
     }
 
     /// The pixel a world point projects to, or `None` when it is behind the
-    /// camera or outside the lens model's domain.
+    /// camera or outside the lens model's domain. Nothing is behind a panorama.
     pub(crate) fn project(&self, xyz: &Vector3<f64>) -> Option<[f64; 2]> {
         let p = self.to_camera(xyz);
-        if -p.z <= 1e-12 {
+        if -p.z <= 1e-12 && !self.panorama {
             return None;
         }
         let ray = p / p.norm();
@@ -136,6 +149,34 @@ impl<'a> ViewCamera<'a> {
         Some(self.rotation.transpose() * Vector3::new(d[0], d[1], d[2]))
     }
 
+    /// The intrinsics the camera projects through.
+    fn intrinsics(&self) -> &CameraIntrinsics {
+        self.view.camera
+    }
+
+    /// Whether the lens can see past 90 degrees off its axis.
+    pub(crate) fn sees_past_90(&self) -> bool {
+        self.wide_angle
+    }
+
+    /// The offset from pixel `from` to pixel `to`, the shorter way round on a
+    /// panorama ([`CameraIntrinsics::pixel_offset`](crate::camera::CameraIntrinsics::pixel_offset)).
+    pub(crate) fn pixel_offset(&self, from: [f64; 2], to: [f64; 2]) -> [f64; 2] {
+        self.view.camera.pixel_offset(from, to)
+    }
+
+    /// `pixel` beside `anchor` on an unrolled panorama
+    /// ([`CameraIntrinsics::pixel_beside`](crate::camera::CameraIntrinsics::pixel_beside)).
+    pub(super) fn pixel_beside(&self, anchor: [f64; 2], pixel: [f64; 2]) -> [f64; 2] {
+        self.view.camera.pixel_beside(anchor, pixel)
+    }
+
+    /// `pixel` moved back into a panorama's image where a step carried it over
+    /// the seam; on any other camera, `pixel` itself.
+    pub(super) fn pixel_in_image(&self, pixel: [f64; 2]) -> [f64; 2] {
+        self.pixel_beside([0.5 * f64::from(self.width), 0.0], pixel)
+    }
+
     /// Whether `pixel` lies at least `margin` px inside the frame.
     pub(crate) fn in_frame(&self, pixel: [f64; 2], margin: f64) -> bool {
         let (w, h) = (f64::from(self.width), f64::from(self.height));
@@ -153,8 +194,8 @@ pub struct NearbyObservation {
     pub keypoint: [f64; 2],
     /// How far the keypoint is from the pixel asked about, in px.
     pub distance_px: f64,
-    /// The point's depth along the queried camera's axis, or `None` for a point
-    /// at infinity.
+    /// The point's depth along the queried camera's axis, or its distance from
+    /// a panorama's centre; `None` for a point at infinity.
     pub depth: Option<f64>,
     /// The point's unit outward normal, the cross product of its patch
     /// half-vectors; zero when the point carries no patch.
@@ -188,6 +229,33 @@ struct ImageObservations {
     points: Vec<u32>,
     xy: Vec<f64>,
     cloud: OnceCell<Option<PointCloud<f64, 2>>>,
+}
+
+/// The rows of `cloud`, positions in `camera`'s photograph, within `radius_px`
+/// of `pixel`. A panorama's left and right edges meet, so where the radius
+/// reaches one of them the search goes on from the other, and a row both
+/// searches reach is there once.
+fn rows_near(
+    cloud: &PointCloud<f64, 2>,
+    camera: &CameraIntrinsics,
+    pixel: [f64; 2],
+    radius_px: f64,
+) -> Vec<u32> {
+    let (_, mut rows) = cloud.within_radius(&pixel, 1, radius_px);
+    let Some(period) = camera.x_period() else {
+        return rows;
+    };
+    let found = rows.len();
+    for past in [pixel[0] - period, pixel[0] + period] {
+        if past + radius_px >= 0.0 && past - radius_px <= period {
+            rows.extend(cloud.within_radius(&[past, pixel[1]], 1, radius_px).1);
+        }
+    }
+    if rows.len() > found {
+        rows.sort_unstable();
+        rows.dedup();
+    }
+    rows
 }
 
 /// The live points' observations of an edited reconstruction, per image.
@@ -250,20 +318,21 @@ impl<'a> ObservationIndex<'a> {
         let Some(cloud) = cloud else {
             return Vec::new();
         };
-        let (_, rows) = cloud.within_radius(&pixel, 1, radius_px);
-        let mut out: Vec<NearbyObservation> = rows
-            .into_iter()
-            .filter_map(|row| {
-                let row = row as usize;
-                let point = entry.points[row];
-                let keypoint = [entry.xy[2 * row], entry.xy[2 * row + 1]];
-                self.describe(point, keypoint, pixel, camera)
-            })
-            .collect();
+        let mut out: Vec<NearbyObservation> =
+            rows_near(cloud, camera.intrinsics(), pixel, radius_px)
+                .into_iter()
+                .filter_map(|row| {
+                    let row = row as usize;
+                    let point = entry.points[row];
+                    let keypoint = [entry.xy[2 * row], entry.xy[2 * row + 1]];
+                    self.describe(point, keypoint, pixel, camera)
+                })
+                .collect();
         out.sort_by(|a, b| a.distance_px.total_cmp(&b.distance_px));
         out
     }
 
+    /// What a member reads off the observation of `point` at `keypoint`.
     fn describe(
         &self,
         point: u32,
@@ -294,8 +363,7 @@ impl<'a> ObservationIndex<'a> {
             Some(d) if d > 0.0 => half_extent * camera.focal / d,
             _ => f64::NAN,
         };
-        let dx = keypoint[0] - pixel[0];
-        let dy = keypoint[1] - pixel[1];
+        let [dx, dy] = camera.pixel_offset(pixel, keypoint);
         Some(NearbyObservation {
             point,
             keypoint,
@@ -545,20 +613,26 @@ impl MatchesClusters {
             .flatten()
     }
 
-    /// The clusters with a member in `image` within `radius_px` of `pixel`,
-    /// nearest first, each with its member there that is nearest the pixel.
-    pub fn near(&self, image: u32, pixel: [f64; 2], radius_px: f64) -> Vec<NearbyCluster> {
+    /// The clusters with a member in `image`, `camera`'s photograph, within
+    /// `radius_px` of `pixel`, nearest first, each with its member there that is
+    /// nearest the pixel. On a panorama the search crosses the seam.
+    pub fn near(
+        &self,
+        image: u32,
+        camera: &CameraIntrinsics,
+        pixel: [f64; 2],
+        radius_px: f64,
+    ) -> Vec<NearbyCluster> {
         let Some((rows, Some(cloud))) = self.per_image.get(image as usize) else {
             return Vec::new();
         };
-        let (_, hits) = cloud.within_radius(&pixel, 1, radius_px);
         // The nearest member per cluster, in the order the clusters were first
         // met, so a tie in distance keeps that order through the sort.
         let mut nearest: Vec<(u32, f64, usize)> = Vec::new();
-        for hit in hits {
+        for hit in rows_near(cloud, camera, pixel, radius_px) {
             let k = rows[hit as usize] as usize;
-            let p = self.members[k].position;
-            let d = ((p[0] - pixel[0]).powi(2) + (p[1] - pixel[1]).powi(2)).sqrt();
+            let [dx, dy] = camera.pixel_offset(pixel, self.members[k].position);
+            let d = (dx.powi(2) + dy.powi(2)).sqrt();
             let c = self.member_cluster[k];
             match nearest.iter_mut().find(|(cluster, _, _)| *cluster == c) {
                 Some(entry) => {

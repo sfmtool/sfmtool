@@ -88,7 +88,8 @@ pub fn build_covisibility_pairs_py(
 ///     estimated volume both frustums hold, sorted by volume descending.
 ///
 /// Raises:
-///     ValueError: no image of ``recon`` has depth statistics.
+///     ValueError: no image of ``recon`` has depth statistics, or one is an
+///         ``EQUIRECTANGULAR`` panorama, which has no view frustum.
 #[pyfunction]
 #[pyo3(name = "build_frustum_intersection_pairs")]
 #[pyo3(signature = (

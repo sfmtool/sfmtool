@@ -261,6 +261,10 @@ pub enum PoseVerificationError {
         /// `posed_indexes`.
         image_count: usize,
     },
+    /// The camera is `EQUIRECTANGULAR`. The rotation screen fits a homography
+    /// between two images' pixels, which a rotation gives only between
+    /// perspective images.
+    PanoramaCamera,
     /// The option named is NaN.
     NanOption {
         /// The option's field name.
@@ -285,6 +289,11 @@ impl std::fmt::Display for PoseVerificationError {
                 f,
                 "the neighborhood covers {num_images} images but the observations and poses \
                  name {image_count}"
+            ),
+            Self::PanoramaCamera => write!(
+                f,
+                "an EQUIRECTANGULAR camera's poses cannot be verified: the rotation screen \
+                 fits a homography between two images, and a full panorama has none"
             ),
             Self::NanOption { option } => write!(f, "{option} is NaN"),
         }
@@ -372,7 +381,9 @@ fn measured_relative_rotation(
 /// [`NeighborhoodTooSmall`](PoseVerificationError::NeighborhoodTooSmall) when
 /// `neighborhood` covers fewer images than the observations and poses name;
 /// [`NanOption`](PoseVerificationError::NanOption) when
-/// `options.rotation_threshold_deg` is NaN.
+/// `options.rotation_threshold_deg` is NaN;
+/// [`PanoramaCamera`](PoseVerificationError::PanoramaCamera) when `camera` is
+/// `EQUIRECTANGULAR`.
 ///
 /// [`Input`](PoseVerificationError::Input) holding
 /// [`OutOfMemory`](BatchResectionError::OutOfMemory), from either screen,
@@ -393,6 +404,9 @@ pub fn verify_poses(
 ) -> Result<PoseVerification, PoseVerificationError> {
     check_fraction_option("resect_accept_gate", options.resect_accept_gate)?;
     check_not_nan("rotation_threshold_deg", options.rotation_threshold_deg)?;
+    if camera.model.is_equirectangular() {
+        return Err(PoseVerificationError::PanoramaCamera);
+    }
     // Screen A resects the registered images themselves, so they are also
     // the batch's image list.
     let n_img = check_resection_inputs(

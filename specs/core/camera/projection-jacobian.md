@@ -35,8 +35,14 @@ Two families, both reported by `CameraModel::supports_pixel_jacobian`:
 
 The multi-coefficient fisheye models and equirectangular take the ray path
 with no analytic derivative here; a caller that needs one for those falls back
-to a finite difference. A caller checks `supports_pixel_jacobian` once per camera to
-choose the analytic or fallback path.
+to a finite difference. On an equirectangular camera a plain difference jumps by
+the image width where the point crosses the seam behind the camera, so pose
+refinement and `min_pixel_scale` use a closed form for it instead, which has no
+value at a pole
+(`equirectangular_jacobian` in
+[projection.rs](../../../crates/sfmtool-core/src/camera/distortion/projection.rs)).
+A caller checks `supports_pixel_jacobian` once per camera to choose the analytic
+or fallback path.
 
 ## API
 

@@ -78,7 +78,9 @@ cannot apply, and an inlier fraction outside `0..=1` (`resect_accept_gate`,
 and `inlier_floor` in `repair_poses`). `Input` also holds that error's
 `OutOfMemory`, which either kernel returns when the allocator refuses one of
 its arrays with an entry per image; this one can come after screen A has
-run. The other two variants are the kernels' own:
+run. The other variants are the kernels' own:
+`PanoramaCamera` for an `EQUIRECTANGULAR` camera, since the rotation screen fits
+a homography between two images and none relates two full panoramas,
 `NeighborhoodTooSmall` when the substrate covers fewer images than the
 observations and poses name, and `NanOption` for a `NaN`
 `rotation_threshold_deg` or, in `repair_poses`, `inlier_margin`. A

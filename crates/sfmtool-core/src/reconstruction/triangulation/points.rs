@@ -1119,8 +1119,7 @@ fn refine_ranged_direction(
             let cam = lenses.of(obs.obs_image[k] as usize);
             match cam.ray_to_pixel([p.x, p.y, p.z]) {
                 Some((u, v)) => {
-                    let du = u - obs.uv[2 * k];
-                    let dv = v - obs.uv[2 * k + 1];
+                    let [du, dv] = cam.pixel_offset([obs.uv[2 * k], obs.uv[2 * k + 1]], [u, v]);
                     c += du * du + dv * dv;
                 }
                 None => c += DISTANCE_PENALTY,
@@ -1155,7 +1154,7 @@ fn refine_ranged_direction(
                 )
             };
             let j = Matrix2::from_columns(&[col(b1), col(b2)]);
-            let res = Vector2::new(u - obs.uv[2 * k], v - obs.uv[2 * k + 1]);
+            let res = Vector2::from(cam.pixel_offset([obs.uv[2 * k], obs.uv[2 * k + 1]], [u, v]));
             h += j.transpose() * j;
             g += j.transpose() * res;
         }
@@ -1368,9 +1367,9 @@ fn clears_bar(
         let i = obs.obs_image[k] as usize;
         let d = p - centres[n].coords;
         let xc = pose_rotation(obs, i) * d;
-        if let Some((u, v)) = lenses.of(i).ray_to_pixel([xc.x, xc.y, xc.z]) {
-            let du = obs.uv[2 * k] - u;
-            let dv = obs.uv[2 * k + 1] - v;
+        let cam = lenses.of(i);
+        if let Some((u, v)) = cam.ray_to_pixel([xc.x, xc.y, xc.z]) {
+            let [du, dv] = cam.pixel_offset([u, v], [obs.uv[2 * k], obs.uv[2 * k + 1]]);
             let r = (du * du + dv * dv).sqrt();
             if r.is_finite() {
                 res.push(r);

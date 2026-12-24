@@ -66,23 +66,44 @@ version changed.
 | Area | Version 2 | Version 3 |
 |------|-----------|-----------|
 | A camera's `model` in `cameras/metadata.json.zst` | The distortion-free equidistant fisheye model is named `EQUIDISTANT_FISHEYE` | The same model is named `SIMPLE_FISHEYE`, the name COLMAP 4.0 gave it |
+| The `parameters` of an `EQUIRECTANGULAR` camera | `focal_length_x`, `focal_length_y`, `principal_point_x` and `principal_point_y`, which can describe a panorama of part of the sphere | Empty: the camera is the full 360° × 180° panorama of its image size, as COLMAP's model of that name is |
 
 A reader reads a version 2 file's `EQUIDISTANT_FISHEYE` camera as a
 `SIMPLE_FISHEYE` one, with its image size and `parameters` as stored: the two
 names stand for the same projection with the same parameters, `focal_length`,
-`principal_point_x` and `principal_point_y`. Every other camera, and everything
+`principal_point_x` and `principal_point_y`.
+
+An `EQUIRECTANGULAR` camera of a version 2 file whose four values describe the
+full sphere of its image size, which is `focal_length_x = width / (2π)`,
+`focal_length_y = height / π`, `principal_point_x = width / 2` and
+`principal_point_y = height / 2`, reads with an empty `parameters`: the same
+camera. The values may differ from those by as much as moves a pixel of the image
+by 0.01 px, which allows for rounding and is far below any difference that means
+another panorama. One that covers part of the sphere, or more than it, has no
+counterpart in version 3, so a reader refuses the file, naming the camera and
+saying that partial panoramas are no longer supported. No command of a release
+wrote one; a file holds one only if it was made through the Python or Rust API or
+by hand.
+
+Every other camera, and everything
 else in the file, reads as stored. A read followed by a write rewrites the file
 at version 3, with a new `content_xxh128`, since that hash covers the version and
-the camera names; a verifier checks a version 2 file's hashes over the bytes it
-stores, the old name included.
+the cameras; a verifier checks a version 2 file's hashes over the bytes it
+stores, the old name and parameters included.
 
 A version 3 file does not use the old name: a reader and a verifier refuse a
 version 3 file whose camera `model` is `EQUIDISTANT_FISHEYE`, and a writer
-refuses to write one, naming the camera and `SIMPLE_FISHEYE`.
+refuses to write one, naming the camera and `SIMPLE_FISHEYE`. Nor does its
+`EQUIRECTANGULAR` camera hold any parameter: the three refuse one that does,
+naming the camera and the parameter.
 
 The version changed because a version 2 reader does not know the name
-`SIMPLE_FISHEYE`: without a new version it would accept the file and then fail
-on the camera, where now it refuses the file as newer than it reads.
+`SIMPLE_FISHEYE`, and expects four values of an `EQUIRECTANGULAR` camera:
+without a new version it would accept the file and then fail
+on the camera, where now it refuses the file as newer than it reads. The two
+changes share the version, since no release wrote version 3 between them and no
+file under `test-data/` holds a camera of either model
+([format-versions.md](format-versions.md#when-a-formats-version-changes)).
 
 ## Concepts
 
@@ -186,8 +207,8 @@ extension):
 A JSON **array** of exactly `camera_count` camera objects. Each object has the same shape as a `.sfmr` camera:
 
 * `model`: (string) Camera model name: a COLMAP model such as `"PINHOLE"`,
-  `"OPENCV_FISHEYE"` or `"SIMPLE_FISHEYE"`, or one of sfmtool's own models such
-  as `"SFMTOOL_FISHEYE"` or `"EQUIRECTANGULAR"`. A version 2 file names
+  `"OPENCV_FISHEYE"`, `"SIMPLE_FISHEYE"` or `"EQUIRECTANGULAR"`, or one of
+  sfmtool's own models such as `"SFMTOOL_FISHEYE"`. A version 2 file names
   `"SIMPLE_FISHEYE"` differently
   ([Version 2 → Version 3](#version-2--version-3)).
 * `width`: (integer) Image width in pixels.
@@ -195,7 +216,10 @@ A JSON **array** of exactly `camera_count` camera objects. Each object has the s
 * `parameters`: (object) Named model parameters as a string→number map. The
   key set is determined by `model` and follows the `.sfmr` naming convention
   (see [`sfmr-file-format.md`](sfmr-file-format.md)) —
-  `focal_length_x`, `principal_point_x`, `radial_distortion_k1`, ….
+  `focal_length_x`, `principal_point_x`, `radial_distortion_k1`, …. It is `{}`
+  for `"EQUIRECTANGULAR"`, which `width` and `height` describe whole; a version 2
+  file holds four values for it
+  ([Version 2 → Version 3](#version-2--version-3)).
 
 Unlike COLMAP's `rig_config.json`, intrinsics here carry `width`/`height`:
 a `.camrig` file is self-contained and does not assume the source images are
@@ -263,7 +287,8 @@ and combined, and for the hex encoding.
 - Every entry of `camera_indexes` is in `[0, camera_count)`.
 - Every camera's `width` and `height` are at least 1.
 - In a version 3 file, no camera's `model` is `EQUIDISTANT_FISHEYE`, the
-  version 2 name of `SIMPLE_FISHEYE`
+  version 2 name of `SIMPLE_FISHEYE`, and no `EQUIRECTANGULAR` camera's
+  `parameters` has a key
   ([Version 2 → Version 3](#version-2--version-3)).
 - Every quaternion is unit length: its Euclidean norm differs from 1 by at
   most `1e-6`.
@@ -571,12 +596,13 @@ The code that reads, writes and verifies `.camrig` files is:
   ([bindings](../../crates/sfmtool-py/src/fileio/camrig.rs)).
 
 The format crate holds the current version as `CAMRIG_FORMAT_VERSION`, the
-first version that names `SIMPLE_FISHEYE` as `SIMPLE_FISHEYE_FORMAT_VERSION`,
+first version whose cameras follow COLMAP's `SIMPLE_FISHEYE` and
+`EQUIRECTANGULAR` as `COLMAP_CAMERA_MODELS_FORMAT_VERSION`,
 the oldest version read as `CAMRIG_OLDEST_READ_VERSION` and the release the
 version 1 refusal names as `CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS`
 ([`types.rs`](../../crates/sfmtool-camrig-format/src/types.rs)). `read_camrig`
-converts a version 2 file's camera names; `CamRigData::validate` refuses the old
-name, on write and on verify too. Both
+converts a version 2 file's cameras; `CamRigData::validate` refuses the old
+name and the old parameters, on write and on verify too. Both
 readers return the version 1 refusal as
 `CamRigError::VersionNoLongerRead`, and the refusal of version 0 or a newer
 version as `CamRigError::InvalidFormat` with the message
@@ -625,7 +651,10 @@ reads version 1; a reader reads versions 2 and 3
 
 - **Version 3**: the current version. The camera model `EQUIDISTANT_FISHEYE` is
   named `SIMPLE_FISHEYE`, with the same parameters and the same projection. A
-  version 2 file's camera of the old name reads under the new one.
+  version 2 file's camera of the old name reads under the new one. An
+  `EQUIRECTANGULAR` camera has no parameters and is always the full panorama of
+  its image size; a version 2 one reads so when its four values describe that,
+  and is refused when they describe part of the sphere.
 - **Version 2**: The stored `sensor_from_rig` poses are
   in the canonical camera convention, sensors looking down −Z with +Y up, as
   in `.sfmr`. No member was added, removed or renamed.

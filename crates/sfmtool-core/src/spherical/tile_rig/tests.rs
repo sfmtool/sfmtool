@@ -30,15 +30,8 @@ fn make_rig(n: usize, w_equiv: u32) -> SphericalTileRig {
 }
 
 fn equirect_camera(w: u32, h: u32) -> CameraIntrinsics {
-    let fx = w as f64 / (2.0 * PI);
-    let fy = h as f64 / PI;
     CameraIntrinsics {
-        model: CameraModel::Equirectangular {
-            focal_length_x: fx,
-            focal_length_y: fy,
-            principal_point_x: w as f64 / 2.0,
-            principal_point_y: h as f64 / 2.0,
-        },
+        model: CameraModel::Equirectangular,
         width: w,
         height: h,
         rolling_shutter: None,

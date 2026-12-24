@@ -222,6 +222,14 @@ pub enum BundleAdjustError {
         /// Its model's name.
         camera_model: &'static str,
     },
+    /// A camera in the solve was asked to release its principal point, shared
+    /// or per image, and its model has none.
+    PrincipalPointNotReleasable {
+        /// The camera's index among the reconstruction's cameras.
+        camera: usize,
+        /// Its model's name.
+        camera_model: &'static str,
+    },
     /// The scanlines list's length is neither zero nor the camera count.
     ScanlinesCount {
         /// The entries given.
@@ -321,6 +329,15 @@ impl std::fmt::Display for BundleAdjustError {
                 f,
                 "the rolling shutter cannot be released per image on camera {camera}, a \
                  {camera_model}; it is released on SFMTOOL_PINHOLE alone"
+            ),
+            BundleAdjustError::PrincipalPointNotReleasable {
+                camera,
+                camera_model,
+            } => write!(
+                f,
+                "the principal point cannot be released on camera {camera}: an \
+                 {camera_model} camera has none, since it is always the full panorama of \
+                 its image size"
             ),
             BundleAdjustError::ScanlinesCount { choices, cameras } => write!(
                 f,
@@ -871,6 +888,14 @@ pub fn bundle_adjust(
         }
         if release.image_focal && !focal_is_releasable(camera) {
             return Err(BundleAdjustError::ImageFocalNotReleasable {
+                camera: camera_index,
+                camera_model: camera.model_name(),
+            });
+        }
+        if (release.principal_point || release.image_principal_point)
+            && !principal_point_is_releasable(camera)
+        {
+            return Err(BundleAdjustError::PrincipalPointNotReleasable {
                 camera: camera_index,
                 camera_model: camera.model_name(),
             });
@@ -2224,6 +2249,14 @@ fn image_adjustment_spread(
 /// kernel's focal column rather than the camera.
 pub fn focal_is_releasable(camera: &CameraIntrinsics) -> bool {
     crate::geometry::bundle_adjust::focal_is_releasable(&camera.model)
+}
+
+/// Whether this camera has a principal point the adjustment can release,
+/// shared or per image: every model but `EQUIRECTANGULAR`, which is always the
+/// full panorama of its image size. A caller offering the release as a choice
+/// asks this first, as it asks [`focal_is_releasable`].
+pub fn principal_point_is_releasable(camera: &CameraIntrinsics) -> bool {
+    crate::geometry::bundle_adjust::principal_point_is_releasable(&camera.model)
 }
 
 /// Whether this camera has lens distortion the adjustment can release: a

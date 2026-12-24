@@ -14,6 +14,8 @@ change.
 - Risk: low.
 
 > _Status (2026-12-23): **Partially done** — COLMAP's `SIMPLE_FISHEYE` (ID 14) is now read as itself, so six models are not translated instead of seven. The errors for those six are unchanged, branch `fix-1220-48-simple-fisheye-name`._
+>
+> _Status (2026-12-23): **Partially done** — COLMAP's `EQUIRECTANGULAR` (ID 17) is now read as itself, so five models are not translated: `FOV`, `SIMPLE_DIVISION`, `DIVISION`, `FISHEYE` and `EUCM`. The errors for those five are unchanged, branch `fix-1220-49-equirectangular-full-sphere`._
 
 **A refit of a full panorama to a fisheye model covers only the half in front of the camera** (low priority)
 - Location: `crates/sfmtool-core/src/camera/refit_intrinsics.rs`, `image_corner_deg`.
@@ -21,3 +23,5 @@ change.
 - Proposed fix: decide whether an `EQUIRECTANGULAR` source is refused, as it already is as a target, or fitted over the largest angle of the corners and the edge midpoints.
 - Effort: small.
 - Risk: low.
+
+> _Status (2026-12-23): **Done** — an `EQUIRECTANGULAR` camera is refused as the source of a refit to any model (`RefitError::PanoramaSource`), as it is as a target, since it is always the full sphere, branch `fix-1220-49-equirectangular-full-sphere`._

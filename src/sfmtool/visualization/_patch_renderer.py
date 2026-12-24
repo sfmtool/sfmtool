@@ -304,18 +304,41 @@ def _render_image(
     p = quads_world.shape[0]
     # Homogeneous projection: a finite corner (w == 1) translates and projects as
     # a point; a point at infinity (w == 0) is a direction, so it rotates without
-    # translating and projects as a ray. The cheirality (depth > 0) and backface
-    # tests then hold for both — an infinity patch is front-facing iff its ray
-    # R·d points forward.
+    # translating and projects as a ray.
     cam_pts = quads_world @ rot.T + trans * patch_w[:, None, None]  # (P, 4, 3)
     px = (
         np.asarray(cam.ray_to_pixel_batch(cam_pts.reshape(-1, 3))).reshape(p, 4, 2)
         * upscale
     )
-    # Canonical cameras look down -Z, so depth (positive in front) is -z.
+    visible = np.isfinite(px).all(axis=(1, 2))
+    # Canonical cameras look down -Z, so depth (positive in front) is -z, and a
+    # square behind the image plane is not drawn (an infinity patch is in front
+    # iff its ray R·d points forward). A panorama sees all round and has no such
+    # plane, so its squares are ordered by their distance.
     depth = -cam_pts[:, :, 2].mean(axis=1)
+    panorama = cam.model == "EQUIRECTANGULAR"
+    if not panorama:
+        visible &= depth > 0
+    else:
+        depth = np.linalg.norm(cam_pts.mean(axis=1), axis=1)
+        # The left and right edges meet: a square across that seam is placed
+        # whole beside its first corner and drawn at both edges.
+        with np.errstate(invalid="ignore"):
+            px[:, :, 0] -= w * np.round((px[:, :, 0] - px[:, :1, 0]) / w)
+            # Corners all round the image enclose a pole, where a square is not
+            # the four-sided region this draws.
+            visible &= np.ptp(px[:, :, 0], axis=1) <= w / 2
+    shifts = (0, -w, w) if panorama else (0,)
 
-    visible = np.isfinite(px).all(axis=(1, 2)) & (depth > 0)
+    def places(i: int) -> list[np.ndarray]:
+        """Square ``i``'s corners at each place it appears on the canvas: one,
+        or both edges of a panorama for a square across its seam."""
+        return [
+            px[i] + [dx, 0]
+            for dx in shifts
+            if not panorama or (px[i, :, 0].max() + dx > 0 > px[i, :, 0].min() + dx - w)
+        ]
+
     if backface_cull:
         normal_cam = normals @ rot.T
         center_cam = centers @ rot.T + trans * patch_w[:, None]
@@ -330,7 +353,9 @@ def _render_image(
             xmin, xmax = np.nanmin(xs, axis=1), np.nanmax(xs, axis=1)
             ymin, ymax = np.nanmin(ys, axis=1), np.nanmax(ys, axis=1)
         # Drop patches whose projected bbox lies entirely off-frame.
-        visible &= (xmax >= 0) & (xmin < w) & (ymax >= 0) & (ymin < h)
+        if not panorama:
+            visible &= (xmax >= 0) & (xmin < w)
+        visible &= (ymax >= 0) & (ymin < h)
 
     if is_surface is not None:
         surface_quads = np.nonzero(visible & is_surface)[0]
@@ -338,20 +363,19 @@ def _render_image(
     idxs = np.nonzero(visible)[0]
     idxs = idxs[np.argsort(-depth[idxs])]  # painter's: far first
 
-    def square(i: int) -> tuple:
-        """Square ``i``'s projected corners and its centre and half-extent
+    def square(i: int, quad: np.ndarray) -> tuple:
+        """Square ``i``'s projected corners ``quad`` and its centre and half-extent
         vectors in the camera frame, for :func:`_flat_distances`."""
         return (
-            px[i],
+            quad,
             rot @ centers[i] + trans * patch_w[i],
             rot @ (u_vec[i] * scale),
             rot @ (v_vec[i] * scale),
             patch_w[i],
         )
 
-    n_drawn = 0
-    for i in idxs:
-        quad = px[i]
+    drawn = set()
+    for i, quad in ((i, quad) for i in idxs for quad in places(i)):
         x0, y0 = int(np.floor(quad[:, 0].min())), int(np.floor(quad[:, 1].min()))
         x1, y1 = int(np.ceil(quad[:, 0].max())), int(np.ceil(quad[:, 1].max()))
         cx0, cy0, cx1, cy1 = max(x0, 0), max(y0, 0), min(x1, w), min(y1, h)
@@ -394,7 +418,9 @@ def _render_image(
             else:
                 a = norm_a * alpha
             if layer is not None:
-                a = _order_square(layer, canvas, a, (cx0, cy0, cx1, cy1), square(i))
+                a = _order_square(
+                    layer, canvas, a, (cx0, cy0, cx1, cy1), square(i, quad)
+                )
             a = a[:, :, None]
             region = canvas[cy0:cy1, cx0:cx1].astype(np.float32)
             canvas[cy0:cy1, cx0:cx1] = (
@@ -410,7 +436,9 @@ def _render_image(
             cv2.fillConvexPoly(mask, np.round(quad - [cx0, cy0]).astype(np.int32), 255)
             a = mask.astype(np.float32) / 255.0 * alpha
             if layer is not None:
-                a = _order_square(layer, canvas, a, (cx0, cy0, cx1, cy1), square(i))
+                a = _order_square(
+                    layer, canvas, a, (cx0, cy0, cx1, cy1), square(i, quad)
+                )
             a = a[:, :, None]
             region = canvas[cy0:cy1, cx0:cx1].astype(np.float32)
             fill = np.empty_like(region)
@@ -426,16 +454,17 @@ def _render_image(
                 thickness=border_thickness,
                 lineType=cv2.LINE_AA,
             )
-        n_drawn += 1
+        drawn.add(i)
 
+    n_drawn = len(drawn)
     if layer is not None:
         layer.composite(canvas, np.ones((h, w), bool))
         n_drawn += n_surfaces
         if border:
-            for i in surface_quads:
+            for quad in (quad for i in surface_quads for quad in places(i)):
                 cv2.polylines(
                     canvas,
-                    [np.round(px[i]).astype(np.int32)],
+                    [np.round(quad).astype(np.int32)],
                     isClosed=True,
                     color=border_color,
                     thickness=border_thickness,

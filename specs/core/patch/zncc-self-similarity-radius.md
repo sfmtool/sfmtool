@@ -298,7 +298,17 @@ pub fn patch_grid_jacobian(
 pub fn singular_values_2x2(m: [[f64; 2]; 2]) -> [f64; 2];
 ```
 
-`patch_grid_jacobian` projects through `CameraIntrinsics::project_homogeneous` ([image-warping.md](../camera/image-warping.md)), the projection with no test against the image's bounds that the localizer, the bench's steps and the viewer share. On an equirectangular camera it brings each `x` difference into `±π·fx`, half the panorama's `2π·fx` period, before averaging, so a patch straddling the seam behind the camera reads the same Jacobian as one in front. `singular_values_2x2` gives Track View's *Zoom* column its zoom ([track-view.md](../../gui/track-view.md)). The warp map's per-pixel SVD and view selection's `affine_sigma_major` compute the same singular values in their own `f32` arithmetic, which they keep so their results do not change by a rounding.
+`patch_grid_jacobian` projects through `CameraIntrinsics::project_homogeneous`
+([image-warping.md](../camera/image-warping.md)), the projection with no test
+against the image's bounds that the localizer, the bench's steps and the viewer
+share. On an equirectangular camera it brings each `x` difference into half the
+image width either way, since the panorama's `x` has the period of its width,
+before averaging, so a patch straddling the seam behind the camera reads the
+same Jacobian as one in front. `singular_values_2x2` gives Track View's *Zoom*
+column its zoom ([track-view.md](../../gui/track-view.md)). The warp map's
+per-pixel SVD and view selection's `affine_sigma_major` compute the same
+singular values in their own `f32` arithmetic, which they keep so their results
+do not change by a rounding.
 
 The ellipse is a field of the reading because it is what the radius is: the reading computes it from the surface anyway, and a caller that judges the radius gets the shape behind it at no further cost. The other units are methods of the ellipse rather than fields, because what they need, the camera and the patch frame, is not the reading's: the same reading of a stored bitmap has an ellipse in grid px and nothing else. `SelfSimilarityEllipseUnits::read` is the one call for a caller that has a reading, a view and a patch frame, as the bench has; a caller that wants only the bound on the point along the patch in the scene's world-space unit calls `reading.ellipse.on_patch(patch_frame, R)` with no camera at all. The ellipse carries both its axes and angle and its matrix: the axes and angle are what a person reads and a gate compares, and the matrix is what maps through `J` and what a least-squares weight takes.
 

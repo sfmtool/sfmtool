@@ -256,8 +256,9 @@ pub struct FarFieldReading {
     /// The widest angle between two sightings' rays to the point, in degrees;
     /// zero for a bearing.
     pub max_ray_angle_deg: f64,
-    /// The point's depth along the queried camera's axis; infinite for a
-    /// bearing.
+    /// The point's depth along the queried camera's axis, negative more than
+    /// 90° off a fisheye's, or its distance from a panorama's centre; infinite
+    /// for a bearing.
     pub depth: f64,
     /// The distances along the pixel's ray the reading allows, from the
     /// midpoints to the neighbouring disparities; `None` for a moved reading,
@@ -462,7 +463,8 @@ pub fn far_field_sweep(
             oc.project_direction(&ray),
             oc.project_homogeneous(&far_point, 1.0),
         ) {
-            rates.push((j, (b[0] - a[0]).hypot(b[1] - a[1]) * probe));
+            let [du, dv] = oc.pixel_offset(a, b);
+            rates.push((j, du.hypot(dv) * probe));
         }
     }
     let widest = rates
@@ -604,7 +606,7 @@ pub fn far_field_sweep(
         };
         let (reading, kept) = refit.group(reading, &read, k, &agree, progress);
         if kept {
-            sweep.keep_unless_repeated(reading);
+            sweep.keep_unless_repeated(views, reading);
         } else {
             sweep.dropped.push(reading);
         }
@@ -626,11 +628,15 @@ impl FarFieldSweep {
     /// the same group are refitted on the same sightings, move to the same
     /// place, and come out as one track twice. The readings are kept highest
     /// peak first, so the one kept is the higher.
-    pub(super) fn keep_unless_repeated(&mut self, mut reading: FarFieldReading) {
+    pub(super) fn keep_unless_repeated(
+        &mut self,
+        views: &[ProjectedImage<'_>],
+        mut reading: FarFieldReading,
+    ) {
         let repeated = self
             .readings
             .iter()
-            .find(|kept| same_sightings(&kept.views, &reading.views));
+            .find(|kept| same_sightings(views, &kept.views, &reading.views));
         match repeated {
             Some(kept) => {
                 reading.repeats = Some(kept.metrics.peak_rank);
@@ -849,16 +855,15 @@ impl Refitter<'_, '_> {
         let cq = &self.cameras[self.image as usize];
         let land = if at_inf {
             cq.project_direction(&x)
-        } else if cq.depth(&x) > 0.0 {
-            cq.project_homogeneous(&x, 1.0)
         } else {
-            None
+            cq.project_homogeneous(&x, 1.0)
         };
         let Some(land) = land.filter(|&l| cq.in_frame(l, 2.0)) else {
             reading.refit = Some(Refit::OffTheImage);
             return (reading, false);
         };
-        let off = (land[0] - self.pixel[0]).hypot(land[1] - self.pixel[1]);
+        let [du, dv] = cq.pixel_offset(self.pixel, land);
+        let off = du.hypot(dv);
         reading.refit_px = Some(off);
         if off <= self.options.refit_px {
             reading.refit = Some(Refit::Stands);

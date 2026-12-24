@@ -307,3 +307,32 @@ fn arrays_that_do_not_fit_are_refused() {
         "obs_point[0] = 5 is out of range for 2 points"
     );
 }
+
+/// A point behind a panorama whose keypoint is on the other edge of the image
+/// is a pixel or two off, not the image width, in the residual and in the
+/// per-observation error a reconstruction reports.
+#[test]
+fn residuals_wrap_across_a_panorama_s_seam() {
+    let cam = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 2000,
+        height: 1000,
+        rolling_shutter: None,
+    };
+    // One pixel left of the right edge.
+    let ray = cam.pixel_to_ray(1999.0, 480.0).unwrap();
+    let point = ray.map(|c| c * 4.0);
+    let residuals = reprojection_residuals(
+        &cam,
+        &[1.0, 0.0, 0.0, 0.0],
+        &[0.0; 3],
+        &point,
+        &[1.0, 480.0],
+        &[0],
+        &[0],
+        1e6,
+    )
+    .unwrap();
+    assert!((residuals[0] + 2.0).abs() < 1e-9, "{residuals:?}");
+    assert!(residuals[1].abs() < 1e-9, "{residuals:?}");
+}

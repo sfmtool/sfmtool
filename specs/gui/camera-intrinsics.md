@@ -220,7 +220,7 @@ pub struct FieldOfView {
     pub horizontal: f64,          // left edge to right edge, through the centre
     pub vertical: f64,            // top edge to bottom edge
     pub diagonal: f64,            // corner to opposite corner
-    pub max_off_axis: f64,        // largest θ over the four corners
+    pub max_off_axis: f64,        // largest θ in the image
 }
 
 /// One sample of the model's radial map along a given azimuth.
@@ -383,10 +383,10 @@ for a perspective or equidistant model with a centred principal point; an
 off-centre principal point puts them on a shallow cone and the sum runs slightly
 over, which is a far smaller error than the fold it replaces.
 
-`max_off_axis` stays a maximum over the four corners, and for an
-equirectangular panorama that means it reads 90° whatever the panorama covers —
-the corners of an equirectangular image are the two poles. The `horizontal` /
-`vertical` pair is the honest reading there.
+`max_off_axis` is the largest angle over the four corners, except for an
+equirectangular panorama. The corners of that image are the two poles, 90° off
+the axis, and it reaches 180°, straight behind the camera, at the middle of its
+left and right edges, so 180° is what it reads.
 
 ### Camera-frame conventions, stated once
 
@@ -1048,7 +1048,8 @@ a single button, but this header is a run of separate labels, so `(beta)` is a
 widget in its own right.
 
 `Copy ▾` offers `Parameters (text)`, `Parameters (JSON)`, `K matrix`, and —
-when the extrinsics section is showing — `Pose matrix`. A viewer whose numbers
+when the extrinsics section is showing — `Pose matrix`. `K matrix` is left out
+for an `EQUIRECTANGULAR` camera, which has none. A viewer whose numbers
 cannot leave it makes users retype them.
 
 `Switch Model…`, beside it, is the panel's one edit: it opens a **camera
@@ -1057,7 +1058,8 @@ camera refitted to another coefficient count or domain end, shown in this panel
 before it is applied
 ([edits/switch-camera-model.md](edits/switch-camera-model.md)). It is greyed,
 with the reason as hover text, on a busy node, on a node with a proposal open
-on another camera, on a node with no posed image, and while this camera's
+on another camera, on a node with no posed image, on an `EQUIRECTANGULAR` camera,
+which no lens model describes, and while this camera's
 proposal is already open below it. The panel reports the click as
 `IntrinsicsDetailResponse::switch_model`, and the dock opens the proposal,
 ending a Move Camera lock held on the node first.
@@ -1162,7 +1164,8 @@ it leaves the `Escape` rule above as it is.
 ### 2. Parameters
 
 The model's parameters in `parameter_names()` order — declaration order, the
-same order `sfm inspect` prints:
+same order `sfm inspect` prints. `EQUIRECTANGULAR` has none, and `None: a full
+360° × 180° panorama, set by the image size.` stands in place of the table:
 
 | Parameter | Value |
 |-----------|-------|
@@ -1353,13 +1356,13 @@ A second table, visually separated, holding what the parameters *mean*:
 
 | Row | Value | Notes |
 |-----|-------|-------|
-| `fx, fy` | `129.150, 129.257 px/rad` | unit is `px` for perspective models, `px/rad` for equidistant/equirectangular — mislabelling this is the single easiest way to make a fisheye's focal length look absurd |
+| `fx, fy` | `129.150, 129.257 px/rad` | unit is `px` for perspective models, `px/rad` for equidistant/equirectangular — mislabelling this is the single easiest way to make a fisheye's focal length look absurd. An equirectangular camera shows `width / 2π` and `height / π`, which follow from its image size |
 | aspect `fy/fx` | `1.0008` | hidden when the model has one focal length |
 | principal point offset | `(+0.000, +0.000) px · 0.00% of half-diagonal` | from the image centre |
 | horizontal FOV | `212.9°` | mid-left pixel to mid-right pixel |
 | vertical FOV | `212.8°` | |
-| diagonal FOV | `301.0°` | corner to opposite corner |
-| max off-axis angle | `150.5°` | largest θ over the four corners; the number that answers "is this really 180°?" |
+| diagonal FOV | `301.0°` | corner to opposite corner; no row for an equirectangular camera, whose corners are the poles, so that the diagonal is the vertical span again |
+| max off-axis angle | `150.5°` | largest θ in the image, over the four corners or, for an equirectangular camera, 180°; the number that answers "is this really 180°?" |
 | 35 mm equivalent | — | absent here: the row is shown for perspective models only (`f_px · 43.267 / diagonal_px`, sensor-independent by construction), and is undefined for a focal length in pixels per radian |
 | distortion | `yes — max 13.0 px inside 84.1°` / `yes — max 12.4 px over the image` / `none` | from `has_distortion()` plus the field's maximum, bounded by § "The trustworthy domain" |
 
@@ -1392,9 +1395,11 @@ a corner anyway — a mustache polynomial or a thin-prism term can put it
 elsewhere.
 
 Then `K`, rendered as a 3×3 grid, with the note that it is the optical-frame
-matrix and that `P = K · S · [R|t]`. Each column of a matrix grid is as wide as
-its widest number, so `K` fits the panel at its stock 341 px; the copied text
-keeps the fixed column width.
+matrix and that `P = K · S · [R|t]`. The part about `P` is left out for a fisheye,
+which has no such matrix (§ "5. Extrinsics"), and the whole `K` section for an
+equirectangular camera, whose longitude and latitude no matrix applies to. Each
+column of a matrix grid is as wide as its widest number, so `K` fits the panel at
+its stock 341 px; the copied text keeps the fixed column width.
 
 ### 4. Projection plot
 
@@ -1802,10 +1807,10 @@ egui frames for panels, real windows only for what needs one. They live in:
   wrong outside; on a `k1 < 0` lens that folds first it is the closed-form peak
   `θ = 1/√(3|k1|)`. A `SIMPLE_RADIAL_FISHEYE` with `k1 = −0.1` is bounded at
   that peak, and one whose peak falls past 180° is not bounded.
-- `off_axis_angle_deg` at the four corners is `FieldOfView::max_off_axis`, is
-  zero at the principal point rather than at the image centre, and matches
-  `atan(r/f)` on a pinhole; every `DistortionSample::theta_deg` equals it at
-  that sample's grid node.
+- `off_axis_angle_deg` at the four corners is `FieldOfView::max_off_axis` for
+  every model but the equirectangular one, is zero at the principal point rather
+  than at the image centre, and matches `atan(r/f)` on a pinhole; every
+  `DistortionSample::theta_deg` equals it at that sample's grid node.
 
 No model is exempt from either property, `THIN_PRISM_FISHEYE` and
 `RAD_TAN_THIN_PRISM_FISHEYE` included. Each of their kernels has a theta-space

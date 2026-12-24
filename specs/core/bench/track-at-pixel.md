@@ -84,7 +84,13 @@ pub struct SiftIndexSource<'a> {
 impl MatchesClusters {
     pub fn new(matches: &MatchesData, image_names: &[&str])
         -> Result<Self, MatchesClustersError>;
-    pub fn near(&self, image: u32, pixel: [f64; 2], radius_px: f64) -> Vec<NearbyCluster>;
+    pub fn near(
+        &self,
+        image: u32,
+        camera: &CameraIntrinsics,
+        pixel: [f64; 2],
+        radius_px: f64,
+    ) -> Vec<NearbyCluster>;
 }
 
 pub struct TrackAtPixelOptions {

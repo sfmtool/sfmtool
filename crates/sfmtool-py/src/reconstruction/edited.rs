@@ -920,8 +920,9 @@ impl PyEditedReconstruction {
     ///         no such distortion; pass ``releases`` to release some cameras
     ///         and hold the others.
     ///     opt_pp: Release the principal point of every camera the posed
-    ///         images use (default ``False``). Accepted on every camera model,
-    ///         with or without ``opt_f``; a step that would put a principal
+    ///         images use (default ``False``). Accepted on every camera model
+    ///         that has one, so all but ``EQUIRECTANGULAR``, with or without
+    ///         ``opt_f``; a step that would put a principal
     ///         point off its image is rejected.
     ///     opt_image_f: Release each posed image's focal scale, on every camera
     ///         the posed images use (default ``False``), on the models
@@ -930,8 +931,8 @@ impl PyEditedReconstruction {
     ///         ``opt_f`` it is the same release. Counts as the focal that
     ///         ``opt_distortion`` needs.
     ///     opt_image_pp: Release each posed image's principal-point offset, on
-    ///         every camera the posed images use (default ``False``), on every
-    ///         model. The camera's principal point takes its images' mean
+    ///         every camera the posed images use (default ``False``), on the
+    ///         models ``opt_pp`` accepts. The camera's principal point takes its images' mean
     ///         after every round.
     ///     opt_image_radial_bspline: Release each posed image's radial
     ///         correction, on every camera the posed images use (default

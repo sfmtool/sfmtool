@@ -5868,3 +5868,114 @@ fn the_hover_tooltip_sits_right_of_the_pointer_and_moves_left_at_the_right_edge(
     assert_eq!(text.left(), pointer.x + 12.0, "{text:?}");
     assert_eq!(text.top() - 3.0, panel.top(), "{text:?}");
 }
+
+/// A track whose patch is `turn` radians round from straight ahead of
+/// observation 0's camera, a full panorama of 640 by 480 px, with the sighting
+/// three px to the left of the patch's centre.
+fn panorama_track_fixture(turn: f64) -> (SceneNode, sfmtool_core::bench::EditableTrack) {
+    use sfmtool_core::bench::{create_track, Bench, CreateTrackOptions};
+
+    let mut recon = crate::state::edits::tests::projected_embedded_demo(12);
+    let camera = sfmtool_core::CameraIntrinsics {
+        model: sfmtool_core::camera::CameraModel::Equirectangular,
+        width: 640,
+        height: 480,
+        rolling_shutter: None,
+    };
+    for camera_of in &mut recon.image_set.cameras {
+        *camera_of = camera.clone();
+    }
+    let point = recon.point_set.points[2].position;
+    for image in &mut recon.image_set.images {
+        // The point 3 units away: ahead along `-z`, and turned from there.
+        let turned = nalgebra::UnitQuaternion::from_axis_angle(&nalgebra::Vector3::y_axis(), turn);
+        image.quaternion_wxyz = turned;
+        image.translation_xyz = turned * (nalgebra::Vector3::new(1e-3, 0.0, -3.0) - point.coords);
+    }
+    let node = SceneNode::demo(recon);
+    let (bench, report) = create_track(
+        &Bench::new(),
+        node.edited(),
+        2,
+        &CreateTrackOptions::default(),
+    )
+    .expect("point 2 is a live point with a track");
+    let track = (**bench.track(&report.label).expect("just put on")).clone();
+    let image = track.observations[0].image as usize;
+    let (camera, pose) = crate::bench::geometry::view_of(&node.edited().base.image_set, image)
+        .expect("the demo's images have cameras");
+    let eye = pose.inverse_translation_origin();
+    let mut track = with_patch_frame(&track, |patch_frame| {
+        let patch = patch_frame.as_mut().expect("the fixture has a patch frame");
+        // 40 degrees off the line of sight, so that its normal is drawn.
+        let axis = nalgebra::Vector3::x_axis();
+        let lean = nalgebra::Rotation3::from_axis_angle(&axis, 40f64.to_radians());
+        *patch = sfmtool_core::patch::cloud::OrientedPatch::from_center_normal(
+            patch.center,
+            lean * (eye - patch.center),
+            nalgebra::Vector3::y(),
+            [0.3, 0.3],
+        );
+    });
+    let centre = camera
+        .project_homogeneous(&pose, patch_frame(&track).center.coords, 1.0)
+        .expect("a panorama sees everything");
+    track.observations[0]
+        .track
+        .as_mut()
+        .expect("a track slot")
+        .keypoint = Some([(centre[0] - 3.0).rem_euclid(640.0) as f32, centre[1] as f32]);
+    (node, track)
+}
+
+/// The figure of a patch across a panorama's seam is the one drawn ahead: whole,
+/// beside its sighting and past the photograph's edge, and nowhere a line across
+/// the photograph.
+#[test]
+fn an_outline_across_a_panorama_s_seam_is_drawn_whole_beside_its_sighting() {
+    // Each figure's spans in panel px, and whether it passes the photograph's edge.
+    let figure = |turn: f64| {
+        let (node, track) = panorama_track_fixture(turn);
+        let photograph = pixels(640, 480);
+        let keypoint = track.observations[0].site().expect("a sighting");
+        let at = to_panel(&photograph, keypoint);
+        let edge = [0.0, 640.0].map(|x| to_panel(&photograph, [x, 0.0]).x);
+        let paths = drawn_paths(&node, &track);
+        assert!(paths.iter().any(|p| p.len() >= 4) && paths.iter().any(|p| p.len() == 2));
+        // The patch's own square, in a photograph the track has no sighting in.
+        let menu = BenchMenu {
+            busy: None,
+            view_only_label: None,
+            focused_track: Some(&track),
+            lock: true,
+            create_track: None,
+            set_endpoint: None,
+        };
+        let ghost: Vec<egui::Pos2> = ghost_shapes(&node, unseen_image(&node, &track), menu)
+            .into_iter()
+            .flatten()
+            .collect();
+        let xs = ghost.iter().map(|p| p.x);
+        let across =
+            xs.clone().fold(f32::NEG_INFINITY, f32::max) - xs.fold(f32::INFINITY, f32::min);
+        assert!(
+            ghost.len() >= 6 && across < 0.2 * (edge[1] - edge[0]),
+            "{across}"
+        );
+        let points: Vec<egui::Pos2> = paths.into_iter().flatten().collect();
+        let reach = points.iter().map(|p| (*p - at).length());
+        let past = points.iter().any(|p| p.x < edge[0] || p.x > edge[1]);
+        (reach.fold(0.0f32, f32::max), past, edge[1] - edge[0])
+    };
+    let (ahead, past, width) = figure(0.0);
+    assert!(
+        !past && ahead > 5.0 && ahead < 0.2 * width,
+        "{ahead} of {width}"
+    );
+    let (behind, past, _) = figure(std::f64::consts::PI);
+    assert!(past, "the figure stops at the photograph's edge");
+    assert!(
+        (behind - ahead).abs() < 0.05,
+        "{ahead} ahead, {behind} behind"
+    );
+}

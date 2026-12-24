@@ -1031,7 +1031,7 @@ pub fn find_nearby_tracks(
             .into_iter()
             .flat_map(|n| placed[n].iter().copied())
             .collect();
-        report.duplicates = mark_duplicates(&mut tracks, &in_label_order);
+        report.duplicates = mark_duplicates(views, &mut tracks, &in_label_order);
     }
     report.tracks_seconds = start.elapsed().as_secs_f64();
 
@@ -1097,7 +1097,11 @@ type Sightings = Vec<(u32, [f64; 2])>;
 /// order, since the reconstruction already has the point; otherwise it repeats
 /// the first track before it whose built track has the same `in` sightings. A
 /// track whose build failed is compared with nothing.
-fn mark_duplicates(tracks: &mut [NearbyTrack], in_label_order: &[usize]) -> usize {
+fn mark_duplicates(
+    views: &[ProjectedImage<'_>],
+    tracks: &mut [NearbyTrack],
+    in_label_order: &[usize],
+) -> usize {
     let points: Vec<usize> = in_label_order
         .iter()
         .copied()
@@ -1116,10 +1120,10 @@ fn mark_duplicates(tracks: &mut [NearbyTrack], in_label_order: &[usize]) -> usiz
         let repeats = points
             .iter()
             .copied()
-            .find(|&p| same_sightings(tracks[p].sightings(), &sightings))
+            .find(|&p| same_sightings(views, tracks[p].sightings(), &sightings))
             .or_else(|| {
                 kept.iter()
-                    .find(|(_, s)| same_sightings(s, &sightings))
+                    .find(|(_, s)| same_sightings(views, s, &sightings))
                     .map(|&(j, _)| j)
             });
         match repeats {
