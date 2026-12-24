@@ -4569,7 +4569,9 @@ patch no longer has, so a writer keeps them true:
 - **The centre moves**, as a triangulation or a bundle adjustment moves it:
   the term is kept, turned with the frame where that turned. A half-extent
   that the same change scales with the point's distance from its cameras, so
-  that the patch keeps its angular size, does not drop it.
+  that the patch keeps its angular size, does not drop it. A writer that
+  cannot tell that scaling from another change of size makes the point
+  `not_fitted`.
 - **An observation is added or removed, or the patch surface or its texels
   change**: the term is kept. It describes the patch, not the views.
 - **The point becomes a point at infinity or loses its frame**: the point

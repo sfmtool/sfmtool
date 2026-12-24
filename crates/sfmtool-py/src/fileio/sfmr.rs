@@ -361,10 +361,9 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
         None => dict.set_item("colour_model", py.None())?,
     }
     // The points' view-direction terms, from the same section.
-    let terms = data
-        .view_direction_terms
-        .clone()
-        .unwrap_or_else(|| ViewDirectionTermColumns::not_fitted(data.positions_xyzw.nrows()));
+    let terms = data.view_direction_terms.unwrap_or_else(|| {
+        ViewDirectionTermColumns::not_fitted(data.metadata.point_count as usize)
+    });
     dict.set_item(
         "point_view_direction_coefficients",
         terms.coefficients.into_pyarray(py),
