@@ -206,8 +206,9 @@ empty-handed". Name the thing and say what it does.
     values, the type-erased `DynOp` a surface calls, and the registry of ops
     and op families; so far the three bench normal steps, Refine All
     Normals and Expand All Track Views. Above core; the viewer, its MCP
-    tools and the Python bindings run the normal steps through it
-    (`specs/ops.md`)
+    tools and the Python bindings run the normal steps through it, and the
+    Python binding `sfmtool.bench.expand_track_views` and `sfm xform
+    --expand-track-views` run Expand All Track Views (`specs/ops.md`)
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title
     "SfM Explorer", or "SfM Explorer - <file>.sfmr" once a file is loaded
   - `sfmtool-py` — PyO3 bindings, compiled as `sfmtool._sfmtool`; also carries
@@ -425,7 +426,11 @@ empty-handed". Name the thing and say what it does.
   invocations. pixi envs are not cached anywhere), `rerun-no-runner.yml`
   (when a CI run fails only because GitHub never gave some of its jobs a
   runner, it re-runs the failed jobs, at most twice, by
-  `scripts/ci_rerun_no_runner.sh`), `publish_to_pypi.yml`. Every job in
+  `scripts/ci_rerun_no_runner.sh`), `publish_to_pypi.yml`. On a pull request
+  the required check `ci-ok` accepts a macOS job that never got a runner, with
+  a warning naming it, and such a run is not re-run; on a push to main it does
+  not (`scripts/ci_ok.sh`; the rule for "never got a runner" is in
+  `scripts/ci_no_runner.sh`). Every job in
   these workflows sets `timeout-minutes`, about twice its slowest run seen,
   and a new job needs one too (the comment above `jobs:` in `ci.yml` says
   how the limits were chosen).
@@ -659,6 +664,8 @@ backlog and keep them honest as findings get addressed:
   Even a new optional entry or a new legend name changes the format's
   version, and the change brings its reader conversion, `sfm ws upgrade`
   support, tests and spec sections with it. A reader accepts the current
-  version and every version the previous release wrote; an older version is
-  dropped one release after the release notes announce it, so a format spec's
-  migration subsections disappear while its Version History stays.
+  version and every version the previous release wrote, refusing a file of
+  those versions only for breaking a rule its format spec states; an older
+  version is dropped one release after the release notes announce it, so a
+  format spec's migration subsections disappear while its Version History
+  stays.

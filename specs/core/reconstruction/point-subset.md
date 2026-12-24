@@ -170,8 +170,12 @@ let smaller = recon.filter_observations_by_mask(
 
 The selection reports three phases, `Find eligible points`, `Order points`
 and `Select points`, with a count of the points walked in the third; the
-filter reports two, `Take out rows` and `Score points again`. Both are
-cancelled through `progress`. The bindings take a `sfmtool.progress.Progress`
+filter reports three, `Take out rows`, `Score points again`, with a count of
+the `images` whose `.sift` file is read, where there are no inline keypoints,
+and then of the `points` scored, and `Compute depth statistics`. Both are
+cancelled through `progress`: the filter reads the flag before each phase,
+before each `.sift` read and between blocks of 65,536 observations of the
+points it scores. The bindings take a `sfmtool.progress.Progress`
 and run on the calling thread unless it has a handler
 ([python-progress.md § "How a binding takes it"](../../python-progress.md#how-a-binding-takes-it)).
 
@@ -365,7 +369,8 @@ the method gives, that without positions it gives the same masks and counts no
 point at infinity, that a point with no rows is not eligible, every track-array
 error, and that the filter carries keypoints
 with their rows, rescores the points that lost an observation and recomputes the
-depth statistics, that it refuses a kept point left with no observation, and that
+depth statistics, that it reports its phases and counts and stops when
+cancelled in any phase, that it refuses a kept point left with no observation, and that
 an empty selection's value saves. The bindings are tested in
 [test_point_subset_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_point_subset_rust_bindings.py),
 including that `select_point_subset_of_tracks` on a reconstruction's arrays

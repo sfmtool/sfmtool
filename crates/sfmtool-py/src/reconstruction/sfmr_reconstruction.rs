@@ -1789,6 +1789,10 @@ impl PySfmrReconstruction {
     /// ``held_out_leftover_chromatic_stops``,
     /// ``held_out_leftover_levels_rgb`` (three floats, the held-out leftover
     /// in stored levels, ``nan`` when nothing was calibrated),
+    /// ``held_out_view_spread_common_stops`` and
+    /// ``held_out_view_spread_chromatic_stops`` (the spread of one view's
+    /// own error in stops, the leftover's two parts without the noise of the
+    /// views each view is read against, ``nan`` when nothing was calibrated),
     /// ``held_out_record_variance_ratio`` (the variance the errors of the
     /// half fits' image records add to a held-out residual, over its
     /// variance without them, ``nan`` when nothing was calibrated),
@@ -2115,7 +2119,8 @@ impl PySfmrReconstruction {
     /// ``point_count``, the points compared through coefficients,
     /// ``coefficient_spread_stops``, the standard deviation of a coefficient
     /// between points, and ``leftover_common_stops``, the common leftover
-    /// their views were judged with); ``counts``, ``flat`` and
+    /// their views were judged with: what the terms leave of the
+    /// calibration's held-out view spread, without its records' errors); ``counts``, ``flat`` and
     /// ``surface``, the decisions over every view, the views of flat points
     /// and those of points with a measured surface, each a dict of
     /// ``judged``, ``clean``, ``kept_whole``, ``retired``,
@@ -2275,6 +2280,17 @@ impl PySfmrReconstruction {
     /// Args:
     ///     sigma_px: Per-axis pixel noise the rays are weighted by; defaults to
     ///         the measured ``reprojection_noise()``.
+    ///     progress: A :class:`sfmtool.progress.Progress` that receives the
+    ///         phases ``read pixels``, with a count of the ``images`` whose
+    ///         ``.sift`` file is read, ``residuals``, with a count of
+    ///         ``observations``, when the noise is measured, ``score points``
+    ///         and ``store verdicts``, each with a count of ``points``, and
+    ///         ``carry patch surfaces``, with a count of ``patches`` where
+    ///         the reconstruction holds surfaces.
+    ///         Cancelling it stops the call, between ``.sift`` reads and
+    ///         between blocks of observations. The call runs with the GIL
+    ///         released, and Ctrl+C, or an exception ``on_event`` raises,
+    ///         stops it and is raised from it.
     ///
     /// Returns:
     ///     ``(reconstruction, summary)``. ``summary`` is a dict: ``sigma_px``
@@ -2292,23 +2308,22 @@ impl PySfmrReconstruction {
     /// Raises:
     ///     ValueError: ``sigma_px`` is not finite and positive.
     ///     IOError: A ``.sift`` file could not be read.
-    #[pyo3(signature = (sigma_px=None))]
+    ///     InterruptedError: ``progress`` was cancelled.
+    #[pyo3(signature = (sigma_px=None, *, progress=None))]
     fn classify_points_at_infinity(
         &self,
         py: Python<'_>,
         sigma_px: Option<f64>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<(Self, Py<PyAny>)> {
-        use sfmtool_core::analysis::point_or_bearing::PointOrBearingError;
+        use crate::progress::{run, Watch};
 
         let recon = &self.inner;
-        let (inner, summary) = py
-            .detach(|| recon.classify_points_at_infinity(sigma_px))
-            .map_err(|e| match e {
-                PointOrBearingError::Reconstruction(_) => {
-                    pyo3::exceptions::PyIOError::new_err(e.to_string())
-                }
-                _ => PyValueError::new_err(e.to_string()),
-            })?;
+        // The pass reports from the thread it runs on.
+        let (inner, summary) = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            recon.classify_points_at_infinity(sigma_px, p)
+        })?
+        .map_err(point_or_bearing_err)?;
         let dict = PyDict::new(py);
         dict.set_item("sigma_px", summary.sigma_px)?;
         match &summary.noise {
@@ -2545,6 +2560,16 @@ impl PySfmrReconstruction {
     ///         (the default here) for plain least squares, whose likelihood
     ///         ratio is the statistic ``depth_score`` approximates.
     ///     max_iterations: The fit's Levenberg-Marquardt iterations.
+    ///     progress: A :class:`sfmtool.progress.Progress` that receives the
+    ///         phases ``read pixels``, with a count of the ``images`` whose
+    ///         ``.sift`` file is read, ``residuals``, with a count of
+    ///         ``observations``, when the noise is measured, and ``score
+    ///         points`` and, with ``fit``, ``fit points``, each with a count
+    ///         of ``points``.
+    ///         Cancelling it stops the call, between ``.sift`` reads and
+    ///         between blocks of observations. The call runs with the GIL
+    ///         released, and Ctrl+C, or an exception ``on_event`` raises,
+    ///         stops it and is raised from it.
     ///
     /// Returns:
     ///     The dict ``bearing_score_batch`` returns, one row per point in
@@ -2559,6 +2584,7 @@ impl PySfmrReconstruction {
     ///         and the reconstruction has no observation of a finite point; or
     ///         ``fit`` is true and ``soft_l1_scale`` is not finite and positive.
     ///     IOError: A ``.sift`` file could not be read.
+    ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (
         point_indexes=None,
         sigma_px=None,
@@ -2566,6 +2592,8 @@ impl PySfmrReconstruction {
         threshold=sfmtool_core::reconstruction::triangulation::DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
         soft_l1_scale=None,
         max_iterations=sfmtool_core::reconstruction::triangulation::DEFAULT_POINT_FIT_MAX_ITERATIONS,
+        *,
+        progress=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn point_or_bearing_scores(
@@ -2577,8 +2605,9 @@ impl PySfmrReconstruction {
         threshold: f64,
         soft_l1_scale: Option<f64>,
         max_iterations: usize,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<Py<PyAny>> {
-        use sfmtool_core::analysis::point_or_bearing::PointOrBearingError;
+        use crate::progress::{run, Watch};
 
         crate::analysis::point_or_bearing::check_threshold(threshold)?;
         let indexes: Option<Vec<usize>> = point_indexes
@@ -2590,19 +2619,11 @@ impl PySfmrReconstruction {
             max_iterations,
         };
         let recon = &self.inner;
-        let result = py
-            .detach(|| {
-                recon.point_or_bearing_scores(indexes.as_deref(), sigma_px, fit.then_some(&options))
-            })
-            .map_err(|e| match e {
-                PointOrBearingError::PointIndexOutOfRange { .. } => {
-                    pyo3::exceptions::PyIndexError::new_err(e.to_string())
-                }
-                PointOrBearingError::Reconstruction(_) => {
-                    pyo3::exceptions::PyIOError::new_err(e.to_string())
-                }
-                _ => PyValueError::new_err(e.to_string()),
-            })?;
+        // The test reports from the thread it runs on.
+        let result = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            recon.point_or_bearing_scores(indexes.as_deref(), sigma_px, fit.then_some(&options), p)
+        })?
+        .map_err(point_or_bearing_err)?;
 
         let dict =
             crate::analysis::point_or_bearing::scores_to_dict(py, &result.scores, threshold)?;
@@ -2646,6 +2667,15 @@ impl PySfmrReconstruction {
     ///         per-point noise is ``max(reprojection_error, noise_px)``.
     ///         Defaults to 1.0. The point-or-bearing verdict reads the
     ///         measured noise level instead.
+    ///     progress: A :class:`sfmtool.progress.Progress` that receives the
+    ///         phases ``read the point's pixels``, with a count of the
+    ///         ``images`` whose ``.sift`` file is read, and then those of
+    ///         ``point_or_bearing_scores`` with ``fit``, whose noise level is
+    ///         measured over every observation of the reconstruction.
+    ///         Cancelling it stops the call, between ``.sift`` reads and
+    ///         between blocks of observations. The call runs with the GIL
+    ///         released, and Ctrl+C, or an exception ``on_event`` raises,
+    ///         stops it and is raised from it.
     ///
     /// Raises:
     ///     IndexError: ``point_index`` is not below ``point_count``.
@@ -2653,25 +2683,34 @@ impl PySfmrReconstruction {
     ///         such as ``observation_counts`` that do not give each point its
     ///         own observations.
     ///     OSError: A ``.sift`` file the pixels come from cannot be read.
-    #[pyo3(signature = (point_index, noise_px=1.0))]
+    ///     InterruptedError: ``progress`` was cancelled.
+    #[pyo3(signature = (point_index, noise_px=1.0, *, progress=None))]
     fn inspect_point(
         &self,
         py: Python<'_>,
         point_index: usize,
         noise_px: f64,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<Py<PyAny>> {
+        use crate::progress::{run, Watch};
         use sfmtool_core::analysis::point_inspect::InspectPointError;
+        use sfmtool_core::reconstruction::ReconstructionError;
 
-        let rep = self
-            .inner
-            .inspect_point(point_index, noise_px)
-            .map_err(|e| match e {
-                InspectPointError::PointIndexOutOfRange { .. } => {
-                    pyo3::exceptions::PyIndexError::new_err(e.to_string())
-                }
-                InspectPointError::Inconsistent(_) => PyValueError::new_err(e.to_string()),
-                InspectPointError::Reconstruction(_) => os_err(e),
-            })?;
+        let recon = &self.inner;
+        // The inspection reports from the thread it runs on.
+        let rep = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            recon.inspect_point(point_index, noise_px, p)
+        })?
+        .map_err(|e| match e {
+            InspectPointError::PointIndexOutOfRange { .. } => {
+                pyo3::exceptions::PyIndexError::new_err(e.to_string())
+            }
+            InspectPointError::Inconsistent(_) => PyValueError::new_err(e.to_string()),
+            InspectPointError::Reconstruction(ReconstructionError::Cancelled) => {
+                pyo3::exceptions::PyInterruptedError::new_err(e.to_string())
+            }
+            InspectPointError::Reconstruction(_) => os_err(e),
+        })?;
 
         let dict = PyDict::new(py);
         dict.set_item("w", rep.w)?;
@@ -2811,8 +2850,6 @@ impl PySfmrReconstruction {
         progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<(Self, Py<PyAny>)> {
         use crate::progress::{run, Watch};
-        use sfmtool_core::analysis::point_or_bearing::PointOrBearingError;
-        use sfmtool_core::reconstruction::ReconstructionError;
 
         let recon = &self.inner;
         // The search reports from the thread it runs on.
@@ -2827,15 +2864,7 @@ impl PySfmrReconstruction {
                 p,
             )
         })?
-        .map_err(|e| match e {
-            PointOrBearingError::Reconstruction(ReconstructionError::Cancelled) => {
-                pyo3::exceptions::PyInterruptedError::new_err(e.to_string())
-            }
-            PointOrBearingError::Reconstruction(_) => {
-                pyo3::exceptions::PyIOError::new_err(e.to_string())
-            }
-            _ => PyValueError::new_err(e.to_string()),
-        })?;
+        .map_err(point_or_bearing_err)?;
         let dict = PyDict::new(py);
         dict.set_item("sigma_px", summary.sigma_px)?;
         match &summary.noise {
@@ -3070,6 +3099,26 @@ fn noise_to_py(
         ),
     )?;
     Ok(dict.into_any().unbind())
+}
+
+/// The Python exception for what the point-or-bearing passes return: a point
+/// index out of range is an `IndexError`, a cancelled call an
+/// `InterruptedError`, observations that cannot be read an `OSError`, and
+/// everything else a `ValueError`.
+fn point_or_bearing_err(e: sfmtool_core::analysis::point_or_bearing::PointOrBearingError) -> PyErr {
+    use sfmtool_core::analysis::point_or_bearing::PointOrBearingError;
+    use sfmtool_core::reconstruction::ReconstructionError;
+    let message = e.to_string();
+    match e {
+        PointOrBearingError::PointIndexOutOfRange { .. } => {
+            pyo3::exceptions::PyIndexError::new_err(message)
+        }
+        PointOrBearingError::Reconstruction(ReconstructionError::Cancelled) => {
+            pyo3::exceptions::PyInterruptedError::new_err(message)
+        }
+        PointOrBearingError::Reconstruction(_) => pyo3::exceptions::PyOSError::new_err(message),
+        _ => PyValueError::new_err(message),
+    }
 }
 
 /// A conversion's refusal as the Python exception it is raised as.

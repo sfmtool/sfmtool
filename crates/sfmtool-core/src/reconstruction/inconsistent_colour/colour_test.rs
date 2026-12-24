@@ -50,7 +50,8 @@ use super::{
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ColourTest {
     /// The expected error: the fitted noise floors and the calibration's
-    /// held-out leftover, without the errors of its half fits' image records.
+    /// held-out view spread, without the errors of its half fits' image
+    /// records.
     pub(super) model: ErrorModel,
     /// What the points' view-direction terms are fitted with; `None` where
     /// the test compares every view with no term.

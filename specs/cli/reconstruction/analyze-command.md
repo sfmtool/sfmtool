@@ -76,7 +76,9 @@ disagreements with the stored representation are what reclassification would
 change, and it says so. The printer is
 [`analyze/point_or_bearing.py`](../../../src/sfmtool/analyze/point_or_bearing.py),
 over the bindings `SfmrReconstruction.point_or_bearing_scores` and
-`classify_points_at_infinity`.
+`classify_points_at_infinity`. While one of its calls runs longer than 5 s, the
+second part prints on stderr every 5 s how many images it has read, or how many
+observations, points or patches it has handled, as `    12/85 images (14%)`.
 
 ### The inverse-depth z diagnostic
 

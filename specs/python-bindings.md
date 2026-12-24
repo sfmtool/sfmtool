@@ -528,6 +528,10 @@ operation of the same name on `SfmrReconstruction`
   and the core's response
   figures: `held_out_leftover_levels_rgb`, the held-out leftover in stored
   levels per channel (`NaN` where nothing was calibrated);
+  `held_out_view_spread_common_stops` and
+  `held_out_view_spread_chromatic_stops`, the spread of one view's own error
+  in stops, common to the channels and chromatic (`NaN` where nothing was
+  calibrated);
   `held_out_record_variance_ratio`, the variance the errors of the half
   fits' image records add to a held-out residual over its variance without
   them (`NaN` where nothing was calibrated);
@@ -621,7 +625,9 @@ covered level; and `camera_response_status` `(C,)` uint8, `0` not
 calibrated and `1` calibrated. The `calibration` dict holds
 `held_out_leftover_levels_rgb`, three numbers, or `None` where the
 calibration that fitted the records did not measure it, as for a version 19
-file read; `held_out_record_variance_ratio`, a float, or `None` where the
+file read; `held_out_view_spread_common_stops`,
+`held_out_view_spread_chromatic_stops` and
+`held_out_record_variance_ratio`, each a float, or `None` where the
 calibration did not measure it, as for a version 19 or 20 file read; and `colour_test`, the colour test the calibration read through
 the model, or `None` where it read none, as for a version 19 or 20 file
 read. A `colour_test` dict holds the keys of the file's `colour_test`
@@ -723,7 +729,8 @@ bar, the minimum region, what they were read from (`null`,
 `"near_identical_pairs"` or `"all_views"`) and the pair and null view
 counts, the noise floors and whether they were fitted; `view_direction_term`,
 `None` with the option off and otherwise a dict of `point_count`,
-`coefficient_spread_stops` and `leftover_common_stops`; `counts`, `flat` and
+`coefficient_spread_stops` and `leftover_common_stops`, what the terms leave
+of the calibration's view spread without its records' errors; `counts`, `flat` and
 `surface`, each the decision counts as a dict with the views not judged per
 reason; per observation of the input, in its track order, the decision, the
 not-judged reason, the read and flagged texels and the direction, each
@@ -753,6 +760,8 @@ says, with or without a `Progress`:
   ([refine-normals.md](core/bench/refine-normals.md)),
   `sfmtool.bench.fill_surface_gaps`
   ([fill-surface-gaps.md](core/bench/fill-surface-gaps.md)),
+  `sfmtool.bench.expand_track_views`
+  ([expand-track-views.md](core/bench/expand-track-views.md)),
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are
   adjusted on the pool
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
@@ -796,7 +805,10 @@ says, with or without a `Progress`:
   `PatchCloud.from_reconstruction` and `from_tracks`
   ([patch-cloud.md](core/patch/patch-cloud.md)),
   `SfmrReconstruction.to_patch_surfaces`, `select_point_subset`,
-  `filter_observations_by_mask` and `find_image_file_hashes`,
+  `filter_observations_by_mask`, `find_image_file_hashes`,
+  `point_or_bearing_scores`, `inspect_point`,
+  `classify_points_at_infinity`, `find_points_at_infinity`,
+  `reprojection_noise` and `reprojection_noise_px`,
   `sfmtool.reconstruction.select_point_subset_of_tracks`,
   `sfmtool.geometry.grow_reconstruction`
   ([grow-reconstruction.md](core/geometry/grow-reconstruction.md)),
@@ -1005,6 +1017,7 @@ Paths in the *Source* column are relative to
 | [bench/refit_points.rs](../crates/sfmtool-py/src/bench/refit_points.rs) | `refit_points` | [refit-points.md](core/bench/refit-points.md) |
 | [bench/refine_normals.rs](../crates/sfmtool-py/src/bench/refine_normals.rs) | `refine_normals`, `parse_normal_text`, `normal_op_help`, `NORMAL_OPS` | [refine-normals.md](core/bench/refine-normals.md) |
 | [bench/fill_surface_gaps.rs](../crates/sfmtool-py/src/bench/fill_surface_gaps.rs) | `fill_surface_gaps` | [fill-surface-gaps.md](core/bench/fill-surface-gaps.md) § "Python binding" |
+| [bench/expand_track_views.rs](../crates/sfmtool-py/src/bench/expand_track_views.rs) | `expand_track_views`, which runs the op Expand All Track Views with its params as a dict and returns the op's values as its report, `parse_expand_track_views_text`, `expand_track_views_help`, `EXPAND_TRACK_VIEWS_OP` | [expand-track-views.md](core/bench/expand-track-views.md) § "Python binding" |
 | [bench/layers.rs](../crates/sfmtool-py/src/bench/layers.rs) | `depth_layers` | [depth-layers.md](core/bench/depth-layers.md) |
 | [bench/far_field.rs](../crates/sfmtool-py/src/bench/far_field.rs), [patch_read.rs](../crates/sfmtool-py/src/bench/patch_read.rs) | `far_field_sweep`, `read_patch_along_ray` | [far-field-sweep.md](core/bench/far-field-sweep.md) |
 

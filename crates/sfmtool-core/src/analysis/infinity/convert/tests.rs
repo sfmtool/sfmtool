@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::analysis::reprojection_noise::tests::observe;
+use crate::analysis::reprojection_noise::tests::{
+    as_sift_only, cancel_at_each_entry, observe, reported,
+};
 use crate::reconstruction::data::PointConstraintColumns;
 use sfmtool_sfmr_format::{POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD};
 
@@ -85,7 +87,9 @@ fn store_as_bearing(recon: &mut SfmrReconstruction, p: usize, dir: Vector3<f64>)
 fn classify_leaves_well_conditioned_points_finite() {
     // demo() points sit ~1 unit from cameras ~5 units away: wide parallax.
     let recon = observed_demo(100, 1);
-    let (classified, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     let n_inf = classified
         .point_set
         .points
@@ -113,7 +117,9 @@ fn classify_demotes_a_far_point_to_its_scored_bearing() {
     recon.point_set.points[0].position = far;
     observe(&mut recon, [NOISE_PX, NOISE_PX], 2);
 
-    let (classified, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     let pt = &classified.point_set.points[0];
     assert!(pt.is_at_infinity());
     assert_eq!(classified.point_set.infinity_point_count, 1);
@@ -124,7 +130,7 @@ fn classify_demotes_a_far_point_to_its_scored_bearing() {
     // The stored direction is the closed-form bearing of the score, a unit
     // vector, close to the true direction.
     let scores = recon
-        .point_or_bearing_scores(Some(&[0]), summary.sigma_px, None)
+        .point_or_bearing_scores(Some(&[0]), summary.sigma_px, None, &Progress::none())
         .unwrap();
     let bearing = scores.scores[0].unwrap().bearing;
     assert!((pt.position.coords - bearing.normalize()).norm() < 1e-12);
@@ -157,11 +163,15 @@ fn classify_sigma_override_decides() {
     recon.point_set.points[0].position = far_point(&recon, 0, 300.0);
     observe(&mut recon, [NOISE_PX, NOISE_PX], 3);
 
-    let (measured, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (measured, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert!(!measured.point_set.points[0].is_at_infinity());
     assert_eq!(summary.demoted, 0);
 
-    let (stated, summary) = recon.classify_points_at_infinity(Some(50.0)).unwrap();
+    let (stated, summary) = recon
+        .classify_points_at_infinity(Some(50.0), &Progress::none())
+        .unwrap();
     assert!(stated.point_set.points[0].is_at_infinity());
     assert_eq!(summary.sigma_px, Some(50.0));
     assert!(summary.noise.is_none());
@@ -174,7 +184,7 @@ fn classify_rejects_an_invalid_sigma() {
     let recon = observed_demo(10, 4);
     for s in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            recon.classify_points_at_infinity(Some(s)),
+            recon.classify_points_at_infinity(Some(s), &Progress::none()),
             Err(PointOrBearingError::InvalidNoiseLevel(_))
         ));
     }
@@ -185,7 +195,7 @@ fn classify_without_its_pixels_is_an_error() {
     // No inline keypoints and no .sift files behind it.
     let recon = SfmrReconstruction::demo_without_keypoints(10);
     assert!(matches!(
-        recon.classify_points_at_infinity(None),
+        recon.classify_points_at_infinity(None, &Progress::none()),
         Err(PointOrBearingError::Reconstruction(_))
     ));
 }
@@ -199,7 +209,9 @@ fn classify_promotes_a_bearing_whose_rays_ask_for_a_depth() {
     let origin = recon.image_set.camera_centroid();
     store_as_bearing(&mut recon, 0, truth - origin);
 
-    let (classified, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert_eq!(summary.promoted, 1);
     assert_eq!(summary.kept, 49);
     let pt = &classified.point_set.points[0];
@@ -238,7 +250,9 @@ fn classify_without_finite_points_changes_nothing() {
         let d = recon.point_set.points[p].position - origin;
         store_as_bearing(&mut recon, p, d);
     }
-    let (classified, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert_eq!(summary.sigma_px, None);
     assert_eq!(summary.noise.as_ref().unwrap().observation_count, 0);
     assert_eq!(
@@ -255,7 +269,9 @@ fn classify_without_finite_points_changes_nothing() {
     // A stated noise level decides them, and since their keypoints are those
     // of near points, promotes them. The minimum depth falls back to the
     // camera extents for want of a finite point.
-    let (promoted, summary) = recon.classify_points_at_infinity(Some(NOISE_PX)).unwrap();
+    let (promoted, summary) = recon
+        .classify_points_at_infinity(Some(NOISE_PX), &Progress::none())
+        .unwrap();
     assert_eq!(summary.promoted, 20);
     assert_eq!(promoted.point_set.infinity_point_count, 0);
 }
@@ -274,7 +290,9 @@ fn classify_does_not_demote_a_bearing_behind_a_camera() {
     recon.point_set.points[0].position = Point3::new(0.0, 0.0, 1.5);
     observe(&mut recon, [NOISE_PX, NOISE_PX], 7);
 
-    let (classified, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert_eq!(summary.bearing_behind_camera, 1);
     assert_eq!(summary.demoted, 0);
     assert_eq!(
@@ -309,14 +327,16 @@ fn classify_does_not_promote_without_a_usable_point() {
     store_as_bearing(&mut recon, 0, near - origin);
 
     let scores = recon
-        .point_or_bearing_scores(Some(&[0]), None, None)
+        .point_or_bearing_scores(Some(&[0]), None, None, &Progress::none())
         .unwrap();
     assert!(is_finite(
         &scores.scores[0].unwrap(),
         DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD
     ));
 
-    let (classified, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert_eq!(summary.no_usable_point, 1);
     assert_eq!(summary.promoted, 0);
     assert!(classified.point_set.points[0].is_at_infinity());
@@ -356,13 +376,15 @@ fn classify_leaves_a_point_neither_a_point_nor_a_bearing_describes() {
     let before = recon.point_set.points[0].clone();
 
     let scores = recon
-        .point_or_bearing_scores(Some(&[0]), Some(NOISE_PX), None)
+        .point_or_bearing_scores(Some(&[0]), Some(NOISE_PX), None, &Progress::none())
         .unwrap();
     let score = scores.scores[0].unwrap();
     assert!(is_finite(&score, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD));
     assert!(!score.bearing_in_front_of_all_cameras);
 
-    let (classified, summary) = recon.classify_points_at_infinity(Some(NOISE_PX)).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(Some(NOISE_PX), &Progress::none())
+        .unwrap();
     assert_eq!(summary.left_unusable, 1);
     assert_eq!(summary.refitted + summary.demoted + summary.kept, 0);
     let after = &classified.point_set.points[0];
@@ -386,7 +408,9 @@ fn classify_releases_the_constraints_of_the_points_it_changes() {
     }
     recon.point_set.point_constraints = Some(constraints);
 
-    let (classified, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert_eq!((summary.demoted, summary.promoted), (1, 1));
     let released = classified.point_set.point_constraints.as_ref().unwrap();
     assert_eq!(released.point_constraints[0], POINT_CONSTRAINT_FREE);
@@ -401,7 +425,9 @@ fn classify_zeroes_the_normal_confidence_of_the_points_it_changes() {
     observe(&mut recon, [NOISE_PX, NOISE_PX], 10);
     recon.point_set.normal_confidence = Some(vec![255; 50]);
 
-    let (classified, _) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, _) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     let confidence = classified.point_set.normal_confidence.as_ref().unwrap();
     assert_eq!(confidence[0], 0);
     assert!(confidence[1..].iter().all(|&c| c == 255));
@@ -520,7 +546,9 @@ fn materialize_is_inverse_free_but_round_trips_classification() {
     assert!(!materialised.point_set.points[0].is_at_infinity());
     assert_eq!(materialised.point_set.infinity_point_count, 0);
 
-    let (reclassified, _) = materialised.classify_points_at_infinity(None).unwrap();
+    let (reclassified, _) = materialised
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert!(reclassified.point_set.points[0].is_at_infinity());
     assert_eq!(reclassified.point_set.infinity_point_count, 1);
 }
@@ -588,7 +616,9 @@ fn classify_rescales_patch_frame_to_angular_extents() {
     let origin = recon.image_set.camera_centroid();
     let dist = (recon.point_set.points[0].position.coords - origin.coords).norm();
 
-    let (classified, _) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, _) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert!(classified.point_set.points[0].is_at_infinity());
     let d = classified.point_set.points[0].position.coords.normalize();
     let u = patch_row(&classified.point_set.patch_u_halfvec_xyz);
@@ -630,7 +660,9 @@ fn classify_leaves_finite_point_patches_untouched() {
         Vector3::new(5.0, 0.0, 0.0),
         Vector3::new(0.0, 5.0, 0.0),
     );
-    let (classified, _) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, _) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert!(!classified.point_set.points[0].is_at_infinity());
     assert_eq!(
         classified.point_set.patch_u_halfvec_xyz.as_ref().unwrap()[[0, 0]],
@@ -674,7 +706,9 @@ fn classify_then_materialize_preserves_apparent_patch_size() {
     let dist0 = (recon.point_set.points[0].position.coords - origin.coords).norm();
     let apparent0 = 50.0 / dist0;
 
-    let (demoted, _) = recon.classify_points_at_infinity(None).unwrap();
+    let (demoted, _) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert!(demoted.point_set.points[0].is_at_infinity());
     let round = demoted.materialize_points_at_infinity();
     assert!(!round.point_set.points[0].is_at_infinity());
@@ -704,14 +738,18 @@ fn demotion_then_promotion_restores_the_patch_frame() {
     let original = recon.point_set.points[0].position;
     let dist = (original - recon.image_set.camera_centroid()).norm();
 
-    let (demoted, summary) = recon.classify_points_at_infinity(Some(1.0e4)).unwrap();
+    let (demoted, summary) = recon
+        .classify_points_at_infinity(Some(1.0e4), &Progress::none())
+        .unwrap();
     assert!(summary.demoted >= 1);
     assert!(demoted.point_set.points[0].is_at_infinity());
     // World extents became angular ones at the distance from the centroid.
     let ud = patch_row(&demoted.point_set.patch_u_halfvec_xyz);
     assert!((ud.norm() - 2.0 / dist).abs() < 0.01 * 2.0 / dist);
 
-    let (promoted, summary) = demoted.classify_points_at_infinity(Some(NOISE_PX)).unwrap();
+    let (promoted, summary) = demoted
+        .classify_points_at_infinity(Some(NOISE_PX), &Progress::none())
+        .unwrap();
     assert!(summary.promoted >= 1);
     let pt = &promoted.point_set.points[0];
     assert_eq!(pt.w, 1.0);
@@ -765,14 +803,16 @@ fn classify_demotes_a_point_seen_from_one_centre() {
     );
 
     let scores = recon
-        .point_or_bearing_scores(Some(&[0]), Some(NOISE_PX), None)
+        .point_or_bearing_scores(Some(&[0]), Some(NOISE_PX), None, &Progress::none())
         .unwrap();
     let score = scores.scores[0].unwrap();
     assert!(score.bearing_cost > DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD);
     assert_eq!(score.depth_score, 0.0);
     assert_eq!(score.midpoint_bound, 0.0);
 
-    let (classified, summary) = recon.classify_points_at_infinity(Some(NOISE_PX)).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(Some(NOISE_PX), &Progress::none())
+        .unwrap();
     let pt = &classified.point_set.points[0];
     assert!(pt.is_at_infinity());
     assert!(summary.demoted >= 1);
@@ -809,7 +849,9 @@ fn classify_refits_a_finite_point_stored_behind_its_cameras() {
         / 2.0;
     recon.point_set.points[0].position = Point3::from(2.0 * mid - truth.coords);
 
-    let (classified, summary) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, summary) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert_eq!(summary.refitted, 1);
     assert_eq!(summary.kept, 49);
     let pt = &classified.point_set.points[0];
@@ -858,11 +900,13 @@ fn a_demotion_measures_from_the_posed_cameras_alone() {
     observe(&mut recon, [NOISE_PX, NOISE_PX], 15);
     let (u0, v0) = facing_patch(&recon, 2.0, 1.0);
     with_patch(&mut recon, u0, v0);
-    let (expected, _) = recon.classify_points_at_infinity(Some(1.0e4)).unwrap();
+    let (expected, _) = recon
+        .classify_points_at_infinity(Some(1.0e4), &Progress::none())
+        .unwrap();
     assert!(expected.point_set.points[0].is_at_infinity());
 
     let (demoted, _) = with_an_unposed_image(recon)
-        .classify_points_at_infinity(Some(1.0e4))
+        .classify_points_at_infinity(Some(1.0e4), &Progress::none())
         .unwrap();
     assert!(demoted.point_set.points[0].is_at_infinity());
     let ud = patch_row(&demoted.point_set.patch_u_halfvec_xyz);
@@ -889,7 +933,9 @@ fn a_point_that_crosses_becomes_unmeasured() {
     store_as_bearing(&mut recon, 9, Vector3::new(0.2, -0.3, 1.0));
     with_test_patch_surface(&mut recon, 4);
 
-    let (classified, _) = recon.classify_points_at_infinity(None).unwrap();
+    let (classified, _) = recon
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
     assert!(classified.point_set.points[5].is_at_infinity());
     let counts = assert_carried_in_place(
         &recon.point_set,
@@ -914,4 +960,141 @@ fn a_point_that_crosses_becomes_unmeasured() {
         "{counts:?}"
     );
     assert_eq!(counts.kept + counts.resampled, 0, "{counts:?}");
+}
+
+// ── Progress and cancellation ───────────────────────────────────────────
+
+fn is_cancelled<T>(result: &Result<T, PointOrBearingError>) -> bool {
+    matches!(
+        result,
+        Err(PointOrBearingError::Reconstruction(
+            crate::reconstruction::ReconstructionError::Cancelled
+        ))
+    )
+}
+
+/// A scene with a point to demote, a patch surface to carry and its pixels in
+/// `.sift` files under `dir`, so the pass runs all of its stages, and the same
+/// scene with its pixels inline.
+fn every_stage_scene(dir: &tempfile::TempDir) -> (SfmrReconstruction, SfmrReconstruction) {
+    let mut recon = SfmrReconstruction::demo(30);
+    let far = far_point(&recon, 5, 1.0e6);
+    recon.point_set.points[5].position = far;
+    observe(&mut recon, [NOISE_PX, NOISE_PX], 2);
+    crate::reconstruction::data::test_support::with_test_patch_surface(&mut recon, 4);
+    (as_sift_only(&recon, dir), recon)
+}
+
+/// The classification reports each stage as a phase with its count, the
+/// fraction running once from the start to the end, and stores what it stores
+/// unwatched.
+#[test]
+fn classify_reports_its_phases_and_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sift_only, inline) = every_stage_scene(&dir);
+    let (result, seen) = reported(None, |p| sift_only.classify_points_at_infinity(None, p));
+    let (classified, summary) = result.unwrap();
+    let (expected, expected_summary) = inline
+        .classify_points_at_infinity(None, &Progress::none())
+        .unwrap();
+    assert_eq!(summary, expected_summary);
+    assert_eq!(summary.demoted, 1);
+    for (got, want) in classified
+        .point_set
+        .points
+        .iter()
+        .zip(&expected.point_set.points)
+    {
+        assert_eq!((got.position, got.w), (want.position, want.w));
+        assert_eq!(got.rms_reprojection_error, want.rms_reprojection_error);
+    }
+
+    let images = inline.image_count();
+    let mut entries = vec!["> read pixels".to_string()];
+    entries.extend((0..=images).map(|k| format!("{k}/{images} images")));
+    for entry in [
+        "> residuals",
+        "0/60 observations",
+        "60/60 observations",
+        "> score points",
+        "0/30 points",
+        "30/30 points",
+        "> store verdicts",
+        "0/30 points",
+        "30/30 points",
+        "> carry patch surfaces",
+    ] {
+        entries.push(entry.to_string());
+    }
+    assert_eq!(seen.entries[..entries.len()], entries);
+    assert_eq!(seen.entries.last().unwrap(), "30/30 patches");
+    seen.check_fraction();
+
+    // With no noise level to be had the pass decides nothing, and says it is
+    // done all the same.
+    let mut bearings = inline.clone();
+    for p in 0..30 {
+        store_as_bearing(&mut bearings, p, Vector3::new(0.2, -0.3, 1.0));
+    }
+    let (result, seen) = reported(None, |p| bearings.classify_points_at_infinity(None, p));
+    assert_eq!(result.unwrap().1.sigma_px, None);
+    seen.check_fraction();
+}
+
+/// A cancel in any stage stops the classification there with the crate's own
+/// error, and the reconstruction keeps its points and its patch surface.
+#[test]
+fn classify_is_cancelled_in_every_phase() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sift_only, inline) = every_stage_scene(&dir);
+    let surface = sift_only.point_set.patch_surface.clone().unwrap();
+    cancel_at_each_entry(
+        "> carry patch surfaces",
+        |p| sift_only.classify_points_at_infinity(None, p),
+        |result, at| assert!(is_cancelled(&result), "cancelled at {at}"),
+    );
+    // The last stage: its flag is read before each patch.
+    let (_, whole) = reported(None, |p| sift_only.classify_points_at_infinity(None, p));
+    let carry = whole
+        .entries
+        .iter()
+        .position(|e| e == "> carry patch surfaces");
+    let (result, _) = reported(carry, |p| sift_only.classify_points_at_infinity(None, p));
+    assert!(is_cancelled(&result));
+
+    for (kept, point) in sift_only
+        .point_set
+        .points
+        .iter()
+        .zip(&inline.point_set.points)
+    {
+        assert_eq!((kept.position, kept.w), (point.position, point.w));
+    }
+    let kept = sift_only.point_set.patch_surface.as_ref().unwrap();
+    assert!(Arc::ptr_eq(kept, &surface));
+}
+
+/// More observations than one block holds have their verdicts stored in
+/// blocks, with a count and a read of the cancel flag before each.
+#[test]
+fn classify_stores_many_verdicts_in_blocks() {
+    // Two observations a point: 70,000 of them, over one block of 65,536.
+    let recon = observed_demo(35_000, 3);
+    let (result, seen) = reported(None, |p| recon.classify_points_at_infinity(Some(0.5), p));
+    assert_eq!(result.unwrap().1.kept, 35_000);
+    let at = seen
+        .entries
+        .iter()
+        .position(|e| e == "> store verdicts")
+        .unwrap();
+    assert_eq!(
+        seen.entries[at + 1..at + 4],
+        [0, OBSERVATION_BLOCK / 2, 35_000].map(|k| format!("{k}/35000 points"))
+    );
+    seen.check_fraction();
+    let (result, stopped) = reported(Some(at + 1), |p| {
+        recon.classify_points_at_infinity(Some(0.5), p)
+    });
+    assert!(is_cancelled(&result));
+    assert_eq!(stopped.entries.len(), at + 2);
 }

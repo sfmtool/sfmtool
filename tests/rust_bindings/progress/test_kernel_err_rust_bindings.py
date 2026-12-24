@@ -19,6 +19,7 @@ _ERROR_TYPES = {
     "DepthLayerError",
     "EvaluateError",
     "FitError",
+    "ExpandTrackViewsError",
     "GeometrySearchError",
     "FarFieldError",
     "FillSurfaceGapsError",

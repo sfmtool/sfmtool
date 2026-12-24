@@ -111,6 +111,7 @@ pub struct TrackBodyResponse {
     pub rename: Option<(String, String)>,
     pub fit: bool,
     pub(crate) normal: Option<NormalStep>,    // one of the three normal buttons
+    pub(crate) normal_with_settings: bool,    // Normal With Settings...
     pub set_stage: Option<StageKind>,
     pub apply_thresholds: Option<Thresholds>, // Edited: a threshold box released
     pub accept_walk: Option<usize>,           // a kept-at-seed row's Accept walk
@@ -658,6 +659,15 @@ kept rows; and the angle and the two diagnostics are computed from the rays of
 the kept rows' cameras to the position, and left out where the track has no
 position yet. A cluster has no position and shows none of them.
 
+The toolbar is below this header, and an evaluation changes the counts and the
+readings, so in Edited mode each keeps a fixed width: the counts and the track
+length that of the track's row count in every number, the error that of
+`000.00px`, the angle that of `000.0°`, `depth z` that of `00000.0` and `cond`
+that of `00000`. A short value is therefore followed by a gap, and on a finite
+track a diagnostic that is not defined leaves its place empty. A value longer
+than its place takes the width it needs. The Viewed header's readings are the
+point's own, which no evaluation changes, and take only the width they need.
+
 The metrics are [metrics.rs](../../crates/sfm-explorer/src/metrics.rs), at the
 crate root, because the Image Detail overlay and `get_point` read the same numbers.
 The summary is computed once per key and cached on the body, since the
@@ -1089,7 +1099,7 @@ reference; with the identity response, about 1.3 ms and 11 ms (measured on
 
 In Edited mode, two rows. The first opens with where the focused item's evaluation stands, and
 then acts on the track: *Fit*, *Grown Plane Normal*, *Pairwise Flow
-Normal*, *Masked Plane Normal*, the *Stage* toggle (which
+Normal*, *Masked Plane Normal*, *Normal With Settings...*, the *Stage* toggle (which
 names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit*,
 *Discard*, *Save Patch...* and *Load Patch...*. The
 second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
@@ -1098,12 +1108,24 @@ narrow panel each row wraps onto further lines, every button
 and each box moving to the next line whole and on its own, and every
 line keeps one height. Below a panel width of about 270 px, where the longest
 button labels no longer fit on a line, those labels wrap inside their buttons.
+
+**The entries do not move when an evaluation lands**, at any panel width. That
+happens at any moment after an edit, and an entry that moved then would leave a
+click aimed at it to its neighbour. *Evaluated* and *Evaluating…* are drawn in
+a slot of one size, the wider state's in the current font; the header's
+readings keep their widths (§ "The header"); and the cluster stage's headline
+keeps the height of its longest form, *no template cut yet*, when the evaluation
+cuts the template. No entry's label or presence depends on the evaluation. A
+sentence saying why the track cannot be evaluated, or why the evaluation
+failed, takes the width it needs, and a reading too long for its place can
+still wrap the header onto another line.
+
 Each track step is enabled, or greyed with a hover text naming what is missing, and
 the refusal is the core step's own sentence asked of the very track the button
 would act on, so the button and the step cannot disagree. The patch-file
 entries are greyed by their own checks, described below.
-*Commit* asks the core commit; *Fit*, the three normal entries and the *Stage*
-toggle ask `fit_preconditions`, `normal_preconditions` and
+*Commit* asks the core commit; *Fit*, the three normal entries with *Normal
+With Settings...*, and the *Stage* toggle ask `fit_preconditions`, `normal_preconditions` and
 `set_stage_preconditions`, the halves of those steps' validation that read no
 photograph. A track with no patch therefore greys both
 with *"this track has no patch yet; fit it first"* rather than offering buttons
@@ -1322,6 +1344,20 @@ colour reading off, its default, so both read every point by ZNCC
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "The colour reading").
 
+**The *Normal With Settings...* entry runs any of the three with other
+settings.** The three entries run at the default settings and open nothing. This one opens a
+dialog in which the reviewer chooses the step, reads what each is good for,
+changes its settings and presses `Run`, which runs the step on the track the
+dialog was opened on through the function the three entries go to, with the
+version label, the Action Log row and the background task of that step's entry.
+Only the settings that were set are passed. It is the dialog of `Refine All
+Normals ▸ With Settings...` on one track, and the two share the settings they
+keep for the session
+([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
+dialog", which also says what happens when the track is edited, unfocused,
+renamed or discarded while the dialog is up). The entry is greyed where the
+three normal entries are, with the same sentence.
+
 **A second *Masked Plane Normal* starts from the cells the first left.** The
 step returns a per-cell state (each cell's class and height and the cells its
 last round fitted), and the viewer keeps the last one per bench track for the
@@ -1330,7 +1366,12 @@ that track passes it back, so the Grown Plane stage is skipped, the masked
 fit starts from where the last press left the patch, the classes continue
 where they were and the first round fits the cells the last one did. Run
 again from a masked fit's answer, the Grown Plane stage can turn the patch
-outside the masked fit's reach, and the presses would not settle. It is passed
+outside the masked fit's reach, and the presses would not settle. A run with
+another *Read half extents*, *Cell side*, *Colour reading* or *Resolution* than
+the run that left the state does not use it, whether it comes from the dialog or
+from the entry: it reads the cells afresh, and its Action Log row says `the
+per-cell state given not used as its cells were read with other settings`. The
+state is passed
 only while the track still carries that patch frame: any other change that
 places the patch, such as another normal entry, *Fit*, a drag of the outline
 or the normal, or an Undo or Redo to a version where the patch stands elsewhere, leaves the state
@@ -1348,7 +1389,7 @@ before it, and the press runs the Grown Plane stage
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "Why it is shaped this way").
 
-All five entries run on a worker like *Fit*, push one version, and grey
+The three normal steps run on a worker like *Fit*, push one version, and grey
 with `normal_preconditions`' sentence at the cluster stage, at infinity, and
 with fewer than two `in` observations; the boxes grey with them. The boxes are
 tool settings, as *Lock* is: changing one is no step, and they keep their values
@@ -3069,7 +3110,12 @@ texels, so their geometry is checked without reading pixels off the screen.
   section:
   - § "The toolbar": no *Evaluate* button, and the evaluation state in the
     toolbar and the Status cells as the evaluation runs, lands and runs again,
-    with core's refusal sentence for a bearing that has no patch frame; no item
+    with core's refusal sentence for a bearing that has no patch frame; each
+    normal entry asking for its own step and *Normal With Settings...*, after
+    them, for the dialog and no step, all four greyed at the cluster stage;
+    every entry of both rows at the same place, with the same widget id, before
+    and after an evaluation lands, at both stages and at panel widths from 280
+    to 1300 points; no item
     tabs, other items on the bench appearing nowhere in what the panel drew;
     *Lock* starting ticked and toggling with no version and no gesture
     reported, greyed at the cluster stage, where a click leaves it as it was;
@@ -3077,7 +3123,9 @@ texels, so their geometry is checked without reading pixels off the screen.
     ticked by a click while the mode is on with a hover saying so, and left
     ticked, and clearable again, when the mode is cleared.
     With no item focused, Edited mode draws nothing.
-  - § "The header": the counts of kept, `out` and pinned rows, the Point ID
+  - § "The header": the summary's height the same for a bench track's short,
+    absent and long readings at every width; the counts of kept, `out` and
+    pinned rows, the Point ID
     printed once beside a renamed label, the index of a point that is gone,
     the ID the copy button copies, the `Bearing (...)` and `Position (` lines
     with the infinity mark on a bearing alone, and the track's own patch slot:
@@ -3282,7 +3330,7 @@ texels, so their geometry is checked without reading pixels off the screen.
   the box, since what the box decides is covered headlessly. On seoul_bull's
   ground truth, whose colour model is the identity, it finds *Save Patch...*
   and *Load Patch...* enabled and the *Colour Correction* box greyed and clear in
-  both modes.
+  both modes, and a click on *Normal With Settings...* opens its dialog.
 
 ---
 

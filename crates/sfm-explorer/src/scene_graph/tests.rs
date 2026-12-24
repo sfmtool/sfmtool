@@ -4338,7 +4338,10 @@ fn the_refine_submenus_settings_entry_asks_for_the_dialog() {
     assert_eq!(response.refine_all_normals, None);
 
     state.open_refine_all_normals(id);
-    assert_eq!(state.refine_all_normals_prompt.recon(), Some(id));
+    assert_eq!(
+        state.normal_settings_prompt.target(),
+        Some(crate::normal_settings_prompt::NormalTarget::Recon(id))
+    );
 }
 
 /// The refine entry's dead state and its hover sentence on a node it cannot

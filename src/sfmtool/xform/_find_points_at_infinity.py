@@ -143,7 +143,13 @@ class ClassifyPointsAtInfinityTransform:
         self.sigma_px = sigma_px
 
     def apply(self, recon: SfmrReconstruction) -> SfmrReconstruction:
-        result, summary = recon.classify_points_at_infinity(self.sigma_px)
+        from .._progress import _poll_counts
+
+        # Every few seconds, the images read or the points handled so far.
+        with _poll_counts(print) as progress:
+            result, summary = recon.classify_points_at_infinity(
+                self.sigma_px, progress=progress
+            )
         for line in classify_summary_lines(summary, recon):
             print(f"    {line}")
         return result

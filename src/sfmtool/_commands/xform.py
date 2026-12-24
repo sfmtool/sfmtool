@@ -6,7 +6,11 @@
 import click
 
 from .._cli_utils import timed_command
-from .._sfmtool.bench import normal_op_help
+from .._sfmtool.bench import (
+    EXPAND_TRACK_VIEWS_OP,
+    expand_track_views_help,
+    normal_op_help,
+)
 from ._sfmr_path import check_sfmr_path
 from ..xform import apply_transforms
 from ..xform._arg_parser import (
@@ -22,10 +26,16 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     """Print what the op ``op`` does and its settings, and exit."""
     if op is None or ctx.resilient_parsing:
         return
-    try:
-        text = normal_op_help(op)
-    except ValueError as e:
-        raise click.UsageError(f"Invalid value for --op-help: {e}")
+    if op == EXPAND_TRACK_VIEWS_OP:
+        text = expand_track_views_help()
+    else:
+        try:
+            text = normal_op_help(op)
+        except ValueError as e:
+            raise click.UsageError(
+                f"Invalid value for --op-help: {e}; {EXPAND_TRACK_VIEWS_OP} is "
+                "the op of --expand-track-views"
+            )
     click.echo(text, nl=False)
     ctx.exit()
 
@@ -126,7 +136,32 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
     callback=_print_op_help,
     help=(
         "Print what an op, such as grown_plane_normal, is good for, and its "
-        "settings with their defaults, units and ranges, and exit."
+        "settings with their defaults, units and ranges, and exit. OP is an "
+        "op of --refine-normals or expand_all_track_views, the op of "
+        "--expand-track-views."
+    ),
+)
+@click.option(
+    "--expand-track-views",
+    is_flag=False,
+    flag_value="",
+    multiple=True,
+    metavar="[KEY=VALUE][,KEY=VALUE]...",
+    help=(
+        "Add to each point's track an observation in every image that sees "
+        "the point's patch and that the track's thresholds take in: the "
+        "reconstruction's geometry says which images see the patch from its "
+        "front and show what the track's own views show, and each one is "
+        "scored against the point's stored bitmap. KEY=VALUE sets a setting "
+        "of the op expand_all_track_views, as in "
+        "'geometry.min_relative_zncc=0.5', the fraction of a track's own "
+        "self-agreement an image has to reach to be a candidate, 0.7 by "
+        "default; --op-help expand_all_track_views lists them. An added "
+        "observation's keypoint is the patch centre's projection. Removes "
+        "and moves no observation, and moves no point. Requires an "
+        "embedded_patches reconstruction (convert first with "
+        "--to-embedded-patches); reads the workspace source images, which "
+        "must still be present where it was created."
     ),
 )
 @click.option(
@@ -564,6 +599,7 @@ def xform(ctx, input_path, output_path, **kwargs):
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)
       --fill-surface-gaps [PARAMS]        Add a measured patch between neighbouring patch surfaces (reads source images)
+      --expand-track-views [KEY=VAL...]   Add to each track the images that see its point's patch (reads source images)
 
     \b
     Representation:
@@ -661,6 +697,12 @@ def xform(ctx, input_path, output_path, **kwargs):
         sfm xform in.sfmr out.sfmr --refine-normals grown_plane_normal,resolution=32
 
     \b
+        # Add to each track the images that see its point's patch, at a lower
+        # bar than the default, then refine the keypoints to sub-pixel
+        sfm xform in.sfmr out.sfmr --expand-track-views geometry.min_relative_zncc=0.5 \\
+            --refine-keypoints
+
+    \b
         # Measure every patch's surface, then fill the gaps between them in
         # two passes, writing the second pass's report for review
         sfm xform in.sfmr out.sfmr --to-patch-surfaces --refine-normals \\
@@ -744,7 +786,8 @@ def xform(ctx, input_path, output_path, **kwargs):
             "--include-by-distribution, --select-points, --prune-covered-observations, "
             "--find-points-at-infinity, --classify-points-at-infinity, "
             "--camera-model, --drop-image-adjustments, --bundle-adjust, --refine-normals, --refine-keypoints, "
-            "--localize-keypoints, --fill-surface-gaps, --to-embedded-patches, --to-patch-surfaces, "
+            "--localize-keypoints, --fill-surface-gaps, --expand-track-views, "
+            "--to-embedded-patches, --to-patch-surfaces, "
             "--drop-patch-surfaces, --calibrate-colour-model, --drop-colour-model, "
             "--clear-inconsistent-colour, "
             "--drop-thumbnails, --drop-patch-bitmaps, --add-thumbnails, "

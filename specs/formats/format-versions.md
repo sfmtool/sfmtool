@@ -7,10 +7,10 @@ archive formats in their `metadata.json` and the patch file in its top-level
 change to a format needs a new version and when it does not, what a version
 change consists of (the constant, the writer, the reader, `sfm ws upgrade`,
 the tests, the format spec and the release notes), which older versions a
-reader accepts, how a version stops being read, when the checked-in test data
-is rewritten at the current version, and how a format spec presents its
-versions. It holds for all six formats; each format spec says what its own
-versions are.
+reader accepts, when a reader may refuse a file of a version it accepts, how a
+version stops being read, when the checked-in test data is rewritten at the
+current version, and how a format spec presents its versions. It holds for all
+six formats; each format spec says what its own versions are.
 
 ## Where the versions are
 
@@ -64,7 +64,8 @@ reader which rules an older file follows. The cases met so far:
   sharpness and gradient structure tensor, `.sfmr` version 19 requires the
   `colour_model/` section, `.sfmr` version 20 requires the section's three
   response entries and their `camera_response_status_names` legend, `.sfmr`
-  version 21 requires the `colour_test` and `held_out_record_variance_ratio`
+  version 21 requires the `colour_test`, `held_out_view_spread_common_stops`,
+  `held_out_view_spread_chromatic_stops` and `held_out_record_variance_ratio`
   keys of the colour model's calibration record, and `.sift` version 2 requires
   `image_to_gray` and the same two readings. The version tells a reader
   whether a file must have them.
@@ -103,6 +104,9 @@ can observe: a writer that computes a value a better way under the same
 definition, or retiring an optional key that current readers skip at every
 version, as `.sfmr` retired the version 9 `lineage` key with no version change
 ([sfmr-file-format.md § The retired `lineage` key](sfmr-file-format.md#the-retired-lineage-key)).
+A new rule that refuses files the format allowed before, and leaves every
+file that follows it as it was, is such a change too, under the conditions of
+[Refusing a file that breaks a rule](#refusing-a-file-that-breaks-a-rule).
 
 A version no release wrote may change in place, keeping its number, where no
 file under `test-data/` holds what the change affects: no release reads that
@@ -166,11 +170,61 @@ One change, landed together:
 ## The read window
 
 A reader accepts the current version and every version the previous release
-wrote. That is the **read window**: a file written by the release before
-this one always reads, and `sfm ws upgrade` in this release converts it. A
+wrote. That is the **read window**: no file is refused because the release
+before this one wrote it at an older version. A file of that release that
+follows the rules its format's spec states reads, and `sfm ws upgrade` in this
+release converts it. One that breaks a stated rule may be refused at any
+version
+([Refusing a file that breaks a rule](#refusing-a-file-that-breaks-a-rule)). A
 reader may read versions older than the window until a release drops them. A
 version no release wrote, one only development builds wrote between two
 releases, lies outside every release's window.
+
+## Refusing a file that breaks a rule
+
+The read window protects a file that is old, not one that is wrong. A file is
+**wrong** when it breaks a rule that its format's spec states and, because of
+that, it contradicts itself, has more than one meaning, holds something that
+the format gives no meaning, lacks something its version requires, or names
+something that a reader cannot find, or must not read, on every platform. A
+file that lacks something added later, stores it another way or follows an
+older definition is **old**: that is a version change, and the reader converts
+the file ([What a version change consists
+of](#what-a-version-change-consists-of)). An older version that has become a
+burden to read is dropped as [Dropping a version](#dropping-a-version) says,
+not refused file by file.
+
+A reader may refuse a wrong file at every version it reads, even where a
+released sfmtool could write it, and may start to with no version change: a
+reader of the previous version reads a file that follows the rule unchanged,
+and the version number would not tell the wrong files from the others of the
+same version. It may start to only when all of these hold:
+
+- **The format's spec states the rule.**
+- **There is a way to get a good file** in place of the wrong one. If there is
+  none, the file is not refused.
+- **The format's spec says who wrote such a file and what its holder does**,
+  where an `sfm` command or the viewer could write it: which releases, of those
+  whose files are still read, by which command, and how to get a good file. For
+  a file that only a caller of a Python or Rust writer could make, by passing
+  it the bad value, the reader's message is enough.
+- **No writer makes another.** The format crate's writer refuses the value and
+  its verifier reports the file, as the reader refuses it.
+
+For example, sfmtool 0.4 and 0.4.1 could write a `.sfmr` or `.matches` file
+that holds an image name twice, which leaves a lookup by name two answers, and
+sfmtool 0.4 could write an image name that does not name a file inside the
+workspace on every platform. The format specs give the commands and the
+remedies: [`.sfmr`](sfmr-file-format.md#files-with-refused-image-names),
+[`.matches`](matches-file-format.md#files-with-refused-image-names),
+[`.kdf`](kdf-file-format.md#files-with-refused-image-names), and, for a sensor
+rotation that is not a number,
+[`.camrig`](camrig-file-format.md#files-with-a-refused-rotation).
+
+`sfm ws upgrade` does not repair a wrong file. It leaves one that it finds as
+it is and lists it with the reader's message, but it does not read every file
+whole, so it does not find every wrong file
+([ws-upgrade-command.md § What it does](../cli/workspace/ws-upgrade-command.md#what-it-does)).
 
 ## Dropping a version
 

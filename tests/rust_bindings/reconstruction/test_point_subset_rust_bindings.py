@@ -206,7 +206,9 @@ def test_masks_of_the_wrong_length_raise_value_error(recon):
 
 def test_a_progress_receives_the_phases_of_both_calls(recon):
     events = []
-    subset = recon.select_point_subset(50, progress=Progress(on_event=events.append))
+    subset = recon.select_point_subset(
+        50, max_observations_per_image=10, progress=Progress(on_event=events.append)
+    )
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
     assert entered == ["Find eligible points", "Order points", "Select points"]
     assert any(isinstance(e, Event.Count) for e in events)
@@ -217,7 +219,18 @@ def test_a_progress_receives_the_phases_of_both_calls(recon):
         progress=Progress(on_event=events.append),
     )
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
-    assert entered == ["Take out rows", "Score points again"]
+    assert entered == [
+        "Take out rows",
+        "Score points again",
+        "Compute depth statistics",
+    ]
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert {unit for _, _, unit in counts} == {"points"}
+    assert counts[-1][0] == counts[-1][1] > 0
+    fractions = [e.of_whole for e in events if isinstance(e, Event.Fraction)]
+    # Never back, but for the rounding of the shares' ends.
+    assert np.all(np.diff(fractions) >= -1e-6)
+    assert fractions[-1] == pytest.approx(1.0)
 
 
 def test_a_cancelled_progress_raises_interrupted_error(recon):

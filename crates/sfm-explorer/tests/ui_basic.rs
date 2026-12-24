@@ -1536,7 +1536,8 @@ fn file_menu_items() {
 /// modes: on the viewed point, and on the track after it is put on the bench.
 /// Its header lists the *Colour Correction* check box in both, greyed and
 /// clear, since the file holds the identity colour model and no image is
-/// calibrated.
+/// calibrated. On the bench track, a click on *Normal With Settings...* opens
+/// its dialog, with `Run` available.
 #[test]
 fn track_view_lists_the_patch_file_actions_in_both_modes() {
     let viewer = seoul_bull_in_the_3d_viewer();
@@ -1568,13 +1569,26 @@ fn track_view_lists_the_patch_file_actions_in_both_modes() {
         "create_bench_track",
         json!({ "reconstruction_label": label, "point": 275 }),
     );
-    viewer.wait_for(
+    let settings = viewer.wait_for(
         panel,
-        "Track View never listed its patch file actions on the bench track",
+        "Track View never listed its actions on the bench track",
         |listing| {
             let edit = find_widget(listing, "check_box", "Edit")?;
             (edit["toggled"] == true).then_some(())?;
-            actions(listing)
+            actions(listing)?;
+            find_widget(listing, "button", "Normal With Settings...")
+                .filter(|button| button["enabled"] == true)
+                .cloned()
+        },
+    );
+    viewer.click(json!({ "widget": settings["widget"] }));
+    viewer.wait_for(
+        json!({}),
+        "the dialog of the normal steps' settings never opened",
+        |listing| {
+            let dialog = dialog(listing, "Normal With Settings")?;
+            let run = find_widget(dialog, "button", "Run")?;
+            (run["enabled"] == true).then_some(())
         },
     );
 }

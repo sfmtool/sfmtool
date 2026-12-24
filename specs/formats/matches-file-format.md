@@ -416,7 +416,9 @@ its name, as a [cluster selection](#cluster-selection-derived-files) restricted
 to named images does, and two images of one name would leave that lookup two
 answers. The rule took no version change: a reader of an earlier version reads
 a file that follows it unchanged
-([format-versions.md § When a format's version changes](format-versions.md#when-a-formats-version-changes)).
+([format-versions.md § Refusing a file that breaks a rule](format-versions.md#refusing-a-file-that-breaks-a-rule)).
+[Files with refused image names](#files-with-refused-image-names) says which
+releases could write such a file, and what to do with one.
 
 ```json
 [
@@ -1539,11 +1541,6 @@ The rules for [image names](#imagesnamesjsonzst) are
 which the `.sfmr` and `.kdf` crates call too. `write_matches`, `read_matches`,
 `read_matches_image_names` and `verify_matches` apply both, and
 `MatchesData::select_clusters` refuses a source in memory whose names repeat.
-sfmtool 0.4.1 and earlier did not check for a repeat, and their `sfm match
---cluster` wrote an image twice when its paths named it twice, such as by its
-directory and by its own path. Such a file is refused, and so is one that their
-`sfm cluster-patches` made from it; running the match again, and then `sfm
-cluster-patches`, replaces both.
 
 `write_clusters_matches` writes a clusters file, the cluster matcher's output:
 the cluster backbone with no pairs, cluster patches or two-view geometries. It
@@ -1656,6 +1653,27 @@ The writers in this repository and the `matching_method` they record:
 - `sfm to-colmap-db` (in `src/sfmtool/colmap/db_setup.py`) is the consumer that
   writes stored two-view geometries into a COLMAP database; it conjugates each
   relative pose by `S` when it builds the `pycolmap.Rigid3d`.
+
+### Files with refused image names
+
+A file that breaks either rule for
+[`images/names.json.zst`](#imagesnamesjsonzst) is refused, though a released
+sfmtool could write one:
+
+- **A repeated name**: `sfm match --cluster` of sfmtool 0.4 and 0.4.1, when its
+  paths named an image twice, such as by its directory and by its own path,
+  and their Python `write_matches` and `write_clusters_matches`, given a
+  repeated name. Run the match again.
+- **An entry that is not an image name**: `sfm match` of sfmtool 0.4, for a
+  photograph whose path in the workspace breaks the rule, such as one holding a
+  control character, that release's viewer, when it builds the cluster-patches
+  file of a reconstruction with such an image, and the same Python functions of
+  that release. sfmtool 0.4.1 refuses such a file too. Rename the photograph
+  and make the file again.
+
+A file made from such a file, as `sfm cluster-patches` and Python's
+`MatchesFile.save` make one, has the same fault, and is made again from a good
+one.
 
 ## As part of a Pipeline
 

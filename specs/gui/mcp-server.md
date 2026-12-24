@@ -5619,8 +5619,8 @@ sentence, in the words of
 
 ```jsonc
 { "reconstruction_label": "dino", "cursor": "v2", "serial": "v2",
-  "label": "Cleared inconsistent colour in dino: 399 of 23432 judged views retired",
-  "report": "Cleared inconsistent colour in dino: 399 of 23432 judged views retired; bar 6.57, minimum region 18 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21592 clean, 1441 kept whole, 399 retired; flagged 1840 views: 809 brighter, 301 darker, 730 mostly chroma; reference view flagged: 79 points (replaced by a view with no flagged texel 79) (v1 → v2)",
+  "label": "Cleared inconsistent colour in dino: 396 of 23432 judged views retired",
+  "report": "Cleared inconsistent colour in dino: 396 of 23432 judged views retired; bar 6.95, minimum region 18 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21621 clean, 1415 kept whole, 396 retired; flagged 1811 views: 801 brighter, 297 darker, 713 mostly chroma; reference view flagged: 76 points (replaced by a view with no flagged texel 76) (v1 → v2)",
   "dirty": true, "changed": true }
 ```
 

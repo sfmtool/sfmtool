@@ -1459,6 +1459,119 @@ fn the_toolbar_offers_the_fit_and_says_where_the_evaluation_stands() {
     assert!(!texts.iter().any(|t| t == super::EVALUATING_LABEL));
 }
 
+/// An evaluation lands at any moment after an edit, and one that moved the
+/// toolbar would send a click aimed at an entry to the entry's neighbour. Every
+/// entry has one place and one id in both states, at every panel width: neither
+/// the state's own text nor the header's readings, which the evaluation
+/// changes, wrap a row differently.
+#[test]
+fn the_toolbar_does_not_move_when_an_evaluation_lands() {
+    let (mut state, id, label, _, _) = on_the_bench();
+    let entries = |state: &AppState, width: f32| {
+        let mut driver = crate::test_support::FormDriver::new(egui::vec2(width, 700.0));
+        let mut panel = TrackBody::new();
+        for _ in 0..3 {
+            driver.frame(Vec::new(), &mut |ui| {
+                panel.show(ui, state);
+            });
+        }
+        let texts = driver.texts.clone();
+        let mut entries: Vec<_> = driver
+            .widgets
+            .iter()
+            .filter(|widget| {
+                TOOLBAR_ENTRIES.contains(&widget.name.as_str())
+                    || widget.name.starts_with("Stage: ")
+                    || widget.name.starts_with("Split off ")
+            })
+            .map(|widget| (widget.name.clone(), widget.id, widget.rect))
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        (texts, entries)
+    };
+    // Narrow to wide, in steps smaller than the widths that change.
+    let widths: Vec<f32> = (280..1300).step_by(15).map(|w| w as f32).collect();
+    let draw = |state: &AppState| -> Vec<_> { widths.iter().map(|w| entries(state, *w)).collect() };
+    let shows = |texts: &[String], wanted: &str| texts.iter().any(|text| text == wanted);
+
+    for stage in [StageKind::Track, StageKind::Cluster] {
+        if stage == StageKind::Cluster {
+            state
+                .start_bench_stage(id, &label, stage)
+                .expect("a track with a patch frame downgrades");
+            state.finish_background_tasks();
+        }
+        let before = draw(&state);
+        state.settle_bench_evaluation();
+        let after = draw(&state);
+        for ((width, before), after) in widths.iter().zip(&before).zip(&after) {
+            assert!(shows(&before.0, super::EVALUATING_LABEL));
+            assert!(shows(&after.0, super::EVALUATED_LABEL));
+            if stage == StageKind::Track {
+                assert!(shows(&before.0, "error: -") && !shows(&after.0, "error: -"));
+            }
+            assert_eq!(before.1.len(), TOOLBAR_ENTRIES.len() + 2, "{:?}", before.1);
+            assert_eq!(before.1, after.1, "{stage:?}, in a panel {width} wide");
+        }
+    }
+}
+
+/// The toolbar's entries whose names do not change, over both rows.
+const TOOLBAR_ENTRIES: [&str; 13] = [
+    "Fit",
+    "Grown Plane Normal",
+    "Pairwise Flow Normal",
+    "Masked Plane Normal",
+    "Normal With Settings...",
+    "Duplicate",
+    "Commit",
+    "Discard",
+    "Save Patch...",
+    "Load Patch...",
+    "Lock",
+    "Surface Tiling Mode",
+    "Rename",
+];
+
+/// A header reading that an evaluation changes, or takes away, keeps its place
+/// in Edited mode, so the header wraps onto the same lines.
+#[test]
+fn the_bench_headers_height_does_not_follow_its_readings() {
+    let summary =
+        |error_px, track_length, max_angle_deg, depth_z, condition| super::HeaderSummary {
+            point: None,
+            error_px,
+            track_length,
+            at_infinity: false,
+            max_angle_deg,
+            depth_z,
+            condition,
+        };
+    let few = summary(None, 1, 0.0, f32::NAN, f32::NAN);
+    let many = summary(Some(123.45), 12, 101.2, 81723.4, 12345.0);
+    let height = |summary: &super::HeaderSummary, held: Option<usize>, width: f32| {
+        let mut height = 0.0;
+        crate::test_support::FormDriver::new(egui::vec2(width, 700.0)).frame(
+            Vec::new(),
+            &mut |ui| {
+                let drawn = ui.horizontal_wrapped(|ui| super::show_summary(ui, summary, held));
+                height = drawn.response.rect.height();
+            },
+        );
+        height
+    };
+    let widths = || (120..700).step_by(10).map(|w| w as f32);
+    for width in widths() {
+        let (few, many) = (
+            height(&few, Some(12), width),
+            height(&many, Some(12), width),
+        );
+        assert_eq!(few, many, "in a panel {width} wide");
+    }
+    // The viewed track's readings take the width they need.
+    assert!(widths().any(|width| height(&few, None, width) < height(&many, None, width)));
+}
+
 /// Track View's own *Save Patch...* names the focused track with its current
 /// edits, and *Load Patch...* names this reconstruction. Both are panel
 /// actions: nothing here is a new global shortcut or a point menu entry.
@@ -1591,8 +1704,25 @@ fn the_toolbar_wraps_whole_entries_in_a_narrow_panel() {
     );
 }
 
-/// The three normal steps are enabled at the track stage and greyed at the
-/// cluster stage, which has no patch to turn.
+/// *Normal With Settings...* is drawn after the three steps' own entries. A
+/// click on it asks for the settings dialog and runs no step.
+#[test]
+fn the_toolbar_asks_for_the_normal_settings_dialog() {
+    let (state, _, _, mut panel, ctx) = on_the_bench();
+    let texts = painted(&mut panel, &ctx, &state, Vec::new());
+    let place = |label: &str| texts.iter().position(|t| t == label).expect("drawn");
+    assert_eq!(
+        place(super::NORMAL_WITH_SETTINGS_LABEL),
+        place(super::MASKED_PLANE_NORMAL_LABEL) + 1
+    );
+    let at = menu_entry_pos(&mut panel, &ctx, &state, super::NORMAL_WITH_SETTINGS_LABEL);
+    let response = at_pointer(&mut panel, &ctx, &state, at, true);
+    assert!(response.normal_with_settings);
+    assert_eq!(response.normal, None);
+}
+
+/// The three normal steps and their settings dialog are enabled at the track
+/// stage and greyed at the cluster stage, which has no patch to turn.
 #[test]
 fn the_normal_steps_are_greyed_at_the_cluster_stage() {
     let (mut state, id, label, mut panel, ctx) = on_the_bench();
@@ -1611,6 +1741,7 @@ fn the_normal_steps_are_greyed_at_the_cluster_stage() {
             super::GROWN_PLANE_NORMAL_LABEL,
             super::PAIRWISE_FLOW_NORMAL_LABEL,
             super::MASKED_PLANE_NORMAL_LABEL,
+            super::NORMAL_WITH_SETTINGS_LABEL,
         ]
         .map(|name| {
             let node = nodes.iter().find(|(_, node)| node.label() == Some(name));
@@ -1618,12 +1749,12 @@ fn the_normal_steps_are_greyed_at_the_cluster_stage() {
             !node.is_disabled()
         })
     };
-    assert_eq!(enabled(&state), [true; 3]);
+    assert_eq!(enabled(&state), [true; 4]);
     state
         .start_bench_stage(id, &label, StageKind::Cluster)
         .expect("a track with a patch frame downgrades");
     state.finish_background_tasks();
-    assert_eq!(enabled(&state), [false; 3]);
+    assert_eq!(enabled(&state), [false; 4]);
 }
 
 /// While an evaluation of the track's current inputs is on its way the rows do

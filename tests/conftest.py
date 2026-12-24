@@ -1508,6 +1508,38 @@ def every_nth_point(
     return recon.filter_points_by_mask(mask)
 
 
+def with_shortened_tracks(
+    recon: "SfmrReconstruction", points: int = 6, shortened: int = 3
+) -> tuple["SfmrReconstruction", list[int]]:
+    """The first ``points`` points of ``recon`` that have at least eight
+    observations, with all of its images, and the last observation taken out
+    of the tracks of the first ``shortened`` of them; and the image each of
+    those observations was in, per shortened point.
+
+    The input of the tests of expanding track views: a run over it has an
+    image to add to each shortened track, the one taken out, where the
+    geometry admits it and the track's thresholds take it in. A run costs
+    hundredths of a second on these few points.
+    """
+    counts = np.asarray(recon.observation_counts)
+    keep = np.zeros(recon.point_count, dtype=bool)
+    keep[np.flatnonzero(counts >= 8)[:points]] = True
+    assert keep.sum() == points
+    few = recon.filter_points_by_mask(keep)
+    track_points = np.asarray(few.track_point_indexes)
+    track_images = np.asarray(few.track_image_indexes)
+    keep_observation = np.ones(len(track_points), dtype=bool)
+    removed = []
+    for point in range(shortened):
+        row = np.flatnonzero(track_points == point)[-1]
+        keep_observation[row] = False
+        removed.append(int(track_images[row]))
+    return (
+        few.filter_observations_by_mask(np.ones(points, dtype=bool), keep_observation),
+        removed,
+    )
+
+
 KERRY_PARK_DIR = TEST_DATA_DIR / "images" / "kerry_park"
 KERRY_PARK_GROUND_TRUTH = KERRY_PARK_DIR / "kerry_park_ground_truth_v01.sfmr"
 KERRY_PARK_FRAME_COUNT = 24

@@ -643,3 +643,86 @@ fn the_reprojection_noise_is_cancelled_between_sift_reads() {
     ));
     assert_eq!(read.into_inner().unwrap(), [0, 1]);
 }
+
+/// What a call reported: a `> name` entry for each phase entered and a
+/// `done/total unit` one for each count, in order, and every fraction.
+#[derive(Debug, Default)]
+pub(crate) struct Reported {
+    pub entries: Vec<String>,
+    pub fractions: Vec<f32>,
+}
+
+impl Reported {
+    /// Check that the fraction never goes back and ends at the whole, both to
+    /// within the rounding of the shares' `f32` ends.
+    pub(crate) fn check_fraction(&self) {
+        let f = &self.fractions;
+        assert!(
+            f.windows(2).all(|w| w[0] <= w[1] + 1e-6),
+            "went back: {f:?}"
+        );
+        let last = *f.last().expect("a fraction was reported");
+        assert!((last - 1.0).abs() < 1e-6, "ended at {last}");
+    }
+}
+
+/// Run `call` under a `Progress` that records what it reports and, for
+/// `Some(k)`, is cancelled as entry `k` arrives.
+pub(crate) fn reported<T>(
+    cancel_at: Option<usize>,
+    call: impl FnOnce(&Progress<'_>) -> T,
+) -> (T, Reported) {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    let flag = AtomicBool::new(false);
+    let seen = Mutex::new(Reported::default());
+    let sink = |event: Event<'_>| {
+        let mut seen = seen.lock().unwrap();
+        let entry = match event {
+            Event::Enter { phase, .. } => format!("> {phase}"),
+            Event::Count { done, total, unit } => format!("{done}/{} {unit}", total.unwrap()),
+            Event::Fraction { of_whole } => return seen.fractions.push(of_whole),
+            _ => return,
+        };
+        if cancel_at == Some(seen.entries.len()) {
+            flag.store(true, Ordering::Relaxed);
+        }
+        seen.entries.push(entry);
+    };
+    let result = call(&Progress::to(&sink).cancelled_by(&flag));
+    (result, seen.into_inner().unwrap())
+}
+
+/// Cancel `call` as each of the entries before `until` that it reports when
+/// left alone arrives: `check` is given each result, and the call opens no
+/// further phase and no further `.sift` file. A read counts `k` files as it
+/// opens file `k`, so one cancelled there ends that file, and where it is the
+/// last one reports the closing count.
+pub(crate) fn cancel_at_each_entry<T>(
+    until: &str,
+    call: impl Fn(&Progress<'_>) -> T,
+    check: impl Fn(T, &str),
+) {
+    let (_, whole) = reported(None, &call);
+    let end = whole.entries.iter().rposition(|e| e == until);
+    let end = end.unwrap_or_else(|| panic!("no {until} in {:?}", whole.entries));
+    assert!(end > 0);
+    for k in 0..end {
+        let (result, stopped) = reported(Some(k), &call);
+        let at = &whole.entries[k];
+        check(result, at);
+        assert_eq!(stopped.entries[..=k], whole.entries[..=k]);
+        let later = &stopped.entries[k + 1..];
+        let closing = whole.entries.get(k + 1).filter(|e| {
+            let count = e.strip_suffix(" images").and_then(|c| c.split_once('/'));
+            count.is_some_and(|(done, total)| done == total)
+        });
+        assert!(
+            !later
+                .iter()
+                .any(|e| { e.starts_with("> ") || (e.ends_with(" images") && Some(e) != closing) }),
+            "cancelled at {at}, then {later:?}"
+        );
+    }
+}

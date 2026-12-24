@@ -985,3 +985,48 @@ fn bad_track_arrays_are_errors() {
         }
     ));
 }
+
+/// The filter reports its three phases, counting the `.sift` files it reads
+/// and the points it scores again, with the fraction running once from the
+/// start to the end, and a cancel in any phase, between two `.sift` reads
+/// included, stops it as its own cancellation.
+#[test]
+fn the_filter_reports_and_is_cancelled_in_every_phase() {
+    use crate::analysis::reprojection_noise::tests::{
+        as_sift_only, cancel_at_each_entry, noisy_demo, reported,
+    };
+    let mut recon = noisy_demo(20, [0.5, 0.5], 33);
+    let dir = tempfile::tempdir().unwrap();
+    recon.recompute_point_errors().unwrap();
+    let sift_only = as_sift_only(&recon, &dir);
+    let keep_point = vec![true; 20];
+    // The first observation of every even point is dropped.
+    let keep_observation: Vec<bool> = (0..40).map(|row| row % 4 != 0).collect();
+    let filter =
+        |p: &Progress<'_>| sift_only.filter_observations_by_mask(&keep_point, &keep_observation, p);
+    let (result, seen) = reported(None, filter);
+    let out = result.ok().unwrap();
+    let expected = recon
+        .filter_observations_by_mask(&keep_point, &keep_observation, &Progress::none())
+        .ok()
+        .unwrap();
+    for (got, want) in out.point_set.points.iter().zip(&expected.point_set.points) {
+        assert_eq!(got.rms_reprojection_error, want.rms_reprojection_error);
+    }
+    let images = seen.entries.len() - 6;
+    assert!(images > 1);
+    let mut entries = vec!["> Take out rows".to_string(), "> Score points again".into()];
+    entries.extend((0..=images).map(|k| format!("{k}/{images} images")));
+    entries.extend(["0/10 points", "10/10 points", "> Compute depth statistics"].map(String::from));
+    assert_eq!(seen.entries, entries);
+    seen.check_fraction();
+
+    cancel_at_each_entry("> Compute depth statistics", filter, |result, at| {
+        assert!(
+            matches!(result, Err(PointSubsetError::Cancelled)),
+            "cancelled at {at}"
+        );
+    });
+    assert_eq!(sift_only.point_count(), 20);
+    assert_eq!(sift_only.point_set.tracks.len(), 40);
+}

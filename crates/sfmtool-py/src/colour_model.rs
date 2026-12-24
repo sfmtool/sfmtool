@@ -77,7 +77,7 @@ pub(crate) const COLOUR_MODEL_KEYS: [&str; 11] = [
 ];
 
 /// The keys of a colour model dict's `calibration`.
-const CALIBRATION_KEYS: [&str; 10] = [
+const CALIBRATION_KEYS: [&str; 12] = [
     "image_connected_sets",
     "point_count",
     "observation_count",
@@ -85,6 +85,8 @@ const CALIBRATION_KEYS: [&str; 10] = [
     "held_out_leftover_levels_rgb",
     "held_out_leftover_common_stops",
     "held_out_leftover_chromatic_stops",
+    "held_out_view_spread_common_stops",
+    "held_out_view_spread_chromatic_stops",
     "held_out_record_variance_ratio",
     "options",
     "colour_test",
@@ -334,6 +336,14 @@ pub(crate) fn colour_model_to_py<'py>(
                 record.held_out_leftover_chromatic_stops,
             )?;
             c.set_item(
+                "held_out_view_spread_common_stops",
+                record.held_out_view_spread_common_stops,
+            )?;
+            c.set_item(
+                "held_out_view_spread_chromatic_stops",
+                record.held_out_view_spread_chromatic_stops,
+            )?;
+            c.set_item(
                 "held_out_record_variance_ratio",
                 record.held_out_record_variance_ratio,
             )?;
@@ -431,7 +441,17 @@ pub(crate) fn colour_model_from_py(
                     "held_out_leftover_chromatic_stops",
                 )?
                 .extract()?,
-                // Required, `None` where the ratio was not measured.
+                // Required, `None` where the figure was not measured.
+                held_out_view_spread_common_stops: get_item(
+                    c,
+                    "held_out_view_spread_common_stops",
+                )?
+                .extract()?,
+                held_out_view_spread_chromatic_stops: get_item(
+                    c,
+                    "held_out_view_spread_chromatic_stops",
+                )?
+                .extract()?,
                 held_out_record_variance_ratio: get_item(c, "held_out_record_variance_ratio")?
                     .extract()?,
                 options: StoredColourCalibrationOptions {
@@ -556,6 +576,14 @@ pub(crate) fn calibration_report_to_py<'py>(
     d.set_item(
         "held_out_leftover_chromatic_stops",
         calibration.held_out_leftover_chromatic_stops,
+    )?;
+    d.set_item(
+        "held_out_view_spread_common_stops",
+        calibration.held_out_view_spread_common_stops,
+    )?;
+    d.set_item(
+        "held_out_view_spread_chromatic_stops",
+        calibration.held_out_view_spread_chromatic_stops,
     )?;
     d.set_item(
         "held_out_record_variance_ratio",

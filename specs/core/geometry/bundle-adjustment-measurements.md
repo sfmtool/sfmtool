@@ -2659,3 +2659,119 @@ requires every point the call returns placed to fit its observations within
 12.7 px off: on that scene's images, 1000 px across, the floor is 16.7 px, so
 the track test keeps it. The other failure is a count of observations in a test of the
 point-subset adjustment, which depends on the default.
+
+## The finishing adjustment's set-aside bound
+
+These runs left growth's finishing adjustment at the passes' default
+mismatch bound, 5σ (`MismatchOptions::set_aside_sigmas`), against a looser
+bound proposed for it, 10σ
+([grow-reconstruction.md § Bounded adjustments](grow-reconstruction.md#bounded-adjustments)).
+They were taken on 2026-12-23 with the growth adjustments as they are, the
+guard sparing and the set-aside floor of § "Growth's guard and set-aside
+floor", in a release build whose finishing adjustment read its bound from
+the environment for the runs. Each arm set the mismatch bound and the track
+test's bound (`TrackOptions::inlier_sigmas`) to the same multiple of σ, and
+both re-admission bounds to 0.8 of it, the default ratio of 4 to 5. One more
+arm, 10σ with the track test left at 5σ, was as mixed as 10σ: on the moved
+keypoints below it held 5770 images within 5° and 187 further off, losing 17
+within 5° on the seoul bull `_v01`, and its halves were nearer than 5σ's on
+the same four sets of tracks as 10σ's. Everything else, the consensus start's bound
+among it, which reads the mismatch bound, followed from the setting. The
+harness is that of § "The set-aside floor in the passes' other callers"; at
+5σ it gave that section's figures to every printed digit.
+
+**Clean starts.** Each track set once with no keypoint moved. Each cell is
+the median centre error, the median and the worst rotation error; every arm
+registers every image within 5°.
+
+| Tracks | 5σ | 7.5σ | 10σ | 15σ |
+|---|---|---|---|---|
+| seoul bull `_v01` | 5.9 mm, 0.32°, 0.70° | 7.9 mm, 0.34°, 0.85° | 4.1 mm, 0.26°, 0.87° | 5.9 mm, 0.32°, 0.99° |
+| seoul bull `_v02` | 19.6 mm, 0.35°, 1.38° | 19.9 mm, 0.47°, 1.48° | 19.8 mm, 0.45°, 1.45° | 19.8 mm, 0.45°, 1.45° |
+| seoul bull solve file | 25.0 mm, 1.75°, 2.98° | 34.7 mm, 2.50°, 3.68° | 25.8 mm, 2.06°, 3.15° | 26.5 mm, 2.05°, 3.43° |
+| seattle `_v01` | 13.0 mm, 0.53°, 0.85° | 13.0 mm, 0.60°, 0.93° | 12.9 mm, 0.46°, 0.73° | 12.9 mm, 0.49°, 0.72° |
+| seattle solve file | 12.8 mm, 1.30°, 1.64° | 12.7 mm, 1.55°, 1.84° | 13.0 mm, 1.54°, 1.83° | 13.4 mm, 1.34°, 1.58° |
+| Kerry Park `_v02`, camera 0 | 11.6 mm, 0.08°, 0.20° | 5.9 mm, 0.05°, 0.14° | 6.7 mm, 0.05°, 0.14° | 6.7 mm, 0.05°, 0.14° |
+| Kerry Park `_v02`, camera 1 | 8.7 mm, 0.06°, 0.27° | 8.5 mm, 0.06°, 0.27° | 6.9 mm, 0.06°, 0.28° | 6.8 mm, 0.06°, 0.27° |
+| dino `_v01` | 4.7 mm, 0.68°, 1.53° | 4.7 mm, 0.67°, 1.49° | 4.6 mm, 0.66°, 1.44° | 4.6 mm, 0.66°, 1.41° |
+| dino solve file | 5.0 mm, 1.04°, 1.98° | 5.3 mm, 1.04°, 1.98° | 5.3 mm, 1.04°, 1.98° | 5.3 mm, 1.02°, 1.97° |
+
+A looser bound brings both Kerry Park cameras nearer their ground truth, and
+the seoul bull `_v01` at 10σ, but takes the seoul bull `_v02` and both solve
+files of the seoul bull and seattle further off in rotation at 7.5σ and 10σ:
+the seoul bull solve file's median rotation error is 2.06° at 10σ against
+1.75°. The median residual over every observation of the result is higher at
+every looser bound on every set of tracks, since more of the observations
+over 5σ stay in the solve.
+
+**Keypoints moved.** 10%, 20% and 30% of the keypoints moved to uniformly
+random pixels, 10 draws of each share (3 on the two dino sets), 228 draws in
+all. Each cell is the images within 5° of the ground truth and those
+registered but further off, summed over the draws.
+
+| Tracks | 5σ | 7.5σ | 10σ | 15σ |
+|---|---|---|---|---|
+| seoul bull `_v01` | 443, 54 | 443, 54 | 417, 80 | 417, 80 |
+| seoul bull `_v02` | 476, 25 | 476, 25 | 476, 25 | 476, 25 |
+| seoul bull solve file | 390, 43 | 391, 42 | 403, 30 | 404, 29 |
+| seattle `_v01` | 766, 12 | 768, 10 | 769, 9 | 769, 9 |
+| seattle solve file | 780, 0 | 780, 0 | 780, 0 | 780, 0 |
+| Kerry Park `_v02`, camera 0 | 693, 25 | 693, 25 | 693, 25 | 693, 25 |
+| Kerry Park `_v02`, camera 1 | 695, 25 | 695, 25 | 695, 25 | 695, 25 |
+| dino `_v01` | 765, 0 | 765, 0 | 765, 0 | 765, 0 |
+| dino solve file | 765, 0 | 765, 0 | 765, 0 | 765, 0 |
+| All | 5773, 184 | 5776, 181 | 5763, 194 | 5764, 193 |
+
+The arms differ on 5 to 7 draws of the 228, all on the seoul bull and
+seattle tracks at 20% and 30%. At 10σ and 15σ two draws of the seoul bull
+`_v01` at 30% fail as a whole: one that registers all 17 images within 5° at
+5σ ends with none, and one with 9 within 5° and 4 off ends with 13 off. On
+the seoul bull solve file at 30% one draw with no image within 5° at 5σ ends
+with 9 within 5°, and the seattle `_v01` gains three images on two draws.
+7.5σ loses images on one draw, of the seoul bull solve file at 20%, 8 within
+5° to 5, and gains on four.
+
+**Two halves of the tracks.** Each track set's points split at random into
+two disjoint halves, 30 splits, growth run on each half from the same three
+seeds, each answer aligned to the ground truth as for the draws above and
+the two answers compared over the images both halves registered. The cells
+are the median over the splits of the median centre distance between the
+halves, then the splits on which 10σ's halves are nearer than 5σ's.
+
+| Tracks | 5σ | 10σ | Splits nearer at 10σ |
+|---|---|---|---|
+| seoul bull `_v01` | 14.2 mm | 13.4 mm | 20 of 30 |
+| seoul bull `_v02` | 15.5 mm | 16.3 mm | 14 of 30 |
+| seoul bull solve file | 19.2 mm | 26.0 mm | 10 of 30 |
+| seattle `_v01` | 9.4 mm | 8.5 mm | 19 of 30 |
+| seattle solve file | 8.6 mm | 9.6 mm | 9 of 30 |
+| Kerry Park `_v02`, camera 0 | 13.8 mm | 12.9 mm | 19 of 30 |
+| Kerry Park `_v02`, camera 1 | 12.7 mm | 13.8 mm | 11 of 30 |
+| dino `_v01` | 1.0 mm | 1.1 mm | 10 of 30 |
+| dino solve file | 1.2 mm | 1.1 mm | 18 of 30 |
+
+Both arms register the same number of images on every half. The images
+within 5° differ on 9 of the 270 splits, on the seoul bull solve file and
+seattle `_v01`: 10σ holds 8 fewer on two splits of the solve file and 12
+more on one. The halves agree better
+at 10σ on four sets of tracks and worse on five, the seoul bull solve file
+most, 26.0 mm against 19.2 mm. 7.5σ and 15σ were not run on the halves.
+
+**The decision.** No looser bound is better across the test data: 10σ and
+15σ lose two whole draws of the seoul bull `_v01` with keypoints moved and
+take the seoul bull `_v02` and both solve files further from their ground
+truths in rotation on clean tracks; 7.5σ holds the moved draws but is
+further off in rotation on five clean sets. The earlier measurement, taken
+before the growth adjustments had their guard sparing and set-aside floor,
+found 10σ better on the seoul bull `_v01`'s worst rotation error and Kerry
+Park camera 1's median centre error from clean tracks, and on the halves of
+the seoul bull `_v01`, seattle `_v01` and Kerry Park camera 0. With the
+growth adjustments as they are, 5σ already gives the seoul bull `_v01` a
+worst rotation error of 0.70°, against 0.87° at 10σ; the gains on Kerry Park
+camera 1 and on those three sets of halves hold, and the halves of the sets
+it did not report, the seoul bull `_v02`, both solve files of the seoul bull
+and seattle, Kerry Park camera 1 and dino `_v01`, agree worse, and those of
+the dino solve file better. The finishing adjustment keeps the passes'
+default bound. Not measured: 7.5σ and 15σ on the halves, and whether the
+observations over 5σ fit badly because growth has no per-image camera
+adjustment, which the ground truths have.
