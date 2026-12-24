@@ -20,8 +20,8 @@ The functions live in
 [numeric.rs](../../crates/sfmtool-core/src/numeric.rs), as
 `sfmtool_core::numeric`. The median and quantile functions are `pub`, so
 `sfm-explorer` and the bindings in `sfmtool-py` reach the same code as the
-kernels in `sfmtool-core`; `splitmix64` is `pub(crate)`, used only inside
-`sfmtool-core`.
+kernels in `sfmtool-core`; `median_variance` and `splitmix64` are
+`pub(crate)`, used only inside `sfmtool-core`.
 
 ```rust
 /// `f32` and `f64`; sealed.
@@ -36,6 +36,7 @@ pub fn quantile_in_place<T: Float>(values: &mut [T], q: f64) -> T;
 pub fn quantile_of_sorted<T: Float>(sorted: &[T], q: f64) -> T;
 pub fn quantile_of_counts(counts: &[u64], q: f64) -> f64;
 
+pub(crate) fn median_variance(m: usize) -> f32;
 pub(crate) fn splitmix64(state: &mut u64) -> u64;
 ```
 
@@ -192,6 +193,15 @@ All the quantile functions read their two order statistics and then share
 one private function, `interpolate_order_statistics(a, b, t)`, generic over
 the value type, for the interpolation and the infinite-gap table above, so
 they cannot differ in that arithmetic.
+
+### `median_variance`
+
+`median_variance(m)` is the variance of the median of `m` independent normal
+values over the variance of one, the median of an even count being the mean of
+the two middle values. It is a table of integrated values up to `m = 32` and
+`(π/2 − c/m)/m` past it, with `c` 0.677 for an odd `m` and 2.12 for an even
+one; `m = 0` is taken as 1. The colour model's calibration and the colour test
+use it for the noise a median of a point's views holds.
 
 ### `splitmix64`
 

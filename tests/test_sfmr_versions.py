@@ -147,6 +147,15 @@ _APPLY_V19 = (
 )
 
 
+# The keys of a calibration, `None` where not measured, that version 21 added
+# beside `colour_test`.
+_NOT_MEASURED_BEFORE_21 = (
+    "held_out_view_spread_common_stops",
+    "held_out_view_spread_chromatic_stops",
+    "held_out_record_variance_ratio",
+)
+
+
 def _as_version_19(src: Path, dst: Path) -> Path:
     """Copy `src`, a current file, to `dst` as the file a version 19 writer
     wrote for the same records: no `colour_model/camera_response_*` entries,
@@ -169,7 +178,8 @@ def _as_version_19(src: Path, dst: Path) -> Path:
                 assert meta["model"]["stages"].pop()["name"] == "response"
                 del meta["calibration"]["held_out_leftover_levels_rgb"]
                 del meta["calibration"]["colour_test"]
-                del meta["calibration"]["held_out_record_variance_ratio"]
+                for key in _NOT_MEASURED_BEFORE_21:
+                    del meta["calibration"][key]
                 data = zstd.compress(json.dumps(meta).encode())
             zout.writestr(name, data, compress_type=zipfile.ZIP_STORED)
     return dst
@@ -177,9 +187,8 @@ def _as_version_19(src: Path, dst: Path) -> Path:
 
 def _as_version_20(src: Path, dst: Path) -> Path:
     """Copy `src`, a current file, to `dst` as the file a version 20 writer
-    wrote for the same model: no `colour_test` and no
-    `held_out_record_variance_ratio` in the calibration. No hash is
-    recomputed, which the readers do not check."""
+    wrote for the same model: no `colour_test` and none of
+    `_NOT_MEASURED_BEFORE_21` in the calibration. No hash is recomputed, which the readers do not check."""
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
         for info in zin.infolist():
             name, data = info.filename, zin.read(info)
@@ -190,7 +199,8 @@ def _as_version_20(src: Path, dst: Path) -> Path:
             elif name == "colour_model/metadata.json.zst":
                 meta = json.loads(zstd.decompress(data))
                 del meta["calibration"]["colour_test"]
-                del meta["calibration"]["held_out_record_variance_ratio"]
+                for key in _NOT_MEASURED_BEFORE_21:
+                    del meta["calibration"][key]
                 data = zstd.compress(json.dumps(meta).encode())
             zout.writestr(name, data, compress_type=zipfile.ZIP_STORED)
     return dst
@@ -217,7 +227,8 @@ def test_a_version_20_file_reads_with_no_colour_test(tmp_path):
     assert got["metadata"]["version"] == 20
     stored = got["colour_model"]
     assert stored["calibration"]["colour_test"] is None
-    assert stored["calibration"]["held_out_record_variance_ratio"] is None
+    for key in _NOT_MEASURED_BEFORE_21:
+        assert stored["calibration"][key] is None
     assert (
         stored["calibration"]["held_out_leftover_levels_rgb"]
         == model["calibration"]["held_out_leftover_levels_rgb"]

@@ -259,23 +259,31 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    values, and both approach `π/(2m)`. `f(m)` is what carries a point with
    two or three views: its differences are judged against a wider error, not
    by another rule.
-   `κ_c` and `κ_x` are the calibration's held-out leftover, common and
-   chromatic, in stops, each over `√(1 + ρ)`, with `ρ` the calibration's
-   `held_out_record_variance_ratio`: the residuals the leftover is the
-   spread of are read through half fits and hold the errors of those fits'
-   image records, and `ρ` is the variance those errors add over the rest
+   `κ_c` and `κ_x` are the spread of one view's own error, common and
+   chromatic, in stops: the calibration's
+   `held_out_view_spread_common_stops` and
+   `held_out_view_spread_chromatic_stops`, each over `√(1 + ρ)`, with `ρ` its
+   `held_out_record_variance_ratio`. Neither is the held-out leftover the
+   calibration reports. The leftover is the spread of gains read against the
+   median of a point's other views, so it holds the noise of those views,
+   which `f(m)` adds; the view spread is without it
+   ([colour-model.md § The spread of one view's own error](colour-model.md#the-spread-of-one-views-own-error)).
+   And the gains are read through half fits and hold the errors of those
+   fits' image records, `ρ` being the variance those errors add over the rest
    ([colour-model.md § The records' part of the leftover](colour-model.md#the-records-part-of-the-leftover)).
-   So `κ_c` and `κ_x` are a view's own error, and the records' errors are
-   in `S_p` alone, at the size each image's own record has. A calibration
-   that did not measure `ρ` has it taken as zero. `A_p` and `B_p` turn
+   So the noise of the other views is in `f(m)` alone, and the records'
+   errors are in `S_p` alone, at the size each image's own record has. A
+   calibration that did not measure the view spread has its held-out leftover
+   taken in its place, and one that did not measure `ρ` has it taken as zero.
+   The step's report and the text below call `κ_c` and `κ_x` the common and
+   the chromatic leftover. `A_p` and `B_p` turn
    `κ_c²` and `κ_x²` into levels² of plane `p` at the consensus colour. An
    error of `e_c` stops in channel `c` moves plane `p` by
    `Σ_c u_pc a_c e_c`, with `u_p` the plane's row of the
    level-and-chroma basis and `a_c` the stored levels per stop of channel
    `c` at the consensus colour. The common leftover moves the three
    channels alike, so `A_p = (Σ_c u_pc a_c)²`. The chromatic leftover is
-   the spread of each channel's error less the mean of the three
-   ([colour-model.md § The held-out leftover](colour-model.md#the-held-out-leftover)),
+   the spread of each channel's error less the mean of the three,
    so the three errors sum to zero: their covariance is `(3/2) κ_x² (I −
    11ᵀ/3)`, which gives each channel the variance `κ_x²`, and
    `B_p = (3/2) (Σ_c u_pc² a_c² − (Σ_c u_pc a_c)²/3)`. On a grey, where the
@@ -399,8 +407,8 @@ differences are taken for the fit, in
   divided out. The squared slope `J²` of each texel is carried through the
   change of its encoded value.
 - **The common leftover is not taken off again.** `κ_c` is the spread of a
-  view's brightness against its point's other views that the colour model
-  does not explain, common to the three channels: what the gain divides
+  view's own brightness that the colour model does not explain, common to
+  the three channels: what the gain divides
   out. Of it the division leaves the share `1 − w` of the tile's own
   deviation, a variance of `(1 − w)² σ_i²`, which is at most a quarter of
   the noise of the gain's reading `k s²/n`, itself the texels' own noise
@@ -547,11 +555,14 @@ where `d_j = d̄`, so the last term is zero there and grows with how far the
 view's direction is from the others'. It is one error of the whole
 difference, so `f(m)` does not multiply it.
 
-**What the term explains is counted once.** `κ_c` is the spread of a view's
-brightness about its point's level, which holds what the term explains, so
+**What the term explains is counted once.** `κ_c` is the spread of one
+view's own brightness about its point's level, which holds what the term
+explains, so
 the level plane of a view with a term has the share `φ` of its variance
 and not the whole. `η²` and `η₀²` are both read beside the record errors
-`σ_k²`, so `φ κ_c²` holds none of a record's error, which `S_0` adds. The
+`σ_k²`, so `φ κ_c²` holds none of a record's error, which `S_0` adds. Both are the
+variance of one view, each error being set against the variance of its own
+prediction, so `f(m)` adds the other views' noise to `φ κ_c²` once. The
 chroma planes keep `κ_c` whole: they are read against
 the consensus as it is. The noise floors need no change: the fit divides
 each view's whole gain out, and the term is part of that gain. The bar and

@@ -286,6 +286,8 @@ pub struct ColourCalibration {
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
     pub held_out_leftover_levels_rgb: [f32; 3],
+    pub held_out_view_spread_common_stops: f32,
+    pub held_out_view_spread_chromatic_stops: f32,
     pub held_out_record_variance_ratio: f32,
     pub uncorrected_spread_stops_rgb: [f32; 3],
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
@@ -431,6 +433,8 @@ pub struct ColourCalibrationRecord {
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
     pub held_out_leftover_levels_rgb: Option<[f32; 3]>, // None: not measured
+    pub held_out_view_spread_common_stops: Option<f32>, // None: not measured
+    pub held_out_view_spread_chromatic_stops: Option<f32>, // None: not measured
     pub held_out_record_variance_ratio: Option<f32>, // None: not measured
     pub options: StoredColourCalibrationOptions,
     pub colour_test: Option<StoredColourTest>, // None: read none
@@ -546,9 +550,10 @@ Why it is shaped this way:
   them by the format's own rules, so a value that exists is one a save can
   write. `from_calibration` makes one from a joint calibration's result, so
   a caller that calibrates and stores copies no field by hand.
-- **The calibration returns the model and its report in one value.** The
-  held-out leftover is what a comparison through the model is judged
-  against, so a caller cannot keep the model and lose it.
+- **The calibration returns the model and its report in one value.** An
+  added image's record is judged against the held-out leftover and a
+  comparison through the model against the view spread, so a caller cannot
+  keep the model and lose them.
 - **Too little data is a result, not an error.** A reconstruction with one
   image, or with fewer than two usable points, gets the identity model in state
   `NotCalibrated`; an image the data do not constrain keeps
@@ -991,8 +996,10 @@ with `colour_model()`. It is three things kept together:
   where they are not known, and for an image that is not calibrated;
 - **the calibration record**, a `ColourCalibrationRecord`: the connected
   set of each image, and the point count, observation count, held-out
-  leftover in stops and in stored levels, the ratio of the variance the
-  half fits' records add to it
+  leftover in stops and in stored levels, the spread of one view's own
+  error
+  ([The spread of one view's own error](#the-spread-of-one-views-own-error)),
+  the ratio of the variance the half fits' records add to both
   ([The records' part of the leftover](#the-records-part-of-the-leftover)),
   and options of the last joint
   calibration, and the colour test that calibration read through the model
@@ -1001,7 +1008,8 @@ with `colour_model()`. It is three things kept together:
   stored levels is `None` where the calibration that fitted the records did
   not measure it, which is what a version 19 file's record reads as, and its
   colour test is `None` where the calibration read none, which is what a
-  version 19 or 20 file's record reads as, as the ratio is there.
+  version 19 or 20 file's record reads as, as the spread and the ratio are
+  there.
 
 A reconstruction that was never calibrated holds
 `StoredColourModel::identity`, as does one loaded from a `.sfmr` file older
@@ -2550,6 +2558,96 @@ first.
   ([What is used](#what-is-used)). Its solve file keeps a curve of −2.2
   stops at 217, at a `z` of 7.5, lower by 0.03 (measured on 2026-12-16).
 
+#### The spread of one view's own error
+
+A view's gain is read against the median of its point's other views, so the
+held-out leftover holds the noise of those views beside the view's own.
+`held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`
+are the spread of one view's own error, read from the same views of the same
+pair of half fits.
+
+Per channel, let `e_1 … e_n` be the errors of a point's `n` views,
+independent and of variance `T`, and `b` the point's own term, which every
+view shares (the median of several views has less contrast than any of them,
+so a gain against it is not zero where the model is exact). The gain of view
+`j` through the model is
+
+```
+y_j = e_j − median of the other e_k + b
+```
+
+The view and the others are independent, so the variance of `y_j − b` is
+`f(n − 1) · T`, with `f(m) = 1 + v(m)` and `v(m)` the variance of the median
+of `m` independent normal values over one's (`numeric::median_variance`),
+for every `n` from 2 up.
+
+- **The point's term is the mean of the middle gains**, two for an even `n`
+  and three for an odd one. For an odd `n` with middle errors `L ≤ M ≤ U`,
+  leaving out a view below `M` leaves the median `(M + U)/2`, one above it
+  `(L + M)/2` and `M` itself `(L + U)/2`. So the three middle gains are
+  `L − (M + U)/2`, `M − (L + U)/2` and `U − (L + M)/2` plus `b`, whose mean
+  is `b`. For an even `n` with middle errors `L ≤ U`, the median without a
+  view of the lower half is `U` and without one of the upper half `L`, so the
+  two middle gains are `L − U` and `U − L` plus `b`. The gains keep the order
+  of the errors, so the middle gains are those of the middle errors.
+- **Each residual is divided by `√f(n − 1)`** of its own point, so every one
+  has the variance `T`, and points of different view counts are pooled as
+  equals. The spread is the robust standard deviation of the residuals,
+  split into the part common to the channels and the chromatic part as the
+  leftover is. A view with a gain and no other view with one is left out.
+
+**Why not a factor on the leftover.** The leftover centres a point's gains on
+their median. For an even `n` that is `b`, and the leftover's variance is
+`f(n − 1) · T`. For an odd `n` it is the middle view's gain, so the middle
+view's residual is zero and every other one grows by half the gap between
+the middle errors: the variance is over `f(n − 1) · T`, while the robust
+spread is under it, since a share `1/n` of the values are zero. On 200,000
+simulated points of normal errors, one channel, the squared robust spread
+over `T` is (measured on 2026-12-23):
+
+| `n` | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 14 | 3, 4, 5 and 8 pooled |
+|---|---|---|---|---|---|---|---|---|---|
+| `f(n − 1)` | 2.00 | 1.50 | 1.45 | 1.30 | 1.29 | 1.21 | 1.21 | 1.12 | |
+| Leftover | 2.00 | 0.49 | 1.44 | 1.00 | 1.29 | 1.12 | 1.21 | 1.12 | 1.13 |
+| View spread | 1.00 | 1.01 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+The leftover's factor also depends on how alike the three channels' errors
+are, since the middle view need not be the same in each, so no factor of the
+view counts alone corrects it. Centred on `b`, every residual is the
+difference `f` describes.
+
+A reader that compares a view with the median of `m` others multiplies the
+view spread's square by `f(m)`, for any `m`; the leftover's square would hold
+the other views' noise twice. The colour test is such a reader
+([clear-inconsistent-colour.md § The statistic](clear-inconsistent-colour.md#the-statistic)).
+The leftover is what the model leaves of the gains as they are read. It is
+the figure the reports give, and the images are judged against it.
+
+On the ground truths the spreads are, common / chromatic, in stops, with
+what the colour test uses, the view spread over `√(1 + ρ)`, last (measured on
+2026-12-23):
+
+| Ground truth | Leftover | View spread | Used by the colour test |
+|---|---|---|---|
+| `seoul_bull_sculpture`, first | 0.085 / 0.047 | 0.081 / 0.041 | 0.080 / 0.041 |
+| `seoul_bull_sculpture`, second | 0.080 / 0.050 | 0.072 / 0.044 | 0.071 / 0.043 |
+| `seattle_backyard` | 0.064 / 0.040 | 0.060 / 0.037 | 0.059 / 0.036 |
+| `kerry_park`, first | 0.191 / 0.051 | 0.180 / 0.045 | 0.178 / 0.045 |
+| `dino_dog_toy` | 0.180 / 0.059 | 0.174 / 0.057 | 0.173 / 0.056 |
+
+Three limits. The medians are taken per channel, so where the three
+channels' errors are much alike the chromatic part of a median's error is
+larger than `v(m)` times one view's. On 300,000 simulated points of normal
+errors per view count, from 2 to 20 views, the chromatic variance reads at
+most 7% high with a correlation of 0.5 between the channels and at most 23%
+with 0.9, and the common variance at most 4% low (measured on 2026-12-23).
+The colour test's consensus is a median per channel too, so its differences
+hold the same excess. The medians are also taken per texel, over the views
+that have the texel, and `n` counts the views that have a gain, so a point
+whose views have different texels is read against fewer than `n − 1` views at
+some of them. And the spread is still read through half fits, so it holds
+the errors of their records, as the next section says.
+
 #### The records' part of the leftover
 
 A held-out residual is read through a half fit, whose image records are
@@ -2575,9 +2673,11 @@ one number for the common and the chromatic part, since the errors of both
 fall by the same count, and an image whose views scatter more than the
 others' has the same ratio, its record's error being that much larger too.
 
-A reader that counts an image's record error as a term of its own takes
-`κ² / (1 + ρ)` as the variance of a view's own error, so that the records
-are not counted twice: the colour test does
+`κ²` is the square of the leftover or of the view spread: the records' errors
+are the same share of both. A reader that counts an image's record error as
+a term of its own divides the square of the one it uses by `1 + ρ`, so that
+the records are not counted twice: the colour test does, with the view
+spread
 ([clear-inconsistent-colour.md § The statistic](clear-inconsistent-colour.md#the-statistic)).
 The leftover itself is reported whole, and the images are judged against it
 whole ([What is kept](#what-is-kept)).
@@ -2593,8 +2693,10 @@ eight views each, every view off by 0.1 stops per channel, over 400
 calibrations of 18 points and 400 of 60. The "error" rows are the squared
 difference of a view of a point no fit saw from the median of its seven
 others, over what it is with the true records; the "expected" rows are the
-colour test's `σ_p²` for it, common part / chromatic part, over the same
-with records fitted to 600 points (measured on 2026-12-23):
+expected variance `f(7) κ² + S_p` for it, common part / chromatic part, over
+the same with records fitted to 600 points, `κ²` being the leftover's square
+(measured on 2026-12-23). Every point has eight views, so the view spread's
+square is close to one factor times the leftover's in every column:
 
 | | 18 points | 60 points |
 |---|---|---|
@@ -3234,6 +3336,13 @@ holds:
 - the calibration of a copy of `seoul_bull_sculpture`'s first ground truth
   in a temporary directory: calibrated, one connected set, recentred, and
   the held-out leftover in a stated range;
+- the view spread: `own_errors` giving each view's error less the median of
+  the others over `√f(n − 1)` for points of 2, 3, 4, 5, 8 and 14 views with a
+  term common to the views, and nothing for a gain with no other beside it;
+  and a calibration of synthetic tiles whose view spread over `√(1 + ρ)` is
+  the error injected per view, within 12% of its variance, on points of 2, 3,
+  4, 5 and 8 views and of all of them together, where the leftover is over
+  it by 15% or more;
 - `rearranged` adding an image in the middle and at the end and a camera,
   dropping and reordering, naming one camera twice, and its errors;
 - the calibration of images that are not calibrated, on synthetic tiles:

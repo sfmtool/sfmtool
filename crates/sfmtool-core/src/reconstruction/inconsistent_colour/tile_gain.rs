@@ -17,8 +17,8 @@
 //! it, shrunk by the share of that deviation its image's spread says is the
 //! tile's own.
 
-use super::statistic::{median_variance, View};
-use crate::numeric::median;
+use super::statistic::View;
+use crate::numeric::{median, median_variance};
 
 /// The side, in texels, of the square blocks the two interleaved halves of
 /// a tile alternate in, as on a chessboard. Halves that alternate every few
