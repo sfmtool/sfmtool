@@ -51,7 +51,7 @@ another type and one the op refuses are usage errors before the reconstruction
 is loaded, each with the op's refusal:
 
 ```
-Error: Invalid value for --prune-covered-observations: `min_observations`: 0 is outside the range at least 1 (`sfm xform --op-help prune_covered_observations` lists the settings)
+Error: Invalid value for --prune-covered-observations: `min_observations`: 0 is outside the range 1.. (`sfm xform --op-help prune_covered_observations` lists the settings)
 Error: Invalid value for --prune-covered-observations: the footprint fraction must be finite and above zero, and 0 is not (`sfm xform --op-help prune_covered_observations` lists the settings)
 ```
 
