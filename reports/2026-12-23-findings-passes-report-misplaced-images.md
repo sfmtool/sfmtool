@@ -19,3 +19,12 @@ observations agree on to the bundle adjustment's passes, on the branch
 - Proposed fix: when that finding's bounds are decided, give `ResectPoseOptions` the RANSAC threshold and refinement bound as settings, and have the passes set them from σ.
 - Effort: small once the form of the bounds is decided.
 - Risk: low on the test data; it changes which stuck images are kept on a capture with large σ.
+
+## Hygiene
+
+**Growth and the rotation-only start run the set-aside pose fit and discard its report**
+- Location: `adjust_images` and `finish` in [crates/sfmtool-core/src/geometry/reconstruction_growth.rs](../crates/sfmtool-core/src/geometry/reconstruction_growth.rs), and the passes in [rotation_init.rs](../crates/sfmtool-core/src/geometry/rotation_init.rs), each at `AdjustmentPassesOptions::default()`, where `set_aside_poses` is on.
+- Problem: these callers read no `set_aside_poses`, so every growth step's adjustment, the finishing adjustment and the rotation-only start's passes spend a RANSAC on each fitting image with at least 12 set-aside correspondences, and their progress shows a "set-aside poses" phase, for a report nothing reads. The cost is small next to a solve ([bundle-adjustment-measurements.md § The poses the set-aside observations agree on](../specs/core/geometry/bundle-adjustment-measurements.md#the-poses-the-set-aside-observations-agree-on)), but growth runs the passes once per step. [STANDARDS.md](../specs/STANDARDS.md) names no rule for work whose result a library caller discards.
+- Proposed fix: set `set_aside_poses: false` in the options these callers build, or have growth report the poses where a later step will read them.
+- Effort: small.
+- Risk: low — the report moves nothing, so their results stay the same bit for bit.
