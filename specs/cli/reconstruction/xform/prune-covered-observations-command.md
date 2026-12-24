@@ -78,8 +78,8 @@ sfm xform solve.sfmr out.sfmr --to-embedded-patches \
 
 ## Output
 
-The step prints the op's sentence about what it did. On the `seoul_bull_sculpture` ground truth,
-with `footprint_fraction=2,ratio=1.5`:
+The step prints the op's sentence about what it did. On the
+`seoul_bull_sculpture` ground truth, with `footprint_fraction=2,ratio=1.5`:
 
 ```
   [1/1] Prune covered observations (footprint_fraction=2.0, ratio=1.5)

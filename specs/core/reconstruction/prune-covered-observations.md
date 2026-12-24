@@ -23,7 +23,7 @@ which knows nothing about a reconstruction; this is that rule asked of a value.
 
 The operation lives in
 [prune_covered.rs](../../../crates/sfmtool-core/src/reconstruction/prune_covered.rs),
-and run by the viewer's
+and is run by the viewer's
 [Prune Covered Observations](../../gui/edits/prune-covered-observations.md)
 edit. `sfmtool-ops` defines the op `prune_covered_observations` over it
 ([ops.md](../../ops.md)), which Python's `sfmtool.ops.run` and `sfm xform
