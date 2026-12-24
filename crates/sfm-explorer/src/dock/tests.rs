@@ -291,6 +291,26 @@ fn with_tabs_in(
     });
 }
 
+/// The toolbar's *Normal With Settings...* opens the settings dialog on the
+/// focused item, and starts no step.
+#[test]
+fn normal_with_settings_opens_the_dialog_on_the_focused_item() {
+    let (mut state, id) = crate::bench::tests::state();
+    crate::bench::tests::put_on_bench(&mut state, id);
+    let focused = *state.focused_item().expect("the item just put on");
+    let response = TrackBodyResponse {
+        mode: Some(crate::track_view::BodyMode::Edited),
+        normal_with_settings: true,
+        ..TrackBodyResponse::default()
+    };
+    apply_track_edit(&mut state, &mut TrackView::new(), id, response);
+    assert_eq!(
+        state.normal_settings_prompt.target(),
+        Some(crate::normal_settings_prompt::NormalTarget::Track(focused))
+    );
+    assert!(state.running_tasks().next().is_none());
+}
+
 /// The toolbar's *Duplicate* in Surface Tiling Mode is the mode's duplicate:
 /// the copy's verdicts are handed back to the thresholds, and once its
 /// evaluation has settled the rows they turned `out` are dropped, as with

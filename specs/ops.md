@@ -317,7 +317,8 @@ words a report uses for what a step found, such as an estimate's `kind`
 `grown_plane` and `given`, are other vocabularies and name no op.
 
 The viewer's buttons and submenu entries run the same members at their defaults,
-and the submenu's dialog at the settings a person sets in it
+and the dialog that the submenu's `With Settings...` and Track View's *Normal With
+Settings...* open runs them at the settings a person sets in it
 ([gui/edits/refine-all-normals.md](gui/edits/refine-all-normals.md) § "The
 settings dialog"), as `NormalStep`, an op id with its params
 ([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)). `NormalStep`
