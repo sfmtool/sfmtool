@@ -100,7 +100,11 @@ fn call(
     let mut reconstruction = args.iter().next();
     let (mut images, mut cache, mut progress) = (None, None, None);
     let mut params = Map::new();
-    for (key, value) in kwargs.into_iter().flatten() {
+    // A copy, since reading a setting can run Python code that changes the dict,
+    // which a caller of `_thread.start_new_thread` holds, and PyO3's iterator
+    // panics on a dict that changed.
+    let kwargs = kwargs.map(|kwargs| kwargs.copy()).transpose()?;
+    for (key, value) in kwargs.iter().flatten() {
         let key: String = key.extract()?;
         match key.as_str() {
             "reconstruction" if reconstruction.is_some() => {

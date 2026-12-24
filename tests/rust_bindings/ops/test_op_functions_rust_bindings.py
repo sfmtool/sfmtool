@@ -9,9 +9,12 @@ the op's schema says. That every op has its function, or a reason, is
 The ground truth is read in place and never written.
 """
 
+import _thread
 import inspect
 import pickle
 import pydoc
+import queue
+import sys
 
 import numpy as np
 import pytest
@@ -183,6 +186,52 @@ def test_a_setting_the_op_refuses_is_named_by_its_keyword(edited, settings, says
 def test_a_setting_inside_a_group_is_named_by_its_path(edited):
     with pytest.raises(ops.OpRefusedError, match="`geometry.reach`: unknown key"):
         ops.expand_all_track_views(edited, geometry={"reach": 1})
+
+
+class _Calls:
+    """A settings value that calls ``then`` as it is read."""
+
+    def __init__(self, value, then):
+        self.value, self.then = value, then
+
+    def tolist(self):
+        self.then()
+        return self.value
+
+
+def test_a_group_that_changes_while_it_is_read_is_read_as_it_was(edited):
+    group = {}
+    group["min_relative_zncc"] = _Calls(2.0, lambda: group.update(a=1, b=2))
+    says = "`geometry.min_relative_zncc`: 2.0 is outside the range"
+    with pytest.raises(ops.OpRefusedError, match=says):
+        ops.expand_all_track_views(edited, geometry=group)
+    group = {}
+    group["min_relative_zncc"] = _Calls(2.0, lambda: group.update(a=1, b=2))
+    with pytest.raises(ops.OpRefusedError, match="outside the range"):
+        ops.run("expand_all_track_views", edited, {"geometry": group})
+
+
+def test_a_list_that_changes_while_it_is_read_is_read_as_it_was(edited):
+    past = edited.index_bound
+    indexes = []
+    indexes.append(_Calls(past, lambda: indexes.append("late")))
+    with pytest.raises(ops.OpRefusedError, match=f"no point {past}"):
+        ops.refine_all_normals(edited, point_indexes=indexes)
+
+
+def test_keywords_that_change_while_they_are_read_are_read_as_they_were(
+    edited, monkeypatch
+):
+    """``start_new_thread`` passes on the caller's own dict, where a call with
+    ``**`` makes a new one."""
+    raised = queue.Queue()
+    monkeypatch.setattr(sys, "unraisablehook", lambda args: raised.put(args.exc_value))
+    keywords = {}
+    keywords["ratio"] = _Calls(0.5, lambda: keywords.update(a=1, b=2))
+    _thread.start_new_thread(ops.prune_covered_observations, (edited,), keywords)
+    error = raised.get(timeout=30)
+    assert isinstance(error, ops.OpRefusedError), repr(error)
+    assert "`ratio`: 0.5 is outside the range" in str(error)
 
 
 def test_the_run_arguments_reach_the_run(edited):
