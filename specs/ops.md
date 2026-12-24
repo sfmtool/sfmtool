@@ -538,11 +538,14 @@ taken. Every surface of the viewer goes through it:
   version's label and the Action Log's row are the op's texts with the node's
   name.
 - **The menu** has one entry per op, drawn by `show_op_entry`
-  ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)). The rule for
-  every op with settings: it gets one entry, named by its title and ending in
-  `...`, which opens its settings dialog, as `Bundle Adjust...` does, and no
-  second entry that runs it at its defaults. The dialog first opens at the
-  defaults, so pressing `Run` at once is that run. The entry's hover text is the
+  ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)). The rule for an
+  op with settings that is not a member of an op family: it gets one entry, named
+  by its title and ending in `...`, which opens its settings dialog, as `Bundle
+  Adjust...` does, and no second entry that runs it at its defaults. An op family
+  gets a submenu, as `Refine All Normals ▸` is: an entry per member, which runs it
+  at its defaults, and `With Settings...`, which opens the family's dialog. The
+  dialog of an op first opens at the defaults, so pressing `Run` at once is the
+  run at the defaults. The entry's hover text is the
   op's doc and how it runs. The dialog
   ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)) ends a
   camera held in hand on the node before `Run` starts the op, as MCP does before
