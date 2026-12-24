@@ -197,7 +197,9 @@ fn parse_sources(sources: &Bound<'_, PyAny>) -> PyResult<KdfSiftSources> {
 ///     FileExistsError: `path` already exists. Writing goes through a sibling
 ///         temporary file and publishes only a complete archive, so an
 ///         interrupted export never leaves a half-written `.kdf` in place.
-///     ValueError: The options or the sources are inconsistent.
+///     ValueError: The options or the sources are inconsistent, an image name
+///         is not a path relative to the workspace directory, or two images
+///         have one name.
 #[pyfunction]
 #[pyo3(signature = (forest, path, *, descriptor_block_bytes=None, chunk_bytes=None,
                     compression_level=None, origin_block_rows=None, sources=None,
@@ -267,7 +269,8 @@ pub fn write_kdf(
 ///     A `KdForest` holding the corpus and every tree.
 ///
 /// Raises:
-///     OSError: The file is malformed, or a hash does not match.
+///     OSError: The file is malformed, two of its images have one name, or a
+///         hash does not match.
 ///     MemoryError: A limit is too small for the file's chunks.
 ///     InterruptedError: `progress` was cancelled.
 #[pyfunction]
@@ -375,8 +378,9 @@ pub fn read_kdf_metadata<'py>(
 /// whole-file pass can see: reachability, ID permutations, cross-tree vector
 /// equality and split constraints. Opening a file checks none of these beyond
 /// the parts it reads, so a lazily-queried file can hold corruption in a chunk
-/// no query ever reached — this is what settles that. A file of either scalar
-/// type is verified.
+/// no query ever reached — this is what settles that. It also checks that no
+/// two images have one name, as opening does. A file of either scalar type is
+/// verified.
 ///
 /// Returns a tuple `(is_valid, error_messages)`. The checks stop at the first
 /// failure, so a damaged file gives one message.

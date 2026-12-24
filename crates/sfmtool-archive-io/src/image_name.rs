@@ -120,8 +120,8 @@ pub fn validate_image_names<S: AsRef<str>>(names: &[S]) -> Result<(), String> {
 /// the earlier image of that name.
 ///
 /// This is not part of [`validate_image_name`], which checks one name alone: a
-/// format whose list holds each image once, as `.sfmr` and `.kdf` do, calls
-/// both.
+/// format whose list holds each image once, as `.sfmr`, `.matches` and `.kdf`
+/// do, calls both.
 ///
 /// # Example
 ///

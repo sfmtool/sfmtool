@@ -360,8 +360,8 @@ pub struct ClustersMatchesData {
     pub workspace: WorkspaceMetadata,
     /// ISO 8601 timestamp with timezone.
     pub timestamp: String,
-    /// Image paths relative to the workspace directory (POSIX format). Their
-    /// number is the file's image count.
+    /// Image paths relative to the workspace directory (POSIX format), each
+    /// once. Their number is the file's image count.
     pub image_names: Vec<String>,
     /// `N` x 16-byte XXH128 hashes identifying the feature extraction tool.
     pub feature_tool_hashes: Vec<[u8; 16]>,
@@ -666,7 +666,8 @@ pub struct MatchesData {
     pub content_hash: MatchesContentHash,
 
     // Images
-    /// Image paths relative to workspace directory (POSIX format).
+    /// Image paths relative to workspace directory (POSIX format), each once:
+    /// the writer and the reader refuse a repeated name.
     pub image_names: Vec<String>,
     /// `N` x 16-byte XXH128 hashes identifying feature extraction tool.
     pub feature_tool_hashes: Vec<[u8; 16]>,

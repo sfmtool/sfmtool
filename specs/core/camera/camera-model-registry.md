@@ -206,10 +206,10 @@ package keeps a table of parameter names:
 - `CameraIntrinsics.parameter_names` is a camera's names in declaration order,
   `CameraModel::parameter_names()`, the custom models' included. A table of a
   camera's parameters, such as `sfm inspect`'s, prints them in this order.
-- `sfmtool.fileio.COLMAP_CAMERA_MODEL_NAMES` is the tuple of COLMAP's models,
-  in the order of their COLMAP model IDs, from `sfmtool-colmap`
+- `sfmtool.fileio.COLMAP_CAMERA_MODEL_NAMES` is the tuple of the COLMAP models
+  that `sfmtool-colmap` translates, in the order of their COLMAP model IDs
   ([colmap_binary.rs](../../../crates/sfmtool-py/src/fileio/colmap_binary.rs)).
-  The registry does not say which of its models are COLMAP's; that is the
+  The registry does not say which of its models those are; that is the
   COLMAP interop layer's knowledge (§ "Out of scope").
 
 [cameras.py](../../../src/sfmtool/camera/cameras.py) builds its tables from
@@ -217,9 +217,9 @@ these: `CAMERA_MODEL_NAMES`, the vocabulary of `--camera-model` on `solve`,
 `match`, `to-colmap-db` and `camrig create`, is `COLMAP_CAMERA_MODEL_NAMES`;
 the internal `_CAMERA_PARAM_NAMES` holds those models' rows of
 `camera_model_parameter_names()`, and `_NATIVE_CAMERA_PARAM_NAMES` the row of
-`EQUIDISTANT_FISHEYE`, the one model that is not COLMAP's but crosses into
-COLMAP through a carrier. `EQUIRECTANGULAR` and the two spline models are in
-neither, since COLMAP cannot hold them.
+`EQUIDISTANT_FISHEYE`, the one model that crosses into COLMAP through a carrier.
+`EQUIRECTANGULAR` and the two spline models are in neither, since sfmtool does
+not write them to COLMAP.
 
 ## Testing requirements
 
@@ -257,7 +257,7 @@ neither, since COLMAP cannot hold them.
 
 The COLMAP interop layer (`sfmtool-colmap`) keeps its own model-name mapping:
 the `EQUIDISTANT_FISHEYE` ↔ `SIMPLE_RADIAL_FISHEYE`-with-`k=0` carrier rule, and
-the refusal on write of every other model COLMAP has no entry for,
+the refusal on write of every other model its table does not hold,
 `SFMTOOL_FISHEYE`, `SFMTOOL_PINHOLE` and `EQUIRECTANGULAR` among them. That is a translation
 between two external conventions, not a restatement of this one, and it is
 specified in [colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).

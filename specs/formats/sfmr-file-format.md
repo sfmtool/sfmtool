@@ -918,7 +918,8 @@ This table is the authoritative list of models and their parameter keys.
 `EQUIRECTANGULAR` is an sfmtool model for panoramic
 imagery, used by the spherical-tile rig pipeline: longitude and latitude map
 linearly to pixels, focal lengths are in pixels per radian, and there are no
-distortion parameters.
+distortion parameters. COLMAP's model of the same name has other parameters
+([colmap-interop.md § Camera models](colmap-interop.md#camera-models)).
 
 `EQUIDISTANT_FISHEYE` is an sfmtool model: the
 distortion-free equidistant map `θ = r / f`, carrying `SIMPLE_PINHOLE`'s
@@ -927,12 +928,9 @@ no distortion coefficients. Both directions of the projection are closed form
 and exact at every `θ` up to π. A ray at `θ = π` lands `f·π` from the
 principal point, so a point farther than that has no ray.
 
-COLMAP has no distortion-free equidistant model, so `SIMPLE_RADIAL_FISHEYE`
-with `k = 0` — which parameterizes the identical map — is the carrier across
-the COLMAP boundary. Export writes `SIMPLE_RADIAL_FISHEYE` with a literal
-`radial_distortion_k1` of `0`; import claims a `SIMPLE_RADIAL_FISHEYE` back as
-`EQUIDISTANT_FISHEYE` (dropping `radial_distortion_k1`) if and only if its `k`
-is exactly `0.0`, and leaves any other `k` as `SIMPLE_RADIAL_FISHEYE`.
+`SIMPLE_RADIAL_FISHEYE` with `radial_distortion_k1 = 0` is the identical map.
+How a camera of either model crosses to COLMAP and back is in
+[colmap-interop.md § Camera models](colmap-interop.md#camera-models).
 
 `SFMTOOL_FISHEYE` is an sfmtool model: the equidistant
 map with a monotone radial spline, `r(θ) = f·(θ + δ(θ))` with
@@ -1189,7 +1187,7 @@ none: a reader of an earlier version reads a file that follows it unchanged
 
 The [`.matches`](matches-file-format.md#imagesnamesjsonzst) and
 [`.kdf`](kdf-file-format.md#sift-references-and-descriptor-origins) formats
-apply the same rule to their own image lists.
+apply both rules to their own image lists.
 
 #### `images/camera_indexes.{N}.uint32.zst`
 

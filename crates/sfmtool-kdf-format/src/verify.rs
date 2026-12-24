@@ -185,7 +185,7 @@ pub fn verify_kdf_counts<S: KdfScalar>(
     if origin_blocks > 0 {
         let ids: Vec<u32> = (0..file.len() as u32).collect();
         let origins = file.resolve_origins(&ids)?.expect("SIFT mode");
-        let image_count = file.image_table()?.expect("SIFT mode").names.len();
+        let image_count = file.image_count().expect("SIFT mode");
         let mut seen = HashSet::new();
         for origin in origins {
             if origin.image_index as usize >= image_count || !seen.insert(origin) {
@@ -239,7 +239,7 @@ pub fn verify_sift_sources(
     progress: &Progress,
 ) -> Result<Verification, KdfError> {
     let file = KdfFile::<u8>::open(path, options)?;
-    let Some(table) = file.image_table()? else {
+    let Some(table) = file.image_table() else {
         return Err(KdfError::InvalidFormat("forest has no SIFT sources".into()));
     };
     let workspace =

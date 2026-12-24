@@ -131,6 +131,9 @@ pub fn matches_data_to_py(py: Python<'_>, data: MatchesData) -> PyResult<Py<PyAn
 /// the recorded absolute path, then the nearest directory above the file, each
 /// only when it holds `.sfm-workspace.json`), or `None` when none is found.
 /// `write_matches` ignores it.
+///
+/// Raises `OSError` for a file that breaks a rule of the format, such as one
+/// whose image names repeat.
 #[pyfunction]
 pub fn read_matches(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
     let data = sfmtool_matches_format::read_matches(&path).map_err(read_err)?;
@@ -222,6 +225,10 @@ fn get_flag(data: &Bound<'_, PyDict>, key: &str) -> PyResult<bool> {
 ///
 /// The dict should have the same keys as returned by `read_matches`.
 /// The `content_hash` key is ignored (recomputed on write).
+///
+/// Raises `ValueError` with the writer's message for data that breaks a rule
+/// of the format, such as image names that repeat, and the `OSError` subclass
+/// for its kind when the write itself fails.
 #[pyfunction]
 #[pyo3(signature = (path, data, zstd_level=3))]
 pub fn write_matches(
@@ -422,8 +429,9 @@ pub fn write_matches(
 /// `write_matches` takes. `member_positions` `(M, 2)` and
 /// `member_affine_shapes` `(M, 2, 2)` are float32, and the other arrays are
 /// uint32. Raises `ValueError` with the writer's message when the arrays
-/// disagree, such as a member index past its image's feature count, and the
-/// `OSError` subclass for its kind when the write itself fails.
+/// disagree, such as a member index past its image's feature count, or when
+/// `image_names` repeats a name, and the `OSError` subclass for its kind when
+/// the write itself fails.
 #[pyfunction]
 #[pyo3(signature = (
     path,

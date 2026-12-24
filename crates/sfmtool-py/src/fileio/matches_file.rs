@@ -105,6 +105,9 @@ impl PyMatchesFile {
     ///
     /// Args:
     ///     path: `.matches` file path (str or Path).
+    ///
+    /// Raises OSError for a file that breaks a rule of the format, such as
+    /// one whose image names repeat.
     #[new]
     fn new(path: PathBuf) -> PyResult<Self> {
         let inner = sfmtool_matches_format::read_matches(&path).map_err(read_err)?;

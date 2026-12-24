@@ -1379,7 +1379,7 @@ fn write_refuses_each_image_name_form_and_keeps_accepted_names() {
     duplicate.image_names[1] = duplicate.image_names[0].clone();
     assert_invalid(
         write_with_sources(&path, &duplicate).unwrap_err(),
-        "image name \"bull.jpg\" appears more than once",
+        "image name 1 \"bull.jpg\" repeats image name 0",
     );
 
     let mut accepted = sources();
@@ -1389,14 +1389,26 @@ fn write_refuses_each_image_name_form_and_keeps_accepted_names() {
     ];
     write_with_sources(&path, &accepted).unwrap();
     let file = KdfFile::<u8>::open(&path, roomy()).unwrap();
-    assert_eq!(
-        file.image_table().unwrap().unwrap().names,
-        accepted.image_names
+    assert_eq!(file.image_table().unwrap().names, accepted.image_names);
+}
+
+/// Every way of opening the file at `path` refuses it with `expected`, and the
+/// verifier reports `expected` as the file's one error.
+fn assert_refused_at_open_and_by_verify(path: &Path, expected: &str) {
+    assert_invalid(open_error(path), expected);
+    assert_invalid(crate::read_kdf_version(path).unwrap_err(), expected);
+    assert_invalid(
+        verify_kdf_counts::<u8>(path, roomy(), &Progress::none()).unwrap_err(),
+        expected,
     );
+    let (valid, errors) = crate::verify_kdf(path, &Progress::none()).unwrap();
+    assert!(!valid);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains(expected), "{errors:?}");
 }
 
 #[test]
-fn image_table_and_verify_refuse_each_image_name_form() {
+fn open_and_verify_refuse_each_image_name_form() {
     let dir = tempfile::tempdir().unwrap();
     let good = write_sourced(dir.path());
     let bad = dir.path().join("bad-name.kdf");
@@ -1404,12 +1416,37 @@ fn image_table_and_verify_refuse_each_image_name_form() {
         mutate_rehashed(&good, &bad, "images/names.json.zst", |raw| {
             *raw = serde_json::to_vec(&["bull.jpg", name]).unwrap();
         });
-        let expected = format!("image name 1 {name:?}");
-        let file = KdfFile::<u8>::open(&bad, roomy()).unwrap();
-        assert_invalid(file.image_table().unwrap_err(), &expected);
-        assert_invalid(
-            verify_kdf_counts::<u8>(&bad, roomy(), &Progress::none()).unwrap_err(),
-            &expected,
-        );
+        assert_refused_at_open_and_by_verify(&bad, &format!("image name 1 {name:?}"));
     }
+}
+
+/// An image appears in a file once. The digests of the crafted file are
+/// refreshed, so the repeat is the only thing wrong with it.
+#[test]
+fn open_and_verify_refuse_a_repeated_image_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_sourced(dir.path());
+    let bad = dir.path().join("repeat.kdf");
+    mutate_rehashed(&good, &bad, "images/names.json.zst", |raw| {
+        *raw = serde_json::to_vec(&["bull.jpg", "bull.jpg"]).unwrap();
+    });
+    assert_refused_at_open_and_by_verify(&bad, "image name 1 \"bull.jpg\" repeats image name 0");
+}
+
+/// The images section is hashed when the file is opened, so a table whose
+/// digest was not refreshed is refused there.
+#[test]
+fn open_refuses_an_image_table_that_does_not_match_its_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_sourced(dir.path());
+    let bad = dir.path().join("stale-digest.kdf");
+    let mut entries = read_stored(&good);
+    let names = serde_json::to_vec(&["bull.jpg", "renamed.jpg"]).unwrap();
+    replace_decoded(&mut entries, "images/names.json.zst", &names);
+    write_stored(&bad, &entries);
+    let error = open_error(&bad);
+    assert!(
+        matches!(&error, KdfError::Integrity(m) if m.contains("images section hash mismatch")),
+        "{error}"
+    );
 }

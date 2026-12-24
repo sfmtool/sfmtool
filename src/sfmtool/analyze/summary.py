@@ -769,19 +769,25 @@ def print_reconstruction_summary(
 
     _print_sfmr_image_readings(recon)
 
+    # The position range and the nearest neighbor distances are over the finite
+    # points: `positions` holds a unit direction for a point at infinity, not a
+    # place.
+    infinity_count = recon.infinity_point_count
+    finite_positions = recon.positions[~recon.point_is_at_infinity]
+    left_out = f" ({infinity_count} at infinity left out)" if infinity_count else ""
+
     # 3D point statistics
     if recon.point_count > 0:
-        positions = recon.positions
         errors = recon.rms_reprojection_errors
 
         click.echo("\n3D Point statistics:")
-        click.echo("  Position range:")
-        click.echo(f"    X: [{positions[:, 0].min():.3f}, {positions[:, 0].max():.3f}]")
-        print_histogram(positions[:, 0], "X distribution", show_stats=False)
-        click.echo(f"    Y: [{positions[:, 1].min():.3f}, {positions[:, 1].max():.3f}]")
-        print_histogram(positions[:, 1], "Y distribution", show_stats=False)
-        click.echo(f"    Z: [{positions[:, 2].min():.3f}, {positions[:, 2].max():.3f}]")
-        print_histogram(positions[:, 2], "Z distribution", show_stats=False)
+        if len(finite_positions) == 0:
+            click.echo("  Position range: none, every point is at infinity")
+        else:
+            click.echo(f"  Position range{left_out}:")
+            for axis, values in zip("XYZ", finite_positions.T):
+                click.echo(f"    {axis}: [{values.min():.3f}, {values.max():.3f}]")
+                print_histogram(values, f"{axis} distribution", show_stats=False)
 
         click.echo("  Reprojection error:")
         click.echo(f"    Mean: {errors.mean():.3f} pixels")
@@ -810,15 +816,19 @@ def print_reconstruction_summary(
 
     # Nearest neighbor distances
     if recon.point_count > 1:
-        positions = recon.positions
-        nn_distances = KdTree3d(positions).nearest_neighbor_distances()
+        if len(finite_positions) < 2:
+            click.echo(
+                "\nNearest neighbor distances: none, fewer than two points are finite"
+            )
+        else:
+            nn_distances = KdTree3d(finite_positions).nearest_neighbor_distances()
 
-        click.echo("\nNearest neighbor distances:")
-        click.echo(f"  Min: {nn_distances.min():.6f}")
-        click.echo(f"  Max: {nn_distances.max():.6f}")
-        click.echo(f"  Mean: {nn_distances.mean():.6f}")
-        click.echo(f"  Median: {np.median(nn_distances):.6f}")
-        print_histogram(nn_distances, "NN distance distribution", show_stats=False)
+            click.echo(f"\nNearest neighbor distances{left_out}:")
+            click.echo(f"  Min: {nn_distances.min():.6f}")
+            click.echo(f"  Max: {nn_distances.max():.6f}")
+            click.echo(f"  Mean: {nn_distances.mean():.6f}")
+            click.echo(f"  Median: {np.median(nn_distances):.6f}")
+            print_histogram(nn_distances, "NN distance distribution", show_stats=False)
 
     click.echo("")
 

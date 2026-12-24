@@ -37,6 +37,6 @@ def test_fileio_submodule_public_name():
 
 
 def test_colmap_camera_model_names_registered():
-    """COLMAP's camera models are a public tuple of names."""
+    """The COLMAP camera models sfmtool translates are a public tuple of names."""
     assert isinstance(fileio.COLMAP_CAMERA_MODEL_NAMES, tuple)
     assert "COLMAP_CAMERA_MODEL_NAMES" in fileio.__all__
