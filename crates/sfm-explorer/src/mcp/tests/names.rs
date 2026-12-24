@@ -393,8 +393,7 @@ fn the_dialogs_name_their_fields() {
             .show(ctx, &state.scene, state.selected_recon);
         let _ = state.bundle_adjust_prompt.show(ctx);
         state.show_normal_settings(ctx);
-        let node = crate::scene::node_by_id(&state.scene, id);
-        let _ = state.expand_all_track_views_prompt.show(ctx, node, None);
+        state.show_expand_all_track_views(ctx);
         let _ = state.save_minimal_prompt.show(ctx);
     });
     let titles: Vec<&Value> = listing["dialogs"]

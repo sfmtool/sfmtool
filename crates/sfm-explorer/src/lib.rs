@@ -80,6 +80,7 @@ mod save_patch;
 mod scene;
 mod scene_graph;
 mod scene_renderer;
+mod settings_prompt;
 mod sift_files;
 mod sift_index;
 mod state;

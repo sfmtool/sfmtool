@@ -53,13 +53,7 @@ impl Open {
             (range.end, range.end_inclusive) = (Some(Limit::Float(90.0)), false);
         }
         let mut open = Self::new(size);
-        let sheet = PropertySheet::new(schema);
-        let step = step_of(&sheet);
-        open.prompt.form = Some(Form {
-            sheet,
-            step,
-            fitted: None,
-        });
+        open.prompt.form = Some(crate::settings_prompt::Form::new(schema));
         open.settle();
         open
     }
@@ -440,7 +434,7 @@ fn the_buttons_stay_in_sight_in_a_small_window() {
         .key("cell_side");
     let form = open.prompt.form.as_mut().expect("open");
     form.sheet.apply(&path, sfmtool_params::Edit::Set(json!(9)));
-    form.step = step_of(&form.sheet);
+    form.made = step_of(&form.sheet);
     open.settle();
     assert!(open.driver.paints("Cannot run."));
     places(&open);
@@ -676,7 +670,7 @@ fn the_dialog_keeps_its_height_during_a_press() {
     let normal = ParamPath::root().key("normal");
     let to = sfmtool_params::Edit::SelectOp("grown_plane_normal".to_string());
     form.sheet.apply(&normal, to);
-    form.step = step_of(&form.sheet);
+    form.made = step_of(&form.sheet);
     open.settle();
     assert_eq!(button_top(&open), masked);
     open.with(|driver, draw| driver.frame(vec![button(false)], draw));
@@ -907,5 +901,5 @@ fn the_two_targets_share_the_settings_and_the_dialog() {
     assert!(on.driver.paints("Turn every finite point's patch of "));
     let form = on.state.normal_settings_prompt.form.as_ref().unwrap();
     let set = step("masked_plane_normal", json!({ "resolution": 32 }));
-    assert_eq!(form.step, Ok(set));
+    assert_eq!(form.made, Ok(set));
 }

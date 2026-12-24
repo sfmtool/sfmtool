@@ -1996,14 +1996,6 @@ impl AppState {
         self.bundle_adjust_prompt.ask(id, label, gates);
     }
 
-    /// Open the Expand All Track Views dialog on `id`, on the settings it was
-    /// last left with this session.
-    pub(crate) fn open_expand_all_track_views(&mut self, id: ReconId) {
-        let Some(node) = self.node(id) else { return };
-        let label = node.label.clone();
-        self.expand_all_track_views_prompt.ask(id, label);
-    }
-
     /// Open the Scale to Median Measurement dialog on `id`, on the unit the
     /// file declares or, where it declares none, the one most of its usable
     /// measurements are stated in (`measurement_scale_prompt::default_unit`).

@@ -94,10 +94,15 @@ with the version.
 ### The settings dialog
 
 The entry opens a dialog, *Expand All Track Views*, in which the reviewer
-changes any setting of the run before it starts. It is
-[`expand_all_track_views_prompt.rs`](../../../crates/sfm-explorer/src/expand_all_track_views_prompt.rs),
-opened by `AppState::open_expand_all_track_views` on the node the menu was
-opened on. From the top it holds a line that names the node, the
+changes any setting of the run before it starts. It is a settings dialog
+([../property-sheet.md](../property-sheet.md#the-settings-dialog)), whose
+window, height, buttons and keys are the same in every such dialog; its own
+part, its words and the check of the params, is
+[`expand_all_track_views_prompt.rs`](../../../crates/sfm-explorer/src/expand_all_track_views_prompt.rs).
+It is opened by `AppState::open_expand_all_track_views` on the node the menu
+was opened on, and drawn each frame by
+`AppState::show_expand_all_track_views`, which also starts the run it answers
+with. From the top it holds a line that names the node, the
 [property sheet](../property-sheet.md) of the op's params
 (`ExpandTrackViewsOptions`), and `Run` and `Cancel`. No setting is named in
 the dialog's code: the sheet draws each from the params' schema.
@@ -106,8 +111,11 @@ The params are one group of settings per source of views, and the sheet
 draws a group as a section that is closed until it is opened. The geometry is
 the one source, so the sheet holds one section, *Geometry*, with the source's
 switch, *Enabled*, and, while the switch is on, its bar, *Min relative zncc*.
-The dialog is 520 by 300 points, less where the window is smaller, and keeps
-that size. The settings scroll, and the buttons stay in sight below them.
+The dialog is as high as its settings need, by the rule of every settings
+dialog: 620 points wide, with room for the node's line, the section's label,
+three spare lines and the buttons while the section is closed, and higher by
+the two settings once it is opened. Where the window is too small for them the
+settings scroll, and the buttons stay in sight below them.
 
 **`Run` sends the params the sheet holds.** Its answer is an
 `ExpandTrackViewsOptions`, and it goes to
@@ -122,8 +130,7 @@ reads nothing of the reconstruction, so what the worker would refuse is
 refused here. With the geometry switched off no source of views is on, and
 the line reads *"Cannot run. geometry.enabled: No source of views is switched
 on, so there is nothing to ask for views. Switch one on."*. A typed value
-that a setting cannot hold is not taken, as in the Refine All Normals dialog
-([refine-all-normals.md](refine-all-normals.md) § "The settings dialog").
+that a setting cannot hold is not taken, as in every settings dialog.
 
 **The settings are kept for the session**, after `Run` or `Cancel`, one set
 for every reconstruction. They are not written to disk, as the other dialogs'
@@ -131,7 +138,8 @@ are not.
 
 Enter runs and Escape cancels, as in the other dialogs, except while a box is
 being typed into: there they end the typing. The dialog closes when its node
-is closed. No MCP tool opens it, as none opens the Bundle Adjust dialog:
+is closed. There is one dialog: the entry of another node, chosen while it is
+up, moves it to that node. No MCP tool opens it, as none opens the Bundle Adjust dialog:
 `expand_all_track_views` takes the same settings.
 
 ---
@@ -281,14 +289,16 @@ photographs and never written.
   on a `sift_files` node, a node with no frames and a busy node.
 - **The dialog**
   ([`expand_all_track_views_prompt/tests.rs`](../../../crates/sfm-explorer/src/expand_all_track_views_prompt/tests.rs)):
-  the geometry's section is closed until it is opened; `Run` with nothing set
+  the geometry's section is closed until it is opened, and the dialog is
+  higher while it is open; `Run` with nothing set
   gives the op's default params; after an edit it gives the setting made,
   also after `Cancel`, and Enter runs; it is refused, by its button and by
   Enter, with the geometry switched off, with the switch's path in the line
   above the buttons and the bar off the form, and in the gate's sentence
   while the node is busy and on a node with no inline keypoints; Enter and
-  Escape in a box leave the dialog up; it closes with its node; and in a
-  small window the buttons keep their place inside the window.
+  Escape in a box leave the dialog up; it closes with its node; the entry of
+  another node moves it there with the settings made; and in a small window
+  the buttons keep their place inside the window.
 - **The operation is cancellable**, held to its claim by the test that
   cancels every operation declaring so
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)).

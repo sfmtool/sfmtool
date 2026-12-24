@@ -4567,9 +4567,9 @@ fn the_expand_entry_is_live_on_a_node_with_patch_frames_and_opens_its_dialog() {
         "the entry reported the selection rather than the row it was opened on"
     );
 
-    assert_eq!(state.expand_all_track_views_prompt.recon(), None);
+    assert_eq!(state.expand_all_track_views_prompt.target(), None);
     state.open_expand_all_track_views(id);
-    assert_eq!(state.expand_all_track_views_prompt.recon(), Some(id));
+    assert_eq!(state.expand_all_track_views_prompt.target(), Some(id));
     assert!(state.running_tasks().next().is_none(), "the entry ran");
 }
 

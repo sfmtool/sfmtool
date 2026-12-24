@@ -12,11 +12,12 @@ alternative is good for before one is chosen.
 The model behind the form, its rows, their problems and the edits a row takes,
 is [params.md § The property sheet model](../params.md#the-property-sheet-model).
 It names no widget. This spec is its egui renderer, which names no operation.
-The forms in the viewer are the dialog of the normal steps' settings, which
-`Refine All Normals ▸ With Settings...` opens over a reconstruction and Track
-View's *Normal With Settings...* over one bench track
+The forms in the viewer are in its settings dialogs
+([The settings dialog](#the-settings-dialog)): the dialog of the normal steps'
+settings, which `Refine All Normals ▸ With Settings...` opens over a
+reconstruction and Track View's *Normal With Settings...* over one bench track
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
-dialog") and the Expand All Track Views dialog
+dialog"), and the Expand All Track Views dialog
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
 settings dialog").
 
@@ -84,6 +85,118 @@ settings asks `just_refused` and lets that one press only show the refusal.
 scroll area, where it stays in sight. `problem_height` is how much of the height
 drawn was such text and the text of problems, for a form that keeps its size when
 the text comes or goes.
+
+## The settings dialog
+
+A settings dialog is a window with, from the top, a line that says what `Run`
+does and to what, the property sheet of an operation's params, and `Run` and
+`Cancel`. The viewer's two are the dialog of the normal steps' settings
+([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
+dialog") and the Expand All Track Views dialog
+([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
+settings dialog"). Both are one piece of code,
+[`settings_prompt.rs`](../../crates/sfm-explorer/src/settings_prompt.rs), which
+names no operation, so what this section says holds for both, and a fix to
+it is made once.
+
+```rust
+/// What one settings dialog is of.
+pub(crate) trait Settings {
+    /// What the dialog is opened on.
+    type Target: Copy + PartialEq;
+    /// What `Run` answers with.
+    type Run: Clone;
+    /// The buttons' panel is `<ID>_buttons` and the buttons are keyed by `<ID>_run`.
+    const ID: &'static str;
+    fn schema() -> Schema;
+    fn check(sheet: &PropertySheet) -> Result<Self::Run, Problem>;
+    fn title(target: Self::Target) -> &'static str;
+    fn does(target: Self::Target, label: &str) -> String;
+    fn key(problem: &Problem) -> String { problem.path.to_string() }
+}
+
+/// The target as the scene holds it on this frame.
+pub(crate) struct TargetNow { pub(crate) label: String, pub(crate) refusal: Option<String> }
+
+pub(crate) struct SettingsPrompt<S: Settings> { /* the target, the form */ }
+impl<S: Settings> SettingsPrompt<S> {
+    pub(crate) fn ask(&mut self, target: S::Target);
+    pub(crate) fn target(&self) -> Option<S::Target>;
+    pub(crate) fn show(&mut self, ctx: &egui::Context, now: Option<&TargetNow>)
+        -> Option<S::Run>;
+}
+```
+
+A dialog is a type that implements `Settings`, and `SettingsPrompt` of that
+type is the dialog. `Settings` holds what differs between dialogs: the schema
+of the params on the form; `check`, which turns the form into what `Run`
+answers with or names the first setting at fault, by the schema's check and
+then the operation's own; the title; the first line (`does`); and `key`, how
+a line above the buttons names a setting, which is its path unless the dialog
+says otherwise. The target is the dialog's own type, so one dialog can have
+several kinds of target, as the normal steps' has a reconstruction and a
+bench track.
+
+`SettingsPrompt` reads nothing of the scene. Its caller looks the target up on
+each frame and passes it as a `TargetNow`, its label and the sentence of the
+gate that greys the entry opening the dialog, or `None` once the target is
+gone. So a new dialog is a `Settings` type, a field of `AppState`, and two
+functions:
+
+```rust
+pub(crate) type ExpandAllTrackViewsPrompt = SettingsPrompt<ExpandAllTrackViewsSettings>;
+
+// The menu entry's answer:
+self.expand_all_track_views_prompt.ask(id);
+
+// Each frame, with the other dialogs:
+let Some(id) = self.expand_all_track_views_prompt.target() else { return };
+let now = self.node(id).map(|node| TargetNow {
+    label: node.label.clone(),
+    refusal: expand_refusal(node, self.edit_refusal(id).as_deref()),
+});
+if let Some(params) = self.expand_all_track_views_prompt.show(ctx, now.as_ref()) {
+    let _ = self.start_expand_all_track_views(id, &params);
+}
+```
+
+What every settings dialog does:
+
+- **It is as high as its settings need**, up to 680 points and less where the
+  window is smaller; past that the settings scroll, and the buttons stay in
+  sight below them. It is 620 points wide. The height has room for three lines
+  of text beyond what the dialog says while nothing is wrong, and the text of
+  a problem is never part of it, also when the form changes while something
+  is wrong: the text takes those lines, and longer text makes the settings
+  scroll. The buttons therefore keep their place when such text comes or
+  goes, and a second press of `Run` lands where the first did. The height
+  changes when the rows of the form change, as when another alternative is
+  chosen or a section is opened or closed, and never while a pointer button
+  is down. The top of the dialog does not move with the height, so the rows
+  stay where they are.
+- **`Run` is greyed while something is wrong**, and a line above the buttons
+  says what: the gate's sentence where there is one, and otherwise *"Cannot
+  run."* with the key of the first setting at fault and what `check` says of
+  it. The same text stands at the setting's row.
+- **A typed value that a setting cannot hold is not taken.** The setting
+  keeps the value it had, so `Run` stays available with that value, and the
+  row says why the typed one was refused until the next edit of any setting,
+  or its box is clicked into and left, or the dialog is opened again. A line
+  above the buttons says it too, *"Not set."* with the setting's key and the
+  reason, since the row can be scrolled out of sight. A press of `Run` that
+  itself ends the typing of such a value shows the refusal and does not run;
+  the next press runs.
+- **The settings are kept for the session**, after `Run` or `Cancel`, one set
+  for every target of the dialog. They are not written to disk.
+- **Enter runs and Escape cancels**, except while a box is being typed into
+  or a drop-down is open: there they end the typing or close the list.
+- **It closes when its target is gone**, and there is one of each dialog: an
+  entry that opens it while it is up on another target moves it there.
+
+The panel of the buttons is given its height in the frame it is drawn in,
+worked out from the text above the buttons. A panel placed by the height it
+had in the frame before would move the buttons for one frame when a line
+comes or goes, and a press in that frame would miss them.
 
 ## The rows
 
@@ -213,6 +326,13 @@ section, or written with its path; an untouched number keeps its digits; the
 alternatives are explained before one is chosen; an op choice holds only the
 params set and keeps them per op; and a tooltip holds the text, the range, the
 default and the key.
+
+The settings dialog has no tests of its own: it is tested through the two
+dialogs made of it, in
+[`normal_settings_prompt/tests.rs`](../../crates/sfm-explorer/src/normal_settings_prompt/tests.rs),
+which holds the tests of the height, of the buttons' place in every frame and
+of a refused value, and in
+[`expand_all_track_views_prompt/tests.rs`](../../crates/sfm-explorer/src/expand_all_track_views_prompt/tests.rs).
 
 ## Non-goals
 

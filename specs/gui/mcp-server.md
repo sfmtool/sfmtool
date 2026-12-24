@@ -5883,8 +5883,8 @@ An op id that names no member, such as `grown_plane`, is refused with the three
 ids. A value that is in range and that the step refuses, an odd `cell_side`, is
 refused in the call as well, in the step's words.
 
-The catalog of every tool is about 297 KB of JSON, of which the input schemas
-of the two tools are about 8 KB together.
+The catalog of every tool is about 298 KB of JSON written without spaces, of
+which the input schemas of the two tools are about 6 KB together.
 
 ### `get_choice_settings`
 

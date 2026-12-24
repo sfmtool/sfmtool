@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The dialog driven headless: what `Run` answers with, when it is refused,
-//! what the dialog remembers, and that its buttons stay in sight in a small
-//! window. The form's controls are tested in [`crate::property_sheet`].
+//! what the dialog remembers, how high it is, and that its buttons stay in
+//! sight in a small window. The form's controls are tested in
+//! [`crate::property_sheet`], and what every settings dialog does
+//! ([`crate::settings_prompt`]) in the tests of the normal steps' dialog.
 
 use egui::accesskit::Role;
 use sfmtool_core::bench::GeometryViewSourceOptions;
 
 use super::*;
+use crate::scene::SceneNode;
 use crate::scene_graph::tests::prunable_node;
 use crate::test_support::FormDriver;
 
@@ -45,7 +48,7 @@ impl Open {
     }
 
     fn ask(&mut self) {
-        self.prompt.ask(self.node.id, "run_a".to_string());
+        self.prompt.ask(self.node.id);
         self.settle();
     }
 
@@ -57,9 +60,13 @@ impl Open {
             busy,
             answer,
         } = self;
+        let now = TargetNow {
+            label: "run_a".to_string(),
+            refusal: crate::state::edits::expand_refusal(node, busy.as_deref()),
+        };
         act(driver, &mut |ui| {
-            if let Some(got) = prompt.show(ui.ctx(), Some(node), busy.as_deref()) {
-                *answer = Some(got);
+            if let Some(got) = prompt.show(ui.ctx(), Some(&now)) {
+                *answer = Some((node.id, got));
             }
         });
     }
@@ -94,7 +101,7 @@ impl Open {
     }
 
     fn up(&self) -> bool {
-        self.prompt.recon().is_some()
+        self.prompt.target().is_some()
     }
 }
 
@@ -223,10 +230,40 @@ fn the_dialog_closes_with_its_node() {
     let mut open = Open::new(LARGE);
     let mut answer = None;
     open.driver.frame(Vec::new(), &mut |ui| {
-        answer = open.prompt.show(ui.ctx(), None, None);
+        answer = open.prompt.show(ui.ctx(), None);
     });
     assert_eq!(answer, None);
     assert!(!open.up());
+}
+
+/// The dialog is as high as its settings need: the buttons are lower while the
+/// geometry's section is open, and back where they were once it is closed.
+#[test]
+fn the_dialog_is_higher_while_the_section_is_open() {
+    let mut open = Open::new(LARGE);
+    let run_top = |open: &Open| open.driver.the(Role::Button, "Run").rect.top();
+    let closed = run_top(&open);
+    open.open_geometry();
+    let opened = run_top(&open);
+    assert!(opened > closed + 20.0, "{closed} then {opened}");
+    open.open_geometry();
+    assert_eq!(run_top(&open), closed);
+}
+
+/// There is one dialog: asked about another node while it is up, it moves to
+/// that node, with the settings made.
+#[test]
+fn the_dialog_moves_to_another_node() {
+    let mut open = Open::new(LARGE);
+    open.open_geometry();
+    open.type_number(BAR, "0.5");
+    let other = prunable_node("/runs/run_b.sfmr");
+    assert_ne!(other.id, open.node.id);
+    open.node = other;
+    open.ask();
+    assert_eq!(open.prompt.target(), Some(open.node.id));
+    open.click(Role::Button, "Run");
+    assert_eq!(open.answer, Some((open.node.id, bar(0.5))));
 }
 
 /// In a window smaller than the dialog the buttons keep their place, inside
