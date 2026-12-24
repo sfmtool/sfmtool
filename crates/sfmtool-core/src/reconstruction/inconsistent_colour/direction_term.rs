@@ -8,9 +8,11 @@
 //! view-direction term" is the design. With `d` the unit direction from the
 //! patch centre to the camera in the patch's frame, a view's brightness in
 //! stops is modelled as a level common to the point's views plus `β · d`,
-//! `β` the point's coefficients. [`DirectionTermModel::fit`] reads from a
-//! reconstruction how widely the coefficients spread between its points and
-//! how much of the views' brightness spread they leave;
+//! `β` the point's coefficients. How widely the coefficients spread between a
+//! reconstruction's points, and how much of the views' brightness spread they
+//! leave, are figures a calibration of the colour model reads
+//! ([`DirectionTermModel::fit`]) and stores, and the step takes from there
+//! ([`DirectionTermModel::of_figures`]).
 //! [`DirectionTermModel::take_terms`] fits the coefficients of one point,
 //! once per view without that view, and gives each view the fit it is
 //! compared through (`statistic::compare`).
@@ -22,6 +24,7 @@
 
 use nalgebra::{Matrix3, SymmetricEigen, Vector3};
 use rayon::prelude::*;
+use sfmtool_sfmr_format::ViewDirectionTermFigures;
 
 use super::statistic::View;
 use super::tile_gain::{read_gains, GainReading, MEDIAN_CHI2_1};
@@ -161,8 +164,10 @@ pub(in crate::reconstruction) struct DirectionTermModel {
     /// `leftover_variance` over the same variance read with no term.
     pub leftover_share: f64,
     /// The variance of a gain over its texels' squared spread over their
-    /// count (`TileGains::noise_factor`).
+    /// count ([`gain_noise_factor`](super::tile_gain::gain_noise_factor)).
     pub noise_factor: f32,
+    /// The fewest views with a gain a point has a term with.
+    pub min_views: usize,
 }
 
 /// Weighted sums of the views of one fit: of the weights, the directions,
@@ -458,18 +463,20 @@ fn fit_views(
     Some(Fits(found))
 }
 
-/// Whether a point read as `views` has a term ([`directions_give_term`]).
-fn has_term(views: &[DirectionReading]) -> bool {
-    directions_give_term(views.iter().map(|v| v.direction))
+/// Whether a point read as `views` has a term with at least `min_views`
+/// views ([`directions_give_term`]).
+fn has_term(views: &[DirectionReading], min_views: usize) -> bool {
+    directions_give_term(views.iter().map(|v| v.direction), min_views)
 }
 
-/// Whether a point seen from `directions` has a term: at least
-/// [`MIN_TERM_VIEWS`] views, not all from one direction.
+/// Whether a point seen from `directions` has a term: at least `min_views`
+/// views, not all from one direction.
 pub(in crate::reconstruction) fn directions_give_term(
     directions: impl Iterator<Item = Vector3<f64>> + Clone,
+    min_views: usize,
 ) -> bool {
     let count = directions.clone().count();
-    if count < MIN_TERM_VIEWS {
+    if count < min_views.max(1) {
         return false;
     }
     let n = count as f64;
@@ -631,7 +638,7 @@ impl DirectionTermModel {
     ) -> Result<Option<Self>, Cancelled> {
         let points: Vec<&[DirectionReading]> = (readings.iter())
             .map(Vec::as_slice)
-            .filter(|views| has_term(views))
+            .filter(|views| has_term(views, MIN_TERM_VIEWS))
             .collect();
         if points.len() < MIN_FIT_POINTS {
             return Ok(None);
@@ -670,7 +677,22 @@ impl DirectionTermModel {
             leftover_variance,
             leftover_share: leftover_variance / without,
             noise_factor,
+            min_views: MIN_TERM_VIEWS,
         }))
+    }
+
+    /// The model a calibration stored as `figures`: the figures its terms
+    /// were fitted under, which are those of a [`Self::fit`].
+    pub(super) fn of_figures(figures: &ViewDirectionTermFigures) -> Self {
+        let square = |stops: f32| f64::from(stops).powi(2);
+        let leftover_variance = square(figures.leftover_stops);
+        Self {
+            coefficient_variance: square(figures.coefficient_spread_stops),
+            leftover_variance,
+            leftover_share: leftover_variance / square(figures.leftover_without_term_stops),
+            noise_factor: figures.gain_noise_factor,
+            min_views: usize::try_from(figures.min_views).unwrap_or(usize::MAX),
+        }
     }
 
     /// Per view of a point read as `views`, its error against the level and
@@ -683,23 +705,6 @@ impl DirectionTermModel {
         (0..views.len())
             .map(|j| left_out_error(views, j, self.leftover_variance, self.coefficient_variance))
             .collect()
-    }
-
-    /// The coefficients fitted to every view of a point read as `views`, in
-    /// stops along the patch's `u` axis, its `v` axis and its normal, or
-    /// `None` for a point that has no term.
-    pub(super) fn coefficients(&self, views: &[DirectionReading]) -> Option<[f32; 3]> {
-        if !has_term(views) {
-            return None;
-        }
-        let fit = fit_views(
-            views,
-            None,
-            self.leftover_variance,
-            self.coefficient_variance,
-        )?;
-        let (coefficients, _) = fit.coefficients(self.coefficient_variance);
-        Some([0, 1, 2].map(|a| coefficients[a] as f32))
     }
 
     /// The term view `left_out` of a point read as `views` is compared
@@ -715,7 +720,7 @@ impl DirectionTermModel {
         views: &[DirectionReading],
         left_out: usize,
     ) -> Option<DirectionTerm> {
-        if !has_term(views) {
+        if !has_term(views, self.min_views) {
             return None;
         }
         let fit = fit_views(
@@ -741,12 +746,12 @@ impl DirectionTermModel {
     }
 
     /// Fit the terms of the point whose views are `views` and give each view
-    /// the one it is compared through ([`View::direction_term`]). Returns the
-    /// coefficients fitted to every view; `None` where the point has no
-    /// term, and its views are left as they are.
-    pub(super) fn take_terms(&self, views: &mut [View], r: usize) -> Option<[f32; 3]> {
-        if views.len() < MIN_TERM_VIEWS {
-            return None;
+    /// the one it is compared through ([`View::direction_term`]). Returns
+    /// whether the point has a term; where it has none its views are left as
+    /// they are. The caller asks only for a point the calibration gave one.
+    pub(super) fn take_terms(&self, views: &mut [View], r: usize) -> bool {
+        if views.len() < self.min_views {
+            return false;
         }
         let gains = {
             let refs: Vec<&View> = views.iter().collect();
@@ -758,10 +763,12 @@ impl DirectionTermModel {
                 Some((k, reading))
             })
             .unzip();
-        let coefficients = self.coefficients(&readings)?;
+        if !has_term(&readings, self.min_views) {
+            return false;
+        }
         for (j, &k) in rows.iter().enumerate() {
             views[k].direction_term = self.term(&readings, j);
         }
-        Some(coefficients)
+        true
     }
 }

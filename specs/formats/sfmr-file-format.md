@@ -4554,7 +4554,16 @@ least `1`; and `sampler` with its `anisotropic_threshold`, as
 whether the views the test was read from were compared through their
 points' [view-direction terms](#the-view-direction-term), the difference
 those predict between two directions taken off before the views are
-compared. A test read with `true` is not the one a writer that compares the
+compared. With `true`, at a point whose status is `fitted`, the
+light of each other view is multiplied by `2^(b · (d − d'))` for the
+direction `d` of the view judged and `d'` of the other, before the level
+plane's median is taken, with `b` solved from the point's other views under
+the figures of `calibration.view_direction_term`; and in the level plane
+`κ_c² · A_p` is multiplied by `η²/η₀²` (`leftover_stops` over
+`leftover_without_term_stops`, squared) and the variance of the error of `b`
+is added
+([core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)).
+A test read with `true` is not the one a writer that compares the
 views as they are judges by, nor the reverse. The `float32` values follow
 [One spelling per value](#one-spelling-per-value): a zero floor or bar is
 `+0`.

@@ -40,7 +40,7 @@ step's default:
 | `pair_max_angle_deg` | 5 | The widest angle between the viewing directions of a near-identical pair. In `(0, 180]`. |
 | `pair_max_scale_ratio` | 1.15 | The largest ratio of the scales of a near-identical pair. Finite, at least 1. |
 | `sampler` | `per_view` | The sampler the views are rendered with: `per_view`, `bilinear`, `bilinear_mip` or `anisotropic`. |
-| `view_direction_term` | `false` | Whether a view of a point with at least six views is compared through the point's [view-direction term](../../../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term). `true` or `false`. |
+| `view_direction_term` | `false` | Whether a view of a point the colour model stores a [view-direction term](../../../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term) for is compared through one. It changes nothing where the model stores none. `true` or `false`. |
 
 An unknown key, a malformed token, a repeated key, a value that is not a
 number of its key's kind (for `view_direction_term`, not a boolean) and a
@@ -179,7 +179,9 @@ near-identical pairs, too few to read them from; noise floors fitted`.
   is what the terms leave of the calibration's view spread, not of the
   held-out leftover it reports:
   `View-direction term at 1021 points: coefficients spread by 0.39 stops,
-  common leftover 0.074 stops`.
+  common leftover 0.074 stops`. Where no view was compared through one, as
+  in a reconstruction whose colour model stores no term, it reads
+  `View-direction term at no point`.
 - **`Judged`** gives the views judged of the reconstruction's views, and the
   judged views that are clean, kept whole and retired. A kept-whole view is
   flagged and keeps its observation, so the line tells it from a clean one.

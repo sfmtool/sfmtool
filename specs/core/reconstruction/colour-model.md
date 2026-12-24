@@ -1147,15 +1147,17 @@ the unit vectors of its patch frame's `u` and `v` and along its outward
 normal: its patch is `b · d` stops brighter from the unit direction `d` than
 the light the term leaves
 ([formats/sfmr-file-format.md § The view-direction term](../../formats/sfmr-file-format.md#the-view-direction-term)
-defines it for a reader of the file). The option of clearing inconsistent
-colour that fits such terms fits its own in each run and neither reads nor
-stores these
-([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
+defines it for a reader of the file).
 `calibrate_colour_model` fits the stored terms
 ([The view-direction terms in the fit](#the-view-direction-terms-in-the-fit)),
 and a caller can state its own.
 `calibrate_uncalibrated_images` reads them
-([The record of an image](#the-record-of-an-image)); no other operation does.
+([The record of an image](#the-record-of-an-image)). Clearing inconsistent
+colour, with its option `view_direction_term` on, reads which points have one
+and the figures they were fitted under, and solves each point's coefficients
+again without the view it judges
+([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
+No other operation reads them.
 
 The file holds the terms in the colour model's section. In memory they are
 in two places:
@@ -1368,7 +1370,9 @@ assert_eq!(report.bar, test.unwrap().bar.unwrap_or(f32::INFINITY));
   holding the model just fitted, with the views the calibration was given:
   the same function on the same inputs, so the stored figures are those a
   run of the step over the calibrated reconstruction with the same
-  photographs reads, to the bit. It holds the settings it was read at and
+  photographs reads, to the bit. It holds the settings it was read at (among
+  them whether the views were compared through the points' view-direction
+  terms) and
   the patch resolution of its tiles, its null source and counts, and
   whether its floors were fitted.
 - **When none is read.** Where some calibrated image has no view, a test
@@ -2061,10 +2065,9 @@ deviation in stops over the images (the range of four draws, measured on
 The views of a
 point at infinity share one direction, so its coefficients change nothing.
 
-**The figures** `η`, `η₀`, `τ` and `k` are read by the code that reads them for
-clearing inconsistent colour, `DirectionTermModel::fit`
-([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)),
-on the points that have a term. It reads each view's gain as that step does:
+**The figures** `η`, `η₀`, `τ` and `k` are read by `DirectionTermModel::fit`,
+as [clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)
+defines them, on the points that have a term. It reads each view's gain as that step does:
 the median over its texels of the base-2 logarithm of its light over the
 per-texel median light of its point's views. The gains are held-out ones: a
 point's views are read through the records of the half fit that did not see the
@@ -2143,8 +2146,8 @@ and calibrating with the photographs decoded (the better of two runs):
 - **A consumer that compares views through the records alone sees more
   disagreement at the points with a term**, until it reads the terms: the
   records no longer hold the part of the dependence they held. Clearing
-  inconsistent colour at its defaults, which reads no term, and with
-  `view_direction_term` on, which fits its own, gives (bar; views flagged /
+  inconsistent colour with `view_direction_term` off, which is its default,
+  and with it on, which reads the terms, gives (bar; views flagged /
   kept whole / retired):
 
 | Ground truth | At the defaults, without → with the terms fitted | With its own term, without → with |

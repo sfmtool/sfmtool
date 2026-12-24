@@ -308,12 +308,18 @@ def test_the_view_direction_term_is_used_at_points_with_six_views_or_more():
         for name in recon.image_names
     ]
     recon, calibration = recon.calibrate_colour_model(photographs)
-    _, off = recon.clear_inconsistent_colour(photographs)
+    _, off = recon.clear_inconsistent_colour(photographs, view_direction_term=False)
     _, on = recon.clear_inconsistent_colour(photographs, view_direction_term=True)
     term = on["view_direction_term"]
-    # Every view of this file that is judged has a gain.
-    assert term["point_count"] == np.count_nonzero(on["point_judged"] >= 6) > 20
-    assert term["coefficient_spread_stops"] > 0
+    # Compared through a term are the points the calibration gave one, under
+    # the figures it stored.
+    figures = calibration["view_direction_term"]
+    fitted = recon.point_view_direction_status == 1
+    assert term["point_count"] == fitted.sum() == figures["point_count"] > 20
+    assert (on["point_judged"][fitted] >= figures["min_views"]).all()
+    assert term["coefficient_spread_stops"] == pytest.approx(
+        figures["coefficient_spread_stops"], rel=1e-6
+    )
     # The term leaves a part of the leftover the views are judged with.
     whole = calibration["held_out_leftover_common_stops"]
     assert 0 < term["leftover_common_stops"] < 0.95 * whole

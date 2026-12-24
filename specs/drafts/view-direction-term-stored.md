@@ -8,9 +8,11 @@ and
 and
 [formats/sfmr-file-format.md § The view-direction term](../formats/sfmr-file-format.md#the-view-direction-term).
 Calibrate Colour Model fits a term per point together with the image records
-and stores it. Of the readers proposed here none is built. Clearing
-inconsistent colour can fit terms of its own, in an option that is off by
-default and stores nothing.
+and stores it. Of the readers, the colour test of clearing inconsistent
+colour is built
+([core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)),
+in an option that is off by default. The masked-plane normal, the 3D view and
+the outer loop are not.
 
 Amends:
 [core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term),
@@ -24,17 +26,17 @@ which proposes solving the colour model and the masks by turns.
 
 ## Purpose
 
-A patch of a surface does not look equally bright from every side. Clearing
-inconsistent colour can fit, for each point, three numbers that say how the
-patch's brightness varies with the viewing direction, and compare each view
-with what the other views predict from its own direction. The numbers are
-fitted inside one run of that step and then lost, and the fit still contains
+A patch of a surface does not look equally bright from every side. A
+calibration fits, for each point, three numbers that say how the
+patch's brightness varies with the viewing direction. Clearing inconsistent
+colour can compare each view with what the other views predict from its own
+direction, but the fits still contain
 the views, such as glare, that the step goes on to flag.
 
 This draft proposes two things the maintainer asked for:
 
-- **A. Reading the stored terms** in the colour test, the masked-plane normal
-  and the 3D view.
+- **A. Reading the stored terms** in the masked-plane normal
+  and the 3D view, as the colour test does.
 - **B. An outer loop** that calibrates the colour model with the terms,
   finds the views whose brightness depends too much on the direction, and
   solves again without them. In the maintainer's words: "we'll have bias
@@ -59,24 +61,19 @@ code does with them, in
   its light over the per-texel median light of its point's views, itself
   among them (`read_gains`). The gain's noise is `k s²/n`, with `s` the
   spread over its `n` texels and `k` one factor for the reconstruction.
-- **The figures of the reconstruction** (`DirectionTermModel`): the leftover
+- **The figures of the reconstruction** (`DirectionTermModel`), which the
+  step takes from the calibration: the leftover
   variance `η²` of a view about its point's level and term; the variance `τ²`
   of each coefficient between points, about zero, which sets how far the
   coefficients are drawn toward zero; and `φ = η²/η₀²`, with `η₀²` the
   leftover read with no term.
-- **Which points.** At least six views with a gain, not all from one
-  direction (`MIN_TERM_VIEWS`, `has_term`). No point has a term where fewer
-  than twenty points could have one, where `τ²` is zero or where `η²` is not
-  below `η₀²`.
+- **Which points.** Those whose stored status is `fitted` and that still have
+  at least `min_views` views (six) with a gain, not all from one
+  direction.
 - **One fit per view.** View `j` is compared through a fit to the point's
   *other* views, with an error covariance that also holds the largest change
-  leaving out one more of them makes. The fit to all the views
-  (`DirectionTermModel::coefficients`) serves only the report's spread and
-  count.
-- **The step stores nothing,** and does not use the stored colour test: with
-  `view_direction_term` on, `ColourTest::from_stored` declines it, since a
-  calibration reads its test with no term. The step then needs the photograph
-  of every image to read `η²` and `τ²`.
+  leaving out one more of them makes.
+- **The step stores nothing.**
 
 ## Measurements so far
 
@@ -161,25 +158,12 @@ looks the same as a resize. As built, such a commit drops the term.
 system, and it goes on measuring the common leftover `κ_c` with no term divided
 out, so a reader that compares a view through its term applies `φ`.
 
-**2. The colour test of clearing inconsistent colour.**
-
-- *Changes:* the step reads `η`, `η₀`, `τ` and `k` instead of deriving them
-  from every photograph. The stored colour test is read by the calibration
-  with the terms on, its settings record that, and the step judges by it.
-- *Must not assume* that the stored coefficients leave out the view being
-  judged. They were fitted with it, unless the loop left it out, so a glare
-  view compared through them is partly compared with itself, and its
-  difference comes out too small. The effect is largest at the points with
-  few views.
-- *Proposed:* for a view that took part in the fit, the step solves that
-  point's term again without the view, under the stored figures. This costs
-  little beside the rendering of the view's tile. For a view the
-  fit left out, the stored coefficients are already a prediction without it,
-  up to their `float16` rounding. The file does not say which views took
-  part, so in practice the step solves again for every view, and what it
-  gains from the file is the figures. Reading the stored coefficients
-  directly would need either a stored column per observation or acceptance of
-  the smaller difference ([open question 1](#open-questions)).
+**2. The colour test of clearing inconsistent colour** is built, in an option
+that is off by default ([open question 9](#open-questions)): the step reads
+which points have a term and the figures, and solves each point's term again
+without the view it judges. A view the loop left out of the calibration's fits
+would be judged the same way, since the file does not say which views took
+part.
 
 **3. The masked-plane normal's colour reading.** It compares crops of a view
 and of the reference in the common colour space, with an expected error that
@@ -187,7 +171,11 @@ holds `κ_c`.
 
 - *Changes:* the view's light is multiplied by `2^(β · (d_ref − d))` before
   the two are compared, and the common leftover's variance by `φ`. The
-  visibility bits it writes by the colour test follow reader 2.
+  visibility bits it writes by the colour test already follow reader 2: they
+  are judged as clearing inconsistent colour judges at its default options.
+  The crops are compared with no term, and against the bar of that same test,
+  so with reader 2 on by default they are held to a bar read from views
+  compared through terms.
 - *Must not assume* that the coefficients are in the frame it is trying. The
   fit turns the plane every round, while the stored coefficients are in the
   stored frame. It has to hold `R β`, the same vector in world axes, fixed
