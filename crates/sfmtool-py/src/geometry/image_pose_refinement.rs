@@ -32,7 +32,7 @@ fn end_name(end: ImagePoseRefinementEnd) -> &'static str {
 }
 
 /// One dict per image refined, in the order of `images`.
-fn report_to_py<'py>(
+pub(crate) fn report_to_py<'py>(
     py: Python<'py>,
     report: &[ImagePoseRefinement],
 ) -> PyResult<Bound<'py, PyList>> {

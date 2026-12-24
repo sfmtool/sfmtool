@@ -1,0 +1,374 @@
+# Image Subset Adjustment
+
+An image subset adjustment places every camera and point of a reconstruction
+by adjusting only a few of its images together: it chooses a small subset of
+the images, runs a full bundle adjustment over the observations among them
+alone, and then places every other image against the points that adjustment
+placed, one image at a time with those points held, and every other point
+from the images it then has. A small adjustment is cheap where a full one is
+not, since its cost grows with the images and observations it solves over,
+and the placement of each other image is a problem of six parameters solved
+independently of every other. The result is near the minimum of a full
+adjustment, not on it. It is one run of the subset pipeline of
+[drafts/bundle-adjustment-scaling.md](../../drafts/bundle-adjustment-scaling.md#a-subset-of-the-images-first),
+whose later steps run it from several random subsets, compare the runs to
+find the images one subset places badly, and polish the result; the report
+says, for each image and point, how this run placed it, so that those steps
+and any other caller can tell a run that worked from one that broke.
+
+## Rust API
+
+The adjustment lives in
+[image_subset.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset.rs),
+re-exported from `sfmtool_core::geometry`, and is bound as
+`sfmtool.geometry.bundle_adjust_image_subset` by
+[image_subset_adjustment.rs](../../../crates/sfmtool-py/src/geometry/image_subset_adjustment.rs).
+
+```rust
+pub enum ImageSubset {
+    Random { size: usize, seed: u64 }, // size images, or rig frames, at random
+    Images(Vec<u32>),                  // these images
+}
+
+pub struct ImageSubsetAdjustmentOptions {
+    pub passes: AdjustmentPassesOptions,         // the subset's adjustment (the passes' defaults)
+    pub refinement: ImagePoseRefinementOptions,  // the other images' (the refinement's defaults)
+    pub free_points: FreePointPolicy,            // CROSS
+}
+
+pub enum ImageSubsetAdjustmentEnd {
+    Placed,     // the three steps ran
+    Degenerate, // the subset's adjustment measured no σ; nothing else ran
+    Cancelled,
+}
+
+pub enum ImageSubsetPoint {
+    Adjusted,     // placed by the subset's adjustment
+    Triangulated, // placed after it, from the posed images
+    Kept,         // placed by neither; its row is the one it had
+}
+
+pub struct ImageSubsetAdjustment {
+    pub subset: Vec<usize>,                  // ascending
+    pub subset_classes: Vec<ImageClass>,     // parallel to subset, at the adjustment's end
+    pub subset_observations: Vec<usize>,     // what the adjustment was given; passes index into it
+    pub passes: Option<AdjustmentPasses>,    // None where cancelled before it
+    pub sigma_px: Option<f64>,               // σ the adjustment ended at
+    pub refined: Vec<ImagePoseRefinement>,   // one per image outside the subset, ascending
+    pub points: Vec<ImageSubsetPoint>,       // one per point
+    pub point_at_infinity: Vec<bool>,        // the representation each point ended with
+    pub residual_norms: Vec<f64>,            // every observation's, at the end; +∞ where none
+    pub inliers: usize,                      // within refinement.inlier_sigmas · σ, of every observation
+    pub end: ImageSubsetAdjustmentEnd,
+}
+// adjusted(), triangulated(), kept() and refined_ending(end) count them.
+
+pub enum ImageSubsetAdjustmentError {
+    Input(BaInputError),                    // what bundle_adjust_solve refuses of the same arrays
+    Passes(AdjustmentPassesError),          // a setting of options.passes
+    Refinement(ImagePoseRefinementError),   // a setting of options.refinement
+    ImageFrameLength { len: usize, num_images: usize },
+    SubsetImageOutOfRange { entry: usize, image: u32, num_images: usize },
+    SubsetImageRepeated { image: u32 },
+    SubsetTooSmall { images: usize },       // fewer than 2 images
+    StartPose { image: usize },             // a pose that is not finite
+}
+
+pub fn bundle_adjust_image_subset(
+    cameras: &BaCameras<'_>,
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &mut [[f64; 3]],
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    point_at_infinity: Option<&[bool]>,
+    image_frame: Option<&[u32]>, // n_img: each image's rig frame
+    subset: &ImageSubset,
+    options: &ImageSubsetAdjustmentOptions,
+    progress: &Progress<'_>,
+) -> Result<ImageSubsetAdjustment, ImageSubsetAdjustmentError>;
+```
+
+**Why it takes the bundle adjuster's arrays.** The arguments are those of
+[`bundle_adjust_in_passes`](bundle-adjustment.md#the-passes) and
+[`refine_image_poses`](image-pose-refinement.md): the cameras as `BaCameras`,
+with each image's intrinsic adjustment and each camera's rolling-shutter
+scanlines, the poses, the points with their `point_at_infinity` mask and the
+observation arrays. Each of its steps takes those arrays, so the call hands
+each the same state without converting it, and every image is read through
+the same intrinsics in all three. The reconstruction-level adjustment
+([bundle-adjust.md](../reconstruction/bundle-adjust.md)) gathers these arrays
+from a reconstruction, runs the passes on them and writes the answer back
+into a new value, rescaling patch frames and placing the points that do not
+fit; a run at that level would repeat the gathering and the write for each
+subset. The draft pipeline's consensus runs several seeds from one start
+and compares their poses and points, which needs each run's arrays and
+nothing a reconstruction adds, so a run is a function of the arrays: a
+caller holding a reconstruction gathers them once, copies them for each
+seed, and writes back only the answer it keeps. No caller at the
+reconstruction level runs it.
+
+**Why the passes adjust the subset.** The subset's adjustment is
+[`bundle_adjust_in_passes`](bundle-adjustment.md#the-passes) at its defaults
+rather than one [plain solve](bundle-adjustment.md#the-plain-solve). The plain
+solve reads its loss scale in a σ the caller states, and a caller starting
+from poses that are off has no σ to state: its residuals measure how far the
+start is off. The passes measure σ themselves, at the start and after each
+solve, run the loss down from 40 to 8 σ as that σ falls, set the subset's
+mismatches aside and classify its images, so the σ they end at is the noise
+of the residuals at which the subset's points were placed, which is the σ the
+refinement of the other images must read
+([image-pose-refinement-measurements.md § Points away from the
+reference](image-pose-refinement-measurements.md#points-away-from-the-reference):
+read in another σ, images come back stuck). The plain solve is one pass of
+them, so a solve over the subset that settles costs the passes three passes,
+on a subset whose solves are small; the measurements
+([image-subset-adjustment-measurements.md](image-subset-adjustment-measurements.md))
+count that work beside a full adjustment's. Every intrinsic is held: a lens
+released over a few images would be fitted to the part of the frame their
+observations reach, where the passes over every image, run from the
+result, release it over the whole frame.
+
+**Why the triangulation is the reconstruction-level adjustment's.** The points
+the subset did not place are triangulated by the re-triangulation the
+reconstruction-level adjustment places its set-aside points with,
+`retriangulate_points_at`, which runs the point estimation operation
+([triangulation-rules.md](../reconstruction/triangulation-rules.md)) over the
+observations in images classed fitting through each image's own intrinsics,
+with the crossing between a position and a direction that the passes'
+re-triangulation of set-aside points uses. The two functions the draft names
+do not fit: `triangulate_unplaced_points`
+([growth-steps.md](growth-steps.md)) reads every image through one camera
+with no intrinsic adjustment, so it cannot read a rig of two fisheyes or a
+capture with per-image corrections, and `retriangulate_points`
+([triangulation-rules.md § Retriangulating a
+reconstruction](../reconstruction/triangulation-rules.md#retriangulating-a-reconstruction))
+takes a reconstruction, which this call does not hold. All three end in the
+same operation.
+
+**Why a subset can be given.** `ImageSubset::Images` adjusts the images the
+caller names, such as the draft pipeline's forced subset, made to include
+the images the seeds disagree on; a test or a measurement names a subset to
+compare one run with another. The frame column is read only by the random
+choice: a caller naming images names whole frames if it wants them.
+
+**Why the report holds what it does.** The draft pipeline's consensus needs, for
+each run, the poses and points it reached, which images were in the subset,
+which points the subset placed and which were triangulated after it, and how
+each image outside the subset ended; a caller judging one run needs the same
+and a single number for the whole: the share of every observation within the
+inlier bound at the end, which falls where the subset placed part of the
+capture wrong, as the draft's early-stage runs that broke show
+([Where it does not work](../../drafts/bundle-adjustment-scaling.md#where-it-does-not-work)).
+`residual_norms` are every observation's, so a caller can test any of them
+again.
+
+A run from a random subset of ten images:
+
+```rust
+use sfmtool_core::geometry::{
+    bundle_adjust_image_subset, ImageSubset, ImageSubsetAdjustmentEnd,
+    ImageSubsetAdjustmentOptions,
+};
+use sfmtool_core::progress::Progress;
+
+let out = bundle_adjust_image_subset(
+    &cameras, &mut quats, &mut trans, &mut points, &uv, &obs_img, &obs_pt,
+    Some(&at_infinity), None, &ImageSubset::Random { size: 10, seed: 0 },
+    &ImageSubsetAdjustmentOptions::default(), &Progress::none(),
+)?;
+assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed);
+let not_placed: Vec<usize> =
+    out.refined.iter().filter(|r| !r.fits()).map(|r| r.image).collect();
+```
+
+## The run
+
+**1. The subset.** `ImageSubset::Random` orders the units, the images or,
+with `image_frame`, the distinct rig frames, by a key that SplitMix64 mixes
+from the seed and the unit's index, the generator and mixing
+`PointOrder::Random` orders points by
+([point-subset.md](../reconstruction/point-subset.md)), and takes the first
+`size`; on a rig every image of a chosen frame is in the subset. A `size` at
+or over the number of units takes every one, and the call is then the
+passes over every image with no image outside the subset. A subset, chosen
+or given, of fewer than two images is refused (`SubsetTooSmall`), since no
+point can be placed from one image.
+
+**2. The subset's adjustment.** The passes are given the observations in the
+subset's images of the points that two or more of the subset's images
+observe, and every pose and point row, so that what those observations do
+not reach is not moved: an image outside the subset has no observation in
+them, and the solve passes it through unchanged, as it does any image no
+observation touches. A point the subset sees once is not given to them,
+since a single ray leaves its depth free. Every release is off. A point is
+**adjusted** where it has an observation among those given, the passes'
+last decisions include it, its row is finite at their end, and they ended
+with a σ. σ is the last pass's, read at its solve's residuals.
+
+**3. The rest.** Every image outside the subset is refined by
+`refine_image_poses` at `options.refinement` and that σ, against the
+adjusted points, held, every other row read as unplaced. An image with fewer
+than `min_observations` observations of adjusted finite points keeps its
+pose and is reported `Unconstrained`. Then every point that is not adjusted
+is triangulated from its observations in the **posed images**: the subset's
+images the passes left fitting and the other images whose refinement ended
+`Fitting`. A stuck, unconstrained or unconverged image's pose is not one to
+place a point by, as the passes' own re-triangulation does not read one.
+Each such point starts the triangulation unplaced, so that the row it came
+with, placed at poses that have since moved, is not weighed against the new
+one; a point left with fewer than two usable observations keeps its row and
+is reported `Kept`. With `free_points.cross` a point may cross between a
+position and a direction, the change needing the passes'
+`tracks.min_track` observations, as the passes' re-triangulation reads it.
+
+**What is written.** The steps run on copies of the poses and points, which
+are written back when the call returns `Ok`: a refusal from a step, which
+the checks before the first rule out, leaves the arrays as they were. The
+representation each point ends with is in `point_at_infinity`.
+
+**An early solve.** A solve still being built has images with no
+observations and images with a few, and a random subset can hold them or
+leave them out. An image in the subset with too few observations is classed
+unconstrained by the passes; one outside it with too few observations of
+the adjusted points is reported `Unconstrained` by the refinement and keeps
+its pose; and a subset whose images share too few points for a solve ends
+`Degenerate` with every image and point outside it as it was given. None of
+them fails the call, and `inliers` over every observation says how much of
+the capture the run placed. On an early solve of a 143-image capture one run
+does not place the capture at any size measured: most of the other images
+have too few observations of the subset's points, are reported
+`Unconstrained` and keep their poses, and most points are kept
+([image-subset-adjustment-measurements.md](image-subset-adjustment-measurements.md#one-run)).
+
+**The σ the other images are refined at** is the subset's. It is smaller
+than the capture's, by up to a factor of four at the smallest subsets
+measured, since the subset's points are fitted to few observations each, so
+at a small subset the refinement calls stuck some images whose poses are
+near. The passes over every image, run from the result, measure σ again
+over every observation.
+
+**Progress.** The call takes 60% of the range for the subset's adjustment,
+under the phase "adjust the image subset", 30% for the refinement under
+"place the other images", and 10% for the triangulation under "triangulate
+the other points"; inside each phase the step reports its own phases. A
+cancel is read before the adjustment and by each step as its own spec says,
+and a cancelled step ends the call `Cancelled` with the state it reached,
+running no later step.
+
+## Determinism
+
+The subset is a function of the seed and the unit indexes. The passes, the
+refinement and the triangulation each give the same result for every thread
+count ([bundle-adjustment.md](bundle-adjustment.md#testing-requirements),
+[image-pose-refinement.md](image-pose-refinement.md#determinism-and-precision),
+[triangulation-rules.md](../reconstruction/triangulation-rules.md#determinism)),
+so the run's poses, points and report are the same, bit for bit, on one
+thread and on several. Two seeds give two independent runs from the same
+start.
+
+## Parameters
+
+The defaults are `ImageSubsetAdjustmentOptions::default` in
+[image_subset.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset.rs):
+the passes' measured defaults
+([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)), the
+refinement's ([image-pose-refinement.md § Parameters](image-pose-refinement.md#parameters)),
+and `FreePointPolicy::CROSS`. The refinement's `inlier_sigmas` is also the
+bound of `inliers`. The subset's size has no default: the smallest useful
+size ranged from 2 to 35 images on the draft's captures and did not follow
+the image count, so the caller states it.
+
+## Python bindings
+
+`sfmtool.geometry.bundle_adjust_image_subset(cameras, image_camera,
+quaternions_wxyz, translations, points, uv, obs_image, obs_point, *,
+subset_size=None, seed=0, subset=None, image_frame=None,
+point_at_infinity=None, image_adjustments=None,
+image_radial_bspline_adjustments=None, image_rolling_shutter_rates=None,
+rolling_shutter_scanlines=None, free_points_cross=True, max_iters=60,
+min_obs=12, passes=None, refinement=None, progress=None)` takes the arrays as
+`bundle_adjust_solve` does, exactly one of `subset_size` and `subset` (a
+`uint32` array), and the settings as two dicts, `passes` keyed as
+`bundle_adjust_in_passes`' keyword arguments and `refinement` as
+`refine_image_poses`'. It returns a dict of the state, `quaternions_wxyz`,
+`translations`, `points` and `point_at_infinity`; `subset`,
+`subset_classes` and `subset_observations`; `passes`, a dict of the passes'
+`end`, `passes`, `consensus_start` and `inclusion` as
+`bundle_adjust_in_passes` returns them; `sigma_px`; `refined`, as
+`refine_image_poses` returns it; the points `adjusted`, `triangulated` and
+`kept` as index arrays; `residual_norms`, `inliers` and `end` (`"placed"` or
+`"degenerate"`). No argument is changed. Every
+`ImageSubsetAdjustmentError` is a `ValueError`, and a cancelled `progress`
+raises `InterruptedError`.
+
+```python
+import numpy as np
+from sfmtool.geometry import bundle_adjust_image_subset
+
+out = bundle_adjust_image_subset(
+    cameras, image_camera, quaternions_wxyz, translations, points, uv,
+    obs_image, obs_point, subset_size=10, seed=0,
+    point_at_infinity=point_at_infinity,
+)
+share = out["inliers"] / len(obs_image)
+```
+
+## Testing
+
+[image_subset/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset/tests.rs)
+holds the four test-data ground truths, perturbs every pose by 0.2° and 0.5%
+of the extent of the camera centres, and compares each run's poses with the
+ground truth's in the frame that best maps the poses of the images the run
+left fitting, since the subset's adjustment fixes no gauge:
+
+- **One run brings the poses back.** From a random subset of 10 images the
+  images left fitting number at least 13 of the seoul bull's 17, 75 of the
+  dino's 85 and 24 of seattle's 26, with their median rotation under 0.15°,
+  0.03° and 0.05°, their worst under 0.25°, 0.15° and 0.15°, and their median
+  centre under 0.3%, 0.03% and 0.1% of the extent, against a start whose
+  median image is 0.18° to 0.2° and 0.5% off; more than 70% of every
+  observation ends within the inlier bound. The bounds are about one and a
+  half to two times what was measured.
+- **A rig's frames are chosen together.** On Kerry Park's 24 frames of two
+  fisheyes a subset of 6 frames is 12 images, both of each chosen frame and
+  none of any other; at least 45 of the 48 images end fitting, the median
+  under 0.1° and 0.2% of the extent and the worst under 0.8°. A size past the
+  units takes every image.
+- **Points at infinity.** Seattle with 20 directions added per image, each
+  seen by that image and the next: with crossing off every direction stays a
+  direction of unit norm and the median residual of their observations is
+  within 5 σ; with it on, some cross to far positions and most do not.
+- **An explicit subset** is the one adjusted, ascending; the adjustment is
+  given exactly the observations of points that two of its images see, and
+  a random run's subset, named, repeats that run bit for bit.
+- **Determinism.** One thread and four give the same poses, points, residuals
+  and ends bit for bit; another seed chooses another subset.
+- **An early solve's images, and a subset that cannot be adjusted.** With
+  one subset image given no observation and one other image three, the first
+  is classed unconstrained, the second reported `Unconstrained`, both keep
+  their poses, and the rest are placed about as well as with the two whole;
+  two images that share no point end `Degenerate` with every array as it
+  was; a subset of one image, given or chosen, is refused.
+- **Cancellation and phases.** Cancelled before the call, nothing moves;
+  cancelled as the other images' placement opens, only the subset's images
+  have moved, no point is triangulated and every other image is reported
+  cancelled; uncancelled, the three phases open in order.
+- **Refusals**, each variant, with nothing written.
+
+The Python binding is tested in
+[test_image_subset_adjustment_rust_bindings.py](../../../tests/rust_bindings/geometry/test_image_subset_adjustment_rust_bindings.py).
+How close one run comes to a full adjustment, and the work each does, are
+measured in
+[image-subset-adjustment-measurements.md](image-subset-adjustment-measurements.md).
+
+## Non-goals
+
+It runs one subset. Running several seeds, taking their consensus, flagging
+the images whose poses spread between the seeds and adjusting a subset made
+to include them are proposed in step 8 of
+([drafts/bundle-adjustment-scaling.md § Steps](../../drafts/bundle-adjustment-scaling.md#steps)).
+It does not release an intrinsic, resect an image from no pose, or reach the
+minimum of a full adjustment; the passes over every image from its result
+do.
