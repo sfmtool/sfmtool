@@ -398,8 +398,8 @@ fn op_help(op_id: &str, setting: Option<&str>) -> PyResult<String> {
 /// ``setting`` that is none of the op's or whose value is no op, and
 /// ``OpRefusedError``, a ``ValueError``, naming the setting for an ``OP`` the
 /// setting does not take (with the ops it does), an unknown key (with the keys
-/// at its level), a value of the wrong type or out of its range, a key given twice,
-/// and settings the op refuses.
+/// at its level), a value of the wrong type or out of its range, a key given
+/// twice, and settings the op refuses.
 #[pyfunction]
 #[pyo3(signature = (op_id, text, *, setting = None))]
 fn parse_op_text(

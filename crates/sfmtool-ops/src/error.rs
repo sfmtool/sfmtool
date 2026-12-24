@@ -6,7 +6,7 @@
 use std::fmt;
 
 use sfmtool_core::analysis::covered_by_finer::CoveredByFinerError;
-use sfmtool_core::bench::{ExpandTrackViewsError, NormalError, RefineNormalsError};
+use sfmtool_core::bench::{EvaluateError, ExpandTrackViewsError, NormalError, RefineNormalsError};
 use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
 use sfmtool_params::{ParamPath, ParamsError};
 use sfmtool_progress::Cancelled;
@@ -122,7 +122,8 @@ impl OpError {
                 | NormalError::TooFewObservations(_)
                 | NormalError::BadGrownPlaneOption(_)
                 | NormalError::BadPairwiseFlowOption(_)
-                | NormalError::BadMaskedPlaneOption(_) => true,
+                | NormalError::BadMaskedPlaneOption(_)
+                | NormalError::Evaluate(EvaluateError::TooLarge { .. }) => true,
                 NormalError::Flow(_)
                 | NormalError::Tilt(_)
                 | NormalError::Evaluate(_)
@@ -162,7 +163,13 @@ impl OpError {
                     CoveredByFinerError::BadRatio(_) | CoveredByFinerError::BadMinFineRadius(_),
                 ) => true,
                 // Rows that the prune itself built wrongly.
-                PruneCoveredError::Rule(_) | PruneCoveredError::Cancelled => false,
+                PruneCoveredError::Rule(
+                    CoveredByFinerError::LengthMismatch { .. }
+                    | CoveredByFinerError::OwnerOutOfRange { .. }
+                    | CoveredByFinerError::Reach(_)
+                    | CoveredByFinerError::Cancelled,
+                )
+                | PruneCoveredError::Cancelled => false,
             },
         }
     }
@@ -361,6 +368,10 @@ mod tests {
             OpError::PruneCovered(PruneCoveredError::NoPatchFrames),
             OpError::PruneCovered(PruneCoveredError::Rule(CoveredByFinerError::BadRatio(0.5))),
             OpError::Normal(NormalError::AtInfinity),
+            OpError::Normal(NormalError::Evaluate(EvaluateError::TooLarge {
+                bytes: 2,
+                budget: 1,
+            })),
         ] {
             assert!(refusal.is_refusal(), "{refusal}");
         }
@@ -372,6 +383,13 @@ mod tests {
             OpError::RefineNormals(RefineNormalsError::Photograph(photograph())),
             OpError::ExpandTrackViews(ExpandTrackViewsError::Photograph(photograph())),
             OpError::Normal(NormalError::Photograph(photograph())),
+            OpError::PruneCovered(PruneCoveredError::Rule(
+                CoveredByFinerError::OwnerOutOfRange {
+                    row: 0,
+                    owner: 1,
+                    owner_count: 1,
+                },
+            )),
             OpError::RefineNormals(RefineNormalsError::ViewsMissing {
                 got: 0,
                 expected: 1,

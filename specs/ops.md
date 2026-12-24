@@ -288,7 +288,7 @@ pub struct GeometryViewSourceOptions {
   |---|---|---|
   | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
   | `MissingResource`, `Cancelled` | | all: the first is a surface that prepared too little |
-  | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option` | `Flow`, `Tilt`, `Evaluate`, `Photograph`, `Cancelled` |
+  | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Flow`, `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
@@ -567,10 +567,10 @@ photograph cache. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in
 sentence case with the settings the option gives, as in `Expand all track views
 (geometry.min_relative_zncc=0.5)`. While the run goes, it prints every 5 s how
-many images it has read or points it has counted. An `OpRefusedError` from the run is
-a usage error, `click.UsageError`, exit status 2, which adds for a `sift_files`
-reconstruction that `sfm xform --to-embedded-patches` converts it. Any other
-exception is a failure of the step, exit status 1.
+many images it has read or points it has counted. An `OpRefusedError` from
+the run is a usage error, `click.UsageError`, exit status 2, which adds for a
+`sift_files` reconstruction that `sfm xform --to-embedded-patches` converts it.
+Any other exception is a failure of the step, exit status 1.
 `--op-help` takes the id of any op in the registry.
 
 **The viewer** runs such an op with `AppState::start_op(id, &ConfiguredOp)`
