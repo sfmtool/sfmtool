@@ -1608,7 +1608,7 @@ fn test_recompute_point_errors_fisheye_keeps_past_ninety_observations() {
 
     let mut recon = demo_embedded(6);
     let cam = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,
@@ -2302,4 +2302,109 @@ fn selecting_reference_columns_refuses_a_row_past_the_point_set() {
             assert_eq!(marks, None);
         }
     }
+}
+
+#[test]
+fn track_blocks_cover_every_track_in_runs_that_fit() {
+    use super::recompute::track_blocks;
+    let blocks = |offsets: &[usize], block| track_blocks(offsets, block).collect::<Vec<_>>();
+    // Tracks of 2, 3, 0, 9, 1 and 4 rows, at most 5 rows a block: the track
+    // of 9 is a block of its own.
+    assert_eq!(blocks(&[0, 2, 5, 5, 14, 15, 19], 5), [0..3, 3..4, 4..6]);
+    assert_eq!(blocks(&[0, 2, 5, 6], 5), [0..2, 2..3]);
+    assert!(blocks(&[0], 5).is_empty());
+    assert!(blocks(&[], 5).is_empty());
+}
+
+/// Scoring marked points again from `.sift` files counts the files and then
+/// the points, gives the errors the inline column gives, and a cancel at any
+/// count before the last block leaves every error as it was.
+#[test]
+fn rescoring_points_reports_and_a_cancel_changes_none() {
+    use crate::analysis::reprojection_noise::tests::{
+        as_sift_only, cancel_at_each_entry, noisy_demo, reported,
+    };
+    let mut inline = noisy_demo(20, [0.5, 0.5], 31);
+    for p in &mut inline.point_set.points {
+        p.rms_reprojection_error = -1.0;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let sift_only = as_sift_only(&inline, &dir);
+    let marked: Vec<bool> = (0..20).map(|p| p % 2 == 0).collect();
+    let errors = |recon: &SfmrReconstruction| -> Vec<f32> {
+        let points = &recon.point_set.points;
+        points.iter().map(|p| p.rms_reprojection_error).collect()
+    };
+
+    let mut expected = inline.clone();
+    assert!(expected.rescore_points_from_inline_keypoints(&marked));
+    let mut scored = sift_only.clone();
+    let (result, seen) = reported(None, |p| scored.rescore_points(&marked, p));
+    result.unwrap();
+    assert_eq!(errors(&scored), errors(&expected));
+    let images = seen.entries.len() - 3;
+    assert!(images > 2);
+    let mut entries: Vec<String> = (0..=images)
+        .map(|k| format!("{k}/{images} images"))
+        .collect();
+    entries.extend(["0/10 points", "10/10 points"].map(String::from));
+    assert_eq!(seen.entries, entries);
+    seen.check_fraction();
+
+    // From the inline column there is no file to count.
+    let mut scored = inline.clone();
+    let (result, seen) = reported(None, |p| scored.rescore_points(&marked, p));
+    result.unwrap();
+    assert_eq!(errors(&scored), errors(&expected));
+    assert_eq!(seen.entries, ["0/10 points", "10/10 points"]);
+    seen.check_fraction();
+
+    // No point marked reads nothing and ends at once.
+    let (result, seen) = reported(None, |p| scored.rescore_points(&[false; 20], p));
+    result.unwrap();
+    assert!(seen.entries.is_empty());
+    seen.check_fraction();
+
+    cancel_at_each_entry(
+        "0/10 points",
+        |p| {
+            let mut recon = sift_only.clone();
+            let result = recon.rescore_points(&marked, p);
+            (result, errors(&recon))
+        },
+        |(result, errors), at| {
+            assert!(
+                matches!(result, Err(ReconstructionError::Cancelled)),
+                "cancelled at {at}"
+            );
+            assert!(errors.iter().all(|&e| e == -1.0), "cancelled at {at}");
+        },
+    );
+}
+
+/// More observations than one block holds are scored in blocks, and a cancel
+/// between them leaves the points already scored as they were.
+#[test]
+fn many_points_are_rescored_in_blocks() {
+    use crate::analysis::reprojection_noise::tests::{noisy_demo, reported};
+    // Two observations a point: 70,000 of them, over one block of 65,536.
+    let count = 35_000;
+    let mut recon = noisy_demo(count, [0.5, 0.5], 32);
+    for p in &mut recon.point_set.points {
+        p.rms_reprojection_error = -1.0;
+    }
+    let marked = vec![true; count];
+    let (result, seen) = reported(Some(0), |p| recon.rescore_points(&marked, p));
+    assert!(matches!(result, Err(ReconstructionError::Cancelled)));
+    assert_eq!(seen.entries, ["0/35000 points"]);
+    let points = &recon.point_set.points;
+    assert!(points.iter().all(|p| p.rms_reprojection_error == -1.0));
+
+    let (result, seen) = reported(None, |p| recon.rescore_points(&marked, p));
+    result.unwrap();
+    let blocks = [0, super::OBSERVATION_BLOCK / 2, count];
+    assert_eq!(seen.entries, blocks.map(|k| format!("{k}/{count} points")));
+    seen.check_fraction();
+    let points = &recon.point_set.points;
+    assert!(points.iter().all(|p| p.rms_reprojection_error >= 0.0));
 }

@@ -18,6 +18,7 @@
 
 use std::sync::Arc;
 
+use sfmtool_params::Params;
 use sfmtool_sfmr_format::{POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED};
 
 use crate::analysis::covered_by_finer::{
@@ -29,30 +30,36 @@ use crate::reconstruction::data::SfmrReconstruction;
 use crate::reconstruction::edited::{EditedReconstruction, PointMap, RowMap};
 
 /// The rules one prune judges each observation by.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Params)]
 pub struct PruneCoveredOptions {
-    /// What fraction of a row's projected patch radius its footprint is, which
-    /// is the disk containment is asked within.
-    ///
-    /// The projected radius is the patch frame's own extent in that image, and
-    /// a patch is embedded several feature sizes across: at the default patch
-    /// size of 15 the frame's half-extent is 7.5 of them, and at a patch size
-    /// of 11 it is 5.5. The half-extent a keypoint's support is stated at is
-    /// 2.5 feature sizes, which is `2.5 / 7.5 = 0.333` of the projected radius
-    /// on a file embedded at 15 and `2.5 / 5.5 = 0.4545` on one embedded at
-    /// 11. The default of 1 reaches the whole projected patch instead: a coarse
-    /// patch averages over every finer structure inside it, so a finer feature
-    /// anywhere inside it hands it over. The core spec gives the measurements
-    /// behind it.
+    /// How far an observation's footprint reaches, as a fraction of its
+    /// projected radius, the size of its point's patch in the image. A finer
+    /// observation of another point inside the footprint retires it. At 1 the
+    /// footprint is the whole projected patch, so a finer observation anywhere
+    /// inside a coarse patch retires it. Smaller values retire less: 0.333
+    /// asks only within a keypoint's own support in a file embedded at the
+    /// default patch size of 15, and 0.4545 in one embedded at 11. It has to
+    /// be above 0.
+    // The patch frame's half-extent is 7.5 feature sizes at patch size 15 and
+    // 5.5 at 11, and a keypoint's support is stated at 2.5: 2.5 / 7.5 and
+    // 2.5 / 5.5. The core spec gives the measurements behind the default.
+    #[param(range = 0.0..)]
     pub footprint_fraction: f64,
-    /// How many times finer the covering row has to be. `2.0` is one octave.
+    /// How many times finer the covering observation has to be, by projected
+    /// radius. 2 is one octave. An observation exactly this many times finer
+    /// counts.
+    #[param(label = "Scale ratio", range = 1.0..)]
     pub ratio: f64,
-    /// A covering row whose projected radius is below this says nothing: a
-    /// feature that projects to a fraction of a pixel is a collapsed
-    /// measurement rather than finer evidence.
+    /// The smallest projected radius a covering observation can have. One
+    /// below it retires nothing, because a patch that projects to a fraction
+    /// of a pixel is a collapsed measurement rather than finer evidence. 0
+    /// turns the floor off.
+    #[param(label = "Min fine radius", range = 0.0.., unit = "px", advanced)]
     pub min_fine_radius_px: f64,
-    /// How many surviving observations a point needs to be kept. At least 1:
-    /// a point kept with none is not a point a reconstruction can hold.
+    /// How many observations a point needs to be kept. A point left with fewer
+    /// is dropped, with the observations it still has.
+    // At least 1: a point kept with none is not one a reconstruction can hold.
+    #[param(range = 1..)]
     pub min_observations: usize,
 }
 
@@ -63,6 +70,36 @@ impl Default for PruneCoveredOptions {
             ratio: 2.0,
             min_fine_radius_px: 1.0,
             min_observations: 2,
+        }
+    }
+}
+
+impl PruneCoveredOptions {
+    /// Whether a prune takes the settings, whatever it runs on.
+    ///
+    /// # Errors
+    ///
+    /// [`PruneCoveredError::BadFootprintFraction`],
+    /// [`PruneCoveredError::ZeroMinObservations`], and the rule's own refusal
+    /// of its thresholds ([`CoveredOptions::check`]).
+    pub fn check(&self) -> Result<(), PruneCoveredError> {
+        if !(self.footprint_fraction.is_finite() && self.footprint_fraction > 0.0) {
+            return Err(PruneCoveredError::BadFootprintFraction(
+                self.footprint_fraction,
+            ));
+        }
+        if self.min_observations == 0 {
+            return Err(PruneCoveredError::ZeroMinObservations);
+        }
+        Ok(self.thresholds().check()?)
+    }
+
+    /// The thresholds of the rule the prune asks.
+    fn thresholds(&self) -> CoveredOptions {
+        CoveredOptions {
+            ratio: self.ratio,
+            min_fine_radius_px: self.min_fine_radius_px,
+            min_observations: self.min_observations,
         }
     }
 }
@@ -147,7 +184,7 @@ impl From<CoveredByFinerError> for PruneCoveredError {
 /// coarsest octave and band `k` covers `[r_max / 2^(k + 1), r_max / 2^k)`. A
 /// point's band is its widest observation's, which is the band a reader looking
 /// for "where did this bite" means.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub struct PruneCoveredBand {
     /// Which octave below the largest radius this is.
     pub band: usize,
@@ -164,7 +201,7 @@ pub struct PruneCoveredBand {
 }
 
 /// What one prune did.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct PruneCoveredReport {
     /// What the rule saw, over the rows it was handed.
     pub census: CoveredCensus,
@@ -193,6 +230,27 @@ pub struct PruneCoveredReport {
     pub bands: Vec<PruneCoveredBand>,
 }
 
+/// Whether a reconstruction holds what a prune reads: a patch frame per point,
+/// a pixel per observation and a posed image. It reads no footprint, so a menu
+/// can ask it every frame.
+///
+/// # Errors
+///
+/// [`PruneCoveredError::NoPatchFrames`], [`PruneCoveredError::NoKeypoints`] or
+/// [`PruneCoveredError::NoPosedImages`], the first that holds.
+pub fn prune_covered_preconditions(edited: &EditedReconstruction) -> Result<(), PruneCoveredError> {
+    if !edited.has_patch_frames() {
+        return Err(PruneCoveredError::NoPatchFrames);
+    }
+    if !edited.has_keypoints() {
+        return Err(PruneCoveredError::NoKeypoints);
+    }
+    if edited.posed_lens_count() == 0 {
+        return Err(PruneCoveredError::NoPosedImages);
+    }
+    Ok(())
+}
+
 /// Retire every observation of `edited` that a finer tracked one covers, and
 /// hand back the value that is left.
 ///
@@ -219,7 +277,8 @@ pub struct PruneCoveredReport {
 /// value would not keep.
 ///
 /// The value that comes back is a whole new base with an empty overlay, and the
-/// map is the one [`RowMap::by_scan`] reads off this call's input and output. A
+/// map is the fold of `edited`'s overlay, where it has one, followed by the
+/// removal of the points dropped ([`RowMap::by_removal`]). A
 /// prune that retires nothing hands `edited` back as it stands, with an empty
 /// map and [`PruneCoveredReport::changed`] false.
 ///
@@ -264,23 +323,8 @@ pub fn prune_covered_observations(
     progress: &Progress<'_>,
 ) -> Result<(EditedReconstruction, PointMap, PruneCoveredReport), PruneCoveredError> {
     progress.check_cancel()?;
-    if !edited.has_patch_frames() {
-        return Err(PruneCoveredError::NoPatchFrames);
-    }
-    if !edited.has_keypoints() {
-        return Err(PruneCoveredError::NoKeypoints);
-    }
-    if edited.posed_lens_count() == 0 {
-        return Err(PruneCoveredError::NoPosedImages);
-    }
-    if !(options.footprint_fraction.is_finite() && options.footprint_fraction > 0.0) {
-        return Err(PruneCoveredError::BadFootprintFraction(
-            options.footprint_fraction,
-        ));
-    }
-    if options.min_observations == 0 {
-        return Err(PruneCoveredError::ZeroMinObservations);
-    }
+    prune_covered_preconditions(edited)?;
+    options.check()?;
     // Measuring the footprints is one projection per observation and the write
     // is one pass over every column; the rule between them is the enumeration,
     // which is a sort and the pairs it finds. An estimate, as every set of
@@ -326,11 +370,7 @@ pub fn prune_covered_observations(
             protected: Some(&measured.protected),
         },
         source.point_count(),
-        &CoveredOptions {
-            ratio: options.ratio,
-            min_fine_radius_px: options.min_fine_radius_px,
-            min_observations: options.min_observations,
-        },
+        &options.thresholds(),
         &p_rule,
     )?;
     progress.check_cancel()?;

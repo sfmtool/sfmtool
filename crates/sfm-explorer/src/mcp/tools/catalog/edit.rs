@@ -1376,7 +1376,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                             "type": "string",
                             "description":
                                 "The target model, case-insensitive: SFMTOOL_FISHEYE, \
-                                 SFMTOOL_PINHOLE, EQUIDISTANT_FISHEYE or a COLMAP lens model. \
+                                 SFMTOOL_PINHOLE or a COLMAP lens model. \
                                  Omit for the camera's own model.",
                         }),
                     ),

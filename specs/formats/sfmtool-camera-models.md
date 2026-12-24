@@ -41,7 +41,7 @@ Every quantity in the formula is a scalar, and `·` is plain multiplication.
 
 The coefficients are **dimensionless**: units of the radial coordinate, not
 pixels. The distorted coordinate `(d + δ(d))·û` therefore never reads `f`, and
-`f` is a pure multiplier of it: the same property `EQUIDISTANT_FISHEYE` and
+`f` is a pure multiplier of it: the same property `SIMPLE_FISHEYE` and
 `SIMPLE_RADIAL_FISHEYE` have. That is what makes `∂u/∂f = (u − cx)/f` exact
 everywhere in the field (the bundle adjustment's focal column), and what makes
 a resolution change a scaling of `f` alone.
@@ -192,7 +192,7 @@ There is no perspective divide and no in-front guard anywhere in the map: `θ`
 comes from `atan2`, so the periphery past 90°, where a fisheye carries its
 model information, is ordinary domain.
 
-The zero-spline base is `EQUIDISTANT_FISHEYE`.
+The zero-spline base is `SIMPLE_FISHEYE`.
 
 ## `SFMTOOL_PINHOLE`
 
@@ -352,7 +352,7 @@ camera whose spline is still empty.
 ```
 
 The third camera carries no `bspline_c*` keys and, by the zero-spline
-identity, is exactly the `EQUIDISTANT_FISHEYE` camera with focal `130.0`.
+identity, is exactly the `SIMPLE_FISHEYE` camera with focal `130.0`.
 
 Reading back, `bspline_coeff_count` declares the spline's length: it must be
 `0` or at least `2` (a defined spline needs at least two coefficients), every

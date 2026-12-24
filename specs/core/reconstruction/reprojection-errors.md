@@ -49,9 +49,14 @@ their observations:
   scores the marked points from the inline `keypoints_xy` column. It reads no
   `.sift` file: on a value without the column it changes nothing and returns
   `false`.
-- `rescore_points(&mut self, points: &[bool]) -> Result<(), ReconstructionError>`
+- `rescore_points(&mut self, points: &[bool], progress: &Progress<'_>) ->
+  Result<(), ReconstructionError>`
   scores them from the inline column when the value has one, and otherwise
-  from the `.sift` files of the images the marked points are seen in.
+  from the `.sift` files of the images the marked points are seen in. It
+  counts the `images` whose file it reads and then the marked `points` it
+  scores, reads the cancel flag before each file and between blocks of 65,536
+  observations, and writes the errors once all are computed, so a call that
+  fails or is cancelled changes no point.
 
 Both, and `recompute_point_errors` on a value with the inline column, compute
 each point through `rms_reprojection_error_px`, which measures each

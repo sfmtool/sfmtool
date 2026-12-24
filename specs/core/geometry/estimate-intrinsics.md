@@ -192,7 +192,7 @@ assumed, so the camera cannot disagree with the evidence behind it.
 
 Which model it carries is the confirmation question, not the verdict alone:
 
-- **A confirmed equidistant verdict** gives an `EquidistantFisheye` camera at
+- **A confirmed equidistant verdict** gives a `SimpleFisheye` camera at
   `focal_px`, the verdict's own consensus.
 - **Everything else** -- a pinhole verdict, an UNCONFIRMED equidistant one, no
   verdict at all -- gives a `SimplePinhole` camera at the raw pinhole vote

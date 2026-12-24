@@ -1340,3 +1340,155 @@ fn finding_the_nearby_tracks_runs_each_source_under_its_phase() {
         vec![vec!["guided".to_string()]]
     );
 }
+
+/// A find's phases in the order they opened, each with where the bar stood when
+/// the next one opened (or the find ended), in percent; and how many index
+/// queries ran. Fails when the bar runs backwards, once the find has returned:
+/// a panic in the sink would reach it again from the open phases' drops and
+/// abort the test process.
+fn bar_of(
+    edited: &EditedReconstruction,
+    scene: &Scene,
+    sources: &NearbyTrackSources<'_>,
+    options: &NearbyTrackOptions,
+) -> (Vec<(String, f32)>, usize) {
+    let seen = Mutex::new((Vec::<(String, f32)>::new(), 0, Vec::new()));
+    let sink = |event: Event<'_>| {
+        let (ends, queries, backwards) = &mut *seen.lock().unwrap();
+        let last = ends.last().map_or(0.0, |&(_, end)| end);
+        match event {
+            Event::Enter { phase, depth: 0 } => ends.push((phase.to_string(), last)),
+            Event::Enter {
+                phase: "query index",
+                ..
+            } => *queries += 1,
+            Event::Fraction { of_whole } => {
+                let percent = 100.0 * of_whole;
+                if percent < last - 1e-4 {
+                    backwards.push((ends.len(), last, percent));
+                }
+                if let Some(open) = ends.last_mut() {
+                    open.1 = percent;
+                }
+            }
+            _ => {}
+        }
+    };
+    find_nearby_tracks(
+        edited,
+        &scene.views(),
+        &crate::camera::sampler::RegionPool::for_kernel_call(),
+        sources,
+        0,
+        scene.project(0, ON_PLANE),
+        options,
+        &Progress::to(&sink),
+    )
+    .expect("the query is valid");
+    let (ends, queries, backwards) = seen.into_inner().unwrap();
+    assert!(
+        backwards.is_empty(),
+        "the bar ran backwards, as (phases opened, from, to): {backwards:?} in {ends:?}"
+    );
+    (ends, queries)
+}
+
+#[test]
+fn each_stage_of_a_find_moves_the_bar_over_a_share_of_its_own() {
+    let assert_ends = |got: Vec<(String, f32)>, want: &[(&str, f32)]| {
+        let near = got.len() == want.len()
+            && (got.iter().zip(want)).all(|(g, w)| g.0 == w.0 && (g.1 - w.1).abs() < 1e-3);
+        assert!(near, "got {got:?}, want {want:?}");
+    };
+    let scene = Scene::from_centers(&FOUR, PLANE_Z);
+    let edited = scene_edited(&scene, ON_PLANE);
+    let clusters = clusters_of(&[vec![
+        member(&scene, 1, ON_PLANE, 0.0, STATUS_REFERENCE),
+        member(&scene, 0, ON_PLANE, 0.0, STATUS_KEPT),
+        member(&scene, 2, ON_PLANE, 0.0, STATUS_KEPT),
+    ]]);
+    let f = features(&scene);
+    let (descriptors, rays) = guided_parts(&f, scene.len());
+    let (_dir, forest, keypoints) = constellation_index(&scene);
+    let every_source = NearbyTrackSources {
+        clusters: Some(&clusters),
+        guided: Some(GuidedSource {
+            keypoints: &f.keypoints,
+            descriptors: &descriptors,
+            rays: &rays,
+        }),
+        sift_index: Some(SiftIndexSource {
+            forest: &forest,
+            keypoints: &keypoints,
+        }),
+    };
+
+    // Every stage runs, so each ends where the weights before it add up to.
+    // The constellation is asked from keypoints as well, so that it makes
+    // several queries, which share its part of the bar.
+    let every_stage = NearbyTrackOptions {
+        stop: StopRule::Never,
+        far_field_when: FarFieldWhen::Always,
+        constellation: ConstellationSeedOptions {
+            at: ConstellationAt::Keypoints,
+            lateral_radius_px: 30.0,
+            ..ConstellationSeedOptions::default()
+        },
+        ..NearbyTrackOptions::default()
+    };
+    let (ends, queries) = bar_of(&edited, &scene, &every_source, &every_stage);
+    assert!(queries > 1, "{queries} index queries");
+    assert_ends(
+        ends,
+        &[
+            ("points", 0.5),
+            ("clusters", 1.0),
+            ("guided", 41.0),
+            ("constellation", 57.0),
+            ("far-field sweep", 64.0),
+            ("depth layers", 83.0),
+            ("bench tracks", 100.0),
+        ],
+    );
+
+    // The points source ends the search, the sweep is not needed, and the one
+    // track is an existing point, so nothing is built: the depth layers take
+    // what all of those would have had.
+    let first_is_enough = NearbyTrackOptions {
+        enough_count: 1,
+        ..NearbyTrackOptions::default()
+    };
+    let (ends, _) = bar_of(&edited, &scene, &every_source, &first_is_enough);
+    assert_ends(
+        ends,
+        &[
+            ("points", 0.5),
+            ("depth layers", 100.0),
+            ("bench tracks", 100.0),
+        ],
+    );
+
+    // A source with no input takes no share: the points, the layers and
+    // nothing else divide the bar.
+    let no_tracks = NearbyTrackOptions {
+        far_field_when: FarFieldWhen::Never,
+        tracks: BenchTrackOptions {
+            build: false,
+            ..BenchTrackOptions::default()
+        },
+        ..every_stage
+    };
+    let none = NearbyTrackSources::default();
+    let (ends, _) = bar_of(&edited, &scene, &none, &no_tracks);
+    let points = 100.0 * 0.5 / 19.5;
+    assert_ends(
+        ends,
+        &[
+            ("points", points),
+            ("clusters", points),
+            ("guided", points),
+            ("constellation", points),
+            ("depth layers", 100.0),
+        ],
+    );
+}

@@ -12,16 +12,14 @@
 //! grid point's pixel has eight existing points around it, and the same
 //! capture of a plane so far out that only the far-field sweep finds anything.
 
-use std::sync::{Arc, Mutex};
-
-use sfmtool_core::progress::{Event, Progress};
+use std::sync::Arc;
 
 use super::{FoundNearby, Landing};
 use crate::action_log::Kind;
 use crate::background::Finished;
 use crate::bench::track_at_pixel::tests::{
     cache_far_photographs, far_plane_recon, far_plane_state, lonely_pixel, plane_state,
-    textured_pixel, FAR_PIXEL,
+    run_reported, textured_pixel, FAR_PIXEL,
 };
 use crate::bench::track_at_pixel::{NOT_EMBEDDED_PATCHES, NOT_POSED};
 use crate::scene::{ImageRef, ReconId, SceneNode};
@@ -340,7 +338,10 @@ fn find_nearby_tracks_is_refused_where_create_track_here_is() {
 
 /// The worker counts the `.sift` files it reads inside its `read .sift files`
 /// phase, and that count moves the bar over a share of its own: it leaves
-/// room for the find, which moves the bar on to its end.
+/// room for the find, whose stages move the bar on to its end one after
+/// another. Guided matching, which counts too, leaves room for the stages after
+/// it. With a file missing nothing is read, and the find has the whole of what
+/// the decode leaves.
 #[test]
 fn the_sift_reads_are_counted_and_leave_the_find_its_share_of_the_bar() {
     let dir = tempfile::tempdir().expect("a directory");
@@ -349,12 +350,14 @@ fn the_sift_reads_are_counted_and_leave_the_find_its_share_of_the_bar() {
     let mut recon = far_plane_recon();
     recon.workspace_dir = dir.path().to_path_buf();
     let images = recon.image_count();
-    for image in 0..images {
-        let path = recon.sift_path_for_image(image);
+    let paths: Vec<_> = (0..images)
+        .map(|image| recon.sift_path_for_image(image))
+        .collect();
+    for (image, path) in paths.iter().enumerate() {
         std::fs::create_dir_all(path.parent().expect("a feature directory")).unwrap();
         // One keypoint at the queried pixel, which guided matching starts from.
         write_sift(
-            &path,
+            path,
             &recon.image_set.images[image].name,
             &[vec![7; 128]],
             &[FAR_PIXEL],
@@ -364,50 +367,38 @@ fn the_sift_reads_are_counted_and_leave_the_find_its_share_of_the_bar() {
     state.append_node(SceneNode::demo(recon));
     let id = state.selected_recon.expect("a selected reconstruction");
     cache_far_photographs(&mut state, id);
-    let job = state
-        .find_nearby_tracks_job(ImageRef::new(id, 0), FAR_PIXEL, false, None)
-        .expect("a posed image");
-
-    // The innermost open phase with each count, and with each fraction.
-    let open = Mutex::new(Vec::<String>::new());
-    let counts = Mutex::new(Vec::new());
-    let fractions = Mutex::new(Vec::new());
-    let sink = |event: Event<'_>| {
-        let mut open = open.lock().unwrap();
-        let phase = open.last().cloned().unwrap_or_default();
-        match event {
-            Event::Enter { phase, .. } => open.push(phase.to_string()),
-            Event::Leave { .. } => {
-                open.pop();
-            }
-            Event::Count { done, total, .. } => counts.lock().unwrap().push((phase, done, total)),
-            Event::Fraction { of_whole } => fractions.lock().unwrap().push((phase, of_whole)),
-            _ => {}
-        }
+    let mut run = || {
+        let job = state
+            .find_nearby_tracks_job(ImageRef::new(id, 0), FAR_PIXEL, false, None)
+            .expect("a posed image");
+        let (finished, reported) = run_reported(job, |_, _| false);
+        assert!(matches!(finished, Finished::NearbyTracks(_)));
+        let bar: Vec<f32> = reported.fractions.iter().map(|&(_, f)| f).collect();
+        assert!(bar.is_sorted(), "the bar runs backwards: {bar:?}");
+        assert!((bar.last().expect("the bar moves") - 1.0).abs() < 1e-6);
+        reported
     };
-    assert!(matches!(
-        job(&Progress::to(&sink)),
-        Finished::NearbyTracks(_)
-    ));
 
-    let read: Vec<_> = counts
-        .into_inner()
-        .unwrap()
-        .into_iter()
-        .filter(|(phase, ..)| phase == "read .sift files")
-        .map(|(_, done, total)| (done, total))
-        .collect();
+    let reported = run();
     let every = images as u64;
     let expected: Vec<_> = (0..=every).map(|done| (done, Some(every))).collect();
-    assert_eq!(read, expected);
-
-    let fractions = fractions.into_inner().unwrap();
-    let last_in = |name: &str| {
-        let of_phase = fractions.iter().rfind(|(phase, _)| phase == name);
-        of_phase.unwrap_or_else(|| panic!("{name} moves the bar")).1
-    };
+    assert_eq!(reported.counts_in("read .sift files"), expected);
     // The decode has the first half, the reads a tenth of what it leaves.
-    assert!((last_in("decode images") - 0.5).abs() < 1e-6);
-    assert!((last_in("read .sift files") - 0.55).abs() < 1e-6);
-    assert!((last_in("guided") - 1.0).abs() < 1e-6);
+    assert!((reported.last_in("decode images") - 0.5).abs() < 1e-6);
+    assert!((reported.last_in("read .sift files") - 0.55).abs() < 1e-6);
+    let guided = reported.last_in("guided");
+    assert!(0.6 < guided && guided < 0.9, "guided ends at {guided}");
+
+    std::fs::remove_file(&paths[1]).unwrap();
+    let reported = run();
+    assert_eq!(reported.counts_in("read .sift files"), []);
+    // The points source, the first stage after the decode, is a small part of
+    // the find, so it ends short of where a share for the reads would.
+    let after_decode = reported
+        .fractions
+        .iter()
+        .map(|&(_, f)| f)
+        .find(|&f| f > 0.5);
+    let points = after_decode.expect("the find moves the bar");
+    assert!(points < 0.55, "the first stage ends at {points}");
 }

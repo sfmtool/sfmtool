@@ -5626,8 +5626,8 @@ sentence, in the words of
 
 ```jsonc
 { "reconstruction_label": "dino", "cursor": "v2", "serial": "v2",
-  "label": "Cleared inconsistent colour in dino: 399 of 23432 judged views retired",
-  "report": "Cleared inconsistent colour in dino: 399 of 23432 judged views retired; bar 6.57, minimum region 18 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21592 clean, 1441 kept whole, 399 retired; flagged 1840 views: 809 brighter, 301 darker, 730 mostly chroma; reference view flagged: 79 points (replaced by a view with no flagged texel 79) (v1 → v2)",
+  "label": "Cleared inconsistent colour in dino: 396 of 23432 judged views retired",
+  "report": "Cleared inconsistent colour in dino: 396 of 23432 judged views retired; bar 6.95, minimum region 18 texels, read from 5006 null views of 5006 near-identical pairs; noise floors fitted; judged 23432 of 23432 views: 21622 clean, 1414 kept whole, 396 retired; flagged 1810 views: 801 brighter, 297 darker, 712 mostly chroma; reference view flagged: 77 points (replaced by a view with no flagged texel 77) (v1 → v2)",
   "dirty": true, "changed": true }
 ```
 
@@ -6139,10 +6139,11 @@ expand_all_track_views refuses `geometry.enabled`: no source of views is switche
 It runs on a worker thread and comes back with the version, as
 `refine_all_normals` does (§ "`refine_all_normals`"): the reply is the
 version reply, whose `label` is `Expanded the track views of <label>` and
-whose `report` is the Action Log's sentence, which carries the op's values:
-the observations added, the points that gained one out of the points
-searched, the candidates, the points skipped by reason, and the geometry's
-bar. A run that adds no observation pushes no version: the reply names the
+whose `report` is the Action Log's sentence, both written by the op
+([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
+version"). The sentence carries the op's values: the observations added, the
+points that gained one out of the points searched, the candidates, and the
+points skipped by reason. A run that adds no observation pushes no version: the reply names the
 version the node stands at, with `changed: false` and the same sentence.
 
 It is refused at once, starting nothing, for the reasons that grey the menu

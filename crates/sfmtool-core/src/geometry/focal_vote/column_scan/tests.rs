@@ -183,7 +183,7 @@ fn equidistant_rotation_cell_recovers_planted_focal() {
     // A pure rotation of a 195°-FOV fisheye: under the correct focal the rays
     // are related by a rotation exactly, and no other focal explains them.
     let cand = synthetic_pair(&fisheye_rotation_scene(), &mut Lcg(11));
-    let scan = rotation_scan_of(CameraModel::EquidistantFisheye, &cand);
+    let scan = rotation_scan_of(CameraModel::SimpleFisheye, &cand);
     let v = scan.rotation.first().expect("rotation scan");
     assert!(v.certified, "{v:?}");
     assert!(
@@ -202,7 +202,7 @@ fn equidistant_epipolar_cell_recovers_planted_focal() {
     // Genuine parallax over a finite cloud: the ray-space epipolar matrix is
     // essential only at the correct focal.
     let cand = synthetic_pair(&fisheye_parallax_scene(), &mut Lcg(29));
-    let scan = epipolar_scan_of(CameraModel::EquidistantFisheye, &cand);
+    let scan = epipolar_scan_of(CameraModel::SimpleFisheye, &cand);
     let v = scan.epipolar.first().expect("epipolar scan");
     assert!(v.certified, "{v:?}");
     // A single pair resolves the focal to about the grid's own step (the 64
@@ -227,7 +227,7 @@ fn wrong_column_contributes_no_model_informative_mass() {
     // reads.
     let cand = synthetic_pair(&fisheye_rotation_scene(), &mut Lcg(11));
     let wrong = rotation_scan_of(CameraModel::Pinhole, &cand);
-    let right = rotation_scan_of(CameraModel::EquidistantFisheye, &cand);
+    let right = rotation_scan_of(CameraModel::SimpleFisheye, &cand);
     assert_eq!(wrong.n_informative(), 0, "{:?}", wrong.rotation);
     assert_eq!(right.n_informative(), 1, "{:?}", right.rotation);
     for v in &wrong.rotation {
@@ -285,7 +285,7 @@ fn pinhole_input_is_the_pinhole_column_s_own_ground() {
         half_diag(),
     );
     let fish = scan_column(
-        CameraModel::EquidistantFisheye,
+        CameraModel::SimpleFisheye,
         std::slice::from_ref(&epi),
         std::slice::from_ref(&rot),
         max_wh(),
@@ -316,7 +316,7 @@ fn rotation_dominated_pairs_cast_no_epipolar_vote() {
     // way the pinhole family abstains on a homography-dominated pair. The
     // rotation consensus is what detects it.
     let rot_only = synthetic_pair(&fisheye_rotation_scene(), &mut Lcg(11));
-    let dominated = epipolar_scan_of(CameraModel::EquidistantFisheye, &rot_only);
+    let dominated = epipolar_scan_of(CameraModel::SimpleFisheye, &rot_only);
     let v = dominated.epipolar.first().expect("epipolar scan");
     assert!(v.rotation_dominated, "{v:?}");
     assert!(!v.certified, "a rotation-dominated pair casts no vote");
@@ -335,7 +335,7 @@ fn rotation_dominated_pairs_cast_no_epipolar_vote() {
     // The parallax pair of the same lens is NOT dominated and still votes, so
     // the gate is discriminating rather than muting the cell.
     let parallax = synthetic_pair(&fisheye_parallax_scene(), &mut Lcg(29));
-    let voting = epipolar_scan_of(CameraModel::EquidistantFisheye, &parallax);
+    let voting = epipolar_scan_of(CameraModel::SimpleFisheye, &parallax);
     let v = voting.epipolar.first().expect("epipolar scan");
     assert!(!v.rotation_dominated, "{v:?}");
     assert!(v.certified);
@@ -370,7 +370,7 @@ fn one_sided_residuals_differ_where_a_symmetric_one_could_not() {
         &mut Lcg(4242),
     );
     let n = cand.uv1.len();
-    let model = CameraModel::EquidistantFisheye;
+    let model = CameraModel::SimpleFisheye;
     let r1: Vec<Vector3<f64>> = (0..n)
         .map(|i| model.ray(cand.uv1[i], cand.rad1[i], F_FISH))
         .collect();
@@ -478,7 +478,7 @@ fn unfrozen_rotation_support_pins_at_the_grid_top() {
     spec.outlier_frac = 0.35;
     let cand = synthetic_pair(&spec, &mut Lcg(777));
 
-    let model = CameraModel::EquidistantFisheye;
+    let model = CameraModel::SimpleFisheye;
     let grid = scan_grid(max_wh());
     let r_hi = pair_edge_radius(&cand);
     let mut state = cand.seed;
@@ -532,7 +532,7 @@ fn scans_are_deterministic() {
     let epi = synthetic_pair(&fisheye_parallax_scene(), &mut rng);
     let run = || {
         scan_column(
-            CameraModel::EquidistantFisheye,
+            CameraModel::SimpleFisheye,
             std::slice::from_ref(&epi),
             std::slice::from_ref(&rot),
             max_wh(),
@@ -567,11 +567,11 @@ fn ray_maps_round_trip_and_scale() {
     let f = 200.0;
     for &r in &[1.0, 50.0, 180.0, 300.0] {
         let uv = [r * 0.6, r * 0.8];
-        let e = CameraModel::EquidistantFisheye.ray(uv, r, f);
+        let e = CameraModel::SimpleFisheye.ray(uv, r, f);
         assert!((e.norm() - 1.0).abs() < 1e-12);
         // θ = r/f exactly.
         assert!((e.z.acos() - r / f).abs() < 1e-9, "r {r}");
-        assert!((CameraModel::EquidistantFisheye.scale(r, f) - f).abs() < 1e-12);
+        assert!((CameraModel::SimpleFisheye.scale(r, f) - f).abs() < 1e-12);
 
         let p = CameraModel::Pinhole.ray(uv, r, f);
         assert!((p.norm() - 1.0).abs() < 1e-12);
@@ -583,8 +583,8 @@ fn ray_maps_round_trip_and_scale() {
         );
     }
     // The equidistant map folds once θ passes π; the pinhole map never does.
-    assert!(!CameraModel::EquidistantFisheye.admits(50.0, 200.0));
-    assert!(CameraModel::EquidistantFisheye.admits(200.0, 200.0));
+    assert!(!CameraModel::SimpleFisheye.admits(50.0, 200.0));
+    assert!(CameraModel::SimpleFisheye.admits(200.0, 200.0));
     assert!(CameraModel::Pinhole.admits(1.0, 5000.0));
 }
 
@@ -606,16 +606,17 @@ fn kabsch_maps_the_first_rays_onto_the_second() {
 
 #[test]
 fn column_names_round_trip() {
-    for m in [CameraModel::Pinhole, CameraModel::EquidistantFisheye] {
+    for m in [CameraModel::Pinhole, CameraModel::SimpleFisheye] {
         assert_eq!(CameraModel::from_str_name(m.as_str()), Some(m));
     }
     assert_eq!(
         CameraModel::from_str_name("equidistant"),
-        Some(CameraModel::EquidistantFisheye)
+        Some(CameraModel::SimpleFisheye)
     );
     assert_eq!(
-        CameraModel::from_str_name("Equidistant-Fisheye"),
-        Some(CameraModel::EquidistantFisheye)
+        CameraModel::from_str_name("Simple-Fisheye"),
+        Some(CameraModel::SimpleFisheye)
     );
+    assert_eq!(CameraModel::from_str_name("EquidistantFisheye"), None);
     assert_eq!(CameraModel::from_str_name("brown"), None);
 }

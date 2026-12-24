@@ -7,22 +7,19 @@
 #
 # Usage: ci_rerun_no_runner.sh RUN_ID [--dry-run]
 #
-# When hosted runners are short, most often the macOS ones, GitHub cancels a
-# queued job it could not place, with the annotation "The job was not acquired
-# by Runner of type hosted even after multiple attempts", and the run fails
-# though no test did. This script reads the run's latest attempt and re-runs
-# its failed jobs when all of these hold:
+# Such a run fails though no test did. This script reads the run's latest
+# attempt and re-runs its failed jobs when all of these hold:
 #
 #   1. The run's conclusion is `failure`.
 #   2. Leaving out `ci-ok` and `prune-caches`, at least one job concluded with
 #      something other than success, skipped or neutral.
-#   3. Every such job never started: its conclusion is `cancelled`, none of
-#      its steps ran (a step ran when its status is `in_progress` or its
-#      conclusion is `success` or `failure`; a job that reached a runner always
-#      has a "Set up job" step that ran), and one of its check-run annotations
-#      says "not acquired by Runner". A job missing any of the three counts as
-#      a real failure, and the run is left alone.
-#   4. The run's attempt number is below 3, so a long outage gets at most two
+#   3. Every such job never got a runner, by the rule in ci_no_runner.sh. Any
+#      other job counts as a real failure, and the run is left alone.
+#   4. `ci-ok` did not pass. It passes on a pull request whose only
+#      unsuccessful jobs are macOS ones that never got a runner (ci_ok.sh), and
+#      GitHub still concludes that run as `failure`. A re-run would run `ci-ok`
+#      again and leave the pull request waiting on macOS runners.
+#   5. The run's attempt number is below 3, so a long outage gets at most two
 #      automatic re-runs rather than a loop.
 #
 # `ci-ok` and `prune-caches` are left out of rule 2 because they only report
@@ -32,8 +29,8 @@
 # It prints one line per job it examines and then its decision. Deciding not to
 # re-run is not an error: the exit status is 0 unless a call fails.
 #
-# Needs GH_TOKEN with `actions: write` (read is enough for --dry-run), and REPO
-# (owner/name).
+# Needs GH_TOKEN with `actions: write` (read is enough for --dry-run) and
+# `checks: read`, and REPO (owner/name).
 set -euo pipefail
 
 usage="usage: ci_rerun_no_runner.sh RUN_ID [--dry-run]"
@@ -58,9 +55,10 @@ case "$run_id" in
     ;;
 esac
 
+# shellcheck source=scripts/ci_no_runner.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci_no_runner.sh"
+
 max_attempt=3
-ignored_jobs="ci-ok prune-caches"
-marker="not acquired by Runner"
 
 run=$(gh api "repos/$REPO/actions/runs/$run_id" \
   --jq '[(.conclusion // "none"), .run_attempt] | @tsv')
@@ -72,46 +70,29 @@ if [ "$conclusion" != "failure" ]; then
   exit 0
 fi
 
-# One line per job: id, conclusion, the number of steps that ran, and name
-# (last, since a name holds spaces).
-jobs=$(gh api --paginate \
-  "repos/$REPO/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100" \
-  --jq '.jobs[] | [
-      .id,
-      (.conclusion // "none"),
-      ([.steps[]? | select(.status == "in_progress"
-          or .conclusion == "success" or .conclusion == "failure")] | length),
-      .name
-    ] | @tsv')
+jobs=$(read_run_jobs "$run_id" "$attempt")
 
 bad=0
 no_runner=0
-while IFS=$'\t' read -r id job_conclusion steps_ran name; do
+ci_ok=none
+while IFS=$'\t' read -r id job_conclusion steps_ran _ name; do
   [ -n "$id" ] || continue
-  case " $ignored_jobs " in
-    *" $name "*) continue ;;
-  esac
+  if [ "$name" = "ci-ok" ]; then
+    ci_ok=$job_conclusion
+  fi
+  if is_ignored_job "$name"; then
+    continue
+  fi
   case "$job_conclusion" in
     success | skipped | neutral) continue ;;
   esac
   bad=$((bad + 1))
-  if [ "$job_conclusion" != "cancelled" ]; then
-    echo "  $name: $job_conclusion -> real failure"
-    continue
-  fi
-  if [ "$steps_ran" -ne 0 ]; then
-    echo "  $name: cancelled after $steps_ran step(s) ran -> real failure"
-    continue
-  fi
-  # A job's id is also its check run's id. stdin is the job list this loop
-  # reads, so keep gh away from it.
-  annotations=$(gh api "repos/$REPO/check-runs/$id/annotations" \
-    --jq '.[].message' < /dev/null)
-  if grep -qF "$marker" <<< "$annotations"; then
-    echo "  $name: cancelled, never got a runner"
+  classify_job "$id" "$job_conclusion" "$steps_ran"
+  if [ "$verdict" = "no_runner" ]; then
+    echo "  $name: $reason"
     no_runner=$((no_runner + 1))
   else
-    echo "  $name: cancelled before any step ran, no \"$marker\" annotation -> real failure"
+    echo "  $name: $reason -> real failure"
   fi
 done <<< "$jobs"
 
@@ -121,6 +102,10 @@ if [ "$bad" -eq 0 ]; then
 fi
 if [ "$no_runner" -ne "$bad" ]; then
   echo "decision: leave it ($((bad - no_runner)) of $bad failed job(s) did not fail for want of a runner)"
+  exit 0
+fi
+if [ "$ci_ok" = "success" ]; then
+  echo "decision: leave it (ci-ok passed without these jobs)"
   exit 0
 fi
 if [ "$attempt" -ge "$max_attempt" ]; then

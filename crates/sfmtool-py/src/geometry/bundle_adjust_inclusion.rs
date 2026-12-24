@@ -663,7 +663,7 @@ pub(crate) fn solve_to_py<'py>(
 ///     protected_loss_scale: Multiplier on the solve's loss scale for
 ///         protected observations (default 3.0; positive and finite).
 ///     opt_f: Release each camera's focal. Every camera must be
-///         SIMPLE_PINHOLE, EQUIDISTANT_FISHEYE, SIMPLE_RADIAL_FISHEYE,
+///         SIMPLE_PINHOLE, SIMPLE_FISHEYE, SIMPLE_RADIAL_FISHEYE,
 ///         SFMTOOL_FISHEYE or SFMTOOL_PINHOLE.
 ///     opt_k1: Release each camera's radial coefficient. Every camera must be
 ///         SIMPLE_RADIAL_FISHEYE.

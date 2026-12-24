@@ -4,8 +4,11 @@
 //! Expand All Track Views in the viewer: one version per run that adds an
 //! observation and none for a run that adds nothing, Undo back out of it,
 //! the overlay folded in with the selection following it, the failed entry
-//! of an unreadable photograph, the refusals in the menu's words and by the
-//! setting's path, and the Action Log's sentence.
+//! of an unreadable photograph, and the refusals in the menu's words and by
+//! the setting's path. The version's label and the Action Log's sentence are
+//! the op's, and are tested with it
+//! (`crates/sfmtool-ops/tests/run_contract.rs`); here the entry's counts are
+//! checked against the value the run installed.
 //!
 //! The run on each point is core's, and is tested there
 //! (`crates/sfmtool-core/src/bench/tests/expand_track_views.rs`). The fixture
@@ -16,10 +19,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use sfmtool_core::bench::{
-    ExpandTrackViewsOptions, ExpandTrackViewsOutcome, ExpandTrackViewsReport, ExpandTrackViewsSkip,
-    ExpandedTrack, GeometryViewSourceOptions,
-};
+use sfmtool_core::bench::{ExpandTrackViewsOptions, GeometryViewSourceOptions};
 use sfmtool_core::progress::Progress;
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 
@@ -120,7 +120,7 @@ fn count_before(text: &str, words: &str) -> usize {
     let (head, _) = text
         .split_once(words)
         .unwrap_or_else(|| panic!("no {words:?} in {text:?}"));
-    let number = head.rsplit([' ', ':']).next().expect("a word");
+    let number = head.rsplit([' ', ':', '(']).next().expect("a word");
     number
         .parse()
         .unwrap_or_else(|_| panic!("no count before {words:?} in {text:?}"))
@@ -177,13 +177,6 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_pushes_none() {
         "{}",
         entry.text
     );
-    assert!(
-        entry
-            .text
-            .contains(", from the geometry at a minimum relative ZNCC of 0.7"),
-        "{}",
-        entry.text
-    );
     // The entry's counts are the value's: every observation the input had
     // is there, and as many more as the entry says were added.
     let added = after.observation_count() - before.observation_count();
@@ -199,7 +192,7 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_pushes_none() {
         given_back += usize::from(removed.get(p).is_some_and(|image| has.contains(image)));
     }
     assert_eq!(
-        count_before(&entry.text, &format!(" of {POINTS} points searched")),
+        count_before(&entry.text, &format!(" of {POINTS} points (")),
         gained,
         "{}",
         entry.text
@@ -218,8 +211,7 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_pushes_none() {
     assert!(!entry.failed, "{}", entry.text);
     assert!(
         entry.text.starts_with(&format!(
-            "Expanded the track views of demo: 0 observations added to 0 of {POINTS} points \
-             searched, out of "
+            "Expanded the track views of demo: added 0 observations to 0 of {POINTS} points ("
         )),
         "{}",
         entry.text
@@ -233,7 +225,7 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_pushes_none() {
 }
 
 /// The geometry's bar reaches the run: at a bar of zero the geometry admits
-/// more candidates than at a bar of one, and the entry names the bar.
+/// more candidates than at a bar of one.
 #[test]
 fn the_setting_reaches_the_run() {
     let candidates = |min_relative_zncc: f64| {
@@ -244,14 +236,6 @@ fn the_setting_reaches_the_run() {
         state.finish_background_tasks();
         let entry = newest(&state);
         assert!(!entry.failed, "{}", entry.text);
-        // A run that pushed a version ends with its serials, and one that
-        // added nothing ends with the bar.
-        let said = format!(", from the geometry at a minimum relative ZNCC of {min_relative_zncc}");
-        assert!(
-            entry.text.ends_with(&said) || entry.text.contains(&format!("{said} (")),
-            "{}",
-            entry.text
-        );
         count_before(&entry.text, " candidate")
     };
     let (strict, loose) = (candidates(1.0), candidates(0.0));
@@ -359,75 +343,4 @@ fn every_source_off_is_refused_by_the_switch_s_path() {
     assert_eq!(versions(&state), 1);
     let entry = newest(&state);
     assert!(entry.failed && entry.text == refused, "{}", entry.text);
-}
-
-fn searched(candidates: usize, added: usize) -> ExpandTrackViewsOutcome {
-    ExpandTrackViewsOutcome::Searched {
-        candidates,
-        added,
-        added_images: (0..added as u32).collect(),
-    }
-}
-
-fn report_of(outcomes: Vec<ExpandTrackViewsOutcome>) -> ExpandTrackViewsReport {
-    ExpandTrackViewsReport::of_points(
-        outcomes
-            .into_iter()
-            .enumerate()
-            .map(|(k, outcome)| ExpandedTrack {
-                index: k as u32,
-                outcome,
-            })
-            .collect(),
-    )
-}
-
-#[test]
-fn the_entry_counts_what_happened_to_each_point() {
-    let skipped = |why| ExpandTrackViewsOutcome::Skipped { why };
-    let report = report_of(vec![
-        searched(3, 2),
-        searched(1, 1),
-        searched(2, 0),
-        searched(0, 0),
-        skipped(ExpandTrackViewsSkip::NoObservations),
-        skipped(ExpandTrackViewsSkip::NoPatchFrame),
-        skipped(ExpandTrackViewsSkip::NoPatchFrame),
-        skipped(ExpandTrackViewsSkip::SearchRefused("no keypoint".into())),
-        skipped(ExpandTrackViewsSkip::EvaluationRefused("too large".into())),
-        skipped(ExpandTrackViewsSkip::ObservationTurnedOut),
-        skipped(ExpandTrackViewsSkip::NoBitmap),
-        skipped(ExpandTrackViewsSkip::CommitRefused("refused".into())),
-    ]);
-    assert_eq!(
-        super::expand_summary(&report),
-        "3 observations added to 2 of 4 points searched, out of 6 candidates, 8 points \
-         skipped (1 with no observations, 2 with no patch frame, 1 whose search was refused, \
-         1 whose evaluation was refused, 1 with an observation the evaluation turned out, \
-         1 with no bitmap to commit, 1 whose commit was refused)"
-    );
-    assert_eq!(
-        super::sources_clause(&bar(0.5)),
-        ", from the geometry at a minimum relative ZNCC of 0.5"
-    );
-}
-
-/// The counts of one are singular, and a run that skipped no point says
-/// nothing of skipped points.
-#[test]
-fn a_run_of_one_point_is_said_in_the_singular() {
-    assert_eq!(
-        super::expand_summary(&report_of(vec![searched(1, 1)])),
-        "1 observation added to 1 of 1 point searched, out of 1 candidate"
-    );
-    assert_eq!(
-        super::expand_summary(&report_of(vec![
-            searched(0, 0),
-            ExpandTrackViewsOutcome::Skipped {
-                why: ExpandTrackViewsSkip::NoBitmap
-            },
-        ])),
-        "0 observations added to 0 of 1 point searched, out of 0 candidates, 1 point skipped \
-         (1 with no bitmap to commit)"
-    );
 }

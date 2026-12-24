@@ -9,7 +9,8 @@ the ``Progress`` it passes :func:`sfmtool._embed_patches.embed_patches`: it
 prints each stage as it starts and the time it took, the run's messages, and
 every 5 s how far the stage's kernel has got. :func:`_poll_count` echoes the
 same ``done/total`` line while one binding call runs, from the newest count
-the ``Progress`` it yields has collected.
+the ``Progress`` it yields has collected, and :func:`_poll_counts` does so for
+a body that counts several units, each against the total it was counted with.
 """
 
 from __future__ import annotations
@@ -85,6 +86,36 @@ def _poll_count(
         args=(log, read, total, stop, interval),
         daemon=True,
     )
+    poller.start()
+    try:
+        yield progress
+    finally:
+        stop.set()
+        poller.join(timeout=interval)
+
+
+@contextmanager
+def _poll_counts(log: Any, *, interval: float = 5.0):
+    """Yield a :class:`sfmtool.progress.Progress` and, while the body runs,
+    echo the newest count it has collected from a background thread every
+    ``interval`` seconds, against the total and in the unit it was reported
+    with: ``    12/85 images (14%)``.
+
+    For a call that is usually quick and counts more than one unit, such as
+    the ``images`` whose ``.sift`` files it reads and then the ``points`` it
+    scores: a body that ends within ``interval`` prints nothing."""
+    from sfmtool.progress import Progress
+
+    progress = Progress()
+    stop = threading.Event()
+
+    def poll() -> None:
+        while not stop.wait(interval):
+            count = progress.collected().count()
+            if count is not None and count.total is not None:
+                _log_count(log, count.done, count.total, count.unit)
+
+    poller = threading.Thread(target=poll, daemon=True)
     poller.start()
     try:
         yield progress

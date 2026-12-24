@@ -437,6 +437,17 @@ Splitting up front, rather than allocating incrementally as work is finished,
 puts the weights on one line where they can be read and argued with, and removes
 the mutable allocation cursor that would otherwise fight `&self`.
 
+**A call whose stages are decided as it runs splits what is left at each one.**
+[`find_nearby_tracks`](../core/bench/nearby-tracks.md) learns which of its
+stages run only on the way: its sources stop once they have found enough, and a
+later stage runs only when their answer leaves something open. Shares split up
+front would leave a gap for each stage that did not run, which the bar would
+jump over. So before each stage it splits the range that is left into the
+stage's own share and the rest, weighted by the stages that may still follow,
+and the next stage does the same with that rest: what a stage that does not run
+would have had goes to the ones after it. The weights are still constants in
+one place, and each split is a value, so nothing is mutated through `&self`.
+
 **Monotonicity has two guarantees, and the second does not trust the first.** A
 child's range is a subinterval of its parent's, so a child cannot move the
 global fraction outside its own slice however wrong its arithmetic is; and the

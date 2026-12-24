@@ -3,8 +3,9 @@
 
 //! Refine All Normals in the viewer: one version per run of each step, Undo
 //! back out of it, the overlay folded in with the selection following it, the
-//! failed entries of a cancel and of an unreadable photograph, the refusal in
-//! the menu's words, and the Action Log's sentence.
+//! failed entries of a cancel and of an unreadable photograph, and the refusal
+//! in the menu's words. The Action Log's sentence is the op's, and is tested
+//! with it (`crates/sfmtool-ops/tests/run_contract.rs`).
 //!
 //! The step on each point is core's, and is tested there
 //! (`crates/sfmtool-core/src/bench/tests/refine_normals.rs`). The fixture is
@@ -15,10 +16,6 @@
 
 use std::sync::Arc;
 
-use sfmtool_core::bench::{
-    NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsOutcome, RefineNormalsReport,
-    RefinedNormal,
-};
 use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::Entry;
@@ -227,204 +224,6 @@ fn a_reconstruction_with_no_keypoints_is_refused_in_the_menu_s_own_words() {
     assert!(refused.contains(&why), "{refused}");
     assert_eq!(versions(&state), 1);
     assert!(newest(&state).failed);
-}
-
-#[test]
-fn the_entry_counts_what_happened_to_each_point() {
-    let turned = |turn_deg, low_confidence, unchanged| RefineNormalsOutcome::Turned {
-        turn_deg,
-        unchanged,
-        by: NormalTurned::GrownPlane {
-            joined: 3,
-            low_confidence,
-            agreement: Some(0.8),
-        },
-    };
-    let outcomes = [
-        turned(4.0, false, false),
-        turned(10.0, true, false),
-        turned(2.0, false, true),
-        RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined),
-        RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::WeakTurn {
-            turn_deg: Some(80.0),
-            agreement: Some(0.7),
-        }),
-        RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::WeakTurn {
-            turn_deg: Some(75.0),
-            agreement: Some(0.7),
-        }),
-        RefineNormalsOutcome::NotRefined(NormalError::TooFewObservations(1)),
-        RefineNormalsOutcome::NoBitmap,
-        RefineNormalsOutcome::AtInfinity,
-        RefineNormalsOutcome::AtInfinity,
-    ];
-    let report = RefineNormalsReport {
-        points: outcomes
-            .into_iter()
-            .enumerate()
-            .map(|(k, outcome)| RefinedNormal {
-                index: k as u32,
-                outcome,
-                surface_discarded: false,
-            })
-            .collect(),
-        colour_test: None,
-    };
-    assert_eq!(
-        super::refine_summary(&report),
-        "3 of 8 finite points turned, 1 of them as stored, 1 of them with low confidence, \
-         3 points left their normal unchanged (1 with no view joined, \
-         2 with a large turn on weak evidence), 2 points left as they were (1 with too few \
-         observations, 1 with no bitmap to render), 2 points at infinity skipped, median \
-         turn 4.0\u{b0}"
-    );
-    // A run whose colour test could not be read says so at the end of its
-    // sentence; one that applied it, or whose value has none, adds nothing.
-    use sfmtool_core::bench::MaskedPlaneColourTest;
-    let plain = super::refine_summary(&report);
-    for said in [
-        MaskedPlaneColourTest::Applied,
-        MaskedPlaneColourTest::NotAvailable,
-    ] {
-        let report = RefineNormalsReport {
-            colour_test: Some(said),
-            ..report.clone()
-        };
-        assert_eq!(super::refine_summary(&report), plain);
-    }
-    let missing = RefineNormalsReport {
-        colour_test: Some(MaskedPlaneColourTest::PhotographsMissing),
-        ..report.clone()
-    };
-    assert_eq!(
-        super::refine_summary(&missing),
-        format!(
-            "{plain}, visibility bits decided by cell shift, as the colour test was not read \
-             and needs the photograph of every image a point observes"
-        )
-    );
-}
-
-#[test]
-fn a_run_that_turned_nothing_says_so() {
-    let report = RefineNormalsReport {
-        points: vec![
-            RefinedNormal {
-                index: 0,
-                outcome: RefineNormalsOutcome::AtInfinity,
-                surface_discarded: false,
-            },
-            RefinedNormal {
-                index: 1,
-                outcome: RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined),
-                surface_discarded: false,
-            },
-        ],
-        colour_test: None,
-    };
-    assert_eq!(
-        super::refine_summary(&report),
-        "0 of 1 finite points turned, 1 point left its normal unchanged (1 with no view \
-         joined), 1 point at infinity skipped"
-    );
-}
-
-/// A pairwise-flow run's sentence names the points read from a single pair
-/// among the turned ones, the measured patch surfaces it discarded, and its
-/// undetermined and unstable points among those whose normal was left
-/// unchanged.
-#[test]
-fn the_entry_names_the_pairwise_flow_outcomes() {
-    let turned = |single_pair| RefineNormalsOutcome::Turned {
-        turn_deg: 6.0,
-        unchanged: false,
-        by: NormalTurned::PairwiseFlow {
-            single_pair,
-            chosen_radius: Some(1.0),
-            sigma_deg: Some(2.0),
-        },
-    };
-    let outcomes = [
-        turned(false),
-        turned(true),
-        RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Undetermined),
-        RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Undetermined),
-        RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Unstable),
-    ];
-    let report = RefineNormalsReport {
-        points: outcomes
-            .into_iter()
-            .enumerate()
-            .map(|(k, outcome)| RefinedNormal {
-                index: k as u32,
-                outcome,
-                // A measured point turned, and one whose normal was left
-                // unchanged, each left its flat square.
-                surface_discarded: k == 0 || k == 2,
-            })
-            .collect(),
-        colour_test: None,
-    };
-    assert_eq!(
-        super::refine_summary(&report),
-        "2 of 5 finite points turned, 1 of them from a single pair, 2 measured patch \
-         surfaces discarded, 3 points left their normal unchanged (2 undetermined, \
-         1 unstable), median turn 6.0\u{b0}"
-    );
-}
-
-/// A masked-plane run's sentence names the turned points its masked fit took
-/// no step on, whose answer is Grown Plane's (a fit that stepped and then
-/// stopped short of a plane is not one of them), the turned points it gave a
-/// measured patch surface, and the points neither of its stages found a plane
-/// for among those whose normal was left unchanged.
-#[test]
-fn the_entry_names_the_masked_plane_outcomes() {
-    use sfmtool_core::bench::{MaskedPlaneOutcome, MaskedPlaneSurface};
-    let turned = |outcome, masked_rounds, surface| RefineNormalsOutcome::Turned {
-        turn_deg: 4.0,
-        unchanged: false,
-        by: NormalTurned::MaskedPlane {
-            grown_plane_turned: true,
-            outcome,
-            masked_rounds,
-            member_cells: 120,
-            sigma_deg: Some(0.5),
-            surface,
-            read_by_colour: false,
-        },
-    };
-    let measured = MaskedPlaneSurface::Measured {
-        included_texels: 500,
-    };
-    let outcomes = [
-        turned(MaskedPlaneOutcome::Converged, 5, Some(measured)),
-        turned(
-            MaskedPlaneOutcome::TooFewCells,
-            0,
-            Some(MaskedPlaneSurface::TooFewCells),
-        ),
-        turned(MaskedPlaneOutcome::NoReference, 2, Some(measured)),
-        RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit),
-    ];
-    let report = RefineNormalsReport {
-        points: outcomes
-            .into_iter()
-            .enumerate()
-            .map(|(k, outcome)| RefinedNormal {
-                index: k as u32,
-                outcome,
-                surface_discarded: false,
-            })
-            .collect(),
-        colour_test: None,
-    };
-    assert_eq!(
-        super::refine_summary(&report),
-        "3 of 4 finite points turned, 1 of them by Grown Plane alone, 2 of them with a \
-         measured patch surface, 1 point left its normal unchanged (1 with no plane found), \
-         median turn 4.0\u{b0}"
-    );
 }
 
 /// The submenu's *Masked Plane* runs the masked-plane normal on every point

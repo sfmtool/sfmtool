@@ -99,7 +99,7 @@ impl ExpandTrackViewsReport {
 
 #[derive(Values)]
 pub struct ExpandedTrack {
-    pub index: u32, // in the input and in the returned value alike
+    pub index: u32, // in the value the run worked on and the returned one alike
     pub outcome: ExpandTrackViewsOutcome,
 }
 
@@ -147,6 +147,12 @@ pub enum ExpandTrackViewsError {
     Photograph(PhotographReadError),
     Cancelled,
 }
+
+// What the run refuses of the value without a photograph; the settings have
+// `ExpandTrackViewsOptions::check`.
+pub fn expand_track_views_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), ExpandTrackViewsError>;
 ```
 
 ### Why it is shaped this way

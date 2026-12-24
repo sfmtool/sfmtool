@@ -9,25 +9,24 @@
 //! See `specs/gui/edits/expand-all-track-views.md`. The mechanism is the op
 //! [`ExpandAllTrackViews`]; what the viewer adds is the gate the menu entry,
 //! the dialog, the wire and the job share ([`expand_refusal`]), the
-//! photographs read through the photograph cache on the worker, the fold of
-//! the overlay in front of the run, and the Action Log's sentence. It is
-//! built the way Refine All Normals is, and shares that entry's gate order
-//! and its counting words ([`super::refit_all_points`]).
+//! photographs read through the photograph cache on the worker, and the name
+//! of the node in the version's label. The label and the Action Log's
+//! sentence are the op's ([`Op::text`]), and the op folds the overlay in and
+//! says whether the run changed anything. It shares Refine All Normals' gate
+//! order ([`super::refit_all_points`]).
 
 use std::sync::Arc;
 
-use sfmtool_core::bench::{
-    ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
-    ExpandTrackViewsSkipCounts,
-};
+use sfmtool_core::bench::ExpandTrackViewsOptions;
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::EditedReconstruction;
-use sfmtool_ops::{ExpandAllTrackViews, ExpandTrackViewsInputs, Op, OpContext, OpError};
+use sfmtool_ops::{
+    AllPhotographs, ExpandAllTrackViews, Op, OpError, Photographs, ReconstructionInput,
+    ReconstructionOutput,
+};
 
-use super::refit_all_points::{counted, whole_value_bench_refusal};
+use super::refit_all_points::whole_value_bench_refusal;
 use crate::action_log::Kind;
 use crate::background::{Finished, Job, Operation};
-use crate::document::PointMap;
 use crate::scene::ReconId;
 use crate::state::{AppState, NOT_LOADED};
 
@@ -43,9 +42,10 @@ pub(crate) mod tests;
 /// proposal's sentence folded in by the Scene tree's menu), observations that
 /// carry no inline keypoint, points that carry no patch frame, and no posed
 /// image. They are the run's own refusals of a reconstruction
-/// ([`ExpandTrackViewsError`]) asked before the gesture. Whether every
-/// photograph can be read is not asked here, because it reads files and the
-/// menu asks this every frame it is open; the job refuses it on the worker.
+/// ([`sfmtool_core::bench::ExpandTrackViewsError`]) asked before the gesture.
+/// Whether every photograph can be read is not asked here, because it reads
+/// files and the menu asks this every frame it is open; the job refuses it on
+/// the worker.
 /// The settings are not asked about here either: the dialog and the wire
 /// check them with the op's own check before they start the job.
 pub(crate) fn expand_refusal(node: &crate::scene::SceneNode, busy: Option<&str>) -> Option<String> {
@@ -56,73 +56,6 @@ pub(crate) fn expand_refusal(node: &crate::scene::SceneNode, busy: Option<&str>)
          keypoints, and an added observation is a keypoint at the projection of its point's \
          patch. Convert to Embedded Patches first.",
         "This reconstruction's points carry no patch frame to project into the images.",
-    )
-}
-
-/// The points a run skipped, by why, as the sentence says them: each reason
-/// with a count over zero, in the order of [`ExpandTrackViewsSkipCounts`].
-///
-/// The counts are destructured by name, so a reason added to the run does
-/// not compile until the sentence has words for it.
-fn skipped_by_reason(skipped: &ExpandTrackViewsSkipCounts) -> Vec<String> {
-    let ExpandTrackViewsSkipCounts {
-        no_observations,
-        no_patch_frame,
-        search_refused,
-        evaluation_refused,
-        observation_turned_out,
-        no_bitmap,
-        commit_refused,
-    } = *skipped;
-    [
-        (no_observations, "with no observations"),
-        (no_patch_frame, "with no patch frame"),
-        (search_refused, "whose search was refused"),
-        (evaluation_refused, "whose evaluation was refused"),
-        (
-            observation_turned_out,
-            "with an observation the evaluation turned out",
-        ),
-        (no_bitmap, "with no bitmap to commit"),
-        (commit_refused, "whose commit was refused"),
-    ]
-    .into_iter()
-    .filter(|(n, _)| *n > 0)
-    .map(|(n, words)| format!("{n} {words}"))
-    .collect()
-}
-
-/// What one run did, as the Action Log says it after the version label: the
-/// observations added, the points that gained one out of those searched, the
-/// candidates the sources admitted, and the points skipped with why.
-///
-/// The counts are the report's own totals. The skipped points are left out
-/// where there are none, in the shape Refine All Normals' sentence takes.
-fn expand_summary(report: &ExpandTrackViewsReport) -> String {
-    let mut text = format!(
-        "{} added to {} of {} searched, out of {}",
-        counted(report.added, "observation", "observations"),
-        report.expanded,
-        counted(report.searched, "point", "points"),
-        counted(report.candidates, "candidate", "candidates"),
-    );
-    let skipped = report.skipped.total();
-    if skipped > 0 {
-        text.push_str(&format!(
-            ", {} skipped ({})",
-            counted(skipped, "point", "points"),
-            skipped_by_reason(&report.skipped).join(", ")
-        ));
-    }
-    text
-}
-
-/// The sources a run asked and their settings, as the sentence says them
-/// after the counts.
-fn sources_clause(params: &ExpandTrackViewsOptions) -> String {
-    format!(
-        ", from the geometry at a minimum relative ZNCC of {}",
-        params.geometry.min_relative_zncc
     )
 }
 
@@ -145,7 +78,7 @@ impl AppState {
     /// readings and its observation confidences written, and no observation
     /// it had is removed or moved, so the next version is a whole new base.
     /// No point is deleted and none is created, so the indexes do not move,
-    /// apart from pending point edits closing up when the job folds the
+    /// apart from pending point edits closing up when the op folds the
     /// overlay in.
     ///
     /// Returns as soon as the worker is running, and **nothing is logged
@@ -177,9 +110,10 @@ impl AppState {
     /// the [`ViewSources`](super::ViewSources) of every image, since a
     /// point's search renders its patch in each image that could see it.
     /// The worker reads the photographs (`decode images`; one that cannot be
-    /// read fails the run), folds the overlay in where it is not empty
-    /// (`materialise`), and runs the op, whose stages nest under the
-    /// operation's. A run that adds no observation pushes no version.
+    /// read fails the run) and runs the op, which folds the overlay in where
+    /// it is not empty (`materialise`) and whose stages nest under the
+    /// operation's. A run whose output the op says is unchanged, one that
+    /// added no observation, pushes no version.
     pub(crate) fn expand_all_track_views_job(
         &self,
         id: ReconId,
@@ -223,62 +157,42 @@ impl AppState {
                 return Finished::Cancelled;
             }
 
-            // The op folds an overlay in itself, and hands back no map of
-            // the fold; folded here, the selection can follow it.
-            let (source, mat_map) = if !edited.has_edits() {
-                (edited, None)
-            } else {
-                let _phase = p_expand.phase("materialise");
-                let (value, map) = edited.materialize();
-                (
-                    EditedReconstruction::new(Arc::new(value)),
-                    Some(PointMap::Rows(map)),
-                )
-            };
-
             let views = decoded.views();
             let pool = RegionPool::for_kernel_call();
-            let ctx = OpContext {
+            let photographs = AllPhotographs(Photographs {
                 images: &views,
                 pool: &pool,
+            });
+            let inputs = ReconstructionInput {
+                reconstruction: Arc::new(edited),
             };
-            let inputs = ExpandTrackViewsInputs {
-                reconstruction: Arc::new(source),
-            };
-            let expanded = ExpandAllTrackViews::run(inputs, &params, &ctx, &p_expand);
+            let expanded = ExpandAllTrackViews::run(inputs, &params, photographs, &p_expand);
             super::note_region_reads(&p_expand, &pool);
-            let (outputs, report) = match expanded {
+            let (output, report) = match expanded {
                 Ok(expanded) => expanded,
-                Err(OpError::ExpandTrackViews(ExpandTrackViewsError::Cancelled)) => {
-                    return Finished::Cancelled
-                }
+                Err(OpError::Cancelled) => return Finished::Cancelled,
                 Err(e) => return Finished::Failed(refuse(e.to_string())),
             };
 
-            let version_label = format!("Expanded the track views of {label}");
-            let text = format!(
-                "{version_label}: {}{}",
-                expand_summary(&report),
-                sources_clause(&params)
-            );
-            if report.added == 0 {
-                // A run that adds nothing has run and found nothing to add.
-                // A version for it would be a row in the history nobody can
-                // tell from one that changed the value.
+            let said = ExpandAllTrackViews::text(&params, &report);
+            let version_label = said.label.with_name(&label);
+            let text = format!("{version_label}: {}", said.outcome);
+            // A run whose output is unchanged has run and found nothing to
+            // add. A version for it would be a row in the history nobody can
+            // tell from one that changed the value.
+            let ReconstructionOutput::Next {
+                reconstruction,
+                map,
+            } = output
+            else {
                 return Finished::NoChange(text);
-            }
+            };
             // The op's output holds no pending edit, and nothing else holds
             // it, so its base comes out without a copy.
-            let value = Arc::unwrap_or_clone(Arc::unwrap_or_clone(outputs.reconstruction).base);
-
-            // The expansion moves no index: the identity, stated, after the
-            // fold.
-            let mut steps = Vec::new();
-            steps.extend(mat_map);
-            steps.push(PointMap::Removed(Vec::new()));
+            let value = Arc::unwrap_or_clone(Arc::unwrap_or_clone(reconstruction).base);
             Finished::Produced {
                 value,
-                map: PointMap::Chain(steps),
+                map,
                 version_label,
                 text,
             }

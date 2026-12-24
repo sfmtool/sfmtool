@@ -12,7 +12,7 @@
 //!
 //! **An observation the lens maps no ray to sees nothing.** Its pixel has no
 //! ray, `pixel_to_ray(uv)` is `None` (past the reach of an `SFMTOOL_FISHEYE`
-//! spline, past `f·π` from the principal point of an `EQUIDISTANT_FISHEYE`
+//! spline, past `f·π` from the principal point of a `SIMPLE_FISHEYE`
 //! camera, or where a spline that violates the monotonicity invariant has no
 //! preimage), so no point is in front of it, on every model. A projection can
 //! still land near such a pixel, from a point near the rim of what the lens

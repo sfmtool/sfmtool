@@ -2731,7 +2731,7 @@ fn observation_blocks<const CAM_COLS: usize>(
 }
 
 /// Whether this kernel can release the focal of a camera of this model: true
-/// for `SIMPLE_PINHOLE`, `EQUIDISTANT_FISHEYE`, `SIMPLE_RADIAL_FISHEYE`,
+/// for `SIMPLE_PINHOLE`, `SIMPLE_FISHEYE`, `SIMPLE_RADIAL_FISHEYE`,
 /// `SFMTOOL_FISHEYE` and `SFMTOOL_PINHOLE`, false for every other model.
 ///
 /// This is a property of this implementation's focal column, not of the
@@ -2739,7 +2739,7 @@ fn observation_blocks<const CAM_COLS: usize>(
 /// projection is `u = f·x_d + cx` with one focal and a distorted coordinate
 /// `x_d` that does not itself read `f`. The five models have that form:
 /// `x_d = rx/(−rz)` for `SIMPLE_PINHOLE`, `x_d = θ·ûx` with
-/// `θ = atan2(ρ, rz)` for `EQUIDISTANT_FISHEYE`, `x_d = θ·(1 + k1·θ²)·ûx`
+/// `θ = atan2(ρ, rz)` for `SIMPLE_FISHEYE`, `x_d = θ·(1 + k1·θ²)·ûx`
 /// with the same ray-derived `θ` for `SIMPLE_RADIAL_FISHEYE`, and, for the two
 /// spline models, a dimensionless radial spline on the ray's own radial
 /// coordinate (`x_d = (θ + δ(θ))·ûx` for `SFMTOOL_FISHEYE`,
@@ -2757,7 +2757,7 @@ pub(crate) fn focal_is_releasable(model: &CameraModel) -> bool {
     // classified here before it will build.
     match model {
         CameraModel::SimplePinhole { .. }
-        | CameraModel::EquidistantFisheye { .. }
+        | CameraModel::SimpleFisheye { .. }
         | CameraModel::SimpleRadialFisheye { .. }
         | CameraModel::SfmtoolFisheye { .. }
         | CameraModel::SfmtoolPinhole { .. } => true,

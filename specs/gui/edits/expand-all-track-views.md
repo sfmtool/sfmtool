@@ -165,22 +165,24 @@ on the worker it
 1. **decodes the photographs** in a `decode images` phase, and a photograph
    that cannot be read **fails the run** with *"Cannot read <image>."*,
    pushing no version;
-2. **folds the overlay in** where it is not empty, in a `materialise` phase.
-   The op would fold it in itself, but hands back no map of the fold, which
-   the selection follows;
-3. runs the op, `ExpandAllTrackViews::run`
-   ([../../ops.md](../../ops.md)), on that value with the params, whose
-   stages (`expand track views`, which counts the points, and `write back`)
-   nest under the operation's. It runs the op with a region pool it makes
-   for the call; a `read regions` phase after it notes how the run's reads
-   reached their pixels ([../bench.md](../bench.md) § "The two steps that
-   read photographs").
+2. runs the op, `ExpandAllTrackViews::run`
+   ([../../ops.md](../../ops.md)), on the value at the cursor with the params
+   and with every photograph as the op's resources (`AllPhotographs`). The op
+   folds the overlay in where it is not empty, in a `materialise` phase, and
+   its stages (`expand track views`, which counts the points, and `write
+   back`) nest under the operation's. The job runs the op with a region pool
+   it makes for the call; a `read regions` phase after it notes how the run's
+   reads reached their pixels ([../bench.md](../bench.md) § "The two steps
+   that read photographs").
 
-The bar splits 1 : 9 between the decode and the rest. A run that added an
-observation answers with `Finished::Produced`, whose `map` is the fold's
-`PointMap::Rows` (where there was a fold) chained with the identity, since
-the run moves no index. A run that added none answers with
-`Finished::NoChange` and its sentence.
+The bar splits 1 : 9 between the decode and the rest. What the job answers
+with follows the op's output (`ReconstructionOutput`), and the job has no
+rule of its own for it. `Next` is answered with `Finished::Produced`, whose
+value is the output's reconstruction and whose `map` is the output's: the
+fold's, since the run itself moves no index. `Unchanged`, which the op gives
+for a run that added no observation, is answered with `Finished::NoChange`
+and the sentence. The op's `OpError::Cancelled` is answered with
+`Finished::Cancelled`.
 
 The cancel flag is read in front of the decode, between the photographs,
 after the decode, and by the core function in front of each stage and of each
@@ -199,7 +201,7 @@ The run time on the checked-in reconstructions is not measured
 | | Every point |
 |---|---|
 | Version label | `Expanded the track views of seoul_bull` |
-| Entry | that label, then the counts and the source's setting, then the serials |
+| Entry | that label, then the op's sentence of the counts, then the serials |
 
 One version, a bulk edit with a new base and an empty overlay, pushed by the
 frame that polls the finished task, as for Refine All Normals: the run moves
@@ -210,35 +212,34 @@ is not touched.
 **Undo** (Ctrl+Z) steps back to the version before, which holds every track
 as it was; Redo steps forward again.
 
-**The entry** says what the run did, each count one of the op's values
-(`ExpandTrackViewsReport`), and names the source asked with its setting:
+**The label and the entry's sentence are the op's**, from
+`ExpandAllTrackViews::text` ([../../ops.md](../../ops.md) § "Why it is shaped
+this way"): the viewer puts the node's name in the label, joins the two with
+a colon and writes no word of either. The sentence says what the run did,
+each count one of the op's values (`ExpandTrackViewsReport`):
 
 ```text
-Expanded the track views of seoul_bull: 3 observations added to 2 of 4 points
-searched, out of 6 candidates, 8 points skipped (1 with no observations, 2 with
-no patch frame, 1 whose search was refused, 1 whose evaluation was refused,
-1 with an observation the evaluation turned out, 1 with no bitmap to commit,
-1 whose commit was refused), from the geometry at a minimum relative ZNCC of
-0.7 (v3 → v4)
+Expanded the track views of seoul_bull: added 3 observations to 2 of 4 points
+(6 candidates); skipped: 1 no observations, 2 no patch frame, 1 search
+refused, 1 evaluation refused, 1 observation turned out, 1 no bitmap,
+1 commit refused (v3 → v4)
 ```
 
 In order: the observations added (`added`); the points that gained one
 (`expanded`) out of the points the sources were asked about (`searched`); the
 candidate observations the sources admitted (`candidates`), of which the
-evaluation took in the ones added; the points skipped (`skipped`), with the
-count for each reason, a reason with no point left out, and the whole clause
-left out where no point was skipped; and the geometry's bar
-(`geometry.min_relative_zncc`). The reasons are those of
+evaluation took in the ones added; and the points skipped (`skipped`), by
+reason, a reason with no point left out, and the whole clause left out where
+no point was skipped. The reasons are those of
 [../../core/bench/expand-track-views.md](../../core/bench/expand-track-views.md)
-§ "Points that are skipped". Their words come from one destructuring of
-`ExpandTrackViewsSkipCounts` by field name in `expand_all_track_views.rs`, so
-a reason added to the run does not compile until the sentence has words for
-it.
+§ "Points that are skipped". The sentence does not name the settings of the
+run.
 
 A run that **adds no observation** pushes no version and writes the same
-sentence, which then begins `0 observations added to 0 of …`, as an entry
+sentence, which then begins `added 0 observations to 0 of …`, as an entry
 that is not a failure; a version for it could not be told from one that
-changed the value. A **cancelled** run pushes no version and writes one
+changed the value. Whether a run added none is the op's to say: the job
+pushes no version where the op's output is `Unchanged`. A **cancelled** run pushes no version and writes one
 failed entry, `Expand all track views of seoul_bull cancelled`. A
 **refusal**, from the gate, of the settings or on the worker, pushes no
 version and writes one failed entry beginning `Expand all track views of
@@ -267,19 +268,19 @@ photographs and never written.
   track gained back its image. **A second run adds nothing**, pushes no
   version and says so in an entry that is not a failure. **Undo** returns the
   base the node had.
-- **The setting reaches the run**: at a bar of 1 the geometry admits fewer
-  candidates than at a bar of 0, and each entry names its bar.
-- **A pending point edit is folded in**, and the selection follows the fold.
+- **The setting reaches the run**: at a bar of 1 the entry counts fewer
+  candidates than at a bar of 0.
+- **A pending point edit is folded in**, and the selection follows the fold,
+  by the map in the op's output.
 - **A photograph that cannot be read** fails the run and names the image,
   also one no track observes.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
 - **Every source switched off** is refused before anything starts, by the
   path of the switch, as a failed entry.
-- **The entry's counts**: over a report holding points of every kind, the
-  sentence names every count and every skip reason; a run of one point is
-  said in the singular, and one that skipped nothing says nothing of skipped
-  points.
+- **The label and the sentence** are tested with the op, in
+  [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs)
+  ([../../ops.md](../../ops.md) § "Testing").
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is live on an embedded_patches node with frames, drawn directly under `Fill

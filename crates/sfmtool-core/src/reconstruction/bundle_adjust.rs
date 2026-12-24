@@ -292,7 +292,7 @@ impl std::fmt::Display for BundleAdjustError {
                 f,
                 "the focal cannot be released on camera {camera}, a {camera_model}; the \
                  adjustment's focal column is exact for SIMPLE_PINHOLE, \
-                 EQUIDISTANT_FISHEYE, SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE and \
+                 SIMPLE_FISHEYE, SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE and \
                  SFMTOOL_PINHOLE"
             ),
             BundleAdjustError::ImageFocalNotReleasable {
@@ -302,7 +302,7 @@ impl std::fmt::Display for BundleAdjustError {
                 f,
                 "the focal cannot be released per image on camera {camera}, a {camera_model}; \
                  the adjustment's focal-scale column is exact for SIMPLE_PINHOLE, \
-                 EQUIDISTANT_FISHEYE, SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE and \
+                 SIMPLE_FISHEYE, SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE and \
                  SFMTOOL_PINHOLE"
             ),
             BundleAdjustError::ImageRadialBsplineNotReleasable {

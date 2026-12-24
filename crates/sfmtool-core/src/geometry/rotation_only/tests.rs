@@ -648,7 +648,7 @@ fn rotation_only_fit_puts_a_two_view_bearing_between_its_rays() {
 fn rotation_only_fit_refuses_what_a_camera_cannot_see() {
     let pinhole = test_cam();
     let fisheye = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 300.0,
             principal_point_x: W as f64 / 2.0,
             principal_point_y: H as f64 / 2.0,
@@ -697,7 +697,7 @@ fn rotation_only_fit_refuses_what_a_camera_cannot_see() {
 #[test]
 fn rotation_only_fit_refuses_a_bearing_behind_a_fisheye_observation() {
     let fisheye = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 300.0,
             principal_point_x: W as f64 / 2.0,
             principal_point_y: H as f64 / 2.0,

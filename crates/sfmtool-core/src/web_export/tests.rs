@@ -188,7 +188,7 @@ fn a_pinhole_lens_grid_is_the_flat_far_plane() {
 #[test]
 fn a_fisheye_lens_grid_bends_onto_the_frustum_sphere() {
     let camera = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 30.0,
             principal_point_x: 50.0,
             principal_point_y: 50.0,

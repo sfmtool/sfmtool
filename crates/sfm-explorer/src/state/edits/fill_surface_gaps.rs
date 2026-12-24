@@ -224,9 +224,9 @@ fn fill_summary(report: &FillSurfaceGapsReport, bar_sigmas: f64) -> String {
     if !worst.is_empty() {
         text.push_str(&format!(", worst agreement: {}", worst.join(", ")));
     }
-    text.push_str(super::refine_all_normals::colour_test_clause(
-        report.colour_test,
-    ));
+    if let Some(colour_test) = report.colour_test {
+        text.push_str(colour_test.sentence_clause());
+    }
     text
 }
 

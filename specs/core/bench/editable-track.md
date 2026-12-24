@@ -653,6 +653,11 @@ pub fn set_stage_preconditions(
 ) -> Result<(), StageError>;
 
 pub fn normal_preconditions(track: &EditableTrack) -> Result<(), NormalError>;
+// The same, and that every observation names an image of `edited`.
+pub fn track_normal_preconditions(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+) -> Result<(), NormalError>;
 
 // Read the track as it stands, and move nothing.
 pub fn evaluate(

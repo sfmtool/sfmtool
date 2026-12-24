@@ -60,7 +60,7 @@ def _motion_rows(walk: dict, numbers: list[int]) -> list[str]:
 
 def _vote_model(vote: dict) -> str:
     """The camera model of a pilot vote's verdict, in words."""
-    if vote["camera_model"] == "EquidistantFisheye":
+    if vote["camera_model"] == "SimpleFisheye":
         return (
             "unconfirmed equidistant fisheye"
             if vote["confirmed"] is False

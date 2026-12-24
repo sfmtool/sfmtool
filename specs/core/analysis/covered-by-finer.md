@@ -50,6 +50,9 @@ pub struct CoveredOptions {
     pub min_fine_radius_px: f64,
     pub min_observations: usize,
 }
+impl CoveredOptions {
+    pub fn check(&self) -> Result<(), CoveredByFinerError>; // asked by the rule too
+}
 
 /// The rule's verdict, per row and per owner.
 pub struct CoveredByFiner {

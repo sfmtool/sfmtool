@@ -5,18 +5,20 @@
 //! [`TrackNormal`](crate::TrackNormal) family, chosen by its params, run on
 //! each finite point of a reconstruction and committed.
 
-use std::sync::Arc;
-
-use sfmtool_core::bench::{refine_normals_by, RefineNormalsReport};
+use sfmtool_core::bench::{refine_normals_by, refine_normals_preconditions, RefineNormalsReport};
 use sfmtool_core::EditedReconstruction;
 use sfmtool_params::{OpChoice, ParamPath, Params};
 use sfmtool_progress::Progress;
 
+use crate::context::{ObservedPhotographs, Photographs};
 use crate::error::OpError;
-use crate::normal::TrackNormalFamily;
-use crate::object::{ObjectType, ObjectValue};
-use crate::op::{Op, OpContext, OpMeta};
-use crate::port::{check_count, take, Port, PortRole, Ports};
+use crate::normal::{noun, TrackNormalFamily};
+use crate::op::{Op, OpMeta};
+use crate::port::Inputs;
+use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
+use crate::text::{OpText, VersionLabel};
+
+mod outcome;
 
 /// The params of Refine All Normals.
 #[derive(Debug, Clone, PartialEq, Default, Params)]
@@ -30,62 +32,6 @@ pub struct RefineAllNormalsOptions {
     /// output, which differ where the input has pending edits.
     #[param(advanced)]
     pub point_indexes: Option<Vec<u32>>,
-}
-
-/// One reconstruction, as Refine All Normals reads it, or writes its next
-/// version.
-#[derive(Debug, Clone)]
-pub struct ReconstructionPorts {
-    /// The reconstruction.
-    pub reconstruction: Arc<EditedReconstruction>,
-}
-
-impl Ports for ReconstructionPorts {
-    const PORTS: &'static [Port] = &[Port {
-        name: "reconstruction",
-        object_type: ObjectType::Reconstruction,
-        doc: "The reconstruction whose normals are refined.",
-        role: None,
-    }];
-
-    fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError> {
-        check_count(Self::PORTS, objects)?;
-        Ok(Self {
-            reconstruction: take(Self::PORTS, objects, 0)?,
-        })
-    }
-
-    fn into_objects(self) -> Vec<ObjectValue> {
-        vec![ObjectValue::from_arc(self.reconstruction)]
-    }
-}
-
-/// The reconstruction Refine All Normals writes.
-#[derive(Debug, Clone)]
-pub struct RefinedReconstruction {
-    /// The reconstruction with the refined normals, the next version of the
-    /// input.
-    pub reconstruction: Arc<EditedReconstruction>,
-}
-
-impl Ports for RefinedReconstruction {
-    const PORTS: &'static [Port] = &[Port {
-        name: "reconstruction",
-        object_type: ObjectType::Reconstruction,
-        doc: "The reconstruction with the refined normals.",
-        role: Some(PortRole::Replaces("reconstruction")),
-    }];
-
-    fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError> {
-        check_count(Self::PORTS, objects)?;
-        Ok(Self {
-            reconstruction: take(Self::PORTS, objects, 0)?,
-        })
-    }
-
-    fn into_objects(self) -> Vec<ObjectValue> {
-        vec![ObjectValue::from_arc(self.reconstruction)]
-    }
 }
 
 /// Refine All Normals: [`refine_normals_by`] with the member of the
@@ -103,9 +49,10 @@ pub struct RefineAllNormals;
 impl Op for RefineAllNormals {
     const ID: &'static str = "refine_all_normals";
     type Params = RefineAllNormalsOptions;
-    type Inputs = ReconstructionPorts;
-    type Outputs = RefinedReconstruction;
+    type Inputs = ReconstructionInput;
+    type Outputs = ReconstructionOutput;
     type Values = RefineNormalsReport;
+    type Resources<'a> = ObservedPhotographs<'a>;
 
     fn meta() -> OpMeta {
         OpMeta {
@@ -118,54 +65,58 @@ impl Op for RefineAllNormals {
         }
     }
 
-    fn check(
-        inputs: &ReconstructionPorts,
+    fn check_params(params: &RefineAllNormalsOptions) -> Result<(), OpError> {
+        Ok(TrackNormalFamily::build(&params.normal)?.check()?)
+    }
+
+    fn check_inputs(
+        inputs: &ReconstructionInput,
         params: &RefineAllNormalsOptions,
     ) -> Result<(), OpError> {
-        TrackNormalFamily::build(&params.normal)?.check()?;
+        let step = TrackNormalFamily::build(&params.normal)?;
+        refine_normals_preconditions(&inputs.reconstruction, &*step)?;
         check_point_indexes(&inputs.reconstruction, params)
     }
 
     fn run(
-        inputs: ReconstructionPorts,
+        inputs: ReconstructionInput,
         params: &RefineAllNormalsOptions,
-        ctx: &OpContext<'_>,
+        ObservedPhotographs(Photographs { images, pool }): ObservedPhotographs<'_>,
         progress: &Progress<'_>,
-    ) -> Result<(RefinedReconstruction, RefineNormalsReport), OpError> {
+    ) -> Result<(ReconstructionOutput, RefineNormalsReport), OpError> {
         let step = TrackNormalFamily::build(&params.normal)?;
-        let edited = &inputs.reconstruction;
-        check_point_indexes(edited, params)?;
-        let materialized;
-        let mut point_indexes = params.point_indexes.clone();
-        let recon = if edited.has_edits() {
-            let (merged, rows) = edited.materialize();
-            // Every index names a live point, and each of those has a row.
-            if let Some(indexes) = &mut point_indexes {
-                for (k, index) in indexes.iter_mut().enumerate() {
-                    *index = rows
-                        .forward(*index)
-                        .ok_or_else(|| no_such_point(k, *index))?;
-                }
-            }
-            materialized = merged;
-            &materialized
-        } else {
-            &*edited.base
-        };
+        check_point_indexes(&inputs.reconstruction, params)?;
+        progress.check_cancel()?;
+        let (recon, map) = inputs.merged(progress);
+        // Every index names a live point, and each of those has a row.
+        let point_indexes: Option<Vec<u32>> = (params.point_indexes.as_ref())
+            .map(|indexes| {
+                let rows = indexes.iter().enumerate();
+                rows.map(|(k, &index)| map.forward(index).ok_or_else(|| no_such_point(k, index)))
+                    .collect()
+            })
+            .transpose()?;
         let (next, report) = refine_normals_by(
-            recon,
-            ctx.images,
-            ctx.pool,
+            &recon,
+            images,
+            pool,
             &*step,
             point_indexes.as_deref(),
             progress,
         )?;
-        Ok((
-            RefinedReconstruction {
-                reconstruction: Arc::new(EditedReconstruction::new(Arc::new(next))),
-            },
-            report,
-        ))
+        Ok((ReconstructionOutput::next(next, map), report))
+    }
+
+    fn text(params: &RefineAllNormalsOptions, report: &RefineNormalsReport) -> OpText {
+        let id = params.normal.op();
+        let title = crate::registry::op(id).map_or(id, |op| op.meta().title);
+        OpText {
+            label: VersionLabel::around(
+                "Refined the normals of",
+                format!("with the {}", noun(title)),
+            ),
+            outcome: outcome::outcome(report),
+        }
     }
 }
 
@@ -185,7 +136,7 @@ fn check_point_indexes(
 fn no_such_point(k: usize, point: u32) -> OpError {
     OpError::NoSuchPoint {
         path: ParamPath::root().key("point_indexes").index(k),
-        port: ReconstructionPorts::PORTS[0].name,
+        port: ReconstructionInput::PORTS[0].name,
         point,
     }
 }

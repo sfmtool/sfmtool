@@ -49,7 +49,7 @@ def test_estimate_dict_layout():
         "vote",
         "camera",
     }
-    assert est["camera_model"] in ("Pinhole", "EquidistantFisheye", None)
+    assert est["camera_model"] in ("Pinhole", "SimpleFisheye", None)
     assert est["confirmed"] in (True, False, None)
     assert isinstance(est["focal_px"], float)
     assert isinstance(est["verdict_votes"], list)
@@ -72,7 +72,7 @@ def test_default_columns_are_both():
     assert default == explicit
     assert [c["camera_model"] for c in default["vote"]["columns"]] == [
         "Pinhole",
-        "EquidistantFisheye",
+        "SimpleFisheye",
     ]
 
 
@@ -86,7 +86,7 @@ def test_nested_vote_is_the_focal_vote_result():
 def test_fisheye_capture_is_confirmed():
     starts, im, pos = _fisheye_scene(2718)
     est = estimate_intrinsics(starts, im, pos, W, H, seed=0)
-    assert est["camera_model"] == "EquidistantFisheye", est["vote"]["columns"]
+    assert est["camera_model"] == "SimpleFisheye", est["vote"]["columns"]
     assert est["confirmed"] is True
     assert abs(est["focal_px"] - F_FISH) / F_FISH < 0.05
 
@@ -95,7 +95,7 @@ def test_min_rotation_mass_floor_is_respected():
     starts, im, pos = _fisheye_scene(2718)
     est = estimate_intrinsics(starts, im, pos, W, H, seed=0)
     (fish,) = [
-        c for c in est["vote"]["columns"] if c["camera_model"] == "EquidistantFisheye"
+        c for c in est["vote"]["columns"] if c["camera_model"] == "SimpleFisheye"
     ]
     mass = fish["n_certified_rotation"]
     assert mass >= 1
@@ -118,7 +118,7 @@ def test_pinhole_verdict_raises_no_confirmation_question():
 def test_single_column_arbitrates_nothing():
     starts, im, pos = _fisheye_scene(2718)
     est = estimate_intrinsics(starts, im, pos, W, H, seed=0, columns=("fisheye",))
-    assert est["camera_model"] == "EquidistantFisheye"
+    assert est["camera_model"] == "SimpleFisheye"
     # One column is the verdict by construction, so there is nothing to confirm.
     assert est["confirmed"] is None
 
@@ -127,7 +127,7 @@ def test_verdict_votes_are_the_winning_column_s_certified_scans():
     starts, im, pos = _fisheye_scene(2718)
     est = estimate_intrinsics(starts, im, pos, W, H, seed=0)
     (fish,) = [
-        c for c in est["vote"]["columns"] if c["camera_model"] == "EquidistantFisheye"
+        c for c in est["vote"]["columns"] if c["camera_model"] == "SimpleFisheye"
     ]
     expected = [v for v in fish["scan_votes"] if v["certified"]]
     assert est["verdict_votes"] == expected
@@ -244,7 +244,7 @@ def test_confirmed_equidistant_verdict_gives_an_equidistant_camera():
     est = estimate_intrinsics(starts, im, pos, W, H, seed=0)
     assert est["confirmed"] is True
     assert _read(est["camera"]) == (
-        "EQUIDISTANT_FISHEYE",
+        "SIMPLE_FISHEYE",
         est["focal_px"],
         (W / 2.0, H / 2.0),
         W,
@@ -270,7 +270,7 @@ def test_unconfirmed_equidistant_verdict_falls_back_to_the_pinhole_column():
     starts, im, pos = _fisheye_scene(2718)
     est = estimate_intrinsics(starts, im, pos, W, H, seed=0)
     (fish,) = [
-        c for c in est["vote"]["columns"] if c["camera_model"] == "EquidistantFisheye"
+        c for c in est["vote"]["columns"] if c["camera_model"] == "SimpleFisheye"
     ]
     unconfirmed = estimate_intrinsics(
         starts,
@@ -281,7 +281,7 @@ def test_unconfirmed_equidistant_verdict_falls_back_to_the_pinhole_column():
         seed=0,
         min_rotation_mass=fish["n_certified_rotation"] + 1,
     )
-    assert unconfirmed["camera_model"] == "EquidistantFisheye"
+    assert unconfirmed["camera_model"] == "SimpleFisheye"
     assert unconfirmed["confirmed"] is False
     # Named columns never escalate, so the pinhole answer survives only in the
     # column the fisheye verdict beat -- never as the top-level equidistant one.

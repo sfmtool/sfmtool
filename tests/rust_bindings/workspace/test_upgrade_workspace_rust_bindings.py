@@ -15,6 +15,7 @@ import sys
 
 import pytest
 
+from sfmtool.fileio import read_camrig, read_camrig_metadata, verify_camrig
 from sfmtool.progress import Event, Progress
 from sfmtool.workspace import upgrade_workspace
 
@@ -80,15 +81,17 @@ def test_run_reports_each_file_and_counts_its_progress(tmp_path):
     _write_workspace(tmp_path / "ws")
     rig = tmp_path / "ws" / "rig.camrig"
     shutil.copy(KERRY_PARK_RIG, rig)
-    before = rig.read_bytes()
+    assert read_camrig_metadata(rig)["metadata"]["version"] == 2
     events = []
     progress = Progress(on_event=events.append)
     report = upgrade_workspace(tmp_path / "ws", progress=progress)
     assert report["dry_run"] is False
     assert report["files"] == [
-        {"path": str(rig), "kind": "camrig", "outcome": "already_current"}
+        {"path": str(rig), "kind": "camrig", "outcome": "converted"}
     ]
-    assert rig.read_bytes() == before
+    assert read_camrig_metadata(rig)["metadata"]["version"] == 3
+    assert verify_camrig(rig) == (True, [])
+    assert read_camrig(rig)["cameras"] == read_camrig(KERRY_PARK_RIG)["cameras"]
     # Its three phases, the walk counting the folder it listed and the
     # rewrite counting the one file it went through.
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
@@ -97,7 +100,9 @@ def test_run_reports_each_file_and_counts_its_progress(tmp_path):
     assert counts == [(1, "folder"), (1, "file")]
     count = progress.collected().count()
     assert (count.done, count.total, count.unit) == (1, 1, "file")
-    assert report["nothing_to_do"] is True
+    assert report["nothing_to_do"] is False
+    again = upgrade_workspace(tmp_path / "ws")
+    assert [f["outcome"] for f in again["files"]] == ["already_current"]
 
 
 def test_a_version_1_workspace_raises_value_error_naming_sfmtool_0_4_1(tmp_path):

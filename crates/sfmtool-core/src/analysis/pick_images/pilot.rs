@@ -56,9 +56,9 @@ pub struct PilotVote {
     /// How many track clusters they formed.
     pub clusters: usize,
     /// The vote's camera-model verdict, `"Pinhole"` or
-    /// `"EquidistantFisheye"`, `None` without a vote or a verdict.
+    /// `"SimpleFisheye"`, `None` without a vote or a verdict.
     pub camera_model: Option<&'static str>,
-    /// Whether an `"EquidistantFisheye"` verdict carries certified rotation
+    /// Whether a `"SimpleFisheye"` verdict carries certified rotation
     /// votes, `None` for any other verdict. An unconfirmed one is still
     /// measured with as a fisheye.
     pub confirmed: Option<bool>,
@@ -121,7 +121,7 @@ pub(super) fn verdict_camera(
     let principal_point_x = f64::from(width) / 2.0;
     let principal_point_y = f64::from(height) / 2.0;
     let model = match model {
-        Some(CameraModel::EquidistantFisheye) => LensModel::EquidistantFisheye {
+        Some(CameraModel::SimpleFisheye) => LensModel::SimpleFisheye {
             focal_length: focal_px,
             principal_point_x,
             principal_point_y,
@@ -145,8 +145,8 @@ pub(super) fn verdict_camera(
 /// fisheye` for a fisheye verdict.
 fn model_words(vote: &PilotVote) -> &'static str {
     match (vote.camera_model, vote.confirmed) {
-        (Some("EquidistantFisheye"), Some(false)) => "unconfirmed equidistant fisheye",
-        (Some("EquidistantFisheye"), _) => "equidistant fisheye",
+        (Some("SimpleFisheye"), Some(false)) => "unconfirmed equidistant fisheye",
+        (Some("SimpleFisheye"), _) => "equidistant fisheye",
         _ => "pinhole",
     }
 }

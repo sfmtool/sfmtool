@@ -1,13 +1,13 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The EQUIDISTANT_FISHEYE camera model through the Python surface.
+"""The SIMPLE_FISHEYE camera model through the Python surface.
 
-`EQUIDISTANT_FISHEYE` is an sfmtool-native model: the
-distortion-free equidistant map ``theta = r / f`` with SIMPLE_PINHOLE's
-parameter list. These tests cover the three boundaries it crosses in Python —
-the generic `CameraIntrinsics.from_dict` path, `.sfmr` storage, and the
-pycolmap interop shim that carries it as SIMPLE_RADIAL_FISHEYE with ``k = 0``.
+`SIMPLE_FISHEYE` is the distortion-free equidistant map ``theta = r / f`` with
+SIMPLE_PINHOLE's parameter list, which COLMAP has under the same name from 4.0.
+These tests cover the three boundaries it crosses in Python: the generic
+`CameraIntrinsics.from_dict` path, `.sfmr` storage, and the pycolmap interop
+shim.
 """
 
 import math
@@ -15,6 +15,7 @@ import math
 import numpy as np
 import pytest
 
+from sfmtool.camera.cameras import CAMERA_MODEL_NAMES
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.reconstruction import SfmrReconstruction
 
@@ -22,7 +23,7 @@ F = 130.0
 W = H = 480
 
 EQUIDISTANT = {
-    "model": "EQUIDISTANT_FISHEYE",
+    "model": "SIMPLE_FISHEYE",
     "width": W,
     "height": H,
     "parameters": {
@@ -32,7 +33,7 @@ EQUIDISTANT = {
     },
 }
 
-# The pre-Phase-3a convention for the same map.
+# The same map as a SIMPLE_RADIAL_FISHEYE.
 K1_ZERO = {
     "model": "SIMPLE_RADIAL_FISHEYE",
     "width": W,
@@ -52,9 +53,9 @@ def _ray_at(theta_deg, phi_deg):
     ]
 
 
-def test_from_dict_accepts_the_native_model():
+def test_from_dict_accepts_the_model():
     cam = CameraIntrinsics.from_dict(EQUIDISTANT)
-    assert cam.model == "EQUIDISTANT_FISHEYE"
+    assert cam.model == "SIMPLE_FISHEYE"
     assert cam.width == W and cam.height == H
     assert cam.focal_lengths == (F, F)
     assert cam.principal_point == (W / 2.0, H / 2.0)
@@ -76,13 +77,12 @@ def test_from_dict_rejects_a_missing_parameter():
 
 
 def test_from_dict_rejects_a_parameter_the_model_does_not_define():
-    # The carrier's `k` is not a parameter of the native model; it is refused
-    # rather than dropped.
+    # SIMPLE_RADIAL_FISHEYE's `k1` is refused rather than dropped.
     bad = dict(EQUIDISTANT, parameters=K1_ZERO["parameters"])
     with pytest.raises(
         ValueError,
         match="^unknown parameter 'radial_distortion_k1' for camera model "
-        "'EQUIDISTANT_FISHEYE'$",
+        "'SIMPLE_FISHEYE'$",
     ):
         CameraIntrinsics.from_dict(bad)
 
@@ -136,7 +136,7 @@ def test_matches_the_simple_radial_fisheye_k1_zero_convention():
 
 
 def test_sfmr_storage_round_trip(seoul_bull_sfmr_only, tmp_path):
-    """`.sfmr` stores the native model name verbatim, like EQUIRECTANGULAR."""
+    """`.sfmr` stores the model name and parameters as they are."""
     recon = SfmrReconstruction.load(seoul_bull_sfmr_only)
     cam = CameraIntrinsics.from_dict(
         dict(
@@ -149,68 +149,70 @@ def test_sfmr_storage_round_trip(seoul_bull_sfmr_only, tmp_path):
     recon.clone_with_changes(cameras=[cam] * len(recon.cameras)).save(out)
 
     loaded = SfmrReconstruction.load(out)
-    assert [c.model for c in loaded.cameras] == ["EQUIDISTANT_FISHEYE"] * len(
-        recon.cameras
-    )
+    assert [c.model for c in loaded.cameras] == ["SIMPLE_FISHEYE"] * len(recon.cameras)
     assert loaded.cameras[0].to_dict()["parameters"] == cam.to_dict()["parameters"]
 
 
 # ── pycolmap interop ────────────────────────────────────────────────────────
 
 
-def test_export_to_pycolmap_uses_the_zero_k_carrier():
-    from sfmtool.camera.cameras import colmap_camera_from_intrinsics
-
-    cam = colmap_camera_from_intrinsics(CameraIntrinsics.from_dict(EQUIDISTANT))
-    assert cam.model.name == "SIMPLE_RADIAL_FISHEYE"
-    assert cam.width == W and cam.height == H
-    np.testing.assert_array_equal(cam.params, [F, W / 2.0, H / 2.0, 0.0])
+def test_the_old_model_name_is_refused():
+    """`EQUIDISTANT_FISHEYE`, the model's name in files sfmtool 0.4.1 wrote, is
+    converted by the file readers only."""
+    with pytest.raises(ValueError, match="EQUIDISTANT_FISHEYE"):
+        CameraIntrinsics.from_dict(dict(EQUIDISTANT, model="EQUIDISTANT_FISHEYE"))
 
 
-def test_import_claims_simple_radial_fisheye_only_at_exactly_zero_k():
-    import pycolmap
-
-    from sfmtool.camera.cameras import pycolmap_camera_to_intrinsics
-
-    zero = pycolmap.Camera(
-        model="SIMPLE_RADIAL_FISHEYE",
-        width=W,
-        height=H,
-        params=[F, W / 2.0, H / 2.0, 0.0],
-    )
-    # Claiming is opt-in: the default keeps the caller's requested model, which
-    # is what a freshly-initialized camera for a COLMAP solve needs.
-    assert pycolmap_camera_to_intrinsics(zero).model == "SIMPLE_RADIAL_FISHEYE"
-
-    claimed = pycolmap_camera_to_intrinsics(zero, claim_native=True)
-    assert claimed.model == "EQUIDISTANT_FISHEYE"
-    assert "radial_distortion_k1" not in claimed.parameters
-    assert claimed.focal_lengths == (F, F)
-
-    # Any nonzero k, however small, stays SIMPLE_RADIAL_FISHEYE.
-    for k in (1e-12, -0.017):
-        cam = pycolmap.Camera(
-            model="SIMPLE_RADIAL_FISHEYE",
-            width=W,
-            height=H,
-            params=[F, W / 2.0, H / 2.0, k],
-        )
-        out = pycolmap_camera_to_intrinsics(cam, claim_native=True)
-        assert out.model == "SIMPLE_RADIAL_FISHEYE"
-        assert out.parameters["radial_distortion_k1"] == pytest.approx(k)
-
-
-def test_pycolmap_round_trip_is_lossless():
+@pytest.mark.parametrize("spec", [EQUIDISTANT, K1_ZERO], ids=lambda s: s["model"])
+def test_pycolmap_round_trip_keeps_the_model_and_its_parameters(spec):
+    """Both models cross as themselves, `SIMPLE_RADIAL_FISHEYE` with
+    ``k1 = 0`` too."""
     from sfmtool.camera.cameras import (
         colmap_camera_from_intrinsics,
         pycolmap_camera_to_intrinsics,
     )
 
-    original = CameraIntrinsics.from_dict(EQUIDISTANT)
-    back = pycolmap_camera_to_intrinsics(
-        colmap_camera_from_intrinsics(original), claim_native=True
+    original = CameraIntrinsics.from_dict(spec)
+    exported = colmap_camera_from_intrinsics(original)
+    assert exported.model.name == spec["model"]
+    assert (exported.width, exported.height) == (W, H)
+    assert list(exported.params) == list(spec["parameters"].values())
+    assert pycolmap_camera_to_intrinsics(exported).to_dict() == original.to_dict()
+
+
+def test_pycolmap_projects_an_exported_camera_as_sfmtool_does():
+    """COLMAP's SIMPLE_FISHEYE is sfmtool's: the exported camera images points
+    in front of it at the same pixels."""
+    from sfmtool.camera.cameras import colmap_camera_from_intrinsics
+
+    camera = CameraIntrinsics.from_dict(EQUIDISTANT)
+    rays = np.array(
+        [_ray_at(d, p) for d in (0.0, 20.0, 60.0, 89.0) for p in (0.0, 137.0, 250.0)]
     )
-    assert back.to_dict() == original.to_dict()
+    ours = np.asarray(camera.ray_to_pixel_batch(np.ascontiguousarray(rays)))
+    # COLMAP's camera looks down +Z with +Y down.
+    theirs = colmap_camera_from_intrinsics(camera).img_from_cam(rays * [1, -1, -1])
+    np.testing.assert_allclose(ours, theirs, atol=1e-9)
+
+
+@pytest.mark.parametrize("model", CAMERA_MODEL_NAMES)
+def test_every_camera_model_choice_builds_a_starting_camera(
+    model, isolated_seoul_bull_image
+):
+    """Each name `--camera-model` accepts, `SIMPLE_FISHEYE` among them, gives a
+    camera of that model at the image's size with a centred principal point,
+    from which the intrinsic matrix is read; a fisheye model starts at a focal
+    length of the short side over pi."""
+    from sfmtool.camera.cameras import get_intrinsic_matrix
+    from sfmtool.camera.setup import _infer_camera
+
+    camera = _infer_camera(isolated_seoul_bull_image, model)
+    assert camera.model.name == model
+    assert camera.verify_params()
+    matrix = get_intrinsic_matrix(camera)
+    assert (matrix[0, 2], matrix[1, 2]) == (135.0, 240.0)
+    if "FISHEYE" in model:
+        assert matrix[0, 0] == matrix[1, 1] == pytest.approx(270 / np.pi, rel=1e-5)
 
 
 class TestPixelRadiusToWorldBatch:

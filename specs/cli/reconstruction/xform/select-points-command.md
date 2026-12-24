@@ -98,6 +98,10 @@ with perturbed poses (85 images, 1243 points) and `--select-points
   Kept 321 of 1243 eligible points (21 for image coverage, 0 of 1 at infinity) and 4500 of 23432 observations
 ```
 
+While taking the selection out runs longer than 5 s, the step then prints, after
+the lines on this page, every 5 s how many images it has read or points it has
+scored again, as `    12/85 images (14%)`.
+
 The first line names `min_per_image` too when it is given, as `, at least M
 per image` after the cap, or after the seed where there is no cap.
 

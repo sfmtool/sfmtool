@@ -9,19 +9,17 @@
 //! [`refine_normals_by`]; what the viewer
 //! adds is the gate the menu entry, the wire and the job share
 //! ([`refine_refusal`]), the photographs read through the photograph cache on
-//! the worker, the fold of the overlay in front of the run, and the Action
-//! Log's sentence. It is built the way Refit All Points is, and shares that
-//! entry's gate order, its choice of photographs and its counting words
-//! ([`super::refit_all_points`]).
+//! the worker, and the fold of the overlay in front of the run. The version's
+//! label and the Action Log's sentence are the op's ([`RefineAllNormals`]).
+//! It is built the way Refit All Points is, and shares that entry's gate order
+//! and its choice of photographs ([`super::refit_all_points`]).
 
-use sfmtool_core::bench::{
-    refine_normals_by, MaskedPlaneColourTest, NormalError, RefineNormalsError,
-    RefineNormalsOutcome, RefineNormalsReport,
-};
+use sfmtool_core::bench::{refine_normals_by, RefineNormalsError};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::SfmrReconstruction;
+use sfmtool_ops::{Op, RefineAllNormals};
 
-use super::refit_all_points::{counted, observed_images, whole_value_bench_refusal};
+use super::refit_all_points::{observed_images, whole_value_bench_refusal};
 use crate::action_log::Kind;
 use crate::background::{Finished, Job, Operation};
 use crate::document::PointMap;
@@ -55,166 +53,6 @@ pub(crate) fn refine_refusal(node: &crate::scene::SceneNode, busy: Option<&str>)
         "This reconstruction's points carry no patch frame for a normal step to \
          turn.",
     )
-}
-
-/// How many groups [`left_as_they_were`] names.
-const LEFT_REASONS: usize = 9;
-
-/// Where a point the step refused goes in the sentence, and the words that
-/// say why: the step's refusal, or `None` for a point the step turned and
-/// rendered no bitmap for.
-///
-/// The match names every [`NormalError`], so a refusal added to the normal
-/// steps does not compile until the sentence has words for it.
-fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
-    match error {
-        Some(NormalError::TooFewObservations(_)) => (0, "with too few observations"),
-        Some(NormalError::NoPatchFrame) => (1, "with no patch frame"),
-        None => (2, "with no bitmap to render"),
-        Some(NormalError::Tilt(_)) => (3, "whose turn was refused"),
-        Some(NormalError::Evaluate(_)) => (4, "whose reading failed"),
-        // The run skips a point at infinity before the step, and every point
-        // of a value comes onto its track at the track stage.
-        Some(NormalError::AtInfinity) => (5, "at infinity"),
-        Some(NormalError::ClusterStage) => (6, "at the cluster stage"),
-        Some(NormalError::Flow(_)) => (7, "whose optical flow was refused"),
-        // None of these reaches a point: the run checks the step's options
-        // once, up front, and a photograph that cannot be read ends the run
-        // as a cancel does.
-        Some(
-            NormalError::BadGrownPlaneOption(_)
-            | NormalError::BadPairwiseFlowOption(_)
-            | NormalError::BadMaskedPlaneOption(_)
-            | NormalError::Cancelled
-            | NormalError::Photograph(_),
-        ) => (8, "whose step did not run"),
-    }
-}
-
-/// What one refinement did, as the Action Log says it after the version
-/// label.
-///
-/// Each count is read off the report's statuses, and a count of zero is left
-/// out, in the shape Refit All Points' sentence takes.
-fn refine_summary(report: &RefineNormalsReport) -> String {
-    let mut text = format!(
-        "{} of {} finite points turned",
-        report.turned(),
-        report.read()
-    );
-    let unchanged = report.unchanged();
-    if unchanged > 0 {
-        text.push_str(&format!(", {unchanged} of them as stored"));
-    }
-    let low = report.low_confidence();
-    if low > 0 {
-        text.push_str(&format!(", {low} of them with low confidence"));
-    }
-    let single_pair = report.single_pair();
-    if single_pair > 0 {
-        text.push_str(&format!(", {single_pair} of them from a single pair"));
-    }
-    let grown_plane_only = report.grown_plane_only();
-    if grown_plane_only > 0 {
-        text.push_str(&format!(
-            ", {grown_plane_only} of them by Grown Plane alone"
-        ));
-    }
-    let measured = report.measured_surfaces();
-    if measured > 0 {
-        text.push_str(&format!(
-            ", {measured} of them with a measured patch surface"
-        ));
-    }
-    // A step that measures no surface leaves a measured point its flat
-    // square, turned or not, as Track View's step does.
-    let discarded = report.discarded_surfaces();
-    if discarded > 0 {
-        text.push_str(&format!(
-            ", {} discarded",
-            counted(
-                discarded,
-                "measured patch surface",
-                "measured patch surfaces"
-            )
-        ));
-    }
-    let left = [
-        (report.none_joined(), "with no view joined"),
-        (report.weak_turn(), "with a large turn on weak evidence"),
-        (report.undetermined(), "undetermined"),
-        (report.unstable(), "unstable"),
-        (report.no_masked_fit(), "with no plane found"),
-    ];
-    let unchanged_normals: usize = left.iter().map(|(n, _)| n).sum();
-    if unchanged_normals > 0 {
-        let why: Vec<String> = left
-            .iter()
-            .filter(|(n, _)| *n > 0)
-            .map(|(n, w)| format!("{n} {w}"))
-            .collect();
-        text.push_str(&format!(
-            ", {} normal unchanged ({})",
-            counted(unchanged_normals, "point left its", "points left their"),
-            why.join(", ")
-        ));
-    }
-    let kept = report.kept();
-    if kept > 0 {
-        let mut groups = [0usize; LEFT_REASONS];
-        let mut words = [""; LEFT_REASONS];
-        for point in &report.points {
-            let reason = match &point.outcome {
-                RefineNormalsOutcome::NotRefined(error) => Some(error),
-                RefineNormalsOutcome::NoBitmap => None,
-                RefineNormalsOutcome::Turned { .. }
-                | RefineNormalsOutcome::LeftUnchanged(_)
-                | RefineNormalsOutcome::AtInfinity
-                | RefineNormalsOutcome::NotAsked => continue,
-            };
-            let (k, w) = left_as_they_were(reason);
-            groups[k] += 1;
-            words[k] = w;
-        }
-        let why: Vec<String> = groups
-            .iter()
-            .zip(words)
-            .filter(|(n, _)| **n > 0)
-            .map(|(n, w)| format!("{n} {w}"))
-            .collect();
-        text.push_str(&format!(
-            ", {} as {} ({})",
-            counted(kept, "point left", "points left"),
-            if kept == 1 { "it was" } else { "they were" },
-            why.join(", ")
-        ));
-    }
-    let at_infinity = report.at_infinity();
-    if at_infinity > 0 {
-        text.push_str(&format!(
-            ", {} skipped",
-            counted(at_infinity, "point at infinity", "points at infinity")
-        ));
-    }
-    if let Some(median) = report.median_turn_deg() {
-        text.push_str(&format!(", median turn {median:.1}\u{b0}"));
-    }
-    text.push_str(colour_test_clause(report.colour_test));
-    text
-}
-
-/// What a run's sentence says of its colour test: nothing where the test
-/// was applied, the value has none, or the run measured no surface, and why
-/// every visibility bit was decided by cell shift where the test could not
-/// be read.
-pub(crate) fn colour_test_clause(colour_test: Option<MaskedPlaneColourTest>) -> &'static str {
-    match colour_test {
-        Some(MaskedPlaneColourTest::PhotographsMissing) => {
-            ", visibility bits decided by cell shift, as the colour test was not read and \
-             needs the photograph of every image a point observes"
-        }
-        Some(MaskedPlaneColourTest::Applied | MaskedPlaneColourTest::NotAvailable) | None => "",
-    }
 }
 
 impl AppState {
@@ -283,9 +121,9 @@ impl AppState {
         if let Some(why) = self.refine_refusal(id) {
             return Err(format!("Refine all normals of {label} refused: {why}"));
         }
-        let configured = step
-            .configured()
-            .map_err(|e| format!("Refine all normals of {label} refused: {e}"))?;
+        let refuse_step = |e| format!("Refine all normals of {label} refused: {e}");
+        let configured = step.configured().map_err(refuse_step)?;
+        let options = step.refine_all_options().map_err(refuse_step)?;
         let edited = self
             .node(id)
             .expect("just resolved")
@@ -338,8 +176,9 @@ impl AppState {
             let mut steps = Vec::new();
             steps.extend(mat_map);
             steps.push(PointMap::Removed(Vec::new()));
-            let version_label = format!("Refined the normals of {label} with the {}", step.noun());
-            let text = format!("{version_label}: {}", refine_summary(&report));
+            let said = RefineAllNormals::text(&options, &report);
+            let version_label = said.label.with_name(&label);
+            let text = format!("{version_label}: {}", said.outcome);
             Finished::Produced {
                 value: next,
                 map: PointMap::Chain(steps),

@@ -1444,7 +1444,7 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   cameras"). Focal optimization requires a
   single-focal model whose projection multiplies `f` onto a distorted
   coordinate that does not itself depend on `f` — `SIMPLE_PINHOLE`
-  (`x_d = rx/(−rz)`), `EQUIDISTANT_FISHEYE` (`x_d = θ·ûx` with
+  (`x_d = rx/(−rz)`), `SIMPLE_FISHEYE` (`x_d = θ·ûx` with
   `θ = atan2(ρ, rz)`), `SIMPLE_RADIAL_FISHEYE`
   (`x_d = θ·(1 + k1·θ²)·ûx` — `θ` comes from the ray, not from `r/f`,
   so the condition holds with distortion present), and the two spline
@@ -1835,7 +1835,7 @@ cost = Σ_i s² · ρ(r_i² / s²),   ρ(z) = 2·(√(1 + z) − 1),   s = loss_
   `CameraIntrinsics::ray_to_pixel_with_jacobian` for the perspective
   family (`SFMTOOL_PINHOLE` included, whose radial spline enters the
   family's own `x_d = x·g(r²)` form as `g(ρ) = 1 + δ(ρ)/ρ`),
-  `EQUIDISTANT_FISHEYE`, `SIMPLE_RADIAL_FISHEYE` (the chain
+  `SIMPLE_FISHEYE`, `SIMPLE_RADIAL_FISHEYE` (the chain
   through `θ_d = θ·(1 + k1·θ²)` is closed-form) and `SFMTOOL_FISHEYE`
   (the same chain at `θ_d = θ + δ(θ)`), a central difference of
   `ray_to_pixel` for the remaining polynomial fisheye models and
@@ -2622,7 +2622,7 @@ bundle_adjust_solve(
                                # protected observations (positive and finite)
     guard_spared=None,         # (n_obs,) bool: what the guard spares
     opt_f=False,               # every camera SIMPLE_PINHOLE,
-                               # EQUIDISTANT_FISHEYE, SIMPLE_RADIAL_FISHEYE,
+                               # SIMPLE_FISHEYE, SIMPLE_RADIAL_FISHEYE,
                                # SFMTOOL_FISHEYE or SFMTOOL_PINHOLE
     opt_k1=False,              # every camera SIMPLE_RADIAL_FISHEYE
     opt_bspline=False,         # every camera SFMTOOL_FISHEYE or
@@ -2921,7 +2921,7 @@ as re-admitting a point with no estimate, runs the passes.
   no-op solve.
 - **Focal column exactness off the perspective family**: the analytic
   `(u − cx)/f` column agrees with a central difference of the projection
-  in the focal over an `EQUIDISTANT_FISHEYE` field sampled out to
+  in the focal over a `SIMPLE_FISHEYE` field sampled out to
   `θ = 170°` at several azimuths and ray scales, to rounding (no
   truncation allowance) — the derivative of an exactly-linear dependence.
 - **Focal release and the fixed-focal gauge, equidistant**: a released
@@ -2938,7 +2938,7 @@ as re-admitting a point with no estimate, runs the passes.
   again with the focal co-released from a several-percent error; on a scene
   that really is equidistant the released `k1` stays at zero and the
   reconstruction is the fixed-`k1` one (the fixed point the
-  EQUIDISTANT_FISHEYE → SIMPLE_RADIAL_FISHEYE(`k1 = 0`) promotion rests on);
+  SIMPLE_FISHEYE → SIMPLE_RADIAL_FISHEYE(`k1 = 0`) promotion rests on);
   and every other model returns `k1` and the focal unmoved under
   `opt_k1 = true` (the core's degrade).
 - **The `k1` step guard**: the admissibility predicate accepts every
@@ -2965,7 +2965,7 @@ as re-admitting a point with no estimate, runs the passes.
   fisheye far field and 1.4 px in the pinhole's, free of the focal–depth
   trade); on a scene that really is the base model the
   released spline stays at zero and the reconstruction is the fixed-spline
-  one (the fixed point the `EQUIDISTANT_FISHEYE` → `SFMTOOL_FISHEYE`(zero
+  one (the fixed point the `SIMPLE_FISHEYE` → `SFMTOOL_FISHEYE`(zero
   spline) and `SIMPLE_PINHOLE` → `SFMTOOL_PINHOLE`(zero spline) promotions
   rest on); every other model — and a spline model with an undefined spline
   — returns its parameters unmoved under `opt_bspline = true`, as do the

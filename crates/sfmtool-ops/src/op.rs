@@ -1,15 +1,15 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `Op` trait: one op's id, metadata, params, ports and values.
+//! The `Op` trait: one op's id, metadata, params, ports, resources and values.
 
-use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_params::{Params, Values};
 use sfmtool_progress::Progress;
 
+use crate::context::Resources;
 use crate::error::OpError;
-use crate::port::Ports;
+use crate::port::{Inputs, Outputs};
+use crate::text::OpText;
 
 /// What a surface shows of an op.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,20 +25,10 @@ pub struct OpMeta {
     pub good_for: &'static str,
 }
 
-/// What a run shares with other runs: the decoded photographs of the
-/// reconstruction's images, one per image in its order, and the pool their
-/// region reads reserve from.
-#[derive(Clone, Copy)]
-pub struct OpContext<'a> {
-    /// One view per image of the reconstruction, in its order.
-    pub images: &'a [ProjectedImage<'a>],
-    /// The pool the run's region reads reserve from.
-    pub pool: &'a RegionPool,
-}
-
 /// One op. Its associated types say what it takes and gives: settings
 /// ([`Op::Params`]), the objects it reads ([`Op::Inputs`]) and writes
-/// ([`Op::Outputs`]), and what its run measured ([`Op::Values`]).
+/// ([`Op::Outputs`]), what else its run reads ([`Op::Resources`]), and what
+/// its run measured ([`Op::Values`]).
 ///
 /// Not object-safe; [`DynOp`](crate::DynOp), which every `Op` implements,
 /// is the type-erased form a registry holds.
@@ -48,33 +38,60 @@ pub trait Op: Send + Sync + 'static {
     /// Its settings.
     type Params: Params;
     /// The objects it reads.
-    type Inputs: Ports;
+    type Inputs: Inputs;
     /// The objects it writes.
-    type Outputs: Ports;
+    type Outputs: Outputs;
     /// What its run measured.
     type Values: Values;
+    /// What its run reads besides its ports.
+    type Resources<'a>: Resources<'a>;
 
     /// Its title and doc.
     fn meta() -> OpMeta;
 
-    /// A cheap refusal, which reads no photograph and no file: whether the
-    /// op can run on `inputs` with `params`.
+    /// Whether the op takes the settings `params`, whatever it runs on: the
+    /// check for a caller that has no input yet, such as a command line.
     ///
     /// # Errors
     ///
-    /// The refusal, naming the setting or the input that is refused.
-    fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
+    /// The refusal, naming the setting that is refused.
+    fn check_params(params: &Self::Params) -> Result<(), OpError>;
+
+    /// Whether the op can run on `inputs`, at settings
+    /// [`Op::check_params`] takes. Callers ask [`Op::check`].
+    ///
+    /// # Errors
+    ///
+    /// The refusal, naming what the input lacks or the setting that does not
+    /// fit it.
+    fn check_inputs(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
+
+    /// Whether the op can run on `inputs` with `params`: [`Op::check_params`],
+    /// then [`Op::check_inputs`]. It refuses all that the run refuses without
+    /// reading a photograph or a file, at a cost of at most a pass over the
+    /// input's observations.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of either.
+    fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError> {
+        Self::check_params(params)?;
+        Self::check_inputs(inputs, params)
+    }
 
     /// Runs the op.
     ///
     /// # Errors
     ///
-    /// What [`Op::check`] refuses, and what the run itself fails on or was
-    /// cancelled by.
+    /// What [`Op::check`] refuses, [`OpError::Cancelled`] for a run that was
+    /// asked to stop, and what the run itself fails on.
     fn run(
         inputs: Self::Inputs,
         params: &Self::Params,
-        ctx: &OpContext<'_>,
+        resources: Self::Resources<'_>,
         progress: &Progress<'_>,
     ) -> Result<(Self::Outputs, Self::Values), OpError>;
+
+    /// What a finished run at `params` did, in words, read off its `values`.
+    fn text(params: &Self::Params, values: &Self::Values) -> OpText;
 }

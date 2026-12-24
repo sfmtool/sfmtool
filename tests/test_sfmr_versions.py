@@ -139,11 +139,64 @@ def test_a_version_16_or_17_file_is_read(tmp_path, version):
     assert verify_sfmr(out) == (True, [])
 
 
+def test_an_older_equidistant_camera_reads_under_the_current_name(tmp_path):
+    """`EQUIDISTANT_FISHEYE` in a file older than version 21, as sfmtool 0.4.1
+    wrote it, loads as `SIMPLE_FISHEYE` with the stored parameters and is saved
+    under that name; in a version 21 file it is refused."""
+    shutil.copy(
+        SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
+        tmp_path / ".sfm-workspace.json",
+    )
+    parameters = {
+        "focal_length": 312.123456789,
+        "principal_point_x": 135.25,
+        "principal_point_y": 239.75,
+    }
+
+    def with_old_name(src: Path, dst: Path) -> Path:
+        """Copy `src` to `dst` with its camera an `EQUIDISTANT_FISHEYE` one."""
+        with zipfile.ZipFile(src) as z:
+            entries = {name: z.read(name) for name in z.namelist()}
+        key = "cameras/metadata.json.zst"
+        (camera,) = json.loads(zstd.decompress(entries[key]))
+        camera["model"] = "EQUIDISTANT_FISHEYE"
+        camera["parameters"] = parameters
+        entries[key] = zstd.compress(json.dumps([camera]).encode())
+        with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
+            for name, data in entries.items():
+                z.writestr(name, data)
+        return dst
+
+    v16 = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "gt.sfmr", 16, widen=False)
+    recon = SfmrReconstruction.load(with_old_name(v16, tmp_path / "v16.sfmr"))
+    (camera,) = recon.cameras
+    assert (camera.model, camera.parameters) == ("SIMPLE_FISHEYE", parameters)
+    assert (camera.width, camera.height) == (270, 480)
+    saved = tmp_path / "saved.sfmr"
+    recon.save(saved)
+    assert [c.to_dict() for c in read_sfmr(saved)["cameras"]] == [camera.to_dict()]
+    assert verify_sfmr(saved) == (True, [])
+
+    wrong = with_old_name(saved, tmp_path / "wrong.sfmr")
+    for read in (read_sfmr, SfmrReconstruction.load):
+        with pytest.raises(OSError, match="this version names the same model"):
+            read(wrong)
+
+
 # `model.apply` as a version 19 file states it, before the response term.
 _APPLY_V19 = (
     "L_common = L / 2^(exposure_offset + channel_offset + log2_vignetting), per "
     "channel, with the exposure_offset and channel_offset of the pixel's image and "
     "the log2_vignetting of that image's camera at the pixel"
+)
+
+
+# The keys of a calibration, `None` where not measured, that version 21 added
+# beside `colour_test`.
+_NOT_MEASURED_BEFORE_21 = (
+    "held_out_view_spread_common_stops",
+    "held_out_view_spread_chromatic_stops",
+    "held_out_record_variance_ratio",
 )
 
 
@@ -169,7 +222,8 @@ def _as_version_19(src: Path, dst: Path) -> Path:
                 assert meta["model"]["stages"].pop()["name"] == "response"
                 del meta["calibration"]["held_out_leftover_levels_rgb"]
                 del meta["calibration"]["colour_test"]
-                del meta["calibration"]["held_out_record_variance_ratio"]
+                for key in _NOT_MEASURED_BEFORE_21:
+                    del meta["calibration"][key]
                 data = zstd.compress(json.dumps(meta).encode())
             zout.writestr(name, data, compress_type=zipfile.ZIP_STORED)
     return dst
@@ -177,9 +231,8 @@ def _as_version_19(src: Path, dst: Path) -> Path:
 
 def _as_version_20(src: Path, dst: Path) -> Path:
     """Copy `src`, a current file, to `dst` as the file a version 20 writer
-    wrote for the same model: no `colour_test` and no
-    `held_out_record_variance_ratio` in the calibration. No hash is
-    recomputed, which the readers do not check."""
+    wrote for the same model: no `colour_test` and none of
+    `_NOT_MEASURED_BEFORE_21` in the calibration. No hash is recomputed, which the readers do not check."""
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
         for info in zin.infolist():
             name, data = info.filename, zin.read(info)
@@ -190,7 +243,8 @@ def _as_version_20(src: Path, dst: Path) -> Path:
             elif name == "colour_model/metadata.json.zst":
                 meta = json.loads(zstd.decompress(data))
                 del meta["calibration"]["colour_test"]
-                del meta["calibration"]["held_out_record_variance_ratio"]
+                for key in _NOT_MEASURED_BEFORE_21:
+                    del meta["calibration"][key]
                 data = zstd.compress(json.dumps(meta).encode())
             zout.writestr(name, data, compress_type=zipfile.ZIP_STORED)
     return dst
@@ -217,7 +271,8 @@ def test_a_version_20_file_reads_with_no_colour_test(tmp_path):
     assert got["metadata"]["version"] == 20
     stored = got["colour_model"]
     assert stored["calibration"]["colour_test"] is None
-    assert stored["calibration"]["held_out_record_variance_ratio"] is None
+    for key in _NOT_MEASURED_BEFORE_21:
+        assert stored["calibration"][key] is None
     assert (
         stored["calibration"]["held_out_leftover_levels_rgb"]
         == model["calibration"]["held_out_leftover_levels_rgb"]

@@ -476,7 +476,11 @@ def _detect_infinity_points(recon):
     downstream consumers see the homogeneous model. See
     ``specs/formats/sfmr-file-format.md``.
     """
-    classified, summary = recon.classify_points_at_infinity()
+    from .._progress import _poll_counts
+
+    # Every few seconds, the images read or the points handled so far.
+    with _poll_counts(print) as progress:
+        classified, summary = recon.classify_points_at_infinity(progress=progress)
     if summary["demoted"]:
         print(f"  Detected {summary['demoted']} point(s) at infinity")
     return classified
@@ -625,13 +629,10 @@ def pycolmap_to_rust_sfmr(
     if len(points3d) == 0:
         raise RuntimeError("No 3D points found in reconstruction.")
 
-    # Prepare cameras. This is an import of a SOLVED reconstruction, so a
-    # COLMAP model that is exactly one of sfmtool's native models is claimed
-    # back as that model (SIMPLE_RADIAL_FISHEYE at k == 0 -> EQUIDISTANT_FISHEYE).
+    # Prepare cameras.
     sorted_camera_ids = sorted(cameras.keys())
     cameras_list = [
-        pycolmap_camera_to_intrinsics(cameras[cam_id], claim_native=True)
-        for cam_id in sorted_camera_ids
+        pycolmap_camera_to_intrinsics(cameras[cam_id]) for cam_id in sorted_camera_ids
     ]
     camera_id_to_index = {cam_id: idx for idx, cam_id in enumerate(sorted_camera_ids)}
 

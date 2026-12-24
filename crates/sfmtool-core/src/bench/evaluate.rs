@@ -1161,6 +1161,18 @@ pub(super) fn evaluated(track: &EditableTrack) -> Vec<usize> {
     (0..track.observations.len()).collect()
 }
 
+/// Every observation names one of `image_count` images.
+pub(super) fn check_observation_images(
+    track: &EditableTrack,
+    image_count: usize,
+) -> Result<(), EvaluateError> {
+    let mut images = track.observations.iter().map(|o| o.image);
+    match images.find(|&image| image as usize >= image_count) {
+        Some(image) => Err(EvaluateError::NoView { image }),
+        None => Ok(()),
+    }
+}
+
 /// Every observation names an image the view slice holds, and the
 /// photographs they name have one channel count: the kernels compare the
 /// views' renders with each other and with one bitmap.
@@ -1168,13 +1180,7 @@ pub(super) fn check_observation_views(
     track: &EditableTrack,
     images: &[ProjectedImage<'_>],
 ) -> Result<(), EvaluateError> {
-    for observation in &track.observations {
-        if observation.image as usize >= images.len() {
-            return Err(EvaluateError::NoView {
-                image: observation.image,
-            });
-        }
-    }
+    check_observation_images(track, images.len())?;
     let channels = |image: u32| images[image as usize].source.channels() as usize;
     let Some(first) = track.observations.first() else {
         return Ok(());

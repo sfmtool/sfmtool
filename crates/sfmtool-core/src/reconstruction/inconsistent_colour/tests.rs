@@ -347,7 +347,7 @@ fn the_variance_of_a_median_is_that_of_the_median_of_normal_values() {
     // over 40,000 draws each: the sampling error of each is about 0.7% of
     // it, and the median's variance is 0.298 for four values, not the
     // `π/8 = 0.393` the large-count limit `π/(2m)` gives.
-    use super::statistic::median_variance;
+    use crate::numeric::median_variance;
     let mut state = 43;
     let draws = 40_000;
     for m in 3..=8 {
@@ -1081,7 +1081,7 @@ fn a_moderate_outlying_view_moves_few_predictions_past_their_error_and_flags_no_
                 others.push(views[k].gain as f32 + brought);
             }
             let difference = views[j].gain as f32 - crate::numeric::median(&others);
-            let factor = 1.0 + super::statistic::median_variance(count - 1);
+            let factor = 1.0 + crate::numeric::median_variance(count - 1);
             let whole = TERM_ERROR_MODEL.common_stops.powi(2) * factor;
             match term {
                 None => (difference, 0.0, whole.sqrt()),
@@ -1254,12 +1254,15 @@ fn an_image_s_record_error_is_not_in_the_leftover_fitted_beside_the_direction_te
 }
 
 #[test]
-fn the_error_of_an_image_s_record_is_in_the_expected_error_once() {
+fn a_view_s_own_error_and_its_record_s_are_each_in_the_expected_error_once() {
     // A calibration whose half fits' records add a quarter to the variance
-    // of its held-out residuals.
+    // of its held-out residuals, and whose leftover holds the noise of the
+    // other views beside the spread of one view.
     let mut record = demo().colour_model().calibration().unwrap().clone();
-    record.held_out_leftover_common_stops = 0.1;
-    record.held_out_leftover_chromatic_stops = 0.05;
+    record.held_out_leftover_common_stops = 0.13;
+    record.held_out_leftover_chromatic_stops = 0.06;
+    record.held_out_view_spread_common_stops = Some(0.1);
+    record.held_out_view_spread_chromatic_stops = Some(0.05);
     record.held_out_record_variance_ratio = Some(0.25);
     let model = ErrorModel::with_floors([[0.0; 2]; 3], Some(&record));
     // One view against another, on a grey, each of an image whose record is
@@ -1276,10 +1279,13 @@ fn the_error_of_an_image_s_record_is_in_the_expected_error_once() {
     assert!((level / want - 1.0).abs() < 1e-4, "{level} against {want}");
     let want = 1.5 * per_stop.powi(2) * 2.0 * (0.0025 / 1.25 + 0.0004);
     assert!((chroma / want - 1.0).abs() < 1e-4, "{chroma}, {want}");
-    // A calibration that did not measure the ratio has its leftover whole.
+    // A calibration that measured neither the spread nor the ratio has its
+    // leftover whole.
+    record.held_out_view_spread_common_stops = None;
+    record.held_out_view_spread_chromatic_stops = None;
     record.held_out_record_variance_ratio = None;
     let whole = ErrorModel::with_floors([[0.0; 2]; 3], Some(&record));
-    assert_eq!((whole.common_stops, whole.chromatic_stops), (0.1, 0.05));
+    assert_eq!((whole.common_stops, whole.chromatic_stops), (0.13, 0.06));
 }
 
 #[test]
@@ -1318,7 +1324,7 @@ fn a_view_with_a_term_is_expected_to_be_off_by_the_leftover_it_leaves_and_its_pr
     let sum = |c: [f32; 3]| c.iter().sum::<f32>() / 3.0_f32.sqrt();
     let difference = sum(colour) - sum(directed);
     let per_stop = sum(directed.map(super::statistic::levels_per_stop));
-    let factor = 1.0 + super::statistic::median_variance(3);
+    let factor = 1.0 + crate::numeric::median_variance(3);
     let expected =
         factor * (1.0 + 0.25 * 0.04 * per_stop.powi(2)) + 0.01 * tilt.powi(2) * per_stop.powi(2);
     let want = difference / expected.sqrt();
@@ -1369,14 +1375,14 @@ fn the_step_with_the_direction_term_on_reads_its_own_test_and_leaves_five_view_p
     assert_ne!(by_stored.bar, read.bar);
     let term = with_term.view_direction_term.take().unwrap();
     assert_eq!((term.point_count, term.coefficient_spread_stops), (0, 0.0));
-    // The leftover the step judges with is the calibration's without the
+    // What the step judges with is the calibration's view spread without the
     // errors of its half fits' records.
     let record = recon.colour_model().calibration().unwrap();
     let ratio = record.held_out_record_variance_ratio.unwrap();
     assert!(ratio > 0.0);
     assert_eq!(
         term.leftover_common_stops,
-        record.held_out_leftover_common_stops / (1.0 + ratio).sqrt()
+        record.held_out_view_spread_common_stops.unwrap() / (1.0 + ratio).sqrt()
     );
     assert_eq!(with_term, read);
     // The point at infinity is judged.

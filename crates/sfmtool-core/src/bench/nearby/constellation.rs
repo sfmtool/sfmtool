@@ -126,9 +126,10 @@ const LATERAL_SKIP_PX: f64 = 1.0;
 /// no patch shape, is [`NearbySourceError::ConstellationQuery`]. `edited` is
 /// read for the image's name only.
 ///
-/// Each query runs under `progress`, which [`search_descriptors`] reports its
-/// phase into, and is checked for cancellation before it starts and inside
-/// it; a cancelled query is [`NearbySourceError::Cancelled`].
+/// Each query runs under an equal share of `progress`, which
+/// [`search_descriptors`] reports its phase into, and is checked for
+/// cancellation before it starts and inside it; a cancelled query is
+/// [`NearbySourceError::Cancelled`].
 pub fn constellation_seeds(
     edited: &EditedReconstruction,
     views: &[ProjectedImage<'_>],
@@ -180,13 +181,13 @@ pub fn constellation_seeds(
         min_inliers: options.min_inliers,
     };
     let mut out = Vec::new();
-    for (id, at) in from {
-        progress.check_cancel()?;
+    let shares = progress.split_evenly(from.len());
+    for ((id, at), share) in from.into_iter().zip(shares) {
+        share.check_cancel()?;
         let seed = ClusterSeed::from_pixel(image, stem.clone(), at, options.seed_radius_px);
         let track = seed_cluster_with(&seed, &Thresholds::default())
             .map_err(NearbySourceError::ConstellationQuery)?;
-        let report = match search_descriptors(&track, 0, keypoints, index.forest, &search, progress)
-        {
+        let report = match search_descriptors(&track, 0, keypoints, index.forest, &search, &share) {
             Ok((_, report)) => report,
             // No keypoint the index knows within the radius: nothing to ask.
             Err(SearchError::NoConstellation { .. }) => continue,

@@ -367,13 +367,13 @@ def test_resolve_camrig_refused_refit_names_the_camera(tmp_path: Path):
     imgs = sorted((tmp_path / "imgs").glob("*.jpg"))
     camrig_file = tmp_path / "rig.camrig"
     fisheye = _simple_pinhole_camera(focal=150.0)
-    fisheye["model"] = "EQUIDISTANT_FISHEYE"
+    fisheye["model"] = "SIMPLE_FISHEYE"
     _make_camrig(camrig_file, ["imgs/*.jpg"], camera=fisheye)
     with pytest.raises(CamrigSolveError) as excinfo:
         resolve_camrig_for_solve(imgs, tmp_path, "PINHOLE")
     message = str(excinfo.value)
     assert (
-        "cannot switch the camera of rig.camrig from EQUIDISTANT_FISHEYE to PINHOLE"
+        "cannot switch the camera of rig.camrig from SIMPLE_FISHEYE to PINHOLE"
     ) in message
     assert "90" in message
 

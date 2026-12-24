@@ -722,12 +722,12 @@ fn the_derived_report_is_cached_per_camera_and_dropped_with_the_node() {
 
 // ── Projection plot ─────────────────────────────────────────────────────
 
-/// A node whose camera is an `EQUIDISTANT_FISHEYE` — a fisheye with no
+/// A node whose camera is a `SIMPLE_FISHEYE` — a fisheye with no
 /// distortion parameters at all, so its residual is identically zero.
 fn equidistant_node() -> SceneNode {
     let mut node = pinhole_node();
     node.recon_mut().image_set.cameras[0] = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 152.8,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

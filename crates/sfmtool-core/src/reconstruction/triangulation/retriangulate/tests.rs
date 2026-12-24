@@ -874,7 +874,7 @@ fn an_unposed_image_does_not_stop_a_moved_points_frame_from_rescaling() {
 /// pixel read through the wrong one of the two states a different ray.
 fn fisheye() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 300.0,
             principal_point_x: IMG_W as f64 / 2.0 + 7.0,
             principal_point_y: IMG_H as f64 / 2.0 - 5.0,

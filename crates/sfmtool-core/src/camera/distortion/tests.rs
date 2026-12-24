@@ -214,9 +214,9 @@ fn equirectangular() -> CameraIntrinsics {
     }
 }
 
-fn equidistant_fisheye() -> CameraIntrinsics {
+fn simple_fisheye() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 500.0,
             principal_point_x: 320.0,
             principal_point_y: 240.0,
@@ -241,7 +241,7 @@ fn all_cameras() -> Vec<CameraIntrinsics> {
         rad_tan_thin_prism_fisheye(),
         full_opencv(),
         equirectangular(),
-        equidistant_fisheye(),
+        simple_fisheye(),
     ]
 }
 
@@ -1213,7 +1213,7 @@ fn ray_to_pixel_jacobian_matches_central_difference() {
         if !cam.model.supports_pixel_jacobian() {
             // Multi-coefficient fisheye / equirectangular: a forward ray still
             // projects, but there is no analytic Jacobian yet. (The
-            // one-coefficient equidistant pair — EQUIDISTANT_FISHEYE and
+            // one-coefficient equidistant pair — SIMPLE_FISHEYE and
             // SIMPLE_RADIAL_FISHEYE — takes the analytic path below.)
             assert!(
                 cam.ray_to_pixel_with_jacobian([0.0, 0.0, -1.0]).is_none(),
@@ -2035,7 +2035,7 @@ fn equidistant_seed_round_trips_over_the_whole_sensor() {
 fn equidistant_seed_pixel_jacobian_is_the_analytic_one() {
     // The finite-difference fallback in `pose_refine` / `bundle_adjust` is
     // selected by this flag. `SimpleRadialFisheye` carries the same
-    // closed-form `θ_d = θ·(1 + k1·θ²)` derivative as the native model (k1 = 0
+    // closed-form `θ_d = θ·(1 + k1·θ²)` derivative as SIMPLE_FISHEYE (k1 = 0
     // here), so it takes the analytic path — including past 90°, where the
     // perspective path would return None on rz ≤ 0. The MULTI-COEFFICIENT
     // fisheye family still has no analytic form.
@@ -2159,18 +2159,18 @@ fn equidistant_seed_batch_maps_match_the_scalar_ones_past_90_degrees() {
 }
 
 // -----------------------------------------------------------------------
-// EQUIDISTANT_FISHEYE — the native `θ = r/f` model
+// SIMPLE_FISHEYE — the native `θ = r/f` model
 //
 // The tests above pin the same map carried as `SimpleRadialFisheye { k1 = 0 }`
-// (the pre-Phase-3a convention); these pin the native model, its exactness at
+// (the same map); these pin the model, its exactness at
 // and past 90°, and its analytic pixel Jacobian.
 // -----------------------------------------------------------------------
 
-/// The native model at focal `f`, principal point centred — the exact
+/// The model at focal `f`, principal point centred — the exact
 /// counterpart of `equidistant_seed`'s `SimpleRadialFisheye { k1 = 0 }`.
 fn equidistant_native(f: f64, w: u32, h: u32) -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: f,
             principal_point_x: w as f64 / 2.0,
             principal_point_y: h as f64 / 2.0,
@@ -2399,7 +2399,7 @@ fn equidistant_native_jacobian_is_scale_invariant_in_the_ray() {
 // -----------------------------------------------------------------------
 // SIMPLE_RADIAL_FISHEYE — the one-coefficient equidistant map
 //
-// `θ_d = θ·(1 + k1·θ²)` shares the native model's closed-form derivative
+// `θ_d = θ·(1 + k1·θ²)` shares SIMPLE_FISHEYE's closed-form derivative
 // (`k1 = 0` recovers it exactly). The BA's `opt_k1` release linearizes through
 // this Jacobian, so it is pinned here the same way the native one is:
 // against a central difference over a field that runs past 90°, with the
@@ -2486,7 +2486,7 @@ fn simple_radial_fisheye_k1_zero_jacobian_is_bitwise_the_equidistant_one() {
     // The shared kernel is the equidistant one with `θ_d = θ·(1 + 0·θ²)` and
     // `dθ_d/dθ = 1 + 3·0·θ²`: every multiplication by the unit collapses, so
     // this is bit-identical rather than merely close. That is what lets the
-    // BA promote EQUIDISTANT_FISHEYE → SIMPLE_RADIAL_FISHEYE(k1 = 0) without
+    // BA promote SIMPLE_FISHEYE → SIMPLE_RADIAL_FISHEYE(k1 = 0) without
     // moving the geometry.
     let f = 137.5;
     let seed = simple_radial_fisheye_at(f, 0.0);
@@ -2628,7 +2628,7 @@ fn simple_radial_fisheye_jacobian_on_axis_is_the_pinhole_limit_for_any_k1() {
 // `θ_d(θ) = θ + δ(θ)` with `δ` a cubic open-uniform B-spline on
 // `[0, θ_max]` whose first two basis functions are omitted (`δ(0) = 0`,
 // `δ'(0) = 0` — the center-anchored gauge) and which continues along its end
-// tangent past `θ_max`. Zero coefficients ≡ EQUIDISTANT_FISHEYE bit for bit.
+// tangent past `θ_max`. Zero coefficients ≡ SIMPLE_FISHEYE bit for bit.
 // -----------------------------------------------------------------------
 
 /// A gently flattening 8-coefficient spline out to `θ_max = 2.0` rad
@@ -2662,7 +2662,7 @@ fn sfmtool_fisheye_at(f: f64, coeffs: Vec<f64>) -> CameraIntrinsics {
 /// `project`/`unproject` pair — over a field running out to 163°.
 ///
 /// This is the short-circuit contract shared by every inactive spline: it is
-/// the exact `EQUIDISTANT_FISHEYE` arithmetic that runs, not an equivalent
+/// the exact `SIMPLE_FISHEYE` arithmetic that runs, not an equivalent
 /// evaluation of a spline that happens to sum to zero.
 fn assert_bitwise_equidistant(cam: &CameraIntrinsics, native: &CameraIntrinsics) {
     let mut samples = 0usize;
@@ -2719,7 +2719,7 @@ fn assert_bitwise_equidistant(cam: &CameraIntrinsics, native: &CameraIntrinsics)
 #[test]
 fn sfmtool_fisheye_zero_bspline_is_bitwise_the_equidistant_model() {
     // The promotion contract: an empty OR all-zero spline short-circuits to
-    // the exact EQUIDISTANT_FISHEYE arithmetic on every public map, so
+    // the exact SIMPLE_FISHEYE arithmetic on every public map, so
     // promoting a solved equidistant camera into this model moves nothing.
     // Bitwise, not merely close — the same standard as the
     // `SimpleRadialFisheye { k1 = 0 }` convention.
@@ -3445,7 +3445,7 @@ fn sfmtool_fisheye_inverse_reports_no_ray_past_the_reach() {
 }
 
 /// The distortion-free equidistant map reaches `f·π`, the radius of the
-/// antipode. A pixel past it has no ray, in `EQUIDISTANT_FISHEYE`, in the
+/// antipode. A pixel past it has no ray, in `SIMPLE_FISHEYE`, in the
 /// `SIMPLE_RADIAL_FISHEYE { k1 = 0 }` convention and in a zero spline alike,
 /// rather than the ray at `2π − θ` on the other side of the axis; a pixel
 /// just inside it round-trips, and the within-reach ray of a pixel past it
@@ -3886,7 +3886,7 @@ fn pinhole_closed_form_scale_equals_the_numeric_min_singular_value() {
 fn equidistant_closed_form_scale_equals_the_numeric_min_singular_value() {
     // σ_min = f/R, likewise exact: the tangent scales are f·(θ/sin θ)/R
     // (azimuthal) and f/R (radial), and θ/sin θ ≥ 1 for every θ in (0, π).
-    let cam = equidistant_fisheye();
+    let cam = simple_fisheye();
     let f = cam.focal_lengths().0;
     for &deg in &[0.0f64, 30.0, 60.0, 75.0, 89.0, 95.0, 110.0, 130.0] {
         for &range in &[0.02f64, 1.0, 9.5, 3100.0] {
@@ -3921,7 +3921,7 @@ fn pixel_radius_closed_forms_are_bit_identical_to_the_depth_and_range_forms() {
         rolling_shutter: None,
     };
     let perspective = [simple_pinhole(), pinhole_iso];
-    let fisheye = equidistant_fisheye();
+    let fisheye = simple_fisheye();
     for &deg in &[0.0f64, 17.0, 30.0, 60.0, 75.0, 89.0, 95.0, 130.0, 179.0] {
         for &range in &[0.0f64, 1e-9, 0.05, 1.0, 7.5, 1234.0] {
             let p = point_at(deg, range);
@@ -4062,7 +4062,7 @@ fn equidistant_angular_radius_is_bit_identical_to_radius_over_f() {
     // angle-linear, so `‖ray‖·σ_min = f` at every θ and the angle is
     // `radius_px/f` outright. Pinned bit-for-bit — this is what every infinity
     // patch used to get, regardless of model.
-    let cam = equidistant_fisheye();
+    let cam = simple_fisheye();
     let f = cam.focal_lengths().0;
     for &deg in &[0.0f64, 17.0, 30.0, 60.0, 75.0, 89.0, 95.0, 130.0, 179.0] {
         for &range in &[0.02f64, 1.0, 9.5, 3100.0] {
@@ -4280,7 +4280,7 @@ fn thin_prism_family_ray_projection_is_equidistant_without_coefficients() {
     // This is the assertion the old double conversion failed outright: it
     // returned `atan(θ)`-scaled coordinates, ~135 px off at the corner of a
     // 640×480 fixture with every coefficient set to zero.
-    let ideal = CameraModel::EquidistantFisheye {
+    let ideal = CameraModel::SimpleFisheye {
         focal_length: 500.0,
         principal_point_x: 320.0,
         principal_point_y: 240.0,

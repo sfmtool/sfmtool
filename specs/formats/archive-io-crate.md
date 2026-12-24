@@ -17,8 +17,10 @@ The primitives live in
 [sfmtool-archive-io/src/lib.rs](../../crates/sfmtool-archive-io/src/lib.rs),
 the workspace lookup in
 [sfmtool-archive-io/src/workspace.rs](../../crates/sfmtool-archive-io/src/workspace.rs),
-and the image-name rule in
-[sfmtool-archive-io/src/image_name.rs](../../crates/sfmtool-archive-io/src/image_name.rs). The
+the image-name rule in
+[sfmtool-archive-io/src/image_name.rs](../../crates/sfmtool-archive-io/src/image_name.rs),
+and the renamed camera model in
+[sfmtool-archive-io/src/camera_model_name.rs](../../crates/sfmtool-archive-io/src/camera_model_name.rs). The
 five archive format crates
 ([sfmtool-sift-format](../../crates/sfmtool-sift-format/),
 [sfmtool-matches-format](../../crates/sfmtool-matches-format/),
@@ -362,6 +364,33 @@ image-name rule, because the two COLMAP readers in `sfmtool-colmap` need
 it and that crate depends on no crate above this one; `sfmtool-core`
 re-exports it for the bindings.
 
+### A renamed camera model
+
+`.sfmr` and `.camrig` each store a camera's model by name, and both changed one
+name at a version: `EQUIDISTANT_FISHEYE` became `SIMPLE_FISHEYE`, COLMAP's name
+for the model, at `.sfmr` version 21
+([sfmr-file-format.md § Format versions](sfmr-file-format.md#format-versions))
+and `.camrig` version 3
+([camrig-file-format.md § Format versions](camrig-file-format.md#format-versions)).
+The two functions here hold the pair of names once, and each format crate holds
+the version at which its files changed and decides which function applies:
+
+```rust
+/// Replace the former name by the current one; any other name stays.
+pub fn convert_former_camera_model_name(model: &mut String);
+
+/// The first of a file's camera models that has the former name is an error
+/// naming the camera and the current name.
+pub fn validate_camera_model_names<'a>(
+    models: impl IntoIterator<Item = &'a str>,
+) -> Result<(), String>;
+```
+
+A reader calls the first on the cameras of a file below that version, and the
+reader, writer and verifier of a file at or above it call the second. Neither
+checks a name against the camera model registry, which this crate does not
+know.
+
 ### Reading a whole archive
 
 A read that consumes most of a file goes through `DecodedEntries` instead of
@@ -631,6 +660,10 @@ Whole-file round trips through real data live in each format crate's own
 tests, including, for the `.sift`, `.sfmr` and `.matches` writers, a value whose
 arrays are all out of standard layout, which must write the same section hashes
 as its standard-layout twin.
+
+[camera_model_name/tests.rs](../../crates/sfmtool-archive-io/src/camera_model_name/tests.rs)
+checks that only the exact former name is converted, and that a list holding it
+is refused with the index of its camera.
 
 ## Non-goals
 

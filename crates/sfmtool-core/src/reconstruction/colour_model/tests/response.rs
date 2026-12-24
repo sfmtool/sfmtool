@@ -717,6 +717,7 @@ fn images_added_later_are_read_through_the_responses_which_stay_as_they_are() {
                 image_connected_sets: &[0; 12],
                 held_out_leftover_common_stops: 0.05,
                 held_out_leftover_chromatic_stops: 0.05,
+                held_out_record_variance_ratio: 0.0,
             },
         )
     };

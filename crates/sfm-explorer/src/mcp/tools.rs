@@ -2449,10 +2449,12 @@ impl Args<'_> {
         let params =
             sfmtool_core::bench::ExpandTrackViewsOptions::from_value(&Value::Object(given))
                 .map_err(|e| refused(&e))?;
-        sfmtool_ops::ExpandAllTrackViews::check_params(&params).map_err(|e| match e {
-            sfmtool_ops::OpError::Params(e) => refused(&e),
-            e => refused(&e),
-        })?;
+        <sfmtool_ops::ExpandAllTrackViews as sfmtool_ops::Op>::check_params(&params).map_err(
+            |e| match e {
+                sfmtool_ops::OpError::Params(e) => refused(&e),
+                e => refused(&e),
+            },
+        )?;
         Ok(params)
     }
 

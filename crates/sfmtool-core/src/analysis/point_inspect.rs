@@ -13,12 +13,19 @@
 use nalgebra::{Point3, Vector3};
 
 use crate::analysis::infinity::camera_extents;
+use crate::analysis::point_or_bearing::PointOrBearingError;
 use crate::progress::Progress;
 use crate::reconstruction::triangulation::{
     depth_uncertainty_batch, is_finite, triangulate_batch, BearingScore, PointBearingFit,
     PointBearingFitOptions, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD,
 };
 use crate::reconstruction::{ReconstructionError, SfmrReconstruction};
+
+/// The shares of [`SfmrReconstruction::inspect_point`]'s progress range given
+/// to reading the `.sift` files of the point's own images, where there is no
+/// inline column, and to the point-or-bearing test, which measures the noise
+/// of the whole reconstruction.
+const READ_AND_TEST: [f32; 2] = [0.1, 0.9];
 
 /// One observation in a point's track, with where it lands in its image.
 pub struct ObservationInspection {
@@ -95,7 +102,8 @@ pub enum InspectPointError {
     /// rays cannot be read from them. The message names the first
     /// disagreement.
     Inconsistent(String),
-    /// Reading the observations' pixels failed.
+    /// Reading the observations' pixels failed, or the caller's `progress`
+    /// was cancelled ([`ReconstructionError::Cancelled`]).
     Reconstruction(ReconstructionError),
 }
 
@@ -131,6 +139,13 @@ impl SfmrReconstruction {
     /// be read (a feature index past the end of its file) is listed with a
     /// `NaN` incidence and casts no ray.
     ///
+    /// The noise level behind the verdict is measured over every observation
+    /// of the reconstruction, so the call is linear in them and reports
+    /// through `progress`: a `read the point's pixels` phase, with a count of
+    /// the `images` whose `.sift` file is read, and then the phases of
+    /// [`Self::point_or_bearing_scores`]. The cancel flag is read where that
+    /// call reads it and before each `.sift` read.
+    ///
     /// # Errors
     ///
     /// [`InspectPointError::PointIndexOutOfRange`] when `point_idx` is not
@@ -139,11 +154,12 @@ impl SfmrReconstruction {
     /// each point its own observations, an observation of an image or point
     /// that is not there, an image whose camera is not there), and
     /// [`InspectPointError::Reconstruction`] when a `.sift` file the pixels
-    /// come from cannot be read.
+    /// come from cannot be read or `progress` was cancelled.
     pub fn inspect_point(
         &self,
         point_idx: usize,
         noise_floor_px: f64,
+        progress: &Progress<'_>,
     ) -> Result<PointInspection, InspectPointError> {
         let point_count = self.point_set.points.len();
         let Some(pt) = self.point_set.points.get(point_idx) else {
@@ -163,7 +179,17 @@ impl SfmrReconstruction {
         for obs in observations {
             wanted[obs.image_index as usize] = true;
         }
-        let pixels = self.observation_pixels(&wanted, &Progress::none())?;
+        progress.check_cancel().map_err(ReconstructionError::from)?;
+        let [read, test] = READ_AND_TEST;
+        let [p_read, p_test] = progress.split(if self.keypoints_xy().is_some() {
+            [0.0, test]
+        } else {
+            [read, test]
+        });
+        let pixels = {
+            let phase = p_read.phase("read the point's pixels");
+            self.observation_pixels(&wanted, &phase)?
+        };
 
         let mut dirs: Vec<Vector3<f64>> = Vec::with_capacity(observations.len());
         let mut centers: Vec<Point3<f64>> = Vec::with_capacity(observations.len());
@@ -229,18 +255,23 @@ impl SfmrReconstruction {
             soft_l1_scale: None,
             ..PointBearingFitOptions::default()
         };
-        let point_or_bearing = self
-            .point_or_bearing_scores(Some(&[point_idx]), None, Some(&plain))
-            .ok()
-            .and_then(|scored| {
-                let score = scored.scores[0]?;
-                Some(PointOrBearingVerdict {
-                    sigma_px: scored.sigma_px,
-                    score,
-                    fit: scored.fits.and_then(|fits| fits[0]),
-                    finite: is_finite(&score, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD),
-                })
-            });
+        let scored =
+            match self.point_or_bearing_scores(Some(&[point_idx]), None, Some(&plain), &p_test) {
+                Err(PointOrBearingError::Reconstruction(ReconstructionError::Cancelled)) => {
+                    return Err(ReconstructionError::Cancelled.into());
+                }
+                scored => scored.ok(),
+            };
+        progress.set_fraction(1.0);
+        let point_or_bearing = scored.and_then(|scored| {
+            let score = scored.scores[0]?;
+            Some(PointOrBearingVerdict {
+                sigma_px: scored.sigma_px,
+                score,
+                fit: scored.fits.and_then(|fits| fits[0]),
+                finite: is_finite(&score, DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD),
+            })
+        });
 
         // Largest angle of any ray to the mean viewing direction.
         let mut mean = Vector3::zeros();

@@ -688,8 +688,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_colmap_binary, m)?)?;
     m.add_function(wrap_pyfunction!(write_colmap_binary, m)?)?;
     // The COLMAP camera models `sfmtool-colmap` translates, in the order of
-    // their COLMAP model IDs: the models a camera is written to COLMAP as
-    // without a carrier.
+    // their COLMAP model IDs: the models a camera is written to COLMAP as.
     m.add(
         "COLMAP_CAMERA_MODEL_NAMES",
         pyo3::types::PyTuple::new(m.py(), colmap_io::colmap_camera_model_names())?,

@@ -14,7 +14,12 @@ from .._histogram_utils import (
     print_histogram,
     render_histogram_string,
 )
-from .point_or_bearing import point_or_bearing_report, print_point_or_bearing
+from .._progress import _poll_counts
+from .point_or_bearing import (
+    echo_count,
+    point_or_bearing_report,
+    print_point_or_bearing,
+)
 
 # The inverse-depth z under which the report counts a point as near infinity:
 # its depth is within a quarter of its own uncertainty. A reading of the
@@ -175,7 +180,10 @@ def print_depth_reliability(
         _print_inverse_depth_z(z[finite], cond)
 
     if recon.point_count > 0:
-        report = point_or_bearing_report(recon, sigma_px=sigma_px, threshold=threshold)
+        with _poll_counts(echo_count) as progress:
+            report = point_or_bearing_report(
+                recon, sigma_px=sigma_px, threshold=threshold, progress=progress
+            )
         print_point_or_bearing(recon, report, stored_z=z, noise_px=noise_px)
 
     click.echo("")

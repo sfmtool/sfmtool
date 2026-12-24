@@ -63,7 +63,7 @@ pub(crate) const PROPOSAL_OPEN_HINT: &str = "Apply or cancel the camera model pr
 pub(crate) const TARGET_MODELS: [&str; 14] = [
     "SFMTOOL_FISHEYE",
     "SFMTOOL_PINHOLE",
-    "EQUIDISTANT_FISHEYE",
+    "SIMPLE_FISHEYE",
     "OPENCV_FISHEYE",
     "SIMPLE_RADIAL_FISHEYE",
     "RADIAL_FISHEYE",

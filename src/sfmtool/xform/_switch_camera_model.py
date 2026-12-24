@@ -11,14 +11,14 @@ keypoints are unchanged; the report says how the reprojection errors moved.
 
 import math
 
-from ..camera.cameras import CAMERA_MODEL_NAMES, EQUIDISTANT_FISHEYE
+from ..camera.cameras import CAMERA_MODEL_NAMES
 from .._sfmtool.reconstruction import SfmrReconstruction
 
 # The spline models are user-chosen targets here, and only here: they are still
 # never a `solve` or `match` camera model, which is why `CAMERA_MODEL_NAMES`
 # leaves them out.
 SPLINE_TARGETS = ("SFMTOOL_FISHEYE", "SFMTOOL_PINHOLE")
-SWITCH_TARGETS = frozenset(CAMERA_MODEL_NAMES) | {EQUIDISTANT_FISHEYE, *SPLINE_TARGETS}
+SWITCH_TARGETS = frozenset(CAMERA_MODEL_NAMES).union(SPLINE_TARGETS)
 
 
 class SwitchCameraModelTransform:
@@ -26,7 +26,7 @@ class SwitchCameraModelTransform:
 
     Args:
         target_model: The model name, case-insensitive: a COLMAP lens model,
-            ``EQUIDISTANT_FISHEYE``, ``SFMTOOL_FISHEYE`` or ``SFMTOOL_PINHOLE``.
+            ``SFMTOOL_FISHEYE`` or ``SFMTOOL_PINHOLE``.
         coeff_count: Spline coefficients for a spline target (default: the
             camera's own count when it already has that spline model,
             otherwise 8).

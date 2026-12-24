@@ -677,15 +677,11 @@ fn expand_all_track_views_adds_observations_and_comes_back_with_a_version() {
     assert!(added > 0, "{reply}");
     let report = reply["report"].as_str().expect("a report");
     let counts = format!(
-        "Expanded the track views of demo: {added} observation{} added to ",
+        "Expanded the track views of demo: added {added} observation{} to ",
         if added == 1 { "" } else { "s" }
     );
     assert!(report.starts_with(&counts), "{report}");
-    for said in [
-        " of 6 points searched, out of ",
-        " candidate",
-        ", from the geometry at a minimum relative ZNCC of 0.7",
-    ] {
+    for said in [" of 6 points (", " candidate"] {
         assert!(report.contains(said), "{report}");
     }
     let version = reply["serial"].clone();
@@ -697,7 +693,7 @@ fn expand_all_track_views_adds_observations_and_comes_back_with_a_version() {
     assert_eq!(again["serial"], version, "{again}");
     let report = again["report"].as_str().expect("a report");
     assert!(
-        report.starts_with("Expanded the track views of demo: 0 observations added to 0 of 6 "),
+        report.starts_with("Expanded the track views of demo: added 0 observations to 0 of 6 "),
         "{report}"
     );
 }

@@ -613,6 +613,41 @@ pub(super) fn check_preconditions(
     recon: &SfmrReconstruction,
     images: &[ProjectedImage<'_>],
 ) -> Result<(), RefitPointsError> {
+    let tracks = recon.point_set.tracks.iter();
+    check_value(recon, tracks.map(|o| (o.point_index, o.image_index)))?;
+    let expected = recon.image_count();
+    if images.len() < expected {
+        return Err(RefitPointsError::ViewsMissing {
+            got: images.len(),
+            expected,
+        });
+    }
+    Ok(())
+}
+
+/// The refusals of [`check_preconditions`] that are read off the value alone,
+/// for a value with its pending point edits: what a run on the value
+/// [`EditedReconstruction::materialize`] makes of it would refuse, before any
+/// photograph is decoded. A refused point is named by its index in `edited`.
+pub(super) fn check_edited_value(edited: &EditedReconstruction) -> Result<(), RefitPointsError> {
+    let live = edited
+        .live_indexes()
+        .filter_map(|i| Some((i, edited.point(i)?)));
+    check_value(
+        &edited.base,
+        live.flat_map(|(i, point)| {
+            let observations = point.observations().iter();
+            observations.map(move |o| (i, o.image_index))
+        }),
+    )
+}
+
+/// The refusals read off a value whose columns are `recon`'s and whose
+/// observations are `observations`, each a point and an image.
+fn check_value(
+    recon: &SfmrReconstruction,
+    mut observations: impl Iterator<Item = (u32, u32)>,
+) -> Result<(), RefitPointsError> {
     if recon.point_set.feature_indexes().is_some() {
         return Err(RefitPointsError::NoKeypoints);
     }
@@ -622,31 +657,20 @@ pub(super) fn check_preconditions(
     if !recon.image_set.images.iter().any(|image| image.is_posed()) {
         return Err(RefitPointsError::NoPosedImage);
     }
-    let expected = recon.image_count();
-    if images.len() < expected {
-        return Err(RefitPointsError::ViewsMissing {
-            got: images.len(),
-            expected,
-        });
-    }
+    let image_count = recon.image_count();
     // Every image a track names is in the image set, so no step indexes past it:
     // the fit's minimum point depth reads each observation's camera centre
     // and the record checks each `in` row's image. The value's builders
     // already refuse such a row; this holds for a caller that wrote the
     // public `point_set.tracks` field itself.
-    if let Some(observation) = recon
-        .point_set
-        .tracks
-        .iter()
-        .find(|o| o.image_index as usize >= expected)
-    {
-        return Err(RefitPointsError::ImageOutOfRange {
-            point: observation.point_index,
-            image: observation.image_index,
-            image_count: expected,
-        });
+    match observations.find(|&(_, image)| image as usize >= image_count) {
+        Some((point, image)) => Err(RefitPointsError::ImageOutOfRange {
+            point,
+            image,
+            image_count,
+        }),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// What a point's constraint asks of its refit, resolved before the loop.

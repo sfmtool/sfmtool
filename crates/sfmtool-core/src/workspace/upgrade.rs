@@ -204,9 +204,10 @@ impl From<Cancelled> for UpgradeWorkspaceError {
 ///
 /// 1. Walk the tree, nested workspaces included but no symbolic link or
 ///    junction, for `.sfmr`, `.matches`, `.camrig` and `.kdf` files.
-/// 2. Read each file's metadata, and read whole each one below the current
-///    version, as the run will read it. A file the file system will not give
-///    up fails; one the current reader refuses is left as it is.
+/// 2. Read each file's metadata and image names, and read whole each `.camrig`
+///    file and each file below the current version, as the run will read it. A
+///    file the file system will not give up fails; one the current reader
+///    refuses is left as it is.
 /// 3. Rewrite each file below the current version at its own path: a `.sfmr`
 ///    by [`SfmrReconstruction::load`] and [`SfmrReconstruction::save`]; a
 ///    `.matches` or `.camrig` file by reading and writing it; a `.kdf` index

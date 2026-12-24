@@ -83,7 +83,7 @@ use crate::helpers::value_err;
 ///
 ///     ``camera_model`` is the model verdict and ``focal_px`` the winning
 ///     column's consensus focal. ``confirmed`` answers whether an
-///     ``"EquidistantFisheye"`` verdict is corroborated by certified rotation
+///     ``"SimpleFisheye"`` verdict is corroborated by certified rotation
 ///     mass, and is ``None`` when the question does not arise: a ``"Pinhole"``
 ///     verdict, no verdict at all, or a single-column run. An unconfirmed
 ///     verdict is still returned as the verdict -- refusing to act on it is
@@ -115,8 +115,8 @@ use crate::helpers::value_err;
 ///
 ///     ``camera`` is the camera the estimate implies, at the call's width and
 ///     height with the image centre as its principal point: an
-///     ``EQUIDISTANT_FISHEYE`` at ``focal_px`` for a CONFIRMED
-///     ``"EquidistantFisheye"`` verdict, otherwise a ``SIMPLE_PINHOLE`` at
+///     ``SIMPLE_FISHEYE`` at ``focal_px`` for a CONFIRMED
+///     ``"SimpleFisheye"`` verdict, otherwise a ``SIMPLE_PINHOLE`` at
 ///     the raw pinhole vote focal, and ``None`` when there is no consensus
 ///     focal. The full rule is in
 ///     ``specs/core/geometry/estimate-intrinsics.md``.
@@ -154,7 +154,7 @@ pub fn estimate_intrinsics<'py>(
     let (policy, models) = match columns {
         None => (
             ColumnPolicy::Fixed,
-            vec![CameraModel::Pinhole, CameraModel::EquidistantFisheye],
+            vec![CameraModel::Pinhole, CameraModel::SimpleFisheye],
         ),
         Some(obj) if obj.is_instance_of::<PyString>() => {
             let name: String = obj.extract()?;

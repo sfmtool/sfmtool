@@ -238,20 +238,23 @@ version:
 
 | Area | Version 20 | Version 21 |
 |------|------------|------------|
-| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Eleven: `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); and `held_out_record_variance_ratio`, the variance the errors of the image records add to a held-out residual over the rest of it, or `null` |
+| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Thirteen: `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); `held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`, the spread of one view's own error, each a number or `null`; and `held_out_record_variance_ratio`, the variance the errors of the image records add to a held-out residual over the rest of it, or `null` |
+| A camera's `model` in `cameras/metadata.json.zst` | The distortion-free equidistant fisheye model is named `EQUIDISTANT_FISHEYE` in every version from 16 to 20 | The same model is named `SIMPLE_FISHEYE`, the name COLMAP 4.0 gave it |
 
 A version 20 file's `calibration`, where it has one, reads with
+the two view spreads and
 `held_out_record_variance_ratio` `null`, not measured, and with
 `colour_test` `null`: no colour test stored, which is what a calibration
-that read none stores. Nothing else changes, and every other value reads as
-stored. A read followed by a write rewrites it at version 21 with
-both `null`, and a new `content_xxh128`; the photographs the test is
+that read none stores. Apart from the camera model name below, nothing else
+changes, and every other value reads as stored. A read followed by a write
+rewrites it at version 21 with
+all four `null`, and a new `content_xxh128`; the photographs the test is
 read from are not in the file, so neither a reader nor `sfm ws upgrade`
 can supply it, and a file gets a test when its colour model is calibrated
 again. A reader and a verifier refuse a version 20 file whose `calibration`
-holds either key, `null` or not, since no writer of version 20
+holds any of the four keys, `null` or not, since no writer of version 20
 wrote one, and a version 21 file whose `calibration` in the state
-`calibrated` lacks one.
+`calibrated` lacks any.
 
 The version changed because a version 20 reader refuses a `calibration`
 key it does not define, so a version 21 file it read under version 20's
@@ -269,12 +272,34 @@ the refused files are ones development builds wrote. `sfm ws upgrade` does
 not convert such a file and counts it as already current; calibrate its
 reconstruction again from a copy without the colour model.
 
-`held_out_record_variance_ratio` was added in place while version 21 was
+`held_out_record_variance_ratio`, and after it the two view spreads, were
+added in place while version 21 was
 current, for the same reason: no release writes the version and no file
 under `test-data/` holds a `calibration` in the state `calibrated`. A
 version 21 file with a calibrated image that a development build wrote
-before lacks the key and is refused for it, with an error that says to
+before lacks one or more of the keys and is refused for it, with an error that says to
 calibrate its reconstruction again from a copy without the colour model.
+
+A camera of a version 16 to 20 file whose `model` is `EQUIDISTANT_FISHEYE`
+reads as a `SIMPLE_FISHEYE` camera, with everything else about it as stored: the
+two names stand for the same projection with the same parameters,
+`focal_length`, `principal_point_x` and `principal_point_y`. A read followed by a
+write stores the new name, so `cameras_xxh128` changes with `content_xxh128`; a
+verifier checks an older file's hashes over the bytes it stores, the old name
+included. A version 21 file does not use the old name: a reader and a verifier
+refuse a version 21 file with a camera of that name, and a writer refuses to
+write one, naming the camera and `SIMPLE_FISHEYE`.
+
+The name changed in place while version 21 was current: no release writes the
+version and no file under `test-data/` holds a camera of the model, so the
+change keeps version 21. sfmtool 0.4.1, whose version 16 files hold the old
+name, refuses a version 21 file as newer than it reads. The refused files are
+version 21 files that development builds wrote with the old name; a build from
+before the change can switch such a file's camera to `SIMPLE_RADIAL_FISHEYE`,
+which with a `k1` of 0 is the same projection
+(`sfm xform --camera-model SIMPLE_RADIAL_FISHEYE`), and a reader reads the
+result. `sfm ws upgrade` does not convert such a file and counts it as already
+current.
 
 ## Coordinate System Conventions
 
@@ -906,8 +931,8 @@ advances in: a scan that advances the other way fits with every rate negated.
 | `RADIAL_FISHEYE` | `focal_length`, `principal_point_x`, `principal_point_y`, `radial_distortion_k1`, `radial_distortion_k2` | f, cx, cy, k1, k2 |
 | `THIN_PRISM_FISHEYE` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y`, `radial_distortion_k1`, `radial_distortion_k2`, `tangential_distortion_p1`, `tangential_distortion_p2`, `radial_distortion_k3`, `radial_distortion_k4`, `thin_prism_sx1`, `thin_prism_sy1` | fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, sx1, sy1 |
 | `RAD_TAN_THIN_PRISM_FISHEYE` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y`, `radial_distortion_k0`, `radial_distortion_k1`, `radial_distortion_k2`, `radial_distortion_k3`, `radial_distortion_k4`, `radial_distortion_k5`, `tangential_distortion_p0`, `tangential_distortion_p1`, `thin_prism_s0`, `thin_prism_s1`, `thin_prism_s2`, `thin_prism_s3` | fx, fy, cx, cy, k0, k1, k2, k3, k4, k5, p0, p1, s0, s1, s2, s3 |
+| `SIMPLE_FISHEYE` | `focal_length`, `principal_point_x`, `principal_point_y` | f, cx, cy |
 | `EQUIRECTANGULAR` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y` | — (sfmtool model) |
-| `EQUIDISTANT_FISHEYE` | `focal_length`, `principal_point_x`, `principal_point_y` | — (sfmtool model) |
 | `SFMTOOL_FISHEYE` | `focal_length`, `principal_point_x`, `principal_point_y`, `bspline_theta_max`, `bspline_coeff_count`, `bspline_c0` … `bspline_c{N−1}` | — (sfmtool model) |
 | `SFMTOOL_PINHOLE` | `focal_length`, `principal_point_x`, `principal_point_y`, `bspline_rho_max`, `bspline_coeff_count`, `bspline_c0` … `bspline_c{N−1}` | — (sfmtool model) |
 
@@ -921,29 +946,32 @@ linearly to pixels, focal lengths are in pixels per radian, and there are no
 distortion parameters. COLMAP's model of the same name has other parameters
 ([colmap-interop.md § Camera models](colmap-interop.md#camera-models)).
 
-`EQUIDISTANT_FISHEYE` is an sfmtool model: the
+`SIMPLE_FISHEYE` is COLMAP's model of that name, which COLMAP has from 4.0: the
 distortion-free equidistant map `θ = r / f`, carrying `SIMPLE_PINHOLE`'s
 parameter list — one focal length in pixels per radian and a principal point,
 no distortion coefficients. Both directions of the projection are closed form
 and exact at every `θ` up to π. A ray at `θ = π` lands `f·π` from the
-principal point, so a point farther than that has no ray.
+principal point, so a point farther than that has no ray. Files of versions 16
+to 20 name it `EQUIDISTANT_FISHEYE`
+([Version 20 → Version 21](#version-20--version-21)).
 
 `SIMPLE_RADIAL_FISHEYE` with `radial_distortion_k1 = 0` is the identical map.
-How a camera of either model crosses to COLMAP and back is in
+How a camera crosses to COLMAP and back, and what to do for a COLMAP
+before 4.0, is in
 [colmap-interop.md § Camera models](colmap-interop.md#camera-models).
 
 `SFMTOOL_FISHEYE` is an sfmtool model: the equidistant
 map with a monotone radial spline, `r(θ) = f·(θ + δ(θ))` with
 `δ(θ) = Σ cᵢ·Bᵢ(θ)` over a cubic B-spline basis on `[0, bspline_theta_max]`
 (see [sfmtool-camera-models.md](sfmtool-camera-models.md)). Its parameter list
-is `EQUIDISTANT_FISHEYE`'s plus the spline domain end `bspline_theta_max` in
+is `SIMPLE_FISHEYE`'s plus the spline domain end `bspline_theta_max` in
 radians, the coefficient count `bspline_coeff_count`, and a **variable-length**
 dimensionless coefficient list `bspline_c0 … bspline_c{N−1}`: the only model
 here whose parameter count is not fixed. `bspline_coeff_count` declares `N`, so the
 fixed-length head determines the full parameter count; every coefficient index
 below the declared count must be present and none at or beyond it, and a
 violation is a corrupt parameter map, not a shorter spline. An all-zero (or
-absent) spline is exactly the `EQUIDISTANT_FISHEYE` map, bit for bit.
+absent) spline is exactly the `SIMPLE_FISHEYE` map, bit for bit.
 
 `SFMTOOL_PINHOLE` is that model's perspective sibling: the same
 variable-length spline head and the same rules, on a `SIMPLE_PINHOLE` base and
@@ -1183,7 +1211,9 @@ renumbering by it and a merge or an alignment pairs the images of two
 reconstructions by it; two images of one name would leave that lookup two
 answers. The rule took no version change, as the image name rule above took
 none: a reader of an earlier version reads a file that follows it unchanged
-([format-versions.md § When a format's version changes](format-versions.md#when-a-formats-version-changes)).
+([format-versions.md § Refusing a file that breaks a rule](format-versions.md#refusing-a-file-that-breaks-a-rule)).
+[Files with refused image names](#files-with-refused-image-names) says which
+releases could write such a file, and what to do with one.
 
 The [`.matches`](matches-file-format.md#imagesnamesjsonzst) and
 [`.kdf`](kdf-file-format.md#sift-references-and-descriptor-origins) formats
@@ -3975,7 +4005,22 @@ least one status, only these two, and each at most once.
 stops, of the exposure offset `Δt_i` of image `i`, and
 `image_channel_offset_standard_errors[i]` the standard error `σ_x` of each
 of its channel offsets `c_i,ch`, as the calibration that fitted the record
-reported them. The channel offsets sum to zero, so their errors do too,
+reported them. Each is the spread of what the record is a mean of, over the
+square root of how many: for a record a joint calibration fitted, the spread
+of the image's views' own errors, common to the channels for `σ_t` and
+chromatic for `σ_x`, over the square root of the views' weight. The own errors
+are those the view spread is read from
+([`held_out_view_spread_common_stops`](#colour_modelmetadatajsonzst)), without the
+part the errors of the half fits' records add to them, and the image's
+spread is never taken below that of every image's views together. A view of a
+point with `n` views counts `1 − 1/n` in the weight, since the brightness of
+the point itself is read from the same `n` views. For a record fitted on its
+own against the calibrated ones, it is the spread of what the image's views
+measure the record as, never taken below the held-out leftover over the
+square root of one plus the record variance ratio, over the square root of
+the number of views. The views are taken as independent, which nearby patches
+of one photograph are not quite, so the figures are somewhat small. The
+channel offsets sum to zero, so their errors do too,
 and those errors are independent of the exposure offset's: the error of
 the record `Δt_i + c_i,ch` in the three channels has the covariance
 
@@ -4055,7 +4100,9 @@ version 21 file it has exactly these seven keys:
     "held_out_leftover_common_stops": 0.084,
     "held_out_leftover_chromatic_stops": 0.048,
     "held_out_leftover_levels_rgb": [3.06, 2.52, 3.15],
-    "held_out_record_variance_ratio": 0.028,
+    "held_out_view_spread_common_stops": 0.081,
+    "held_out_view_spread_chromatic_stops": 0.041,
+    "held_out_record_variance_ratio": 0.036,
     "options": {
       "min_observations": 3,
       "min_texels": 20,
@@ -4067,9 +4114,9 @@ version 21 file it has exactly these seven keys:
     },
     "colour_test": {
       "resolution": 24,
-      "noise_floor_variances_levels2": [[32.83, 44.77], [5.68, 0.0], [1.56, 0.0]],
+      "noise_floor_variances_levels2": [[32.94, 44.7], [6.3, 0.0], [2.02, 0.0]],
       "noise_floors_fitted": true,
-      "bar": 60.58,
+      "bar": 61.66,
       "min_region_texels": 14,
       "null_source": "near_identical_pairs",
       "null_pair_count": 303,
@@ -4125,8 +4172,10 @@ and a reader takes the nearest `float32` of the number it reads.)
   `state` is `calibrated` exactly when at least one image is calibrated, and
   `not_calibrated` otherwise.
   - With the state `not_calibrated` the object holds `state` alone.
-  - With the state `calibrated` it holds exactly the eleven keys above; in a
-    version 20 file the nine that are not `colour_test` or
+  - With the state `calibrated` it holds exactly the thirteen keys above; in a
+    version 20 file the nine that are not `colour_test`,
+    `held_out_view_spread_common_stops`,
+    `held_out_view_spread_chromatic_stops` or
     `held_out_record_variance_ratio`, and in a version
     19 file the eight that are none of those or
     `held_out_leftover_levels_rgb`.
@@ -4157,14 +4206,34 @@ and a reader takes the nearest `float32` of the number it reads.)
     of three, or `null` in place of the list where the calibration that
     fitted the records did not measure it, as in a file brought from
     version 19. Each leftover is finite and not negative.
+    `held_out_view_spread_common_stops` and
+    `held_out_view_spread_chromatic_stops` (version 21+) are the **view
+    spread**, the spread of one view's own error in stops, common to the
+    three channels and chromatic. A held-out leftover also holds the noise
+    of the views each view was read against; the view spread does not. It is
+    read from the same brightnesses as the leftover in stops: per channel,
+    each view's of a point with `n` such views, against the median of the
+    other views, less the mean of the middle ones of the point's `n`
+    brightnesses in order (the two middle ones for an even `n`, the three
+    for an odd one), over the square root of `f(n − 1)`, the variance of one
+    value less the median of `n − 1` others over the variance of one value
+    ([The colour test](#the-colour-test) gives `f`). Its two parts are the
+    robust standard deviations of each view's mean over the channels and of
+    each channel's difference from that mean. Each is a finite number that is
+    not negative, or `null` where the calibration did not measure it, as in a
+    file brought from version 19 or 20.
     `held_out_record_variance_ratio` (version 21+) is the part of the
-    leftover in stops that the errors of the image records are: each view
+    leftover in stops, and of the view spread, that the errors of the image
+    records are: each view
     was read through records fitted to other points, and the error of the
-    record of its image, fitted to `n` views, adds `1/n` of the variance of
-    one view's own error to the view's. The ratio is the mean of `1/n` over
+    record of its image, fitted to views of the weight `w`, adds `1/w` of
+    the variance of one view's own error to the view's, a view of a point
+    with `n` views counting `1 − 1/n` in `w`
+    ([The standard errors of a record](#the-standard-errors-of-a-record)).
+    The ratio is the mean of `1/w` over
     the views the leftover was read on whose image had such a record, so
-    the leftover over the square root of one plus the ratio is the spread
-    of the views' own errors. It is a finite number that is not negative,
+    either over the square root of one plus the ratio is what it is without
+    those errors. It is a finite number that is not negative,
     or `null` where the calibration did not measure it, as in a file
     brought from version 19 or 20. `options` are the
     settings of the fit: the
@@ -4189,9 +4258,10 @@ and a reader takes the nearest `float32` of the number it reads.)
     always has one entry per image of the file. So `point_count` and
     `observation_count` can exceed what the file holds, and the leftover is
     the figure every calibrated record of the file was judged against: a
-    record fitted on its own afterwards is kept where its standard errors
-    are below it, that of its exposure offset below the part common to the
-    channels and that of its channel offsets below the chromatic part.
+    record is kept where the spread of its image's views, read as the
+    leftover is and never taken below it, is less than the leftover times
+    the square root of the number of views, both in the part common to the
+    channels and in the chromatic part.
   - A file whose last calibrated image was removed holds the state
     `not_calibrated` and no figures, since it holds no record that
     calibration fitted. Its cameras keep their curves and responses.
@@ -4255,7 +4325,11 @@ where `n_a,p` and `n_b,p` are the plane's two **noise floors**,
 averages more photograph pixels, `s` being the view's photograph pixels per
 grid pixel. `J²` is the squared slope of the encoded common colour against
 the stored value at the texel; `κ_c` and `κ_x` are this calibration's
-`held_out_leftover_common_stops` and `held_out_leftover_chromatic_stops`,
+`held_out_view_spread_common_stops` and
+`held_out_view_spread_chromatic_stops`, the spread of one view's own error,
+since `f(m)` adds the noise of the other views (for `null`,
+`held_out_leftover_common_stops` and `held_out_leftover_chromatic_stops` in
+their place),
 each over the square root of one plus its `held_out_record_variance_ratio`
 (`0` for `null`), which takes the errors of the records out of them, since
 `S_p` holds those,
@@ -4459,7 +4533,9 @@ the reader and the verifier all enforce them:
   version, with `image_connected_sets` one entry per image, each leftover
   finite and not negative (`held_out_leftover_levels_rgb` three such
   numbers or `null`), each option in its range, and, from version 21, a
-  `held_out_record_variance_ratio` that is `null` or finite and not
+  `held_out_view_spread_common_stops`, a
+  `held_out_view_spread_chromatic_stops` and a
+  `held_out_record_variance_ratio` that are each `null` or finite and not
   negative, and a
   `colour_test` that is `null` or an object whose keys and values are
   those [The colour test](#the-colour-test) defines.
@@ -4784,7 +4860,9 @@ measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
 gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model gate as
 `COLOUR_MODEL_FORMAT_VERSION` (`19`), the camera response gate as
 `COLOUR_RESPONSE_FORMAT_VERSION` (`20`), the colour test gate as
-`COLOUR_TEST_FORMAT_VERSION` (`21`), the version from which a
+`COLOUR_TEST_FORMAT_VERSION` (`21`), the gate of the camera model name
+`SIMPLE_FISHEYE` as `SIMPLE_FISHEYE_FORMAT_VERSION` (`21`), the version from
+which a
 `sift_files` file must carry `tracks/keypoints_xy` as
 `SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
 `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
@@ -5200,7 +5278,9 @@ describes. Other parts of this spec are implemented by:
   and `SfmrReconstruction.from_data` take, as `colour_model`: a dict of the ten columns under the names of
   their entries and `calibration`, the record as a dict with
   `image_connected_sets` as a `uint32` array and `held_out_leftover_levels_rgb`
-  three numbers or `None` and `held_out_record_variance_ratio` a number or
+  three numbers or `None` and `held_out_view_spread_common_stops`,
+  `held_out_view_spread_chromatic_stops` and
+  `held_out_record_variance_ratio` each a number or
   `None`, or `None` where no image is
   calibrated; `SfmrReconstruction.colour_model` gives a dict of that form for a
   reconstruction in memory, and a `load` followed by a `save` writes the
@@ -5306,6 +5386,29 @@ The viewer accepts a pasted [Point ID](#point-id-portable-3d-point-references)
 in `Go ▸ Go to Point…` (Ctrl/Cmd+G) and selects that point, switching to the
 reconstruction the hash names when several are loaded
 ([goto-point.md](../gui/goto-point.md)).
+
+### Files with refused image names
+
+A file that breaks either rule for
+[`images/names.json.zst`](#imagesnamesjsonzst) is refused at every version
+read, though a released sfmtool could write one:
+
+- **A repeated name**: `sfm from-colmap-bin` of sfmtool 0.4 and 0.4.1, from a
+  COLMAP reconstruction whose `images.bin` lists one image twice, by the same
+  name or by two paths to one file, and their Python
+  `SfmrReconstruction.from_data`, `clone_with_changes` and `write_sfmr`, given
+  a repeated name. Take the repeat out of the COLMAP reconstruction, or out of
+  the values given, and make the file again.
+- **An entry that is not an image name**: `sfm solve` and `sfm
+  from-colmap-bin` of sfmtool 0.4, for a photograph whose file name breaks the
+  rule, such as one holding a control character, and the same Python functions
+  of that release. sfmtool 0.4.1 refuses such a file too. Rename the
+  photograph, and in a COLMAP reconstruction the image's name in `images.bin`
+  too, and make the file again.
+
+A file that a command or the viewer of those releases made from such a file,
+such as an `sfm xform` output or an edited reconstruction, has the same fault
+and the same remedy.
 
 ## Point ID: Portable 3D Point References
 
@@ -5483,9 +5586,14 @@ reads versions 1 to 15; this build reads versions 16 to 21
   model's `calibration` object: the noise floors, the bar and the minimum
   region of the colour test the calibration read from the reconstruction,
   the null they were read from, and the settings, or `null` where it read
-  none; and `held_out_record_variance_ratio`, the part of the held-out
-  leftover that the errors of the image records are, or `null`. A version 20
-  file reads with both `null`.
+  none; `held_out_view_spread_common_stops` and
+  `held_out_view_spread_chromatic_stops`, the spread of one view's own error,
+  or `null` for each; and `held_out_record_variance_ratio`, the part of the
+  held-out leftover that the errors of the image records are, or `null`. A
+  version 20 file reads with all four `null`. The camera model
+  `EQUIDISTANT_FISHEYE` is named `SIMPLE_FISHEYE`, with the same parameters and
+  the same projection; an older file's camera of the old name reads under the
+  new one.
 - **Version 20**: Adds each camera's response to the
   colour model, three entries in the `colour_model/` section of every file:
   per camera a response coefficient (`camera_response_q2`), the covered

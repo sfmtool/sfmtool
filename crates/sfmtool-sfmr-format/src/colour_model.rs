@@ -354,12 +354,21 @@ pub struct ColourCalibrationRecord {
     pub held_out_leftover_common_stops: f32,
     /// The chromatic part of the held-out leftover.
     pub held_out_leftover_chromatic_stops: f32,
-    /// The variance the errors of the half fits' image records add to a
-    /// held-out residual, over the residual's variance without them. A
-    /// leftover over the square root of one plus this is the leftover with
-    /// that part taken out. Finite and not negative. `None` where the
+    /// The spread of one view's own error common to the three channels, in
+    /// stops: the leftover's common part without the noise of the views each
+    /// view was read against. Finite and not negative. `None` where the
     /// calibration did not measure it, which is what a file older than
     /// [`crate::COLOUR_TEST_FORMAT_VERSION`] reads as.
+    pub held_out_view_spread_common_stops: Option<f32>,
+    /// The chromatic part of that spread, as
+    /// [`Self::held_out_view_spread_common_stops`].
+    pub held_out_view_spread_chromatic_stops: Option<f32>,
+    /// The variance the errors of the half fits' image records add to a
+    /// held-out residual, over the residual's variance without them. A
+    /// leftover, or a view spread, over the square root of one plus this is
+    /// the same with that part taken out. Finite and not negative. `None`
+    /// where the calibration did not measure it, which is what a file older
+    /// than [`crate::COLOUR_TEST_FORMAT_VERSION`] reads as.
     pub held_out_record_variance_ratio: Option<f32>,
     /// The settings the calibration ran with.
     pub options: StoredColourCalibrationOptions,
@@ -657,8 +666,15 @@ impl ColourModelColumns {
             if let Some(levels) = &mut record.held_out_leftover_levels_rgb {
                 levels.iter_mut().for_each(number);
             }
-            if let Some(ratio) = &mut record.held_out_record_variance_ratio {
-                number(ratio);
+            for measured in [
+                &mut record.held_out_view_spread_common_stops,
+                &mut record.held_out_view_spread_chromatic_stops,
+                &mut record.held_out_record_variance_ratio,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                number(measured);
             }
             number(&mut record.options.tolerance_stops);
             if let Some(threshold) = &mut record.options.anisotropic_threshold {
@@ -739,6 +755,9 @@ impl ColourModelColumns {
                 "held_out_leftover_common_stops": record.held_out_leftover_common_stops,
                 "held_out_leftover_chromatic_stops": record.held_out_leftover_chromatic_stops,
                 "held_out_leftover_levels_rgb": record.held_out_leftover_levels_rgb,
+                "held_out_view_spread_common_stops": record.held_out_view_spread_common_stops,
+                "held_out_view_spread_chromatic_stops":
+                    record.held_out_view_spread_chromatic_stops,
                 "held_out_record_variance_ratio": record.held_out_record_variance_ratio,
                 "options": {
                     "min_observations": record.options.min_observations,
@@ -916,14 +935,22 @@ fn three_floats(what: &str, value: &Value) -> Result<[f32; 3], String> {
     Ok([rgb[0], rgb[1], rgb[2]])
 }
 
+/// The keys of a `calibration` object that hold a number the calibration may
+/// not have measured, or `null`, since [`crate::COLOUR_TEST_FORMAT_VERSION`].
+const MEASURED_KEYS: [&str; 3] = [
+    "held_out_view_spread_common_stops",
+    "held_out_view_spread_chromatic_stops",
+    "held_out_record_variance_ratio",
+];
+
 /// The `calibration` object of a file of format version `version` as a
 /// record, `None` for the state `not_calibrated`. A file older than
 /// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] has no
 /// `held_out_leftover_levels_rgb` key and reads with that leftover not
 /// measured, and a file older than [`crate::COLOUR_TEST_FORMAT_VERSION`] has
-/// neither a `colour_test` nor a `held_out_record_variance_ratio` key and
-/// reads with no colour test stored and that ratio not measured. The values
-/// are checked by [`validate_colour_model`].
+/// neither a `colour_test` key nor those of [`MEASURED_KEYS`] and reads with
+/// no colour test stored and their figures not measured. The values are
+/// checked by [`validate_colour_model`].
 fn parse_calibration(
     value: &Value,
     version: u32,
@@ -960,17 +987,18 @@ fn parse_calibration(
             }
             if with_test {
                 keys.push("colour_test");
-                keys.push("held_out_record_variance_ratio");
+                keys.extend(MEASURED_KEYS);
             }
-            // A file of this version that a development build wrote before the
-            // key was added has every other one, so its refusal says what to
-            // do about it.
-            let ratio_key = "held_out_record_variance_ratio";
-            if with_test && value.get("colour_test").is_some() && value.get(ratio_key).is_none() {
-                return Err(format!(
-                    "{what} has no {ratio_key}; calibrate the reconstruction again from a copy \
-                     without the colour model"
-                ));
+            // A file of this version that a development build wrote before one
+            // of these keys was added has a colour test, so its refusal says
+            // what to do about it.
+            if with_test && value.get("colour_test").is_some() {
+                if let Some(key) = MEASURED_KEYS.iter().find(|key| value.get(key).is_none()) {
+                    return Err(format!(
+                        "{what} has no {key}; calibrate the reconstruction again from a copy \
+                         without the colour model"
+                    ));
+                }
             }
             let object = exact_object(&what, value, &keys)?;
             let colour_test = match object.get("colour_test") {
@@ -1004,13 +1032,13 @@ fn parse_calibration(
                     )?,
                 ),
             };
-            let ratio = match object.get("held_out_record_variance_ratio") {
-                None | Some(Value::Null) => None,
-                Some(ratio) => Some(
-                    float(&format!("{what}.held_out_record_variance_ratio"), ratio)
-                        .map_err(|why| format!("{why}, or null where it was not measured"))?,
-                ),
+            let measured = |key: &str| match object.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(number) => float(&format!("{what}.{key}"), number)
+                    .map(Some)
+                    .map_err(|why| format!("{why}, or null where it was not measured")),
             };
+            let [view_common, view_chromatic, ratio] = MEASURED_KEYS.map(measured);
             let options_what = format!("{what}.options");
             let options = exact_object(
                 &options_what,
@@ -1043,7 +1071,9 @@ fn parse_calibration(
                     &format!("{what}.held_out_leftover_chromatic_stops"),
                     &object["held_out_leftover_chromatic_stops"],
                 )?,
-                held_out_record_variance_ratio: ratio,
+                held_out_view_spread_common_stops: view_common?,
+                held_out_view_spread_chromatic_stops: view_chromatic?,
+                held_out_record_variance_ratio: ratio?,
                 options: StoredColourCalibrationOptions {
                     min_observations: small("min_observations")?,
                     min_texels: small("min_texels")?,
@@ -1638,11 +1668,16 @@ pub fn validate_colour_model(
             }
         }
     }
-    if let Some(ratio) = record.held_out_record_variance_ratio {
-        if !(ratio.is_finite() && ratio >= 0.0 && has_canonical_bits(ratio)) {
+    let measured = [
+        record.held_out_view_spread_common_stops,
+        record.held_out_view_spread_chromatic_stops,
+        record.held_out_record_variance_ratio,
+    ];
+    for (key, value) in MEASURED_KEYS.into_iter().zip(measured) {
+        let Some(value) = value else { continue };
+        if !(value.is_finite() && value >= 0.0 && has_canonical_bits(value)) {
             return Err(format!(
-                "{what}.held_out_record_variance_ratio is {ratio}; it is a finite number, 0 or \
-                 more, with 0 stored as +0"
+                "{what}.{key} is {value}; it is a finite number, 0 or more, with 0 stored as +0"
             ));
         }
     }

@@ -23,14 +23,21 @@ import click
 import numpy as np
 
 from .._histogram_utils import print_histogram
+from .._progress import _poll_counts
 from .._sfmtool.analysis import DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD
 from .._sfmtool.reconstruction import SfmrReconstruction
+from ..progress import Progress
 
 # How many disagreeing points `analyze --depth-reliability` lists per direction.
 MAX_LISTED_DISAGREEMENTS = 20
 
 # How many promoted point indexes `inspect --verbose` names on its one line.
 MAX_NAMED_IN_INSPECT = 5
+
+
+def echo_count(line: str) -> None:
+    """Print a count line on stderr, so the report on stdout is only the report."""
+    click.echo(line, err=True)
 
 
 @dataclass
@@ -103,14 +110,20 @@ def point_or_bearing_report(
     recon: SfmrReconstruction,
     sigma_px: float | None = None,
     threshold: float | None = None,
+    progress: Progress | None = None,
 ) -> PointOrBearingReport:
     """Measure the noise level and score every point.
 
     ``sigma_px`` overrides the measured noise level; the measured value is still
     read so the report can print both. Failures to measure or score (no finite
     point, a missing ``.sift`` file) are recorded in the report rather than
-    raised, so a printer can say what is unavailable.
+    raised, so a printer can say what is unavailable. ``progress`` receives what
+    ``reprojection_noise`` and then ``point_or_bearing_scores`` report, each in
+    half of its range; cancelling it raises ``InterruptedError``.
     """
+    noise_progress, score_progress = (
+        (None, None) if progress is None else progress.split([1.0, 1.0])
+    )
     if threshold is None:
         threshold = DEFAULT_DEPTH_LIKELIHOOD_RATIO_THRESHOLD
     at_infinity = np.asarray(recon.positions_xyzw)[:, 3] == 0.0
@@ -118,9 +131,12 @@ def point_or_bearing_report(
     noise = None
     noise_error = None
     try:
-        noise = recon.reprojection_noise()
+        noise = recon.reprojection_noise(progress=noise_progress)
         if noise["sigma_px"] is None:
             noise_error = no_noise_reason(recon)
+    except InterruptedError:
+        # An OSError too, but the caller's cancellation rather than a failed read.
+        raise
     except OSError as e:
         noise_error = f"the reprojection noise could not be measured: {_io_reason(e)}"
 
@@ -133,7 +149,11 @@ def point_or_bearing_report(
         scores_error = noise_error
     else:
         try:
-            scores = recon.point_or_bearing_scores(sigma_px=sigma, threshold=threshold)
+            scores = recon.point_or_bearing_scores(
+                sigma_px=sigma, threshold=threshold, progress=score_progress
+            )
+        except InterruptedError:
+            raise
         except OSError as e:
             scores_error = f"the points could not be scored: {_io_reason(e)}"
         except ValueError as e:
@@ -266,12 +286,14 @@ def _print_disagreements(
         order = order[::-1]
     listed = indexes[order][:MAX_LISTED_DISAGREEMENTS]
 
-    fitted = recon.point_or_bearing_scores(
-        point_indexes=listed,
-        sigma_px=report.sigma_px,
-        threshold=report.threshold,
-        fit=True,
-    )
+    with _poll_counts(echo_count) as progress:
+        fitted = recon.point_or_bearing_scores(
+            point_indexes=listed,
+            sigma_px=report.sigma_px,
+            threshold=report.threshold,
+            fit=True,
+            progress=progress,
+        )
     fit = fitted["fit"]
     likelihood_ratio = np.asarray(fit["depth_likelihood_ratio"])
     inverse_depth = np.asarray(fit["inverse_depth"])
@@ -407,7 +429,10 @@ def _print_reclassification(
     differs its counts differ from the disagreements above.
     """
     try:
-        _, summary = recon.classify_points_at_infinity(sigma_px=report.sigma_px)
+        with _poll_counts(echo_count) as progress:
+            _, summary = recon.classify_points_at_infinity(
+                sigma_px=report.sigma_px, progress=progress
+            )
     except (OSError, ValueError) as e:
         click.echo(f"    Reclassification: unavailable ({e})")
         return
@@ -448,7 +473,8 @@ def _print_reclassification(
 
 def print_point_or_bearing_brief(recon: SfmrReconstruction) -> None:
     """The short form `sfm inspect --verbose` prints under its 3D point statistics."""
-    report = point_or_bearing_report(recon)
+    with _poll_counts(echo_count) as progress:
+        report = point_or_bearing_report(recon, progress=progress)
     if report.scores is None:
         click.echo(f"  Point or bearing: unavailable ({report.scores_error})")
         return

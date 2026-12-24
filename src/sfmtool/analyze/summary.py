@@ -20,7 +20,8 @@ from .._histogram_utils import (
     print_histogram,
     render_histogram_string,
 )
-from .point_or_bearing import print_point_or_bearing_brief
+from .._progress import _poll_counts
+from .point_or_bearing import echo_count, print_point_or_bearing_brief
 
 # The inverse-depth z under which the report counts a point as near infinity:
 # its depth is within a quarter of its own uncertainty. A reading of the
@@ -913,7 +914,8 @@ def print_point_summary(
     if not verbose:
         return
 
-    diag = recon.inspect_point(point_index)
+    with _poll_counts(echo_count) as progress:
+        diag = recon.inspect_point(point_index, progress=progress)
     tp = diag["triangulated_point"]
     ev = diag["eigenvalues"]
     resolvable = diag["resolvable_distance"]

@@ -62,7 +62,12 @@ sfmtool_archive_io::impl_from_archive_io_error!(CamRigError);
 /// this version; [`crate::read_camrig`] accepts every version from
 /// [`CAMRIG_OLDEST_READ_VERSION`] to this one. See
 /// `specs/formats/camrig-file-format.md` § "Format versions".
-pub const CAMRIG_FORMAT_VERSION: u32 = 2;
+pub const CAMRIG_FORMAT_VERSION: u32 = 3;
+
+/// First `.camrig` format version that names the distortion-free equidistant
+/// fisheye camera model `SIMPLE_FISHEYE`. A file of an older version names it
+/// `EQUIDISTANT_FISHEYE`, which [`crate::read_camrig`] converts.
+pub const SIMPLE_FISHEYE_FORMAT_VERSION: u32 = 3;
 
 /// The oldest `.camrig` format version a reader accepts. A file of an older
 /// version is refused with [`CamRigError::VersionNoLongerRead`].
@@ -79,11 +84,13 @@ pub const CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS: &str = "0.4.1";
 /// `model`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CamRigCamera {
-    /// Camera model name: a COLMAP model such as `"PINHOLE"` or
-    /// `"OPENCV_FISHEYE"`, or one of sfmtool's own models such as
-    /// `"EQUIDISTANT_FISHEYE"` or `"EQUIRECTANGULAR"`. This crate checks
-    /// neither the name nor the `parameters` keys against a model registry;
-    /// the camera-model layer that consumes the rig does.
+    /// Camera model name: a COLMAP model such as `"PINHOLE"`,
+    /// `"OPENCV_FISHEYE"` or `"SIMPLE_FISHEYE"`, or one of sfmtool's own models
+    /// such as `"SFMTOOL_FISHEYE"` or `"EQUIRECTANGULAR"`. This crate refuses
+    /// the name only version 2 files use (`EQUIDISTANT_FISHEYE`, now
+    /// `"SIMPLE_FISHEYE"`), and otherwise checks neither the name nor the
+    /// `parameters` keys against a model registry; the camera-model layer that
+    /// consumes the rig does.
     pub model: String,
     /// Image width in pixels.
     pub width: u32,
@@ -365,6 +372,10 @@ impl CamRigData {
                 )));
             }
         }
+        sfmtool_archive_io::validate_camera_model_names(
+            self.cameras.iter().map(|camera| camera.model.as_str()),
+        )
+        .map_err(CamRigError::InvalidFormat)?;
         // Camera dimensions must be positive: a zero width or height is a
         // degenerate camera that yields a zero-aspect-ratio division in
         // consumers that scale intrinsics to an actual image size.

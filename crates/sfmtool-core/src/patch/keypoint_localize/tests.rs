@@ -2589,7 +2589,7 @@ fn views_with_no_template_stay_at_their_starts_and_face_the_shift_gate() {
 #[test]
 fn project_unclipped_reaches_past_ninety_degrees_on_a_ray_path_model() {
     let equi = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: FOCAL,
             principal_point_x: IMG_W as f64 / 2.0,
             principal_point_y: IMG_H as f64 / 2.0,
@@ -2651,7 +2651,7 @@ fn project_unclipped_reaches_past_ninety_degrees_on_a_ray_path_model() {
 #[test]
 fn seed_offset_refuses_a_bearing_past_a_right_angle_on_a_ray_path_model() {
     let equi = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: FOCAL,
             principal_point_x: IMG_W as f64 / 2.0,
             principal_point_y: IMG_H as f64 / 2.0,

@@ -26,7 +26,7 @@ Two families, both reported by `CameraModel::supports_pixel_jacobian`:
 
 - the perspective models — pinhole, `SimpleRadial`, `Radial`, `OpenCV`,
   `FullOpenCV`, `SfmtoolPinhole` — which project through the image plane;
-- the θ-map fisheyes `EquidistantFisheye`, `SimpleRadialFisheye` and
+- the θ-map fisheyes `SimpleFisheye`, `SimpleRadialFisheye` and
   `SfmtoolFisheye`, whose ray-path map is a closed form in `θ` alone —
   `θ_d = θ·(1 + k1·θ²)` for the first two (`k1 = 0` for the first),
   `θ_d = θ + δ(θ)` with `δ` a spline for the third
@@ -113,7 +113,7 @@ differentiate on top of this 2×3 in the caller (e.g. resection composes it with
 
 ## Mechanism — equidistant map
 
-Neither `EquidistantFisheye` nor `SimpleRadialFisheye` ever forms
+Neither `SimpleFisheye` nor `SimpleRadialFisheye` ever forms
 `(rx/rz, ry/rz)`, so the perspective divide — and with it the `rz > 0` domain
 restriction — does not appear. In the optical frame, with `ρ = √(rx² + ry²)`,
 `n² = ρ² + rz²`, unit 2D direction `(ux, uy) = (rx, ry)/ρ` and
@@ -164,7 +164,7 @@ Two limits on the optical axis, where `(ux, uy)` is undefined:
   equidistant map the sweep covers a whole synthetic sensor plus explicit `θ`
   bands straddling 90°, at both signs of `k1` as well as `k1 = 0`.
 - **`k1 = 0` degeneracy**: `SimpleRadialFisheye { k1 = 0 }` returns the
-  `EquidistantFisheye` pixel and Jacobian **bit for bit** over a θ sweep —
+  `SimpleFisheye` pixel and Jacobian **bit for bit** over a θ sweep —
   the promotion between the two representations moves nothing.
 - **Domain**: a ray behind the camera returns `None` for the perspective
   family, matching `ray_to_pixel`; under the equidistant map the same ray

@@ -24,6 +24,7 @@ from sfmtool.analysis import (
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
+from tests.conftest import cancel_as_called
 
 SCORE_KEYS = {
     "scored",
@@ -420,3 +421,83 @@ def test_threshold_is_validated(seoul_bull_ground_truth_sfmr):
             recon.point_or_bearing_scores(threshold=bad)
     zero = bearing_score_batch(dirs, centers, offsets, weights, threshold=0.0)
     assert zero["is_finite"].tolist() == [True, True]
+
+
+def _reported(events):
+    """The phases entered, and each count as ``(done, total, unit)``."""
+    return (
+        [e.phase for e in events if isinstance(e, Event.Enter)],
+        [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)],
+    )
+
+
+@pytest.mark.parametrize(
+    ("call", "phases", "counts"),
+    [
+        (
+            lambda r, p: r.point_or_bearing_scores(fit=True, progress=p),
+            ["read pixels", "residuals", "score points", "fit points"],
+            ["observations", "points"],
+        ),
+        (
+            lambda r, p: r.classify_points_at_infinity(progress=p),
+            [
+                "read pixels",
+                "residuals",
+                "score points",
+                "store verdicts",
+                "carry patch surfaces",
+            ],
+            ["observations", "points"],
+        ),
+        (
+            lambda r, p: r.inspect_point(0, progress=p),
+            [
+                "read the point's pixels",
+                "read pixels",
+                "residuals",
+                "score points",
+                "fit points",
+            ],
+            ["observations", "points"],
+        ),
+    ],
+    ids=["scores", "classify", "inspect"],
+)
+def test_the_test_reports_and_stops_through_progress(
+    seoul_bull_ground_truth_sfmr, call, phases, counts
+):
+    """Each binding of the point-or-bearing test reports its phases, counts and
+    a fraction that ends at the whole, and raises ``InterruptedError`` when
+    its ``Progress`` is cancelled before the call or once it runs."""
+    recon = SfmrReconstruction.load(str(seoul_bull_ground_truth_sfmr))
+    before = recon.positions_xyzw.copy()
+    events = []
+    progress = Progress(on_event=events.append)
+    call(recon, progress)
+    entered, counted = _reported(events)
+    assert entered == phases
+    n_obs = len(recon.track_point_indexes)
+    assert (n_obs, n_obs, "observations") in counted
+    assert sorted({unit for _, _, unit in counted}) == counts
+    assert counted[-1][0] == counted[-1][1]
+    fractions = [e.of_whole for e in events if isinstance(e, Event.Fraction)]
+    # Never back, but for the rounding of the shares' ends.
+    assert np.all(np.diff(fractions) >= -1e-6)
+    assert fractions[-1] == pytest.approx(1.0)
+
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
+        call(recon, cancelled)
+    name = {
+        "read the point's pixels": "inspect_point",
+        "read pixels": (
+            "classify_points_at_infinity"
+            if "store verdicts" in phases
+            else "point_or_bearing_scores"
+        ),
+    }[phases[0]]
+    running = Progress()
+    cancel_as_called(name, running, lambda: call(recon, running))
+    np.testing.assert_array_equal(recon.positions_xyzw, before)

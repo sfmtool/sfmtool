@@ -581,8 +581,9 @@ pub struct ViewDirectionTermReport {
     /// varies per unit of direction. `0` where no point has a term.
     pub coefficient_spread_stops: f32,
     /// The common leftover the views of those points were judged with, in
-    /// stops: what the terms leave of the calibration's held-out leftover
-    /// common to the channels.
+    /// stops: what the terms leave of the spread of one view's own error
+    /// common to the channels, which is the calibration's held-out view
+    /// spread without the errors of its half fits' image records.
     pub leftover_common_stops: f32,
 }
 

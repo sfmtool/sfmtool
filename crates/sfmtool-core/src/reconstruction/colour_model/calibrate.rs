@@ -20,7 +20,9 @@ use rayon::prelude::*;
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
 use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
 use crate::geometry::RigidTransform;
-use crate::numeric::{median_in_place, quantile_in_place, quantile_of_counts, splitmix64};
+use crate::numeric::{
+    median_in_place, median_variance, quantile_in_place, quantile_of_counts, splitmix64,
+};
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::reference_view::{source_clipped_samples, view_tile_sample_positions};
 use crate::patch::stored_bitmap::{render_observation_tile, BitmapSurface};
@@ -409,36 +411,59 @@ pub struct ColourCalibration {
     /// residuals, over the same views and half fits as
     /// [`Self::held_out_leftover_stops_rgb`]. `NaN` when not calibrated.
     pub held_out_leftover_levels_rgb: [f32; 3],
+    /// The spread of one view's own error common to the three channels, in
+    /// stops: the robust standard deviation over the same views and half
+    /// fits as [`Self::held_out_leftover_common_stops`], without the noise
+    /// of the point's other views. Each view's gain is read against the
+    /// median of the others, so for each channel the point's own term is
+    /// taken off it (`own_errors`), and what is left is divided by the square
+    /// root of the variance of a view less a median of that many others over
+    /// the variance of one view. It holds the errors of the half fits' image
+    /// records, as the leftover does. `NaN` when not calibrated.
+    pub held_out_view_spread_common_stops: f32,
+    /// The chromatic part of the same spread: that of each channel's
+    /// difference from the mean of the three.
+    pub held_out_view_spread_chromatic_stops: f32,
     /// The variance the errors of the half fits' image records add to a
     /// held-out residual, over the residual's variance without them: the
     /// mean, over the held-out views of calibrated images, of one over the
-    /// number of views the image's record was fitted to in the half fit the
-    /// view is read through. The held-out leftover in stops over the square
-    /// root of one plus this is the leftover without those errors. `NaN`
-    /// when not calibrated.
+    /// weight of the views the image's record was fitted to in the half fit
+    /// the view is read through, a view of a point of `n` views counting
+    /// `1 - 1/n`. The held-out leftover in stops, or the held-out
+    /// view spread, over the square root of one plus this is the same without
+    /// those errors. `NaN` when not calibrated.
     pub held_out_record_variance_ratio: f32,
     /// The same statistic per channel with no model applied: what the
     /// held-out leftover is compared with. `NaN` with fewer than two
     /// usable points.
     pub uncorrected_spread_stops_rgb: [f32; 3],
     /// Per image, the standard errors of the image's record, in stops
-    /// (`record_standard_errors`): of its exposure offset, `s_t / sqrt(n)`,
-    /// and of each of its channel offsets, `s_c / sqrt(n)`, with `n` the
-    /// image's used views that have a gain in every channel. `s_t` is the
-    /// larger of the robust standard deviation of those views' held-out
-    /// residuals' means over the three channels and the pooled held-out
-    /// leftover common to the channels, and `s_c` the larger of that of each
-    /// residual's difference from its mean and the pooled chromatic
-    /// leftover. An image is calibrated where each is below its pooled
-    /// leftover. `INFINITY` for an image with no such view, and for every
-    /// image where fewer than two points are usable.
+    /// (`record_standard_errors`): of its exposure offset, `s_t / sqrt(w)`,
+    /// and of each of its channel offsets, `s_c / sqrt(w)`. `w` is the
+    /// weight of the image's used views that have a gain in every channel, a
+    /// view of a point of `n` such views counting `1 - 1/n`: a view says
+    /// how the image differs from the point's other views, which have errors
+    /// too. `s_t` and `s_c` are the spreads of one view's own error, common
+    /// to the channels and chromatic, each the larger of the image's own and
+    /// the pooled one, read from the views' held-out errors
+    /// (`own_errors`) without the part the errors of the half fits' records
+    /// add. `INFINITY` for an image with no view of positive weight, and for
+    /// every image where fewer than two points are usable.
+    ///
+    /// An image is calibrated where its views determine its record, which is
+    /// judged on the held-out leftover and not on these figures: where the
+    /// larger of the leftover of the image's own views and the pooled one,
+    /// over the square root of their number, is below the pooled one, for
+    /// the part common to the channels and for the chromatic part. A view of
+    /// weight zero, the only one of its point with a gain in every channel,
+    /// determines nothing and is not counted.
     ///
     /// The figures are optimistic: they take an image's views as
     /// independent, and nearby patches of one photograph share part of the
     /// leftover, so `n` views hold fewer than `n` independent measurements.
-    /// The residuals and the pooled leftover are those of the half fits the
-    /// decision is taken on, which hold the vignetting and the responses
-    /// kept and fit every observed image; they are the half fits of
+    /// The residuals are those of the half fits the decision is taken on,
+    /// which hold the vignetting and the responses kept and fit every
+    /// observed image; they are the half fits of
     /// [`Self::held_out_leftover_stops_rgb`] unless an image is not
     /// calibrated.
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
@@ -580,6 +605,10 @@ pub enum ColourCalibrationError {
     /// channel offsets, is `value`, which is not finite or is negative, so
     /// no standard error can be judged against it.
     HeldOutLeftover { part: ImageRecordPart, value: f32 },
+    /// The record variance ratio of a settled calibration, which is taken
+    /// out of its held-out leftover, is `value`, which is not finite or is
+    /// negative.
+    HeldOutRecordVarianceRatio { value: f32 },
     /// [`SfmrReconstruction::calibrate_uncalibrated_images`] was called on a
     /// reconstruction whose colour model has no calibrated image, so there is
     /// no joint calibration to settle new records against: no settled record
@@ -631,6 +660,11 @@ impl std::fmt::Display for ColourCalibrationError {
                     ImageRecordPart::ExposureOffset => "common",
                     ImageRecordPart::ChannelOffsets => "chromatic",
                 }
+            ),
+            Self::HeldOutRecordVarianceRatio { value } => write!(
+                f,
+                "the held-out record variance ratio is {value}; it must be a finite number, 0 \
+                 or more, 0 where the calibration did not measure it"
             ),
             Self::NoSettledCalibration => f.write_str(
                 "the colour model has no calibrated image, so there is no joint calibration \
@@ -1540,6 +1574,8 @@ pub(super) fn calibrate_from_tiles_with(
         held_out_leftover_common_stops: f32::NAN,
         held_out_leftover_chromatic_stops: f32::NAN,
         held_out_leftover_levels_rgb: [f32::NAN; 3],
+        held_out_view_spread_common_stops: f32::NAN,
+        held_out_view_spread_chromatic_stops: f32::NAN,
         held_out_record_variance_ratio: f32::NAN,
         uncorrected_spread_stops_rgb: [f32::NAN; 3],
         image_record_standard_errors: vec![ImageRecordStandardErrors::INFINITY; image_count],
@@ -1912,25 +1948,47 @@ pub(super) fn calibrate_from_tiles_with(
         let chosen = &observed.stops;
         let pooled = leftover(chosen);
         let floors = [pooled.common, pooled.chromatic];
-        let mut of_image: Vec<Vec<[f64; 3]>> = vec![Vec::new(); image_count];
-        for (view, residual) in points
-            .iter()
-            .zip(chosen)
-            .flat_map(|(point, rows)| point.views.iter().zip(rows))
-        {
-            if residual.iter().all(|r| r.is_finite()) {
-                of_image[view.image as usize].push(residual.map(f64::from));
+        // The error of each view alone, without its half fit's record's.
+        let ratios = record_variance_ratios(points, chosen, &with_data);
+        let mut own = observed.own_errors.clone();
+        for (row, ratio) in own.iter_mut().flatten().zip(ratios.iter().flatten()) {
+            let scale = (1.0 + ratio.unwrap_or(0.0)).sqrt() as f32;
+            *row = row.map(|e| e / scale);
+        }
+        let pooled_own = leftover(&own);
+        let mut of_image = vec![ImageViews::default(); image_count];
+        for ((point, residuals), own) in points.iter().zip(chosen).zip(&own) {
+            // The only view of a point with a gain in every channel says
+            // nothing of its image's record: the point's own term takes all
+            // of it in the fit. So it neither counts for the image nor tells
+            // of its spread, and each view that does weighs a half or more.
+            let weight = view_weight(residuals);
+            if weight == 0.0 {
+                continue;
+            }
+            for ((view, residual), own) in point.views.iter().zip(residuals).zip(own) {
+                if residual.iter().all(|r| r.is_finite()) {
+                    let of_image = &mut of_image[view.image as usize];
+                    of_image.residuals.push(residual.map(f64::from));
+                    of_image.own_errors.push(own.map(f64::from));
+                    of_image.weight += weight;
+                }
             }
         }
         let mut image_errors = vec![ImageRecordStandardErrors::INFINITY; image_count];
         let mut keep_image = vec![false; image_count];
-        for (image, rows) in of_image.iter().enumerate() {
-            if rows.is_empty() {
+        for (image, views) in of_image.iter().enumerate() {
+            let n = views.residuals.len();
+            if n == 0 {
                 continue;
             }
-            let errors = record_standard_errors(rows, floors);
-            image_errors[image] = errors;
-            keep_image[image] = record_refusal(errors, floors, rows.len()).is_none();
+            image_errors[image] = record_standard_errors(
+                &views.own_errors,
+                [pooled_own.common, pooled_own.chromatic],
+                views.weight,
+            );
+            let judged = record_standard_errors(&views.residuals, floors, n as f64);
+            keep_image[image] = record_refusal(judged, floors, n).is_none();
         }
 
         // A calibration that calibrates no image returns the identity model,
@@ -1966,14 +2024,18 @@ pub(super) fn calibrate_from_tiles_with(
             ),
         };
         finished(counted + 5);
-        let held_out_record_variance_ratio =
-            record_variance_ratio(points, &held_out.stops, &keep_image);
+        let held_out_record_variance_ratio = mean_ratio(&record_variance_ratios(
+            points,
+            &held_out.stops,
+            &keep_image,
+        ));
         Ok(Settled {
             keep_response,
             keep_image,
             image_errors,
             held_out_stops: leftover(&held_out.stops),
             held_out_levels: leftover_levels(held_out),
+            held_out_view_spread: leftover(&held_out.own_errors),
             held_out_record_variance_ratio,
             fitted,
             judged_fit_returned,
@@ -2002,6 +2064,8 @@ pub(super) fn calibrate_from_tiles_with(
         calibration.held_out_leftover_common_stops = settled.held_out_stops.common;
         calibration.held_out_leftover_chromatic_stops = settled.held_out_stops.chromatic;
         calibration.held_out_leftover_levels_rgb = settled.held_out_levels;
+        calibration.held_out_view_spread_common_stops = settled.held_out_view_spread.common;
+        calibration.held_out_view_spread_chromatic_stops = settled.held_out_view_spread.chromatic;
         calibration.held_out_record_variance_ratio = settled.held_out_record_variance_ratio;
         calibration.judged_fit_returned = settled.judged_fit_returned;
         calibration.rounds = settled.fitted.rounds;
@@ -2023,16 +2087,18 @@ pub(super) fn calibrate_from_tiles_with(
 
 /// What a calibration settles once the vignetting and the responses are
 /// decided: the responses and images kept, each image's standard error, the
-/// held-out leftover of the pair of half fits with the terms kept, the share
-/// of it the errors of their image records are, the fit on every point with
-/// them, and whether that fit is the one the terms were
-/// judged in or holds no vignetting and no response.
+/// held-out leftover of the pair of half fits with the terms kept, the spread
+/// of one view's own error in the same residuals, the share of both the
+/// errors of their image records are, the fit on every point with them, and
+/// whether that fit is the one the terms were judged in or holds no
+/// vignetting and no response.
 struct Settled {
     keep_response: Vec<bool>,
     keep_image: Vec<bool>,
     image_errors: Vec<ImageRecordStandardErrors>,
     held_out_stops: Leftover,
     held_out_levels: [f32; 3],
+    held_out_view_spread: Leftover,
     held_out_record_variance_ratio: f32,
     fitted: Fitted,
     judged_fit_returned: bool,
@@ -2058,43 +2124,86 @@ fn leftover_levels(held_out: &HeldOut) -> [f32; 3] {
     })
 }
 
-/// The variance the errors of the half fits' image records add to a held-out
-/// residual, over the residual's variance without them, from the held-out
-/// residuals `stops` of `points`, one row per view, read through half fits
-/// that fit the images `fitted` marks.
+/// What the views of one image say of its record in a pair of half fits:
+/// one row of three channels per view with a gain in every channel, of a
+/// point another view of which has one too.
+#[derive(Clone, Default)]
+struct ImageViews {
+    /// The held-out residuals, as the leftover reads them.
+    residuals: Vec<[f64; 3]>,
+    /// The error of each view alone, without its half fit's record's.
+    own_errors: Vec<[f64; 3]>,
+    /// The sum of the views' [`view_weight`].
+    weight: f64,
+}
+
+/// What one view of a point counts for in the record of its image, from the
+/// residuals of the point's views: `1 - 1/n`, with `n` the views that have a
+/// residual in every channel.
 ///
-/// A half fit's record of an image is the location of what the image's `n`
-/// views in that half measure, so its error has one `n`th of the variance of
-/// one view's. A residual of the image read through it holds that error
-/// beside the view's own, and its variance is `1 + 1/n` times one without
-/// it. The square of a robust standard deviation of residuals whose variances
-/// differ that way is, to first order in `1/n`, that of residuals with the
-/// mean of their variances, so the mean of `1/n` over the views is returned.
-/// A view of an image the other half gives no record is not counted: it is
-/// read through the identity, which has no error of a fit. `0` where no view
-/// counts.
-fn record_variance_ratio(points: &[PointTiles], stops: &Residuals, fitted: &[bool]) -> f32 {
-    let views = || {
-        (points.iter().zip(stops)).flat_map(|(point, rows)| {
+/// The fit reads a view as its difference from the point's own term, which is
+/// as unknown as the records and is read from the same `n` views. With errors
+/// of variance `T`, the difference of a view from the mean of `n` has the
+/// variance `(1 - 1/n) T`, and moves with the view's record by `1 - 1/n` of
+/// it, so the record is known from its views with the variance
+/// `T / Σ (1 - 1/n)`.
+fn view_weight(residuals: &[[f32; 3]]) -> f64 {
+    let n = (residuals.iter())
+        .filter(|row| row.iter().all(|r| r.is_finite()))
+        .count();
+    1.0 - 1.0 / n.max(1) as f64
+}
+
+/// Per point and view, the variance the error of its half fit's record of
+/// its image adds to its held-out residual, over the residual's variance
+/// without it, from the held-out residuals `stops` of `points`, read through
+/// half fits that fit the images `fitted` marks. `None` for a view with no
+/// residual and for one of an image the other half gives no record: it is
+/// read through the identity, which has no error of a fit.
+///
+/// The error of a half fit's record has the variance of one view's over the
+/// weight `w` of the image's views in that half ([`view_weight`]). A residual
+/// of the image read through it holds that error beside the view's own, and
+/// its variance is `1 + 1/w` times one without it.
+fn record_variance_ratios(
+    points: &[PointTiles],
+    stops: &Residuals,
+    fitted: &[bool],
+) -> Vec<Vec<Option<f64>>> {
+    let counts =
+        |image: u32, row: &[f32; 3]| fitted[image as usize] && row.iter().all(|r| r.is_finite());
+    let mut weights = vec![[0.0_f64; 2]; fitted.len()];
+    for (point, rows) in points.iter().zip(stops) {
+        let half = usize::from(in_first_half(point.point));
+        let weight = view_weight(rows);
+        for (view, row) in point.views.iter().zip(rows) {
+            if counts(view.image, row) {
+                weights[view.image as usize][half] += weight;
+            }
+        }
+    }
+    (points.iter().zip(stops))
+        .map(|(point, rows)| {
             let half = usize::from(in_first_half(point.point));
             (point.views.iter().zip(rows))
-                .filter(|(view, row)| {
-                    fitted[view.image as usize] && row.iter().all(|r| r.is_finite())
+                .map(|(view, row)| {
+                    let trained_on = weights[view.image as usize][1 - half];
+                    (counts(view.image, row) && trained_on > 0.0).then(|| 1.0 / trained_on)
                 })
-                .map(move |(view, _)| (view.image as usize, half))
+                .collect()
         })
-    };
-    let mut counts = vec![[0_u32; 2]; fitted.len()];
-    for (image, half) in views() {
-        counts[image][half] += 1;
-    }
+        .collect()
+}
+
+/// The mean of the ratios of [`record_variance_ratios`], `0` where there is
+/// none. The square of a robust standard deviation of residuals whose
+/// variances differ by those ratios is, to first order in them, that of
+/// residuals with the mean of their variances.
+fn mean_ratio(ratios: &[Vec<Option<f64>>]) -> f32 {
     let (mut sum, mut counted) = (0.0_f64, 0_usize);
-    for (image, half) in views() {
-        let trained_on = counts[image][1 - half];
-        if trained_on > 0 {
-            sum += 1.0 / f64::from(trained_on);
-            counted += 1;
-        }
+    for ratio in ratios.iter().flatten().flatten() {
+        sum += ratio;
+        counted += 1;
     }
     (sum / counted.max(1) as f64) as f32
 }
@@ -2108,6 +2217,9 @@ struct HeldOut {
     /// difference from what the point's other views predict it stores, less
     /// its per-point, per-channel median.
     levels: Residuals,
+    /// Per point and view, the error of the view alone in stops
+    /// ([`own_errors`]).
+    own_errors: Residuals,
     /// Per half fit, the first half's then the second's, and camera, whether
     /// the fit's last round reached a coefficient whose curve is not strictly
     /// increasing, and so ended on the last one that is.
@@ -2122,6 +2234,7 @@ impl HeldOut {
         Self {
             stops: vec![Vec::new(); points],
             levels: vec![Vec::new(); points],
+            own_errors: vec![Vec::new(); points],
             not_increasing: Default::default(),
             converged: [false; 2],
         }
@@ -2176,28 +2289,34 @@ fn connected_sets(points: &[PointTiles], image_count: usize) -> Vec<u32> {
         .collect()
 }
 
-/// The standard errors of one image's record from `rows`, what its views
-/// measure the record as less the record, one row of three channels per
-/// view: the robust standard deviation of each row's mean over the
-/// channels, for the exposure offset, and of each channel's difference from
-/// that mean, for the channel offsets, each never less than its pooled
-/// leftover in `floors` (the common part, then the chromatic), over the
-/// square root of the number of rows. [`ImageRecordStandardErrors::INFINITY`]
-/// for no row.
+/// The standard errors of one image's record from `rows`, the errors of its
+/// views, one row of three channels per view: the robust standard deviation
+/// of each row's mean over the channels, for the exposure offset, and of each
+/// channel's difference from that mean, for the channel offsets, each never
+/// less than its pooled spread in `floors` (the common part, then the
+/// chromatic), over the square root of `weight`, how many views' errors the
+/// record's error is the mean of. [`ImageRecordStandardErrors::INFINITY`] for
+/// no row.
 ///
 /// The record of each channel, `Δt + c_ch`, is fitted as the location of
 /// what its views measure in that channel, so its error is close to the
 /// mean of their errors, and the covariance of the three channels' errors
-/// is that of one view's over `n`. The exposure offset is the mean of the
-/// three and the channel offsets each one's difference from it, so their
+/// is that of one view's over `weight`. The exposure offset is the mean of
+/// the three and the channel offsets each one's difference from it, so their
 /// errors are those of the rows' means and of the rows' differences from
 /// them, as the leftover is split into its common and chromatic parts
 /// ([`leftover`]). The image's own spread is never taken below the pooled
 /// one: a few views that happen to agree do not show that the image's views
 /// scatter less than everyone's.
+///
+/// A joint calibration gives the errors of the views alone and their
+/// [`view_weight`]s for the errors it reports. An image is judged
+/// ([`record_refusal`]) on the same figure of the held-out residuals, whose
+/// pooled spread is the leftover, and their number.
 pub(super) fn record_standard_errors(
     rows: &[[f64; 3]],
     floors: [f32; 2],
+    weight: f64,
 ) -> ImageRecordStandardErrors {
     if rows.is_empty() {
         return ImageRecordStandardErrors::INFINITY;
@@ -2208,7 +2327,7 @@ pub(super) fn record_standard_errors(
         .iter()
         .flat_map(|row| row.map(|r| r - mean(row)))
         .collect();
-    let root = (rows.len() as f32).sqrt();
+    let root = (weight as f32).sqrt();
     ImageRecordStandardErrors {
         exposure_offset_stops: (robust_sd(&mut common) as f32).max(floors[0]) / root,
         channel_offset_stops: (robust_sd(&mut chromatic) as f32).max(floors[1]) / root,
@@ -2249,6 +2368,46 @@ pub(super) fn record_refusal(
         (true, false) => Some(part(1)),
         (false, false) => Some(part(usize::from(above(1) > above(0)))),
     }
+}
+
+/// Per view of one point, its own error in each channel, in stops, from the
+/// views' `gains` against the median of the point's other views: values whose
+/// variance is that of one view's error whatever the number of views. `NaN`
+/// where the view has no gain, or no other view has one.
+///
+/// With `e_j` the views' errors and `b` the point's own term, common to its
+/// `n` views, a gain is `y_j = e_j − median of the other e_k + b`. `b` is the
+/// mean of the middle values of the `y_j`, two for an even `n` and three for
+/// an odd one: with `L ≤ M ≤ U` the three middle errors of an odd count, the
+/// middle gains are `L − (M + U)/2`, `M − (L + U)/2` and `U − (L + M)/2` plus
+/// `b`, and with `L ≤ U` the two of an even count they are `L − U` and
+/// `U − L` plus `b`. Less `b`, each gain is a view's error less a median of
+/// `n − 1` independent ones, whose variance is `1 + v(n − 1)` times one
+/// view's ([`median_variance`]), so each is divided by the root of that. The
+/// median of the gains instead is `b` for an even `n` alone; for an odd one
+/// it is the gain of the middle view, whose residual is then zero.
+pub(super) fn own_errors(gains: &[[f32; 3]]) -> Vec<[f32; 3]> {
+    let mut errors = vec![[f32::NAN; 3]; gains.len()];
+    let mut sorted = Vec::with_capacity(gains.len());
+    for c in 0..3 {
+        sorted.clear();
+        sorted.extend(gains.iter().map(|y| y[c]).filter(|y| y.is_finite()));
+        let n = sorted.len();
+        if n < 2 {
+            continue;
+        }
+        sorted.sort_by(f32::total_cmp);
+        let half = n / 2;
+        let middle = &sorted[half - 1..=half + n % 2];
+        let term = middle.iter().sum::<f32>() / middle.len() as f32;
+        let scale = (1.0 + median_variance(n - 1)).sqrt();
+        for (error, y) in errors.iter_mut().zip(gains) {
+            if y[c].is_finite() {
+                error[c] = (y[c] - term) / scale;
+            }
+        }
+    }
+    errors
 }
 
 /// The held-out leftover's three statistics.
@@ -2557,6 +2716,7 @@ impl Fitter<'_, '_> {
             }
         };
         for (&p, mut reading) in of.iter().zip(readings) {
+            into.own_errors[p] = own_errors(&reading.gains);
             centre(&mut reading.gains);
             centre(&mut reading.levels);
             into.stops[p] = reading.gains;

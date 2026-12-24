@@ -10,10 +10,13 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 
-use sfmtool_core::bench::ExpandTrackViewsOptions;
+use sfmtool_core::bench::{ExpandTrackViewsError, ExpandTrackViewsOptions};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::EditedReconstruction;
-use sfmtool_ops::{ExpandAllTrackViews, ExpandTrackViewsInputs, Op, OpContext, OpError};
+use sfmtool_ops::{
+    AllPhotographs, ExpandAllTrackViews, Op, OpError, Photographs, ReconstructionInput,
+    ReconstructionOutput,
+};
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{ParamPath, Params, Values};
 
@@ -24,12 +27,13 @@ use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
 
 /// The op's refusal or failure as Python raises it: a setting's refusal
-/// without [`OpError`]'s "bad params:", and the run's own error as
-/// [`kernel_err`] raises a kernel's.
+/// without [`OpError`]'s "bad params:", and the run's own error, a cancel
+/// included, as [`kernel_err`] raises a kernel's.
 fn op_err(e: OpError) -> PyErr {
     match e {
         OpError::Params(e) => value_err(e),
         OpError::ExpandTrackViews(e) => kernel_err(e),
+        OpError::Cancelled => kernel_err(ExpandTrackViewsError::Cancelled),
         e => value_err(e),
     }
 }
@@ -138,25 +142,29 @@ fn expand_track_views(
     let posed = PosedViews::from_reconstruction(recon.inner());
     let pyramids = resolve_pyramids(&posed, images)?;
     let views = views_of(&posed, &pyramids);
-    let inputs = ExpandTrackViewsInputs {
-        reconstruction: Arc::new(EditedReconstruction::new(Arc::new(recon.inner().clone()))),
+    let input = Arc::new(EditedReconstruction::new(Arc::new(recon.inner().clone())));
+    let inputs = ReconstructionInput {
+        reconstruction: Arc::clone(&input),
     };
     // The points are expanded on the rayon pool, whose workers cannot run
     // Python's signal handlers, so the run goes on a thread of its own while
     // the calling thread runs them every 50 ms.
     let result = run(py, progress.as_deref(), Watch::Polled, |progress| {
         let pool = RegionPool::for_kernel_call();
-        let ctx = OpContext {
+        let photographs = AllPhotographs(Photographs {
             images: &views,
             pool: &pool,
-        };
-        ExpandAllTrackViews::run(inputs, &params, &ctx, progress)
+        });
+        ExpandAllTrackViews::run(inputs, &params, photographs, progress)
     })?;
-    let (outputs, report) = result.map_err(op_err)?;
-    // The op's output has no pending edits, so its base is the answer.
-    let base = Arc::clone(&outputs.reconstruction.base);
-    drop(outputs);
-    let next = Arc::try_unwrap(base).unwrap_or_else(|shared| (*shared).clone());
+    let (output, report) = result.map_err(op_err)?;
+    // Neither value has pending edits, so its base is the answer. The input's
+    // copy is the answer of a run that changed nothing.
+    let next = match output {
+        ReconstructionOutput::Unchanged { .. } => input,
+        ReconstructionOutput::Next { reconstruction, .. } => reconstruction,
+    };
+    let next = Arc::unwrap_or_clone(Arc::unwrap_or_clone(next).base);
     let report = serde_to_py(py, &report.to_value())?;
     Ok((PySfmrReconstruction::new(next), report))
 }

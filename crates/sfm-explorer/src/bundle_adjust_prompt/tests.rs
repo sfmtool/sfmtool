@@ -84,7 +84,7 @@ fn gate(camera: usize, camera_model: &'static str) -> CameraGate {
     let focal = matches!(
         camera_model,
         "SIMPLE_PINHOLE"
-            | "EQUIDISTANT_FISHEYE"
+            | "SIMPLE_FISHEYE"
             | "SIMPLE_RADIAL_FISHEYE"
             | "SFMTOOL_FISHEYE"
             | "SFMTOOL_PINHOLE"

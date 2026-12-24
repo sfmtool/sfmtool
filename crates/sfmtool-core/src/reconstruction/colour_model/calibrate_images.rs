@@ -55,6 +55,12 @@ pub struct SettledColourCalibration<'a> {
     /// what the standard error of newly fitted channel offsets is judged
     /// against. Finite and not negative.
     pub held_out_leftover_chromatic_stops: f32,
+    /// The part of both leftovers the errors of its half fits' records are
+    /// ([`ColourCalibration::held_out_record_variance_ratio`](super::ColourCalibration::held_out_record_variance_ratio)),
+    /// which is taken out of them where they stand for the spread of an
+    /// image's views. Finite and not negative; `0` where it was not
+    /// measured, which takes nothing out.
+    pub held_out_record_variance_ratio: f32,
 }
 
 /// What [`calibrate_uncalibrated_images`] did with one image.
@@ -97,7 +103,11 @@ pub enum UncalibratedImageReason {
     /// the one furthest above its leftover, as a ratio of the two, one whose
     /// leftover is 0 counting as furthest; with two as far, the exposure
     /// offset. `standard_error_stops` and `held_out_leftover_stops` are the
-    /// two figures of that part.
+    /// two figures of that part. The leftover is read whole on both sides:
+    /// the standard error judged is never less than it over the square root
+    /// of the number of views, where the one reported
+    /// ([`UncalibratedImageCalibration::image_record_standard_errors`])
+    /// leaves the errors of the half fits' records out of it.
     StandardError {
         part: ImageRecordPart,
         standard_error_stops: f32,
@@ -158,10 +168,11 @@ pub struct UncalibratedImageCalibration {
     /// deviation of what those views measure the record as less the record,
     /// of its mean over the three channels for the exposure offset and of
     /// each channel's difference from that mean for the channel offsets,
-    /// and `L` the part of the held-out leftover given that each is judged
-    /// against. An image is newly calibrated where both are below their
-    /// `L`. [`ImageRecordStandardErrors::INFINITY`] for an image that was
-    /// not calibrated and has no such view, and
+    /// and `L` the part of the held-out leftover given for each, over the
+    /// square root of one plus the record variance ratio given. An image is
+    /// newly calibrated where both, with the leftover whole in place of `L`,
+    /// are below that leftover. [`ImageRecordStandardErrors::INFINITY`] for an
+    /// image that was not calibrated and has no such view, and
     /// [`ImageRecordStandardErrors::NAN`] for an image that was calibrated
     /// already, whose record this call did not measure.
     pub image_record_standard_errors: Vec<ImageRecordStandardErrors>,
@@ -226,6 +237,7 @@ pub struct UncalibratedImageCalibration {
 ///         image_connected_sets: &sets,
 ///         held_out_leftover_common_stops: joint.held_out_leftover_common_stops,
 ///         held_out_leftover_chromatic_stops: joint.held_out_leftover_chromatic_stops,
+///         held_out_record_variance_ratio: joint.held_out_record_variance_ratio,
 ///     },
 ///     &options,
 ///     &Progress::none(),
@@ -318,10 +330,10 @@ pub fn calibrate_uncalibrated_images(
 /// which other images are not calibrated.
 ///
 /// **What is kept.** An image is calibrated by the rule of the joint
-/// calibration: where the standard error of its exposure offset
-/// ([`image_record_standard_errors`](UncalibratedImageCalibration::image_record_standard_errors))
-/// is below `settled.held_out_leftover_common_stops` and that of its
-/// channel offsets below `settled.held_out_leftover_chromatic_stops`. An
+/// calibration: where the standard error of its exposure offset, read with
+/// the leftover whole, is below `settled.held_out_leftover_common_stops` and
+/// that of its channel offsets below
+/// `settled.held_out_leftover_chromatic_stops`. An
 /// image that fails keeps the identity record and stays not calibrated. Calling again
 /// with the result compares the images still not calibrated with those
 /// this call calibrated as well.
@@ -340,7 +352,8 @@ pub fn calibrate_uncalibrated_images(
 /// not hold one entry per image and
 /// [`ColourCalibrationError::HeldOutLeftover`] for a leftover that is not
 /// finite or is negative, which a calibration that calibrated no image
-/// reports; [`ColourCalibrationError::NoInlineKeypoints`],
+/// reports, and [`ColourCalibrationError::HeldOutRecordVarianceRatio`] for
+/// such a ratio; [`ColourCalibrationError::NoInlineKeypoints`],
 /// [`ColourCalibrationError::PatchFrames`] and
 /// [`ColourCalibrationError::ViewCount`] for a reconstruction or views the
 /// calibration cannot read; [`ColourCalibrationError::Cancelled`] when
@@ -442,6 +455,10 @@ fn validate_settled_sizes(
         if !(value.is_finite() && value >= 0.0) {
             return Err(ColourCalibrationError::HeldOutLeftover { part, value });
         }
+    }
+    let ratio = settled.held_out_record_variance_ratio;
+    if !(ratio.is_finite() && ratio >= 0.0) {
+        return Err(ColourCalibrationError::HeldOutRecordVarianceRatio { value: ratio });
     }
     Ok(())
 }
@@ -739,7 +756,7 @@ pub(super) fn calibrate_images_from_tiles(
             continue;
         }
         progress.check_cancel()?;
-        if let Some(fit) = fit_image(views, floors) {
+        if let Some(fit) = fit_image(views, floors, settled.held_out_record_variance_ratio) {
             calibration.image_observation_counts[image] = fit.views.len() as u32;
             calibration.observation_count += fit.views.len();
             for &at in &fit.views {
@@ -771,8 +788,9 @@ struct ImageFit {
     /// The places of the points whose views the record was fitted on.
     views: Vec<usize>,
     standard_errors: ImageRecordStandardErrors,
-    /// `None` where the standard error of each part of the record is below
-    /// its leftover, and otherwise why the record is not kept.
+    /// `None` where the standard error of each part of the record, read with
+    /// the leftover whole, is below its leftover, and otherwise why the record
+    /// is not kept.
     refusal: Option<UncalibratedImageReason>,
 }
 
@@ -781,14 +799,21 @@ struct ImageFit {
 /// the record as ([`read_gains_against_references`]): the
 /// Huber location per channel of the views of the connected set that holds
 /// the most of them, the lowest-numbered of several that hold as many, with
-/// its standard errors judged against `floors`, the common and the
-/// chromatic leftover ([`record_standard_errors`]). `None` for an image
+/// its standard errors ([`record_standard_errors`]), judged against
+/// `floors`, the common and the chromatic leftover. `None` for an image
 /// with no view.
+///
+/// What a view measures the record as holds the errors of the calibrated
+/// views it is compared with, and so does the record, so the spread of the
+/// views is that of the errors the record is the mean of, and no factor is
+/// taken out of it or out of their number. The leftover that stands for it
+/// where the views happen to agree holds the errors of the half fits'
+/// records as well, `ratio` of the rest, and that part is taken out.
 ///
 /// The views were read through the record the image has, which is the
 /// identity: a [`ColourModel`] holds no other record on an image that is
 /// not calibrated. So what is fitted is the record.
-fn fit_image(views: &[(u32, usize, [f32; 3])], floors: [f32; 2]) -> Option<ImageFit> {
+fn fit_image(views: &[(u32, usize, [f32; 3])], floors: [f32; 2], ratio: f32) -> Option<ImageFit> {
     let mut counts: std::collections::BTreeMap<u32, usize> = Default::default();
     for (set, _, _) in views {
         *counts.entry(*set).or_default() += 1;
@@ -804,12 +829,14 @@ fn fit_image(views: &[(u32, usize, [f32; 3])], floors: [f32; 2]) -> Option<Image
     let residuals: Vec<[f64; 3]> = of_set()
         .map(|view| [0, 1, 2].map(|c| f64::from(view.2[c]) - log2_gains[c]))
         .collect();
-    let standard_errors = record_standard_errors(&residuals, floors);
-    let refusal = record_refusal(standard_errors, floors, n).map(|part| {
+    let without_records = floors.map(|stops| stops / (1.0 + ratio).sqrt());
+    let standard_errors = record_standard_errors(&residuals, without_records, n as f64);
+    let judged = record_standard_errors(&residuals, floors, n as f64);
+    let refusal = record_refusal(judged, floors, n).map(|part| {
         let k = usize::from(part == ImageRecordPart::ChannelOffsets);
         UncalibratedImageReason::StandardError {
             part,
-            standard_error_stops: standard_errors.to_array()[k],
+            standard_error_stops: judged.to_array()[k],
             held_out_leftover_stops: floors[k],
         }
     });

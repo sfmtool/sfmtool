@@ -172,7 +172,7 @@ pub struct FocalVoteResult {
     /// pinhole column (or, absent it, the first requested column).
     pub camera_model: Option<CameraModel>,
     /// Per-column diagnostics, mirroring the per-family ones, in canonical
-    /// order (`Pinhole`, then `EquidistantFisheye`). The winning column's
+    /// order (`Pinhole`, then `SimpleFisheye`). The winning column's
     /// consensus is what the top-level fields report; the losing column's
     /// median, counts and spread survive here.
     pub columns: Vec<ColumnDiagnostics>,
@@ -332,7 +332,7 @@ impl Default for FocalVoteOptions {
 /// The requested columns in canonical order, deduplicated; an empty request
 /// means pinhole-only.
 fn canonical_columns(requested: &[CameraModel]) -> Vec<CameraModel> {
-    let mut out: Vec<CameraModel> = [CameraModel::Pinhole, CameraModel::EquidistantFisheye]
+    let mut out: Vec<CameraModel> = [CameraModel::Pinhole, CameraModel::SimpleFisheye]
         .into_iter()
         .filter(|m| requested.contains(m))
         .collect();
@@ -1397,7 +1397,7 @@ fn camera_model_columns(
                     // The pinhole column keeps its closed-form focal answer;
                     // its scans only supply arbitration certificates.
                     CameraModel::Pinhole => (bou.to_vec(), rot.to_vec()),
-                    CameraModel::EquidistantFisheye => (
+                    CameraModel::SimpleFisheye => (
                         scan.certified_focals(ScanCell::Epipolar),
                         scan.certified_focals(ScanCell::Rotation),
                     ),
@@ -1444,10 +1444,10 @@ fn reported_consensus(
         _ => pinhole,
     };
     let (n_epipolar, n_rotation) = match winner {
-        Some(CameraModel::EquidistantFisheye) => {
+        Some(CameraModel::SimpleFisheye) => {
             let c = column_diags
                 .iter()
-                .find(|c| c.model == CameraModel::EquidistantFisheye);
+                .find(|c| c.model == CameraModel::SimpleFisheye);
             c.map_or((0, 0), |c| (c.n_epipolar, c.n_rotation))
         }
         _ => (n_bou, n_rot),

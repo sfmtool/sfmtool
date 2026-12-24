@@ -1271,16 +1271,20 @@ path into a single function operating on perspective coordinates `(x, y)`:
 `theta_d = theta * (1 + k1*θ² + ...)`, `scale = theta_d / r`. This is
 mathematically equivalent to COLMAP's separated approach.
 
-The 5 COLMAP fisheye models differ only in the distortion applied in step 3
-(in equidistant/theta space) and in focal length parameterization:
+The 6 COLMAP fisheye models sfmtool reads differ only in the distortion applied
+in step 3 (in equidistant/theta space) and in focal length parameterization:
 
 | COLMAP Model | Focal | Distortion Params | Distortion Formula |
 |---|---|---|---|
+| `SIMPLE_FISHEYE` | f | none | none |
 | `SIMPLE_RADIAL_FISHEYE` | f | k | radial: `k*θ²` |
 | `RADIAL_FISHEYE` | f | k1, k2 | radial: `k1*θ² + k2*θ⁴` |
 | `OPENCV_FISHEYE` | fx, fy | k1, k2, k3, k4 | radial: `k1*θ² + k2*θ⁴ + k3*θ⁶ + k4*θ⁸` |
 | `THIN_PRISM_FISHEYE` | fx, fy | k1,k2,p1,p2,k3,k4,sx1,sy1 | radial + tangential + thin prism (see below) |
 | `RAD_TAN_THIN_PRISM_FISHEYE` | fx, fy | k0..k5,p0,p1,s0..s3 | 6th-order radial + tangential + thin prism (see below) |
+
+**SIMPLE_FISHEYE** (f, cx, cy): The equidistant projection `r = f·θ` with no
+distortion. COLMAP has it from version 4.0.
 
 **SIMPLE_RADIAL_FISHEYE** (f, cx, cy, k): Equidistant projection with one
 radial distortion coefficient. The fisheye analog of SIMPLE_RADIAL. Distortion
@@ -1712,7 +1716,7 @@ impl CameraModel {
     pub fn is_fisheye(&self) -> bool {
         matches!(
             self,
-            CameraModel::EquidistantFisheye { .. }
+            CameraModel::SimpleFisheye { .. }
             | CameraModel::SfmtoolFisheye { .. }
             | CameraModel::SimpleRadialFisheye { .. }
             | CameraModel::RadialFisheye { .. }
@@ -1725,7 +1729,7 @@ impl CameraModel {
 ```
 
 This is distinct from `has_distortion()` — a fisheye camera with all-zero k
-values (or no distortion parameters at all, like `EquidistantFisheye`, and
+values (or no distortion parameters at all, like `SimpleFisheye`, and
 `SfmtoolFisheye` with a zero spline)
 still needs spherical placement because its projection model is fundamentally
 different (equidistant vs perspective). The detection is by model type, not
@@ -1803,7 +1807,7 @@ degrees.
 image's intrinsics for each grid vertex to get a unit ray direction in camera
 local space: `pixel_to_ray`'s ray, or for a pixel past the reach of an
 `SFMTOOL_FISHEYE` spline or `f·π` from the principal point of an
-`EQUIDISTANT_FISHEYE` camera, which has none, the ray at the rim of that reach
+`SIMPLE_FISHEYE` camera, which has none, the ray at the rim of that reach
 ([sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#inverse)),
 so the image's corners past the reach are drawn folded onto the rim of what
 the lens sees:

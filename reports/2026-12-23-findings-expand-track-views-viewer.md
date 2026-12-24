@@ -14,6 +14,13 @@ and outside that change.
 - Effort: low.
 - Risk: low: no other form in the viewer has a group at its top level.
 
+**Expand All Track Views' sentence says "of 1 points" where one point was searched**
+- Location: `crates/sfmtool-ops/src/expand.rs`, `outcome`, whose format string writes `report.searched` and then the word `points`; the viewer's Action Log entry and the `report` of the MCP tool `expand_all_track_views` carry that sentence (`crates/sfm-explorer/src/state/edits/expand_all_track_views.rs`).
+- Problem: the sentence counts its observations and candidates through `counted`, which writes the singular for one, but writes the points searched as a bare number followed by `points`. A run over a reconstruction with one searched point reads "added 1 observation to 1 of 1 points (1 candidate)". Not confirmed by running: read from the format string. The viewer's own sentence, which this branch removed for the op's, wrote "1 of 1 point searched".
+- Proposed fix: write the searched points with `counted(report.searched, "point", "points")` in `outcome`, and pin the singular in `crates/sfmtool-ops/tests/run_contract.rs`.
+- Effort: low.
+- Risk: low: the words of one sentence, which `run_contract.rs` pins.
+
 ## Spec
 
 **The Scene panel spec's list of the reconstruction row's menu entries omits `Clear Inconsistent Colour`**

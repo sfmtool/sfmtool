@@ -218,9 +218,9 @@ fn equirectangular() -> CameraIntrinsics {
     }
 }
 
-fn equidistant_fisheye() -> CameraIntrinsics {
+fn simple_fisheye() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 500.0,
             principal_point_x: 320.0,
             principal_point_y: 240.0,
@@ -281,7 +281,7 @@ pub(crate) fn all_cameras() -> Vec<CameraIntrinsics> {
         rad_tan_thin_prism_fisheye(),
         full_opencv(),
         equirectangular(),
-        equidistant_fisheye(),
+        simple_fisheye(),
         sfmtool_fisheye(),
         sfmtool_pinhole(),
     ]
@@ -373,7 +373,7 @@ fn model_name_all_variants() {
         "RAD_TAN_THIN_PRISM_FISHEYE",
         "FULL_OPENCV",
         "EQUIRECTANGULAR",
-        "EQUIDISTANT_FISHEYE",
+        "SIMPLE_FISHEYE",
         "SFMTOOL_FISHEYE",
         "SFMTOOL_PINHOLE",
     ];
@@ -726,7 +726,7 @@ const GOLDEN_MODEL_PARAMETERS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "EQUIDISTANT_FISHEYE",
+        "SIMPLE_FISHEYE",
         &["focal_length", "principal_point_x", "principal_point_y"],
     ),
     (
@@ -1013,7 +1013,7 @@ fn focal_lengths_dual_focal_distortion_models() {
 
 #[test]
 fn is_fisheye_true_for_fisheye_models() {
-    assert!(equidistant_fisheye().model.is_fisheye());
+    assert!(simple_fisheye().model.is_fisheye());
     assert!(sfmtool_fisheye().model.is_fisheye());
     assert!(simple_radial_fisheye().model.is_fisheye());
     assert!(radial_fisheye().model.is_fisheye());
@@ -1082,14 +1082,14 @@ fn has_distortion_true_for_distortion_fisheye_models() {
 }
 
 // -----------------------------------------------------------------------
-// EquidistantFisheye classification: a fisheye with no distortion, and one
+// SimpleFisheye classification: a fisheye with no distortion, and one
 // of the two ray-path models carrying an analytic pixel Jacobian.
 // -----------------------------------------------------------------------
 
 #[test]
-fn equidistant_fisheye_classification() {
-    let m = equidistant_fisheye().model;
-    assert_eq!(m.model_name(), "EQUIDISTANT_FISHEYE");
+fn simple_fisheye_classification() {
+    let m = simple_fisheye().model;
+    assert_eq!(m.model_name(), "SIMPLE_FISHEYE");
     assert!(m.is_fisheye());
     assert!(!m.is_equirectangular());
     assert!(m.needs_ray_path());
@@ -1673,10 +1673,10 @@ fn radial_spline_reports_the_models_radial_coordinate() {
 }
 
 #[test]
-fn equidistant_fisheye_has_simple_pinhole_parameter_list() {
-    let cam = equidistant_fisheye();
+fn simple_fisheye_has_simple_pinhole_parameter_list() {
+    let cam = simple_fisheye();
     let stored = SfmrCamera::from(&cam);
-    assert_eq!(stored.model, "EQUIDISTANT_FISHEYE");
+    assert_eq!(stored.model, "SIMPLE_FISHEYE");
     let names: Vec<&str> = stored.parameters.keys().map(String::as_str).collect();
     assert_eq!(
         names,

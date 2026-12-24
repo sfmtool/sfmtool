@@ -14,7 +14,7 @@
 //! wire's tool goes to.
 
 use sfmtool_core::bench::ExpandTrackViewsOptions;
-use sfmtool_ops::{ExpandAllTrackViews, OpError};
+use sfmtool_ops::{ExpandAllTrackViews, Op, OpError};
 use sfmtool_params::{ParamPath, Params, Schema};
 
 use crate::property_sheet::{Problem, PropertySheet};

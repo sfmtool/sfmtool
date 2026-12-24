@@ -380,7 +380,9 @@ a stored position behind or on top of a camera, and how many it left as they
 were: a finite point whose bearing is behind a camera, a point at infinity
 whose fit gave no usable point, a finite point stored behind or on top of a
 camera that neither a usable point nor its bearing describes, and a point with
-fewer than two usable rays. A
+fewer than two usable rays. While it runs longer than 5 s it prints every 5 s
+how many images it has read, or how many observations, points or patches it has
+handled, as `    12/85 images (14%)`. A
 reconstruction with no observation of a finite point, given no `sigma_px`, is
 left unchanged. It reads each observation's pixel, so a `sift_files`
 reconstruction without inline keypoints needs its `.sift` files. The rule, and
@@ -422,7 +424,7 @@ the transform calls `SfmrReconstruction.switch_camera_model`
 
 The first comma-separated field is the model, case-insensitive: any COLMAP lens
 model in `CAMERA_MODEL_NAMES` (`SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`,
-`RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, ...), `EQUIDISTANT_FISHEYE`,
+`RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `SIMPLE_FISHEYE`, ...),
 `SFMTOOL_FISHEYE` or `SFMTOOL_PINHOLE`. The two spline models are targets here
 and nowhere else: they are still never a `solve` or `match` camera model, which
 is why `CAMERA_MODEL_NAMES` leaves them out. `EQUIRECTANGULAR` is not a target.
