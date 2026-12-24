@@ -234,8 +234,10 @@ is the rule of `pose_residual`, the one the stuck resection's keep test and
 for a ray-path model.
 
 The adjuster's solve reads the same projection, so a pose-only solve through
-`bundle_adjust_solve` with every point held reaches the same minimum at the
-same loss scale; what the refinement saves is the reduced camera system over
+`bundle_adjust_solve` with every point held minimizes the same cost at the
+same loss scale, and the measurements find the two at the same poses where
+the solve's one damping factor for every image does not let an image run
+away; what the refinement saves is the reduced camera system over
 all images, the point blocks and the per-round decisions, since each image's
 normal equations are a 6×6 matrix it factors by Cholesky.
 

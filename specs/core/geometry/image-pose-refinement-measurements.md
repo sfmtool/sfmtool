@@ -80,8 +80,8 @@ since an image's minimum over its own observations at the held points is not
 the joint minimum the reference was solved to.
 
 **The refinement at 8 σ and the solve at 8 σ minimize the same cost**, and
-where the solve converged they reach the same poses, the worst image within
-2.4×10⁻⁶° and 2.3×10⁻⁷% of the extent on every capture. On the dino the
+on every capture but the dino they reach the same poses, the worst image
+within 2.4×10⁻⁶° and 2.3×10⁻⁷% of the extent. On the dino the
 solve at 8 σ from two of the three starts stopped at its 60-iteration budget
 with an image 4.8° to 5.1° off, and from the third converged with one image
 0.22° from the refinement's: from starts this far off at a scale of 8 σ, one
