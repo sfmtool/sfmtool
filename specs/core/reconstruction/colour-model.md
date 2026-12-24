@@ -316,6 +316,7 @@ pub enum ColourCalibrationError {
     ModelSize { model_images: usize, model_cameras: usize, images: usize, cameras: usize },
     ConnectedSetCount { sets: usize, images: usize },
     HeldOutLeftover { part: ImageRecordPart, value: f32 },
+    HeldOutRecordVarianceRatio { value: f32 },
     NoSettledCalibration,
     Model(ColourModelError),
 }
@@ -343,6 +344,7 @@ pub struct SettledColourCalibration<'a> {
     pub image_connected_sets: &'a [u32],
     pub held_out_leftover_common_stops: f32,
     pub held_out_leftover_chromatic_stops: f32,
+    pub held_out_record_variance_ratio: f32, // 0: not measured
 }
 
 pub enum ImageCalibrationOutcome { AlreadyCalibrated, NewlyCalibrated, NotCalibrated }
@@ -617,6 +619,10 @@ Why it is shaped this way:
   calibrated nothing reports, or is negative, is
   `ColourCalibrationError::HeldOutLeftover`. No fallback figure is
   offered, because a made-up leftover would decide which records are kept.
+  The record variance ratio only scales the standard errors reported, so a
+  caller whose calibration did not measure it gives `0`; one that is not
+  finite or is negative is
+  `ColourCalibrationError::HeldOutRecordVarianceRatio`.
   A caller without one calibrates jointly.
 - **`rearranged` is one function for adding, dropping and reordering.** An
   operation that changes a reconstruction's images knows, for each image
@@ -687,7 +693,9 @@ let added = calibrate_uncalibrated_images(
     &SettledColourCalibration {
         model: &model,
         image_connected_sets: &sets,
-        held_out_leftover_stops_rgb: calibration.held_out_leftover_stops_rgb,
+        held_out_leftover_common_stops: calibration.held_out_leftover_common_stops,
+        held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
+        held_out_record_variance_ratio: calibration.held_out_record_variance_ratio,
     },
     &ColourCalibrationOptions::default(),
     &Progress::none(),
@@ -992,7 +1000,8 @@ with `colour_model()`. It is three things kept together:
 - **the model**, a `ColourModel`;
 - **the standard errors of each image's record**, of its exposure offset
   and of each of its channel offsets, in stops, as the calibration that
-  fitted the record reported them ([What is kept](#what-is-kept)): `NaN`
+  fitted the record reported them
+  ([The standard errors of a record](#the-standard-errors-of-a-record)): `NaN`
   where they are not known, and for an image that is not calibrated;
 - **the calibration record**, a `ColourCalibrationRecord`: the connected
   set of each image, and the point count, observation count, held-out
@@ -2305,57 +2314,46 @@ leave out a group of photographs, in one pass or two; then the images.
 - **An image is calibrated** where the data determine its record, whether
   or not the record differs from the identity: a photograph that already
   matches the others is measured as well as one that does not, and its
-  record near zero is kept as fitted. The test is on the record's
-  **standard errors**, one for each of the two parts the record holds, its
-  exposure offset `Δt_i` and its channel offsets `c_i,ch`:
+  record near zero is kept as fitted. The test is on the held-out residuals
+  of the image's views, for each of the two parts the record holds, its
+  exposure offset `Δt_i` and its channel offsets `c_i,ch`: the image is
+  calibrated where
 
   ```
-  σ_t,i = max(s_t,i, κ_c) / sqrt(n_i)
-  σ_x,i = max(s_x,i, κ_x) / sqrt(n_i)
+  max(s_t,i, κ_c) / sqrt(n_i) < κ_c   and   max(s_x,i, κ_x) / sqrt(n_i) < κ_x
   ```
 
   with `n_i` the number of the image's used views that have a gain in every
-  channel, `s_t,i` the robust standard deviation of those views' held-out
-  residuals' means over the three channels, `s_x,i` that of each residual's
-  difference from its mean, and `κ_c` and `κ_x` the pooled held-out
-  leftover over every image, common and chromatic
+  channel, of points another view of which has one too, `s_t,i` the robust
+  standard deviation of those views' held-out residuals' means over the
+  three channels, `s_x,i` that of each residual's difference from its mean,
+  and `κ_c` and `κ_x` the pooled held-out leftover over every image, common
+  and chromatic
   ([The held-out leftover](#the-held-out-leftover)): the image's own spread
-  is split as the leftover is. The record is fitted as one number per
-  channel, `Δt_i + c_i,ch`, the location of what the image's views measure
-  in that channel, so its error in the three channels is close to the mean
-  of the views' errors, and their covariance is that of one view's over
-  `n_i`. The exposure offset is the mean of the three and the channel
-  offsets each one's difference from it, so their errors are those of the
-  mean and of the differences, and the covariance of the record's error in
-  the three channels is `σ_t,i² 11ᵀ + (3/2) σ_x,i² (I − 11ᵀ/3)`: an
-  exposure error moves the three channels together, and the channel
-  offsets' errors sum to zero, each with the variance `σ_x,i²`. That
-  covariance takes the exposure offset's error as uncorrelated with the
-  channel offsets' errors, and those errors as spread alike over the three
-  channels, as the split of the leftover into `κ_c` and `κ_x` does; two
-  numbers per image hold no more. The image
-  is calibrated where `σ_t,i < κ_c` and `σ_x,i < κ_x`, which is
-  `n_i > (max(s, κ) / κ)²` for each part. The larger of the two spreads is
-  taken so that a few views that happen to agree do not count as a tight
-  measurement. One view never passes, two pass where they scatter no more
-  than the pooled leftover, and an image whose views scatter `k` times the
-  pooled leftover needs more than `k²` of them. An image with no used view
-  is not calibrated. Where a part of the pooled leftover is exactly zero,
-  an image of two or more views whose own spread in that part is zero too
-  passes it. An image that fails holds the identity record and is not
-  calibrated. `image_record_standard_errors` reports `σ_t,i` and `σ_x,i`
-  for every image.
+  is split as the leftover is. That is `n_i > (max(s, κ) / κ)²` for each
+  part, a comparison of the image's views with everyone's in which both
+  sides hold the noise of the other views and of the half fits' records. The
+  larger of the two spreads is taken so that a few views that happen to agree
+  do not count as a tight measurement. One view never passes, two pass where
+  they scatter no more than the pooled leftover, and an image whose views
+  scatter `k` times the pooled leftover needs more than `k²` of them. An
+  image with no such view is not calibrated. A view that is the only one of
+  its point with a gain in every channel is not counted: the fit has a term
+  for the point, which takes all of what one view measures, so the view says
+  nothing of its image's record. Where a part of the pooled leftover is
+  exactly zero, an image of two or more views whose own spread in that part
+  is zero too passes it. An image that fails holds the identity record and is
+  not calibrated.
 
   The residuals and `κ_c` and `κ_x` are those of the pair of half fits that holds
   the vignetting and the responses kept and fits every observed image: one
   of the two pairs the responses were proposed on, where the terms kept are
   its terms, and otherwise a pair run for them.
 
-  The standard errors are optimistic. They take an image's views as
-  independent measurements, and nearby patches of one photograph share part
-  of the leftover, so `n_i` views hold fewer than `n_i` independent ones.
-  The response's standard error is read over whole photographs for this
-  reason (condition 3 above).
+- **The standard errors of an image's record**, which
+  `image_record_standard_errors` reports for every image, say how far the
+  record is off, and are not what the image is judged by
+  ([The standard errors of a record](#the-standard-errors-of-a-record)).
 - **The calibration as a whole** is `Calibrated` where at least one image
   is.
 
@@ -2478,8 +2476,8 @@ leftover in stored levels is 2.99, 2.52 and 3.17. The camera's
 response is not calibrated, for the reason `NotBetter` (below), so the
 model and every figure in stops are those of a calibration that fits no
 response, bit for bit. Every image of `seattle_backyard`'s
-ground truth is calibrated too, with largest standard errors of 0.025
-stops for an exposure offset and 0.017 for the channel offsets; its
+ground truth is calibrated too, with largest standard errors of 0.023
+stops for an exposure offset and 0.016 for the channel offsets; its
 response is not calibrated either.
 
 **The response on the eight checked-in reconstructions**, the four ground
@@ -2629,7 +2627,7 @@ what the colour test uses, the view spread over `√(1 + ρ)`, last (measured on
 
 | Ground truth | Leftover | View spread | Used by the colour test |
 |---|---|---|---|
-| `seoul_bull_sculpture`, first | 0.085 / 0.047 | 0.081 / 0.041 | 0.080 / 0.041 |
+| `seoul_bull_sculpture`, first | 0.085 / 0.047 | 0.081 / 0.041 | 0.079 / 0.041 |
 | `seoul_bull_sculpture`, second | 0.080 / 0.050 | 0.072 / 0.044 | 0.071 / 0.043 |
 | `seattle_backyard` | 0.064 / 0.040 | 0.060 / 0.037 | 0.059 / 0.036 |
 | `kerry_park`, first | 0.191 / 0.051 | 0.180 / 0.045 | 0.178 / 0.045 |
@@ -2648,29 +2646,118 @@ whose views have different texels is read against fewer than `n − 1` views at
 some of them. And the spread is still read through half fits, so it holds
 the errors of their records, as the next section says.
 
+#### The standard errors of a record
+
+`image_record_standard_errors` gives, per image, the standard error `σ_t` of
+its exposure offset and `σ_x` of each of its channel offsets:
+
+```
+σ_t,i = max(τ_t,i, τ_c) / sqrt(w_i)        w_i = Σ over the image's views of (1 − 1/n)
+σ_x,i = max(τ_x,i, τ_x) / sqrt(w_i)
+```
+
+`n` is the number of views of the view's point that have a gain in every
+channel. A view counted for its image weighs a half or more, since `n` is two
+or more, so a calibrated image, which has two such views at least, has finite
+standard errors. `τ_c` and `τ_x` are the spreads of one view's own error,
+common and chromatic, over every view, and `τ_t,i` and `τ_x,i` the same over
+the views counted for the image, each residual of
+[the section above](#the-spread-of-one-views-own-error) first divided by the
+root of one plus the variance its half fit's record of its image adds
+([below](#the-records-part-of-the-leftover)). The residuals are those of the
+pair of half fits the images are decided on. An image with no view counted has
+infinite standard errors.
+
+**Why the weight.** The record of each channel, `u = Δt_i + c_i,ch`, and the
+point's own term `s_p,ch` are fitted together. A view tells the record of its
+image only by its difference from the mean of its point's `n` views. That
+difference moves by `1 − 1/n` for a unit of `u`, and for errors of variance
+`T` it has the variance `(1 − 1/n) T`, so the view adds `(1 − 1/n) / T` to
+what is known of `u`, and the record's error has the variance `T / w_i`. It
+is `T / n_i` only for points of many views; a record fitted on points of two
+views has twice that variance. This is the noise of the point's other views, counted
+where the record holds it: `1 / (1 − 1/n)`, which is `f(n − 1)`, the factor of
+that noise in the leftover, for two and three views and less for more, since
+the fit's term per point takes out part of the noise of the median.
+
+This leaves out how the records' errors go together. They sum to about zero
+over a connected set, since the set is recentred, and where the images' views
+are spread evenly over the points of `v` images the difference of two records
+has the variance `(1 − 1/v)` times the sum of their two. Where images share
+points only along a chain, the difference of two records far apart on it is
+off by more than the two say: a record's standard error is its error against
+the images it shares points with, which are those a view of it is compared
+with.
+
+**The two parts.** The error of the record in the three channels has the
+covariance of one view's error over `w_i`. The exposure offset is the mean of
+the three and the channel offsets each one's difference from it, so their
+errors are those of the mean and of the differences, and the covariance is
+`σ_t,i² 11ᵀ + (3/2) σ_x,i² (I − 11ᵀ/3)`: an exposure error moves the three
+channels together, and the channel offsets' errors sum to zero, each with the
+variance `σ_x,i²`. That covariance takes the exposure offset's error as
+uncorrelated with the channel offsets' errors, and those errors as spread
+alike over the three channels; two numbers per image hold no more.
+
+**What was measured.** Synthetic tiles of twelve images that need no record,
+every view off by 0.1 stops per channel, on points of `n` views, 200
+calibrations of 12 and of 40 views of each image and 40 of 120 (on
+2026-12-23). The error is that of the difference of two records, which does
+not turn on the recentring. The three right columns give its square, common /
+chromatic, over the sum of the two records' `T / n_i`, of their `T / w_i` and
+of their squared standard errors:
+
+| Views of a point | Views of an image | Over `T / n_i` | Over `T / w_i` | Over `σ²` |
+|---|---|---|---|---|
+| 2 | 12 | 2.09 / 2.08 | 1.04 / 1.04 | 0.77 / 0.80 |
+| 2 | 40 | 1.98 / 1.96 | 0.99 / 0.98 | 0.85 / 0.87 |
+| 2 | 120 | 1.99 / 2.15 | 0.99 / 1.07 | 0.94 / 1.02 |
+| 3 | 12 | 1.46 / 1.48 | 0.97 / 0.99 | 0.73 / 0.76 |
+| 3 | 40 | 1.47 / 1.46 | 0.98 / 0.97 | 0.85 / 0.87 |
+| 3 | 120 | 1.59 / 1.42 | 1.06 / 0.95 | 0.98 / 0.89 |
+| 8 | 12 | 1.09 / 1.11 | 0.95 / 0.97 | 0.70 / 0.78 |
+| 8 | 40 | 1.10 / 1.09 | 0.96 / 0.95 | 0.83 / 0.87 |
+| 8 | 120 | 1.11 / 1.02 | 0.97 / 0.89 | 0.90 / 0.84 |
+
+What keeps the last column under 1 is the larger of the two spreads. A robust
+spread read from few views scatters, and the larger of it and the pooled one
+is over the truth on average, even where every image scatters alike: its
+square is 1.23 / 1.19 times the truth for 12 views and 1.14 / 1.10 for 40
+(100,000 draws of normal errors each).
+The pooled spread is a floor because a few views that happen to agree do not
+show that the image's views scatter less than everyone's.
+
+**They are optimistic on photographs.** They take an image's views as
+independent measurements, and nearby patches of one photograph share part
+of the leftover, so `n_i` views hold fewer than `n_i` independent ones.
+The response's standard error is read over whole photographs for this
+reason ([condition 3](#what-is-kept)).
+
 #### The records' part of the leftover
 
 A held-out residual is read through a half fit, whose image records are
 estimates, so it holds their errors beside the view's own. With `e` a view's
 own error, of variance `T`, and `d_i` the error of the half fit's record of
-its image `i`, fitted as the location of what `n_i` views measure, the
-view's gain through the model is off by `e − d_i`, and
+its image `i`, the view's gain through the model is off by `e − d_i`, and
 
 ```
-Var(d_i)     = T / n_i           n_i the image's views in the half the fit was made on
-Var(e − d_i) = T · (1 + 1/n_i)
-κ²           = T · (1 + ρ)       ρ the mean of 1/n_i over the held-out views
+Var(d_i)     = T / w_i           w_i the weight of the image's views in the half the fit was made on
+Var(e − d_i) = T · (1 + 1/w_i)
+κ²           = T · (1 + ρ)       ρ the mean of 1/w_i over the held-out views
 ```
+
+with the weight of [the section above](#the-standard-errors-of-a-record), a
+view of a point of `n` views counting `1 − 1/n`.
 
 The views a residual is read against are off in the same way, so the ratio
 holds for the residual too. The leftover is a robust standard deviation over
 residuals whose variances differ, and its square is that of their mean
-variance to first order in `1/n_i`. `held_out_record_variance_ratio` is `ρ`,
+variance to first order in `1/w_i`. `held_out_record_variance_ratio` is `ρ`,
 counted over the views with a residual whose image has a record in the half
 fit they are read through. A half holds about half of an image's views, so
-`ρ` is about twice the calibrated images over the observations used. It is
-one number for the common and the chromatic part, since the errors of both
-fall by the same count, and an image whose views scatter more than the
+`ρ` is a little over twice the calibrated images over the observations used.
+It is one number for the common and the chromatic part, since the errors of both
+fall by the same weight, and an image whose views scatter more than the
 others' has the same ratio, its record's error being that much larger too.
 
 `κ²` is the square of the leftover or of the view spread: the records' errors
@@ -2700,19 +2787,18 @@ square is close to one factor times the leftover's in every column:
 
 | | 18 points | 60 points |
 |---|---|---|
-| `ρ` | 0.18 | 0.052 |
-| `κ²`, over that of 600 points | 1.22 / 1.24 | 1.05 / 1.06 |
-| `κ² / (1 + ρ)`, over the same | 1.03 / 1.05 | 1.00 / 1.01 |
+| `ρ` | 0.21 | 0.059 |
+| `κ²`, over that of 600 points | 1.22 / 1.23 | 1.05 / 1.06 |
+| `κ² / (1 + ρ)`, over the same | 1.01 / 1.03 | 1.00 / 1.01 |
 | Error | 1.10 / 1.11 | 1.03 / 1.03 |
-| Expected, with `κ²` | 1.36 / 1.37 | 1.09 / 1.09 |
-| Expected, with `κ² / (1 + ρ)` | 1.17 / 1.18 | 1.03 / 1.04 |
+| Expected, with `κ²` | 1.32 / 1.33 | 1.08 / 1.08 |
+| Expected, with `κ² / (1 + ρ)` | 1.12 / 1.13 | 1.02 / 1.03 |
 
-At 18 points a half fit reads about six views of an image, its records are
-less exact than the mean of so few views, and the standard errors are never
-taken below the pooled leftover's, so the expected error stays above the
-error. On the first ground truths `ρ` is 0.028 on `seoul_bull_sculpture`,
-0.022 on `seattle_backyard`, 0.026 on `kerry_park` and 0.007 on
-`dino_dog_toy`.
+The expected error stays a little above the error at 18 points, since an
+image's spread is never taken below the pooled one
+([The standard errors of a record](#the-standard-errors-of-a-record)). On the
+first ground truths `ρ` is 0.036 on `seoul_bull_sculpture`, 0.026 on
+`seattle_backyard`, 0.029 on `kerry_park` and 0.008 on `dino_dog_toy`.
 
 ### The limits of the response, as measured
 
@@ -2998,32 +3084,45 @@ it.
 ### Which records are kept
 
 An image is calibrated by [the joint calibration's rule](#what-is-kept),
-with the leftover the caller gives in place of the pooled one:
+with the leftover the caller gives in place of the pooled one. The figures
+judged are
 
 ```
-σ_t,i = max(s_t,i, κ_c) / sqrt(n_i)
-σ_x,i = max(s_x,i, κ_x) / sqrt(n_i)
+e_t,i = max(s_t,i, κ_c) / sqrt(n_i)
+e_x,i = max(s_x,i, κ_x) / sqrt(n_i)
 ```
 
 with `n_i` the views the record was fitted on, `s_t,i` and `s_x,i` the
 robust standard deviations of the means over the three channels of those
 views' `z` less the record and of each channel's difference from that
 mean, and `κ_c` and `κ_x` the settled calibration's held-out leftover,
-common and chromatic. The image is `NewlyCalibrated` where `σ_t,i < κ_c`
-and `σ_x,i < κ_x`, and also where a part's leftover is exactly zero and
+common and chromatic. The image is `NewlyCalibrated` where `e_t,i < κ_c`
+and `e_x,i < κ_x`, and also where a part's leftover is exactly zero and
 two or more views agree exactly in it. Otherwise it keeps the identity
 record, `NotCalibrated`. An image that was calibrated in the model given
 is `AlreadyCalibrated` and is not measured. `not_calibrated_reasons` says
 why each `NotCalibrated` image was left so (`UncalibratedImageReason`):
 `NoComparableView` where no view of it could be compared with calibrated
 views, so no record was fitted, and `StandardError` where a record was
-fitted and a standard error is not below its leftover, with the part
+fitted and one of the two is not below its leftover, with the part
 where it is furthest above it (as the ratio of the two, a part whose
 leftover is 0 counting as furthest, the exposure offset of two as far)
-and the two figures there. `image_record_standard_errors` holds `σ_t,i`
-and `σ_x,i` for each image that was not calibrated, `INFINITY` where it
-has no usable view, and `NaN` for an image that was calibrated already.
+and the two figures there. `image_record_standard_errors` holds the
+standard errors `σ_t,i` and `σ_x,i`, the same two with `κ / √(1 + ρ)` in
+place of `κ` under the `max`, for each image that was not calibrated,
+`INFINITY` where it has no usable view, and `NaN` for an image that was
+calibrated already.
 
+- The spread of the `z` is what the record is the mean of, whole: a `z` holds
+  the noise of the calibrated views it is compared with, and so does the
+  record, and it is read through settled records, not half fits. So nothing
+  is taken out of the spread, and `n_i` is the number of the views. The
+  leftover that stands for it does hold the errors of half fits' records, and
+  `1 + ρ` takes them out, `ρ` being the settled calibration's
+  `held_out_record_variance_ratio`. On synthetic images added to twelve
+  settled ones, on points of 3 to 8 views, a record's squared error was 0.88 to
+  1.07 times its squared standard error with 12 views and 0.94 to 1.07 times
+  with 40 (1,500 images each, measured on 2026-12-23).
 - `s_t,i` and `s_x,i` are read on the views the record was fitted to,
   where the joint calibration reads held-out residuals. One number per
   channel is fitted to `n_i` values, so the in-sample spread reads low by
@@ -3046,11 +3145,11 @@ and while the gains are read, and per image.
 
 Too little data is a result here too: a model with no calibrated image
 calibrates nothing and returns every image `NotCalibrated`. The errors are
-those of the joint calibration, and three of its own for a
+those of the joint calibration, and four of its own for a
 `SettledColourCalibration` that does not fit: `ModelSize` where the model
 does not hold one record per image and one vignetting per camera of the
 reconstruction, `ConnectedSetCount` where the sets are not one per image,
-and `HeldOutLeftover`.
+`HeldOutLeftover`, and `HeldOutRecordVarianceRatio`.
 
 Measured with the default options, on images withheld from a joint
 calibration (their photographs not given), which leaves them not
@@ -3078,9 +3177,9 @@ four are left out of the joint calibration. On `seoul_bull_sculpture` that
 is most of the difference: leaving out three of seventeen moves the
 records of images 0 to 8 by about −0.025 stops and those of images 10 to
 16 by about +0.03, and each added record follows the images around it.
-The standard errors of the seven records are 0.010 to 0.019 stops for the
+The standard errors of the seven records are 0.010 to 0.021 stops for the
 exposure offsets and 0.003 to 0.008 for the channel offsets (measured on
-2026-12-20). On
+2026-12-23, with the withheld photographs all black). On
 `dino_dog_toy` the calibration of the four takes 0.56 s after the
 photographs are decoded, where the joint calibration of the 85, which keeps
 the response, takes 14.2 s, and one that fits no response 7.1 s, since it
@@ -3243,7 +3342,7 @@ more between sets of runs.
 The parameters are `f32`, in stops. The held-out leftover they are judged
 against is 0.06 stops or more in every channel of the four checked-in
 datasets, and 0.04 stops or more in each of its common and chromatic parts,
-which a record's standard errors are judged against, and an `f32` near 1
+which the images are judged against, and an `f32` near 1
 resolves `1.2e-7`. Applying the model is `f32` arithmetic: its input is an
 8-bit sample, and the decode, a power of two and a multiplication each round
 by about `6e-8` of the value. Decoding each of the 256 stored values and
@@ -3343,6 +3442,14 @@ holds:
   the error injected per view, within 12% of its variance, on points of 2, 3,
   4, 5 and 8 views and of all of them together, where the leftover is over
   it by 15% or more;
+- the standard errors of a record: over synthetic calibrations of twelve
+  images with 12 and with 40 views each, on points of 3 and of 8 views, the
+  squared error of the difference of two records within 15% of the sum of
+  their squared standard errors, once what the larger of the two spreads
+  adds is taken out;
+- an image each of whose views is the only one of its point with a gain in
+  every channel left not calibrated, alone and with one view that is not, and
+  the calibration of the other images stored;
 - `rearranged` adding an image in the middle and at the end and a camera,
   dropping and reordering, naming one camera twice, and its errors;
 - the calibration of images that are not calibrated, on synthetic tiles:

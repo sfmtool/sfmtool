@@ -183,8 +183,9 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
         np.float32(report["held_out_leftover_levels_rgb"]),
     )
     # The records' share of the leftover: a half fit reads about half of an
-    # image's views, so the mean of one over their number is near twice the
-    # images over the observations, and more where the halves are uneven.
+    # image's views, so the mean of one over their weight is near twice the
+    # images over the observations, and more where the halves are uneven or a
+    # point has few views, each view of `n` counting `1 - 1/n`.
     ratio = report["held_out_record_variance_ratio"]
     assert record["held_out_record_variance_ratio"] == ratio
     even = 2 * recon.image_count / report["observation_count"]

@@ -3979,7 +3979,22 @@ least one status, only these two, and each at most once.
 stops, of the exposure offset `Δt_i` of image `i`, and
 `image_channel_offset_standard_errors[i]` the standard error `σ_x` of each
 of its channel offsets `c_i,ch`, as the calibration that fitted the record
-reported them. The channel offsets sum to zero, so their errors do too,
+reported them. Each is the spread of what the record is a mean of, over the
+square root of how many: for a record a joint calibration fitted, the spread
+of the image's views' own errors, common to the channels for `σ_t` and
+chromatic for `σ_x`, over the square root of the views' weight. The own errors
+are those the view spread is read from
+([`held_out_view_spread_common_stops`](#colour_modelmetadatajsonzst)), without the
+part the errors of the half fits' records add to them, and the image's
+spread is never taken below that of every image's views together. A view of a
+point with `n` views counts `1 − 1/n` in the weight, since the brightness of
+the point itself is read from the same `n` views. For a record fitted on its
+own against the calibrated ones, it is the spread of what the image's views
+measure the record as, never taken below the held-out leftover over the
+square root of one plus the record variance ratio, over the square root of
+the number of views. The views are taken as independent, which nearby patches
+of one photograph are not quite, so the figures are somewhat small. The
+channel offsets sum to zero, so their errors do too,
 and those errors are independent of the exposure offset's: the error of
 the record `Δt_i + c_i,ch` in the three channels has the covariance
 
@@ -4061,7 +4076,7 @@ version 21 file it has exactly these seven keys:
     "held_out_leftover_levels_rgb": [3.06, 2.52, 3.15],
     "held_out_view_spread_common_stops": 0.081,
     "held_out_view_spread_chromatic_stops": 0.041,
-    "held_out_record_variance_ratio": 0.028,
+    "held_out_record_variance_ratio": 0.036,
     "options": {
       "min_observations": 3,
       "min_texels": 20,
@@ -4073,9 +4088,9 @@ version 21 file it has exactly these seven keys:
     },
     "colour_test": {
       "resolution": 24,
-      "noise_floor_variances_levels2": [[32.93, 44.7], [6.28, 0.0], [2.0, 0.0]],
+      "noise_floor_variances_levels2": [[32.94, 44.7], [6.3, 0.0], [2.02, 0.0]],
       "noise_floors_fitted": true,
-      "bar": 61.62,
+      "bar": 61.66,
       "min_region_texels": 14,
       "null_source": "near_identical_pairs",
       "null_pair_count": 303,
@@ -4185,8 +4200,11 @@ and a reader takes the nearest `float32` of the number it reads.)
     leftover in stops, and of the view spread, that the errors of the image
     records are: each view
     was read through records fitted to other points, and the error of the
-    record of its image, fitted to `n` views, adds `1/n` of the variance of
-    one view's own error to the view's. The ratio is the mean of `1/n` over
+    record of its image, fitted to views of the weight `w`, adds `1/w` of
+    the variance of one view's own error to the view's, a view of a point
+    with `n` views counting `1 − 1/n` in `w`
+    ([The standard errors of a record](#the-standard-errors-of-a-record)).
+    The ratio is the mean of `1/w` over
     the views the leftover was read on whose image had such a record, so
     either over the square root of one plus the ratio is what it is without
     those errors. It is a finite number that is not negative,
@@ -4214,9 +4232,10 @@ and a reader takes the nearest `float32` of the number it reads.)
     always has one entry per image of the file. So `point_count` and
     `observation_count` can exceed what the file holds, and the leftover is
     the figure every calibrated record of the file was judged against: a
-    record fitted on its own afterwards is kept where its standard errors
-    are below it, that of its exposure offset below the part common to the
-    channels and that of its channel offsets below the chromatic part.
+    record is kept where the spread of its image's views, read as the
+    leftover is and never taken below it, is less than the leftover times
+    the square root of the number of views, both in the part common to the
+    channels and in the chromatic part.
   - A file whose last calibrated image was removed holds the state
     `not_calibrated` and no figures, since it holds no record that
     calibration fitted. Its cameras keep their curves and responses.

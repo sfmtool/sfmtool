@@ -300,7 +300,7 @@ differences are taken in a level-and-chroma basis: `Y = (R+G+B)/√3`,
    image. A record is an exposure offset and three channel offsets that sum
    to zero, and the calibration gives each image a standard error `σ_t` of
    its exposure offset and `σ_x` of each of its channel offsets
-   ([colour-model.md § What is kept](colour-model.md#what-is-kept)), so the
+   ([colour-model.md § The standard errors of a record](colour-model.md#the-standard-errors-of-a-record)), so the
    record's error in the three channels has the covariance
    `Σ = σ_t² 11ᵀ + (3/2) σ_x² (I − 11ᵀ/3)`, split as the leftover is. Through
    the same slopes it moves plane `p` with the variance `uᵀ Σ u`, with

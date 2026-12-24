@@ -38,7 +38,7 @@
 //! The parameters are `f32`, in stops. The calibration's held-out leftover,
 //! what the values are judged against, is 0.06 stops or more in every
 //! channel of the four checked-in datasets, and 0.04 stops or more in each
-//! of its common and chromatic parts, which a record's standard errors are
+//! of its common and chromatic parts, which the images are
 //! judged against, and an `f32` near 1 resolves `1.2e-7`. Applying the
 //! model is `f32` arithmetic too: its input is an 8-bit sample, and the
 //! decode, one power of two and one multiplication each round by about

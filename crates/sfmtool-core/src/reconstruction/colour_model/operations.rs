@@ -191,6 +191,7 @@ impl SfmrReconstruction {
             image_connected_sets: &record.image_connected_sets,
             held_out_leftover_common_stops: record.held_out_leftover_common_stops,
             held_out_leftover_chromatic_stops: record.held_out_leftover_chromatic_stops,
+            held_out_record_variance_ratio: record.held_out_record_variance_ratio.unwrap_or(0.0),
         };
         let [p_calibrate, p_test] = progress.split(CALIBRATION_AND_TEST_SHARES);
         let calibration = calibrate_uncalibrated_images_at_views(

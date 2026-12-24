@@ -1780,7 +1780,8 @@ impl PySfmrReconstruction {
     /// used), ``image_exposure_offset_standard_errors_stops`` and
     /// ``image_channel_offset_standard_errors_stops`` (``(N,)`` float32 each,
     /// the standard errors of each image's exposure offset and of each of its
-    /// channel offsets, ``inf`` for an image with no used view),
+    /// channel offsets, ``inf`` for an image with no used view that has a
+    /// gain in every channel beside another such view of its point),
     /// ``point_count``,
     /// ``observation_count``, ``common_texel_count``,
     /// ``clipped_texel_count``, ``held_out_leftover_stops_rgb`` (three
@@ -1954,8 +1955,8 @@ impl PySfmrReconstruction {
     /// ``nan`` for one calibrated already), ``point_count``,
     /// ``observation_count``, ``common_texel_count``,
     /// ``clipped_texel_count``, ``held_out_leftover_common_stops`` and
-    /// ``held_out_leftover_chromatic_stops``, the leftovers the two standard
-    /// errors were judged against, and
+    /// ``held_out_leftover_chromatic_stops``, the leftovers the images were
+    /// judged against, and
     /// ``not_calibrated_reasons``, a list with one entry per image: ``None``
     /// for an image that was calibrated already or is newly calibrated, and
     /// for an image left not calibrated a dict whose ``reason`` is
