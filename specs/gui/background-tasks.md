@@ -1316,12 +1316,12 @@ other 9 to the find or the cascade, since that is most of the run
 [bench/nearby_tracks.rs](../../crates/sfm-explorer/src/bench/nearby_tracks.rs),
 `READ_AND_BUILD` in
 [bench/track_at_pixel.rs](../../crates/sfm-explorer/src/bench/track_at_pixel.rs)).
-A run that reads no `.sift` file, because one is missing or, for `Create track
-at pixel`, because there is no current SIFT index, gives the find or the cascade
-the whole half. Within its share the find gives each of its stages one
-([../core/bench/nearby-tracks.md](../core/bench/nearby-tracks.md)); the cascade
-reports no fraction, so the bar stands where the reads left it until the task
-ends.
+`Find nearby tracks` reads no `.sift` file when one is missing, and `Create
+track at pixel` reads none when there is no current SIFT index; the find or the
+cascade then has the whole half. Within its share the find gives each of its
+stages one ([../core/bench/nearby-tracks.md](../core/bench/nearby-tracks.md));
+the cascade reports no fraction, so the bar stands where the reads, or the
+decode when nothing is read, left it until the task ends.
 
 ## Rust API
 

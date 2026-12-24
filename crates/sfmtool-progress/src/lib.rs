@@ -631,7 +631,8 @@ impl<'a> Progress<'a> {
         }
         let f = if f.is_nan() { 0.0 } else { f.clamp(0.0, 1.0) };
         self.emit(Event::Fraction {
-            of_whole: self.offset + f * self.extent,
+            // Nested shares round, so the sum can come out just above 1.
+            of_whole: (self.offset + f * self.extent).min(1.0),
         });
     }
 
