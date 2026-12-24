@@ -30,7 +30,7 @@ const HALF_BLOCK_TEXELS: usize = 4;
 
 /// The median of a χ² of one degree of freedom, by which the median of
 /// squared normal differences is brought to their mean.
-pub(super) const MEDIAN_CHI2_1: f64 = 0.454_936;
+pub(in crate::reconstruction) const MEDIAN_CHI2_1: f64 = 0.454_936;
 
 /// The standard deviation of a normal over the median of its absolute
 /// deviations from its median.
@@ -49,7 +49,7 @@ const MAD_SQUARED_VARIANCE: f32 = 5.44;
 /// the ratio of the view's light, summed over the three channels, to that
 /// median.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct GainReading {
+pub(in crate::reconstruction) struct GainReading {
     /// The median of the per-texel ratios over the view's texels.
     pub gain: f32,
     /// The robust spread of the per-texel ratios: [`MAD_TO_SD`] times their
@@ -68,7 +68,7 @@ pub(super) struct GainReading {
 impl GainReading {
     /// The variance of the gain from its texels' noise, `factor` times their
     /// squared spread over their count ([`TileGains::noise_factor`]).
-    pub(super) fn noise2(&self, factor: f32) -> f32 {
+    pub(in crate::reconstruction) fn noise2(&self, factor: f32) -> f32 {
         factor * self.spread * self.spread / self.texels.max(1) as f32
     }
 }
@@ -90,14 +90,39 @@ fn light(encoded: [f32; 3]) -> f32 {
         .sum()
 }
 
+/// Which of the two interleaved halves of a tile of `r` × `r` texels, 0 or
+/// 1, texel `t` (row-major) is in: the tile's blocks of
+/// [`HALF_BLOCK_TEXELS`] alternate between them.
+pub(in crate::reconstruction) fn tile_half(t: usize, r: usize) -> usize {
+    (t / r / HALF_BLOCK_TEXELS + t % r / HALF_BLOCK_TEXELS) % 2
+}
+
 /// Per view of `views`, its gain against the per-texel median of the light
-/// of every view read there ([`GainReading`]), read at the texels at least
-/// two views read with light above zero; `None` for a view with no such
-/// texel. The median is common to the point's views, so the gains of two of
-/// them differ by how their light differs.
+/// of every view read there ([`GainReading`]).
 pub(super) fn read_gains(views: &[&View], r: usize) -> Vec<Option<GainReading>> {
-    let n = views.len();
-    let texels = r * r;
+    read_light_gains(
+        views.len(),
+        r * r,
+        |k, t| views[k].read[t].then(|| light(views[k].encoded[t])),
+        |t| tile_half(t, r),
+    )
+}
+
+/// Per view of a point's `n`, its gain against the per-texel median of the
+/// light of every view read there ([`GainReading`]), read at the texels at
+/// least two views read with light above zero; `None` for a view with no
+/// such texel. The median is common to the point's views, so the gains of two
+/// of them differ by how their light differs.
+///
+/// `light(k, t)` is view `k`'s linear light at texel `t`, summed over the
+/// channels, `None` where it does not read the texel, and `half(t)` which of
+/// the tile's two interleaved halves the texel is in ([`tile_half`]).
+pub(in crate::reconstruction) fn read_light_gains(
+    n: usize,
+    texels: usize,
+    light: impl Fn(usize, usize) -> Option<f32>,
+    half: impl Fn(usize) -> usize,
+) -> Vec<Option<GainReading>> {
     let mut ratios: Vec<Vec<f32>> = vec![Vec::new(); n];
     let mut halves: Vec<[Vec<f32>; 2]> = vec![[Vec::new(), Vec::new()]; n];
     let mut counts: Vec<Vec<f32>> = vec![Vec::new(); n];
@@ -107,8 +132,7 @@ pub(super) fn read_gains(views: &[&View], r: usize) -> Vec<Option<GainReading>> 
         lights.clear();
         lights.extend(
             (0..n)
-                .filter(|&k| views[k].read[t])
-                .map(|k| (k, light(views[k].encoded[t])))
+                .filter_map(|k| Some((k, light(k, t)?)))
                 .filter(|&(_, l)| l > 0.0),
         );
         if lights.len() < 2 {
@@ -117,7 +141,7 @@ pub(super) fn read_gains(views: &[&View], r: usize) -> Vec<Option<GainReading>> 
         values.clear();
         values.extend(lights.iter().map(|&(_, l)| l));
         let reference = median(&values);
-        let half = (t / r / HALF_BLOCK_TEXELS + t % r / HALF_BLOCK_TEXELS) % 2;
+        let half = half(t);
         for &(k, l) in &lights {
             let ratio = (l / reference).log2();
             ratios[k].push(ratio);
@@ -143,6 +167,27 @@ pub(super) fn read_gains(views: &[&View], r: usize) -> Vec<Option<GainReading>> 
             })
         })
         .collect()
+}
+
+/// The variance of a gain from its own texels' noise over its texels' squared
+/// spread over their count, from how far the gains of the two halves of each
+/// tile of `readings` differ. Without two halves to compare, the factor of
+/// the median of independent normal values.
+pub(in crate::reconstruction) fn gain_noise_factor<'a>(
+    readings: impl Iterator<Item = &'a GainReading>,
+) -> f32 {
+    let ratios: Vec<f64> = readings
+        .filter_map(|g| {
+            let ([a, b], [na, nb]) = g.halves?;
+            let den = f64::from(g.spread).powi(2) * (1.0 / na as f64 + 1.0 / nb as f64);
+            (den > 0.0).then(|| f64::from(a - b).powi(2) / den)
+        })
+        .collect();
+    if ratios.is_empty() {
+        std::f32::consts::FRAC_PI_2
+    } else {
+        (median(&ratios) / MEDIAN_CHI2_1) as f32
+    }
 }
 
 /// What the noise-floor fit divides out of each view: per image, the trend
@@ -196,21 +241,7 @@ impl TileGains {
         if readings.is_empty() {
             return gains;
         }
-        let ratios: Vec<f64> = readings
-            .iter()
-            .filter_map(|(_, g)| {
-                let ([a, b], [na, nb]) = g.halves?;
-                let den = f64::from(g.spread).powi(2) * (1.0 / na as f64 + 1.0 / nb as f64);
-                (den > 0.0).then(|| f64::from(a - b).powi(2) / den)
-            })
-            .collect();
-        // Without two halves to compare, the factor of the median of
-        // independent normal values.
-        gains.noise_factor = if ratios.is_empty() {
-            std::f32::consts::FRAC_PI_2
-        } else {
-            (median(&ratios) / MEDIAN_CHI2_1) as f32
-        };
+        gains.noise_factor = gain_noise_factor(readings.iter().map(|(_, g)| g));
         let mut per_image: Vec<Vec<usize>> = vec![Vec::new(); image_count];
         for (k, (image, _)) in readings.iter().enumerate() {
             if let Some(views) = per_image.get_mut(*image as usize) {

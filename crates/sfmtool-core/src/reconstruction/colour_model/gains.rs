@@ -17,7 +17,10 @@
 //! values and rounds once, in the even-count mean of the two middle ones,
 //! and the quantile interpolates once between two of them.
 
+use nalgebra::Vector3;
+
 use crate::numeric::{leave_one_out_medians, median_in_place, quantile_in_place};
+use crate::reconstruction::inconsistent_colour::tile_gain::{read_light_gains, GainReading};
 
 use super::{srgb_decode, CameraVignetting, ColourModel, ResponseCurve, RESPONSE_START_LEVEL};
 
@@ -98,6 +101,25 @@ pub(super) struct PointTiles {
     /// own. Empty where every texel is every view's own, which is every
     /// point whose views all see the same texels and clip none of them.
     pub own: Vec<bool>,
+    /// The directions the point is seen from; `None` for tiles read with no
+    /// thought of a view-direction term.
+    pub directions: Option<PointDirections>,
+}
+
+/// The directions a point is seen from.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct PointDirections {
+    /// Per view, the unit direction from the patch centre to the camera in
+    /// the patch's frame: along `u`, along `v` and along the normal.
+    pub of_views: Vec<Vector3<f64>>,
+    /// Per texel of the point, whether it is in the second of the two
+    /// interleaved halves of the tile a gain's noise is read from
+    /// (`tile_half`).
+    pub second_half: Vec<bool>,
+    /// Whether the point has a view-direction term where it has enough
+    /// views: it is not at infinity, its frame gives a normal and no
+    /// constraint holds it or gives its range.
+    pub can_have_term: bool,
 }
 
 impl PointTiles {
@@ -111,9 +133,11 @@ impl PointTiles {
     pub(super) fn with_views(&self, keep: impl Fn(&TileView) -> bool) -> Self {
         let mut views = Vec::new();
         let mut own = Vec::new();
+        let mut of_views = Vec::new();
         for (v, view) in self.views.iter().enumerate() {
             if keep(view) {
                 views.push(view.clone());
+                of_views.extend(self.directions.as_ref().map(|d| d.of_views[v]));
                 if !self.own.is_empty() {
                     own.extend_from_slice(&self.own[v * self.texels..(v + 1) * self.texels]);
                 }
@@ -127,7 +151,58 @@ impl PointTiles {
             texels: self.texels,
             views,
             own,
+            directions: (self.directions.as_ref()).map(|directions| PointDirections {
+                of_views,
+                second_half: directions.second_half.clone(),
+                can_have_term: directions.can_have_term,
+            }),
         }
+    }
+
+    /// Per view, how many stops brighter the view-direction coefficients
+    /// `term` say the patch is from the view's direction; `None` with no
+    /// term.
+    pub(super) fn direction_stops(&self, term: Option<&Vector3<f64>>) -> Option<Vec<f32>> {
+        let directions = self.directions.as_ref()?;
+        let term = term?;
+        Some(
+            (directions.of_views.iter())
+                .map(|d| term.dot(d) as f32)
+                .collect(),
+        )
+    }
+
+    /// Per view, its gain through `model` as the view-direction terms'
+    /// figures are read from it ([`read_light_gains`]): the median over its
+    /// texels of `log2` of its light, summed over the channels, over the
+    /// per-texel median of the point's views. No view-direction term is
+    /// divided out. `None` for every view of a point without directions.
+    pub(super) fn light_gains(
+        &self,
+        model: &ColourModel,
+        tables: &ResponseTables,
+    ) -> Vec<Option<GainReading>> {
+        let Some(directions) = &self.directions else {
+            return vec![None; self.views.len()];
+        };
+        let m = self.texels;
+        let mut lights = vec![0.0_f32; self.views.len() * m];
+        let mut channel = vec![0.0_f32; m];
+        for (v, view) in self.views.iter().enumerate() {
+            let factors = view.log2_gains(model).map(|g| (-g).exp2());
+            for (c, factor) in factors.into_iter().enumerate() {
+                tables.decode_channel(view, c, factor, &mut channel);
+                for (light, value) in lights[v * m..(v + 1) * m].iter_mut().zip(&channel) {
+                    *light += value;
+                }
+            }
+        }
+        read_light_gains(
+            self.views.len(),
+            m,
+            |v, t| self.is_own(v, t).then(|| lights[v * m + t]),
+            |t| usize::from(directions.second_half[t]),
+        )
     }
 }
 
@@ -302,7 +377,9 @@ pub(super) struct GainScratch {
 
 /// For each view of `point` and each channel, `y = −log2(gain)`: how many
 /// stops brighter the view is than the per-texel median of the point's other
-/// views, after each view is divided by its gain under `model`.
+/// views, after each view is divided by its gain under `model` and, with
+/// `direction_stops`, by two to the power of its entry there, what the
+/// point's view-direction term says of the view's direction.
 ///
 /// A view is read on its own texels that at least one other view has, and
 /// the median at a texel is over the other views that have it. The gain is
@@ -315,6 +392,7 @@ pub(super) fn read_point_gains(
     point: &PointTiles,
     model: &ColourModel,
     tables: &ResponseTables,
+    direction_stops: Option<&[f32]>,
     trim_share: f32,
     scratch: &mut GainScratch,
 ) -> Vec<[f32; 3]> {
@@ -322,6 +400,7 @@ pub(super) fn read_point_gains(
         point,
         model,
         tables,
+        direction_stops,
         GainTexels::Trimmed(trim_share),
         PointReads::default(),
         scratch,
@@ -367,6 +446,7 @@ pub(super) fn read_point(
     point: &PointTiles,
     model: &ColourModel,
     tables: &ResponseTables,
+    direction_stops: Option<&[f32]>,
     texels: GainTexels<'_>,
     reads: PointReads,
     scratch: &mut GainScratch,
@@ -393,10 +473,14 @@ pub(super) fn read_point(
         return reading;
     }
     let gains = &mut reading.gains;
-    let factors: Vec<[f32; 3]> = point
-        .views
-        .iter()
-        .map(|view| view.log2_gains(model).map(|g| (-g).exp2()))
+    let factors: Vec<[f32; 3]> = (point.views.iter().enumerate())
+        .map(|(v, view)| {
+            let gains = view.log2_gains(model);
+            match direction_stops {
+                Some(stops) => gains.map(|g| (-(g + stops[v])).exp2()),
+                None => gains.map(|g| (-g).exp2()),
+            }
+        })
         .collect();
     scratch.values.resize(n * m, 0.0);
     scratch.targets.resize(n * m, 0.0);
@@ -661,6 +745,10 @@ pub(super) struct ReferencedPoint {
     /// The views by calibrated images, two or more, each with its own
     /// texels among them.
     pub reference: PointTiles,
+    /// What the point's view-direction term says of the direction of each
+    /// view of the reference and then of each of [`Self::views`], in stops;
+    /// `None` for a point with no term.
+    pub direction_stops: Option<Vec<f32>>,
     /// The connected set the reference views' images are in.
     pub set: u32,
     pub views: Vec<UncalibratedView>,
@@ -675,7 +763,9 @@ pub(super) struct ReferencedPoint {
 /// views that have the texel. The reference views are divided by their
 /// images' records and their cameras' vignetting, so their median is the
 /// surface in the common colour space; a view of an image at the identity
-/// record is divided by its camera's vignetting alone.
+/// record is divided by its camera's vignetting alone. Every view of a
+/// point with a view-direction term is divided by what the term says of its
+/// direction too: the calibrated records were fitted beside the terms.
 ///
 /// `s` is the point's own term: the median, over the reference views, of
 /// each one's `y` against the others ([`read_point_gains`] of the
@@ -700,9 +790,22 @@ pub(super) fn read_gains_against_references(
     if n < 2 || m == 0 {
         return gains;
     }
-    let reference_gains = read_point_gains(&point.reference, model, tables, trim_share, scratch);
-    let factors = |view: &TileView| view.log2_gains(model).map(|g| (-g).exp2());
-    let reference_factors: Vec<[f32; 3]> = references.iter().map(factors).collect();
+    let stops = point.direction_stops.as_deref();
+    let reference_gains = read_point_gains(
+        &point.reference,
+        model,
+        tables,
+        stops.map(|stops| &stops[..n]),
+        trim_share,
+        scratch,
+    );
+    let factors = |view: &TileView, at: usize| {
+        let said = stops.map_or(0.0, |stops| stops[at]);
+        view.log2_gains(model).map(|g| (-(g + said)).exp2())
+    };
+    let reference_factors: Vec<[f32; 3]> = (references.iter().enumerate())
+        .map(|(v, view)| factors(view, v))
+        .collect();
     scratch.targets.resize(m, 0.0);
     scratch.column.resize(n, 0.0);
     scratch.values.resize((n + 1) * m, 0.0);
@@ -733,8 +836,8 @@ pub(super) fn read_gains_against_references(
             }
             scratch.targets[texel] = median_in_place(&mut scratch.column[..k]);
         }
-        for (view, gain) in point.views.iter().zip(gains.iter_mut()) {
-            let factor = factors(&view.view)[c];
+        for (at, (view, gain)) in point.views.iter().zip(gains.iter_mut()).enumerate() {
+            let factor = factors(&view.view, n + at)[c];
             // The view on the reference's texels, of which its own are read.
             let (_, own) = scratch.values.split_at_mut(n * m);
             tables.decode_channel(&view.view, c, factor, own);

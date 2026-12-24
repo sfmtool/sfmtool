@@ -27,9 +27,7 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
-use sfmtool_sfmr_format::{
-    StoredColourTest, StoredColourTestOptions, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
-};
+use sfmtool_sfmr_format::{StoredColourTest, StoredColourTestOptions};
 
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
 use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
@@ -53,15 +51,16 @@ use crate::{progress_info, progress_note};
 
 mod colour_test;
 mod crop;
-mod direction_term;
+pub(in crate::reconstruction) mod direction_term;
 mod rule;
 mod statistic;
 #[cfg(test)]
 pub(crate) mod tests;
-mod tile_gain;
+pub(in crate::reconstruction) mod tile_gain;
 
 pub(crate) use colour_test::{ColourTest, SurfaceFlags, SurfaceView};
 pub(crate) use crop::{ColourCrop, ColourPair};
+use direction_term::{direction_to_camera, in_patch_frame};
 use rule::flag_views;
 use statistic::{ErrorModel, RecordVariance, View};
 
@@ -1312,11 +1311,7 @@ impl<'a> Context<'a> {
 
     /// Whether point `p` is held or ranged by a constraint.
     fn constrained(&self, p: usize) -> bool {
-        (self.recon.point_set.point_constraints.as_ref()).is_some_and(|c| {
-            (c.point_constraints.get(p)).is_some_and(|&kind| {
-                kind == POINT_CONSTRAINT_HELD || kind == POINT_CONSTRAINT_RANGED
-            })
-        })
+        self.recon.point_set.is_held_or_ranged(p)
     }
 
     /// The rows of the cloud's point `i` that can be judged: those of
@@ -1564,17 +1559,7 @@ fn read_view(
         let stored = [0, 1, 2].map(|c| tile.samples[[y, x, if colour { c } else { 0 }]]);
         slope2[k] = encoded_slope2(record, stored, position);
     }
-    let direction = if patch.w == 0.0 {
-        patch.normal()
-    } else {
-        let centre = view
-            .cam_from_world
-            .rotation
-            .camera_center(&view.cam_from_world.translation);
-        (centre - tile.patch_frame.center.coords)
-            .try_normalize(0.0)
-            .unwrap_or_else(|| patch.normal())
-    };
+    let direction = direction_to_camera(patch, tile.patch_frame.center.coords, view);
     Ok(View {
         row,
         read,
@@ -1585,8 +1570,7 @@ fn read_view(
             (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs().sqrt() as f32
         }),
         direction: [direction.x, direction.y, direction.z],
-        direction_in_patch: [patch.u_axis, patch.v_axis, patch.normal()]
-            .map(|axis| axis.dot(&direction) as f32),
+        direction_in_patch: in_patch_frame(patch, &direction).map(|d| d as f32),
         direction_term: None,
         record_variance,
     })

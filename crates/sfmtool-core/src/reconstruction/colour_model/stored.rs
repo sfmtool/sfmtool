@@ -160,10 +160,15 @@ impl StoredColourModel {
                 held_out_view_spread_chromatic_stops: finite(
                     calibration.held_out_view_spread_chromatic_stops,
                 ),
-                held_out_record_variance_ratio: Some(calibration.held_out_record_variance_ratio),
+                held_out_record_variance_ratio_common: Some(
+                    calibration.held_out_record_variance_ratio_common,
+                ),
+                held_out_record_variance_ratio_chromatic: Some(
+                    calibration.held_out_record_variance_ratio_chromatic,
+                ),
                 options: stored_options(&calibration.options),
                 colour_test: None,
-                view_direction_term: None,
+                view_direction_term: calibration.view_direction_term,
             }),
         )
     }
@@ -614,7 +619,8 @@ impl StoredColourModel {
                 held_out_leftover_levels_rgb: Some([3.05, 2.52, 3.15]),
                 held_out_view_spread_common_stops: Some(0.076),
                 held_out_view_spread_chromatic_stops: Some(0.043),
-                held_out_record_variance_ratio: Some(0.0275),
+                held_out_record_variance_ratio_common: Some(0.0275),
+                held_out_record_variance_ratio_chromatic: Some(0.0275),
                 options: stored_options(&ColourCalibrationOptions::default()),
                 colour_test: None,
                 view_direction_term: None,

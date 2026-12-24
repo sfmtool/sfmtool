@@ -177,7 +177,8 @@ impl ErrorModel {
     ///
     /// The held-out residuals are read through half fits, so they hold the
     /// errors of those fits' image records, whose share the calibration gives
-    /// (`ColourCalibrationRecord::held_out_record_variance_ratio`). The
+    /// (`ColourCalibrationRecord::held_out_record_variance_ratio_common` and
+    /// `held_out_record_variance_ratio_chromatic`). The
     /// records' error in a difference is a term of its own of the expected
     /// variance ([`RecordVariance`]), at the size each image's own record
     /// has, so that part is taken out here. A calibration that did not
@@ -186,10 +187,9 @@ impl ErrorModel {
         floors: [[f32; 2]; 3],
         calibration: Option<&ColourCalibrationRecord>,
     ) -> Self {
-        let without_records = |stops: fn(&ColourCalibrationRecord) -> f32| {
-            calibration.map_or(0.0, |c| {
-                stops(c) / (1.0 + c.held_out_record_variance_ratio.unwrap_or(0.0)).sqrt()
-            })
+        type Figure<T> = fn(&ColourCalibrationRecord) -> T;
+        let without_records = |stops: Figure<f32>, ratio: Figure<Option<f32>>| {
+            calibration.map_or(0.0, |c| stops(c) / (1.0 + ratio(c).unwrap_or(0.0)).sqrt())
         };
         let common = |c: &ColourCalibrationRecord| {
             (c.held_out_view_spread_common_stops).unwrap_or(c.held_out_leftover_common_stops)
@@ -199,8 +199,10 @@ impl ErrorModel {
         };
         Self {
             floors,
-            common_stops: without_records(common),
-            chromatic_stops: without_records(chromatic),
+            common_stops: without_records(common, |c| c.held_out_record_variance_ratio_common),
+            chromatic_stops: without_records(chromatic, |c| {
+                c.held_out_record_variance_ratio_chromatic
+            }),
         }
     }
 }

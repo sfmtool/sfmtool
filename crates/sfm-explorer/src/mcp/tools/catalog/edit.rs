@@ -1624,7 +1624,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Calibrate one reconstruction's colour model jointly, as one version \
                           that replaces the model it holds: every image's exposure offset and \
                           channel offsets and every camera's vignetting and response are \
-                          fitted together \
+                          fitted together, \
+                          with how bright each point's patch is from each side, \
                           from the colours each point's patch has in the photographs, at the \
                           calibration's default settings, as sfm xform \
                           --calibrate-colour-model does. An image the data do not determine is \
@@ -1635,7 +1636,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           convert_to_patch_surfaces does, with the Action Log's sentence as \
                           report: the images calibrated, the held-out leftover per channel in \
                           stops (also in the version's label) and in stored levels, the \
-                          points, observations and rounds it was fitted from, which cameras \
+                          points, observations and rounds it was fitted from, how many points \
+                          have a view-direction term, which cameras \
                           keep a vignetting curve and why the others do not, and which \
                           cameras' responses were calibrated and why the others were not. A \
                           run that leaves the model as it was \

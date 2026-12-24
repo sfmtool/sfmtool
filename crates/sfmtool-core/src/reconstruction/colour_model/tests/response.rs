@@ -653,6 +653,7 @@ fn the_response_regressor_does_not_follow_a_view_s_own_deviation() {
         point,
         &fitted,
         &ResponseTables::of(&fitted),
+        None,
         GainTexels::Trimmed(0.8),
         PointReads {
             regressors: true,
@@ -717,7 +718,8 @@ fn images_added_later_are_read_through_the_responses_which_stay_as_they_are() {
                 image_connected_sets: &[0; 12],
                 held_out_leftover_common_stops: 0.05,
                 held_out_leftover_chromatic_stops: 0.05,
-                held_out_record_variance_ratio: 0.0,
+                held_out_record_variance_ratios: [0.0; 2],
+                view_direction_terms: None,
             },
         )
     };
@@ -800,15 +802,15 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
     };
     assert_eq!(stops(&with), stops(&without));
     assert_eq!(with.rounds, without.rounds);
-    // 0.087, 0.076 and 0.115 stops, and 3.05, 2.54 and 3.20 stored levels.
-    for (got, want) in (with.held_out_leftover_stops_rgb.iter()).zip([0.087, 0.076, 0.115]) {
+    // 0.088, 0.079 and 0.117 stops, and 3.11, 2.56 and 3.15 stored levels.
+    for (got, want) in (with.held_out_leftover_stops_rgb.iter()).zip([0.088, 0.079, 0.117]) {
         assert!(
             (got - want).abs() < 0.002,
             "{:?}",
             with.held_out_leftover_stops_rgb
         );
     }
-    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([3.05, 2.54, 3.20]) {
+    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([3.11, 2.56, 3.15]) {
         assert!(
             (got - want).abs() < 0.05,
             "{:?}",

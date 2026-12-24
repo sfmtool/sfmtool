@@ -56,6 +56,7 @@ use crate::patch::reference_view::ViewTile;
 
 mod calibrate;
 mod calibrate_images;
+mod direction_prior;
 mod fit;
 mod gains;
 mod operations;
@@ -72,7 +73,8 @@ pub use calibrate::{
 };
 pub use calibrate_images::{
     calibrate_uncalibrated_images, calibrate_uncalibrated_images_at_views, ImageCalibrationOutcome,
-    SettledColourCalibration, UncalibratedImageCalibration, UncalibratedImageReason,
+    SettledColourCalibration, SettledViewDirectionTerms, UncalibratedImageCalibration,
+    UncalibratedImageReason,
 };
 
 pub use operations::DroppedColourModel;
@@ -80,7 +82,7 @@ pub use operations::DroppedColourModel;
 /// the settings it ran with, as a `.sfmr` file records them.
 pub use sfmtool_sfmr_format::{
     ColourCalibrationRecord, ColourTestNullSource, StoredColourCalibrationOptions,
-    StoredColourTest, StoredColourTestOptions,
+    StoredColourTest, StoredColourTestOptions, ViewDirectionTermFigures,
 };
 pub(crate) use stored::reading_sampler;
 pub use stored::StoredColourModel;

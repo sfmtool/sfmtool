@@ -1256,14 +1256,16 @@ fn an_image_s_record_error_is_not_in_the_leftover_fitted_beside_the_direction_te
 #[test]
 fn a_view_s_own_error_and_its_record_s_are_each_in_the_expected_error_once() {
     // A calibration whose half fits' records add a quarter to the variance
-    // of its held-out residuals, and whose leftover holds the noise of the
+    // of the common part of its held-out residuals and a half to that of the
+    // chromatic part, and whose leftover holds the noise of the
     // other views beside the spread of one view.
     let mut record = demo().colour_model().calibration().unwrap().clone();
     record.held_out_leftover_common_stops = 0.13;
     record.held_out_leftover_chromatic_stops = 0.06;
     record.held_out_view_spread_common_stops = Some(0.1);
     record.held_out_view_spread_chromatic_stops = Some(0.05);
-    record.held_out_record_variance_ratio = Some(0.25);
+    record.held_out_record_variance_ratio_common = Some(0.25);
+    record.held_out_record_variance_ratio_chromatic = Some(0.5);
     let model = ErrorModel::with_floors([[0.0; 2]; 3], Some(&record));
     // One view against another, on a grey, each of an image whose record is
     // known to 0.03 and 0.02 stops. The level plane takes the views' own
@@ -1277,13 +1279,14 @@ fn a_view_s_own_error_and_its_record_s_are_each_in_the_expected_error_once() {
         super::statistic::expected_variance_at([per_stop; 3], 1, 1.0, 1.0, known, known, &model);
     let want = 3.0 * per_stop.powi(2) * 2.0 * (0.01 / 1.25 + 0.0009);
     assert!((level / want - 1.0).abs() < 1e-4, "{level} against {want}");
-    let want = 1.5 * per_stop.powi(2) * 2.0 * (0.0025 / 1.25 + 0.0004);
+    let want = 1.5 * per_stop.powi(2) * 2.0 * (0.0025 / 1.5 + 0.0004);
     assert!((chroma / want - 1.0).abs() < 1e-4, "{chroma}, {want}");
     // A calibration that measured neither the spread nor the ratio has its
     // leftover whole.
     record.held_out_view_spread_common_stops = None;
     record.held_out_view_spread_chromatic_stops = None;
-    record.held_out_record_variance_ratio = None;
+    record.held_out_record_variance_ratio_common = None;
+    record.held_out_record_variance_ratio_chromatic = None;
     let whole = ErrorModel::with_floors([[0.0; 2]; 3], Some(&record));
     assert_eq!((whole.common_stops, whole.chromatic_stops), (0.13, 0.06));
 }
@@ -1378,7 +1381,7 @@ fn the_step_with_the_direction_term_on_reads_its_own_test_and_leaves_five_view_p
     // What the step judges with is the calibration's view spread without the
     // errors of its half fits' records.
     let record = recon.colour_model().calibration().unwrap();
-    let ratio = record.held_out_record_variance_ratio.unwrap();
+    let ratio = record.held_out_record_variance_ratio_common.unwrap();
     assert!(ratio > 0.0);
     assert_eq!(
         term.leftover_common_stops,

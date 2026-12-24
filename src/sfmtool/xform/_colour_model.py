@@ -154,7 +154,8 @@ def _levels(values) -> str:
 def _joint_summary(report: dict, names: list[str]) -> list[str]:
     """The ``xform`` summary of a joint calibration's report: the images
     calibrated, the held-out leftover per channel in stops, with its common
-    and chromatic parts, and in stored levels, the rounds, which cameras keep
+    and chromatic parts, and in stored levels, the points with a
+    view-direction term, the rounds, which cameras keep
     a vignetting curve and to what radius, the cameras with data that keep
     none, and why, which cameras' responses are calibrated, to what level and
     with what ``log2_response`` there, the cameras with data whose responses
@@ -182,6 +183,9 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
         f"(common {report['held_out_leftover_common_stops']:.3f}, "
         f"chromatic {report['held_out_leftover_chromatic_stops']:.3f}); "
         f"{_levels(report['held_out_leftover_levels_rgb'])} stored levels"
+    )
+    lines.append(
+        f"  View-direction terms: {_view_direction_terms(report['view_direction_term'], points)}"
     )
     keeps = report["camera_keeps_vignetting"]
     radii = report["camera_covered_radii"]
@@ -223,6 +227,19 @@ def _joint_summary(report: dict, names: list[str]) -> list[str]:
     if left:
         lines.append(f"  Left not calibrated: {_images(left)}")
     return lines
+
+
+def _view_direction_terms(figures: dict | None, points: int) -> str:
+    """How many of the ``points`` used have a view-direction term, and what is
+    left of a view's brightness about its point's level with the terms and
+    without them, from a joint report's ``view_direction_term``."""
+    if figures is None:
+        return "at no point"
+    return (
+        f"at {figures['point_count']} of {points} points, leftover "
+        f"{figures['leftover_stops']:.3f} stops with them and "
+        f"{figures['leftover_without_term_stops']:.3f} without"
+    )
 
 
 def _uncalibrated_summary(report: dict, names: list[str]) -> list[str]:

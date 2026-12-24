@@ -111,6 +111,8 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         covered_radius: 0.8,
     }];
     let calibration = ColourCalibration {
+        view_direction_term: None,
+        point_view_direction_terms: Vec::new(),
         model: without_response(records, vignetting).unwrap(),
         state: ColourCalibrationState::Calibrated,
         image_connected_sets: vec![0, 1, 0],
@@ -125,7 +127,8 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
         held_out_leftover_levels_rgb: [3.1, 2.6, 3.2],
         held_out_view_spread_common_stops: 0.07,
         held_out_view_spread_chromatic_stops: 0.04,
-        held_out_record_variance_ratio: 0.08,
+        held_out_record_variance_ratio_common: 0.08,
+        held_out_record_variance_ratio_chromatic: 0.07,
         uncorrected_spread_stops_rgb: [0.2; 3],
         // The image left not calibrated has a standard error the test on
         // it failed; the stored model keeps none for it.
@@ -165,7 +168,8 @@ fn a_calibration_is_stored_with_its_figures_and_a_not_calibrated_one_as_the_iden
     assert_eq!(record.held_out_leftover_chromatic_stops, 0.05);
     assert_eq!(record.held_out_view_spread_common_stops, Some(0.07));
     assert_eq!(record.held_out_view_spread_chromatic_stops, Some(0.04));
-    assert_eq!(record.held_out_record_variance_ratio, Some(0.08));
+    assert_eq!(record.held_out_record_variance_ratio_common, Some(0.08));
+    assert_eq!(record.held_out_record_variance_ratio_chromatic, Some(0.07));
     // The options as a file records them: the default sampler is the
     // sampler rule, with its threshold.
     let options = ColourCalibrationOptions::default();
