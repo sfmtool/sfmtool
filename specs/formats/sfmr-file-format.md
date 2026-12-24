@@ -4559,7 +4559,9 @@ patch no longer has, so a writer keeps them true:
   columns are the unit `u`, the unit `v` and `n`, and `R′` that of the new
   frame, `b′ = R′ᵀ R b` states the same function of the direction (`R′⁻¹ R b`
   for a frame whose `u` and `v` are not perpendicular). A row left as it was
-  under a turned frame is wrong.
+  under a turned frame is wrong. Where a turned coefficient is 65,520 or more
+  in magnitude, which has no finite `float16`, the point becomes
+  `not_fitted`.
 - **The whole scene is rotated, translated or scaled**: the row stays, since
   the directions turn with the frame. Under a reflection through a point,
   which negates the directions and turns the normal without negating it,

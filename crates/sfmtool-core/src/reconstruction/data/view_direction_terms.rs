@@ -55,7 +55,9 @@ const HALF_EXTENT_ROUNDING: f64 = 1e-5;
 /// - for [`PatchFrameEdit::Compared`], a patch whose half-extents changed in
 ///   length is another piece of surface and has no term. For
 ///   [`PatchFrameEdit::MovedAtAngularSize`] the length follows the point's
-///   distance and says nothing of the kind, so the term is kept.
+///   distance and says nothing of the kind, so the term is kept;
+/// - where a turned coefficient has no finite `float16` (a magnitude of
+///   65,520 or more), the point has no term, since a file could not hold it.
 ///
 /// A move of the centre alone keeps the term, whatever its direction.
 ///
@@ -113,7 +115,8 @@ pub fn carry_view_direction_term(
     };
     let turned = axes(new).try_inverse()? * axes(old) * vector(term);
     let turned = [turned.x, turned.y, turned.z].map(|b| b as f32);
-    turned.iter().all(|b| b.is_finite()).then_some(turned)
+    let storable = |b: &f32| half::f16::from_f32(*b).is_finite();
+    turned.iter().all(storable).then_some(turned)
 }
 
 impl PointSet {

@@ -163,6 +163,44 @@ fn the_rule_keeps_turns_or_drops_a_term_by_the_change_of_its_frame() {
 }
 
 #[test]
+fn a_turn_to_a_coefficient_float16_cannot_hold_drops_the_term() {
+    let mut recon = termed(8);
+    // An eighth of a turn about the normal of point 0 takes `(b, b, 0)` to
+    // `(√2 b, 0, 0)`: 84,853 for 60,000, and 56,569 for 40,000.
+    let normal = {
+        let f = recon.point_set.stored_patch_frame(0).unwrap();
+        let (u, v) = (f.u.map(f64::from), f.v.map(f64::from));
+        Vector3::from(u).cross(&Vector3::from(v))
+    };
+    let turn = Rotation3::from_axis_angle(
+        &nalgebra::Unit::new_normalize(normal),
+        std::f64::consts::FRAC_PI_4,
+    );
+    for (b, kept) in [(60_000.0f32, false), (40_000.0, true)] {
+        let mut columns = recon.point_set.view_direction_term_columns();
+        for (a, value) in [b, b, 0.0].into_iter().enumerate() {
+            columns.coefficients[[0, a]] = value;
+        }
+        recon.set_view_direction_terms(&columns).unwrap();
+        // Both are values a file holds as they are.
+        assert!(saved_and_read(&recon)
+            .point_set
+            .view_direction_term(0)
+            .is_some());
+        let out = turned(&recon, &turn);
+        assert_eq!(out.point_set.view_direction_term(0).is_some(), kept, "{b}");
+        assert!(out.point_set.view_direction_term(1).is_some());
+        // What the rule leaves, a save takes.
+        let read = saved_and_read(&out);
+        assert_eq!(read.point_set.view_direction_term(0).is_some(), kept, "{b}");
+        if kept {
+            let largest = out.point_set.view_direction_term(0).unwrap()[0];
+            assert!((largest - 56_568.543).abs() < 0.1, "{largest}");
+        }
+    }
+}
+
+#[test]
 fn a_similarity_keeps_the_terms_and_a_reflection_turns_the_normal_over() {
     let recon = termed(8);
     let similarity = Se3Transform {
