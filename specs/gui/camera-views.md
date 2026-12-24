@@ -1299,8 +1299,7 @@ radial distortion coefficients. The fisheye analog of RADIAL. Distortion:
 `duu = uu * (k1*θ² + k2*θ⁴)`.
 
 **OPENCV_FISHEYE** (fx, fy, cx, cy, k1, k2, k3, k4): Equidistant projection
-with four radial distortion coefficients. Currently the only fisheye model
-implemented in sfmtool. Distortion:
+with four radial distortion coefficients. Distortion:
 `duu = uu * (k1*θ² + k2*θ⁴ + k3*θ⁶ + k4*θ⁸)`.
 
 **THIN_PRISM_FISHEYE** (fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, sx1, sy1):
@@ -1811,10 +1810,11 @@ degrees.
 
 `generate_bg_distorted_mesh` calls `pixel_to_ray_within_reach` of the
 image's intrinsics for each grid vertex to get a unit ray direction in camera
-local space: `pixel_to_ray`'s ray, or for a pixel past the reach of an
-`SFMTOOL_FISHEYE` spline, `f·π` from the principal point of a
-`SIMPLE_FISHEYE` camera or that of a `FISHEYE` one, which has none, the ray at
-the rim of that reach
+local space: `pixel_to_ray`'s ray, or, for a pixel that has none, the ray at
+the rim of the lens's reach. Such a pixel is past the reach of an
+`SFMTOOL_FISHEYE` spline, more than `f·π` from the principal point of a
+`SIMPLE_FISHEYE` camera, or outside the ellipse with half-axes `fx·π` and
+`fy·π` around that of a `FISHEYE` one
 ([sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#inverse)),
 so the image's corners past the reach are drawn folded onto the rim of what
 the lens sees:

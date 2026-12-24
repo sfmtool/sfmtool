@@ -404,9 +404,9 @@ impl PyCameraIntrinsics {
     /// pixels per scene unit in the least-magnified tangent direction, so the
     /// result meets the pixel budget however the surface is oriented. One rule
     /// for every camera model; it reduces to ``radius_px·|z|/f`` for a pinhole
-    /// and ``radius_px·‖p_cam‖/f`` for ``SIMPLE_FISHEYE`` (finite past
-    /// 90°, where ``|z|`` collapses), and for ``PINHOLE`` and ``FISHEYE``
-    /// with equal focal lengths, and picks up the local distortion
+    /// with one focal length, and to ``radius_px·‖p_cam‖/f`` for
+    /// ``SIMPLE_FISHEYE`` and for ``FISHEYE`` with equal focal lengths
+    /// (finite past 90°, where ``|z|`` collapses), and picks up the local
     /// magnification for every other model. This is the sizing rule for a patch
     /// anchored to a POSITION; :meth:`pixel_radius_to_angle_batch` is its
     /// range-free sibling for a patch anchored to a direction.

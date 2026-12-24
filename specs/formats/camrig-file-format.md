@@ -87,7 +87,8 @@ wrote one; a file holds one only if it was made through the Python or Rust API o
 by hand.
 
 A version 2 file's camera named `FISHEYE` reads as a camera of that model, as
-stored. No release could write one, but the name has never stood for another
+stored. No command of a release wrote one; a file holds one only if it was made
+through the Python or Rust API or by hand. The name has never stood for another
 projection, so there is nothing to misread and the file is not refused.
 
 Every other camera, and everything

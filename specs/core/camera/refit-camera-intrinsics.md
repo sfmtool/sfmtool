@@ -403,9 +403,10 @@ correction cannot follow is what the camera's spline cannot either.
 
 ### Polynomial targets: a small nonlinear fit
 
-For the other COLMAP models, the polynomial ones and `FISHEYE` with its two focal
-lengths, the pixel is not linear in the parameters, so the samples
-are fitted by Levenberg–Marquardt over every parameter but the principal point.
+The other COLMAP models are fitted to the samples by Levenberg–Marquardt over
+every parameter but the principal point, since the pixel of a polynomial model
+is not linear in its parameters. `FISHEYE`, with two focal lengths, goes through
+the same solve.
 The start copies the source's parameters by name, the focal translated between
 one value and two (the mean of `fx` and `fy`, or the single focal into both).
 When that start cannot project every sample, which happens when a coefficient

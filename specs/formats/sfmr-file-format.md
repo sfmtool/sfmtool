@@ -354,9 +354,9 @@ value of an enumeration, which changes the version, and no release writes this
 one ([format-versions.md](format-versions.md#when-a-formats-version-changes)).
 sfmtool 0.4.1, which does not know the model, refuses a version 21 file as newer
 than it reads. A camera of that name in a version 16 to 20 file reads as a
-`FISHEYE` camera, as stored. No release could write one, but the name has never
-stood for another projection, so there is nothing to misread and the file is not
-refused.
+`FISHEYE` camera, as stored. No command of a release wrote one, nor did its
+Python API. The name has never stood for another projection, so there is nothing
+to misread and the file is not refused.
 
 ## Coordinate System Conventions
 

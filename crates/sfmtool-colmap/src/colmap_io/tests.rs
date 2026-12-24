@@ -670,8 +670,8 @@ fn test_implicit_rigs_frames_round_trip() {
 // ---------------------------------------------------------------------------
 // SIMPLE_FISHEYE, FISHEYE and SIMPLE_RADIAL_FISHEYE each cross as themselves
 //
-// The first and the last are the same projection where `k1 = 0`, and neither is ever written
-// or read as the other.
+// The first and the last are the same projection where `k1 = 0`, and neither is
+// ever written or read as the other.
 // ---------------------------------------------------------------------------
 
 fn simple_fisheye_camera() -> SfmrCamera {

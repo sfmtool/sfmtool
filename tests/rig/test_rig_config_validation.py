@@ -176,9 +176,9 @@ def test_wrong_camera_params_length_is_rejected() -> None:
 
 def test_unknown_camera_model_is_rejected() -> None:
     data = _valid_rig()
-    data[0]["cameras"][0]["camera_model_name"] = "FISHEYE"
+    data[0]["cameras"][0]["camera_model_name"] = "NOT_A_MODEL"
 
-    with pytest.raises(RigConfigError, match="unknown camera model 'FISHEYE'"):
+    with pytest.raises(RigConfigError, match="unknown camera model 'NOT_A_MODEL'"):
         validate_rig_config(data, SOURCE)
 
 
