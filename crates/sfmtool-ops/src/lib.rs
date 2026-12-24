@@ -16,9 +16,11 @@
 //! Views and Prune Covered Observations. The viewer's MCP tools,
 //! the Python binding `sfmtool.bench.refine_normals` and `sfm xform
 //! --refine-normals` run a member of the family with its params as JSON.
-//! The Python binding `sfmtool.bench.expand_track_views` and `sfm xform
-//! --expand-track-views` run Expand All Track Views. No surface runs Prune
-//! Covered Observations through this crate yet.
+//! The viewer's `Expand All Track Views...`, its MCP tool
+//! `expand_all_track_views`, the Python binding
+//! `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
+//! run Expand All Track Views. No surface runs Prune Covered Observations
+//! through this crate yet.
 //!
 //! What a run reads besides its ports is a resource, which the caller
 //! prepares and passes in an [`OpContext`]: the decoded [`Photographs`], and

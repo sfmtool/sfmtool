@@ -54,7 +54,7 @@ Right-click a reconstruction's row in the Scene tree and choose `Fill Surface
 Gaps` (G3 of [../interaction-rules.md](../interaction-rules.md) opens the menu;
 the entry is a control, G10). The whole-reconstruction entries read `Bundle
 Adjust...`, `Retriangulate All Points ▸`, `Refit All Points`, `Refine All
-Normals ▸`, `Fill Surface Gaps`, `Prune Covered Observations`. It sits
+Normals ▸`, `Fill Surface Gaps`, `Expand All Track Views...`, `Prune Covered Observations`. It sits
 directly under `Refine All Normals` because it is the same kind of run over
 the bench's steps, and reads the patch surfaces that entry's *Masked Plane*
 measures. It acts on the node the menu was opened on, not on the selection, so
@@ -341,7 +341,7 @@ it, two of them a site.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is live on a node that holds patch surfaces, drawn directly under `Refine
-  All Normals` and above `Prune Covered Observations`, and reports the node
+  All Normals` and above `Expand All Track Views...`, and reports the node
   the menu was opened on while another is selected. It is drawn and dead, with
   the gate's sentence, on a node with no patch surfaces, a `sift_files` node,
   a node with no frames and a busy node.

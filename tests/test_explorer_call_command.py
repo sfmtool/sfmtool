@@ -374,6 +374,49 @@ def test_a_normal_step_that_does_not_fit_is_refused_by_path(arguments, says):
     assert viewer.calls == []
 
 
+def _expand_call(**geometry):
+    return json.dumps({"reconstruction_label": "a", "geometry": geometry})
+
+
+def test_a_setting_of_expand_all_track_views_is_checked_and_sent():
+    """The tool's arguments beside the label are its op's params, which the
+    check reads as the viewer does."""
+    given = _expand_call(min_relative_zncc=0.5)
+    with _FakeViewer() as viewer:
+        result = _run(["--mcp", str(viewer.port), "expand_all_track_views", given])
+    assert result.exit_code == 0, result.output
+    assert viewer.calls == [("expand_all_track_views", json.loads(given))]
+
+
+@pytest.mark.parametrize(
+    "arguments, says",
+    [
+        (
+            _expand_call(bar=0.5),
+            "refuses `geometry.bar`: unknown key",
+        ),
+        (
+            _expand_call(min_relative_zncc=1.5),
+            "refuses `geometry.min_relative_zncc`: ",
+        ),
+        (
+            _expand_call(enabled=False),
+            "refuses `geometry.enabled`: no source of views is switched on",
+        ),
+        (
+            json.dumps({"reconstruction_label": "a", "min_relative_zncc": 0.5}),
+            'has no argument "min_relative_zncc"',
+        ),
+    ],
+)
+def test_an_expand_setting_that_does_not_fit_is_refused_by_path(arguments, says):
+    with _FakeViewer() as viewer:
+        result = _run(["--mcp", str(viewer.port), "expand_all_track_views", arguments])
+    assert result.exit_code == 1, result.output
+    assert says in result.output
+    assert viewer.calls == []
+
+
 def test_get_choice_settings_refuses_an_unknown_name_without_a_viewer():
     arguments = {"tool": "refine_all_normals", "setting": "normal", "choice": "grown"}
     result = _run(

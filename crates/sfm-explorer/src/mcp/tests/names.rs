@@ -362,9 +362,10 @@ fn track_view_names_its_boxes_and_its_icon_buttons() {
 
 // ── Dialogs ─────────────────────────────────────────────────────────────
 
-/// The controls of the Go to Point, Save As Minimal and Bundle Adjust
-/// dialogs are named: each text input by the label before it, and the Bundle
-/// Adjust dialog's decision steps' checkbox by its text. Load Demo Data's
+/// The controls of the Go to Point, Save As Minimal, Bundle Adjust, Refine
+/// All Normals and Expand All Track Views dialogs are named: each text input
+/// by the label before it, the Bundle Adjust dialog's decision steps' checkbox
+/// by its text, and a setting of a property sheet by its label. Load Demo Data's
 /// number box is checked with the chrome that draws it, in the input tests.
 #[test]
 fn the_dialogs_name_their_fields() {
@@ -378,6 +379,7 @@ fn the_dialogs_name_their_fields() {
     state.open_goto_point();
     state.open_bundle_adjust(id);
     state.open_refine_all_normals(id);
+    state.open_expand_all_track_views(id);
     state.save_minimal_prompt.ask(
         id,
         "demo".to_string(),
@@ -391,6 +393,7 @@ fn the_dialogs_name_their_fields() {
             .show(ctx, &state.scene, state.selected_recon);
         let _ = state.bundle_adjust_prompt.show(ctx);
         state.show_normal_settings(ctx);
+        state.show_expand_all_track_views(ctx);
         let _ = state.save_minimal_prompt.show(ctx);
     });
     let titles: Vec<&Value> = listing["dialogs"]
@@ -399,7 +402,7 @@ fn the_dialogs_name_their_fields() {
         .iter()
         .map(|dialog| &dialog["title"])
         .collect();
-    assert_eq!(titles.len(), 4, "{listing:#}");
+    assert_eq!(titles.len(), 5, "{listing:#}");
 
     let field = the_role(&listing, "text_input", "Point index, or full ID with hash:");
     assert_eq!(field["path"][0], json!("Go to Point"), "{listing:#}");
@@ -419,6 +422,14 @@ fn the_dialogs_name_their_fields() {
     assert_eq!(
         normal["path"][0],
         json!("Refine All Normals"),
+        "{listing:#}"
+    );
+    // The section of the geometry's settings, closed until it is opened.
+    let title = crate::expand_all_track_views_prompt::TITLE;
+    assert!(
+        entries(&listing)
+            .into_iter()
+            .any(|entry| entry["name"] == json!("Geometry") && entry["path"][0] == json!(title)),
         "{listing:#}"
     );
     assert_all_named(&listing);

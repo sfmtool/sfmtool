@@ -709,6 +709,7 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Refit all points", Slow, true, false),
         ("Refine all normals", Slow, true, false),
         ("Fill surface gaps", Slow, true, false),
+        ("Expand all track views", Slow, true, false),
         ("Switch camera model", Slow, true, false),
         ("Prune covered observations", Slow, true, false),
         ("Add image to tracks", Slow, true, false),
@@ -1142,6 +1143,21 @@ fn real_task(operation: Operation) -> RealTask {
             let job = state
                 .fill_surface_gaps_job(id, &sfmtool_core::bench::FillSurfaceGapsOptions::default())
                 .expect("the fixture holds measured patch surfaces");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
+        // A run of Expand All Track Views, over the edit's fixture: six points
+        // of the seoul_bull ground truth, three with an observation taken out,
+        // and its photographs read in place.
+        "Expand all track views" => {
+            let (state, id, _) = crate::state::edits::expand_state();
+            let job = state
+                .expand_all_track_views_job(id, &Default::default())
+                .expect("the fixture carries keypoints, frames and poses");
             RealTask {
                 state,
                 id,

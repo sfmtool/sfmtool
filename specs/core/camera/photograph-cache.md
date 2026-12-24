@@ -1161,7 +1161,8 @@ reconstruction's photographs goes through it except the ones under
 - **Background steps** (the bench's fits, stage changes, evaluations and
   searches, *Create Track Here*, *Find Nearby Tracks*, *Add image to tracks*,
   and the whole-reconstruction edits *Refine All Normals*, *Refit All
-  Points*, *Convert to Patch Surfaces* and *Fill Surface Gaps* in
+  Points*, *Convert to Patch Surfaces*, *Fill Surface Gaps* and *Expand All
+  Track Views* in
   [state/edits/](../../../crates/sfm-explorer/src/state/edits/))
   build a `ViewSources` on the GUI thread, which holds per image the path to
   read or nothing, and a clone of the cache. The worker calls `get_many` inside

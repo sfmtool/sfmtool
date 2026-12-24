@@ -30,9 +30,12 @@ The per-point steps are the bench's own, specified in
 geometry"), the evaluation (§ "Evaluating") and the commit. `sfmtool-ops`
 defines the op Expand All Track Views over this function
 ([`../../ops.md`](../../ops.md)), and the op is what Python's
-`sfmtool.bench.expand_track_views` ([Python binding](#python-binding)) and
+`sfmtool.bench.expand_track_views` ([Python binding](#python-binding)),
 `sfm xform --expand-track-views`
-([`expand-track-views-command.md`](../../cli/reconstruction/xform/expand-track-views-command.md))
+([`expand-track-views-command.md`](../../cli/reconstruction/xform/expand-track-views-command.md)),
+the viewer's `Expand All Track Views...` on a reconstruction row's menu and
+the viewer's MCP tool `expand_all_track_views`
+([`../../gui/edits/expand-all-track-views.md`](../../gui/edits/expand-all-track-views.md))
 run. `sfm embed-patches` expands the views of a
 patch cloud it builds, with the same view selection, before it localizes any
 keypoint

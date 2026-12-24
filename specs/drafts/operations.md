@@ -18,10 +18,13 @@ described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
 and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
 family of the three normal ops, Refine All Normals as an op whose params
 choose a member, and beside it Expand All Track Views, an op that adds to each
-point's track observations in the images that see its patch, on two surfaces,
+point's track observations in the images that see its patch, on four surfaces,
 `sfmtool.bench.expand_track_views`, which takes the op's params as a dict and
-returns its values, and `sfm xform --expand-track-views`, which reads the
-params in the text form; and Prune Covered Observations, which no surface runs
+returns its values, `sfm xform --expand-track-views`, which reads the
+params in the text form, the viewer's `Expand All Track Views...`, a
+background task behind a dialog that is the property sheet of the params, and
+the MCP tool `expand_all_track_views`, whose schema and parse are the
+params'; and Prune Covered Observations, which no surface runs
 through the crate yet; and what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the resources a run
 reads, the point map and "unchanged" in the output, one cancelled error, and
@@ -31,7 +34,8 @@ and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
 standing spec [gui/property-sheet.md](../gui/property-sheet.md), in the dialog
 of the normal steps' settings that the viewer opens over a reconstruction, from
-Refine All Normals, and over one bench track, from Track View. Nothing else in it
+Refine All Normals, and over one bench track, from Track View, and in the
+settings dialog of the viewer's Expand All Track Views. Nothing else in it
 is built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
@@ -476,9 +480,9 @@ op's outputs are of three sorts:
     storing, so as a value it becomes a field the run fills.
 - **The narrative**: the sentence a person reads in the Action Log, built
   from the values. It is built (`Op::text`, [ops.md](../ops.md)), and the
-  viewer writes it for Refine All Normals and Prune Covered Observations. It
-  is to replace the other summary sentences Refine All Normals has, core's
-  `progress_info!` and Python's `_summary`
+  viewer writes it for Refine All Normals, Expand All Track Views and Prune
+  Covered Observations. It is to replace the other summary sentences Refine
+  All Normals has, core's `progress_info!` and Python's `_summary`
   ([What one operation costs today](#what-one-operation-costs-today)).
 
 Values are described in the same schema language as params: field types
@@ -1244,11 +1248,11 @@ share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
-`Operation` has 36 constants, all listed in `Operation::ALL`:
+`Operation` has 37 constants, all listed in `Operation::ALL`:
 
 | Constants | As ops |
 |-----------|--------|
-| Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Retriangulate All Points (consensus), Refit All Points, Refine All Normals, Fill Surface Gaps, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (17) | ops whose output `Replaces` the reconstruction; slow cost class |
+| Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Retriangulate All Points (consensus), Refit All Points, Refine All Normals, Fill Surface Gaps, Expand All Track Views, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (18) | ops whose output `Replaces` the reconstruction; slow cost class |
 | Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
 | Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal (3) | the same, and the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
@@ -1702,10 +1706,15 @@ One op at a time, each step leaving every surface working:
    as an op from the start, in `sfmtool-ops` over the core function
    `bench::expand_track_views`
    ([core/bench/expand-track-views.md](../core/bench/expand-track-views.md)),
-   with its params and values derived. It is on two surfaces, Python's
-   `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
+   with its params and values derived. It is on four surfaces, Python's
+   `sfmtool.bench.expand_track_views`, `sfm xform --expand-track-views`
    ([cli/reconstruction/xform/expand-track-views-command.md](../cli/reconstruction/xform/expand-track-views-command.md)),
-   and not in the viewer or on its MCP endpoint. Its
+   the viewer's `Expand All Track Views...` and the MCP tool
+   `expand_all_track_views`
+   ([gui/edits/expand-all-track-views.md](../gui/edits/expand-all-track-views.md)).
+   In the viewer it is an `Operation` constant with a `Job` that calls the
+   op, as the other background tasks are built today, and its version label
+   and Action Log sentence are the op's. Its
    params hold one group of settings per source of views, each with its own
    switch, and the one source built is the geometry.
 4. One run path that a surface calls, and Prune Covered Observations on every

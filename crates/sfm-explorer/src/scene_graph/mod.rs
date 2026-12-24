@@ -299,6 +299,12 @@ pub(crate) struct SceneGraphResponse {
     /// `AppState::start_fill_surface_gaps` sends it to a worker after the
     /// frame.
     pub(crate) fill_surface_gaps: Option<ReconId>,
+    /// `Expand All Track Views...` chosen from a reconstruction's context
+    /// menu: ask for the run's settings, through
+    /// `AppState::open_expand_all_track_views`, whose `Run` adds to every
+    /// point an observation in each image that sees its patch and that its
+    /// track's thresholds take in, as the node's next version.
+    pub(crate) expand_all_track_views: Option<ReconId>,
     /// `Prune Covered Observations` chosen from a reconstruction's context
     /// menu: retire every observation a finer tracked one covers, as the node's
     /// next version. A bulk edit, and a long one, so
@@ -1164,7 +1170,11 @@ fn show_node_header(
     // `ui.close()` on each item that actually does something.
     crate::context_menu::on_secondary_click(&row)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| node_context_menu(ui, node, out));
+        .show(|ui| {
+            // The viewer's longest menu, taller than a window at its minimum
+            // height, so it scrolls where it does not fit.
+            crate::context_menu::scroll_to_fit(ui, |ui| node_context_menu(ui, node, out));
+        });
 
     // Reserved whether or not it is painted, so the name does not jump sideways
     // as the selection moves and so every id downstream of it holds still.

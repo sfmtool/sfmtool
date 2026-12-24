@@ -707,6 +707,10 @@ pub(crate) fn parse(
                 include_dropped: args.optional_bool("include_dropped")?.unwrap_or(false),
             },
         },
+        "expand_all_track_views" => Command::ExpandAllTrackViews {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            params: args.expand_track_views_params()?,
+        },
         "prune_covered_observations" => {
             let defaults = PruneCoveredOptions::default();
             Command::PruneCoveredObservations {
@@ -2428,6 +2432,30 @@ impl Args<'_> {
                 "does not know the fit {other:?} — the fits are all_observations and consensus."
             ))),
         }
+    }
+
+    /// `expand_all_track_views`' settings: the params of the op Expand All
+    /// Track Views, read by their schema from every argument but the node's
+    /// label, so a refusal names the setting's path, and then checked by the
+    /// op's own check, which refuses every source of views switched off by
+    /// the path of the switch.
+    fn expand_track_views_params(
+        &self,
+    ) -> Result<sfmtool_core::bench::ExpandTrackViewsOptions, ToolError> {
+        use sfmtool_params::Params;
+        let mut given = self.map.clone();
+        given.remove("reconstruction_label");
+        let refused = |e: &dyn std::fmt::Display| self.error(format!("refuses {e}"));
+        let params =
+            sfmtool_core::bench::ExpandTrackViewsOptions::from_value(&Value::Object(given))
+                .map_err(|e| refused(&e))?;
+        <sfmtool_ops::ExpandAllTrackViews as sfmtool_ops::Op>::check_params(&params).map_err(
+            |e| match e {
+                sfmtool_ops::OpError::Params(e) => refused(&e),
+                e => refused(&e),
+            },
+        )?;
+        Ok(params)
     }
 
     /// The normal step `normal` names, `{ "op": <id>, "params": {…} }`, read as

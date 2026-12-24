@@ -139,6 +139,33 @@ pub(crate) fn submenu<'a, R>(
     menu
 }
 
+/// Draw the entries of a menu so that a menu taller than the window scrolls.
+///
+/// egui clips a popup to the window and gives it no scroll bar, so the entries
+/// of a menu taller than the window that fall past the window's edge are not
+/// drawn and cannot be pressed. This lays the entries out in a vertical scroll
+/// area no taller than the window less the popup frame's margins, as egui's own
+/// combo box does for its list. A menu that fits is drawn at its full height
+/// with no scroll bar.
+///
+/// The height is offered to the scroll area explicitly, because a popup
+/// measures its content in a first frame that offers egui's default area
+/// height (400 points) and keeps the size it measured: without the offer a
+/// menu between 400 points and the window's height would scroll in a window
+/// it fits.
+pub(crate) fn scroll_to_fit<R>(
+    ui: &mut egui::Ui,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let margins = egui::Frame::popup(ui.style()).total_margin().sum().y;
+    let max_height = ui.ctx().content_rect().height() - margins;
+    ui.set_max_height(max_height);
+    egui::ScrollArea::vertical()
+        .max_height(max_height)
+        .show(ui, add_contents)
+        .inner
+}
+
 /// Where [`once_decided`] keeps the place of its menu.
 fn placed_id(popup_id: egui::Id) -> egui::Id {
     popup_id.with("placed at")

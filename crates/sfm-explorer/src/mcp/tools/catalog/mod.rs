@@ -84,6 +84,24 @@ fn normal_step_object(
     }
 }
 
+/// The schema of a tool whose settings are the params `P` of an op:
+/// [`object`] of the tool's `required` properties and, optional, one property
+/// per field of `P`, as the params' own JSON Schema gives it
+/// (`sfmtool_params::Schema::to_json_schema`), with its description, default
+/// and range.
+fn op_params_object<P: sfmtool_params::Params>(required: &[(&str, Value)]) -> Value {
+    // No field of these params is a choice between ops, so there is no
+    // sentence about where a choice's settings are listed.
+    let params = P::schema().to_json_schema("");
+    let settings: Vec<(&str, Value)> = params["properties"]
+        .as_object()
+        .expect("a params schema is an object")
+        .iter()
+        .map(|(name, schema)| (name.as_str(), schema.clone()))
+        .collect();
+    object(&settings, required)
+}
+
 /// An object schema from its optional and required properties.
 fn object(optional: &[(&str, Value)], required: &[(&str, Value)]) -> Value {
     let mut properties = Map::new();
