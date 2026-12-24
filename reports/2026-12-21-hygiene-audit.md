@@ -225,6 +225,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 - Effort: low.
 - Risk: low — the printed numbers change only for files with points at infinity.
 
+> _Status (2026-12-23): **Done** — the position range and the nearest-neighbour distances of the verbose `sfm inspect` summary are over the finite points, and both headings say how many points at infinity were left out when there are some. With no finite point the range, and with fewer than two the distances, print a sentence instead. Branch `fix-1220-24-summary-infinity-points`._
+
 **Let the convention bindings take one pose or a batch, and delete the Python renames in `colmap/convention.py`**
 - Location (check 13): `src/sfmtool/colmap/convention.py:64-196`; the bindings `flip_camera_poses_s`, `poses_colmap_to_canonical`, `poses_canonical_to_colmap`, `relative_poses_conjugate_s`, `world_rotate_w` and `world_rotate_w_inverse` in `sfmtool._sfmtool.geometry`.
 - Problem: eight public functions only rename a binding (plural to singular, or to `_batch`) and add an `atleast_2d` / `[0]` reshape; `points_xyzw_rotate_w(_inverse)` slices `[:, :3]` and puts `w` back around a 3-column binding; and `flip_camera_pose_matrix_s` computes `S·R` and `S·t` with a Python `_S`, while the module docstring says the Rust primitives are "the single source of truth for the S/W math". [Logic lives in Rust, not in Python wrappers](../specs/STANDARDS.md#logic-lives-in-rust-not-in-python-wrappers).
