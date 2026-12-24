@@ -197,8 +197,19 @@ pub(crate) fn run_frame(
     state: &mut AppState,
     events: Vec<egui::Event>,
 ) -> super::SceneGraphResponse {
+    run_frame_in(panel, ctx, state, events, VIEWPORT)
+}
+
+/// [`run_frame`] in a window of `size` points.
+fn run_frame_in(
+    panel: &mut SceneGraphPanel,
+    ctx: &egui::Context,
+    state: &mut AppState,
+    events: Vec<egui::Event>,
+    size: egui::Vec2,
+) -> super::SceneGraphResponse {
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), VIEWPORT)),
+        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), size)),
         events,
         ..Default::default()
     };
@@ -1645,6 +1656,123 @@ fn the_context_menu_survives_the_rows_selection_changing_under_it() {
         context_menu_open(&panel, b),
         "the menu vanished when the row it belongs to became the selection"
     );
+}
+
+/// In a window taller than the reconstruction row's context menu, the menu is
+/// drawn whole: its last entry, `Close`, is pressed with no scrolling.
+///
+/// The menu's entries are in a scroll area so that a short window can reach
+/// them all, and a scroll area left at the 400 points egui offers a popup
+/// while measuring it would cut the menu off there in every window.
+#[test]
+fn the_context_menu_is_drawn_whole_in_a_window_it_fits() {
+    let mut state = AppState::new();
+    state.append_node(posed_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+
+    let close = panel
+        .hit_rect(row_id(id, "close_node"))
+        .expect("the menu has a Close entry");
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, VIEWPORT);
+    assert!(
+        screen.contains_rect(close),
+        "{close:?} is not in {screen:?}"
+    );
+    let response = click(&mut panel, &ctx, &mut state, row_id(id, "close_node"));
+    assert_eq!(response.close_node, Some(id));
+}
+
+/// In a window shorter than the reconstruction row's context menu, the menu
+/// is no taller than the window and scrolls, so its last entry, `Close`, can
+/// be brought into the window and pressed.
+///
+/// The window is 400 points high, less than the 600 point minimum a person can
+/// drag the viewer's window to, so the menu does not fit however few entries
+/// apply. Without the scroll area egui draws the menu past the window's bottom
+/// edge and clips it there, and no wheel turn brings `Close` up.
+#[test]
+fn the_context_menu_scrolls_to_its_last_entry_in_a_short_window() {
+    const SHORT: egui::Vec2 = egui::vec2(320.0, 400.0);
+    let mut state = AppState::new();
+    state.append_node(posed_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    let mut panel = SceneGraphPanel::new();
+    let ctx = egui::Context::default();
+    crate::style::install(&ctx);
+    let frame = |panel: &mut SceneGraphPanel, state: &mut AppState, events| {
+        run_frame_in(panel, &ctx, state, events, SHORT)
+    };
+    for _ in 0..2 {
+        frame(&mut panel, &mut state, Vec::new());
+    }
+    let row = panel
+        .hit_rect(row_id(id, "node_label"))
+        .expect("the row is drawn")
+        .center();
+    frame(&mut panel, &mut state, vec![egui::Event::PointerMoved(row)]);
+    for pressed in [true, false] {
+        let click = button(row, egui::PointerButton::Secondary, pressed);
+        frame(&mut panel, &mut state, vec![click]);
+    }
+    frame(&mut panel, &mut state, Vec::new());
+
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, SHORT);
+    let rect_of = |panel: &SceneGraphPanel, what: &str| {
+        panel
+            .hit_rect(row_id(id, what))
+            .unwrap_or_else(|| panic!("the menu has no {what} entry"))
+    };
+    // The menu is open with its first entries in the window and `Close` below
+    // the window's bottom edge.
+    let reset = rect_of(&panel, "reset_transform");
+    assert!(
+        screen.contains_rect(reset),
+        "{reset:?} is not in {screen:?}"
+    );
+    let mut close = rect_of(&panel, "close_node");
+    assert!(
+        close.top() >= screen.bottom(),
+        "Close at {close:?} is already in the window {screen:?}, so nothing here scrolls"
+    );
+
+    // Turn the wheel over the menu until it stops moving.
+    let over = reset.center();
+    frame(
+        &mut panel,
+        &mut state,
+        vec![egui::Event::PointerMoved(over)],
+    );
+    for _ in 0..40 {
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -3.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut panel, &mut state, vec![wheel]);
+        for _ in 0..3 {
+            frame(&mut panel, &mut state, Vec::new());
+        }
+        let now = rect_of(&panel, "close_node");
+        if now == close {
+            break;
+        }
+        close = now;
+    }
+    assert!(
+        screen.contains_rect(close),
+        "Close is at {close:?} after scrolling, outside the window {screen:?}"
+    );
+
+    // And a click on it there reaches it.
+    let pos = close.center();
+    frame(&mut panel, &mut state, vec![egui::Event::PointerMoved(pos)]);
+    frame(&mut panel, &mut state, vec![press(pos, true)]);
+    let response = frame(&mut panel, &mut state, vec![press(pos, false)]);
+    assert_eq!(response.close_node, Some(id));
 }
 
 /// The other order: the row's selected state changed, and only *then* is the

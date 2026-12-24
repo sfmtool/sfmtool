@@ -3605,6 +3605,11 @@ Scene panel learns that a menu is over part of it.
   after it), not from its role, since the platforms disagree on the role.
 - **Their widgets are not repeated in the main list.** A dialog's and a menu's
   widgets are in its own `widgets`, with `rect_px` in the same target's pixels.
+- **A menu that scrolls lists the entries in view.** The Scene panel's
+  reconstruction row menu scrolls in a window too short for it
+  ([scene-graph.md](scene-graph.md)). Its `widgets` then hold the entries in
+  the window, as for any widget clipped out entirely, and a `scroll_bar`; a
+  `scroll` over one of its entries brings the others into the next listing.
 
 **How each is recognised.** A menu's owner is the widget whose id gives the
 popup's area id: `egui::Popup` names its area `owner.with("popup")`, as

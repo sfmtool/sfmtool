@@ -73,7 +73,10 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_patch_surface_entries(ui, node, out);
     show_colour_model_entries(ui, node, out);
     ui.separator();
-    if ui.button("Close").clicked() {
+    if out
+        .hit(row_id(node.id, "close_node"), ui.button("Close"))
+        .clicked()
+    {
         out.response.close_node = Some(node.id);
         ui.close();
     }

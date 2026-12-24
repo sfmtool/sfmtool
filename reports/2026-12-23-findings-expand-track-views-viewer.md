@@ -13,3 +13,12 @@ and outside that change.
 - Proposed fix: have the sheet draw a group at the top level of a form open until it is closed, or only where the form's top level holds a single group, and say so in `specs/gui/property-sheet.md`; the dialog's tests and `the_dialogs_name_their_fields` then find the settings without opening the section.
 - Effort: low.
 - Risk: low: no other form in the viewer has a group at its top level.
+
+## Spec
+
+**The Scene panel spec's list of the reconstruction row's menu entries omits `Clear Inconsistent Colour`**
+- Location: `specs/gui/scene-graph.md`, the bullet "Context menu (G3)" under the reconstruction row, whose list ends "`Drop Colour Model`, `Close`", and the list in the same bullet of the entries greyed while a camera model proposal is open, which ends "`Drop Colour Model`"; `crates/sfm-explorer/src/scene_graph/menus.rs`, `show_colour_model_entries`, which draws `Clear Inconsistent Colour` directly under `Drop Colour Model`.
+- Problem: the menu holds 26 entries and the bullet names 25. `Clear Inconsistent Colour` is drawn between `Drop Colour Model` and `Close`, as the same spec's own bullet "**`Clear Inconsistent Colour`**, directly under `Drop Colour Model`" and the `ui_basic` test `the_reconstruction_rows_context_menu_lists_every_entry` both say, so the bullet's list has drifted from the code. Whether the entry is greyed while a camera model proposal is open was read from `state::edits::clear_inconsistent_colour_refusal` taking the node's edit refusal as its `edit` argument; not confirmed by running the viewer.
+- Proposed fix: add `Clear Inconsistent Colour` after `Drop Colour Model` in the bullet's list of entries, and in its list of the entries a proposal greys once that is confirmed.
+- Effort: low.
+- Risk: low: a spec sentence only.

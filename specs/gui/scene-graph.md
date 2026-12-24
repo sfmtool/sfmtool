@@ -401,6 +401,12 @@ fixed-height for virtualization.
   `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`, `Calibrate Colour Model`, `Calibrate Images Not Calibrated`,
   `Drop Colour Model`, `Close`.
+  The menu is the viewer's longest, about 670 points high, which is more
+  than the window's minimum height of 600. In a window it does not fit, it is
+  as high as the window and its entries scroll, under a wheel, a trackpad or
+  the scroll bar at its right edge, so every entry can be reached; in a window
+  it fits, it is drawn whole with no scroll bar
+  (`context_menu::scroll_to_fit`).
   While a camera model proposal is open on the node
   ([edits/switch-camera-model.md](edits/switch-camera-model.md)), the entries
   that edit it (`Reset Transform`, `Bake Transform`, `Scale to Median
@@ -2022,9 +2028,15 @@ bundle from `retain_nodes` on the next frame.
   patch surfaces, `Calibrate Colour Model` is enabled and `Calibrate Images
   Not Calibrated`, `Drop Colour Model` and `Clear Inconsistent Colour` greyed
   since the demo holds the identity colour model, and `Build Index Files` is greyed until `.sift` files
-  exist. A
+  exist. On a display too short for the menu, as CI's macOS runner's is, a
+  listing holds the entries in the window, so the test turns the wheel over
+  the menu until a listing holds nothing new and checks the entries of all
+  the listings together. A
   submenu's contents exist only once it is opened, and are covered
-  headlessly. The window title is covered by lib tests only:
+  headlessly, as is the scrolling: in a window 400 points high `Close` starts
+  below the window's bottom edge, comes into the window under the wheel and
+  is pressed there, and in a window that fits the menu `Close` is pressed
+  with no scrolling. The window title is covered by lib tests only:
   `window_title` decides the string on its own, and a windowed test of the
   multi-file case would need two `.sfmr` fixtures on disk.
 

@@ -1170,7 +1170,11 @@ fn show_node_header(
     // `ui.close()` on each item that actually does something.
     crate::context_menu::on_secondary_click(&row)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| node_context_menu(ui, node, out));
+        .show(|ui| {
+            // The viewer's longest menu, taller than a window at its minimum
+            // height, so it scrolls where it does not fit.
+            crate::context_menu::scroll_to_fit(ui, |ui| node_context_menu(ui, node, out));
+        });
 
     // Reserved whether or not it is painted, so the name does not jump sideways
     // as the selection moves and so every id downstream of it holds still.
