@@ -735,6 +735,9 @@ def _create_merged_reconstruction(
             else np.ascontiguousarray(images["thumbnails_y_x_rgb"], dtype=np.uint8)
         ),
         positions=np.ascontiguousarray(points["positions_xyzw"], dtype=np.float64),
+        # The merge renumbers the points, so none of them is the first input's
+        # point of the same index, even where the two counts are equal.
+        source_point_indexes=np.full(len(points["positions_xyzw"]), -1, dtype=np.int64),
         colors=np.ascontiguousarray(points["colors"], dtype=np.uint8),
         rms_reprojection_errors=np.ascontiguousarray(
             points["errors"], dtype=np.float32

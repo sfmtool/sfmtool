@@ -1172,7 +1172,8 @@ it replaces:
 | The centre moves, the frame staying (`resect_images` among others) | Kept |
 | An observation is added or removed, a patch surface or its texels change | Kept: the term describes the patch |
 | The point becomes a point at infinity or the reverse, or its frame no longer gives a normal | Not fitted |
-| A new point (`add_point`), or a bench commit whose track absorbs other points | Not fitted |
+| A turned coefficient is 65,520 or more in magnitude, which `float16` rounds to infinity | Not fitted: the file could not hold it, so a value the rule leaves can always be saved |
+| A new point (`add_point`), a merged point (`sfm merge`), or a bench commit whose track absorbs other points | Not fitted |
 | Points removed, reordered or subset | Each moves with its point |
 
 A move of the centre keeps the term whatever its direction, a move along the

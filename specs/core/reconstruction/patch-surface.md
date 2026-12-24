@@ -542,6 +542,7 @@ with its point:
 | `EditedReconstruction::materialize` | moved with their points and observations |
 | `drop_image_adjustments`, `switch_camera_model`, `recompute_*`, `to_minimal`, `fill_keypoints_from_sift` | untouched: no patch frame moves |
 | `clone_with_changes` from Python | as [python-bindings.md](../../python-bindings.md#the-patch-surface) says; a call that drops or reorders points names each new point's source with `source_point_indexes`, and one that changes the point count without it leaves every patch unmeasured |
+| `sfm merge` | every patch unmeasured: a merged point names no source |
 | `sfm xform --localize-keypoints`, and the compaction `sfm embed-patches` runs | survivors named by `source_point_indexes`: each carried by the rule from its source, its observations matched by image |
 | `sfm xform --add-patch-bitmaps`, `--refine-keypoints` | render at the surface's resolution unless `resolution` is given, so every patch keeps its rows and status (`--refine-keypoints` moves keypoints, not frames); a given `resolution` other than the surface's leaves every patch unmeasured at it |
 | `sfm xform --drop-patch-bitmaps`, `--minimal` | kept |
