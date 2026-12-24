@@ -2150,14 +2150,14 @@ and calibrating with the photographs decoded (the better of two runs):
   and with it on, which reads the terms, gives (bar; views flagged /
   kept whole / retired):
 
-| Ground truth | At the defaults, without → with the terms fitted | With its own term, without → with |
-|---|---|---|
-| `seoul_bull_sculpture`, second | 61.66; 47 / 47 / 0 → 61.79; 47 / 47 / 0 | 61.66; 47 / 47 / 0 → 61.79; 47 / 47 / 0 |
-| `seattle_backyard` | 11.25; 330 / 330 / 0 → 10.13; 463 / 457 / 6 | 12.02; 344 / 344 / 0 → 11.62; 371 / 370 / 1 |
-| `kerry_park`, first | 96.56; 96 / 89 / 7 → 97.27; 87 / 79 / 8 | 102.02; 100 / 93 / 7 → 102.75; 96 / 89 / 7 |
-| `dino_dog_toy` | 6.95; 1810 / 1414 / 396 → 6.93; 1974 / 1527 / 447 | 7.84; 1590 / 1245 / 345 → 7.99; 1650 / 1284 / 366 |
+| Ground truth | No term fitted | Terms fitted, option off | Terms fitted, option on |
+|---|---|---|---|
+| `seoul_bull_sculpture`, second | 61.66; 47 / 47 / 0 | 61.79; 47 / 47 / 0 | 61.79; 47 / 47 / 0 |
+| `seattle_backyard` | 11.25; 330 / 330 / 0 | 10.13; 463 / 457 / 6 | 11.60; 372 / 371 / 1 |
+| `kerry_park`, first | 96.56; 96 / 89 / 7 | 97.27; 87 / 79 / 8 | 102.58; 95 / 88 / 7 |
+| `dino_dog_toy` | 6.95; 1810 / 1414 / 396 | 6.93; 1974 / 1527 / 447 | 7.98; 1640 / 1276 / 364 |
 
-  On `seattle_backyard` the flagged texels at the defaults go from 12,117 to
+  On `seattle_backyard` the flagged texels with the option off go from 12,117 to
   22,592, and of the views that become flagged 134 of 147 are of points with a
   term.
 

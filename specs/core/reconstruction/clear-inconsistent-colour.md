@@ -609,7 +609,19 @@ than they do under records fitted without terms.
 **Measured** on 2026-12-24 on copies of the ground truths, each calibrated,
 as bar; views flagged / kept whole / retired; flagged texels:
 
-@@TABLE@@
+| Ground truth | Option off | Option on |
+|---|---|---|
+| `seoul_bull_sculpture`, second | 61.79; 47 / 47 / 0; 1,845 | 61.79; 47 / 47 / 0; 1,840 |
+| `seattle_backyard` | 10.13; 463 / 457 / 6; 22,592 | 11.60; 372 / 371 / 1; 13,240 |
+| `kerry_park`, first | 97.27; 87 / 79 / 8; 9,799 | 102.58; 95 / 88 / 7; 9,924 |
+| `dino_dog_toy` | 6.93; 1974 / 1527 / 447; 307,852 | 7.98; 1640 / 1276 / 364; 231,150 |
+
+Comparing the views through the stored coefficients as they are, with the
+view being judged among those they were fitted to, flags fewer: 1518 views
+and 209,097 texels on `dino_dog_toy`, 371 and 13,085 on `seattle_backyard`,
+94 and 9,844 on `kerry_park` and 46 and 1,828 on `seoul_bull_sculpture`, at
+a bar within 0.2 of the one above. A view that differs pulls coefficients it
+was fitted with toward itself, which makes its difference smaller.
 
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has
