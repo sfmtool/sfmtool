@@ -64,6 +64,11 @@ pub use inclusion::{
     TrackReport, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,
     DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
+mod image_subset;
+pub use image_subset::{
+    bundle_adjust_image_subset, ImageSubset, ImageSubsetAdjustment, ImageSubsetAdjustmentEnd,
+    ImageSubsetAdjustmentError, ImageSubsetAdjustmentOptions, ImageSubsetPoint,
+};
 mod pose_refinement;
 pub use pose_refinement::{
     refine_image_poses, ImagePoseRefinement, ImagePoseRefinementEnd, ImagePoseRefinementError,

@@ -96,7 +96,7 @@ impl Default for ImagePoseRefinementOptions {
 
 impl ImagePoseRefinementOptions {
     /// The refusals of the settings, as [`refine_image_poses`] documents them.
-    fn check(&self) -> Result<(), ImagePoseRefinementError> {
+    pub(super) fn check(&self) -> Result<(), ImagePoseRefinementError> {
         let setting = |setting, value, requirement| ImagePoseRefinementError::Setting {
             setting,
             value,

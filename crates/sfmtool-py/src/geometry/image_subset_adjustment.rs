@@ -1,0 +1,359 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Binding for the adjustment of an image subset, `bundle_adjust_image_subset`
+//! (`specs/core/geometry/image-subset-adjustment.md`).
+
+use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+
+use sfmtool_core::geometry::{
+    bundle_adjust_image_subset as core_bundle_adjust_image_subset, AdjustmentPassesOptions,
+    FreePointPolicy, ImageClass, ImagePoseRefinementOptions, ImageSubset, ImageSubsetAdjustmentEnd,
+    ImageSubsetAdjustmentOptions, ImageSubsetPoint,
+};
+use sfmtool_core::progress::Cancelled;
+
+use crate::geometry::bundle_adjust::{read_cameras, read_mask, read_scene, SceneArgs};
+use crate::geometry::bundle_adjust_in_passes::{
+    consensus_start_to_py, pass_to_py, passes_end_name, passes_options_from_py,
+};
+use crate::geometry::bundle_adjust_inclusion::{indexes_to_py, PyInclusion};
+use crate::geometry::image_pose_refinement::report_to_py;
+use crate::geometry::reconstruction_growth::rows_to_py;
+use crate::geometry::PyCameraIntrinsics;
+use crate::helpers::value_err;
+use crate::progress::{cancelled_err, run, PyProgress, Watch};
+
+/// The name a call ended under.
+fn end_name(end: ImageSubsetAdjustmentEnd) -> &'static str {
+    match end {
+        ImageSubsetAdjustmentEnd::Placed => "placed",
+        ImageSubsetAdjustmentEnd::Degenerate => "degenerate",
+        ImageSubsetAdjustmentEnd::Cancelled => "cancelled",
+    }
+}
+
+/// The name of an image class, as `IMAGE_CLASS_NAMES` spells it.
+fn class_name(class: ImageClass) -> &'static str {
+    match class {
+        ImageClass::Fitting => "fitting",
+        ImageClass::Stuck => "stuck",
+        ImageClass::Unconstrained => "unconstrained",
+    }
+}
+
+/// The refinement's settings from a dict of `refine_image_poses`' keyword
+/// arguments: a missing key at its default, an unknown key or a value of the
+/// wrong type a `ValueError`.
+fn refinement_options_from_py(
+    dict: Option<&Bound<'_, PyDict>>,
+) -> PyResult<ImagePoseRefinementOptions> {
+    let mut o = ImagePoseRefinementOptions::default();
+    let Some(dict) = dict else {
+        return Ok(o);
+    };
+    for (key, value) in dict.iter() {
+        let key: String = key.extract()?;
+        let set = |o: &mut ImagePoseRefinementOptions| -> PyResult<bool> {
+            match key.as_str() {
+                "loss_scale_sigmas" => o.loss_scale_sigmas = value.extract()?,
+                "set_aside_sigmas" => o.set_aside_sigmas = value.extract()?,
+                "readmit_sigmas" => o.readmit_sigmas = value.extract()?,
+                "max_set_aside_rounds" => o.max_set_aside_rounds = value.extract()?,
+                "inlier_sigmas" => o.inlier_sigmas = value.extract()?,
+                "stuck_fraction" => o.stuck_fraction = value.extract()?,
+                "max_iters" => o.max_iters = value.extract()?,
+                "min_observations" => o.min_observations = value.extract()?,
+                _ => return Ok(false),
+            }
+            Ok(true)
+        };
+        let known =
+            set(&mut o).map_err(|e| PyValueError::new_err(format!("refinement['{key}']: {e}")))?;
+        if !known {
+            return Err(PyValueError::new_err(format!(
+                "refinement has no key '{key}'; its keys are 'loss_scale_sigmas', \
+                 'set_aside_sigmas', 'readmit_sigmas', 'max_set_aside_rounds', \
+                 'inlier_sigmas', 'stuck_fraction', 'max_iters' and 'min_observations'"
+            )));
+        }
+    }
+    Ok(o)
+}
+
+/// Adjust a subset of the images alone, then place every other image and
+/// point against it in one pass
+/// (``specs/core/geometry/image-subset-adjustment.md``).
+///
+/// The subset is ``subset_size`` images chosen at random from ``seed``, or,
+/// with ``image_frame``, that many rig frames, each frame's images taken
+/// together; or the images ``subset`` names. It is adjusted by the passes
+/// (``bundle_adjust_in_passes``) over the observations among its images of
+/// the points two or more of them observe, every intrinsic held. Every other
+/// image is then refined (``refine_image_poses``) against the points that
+/// adjustment placed, held, at the noise level it ended at, and every other
+/// point is triangulated from its observations in the posed images: the
+/// subset's images the adjustment classed fitting and the other images whose
+/// refinement ended fitting.
+///
+/// Args:
+///     cameras, image_camera, quaternions_wxyz, translations, points, uv,
+///         obs_image, obs_point: As ``bundle_adjust_solve``.
+///     subset_size: How many images, or rig frames with ``image_frame``, to
+///         choose at random; at or over the count there is, every one.
+///         Exactly one of ``subset_size`` and ``subset`` is given.
+///     seed: The seed of the random choice (default 0).
+///     subset: (n,) uint32 indexes of the images to adjust together, each
+///         once. ``image_frame`` is not read for it.
+///     image_frame: Optional (n_img,) uint32 rig frame index of each image.
+///     point_at_infinity, image_adjustments,
+///         image_radial_bspline_adjustments, image_rolling_shutter_rates,
+///         rolling_shutter_scanlines: As ``bundle_adjust_solve``.
+///     free_points_cross: Whether a free point may cross between a position
+///         and a direction, in the subset's solves and the triangulation
+///         (default True).
+///     max_iters, min_obs: Each of the subset's solves' iteration budget and
+///         degenerate exit (defaults 60 and 12).
+///     passes: Optional dict of the subset's passes' settings, keyed as
+///         ``bundle_adjust_in_passes``' keyword arguments (other than
+///         ``max_iters`` and ``min_obs``).
+///     refinement: Optional dict of the other images' refinement settings,
+///         keyed as ``refine_image_poses``' keyword arguments.
+///     progress: A ``sfmtool.progress.Progress`` that receives the phases
+///         ``adjust the image subset``, ``place the other images`` and
+///         ``triangulate the other points``. Cancelling it stops the call.
+///         The GIL is released while it runs.
+///
+/// Returns:
+///     A dict of ``quaternions_wxyz`` (n_img, 4), ``translations``
+///     (n_img, 3), ``points`` (n_pt, 3) and ``point_at_infinity`` (n_pt,),
+///     the state the call returned; ``subset`` (int64), the images adjusted
+///     together, ascending, and ``subset_classes``, each one's class at the
+///     end of its adjustment; ``subset_observations`` (int64), the
+///     observations that adjustment was given, which the indexes of
+///     ``passes`` are positions in; ``passes``, a dict of ``end``,
+///     ``passes`` (one dict per pass, as ``bundle_adjust_in_passes``
+///     reports them), ``consensus_start`` and ``inclusion``; ``sigma_px``,
+///     the noise level the subset ended at; ``refined``, one dict per image
+///     outside the subset, as ``refine_image_poses`` reports them;
+///     ``adjusted``, ``triangulated`` and ``kept`` (int64), the points the
+///     subset's adjustment placed, those triangulated after it, and those
+///     placed by neither, which keep their rows; ``residual_norms`` (n_obs,),
+///     every observation's at the end, ``inf`` where it has none;
+///     ``inliers``, those within the refinement's ``inlier_sigmas`` times
+///     ``sigma_px``; and ``end``, ``"placed"`` or ``"degenerate"``. No
+///     argument is changed.
+///
+/// Raises:
+///     ValueError: For an array not as long as what it is parallel to, an
+///         index out of range, cameras ``bundle_adjust_solve`` would refuse,
+///         both or neither of ``subset_size`` and ``subset``, an image named
+///         twice in ``subset``, a subset of fewer than two images, a pose
+///         that is not finite, and a setting outside its range.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+///     or ``progress``'s ``on_event`` raised while the call ran, which
+///     stops it.
+///     InterruptedError: When ``progress`` was cancelled.
+// A Python docstring, not Rust prose: rustdoc would parse the indented
+// continuation lines of ``Args:`` as Rust code blocks.
+#[allow(rustdoc::invalid_rust_codeblocks)]
+#[pyfunction]
+#[pyo3(signature = (
+    cameras,
+    image_camera,
+    quaternions_wxyz,
+    translations,
+    points,
+    uv,
+    obs_image,
+    obs_point,
+    *,
+    subset_size = None,
+    seed = 0,
+    subset = None,
+    image_frame = None,
+    point_at_infinity = None,
+    image_adjustments = None,
+    image_radial_bspline_adjustments = None,
+    image_rolling_shutter_rates = None,
+    rolling_shutter_scanlines = None,
+    free_points_cross = FreePointPolicy::default().cross,
+    max_iters = AdjustmentPassesOptions::default().max_iters,
+    min_obs = AdjustmentPassesOptions::default().min_obs,
+    passes = None,
+    refinement = None,
+    progress = None,
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn bundle_adjust_image_subset<'py>(
+    py: Python<'py>,
+    cameras: Vec<PyRef<'py, PyCameraIntrinsics>>,
+    image_camera: PyReadonlyArray1<'py, u32>,
+    quaternions_wxyz: PyReadonlyArray2<'py, f64>,
+    translations: PyReadonlyArray2<'py, f64>,
+    points: PyReadonlyArray2<'py, f64>,
+    uv: PyReadonlyArray2<'py, f64>,
+    obs_image: PyReadonlyArray1<'py, u32>,
+    obs_point: PyReadonlyArray1<'py, u32>,
+    subset_size: Option<usize>,
+    seed: u64,
+    subset: Option<PyReadonlyArray1<'py, u32>>,
+    image_frame: Option<PyReadonlyArray1<'py, u32>>,
+    point_at_infinity: Option<PyReadonlyArray1<'py, bool>>,
+    image_adjustments: Option<PyReadonlyArray2<'py, f64>>,
+    image_radial_bspline_adjustments: Option<PyReadonlyArray2<'py, f64>>,
+    image_rolling_shutter_rates: Option<PyReadonlyArray2<'py, f64>>,
+    rolling_shutter_scanlines: Option<Vec<Option<String>>>,
+    free_points_cross: bool,
+    max_iters: usize,
+    min_obs: usize,
+    passes: Option<Bound<'py, PyDict>>,
+    refinement: Option<Bound<'py, PyDict>>,
+    progress: Option<PyRef<'py, PyProgress>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let SceneArgs {
+        mut quats,
+        mut trans,
+        points: mut pts,
+        uv: uv_rows,
+        obs_image: oi,
+        obs_point: op,
+    } = read_scene(
+        &quaternions_wxyz,
+        &translations,
+        &points,
+        &uv,
+        &obs_image,
+        &obs_point,
+    )?;
+    let cams = read_cameras(
+        &cameras,
+        &image_camera,
+        image_adjustments.as_ref(),
+        image_radial_bspline_adjustments.as_ref(),
+        image_rolling_shutter_rates.as_ref(),
+        rolling_shutter_scanlines.as_deref(),
+        quats.len(),
+        None,
+    )?;
+    let at_infinity = read_mask(
+        point_at_infinity.as_ref(),
+        "point_at_infinity",
+        "n_pt",
+        pts.len(),
+    )?;
+    let choice = match (subset_size, &subset) {
+        (Some(size), None) => ImageSubset::Random { size, seed },
+        (None, Some(images)) => ImageSubset::Images(to_contiguous!(images).into_owned()),
+        _ => {
+            return Err(PyValueError::new_err(
+                "give exactly one of subset_size and subset",
+            ))
+        }
+    };
+    let frames: Option<Vec<u32>> = image_frame.as_ref().map(|f| to_contiguous!(f).into_owned());
+    let options = ImageSubsetAdjustmentOptions {
+        passes: passes_options_from_py(passes.as_ref(), max_iters, min_obs)?,
+        refinement: refinement_options_from_py(refinement.as_ref())?,
+        free_points: FreePointPolicy {
+            cross: free_points_cross,
+        },
+    };
+
+    let (out, cancelled) = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        let out = core_bundle_adjust_image_subset(
+            &cams.ba_cameras(None),
+            &mut quats,
+            &mut trans,
+            &mut pts,
+            &uv_rows,
+            &oi,
+            &op,
+            at_infinity.as_deref(),
+            frames.as_deref(),
+            &choice,
+            &options,
+            progress,
+        );
+        (out, progress.is_cancelled())
+    })?;
+    let out = out.map_err(value_err)?;
+    if cancelled || out.end == ImageSubsetAdjustmentEnd::Cancelled {
+        return Err(cancelled_err(Cancelled));
+    }
+    let q_rows: Vec<[f64; 4]> = quats.iter().map(|q| [q.w, q.i, q.j, q.k]).collect();
+    let t_rows: Vec<[f64; 3]> = trans.iter().map(|t| [t.x, t.y, t.z]).collect();
+    let d = PyDict::new(py);
+    d.set_item("quaternions_wxyz", rows_to_py(py, &q_rows)?)?;
+    d.set_item("translations", rows_to_py(py, &t_rows)?)?;
+    d.set_item("points", rows_to_py(py, &pts)?)?;
+    d.set_item(
+        "point_at_infinity",
+        PyArray1::from_slice(py, &out.point_at_infinity),
+    )?;
+    d.set_item("subset", indexes_to_py(py, &out.subset))?;
+    d.set_item(
+        "subset_classes",
+        out.subset_classes
+            .iter()
+            .map(|&c| class_name(c))
+            .collect::<Vec<_>>(),
+    )?;
+    d.set_item(
+        "subset_observations",
+        indexes_to_py(py, &out.subset_observations),
+    )?;
+    let passes_out = match out.passes {
+        Some(p) => {
+            let pd = PyDict::new(py);
+            pd.set_item("end", passes_end_name(p.end))?;
+            let list = PyList::empty(py);
+            for pass in &p.passes {
+                list.append(pass_to_py(py, pass)?)?;
+            }
+            pd.set_item("passes", list)?;
+            pd.set_item(
+                "consensus_start",
+                p.consensus_start
+                    .as_ref()
+                    .map(|c| consensus_start_to_py(py, c))
+                    .transpose()?,
+            )?;
+            pd.set_item("inclusion", PyInclusion { inner: p.inclusion })?;
+            Some(pd)
+        }
+        None => None,
+    };
+    d.set_item("passes", passes_out)?;
+    d.set_item("sigma_px", out.sigma_px)?;
+    d.set_item("refined", report_to_py(py, &out.refined)?)?;
+    let of = |kind: ImageSubsetPoint| -> Vec<usize> {
+        (0..out.points.len())
+            .filter(|&p| out.points[p] == kind)
+            .collect()
+    };
+    d.set_item(
+        "adjusted",
+        indexes_to_py(py, &of(ImageSubsetPoint::Adjusted)),
+    )?;
+    d.set_item(
+        "triangulated",
+        indexes_to_py(py, &of(ImageSubsetPoint::Triangulated)),
+    )?;
+    d.set_item("kept", indexes_to_py(py, &of(ImageSubsetPoint::Kept)))?;
+    d.set_item(
+        "residual_norms",
+        PyArray1::from_slice(py, &out.residual_norms),
+    )?;
+    d.set_item("inliers", out.inliers)?;
+    d.set_item("end", end_name(out.end))?;
+    Ok(d)
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(pyo3::wrap_pyfunction!(bundle_adjust_image_subset, m)?)?;
+    Ok(())
+}
