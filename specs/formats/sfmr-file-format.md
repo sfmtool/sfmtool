@@ -246,7 +246,8 @@ the two view spreads and
 `held_out_record_variance_ratio` `null`, not measured, and with
 `colour_test` `null`: no colour test stored, which is what a calibration
 that read none stores. Apart from the camera model name below, nothing else
-changes, and every other value reads as stored. A read followed by a write rewrites it at version 21 with
+changes, and every other value reads as stored. A read followed by a write
+rewrites it at version 21 with
 all four `null`, and a new `content_xxh128`; the photographs the test is
 read from are not in the file, so neither a reader nor `sfm ws upgrade`
 can supply it, and a file gets a test when its colour model is calibrated
@@ -296,8 +297,9 @@ name, refuses a version 21 file as newer than it reads. The refused files are
 version 21 files that development builds wrote with the old name; a build from
 before the change can switch such a file's camera to `SIMPLE_RADIAL_FISHEYE`,
 which with a `k1` of 0 is the same projection
-(`sfm xform --camera-model SIMPLE_RADIAL_FISHEYE`), and this build reads the
-result.
+(`sfm xform --camera-model SIMPLE_RADIAL_FISHEYE`), and a reader reads the
+result. `sfm ws upgrade` does not convert such a file and counts it as already
+current.
 
 ## Coordinate System Conventions
 
@@ -4839,7 +4841,9 @@ measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
 gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model gate as
 `COLOUR_MODEL_FORMAT_VERSION` (`19`), the camera response gate as
 `COLOUR_RESPONSE_FORMAT_VERSION` (`20`), the colour test gate as
-`COLOUR_TEST_FORMAT_VERSION` (`21`), the version from which a
+`COLOUR_TEST_FORMAT_VERSION` (`21`), the gate of the camera model name
+`SIMPLE_FISHEYE` as `SIMPLE_FISHEYE_FORMAT_VERSION` (`21`), the version from
+which a
 `sift_files` file must carry `tracks/keypoints_xy` as
 `SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
 `SFMR_OLDEST_READ_VERSION` and the release the refusal names as

@@ -324,7 +324,7 @@ fn tile_params_from_camera(cam: &CamRigCamera) -> Result<(u32, f64), CamRigConve
 /// The rig frame is the world frame, so `R_rig_from_sensor = R_world_from_tile`
 /// and the stored `sensor_from_rig` rotation is its transpose. The stored
 /// pose is therefore a canonical-convention sensor pose, exactly what
-/// `.camrig` version 2 mandates.
+/// `.camrig` mandates from version 2 on.
 fn sensor_from_rig_quat(world_from_tile_cols: &[f64; 9]) -> [f64; 4] {
     let r_world_from_tile = Matrix3::from_column_slice(world_from_tile_cols);
     let rot = Rotation3::from_matrix_unchecked(r_world_from_tile.transpose());

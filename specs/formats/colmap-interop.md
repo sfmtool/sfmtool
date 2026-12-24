@@ -110,8 +110,8 @@ unchanged. A camera with any other model ID is refused on read with
 
 **COLMAP before 4.0 does not have `SIMPLE_FISHEYE`**, and cannot read a binary
 model or a database that holds such a camera. For such a COLMAP, switch the
-camera to `SIMPLE_RADIAL_FISHEYE` before the export:
-with `radial_distortion_k1 = 0`, which is what the switch gives, it is the same
+camera to `SIMPLE_RADIAL_FISHEYE` before the export: with
+`radial_distortion_k1 = 0`, which is what the switch gives, it is the same
 projection. For a reconstruction,
 `sfm xform in.sfmr out.sfmr --camera-model SIMPLE_RADIAL_FISHEYE`
 ([xform-command.md](../cli/reconstruction/xform/xform-command.md)) does it, and

@@ -286,9 +286,8 @@ content hashes verify) yet structurally invalid.
 
 Each camera's `parameters` key set must match the key set its `model`
 defines, with no key missing and none added. Apart from the retired model name
-above, the format layer does not
-enforce this — `.camrig` carries no camera-model registry — so it is checked
-by the camera-model layer that consumes the rig, not by the `.camrig` reader:
+above, the format layer does not enforce this — `.camrig` carries no
+camera-model registry — so it is checked by the camera-model layer that consumes the rig, not by the `.camrig` reader:
 building a camera from the map refuses an unknown model, a missing parameter
 and a parameter the model does not define
 ([camera-model-registry.md](../core/camera/camera-model-registry.md#the-registry)).

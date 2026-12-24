@@ -774,8 +774,8 @@ fn simple_fisheye_and_simple_radial_fisheye_cameras_read_back_as_written() {
 // SFMTOOL_FISHEYE: no COLMAP model
 //
 // The spline fisheye has no COLMAP model that parameterizes it, so there is no
-// export mapping at all: every write path must reject it with `UnknownModelName` rather than silently
-// approximating.
+// export mapping at all: every write path must reject it with
+// `UnknownModelName` rather than silently approximating.
 // ---------------------------------------------------------------------------
 
 fn sfmtool_fisheye_camera() -> SfmrCamera {

@@ -336,9 +336,9 @@ distortion term, so a solve that starts from it as written cannot model a
 lens's radial distortion. `sfm solve --camera-model SIMPLE_RADIAL` for a
 `SIMPLE_PINHOLE` camera, `--camera-model SIMPLE_RADIAL_FISHEYE` for a
 `SIMPLE_FISHEYE` one, or another model of the same kind with more distortion
-terms, starts instead from this camera refit to that model, at
-the same focal and principal point with zero distortion, which the solve
-then refines; the `.camrig` is not changed
+terms, starts instead from this camera refit to that model, at the same focal
+and principal point with zero distortion, which the solve then refines; the
+`.camrig` is not changed
 ([solve-command.md § Camera Intrinsics](solve-command.md#camera-intrinsics)).
 
 The command prints a summary of the written file after the report: the path,

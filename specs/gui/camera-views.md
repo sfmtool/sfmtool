@@ -1271,8 +1271,8 @@ path into a single function operating on perspective coordinates `(x, y)`:
 `theta_d = theta * (1 + k1*θ² + ...)`, `scale = theta_d / r`. This is
 mathematically equivalent to COLMAP's separated approach.
 
-The 6 COLMAP fisheye models sfmtool reads differ only in the distortion applied in step 3
-(in equidistant/theta space) and in focal length parameterization:
+The 6 COLMAP fisheye models sfmtool reads differ only in the distortion applied
+in step 3 (in equidistant/theta space) and in focal length parameterization:
 
 | COLMAP Model | Focal | Distortion Params | Distortion Formula |
 |---|---|---|---|

@@ -275,8 +275,9 @@ def cancel_as_called(name: str, progress, call: Callable[[], object]) -> list[st
 
 def relabel_camrig(path: Path, version: int, camera_model: str | None = None) -> None:
     """Rewrite the `.camrig` file at ``path`` with ``metadata.json`` at
-    ``version``, and with ``camera_model`` every camera named that. The reader does not check the content hashes, so an older
-    writer's file is made this way."""
+    ``version``, and with ``camera_model`` every camera named that. The reader
+    does not check the content hashes, so an older writer's file is made this
+    way."""
     import zipfile
     from compression import zstd
 

@@ -256,8 +256,8 @@ are in neither, since sfmtool does not write them to COLMAP.
 The COLMAP interop layer (`sfmtool-colmap`) keeps its own table of models: each
 one's COLMAP model ID, and the refusal on write of every model the table does
 not hold, `SFMTOOL_FISHEYE`, `SFMTOOL_PINHOLE` and `EQUIRECTANGULAR`. That is a
-translation between two external conventions, not a restatement of this one, and it is
-specified in [colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).
+translation between two external conventions, not a restatement of this one, and
+it is specified in [colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).
 
 The same crate also keeps a copy of the parameter names of the 12 COLMAP models
 it translates: the `CAMERA_MODELS` table in

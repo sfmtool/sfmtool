@@ -135,8 +135,7 @@ def build_intrinsics_from_camera_config(
     - `camera_config` has full `parameters + width + height` — build directly,
       scaling focal+principal if the actual image resolution differs from the
       calibration resolution (uniform scale only). Aspect-ratio mismatch
-      raises `CameraConfigError`. The camera keeps the model
-      the block names.
+      raises `CameraConfigError`. The camera keeps the model the block names.
       The camera is built through `CameraIntrinsics.from_dict`, so a model
       the camera-model registry does not know, or a parameter set other
       than the model's, raises `CameraConfigError` with that binding's

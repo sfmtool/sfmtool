@@ -14,9 +14,8 @@
 //! ([`resolve_workspace_dir`]), and the rule an image name obeys
 //! ([`validate_image_name`]), which the formats that store image names share,
 //! with the image name order ([`compare_image_names`]) that every list of
-//! image names sorted by name is in, and the camera model name
-//! that changed in the two formats that store cameras
-//! ([`convert_former_camera_model_name`]).
+//! image names sorted by name is in, and the camera model name that changed
+//! in the two formats that store cameras ([`convert_former_camera_model_name`]).
 //!
 //! See `specs/formats/archive-container.md` for the container contract and
 //! `specs/formats/archive-io-crate.md` for this crate's interface.
