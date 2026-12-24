@@ -56,6 +56,7 @@ pub(super) fn calibrated_model() -> ColourModelColumns {
                 anisotropic_threshold: Some(0.1),
             },
             colour_test: Some(stored_colour_test()),
+            view_direction_term: None,
         }),
     }
 }
@@ -80,6 +81,7 @@ fn stored_colour_test() -> StoredColourTest {
             pair_max_scale_ratio: 1.15,
             sampler: ReadingSampler::PerView,
             anisotropic_threshold: Some(1.5),
+            view_direction_term: false,
         },
     }
 }
@@ -98,7 +100,7 @@ fn written(
 }
 
 /// The decompressed `colour_model/metadata.json` of `path`.
-fn stored_metadata(path: &std::path::Path) -> serde_json::Value {
+pub(super) fn stored_metadata(path: &std::path::Path) -> serde_json::Value {
     let raw = decompressed_entries(path)
         .into_iter()
         .find(|(name, _)| name == "colour_model/metadata.json.zst")
@@ -108,7 +110,7 @@ fn stored_metadata(path: &std::path::Path) -> serde_json::Value {
 }
 
 /// The message `read_sfmr` refuses `path` with.
-fn read_error(path: &std::path::Path) -> String {
+pub(super) fn read_error(path: &std::path::Path) -> String {
     match read_sfmr(path) {
         Err(e) => e.to_string(),
         Ok(_) => panic!("the reader accepted {}", path.display()),
@@ -210,7 +212,7 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
         meta["camera_response_status_names"],
         serde_json::json!(["not_calibrated", "calibrated"])
     );
-    assert_eq!(meta.as_object().unwrap().len(), 7);
+    assert_eq!(meta.as_object().unwrap().len(), 8);
     let stored_levels: Vec<f32> = meta["calibration"]["held_out_leftover_levels_rgb"]
         .as_array()
         .unwrap()
@@ -218,7 +220,7 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
         .map(|v| v.as_f64().unwrap() as f32)
         .collect();
     assert_eq!(stored_levels, vec![5.52, 5.45, 6.16]);
-    assert_eq!(meta["calibration"].as_object().unwrap().len(), 13);
+    assert_eq!(meta["calibration"].as_object().unwrap().len(), 14);
     let stored_test = &meta["calibration"]["colour_test"];
     assert_eq!(stored_test.as_object().unwrap().len(), 9);
     assert_eq!(stored_test["resolution"], 24);
@@ -228,7 +230,7 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
     assert_eq!(stored_test["options"]["texel_quantile"], 0.9973);
     assert_eq!(stored_test["options"]["min_null_pairs"], 100);
     assert_eq!(stored_test["options"]["sampler"], "per_view");
-    assert_eq!(stored_test["options"].as_object().unwrap().len(), 7);
+    assert_eq!(stored_test["options"].as_object().unwrap().len(), 8);
 
     // A test with no bar is stored with `null` in its place, and a
     // calibration record with no test with `null` for the test.
@@ -884,7 +886,7 @@ fn a_response_is_increasing_exactly_below_the_bound_of_its_slope_at_the_covered_
 }
 
 /// Copy `src` to `dst` with `colour_model/metadata.json` edited by `edit`.
-fn with_metadata_edit(
+pub(super) fn with_metadata_edit(
     src: &std::path::Path,
     dst: &std::path::Path,
     edit: impl Fn(&mut serde_json::Value),
@@ -1235,16 +1237,21 @@ const NOT_MEASURED_BEFORE_21: [&str; 3] = [
 /// `entries` of a file of the current version, edited into what a writer of
 /// version 20 wrote for the same model: `metadata.json` at version 20, and
 /// the calibration of `colour_model/metadata.json`, where it has one,
-/// without `colour_test` and the keys of [`NOT_MEASURED_BEFORE_21`].
+/// without `colour_test`, `view_direction_term` and the keys of
+/// [`NOT_MEASURED_BEFORE_21`], and no view-direction entries or legend.
 pub(super) fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     entries
         .into_iter()
+        .filter(|(name, _)| !name.starts_with("colour_model/point_view_direction_"))
         .map(|(name, raw)| {
             let raw = match name.as_str() {
                 "metadata.json.zst" => edit_json(&raw, &|m| m["version"] = 20.into()),
                 "colour_model/metadata.json.zst" => edit_json(&raw, &|m| {
+                    let legend = "point_view_direction_status_names";
+                    assert!(m.as_object_mut().unwrap().remove(legend).is_some());
                     if let Some(calibration) = m["calibration"].as_object_mut() {
                         assert!(calibration.remove("colour_test").is_some());
+                        assert!(calibration.remove("view_direction_term").is_some());
                         for key in NOT_MEASURED_BEFORE_21 {
                             assert!(calibration.remove(key).is_some());
                         }
@@ -1326,7 +1333,7 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_the_current_v
     );
     assert_ne!(model, calibrated_model());
 
-    // Saved again, it is a file of the current version with all eleven
+    // Saved again, it is a file of the current version with all thirteen
     // entries.
     let saved = tmp.path().join("from_v19.sfmr");
     write_sfmr(&saved, &mut loaded).unwrap();
@@ -1339,7 +1346,7 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_the_current_v
             .iter()
             .filter(|(name, _)| name.starts_with("colour_model/"))
             .count(),
-        11
+        13
     );
     let meta = stored_metadata(&saved);
     assert_eq!(
@@ -1571,7 +1578,9 @@ fn the_section_and_its_hash_key_go_with_version_19() {
         .iter()
         .map(|(name, _)| name)
         .filter(|name| {
-            name.starts_with("colour_model/") && !name.starts_with("colour_model/camera_response_")
+            name.starts_with("colour_model/")
+                && !name.starts_with("colour_model/camera_response_")
+                && !name.starts_with("colour_model/point_view_direction_")
         })
         .collect();
     assert_eq!(model_entries.len(), 8, "{model_entries:?}");
@@ -1924,15 +1933,23 @@ fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version(
     ];
     for (name, key, value, version) in carrying {
         let path = tmp.path().join(format!("{name}.sfmr"));
-        let entries: Vec<(String, Vec<u8>)> = v20_entries
-            .iter()
-            .cloned()
+        let base = if version == 20 {
+            v20_entries.clone()
+        } else {
+            decompressed_entries(&current)
+        };
+        let entries: Vec<(String, Vec<u8>)> = base
+            .into_iter()
             .map(|(entry, raw)| {
                 let raw = match entry.as_str() {
-                    "metadata.json.zst" => edit_json(&raw, &|m| m["version"] = version.into()),
-                    "colour_model/metadata.json.zst" if version == 20 => {
-                        edit_json(&raw, &|m| m["calibration"][key] = value.clone())
-                    }
+                    "colour_model/metadata.json.zst" => edit_json(&raw, &|m| {
+                        let calibration = m["calibration"].as_object_mut().unwrap();
+                        if version == 20 {
+                            calibration.insert(key.into(), value.clone());
+                        } else {
+                            calibration.remove(key);
+                        }
+                    }),
                     _ => raw,
                 };
                 (entry, raw)

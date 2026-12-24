@@ -24,8 +24,9 @@ use crate::measurements::{
 use crate::patch_normals::PatchFrameRows;
 use crate::types::*;
 use crate::{
-    validate_colour_model, validate_image_readings, ColourModelColumns, HAS_OBSERVATION_READINGS,
-    OBSERVATION_READING_OPTIONS,
+    validate_colour_model, validate_image_readings, validate_view_direction_terms,
+    ColourModelColumns, ViewDirectionTermColumns, ViewDirectionTermContext,
+    HAS_OBSERVATION_READINGS, OBSERVATION_READING_OPTIONS,
 };
 
 /// Where one section entry's **uncompressed** bytes go.
@@ -550,6 +551,35 @@ fn write_sfmr_into<S: EntrySink>(
     colour_model.canonicalize();
     validate_colour_model(colour_model, image_count, camera_count)
         .map_err(SfmrError::InvalidFormat)?;
+    // The view-direction terms, against the points and their patch frame. A
+    // value that holds none, or columns with no term, is written with every
+    // point not fitted, as a value without a colour model is written with
+    // the identity model.
+    if data
+        .view_direction_terms
+        .as_ref()
+        .is_some_and(ViewDirectionTermColumns::is_not_fitted)
+    {
+        data.view_direction_terms = None;
+    }
+    let terms = data
+        .view_direction_terms
+        .get_or_insert_with(|| ViewDirectionTermColumns::not_fitted(point_count));
+    terms.canonicalize();
+    {
+        let w = data.positions_xyzw.column(3).to_vec();
+        let u = data.patch_u_halfvec_xyz.as_ref().map(row_major_elements);
+        let v = data.patch_v_halfvec_xyz.as_ref().map(row_major_elements);
+        validate_view_direction_terms(
+            terms,
+            &ViewDirectionTermContext {
+                w: &w,
+                frame: u.as_deref().zip(v.as_deref()),
+            },
+            (colour_model.calibration.as_ref()).and_then(|c| c.view_direction_term.as_ref()),
+        )
+        .map_err(SfmrError::InvalidFormat)?;
+    }
     // The patch surface (optional), against the points, the frame, the tracks
     // and the bitmaps it belongs to: the reader and verifier refuse what this
     // refuses.
@@ -636,7 +666,18 @@ fn write_sfmr_into<S: EntrySink>(
         .colour_model
         .as_ref()
         .expect("set before the sink was opened");
-    let colour_model_hash = write_colour_model(&mut sink, colour_model, image_count, camera_count)?;
+    let view_direction_terms = data
+        .view_direction_terms
+        .as_ref()
+        .expect("set before the sink was opened");
+    let colour_model_hash = write_colour_model(
+        &mut sink,
+        colour_model,
+        view_direction_terms,
+        image_count,
+        camera_count,
+        point_count,
+    )?;
     section_digests.push(colour_model_hash);
 
     // === Content hash ===
@@ -1401,13 +1442,15 @@ fn write_tracks<S: EntrySink>(
     Ok(tracks_hasher.digest128())
 }
 
-/// Write the `colour_model/` section, its eleven entries hashed in
+/// Write the `colour_model/` section, its thirteen entries hashed in
 /// lexicographic path order, and give back the section hash.
 fn write_colour_model<S: EntrySink>(
     sink: &mut S,
     columns: &ColourModelColumns,
+    view_direction_terms: &ViewDirectionTermColumns,
     image_count: usize,
     camera_count: usize,
+    point_count: usize,
 ) -> Result<u128, SfmrError> {
     let mut hasher = Xxh3::new();
     binary_hashed(
@@ -1475,6 +1518,18 @@ fn write_colour_model<S: EntrySink>(
         &columns.metadata_json(image_count, camera_count),
     )?;
     hasher.update(&bytes);
+    binary_hashed(
+        sink,
+        &entries::colour_model_point_view_direction_coefficients(point_count),
+        &crate::float16::float16_bytes(&view_direction_terms.coefficients),
+        &mut hasher,
+    )?;
+    binary_hashed(
+        sink,
+        &entries::colour_model_point_view_direction_status(point_count),
+        &row_major_bytes(&view_direction_terms.status),
+        &mut hasher,
+    )?;
     Ok(hasher.digest128())
 }
 
