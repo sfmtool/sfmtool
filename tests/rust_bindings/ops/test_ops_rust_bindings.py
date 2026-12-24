@@ -345,9 +345,9 @@ class TestPruneCoveredObservations:
         """A point the value holds is never retired, and still covers."""
         before = embedded.materialize()[0]
         free = ops.run(PRUNE, embedded, {"footprint_fraction": 4.0})
-        _report = free.values
-        assert _report["changed"] is True
-        assert _report["protected_rows"] == 0, "nothing is pinned yet"
+        free_report = free.values
+        assert free_report["changed"] is True
+        assert free_report["protected_rows"] == 0, "nothing is pinned yet"
 
         # Hold the ten longest tracks, which are the ones with the most rows to
         # lose, and prune the same way again.
@@ -373,5 +373,5 @@ class TestPruneCoveredObservations:
             "pinning the longest tracks spared nothing, so the case is untested"
         )
         # Sparing can only keep rows, never retire more.
-        assert report["census"]["rows_flagged"] < _report["census"]["rows_flagged"]
+        assert report["census"]["rows_flagged"] < free_report["census"]["rows_flagged"]
         assert free.reconstruction.point_count <= pinned_run.reconstruction.point_count
