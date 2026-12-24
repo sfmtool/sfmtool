@@ -37,6 +37,7 @@ pub enum SiftIndex<'a> {
     /// The index, open, with every image's keypoints: the core type that
     /// the bench's track-at-pixel and nearby-tracks queries take, which a
     /// surface that runs them already builds.
+    ///
     /// The index has the reconstruction's images in the reconstruction's
     /// order, so the image index of a hit is the reconstruction's, and the
     /// keypoints have one entry per image in the same order, empty for an
