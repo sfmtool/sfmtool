@@ -84,6 +84,19 @@ def test_an_unchanged_run_gives_the_inputs_value_with_its_pending_edits(edited):
     assert not edited.is_deleted(4)
 
 
+def test_a_run_from_inside_an_edit_of_the_reconstruction_is_an_error(edited):
+    """The reconstruction cannot be read while a method is changing it."""
+
+    class Runs:
+        def __float__(self):
+            ops.run(PRUNE, edited)
+            return 1.0
+
+    record = edited.point(3) | {"rms_reprojection_error": Runs()}
+    with pytest.raises(RuntimeError, match="mutably borrowed"):
+        edited.add_point(record)
+
+
 @pytest.mark.parametrize("params", [None, {}, {"ratio": 2}])
 def test_settings_left_out_are_the_defaults(edited, params):
     assert (

@@ -83,6 +83,8 @@ fn refuse_unless_runnable(op: &dyn DynOp) -> PyResult<()> {
 /// - ``map``: the :class:`~sfmtool.reconstruction.PointMap` from an index of
 ///   the input, as it was given, to the index by which ``values`` names the
 ///   point; where ``changed``, that is also its index in ``reconstruction``.
+///   Where not ``changed`` and ``values`` names no point, it leads every index
+///   to itself, a deleted point's too.
 /// - ``values``: what the op measured, a dict.
 /// - ``outcome``: what the run did, a sentence that starts in lower case and
 ///   has no full stop.
@@ -167,7 +169,7 @@ fn run_op(
     op.check_params(&params).map_err(|e| op_err(e.under(&at)))?;
     // A clone shares the base, and the object is not borrowed while the run
     // goes.
-    let input = Arc::new(reconstruction.borrow().inner.clone());
+    let input = Arc::new(reconstruction.try_borrow()?.inner.clone());
     let inputs = [ObjectValue::from_arc(Arc::clone(&input))];
     let done = run(py, progress.as_deref(), Watch::Polled, |progress| {
         op.run(&inputs, &params, &OpContext::new(), progress)
