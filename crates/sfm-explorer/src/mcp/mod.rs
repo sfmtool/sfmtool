@@ -483,6 +483,13 @@ pub(crate) enum Command {
         reconstruction_label: String,
         page: fill_surface_gaps::ReportPage,
     },
+    /// Add to every point of one node an observation in each image that sees
+    /// its patch and that its track's thresholds take in, at the op's
+    /// `params`, as Track View's Geometry Search and Commit do for one track.
+    ExpandAllTrackViews {
+        reconstruction_label: String,
+        params: sfmtool_core::bench::ExpandTrackViewsOptions,
+    },
     /// Retire every observation of one node a finer tracked one covers.
     PruneCoveredObservations {
         reconstruction_label: String,
@@ -1978,6 +1985,10 @@ pub(crate) fn apply_with_window(
             &reconstruction_label,
             page,
         )),
+        Command::ExpandAllTrackViews {
+            reconstruction_label,
+            params,
+        } => edit::expand_all_track_views(state, &reconstruction_label, &params),
         Command::PruneCoveredObservations {
             reconstruction_label,
             options,

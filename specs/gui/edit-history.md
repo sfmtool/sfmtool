@@ -275,7 +275,9 @@ menu** instead, and act on the row right-clicked rather than on the selection:
 `Refit All Points` ([edits/refit-all-points.md](edits/refit-all-points.md)), `Refine All
 Normals ▸` ([edits/refine-all-normals.md](edits/refine-all-normals.md)),
 `Fill Surface Gaps`
-([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)), `Prune Covered
+([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)), `Expand All
+Track Views...`
+([edits/expand-all-track-views.md](edits/expand-all-track-views.md)), `Prune Covered
 Observations`, `Sort Images by Name` ([edits/sort-images.md](edits/sort-images.md)),
 `Convert to Embedded Patches`, `Convert to Patch Surfaces` and `Drop Patch
 Surfaces` ([scene-graph.md](scene-graph.md)).

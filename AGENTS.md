@@ -207,7 +207,8 @@ empty-handed". Name the thing and say what it does.
     and op families; so far the three bench normal steps, Refine All
     Normals, Expand All Track Views and Prune Covered Observations. Above
     core; the viewer, its MCP tools and the Python bindings run the normal
-    steps through it, and the Python binding
+    steps through it, and the viewer's `Expand All Track Views...`, the MCP
+    tool `expand_all_track_views`, the Python binding
     `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
     run Expand All Track Views (`specs/ops.md`)
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title

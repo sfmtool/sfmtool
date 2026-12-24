@@ -53,7 +53,7 @@ Each step's entry is named as Track View names its step, less the *Normal* the
 submenu already says, and runs that step at its default options, the ones
 Track View's entry runs. The whole-reconstruction entries read `Bundle
 Adjust...`, `Retriangulate All Points ▸`, `Refit All Points`, `Refine All
-Normals ▸`, `Fill Surface Gaps`, `Prune Covered Observations`. It sits directly under `Refit All
+Normals ▸`, `Fill Surface Gaps`, `Expand All Track Views...`, `Prune Covered Observations`. It sits directly under `Refit All
 Points` because it is the same kind of run over the bench's steps: the refit
 moves each point and keeps the way it faces, this turns each patch and keeps
 its centre. It acts on the node the menu was opened on, not on the selection,
@@ -148,9 +148,12 @@ chooses the step, reads what each step is good for, and changes any of its
 settings before it runs. Track View's *Normal With Settings...* opens the same
 dialog for one bench track, titled *Normal With Settings*
 ([../track-view.md](../track-view.md) § "The toolbar"); what is said here holds
-for both, and [On a bench track](#on-a-bench-track) says what differs. It is
-[`normal_settings_prompt.rs`](../../../crates/sfm-explorer/src/normal_settings_prompt.rs),
-opened by `AppState::open_refine_all_normals` on the node the menu was opened
+for both, and [On a bench track](#on-a-bench-track) says what differs. It is a
+settings dialog ([../property-sheet.md](../property-sheet.md#the-settings-dialog)),
+whose window, height, buttons and keys are the same in every such dialog; its
+own part, the two targets and the check of a step, is
+[`normal_settings_prompt.rs`](../../../crates/sfm-explorer/src/normal_settings_prompt.rs).
+It is opened by `AppState::open_refine_all_normals` on the node the menu was opened
 on, and drawn each frame by `AppState::show_normal_settings`, which also starts
 the step it answers with. From the top it holds a line that names the node, the
 [property sheet](../property-sheet.md) of the op's `normal` param, and `Run`
@@ -160,17 +163,13 @@ dialog refines every point, as the other entries do.
 The sheet's first row is the op choice, on *Masked Plane Normal* to start with,
 with the chosen step's settings below it.
 
-**The dialog is as high as the chosen step's settings need**, up to 680 points
-and less where the window is smaller; past that the settings scroll, and the
-buttons stay in sight below them. It is 620 points wide. The height has room for
-three lines of text beyond what the dialog says while nothing is wrong, and the
-text of a problem is never part of it, also when a step is chosen while
-something is wrong: the text takes those lines, and longer text makes the
-settings scroll. The buttons therefore keep
-their place, and a second press of `Run` lands where the first did. The height
-changes when another step is chosen, or when a section of the form is opened or
-closed, and never while a pointer button is down. The top
-of the dialog does not move with the height, so the rows stay where they are.
+**The dialog is as high as the chosen step's settings need**, by the rule of
+every settings dialog
+([../property-sheet.md](../property-sheet.md#the-settings-dialog)): up to 680
+points, 620 points wide, with the buttons in sight below settings that scroll
+past that, and a height that counts no problem's text, so the buttons keep
+their place when such text comes or goes. The height changes when another step
+is chosen, or when a section of the form is opened or closed.
 
 **`Run` sends only the settings that were set.** Its answer is a `NormalStep`
 with the params the sheet's value holds, and it goes to
@@ -184,15 +183,11 @@ says what, first the gate's sentence, the one that greys the submenu, and then
 the first setting at fault: *"Cannot run. cell_side: …"*. The settings are
 checked against their schema and by the step's own check
 (`NormalStep::configured`), which reads no photograph, so what the worker would
-refuse is refused here. The same text stands at the setting's row. A typed value
-that a setting cannot hold, such as a number at a limit that is not itself
-allowed, is not taken: the setting
-keeps the value it had, so `Run` stays available with that value, and the row
-says why the typed one was refused until the next edit of any setting, or its
-box is clicked into and left, or the dialog is opened again. A line above the
-buttons says it too, *"Not set."* with the setting's key and the reason, since
-the row can be scrolled out of sight. A press of `Run` that itself ends the typing of such a value shows
-the refusal and does not run; the next press runs.
+refuse is refused here. A line above the buttons names a step's setting by
+its key alone, without the `normal.params.` its path begins with. A typed
+value that a setting cannot hold, such as a number at a limit that is not
+itself allowed, is not taken, and is said at its row and in a line above the
+buttons beginning *"Not set."*, as in every settings dialog.
 
 **The settings are kept for the session**, each step's own while another is
 chosen and all of them after `Run` or `Cancel`. There is one set for every

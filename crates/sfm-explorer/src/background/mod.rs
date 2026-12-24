@@ -577,6 +577,25 @@ impl Operation {
         quiet: false,
     };
 
+    /// Every point of one node given an observation in each image that sees
+    /// its patch and that its track's thresholds take in, as Track View's
+    /// *Geometry Search* and *Commit* do for one track
+    /// (`specs/gui/edits/expand-all-track-views.md`).
+    ///
+    /// Cancellable because the photographs are decoded with the flag polled
+    /// between them, and `sfmtool_core::bench::expand_track_views` polls it
+    /// in front of each stage and of each point and inside the point's steps,
+    /// and hands back `ExpandTrackViewsError::Cancelled` rather than a value
+    /// some of whose tracks were expanded.
+    pub(crate) const EXPAND_ALL_TRACK_VIEWS: Operation = Operation {
+        name: "Expand all track views",
+        cancellable: true,
+        kind: Kind::Edit,
+        queue: Queue::Slow,
+        locks: true,
+        quiet: false,
+    };
+
     /// One camera of one node switched to the camera model its proposal was
     /// fitted to, and the tracks its images observe retriangulated through the
     /// new model, as one version: the camera model proposal's Apply
@@ -1007,7 +1026,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 36] = [
+    pub(crate) const ALL: [Operation; 37] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -1023,6 +1042,7 @@ impl Operation {
         Operation::REFIT_ALL_POINTS,
         Operation::REFINE_ALL_NORMALS,
         Operation::FILL_SURFACE_GAPS,
+        Operation::EXPAND_ALL_TRACK_VIEWS,
         Operation::SWITCH_CAMERA_MODEL,
         Operation::PRUNE_COVERED_OBSERVATIONS,
         Operation::ADD_IMAGE_TO_TRACKS,

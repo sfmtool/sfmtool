@@ -872,6 +872,7 @@ impl DecodedViews {
 
 mod bundle_adjust_passes;
 mod colour_model;
+mod expand_all_track_views;
 mod fill_surface_gaps;
 mod inconsistent_colour;
 mod patch_surfaces;
@@ -888,6 +889,9 @@ pub(crate) use colour_model::{
     calibrate_colour_model_refusal, calibrate_images_not_calibrated_refusal, colour_model_state,
     drop_colour_model_refusal, ColourCalibrationKind,
 };
+pub(crate) use expand_all_track_views::expand_refusal;
+#[cfg(test)]
+pub(crate) use expand_all_track_views::tests::expand_state;
 #[cfg(test)]
 pub(crate) use fill_surface_gaps::tests::{filled_state, gap_state, mixed_report};
 pub(crate) use fill_surface_gaps::{fill_surface_gaps_refusal, FillSurfaceGapsRun};

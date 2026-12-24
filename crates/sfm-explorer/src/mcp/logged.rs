@@ -87,6 +87,7 @@ impl Command {
             Command::RefineAllNormals { .. } => "refine_all_normals",
             Command::FillSurfaceGaps { .. } => "fill_surface_gaps",
             Command::GetFillSurfaceGapsReport { .. } => "get_fill_surface_gaps_report",
+            Command::ExpandAllTrackViews { .. } => "expand_all_track_views",
             Command::PruneCoveredObservations { .. } => "prune_covered_observations",
             Command::DeleteCameraImage { .. } => "delete_camera_image",
             Command::MoveCameraImage { .. } => "move_camera_image",
@@ -196,6 +197,10 @@ impl Command {
                 reconstruction_label,
             }
             | Command::RefineAllNormals {
+                reconstruction_label,
+                ..
+            }
+            | Command::ExpandAllTrackViews {
                 reconstruction_label,
                 ..
             }
@@ -494,6 +499,7 @@ impl Command {
             | Command::RefitAllPoints { .. }
             | Command::RefineAllNormals { .. }
             | Command::FillSurfaceGaps { .. }
+            | Command::ExpandAllTrackViews { .. }
             | Command::PruneCoveredObservations { .. }
             | Command::DeleteCameraImage { .. }
             | Command::MoveCameraImage { .. }

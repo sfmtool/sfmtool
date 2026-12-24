@@ -1439,6 +1439,56 @@ fn assert_menu(menu: &Value, items: &[(&str, bool)]) {
     );
 }
 
+/// Every entry of the open context menu `menu`, in order, as one menu block:
+/// the entries `menu` lists, then those that scrolling the menu to its end
+/// brings into the window.
+///
+/// A context menu taller than the window scrolls, and a listing holds the
+/// entries in the window, so on a display too short for the menu (CI's macOS
+/// runner, for the reconstruction row's) the last entries are listed only
+/// after a scroll. `target` is the `get_widgets` target `menu` was listed for.
+/// The wheel is turned 3 lines, 120 points, at a time, less than the height of
+/// any window the viewer opens, so no entry is passed over, until a listing
+/// holds nothing new. A menu that fits takes one scroll, which moves nothing.
+/// The menu's scroll bar is not an entry, and is left out.
+fn whole_context_menu(viewer: &McpViewer, target: &Value, menu: &Value) -> Value {
+    let is_entry = |widget: &&Value| widget["role"] != "scroll_bar";
+    let mut listed: Vec<Value> = entries(menu).iter().filter(is_entry).cloned().collect();
+    let mut shown: Vec<Value> = listed.clone();
+    for _ in 0..20 {
+        // The pointer goes over an entry near the middle of what is shown,
+        // and not one that opens a submenu, which a hover would open.
+        let over = shown
+            .iter()
+            .skip(shown.len() / 2)
+            .chain(shown.iter())
+            .find(|widget| widget["submenu"] != true)
+            .unwrap_or_else(|| panic!("no plain entry to scroll over in {shown:?}"));
+        viewer.ok(
+            "scroll",
+            json!({ "widget": over["widget"], "delta_lines": [0, -3] }),
+        );
+        let listing = viewer.get_widgets(target.clone());
+        let now = listing["menus"]
+            .as_array()
+            .and_then(|menus| menus.iter().find(|menu| menu["kind"] == "context_menu"))
+            .unwrap_or_else(|| panic!("the scroll closed the context menu: {listing}"));
+        shown = entries(now).iter().filter(is_entry).cloned().collect();
+        let new: Vec<Value> = shown
+            .iter()
+            .filter(|widget| listed.iter().all(|old| old["widget"] != widget["widget"]))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            let mut whole = menu.clone();
+            whole["widgets"] = Value::Array(listed);
+            return whole;
+        }
+        listed.extend(new);
+    }
+    panic!("the context menu was still showing new entries after 20 scrolls: {listed:?}");
+}
+
 /// Whether `[x, y]` lies inside the rectangle `[left, top, width, height]`.
 fn contains(rect: &Value, point: &Value) -> bool {
     let n = |value: &Value| value.as_i64().expect("a whole number of pixels");
@@ -1767,6 +1817,8 @@ fn the_scene_panel_lists_the_loaded_reconstruction() {
 /// on all three platforms. That test proves a real right button reaches egui on
 /// Windows; this one asserts on everything the menu holds: which row owns it,
 /// every entry in order, which entries open a submenu, and which are greyed.
+/// The menu is taller than the window on a short display, where it scrolls,
+/// so the entries are read through `whole_context_menu`.
 /// With one reconstruction loaded there is nothing to
 /// align to, so `Align to` is a greyed entry rather than a submenu; the demo is
 /// drawn in its own frame, so there is no transform to reset or bake. The demo
@@ -1785,7 +1837,7 @@ fn the_scene_panel_lists_the_loaded_reconstruction() {
 fn the_reconstruction_rows_context_menu_lists_every_entry() {
     let viewer = McpViewer::launch_demo();
     let panel = json!({ "panel_name": "scene" });
-    let label = viewer.wait_for(panel, "the demo row never appeared", |listing| {
+    let label = viewer.wait_for(panel.clone(), "the demo row never appeared", |listing| {
         find_widget(listing, "label", "demo").cloned()
     });
     let rect = &label["rect_px"];
@@ -1812,6 +1864,7 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
         owner["at_px"]
     );
 
+    let menu = &whole_context_menu(&viewer, &panel, menu);
     assert_menu(
         menu,
         &[
@@ -1827,6 +1880,7 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Refit All Points", true),
             ("Refine All Normals", true),
             ("Fill Surface Gaps", false),
+            ("Expand All Track Views...", true),
             ("Prune Covered Observations", true),
             ("Add Images...", true),
             ("Sort Images by Name", false),
