@@ -4,6 +4,7 @@
 """Tests for ``sfm inspect --strips`` (per-point patch-strip montage)."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from click.testing import CliRunner
@@ -271,12 +272,12 @@ class TestInspectStripsRefinement:
     def test_refused_run_keeps_stored_normals(
         self, seoul_bull_workspace, tmp_path, monkeypatch
     ):
-        import sfmtool.bench as bench
+        from sfmtool import ops
 
-        def refuse(recon, images, **kwargs):
+        def refuse(op_id, recon, params, **kwargs):
             raise ValueError("the reconstruction stores no keypoints")
 
-        monkeypatch.setattr(bench, "refine_normals", refuse)
+        monkeypatch.setattr(ops, "run", refuse)
         out = tmp_path / "strips.png"
         result = _invoke([str(seoul_bull_workspace), "0-2", "-o", str(out)])
         assert result.exit_code == 0, result.output
@@ -319,7 +320,7 @@ class TestStripsConversionSize:
     ):
         import numpy as np
 
-        import sfmtool.bench as bench
+        from sfmtool import ops
         from sfmtool.strips._solve import _SolveStrips
 
         recon = SfmrReconstruction.load(str(seoul_bull_workspace))
@@ -329,11 +330,11 @@ class TestStripsConversionSize:
         # Stand-in for the normal step: record the value it is handed.
         seen = {}
 
-        def record(value, images, **kwargs):
-            seen["recon"] = value
-            return value, {"points": [], "mean_agreement": None}
+        def record(op_id, edited, params, **kwargs):
+            seen["recon"] = edited.materialize()[0]
+            return SimpleNamespace(values={"points": [], "mean_agreement": None})
 
-        monkeypatch.setattr(bench, "refine_normals", record)
+        monkeypatch.setattr(ops, "run", record)
         engine.refine([0])
 
         expected = self._half_extents(recon.to_embedded_patches(extent_value=2.5))

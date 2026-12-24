@@ -25,7 +25,6 @@ from sfmtool._patch_compaction import (
     image_file_hashes_from_images,
     reference_observations_from_images,
 )
-from sfmtool.bench import refine_normals
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.patches import PatchCloud
 from sfmtool.fileio import verify_sfmr
@@ -34,6 +33,7 @@ from ..conftest import (
     SEOUL_BULL_POINT_STEP,
     every_nth_point,
     per_point_reprojection_error_stats,
+    refine_all_normals,
 )
 from .conftest import load_images, rotation_matrices
 
@@ -42,12 +42,12 @@ def _run_pipeline(recon, images, resolution=12):
     """The upstream kernels the compaction consumes (refine → select → localize).
 
     The normals are turned as ``sfm embed-patches`` turns them: the grown-plane
-    normal (``sfmtool.bench.refine_normals``) over the ``embedded_patches``
+    normal (the op ``refine_all_normals``) over the ``embedded_patches``
     value ``to_embedded_patches`` builds, starting from the mean-viewing frame.
     The bitmaps are each point's reference-view tile at the turned frame."""
     embedded = recon.to_embedded_patches(normal="mean_viewing", extent_value=5.0)
     normal = {"op": "grown_plane_normal", "params": {"resolution": resolution}}
-    turned, _ = refine_normals(embedded, images, normal=normal)
+    turned, _ = refine_all_normals(embedded, images, normal=normal)
     cloud = turned.patches
     bitmaps, _ = cloud.render_bitmaps(turned, images, resolution=resolution)
     sel = cloud.select_views(recon, images, resolution=resolution)
@@ -450,7 +450,7 @@ def test_compact_normals_match_the_written_patch_frame(pipeline, tmp_path: Path)
         [np.asarray(cloud[i].normal, np.float64) for i in range(len(cloud))]
     )
     assert np.abs(np.sum(seed_n * ref_n, axis=1) - 1.0).max() > 1e-6, (
-        "fixture: refine_normals rotated nothing, so the regression is untestable"
+        "fixture: the normal step rotated nothing, so the regression is untestable"
     )
 
     new = compact_to_embedded_patches(

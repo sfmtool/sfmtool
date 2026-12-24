@@ -82,7 +82,7 @@ SLOW_MODULE_SECONDS = {
     "tests/xform/test_refine_normals.py": 467,
     "tests/xform/test_observation_readings_writers.py": 381,
     "tests/test_pick_images_command.py": 310,
-    "tests/rust_bindings/bench/test_refine_normals_rust_bindings.py": 192,
+    "tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py": 192,
     "tests/test_solve.py": 184,
     "tests/matching/test_cluster_matching.py": 174,
 }
@@ -1522,6 +1522,32 @@ def every_nth_point(
     mask = np.arange(recon.point_count) % step == 0
     mask[list(keep)] = True
     return recon.filter_points_by_mask(mask)
+
+
+def refine_all_normals(
+    recon, images=None, *, normal=None, point_indexes=None, progress=None
+):
+    """Run the op Refine All Normals on ``recon``, and return the refined
+    reconstruction and the op's values.
+
+    ``normal`` is the normal op's id, or a dict of the op and its settings;
+    ``images`` the photographs, read from the workspace where left out."""
+    from sfmtool import ops
+    from sfmtool.reconstruction import EditedReconstruction
+
+    params = {}
+    if normal is not None:
+        params["normal"] = {"op": normal} if isinstance(normal, str) else normal
+    if point_indexes is not None:
+        params["point_indexes"] = point_indexes
+    done = ops.run(
+        "refine_all_normals",
+        EditedReconstruction(recon),
+        params,
+        images=images,
+        progress=progress,
+    )
+    return done.reconstruction.materialize()[0], done.values
 
 
 def with_shortened_tracks(

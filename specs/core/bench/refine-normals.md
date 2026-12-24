@@ -36,8 +36,9 @@ way, for instance after a solve that stored each patch facing its cameras
 rather than along its surface. The viewer runs it as **Refine All Normals** on a
 reconstruction row's context menu
 ([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md)),
-and Python calls it as `sfmtool.bench.refine_normals` (§ "Python binding").
-The commands that turn patch normals call that binding: `sfm xform
+and Python runs it as the op `refine_all_normals`, through `sfmtool.ops.run`
+(§ "Python binding").
+The commands that turn patch normals call that function: `sfm xform
 --refine-normals` with the step and settings it is given, and `inspect --strips`, `compare
 --strips` and each round of `sfm embed-patches`
 ([`../../cli/reconstruction/embed-patches-command.md`](../../cli/reconstruction/embed-patches-command.md)
@@ -119,6 +120,25 @@ pub trait TrackNormal: Debug + Send + Sync {
 
 pub struct RefineNormalsReport {
     pub points: Vec<RefinedNormal>, // one per point, in index order
+    // The counts over `points`:
+    pub read: usize,    // the points the step was asked about
+    pub turned: usize,
+    pub unchanged: usize, // of the turned, those whose record is as stored
+    pub low_confidence: usize,
+    pub single_pair: usize,
+    pub grown_plane_only: usize,
+    pub measured_surfaces: usize,
+    pub discarded_surfaces: usize,
+    pub none_joined: usize,
+    pub weak_turn: usize,
+    pub undetermined: usize,
+    pub unstable: usize,
+    pub no_masked_fit: usize,
+    pub kept: usize,    // refused, or turned with no bitmap to render
+    pub at_infinity: usize,
+    pub not_asked: usize,
+    pub median_turn_deg: Option<f64>, // over the turned points
+    pub mean_agreement: Option<f64>,  // over the turned points that have one
     // Whether the value's colour test decided the measured surfaces'
     // visibility bits; None for a run that measures no surface.
     pub colour_test: Option<MaskedPlaneColourTest>,
@@ -889,101 +909,73 @@ point (32 finite points), 0.17 s per point against 0.045 s.
 
 ## Python binding
 
-`sfmtool.bench.refine_normals(recon, images, *, point_indexes=None,
-normal=None, progress=None)`
-([`bench/refine_normals.rs`](../../../crates/sfmtool-py/src/bench/refine_normals.rs))
-takes an `sfmtool.reconstruction.SfmrReconstruction` and `images` as
-`sfmtool.bench.refit_points` does (one decoded image per image, or an
-`ImagePyramidSet`), `point_indexes` as `RefineNormalsOptions::point_indexes`,
-and `normal`, the normal op and its settings (below). A caller
-holding an `EditedReconstruction` folds it first with its `materialize`. A
-setting the step does not take is refused before the photographs are
-decoded. It runs with the GIL released and raises `ValueError` with the
-refusal's sentence. A read of a photograph that fails, which a photograph in memory never
-does, raises `RuntimeError` with the step's sentence, which names the
-photograph, or says it is one in memory and carries the read's message.
-
-The run goes on a thread of its own while the calling thread waits for it,
-taking the GIL every 50 ms to run Python's signal handlers, as
-`sfmtool.analysis.pick_images` does from its waits: the points are refined on
-the rayon pool, whose workers cannot run them. A handler that raises
-(`KeyboardInterrupt` for Ctrl-C) sets the run's cancel flag, and the binding
-raises that exception once the run has stopped (§ "Cancellation"), even when
-the handler raised after the run's last check of the flag and the run
-finished
-([python-bindings.md § Signal handlers during a run](../../python-bindings.md#signal-handlers-during-a-run));
-a run cancelled otherwise raises `InterruptedError`. So Ctrl-C stops
-`sfm xform --refine-normals`, the rounds of `sfm embed-patches` and the
-refinement of `inspect --strips` and `compare --strips`.
-`progress`, a `sfmtool.progress.Progress`, receives the run's events: the
-`refine normals` stage's count of `points` climbs, never backwards, to that
-stage's `n` (§ "Stages and progress"): the points listed, each counted once,
-or every point, those at infinity included. The run goes through
-`progress::run` with `Watch::Polled`, so the handlers run every 50 ms with or
-without a `Progress`.
-
-`normal` is a value of the `track_normal` op choice
-([`../../ops.md`](../../ops.md)): an op id, `"grown_plane_normal"`, or a dict
-of the op and its params:
+Python runs the refinement as the op Refine All Normals, `refine_all_normals`,
+through [`sfmtool.ops.run`](../../ops.md#the-surfaces), which reads the
+photographs, reports to a `Progress`, runs Python's signal handlers and raises
+the refusals as it does for any op:
 
 ```python
-out, report = refine_normals(
-    recon,
-    images,
-    normal={
-        "op": "grown_plane_normal",
-        "params": {"resolution": 32},
+from sfmtool import ops
+from sfmtool.reconstruction import EditedReconstruction
+
+done = ops.run(
+    "refine_all_normals",
+    EditedReconstruction(recon),
+    {
+        "normal": {"op": "grown_plane_normal", "params": {"resolution": 32}},
+        "point_indexes": [12, 40],
     },
 )
+refined, _ = done.reconstruction.materialize()
+print(done.values["turned"], done.values["median_turn_deg"])
 ```
 
-A param left out, or `params` left out, is the step's default, and `None`, the
-default, is `"masked_plane_normal"`. The keys are the fields of the step's
-options struct, and are read by its schema
-([`../../params.md`](../../params.md)), with numpy scalars and arrays taken as
-their Python values. `resolution`, which every op has, is the patch resolution
-`R` and counts only where `recon` stores no patch bitmaps; `sfm embed-patches`
-sets it. An op that is no member, a key the op does not have and a value it
-does not take raise `ValueError` with the setting's path, such as
-`normal.params.resolution`; a value with no JSON form raises `TypeError`. A
-value only the step's own check refuses, an odd `cell_side`, raises
-`ValueError` in the step's own words, which name the setting.
+- **`normal`** is a value of the `track_normal` op choice
+  ([`../../ops.md`](../../ops.md)): a dict of the op and its params. A param
+  left out, or `params` left out, is the step's default, and `normal` left out
+  is `masked_plane_normal` at its defaults. The keys are the fields of the
+  step's options struct, and are read by its schema
+  ([`../../params.md`](../../params.md)). `resolution`, which every op has, is
+  the patch resolution `R` and counts only where the reconstruction stores no
+  patch bitmaps; `sfm embed-patches` sets it. A value only the step's own check
+  refuses, an odd `cell_side`, is refused in the step's own words, which name
+  the setting.
+- **`point_indexes`** is `RefineNormalsOptions::point_indexes`, `None` for
+  every finite point. An index that names no point is refused by its path,
+  `params.point_indexes[0]`.
+- **The photographs** the op reads are those of the images that the points
+  observe, so the file of an image that no point observes need not exist.
+- **`values`** is `RefineNormalsReport` as the
+  [values schema](../../params.md) writes it: the counts and the two means of
+  the struct above, `colour_test`, and `points`, one dict per point in index
+  order with its `index`, its `surface_discarded` and its `outcome`. An
+  `outcome` is a dict whose `kind` is `"turned"`, `"left_unchanged"`,
+  `"not_refined"`, `"no_bitmap"`, `"at_infinity"` or `"not_asked"`. A turned
+  point's holds `turn_deg`, `unchanged` and `by`, a dict of the step's own
+  figures whose `kind` is `"grown_plane"`, `"pairwise_flow"` or
+  `"masked_plane"`; the masked plane's holds the masked fit's `outcome` and
+  `surface`, whose `kind` is `MaskedPlaneSurface::name` with `included_texels`
+  beside `"measured"`, or `None` in a value that holds no patch surface. A
+  point left unchanged holds why as `value`, a dict whose `kind` is
+  `"none_joined"`, `"weak_turn"` (with `turn_deg` and `agreement`),
+  `"undetermined"`, `"unstable"` or `"no_masked_fit"`. A refused point's holds
+  `error`, `NormalError::name`, and `reason`, its sentence.
 
-Three more names serve `sfm xform --refine-normals`, so that Python keeps no
-list of ops or settings: `sfmtool.bench.NORMAL_OPS`, the tuple of the three op
-ids, the default first; `parse_normal_text(text)`, the `normal` dict that the
-text form `[OP][,KEY=VALUE]...` writes
-([`../../params.md` § "The text form"](../../params.md#the-text-form)), with
-the settings checked as a run checks them, its `params` holding only the
-settings the text gives; and `normal_op_help(op=None)`, a
-text for a person: without an op, a paragraph per op with what it is good for,
-and with one, that op's title, what it does and is good for, and all of its
-settings.
+The points are refined on the rayon pool while the calling thread runs the
+signal handlers every 50 ms, so Ctrl-C stops `sfm xform --refine-normals`, the
+rounds of `sfm embed-patches` and the refinement of `inspect --strips` and
+`compare --strips`
+([python-bindings.md § Signal handlers during a run](../../python-bindings.md#signal-handlers-during-a-run)).
+The `refine normals` stage's count of `points` climbs, never backwards, to that
+stage's `n` (§ "Stages and progress"): the points listed, each counted once,
+or every point, those at infinity included.
 
-It returns the new `SfmrReconstruction` and a report dict, as `refit_points`'
-binding does ([`refit-points.md`](refit-points.md) § "Python binding"), with
-the counts `read`, `turned`, `unchanged`, `low_confidence`, `single_pair`,
-`none_joined`, `weak_turn`, `undetermined`, `unstable`, `grown_plane_only`,
-`no_masked_fit`, `measured_surfaces` (0 in a value that holds no patch
-surface), `discarded_surfaces`, `kept`, `at_infinity`
-and `not_asked`, `median_turn_deg`, `mean_agreement`, and `points`, one dict
-per point in index order with its `index`, its `surface_discarded` and its
-`outcome`: `"turned"`,
-`"none_joined"`, `"weak_turn"`, `"undetermined"`, `"unstable"`,
-`"no_masked_fit"`, `"not_refined"`, `"no_bitmap"`, `"at_infinity"` or `"not_asked"`. The kinds
-of `LeftUnchanged` are outcomes of their own, named as each step's report
-names its outcomes. A turned point's dict adds `turn_deg` and `unchanged`,
-and `joined`, `low_confidence` and `agreement` where the grown plane turned
-it, `single_pair`, `chosen_radius` and `sigma_deg` where the pairwise-flow
-normal did, or `grown_plane_turned`, `masked_outcome` (the masked fit's
-outcome word), `masked_rounds`, `member_cells`, `sigma_deg`,
-`read_by_colour` and `surface`
-(`MaskedPlaneSurface::name`; left out in a value that holds no patch
-surface), with `included_texels` beside a `"measured"`
-one, where the masked-plane normal
-did; a `"weak_turn"` one adds `turn_deg` and `agreement`; a refused
-one adds `error`, the `NormalError`'s name in snake case, and `reason`, its
-sentence. There is no point map, since no index moves.
+`sfmtool.ops.op_help("refine_all_normals", "normal")` gives a paragraph per
+normal op with what it is good for, and `op_help` of a normal op its settings;
+`parse_op_text("refine_all_normals", text, setting="normal")` reads the text
+form `[OP][,KEY=VALUE]...`
+([`../../params.md` § "The text form"](../../params.md#the-text-form)) that `sfm
+xform --refine-normals` takes.
 
 ## Testing
 
@@ -1092,9 +1084,9 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   no score,
   and that it is the joined views' alone under `WeakTurn`.
 
-[`tests/rust_bindings/bench/test_refine_normals_rust_bindings.py`](../../../tests/rust_bindings/bench/test_refine_normals_rust_bindings.py)
-checks the binding on the seoul_bull ground truth, with
-`normal="grown_plane_normal"` unless a test names another op or none. On every eighth point, a
+[`tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py`](../../../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)
+checks the op from Python on the seoul_bull ground truth, with
+the op `grown_plane_normal` unless a test names another or none. On every eighth point, a
 sample with turned, low-confidence, no-view-joined and at-infinity points: no
 position, keypoint or index moves, only the rewritten points' normals change,
 and the input is unchanged; the report's statuses and counts; each turned
@@ -1127,9 +1119,10 @@ its setting `colour_reading` on, its `read_by_colour` saying so and its normal
 another; that an op alone, with no params and with
 every param written out give one normal, and another resolution another; the old method names refused with the three ops listed, and
 an unknown key, a wrong type, a value out of range, a value with no JSON form
-and the step's own refusals raised with the setting's path; that the old
-keywords are gone; and that the lines of an op's help list its settings and
-read back through the text form as the op's defaults.
+and the step's own refusals raised with the setting's path; that the lines of
+an op's help list its settings and
+read back through the text form; and that the help of the setting `normal` has
+a paragraph for each op, the default first.
 
 ## Non-goals
 

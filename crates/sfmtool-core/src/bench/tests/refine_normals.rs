@@ -170,12 +170,12 @@ fn every_finite_point_is_turned_onto_the_plane_as_the_bench_turns_and_commits_it
     let scene = plane_scene();
     let recon = tilted_value(&scene, &three_points(), 25.0);
     let (out, report) = refine_over(&scene, &recon);
-    assert_eq!(report.read(), 3, "{report:?}");
-    assert_eq!(report.turned(), 3, "{report:?}");
-    assert_eq!(report.unchanged(), 0, "{report:?}");
-    assert_eq!(report.at_infinity(), 0, "{report:?}");
+    assert_eq!(report.read, 3, "{report:?}");
+    assert_eq!(report.turned, 3, "{report:?}");
+    assert_eq!(report.unchanged, 0, "{report:?}");
+    assert_eq!(report.at_infinity, 0, "{report:?}");
     assert!(
-        report.median_turn_deg().is_some_and(|t| t > 20.0),
+        report.median_turn_deg.is_some_and(|t| t > 20.0),
         "{report:?}"
     );
     // The patches turned and no keypoint moved.
@@ -260,9 +260,9 @@ fn keypoints_off_their_content_stay_where_they_were_given_through_two_runs() {
     let scene = plane_scene();
     let recon = nudged(&tilted_value(&scene, &three_points(), 25.0), [0.6, -0.4]);
     let (first, report) = refine_over(&scene, &recon);
-    assert_eq!(report.turned(), 3, "{report:?}");
+    assert_eq!(report.turned, 3, "{report:?}");
     assert!(
-        report.median_turn_deg().is_some_and(|t| t > 20.0),
+        report.median_turn_deg.is_some_and(|t| t > 20.0),
         "{report:?}"
     );
     assert_eq!(
@@ -273,7 +273,7 @@ fn keypoints_off_their_content_stay_where_they_were_given_through_two_runs() {
     // A second run starts from the keypoints the first was given, and moves
     // none of them either.
     let (second, again) = refine_over(&scene, &first);
-    assert_eq!(again.read(), 3, "{again:?}");
+    assert_eq!(again.read, 3, "{again:?}");
     assert_eq!(
         second.point_set.keypoints_xy(),
         recon.point_set.keypoints_xy()
@@ -289,9 +289,9 @@ fn a_point_at_infinity_is_skipped_counted_and_left_as_it_was() {
     to_infinity(&mut recon, 1);
     let (out, report) = refine_over(&scene, &recon);
     assert_eq!(outcome_of(&report, 1), &RefineNormalsOutcome::AtInfinity);
-    assert_eq!(report.at_infinity(), 1, "{report:?}");
-    assert_eq!(report.read(), 2, "{report:?}");
-    assert_eq!(report.turned(), 2, "{report:?}");
+    assert_eq!(report.at_infinity, 1, "{report:?}");
+    assert_eq!(report.read, 2, "{report:?}");
+    assert_eq!(report.turned, 2, "{report:?}");
     let (stored, kept) = (record_of(&recon, 1), record_of(&out, 1));
     assert!(stored.agrees_with(&kept), "{stored:?} became {kept:?}");
     assert_eq!(out.point_set.points[1].w, 0.0);
@@ -313,7 +313,7 @@ fn held_and_ranged_points_are_turned_and_keep_their_constraint_and_centre() {
     ];
     constrain(&mut recon, &triples);
     let (out, report) = refine_over(&scene, &recon);
-    assert_eq!(report.turned(), 3, "{report:?}");
+    assert_eq!(report.turned, 3, "{report:?}");
     let columns = out.point_set.point_constraints.as_ref().expect("kept");
     for (p, triple) in triples.iter().enumerate() {
         assert_eq!(columns.point_constraints[p], triple.0, "point {p}");
@@ -344,10 +344,10 @@ fn a_flat_wall_turns_nothing_and_every_point_keeps_its_columns() {
     let scene = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
     let recon = tilted_value(&scene, &three_points(), 15.0);
     let (out, report) = refine_over(&scene, &recon);
-    assert_eq!(report.turned(), 0, "{report:?}");
-    assert_eq!(report.none_joined(), 3, "{report:?}");
+    assert_eq!(report.turned, 0, "{report:?}");
+    assert_eq!(report.none_joined, 3, "{report:?}");
     assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
-    assert_eq!(report.median_turn_deg(), None);
+    assert_eq!(report.median_turn_deg, None);
     for p in 0..3u32 {
         assert_eq!(
             outcome_of(&report, p),
@@ -372,13 +372,13 @@ fn a_point_with_one_observation_is_refused_and_left_as_it_was() {
         outcome_of(&report, 0),
         &RefineNormalsOutcome::NotRefined(NormalError::TooFewObservations(1))
     );
-    assert_eq!(report.kept(), 1);
+    assert_eq!(report.kept, 1);
     assert_eq!(
         report.with_error(|e| matches!(e, NormalError::TooFewObservations(_))),
         1
     );
     assert!(record_of(&recon, 0).agrees_with(&record_of(&out, 0)));
-    assert_eq!(report.turned(), 2, "{report:?}");
+    assert_eq!(report.turned, 2, "{report:?}");
 }
 
 // ---- The run -----------------------------------------------------------------
@@ -503,8 +503,8 @@ fn a_detailed_run_sums_the_write_back_renders_and_the_photograph_reads() {
         })
     };
     let (detailed, report) = run(&Progress::to(&sink).detailed(true));
-    assert_eq!(report.turned(), 3);
-    assert_eq!(report.discarded_surfaces(), 2);
+    assert_eq!(report.turned, 3);
+    assert_eq!(report.discarded_surfaces, 2);
     // Each term is turned into its patch's new frame.
     assert_ne!(
         detailed.point_set.view_direction_term(0),
@@ -738,7 +738,7 @@ fn a_run_works_on_as_many_points_at_once_as_its_budget_holds() {
     let (one_by_one, most) = run(budget, 3);
     let (one_by_one, report) = one_by_one.expect("one point fits");
     assert_eq!(most, 1);
-    assert_eq!(report.turned(), 3);
+    assert_eq!(report.turned, 3);
     // One, two and every point at once, on one thread, on as many threads as
     // points and on more.
     for (per_point, at_once) in [(budget, 1), (budget / 2, 2), (1, 3)] {
@@ -827,7 +827,7 @@ fn the_run_in_the_point_order_is_the_run_by_index() {
             &Progress::none(),
         )
         .expect("the run refines");
-        assert!(report.turned() > 0, "the run turns points: {report:?}");
+        assert!(report.turned > 0, "the run turns points: {report:?}");
         format!(
             "{:?} {report:?}",
             value.content_xxh128().expect("hashes").content_xxh128
@@ -938,9 +938,9 @@ fn a_list_of_points_refines_those_and_leaves_the_others_bit_for_bit() {
     assert_eq!(report.points.len(), 3, "{report:?}");
     assert_eq!(outcome_of(&report, 0), &RefineNormalsOutcome::NotAsked);
     assert_eq!(outcome_of(&report, 1), &RefineNormalsOutcome::AtInfinity);
-    assert_eq!(report.not_asked(), 1, "{report:?}");
-    assert_eq!(report.read(), 1, "{report:?}");
-    assert_eq!(report.turned(), 1, "{report:?}");
+    assert_eq!(report.not_asked, 1, "{report:?}");
+    assert_eq!(report.read, 1, "{report:?}");
+    assert_eq!(report.turned, 1, "{report:?}");
 
     // The point asked for gets the full run's answer for it.
     assert_eq!(
@@ -1002,9 +1002,9 @@ fn an_empty_list_refines_nothing_and_returns_the_value_as_it_was() {
         &Progress::none(),
     )
     .expect("the run refines");
-    assert_eq!(report.not_asked(), 3, "{report:?}");
-    assert_eq!(report.read(), 0, "{report:?}");
-    assert_eq!(report.mean_agreement(), None);
+    assert_eq!(report.not_asked, 3, "{report:?}");
+    assert_eq!(report.read, 0, "{report:?}");
+    assert_eq!(report.mean_agreement, None);
     assert_eq!(
         out.content_xxh128().expect("hashes").content_xxh128,
         recon.content_xxh128().expect("hashes").content_xxh128
@@ -1036,14 +1036,14 @@ fn a_turned_point_reports_how_well_its_views_agree_at_the_plane() {
         agreements.push(agreement);
     }
     let mean = agreements.iter().sum::<f64>() / 3.0;
-    let reported = report.mean_agreement().expect("turned points' agreement");
+    let reported = report.mean_agreement.expect("turned points' agreement");
     assert!((reported - mean).abs() < 1e-12);
 
     // No point turned on a flat wall, so there is no agreement to average.
     let wall = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
     let (_, report) = refine_over(&wall, &tilted_value(&wall, &three_points(), 15.0));
-    assert_eq!(report.none_joined(), 3, "{report:?}");
-    assert_eq!(report.mean_agreement(), None);
+    assert_eq!(report.none_joined, 3, "{report:?}");
+    assert_eq!(report.mean_agreement, None);
 }
 
 // ---- The pairwise-flow normal as the step ------------------------------------
@@ -1081,13 +1081,13 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
     let recon = tilted_value(&scene, &three_points(), 25.0);
     let step = PairwiseFlowNormalOptions::default();
     let (out, report) = refine_by_flow(&scene, &recon, &step, &[0]);
-    assert_eq!(report.read(), 1, "{report:?}");
-    assert_eq!(report.turned(), 1, "{report:?}");
-    assert_eq!(report.single_pair(), 0, "{report:?}");
-    assert_eq!(report.low_confidence(), 0, "{report:?}");
-    assert_eq!(report.mean_agreement(), None, "{report:?}");
+    assert_eq!(report.read, 1, "{report:?}");
+    assert_eq!(report.turned, 1, "{report:?}");
+    assert_eq!(report.single_pair, 0, "{report:?}");
+    assert_eq!(report.low_confidence, 0, "{report:?}");
+    assert_eq!(report.mean_agreement, None, "{report:?}");
     assert!(
-        report.median_turn_deg().is_some_and(|t| t > 20.0),
+        report.median_turn_deg.is_some_and(|t| t > 20.0),
         "{report:?}"
     );
     assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
@@ -1139,7 +1139,7 @@ fn the_pairwise_flow_normal_as_the_step_turns_a_point_as_the_bench_does() {
         "point {p}: the run's record is not the bench's"
     );
     // Points 1 and 2 were not asked for.
-    assert_eq!(report.not_asked(), 2, "{report:?}");
+    assert_eq!(report.not_asked, 2, "{report:?}");
 
     let bad = PairwiseFlowNormalOptions { resolution: 1 };
     let options = RefineNormalsOptions {
@@ -1171,14 +1171,14 @@ fn an_undetermined_or_unstable_point_is_reported_and_keeps_its_columns() {
     let wall = Scene::looking_at(&wide_centres(), WORLD, camera(), |_, _| 127.5);
     let flat = tilted_value(&wall, &three_points(), 15.0);
     let (out, report) = refine_by_flow(&wall, &flat, &step, &[0, 1]);
-    assert_eq!(report.undetermined(), 2, "{report:?}");
-    assert_eq!(report.turned(), 0, "{report:?}");
+    assert_eq!(report.undetermined, 2, "{report:?}");
+    assert_eq!(report.turned, 0, "{report:?}");
 
     let scene = flow::far_from_the_mean_view_scene(truth());
     let textured = tilted_value(&scene, &three_points(), 5.0);
     let (out_far, report_far) = refine_by_flow(&scene, &textured, &step, &[0, 1]);
-    assert_eq!(report_far.unstable(), 2, "{report_far:?}");
-    assert_eq!(report_far.turned(), 0, "{report_far:?}");
+    assert_eq!(report_far.unstable, 2, "{report_far:?}");
+    assert_eq!(report_far.turned, 0, "{report_far:?}");
 
     for (before, after, report, why) in [
         (&flat, &out, &report, NormalLeftUnchanged::Undetermined),
@@ -1294,8 +1294,8 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
         );
     }
     let (out, report) = refine_by_mask(&scene, &recon, &carried, &[0]);
-    assert_eq!((report.read(), report.turned()), (1, 1), "{report:?}");
-    assert_eq!(report.grown_plane_only(), 0, "{report:?}");
+    assert_eq!((report.read, report.turned), (1, 1), "{report:?}");
+    assert_eq!(report.grown_plane_only, 0, "{report:?}");
     let p = 0;
     let RefineNormalsOutcome::Turned {
         by:
@@ -1326,7 +1326,7 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
         ),
         "{report:?}"
     );
-    assert_eq!(report.measured_surfaces(), 0, "{report:?}");
+    assert_eq!(report.measured_surfaces, 0, "{report:?}");
     assert!(out.point_set.patch_surface().is_none());
 
     let (bench, created) = create_track(&Bench::new(), &edited, p, &CreateTrackOptions::default())
@@ -1355,7 +1355,7 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
     // within a degree of the bench's normal.
     let surfaced = super::scene::with_unmeasured_surfaces(recon.clone(), BITMAP_R);
     let (out, report) = refine_by_mask(&scene, &surfaced, &carried, &[0]);
-    assert_eq!(report.measured_surfaces(), 1, "{report:?}");
+    assert_eq!(report.measured_surfaces, 1, "{report:?}");
     let bench_normal = bench_record
         .patch_u_halfvec
         .zip(bench_record.patch_v_halfvec)
@@ -1376,7 +1376,7 @@ fn the_masked_plane_normal_as_the_step_turns_a_point_as_the_bench_does() {
         &RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit),
         "{report:?}"
     );
-    assert_eq!(report.no_masked_fit(), 1);
+    assert_eq!(report.no_masked_fit, 1);
     assert!(record_of(&flat, 0).agrees_with(&record_of(&out, 0)));
 }
 
@@ -1544,17 +1544,17 @@ fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
         },
         surface_discarded: false,
     };
-    let report = RefineNormalsReport {
-        points: [
+    let report = RefineNormalsReport::of_points(
+        [
             ended(MaskedPlaneOutcome::TooFewCells, 2, grown.clone()),
             ended(MaskedPlaneOutcome::TooFewCells, 0, grown.clone()),
         ]
         .iter()
         .map(|f| turned(masked_plane_turned(f, NO_CELLS).expect("a turn")))
         .collect(),
-        colour_test: None,
-    };
-    assert_eq!(report.grown_plane_only(), 1);
+        None,
+    );
+    assert_eq!(report.grown_plane_only, 1);
 }
 
 /// With the masked-plane normal as the step, in a value that holds patch
@@ -1577,7 +1577,7 @@ fn the_masked_plane_normal_skips_a_point_at_infinity_and_stops_when_cancelled() 
         &[0, 1, 2],
     );
     assert_eq!(outcome_of(&report, 2), &RefineNormalsOutcome::AtInfinity);
-    assert_eq!(report.measured_surfaces(), 2, "{report:?}");
+    assert_eq!(report.measured_surfaces, 2, "{report:?}");
     out.point_set
         .validate_patch_surface()
         .expect("the surface keeps the format's rules");
@@ -1656,7 +1656,7 @@ fn dropping_measured_surfaces_renders_and_reads_their_points_on_the_flat_square(
         &MaskedPlaneNormalOptions::default(),
         &[0, 1, 2],
     );
-    assert_eq!(report.measured_surfaces(), 3, "{report:?}");
+    assert_eq!(report.measured_surfaces, 3, "{report:?}");
     let options = out
         .point_set
         .observation_readings
@@ -1888,7 +1888,7 @@ fn each_turned_bitmap_is_the_render_of_the_frame_the_value_stores() {
     let recon = tilted_value(&scene, &three_points(), 25.0);
     let views = scene.views();
     let (out, report) = refine_over(&scene, &recon);
-    assert_eq!(report.turned(), 3, "{report:?}");
+    assert_eq!(report.turned, 3, "{report:?}");
     let cloud = PatchCloud::from_stored_patch_frames(&out)
         .unwrap()
         .expect("framed");
@@ -2043,8 +2043,8 @@ fn a_turned_measured_point_is_left_unmeasured_on_its_flat_square() {
         outcome_of(&report, 0),
         &RefineNormalsOutcome::NotRefined(NormalError::TooFewObservations(1))
     );
-    assert_eq!(report.turned(), 2, "{report:?}");
-    assert_eq!(report.discarded_surfaces(), 1, "{report:?}");
+    assert_eq!(report.turned, 2, "{report:?}");
+    assert_eq!(report.discarded_surfaces, 1, "{report:?}");
     let discarded: Vec<bool> = report.points.iter().map(|p| p.surface_discarded).collect();
     assert_eq!(discarded, [false, true, false]);
 
@@ -2070,8 +2070,8 @@ fn a_turned_measured_point_is_left_unmeasured_on_its_flat_square() {
     // The pairwise-flow normal, the run's other step that measures no
     // surface, does the same.
     let (out, report) = refine_by_flow(&scene, &recon, &PairwiseFlowNormalOptions::default(), &[1]);
-    assert_eq!(report.turned(), 1, "{report:?}");
-    assert_eq!(report.discarded_surfaces(), 1, "{report:?}");
+    assert_eq!(report.turned, 1, "{report:?}");
+    assert_eq!(report.discarded_surfaces, 1, "{report:?}");
     assert_flat_square(&scene, &out, 1);
 }
 
@@ -2089,9 +2089,9 @@ fn a_measured_point_whose_normal_is_left_unchanged_is_left_unmeasured() {
     recon.point_set.reference_observations = Some(vec![0; 3]);
     with_test_patch_surface(&mut recon, BITMAP_R);
     let (out, report) = refine_over(&scene, &recon);
-    assert_eq!(report.turned(), 0, "{report:?}");
-    assert_eq!(report.none_joined(), 3, "{report:?}");
-    assert_eq!(report.discarded_surfaces(), 2, "{report:?}");
+    assert_eq!(report.turned, 0, "{report:?}");
+    assert_eq!(report.none_joined, 3, "{report:?}");
+    assert_eq!(report.discarded_surfaces, 2, "{report:?}");
     assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
     for p in 0..2 {
         assert_eq!(
@@ -2141,8 +2141,8 @@ fn unmeasured_points_are_refined_as_points_with_no_surface() {
     let (a, report_a) = refine_over(&scene, &plain);
     let (b, report_b) = refine_over(&scene, &surfaced);
     assert_eq!(report_a, report_b);
-    assert_eq!(report_b.discarded_surfaces(), 0);
-    assert_eq!(report_b.turned(), 3, "{report_b:?}");
+    assert_eq!(report_b.discarded_surfaces, 0);
+    assert_eq!(report_b.turned, 3, "{report_b:?}");
     let (a, b) = (&a.point_set, &b.point_set);
     assert_eq!(a.patch_u_halfvec_xyz, b.patch_u_halfvec_xyz);
     assert_eq!(a.patch_v_halfvec_xyz, b.patch_v_halfvec_xyz);

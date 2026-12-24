@@ -668,7 +668,7 @@ min_views=None, min_included_share=None, settled_half_extents=None,
 max_fits=None, colour_reading=None, progress=None)`
 ([`bench/fill_surface_gaps.rs`](../../../crates/sfmtool-py/src/bench/fill_surface_gaps.rs))
 takes an `sfmtool.reconstruction.SfmrReconstruction` and `images` as
-`sfmtool.bench.refine_normals` does (one decoded image per image, or an
+`sfmtool.bench.refit_points` does (one decoded image per image, or an
 `ImagePyramidSet`). Each keyword is the option of the same name, `None` for
 the Rust default; the measurement's steps run at their defaults, but for
 `colour_reading`, which sets `masked_plane.colour_reading` (`None` leaves it

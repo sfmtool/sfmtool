@@ -118,7 +118,7 @@ def positions_are_translated(
 def seoul_bull_normals_refined(seoul_bull_workspace_once: Path):
     """Every eighth point of the seoul_bull workspace (``SEOUL_BULL_POINT_STEP``)
     and point 1, converted to ``embedded_patches`` (mean-viewing normals, no
-    bitmaps), and ``RefineNormalsTransform()``'s output on it, the
+    bitmaps), and ``OpTransform("refine_all_normals", setting="normal")``'s output on it, the
     masked-plane normal's, built once for the tests that only read them. Read them; do not modify them or their
     source workspace.
 
@@ -127,7 +127,7 @@ def seoul_bull_normals_refined(seoul_bull_workspace_once: Path):
     infinity, so it leaves at least that row unchanged on every platform. Which
     finite points it leaves unchanged depends on the triangulation, which
     differs between platforms, and on some it turns every finite point."""
-    from sfmtool.xform import RefineNormalsTransform
+    from sfmtool.xform import OpTransform
 
     subset = every_nth_point(
         SfmrReconstruction.load(seoul_bull_workspace_once),
@@ -147,4 +147,4 @@ def seoul_bull_normals_refined(seoul_bull_workspace_once: Path):
         normal="mean_viewing", extent_value=5.0
     )
     assert np.asarray(recon.point_is_at_infinity).nonzero()[0].tolist() == [1]
-    return recon, RefineNormalsTransform().apply(recon)
+    return recon, OpTransform("refine_all_normals", setting="normal").apply(recon)

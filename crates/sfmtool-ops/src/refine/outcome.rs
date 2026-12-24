@@ -44,30 +44,26 @@ fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
 /// What one refinement did. Each count is read off the report's statuses, and
 /// a count of zero is left out.
 pub(super) fn outcome(report: &RefineNormalsReport) -> String {
-    let mut text = format!(
-        "{} of {} finite points turned",
-        report.turned(),
-        report.read()
-    );
-    let unchanged = report.unchanged();
+    let mut text = format!("{} of {} finite points turned", report.turned, report.read);
+    let unchanged = report.unchanged;
     if unchanged > 0 {
         text.push_str(&format!(", {unchanged} of them as stored"));
     }
-    let low = report.low_confidence();
+    let low = report.low_confidence;
     if low > 0 {
         text.push_str(&format!(", {low} of them with low confidence"));
     }
-    let single_pair = report.single_pair();
+    let single_pair = report.single_pair;
     if single_pair > 0 {
         text.push_str(&format!(", {single_pair} of them from a single pair"));
     }
-    let grown_plane_only = report.grown_plane_only();
+    let grown_plane_only = report.grown_plane_only;
     if grown_plane_only > 0 {
         text.push_str(&format!(
             ", {grown_plane_only} of them by Grown Plane alone"
         ));
     }
-    let measured = report.measured_surfaces();
+    let measured = report.measured_surfaces;
     if measured > 0 {
         text.push_str(&format!(
             ", {measured} of them with a measured patch surface"
@@ -75,7 +71,7 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
     }
     // A step that measures no surface leaves a measured point its flat
     // square, turned or not, as Track View's step does.
-    let discarded = report.discarded_surfaces();
+    let discarded = report.discarded_surfaces;
     if discarded > 0 {
         text.push_str(&format!(
             ", {} discarded",
@@ -87,11 +83,11 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
         ));
     }
     let left = [
-        (report.none_joined(), "with no view joined"),
-        (report.weak_turn(), "with a large turn on weak evidence"),
-        (report.undetermined(), "undetermined"),
-        (report.unstable(), "unstable"),
-        (report.no_masked_fit(), "with no plane found"),
+        (report.none_joined, "with no view joined"),
+        (report.weak_turn, "with a large turn on weak evidence"),
+        (report.undetermined, "undetermined"),
+        (report.unstable, "unstable"),
+        (report.no_masked_fit, "with no plane found"),
     ];
     let unchanged_normals: usize = left.iter().map(|(n, _)| n).sum();
     if unchanged_normals > 0 {
@@ -101,7 +97,7 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
             reasons(left)
         ));
     }
-    let kept = report.kept();
+    let kept = report.kept;
     if kept > 0 {
         let mut groups = [0usize; LEFT_REASONS];
         let mut words = [""; LEFT_REASONS];
@@ -125,14 +121,14 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
             reasons(groups.into_iter().zip(words))
         ));
     }
-    let at_infinity = report.at_infinity();
+    let at_infinity = report.at_infinity;
     if at_infinity > 0 {
         text.push_str(&format!(
             ", {} skipped",
             counted(at_infinity, "point at infinity", "points at infinity")
         ));
     }
-    if let Some(median) = report.median_turn_deg() {
+    if let Some(median) = report.median_turn_deg {
         text.push_str(&format!(", median turn {median:.1}\u{b0}"));
     }
     if let Some(colour_test) = report.colour_test {

@@ -12,7 +12,8 @@ and continues from its own frame, whatever produced that surface. The value
 names another op and sets any of its settings, as in `--refine-normals
 grown_plane_normal,resolution=32`. It is
 the viewer's *Refine All Normals* run from
-the command line, through `sfmtool.bench.refine_normals`
+the command line, the op Refine All Normals ([ops.md](../../../ops.md)) through
+`sfmtool.ops.run`
 ([refine-normals.md](../../../core/bench/refine-normals.md)). It moves no
 point, no camera and no keypoint, removes
 no point and no observation, and reads the workspace's photographs.
@@ -24,16 +25,15 @@ sfm xform <input.sfmr> [<output.sfmr>] --refine-normals [OP][,KEY=VALUE]... [...
 sfm xform --op-help OP
 ```
 
-The operation is `RefineNormalsTransform` in
-[_refine_normals.py](../../../../src/sfmtool/xform/_refine_normals.py), parsed
-by `parse_refine_normals_params` in
+The operation is an `OpTransform` in
+[_op.py](../../../../src/sfmtool/xform/_op.py), which holds the id
+`refine_all_normals` and the op's setting `normal`, parsed from a row of
+`_TRANSFORM_OPTIONS` in
 [_arg_parser.py](../../../../src/sfmtool/xform/_arg_parser.py) and declared as
 the `--refine-normals` Click option in
 [xform.py](../../../../src/sfmtool/_commands/xform.py). The refinement is
-`bench::refine_normals` in
-[bench/refine_normals.rs](../../../../crates/sfmtool-core/src/bench/refine_normals.rs),
-reached through its binding in
-[sfmtool-py bench/refine_normals.rs](../../../../crates/sfmtool-py/src/bench/refine_normals.rs).
+`bench::refine_normals_by` in
+[bench/refine_normals.rs](../../../../crates/sfmtool-core/src/bench/refine_normals.rs).
 
 **The value is an op and its settings**, in the text form of a settings value
 ([params.md § "The text form"](../../../params.md#the-text-form)). `OP` is a
@@ -95,8 +95,8 @@ step").
 The option is declared with an optional value (`is_flag=False,
 flag_value=""`), as the other `xform` options with `key=value` strings are, so
 a value given to it reaches the parser rather than being read as the output
-path. `parse_refine_normals_params` hands the value to the binding's
-`parse_normal_text`, and raises each refusal as a `click.UsageError`, before
+path. `sfmtool.ops.parse_op_text` reads the value, and the parser raises each
+refusal as a `click.UsageError`, before
 the reconstruction is loaded. The message names the key and points to
 `--op-help`:
 
@@ -114,26 +114,23 @@ refines and then bundle-adjusts.
 
 ## What it requires
 
-- **An `embedded_patches` reconstruction.** `RefineNormalsTransform` sets
-  `required_feature_source = "embedded_patches"`, so `xform/_apply.py` checks
-  the reconstruction as it stands at that step and refuses `sift_files` with a
-  `click.UsageError` naming `sfm xform --to-embedded-patches` (the shared
-  `require_embedded_patches` in `_feature_source.py`). A
+- **An `embedded_patches` reconstruction with patch frames.** The op refuses
+  one with no inline keypoints or no patch frames before any image is read, and
+  for a `sift_files` reconstruction the message adds that `sfm xform
+  --to-embedded-patches` converts it. A
   `--to-embedded-patches --refine-normals` chain converts first and passes.
-  Both steps read each observation's stored keypoint and the point's stored
-  patch frame, and only an embedded-patches reconstruction stores them.
-- **Patch frames.** A reconstruction with no patch frames is refused with a
-  `ValueError` naming `--to-embedded-patches` before any image is read.
-- **The photographs**, one per image, `workspace_dir / image_name`, read by
-  `ImagePyramidSet.read(recon, cache=…)` through the run's photograph cache
-  ([xform-command.md § "Photographs"](xform-command.md#photographs)); in core
+  Only an embedded-patches reconstruction stores the keypoint of each
+  observation and the patch frame of each point, which the step reads.
+- **The photographs**, `workspace_dir / image_name`, read by the run through
+  the run's photograph cache
+  ([xform-command.md § "Photographs"](xform-command.md#photographs)): those of the images that a point observes. In core
   their pixels are those `read_image_rgb` decodes
   ([reading-and-writing-images.md](../../../core/camera/reading-and-writing-images.md)).
-  A missing image or an unresolvable workspace is a `FileNotFoundError`.
+  A missing image is a `FileNotFoundError`. The file of an image that no point
+  observes need not exist.
 
-Any refusal `sfmtool.bench.refine_normals` makes of the run as a whole (no
-posed image, for one) is raised as a `ValueError` whose message starts with
-`--refine-normals:` and gives the refusal's sentence; `sfm xform` reports it as
+Any refusal the op makes of the run as a whole (no posed image, for one) is
+raised as a `ValueError` with the refusal's sentence; `sfm xform` reports it as
 an error and writes nothing.
 
 ## What it writes
@@ -198,53 +195,40 @@ normal and computes only the missing ones, the zero vector
 
 ## Console output
 
-Before the run it prints the point and image counts, and after it one line
-built from the report. With the masked-plane normal, the default, the line
-counts the turned points whose masked fit took no step, so that their answer
-is the Grown Plane stage's, and the points neither stage found a plane for:
+The step prints the op's outcome, one line: how many of the finite points it
+asked the step about were turned, with what the step says of them, then the
+points whose normal it left unchanged and why, those left as they were (a
+refusal, or no bitmap to render), the points at infinity it skipped, and the
+median turn. A count of zero is left out. The masked-plane normal, the default,
+says how many of the turned points have the Grown Plane stage's answer, since
+their masked fit took no step, and how many points neither stage found a plane
+for:
 
 ```
-  Refining the normals of 280 points across 17 images...
-  Turned 265 of 266 normals (median turn 14.3°; 17 with no masked fit); left unchanged: 1 with no plane found, 0 refused or with no bitmap; 14 at infinity skipped
+  265 of 266 finite points turned, 17 of them by Grown Plane alone, 1 point left its normal unchanged (1 with no plane found), 14 points at infinity skipped, median turn 14.3°
 ```
 
-With `grown_plane_normal`, the grown plane's figures take their place: the
-mean agreement, the low-confidence count, no view joined and a large turn on
-weak evidence:
+`grown_plane_normal` says how many it turned with low confidence:
 
 ```
-  Turned 264 of 266 normals (median turn 16.9°, mean agreement 0.79; 172 low-confidence); left unchanged: 1 no view joined, 1 large turn on weak evidence, 0 refused or with no bitmap; 14 at infinity skipped
+  264 of 266 finite points turned, 172 of them with low confidence, 2 points left their normal unchanged (1 with no view joined, 1 with a large turn on weak evidence), 14 points at infinity skipped, median turn 16.9°
 ```
 
-With `pairwise_flow_normal`, the pairwise-flow normal's outcomes (the
-glossary's **single pair**, **undetermined** and **unstable**) take that
-place:
+`pairwise_flow_normal` says how many it turned from a **single pair**, and which
+normals are **undetermined** or **unstable** (the glossary's words):
 
 ```
-  Turned 180 of 266 normals (median turn 12.9°; 10 from a single pair); left unchanged: 78 undetermined, 8 unstable, 0 refused or with no bitmap; 14 at infinity skipped
+  180 of 266 finite points turned, 10 of them from a single pair, 86 points left their normal unchanged (79 undetermined, 7 unstable), 14 points at infinity skipped, median turn 12.9°
 ```
 
-In a reconstruction that holds patch surfaces, the masked-plane normal's line
-counts the turned points given a measured patch surface as well, as in:
+In a reconstruction that holds patch surfaces, the line also counts the points
+that the masked-plane normal gave a measured patch surface, or the measured
+patch surfaces that another op discarded. The report behind the line, with the
+mean agreement of the turned points and which were read by colour, is the
+`values` of `sfmtool.ops.run`
+([refine-normals.md](../../../core/bench/refine-normals.md#python-binding)).
 
-```
-  Turned 17 of 20 normals (median turn 3.3°; 2 with no masked fit; 14 with a measured patch surface); left unchanged: 1 with no plane found, 2 refused or with no bitmap
-```
-
-`Turned N of M` is the report's `turned` over `read` (the finite points). The
-figures in parentheses are printed only when a point was turned: the median
-turn and, for the grown plane, the mean agreement (the mean robust grid ZNCC of
-the views in each turned point's plane, `n/a` where no turned point has one)
-and the low-confidence count, for the pairwise-flow normal, how many of the
-turned points it read from a single pair, or, for the masked-plane normal, how
-many of the turned points its masked fit took no step on and, where the
-reconstruction holds patch surfaces, how many it gave a measured patch
-surface, and, where it read any point by colour, which it does only with
-`colour_reading=on`, how many, as `; 12 read by colour`. The refused count follows the
-step's reasons for leaving a normal unchanged. Then, only when they are not
-zero, come the measured patch surfaces an op other than `masked_plane_normal`
-discarded, as `; 12 measured patch surfaces discarded`, and the
-at-infinity count. The three lines without surfaces are the seoul_bull
+The three lines are the seoul_bull
 ground truth's. Through the binding on a 32-thread machine, the run on that
 file took 5.8 s with the masked-plane normal and 1.4 s with the grown plane,
 each the median of three runs, and on one thread, over every eighth point,
@@ -255,16 +239,15 @@ machine.
 
 ## Progress and Ctrl-C
 
-While the run goes, `_poll_count` (in
-[_progress.py](../../../../src/sfmtool/_progress.py), the poller
-`sfm embed-patches` uses for its normal refinement) reads the newest count of
-`points` the `sfmtool.progress.Progress` the transform hands the binding has
-collected every 5 s and prints how many of the points it has counted, those
-at infinity included, in the words `_poll_count` prints for the other
-rounds' counts of `patches`:
+While the run goes, `_poll_counts` (in
+[_progress.py](../../../../src/sfmtool/_progress.py)) reads the newest count
+the `sfmtool.progress.Progress` the step hands the run has
+collected every 5 s, and prints how many of the photographs it has read, and
+then how many of the points it has counted, those at infinity included:
 
 ```
-    50/280 patches (17%)
+    12/17 images (70%)
+    50/280 points (17%)
 ```
 
 A run shorter than 5 s prints no such line. Ctrl-C stops the run: the binding
@@ -304,23 +287,22 @@ without settings, written separated or joined on the command line, a key with
 no op is the default op's, a setting reaches the step, and an old method name, an
 unknown key, a value of the wrong type or range, a repeated key and a key with
 no value are usage errors that name the key, refused on the command line
-before the reconstruction is loaded; what `--op-help` prints; the summary lines of the steps,
-with the count of points read by colour; on two points of the seoul_bull ground truth, one of them at
+before the reconstruction is loaded; what `--op-help` prints; on two points of the seoul_bull ground truth, one of them at
 infinity, that the pairwise-flow normal turns the finite normal to a normal
 other than the grown plane's, moves no point, skips the point at infinity and
-prints its own summary; that the transform's progress counter reaches every
+prints the op's outcome; that the transform's progress counter reaches every
 point; that a SIGINT raised once a pairwise-flow run over the ground truth has
 counted a point aborts the command with nothing written; on every eighth point
 of the seoul_bull ground truth with `grown_plane_normal`, that the finite points' normals turn while no
 position, keypoint or track moves, that the points at infinity keep their
-normals and colours, and that the run prints its summary; on the same
+normals and colours, and that the run prints the op's outcome; on the same
 points with the colour model calibrated, that the masked-plane normal reads
-them by colour with `colour_reading=on` alone, and the summary counts them; on an
+them by colour with `colour_reading=on` alone, which finds other normals; on an
 embedded-patches conversion of the seoul_bull workspace, that a reconstruction
 without bitmaps gets none and one with bitmaps has the rewritten points'
 bitmaps rendered again and the others kept; a missing image; the
 `--to-embedded-patches --refine-normals` chain, which runs the masked-plane
-normal and prints its summary; a bare option before another;
+normal and prints the outcome; a bare option before another;
 and the refusals of a `sift_files` input and of the wrong chain order.
 [`tests/xform/test_observation_readings_writers.py`](../../../../tests/xform/test_observation_readings_writers.py)
 checks that only the rewritten points' observations are measured, and

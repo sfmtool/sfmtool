@@ -7,29 +7,28 @@ registry fails here until it is on both surfaces or has a reason. The viewer's
 menu and its MCP tools are gone through by two Rust tests of ``sfm-explorer``,
 ``every_op_is_on_the_menu_or_says_why_not`` and ``every_op_has_a_tool``."""
 
+import numpy as np
 import pytest
 
 from sfmtool import bench, ops
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
-from sfmtool.xform import ExpandTrackViewsTransform, OpTransform, RefineNormalsTransform
+from sfmtool.xform import OpTransform
 from sfmtool.xform._arg_parser import parse_transform_args
 
-from .conftest import SEOUL_BULL_GROUND_TRUTH
+from .conftest import SEOUL_BULL_GROUND_TRUTH, every_nth_point
 
 # The ops that `sfmtool.ops.run` refuses, and the function that does the same.
 PYTHON_FUNCTIONS = {
     "grown_plane_normal": bench.grown_plane_normal,
     "pairwise_flow_normal": bench.pairwise_flow_normal,
     "masked_plane_normal": bench.masked_plane_normal,
-    "refine_all_normals": bench.refine_normals,
-    "expand_all_track_views": bench.expand_track_views,
 }
 
-# The option that runs each op, and the step it is parsed to.
+# The option that runs each op.
 XFORM_OPTIONS = {
-    "refine_all_normals": ("--refine-normals", RefineNormalsTransform),
-    "expand_all_track_views": ("--expand-track-views", ExpandTrackViewsTransform),
-    "prune_covered_observations": ("--prune-covered-observations", OpTransform),
+    "refine_all_normals": "--refine-normals",
+    "expand_all_track_views": "--expand-track-views",
+    "prune_covered_observations": "--prune-covered-observations",
 }
 
 ONE_TRACK = (
@@ -62,11 +61,35 @@ def test_every_op_runs_from_python():
 def test_every_op_runs_from_xform_or_says_why_not():
     assert set(XFORM_OPTIONS) | set(NOT_IN_XFORM) == set(ops.OPS)
     assert not set(XFORM_OPTIONS) & set(NOT_IN_XFORM)
-    for op_id, (option, transform) in XFORM_OPTIONS.items():
+    for op_id, option in XFORM_OPTIONS.items():
         (step,) = parse_transform_args([option])
-        assert type(step) is transform
-        assert not isinstance(step, OpTransform) or step.op_id == op_id
+        assert type(step) is OpTransform
+        assert step.op_id == op_id
     # The reason given for a normal op is that `--refine-normals` takes it.
     for op_id in NOT_IN_XFORM:
         (step,) = parse_transform_args(["--refine-normals", op_id])
-        assert step.normal["op"] == op_id
+        assert step.params["normal"]["op"] == op_id
+
+
+@pytest.mark.parametrize("op_id", XFORM_OPTIONS)
+def test_an_op_does_the_same_from_xform_as_from_python(op_id, capsys):
+    """Read in place from the checked-in ground truth, never written. The two
+    surfaces read the photographs themselves, where the op reads any."""
+    recon = every_nth_point(
+        SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH)), 40, keep=[86]
+    )
+    (step,) = parse_transform_args([XFORM_OPTIONS[op_id]])
+    out = step.apply(recon)
+    done = ops.run(op_id, EditedReconstruction(recon), step.params)
+    # A run that takes longer than 5 s prints how far it is on lines before.
+    assert capsys.readouterr().out.splitlines()[-1] == f"  {done.outcome}"
+    expected = done.reconstruction.materialize()[0]
+    for column in (
+        "positions_xyzw",
+        "normals",
+        "colors",
+        "track_image_indexes",
+        "track_point_indexes",
+        "keypoints_xy",
+    ):
+        np.testing.assert_array_equal(getattr(out, column), getattr(expected, column))

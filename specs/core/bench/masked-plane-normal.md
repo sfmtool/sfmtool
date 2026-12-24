@@ -735,7 +735,8 @@ the surfaces in one command. The callers are Track View's *Masked Plane
 Normal*, the wire's `fit_bench_track_normal` with the op `masked_plane_normal` and
 `sfmtool.bench.masked_plane_normal` on the bench, and the viewer's *Refine
 All Normals ▸ Masked Plane*, the wire's `refine_all_normals`,
-`sfmtool.bench.refine_normals` and `sfm xform --refine-normals`, each at its
+`sfmtool.ops.run` with the op `refine_all_normals` and `sfm xform
+--refine-normals`, each at its
 default op, over a whole
 reconstruction. `MaskedPlaneFit::surface` says what the step measured
 (`MaskedPlaneSurface`: `Measured` with its included texels, `NoCellReading`,

@@ -58,7 +58,7 @@ fn index(name: &str, value: i64) -> PyResult<u32> {
 /// `OSError` for one that cannot be read or is too large, and
 /// `RuntimeError` for an invalid workspace file, as `load_workspace_config`
 /// raises it. Each message names the file.
-fn get_err(e: GetError) -> PyErr {
+pub(crate) fn get_err(e: GetError) -> PyErr {
     match e {
         GetError::NotFound(_) => PyFileNotFoundError::new_err(e.to_string()),
         GetError::Workspace(_) => PyRuntimeError::new_err(e.to_string()),
@@ -594,35 +594,47 @@ fn check_mipmaps_py(
 /// since `get_many` reads on the rayon pool, so Ctrl+C raises
 /// `KeyboardInterrupt` within one stage of a build.
 ///
-/// A path `get_many` could not answer is asked of `get`, which answers why
-/// from the failure the cache remembered, and raises as [`get_err`] says,
-/// naming the path.
+/// It raises as [`get_err`] says, naming the path.
 pub(crate) fn get_photographs(
     py: Python<'_>,
     cache: &PhotographCache,
     paths: &[PathBuf],
     progress: Option<&PyProgress>,
 ) -> PyResult<Vec<TiledPhotograph>> {
-    let photographs = run(py, progress, Watch::Polled, |progress| {
-        let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-        let (found, _) = cache.get_many(&paths, progress)?;
-        let photographs = found
-            .into_iter()
-            .zip(&paths)
-            .map(|(photograph, path)| match photograph {
-                Some(photograph) => Ok(photograph),
-                None => cache.get(path, progress),
-            })
-            // A clone copies no pixel: it reads through the same cache.
-            .map(|photograph| photograph.map(Arc::unwrap_or_clone))
-            .collect::<Result<Vec<_>, _>>();
-        match photographs {
-            Err(GetError::Cancelled) => Err(Cancelled),
-            photographs => Ok(photographs),
-        }
+    run(py, progress, Watch::Polled, |progress| {
+        read_photographs(cache, paths, progress)
     })?
-    .map_err(cancelled_err)?;
-    photographs.map_err(get_err)
+    .map_err(get_err)
+}
+
+/// The read of [`get_photographs`], for a caller already inside a run.
+///
+/// A path `get_many` could not answer is asked of `get`, which answers why
+/// from the failure the cache remembered.
+///
+/// # Errors
+///
+/// Why the first path that has no photograph has none, or
+/// [`GetError::Cancelled`].
+pub(crate) fn read_photographs(
+    cache: &PhotographCache,
+    paths: &[PathBuf],
+    progress: &Progress<'_>,
+) -> Result<Vec<TiledPhotograph>, GetError> {
+    let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    let (found, _) = cache
+        .get_many(&paths, progress)
+        .map_err(|Cancelled| GetError::Cancelled)?;
+    found
+        .into_iter()
+        .zip(&paths)
+        .map(|(photograph, path)| match photograph {
+            Some(photograph) => Ok(photograph),
+            None => cache.get(path, progress),
+        })
+        // A clone copies no pixel: it reads through the same cache.
+        .map(|photograph| photograph.map(Arc::unwrap_or_clone))
+        .collect()
 }
 
 /// Delete the orphan files of the mipmap directories that hold the mipmaps

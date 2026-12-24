@@ -1694,8 +1694,8 @@ impl PySfmrReconstruction {
     /// included at height ``0``, every visibility bit of its observations
     /// ``1``), and a point with no patch surface zero rows, at the stored
     /// bitmaps' resolution, or at :attr:`default_bitmap_resolution` without
-    /// stored bitmaps. In this mode ``sfmtool.bench.refine_normals`` with
-    /// ``normal="masked_plane_normal"`` stores each surface it measures.
+    /// stored bitmaps. In this mode the op ``refine_all_normals`` with
+    /// ``masked_plane_normal`` stores each surface it measures.
     /// ``progress``, a :class:`sfmtool.progress.Progress`, receives the phases
     /// ``patch frames``, with a count of ``points`` that climbs toward the
     /// point count, and ``rows``; cancelling it stops the call. The call runs

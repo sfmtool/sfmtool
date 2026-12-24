@@ -277,8 +277,8 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// empty with ``colour_reading=False``.
 ///
 /// In a reconstruction that holds patch surfaces the step also measures the
-/// patch's surface, as :func:`refine_normals` does for each point it turns
-/// with ``normal="masked_plane_normal"``: the patch is turned to the surface's normal
+/// patch's surface, as the op ``refine_all_normals`` does with this step for
+/// each point it turns: the patch is turned to the surface's normal
 /// at its centre where the surface's slope there is significant, and the
 /// returned track carries the surface (:attr:`EditableTrack.patch_surface`),
 /// which a :func:`commit` writes. ``surface`` is ``"measured"``, with

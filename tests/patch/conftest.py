@@ -64,8 +64,8 @@ def rotation_matrices(recon) -> np.ndarray:
 class EmbedPatchesRun:
     """One ``embed_patches`` run and what it was seen to do on the way.
 
-    ``refine_normals_calls`` holds, per call of the grown-plane normal step,
-    the reconstruction it read, its keyword arguments, its report's ``turned``
+    ``normal_step_calls`` holds, per call of the grown-plane normal step,
+    the op's id, the reconstruction it read, its params, its report's ``turned``
     count and the normals it wrote. ``selected_normals`` holds the normal of
     every patch view selection read, in order.
     """
@@ -73,7 +73,7 @@ class EmbedPatchesRun:
     recon: object
     images: list
     out: object = None
-    refine_normals_calls: list = field(default_factory=list)
+    normal_step_calls: list = field(default_factory=list)
     selected_normals: list = field(default_factory=list)
 
 
@@ -100,27 +100,28 @@ def default_embed_patches_run(seoul_bull_workspace_once: Path) -> EmbedPatchesRu
     )
     run = EmbedPatchesRun(recon=recon, images=load_images(recon))
 
-    real_refine = ep.refine_normals
+    real_run = ep.ops.run
     real_select = PatchCloud.select_views
 
-    def spy_refine(recon, images, **kwargs):
-        out, report = real_refine(recon, images, **kwargs)
-        run.refine_normals_calls.append(
+    def spy_run(op_id, edited, params, **kwargs):
+        done = real_run(op_id, edited, params, **kwargs)
+        run.normal_step_calls.append(
             {
-                "recon": recon,
-                "kwargs": kwargs,
-                "turned": report["turned"],
-                "normals": patch_normals(out.patches),
+                "op_id": op_id,
+                "recon": edited.materialize()[0],
+                "params": params,
+                "turned": done.values["turned"],
+                "normals": patch_normals(done.reconstruction.materialize()[0].patches),
             }
         )
-        return out, report
+        return done
 
     def spy_select(self, recon, images, **kwargs):
         run.selected_normals.extend(patch_normals(self))
         return real_select(self, recon, images, **kwargs)
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(ep, "refine_normals", spy_refine)
+        mp.setattr(ep.ops, "run", spy_run)
         mp.setattr(PatchCloud, "select_views", spy_select)
         run.out = ep.embed_patches(run.recon, run.images, resolution=12)
     return run

@@ -250,7 +250,7 @@ def surfaced():
     masked-plane normal, and with IMAGE's observations removed from every
     point that keeps two others and whose reference observation it is not;
     the measured points and the photographs."""
-    from sfmtool.bench import refine_normals
+    from tests.conftest import refine_all_normals
 
     path = GROUND_TRUTH.parent / "seoul_bull_sculpture_ground_truth_v02.sfmr"
     recon = SfmrReconstruction.load(path)
@@ -268,7 +268,7 @@ def surfaced():
     row_in_track = np.arange(len(pts)) - offsets[pts]
     removable = (imgs == IMAGE) & (remaining[pts] >= 2) & (refs[pts] != row_in_track)
     tried = sorted({int(p) for p in pts[removable]})[:6]
-    recon, report = refine_normals(
+    recon, report = refine_all_normals(
         recon, images, normal="masked_plane_normal", point_indexes=tried
     )
     status = np.asarray(recon.patch_surface_status)

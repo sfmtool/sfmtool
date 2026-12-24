@@ -1803,12 +1803,12 @@ class TestTheGeometrySearch:
         its surface: its self-agreement and scores differ from those of the
         same track searched over the value with no patch surfaces. Point 1,
         left unmeasured, is searched the same, number for number."""
-        from sfmtool.bench import refine_normals
+        from tests.conftest import refine_all_normals
 
         path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
         recon = SfmrReconstruction.load(str(path)).to_patch_surfaces()
         images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
-        recon, _ = refine_normals(
+        recon, _ = refine_all_normals(
             recon, images, point_indexes=[2], normal="masked_plane_normal"
         )
         status = np.asarray(recon.patch_surface_status)

@@ -30,7 +30,7 @@ The per-point steps are the bench's own, specified in
 geometry"), the evaluation (§ "Evaluating") and the commit. `sfmtool-ops`
 defines the op Expand All Track Views over this function
 ([`../../ops.md`](../../ops.md)), and the op is what Python's
-`sfmtool.bench.expand_track_views` ([Python binding](#python-binding)),
+`sfmtool.ops.run` ([Python binding](#python-binding)),
 `sfm xform --expand-track-views`
 ([`expand-track-views-command.md`](../../cli/reconstruction/xform/expand-track-views-command.md)),
 the viewer's `Expand All Track Views...` on a reconstruction row's menu and
@@ -352,41 +352,35 @@ checked-in reconstructions is not measured.
 
 ## Python binding
 
-`sfmtool.bench.expand_track_views(recon, images, *, params=None,
-progress=None)`, in
-[`sfmtool-py bench/expand_track_views.rs`](../../../crates/sfmtool-py/src/bench/expand_track_views.rs),
-runs the op Expand All Track Views on an `SfmrReconstruction` and returns
-`(SfmrReconstruction, report)`. `images` is one decoded image per image of
-the reconstruction, or an `ImagePyramidSet`.
+Python runs the op Expand All Track Views, `expand_all_track_views`, through
+[`sfmtool.ops.run`](../../ops.md#the-surfaces), which reads the photographs,
+reports to a `Progress`, runs Python's signal handlers and raises the refusals
+as it does for any op:
 
-- **`params`** is the op's params as a dict, `{"geometry": {"enabled": True,
-  "min_relative_zncc": 0.7}}`, read by the params schema. A setting, a group
-  or the whole argument left out is the default.
-- **The report** is the op's values, `ExpandTrackViewsReport` as
-  `Values::to_value` writes it, read into a dict: `points`, `searched`,
-  `expanded`, `candidates`, `added` and `skipped`. A point's `outcome` is a
-  dict with `kind` `"searched"` (and `candidates`, `added`, `added_images`)
-  or `"skipped"` (and `why`, a dict whose `kind` is the reason).
-- **Errors.** A setting the op does not take is a `ValueError` that names it
-  by its path under `params`: an unknown key, a value of the wrong type or
-  out of range, and every source off (`params.geometry.enabled`). They are
-  raised before the photographs are read. A value with no JSON form is a
-  `TypeError`. A refusal of the run as a whole is a `ValueError`, a
-  photograph that could not be read a `RuntimeError`, and a run its
-  `progress` cancelled an `InterruptedError`.
-- **Progress.** `progress`, a `sfmtool.progress.Progress`, receives the two
-  phases and the count of points. The run goes on a thread of its own with
-  the GIL released while the calling thread runs Python's signal handlers
-  every 50 ms, so Ctrl+C stops it
-  ([`../../python-progress.md`](../../python-progress.md#cancellation-and-ctrlc)).
+```python
+from sfmtool import ops
+from sfmtool.reconstruction import EditedReconstruction
 
-`parse_expand_track_views_text(text)` reads the params from the text form,
-`geometry.min_relative_zncc=0.5`
-([`../../params.md`](../../params.md#the-text-form)), with the same refusals,
-and returns the dict with every setting.
-`sfmtool.ops.op_help("expand_all_track_views")` gives the op's id, title and
-doc and one entry per setting as the text form writes it.
-`EXPAND_TRACK_VIEWS_OP` is the op's id, `"expand_all_track_views"`.
+done = ops.run(
+    "expand_all_track_views",
+    EditedReconstruction(recon),
+    {"geometry": {"min_relative_zncc": 0.5}},
+)
+if done.changed:
+    expanded, _ = done.reconstruction.materialize()
+```
+
+- **The settings** are `ExpandTrackViewsOptions` as a dict. A setting or a
+  group left out is the default. Every source off is refused as
+  `params.geometry.enabled`.
+- **The photographs** the op reads are those of every image, since any image
+  may see a patch.
+- **`values`** is `ExpandTrackViewsReport` as `Values::to_value` writes it:
+  `points`, `searched`, `expanded`, `candidates`, `added` and `skipped`. A
+  point's `outcome` is a dict with `kind` `"searched"` (and `candidates`,
+  `added`, `added_images`) or `"skipped"` (and `why`, a dict whose `kind` is
+  the reason).
+- **`changed`** is `False` where the run added no observation.
 
 ## Testing
 
@@ -418,14 +412,15 @@ The op's tests are in
 [`sfmtool-ops/tests/expand_ops.rs`](../../../crates/sfmtool-ops/tests/expand_ops.rs)
 ([`../../ops.md`](../../ops.md#testing)).
 
-[`tests/rust_bindings/bench/test_expand_track_views_rust_bindings.py`](../../../tests/rust_bindings/bench/test_expand_track_views_rust_bindings.py)
-runs the binding on six points of the seoul_bull ground truth with one
+[`tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py`](../../../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py)
+runs the op from Python on six points of the seoul_bull ground truth with one
 observation taken out of three of the tracks. It checks that the run adds
 observations, that each one the report lists is in the output and was not in
 the input, and that at least one shortened track gains back its image; that
 the report's totals are the sums of its statuses and the output's
 observation count is the input's plus `added`; that no observation the input
-had is gone or moved, no position moves and the input is unchanged; that the
+had is gone or moved, no position moves and the input is unchanged; that
+`changed` says whether an observation was added; that the
 geometry's bar reaches the search, with fewer candidates at a bar of 1 and
 more at 0; that settings left out are the defaults; that a setting the op
 does not take and every source off are refused by path, and a value with no

@@ -314,25 +314,24 @@ def test_embed_patches_sources_hashes_from_embedded_not_sift(
 
 
 def test_embed_patches_normal_step_is_the_grown_plane(default_embed_patches_run):
-    """Each round's normal step is the grown plane (``sfmtool.bench.refine_normals``),
+    """Each round's normal step is the grown plane (the op ``refine_all_normals``),
     at the patch resolution embed_patches was given,
     run over an embedded_patches value whose tracks carry keypoints. From round 2
     the tracks it reads hold the views view selection added. The turned frames
     are the ones view selection reads. The run is the default, two rounds."""
     run = default_embed_patches_run
-    calls, selected_normals = run.refine_normals_calls, run.selected_normals
+    calls, selected_normals = run.normal_step_calls, run.selected_normals
     assert run.out.feature_source == "embedded_patches"
 
     assert len(calls) == 2, "one grown-plane normal step per round"
     for call in calls:
         assert call["recon"].feature_source == "embedded_patches"
         assert call["recon"].keypoints_xy is not None
-        # The step is named as the grown plane, which is not the binding's
+        # The step is named as the grown plane, which is not the op's
         # default, and runs at the pipeline's patch resolution.
-        assert call["kwargs"].keys() <= {"normal", "progress"}
-        assert call["kwargs"]["normal"] == {
-            "op": "grown_plane_normal",
-            "params": {"resolution": 12},
+        assert call["op_id"] == "refine_all_normals"
+        assert call["params"] == {
+            "normal": {"op": "grown_plane_normal", "params": {"resolution": 12}}
         }
         assert call["turned"] > 0
     # Round 2 reads the compacted tracks, which hold the views view selection

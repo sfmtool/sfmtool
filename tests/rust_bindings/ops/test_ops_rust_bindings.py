@@ -2,21 +2,32 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for ``sfmtool.ops``: running an op of the registry by its id, what
-the run gives back and refuses, and what the module says about an op. Prune
-Covered Observations is the op that ``run`` takes, so it is the one run here.
+the run gives back and refuses, the photographs it reads for an op, and what
+the module says about an op. Most runs are of Prune Covered Observations, the
+cheapest; the runs that read photographs are of the two ops that do.
 """
+
+import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from sfmtool import ops
+from sfmtool.fileio import read_image_rgb, write_image_rgb
+from sfmtool.patches import ImagePyramidSet
+from sfmtool.photographs import PhotographCache
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import (
     EditedReconstruction,
     PointMap,
     SfmrReconstruction,
 )
-from tests.conftest import SEOUL_BULL_GROUND_TRUTH
+from tests.conftest import (
+    SEOUL_BULL_DIR,
+    SEOUL_BULL_GROUND_TRUTH,
+    with_shortened_tracks,
+)
 
 PRUNE = "prune_covered_observations"
 
@@ -139,22 +150,174 @@ def test_an_id_that_names_no_op_is_refused_with_the_ids(edited):
         assert all(op_id in str(raised.value) for op_id in ops.OPS)
 
 
-@pytest.mark.parametrize(
-    "op_id, needs",
-    [
-        (
-            "grown_plane_normal",
-            "a track and a reconstruction and reads the photographs",
-        ),
-        ("refine_all_normals", "a reconstruction and reads the photographs"),
-    ],
-)
-def test_an_op_that_needs_more_than_a_reconstruction_is_refused(edited, op_id, needs):
+def test_an_op_that_takes_a_track_is_refused(edited):
     # Before its settings are read.
     with pytest.raises(ValueError) as raised:
-        ops.run(op_id, edited, {"no_such_setting": 1})
-    assert f"the op {op_id} takes {needs}, and" in str(raised.value)
+        ops.run("grown_plane_normal", edited, {"no_such_setting": 1})
+    assert "the op grown_plane_normal takes a track and a reconstruction, and" in str(
+        raised.value
+    )
     assert "use the function of sfmtool.bench" in str(raised.value)
+
+
+REFINE = "refine_all_normals"
+EXPAND = "expand_all_track_views"
+
+# The cheapest settings of each op that reads photographs.
+READING_OPS = {REFINE: {"normal": {"op": "grown_plane_normal"}}, EXPAND: {}}
+
+
+@pytest.fixture
+def few(tmp_path):
+    """Six points of the ground truth, an observation taken out of three tracks,
+    in a workspace of their own, which holds copies of the photographs, and an
+    image that none of the points observes."""
+    for name in (".sfm-workspace.json", SEOUL_BULL_GROUND_TRUTH.name):
+        shutil.copy(SEOUL_BULL_DIR / name, tmp_path / name)
+    whole = SfmrReconstruction.load(str(tmp_path / SEOUL_BULL_GROUND_TRUTH.name))
+    # The tests delete and overwrite photographs in this workspace, so it must
+    # not be the checked-in one.
+    assert Path(whole.workspace_dir).samefile(tmp_path)
+    for name in whole.image_names:
+        shutil.copy(SEOUL_BULL_DIR / name, tmp_path / name)
+    recon, _ = with_shortened_tracks(whole)
+    unobserved = set(range(recon.image_count)) - set(recon.track_image_indexes.tolist())
+    assert unobserved, "test setup: an image no point observes"
+    return recon, min(unobserved)
+
+
+def _photograph(recon, image, tmp_path):
+    """The file of a photograph, which is one of the copies in ``tmp_path``."""
+    path = tmp_path / recon.image_names[image]
+    assert path.samefile(Path(recon.workspace_dir) / recon.image_names[image])
+    return path
+
+
+@pytest.mark.parametrize("op_id", READING_OPS)
+def test_the_photographs_are_the_same_wherever_they_come_from(few, op_id):
+    """Read from the workspace, read through the caller's cache, given as arrays
+    and given as a set: one answer."""
+    recon, _ = few
+    arrays = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
+    cache = PhotographCache()
+    results = [
+        ops.run(op_id, EditedReconstruction(recon), READING_OPS[op_id], **source)
+        for source in (
+            {},
+            {"cache": cache},
+            {"images": arrays},
+            {"images": ImagePyramidSet.read(recon)},
+        )
+    ]
+    # The run read through the cache it was given.
+    assert cache.stats()["decodes"] > 0
+    first = results[0]
+    assert first.changed
+    for other in results[1:]:
+        assert other.values == first.values
+        assert other.outcome == first.outcome
+        for column in ("normals", "keypoints_xy", "track_image_indexes", "colors"):
+            np.testing.assert_array_equal(
+                getattr(other.reconstruction.materialize()[0], column),
+                getattr(first.reconstruction.materialize()[0], column),
+            )
+
+
+def test_an_op_reads_the_photographs_it_declares(few, tmp_path):
+    """Refine All Normals declares the images a point observes, so the file of
+    another image need not exist and is not read; Expand All Track Views
+    declares every image."""
+    recon, unobserved = few
+    observed = len(set(recon.track_image_indexes.tolist()))
+    cache = PhotographCache()
+    whole = ops.run(REFINE, EditedReconstruction(recon), READING_OPS[REFINE])
+    _photograph(recon, unobserved, tmp_path).unlink()
+    done = ops.run(
+        REFINE, EditedReconstruction(recon), READING_OPS[REFINE], cache=cache
+    )
+    assert done.values == whole.values
+    assert cache.stats()["decodes"] == observed < recon.image_count
+    with pytest.raises(FileNotFoundError, match=recon.image_names[unobserved]):
+        ops.run(EXPAND, EditedReconstruction(recon))
+
+
+def test_a_deleted_points_photographs_are_not_read(few):
+    """The images read are those of the points the input holds, its pending
+    edits included."""
+    recon, _ = few
+    edited = EditedReconstruction(recon)
+    points = np.asarray(recon.track_point_indexes)
+    images = np.asarray(recon.track_image_indexes)
+    kept = int(np.argmin(np.asarray(recon.observation_counts)))
+    for point in set(points.tolist()) - {kept}:
+        edited.delete_point(point)
+    cache = PhotographCache()
+    ops.run(REFINE, edited, READING_OPS[REFINE], cache=cache)
+    assert cache.stats()["decodes"] == np.count_nonzero(points == kept)
+    assert cache.stats()["decodes"] < len(set(images.tolist()))
+
+
+def test_the_photographs_are_read_after_the_input_is_checked(few, tmp_path):
+    """With no photograph to read, the settings and the reconstruction are
+    still refused in the op's words."""
+    recon, _ = few
+    for image in range(recon.image_count):
+        _photograph(recon, image, tmp_path).unlink()
+    edited = EditedReconstruction(recon)
+    with pytest.raises(ValueError, match="`params.normal.op`: unknown op"):
+        ops.run(REFINE, edited, {"normal": {"op": "wide"}})
+    with pytest.raises(
+        ValueError, match=r"^`params.point_indexes\[0\]`: .* no point 9"
+    ):
+        ops.run(REFINE, edited, {"point_indexes": [9]})
+    for op_id in READING_OPS:
+        with pytest.raises(FileNotFoundError):
+            ops.run(op_id, edited)
+
+
+def test_a_photograph_that_is_not_its_cameras_size_is_refused(few, tmp_path):
+    recon, _ = few
+    image = int(recon.track_image_indexes[0])
+    write_image_rgb(_photograph(recon, image, tmp_path), np.zeros((8, 6, 3), np.uint8))
+    for op_id in READING_OPS:
+        with pytest.raises(ValueError, match=f"image {image} is 6x8 but its camera is"):
+            ops.run(op_id, EditedReconstruction(recon))
+
+
+def test_images_and_a_cache_together_are_refused(few):
+    recon, _ = few
+    with pytest.raises(ValueError, match="not both"):
+        ops.run(
+            EXPAND,
+            EditedReconstruction(recon),
+            images=ImagePyramidSet.read(recon),
+            cache=PhotographCache(),
+        )
+
+
+def test_the_read_reports_a_phase_and_its_count_and_can_be_cancelled(few):
+    recon, _ = few
+    events = []
+    ops.run(
+        EXPAND, EditedReconstruction(recon), progress=Progress(on_event=events.append)
+    )
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert entered == ["decode images", "expand track views", "write back"]
+    counts = [e for e in events if isinstance(e, Event.Count) and e.unit == "images"]
+    assert (counts[-1].done, counts[-1].total) == (recon.image_count, recon.image_count)
+
+    entered = []
+    progress = None
+
+    def cancel_in_the_read(event):
+        if isinstance(event, Event.Enter):
+            entered.append(event.phase)
+        progress.cancel()
+
+    progress = Progress(on_event=cancel_in_the_read)
+    with pytest.raises(InterruptedError):
+        ops.run(EXPAND, EditedReconstruction(recon), progress=progress)
+    assert entered == ["decode images"]
 
 
 def test_the_progress_receives_the_ops_phases(edited):

@@ -182,8 +182,8 @@ reconstruction's point count is an error.
   from `.sift`, at the strips' own size of 5 feature sizes edge to edge rather
   than the embedded-patch default of 15), then **only the listed finite
   points** are turned to their
-  grown-plane normals by `sfmtool.bench.refine_normals(recon, images,
-  normal="grown_plane_normal", point_indexes=...)`
+  grown-plane normals by the op `refine_all_normals`, with the normal op
+  `grown_plane_normal` and `point_indexes` those points
   ([core/bench/refine-normals.md](../../core/bench/refine-normals.md) §
   "Python binding"), on its default settings. It prints `--strips: turned T of
   N normals, mean agreement A`, with `A` the report's `mean_agreement` (`n/a`

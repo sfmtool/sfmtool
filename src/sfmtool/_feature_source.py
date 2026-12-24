@@ -3,7 +3,8 @@
 
 """Feature-source preconditions shared by the gated surfel operations.
 
-``sfm xform --refine-normals`` and ``sfm render-patches`` require an
+The ``sfm xform`` steps that work on stored patches, such as
+``--fill-surface-gaps``, and ``sfm render-patches`` require an
 ``embedded_patches`` reconstruction — the only source that carries per-point
 patch frames and per-observation keypoints — and reject ``sift_files`` with a
 pointer to the conversion bridge. (``compare --strips`` is deliberately *not*

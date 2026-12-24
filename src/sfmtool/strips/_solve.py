@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 from ._ncc import gauss_window, render_track_strip
-from .._sfmtool.reconstruction import SfmrReconstruction
+from .._sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from .._sfmtool.patches import (
     BitmapSurface,
     ImagePyramidSet,
@@ -212,7 +212,7 @@ class _SolveStrips:
         """Turn the listed points to their grown-plane normals and return the
         mean agreement over the turned ones (``None`` when none has one).
 
-        Runs ``sfmtool.bench.refine_normals`` on the listed points, converting a
+        Runs the op ``refine_all_normals`` on the listed points, converting a
         ``sift_files`` recon to ``embedded_patches`` first, since the run reads
         each point's patch frame and keypoints. The strips then render each
         point the run changed, turned or with its measured patch surface
@@ -221,7 +221,7 @@ class _SolveStrips:
         with the run's sentence when it refuses the reconstruction, leaving
         every point as stored.
         """
-        from ..bench import refine_normals
+        from .. import ops
 
         recon = self.recon
         if recon.feature_source == "sift_files":
@@ -229,18 +229,23 @@ class _SolveStrips:
             # embedded-patch default.
             recon = recon.to_embedded_patches(extent_value=self.extent_factor)
         images = self.photographs()
-        refined, report = refine_normals(
-            recon,
-            images,
-            normal="grown_plane_normal",
-            point_indexes=[int(p) for p in point_ids],
+        done = ops.run(
+            "refine_all_normals",
+            EditedReconstruction(recon),
+            {
+                "normal": {"op": "grown_plane_normal"},
+                "point_indexes": [int(p) for p in point_ids],
+            },
+            images=images,
         )
+        report = done.values
         changed = [
             int(point["index"])
             for point in report["points"]
-            if point["outcome"] == "turned" or point.get("surface_discarded", False)
+            if point["outcome"]["kind"] == "turned" or point["surface_discarded"]
         ]
         if changed:
+            refined = done.reconstruction.materialize()[0]
             cloud = refined.patches
             index = {int(p): i for i, p in enumerate(cloud.point_indexes)}
             for pid in changed:

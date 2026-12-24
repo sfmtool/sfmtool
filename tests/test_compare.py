@@ -682,12 +682,12 @@ class TestCompareCoordinateAndStrips:
     def test_cli_strips_refused_run_keeps_stored_normals(
         self, seoul_bull_workspace, tmp_path, monkeypatch
     ):
-        import sfmtool.bench as bench
+        from sfmtool import ops
 
-        def refuse(recon, images, **kwargs):
+        def refuse(op_id, recon, params, **kwargs):
             raise ValueError("the reconstruction stores no keypoints")
 
-        monkeypatch.setattr(bench, "refine_normals", refuse)
+        monkeypatch.setattr(ops, "run", refuse)
         p = str(seoul_bull_workspace)
         out = tmp_path / "strips.png"
         result = CliRunner().invoke(
