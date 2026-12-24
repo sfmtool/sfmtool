@@ -347,7 +347,11 @@ accepts, and the format spec presents its versions in the shape that spec
 gives. A reader accepts the current version and every version the previous
 release wrote; an older version that some release wrote stops being read one
 release after the release notes announce it, and one that no release wrote
-may stop being read at any release. This exists because a file outlives the
+may stop being read at any release. Within a version it reads, a reader
+refuses a file only for breaking a rule the format spec states, under the
+conditions of
+[Refusing a file that breaks a rule](formats/format-versions.md#refusing-a-file-that-breaks-a-rule).
+This exists because a file outlives the
 code that wrote it: without a version change an older reader misreads a newer
 file instead of refusing it, and without a fixed rule for keeping and dropping
 versions a user cannot know which release still reads their files.
@@ -360,7 +364,8 @@ upgrade`; an accepted version with no test that reads
 it; a version a reader stops accepting without the announcement a version
 some release wrote needs; a version a reader still accepts after the release
 that was announced to drop it; a version in the read window that the reader
-refuses or `sfm ws upgrade` cannot convert; a `test-data` file at a version
+refuses or `sfm ws upgrade` cannot convert; a rule that makes a reader refuse
+files of a version it reads without meeting those conditions; a `test-data` file at a version
 the reader refuses; and a
 format spec with no Format versions section, no Version History, a migration
 subsection for a version no longer read, or a version tag on an entry that

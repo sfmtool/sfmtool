@@ -573,6 +573,19 @@ input the file does not store; `resample_atlas` uses the angle as the radius
 inside which a direction is taken from a single tile. `measured_max_nn_angle`
 is exposed by `measured_max_nn_angle()` and used by no algorithm.
 
+### Files with a refused rotation
+
+A file in which a sensor's quaternion is not of unit length, or holds NaN,
+breaks a rule of [Data ordering and
+constraints](#data-ordering-and-constraints) and is refused
+([format-versions.md § Refusing a file that breaks a
+rule](format-versions.md#refusing-a-file-that-breaks-a-rule)). `sfm camrig cp`
+of sfmtool 0.4 and 0.4.1 wrote NaN for a `rig_config.json` whose
+`cam_from_rig_rotation` holds NaN or a number too large for a double, or
+numbers so small that the length computed from them is 0, and copied a NaN
+rotation from a `.camrig` or `.sfmr` file that held one. Correct the rotation
+in `rig_config.json`, or make the source file again, and copy the rig again.
+
 ## Version History
 
 One line per version, newest first. sfmtool 0.4.1 is the last release that

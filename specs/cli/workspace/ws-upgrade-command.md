@@ -78,8 +78,13 @@ The command then runs these phases in order.
    one is version 1, cannot be read or is of a version other than 2. It does
    not enter a symbolic link or junction to a directory, whose target may lie
    outside the tree or lead back into it; the report lists each one.
-2. **Decide what to do with each file.** It reads each file's metadata, and a
-   file at the current version is left as it is, so its hashes do not change.
+2. **Decide what to do with each file.** It reads the metadata and the image
+   names of a `.sfmr` or `.matches` file, a `.camrig` file whole, and of a
+   `.kdf` index what opening it reads. A file at the current version is left as
+   it is, so its hashes do not change, and is reported as already current, or
+   as refused when the reader refuses what was read of it. A fault in another
+   part of a `.sfmr`, `.matches` or `.kdf` file at the current version is not
+   found.
    A file below the current version is read whole, as phase 3 will read it: a
    `.sfmr` by `SfmrReconstruction::load`, which checks what the format reader
    leaves to it, such as each camera's parameters, and finds the workspace the
@@ -133,11 +138,17 @@ These files are listed in the report with the reason, and left unchanged:
   [matches-file-format.md § Format versions](../../formats/matches-file-format.md#format-versions),
   [camrig-file-format.md § Format versions](../../formats/camrig-file-format.md#format-versions)).
   The run does not fail for it;
+- a file of any version that breaks a rule of its format, where the run reads
+  the part that does, such as a `.sfmr`, `.matches` or `.kdf` file in which an
+  image name repeats another or breaks the image name rule, or a `.camrig` file
+  with a rotation that is not a number. A released sfmtool could write some of
+  these;
+  [format-versions.md § Refusing a file that breaks a rule](../../formats/format-versions.md#refusing-a-file-that-breaks-a-rule)
+  says why it is refused and links what to do with it;
 - any other `.sfmr`, `.matches`, `.camrig` or `.kdf` file the current reader
-  refuses, such as a `.sfmr` whose camera lacks a parameter its model gained
-  later, one whose recorded workspace cannot be found, a `.kdf` index of a
-  version no release wrote, whose reason says to rebuild it, or a file that
-  is not an archive.
+  refuses, such as a `.sfmr` below the current version whose camera has a
+  parameter its model does not define, a `.kdf` index of a version no release
+  wrote, whose reason says to rebuild it, or a file that is not an archive.
 
 A file the file system will not give up, or a version 16 `sift_files` file
 whose `.sift` files cannot supply its inline keypoints, is not one of these:

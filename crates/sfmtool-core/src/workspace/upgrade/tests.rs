@@ -630,6 +630,84 @@ fn each_error_says_what_stopped_the_run() {
     }
 }
 
+/// Replace the image names of the archive at `path` with `edit` of them,
+/// which no writer does for a name its format refuses, leaving the content
+/// hashes as they were.
+fn edit_image_names(path: &Path, edit: impl Fn(&mut Vec<String>)) {
+    rewrite_archive(path, |name, bytes| {
+        if name != "images/names.json.zst" {
+            return Some((name.to_string(), bytes));
+        }
+        let mut names: Vec<String> = serde_json::from_slice(&bytes).unwrap();
+        edit(&mut names);
+        Some((name.to_string(), serde_json::to_vec(&names).unwrap()))
+    });
+}
+
+/// A file at the current version that its reader refuses, a `.sfmr` or
+/// `.matches` that holds an image name twice or one that breaks the image name
+/// rule, or a `.camrig` with a NaN rotation, is reported as refused with the
+/// reader's reason, not as already current, and is left as it is. For a `.kdf`
+/// index, the format crate's tests check that `read_kdf_version`, which the
+/// plan calls, refuses such a file.
+#[test]
+fn a_current_file_the_reader_refuses_is_not_called_current() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("ws");
+    let fixture = Fixture { dir, root };
+    write_workspace_file(&fixture.root, 2);
+    let sfmr = |path: &Path| {
+        reconstruction().save(path, &Progress::none()).unwrap();
+    };
+    let matches = |path: &Path| {
+        sfmtool_matches_format::write_matches(path, &pairwise_matches(), 3).unwrap();
+    };
+    let repeat = |names: &mut Vec<String>| names[1] = names[0].clone();
+    let climb = |names: &mut Vec<String>| names[1] = "../b.jpg".into();
+    std::fs::create_dir_all(fixture.path("sfmr")).unwrap();
+    std::fs::create_dir_all(fixture.path("matches")).unwrap();
+    for name in ["sfmr/repeat.sfmr", "sfmr/climb.sfmr"] {
+        sfmr(&fixture.path(name));
+    }
+    for name in ["matches/repeat.matches", "matches/climb.matches"] {
+        matches(&fixture.path(name));
+    }
+    edit_image_names(&fixture.path("sfmr/repeat.sfmr"), repeat);
+    edit_image_names(&fixture.path("sfmr/climb.sfmr"), climb);
+    edit_image_names(&fixture.path("matches/repeat.matches"), repeat);
+    edit_image_names(&fixture.path("matches/climb.matches"), climb);
+    write_rig(&fixture.path("nan.camrig"));
+    rewrite_archive(&fixture.path("nan.camrig"), |name, mut bytes| {
+        if name.starts_with("sensors/quaternions_wxyz.") {
+            bytes[..8].copy_from_slice(&f64::NAN.to_le_bytes());
+        }
+        Some((name.to_string(), bytes))
+    });
+
+    let before = snapshot(&fixture.root);
+    for dry_run in [true, false] {
+        let report = run(&fixture, dry_run);
+        assert_eq!(report.files.len(), 5);
+        for file in &report.files {
+            let reason = reason_of(&report, &file.path);
+            assert!(
+                matches!(file.outcome, UpgradeOutcome::NotConverted(_))
+                    && reason
+                        .starts_with("the current reader refuses it, so it is left as it is: "),
+                "{file:?}"
+            );
+            let refusal = match file.path.file_stem().unwrap().to_str().unwrap() {
+                "repeat" => "repeats image name 0",
+                "climb" => "is not a path relative to the workspace directory",
+                _ => "sensor 0 quaternion is not unit length (norm NaN)",
+            };
+            assert!(reason.contains(refusal), "{file:?}");
+        }
+        assert!(report.nothing_to_do());
+    }
+    assert_eq!(snapshot(&fixture.root), before);
+}
+
 #[test]
 fn a_file_the_reader_cannot_parse_is_left_and_named() {
     let fixture = fixture();
