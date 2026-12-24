@@ -28,6 +28,7 @@
 //! ([`Op::Resources`], [`DynOp::reads`]), and [`DynOp::run_reads`] gives
 //! those that a run at particular params reads. No op reads the SIFT index
 //! yet, and no op's run reads less than its type declares.
+//!
 //! `specs/ops.md` describes the crate.
 //!
 //! # Example
@@ -68,8 +69,8 @@ pub mod registry;
 mod text;
 
 pub use context::{
-    AllPhotographs, ObservedPhotographs, OpContext, OpReads, OpenSiftIndex, PhotographScope,
-    Photographs, Resource, Resources, SiftIndex, SiftIndexAbsent,
+    AllPhotographs, ObservedPhotographs, OpContext, OpReads, PhotographScope, Photographs,
+    Resource, Resources, SiftIndex, SiftIndexAbsent,
 };
 pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;

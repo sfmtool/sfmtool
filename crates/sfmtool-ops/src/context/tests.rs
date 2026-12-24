@@ -6,6 +6,7 @@
 //! declares. Each op has no port and reports which resources its run was
 //! handed.
 
+use sfmtool_core::bench::SiftIndexSource;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::{
     ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions, KdfWriteOptions, LazyKdForestU8,
@@ -242,7 +243,7 @@ fn a_run_reads_what_its_type_declares_unless_the_op_names_less() {
         let params = params(photographs, sift_index);
         assert_eq!(DynOp::run_reads(&TwoSources, &params), Ok(reads));
     }
-    // The params are read and checked first.
+    // Params that do not parse are refused.
     let refused = DynOp::run_reads(&TwoSources, &json!({ "photographs": 1 }));
     assert!(matches!(refused, Err(OpError::Params(_))), "{refused:?}");
 }
@@ -319,7 +320,7 @@ fn an_op_receives_the_sift_index_or_why_it_is_absent() {
         handed(&TwoSources, &params(false, true), &ctx).expect("the run has what it reads")
     };
 
-    let present = run(SiftIndex::Present(OpenSiftIndex {
+    let present = run(SiftIndex::Present(SiftIndexSource {
         forest: &forest,
         keypoints: &keypoints,
     }));

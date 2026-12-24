@@ -86,11 +86,9 @@ pub struct Photographs<'a> {
     pub images: &'a [ProjectedImage<'a>], // one per image of the reconstruction
     pub pool: &'a RegionPool,
 }
-pub enum SiftIndex<'a> { Present(OpenSiftIndex<'a>), Absent(SiftIndexAbsent) }
-pub struct OpenSiftIndex<'a> {
-    pub forest: &'a LazyKdForestU8,       // its image table is the reconstruction's images
-    pub keypoints: &'a [ImageKeypoints],  // one per image of the reconstruction
-}
+// sfmtool_core::bench::SiftIndexSource: the open index, whose images are the
+// reconstruction's in its order, and the keypoints of each of them.
+pub enum SiftIndex<'a> { Present(SiftIndexSource<'a>), Absent(SiftIndexAbsent) }
 pub enum SiftIndexAbsent { NoFile, Stale }
 pub struct OpContext<'a> { /* one optional field per resource */ }
 impl<'a> OpContext<'a> {

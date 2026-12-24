@@ -7,8 +7,8 @@
 
 use std::fmt;
 
+use sfmtool_core::bench::SiftIndexSource;
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 
 use crate::error::OpError;
@@ -34,27 +34,20 @@ pub struct Photographs<'a> {
 /// and decides what an absent index means for its run.
 #[derive(Clone, Copy)]
 pub enum SiftIndex<'a> {
-    /// The index, open, with the keypoints its queries start from.
-    Present(OpenSiftIndex<'a>),
+    /// The index, open, with every image's keypoints: the core type that
+    /// the bench's track-at-pixel and nearby-tracks queries take, which a
+    /// surface that runs them already builds.
+    /// The index has the reconstruction's images in the reconstruction's
+    /// order, so the image index of a hit is the reconstruction's, and the
+    /// keypoints have one entry per image in the same order, empty for an
+    /// image with no `.sift` file.
+    /// [`search_descriptors`](sfmtool_core::bench::search_descriptors) takes
+    /// the index and the keypoints of the one image it searches from. Both
+    /// are borrowed, so a surface keeps the index open and the keypoints
+    /// read for as many runs as it likes.
+    Present(SiftIndexSource<'a>),
     /// There is no index to read.
     Absent(SiftIndexAbsent),
-}
-
-/// An open SIFT index and the keypoints of the images it indexes.
-/// [`search_descriptors`](sfmtool_core::bench::search_descriptors) takes the
-/// index and the keypoints of the one image it searches from. Both are
-/// borrowed, so a surface keeps the index open and the keypoints read for as
-/// many runs as it likes.
-#[derive(Clone, Copy)]
-pub struct OpenSiftIndex<'a> {
-    /// The index, whose image table has the reconstruction's images in the
-    /// reconstruction's order, so that the image index of a hit is the
-    /// reconstruction's.
-    pub forest: &'a LazyKdForestU8,
-    /// The keypoints of each image's `.sift` file, one entry per image of
-    /// the reconstruction, in its order. An image with no `.sift` file has
-    /// an empty entry.
-    pub keypoints: &'a [ImageKeypoints],
 }
 
 /// Why a run has no SIFT index.
