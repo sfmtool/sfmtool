@@ -53,7 +53,7 @@ it, so a save never fails because of it:
 
 ```rust
 pub struct StoredPatchFrame { pub position: [f64; 3], pub w: f64, pub u: [f32; 3], pub v: [f32; 3] }
-pub enum PatchFrameEdit { Compared, PositiveSimilarity, Reflection }
+pub enum PatchFrameEdit { Compared, MovedAtAngularSize, PositiveSimilarity, Reflection }
 pub struct OldPatchRows<'a> { pub frame: &'a StoredPatchFrame, pub heights: &'a [i8], pub status: PatchSurfaceStatus }
 pub enum PatchSurfaceCarry { Keep, Reflected, Resample { sources: Vec<Option<u32>> }, Unmeasured }
 impl PatchSurfaceCarry { pub fn status(&self) -> PatchSurfaceStatus; }
@@ -122,6 +122,11 @@ The pass runs over every point in parallel and counts them through
 set with no surface, so a caller that can be cancelled returns its own
 cancellation. An edit that takes no `Progress` passes `Progress::none()`,
 which is never cancelled.
+
+`carry_patch_surface` also gives the new set the points' view-direction
+terms, which are stated along the same frames and follow the same points
+([colour-model.md § The view-direction terms](colour-model.md#the-view-direction-terms)),
+whether or not the old value holds a surface.
 
 Where the old value holds no surface, or the new one has no patch frame, the
 new one holds none, so an edit never gives a value a surface it did not hold.
@@ -238,8 +243,9 @@ A height is stated in half-extents along the patch frame's own normal, and a
 texel's place in its frame's coordinates, so the rows mean what they meant
 only while the frame is the one they were stated against, or one a map of
 space carries it to along with the surface. A patch whose old and new frames
-are compared (`PatchFrameEdit::Compared`, every edit but a whole-value
-transform) has both frames in one space, where its surface stays, so its new
+are compared (`PatchFrameEdit::Compared` and
+`PatchFrameEdit::MovedAtAngularSize`, every edit but a whole-value
+transform; the two differ only for the point's view-direction term) has both frames in one space, where its surface stays, so its new
 rows are the old surface read from the new frame. The status decides which
 patches have a surface to carry; the rule never reads a patch's codes or bits
 to decide that:

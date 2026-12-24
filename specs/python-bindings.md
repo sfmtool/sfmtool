@@ -309,7 +309,9 @@ depends on how `sfmtool-core` stores the column:
 
 - **Gathered once.** A column stored as one field of each point, image or
   observation record (`positions`, `positions_xyzw`, `point_is_at_infinity`,
-  `colors`, `normals`, `rms_reprojection_errors`, `camera_indexes`,
+  `colors`, `normals`, `rms_reprojection_errors`,
+  `point_view_direction_coefficients`, `point_view_direction_status`,
+  `camera_indexes`,
   `quaternions_wxyz`, `translations`, the four per-image adjustment columns,
   the two image-reading columns `sharpness` and
   `gradient_structure_tensors_xx_yy_xy`, `track_image_indexes`, `track_point_indexes`, and `depth_histogram_counts`,
@@ -493,6 +495,27 @@ say when it leaves an input's colour model out. A `load` followed by a
 dict of `read_sfmr`, `write_sfmr` and `from_data` holds it under
 `colour_model` ([`fileio`](#fileio)).
 
+**The view-direction terms.** `point_view_direction_coefficients` (`(P, 3)`
+float32, in stops along the patch frame's unit `u`, unit `v` and normal) and
+`point_view_direction_status` (`(P,)` uint8, `0` not fitted and `1` fitted)
+are two more read-only properties, always arrays: a reconstruction with no
+terms gives zeros
+([core/reconstruction/colour-model.md § "The view-direction terms"](core/reconstruction/colour-model.md#the-view-direction-terms)).
+The dict of `read_sfmr`, `write_sfmr` and `from_data` holds the two columns
+under the same names. `write_sfmr` and `from_data` take both or neither,
+neither being every point not fitted, and raise `ValueError` for one alone or
+for columns the format refuses.
+`clone_with_changes(point_view_direction_coefficients=...,
+point_view_direction_status=...)` takes the two together, two arrays or two
+`None`s, which drop the terms, and applies them after `colour_model`: they
+are checked in Rust (`SfmrReconstruction::set_view_direction_terms`) against
+the result's points, patch frames and calibration figures, a refusal raising
+`ValueError`. When they are not passed, each point keeps, turns or loses its
+term by the rule every edit follows, its source point found as for the patch
+surface: the same index with the point count unchanged, `source_point_indexes`
+where passed, and no source otherwise. A `colour_model` whose figures are not
+the ones held drops the terms.
+
 **The operations.** Three methods return a new reconstruction with the
 model changed and leave the input as it is; each is the `sfmtool-core`
 operation of the same name on `SfmrReconstruction`
@@ -630,7 +653,11 @@ file read; `held_out_view_spread_common_stops`,
 `held_out_record_variance_ratio`, each a float, or `None` where the
 calibration did not measure it, as for a version 19 or 20 file read; and `colour_test`, the colour test the calibration read through
 the model, or `None` where it read none, as for a version 19 or 20 file
-read. A `colour_test` dict holds the keys of the file's `colour_test`
+read; and `view_direction_term`, the figures the points' view-direction terms
+were fitted under, a dict of `leftover_stops`,
+`leftover_without_term_stops`, `coefficient_spread_stops`,
+`gain_noise_factor`, `min_views` and `point_count`, or `None` where no point
+has a term. A `colour_test` dict holds the keys of the file's `colour_test`
 object ([formats/sfmr-file-format.md § The colour test](formats/sfmr-file-format.md#the-colour-test)):
 `resolution`, `noise_floor_variances_levels2` (three lists of two floats),
 `noise_floors_fitted`, `bar` (a float, or `None` where the null views held
@@ -638,12 +665,14 @@ no read texel), `min_region_texels`, `null_source`
 (`"near_identical_pairs"` or `"all_views"`), `null_pair_count`,
 `null_view_count` and `options`, a dict of `texel_quantile`,
 `view_quantile`, `min_null_pairs`, `pair_max_angle_deg`,
-`pair_max_scale_ratio`, `sampler` and `anisotropic_threshold`.
+`pair_max_scale_ratio`, `sampler`, `anisotropic_threshold` and
+`view_direction_term` (a bool).
 `calibrate_colour_model` stores one, and `calibrate_uncalibrated_images`
 reads it again where it calibrated an image:
 
 - a key the dict, its `calibration`, the calibration's `options`, its
-  `colour_test` or the test's `options` does not define raises
+  `colour_test`, the test's `options` or its `view_direction_term` does not
+  define raises
   `ValueError`, a `null_source` the format does not name raises
   `ValueError`, a column that is not an array of its
   rank and dtype raises `TypeError`, and a missing column, or a missing
@@ -934,7 +963,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20 and the colour test from version 21) as `colour_model`, a dict of the section's ten columns and its `calibration` record, absent or `None` on a write for the identity model | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
+| [fileio/sfmr.rs](../crates/sfmtool-py/src/fileio/sfmr.rs) | `read_sfmr`, `read_sfmr_metadata`, `read_sfmr_content_hash`, `write_sfmr`, `verify_sfmr`, `POINT_CONSTRAINT_NAMES`, `LENGTH_UNIT_NAMES`; the dict carries the `.sfmr` version 18 patch surface as `patch_height_codes_y_x` and `patch_visibility_y_x_bits`, given together or both `None`, and the colour model (version 19, with the response from version 20 and the colour test from version 21) as `colour_model`, a dict of the section's ten columns and its `calibration` record, absent or `None` on a write for the identity model, with the view-direction terms (version 21) as `point_view_direction_coefficients` and `point_view_direction_status` beside it | [sfmr-file-format.md](formats/sfmr-file-format.md) (§ "Patch surface"); `POINT_CONSTRAINT_NAMES` in [bundle-adjustment.md](core/geometry/bundle-adjustment.md) |
 | [fileio/sift.rs](../crates/sfmtool-py/src/fileio/sift.rs) | `read_sift`, `read_sift_metadata`, `read_sift_partial`, `write_sift`, `verify_sift`, each but `read_sift_metadata` with `progress=None`, a `sfmtool.progress.Progress` receiving the count of `entry`s (§ "Signal handlers during a run"), `SiftFile`, whose `read_*` methods take the same keyword `progress=None` for a call that reads the file, `SiftWriteQueue`, whose `progress=None`, given when it is made, cancels its pending saves and receives from each wait the count of files saved, as `file` | [sift-file-format.md](formats/sift-file-format.md); `SiftWriteQueue` in [sift-command.md](cli/image-feature/sift-command.md#extraction-orchestration-pipelining) |
 | [fileio/matches.rs](../crates/sfmtool-py/src/fileio/matches.rs), [matches_file.rs](../crates/sfmtool-py/src/fileio/matches_file.rs) | `read_matches`, `read_matches_metadata`, `write_matches`, `write_clusters_matches`, `verify_matches`, `MatchesFile` | [matches-file-format.md](formats/matches-file-format.md) |
 | [fileio/camrig.rs](../crates/sfmtool-py/src/fileio/camrig.rs) | `read_camrig`, `read_camrig_metadata`, `write_camrig`, `verify_camrig`, and the image-pattern helpers `validate_camrig_pattern`, `camrig_pattern_to_glob`, `camrig_pattern_matches`, `camrig_pattern_matches_any_padding`, `camrig_pattern_frame_index` | [camrig-file-format.md](formats/camrig-file-format.md) |
@@ -960,6 +989,7 @@ Paths in the *Source* column are relative to
 | | `SfmrReconstruction.to_embedded_patches` | [sift-to-patch-reconstruction.md](core/patch/sift-to-patch-reconstruction.md) |
 | | `SfmrReconstruction.triangulation_diagnostics` | [batch-triangulation-api.md](core/reconstruction/batch-triangulation-api.md) |
 | | `SfmrReconstruction.find_points_at_infinity` | [find-points-at-infinity.md](cli/reconstruction/xform/find-points-at-infinity.md) |
+| | `SfmrReconstruction.point_view_direction_coefficients`, `point_view_direction_status` | [colour-model.md](core/reconstruction/colour-model.md) (§ "The view-direction terms"); § "The colour model" above |
 | | `SfmrReconstruction.colour_model`, `calibrate_colour_model`, `calibrate_uncalibrated_images`, `drop_colour_model`, with the dicts and settings in [colour_model.rs](../crates/sfmtool-py/src/colour_model.rs) | [colour-model.md](core/reconstruction/colour-model.md); § "The colour model" above |
 | | `SfmrReconstruction.clear_inconsistent_colour`, `clear_inconsistent_colour_refusal`, with the report and settings in [inconsistent_colour.rs](../crates/sfmtool-py/src/inconsistent_colour.rs) | [clear-inconsistent-colour.md](core/reconstruction/clear-inconsistent-colour.md); § "Clearing inconsistent colour" above |
 | [reconstruction/edited.rs](../crates/sfmtool-py/src/reconstruction/edited.rs) | `EditedReconstruction`, `PointMap` | [edited-reconstruction.md](core/reconstruction/edited-reconstruction.md) |

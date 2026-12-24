@@ -30,7 +30,7 @@ conforming writer writes, is `21`, and the oldest version a reader reads is
 version 17 tagged `(Optional, version 17+)`, those added in version 18
 tagged `(Optional, version 18+)`, the section added in version 19 tagged
 `(version 19+)`, the entries and keys added to it in version 20 tagged
-`(version 20+)` and the key added to it in version 21 tagged
+`(version 20+)` and the entries and keys added to it in version 21 tagged
 `(version 21+)`. A reader refuses a file of any other version:
 
 - **Versions 1 to 15**, which releases before sfmtool 0.4 wrote, with a
@@ -238,23 +238,27 @@ version:
 
 | Area | Version 20 | Version 21 |
 |------|------------|------------|
-| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Thirteen: `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); `held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`, the spread of one view's own error, each a number or `null`; and `held_out_record_variance_ratio`, the variance the errors of the image records add to a held-out residual over the rest of it, or `null` |
+| `colour_model/` | Eleven entries | Thirteen: `point_view_direction_coefficients` and `point_view_direction_status`, each point's [view-direction term](#the-view-direction-term), with the legend `point_view_direction_status_names` in `metadata.json` |
+| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Fourteen: `view_direction_term`, the figures the view-direction terms were fitted under, or `null`; `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); `held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`, the spread of one view's own error, each a number or `null`; and `held_out_record_variance_ratio`, the variance the errors of the image records add to a held-out residual over the rest of it, or `null` |
 | A camera's `model` in `cameras/metadata.json.zst` | The distortion-free equidistant fisheye model is named `EQUIDISTANT_FISHEYE` in every version from 16 to 20 | The same model is named `SIMPLE_FISHEYE`, the name COLMAP 4.0 gave it |
 
-A version 20 file's `calibration`, where it has one, reads with
+A version 20 file reads with every point's view-direction term
+`not_fitted`. Its `calibration`, where it has one, reads with
 the two view spreads and
-`held_out_record_variance_ratio` `null`, not measured, and with
+`held_out_record_variance_ratio` `null`, not measured, with
+`view_direction_term` `null`, no point having a term, and with
 `colour_test` `null`: no colour test stored, which is what a calibration
 that read none stores. Apart from the camera model name below, nothing else
 changes, and every other value reads as stored. A read followed by a write
 rewrites it at version 21 with
-all four `null`, and a new `content_xxh128`; the photographs the test is
+all five `null`, and a new `content_xxh128`; the photographs the test is
 read from are not in the file, so neither a reader nor `sfm ws upgrade`
 can supply it, and a file gets a test when its colour model is calibrated
 again. A reader and a verifier refuse a version 20 file whose `calibration`
-holds any of the four keys, `null` or not, since no writer of version 20
-wrote one, and a version 21 file whose `calibration` in the state
-`calibrated` lacks any.
+holds any of the five keys, `null` or not, or that holds either of the two
+entries or their legend, since no writer of version 20
+wrote one, and a version 21 file that lacks an entry or the legend, or whose
+`calibration` in the state `calibrated` lacks any of the keys.
 
 The version changed because a version 20 reader refuses a `calibration`
 key it does not define, so a version 21 file it read under version 20's
@@ -279,6 +283,16 @@ under `test-data/` holds a `calibration` in the state `calibrated`. A
 version 21 file with a calibrated image that a development build wrote
 before lacks one or more of the keys and is refused for it, with an error that says to
 calibrate its reconstruction again from a copy without the colour model.
+
+The view-direction terms (the two entries, their legend, the figures in
+`calibration` and the `view_direction_term` option of `colour_test`) were
+added in place while version 21 was current too, for the same reason: no
+release writes the version and no file under `test-data/` holds a
+`colour_model/` section. A version 21 file that a development build wrote
+before lacks the two entries, whether or not an image is calibrated, and is
+refused for it, with an error that says to write the reconstruction again
+from the file it was made from and to calibrate its colour again. `sfm ws
+upgrade` does not convert such a file.
 
 A camera of a version 16 to 20 file whose `model` is `EQUIDISTANT_FISHEYE`
 reads as a `SIMPLE_FISHEYE` camera, with everything else about it as stored: the
@@ -522,7 +536,9 @@ reconstruction.sfmr (ZIP archive)
     ├── image_exposure_offset_standard_errors.{N}.float32.zst # Standard error of each image's exposure offset, stops (NaN where not known)
     ├── image_exposure_offsets.{N}.float32.zst             # Exposure offset per image, stops
     ├── image_status.{N}.uint8.zst                         # Status code per image, indexing image_status_names
-    └── metadata.json.zst                                  # The model's definition, the status legends, the calibration record
+    ├── metadata.json.zst                                  # The model's definition, the status legends, the calibration record
+    ├── point_view_direction_coefficients.{P}.3.float16.zst # (version 21+) View-direction coefficients per point, stops
+    └── point_view_direction_status.{P}.uint8.zst          # (version 21+) Status code per point, indexing point_view_direction_status_names
 ```
 
 **Observation source.** A file declares, at the top level, a
@@ -561,7 +577,7 @@ section's own count, such as `rigs/metadata.json`'s `sensor_count`,
 `derived/depth_statistics.json`'s `num_histogram_buckets` or
 `points3d/metadata.json`'s `patch_bitmap_resolution`), and its shape and dtype
 are those this spec gives it. The `colour_model/` columns take theirs from the top-level
-`image_count` and `camera_count`. `points3d/underived_normals_xyz` takes its count
+`image_count`, `camera_count` and `point_count`. `points3d/underived_normals_xyz` takes its count
 from the patch frame instead ([Derived normals](#derived-normals)). A
 section's hash covers an entry under that name only, so a file holding an
 entry of a stem the version defines under any other name, whether a second
@@ -792,7 +808,7 @@ in the `content_xxh128` entry below.
 - `points3d_xxh128`: The `points3d/` section hash. Includes the optional per-point arrays — `normals_xyz`, or in a file with the patch frame `underived_normals_xyz` (in its lexicographic slot, after `reprojection_errors`, the last), `normal_confidence`, the constraint triple `point_constraints` / `constraint_distances` / `constraint_reference_images` (in their lexicographic slots: `constraint_distances` and `constraint_reference_images` after `colors_rgb` and before `metadata.json`, `point_constraints` after the patch-frame files and before `positions_xyzw`), the patch-frame files `patch_u_halfvec_xyz`, `patch_v_halfvec_xyz`, `patch_bitmaps_y_x_rgba`, and the patch surface's `patch_height_codes_y_x` and `patch_surface_status` (version 18+; in that order, after `patch_bitmaps_y_x_rgba`, or after `normal_confidence` or `metadata.json` when the bitmaps are absent, and before `patch_u_halfvec_xyz`) — only when they are present.
 - `tracks_xxh128`: The `tracks/` section hash. `feature_indexes` is present for a `sift_files` file and absent for an `embedded_patches` one. `keypoints_xy` participates in either mode (only a version 16 `sift_files` file may lack it) in its lexicographic slot (after `image_indexes`, before `metadata.json`). The optional `observation_confidence` column participates when present, in its lexicographic slot (after `metadata.json`, before `observation_counts`). `reference_observations` participates when present (exactly when `points3d/metadata.json` has `has_uv_frames`), in its lexicographic slot, after `point_indexes`. The patch surface's `patch_visibility_y_x_bits` (version 18+) participates when present, after `observation_counts` and before `plain_bitmap_zncc_deficit` (before `point_indexes` without the observation readings). The eight observation-reading columns participate when `has_observation_readings` is set, each in its lexicographic slot: `blur_matched_bitmap_zncc_deficit` first, before `feature_indexes`; `plain_bitmap_zncc_deficit` after `observation_counts`, before `point_indexes`; and the six `zncc_self_similarity_*` columns last, after `reference_observations`, in the order `cos_view_angle`, `ellipse_axes`, `ellipse_axes_is_at_least`, `ellipse_major_angle`, `tilt_angle`, `zoom`.
 - `measurements_xxh128`: (Optional, version 17+) The `measurements/` section hash, over the entries of every kind present in lexicographic path order: for the distance kind, `measurements/distance/distances`, `measurements/distance/endpoints_xy`, `measurements/distance/image_indexes`, `measurements/distance/labels.json`, `measurements/distance/metadata.json` and `measurements/distance/units`, in that order. Present if and only if the `measurements/` section exists, that is, if at least one kind is present.
-- `colour_model_xxh128`: (version 19+) The `colour_model/` section hash, over its entries in lexicographic path order, eleven in a file of version 20 or later: `camera_response_covered_levels`, `camera_response_q2`, `camera_response_status`, `camera_vignetting_covered_radii`, `camera_vignetting_rgb_r2_r4_r6`, `image_channel_offset_standard_errors`, `image_channel_offsets_rgb`, `image_exposure_offset_standard_errors`, `image_exposure_offsets`, `image_status` and `metadata.json`; in a version 19 file, the eight of them that do not start `camera_response_`. Present in every file of version 19 or later, and in no older one. It is part of `content_xxh128`: the colour model is fitted from the photographs, which the file does not hold, so the rest of the file does not determine it, and two files that agree in every other section can hold different colour models.
+- `colour_model_xxh128`: (version 19+) The `colour_model/` section hash, over its entries in lexicographic path order, thirteen in a file of version 21: `camera_response_covered_levels`, `camera_response_q2`, `camera_response_status`, `camera_vignetting_covered_radii`, `camera_vignetting_rgb_r2_r4_r6`, `image_channel_offset_standard_errors`, `image_channel_offsets_rgb`, `image_exposure_offset_standard_errors`, `image_exposure_offsets`, `image_status`, `metadata.json`, `point_view_direction_coefficients` and `point_view_direction_status`; in a version 20 file, the eleven of them that do not start `point_view_direction_`, and in a version 19 file, the eight of those that do not start `camera_response_`. Present in every file of version 19 or later, and in no older one. It is part of `content_xxh128`: the colour model is fitted from the photographs, which the file does not hold, so the rest of the file does not determine it, and two files that agree in every other section can hold different colour models.
 - `derived_xxh128`: (required) The `derived/` section hash, over `depth_statistics.json.zst` then `observed_depth_histogram_counts`. Verified like every other section hash, and **not** part of `content_xxh128`. A file without it is refused.
 - `content_xxh128`: The whole-file digest over the section hashes that say what the reconstruction *is*, in the order metadata, cameras, rigs (if present), frames (if present), images, points3d, tracks, measurements (if present), colour model (version 19+). The `derived/` section is excluded (see "Derived data is verified but not identifying").
 
@@ -3799,7 +3815,9 @@ reader and verifier all enforce them:
 ### 11. Colour model (version 19+)
 
 The `colour_model/` section stores the reconstruction's **colour model**: a
-few numbers per image and per camera that say how the photographs differ in
+few numbers per image and per camera, and three per point
+([The view-direction term](#the-view-direction-term)). Those per image and
+per camera say how the photographs differ in
 overall brightness and in colour balance, how each camera's lens darkens
 the picture away from its centre, and how the curve each camera stores
 light through differs from the sRGB curve in the bright half of its values.
@@ -3810,21 +3828,24 @@ looks the same from every direction has the same value in every photograph
 that shows it.
 
 Every file of version 19 or later holds the section, with all of its
-entries: seven in a version 19 file, and ten from version 20, which adds
-the three per-camera entries of the response. A file for which no model was
+entries: eight in a version 19 file, eleven in a version 20 file, which adds
+the three per-camera entries of the response, and thirteen from version 21,
+which adds the two per-point entries of the view-direction term. A file for which no model was
 fitted holds the **identity model**: every image not calibrated, with an
 exposure offset and channel offsets of `0`, and every camera with zero
 vignetting coefficients, a covered radius of `0`, a response coefficient of
-`0`, a covered level of `0` and its response not calibrated. Applying the
+`0`, a covered level of `0` and its response not calibrated; and every
+point's view-direction term is not fitted. Applying the
 identity model changes no value. The section is required
 rather than optional so that a reconstruction with no fitted model has one
 spelling, and so one `content_xxh128`: were the section optional, a file
 without it and a file holding the identity model would say the same thing
 under two hashes.
 
-`N` is the image count and `C` the camera count, the top-level
-`image_count` and `camera_count`. Row `i` of a per-image entry belongs to
-image `i` and row `k` of a per-camera entry to camera `k`.
+`N` is the image count, `C` the camera count and `P` the point count, the
+top-level `image_count`, `camera_count` and `point_count`. Row `i` of a
+per-image entry belongs to image `i`, row `k` of a per-camera entry to
+camera `k` and row `p` of a per-point entry to point `p`.
 
 | Entry | Shape, type | Meaning |
 |---|---|---|
@@ -3839,6 +3860,8 @@ image `i` and row `k` of a per-camera entry to camera `k`.
 | `colour_model/camera_response_q2.{C}.float32.zst` (version 20+) | `(C,)` `float32` | Per camera, its response coefficient `b`, in stops |
 | `colour_model/camera_response_covered_levels.{C}.float32.zst` (version 20+) | `(C,)` `float32` | Per camera, its covered level `M`, on the stored scale `0` to `255` |
 | `colour_model/camera_response_status.{C}.uint8.zst` (version 20+) | `(C,)` `uint8` | Per camera, a code into the metadata's `camera_response_status_names` legend: `not_calibrated` or `calibrated` |
+| `colour_model/point_view_direction_coefficients.{P}.3.float16.zst` (version 21+) | `(P, 3)` `float16` | Per point, its view-direction coefficients `b_u`, `b_v`, `b_n`, in stops ([The view-direction term](#the-view-direction-term)) |
+| `colour_model/point_view_direction_status.{P}.uint8.zst` (version 21+) | `(P,)` `uint8` | Per point, a code into the metadata's `point_view_direction_status_names` legend: `not_fitted` or `fitted` |
 
 #### The model
 
@@ -4067,7 +4090,7 @@ sum to `0`, within `10⁻⁴` stops.
 
 The metadata states the model in the file itself, so that a reader with the
 file alone can apply it, and records the calibration that fitted it. In a
-version 21 file it has exactly these seven keys:
+version 21 file it has exactly these eight keys:
 
 ```json
 {
@@ -4091,6 +4114,7 @@ version 21 file it has exactly these seven keys:
   },
   "image_status_names": ["not_calibrated", "calibrated"],
   "camera_response_status_names": ["not_calibrated", "calibrated"],
+  "point_view_direction_status_names": ["not_fitted", "fitted"],
   "calibration": {
     "state": "calibrated",
     "point_count": 259,
@@ -4128,8 +4152,17 @@ version 21 file it has exactly these seven keys:
         "pair_max_angle_deg": 5.0,
         "pair_max_scale_ratio": 1.15,
         "sampler": "per_view",
-        "anisotropic_threshold": 1.5
+        "anisotropic_threshold": 1.5,
+        "view_direction_term": false
       }
+    },
+    "view_direction_term": {
+      "leftover_stops": 0.068,
+      "leftover_without_term_stops": 0.085,
+      "coefficient_spread_stops": 0.21,
+      "gain_noise_factor": 1.6,
+      "min_views": 6,
+      "point_count": 180
     }
   },
   "applied_to": {
@@ -4143,7 +4176,7 @@ version 21 file it has exactly these seven keys:
 
 (`image_connected_sets` has one entry per image; three are shown. The
 `colour_test` shown is that of `seoul_bull_sculpture`'s second ground
-truth. The
+truth, and the numbers of `view_direction_term` are an illustration. The
 metadata is stored with its keys sorted, as every JSON entry is. A number
 that holds a `float32` value is written as that value exactly, so a file
 shows `0.0860000029206276` where the value is the `float32` nearest `0.086`,
@@ -4167,13 +4200,18 @@ and a reader takes the nearest `float32` of the number it reads.)
   [the status of an image](#the-status-of-an-image) is read through.
 - **`camera_response_status_names`** (version 20+): the legend the status
   of a camera's response ([The response](#the-response)) is read through.
-  A version 19 file has no such key, and its metadata has the other six.
+  A version 19 file has no such key.
+- **`point_view_direction_status_names`** (version 21+): the legend the
+  status of a point's [view-direction term](#the-view-direction-term) is
+  read through. A version 20 file has no such key and holds the other seven;
+  a version 19 file holds the six that are neither legend.
 - **`calibration`** records the last joint calibration of the model. Its
   `state` is `calibrated` exactly when at least one image is calibrated, and
   `not_calibrated` otherwise.
   - With the state `not_calibrated` the object holds `state` alone.
-  - With the state `calibrated` it holds exactly the thirteen keys above; in a
+  - With the state `calibrated` it holds exactly the fourteen keys above; in a
     version 20 file the nine that are not `colour_test`,
+    `view_direction_term`,
     `held_out_view_spread_common_stops`,
     `held_out_view_spread_chromatic_stops` or
     `held_out_record_variance_ratio`, and in a version
@@ -4420,21 +4458,140 @@ above:
 | `null_view_count` | integer, at least `0`, and at least `options.min_null_pairs` with `near_identical_pairs` | The null views the bar and the minimum region were read from |
 | `options` | object | The settings the test was read at, below |
 
-`options` holds exactly seven keys: `texel_quantile` and `view_quantile`,
+`options` holds exactly eight keys: `texel_quantile` and `view_quantile`,
 each in `(0, 1)`; `min_null_pairs`, an integer at least `0`;
 `pair_max_angle_deg`, in `(0, 180]`; `pair_max_scale_ratio`, finite and at
 least `1`; and `sampler` with its `anisotropic_threshold`, as
 [The sampler of a render](#the-sampler-of-a-render) defines them:
 `per_view` with a finite threshold, or `bilinear`, `bilinear_mip` or
-`anisotropic` with `null`. The `float32` values follow
+`anisotropic` with `null`; and `view_direction_term`, `true` or `false`:
+whether the views the test was read from were compared through their
+points' [view-direction terms](#the-view-direction-term), the difference
+those predict between two directions taken off before the views are
+compared. A test read with `true` is not the one a writer that compares the
+views as they are judges by, nor the reverse. The `float32` values follow
 [One spelling per value](#one-spelling-per-value): a zero floor or bar is
 `+0`.
 
+#### The view-direction term
+
+A patch of a surface does not look equally bright from every side: a wall
+seen along it, or towards the light, is darker or brighter than the same
+wall seen from the front. A point's **view-direction term** (version 21+)
+says how the brightness of its patch varies with the direction it is seen
+from. It is three **view-direction coefficients** `b = (b_u, b_v, b_n)`, a
+row of `point_view_direction_coefficients`, and a status, a row of
+`point_view_direction_status`: `fitted`, or `not_fitted` for a point that
+has no term.
+
+A point's patch is seen from the unit direction `d = (d_u, d_v, d_n)`, from
+the patch centre to the camera centre, along the unit vectors of the
+point's stored half-extents `u` (`points3d/patch_u_halfvec_xyz`) and `v`
+(`points3d/patch_v_halfvec_xyz`) and along its outward normal
+`n = normalize(u × v)`:
+
+```
+d_u = d · u / |u|        d_v = d · v / |v|        d_n = d · n
+light seen from d = 2^(b_u d_u + b_v d_v + b_n d_n) · light without direction
+```
+
+The light of the patch in a calibrated photograph, taken into the common
+colour space (`L_common` of [the model](#the-model)), is modelled as that
+power of two times a light that is the same from every direction, equally in
+the three channels. The coefficients are in stops. To compare what two
+cameras at directions `d_1` and `d_2` see, a reader multiplies the light
+seen from `d_1` by `2^(b · (d_2 − d_1))`. A patch with
+`b = (0, 0, −0.25)` is a quarter of a stop darker seen from the front than
+seen along its surface. The model is a fit to the directions the point was
+photographed from; it says nothing of others, and it names no cause.
+
+The term is not part of `L_common`: that formula depends on the photograph,
+and the term on the point.
+
+- **The status is a column of its own.** A term fitted at zero and a point
+  with no term are different statements. The coefficients of a point that is
+  `not_fitted` are `0`.
+- **Points that have no term.** All views of a point at infinity (`w = 0`)
+  share one direction, and a point without a patch frame, or whose `u` and
+  `v` give no normal, has no axes to state the coefficients along. Both are
+  `not_fitted`, and so is every point of a file without the patch frame
+  columns.
+- **Why `float16`.** Its rounding changes a coefficient below 0.5 stops by
+  at most 0.00012 stops and one below 2 stops by at most 0.0005, and so a
+  predicted brightness by at most 0.0009 stops (`√3` times the largest
+  rounding, since `d` has unit length). What a term leaves unexplained of a
+  view's brightness is some hundredths of a stop, at least fifty times that.
+- **No level is stored.** The light without direction is relative to the
+  views a reader compares, which give it.
+- **Why it is in the colour model.** The coefficients are fitted to
+  brightness read through the images' records, and part of the brightness
+  that varies with the direction can stand in the records or in the
+  coefficients without changing any comparison. So a set of coefficients
+  belongs to the records it was fitted with.
+
+`calibration.view_direction_term` holds the figures the terms were fitted
+under. It is an object with exactly the six keys below where at least one
+point is `fitted`, and `null` where none is:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `leftover_stops` | a `float32` that is finite and not negative, at most `leftover_without_term_stops` | `η`: the standard deviation of a view's brightness about its point's level and term, beyond the noise of its reading |
+| `leftover_without_term_stops` | a `float32` that is finite and greater than `0` | `η₀`: the same about the point's level alone |
+| `coefficient_spread_stops` | a `float32` that is finite and not negative | `τ`: the standard deviation of a coefficient between points, about zero |
+| `gain_noise_factor` | a `float32` that is finite and not negative | `k`: the variance of the reading of a view's brightness is `k s²/n`, for the median of `n` texels whose base-2 logarithms of light have the standard deviation `s` |
+| `min_views` | integer, at least `1` | The fewest views a point needed to be given a term |
+| `point_count` | integer, at least `1` | The points that had a term when the figures were read |
+
+They are outputs of a fit over the photographs of the whole reconstruction.
+With them, a writer that has the photographs of one point can fit that
+point's term again, or give the error of a brightness the term predicts.
+`point_count` is a record of that fit: the points that are `fitted` now can
+be fewer. A file whose calibration's `state` is `not_calibrated` holds no
+figures, so no point of it is `fitted`.
+
+**What a writer does when a patch or its observations change.** A reader
+cannot tell from the columns that the coefficients are stated along axes the
+patch no longer has, so a writer keeps them true:
+
+- **The frame turns**, the length of `u` and of `v` staying: the
+  coefficients are turned with it. `b · d` is the dot product of two
+  vectors, whatever axes both are stated along, so with `R` the matrix whose
+  columns are the unit `u`, the unit `v` and `n`, and `R′` that of the new
+  frame, `b′ = R′ᵀ R b` states the same function of the direction (`R′⁻¹ R b`
+  for a frame whose `u` and `v` are not perpendicular). A row left as it was
+  under a turned frame is wrong.
+- **The whole scene is rotated, translated or scaled**: the row stays, since
+  the directions turn with the frame. Under a reflection through a point,
+  which negates the directions and turns the normal without negating it,
+  `b_n` changes sign.
+- **The patch's size changes** while its centre stays: the point becomes
+  `not_fitted`, since the patch covers another piece of surface.
+- **The centre moves**, as a triangulation or a bundle adjustment moves it:
+  the term is kept, turned with the frame where that turned. A half-extent
+  that the same change scales with the point's distance from its cameras, so
+  that the patch keeps its angular size, does not drop it.
+- **An observation is added or removed, or the patch surface or its texels
+  change**: the term is kept. It describes the patch, not the views.
+- **The point becomes a point at infinity or loses its frame**: the point
+  becomes `not_fitted`.
+- **The point is new, or stands for several points merged**: it is
+  `not_fitted`.
+- **Points are removed or reordered**: each row moves with its point.
+- **The records the terms were fitted with go**: a joint calibration of the
+  colour model makes every point `not_fitted` unless it fits terms of its
+  own, and so does a change after which no image is calibrated. Removing an
+  image, adding one, or calibrating one that was not calibrated changes no
+  other record, and keeps the terms.
+- **No point is `fitted` any more**: `calibration.view_direction_term` is
+  `null`.
+
 #### Keeping the model true
 
-The model describes photographs, so it changes only with them. A writer
-that moves poses or points, or adds or removes tracks, keeps the section as
-it is. A writer that changes the images or the cameras keeps the section in
+The records and curves describe photographs, so they change only with them. A
+writer that moves poses or points, or adds or removes tracks, keeps the
+per-image and per-camera entries and the metadata as they are; the per-point
+entries follow the rules of
+[The view-direction term](#the-view-direction-term). A writer that changes the images or the cameras keeps the section in
 step:
 
 - one that removes an image or a camera removes its row, and one that
@@ -4477,7 +4634,9 @@ except for zero and `NaN`, so the format fixes those two:
   metadata's numbers, `camera_response_q2` and
   `camera_response_covered_levels` among them. `-0` compares equal to it
   and has other bits. So a camera with no response has one spelling for its
-  coefficient, `+0`, and its status says whether that zero was fitted;
+  coefficient, `+0`, and its status says whether that zero was fitted. In
+  `point_view_direction_coefficients` the same holds of the `float16`
+  spellings, `0x0000` and `0x8000`;
 - **`NaN` is the one bit pattern `0x7FC00000`**, in
   `image_exposure_offset_standard_errors` and
   `image_channel_offset_standard_errors`, the only columns that hold one,
@@ -4486,7 +4645,9 @@ except for zero and `NaN`, so the format fixes those two:
 
 The identity model of a version 20 file is the version 19 identity model
 with every response coefficient and covered level `+0` and every camera's
-response status `not_calibrated`.
+response status `not_calibrated`, and that of a version 21 file the version
+20 one with every view-direction coefficient `+0` and every point's status
+`not_fitted`.
 
 A writer brings the values it is handed to this spelling before it writes
 and hashes them, as it sorts the tracks it is handed. A reader refuses a
@@ -4499,21 +4660,31 @@ not written by a conforming writer.
 A valid `colour_model/` section satisfies all of the following; the writer,
 the reader and the verifier all enforce them:
 
-- a file of version 20 or later holds all eleven entries and
-  `content_hash.colour_model_xxh128`; a file of version 19 holds the eight
+- a file of version 21 holds all thirteen entries and
+  `content_hash.colour_model_xxh128`; a file of version 20 holds the eleven
+  that do not start `colour_model/point_view_direction_`, none that does,
+  and the hash key; a file of version 19 holds the eight of those eleven
   entries that do not start `colour_model/camera_response_`, none that
   does, and the hash key; a file of an older version holds neither an entry
   under `colour_model/` nor the hash key;
-- each entry has the shape its name gives for the file's `image_count` and
-  `camera_count`;
-- `metadata.json.zst` holds exactly the seven keys in a version 20 file and
+- each entry has the shape its name gives for the file's `image_count`,
+  `camera_count` and `point_count`;
+- `metadata.json.zst` holds exactly the eight keys in a version 21 file, the
+  seven in a version 20 file and
   the six in a version 19 file, its counts equal the top-level ones, and
   its `model` and `applied_to` are exactly the objects the file's version
   states;
 - `image_status_names` is a non-empty list of unique names from
   `["not_calibrated", "calibrated"]`, and every `image_status` code is below
-  its length; and in a version 20 file `camera_response_status_names` is
-  the same, for every `camera_response_status` code;
+  its length; from version 20 `camera_response_status_names` is
+  the same, for every `camera_response_status` code; and in a version 21
+  file `point_view_direction_status_names` is a non-empty list of unique
+  names from `["not_fitted", "fitted"]`, and every
+  `point_view_direction_status` code is below its length;
+- every view-direction coefficient is finite, and those of a point that is
+  `not_fitted` are `0`;
+- a point that is `fitted` is finite (`w ≠ 0`) and has a patch frame whose
+  `u` and `v` give a normal;
 - every exposure offset, channel offset, vignetting coefficient and
   response coefficient is finite, each image's three channel offsets sum to
   `0` within `10⁻⁴`, every covered radius is finite and not negative, and
@@ -4538,7 +4709,12 @@ the reader and the verifier all enforce them:
   `held_out_record_variance_ratio` that are each `null` or finite and not
   negative, and a
   `colour_test` that is `null` or an object whose keys and values are
-  those [The colour test](#the-colour-test) defines.
+  those [The colour test](#the-colour-test) defines;
+- in a version 21 file `calibration.view_direction_term` is an object whose
+  keys and values are those
+  [The view-direction term](#the-view-direction-term) defines where some
+  point is `fitted`, and `null`, or absent with the state `not_calibrated`,
+  where none is.
 
 ### Observation source
 
@@ -4820,9 +4996,11 @@ For the structure, a file fails verification when:
   of [Measurements](#10-measurements-optional-version-17);
 - a file older than version 19 carries `colour_model_xxh128` or any
   `colour_model/` entry, a file older than version 20 carries an entry
-  whose name starts `colour_model/camera_response_`, a file of version 19
-  or later lacks the hash or one of the entries of its version (seven in
-  version 19, ten from version 20), or the section breaks a rule of
+  whose name starts `colour_model/camera_response_`, a file older than
+  version 21 carries one whose name starts
+  `colour_model/point_view_direction_`, a file of version 19
+  or later lacks the hash or one of the entries of its version (eight in
+  version 19, eleven in version 20, thirteen in version 21), or the section breaks a rule of
   [Presence and validity of the colour model](#presence-and-validity-of-the-colour-model).
 
 A verifier reports every failure it finds rather than stopping at the first; a
@@ -4860,9 +5038,10 @@ measurements gate as `MEASUREMENTS_FORMAT_VERSION` (`17`), the patch surface
 gate as `PATCH_SURFACE_FORMAT_VERSION` (`18`), the colour model gate as
 `COLOUR_MODEL_FORMAT_VERSION` (`19`), the camera response gate as
 `COLOUR_RESPONSE_FORMAT_VERSION` (`20`), the colour test gate as
-`COLOUR_TEST_FORMAT_VERSION` (`21`), the gate of the camera model name
-`SIMPLE_FISHEYE` as `SIMPLE_FISHEYE_FORMAT_VERSION` (`21`), the version from
-which a
+`COLOUR_TEST_FORMAT_VERSION` (`21`), the view-direction term gate as
+`VIEW_DIRECTION_TERM_FORMAT_VERSION` (`21`), the gate of the camera model
+name `SIMPLE_FISHEYE` as `SIMPLE_FISHEYE_FORMAT_VERSION` (`21`), the
+version from which a
 `sift_files` file must carry `tracks/keypoints_xy` as
 `SIFT_FILES_KEYPOINTS_FORMAT_VERSION` (`17`), the oldest version read as
 `SFMR_OLDEST_READ_VERSION` and the release the refusal names as
@@ -5285,6 +5464,22 @@ describes. Other parts of this spec are implemented by:
   calibrated; `SfmrReconstruction.colour_model` gives a dict of that form for a
   reconstruction in memory, and a `load` followed by a `save` writes the
   section as it was read.
+- The view-direction term: the two per-point columns are
+  `ViewDirectionTermColumns`, the status codes `ViewDirectionStatus` and the
+  rules on them `validate_view_direction_terms`, in
+  [`view_direction_terms.rs`](../../crates/sfmtool-sfmr-format/src/view_direction_terms.rs),
+  held in `SfmrData::view_direction_terms`; `None` there, and columns of any
+  point count with no point fitted, are written as every point `not_fitted`.
+  The figures are `ViewDirectionTermFigures` in the calibration record. In
+  memory `PointSet::view_direction_terms` holds the coefficients beside the
+  other per-point columns, as `float32`, so that successive turns do not add
+  up the coarser rounding, and `carry_view_direction_term` is the rule of a
+  changed patch
+  ([core/reconstruction/colour-model.md § The view-direction terms](../core/reconstruction/colour-model.md#the-view-direction-terms)).
+  Python sees the columns as `point_view_direction_coefficients` and
+  `point_view_direction_status` in the dict `read_sfmr` returns and as
+  properties of `SfmrReconstruction`, and the figures as
+  `view_direction_term` in the `calibration` dict.
 - Measurements: `MeasurementsData`, the section with one `Option` field per
   kind (`distance: Option<DistanceMeasurementsData>`; the default, every kind
   `None`, means no measurements), `DistanceMeasurementsData`,
@@ -5589,8 +5784,16 @@ reads versions 1 to 15; this build reads versions 16 to 21
   none; `held_out_view_spread_common_stops` and
   `held_out_view_spread_chromatic_stops`, the spread of one view's own error,
   or `null` for each; and `held_out_record_variance_ratio`, the part of the
-  held-out leftover that the errors of the image records are, or `null`. A
-  version 20 file reads with all four `null`. The camera model
+  held-out leftover that the errors of the image records are, or `null`.
+  Adds each point's view-direction term, two entries in the `colour_model/`
+  section of every file: three coefficients in stops along the patch
+  frame's axes (`point_view_direction_coefficients`) and a status
+  (`point_view_direction_status`, `not_fitted` or `fitted`), with its legend
+  `point_view_direction_status_names`; the figures they were fitted under,
+  `calibration.view_direction_term`, or `null`; and the
+  `view_direction_term` option of `colour_test`. `colour_model_xxh128` is
+  over thirteen entries. A version 20 file reads with every point
+  `not_fitted` and the five keys of `calibration` `null`. The camera model
   `EQUIDISTANT_FISHEYE` is named `SIMPLE_FISHEYE`, with the same parameters and
   the same projection; an older file's camera of the old name reads under the
   new one.
