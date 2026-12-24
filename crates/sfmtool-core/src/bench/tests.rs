@@ -4569,6 +4569,26 @@ fn a_fit_runs_in_the_grid_of_the_stored_patch_bitmaps() {
     }
 }
 
+/// A track says whether its point stores a view-direction term, and a fit,
+/// which builds the payload again, keeps it.
+#[test]
+fn a_fitted_track_keeps_whether_its_point_has_a_view_direction_term() {
+    use crate::reconstruction::data::test_support::with_test_view_direction_terms;
+    let scene = Scene::new();
+    let without = edited_with_columns(&scene, WORLD);
+    let with_term =
+        EditedReconstruction::new(Arc::new(with_test_view_direction_terms(&without.base)));
+    for (edited, has_term) in [(&with_term, true), (&without, false)] {
+        let (bench, label) = bench_with_point(edited, 0);
+        let track = track_of(&bench, &label);
+        let (fitted, _) = fit_over(&scene, edited, &track).expect("a fit");
+        for track in [&track, &fitted] {
+            let payload = track.track().expect("the track stage");
+            assert_eq!(payload.has_view_direction_term, has_term);
+        }
+    }
+}
+
 #[test]
 fn a_track_with_no_patch_frame_has_nothing_to_register_against() {
     let scene = Scene::new();
