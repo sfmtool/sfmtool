@@ -877,7 +877,11 @@ fn missing_unexpected_and_duplicate_entries_are_rejected() {
     missing_entries.retain(|(name, _)| !name.starts_with("features/corpus."));
     let missing = dir.path().join("missing.kdf");
     write_stored(&missing, &missing_entries);
-    assert_invalid(open_error(&missing), "archive entry set mismatch");
+    assert_invalid(
+        open_error(&missing),
+        "archive entry set mismatch: the metadata implies 6 entries and the archive has 5; \
+         \"features/corpus.3.2.uint8.frames\" is missing",
+    );
 
     let mut unexpected_entries = read_stored(&good);
     unexpected_entries.push((
@@ -886,7 +890,11 @@ fn missing_unexpected_and_duplicate_entries_are_rejected() {
     ));
     let unexpected = dir.path().join("unexpected-layout-entry.kdf");
     write_stored(&unexpected, &unexpected_entries);
-    assert_invalid(open_error(&unexpected), "archive entry set mismatch");
+    assert_invalid(
+        open_error(&unexpected),
+        "archive entry set mismatch: the metadata implies 6 entries and the archive has 7; \
+         \"trees/0/chunks/0/vectors.3.2.uint8.zst\" is unexpected",
+    );
 
     let mut duplicate_entries = read_stored(&good);
     let metadata = duplicate_entries
@@ -1448,5 +1456,183 @@ fn open_refuses_an_image_table_that_does_not_match_its_digest() {
     assert!(
         matches!(&error, KdfError::Integrity(m) if m.contains("images section hash mismatch")),
         "{error}"
+    );
+}
+
+/// Change `metadata.json` of the file at `good` as `edit` says and write the
+/// result at `bad`, with every digest refreshed.
+fn edit_metadata(good: &Path, bad: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
+    mutate_rehashed(good, bad, "metadata.json.zst", |raw| {
+        let mut value: serde_json::Value = serde_json::from_slice(raw).unwrap();
+        edit(&mut value);
+        *raw = serde_json::to_vec(&value).unwrap();
+    });
+}
+
+/// The metadata of a small file can declare any number of origin blocks, two
+/// entries each, so the reader counts the entries it implies rather than
+/// building their names. 60,000 one-row blocks are few enough for a reader
+/// that does build them to finish, and its message then lacks the counts.
+#[test]
+fn a_declared_count_of_origin_blocks_is_compared_with_the_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_sourced(dir.path());
+    let bad = dir.path().join("many-origin-blocks.kdf");
+    edit_metadata(&good, &bad, |value| {
+        value["feature_count"] = 60_000.into();
+        value["origin_block_rows"] = 1.into();
+        let chunk = &mut value["trees"][0]["chunks"][0];
+        chunk["feature_count"] = 60_000.into();
+        chunk["decoded_bytes"] = (41 * 3 + 4 * 60_000).into();
+    });
+    let error = KdfFile::<u8>::open(&bad, KdfOpenOptions::default())
+        .err()
+        .expect("the archive lacks the declared origin blocks");
+    assert_invalid(
+        error,
+        "archive entry set mismatch: the metadata implies 120012 entries and the archive has 14; \
+         \"features/storage_rows.60000.uint32.zst\" is missing",
+    );
+}
+
+/// `origin_block_rows` and `workspace` are present exactly when the file has
+/// SIFT sources, each on its own.
+#[test]
+fn each_source_field_is_present_exactly_with_sift_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let generic = write_tiny_u8(dir.path(), "generic.kdf", 1);
+    let sourced = write_sourced(dir.path());
+    let donor = metadata_json(&sourced);
+    let bad = dir.path().join("bad.kdf");
+    for field in ["origin_block_rows", "workspace"] {
+        edit_metadata(&generic, &bad, |value| value[field] = donor[field].clone());
+        assert_refused_at_open_and_by_verify(
+            &bad,
+            "invalid SIFT source metadata: origin_block_rows and workspace must both be absent \
+             when feature_source is \"none\"",
+        );
+        edit_metadata(&sourced, &bad, |value| {
+            value.as_object_mut().unwrap().remove(field).unwrap();
+        });
+        assert_refused_at_open_and_by_verify(
+            &bad,
+            "invalid SIFT source metadata: origin_block_rows and workspace must both be present \
+             when feature_source is \"sift_files\"",
+        );
+    }
+    edit_metadata(&sourced, &bad, |value| {
+        value["origin_block_rows"] = 0.into()
+    });
+    assert_refused_at_open_and_by_verify(&bad, "origin_block_rows must be positive");
+}
+
+/// The three digests of the source sections are absent from a generic file,
+/// each on its own.
+#[test]
+fn a_generic_file_with_one_source_digest_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let bad = dir.path().join("bad.kdf");
+    for field in ["images_xxh128", "origins_xxh128", "geometry_xxh128"] {
+        let mut entries = read_stored(&good);
+        let raw = decode_entry(&entries, "content_hash.json.zst");
+        let mut value: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        value[field] = "0".repeat(32).into();
+        let mut hashes: ContentHash = serde_json::from_value(value).unwrap();
+        hashes.content_xxh128 = format_hash(crate::read::compose_content_hash(&hashes).unwrap());
+        let raw = serde_json::to_vec(&hashes).unwrap();
+        replace_decoded(&mut entries, "content_hash.json.zst", &raw);
+        write_stored(&bad, &entries);
+        assert_refused_at_open_and_by_verify(&bad, "source hash fields mismatch feature source");
+    }
+}
+
+/// A tree over three features holds three feature IDs and at most five nodes.
+/// The chunk's entry is renamed to match what the metadata declares, so its
+/// counts are the only thing wrong with the file that opening it looks at.
+#[test]
+fn chunk_counts_that_cannot_be_a_tree_over_the_features_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let path = dir.path().join("declared.kdf");
+    let declare = |nodes: u64, features: u64| {
+        edit_metadata(&good, &path, |value| {
+            value["trees"][0]["chunks"][0] = serde_json::json!({
+                "node_count": nodes,
+                "feature_count": features,
+                "decoded_bytes": 41 * nodes + 4 * features,
+            });
+        });
+        let mut entries = read_stored(&path);
+        let name = entry_starting_with(&entries, "trees/0/chunks/0/chunk.");
+        let entry = entries.iter_mut().find(|(n, _)| *n == name).unwrap();
+        entry.0 = format!("trees/0/chunks/0/chunk.{nodes}.{features}.uint8.zst");
+        write_stored(&path, &entries);
+    };
+    declare(5, 3);
+    assert!(KdfFile::<u8>::open(&path, roomy()).is_ok());
+    for (nodes, features) in [(6, 3), (3, 2), (3, 4)] {
+        declare(nodes, features);
+        assert_refused_at_open_and_by_verify(
+            &path,
+            &format!(
+                "the chunks of tree 0 declare {features} feature IDs and {nodes} nodes, which \
+                 cannot be a tree over 3 features"
+            ),
+        );
+    }
+}
+
+/// The verifier checks a vector against the splits above its own leaf: all of
+/// them, and none from a subtree it has already left.
+#[test]
+fn split_constraints_follow_the_path_to_each_leaf() {
+    let dir = tempfile::tempdir().unwrap();
+    let leaf = |start| KdfNode::Leaf { start, len: 1 };
+    let split = |split_dimension, left, right| KdfNode::Internal {
+        split_dimension,
+        split: 5,
+        left,
+        right,
+    };
+    let vectors = [0u8, 0, 0, 9, 9, 0];
+    let mut data = tiny_u8(&vectors, 1);
+    data.trees[0].nodes = vec![split(0, 1, 4), split(1, 2, 3), leaf(0), leaf(1), leaf(2)];
+    let good = dir.path().join("good.kdf");
+    let options = KdfWriteOptions {
+        target_descriptor_block_bytes: 2,
+        ..Default::default()
+    };
+    write_kdf(&good, &data, None, &options, &Progress::none()).unwrap();
+    let verified = verify_kdf_counts::<u8>(&good, roomy(), &Progress::none()).unwrap();
+    assert_eq!(verified.features, 3);
+
+    // Feature 1 is two levels down; move it across the root's split only.
+    let bad = dir.path().join("bad.kdf");
+    mutate_frame_rehashed(
+        &good,
+        &bad,
+        "features/corpus.",
+        "features/block_offsets.",
+        1,
+        |raw| raw[0] = 9,
+    );
+    assert_invalid(
+        verify_kdf_counts::<u8>(&bad, roomy(), &Progress::none()).unwrap_err(),
+        "tree 0 violates a split constraint",
+    );
+}
+
+/// Entry names declare the sizes the summary adds up, and can declare any.
+#[test]
+fn declared_sizes_that_overflow_are_refused_by_the_summary() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = read_stored(&write_tiny_u8(dir.path(), "good.kdf", 1));
+    entries.push((format!("other.{}.uint8.zst", u64::MAX), Vec::new()));
+    let bad = dir.path().join("bad.kdf");
+    write_stored(&bad, &entries);
+    assert_invalid(
+        kdf_summary(&bad, 1 << 20).unwrap_err(),
+        "the entries' declared sizes overflow",
     );
 }
