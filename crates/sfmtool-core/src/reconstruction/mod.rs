@@ -67,7 +67,7 @@ pub use edited::{
 };
 
 pub use data::{
-    carry_patch_surface_rows, carry_visibility_row, march_patch_surface,
+    carry_patch_surface_rows, carry_view_direction_term, carry_visibility_row, march_patch_surface,
     observation_reading_options, patch_bitmap_is_stored, patch_frame_is_stored,
     unit_quaternion_preserving, DemoScene, DemoSceneError, DemoSceneOptions, ImageSet,
     ObservationReading, ObservationReadingOptions, ObservationReadings, ObservationSource,

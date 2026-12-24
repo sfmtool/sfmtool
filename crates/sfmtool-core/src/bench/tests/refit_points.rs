@@ -1005,7 +1005,8 @@ fn the_run_refuses_a_value_it_cannot_refit() {
 #[test]
 fn a_refit_point_that_moved_keeps_or_resamples_its_patch_surface() {
     use crate::reconstruction::data::test_support::{
-        assert_carried_in_place, with_test_patch_surface,
+        assert_carried_in_place, assert_terms_kept_in_place, with_test_patch_surface,
+        with_test_view_direction_terms,
     };
     let scene = Scene::new();
     let mut recon = with_columns(fixture_points(&scene, &three_points()), BITMAP_R);
@@ -1028,7 +1029,9 @@ fn a_refit_point_that_moved_keeps_or_resamples_its_patch_surface() {
         .point_set
         .reference_observations
         .get_or_insert_with(|| vec![sfmtool_sfmr_format::NO_REFERENCE_OBSERVATION; n])[1] = 0;
+    let recon = with_test_view_direction_terms(&recon);
     let (out, report) = refit_over(&scene, &recon);
+    assert_terms_kept_in_place(&recon, &out);
     let counts = assert_carried_in_place(
         &recon.point_set,
         &out.point_set,

@@ -73,6 +73,7 @@ pub struct PointSet {
     pub reference_observations: Option<Vec<i32>>, // per point, within its track; -1 none
     pub display_only_references: Option<Vec<bool>>, // picks only the display render made
     pub patch_surface: Option<Arc<PatchSurfaceColumns>>, // heights per point, visibility bits per observation
+    pub view_direction_terms: Option<Vec<Option<[f32; 3]>>>, // per point, its view-direction coefficients
     // Derived from the fields above and the image count.
     pub observation_offsets: Vec<usize>,
     pub image_feature_to_point: Vec<HashMap<u32, u32>>,
@@ -678,6 +679,12 @@ copy the rows it never read.
 point's rows through the overlay, and `PointView::to_record` states them, so a
 record read and written back unchanged keeps them. `PointRecord::agrees_with`
 compares the rows only where both records state them.
+
+A record does not state the point's view-direction term, which
+`PointView::view_direction_term` reads: `replace_point` carries the replaced
+point's from its patch frame to the record's, and a point `add_point` adds
+has none
+([colour-model.md § The view-direction terms](colour-model.md#the-view-direction-terms)).
 
 Materialisation is deterministic (the same value materialises to the same value,
 with the same row map) and idempotent (materialising the result, whose overlay

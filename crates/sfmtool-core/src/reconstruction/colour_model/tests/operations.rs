@@ -17,8 +17,10 @@ use super::super::{
 use super::{demo_photographs_through, demo_recon, demo_truth, without_response, Photographs};
 use crate::camera::sampler::test_pool;
 use crate::progress::Progress;
+use crate::reconstruction::data::test_support::{test_figures, with_test_view_direction_terms};
 use crate::reconstruction::inconsistent_colour::{ClearInconsistentColourOptions, ColourTest};
 use crate::SfmrReconstruction;
+use sfmtool_sfmr_format::{ViewDirectionStatus, ViewDirectionTermColumns};
 
 /// `recon` saved under a temporary directory and read again. The demo has
 /// no workspace to resolve, so the file is read as columns.
@@ -27,6 +29,13 @@ fn saved_and_read(recon: &SfmrReconstruction) -> SfmrReconstruction {
     let path = dir.path().join("recon.sfmr");
     recon.save(&path, &Progress::none()).unwrap();
     SfmrReconstruction::from_sfmr_data(sfmtool_sfmr_format::read_sfmr(&path).unwrap()).unwrap()
+}
+
+/// `recon`, which is calibrated, with [`test_figures`] in its record.
+fn with_figures(recon: &SfmrReconstruction) -> SfmrReconstruction {
+    let model = recon.colour_model();
+    let model = model.with_view_direction_figures(Some(test_figures()));
+    recon.with_colour_model(model.unwrap()).unwrap()
 }
 
 /// The bits of every record and curve of a model's images and cameras.
@@ -61,7 +70,8 @@ fn with_image_0_not_calibrated(recon: &SfmrReconstruction) -> SfmrReconstruction
 fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
     // The input holds a model already, with an image that is not calibrated,
     // a curve and a calibration record that are not this calibration's.
-    let recon = &with_test_colour_model(demo_recon());
+    // So do the points' view-direction terms, which go with that model.
+    let recon = &with_test_view_direction_terms(demo_recon());
     let held = recon.colour_model().clone();
     let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.35)));
     let options = ColourCalibrationOptions::default();
@@ -113,6 +123,8 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
         calibration.image_connected_sets
     );
     assert_eq!(recon.colour_model(), &held);
+    assert_eq!(calibrated.view_direction_figures(), None);
+    assert_eq!(calibrated.point_set.view_direction_terms, None);
     assert!(calibrated.content_hash.content_xxh128.is_empty());
     // Every point, image and camera is the input's.
     assert_eq!(
@@ -132,6 +144,11 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
     let (calibrated, _) = recon
         .calibrate_colour_model(&views, test_pool(), &options, &Progress::none())
         .unwrap();
+    let mut calibrated = with_figures(&calibrated);
+    let mut terms = ViewDirectionTermColumns::not_fitted(calibrated.point_count());
+    terms.status[4] = ViewDirectionStatus::Fitted.code();
+    terms.coefficients[[4, 1]] = 0.25;
+    calibrated.set_view_direction_terms(&terms).unwrap();
     let before = calibrated.colour_model();
     let reset = with_image_0_not_calibrated(&calibrated);
 
@@ -209,7 +226,13 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
             was.held_out_leftover_chromatic_stops
         )
     );
-    assert_colour_model_carried(&added, &saved_and_read(&added));
+    let read = saved_and_read(&added);
+    assert_colour_model_carried(&added, &read);
+    // The records the terms were fitted with are still there, so are they.
+    for value in [&added, &read] {
+        assert_eq!(value.point_set.view_direction_term_columns(), terms);
+        assert_eq!(value.view_direction_figures(), Some(&test_figures()));
+    }
     // The colour test is read again, through the model with the new record,
     // in place of the one the joint calibration stored.
     let defaults = ClearInconsistentColourOptions::default();

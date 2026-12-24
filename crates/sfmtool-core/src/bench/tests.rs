@@ -2664,8 +2664,13 @@ fn an_origin_that_names_a_deleted_point_creates_instead() {
 
 #[test]
 fn a_commit_deletes_the_points_the_kept_observations_were_pulled_from() {
+    use crate::reconstruction::data::test_support::with_test_view_direction_terms;
     let scene = Scene::new();
-    let mut edited = edited_with_columns(&scene, WORLD);
+    let edited = edited_with_columns(&scene, WORLD);
+    let mut edited =
+        EditedReconstruction::new(Arc::new(with_test_view_direction_terms(&edited.base)));
+    let term = |e: &EditedReconstruction, i: u32| e.point(i).unwrap().view_direction_term();
+    assert!(term(&edited, 0).is_some());
     // A second point, whose sighting is then pulled into the first's track.
     let other = edited
         .add_point(edited.point(0).expect("a live point").to_record())
@@ -2688,6 +2693,13 @@ fn a_commit_deletes_the_points_the_kept_observations_were_pulled_from() {
     assert_eq!(report.map.forward(0), Some(report.point));
     assert_eq!(report.map.forward(other), None);
     assert!(next.point(other).is_none(), "the absorbed point is gone");
+    // The merged track is neither point's patch alone, so it has no
+    // view-direction term, where the same track with nothing absorbed keeps
+    // its point's.
+    assert_eq!(term(&next, report.point), None);
+    let (alone, report_alone) =
+        commit(&edited, &track_of(&bench, &label)).expect("two observations in");
+    assert_eq!(term(&alone, report_alone.point), term(&edited, 0));
     assert_eq!(
         report.label("bull"),
         "Committed track: 2 observations in bull, replacing point 0, absorbing 1 points"
@@ -8717,12 +8729,14 @@ fn sightings_that_give_too_few_rays_are_refused_as_such() {
 #[test]
 fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     use crate::reconstruction::data::test_support::{
-        default_rows, surface_rows, surface_status, with_test_patch_surface,
+        default_rows, stops_from, surface_rows, surface_status, with_test_patch_surface,
+        with_test_view_direction_terms,
     };
     use sfmtool_sfmr_format::PatchSurfaceStatus;
     let scene = Scene::new();
     let mut recon = fixture_with_columns(&scene, WORLD, BITMAP_R);
     with_test_patch_surface(&mut recon, BITMAP_R);
+    let recon = with_test_view_direction_terms(&recon);
     let edited = EditedReconstruction::new(Arc::new(recon));
     let (bench, label) = bench_with_point(&edited, 0);
     let rows_after = |next: &EditedReconstruction, point: u32| {
@@ -8739,6 +8753,16 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
             frame,
         )
     };
+    // The view-direction term of the committed point: its coefficients, and
+    // the stops it gives one direction.
+    let from = Vector3::new(0.48, -0.6, 0.64);
+    let term_after = |next: &EditedReconstruction, point: u32| {
+        let (mat, map) = next.materialize();
+        let at = PointMap::Rows(map).forward(point).unwrap() as usize;
+        let set = &mat.point_set;
+        (set.view_direction_term(at), stops_from(set, at, &from))
+    };
+    let old_term = term_after(&edited, 0);
     let old = surface_rows(&edited.base.point_set, 0);
     assert_eq!(
         surface_status(&edited.base.point_set, 0),
@@ -8752,6 +8776,7 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     let (rows, _, frame) = rows_after(&next, report.point);
     assert_eq!(frame, old_frame, "an evaluation moves no patch");
     assert_eq!(rows, (old.clone(), PatchSurfaceStatus::Measured));
+    assert_eq!(term_after(&next, report.point), old_term);
 
     let mut turned = read.clone();
     let Stage::Track(payload) = &mut turned.stage else {
@@ -8764,6 +8789,11 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     let (next, report) = commit(&edited, &turned).expect("the turned track commits");
     let (rows, default, frame) = rows_after(&next, report.point);
     assert_ne!(frame, old_frame, "the patch was turned");
+    // A half turn about the normal: the first two coefficients change sign
+    // and the direction keeps its stops.
+    let (term, stops) = term_after(&next, report.point);
+    assert_ne!(term, old_term.0);
+    assert!((stops.unwrap() - old_term.1.unwrap()).abs() < 1e-6);
     let mut expected = vec![0i8; old.0.len()];
     let carry = crate::reconstruction::carry_patch_surface_rows(
         Some(crate::reconstruction::OldPatchRows {
@@ -8797,6 +8827,11 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     let (next, report) = commit(&edited, &grown).expect("the grown track commits");
     let (rows, default, frame) = rows_after(&next, report.point);
     assert_ne!(frame, old_frame, "the patch was grown and turned");
+    assert_eq!(
+        term_after(&next, report.point).0,
+        None,
+        "a grown patch covers another piece of surface"
+    );
     assert_ne!(old, default);
     assert_eq!(rows, (default, PatchSurfaceStatus::Unmeasured));
 }

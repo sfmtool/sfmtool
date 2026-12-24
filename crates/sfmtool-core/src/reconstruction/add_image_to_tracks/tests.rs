@@ -1412,7 +1412,10 @@ fn the_default_pooled_bar_is_the_median_minus_two_scaled_deviations() {
 /// row, and every existing observation keeps its bits in its new place.
 #[test]
 fn an_added_observation_gets_the_default_visibility_row() {
-    use crate::reconstruction::data::test_support::{surface_rows, with_test_patch_surface};
+    use crate::reconstruction::data::test_support::{
+        assert_terms_kept_in_place, surface_rows, with_test_patch_surface,
+        with_test_view_direction_terms,
+    };
     let mut recon = SfmrReconstruction::demo(6);
     let m = recon.point_set.tracks.len();
     recon.point_set.keypoints_xy = Some(Array2::<f32>::zeros((m, 2)));
@@ -1420,9 +1423,11 @@ fn an_added_observation_gets_the_default_visibility_row() {
         image_file_hashes: vec![[0u8; 16]; recon.image_count()],
     };
     with_test_patch_surface(&mut recon, 4);
+    let recon = with_test_view_direction_terms(&recon);
     // Image 0 lands before point 4's observations, image 7 after point 5's.
     let out = insert_observations(&recon, 0, &[accepted(4)]);
     let out = insert_observations(&out, 7, &[accepted(5)]);
+    assert_terms_kept_in_place(&recon, &out);
     out.point_set.validate_patch_surface().unwrap();
     for p in 0..6 {
         let (heights, bits) = surface_rows(&recon.point_set, p);

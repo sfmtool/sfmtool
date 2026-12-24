@@ -203,7 +203,8 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
         }
     }
 
-    if let Some(hash) = verify_colour_model_section(&mut archive, &metadata, &stored, &mut errors)?
+    if let Some(hash) =
+        verify_colour_model_section(&mut archive, &metadata, &stored, &points, &mut errors)?
     {
         section_digests.push(hash);
     }
@@ -1483,8 +1484,12 @@ fn verify_tracks_section<R: Read + Seek>(
 }
 
 /// Verify the `colour_model/` section: its hash over its entries in
-/// lexicographic path order, eleven from [`COLOUR_RESPONSE_FORMAT_VERSION`]
-/// on and eight before it, and the rules [`crate::validate_colour_model`] checks.
+/// lexicographic path order (eight in every version that has the section,
+/// three more from [`COLOUR_RESPONSE_FORMAT_VERSION`] on and two more from
+/// [`VIEW_DIRECTION_TERM_FORMAT_VERSION`] on), and the rules
+/// [`crate::validate_colour_model`] and
+/// [`crate::validate_view_direction_terms`] check, the latter against
+/// `points`.
 /// Returns the section hash, or `None` for a file older than
 /// [`COLOUR_MODEL_FORMAT_VERSION`], which holds no section, and for a file
 /// whose section cannot be read, which is reported.
@@ -1492,6 +1497,7 @@ fn verify_colour_model_section<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     metadata: &SfmrMetadata,
     stored: &ContentHash,
+    points: &PointsVerified,
     errors: &mut Vec<String>,
 ) -> Result<Option<u128>, SfmrError> {
     if metadata.version < COLOUR_MODEL_FORMAT_VERSION {
@@ -1529,18 +1535,35 @@ fn verify_colour_model_section<R: Read + Seek>(
     }
     let first = names.len();
     names.extend(entries::colour_model_entries(n, c));
+    let first_term = names.len();
+    let p = metadata.point_count as usize;
+    let with_terms = metadata.version >= VIEW_DIRECTION_TERM_FORMAT_VERSION;
+    if with_terms {
+        names.extend(entries::colour_model_point_view_direction_entries(p));
+    } else if crate::read::has_entry_under(
+        archive,
+        entries::colour_model_point_view_direction_prefix(),
+    )? {
+        errors.push(format!(
+            "version {} .sfmr file must not carry colour_model/point_view_direction_ entries \
+             (introduced in version {VIEW_DIRECTION_TERM_FORMAT_VERSION})",
+            metadata.version
+        ));
+    }
     if let Some((at, missing)) = names
         .iter()
         .enumerate()
         .find(|(_, name)| archive.index_for_name(name).is_none())
     {
-        errors.push(format!(
-            "the file has no {missing}, which every file of version {} or later carries",
+        errors.push(crate::read::missing_colour_model_entry(
+            missing,
             if at < first {
                 COLOUR_RESPONSE_FORMAT_VERSION
-            } else {
+            } else if at < first_term {
                 COLOUR_MODEL_FORMAT_VERSION
-            }
+            } else {
+                VIEW_DIRECTION_TERM_FORMAT_VERSION
+            },
         ));
         return Ok(None);
     }
@@ -1566,6 +1589,8 @@ fn verify_colour_model_section<R: Read + Seek>(
     }
 
     let check = (|| -> Result<(), String> {
+        let (raw, term_raw) = raw.split_at(first_term);
+        let (names, term_names) = names.split_at(first_term);
         let (response_raw, raw) = raw.split_at(first);
         let (response_names, names) = names.split_at(first);
         let meta: serde_json::Value = serde_json::from_slice(&raw[7])
@@ -1639,7 +1664,38 @@ fn verify_colour_model_section<R: Read + Seek>(
         } else {
             columns.with_identity_response()
         };
-        crate::validate_colour_model(&columns, n, c)
+        crate::validate_colour_model(&columns, n, c)?;
+        // Points whose positions could not be read are reported there.
+        let Some(w) = points.w.as_ref().filter(|_| with_terms) else {
+            return Ok(());
+        };
+        if term_raw[1].len() != p {
+            return Err(format!(
+                "{} holds {} bytes, not {p}",
+                term_names[1],
+                term_raw[1].len()
+            ));
+        }
+        let terms = crate::ViewDirectionTermColumns {
+            coefficients: ndarray::Array2::from_shape_vec(
+                (p, 3),
+                float16_values(&term_raw[0], &term_names[0], p * 3)?,
+            )
+            .map_err(shape)?,
+            status: ndarray::Array1::from_vec(crate::colour_model::resolve_status(
+                "point_view_direction_status",
+                &term_raw[1],
+                &parsed.view_direction_legend,
+            )?),
+        };
+        crate::validate_view_direction_terms(
+            &terms,
+            &crate::ViewDirectionTermContext {
+                w,
+                frame: (points.frame.as_ref()).map(|(u, v)| (u.as_slice(), v.as_slice())),
+            },
+            (columns.calibration.as_ref()).and_then(|c| c.view_direction_term.as_ref()),
+        )
     })();
     if let Err(e) = check {
         errors.push(e);

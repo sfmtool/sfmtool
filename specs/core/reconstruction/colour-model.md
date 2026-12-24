@@ -58,6 +58,11 @@ proposes how a reconstruction with some images calibrated and some not is
 treated at each of its stages. The choices of the response term that are
 still open to review, and what was not measured, are in
 [drafts/colour-model-response-term.md](../../drafts/colour-model-response-term.md).
+A reconstruction also holds, per point, the coefficients of how its patch's
+brightness varies with the direction it is seen from
+([The view-direction terms](#the-view-direction-terms)). No calibration fits
+them; [drafts/view-direction-term-stored.md](../../drafts/view-direction-term-stored.md)
+proposes the fit and its readers.
 
 ## Rust API
 
@@ -413,6 +418,10 @@ impl StoredColourModel {
     pub fn model(&self) -> &ColourModel;
     pub fn image_record_standard_errors(&self) -> &[ImageRecordStandardErrors];
     pub fn calibration(&self) -> Option<&ColourCalibrationRecord>;
+    pub fn with_view_direction_figures(
+        &self,
+        figures: Option<ViewDirectionTermFigures>,
+    ) -> Result<Self, ColourModelError>;
     pub fn rearranged(
         &self,
         images: &[Option<usize>],
@@ -440,6 +449,7 @@ pub struct ColourCalibrationRecord {
     pub held_out_record_variance_ratio: Option<f32>, // None: not measured
     pub options: StoredColourCalibrationOptions,
     pub colour_test: Option<StoredColourTest>, // None: read none
+    pub view_direction_term: Option<ViewDirectionTermFigures>, // None: no point has a term
 }
 
 // sfmtool_core::SfmrReconstruction and sfmtool_core::reconstruction::ImageSet
@@ -463,7 +473,32 @@ impl SfmrReconstruction {
     ) -> Result<(Self, UncalibratedImageCalibration), ColourCalibrationError>;
     pub fn can_calibrate_uncalibrated_images(&self) -> Result<(), ColourCalibrationError>;
     pub fn drop_colour_model(&self) -> (Self, DroppedColourModel);
+    pub fn set_colour_model(&mut self, model: StoredColourModel) -> Result<(), ColourModelError>;
+    pub fn colour_model_columns(&self) -> ColourModelColumns;
+    pub fn view_direction_figures(&self) -> Option<&ViewDirectionTermFigures>;
+    pub fn set_view_direction_terms(
+        &mut self,
+        columns: &ViewDirectionTermColumns,
+    ) -> Result<(), ColourModelError>;
 }
+impl PointSet {
+    // field: pub view_direction_terms: Option<Vec<Option<[f32; 3]>>>
+    pub fn view_direction_term(&self, p: usize) -> Option<[f32; 3]>;
+    pub fn has_view_direction_terms(&self) -> bool;
+    pub fn carry_view_direction_terms(
+        &mut self,
+        old: &PointSet,
+        point_rows: &[Option<usize>],
+        edit: PatchFrameEdit,
+    );
+    pub fn view_direction_term_columns(&self) -> ViewDirectionTermColumns;
+}
+pub fn carry_view_direction_term(
+    term: Option<[f32; 3]>,
+    old: &StoredPatchFrame,
+    new: &StoredPatchFrame,
+    edit: PatchFrameEdit,
+) -> Option<[f32; 3]>;
 
 pub struct DroppedColourModel {
     pub calibrated_images: usize,
@@ -473,7 +508,6 @@ pub struct DroppedColourModel {
 impl ImageSet {
     pub fn colour_model(&self) -> &StoredColourModel;
     pub fn colour_model_in_step(&self) -> Cow<'_, StoredColourModel>;
-    pub fn set_colour_model(&mut self, model: StoredColourModel) -> Result<(), ColourModelError>;
 }
 
 // sfmtool_core::patch::reference_view
@@ -1052,9 +1086,10 @@ calibrated.save("scene-calibrated.sfmr".as_ref(), &Progress::none())?;
   that calibrated no image is stored as the identity model with no record:
   its leftover is not a number, and a file states a leftover only beside
   records it was measured with.
-- `with_colour_model` refuses a model that does not hold one record per
+- `with_colour_model`, and `set_colour_model`, which does the same in place,
+  refuse a model that does not hold one record per
   image and one curve per camera (`ColourModelError::Counts`). The value
-  it returns is no longer the file the reconstruction was read from, so it
+  `with_colour_model` returns is no longer the file the reconstruction was read from, so it
   carries no content hash until it is saved
   (`SfmrReconstruction::clone_for_edit`).
 - `StoredColourModel::new` takes the three parts from a caller and checks
@@ -1078,6 +1113,84 @@ exposure relative to every other image is unknown. When no calibrated
 image is left, the record is dropped: the reconstruction then holds no
 record that calibration fitted. The cameras keep their curves and their
 responses.
+
+### The view-direction terms
+
+A point's **view-direction term** is three coefficients `b`, in stops, along
+the unit vectors of its patch frame's `u` and `v` and along its outward
+normal: its patch is `b · d` stops brighter from the unit direction `d` than
+the light the term leaves
+([formats/sfmr-file-format.md § The view-direction term](../../formats/sfmr-file-format.md#the-view-direction-term)
+defines it for a reader of the file). The option of clearing inconsistent
+colour that fits such terms fits its own in each run and neither reads nor
+stores these
+([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
+No operation of this crate fits a stored term: a caller states them.
+
+The file holds the terms in the colour model's section. In memory they are
+in two places:
+
+- **The coefficients are in `PointSet::view_direction_terms`**, beside the
+  other per-point columns, `None` for a point whose term is not fitted. A
+  `StoredColourModel` is held by the image set and has one entry per image
+  and per camera, and every operation on points carries it as it is, so a
+  per-point column there would fall out of step with the points. They are
+  held as `f32`, so that successive turns of a frame do not add up the
+  `float16` rounding, which a save applies once.
+- **The figures they were fitted under** (`ViewDirectionTermFigures`) are in
+  the calibration record, since they are the whole reconstruction's.
+  `view_direction_figures` gives them only where some point has a term, and
+  `colour_model_columns`, which a save writes, states them only there: an
+  edit that drops the last term leaves them in the record held.
+
+`set_view_direction_terms` replaces the terms and checks the format's rules:
+no term on a point at infinity or on one whose frame gives no normal, finite
+coefficients as `float16`, and figures in the calibration record where any
+point is fitted.
+
+```rust
+let model = calibrated.colour_model().with_view_direction_figures(Some(figures))?;
+let mut out = calibrated.with_colour_model(model)?;
+out.set_view_direction_terms(&columns)?;
+```
+
+**What an edit does to a term.** `carry_view_direction_term` is the one rule,
+given the point's patch frame before and after the edit and the kind of edit
+(`PatchFrameEdit`, [patch-surface.md](patch-surface.md#interface)).
+`PointSet::carry_patch_surface` applies it to every point, whether or not
+the value holds a patch surface, so an edit that calls that needs no call of
+its own, and `EditedReconstruction::replace_point` applies it to the point
+it replaces:
+
+| Change | The term |
+|---|---|
+| The frame turns, its half-extents keeping their lengths | Turned with it: with `R` the matrix of the unit `u`, the unit `v` and the normal, `b′ = R′⁻¹ R b`, which is `R′ᵀ R b` for perpendicular axes |
+| `apply_se3_transform` with a positive scale | Kept: the directions turn with the frame |
+| `apply_se3_transform` with a negative scale | The coefficient along the normal changes sign: the directions are negated and the normal is not |
+| A half-extent changes length | Not fitted: the patch covers another piece of surface. A relative change under `10⁻⁵` is the rounding of its components |
+| A half-extent changes length in an edit that keeps each patch's angular size (`PatchFrameEdit::MovedAtAngularSize`: `bundle_adjust`, `move_camera`, `retriangulate_points`, `refit_points`) | Kept, and turned with the frame |
+| The centre moves, the frame staying (`resect_images` among others) | Kept |
+| An observation is added or removed, a patch surface or its texels change | Kept: the term describes the patch |
+| The point becomes a point at infinity or the reverse, or its frame no longer gives a normal | Not fitted |
+| A turned coefficient is 65,520 or more in magnitude, which `float16` rounds to infinity | Not fitted: the file could not hold it, so a value the rule leaves can always be saved |
+| A new point (`add_point`), a merged point (`sfm merge`), or a bench commit whose track absorbs other points | Not fitted |
+| Points removed, reordered or subset | Each moves with its point |
+
+A move of the centre keeps the term whatever its direction, a move along the
+surface among them. Whether a long move along the surface should drop it, and
+how long, is a question of
+[drafts/view-direction-term-stored.md](../../drafts/view-direction-term-stored.md#when-a-centre-moves-along-the-surface).
+A bench commit is compared by its frames alone, so one whose fit moved the
+point and scaled its patch with the distance drops the term.
+
+**With the model.** A term belongs to the records it was fitted with, so
+`set_colour_model`, and through it `with_colour_model`,
+`calibrate_colour_model` and `drop_colour_model`, keeps the terms only where
+the new model holds the figures the old one held:
+`calibrate_uncalibrated_images` and `with_colour_test` keep them, and a joint
+calibration, which stores no figures, leaves every point not fitted.
+`subset_by_image_indices` drops them when it leaves no calibrated image, with
+the calibration record.
 
 ### Calibrating, storing and dropping the model
 
@@ -1279,8 +1392,8 @@ The rule of each operation:
 
 | Operation | Rule |
 |---|---|
-| `load` of a version 21 file | The model the file stores |
-| `load` of a version 20 file | The model the file stores, with no colour test in the calibration record |
+| `load` of a version 21 file | The model the file stores, and the points' view-direction terms |
+| `load` of a version 20 file | The model the file stores, with no colour test in the calibration record and no point with a view-direction term |
 | `load` of a version 19 file | The model the file stores, with every camera's response the identity (a coefficient of `0`, a covered level of `0`, not calibrated) and the calibration record's leftover in stored levels not measured (`None`) and no colour test |
 | `load` of a version 16, 17 or 18 file | The identity model, no image calibrated |
 | A reconstruction built from columns that carry no model (`from_sfmr_data` with `colour_model: None`): the COLMAP import and every solve that goes through it, the output of `sfm undistort`, the demo reconstruction and the demo scene | The identity model. An undistorted image is a new picture: its pixels are not where the record's vignetting radius places them, so the source's records are not carried |

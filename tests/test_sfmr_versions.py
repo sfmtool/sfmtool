@@ -197,6 +197,7 @@ _NOT_MEASURED_BEFORE_21 = (
     "held_out_view_spread_common_stops",
     "held_out_view_spread_chromatic_stops",
     "held_out_record_variance_ratio",
+    "view_direction_term",
 )
 
 
@@ -209,7 +210,12 @@ def _as_version_19(src: Path, dst: Path) -> Path:
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
         for info in zin.infolist():
             name, data = info.filename, zin.read(info)
-            if name.startswith("colour_model/camera_response_"):
+            if name.startswith(
+                (
+                    "colour_model/camera_response_",
+                    "colour_model/point_view_direction_",
+                )
+            ):
                 continue
             if name == "metadata.json.zst":
                 metadata = json.loads(zstd.decompress(data))
@@ -218,6 +224,7 @@ def _as_version_19(src: Path, dst: Path) -> Path:
             elif name == "colour_model/metadata.json.zst":
                 meta = json.loads(zstd.decompress(data))
                 del meta["camera_response_status_names"]
+                del meta["point_view_direction_status_names"]
                 meta["model"]["apply"] = _APPLY_V19
                 assert meta["model"]["stages"].pop()["name"] == "response"
                 del meta["calibration"]["held_out_leftover_levels_rgb"]
@@ -232,16 +239,20 @@ def _as_version_19(src: Path, dst: Path) -> Path:
 def _as_version_20(src: Path, dst: Path) -> Path:
     """Copy `src`, a current file, to `dst` as the file a version 20 writer
     wrote for the same model: no `colour_test` and none of
-    `_NOT_MEASURED_BEFORE_21` in the calibration. No hash is recomputed, which the readers do not check."""
+    `_NOT_MEASURED_BEFORE_21` in the calibration, and no view-direction
+    entries. No hash is recomputed, which the readers do not check."""
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
         for info in zin.infolist():
             name, data = info.filename, zin.read(info)
+            if name.startswith("colour_model/point_view_direction_"):
+                continue
             if name == "metadata.json.zst":
                 metadata = json.loads(zstd.decompress(data))
                 metadata["version"] = 20
                 data = zstd.compress(json.dumps(metadata).encode())
             elif name == "colour_model/metadata.json.zst":
                 meta = json.loads(zstd.decompress(data))
+                del meta["point_view_direction_status_names"]
                 del meta["calibration"]["colour_test"]
                 for key in _NOT_MEASURED_BEFORE_21:
                     del meta["calibration"][key]
@@ -273,6 +284,7 @@ def test_a_version_20_file_reads_with_no_colour_test(tmp_path):
     assert stored["calibration"]["colour_test"] is None
     for key in _NOT_MEASURED_BEFORE_21:
         assert stored["calibration"][key] is None
+    assert not got["point_view_direction_status"].any()
     assert (
         stored["calibration"]["held_out_leftover_levels_rgb"]
         == model["calibration"]["held_out_leftover_levels_rgb"]

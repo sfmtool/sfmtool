@@ -93,6 +93,14 @@ pub enum PatchFrameEdit {
     /// unchanged or moved by less than [`PATCH_SURFACE_KEEP_TEXELS`], and is
     /// resampled into its new frame otherwise.
     Compared,
+    /// The old and new frames are in the same space, as for
+    /// [`Self::Compared`], and the edit moved points and scaled the
+    /// half-extents of each to keep the angular size its patch had, as a
+    /// bundle adjustment does. The patch surface follows the rule of
+    /// [`Self::Compared`]. A view-direction term is kept through the change
+    /// of size, which follows the point's distance
+    /// ([`carry_view_direction_term`](super::carry_view_direction_term)).
+    MovedAtAngularSize,
     /// One similarity of positive scale maps every patch's centre, `u` and `v`
     /// alike, as [`SfmrReconstruction::apply_se3_transform`] does with a
     /// positive `scale`. A height is in half-extents along the frame's own
@@ -175,10 +183,12 @@ impl PatchSurfaceCarry {
 ///   ([`PatchSurfaceCarry::Reflected`]) and a patch at infinity keeps them;
 /// - the rows are kept where the frames are equal, where `edit` is
 ///   [`PatchFrameEdit::PositiveSimilarity`], or, for
-///   [`PatchFrameEdit::Compared`], where the old codes read in the new frame
+///   [`PatchFrameEdit::Compared`] and [`PatchFrameEdit::MovedAtAngularSize`],
+///   where the old codes read in the new frame
 ///   put every included texel less than [`PATCH_SURFACE_KEEP_TEXELS`] new
 ///   texel widths from its old place;
-/// - otherwise, for [`PatchFrameEdit::Compared`], the surface the old rows
+/// - otherwise, for [`PatchFrameEdit::Compared`] and
+///   [`PatchFrameEdit::MovedAtAngularSize`], the surface the old rows
 ///   describe in space is read again from the new frame along its normal
 ///   (directions onto the old patch's tangent plane at infinity), a texel the
 ///   old surface does not cover excluded and the heights measured from the
@@ -252,10 +262,8 @@ pub fn carry_patch_surface_rows(
         heights.copy_from_slice(row);
         return PatchSurfaceCarry::Keep;
     }
-    if edit == PatchFrameEdit::Compared {
-        if let Some(carry) = keep_or_resample(frame, row, new, heights) {
-            return carry;
-        }
+    if let Some(carry) = keep_or_resample(frame, row, new, heights) {
+        return carry;
     }
     heights.fill(0);
     PatchSurfaceCarry::Unmeasured
@@ -409,7 +417,10 @@ impl PointSet {
     /// Give this set, which an edit built from `old`, the patch surface the
     /// edit leaves: `old`'s rows and statuses moved with their points and
     /// observations, and each patch kept, resampled or left unmeasured by
-    /// [`carry_patch_surface_rows`].
+    /// [`carry_patch_surface_rows`]. The points' view-direction terms, which
+    /// are stated in the same frames, go with them by the same `point_rows`
+    /// and `edit` ([`Self::carry_view_direction_terms`]), whether or not
+    /// `old` holds a surface.
     ///
     /// `point_rows[q]` is the point of `old` that new point `q` is, `None` for
     /// a point the edit cannot trace to one, and `observation_rows[k]` the
@@ -439,6 +450,7 @@ impl PointSet {
         edit: PatchFrameEdit,
         progress: &Progress<'_>,
     ) -> Result<(), Cancelled> {
+        self.carry_view_direction_terms(old, point_rows, edit);
         self.patch_surface = None;
         let Some(old_surface) = old.patch_surface.as_ref() else {
             return Ok(());
@@ -792,7 +804,7 @@ pub(crate) mod test_support {
             let actual = surface_rows(after, p);
             let actual_status = surface_status(after, p);
             if edit == PatchFrameEdit::PositiveSimilarity
-                || (old == new && edit == PatchFrameEdit::Compared)
+                || (old == new && edit != PatchFrameEdit::Reflection)
             {
                 assert_eq!(actual, (old_heights, old_bits), "point {p}: unchanged");
                 assert_eq!(actual_status, old_status, "point {p}: unchanged");

@@ -316,6 +316,7 @@ fn build_points(
             reference_observations: None,
             display_only_references: None,
             patch_surface: None,
+            view_direction_terms: None,
             observations: ObservationSource::EmbeddedPatches {
                 image_file_hashes: vec![[0u8; 16]; n_images],
             },
@@ -2540,7 +2541,8 @@ fn a_pose_is_recovered_through_each_images_intrinsics() {
 #[test]
 fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface_and_an_unseen_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
-        assert_carried_in_place, with_test_patch_surface,
+        assert_carried_in_place, assert_terms_kept_in_place, with_test_patch_surface,
+        with_test_view_direction_terms,
     };
     // The target image's sightings of the first ten points taken out, so the
     // resection does not touch those points.
@@ -2553,6 +2555,7 @@ fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface_and_an_unseen_on
         .collect();
     let (mut source, _) = orbit.select_rows(&keep_row, &vec![true; set.points.len()]);
     with_test_patch_surface(&mut source, 4);
+    let source = with_test_view_direction_terms(&source);
     let out = resect_image(
         &source,
         2,
@@ -2569,4 +2572,6 @@ fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface_and_an_unseen_on
     // The re-triangulated points moved by far less than the keep threshold.
     assert!(counts.unchanged > 0 && counts.kept > 0, "{counts:?}");
     assert_eq!(counts.resampled + counts.made_unmeasured, 0, "{counts:?}");
+    // The points moved and their frames did not, so every term is the same.
+    assert_terms_kept_in_place(&source, &out);
 }

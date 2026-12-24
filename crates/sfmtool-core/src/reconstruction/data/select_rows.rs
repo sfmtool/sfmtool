@@ -129,6 +129,7 @@ impl SfmrReconstruction {
                 .expect("a pass selects only the set's own rows"),
             // Settled below, once the rows are.
             patch_surface: None,
+            view_direction_terms: None,
             observation_offsets: Vec::new(),
             image_feature_to_point: Vec::new(),
             max_track_feature_index: Vec::new(),

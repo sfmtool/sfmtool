@@ -17,6 +17,7 @@ use crate::reconstruction::data::Point3D;
 use crate::reconstruction::edited::{
     EditError, EditedReconstruction, PointMap, PointRecord, RecordObservation,
 };
+use crate::reconstruction::PatchFrameEdit;
 
 use super::track::{EditableTrack, Provenance, StageKind, TrackPayload};
 
@@ -317,7 +318,10 @@ pub fn commit(
     let mut next = edited.clone();
     let (point, written) = match origin {
         Some(replaced) => {
-            let point = next.replace_point(replaced, record)?;
+            // A track that absorbs other points is a merge, and no one of the
+            // points' view-direction terms is that of the merged patch.
+            let edit = absorbed.is_empty().then_some(PatchFrameEdit::Compared);
+            let point = next.replace_point_by(replaced, record, edit)?;
             (point, PointMap::Replaced(vec![(replaced, point)]))
         }
         None => {

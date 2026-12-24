@@ -570,11 +570,13 @@ the minimum region are read from the null views compared through their
 terms, as the judged views are.
 
 With the option on the step reads the test itself, as a calibration's stored
-test is read with no term and has no place for `η²` and `τ²`. A calibration,
+test is read with no term, which its settings state. A calibration,
 and the masked-plane normal, read and use the test with the term off. The
-coefficients last for one run and are stored nowhere;
+coefficients last for one run, and the step neither reads nor writes the
+terms a reconstruction holds
+([colour-model.md § The view-direction terms](colour-model.md#the-view-direction-terms));
 [view-direction-term-stored.md](../../drafts/view-direction-term-stored.md)
-proposes storing them and fitting them in a loop with the calibration.
+proposes fitting those in a loop with the calibration and reading them here.
 
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has

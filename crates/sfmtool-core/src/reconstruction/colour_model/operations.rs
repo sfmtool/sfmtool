@@ -59,7 +59,8 @@ impl SfmrReconstruction {
     /// calibration record with the connected sets, counts, held-out leftover
     /// in stops and in stored levels, and options of this calibration. Too little data is a result, not an
     /// error: a calibration that calibrated no image is stored as the
-    /// identity model. The returned value is no longer the file this one was
+    /// identity model. The points' view-direction terms belong to the records
+    /// they were fitted with, so the value returned has none. The returned value is no longer the file this one was
     /// read from, so it carries no content hash until it is saved.
     ///
     /// The [`ColourCalibration`] returned beside it is the report of what
@@ -237,8 +238,10 @@ impl SfmrReconstruction {
 
     /// This reconstruction with its colour model dropped: the identity
     /// model, every image not calibrated, every camera with no curve and the
-    /// identity response, and no calibration record, as a new value with no content hash (the input is
-    /// unchanged), and what the dropped model held. A reconstruction that
+    /// identity response, and no calibration record, as a new value with no
+    /// content hash (the input is unchanged), and what the dropped model
+    /// held. The points' view-direction terms go with the model they were
+    /// fitted with. A reconstruction that
     /// holds the identity model already is returned as it is, content hash
     /// included, since nothing changes.
     pub fn drop_colour_model(&self) -> (Self, DroppedColourModel) {
@@ -259,8 +262,7 @@ impl SfmrReconstruction {
         }
         let identity = StoredColourModel::identity(self.image_count(), self.camera_count());
         let mut out = self.clone_for_edit();
-        out.image_set
-            .set_colour_model(identity)
+        out.set_colour_model(identity)
             .expect("the identity model of the set's own counts fits it");
         (out, dropped)
     }

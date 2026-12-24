@@ -21,8 +21,9 @@ use crate::observation_readings::{
 };
 use crate::types::*;
 use crate::{
-    validate_colour_model, validate_image_readings, ColourModelColumns, ImageReadingColumns,
-    ObservationReadingColumns, PatchSurfaceColumns,
+    validate_colour_model, validate_image_readings, validate_view_direction_terms,
+    ColourModelColumns, ImageReadingColumns, ObservationReadingColumns, PatchSurfaceColumns,
+    ViewDirectionTermColumns, ViewDirectionTermContext,
 };
 
 fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, SfmrError> {
@@ -142,6 +143,14 @@ fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
         return Err(SfmrError::InvalidFormat(format!(
             "version {version} .sfmr file must not carry colour_model/camera_response_ entries \
              (introduced in version {COLOUR_RESPONSE_FORMAT_VERSION})"
+        )));
+    }
+    if version < VIEW_DIRECTION_TERM_FORMAT_VERSION
+        && has_entry_under(archive, entries::colour_model_point_view_direction_prefix())?
+    {
+        return Err(SfmrError::InvalidFormat(format!(
+            "version {version} .sfmr file must not carry colour_model/point_view_direction_ \
+             entries (introduced in version {VIEW_DIRECTION_TERM_FORMAT_VERSION})"
         )));
     }
     if version < PATCH_SURFACE_FORMAT_VERSION {
@@ -302,6 +311,25 @@ fn check_colour_model_hash_key(
     Ok(())
 }
 
+/// Why a file of format version `version` that has no entry `missing` of the
+/// section is refused, `since` the version whose files carry it.
+///
+/// A view-direction entry is also missing from a version 21 file that a
+/// development build wrote before the version held the entry, so its refusal
+/// says what to do about such a file.
+pub(crate) fn missing_colour_model_entry(missing: &str, since: u32) -> String {
+    let remedy = if missing.starts_with(entries::colour_model_point_view_direction_prefix()) {
+        ". A development build wrote this file before version 21 held that entry, and no \
+         reader converts it: write the reconstruction again from the file it was made from, and \
+         calibrate its colour again"
+    } else {
+        ""
+    };
+    format!(
+        "the file has no {missing}, which every file of version {since} or later carries{remedy}"
+    )
+}
+
 /// Read the `colour_model/` section of a file of version
 /// [`COLOUR_MODEL_FORMAT_VERSION`] or later, checked by
 /// [`validate_colour_model`]. A file of an older version holds no section,
@@ -309,17 +337,26 @@ fn check_colour_model_hash_key(
 /// identity model with no image calibrated. A file older than
 /// [`COLOUR_RESPONSE_FORMAT_VERSION`] holds the section without the three
 /// response entries, which the same check has refused, and reads with the
-/// identity response on every camera.
+/// identity response on every camera. A file older than
+/// [`VIEW_DIRECTION_TERM_FORMAT_VERSION`] holds no view-direction term, which
+/// the same check has refused, and reads with no point fitted; the terms of a
+/// later one are checked against `points` by
+/// [`validate_view_direction_terms`].
 fn read_colour_model_section(
     archive: &mut zip::ZipArchive<std::fs::File>,
     metadata: &SfmrMetadata,
     content_hash: &ContentHash,
-) -> Result<ColourModelColumns, SfmrError> {
+    points: &ViewDirectionTermContext<'_>,
+) -> Result<(ColourModelColumns, ViewDirectionTermColumns), SfmrError> {
     check_colour_model_hash_key(metadata, content_hash)?;
     let n = metadata.image_count as usize;
     let c = metadata.camera_count as usize;
+    let p = metadata.point_count as usize;
     if metadata.version < COLOUR_MODEL_FORMAT_VERSION {
-        return Ok(ColourModelColumns::identity(n, c));
+        return Ok((
+            ColourModelColumns::identity(n, c),
+            ViewDirectionTermColumns::not_fitted(p),
+        ));
     }
     // Every entry is named here when missing, in the order the verifier
     // checks them, rather than left to the ZIP reader's message, which does
@@ -330,19 +367,26 @@ fn read_colour_model_section(
     } else {
         Vec::new()
     };
+    let with_terms = metadata.version >= VIEW_DIRECTION_TERM_FORMAT_VERSION;
+    let term_entries = if with_terms {
+        entries::colour_model_point_view_direction_entries(p).to_vec()
+    } else {
+        Vec::new()
+    };
     for (names, since) in [
         (response_entries, COLOUR_RESPONSE_FORMAT_VERSION),
         (
             entries::colour_model_entries(n, c).to_vec(),
             COLOUR_MODEL_FORMAT_VERSION,
         ),
+        (term_entries, VIEW_DIRECTION_TERM_FORMAT_VERSION),
     ] {
         if let Some(missing) = names
             .into_iter()
             .find(|name| archive.index_for_name(name).is_none())
         {
-            return Err(SfmrError::InvalidFormat(format!(
-                "the file has no {missing}, which every file of version {since} or later carries"
+            return Err(SfmrError::InvalidFormat(missing_colour_model_entry(
+                &missing, since,
             )));
         }
     }
@@ -426,7 +470,34 @@ fn read_colour_model_section(
         }
     };
     validate_colour_model(&columns, n, c).map_err(SfmrError::InvalidFormat)?;
-    Ok(columns)
+    if !with_terms {
+        return Ok((columns, ViewDirectionTermColumns::not_fitted(p)));
+    }
+    let coefficients: Vec<u16> = read_binary_array(
+        archive,
+        &entries::colour_model_point_view_direction_coefficients(p),
+        p * 3,
+    )?;
+    let codes: Vec<u8> = read_binary_array(
+        archive,
+        &entries::colour_model_point_view_direction_status(p),
+        p,
+    )?;
+    let terms = ViewDirectionTermColumns {
+        coefficients: Array2::from_shape_vec((p, 3), widen_float16(&coefficients))
+            .map_err(|e| reshape("point_view_direction_coefficients", e))?,
+        status: Array1::from_vec(
+            crate::colour_model::resolve_status(
+                "point_view_direction_status",
+                &codes,
+                &parsed.view_direction_legend,
+            )
+            .map_err(SfmrError::InvalidFormat)?,
+        ),
+    };
+    let figures = (columns.calibration.as_ref()).and_then(|c| c.view_direction_term.as_ref());
+    validate_view_direction_terms(&terms, points, figures).map_err(SfmrError::InvalidFormat)?;
+    Ok((columns, terms))
 }
 
 /// Read a complete `.sfmr` file into columnar data.
@@ -520,7 +591,24 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         &cameras,
     )?;
 
-    let colour_model = read_colour_model_section(&mut archive, &metadata, &content_hash)?;
+    let w = points.positions_xyzw.column(3).to_vec();
+    let slice = |a: &Option<Array2<f32>>| {
+        a.as_ref()
+            .map(|a| a.as_slice().expect("read in standard layout").to_vec())
+    };
+    let (u, v) = (
+        slice(&points.patch_u_halfvec_xyz),
+        slice(&points.patch_v_halfvec_xyz),
+    );
+    let (colour_model, view_direction_terms) = read_colour_model_section(
+        &mut archive,
+        &metadata,
+        &content_hash,
+        &ViewDirectionTermContext {
+            w: &w,
+            frame: u.as_deref().zip(v.as_deref()),
+        },
+    )?;
 
     // `infinity_point_count` is recomputed from the `w` column, so the value
     // describes the points it was read with.
@@ -572,6 +660,7 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         reference_observations: tracks.reference_observations,
         measurements,
         colour_model: Some(colour_model),
+        view_direction_terms: Some(view_direction_terms),
     })
 }
 

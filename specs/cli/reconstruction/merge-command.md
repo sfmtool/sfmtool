@@ -126,7 +126,10 @@ of the first input only, and does not combine it with another input's:
 - every image another input brings is not calibrated, whatever record it
   had there;
 - the first input's calibration record stays while one of its images is
-  still calibrated.
+  still calibrated;
+- no merged point has a
+  [view-direction term](../../formats/sfmr-file-format.md#the-view-direction-term),
+  whatever terms the inputs' points have.
 
 When an input other than the first holds a calibrated image or a camera's
 curve, the command prints, in its last step:

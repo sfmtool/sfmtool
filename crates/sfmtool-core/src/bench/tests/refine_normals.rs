@@ -464,13 +464,16 @@ fn the_run_reports_its_points_and_stops_when_cancelled() {
 /// photographs cost.
 #[test]
 fn a_detailed_run_sums_the_write_back_renders_and_the_photograph_reads() {
-    use crate::reconstruction::data::test_support::with_test_patch_surface;
+    use crate::reconstruction::data::test_support::{
+        assert_terms_kept_in_place, with_test_patch_surface, with_test_view_direction_terms,
+    };
     let scene = plane_scene();
     // Two of the three points hold a measured surface, which the grown plane
     // normal discards: the write back renders and reads those two again.
     let mut recon = tilted_value(&scene, &three_points(), 25.0);
     recon.point_set.reference_observations = Some(vec![0; 3]);
     with_test_patch_surface(&mut recon, BITMAP_R);
+    let recon = with_test_view_direction_terms(&recon);
     // Every phase as it opened and closed, and how many times each name
     // opened at each depth.
     let entered = Mutex::new(Vec::<(String, u8)>::new());
@@ -502,6 +505,12 @@ fn a_detailed_run_sums_the_write_back_renders_and_the_photograph_reads() {
     let (detailed, report) = run(&Progress::to(&sink).detailed(true));
     assert_eq!(report.turned(), 3);
     assert_eq!(report.discarded_surfaces(), 2);
+    // Each term is turned into its patch's new frame.
+    assert_ne!(
+        detailed.point_set.view_direction_term(0),
+        recon.point_set.view_direction_term(0)
+    );
+    assert_terms_kept_in_place(&recon, &detailed);
     let entered = entered.into_inner().unwrap();
     let left = left.into_inner().unwrap();
     let messages = messages.into_inner().unwrap();

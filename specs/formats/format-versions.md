@@ -65,8 +65,10 @@ reader which rules an older file follows. The cases met so far:
   `colour_model/` section, `.sfmr` version 20 requires the section's three
   response entries and their `camera_response_status_names` legend, `.sfmr`
   version 21 requires the `colour_test`, `held_out_view_spread_common_stops`,
-  `held_out_view_spread_chromatic_stops` and `held_out_record_variance_ratio`
-  keys of the colour model's calibration record, and `.sift` version 2 requires
+  `held_out_view_spread_chromatic_stops`, `held_out_record_variance_ratio`
+  and `view_direction_term` keys of the colour model's calibration record and
+  the section's two view-direction entries with their
+  `point_view_direction_status_names` legend, and `.sift` version 2 requires
   `image_to_gray` and the same two readings. The version tells a reader
   whether a file must have them.
 - **A new optional entry.** In this project a new optional entry also changes
