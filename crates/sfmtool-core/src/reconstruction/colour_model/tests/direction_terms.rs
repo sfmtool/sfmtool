@@ -298,40 +298,40 @@ fn the_shrinkage_alone_fixes_what_the_images_could_hold_of_the_coefficients() {
 
 #[test]
 fn a_point_with_few_views_or_at_infinity_has_no_term_and_does_not_bend_the_records() {
-    // Two thirds of the points have fewer views than a term needs, and look
+    // Four fifths of the points have fewer views than a term needs, and look
     // as different from each side as the others.
     let mut made = make(&Scene {
         error: 0.02,
         spread: 0.5,
-        ..Scene::new(300, &[3, 5, 8], 21)
+        ..Scene::new(300, &[3, 5, 5, 5, 8], 21)
     });
-    // Point 2 can have no term, as a point at infinity or one held by a
-    // constraint, and point 5 is seen from one direction alone.
+    // Point 4 can have no term, as a point at infinity or one held by a
+    // constraint, and point 9 is seen from one direction alone.
     let of = |points: &mut Vec<PointTiles>, p: usize| points[p].directions.take().unwrap();
-    let mut at_infinity = of(&mut made.tiles.points, 2);
+    let mut at_infinity = of(&mut made.tiles.points, 4);
     at_infinity.can_have_term = false;
-    made.tiles.points[2].directions = Some(at_infinity);
-    let mut one_direction = of(&mut made.tiles.points, 5);
+    made.tiles.points[4].directions = Some(at_infinity);
+    let mut one_direction = of(&mut made.tiles.points, 9);
     one_direction.of_views.fill(Vector3::z());
-    made.tiles.points[5].directions = Some(one_direction);
+    made.tiles.points[9].directions = Some(one_direction);
     let got = calibrated(&made.tiles);
     for (p, term) in got.point_view_direction_terms.iter().enumerate() {
-        assert_eq!(term.is_some(), p % 3 == 2 && p > 5, "point {p}");
+        assert_eq!(term.is_some(), p % 5 == 4 && p > 9, "point {p}");
     }
-    assert_eq!(got.view_direction_term.unwrap().point_count, 98);
-    // Weighed as if their views erred by the reading alone, the points of
-    // few views would put the records off by 0.03.
+    assert_eq!(got.view_direction_term.unwrap().point_count, 58);
+    // With a level alone fitted to them, the points of few views put the
+    // records off by more than 0.02.
     let off = exposure_error(&got.model, &exposures(&made.records));
-    assert!(off < 0.015, "records off by {off}");
+    assert!(off < 0.01, "records off by {off}");
 }
 
-/// The directions the calibration reads of each point of `recon` it uses.
-fn rendered_directions(recon: &SfmrReconstruction) -> Vec<Option<PointDirections>> {
+/// The tiles the calibration reads of each point of `recon` it uses.
+fn rendered_points(recon: &SfmrReconstruction) -> Vec<PointTiles> {
     let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.0)));
     let cloud = PatchCloud::from_stored_patch_frames(recon)
         .unwrap()
         .unwrap();
-    let rendered = render_points(
+    render_points(
         &cloud,
         recon,
         &photographs.views(),
@@ -339,9 +339,14 @@ fn rendered_directions(recon: &SfmrReconstruction) -> Vec<Option<PointDirections
         &ColourCalibrationOptions::default(),
         &Progress::none(),
     )
-    .unwrap();
+    .unwrap()
+    .points
+}
+
+/// The directions of each point of `recon` the calibration uses.
+fn rendered_directions(recon: &SfmrReconstruction) -> Vec<Option<PointDirections>> {
     let mut directions = vec![None; recon.point_count()];
-    for point in rendered.points {
+    for point in rendered_points(recon) {
         directions[point.point as usize] = point.directions;
     }
     directions
@@ -370,7 +375,7 @@ fn a_point_held_ranged_or_at_infinity_can_have_no_term() {
     set.point_constraints = Some(constraints);
     // The third point goes to infinity along its ray from image 0, its patch
     // as wide from there as it was.
-    let ray = set.points[far].position - demo.images[0].camera_center();
+    let ray = set.points[far].position - demo.image_set.images[0].camera_center();
     set.points[far].position = Point3::from(ray.normalize());
     set.points[far].w = 0.0;
     for column in [&mut set.patch_u_halfvec_xyz, &mut set.patch_v_halfvec_xyz] {
@@ -389,6 +394,50 @@ fn a_point_held_ranged_or_at_infinity_can_have_no_term() {
         let one = (directions.of_views.iter()).all(|d| (d - first).norm() < 1e-9);
         assert_eq!(one, p == far, "point {p}: {:?}", directions.of_views);
     }
+}
+
+#[test]
+fn an_added_image_is_read_with_the_stored_terms_divided_out() {
+    let recon = demo_recon();
+    let truth = demo_truth(0.35);
+    let (joint, without) = add_demo_image_0(&truth, &Progress::none());
+    // The same image against the same records, with one term at every point.
+    let term = Vector3::new(0.1, -0.05, 0.2);
+    let terms = vec![Some(term.cast::<f32>().into()); recon.point_count()];
+    let photographs = Photographs::new(recon, demo_photographs_through(&truth));
+    let added = calibrate_uncalibrated_images_at_views(
+        recon,
+        &photographs.views(),
+        test_pool(),
+        &SettledColourCalibration {
+            view_direction_terms: Some(SettledViewDirectionTerms {
+                coefficients: &terms,
+                leftover_share: 0.5,
+            }),
+            ..settled(&joint)
+        },
+        &ColourCalibrationOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    let moved = exposures(&added.model)[0] - exposures(&without.unwrap().model)[0];
+    // A term that says image 0's view of a point is brighter than the others
+    // leaves that much less to image 0's record.
+    let mut said = Vec::new();
+    for point in rendered_points(recon) {
+        let of_views = point.directions.unwrap().of_views;
+        let of_image_0 = point.views.iter().position(|view| view.image == 0);
+        if let Some(own) = of_image_0 {
+            let others = of_views.iter().sum::<Vector3<f64>>() - of_views[own];
+            said.push(term.dot(&(of_views[own] - others / (of_views.len() - 1) as f64)));
+        }
+    }
+    let expected = -said.iter().sum::<f64>() / said.len() as f64;
+    assert!(expected.abs() > 0.02, "{expected}");
+    assert!(
+        (moved - expected).abs() < 0.1 * expected.abs(),
+        "the record moved by {moved}, not {expected}"
+    );
 }
 
 #[test]
@@ -411,7 +460,7 @@ fn too_few_points_or_no_dependence_on_the_direction_fits_no_term() {
 }
 
 #[test]
-fn a_calibration_stores_its_terms_and_images_added_later_are_read_through_them() {
+fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
     let (_dir, recon) = seoul_bull_copy();
     let cache = PhotographCache::new(PhotographCacheOptions {
         budget_bytes: 1 << 30,
@@ -445,14 +494,12 @@ fn a_calibration_stores_its_terms_and_images_added_later_are_read_through_them()
         again.content_xxh128().unwrap().content_xxh128,
         held.content_xxh128().unwrap().content_xxh128
     );
-    // The image added on its own is read against views the terms are taken
-    // out of, and the terms and their figures stay.
+    // Calibrating the image added on its own leaves the terms and their
+    // figures as they were.
     views[9] = withheld;
-    let add_to = |held: &SfmrReconstruction| {
-        held.calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
-            .unwrap()
-    };
-    let (added, settled) = add_to(&held);
+    let (added, settled) = held
+        .calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
+        .unwrap();
     assert_eq!(
         settled.image_outcomes[9],
         ImageCalibrationOutcome::NewlyCalibrated
@@ -462,19 +509,4 @@ fn a_calibration_stores_its_terms_and_images_added_later_are_read_through_them()
         held.point_set.view_direction_term_columns()
     );
     assert_eq!(added.view_direction_figures(), Some(&figures));
-    // Read through the terms its record is nearer the one a joint
-    // calibration of every image gives it than read without them.
-    let mut dropped = held.clone_for_edit();
-    dropped.point_set.view_direction_terms = None;
-    let (without, _) = add_to(&dropped);
-    let (joint, _) = recon
-        .calibrate_colour_model(&views, test_pool(), &options, &Progress::none())
-        .unwrap();
-    let of_image_9 = |recon: &SfmrReconstruction| {
-        let all = exposures(recon.colour_model().model());
-        let others = all.iter().sum::<f64>() - all[9];
-        all[9] - others / (all.len() - 1) as f64
-    };
-    let [with, without] = [&added, &without].map(|r| (of_image_9(r) - of_image_9(&joint)).abs());
-    assert!(with < 0.5 * without, "{with} with the terms, {without} without");
 }

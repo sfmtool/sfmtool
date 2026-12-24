@@ -2045,11 +2045,20 @@ that what they say along the directions counts for little. It leaves the
 chromatic part alone, which a lower weight for the point would not. Nothing is
 reported for such a point: it is not fitted in the file, its coefficients are
 zero, and it is in no figure.
-In a simulation with the views and directions of `seattle_backyard`'s ground
-truth, `τ` of 1.0 and `η` of 0.022 stops, the exposure offsets came out 0.006
-to 0.008 stops off with these points' coefficients eliminated and 0.015 to
-0.19 off with those points fitted by a level alone, against 0.036 to 0.115
-with no term at any point (four draws, measured on 2026-12-23). The views of a
+In a simulation with the views and directions of the four ground truths, the
+measured `τ` and `η` below, records and coefficients drawn at random and the
+fit's Huber weights, the exposure offsets came out this far off, as a standard
+deviation in stops over the images (the range of four draws, measured on
+2026-12-24):
+
+| Views and directions of | These coefficients eliminated | A level alone fitted to these points |
+|---|---|---|
+| `seoul_bull_sculpture`, second | 0.005 to 0.026 | 0.011 to 0.035 |
+| `seattle_backyard` | 0.008 to 0.012 | 0.009 to 0.050 |
+| `kerry_park`, first | 0.014 to 0.015 | 0.013 to 0.014 |
+| `dino_dog_toy` | 0.007 to 0.012 | 0.008 to 0.021 |
+
+The views of a
 point at infinity share one direction, so its coefficients change nothing.
 
 **The figures** `η`, `η₀`, `τ` and `k` are read by the code that reads them for
@@ -2076,8 +2085,7 @@ one before, the steps from then on are half as long in `log λ`, and they close
 in on the value where the figures jump. The pair with the responses, the fits on every point and the
 refits of the passes run under that `λ`, and it is settled again, from where it
 is, on the pair that holds the terms kept. Every step is a function of the
-photographs and the options, so two runs give the same bits. On the four ground
-truths of the table below a settling takes one to five pairs.
+photographs and the options, so two runs give the same bits.
 
 **Where no point has a term.** Where the first pair's figures give none (fewer
 than twenty points could have one, `τ²` comes out zero, or `η²` is not below
@@ -4057,8 +4065,8 @@ where it says otherwise:
 - **Which points have a term**: a point of 3 or 5 views, one that can have
   none and one seen from one direction have none and are not counted, although
   they look as different from each side as the others, and the exposure offsets
-  are within 0.015 stops, where they are 0.03 off with the views of those points
-  taken to err by the reading alone. On the demo scene's photographs, a point
+  are within 0.01 stops, where they are more than 0.02 off with a level alone
+  fitted to those points. On the demo scene's photographs, a point
   held by a constraint, one given a range and one at infinity can have no term
   and every other point can, and the point at infinity alone has one direction
   in all its views.
@@ -4068,6 +4076,9 @@ where it says otherwise:
   image withheld: the points hold the reported terms, as many as the figures
   count, a second run gives the same content hash, and the image added on its
   own is calibrated with every term and figure as it was.
+- **An added image**: on the demo scene, image 0 calibrated against the same
+  records with one term at every point and without. Its exposure offset moves by
+  what the terms say of its views against the others', to within a tenth.
 
 [colour_model/tests/keep_rule.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/keep_rule.rs)
 holds the rule that keeps a camera's vignetting, and the passes:
