@@ -1701,8 +1701,8 @@ One op at a time, each step leaving every surface working:
    params hold one group of settings per source of views, each with its own
    switch, and the one source built is the geometry.
 4. One run path that a surface calls, and Prune Covered Observations on every
-   surface through it, in three parts: the crate, then Python and `sfm xform`, then the
-   viewer and MCP. Part 1 is built: the `Op` trait has the seven things
+   surface through it, in three parts: the crate, then Python and `sfm xform`,
+   then the viewer and MCP. Part 1 is built: the `Op` trait has the seven things
    [the evaluation](#what-the-op-trait-lacks) lists, the ops of that time
    implement them, and Prune Covered Observations is an op, with the schema of
    its settings and values on core's own structs. In the other two, the viewer gains one
