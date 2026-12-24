@@ -190,7 +190,8 @@ points; on six points of the seoul_bull ground truth with one observation
 taken out of three of the tracks, that the transform adds observations and
 prints their count, that the output's observation count is the input's plus
 the count printed, and that every observation the input had is in the output
-at its keypoint; that the command writes that output with the step in its
+at its keypoint; that a setting given to the transform reaches the run, which
+adds nothing at a bar of 1; that the command writes that output with the step in its
 metadata; a bare option before another; and the refusal of a `sift_files`
 input. The binding's tests are in
 [`tests/rust_bindings/bench/test_expand_track_views_rust_bindings.py`](../../../../tests/rust_bindings/bench/test_expand_track_views_rust_bindings.py)

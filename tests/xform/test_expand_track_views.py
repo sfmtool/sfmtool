@@ -202,6 +202,20 @@ def test_the_transform_adds_observations_and_prints_its_summary():
     assert grew == expanded
 
 
+def test_the_transforms_setting_reaches_the_run():
+    """At a bar of 1 no image reaches the whole of a track's self-agreement
+    on these points, so the run the transform starts adds nothing, where the
+    default bar adds observations."""
+    recon, _ = with_shortened_tracks(
+        SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
+    )
+    printed = io.StringIO()
+    with redirect_stdout(printed):
+        out = ExpandTrackViewsTransform("geometry.min_relative_zncc=1").apply(recon)
+    assert "Added 0 observations to 0 of 6 points" in printed.getvalue()
+    assert out.observation_count == recon.observation_count
+
+
 def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
     """The command writes the longer tracks, prints the summary, and records
     the step with its setting in the output's metadata."""
