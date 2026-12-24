@@ -314,6 +314,17 @@ const CAMERA_MODELS: &[(i32, &str, usize, &[&str])] = &[
         3,
         &["focal_length", "principal_point_x", "principal_point_y"],
     ),
+    (
+        15,
+        "FISHEYE",
+        4,
+        &[
+            "focal_length_x",
+            "focal_length_y",
+            "principal_point_x",
+            "principal_point_y",
+        ],
+    ),
     (17, EQUIRECTANGULAR, 2, &["w", "h"]),
 ];
 

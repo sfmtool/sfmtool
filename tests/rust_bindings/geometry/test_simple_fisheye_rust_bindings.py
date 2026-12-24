@@ -1,11 +1,12 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The SIMPLE_FISHEYE camera model through the Python surface.
+"""The SIMPLE_FISHEYE and FISHEYE camera models through the Python surface.
 
 `SIMPLE_FISHEYE` is the distortion-free equidistant map ``theta = r / f`` with
 SIMPLE_PINHOLE's parameter list, which COLMAP has under the same name from 4.0.
-These tests cover the three boundaries it crosses in Python: the generic
+`FISHEYE` is the same map with a focal length for each axis, `PINHOLE`'s
+parameter list. These tests cover the three boundaries it crosses in Python: the generic
 `CameraIntrinsics.from_dict` path, `.sfmr` storage, and the pycolmap interop
 shim.
 """
@@ -30,6 +31,19 @@ EQUIDISTANT = {
         "focal_length": F,
         "principal_point_x": W / 2.0,
         "principal_point_y": H / 2.0,
+    },
+}
+
+# The same map with a focal length for each axis.
+TWO_FOCAL = {
+    "model": "FISHEYE",
+    "width": W,
+    "height": H,
+    "parameters": {
+        "focal_length_x": F,
+        "focal_length_y": 0.8 * F,
+        "principal_point_x": W / 2.0,
+        "principal_point_y": H / 2.0 - 3.0,
     },
 }
 
@@ -135,12 +149,33 @@ def test_matches_the_simple_radial_fisheye_k1_zero_convention():
     )
 
 
-def test_sfmr_storage_round_trip(seoul_bull_sfmr_only, tmp_path):
+def test_fisheye_scales_each_axis_by_its_focal_length_past_ninety_degrees():
+    cam = CameraIntrinsics.from_dict(TWO_FOCAL)
+    assert cam.focal_lengths == (F, 0.8 * F)
+    assert not cam.has_distortion
+    theta, phi = np.meshgrid(np.radians([0.0, 30, 89, 91, 130, 175]), np.arange(12.0))
+    theta, phi = theta.ravel(), phi.ravel()
+    rays = np.stack(
+        [np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), -np.cos(theta)], 1
+    )
+    pixels = np.asarray(cam.ray_to_pixel_batch(np.ascontiguousarray(rays)))
+    cx, cy = cam.principal_point
+    # The canonical +Y is up, the image's y down.
+    expected = np.stack(
+        [cx + F * theta * np.cos(phi), cy - 0.8 * F * theta * np.sin(phi)], 1
+    )
+    np.testing.assert_allclose(pixels, expected, atol=1e-9)
+    back = np.asarray(cam.pixel_to_ray_batch(np.ascontiguousarray(pixels)))
+    np.testing.assert_allclose(back, rays, atol=1e-12)
+
+
+@pytest.mark.parametrize("spec", [EQUIDISTANT, TWO_FOCAL], ids=lambda s: s["model"])
+def test_sfmr_storage_round_trip(spec, seoul_bull_sfmr_only, tmp_path):
     """`.sfmr` stores the model name and parameters as they are."""
     recon = SfmrReconstruction.load(seoul_bull_sfmr_only)
     cam = CameraIntrinsics.from_dict(
         dict(
-            EQUIDISTANT,
+            spec,
             width=recon.cameras[0].width,
             height=recon.cameras[0].height,
         )
@@ -149,7 +184,7 @@ def test_sfmr_storage_round_trip(seoul_bull_sfmr_only, tmp_path):
     recon.clone_with_changes(cameras=[cam] * len(recon.cameras)).save(out)
 
     loaded = SfmrReconstruction.load(out)
-    assert [c.model for c in loaded.cameras] == ["SIMPLE_FISHEYE"] * len(recon.cameras)
+    assert [c.model for c in loaded.cameras] == [spec["model"]] * len(recon.cameras)
     assert loaded.cameras[0].to_dict()["parameters"] == cam.to_dict()["parameters"]
 
 
@@ -163,9 +198,11 @@ def test_the_old_model_name_is_refused():
         CameraIntrinsics.from_dict(dict(EQUIDISTANT, model="EQUIDISTANT_FISHEYE"))
 
 
-@pytest.mark.parametrize("spec", [EQUIDISTANT, K1_ZERO], ids=lambda s: s["model"])
+@pytest.mark.parametrize(
+    "spec", [EQUIDISTANT, TWO_FOCAL, K1_ZERO], ids=lambda s: s["model"]
+)
 def test_pycolmap_round_trip_keeps_the_model_and_its_parameters(spec):
-    """Both models cross as themselves, `SIMPLE_RADIAL_FISHEYE` with
+    """The models cross as themselves, `SIMPLE_RADIAL_FISHEYE` with
     ``k1 = 0`` too."""
     from sfmtool.camera.cameras import (
         colmap_camera_from_intrinsics,
@@ -180,12 +217,13 @@ def test_pycolmap_round_trip_keeps_the_model_and_its_parameters(spec):
     assert pycolmap_camera_to_intrinsics(exported).to_dict() == original.to_dict()
 
 
-def test_pycolmap_projects_an_exported_camera_as_sfmtool_does():
-    """COLMAP's SIMPLE_FISHEYE is sfmtool's: the exported camera images points
-    in front of it at the same pixels."""
+@pytest.mark.parametrize("spec", [EQUIDISTANT, TWO_FOCAL], ids=lambda s: s["model"])
+def test_pycolmap_projects_an_exported_camera_as_sfmtool_does(spec):
+    """COLMAP's SIMPLE_FISHEYE and FISHEYE are sfmtool's: the exported camera
+    images points in front of it at the same pixels."""
     from sfmtool.camera.cameras import colmap_camera_from_intrinsics
 
-    camera = CameraIntrinsics.from_dict(EQUIDISTANT)
+    camera = CameraIntrinsics.from_dict(spec)
     rays = np.array(
         [_ray_at(d, p) for d in (0.0, 20.0, 60.0, 89.0) for p in (0.0, 137.0, 250.0)]
     )

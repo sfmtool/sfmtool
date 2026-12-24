@@ -512,7 +512,8 @@ pub fn off_axis_angle_deg(cam: &CameraIntrinsics, u: f64, v: f64) -> f64 {
 ///   past their domain end so the radial map continues linearly, and they
 ///   enforce `1 + δ'> 0` as a construction invariant, so there is no peak to
 ///   approach at any angle. And the exact maps — the plain pinholes,
-///   [`CameraModel::SimpleFisheye`], [`CameraModel::Equirectangular`] —
+///   [`CameraModel::SimpleFisheye`], [`CameraModel::Fisheye`],
+///   [`CameraModel::Equirectangular`] —
 ///   along with the perspective polynomials, whose domain is already hard
 ///   bounded at the 90° their projective divide refuses.
 ///
@@ -547,6 +548,7 @@ pub fn trustworthy_max_theta_deg(cam: &CameraIntrinsics) -> Option<f64> {
         | CameraModel::SimplePinhole { .. }
         | CameraModel::Equirectangular
         | CameraModel::SimpleFisheye { .. }
+        | CameraModel::Fisheye { .. }
         | CameraModel::SimpleRadial { .. }
         | CameraModel::Radial { .. }
         | CameraModel::OpenCV { .. }
@@ -754,7 +756,7 @@ fn angle_between_deg(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// a pinhole and the fisheye ideal an equidistant fisheye with **this** camera's
 /// focal lengths and principal point. The fisheye ideal keeps `fx` and `fy`
 /// separate even though [`crate::camera::CameraModel::SimpleFisheye`] has
-/// only one focal length: three of the fisheye models carry two, and collapsing
+/// only one focal length: four of the fisheye models carry two, and collapsing
 /// them here would fold the pixel aspect ratio into what is meant to be a
 /// measurement of the lens alone.
 ///

@@ -1271,12 +1271,13 @@ path into a single function operating on perspective coordinates `(x, y)`:
 `theta_d = theta * (1 + k1*θ² + ...)`, `scale = theta_d / r`. This is
 mathematically equivalent to COLMAP's separated approach.
 
-The 6 COLMAP fisheye models sfmtool reads differ only in the distortion applied
+The 7 COLMAP fisheye models sfmtool reads differ only in the distortion applied
 in step 3 (in equidistant/theta space) and in focal length parameterization:
 
 | COLMAP Model | Focal | Distortion Params | Distortion Formula |
 |---|---|---|---|
 | `SIMPLE_FISHEYE` | f | none | none |
+| `FISHEYE` | fx, fy | none | none |
 | `SIMPLE_RADIAL_FISHEYE` | f | k | radial: `k*θ²` |
 | `RADIAL_FISHEYE` | f | k1, k2 | radial: `k1*θ² + k2*θ⁴` |
 | `OPENCV_FISHEYE` | fx, fy | k1, k2, k3, k4 | radial: `k1*θ² + k2*θ⁴ + k3*θ⁶ + k4*θ⁸` |
@@ -1285,6 +1286,9 @@ in step 3 (in equidistant/theta space) and in focal length parameterization:
 
 **SIMPLE_FISHEYE** (f, cx, cy): The equidistant projection `r = f·θ` with no
 distortion. COLMAP has it from version 4.0.
+
+**FISHEYE** (fx, fy, cx, cy): `SIMPLE_FISHEYE` with a focal length for each
+axis. COLMAP has it from version 4.0.
 
 **SIMPLE_RADIAL_FISHEYE** (f, cx, cy, k): Equidistant projection with one
 radial distortion coefficient. The fisheye analog of SIMPLE_RADIAL. Distortion
@@ -1701,7 +1705,7 @@ and the image quad texture maps onto the dome correctly.
 **When to use spherical vs flat placement:**
 
 The spherical approach is used when `CameraModel::needs_ray_path()` returns
-true: the 7 fisheye variants, for which `CameraModel::is_fisheye()` is true, and
+true: the 8 fisheye variants, for which `CameraModel::is_fisheye()` is true, and
 `EQUIRECTANGULAR`, whose full panorama is drawn as a whole sphere. All
 perspective-like distortion models continue to use the flat far-plane. This
 avoids changing the visual appearance of existing perspective camera frustums.
@@ -1718,6 +1722,7 @@ impl CameraModel {
         matches!(
             self,
             CameraModel::SimpleFisheye { .. }
+            | CameraModel::Fisheye { .. }
             | CameraModel::SfmtoolFisheye { .. }
             | CameraModel::SimpleRadialFisheye { .. }
             | CameraModel::RadialFisheye { .. }
@@ -1730,7 +1735,7 @@ impl CameraModel {
 ```
 
 This is distinct from `has_distortion()` — a fisheye camera with all-zero k
-values (or no distortion parameters at all, like `SimpleFisheye`, and
+values (or no distortion parameters at all, like `SimpleFisheye` and `Fisheye`, and
 `SfmtoolFisheye` with a zero spline) still needs spherical placement because its
 projection model is fundamentally different (equidistant vs perspective). A full
 panorama, which has no distortion either, needs it for the same reason. The
@@ -1807,8 +1812,9 @@ degrees.
 `generate_bg_distorted_mesh` calls `pixel_to_ray_within_reach` of the
 image's intrinsics for each grid vertex to get a unit ray direction in camera
 local space: `pixel_to_ray`'s ray, or for a pixel past the reach of an
-`SFMTOOL_FISHEYE` spline or `f·π` from the principal point of an
-`SIMPLE_FISHEYE` camera, which has none, the ray at the rim of that reach
+`SFMTOOL_FISHEYE` spline, `f·π` from the principal point of a
+`SIMPLE_FISHEYE` camera or that of a `FISHEYE` one, which has none, the ray at
+the rim of that reach
 ([sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#inverse)),
 so the image's corners past the reach are drawn folded onto the rim of what
 the lens sees:

@@ -27,8 +27,8 @@ pub(in crate::camera::distortion) fn equidistant_to_ray(uu: f64, vv: f64) -> [f6
 /// no ray maps beyond. Past it [`equidistant_to_ray`] would return the ray at
 /// `2π − θ` on the other side of the axis, which projects to another point.
 ///
-/// The inverse of `SIMPLE_FISHEYE`, of `SIMPLE_RADIAL_FISHEYE` with
-/// `k1 = 0` and of an inactive `SFMTOOL_FISHEYE` spline, so the three stay
+/// The inverse of `SIMPLE_FISHEYE`, of `FISHEYE`, of `SIMPLE_RADIAL_FISHEYE`
+/// with `k1 = 0` and of an inactive `SFMTOOL_FISHEYE` spline, so the four stay
 /// bit-identical at every radius.
 pub(in crate::camera::distortion) fn checked_equidistant_to_ray(
     uu: f64,

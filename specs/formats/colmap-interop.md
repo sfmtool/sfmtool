@@ -97,17 +97,17 @@ not be contiguous. sfmtool uses 0-based indexes into arrays.
 
 ## Camera models
 
-The crate translates the COLMAP models with IDs 0–6, 8–11, 14 and 17
+The crate translates the COLMAP models with IDs 0–6, 8–11, 14, 15 and 17
 (`SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`,
 `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`,
 `THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`, `SIMPLE_FISHEYE`,
-`EQUIRECTANGULAR`), mapping
+`FISHEYE`, `EQUIRECTANGULAR`), mapping
 each positional parameter list to the named parameters of an `SfmrCamera`. A
 camera crosses in both directions under its own model name with its parameters
 unchanged, but for `EQUIRECTANGULAR`, below. A camera with any other model ID is
-refused on read with `UnknownModelId`. COLMAP 4.2.1 has five models that the
-crate does not translate: `FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12),
-`DIVISION` (13) and `FISHEYE` (15); and from COLMAP 4.1, `EUCM` (16).
+refused on read with `UnknownModelId`. COLMAP 4.2.1 has four models that the
+crate does not translate: `FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12)
+and `DIVISION` (13); and from COLMAP 4.1, `EUCM` (16).
 
 **`EQUIRECTANGULAR`** is a panorama of the full 360° × 180° sphere in both.
 COLMAP gives it two parameters, `w` and `h`, the size in pixels the sphere is
@@ -135,18 +135,20 @@ match with: `--camera-model`, `camera_config.json` and `sfm camrig create`.
 COLMAP before 4.1 does not have `EQUIRECTANGULAR`, and cannot read a binary model
 or a database that holds such a camera. sfmtool requires pycolmap 4.1.1 or later.
 
-**COLMAP before 4.0 does not have `SIMPLE_FISHEYE`**, and cannot read a binary
-model or a database that holds such a camera. For such a COLMAP, switch the
-camera to `SIMPLE_RADIAL_FISHEYE` before the export: with
-`radial_distortion_k1 = 0`, which is what the switch gives, it is the same
-projection. For a reconstruction,
+**COLMAP before 4.0 has neither `SIMPLE_FISHEYE` nor `FISHEYE`**, and cannot
+read a binary model or a database that holds a camera of either. For such a
+COLMAP, switch a `SIMPLE_FISHEYE` camera to `SIMPLE_RADIAL_FISHEYE` before the
+export: with `radial_distortion_k1 = 0`, which is what the switch gives, it is
+the same projection. For a reconstruction,
 `sfm xform in.sfmr out.sfmr --camera-model SIMPLE_RADIAL_FISHEYE`
 ([xform-command.md](../cli/reconstruction/xform/xform-command.md)) does it, and
 for a database made from a `.matches` file,
 `sfm to-colmap-db --camera-model SIMPLE_RADIAL_FISHEYE`
 ([to-colmap-db-command.md](../cli/colmap-interop/to-colmap-db-command.md)).
 A `SIMPLE_RADIAL_FISHEYE` camera whose `k1` is 0 reads back as
-`SIMPLE_RADIAL_FISHEYE`.
+`SIMPLE_RADIAL_FISHEYE`. Switch a `FISHEYE` camera to `OPENCV_FISHEYE` in the
+same way: it has the two focal lengths too, and with its four coefficients 0 it
+is the same projection.
 
 A model name that is not in the table is refused on write with
 `UnknownModelName`: [`SFMTOOL_PINHOLE` and

@@ -16,6 +16,8 @@ change.
 > _Status (2026-12-23): **Partially done** — COLMAP's `SIMPLE_FISHEYE` (ID 14) is now read as itself, so six models are not translated instead of seven. The errors for those six are unchanged, branch `fix-1220-48-simple-fisheye-name`._
 >
 > _Status (2026-12-23): **Partially done** — COLMAP's `EQUIRECTANGULAR` (ID 17) is now read as itself, so five models are not translated: `FOV`, `SIMPLE_DIVISION`, `DIVISION`, `FISHEYE` and `EUCM`. The errors for those five are unchanged, branch `fix-1220-49-equirectangular-full-sphere`._
+>
+> _Status (2026-12-24): **Partially done** — COLMAP's `FISHEYE` (ID 15) is now read as itself, so four models are not translated: `FOV`, `SIMPLE_DIVISION`, `DIVISION` and `EUCM`. The errors for those four are unchanged, branch `fix-1220-50-fisheye-model`._
 
 **A refit of a full panorama to a fisheye model covers only the half in front of the camera** (low priority)
 - Location: `crates/sfmtool-core/src/camera/refit_intrinsics.rs`, `image_corner_deg`.

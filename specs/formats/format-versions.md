@@ -85,6 +85,9 @@ reader which rules an older file follows. The cases met so far:
   member-status legend name two new statuses. A version 9 reader refuses a
   legend name it does not define, and without the change it would meet them
   in a file claiming a version it reads ([worked example](#worked-example-matches-version-9--version-10)).
+  A new camera model is a new value of a camera's `model`: `FISHEYE` came with
+  `.sfmr` version 21 and `.camrig` version 3, joining each in place while no
+  release wrote it.
 - **A renamed value.** `.camrig` version 3 names a camera model
   `SIMPLE_FISHEYE` that version 2 named `EQUIDISTANT_FISHEYE`. A version 2
   reader does not know the new name, and the version tells the current reader

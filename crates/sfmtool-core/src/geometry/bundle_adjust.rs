@@ -2789,6 +2789,7 @@ pub(crate) fn focal_is_releasable(model: &CameraModel) -> bool {
         | CameraModel::Radial { .. }
         | CameraModel::OpenCV { .. }
         | CameraModel::OpenCVFisheye { .. }
+        | CameraModel::Fisheye { .. }
         | CameraModel::RadialFisheye { .. }
         | CameraModel::ThinPrismFisheye { .. }
         | CameraModel::RadTanThinPrismFisheye { .. }

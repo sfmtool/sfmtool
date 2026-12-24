@@ -170,6 +170,12 @@ fn undistorted_cameras(f_fish: f64) -> Vec<CameraIntrinsics> {
             principal_point_x: CX,
             principal_point_y: CY,
         }),
+        cam(CameraModel::Fisheye {
+            focal_length_x: f_fish,
+            focal_length_y: f_fish,
+            principal_point_x: CX,
+            principal_point_y: CY,
+        }),
         cam(CameraModel::SfmtoolFisheye {
             focal_length: f_fish,
             principal_point_x: CX,
@@ -183,7 +189,7 @@ fn undistorted_cameras(f_fish: f64) -> Vec<CameraIntrinsics> {
 
 /// The models that can carry distortion, carrying some.
 ///
-/// Deliberately not complete against the registry — four models have no
+/// Deliberately not complete against the registry — five models have no
 /// coefficients to give — so it is used only where a live lens is the point.
 fn distorted_cameras(f_fish: f64) -> Vec<CameraIntrinsics> {
     vec![

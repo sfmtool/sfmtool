@@ -403,7 +403,8 @@ correction cannot follow is what the camera's spline cannot either.
 
 ### Polynomial targets: a small nonlinear fit
 
-For the COLMAP models the pixel is not linear in the parameters, so the samples
+For the other COLMAP models, the polynomial ones and `FISHEYE` with its two focal
+lengths, the pixel is not linear in the parameters, so the samples
 are fitted by Levenberg–Marquardt over every parameter but the principal point.
 The start copies the source's parameters by name, the focal translated between
 one value and two (the mean of `fx` and `fy`, or the single focal into both).
@@ -532,6 +533,9 @@ print(report["rms_px"], report["radial_rms_px"], report["dropped"])
 - `SIMPLE_FISHEYE` to `SFMTOOL_FISHEYE` fits to zero error with zero
   coefficients, and `SIMPLE_FISHEYE` as a target is the spline fit with
   none.
+- `FISHEYE` from a `SIMPLE_FISHEYE`, and from an `OPENCV_FISHEYE` without
+  distortion, is the same camera; one of unequal focal lengths fitted as a
+  model of one drops the aspect.
 - `SIMPLE_RADIAL` to `RADIAL` reproduces the copy; a COLMAP target equal to its
   source comes back unchanged.
 - A synthetic `SFMTOOL_FISHEYE` fitted back on its own domain recovers its

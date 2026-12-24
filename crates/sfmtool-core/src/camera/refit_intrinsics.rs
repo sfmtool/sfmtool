@@ -16,8 +16,9 @@
 //!   focal and the focal-scaled coefficients, so one least-squares solve gives
 //!   both, with a penalty on the coefficients' second difference so that the
 //!   coefficients no sample reaches are still determined;
-//! - the COLMAP polynomial models are fitted by a small Levenberg–Marquardt
-//!   solve that starts from the source's parameters copied by name.
+//! - the other COLMAP lens models, the polynomial ones and the two-focal
+//!   `FISHEYE` among them, are fitted by a small Levenberg–Marquardt solve that
+//!   starts from the source's parameters copied by name.
 //!
 //! The function knows only the lens. The reconstruction-level switch that adds
 //! the observations is
@@ -1529,7 +1530,8 @@ fn residuals(samples: &Samples, camera: &CameraIntrinsics) -> Option<Vec<f64>> {
     Some(out)
 }
 
-/// The Levenberg–Marquardt fit of a COLMAP polynomial model.
+/// The Levenberg–Marquardt fit of a COLMAP lens model other than
+/// `SIMPLE_FISHEYE`.
 ///
 /// Every parameter but the principal point is free. The start copies the
 /// source's same-named parameters, so a target that contains the source's
