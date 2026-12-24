@@ -138,6 +138,18 @@ is missing is skipped and named in the report rather than refused: an
 existing points and the far-field sweep, which need only the reconstruction
 and the photographs.
 
+**How the stages divide the bar.** Each source, the far-field sweep, the depth
+layers and the building of the tracks report over a share of `progress` of their
+own, weighted by how a query's time divides
+([measurements](nearby-tracks-measurements.md#how-a-querys-time-divides)). Which
+of them run is known only as the query goes, so each stage splits what the ones
+before it left between itself and the stages that may still follow
+([operation-progress.md](../../gui/operation-progress.md#nesting)). A source
+with no input takes no share, and neither does the building when no usable track
+is left to build; the shares of the sources the stopping rule leaves out, and of
+a sweep that is not needed, go to the stages after them. The bar is full when
+the query returns its answer.
+
 **Why `tracks` holds everything found and not only the usable ones.** The
 layers' members, each track's support and the harness's scoring all refer to
 every candidate by its place in the order found, and a candidate that is not
@@ -372,7 +384,11 @@ observations is a duplicate of the point, as is a far-field reading on an
 existing point at infinity's; a plane far past
 the cameras' spread, with no sources, gets one far-field reading that keeps
 the sweep's range, a far layer and a built track, and nothing when the sweep
-is told never to run; the refusals; and the labels' letters and forms. The
+is told never to run; the refusals; and the labels' letters and forms.
+[`source_tests.rs`](../../../crates/sfmtool-core/src/bench/nearby/source_tests.rs)
+checks where the bar stands at the end of each stage, with every stage run and
+several index queries in the constellation's, with the search ended by the first
+source, and with no inputs, and that it never runs backwards. The
 search's grey reads, and a read that fails, are tested with the far-field
 sweep's ([far-field-sweep.md](far-field-sweep.md) § "Testing").
 [`tests/rust_bindings/bench/test_nearby_tracks_rust_bindings.py`](../../../tests/rust_bindings/bench/test_nearby_tracks_rust_bindings.py)

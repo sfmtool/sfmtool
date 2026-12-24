@@ -605,6 +605,20 @@ fn three_levels_of_splitting_compose() {
 }
 
 #[test]
+fn the_end_of_a_nested_share_does_not_round_past_the_whole_range() {
+    let collector = Collector::new();
+    let sink = |event: Event<'_>| collector.push(event);
+    let progress = Progress::to(&sink);
+
+    // In `f32` this share's offset and extent add up to 1.0000001.
+    let last = progress.split([1.0, 2.0])[1].split([5.0, 1.0])[1];
+    assert!(last.offset + last.extent > 1.0);
+    last.set_fraction(1.0);
+
+    assert_eq!(collector.fractions(), vec![1.0]);
+}
+
+#[test]
 fn a_child_cannot_report_into_its_siblings_range() {
     let collector = Collector::new();
     let sink = |event: Event<'_>| collector.push(event);

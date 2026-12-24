@@ -501,6 +501,45 @@ struct Plan {
     image_names: Vec<String>,
 }
 
+/// How the worker divides what the decode leaves of its bar between the reads
+/// of the `.sift` files and the cascade after them, as weights for
+/// [`Progress::split`], when there is an index to read the keypoints for.
+///
+/// The reads count their files to the end of the range they are handed, so
+/// they take a share of their own. The cascade is most of the run: on
+/// `dino_dog_toy`'s 85 images the reads took 18 to 25 ms of files the system
+/// had cached, and the read of the cluster patches and the cascade 0.2 to 0.8 s.
+const READ_AND_BUILD: [f32; 2] = [1.0, 9.0];
+
+/// Every image's `.sift` keypoints, in the order of `files`, or `None` when
+/// `progress` was cancelled. A file that does not read is warned of and leaves
+/// its image with no keypoints.
+///
+/// `progress` counts the files read, as `image`, over the whole of the range
+/// it is given, and is checked for cancellation before each file. Core's
+/// `read_sift_files`, which *Find Nearby Tracks* reads with, does not fit: it
+/// stops at the first file that does not read, and reads the descriptors,
+/// which the cascade has no use for.
+fn read_keypoints(files: &[PathBuf], progress: &Progress<'_>) -> Option<Vec<ImageKeypoints>> {
+    let total = files.len() as u64;
+    let mut read = Vec::with_capacity(files.len());
+    for path in files {
+        progress.count(read.len() as u64, Some(total), "image");
+        if progress.is_cancelled() {
+            return None;
+        }
+        read.push(ImageKeypoints::read(path).unwrap_or_else(|e| {
+            sfmtool_core::progress_warn!(
+                progress,
+                "{e}; that image has no keypoints to query with"
+            );
+            ImageKeypoints::default()
+        }));
+    }
+    progress.count(total, Some(total), "image");
+    Some(read)
+}
+
 /// The worker's half after the decode: read what the members need, run the
 /// cascade, and hand back the track or every refusal.
 fn run(
@@ -509,24 +548,13 @@ fn run(
     views: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
     progress: &Progress<'_>,
 ) -> Finished {
-    let keypoints: Option<Vec<ImageKeypoints>> = plan.forest.as_ref().map(|_| {
-        let _phase = progress.phase("read keypoints");
-        plan.sift_files
-            .iter()
-            .map(|path| {
-                ImageKeypoints::read(path).unwrap_or_else(|e| {
-                    sfmtool_core::progress_warn!(
-                        progress,
-                        "{e}; that image has no keypoints to query with"
-                    );
-                    ImageKeypoints {
-                        positions: Vec::new(),
-                        affine_shapes: Vec::new(),
-                    }
-                })
-            })
-            .collect()
-    });
+    let (keypoints, p_build) = if plan.forest.is_some() {
+        let [p_read, p_build] = progress.split(READ_AND_BUILD);
+        let phase = p_read.phase("read keypoints");
+        (read_keypoints(&plan.sift_files, &phase), p_build)
+    } else {
+        (None, *progress)
+    };
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }
@@ -567,7 +595,7 @@ fn run(
         plan.image,
         plan.pixel,
         &TrackAtPixelOptions::default(),
-        progress,
+        &p_build,
     );
     note_region_reads(progress, &pool);
     let result = match result {

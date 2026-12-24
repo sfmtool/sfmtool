@@ -12,18 +12,20 @@
 //! its exact projection. The grid's middle point is left out, and the query is
 //! made where it would be, which is where core's own tests hold a point out.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use nalgebra::{Point3, Quaternion, UnitQuaternion, Vector3};
 use ndarray::{Array2, Array4};
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::{CameraIntrinsics, CameraModel};
 use sfmtool_core::patch::cloud::OrientedPatch;
+use sfmtool_core::progress::{Event, Progress};
 use sfmtool_core::{ObservationSource, Point3D, SfmrImage, SfmrReconstruction, TrackObservation};
 
 use super::{CreatedTrack, NOT_EMBEDDED_PATCHES, NOT_POSED};
 use crate::action_log::Kind;
-use crate::background::Operation;
+use crate::background::{Finished, Job, Operation};
 use crate::progress::Detail;
 use crate::scene::{ImageRef, ReconId, SceneNode};
 use crate::state::AppState;
@@ -264,6 +266,69 @@ pub(crate) fn cache_far_photographs(state: &mut AppState, id: ReconId) {
     cache_photographs_at(state, id, FAR_DEPTH);
 }
 
+/// What a job run to its end reported, each with the innermost phase open when
+/// it arrived.
+#[derive(Default)]
+pub(crate) struct Reported {
+    /// `(phase, done, total)` of every count.
+    pub(crate) counts: Vec<(String, u64, Option<u64>)>,
+    /// `(phase, fraction)` of every move of the bar.
+    pub(crate) fractions: Vec<(String, f32)>,
+    /// The text of every message.
+    pub(crate) messages: Vec<String>,
+}
+
+impl Reported {
+    /// The `(done, total)` of every count `phase` reported.
+    pub(crate) fn counts_in(&self, phase: &str) -> Vec<(u64, Option<u64>)> {
+        self.counts
+            .iter()
+            .filter(|(of, ..)| of == phase)
+            .map(|&(_, done, total)| (done, total))
+            .collect()
+    }
+
+    /// Where `phase` left the bar.
+    pub(crate) fn last_in(&self, phase: &str) -> f32 {
+        let of_phase = self.fractions.iter().rfind(|(of, _)| of == phase);
+        of_phase
+            .unwrap_or_else(|| panic!("{phase} moves the bar"))
+            .1
+    }
+}
+
+/// Run `job`, cancelling it once `stop_at(phase, done)` holds for a count.
+pub(crate) fn run_reported(
+    job: Job,
+    stop_at: impl Fn(&str, u64) -> bool + Sync,
+) -> (Finished, Reported) {
+    let stop = AtomicBool::new(false);
+    let seen = Mutex::new((Vec::<String>::new(), Reported::default()));
+    let sink = |event: Event<'_>| {
+        // Never held across a panic, and the job's own threads report one at a
+        // time.
+        let (open, reported) = &mut *seen.lock().unwrap();
+        let phase = open.last().cloned().unwrap_or_default();
+        match event {
+            Event::Enter { phase, .. } => open.push(phase.to_string()),
+            Event::Leave { .. } => {
+                open.pop();
+            }
+            Event::Count { done, total, .. } => {
+                if stop_at(&phase, done) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                reported.counts.push((phase, done, total));
+            }
+            Event::Fraction { of_whole } => reported.fractions.push((phase, of_whole)),
+            Event::Message { text, .. } => reported.messages.push(text.to_string()),
+            _ => {}
+        }
+    };
+    let finished = job(&Progress::to(&sink).cancelled_by(&stop));
+    (finished, seen.into_inner().unwrap().1)
+}
+
 fn versions(state: &AppState, id: ReconId) -> usize {
     state.node(id).expect("loaded").history.versions().len()
 }
@@ -463,6 +528,41 @@ fn a_refused_run_commits_nothing_and_logs_each_member() {
         panic!("expected a refusal");
     };
     assert_eq!(refusals.len(), 4, "{refusals:?}");
+}
+
+// ── The reads of the keypoints ─────────────────────────────────────────
+
+/// With a SIFT index the worker counts the `.sift` files it reads the
+/// keypoints from, over a tenth of what the decode leaves of the bar. The file
+/// the fixture leaves out is warned of, counted, and does not end the run; and
+/// a cancel after the first file stops the reads there.
+#[test]
+fn the_keypoint_reads_are_counted_and_stop_between_files() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
+    let images = state.node(id).expect("loaded").recon().image_count() as u64;
+    let mut job = || {
+        state
+            .create_track_at_pixel_job(ImageRef::new(id, 0), [960.0, 540.0], None)
+            .expect("a posed image of an embedded_patches node")
+    };
+
+    let (finished, reported) = run_reported(job(), |_, _| false);
+    assert!(matches!(finished, Finished::TrackAtPixel(_)));
+    let every: Vec<_> = (0..=images).map(|done| (done, Some(images))).collect();
+    assert_eq!(reported.counts_in("read keypoints"), every);
+    assert!((reported.last_in("decode images") - 0.5).abs() < 1e-6);
+    assert!((reported.last_in("read keypoints") - 0.55).abs() < 1e-6);
+    let unread = reported
+        .messages
+        .iter()
+        .filter(|m| m.ends_with("that image has no keypoints to query with"));
+    assert_eq!(unread.count(), 1, "{:?}", reported.messages);
+
+    let (finished, reported) =
+        run_reported(job(), |phase, done| phase == "read keypoints" && done == 1);
+    assert!(matches!(finished, Finished::Cancelled));
+    assert_eq!(reported.counts_in("read keypoints"), every[..2]);
 }
 
 // ── When the gesture is greyed ─────────────────────────────────────────

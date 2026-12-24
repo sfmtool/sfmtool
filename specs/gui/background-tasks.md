@@ -1269,14 +1269,15 @@ pushed. Geometry search reports `decode images`, `build reference`, `score
 views`, `add candidates` and `read regions`; its result is installed only after
 the search returns, so a cancelled search cannot leave a candidate prefix on
 the bench.
-`Create track at pixel` polls on either side of the decode and of its reads of
-the keypoints and the cluster patches, and the cascade polls in front of each
+`Create track at pixel` polls on either side of the decode and of its read of
+the cluster patches, and before each `.sift` file it reads keypoints from, and
+the cascade polls in front of each
 member and hands back `TrackAtPixelError::Cancelled`; a member once entered
-runs to its end. Its phases are `decode images`, `read keypoints`, `read
-cluster patches`, one per member tried, and `read regions`. A cancelled run
+runs to its end. Its phases are `decode images`, `read keypoints`, with a count
+of the files read (`image`), `read cluster patches`, one per member tried, and `read regions`. A cancelled run
 puts nothing on the bench and commits nothing. `Find nearby tracks` polls in
-the same places, around the decode and its reads of the `.sift` files and the
-cluster patches, and core's search polls in front of each source and inside
+the same places, around the decode and the read of the cluster patches and
+before each `.sift` file, and core's search polls in front of each source and inside
 it, in the far-field sweep and in front of building the tracks, and hands back
 `NearbyTracksError::Cancelled`. Its phases are `decode images`, `read .sift
 files`, with a count of the files read (`image`), `read cluster patches`, one
@@ -1307,11 +1308,20 @@ bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)), because a
 decode the cache answers takes milliseconds and one that reads every file takes
-seconds, so either half can be the longer. `Find nearby tracks` splits the
-half the decode leaves again, 1 part in 10 to its reads of the `.sift` files,
-which count to the end of their range too, and the other 9 to the find, since
-that is most of the run (`READ_AND_FIND` in
-[bench/nearby_tracks.rs](../../crates/sfm-explorer/src/bench/nearby_tracks.rs)).
+seconds, so either half can be the longer. `Find nearby tracks` and `Create
+track at pixel` split the half the decode leaves again, 1 part in 10 to their
+reads of the `.sift` files, which count to the end of their range too, and the
+other 9 to the find or the cascade, since that is most of the run
+(`READ_AND_FIND` in
+[bench/nearby_tracks.rs](../../crates/sfm-explorer/src/bench/nearby_tracks.rs),
+`READ_AND_BUILD` in
+[bench/track_at_pixel.rs](../../crates/sfm-explorer/src/bench/track_at_pixel.rs)).
+`Find nearby tracks` reads no `.sift` file when one is missing, and `Create
+track at pixel` reads none when there is no current SIFT index; the find or the
+cascade then has the whole half. Within its share the find gives each of its
+stages one ([../core/bench/nearby-tracks.md](../core/bench/nearby-tracks.md));
+the cascade reports no fraction, so the bar stands where the reads, or the
+decode when nothing is read, left it until the task ends.
 
 ## Rust API
 

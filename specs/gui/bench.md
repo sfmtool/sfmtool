@@ -2354,7 +2354,10 @@ has no index files), the item is focused and seated on the point, and one undo
 takes the point back and leaves the track on the bench. At a pixel further from
 every point than any member looks, nothing is pushed, one failed row gives the
 last member's stage and reason and names both missing index files, and its
-detail lines carry each member's refusal. The greyed states are the unposed
+detail lines carry each member's refusal. Over a node with a SIFT index, the
+reads of the keypoints count every `.sift` file and take their share of the bar,
+the image with no file is warned of and does not end the run, and a cancel after
+the first file reads no other. The greyed states are the unposed
 image, the `sift_files` node and the busy node, and a pixel off the photograph
 is refused with no task. The panel's side is in
 [image_detail/tests.rs](../../crates/sfm-explorer/src/image_detail/tests.rs):
@@ -2380,6 +2383,9 @@ bench items together, one redo puts both back; without `commit` the track goes
 on the bench under the caller's group label and nothing is written, and a
 second find takes the ` (2)` suffix. At a pixel far from every point on the
 near plane nothing usable is found: one row, no version, the bench untouched.
+The bar never runs backwards and ends full: the reads of the `.sift` files are
+counted over their share, guided matching ends short of the end, and with a file
+missing the find has the reads' share too.
 The refusals are *Create Track Here*'s, and a `sift_files` node refuses only a
 find that commits. The panel's side, in
 [image_detail/tests.rs](../../crates/sfm-explorer/src/image_detail/tests.rs),
