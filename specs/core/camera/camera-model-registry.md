@@ -207,7 +207,9 @@ package keeps a table of parameter names:
   `CameraModel::parameter_names()`, the custom models' included. A table of a
   camera's parameters, such as `sfm inspect`'s, prints them in this order.
 - `sfmtool.fileio.COLMAP_CAMERA_MODEL_NAMES` is the tuple of the COLMAP models
-  that `sfmtool-colmap` translates, in the order of their COLMAP model IDs
+  that `sfmtool-colmap` translates, in the order of their COLMAP model IDs, and
+  `COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES` is the tuple of the COLMAP models it
+  refuses to read, in the same order
   ([colmap_binary.rs](../../../crates/sfmtool-py/src/fileio/colmap_binary.rs)).
   The registry does not say which of its models those are; that is the
   COLMAP interop layer's knowledge (§ "Out of scope").

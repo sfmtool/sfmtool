@@ -909,6 +909,66 @@ fn an_equirectangular_camera_that_is_not_its_image_size_is_refused() {
 }
 
 // ---------------------------------------------------------------------------
+// Camera model IDs that are not read
+// ---------------------------------------------------------------------------
+
+/// The error of reading a `cameras.bin` whose second camera, camera 9, has the
+/// model ID `model_id`. The file ends at that camera's size, since the reader
+/// cannot know how many parameters follow.
+fn error_reading_model_id(model_id: i32) -> String {
+    let mut bytes = Vec::new();
+    bytes.extend(2u64.to_le_bytes());
+    for (camera_id, model_id) in [(4u32, 0), (9, model_id)] {
+        bytes.extend(camera_id.to_le_bytes());
+        bytes.extend(model_id.to_le_bytes());
+        bytes.extend(640u64.to_le_bytes());
+        bytes.extend(480u64.to_le_bytes());
+        if camera_id == 4 {
+            for value in [500.0f64, 320.0, 240.0] {
+                bytes.extend(value.to_le_bytes());
+            }
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("cameras.bin"), bytes).unwrap();
+    match read_colmap_binary(tmp.path()) {
+        Err(error) => error.to_string(),
+        Ok(recon) => panic!("read {:?}", recon.cameras),
+    }
+}
+
+#[test]
+fn a_colmap_model_that_is_not_translated_is_refused_by_name() {
+    for (id, name) in [
+        (7, "FOV"),
+        (12, "SIMPLE_DIVISION"),
+        (13, "DIVISION"),
+        (16, "EUCM"),
+    ] {
+        assert_eq!(
+            error_reading_model_id(id),
+            format!(
+                "camera 9: sfmtool does not read COLMAP's camera model {name} (ID {id}); the \
+                 models it reads are SIMPLE_PINHOLE, PINHOLE, SIMPLE_RADIAL, RADIAL, OPENCV, \
+                 OPENCV_FISHEYE, FULL_OPENCV, SIMPLE_RADIAL_FISHEYE, RADIAL_FISHEYE, \
+                 THIN_PRISM_FISHEYE, RAD_TAN_THIN_PRISM_FISHEYE, SIMPLE_FISHEYE, FISHEYE, \
+                 EQUIRECTANGULAR"
+            )
+        );
+    }
+}
+
+#[test]
+fn a_model_id_colmap_does_not_define_is_refused_as_unknown() {
+    for id in [-1, 18, i32::MAX] {
+        assert_eq!(
+            error_reading_model_id(id),
+            format!("camera 9: unknown COLMAP camera model ID {id}")
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
 // SFMTOOL_FISHEYE: no COLMAP model
 //
 // The spline fisheye has no COLMAP model that parameterizes it, so there is no

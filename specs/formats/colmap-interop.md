@@ -30,9 +30,9 @@ model:
 | `read_colmap_binary(dir) -> ColmapReconstruction` | Reads the three required files, plus `rigs.bin` and `frames.bin` when present. |
 | `write_colmap_binary(dir, &ColmapWriteData)` | Writes all five files, creating `dir` if needed. |
 | `write_rigs_bin`, `write_frames_bin` | Write one of the two rig files on its own. |
-| `colmap_model_id`, `camera_params_to_array`, `colmap_camera_model_names` | Camera-model translation, shared with the database writer. |
+| `colmap_model_id`, `camera_params_to_array`, `colmap_camera_model_names`, `colmap_unsupported_camera_model_names` | Camera-model translation, shared with the database writer. |
 | `ColmapRig`, `ColmapFrame`, `ColmapSensor`, `ColmapRigSensor`, `ColmapDataId`, `ColmapSensorType`, `Keypoint2D` | The records the reader returns and the writer takes. |
-| `ColmapIoError` | Every failure: I/O, unknown model ID or name, truncated file, inconsistent data. |
+| `ColmapIoError` | Every failure: I/O, unsupported model, unknown model ID or name, truncated file, inconsistent data. |
 
 [`colmap_db`](../../crates/sfmtool-colmap/src/colmap_db/mod.rs), the SQLite
 database:
@@ -104,10 +104,25 @@ The crate translates the COLMAP models with IDs 0–6, 8–11, 14, 15 and 17
 `FISHEYE`, `EQUIRECTANGULAR`), mapping
 each positional parameter list to the named parameters of an `SfmrCamera`. A
 camera crosses in both directions under its own model name with its parameters
-unchanged, but for `EQUIRECTANGULAR`, below. A camera with any other model ID is
-refused on read with `UnknownModelId`. COLMAP 4.2.1 has four models that the
+unchanged, but for `EQUIRECTANGULAR`, below. COLMAP 4.2.1 has four models that the
 crate does not translate: `FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12)
 and `DIVISION` (13); and from COLMAP 4.1, `EUCM` (16).
+
+Reading a binary model refuses any other camera, with an error that names the
+camera by its COLMAP ID:
+
+- One of those four models is `UnsupportedModel`, whose message gives the
+  model's name and ID and lists the models that are read.
+- An ID COLMAP 4.2.1 does not define is `UnknownModelId`, whose message gives the
+  ID.
+
+In Python, `pycolmap_camera_to_intrinsics`
+([`cameras.py`](../../src/sfmtool/camera/cameras.py)) refuses a pycolmap camera
+of one of the four with the same message, without the model ID. It refuses a
+model in neither list, such as one a later COLMAP adds, as an unknown COLMAP
+camera model. The names are
+`sfmtool.fileio.COLMAP_CAMERA_MODEL_NAMES`, the models that are read, and
+`COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES`, the four.
 
 **`EQUIRECTANGULAR`** is a panorama of the full 360° × 180° sphere in both.
 COLMAP gives it two parameters, `w` and `h`, the size in pixels the sphere is
@@ -213,11 +228,12 @@ and cross unchanged. Keypoint coordinates are also copied unchanged.
   `MatchesData` without an image-pairs section (a cluster-only `.matches`
   must be expanded to pairs first), and stores an all-zero F, E or H matrix,
   an identity rotation and a zero translation as SQL `NULL`.
-- **Database read** skips pairs with no match rows and pairs that name an image
-  missing from the `images` table, and refuses a match blob whose length does
-  not equal `rows × 8` bytes. COLMAP does not store descriptor distances, SIFT
-  hashes, image sizes or workspace metadata, so the returned `MatchesData` holds
-  zero distances, zero hashes, no image sizes and placeholder metadata (mostly
-  empty strings; `matching_method` is `"unknown"` and `matching_tool` is
+- **Database read** takes only the image size from a camera, so it reads the
+  matches of a database whose cameras have any model. It skips pairs with no
+  match rows and pairs that name an image missing from the `images` table, and
+  refuses a match blob whose length does not equal `rows × 8` bytes. COLMAP does
+  not store descriptor distances, SIFT hashes or workspace metadata, so the
+  returned `MatchesData` holds zero distances, zero hashes and placeholder
+  metadata (mostly empty strings; `matching_method` is `"unknown"` and `matching_tool` is
   `"colmap"`); the caller fills these in from the `.sift` files before writing
   a `.matches` file.

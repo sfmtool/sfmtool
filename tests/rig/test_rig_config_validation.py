@@ -182,6 +182,23 @@ def test_unknown_camera_model_is_rejected() -> None:
         validate_rig_config(data, SOURCE)
 
 
+@pytest.mark.parametrize("model", ["SIMPLE_DIVISION", "fov"])
+def test_a_colmap_model_sfmtool_does_not_read_is_named(model) -> None:
+    """A model COLMAP has gets no suggestion of another: `SIMPLE_DIVISION` is
+    near `SIMPLE_RADIAL` in spelling only."""
+    data = _valid_rig()
+    data[0]["cameras"][0]["camera_model_name"] = model
+
+    with pytest.raises(RigConfigError) as error:
+        validate_rig_config(data, SOURCE)
+    message = str(error.value)
+    assert (
+        f"sfmtool does not read COLMAP's camera model {model.upper()}; "
+        "the models it reads are SIMPLE_PINHOLE, " in message
+    )
+    assert "did you mean" not in message
+
+
 def test_camera_params_without_model_is_rejected() -> None:
     data = _valid_rig()
     del data[0]["cameras"][0]["camera_model_name"]

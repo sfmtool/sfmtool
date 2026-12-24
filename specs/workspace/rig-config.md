@@ -114,7 +114,7 @@ The rules enforced:
 | sensor | The reference sensor carries neither `cam_from_rig_rotation` nor `cam_from_rig_translation`: its `cam_from_rig` is the identity, so a pose written there would have no effect. |
 | sensor | Every non-reference sensor carries `cam_from_rig_rotation` — four numbers, not all zero. |
 | sensor | `cam_from_rig_translation`, when present, is three numbers. |
-| sensor | `camera_model_name`, when present, is one of the COLMAP camera models in `CAMERA_MODEL_NAMES`. |
+| sensor | `camera_model_name`, when present, is one of the COLMAP camera models in `CAMERA_MODEL_NAMES`. The error for one of the COLMAP models that sfmtool does not read says so and lists those it does ([colmap-interop.md § "Camera models"](../formats/colmap-interop.md#camera-models)); for any other name it suggests the nearest model, or lists them all. |
 | sensor | `camera_params`, when present, is an array of numbers, requires `camera_model_name`, and has exactly the positional length that model has in COLMAP. For `EQUIRECTANGULAR` that is two, `w` and `h`, which must be the size of the sensor's images. |
 
 ## Relationship to the COLMAP Rig Format

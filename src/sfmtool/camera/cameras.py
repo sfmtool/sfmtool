@@ -5,7 +5,10 @@
 
 import numpy as np
 
-from .._sfmtool.fileio import COLMAP_CAMERA_MODEL_NAMES
+from .._sfmtool.fileio import (
+    COLMAP_CAMERA_MODEL_NAMES,
+    COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES,
+)
 from .._sfmtool.geometry import camera_model_parameter_names
 
 # Parameter names that represent focal length or principal point (as opposed
@@ -169,6 +172,20 @@ def _refuse_panorama(model: str, what: str) -> None:
         )
 
 
+def _unread_colmap_model_message(model: str) -> str:
+    """What to say of a camera whose model is not in ``CAMERA_MODEL_NAMES``.
+
+    The first form is for a model COLMAP has, and is the Rust COLMAP reader's
+    message for it but for the camera and the model ID."""
+    names = ", ".join(CAMERA_MODEL_NAMES)
+    if model in COLMAP_UNSUPPORTED_CAMERA_MODEL_NAMES:
+        return (
+            f"sfmtool does not read COLMAP's camera model {model}; "
+            f"the models it reads are {names}"
+        )
+    return f"unknown COLMAP camera model {model}; the models sfmtool reads are {names}"
+
+
 def get_intrinsic_matrix(camera) -> np.ndarray:
     """Extract intrinsic matrix K from a camera object, for a caller that works
     on its pixels as a perspective image's.
@@ -275,14 +292,22 @@ def colmap_camera_from_intrinsics(camera_meta, *, width=None, height=None):
 def pycolmap_camera_to_intrinsics(camera):
     """Convert a pycolmap.Camera to a CameraIntrinsics object.
 
+    A camera of a model outside ``CAMERA_MODEL_NAMES`` raises ``ValueError``
+    naming the model, and the camera where it has an ID.
     An ``EQUIRECTANGULAR`` camera whose ``w`` and ``h`` are not its image size,
     which COLMAP allows, raises ``ValueError``: a CameraIntrinsics of that model
     is always the full panorama of its image.
     """
+    import pycolmap
+
     from .._sfmtool.geometry import CameraIntrinsics
 
     model_name = camera.model.name
     params = camera.params
+    if model_name not in CAMERA_MODEL_NAMES:
+        has_id = camera.camera_id != pycolmap.INVALID_CAMERA_ID
+        prefix = f"camera {camera.camera_id}: " if has_id else ""
+        raise ValueError(prefix + _unread_colmap_model_message(model_name))
     if model_name == EQUIRECTANGULAR:
         w, h = (float(v) for v in params)
         if not (
@@ -296,9 +321,7 @@ def pycolmap_camera_to_intrinsics(camera):
                 "width and height"
             )
         return CameraIntrinsics(model_name, camera.width, camera.height, {})
-    names = _CAMERA_PARAM_NAMES.get(
-        model_name, [f"param_{i}" for i in range(len(params))]
-    )
+    names = _CAMERA_PARAM_NAMES[model_name]
     parameters = {name: float(value) for name, value in zip(names, params)}
 
     return CameraIntrinsics.from_dict(
