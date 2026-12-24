@@ -237,6 +237,7 @@ fn all_cameras() -> Vec<CameraIntrinsics> {
         full_opencv(),
         equirectangular(),
         simple_fisheye(),
+        fisheye_at(500.0, 502.0),
     ]
 }
 
@@ -1207,9 +1208,9 @@ fn ray_to_pixel_jacobian_matches_central_difference() {
     for cam in all_cameras() {
         if !cam.model.supports_pixel_jacobian() {
             // Multi-coefficient fisheye / equirectangular: a forward ray still
-            // projects, but there is no analytic Jacobian yet. (The
-            // one-coefficient equidistant pair — SIMPLE_FISHEYE and
-            // SIMPLE_RADIAL_FISHEYE — takes the analytic path below.)
+            // projects, but there is no analytic Jacobian yet.
+            // (SIMPLE_FISHEYE, FISHEYE and SIMPLE_RADIAL_FISHEYE take the analytic
+            // path below.)
             assert!(
                 cam.ray_to_pixel_with_jacobian([0.0, 0.0, -1.0]).is_none(),
                 "{} should report no analytic Jacobian",
@@ -2254,6 +2255,161 @@ fn equidistant_native_ray_at_the_exact_antipode_aliases_the_principal_point() {
     );
     // The projection is defined there; the DERIVATIVE is not — θ/ρ diverges.
     assert!(cam.ray_to_pixel_with_jacobian([0.0, 0.0, 1.0]).is_none());
+}
+
+// -----------------------------------------------------------------------
+// FISHEYE — SIMPLE_FISHEYE with a focal length for each axis
+// -----------------------------------------------------------------------
+
+/// A `FISHEYE` at focal lengths `fx` and `fy`, principal point `(240, 236)`.
+fn fisheye_at(fx: f64, fy: f64) -> CameraIntrinsics {
+    CameraIntrinsics {
+        model: CameraModel::Fisheye {
+            focal_length_x: fx,
+            focal_length_y: fy,
+            principal_point_x: 240.0,
+            principal_point_y: 236.0,
+        },
+        width: 480,
+        height: 480,
+        rolling_shutter: None,
+    }
+}
+
+/// With `fx = fy` every map of the camera is `SIMPLE_FISHEYE`'s bit for bit,
+/// out to `θ = π` and past the reach.
+#[test]
+fn fisheye_with_equal_focal_lengths_is_simple_fisheye_bit_for_bit() {
+    let f = 130.123_456_789;
+    let two = fisheye_at(f, f);
+    let one = equidistant_native(f, 480, 480).with_principal_point(240.0, 236.0);
+    for i in 0..=180 {
+        for j in 0..12 {
+            let ray = ray_at(
+                (i as f64).to_radians(),
+                (j as f64 * 30.0 + 7.0).to_radians(),
+            );
+            assert_eq!(two.ray_to_pixel(ray), one.ray_to_pixel(ray));
+            assert_eq!(
+                two.ray_to_pixel_with_jacobian(ray),
+                one.ray_to_pixel_with_jacobian(ray)
+            );
+            assert_eq!(
+                two.pixel_radius_to_world(ray, 3.0),
+                one.pixel_radius_to_world(ray, 3.0)
+            );
+            assert_eq!(
+                two.pixel_radius_to_angle(ray, 3.0),
+                one.pixel_radius_to_angle(ray, 3.0)
+            );
+        }
+    }
+    let mut without_ray = 0;
+    for iy in -5..=15 {
+        for ix in -5..=15 {
+            let (u, v) = (ix as f64 * 48.7, iy as f64 * 48.7);
+            assert_eq!(two.pixel_to_ray(u, v), one.pixel_to_ray(u, v));
+            assert_eq!(
+                two.project(u / 99.0, v / 99.0),
+                one.project(u / 99.0, v / 99.0)
+            );
+            assert_eq!(two.unproject(u, v), one.unproject(u, v));
+            without_ray += usize::from(two.pixel_to_ray(u, v).is_none());
+        }
+    }
+    assert!(without_ray > 20, "the grid stays within the reach");
+}
+
+/// `(cx + fx·θ·cos φ, cy − fy·θ·sin φ)` at every `θ` short of π, the canonical
+/// `+Y` being up and the image's down, and exactly back to the ray.
+#[test]
+fn fisheye_scales_the_equidistant_map_by_each_focal_length() {
+    let (fx, fy) = (130.0, 97.0);
+    let cam = fisheye_at(fx, fy);
+    for deg in [0.0f64, 1.0, 45.0, 89.0, 90.0, 91.0, 105.0, 140.0, 179.0] {
+        for phi_deg in [0.0f64, 37.0, 90.0, 180.0, 263.0] {
+            let (theta, phi) = (deg.to_radians(), phi_deg.to_radians());
+            let ray = ray_at(theta, phi);
+            let (u, v) = cam.ray_to_pixel(ray).unwrap();
+            assert_relative_eq!(u, 240.0 + fx * theta * phi.cos(), epsilon = 1e-9);
+            assert_relative_eq!(v, 236.0 - fy * theta * phi.sin(), epsilon = 1e-9);
+            let back = cam.pixel_to_ray(u, v).unwrap();
+            for c in 0..3 {
+                assert_relative_eq!(back[c], ray[c], epsilon = 1e-12);
+            }
+        }
+    }
+}
+
+/// The reach is the ellipse of half-axes `fx·π` and `fy·π`: a pixel just
+/// outside it has no ray, and its within-reach ray is the rim's.
+#[test]
+fn fisheye_has_no_ray_outside_the_ellipse_of_the_antipode() {
+    use std::f64::consts::PI;
+    let (fx, fy) = (100.0, 60.0);
+    let cam = fisheye_at(fx, fy);
+    for phi in [0.0f64, 0.7, PI / 2.0, 2.5, 4.0] {
+        let at = |s: f64| {
+            (
+                240.0 + s * fx * PI * phi.cos(),
+                236.0 + s * fy * PI * phi.sin(),
+            )
+        };
+        let (u, v) = at(1.0 - 1e-6);
+        let ray = cam.pixel_to_ray(u, v).expect("a ray inside the reach");
+        assert!(ray[2] > 0.999_999, "not near θ = π: {ray:?}");
+        let (u, v) = at(1.0 + 1e-6);
+        assert_eq!(cam.pixel_to_ray(u, v), None);
+        assert!(cam.pixel_to_ray_within_reach(u, v)[2] > 0.999_999);
+    }
+}
+
+/// The analytic Jacobian of a camera with `fx ≠ fy` against a central
+/// difference to 170° off the axis, and the pixel radius against the smaller
+/// singular value of the difference restricted to the plane across the ray.
+#[test]
+fn fisheye_jacobian_and_pixel_radius_match_a_central_difference() {
+    let cam = fisheye_at(130.0, 97.0);
+    let h = 1e-6;
+    for deg in [0.0f64, 20.0, 60.0, 89.0, 91.0, 130.0, 170.0] {
+        for phi_deg in [0.0f64, 45.0, 90.0, 137.0, 250.0] {
+            let base = ray_at(deg.to_radians(), phi_deg.to_radians());
+            let ray = base.map(|c| 2.0 * c);
+            let (uv, jac) = cam.ray_to_pixel_with_jacobian(ray).unwrap();
+            let direct = cam.ray_to_pixel(ray).unwrap();
+            assert_relative_eq!(uv.0, direct.0, epsilon = 1e-12);
+            assert_relative_eq!(uv.1, direct.1, epsilon = 1e-12);
+            let mut fd = nalgebra::Matrix2x3::<f64>::zeros();
+            for c in 0..3 {
+                let (mut p, mut m) = (ray, ray);
+                p[c] += h;
+                m[c] -= h;
+                let (up, vp) = cam.ray_to_pixel(p).unwrap();
+                let (um, vm) = cam.ray_to_pixel(m).unwrap();
+                fd[(0, c)] = (up - um) / (2.0 * h);
+                fd[(1, c)] = (vp - vm) / (2.0 * h);
+                for r in 0..2 {
+                    assert!(
+                        (jac[r][c] - fd[(r, c)]).abs() <= 1e-5 * (1.0 + jac[r][c].abs()),
+                        "θ {deg}° φ {phi_deg}° ∂{r}/∂{c}: {} against {}",
+                        jac[r][c],
+                        fd[(r, c)]
+                    );
+                }
+            }
+            let sigma = fd.svd(false, false).singular_values.min();
+            assert_relative_eq!(
+                cam.pixel_radius_to_world(ray, 3.0),
+                3.0 / sigma,
+                max_relative = 1e-5
+            );
+            assert_relative_eq!(
+                cam.pixel_radius_to_angle(ray, 3.0),
+                3.0 / (2.0 * sigma),
+                max_relative = 1e-5
+            );
+        }
+    }
 }
 
 /// The analytic Jacobian against a central difference over a whole synthetic

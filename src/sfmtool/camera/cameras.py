@@ -199,6 +199,7 @@ def get_intrinsic_matrix(camera) -> np.ndarray:
         "PINHOLE",
         "OPENCV",
         "OPENCV_FISHEYE",
+        "FISHEYE",
         "FULL_OPENCV",
         "THIN_PRISM_FISHEYE",
         "RAD_TAN_THIN_PRISM_FISHEYE",

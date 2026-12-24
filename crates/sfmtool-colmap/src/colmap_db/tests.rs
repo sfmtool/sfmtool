@@ -409,10 +409,11 @@ fn test_pair_id_encoding() {
 
 /// A `SIMPLE_FISHEYE` camera is a row of COLMAP's model 14 with its three
 /// parameters, exactly, and a `SIMPLE_RADIAL_FISHEYE` one with `k1 = 0` stays a
-/// row of model 8 with its four. An `EQUIRECTANGULAR` camera is a row of model
-/// 17 with its image size as the two.
+/// row of model 8 with its four. A `FISHEYE` camera is a row of model 15 with
+/// its four, and an `EQUIRECTANGULAR` one a row of model 17 with its image size
+/// as the two.
 #[test]
-fn simple_fisheye_and_equirectangular_are_written_to_the_db_as_themselves() {
+fn fisheyes_and_equirectangular_are_written_to_the_db_as_themselves() {
     let tmp = tempfile::tempdir().unwrap();
     let db_path = tmp.path().join("fisheye.db");
     let params = [130.12345678901234, 321.5, 239.1, 0.0];
@@ -430,21 +431,28 @@ fn simple_fisheye_and_equirectangular_are_written_to_the_db_as_themselves() {
     };
     let base = ["focal_length", "principal_point_x", "principal_point_y"];
     let radial = [base[0], base[1], base[2], "radial_distortion_k1"];
+    let two_focal = [
+        "focal_length_x",
+        "focal_length_y",
+        "principal_point_x",
+        "principal_point_y",
+    ];
     let cameras = [
         camera("SIMPLE_FISHEYE", &base),
         camera("SIMPLE_RADIAL_FISHEYE", &radial),
+        camera("FISHEYE", &two_focal),
         camera("EQUIRECTANGULAR", &[]),
     ];
     write_colmap_db(
         &db_path,
         &ColmapDbWriteData {
             cameras: &cameras,
-            image_names: &["a.jpg", "b.jpg", "c.jpg"].map(String::from),
-            camera_indexes: &[0, 1, 2],
-            quaternions_wxyz: &[[1.0, 0.0, 0.0, 0.0]; 3],
-            translations_xyz: &[[0.0; 3]; 3],
-            keypoints_per_image: &[vec![], vec![], vec![]],
-            descriptors_per_image: &[vec![], vec![], vec![]],
+            image_names: &["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(String::from),
+            camera_indexes: &[0, 1, 2, 3],
+            quaternions_wxyz: &[[1.0, 0.0, 0.0, 0.0]; 4],
+            translations_xyz: &[[0.0; 3]; 4],
+            keypoints_per_image: &[const { Vec::new() }; 4],
+            descriptors_per_image: &[const { Vec::new() }; 4],
             descriptor_dim: 128,
             pose_priors: None,
             two_view_geometries: None,
@@ -468,7 +476,10 @@ fn simple_fisheye_and_equirectangular_are_written_to_the_db_as_themselves() {
         .iter()
         .flat_map(|v| v.to_le_bytes())
         .collect();
-    assert_eq!(rows, vec![(14, blob(3)), (8, blob(4)), (17, size)]);
+    assert_eq!(
+        rows,
+        vec![(14, blob(3)), (8, blob(4)), (15, blob(4)), (17, size)]
+    );
 }
 
 #[test]

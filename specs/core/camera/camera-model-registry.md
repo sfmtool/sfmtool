@@ -26,7 +26,7 @@ sfmtool-sfmr-format   SfmrCamera { model: String, width, height,
      ▲
      │ depends on
      │
-sfmtool-core          CameraModel::Pinhole { focal_length_x: f64, … }   (15 variants)
+sfmtool-core          CameraModel::Pinhole { focal_length_x: f64, … }   (16 variants)
 ```
 
 `sfmtool-sfmr-format` does not depend on `sfmtool-core`. The dependency runs one
@@ -64,7 +64,7 @@ distortion and GPU-mesh code path is exhaustively matched by the compiler.
 > to the serialized parameter name**.
 
 `CameraModel::Pinhole { focal_length_x, … }` serializes as
-`"focal_length_x"`, and nothing else. This holds for all 13 fixed-arity
+`"focal_length_x"`, and nothing else. This holds for all 14 fixed-arity
 variants without exception, in both directions.
 
 The invariant is what makes the registry possible: the parameter-name strings
@@ -263,7 +263,7 @@ not hold, `SFMTOOL_FISHEYE` and `SFMTOOL_PINHOLE`. That is a
 translation between two external conventions, not a restatement of this one, and
 it is specified in [colmap-interop.md § "Camera models"](../../formats/colmap-interop.md#camera-models).
 
-The same crate also keeps a copy of the parameter names of the 13 COLMAP models
+The same crate also keeps a copy of the parameter names of the 14 COLMAP models
 it translates: the `CAMERA_MODELS` table in
 [types.rs](../../../crates/sfmtool-colmap/src/colmap_io/types.rs), which lists
 each model's names in the order of COLMAP's positional parameter array, with

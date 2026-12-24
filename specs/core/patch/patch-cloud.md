@@ -526,14 +526,14 @@ surface is oriented.
 `ray_to_pixel_with_jacobian` where the model has one, and from a central
 difference of `ray_to_pixel` otherwise — and
 `CameraIntrinsics::pixel_radius_to_world(p_cam, radius_px)` applies the rule.
-Two models have an exact closed form for `σ_min` and use it directly; both are
+Two projections have an exact closed form for `σ_min` and use it directly; both are
 algebraic identities of the rule at every `θ`, writing `R = ‖p_cam‖` for the ray
 range and `θ` for the angle off the optical axis:
 
 - **Pinhole with `fx == fy == f`.** The tangent scales are `f·sec²θ/R` (radial)
   and `f·secθ/R` (azimuthal), so `σ_min = f·secθ/R = f/|z|` and the half-size is
   `radius_px·|z|/f`.
-- **`SimpleFisheye`.** The tangent scales are `f·(θ/sin θ)/R` (azimuthal)
+- **`SimpleFisheye`, and `Fisheye` with `fx == fy == f`.** The tangent scales are `f·(θ/sin θ)/R` (azimuthal)
   and `f/R` (radial), so `σ_min = f/R` and the half-size is `radius_px·R/f`,
   finite past 90° where `|z|` goes to zero and inverts beyond.
 
@@ -568,8 +568,8 @@ reduce across views exactly as the finite sizes do. The same two closed forms:
 - **Pinhole with `fx == fy == f`.** `‖p_cam‖·σ_min = f·secθ`, so the angle is
   `radius_px·cosθ/f`. A pixel budget buys **less angle off axis**, because the
   image plane magnifies there.
-- **`SimpleFisheye`.** `‖p_cam‖·σ_min = f` at every `θ`, so the angle is
-  `radius_px/f` outright — the one model for which that reading is exact, since
+- **`SimpleFisheye`, and `Fisheye` with `fx == fy == f`.** `‖p_cam‖·σ_min = f` at every `θ`, so the angle is
+  `radius_px/f` outright — the one projection for which that reading is exact, since
   the map is angle-linear by construction.
 
 `FeatureSize` sizes an infinity patch the same way, with the observation's

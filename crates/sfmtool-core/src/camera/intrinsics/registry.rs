@@ -231,6 +231,9 @@ camera_models! {
         SimpleFisheye => "SIMPLE_FISHEYE" {
             focal_length, principal_point_x, principal_point_y,
         },
+        Fisheye => "FISHEYE" {
+            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
+        },
     }
     custom {
         SfmtoolFisheye => "SFMTOOL_FISHEYE" as SFMTOOL_FISHEYE,

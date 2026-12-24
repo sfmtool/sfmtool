@@ -327,8 +327,9 @@ destination pixel, we call `pixel_to_ray` on the destination camera to get a
 ray, then project that ray into the source camera to get the source pixel
 coordinates. `pixel_to_ray` returns `None` for a pixel no ray projects to,
 past the reach of an `SFMTOOL_FISHEYE` spline
-([sfmtool-fisheye-kernels.md](sfmtool-fisheye-kernels.md#reach)) or `f·π`
-from the principal point of a `SIMPLE_FISHEYE` camera, and the
+([sfmtool-fisheye-kernels.md](sfmtool-fisheye-kernels.md#reach)),
+`f·π` from the principal point of a `SIMPLE_FISHEYE` camera, or outside the
+ellipse of half-axes `fx·π` and `fy·π` around that of a `FISHEYE` one, and the
 warp map leaves such a destination pixel `NaN`, as it does one whose ray the
 source does not see.
 
@@ -447,7 +448,7 @@ applying focal length and principal point. This is the forward path of
   SFMTOOL_FISHEYE spline, only where `theta_d <= 0` at a positive `theta`, the
   fold of the polynomial or spline, which for a wide-angle lens may be well
   beyond 90°;
-- never for SIMPLE_FISHEYE, an inactive SFMTOOL_FISHEYE spline, the two
+- never for SIMPLE_FISHEYE, FISHEYE, an inactive SFMTOOL_FISHEYE spline, the two
   thin-prism fisheye models and EQUIRECTANGULAR.
 
 A camera with a rolling-shutter step (SFMTOOL_PINHOLE only) applies the step

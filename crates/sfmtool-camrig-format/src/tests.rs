@@ -955,6 +955,23 @@ fn a_version_2_file_reads_its_equidistant_camera_under_the_current_name() {
     );
 }
 
+/// A camera of the model `FISHEYE`, new in version 3, reads as stored from a
+/// version 2 file and a version 3 one.
+#[test]
+fn a_fisheye_camera_reads_as_stored_from_a_file_of_either_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut rig = equidistant_rig("FISHEYE");
+    rig.cameras[1].parameters = four_parameters([130.12345678901234, 129.7, 321.5, 239.1]);
+    for version in [2, 3] {
+        let path = tmp.path().join(format!("v{version}.camrig"));
+        write_labelled(&path, &rig, version);
+        assert_eq!(verify_camrig(&path).unwrap(), (true, vec![]));
+        let read = read_camrig(&path).unwrap();
+        assert_eq!(read.metadata.version, version);
+        assert_eq!(read.cameras, rig.cameras, "version {version}");
+    }
+}
+
 /// The name only version 2 uses is refused in a version 3 file, by the reader,
 /// the verifier and the writer, which writes nothing.
 #[test]
@@ -991,7 +1008,8 @@ fn panorama_rig(parameters: BTreeMap<String, f64>) -> CamRigData {
     rig
 }
 
-/// The four parameters version 2 gives a panorama.
+/// The four parameters of a `FISHEYE` camera, and those version 2 gives a
+/// panorama.
 fn four_parameters([fx, fy, cx, cy]: [f64; 4]) -> BTreeMap<String, f64> {
     BTreeMap::from([
         ("focal_length_x".to_string(), fx),

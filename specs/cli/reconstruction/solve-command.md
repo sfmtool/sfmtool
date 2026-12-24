@@ -73,7 +73,7 @@ Exactly one is required:
 | `--flow-preset` | `fast` \| `default` \| `high_quality` | `default` | Flow quality preset |
 | `--flow-skip` | int | 5 | Sliding window size for flow matching |
 | `--max-features` | int | | Maximum features per image |
-| `--camera-model` | choice | auto | Camera model to start from: it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies (see [Camera Intrinsics](#camera-intrinsics)); one of the 12 supported COLMAP model names (`PINHOLE`, `SIMPLE_PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`, `SIMPLE_FISHEYE`). The same vocabulary is accepted by `match` and `camrig create`. |
+| `--camera-model` | choice | auto | Camera model to start from: it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies (see [Camera Intrinsics](#camera-intrinsics)); one of the 14 supported COLMAP model names (`PINHOLE`, `SIMPLE_PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`, `SIMPLE_FISHEYE`, `FISHEYE`, `EQUIRECTANGULAR`). The same vocabulary is accepted by `match` and `camrig create`. |
 | `--range / -r` | string | | Range expression for file numbers, from the input directories or the images of a `.matches` file; or the name of a named image list, optionally with a slice (`'NAME[:30]'`), whose images are used in place of image paths, or, with a `.matches` file, which keeps only the file's images that are among the list's images; one name with one range keeps the list's members whose frame number is in the range |
 | `--detect-infinity / --no-detect-infinity` | bool | `true` | Reclassify points whose depth the solve could not pin down as points at infinity (`w = 0`). See [sfmr file format §7](../../formats/sfmr-file-format.md). |
 | `--help / -h` | flag | | Print the command's help and exit |
@@ -290,6 +290,8 @@ which has no distortion parameter, so both `-i` and `-g` refine its focal length
 and the solved camera is `SIMPLE_FISHEYE`. To refine a radial distortion term as well,
 pass `--camera-model SIMPLE_RADIAL_FISHEYE`, whose refit of the camera is the same
 projection with `radial_distortion_k1 = 0`, or a fisheye model with more terms.
+`FISHEYE` is the same projection with a focal length for each axis, and has no
+distortion parameter either; COLMAP refines the two separately.
 
 Images that are full 360° × 180° panoramas are solved with
 `--camera-model EQUIRECTANGULAR`, or with a `.camrig` or `camera_config.json` of

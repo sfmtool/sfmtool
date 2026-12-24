@@ -77,9 +77,17 @@ fn reach(theta_deg: f64) -> sfmtool_core::reconstruction::outermost_keypoint::Ke
 
 // ── What it opens on ────────────────────────────────────────────────────
 
-/// Every model the list offers is one the switch takes.
+/// Every model the list offers is one the switch takes, and every registered
+/// model but the full panorama is offered.
 #[test]
 fn every_target_model_is_one_the_switch_takes() {
+    for (name, _) in sfmtool_core::camera::FIXED_ARITY_CAMERA_MODELS {
+        assert_eq!(
+            TARGET_MODELS.contains(name),
+            *name != "EQUIRECTANGULAR",
+            "{name}"
+        );
+    }
     for name in TARGET_MODELS {
         let target = RefitTarget::from_name(name, None).expect(name);
         assert_eq!(target.model_name(), name);

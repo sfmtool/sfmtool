@@ -119,7 +119,8 @@ impl CameraIntrinsics {
     /// `None` where no ray projects to the pixel
     /// ([`CameraModel::undistort_to_ray`]): past the reach of an
     /// `SFMTOOL_FISHEYE` spline, the radius it maps `θ = π` to, past `f·π`
-    /// from the principal point for `SIMPLE_FISHEYE`, and where a
+    /// from the principal point for `SIMPLE_FISHEYE`, outside the ellipse of
+    /// half-axes `fx·π` and `fy·π` around it for `FISHEYE`, and where a
     /// spline that violates the monotonicity invariant has no preimage.
     pub fn pixel_to_ray(&self, u: f64, v: f64) -> Option<[f64; 3]> {
         if let Some(step) = self.rolling_shutter_step() {
@@ -134,8 +135,8 @@ impl CameraIntrinsics {
     }
 
     /// The ray through pixel `(u, v)`, or where the lens maps no ray to it
-    /// (past the reach of an `SFMTOOL_FISHEYE` spline or of
-    /// `SIMPLE_FISHEYE`), the ray of the
+    /// (past the reach of an `SFMTOOL_FISHEYE` spline, of `SIMPLE_FISHEYE` or
+    /// of `FISHEYE`), the ray of the
     /// farthest pixel on the segment from the principal point to `(u, v)`
     /// that has one, found by bisection to `2⁻³⁰` of the segment.
     ///
@@ -224,11 +225,11 @@ impl CameraIntrinsics {
     ///
     /// The perspective family — [`CameraModel::SfmtoolPinhole`] included, its
     /// radial spline entering as the family's `g(ρ) = 1 + δ(ρ)/ρ` — plus the
-    /// θ-map fisheye trio [`CameraModel::SimpleFisheye`],
-    /// [`CameraModel::SimpleRadialFisheye`] and
+    /// θ-map fisheye models [`CameraModel::SimpleFisheye`],
+    /// [`CameraModel::Fisheye`], [`CameraModel::SimpleRadialFisheye`] and
     /// [`CameraModel::SfmtoolFisheye`] (`supports_pixel_jacobian`) — the
-    /// first two share the closed-form `θ_d = θ·(1 + k1·θ²)` derivative (with
-    /// `k1 = 0` for the distortion-free map), and the third substitutes the
+    /// first three share the closed-form `θ_d = θ·(1 + k1·θ²)` derivative (with
+    /// `k1 = 0` for the distortion-free maps), and the last substitutes the
     /// spline pair `θ_d = θ + δ(θ)`, `θ_d' = 1 + δ'(θ)` into the same radial
     /// template. Returns `None` when the ray is
     /// outside the model's valid domain — exactly where
@@ -261,7 +262,9 @@ impl CameraIntrinsics {
         // in-front guard — rays past 90° (optical `rz ≤ 0`) are the periphery
         // these models exist to carry, not a domain error.
         let theta_map_jac = match &self.model {
-            CameraModel::SimpleFisheye { .. } => Some(radial_fisheye_ray_jacobian(rx, ry, rz, 0.0)),
+            CameraModel::SimpleFisheye { .. } | CameraModel::Fisheye { .. } => {
+                Some(radial_fisheye_ray_jacobian(rx, ry, rz, 0.0))
+            }
             CameraModel::SimpleRadialFisheye {
                 radial_distortion_k1: k1,
                 ..
@@ -513,13 +516,14 @@ impl CameraIntrinsics {
     ///
     /// One rule for every camera model — the pixel Jacobian already knows how
     /// each one magnifies, so nothing here branches on projection family. Two
-    /// models have an exact closed form for `σ_min`, used directly (both are
+    /// projections have an exact closed form for `σ_min`, used directly (both are
     /// algebraic identities of the general rule, not approximations of it):
     ///
     /// - **Pinhole** (`fx == fy == f`), at `θ` off axis and range `R`: the
     ///   tangent scales are `f·sec²θ/R` (radial) and `f·secθ/R` (azimuthal), so
     ///   `σ_min = f·secθ/R = f/|z|` and the radius is `radius_px·|z|/f`.
-    /// - **[`CameraModel::SimpleFisheye`]**: the tangent scales are
+    /// - **[`CameraModel::SimpleFisheye`]**, and [`CameraModel::Fisheye`] with
+    ///   `fx == fy == f`: the tangent scales are
     ///   `f·(θ/sin θ)/R` (azimuthal) and `f/R` (radial), so `σ_min = f/R` and the
     ///   radius is `radius_px·‖p_cam‖/f` — finite past 90°, where the pinhole
     ///   `|z|` collapses to zero and inverts beyond.
@@ -549,6 +553,13 @@ impl CameraIntrinsics {
             CameraModel::SimpleFisheye { focal_length, .. } => {
                 radius_px * ray_range(p_cam).max(1e-6) / focal_length
             }
+            CameraModel::Fisheye {
+                focal_length_x,
+                focal_length_y,
+                ..
+            } if focal_length_x == focal_length_y => {
+                radius_px * ray_range(p_cam).max(1e-6) / focal_length_x
+            }
             _ => match self.min_pixel_scale(p_cam) {
                 Some(scale) if scale > 0.0 => radius_px / scale,
                 _ => radius_px * ray_range(p_cam).max(1e-6) / self.focal_lengths().0,
@@ -567,14 +578,15 @@ impl CameraIntrinsics {
     /// direction rather than a position (a point at infinity), whose extent is an
     /// angle. Only the direction of `ray` matters.
     ///
-    /// The same two models have exact closed forms, used directly:
+    /// The same two projections have exact closed forms, used directly:
     ///
     /// - **Pinhole** (`fx == fy == f`): `‖ray‖·σ_min = f·secθ`, so the angle is
     ///   `radius_px·cosθ/f`. A pixel budget buys **less angle off axis**, because
     ///   the image plane magnifies there — `radius_px/f` is only the on-axis
     ///   value.
-    /// - **[`CameraModel::SimpleFisheye`]**: `‖ray‖·σ_min = f` at every `θ`,
-    ///   so the angle is `radius_px/f` outright — the one model for which the
+    /// - **[`CameraModel::SimpleFisheye`]**, and [`CameraModel::Fisheye`] with
+    ///   `fx == fy == f`: `‖ray‖·σ_min = f` at every `θ`, so the angle is
+    ///   `radius_px/f` outright — the one projection for which the
     ///   naive reading is exact, since it is angle-linear by construction.
     ///
     /// Every other model evaluates `σ_min`. When it is undefined (the ray is
@@ -594,6 +606,11 @@ impl CameraIntrinsics {
                 radius_px * (ray[2].abs() / range) / focal_length_x
             }
             CameraModel::SimpleFisheye { focal_length, .. } => radius_px / focal_length,
+            CameraModel::Fisheye {
+                focal_length_x,
+                focal_length_y,
+                ..
+            } if focal_length_x == focal_length_y => radius_px / focal_length_x,
             _ => match self.min_pixel_scale(ray) {
                 Some(scale) if scale > 0.0 && range > 0.0 => radius_px / (range * scale),
                 _ => radius_px / self.focal_lengths().0,

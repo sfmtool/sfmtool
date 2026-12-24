@@ -242,6 +242,7 @@ version:
 | `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Fourteen: `view_direction_term`, the figures the view-direction terms were fitted under, or `null`; `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); `held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`, the spread of one view's own error, each a number or `null`; and `held_out_record_variance_ratio`, the variance the errors of the image records add to a held-out residual over the rest of it, or `null` |
 | A camera's `model` in `cameras/metadata.json.zst` | The distortion-free equidistant fisheye model is named `EQUIDISTANT_FISHEYE` in every version from 16 to 20 | The same model is named `SIMPLE_FISHEYE`, the name COLMAP 4.0 gave it |
 | The `parameters` of an `EQUIRECTANGULAR` camera | `focal_length_x`, `focal_length_y`, `principal_point_x` and `principal_point_y` in every version from 16 to 20, which can describe a panorama of part of the sphere | Empty: the camera is the full 360° × 180° panorama of its image size, as COLMAP's model of that name is |
+| The camera models | No `FISHEYE` | COLMAP's `FISHEYE`, `SIMPLE_FISHEYE` with a focal length for each axis |
 
 A version 20 file reads with every point's view-direction term
 `not_fitted`. Its `calibration`, where it has one, reads with
@@ -347,6 +348,15 @@ This changed in place while version 21 was current, for the reason the name did:
 no release writes the version and no file under `test-data/` holds a camera of
 the model. The refused files are version 21 files that development builds wrote
 with the four values; for a full panorama, empty the camera's `parameters`.
+
+The model `FISHEYE` joined version 21 in place too: a new camera model is a new
+value of an enumeration, which changes the version, and no release writes this
+one ([format-versions.md](format-versions.md#when-a-formats-version-changes)).
+sfmtool 0.4.1, which does not know the model, refuses a version 21 file as newer
+than it reads. A camera of that name in a version 16 to 20 file reads as a
+`FISHEYE` camera, as stored. No command of a release wrote one, nor did its
+Python API. The name has never stood for another projection, so there is nothing
+to misread and the file is not refused.
 
 ## Coordinate System Conventions
 
@@ -983,6 +993,7 @@ advances in: a scan that advances the other way fits with every rate negated.
 | `THIN_PRISM_FISHEYE` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y`, `radial_distortion_k1`, `radial_distortion_k2`, `tangential_distortion_p1`, `tangential_distortion_p2`, `radial_distortion_k3`, `radial_distortion_k4`, `thin_prism_sx1`, `thin_prism_sy1` | fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, sx1, sy1 |
 | `RAD_TAN_THIN_PRISM_FISHEYE` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y`, `radial_distortion_k0`, `radial_distortion_k1`, `radial_distortion_k2`, `radial_distortion_k3`, `radial_distortion_k4`, `radial_distortion_k5`, `tangential_distortion_p0`, `tangential_distortion_p1`, `thin_prism_s0`, `thin_prism_s1`, `thin_prism_s2`, `thin_prism_s3` | fx, fy, cx, cy, k0, k1, k2, k3, k4, k5, p0, p1, s0, s1, s2, s3 |
 | `SIMPLE_FISHEYE` | `focal_length`, `principal_point_x`, `principal_point_y` | f, cx, cy |
+| `FISHEYE` | `focal_length_x`, `focal_length_y`, `principal_point_x`, `principal_point_y` | fx, fy, cx, cy |
 | `EQUIRECTANGULAR` | none: `{}` | w, h: the image width and height |
 | `SFMTOOL_FISHEYE` | `focal_length`, `principal_point_x`, `principal_point_y`, `bspline_theta_max`, `bspline_coeff_count`, `bspline_c0` … `bspline_c{N−1}` | — (sfmtool model) |
 | `SFMTOOL_PINHOLE` | `focal_length`, `principal_point_x`, `principal_point_y`, `bspline_rho_max`, `bspline_coeff_count`, `bspline_c0` … `bspline_c{N−1}` | — (sfmtool model) |
@@ -1010,7 +1021,17 @@ principal point, so a point farther than that has no ray. Files of versions 16
 to 20 name it `EQUIDISTANT_FISHEYE`
 ([Version 20 → Version 21](#version-20--version-21)).
 
-`SIMPLE_RADIAL_FISHEYE` with `radial_distortion_k1 = 0` is the identical map.
+`FISHEYE` is COLMAP's model of that name, also from 4.0: `SIMPLE_FISHEYE` with
+`PINHOLE`'s parameter list, one focal length for each axis. A ray at incidence
+angle `θ` and image azimuth `φ` lands at
+`(cx + fx·θ·cos φ, cy + fy·θ·sin φ)`, exact at every `θ` up to π in both
+directions. The rays at one angle land on an ellipse, so a point has no ray where
+it is outside the one of half-axes `fx·π` and `fy·π`. With `fx = fy` it is the
+`SIMPLE_FISHEYE` map, bit for bit. The model is new in version 21
+([Version 20 → Version 21](#version-20--version-21)).
+
+`SIMPLE_RADIAL_FISHEYE` with `radial_distortion_k1 = 0` is the map of
+`SIMPLE_FISHEYE`.
 How a camera crosses to COLMAP and back, and what to do for a COLMAP
 before 4.0, is in
 [colmap-interop.md § Camera models](colmap-interop.md#camera-models).
@@ -5841,7 +5862,8 @@ reads versions 1 to 15; this build reads versions 16 to 21
   the same projection; an older file's camera of the old name reads under the
   new one. An `EQUIRECTANGULAR` camera has no parameters and is always the full
   panorama of its image size; an older file's reads so when its four values
-  describe that, and is refused when they describe part of the sphere.
+  describe that, and is refused when they describe part of the sphere. Adds the
+  camera model `FISHEYE`.
 - **Version 20**: Adds each camera's response to the
   colour model, three entries in the `colour_model/` section of every file:
   per camera a response coefficient (`camera_response_q2`), the covered
