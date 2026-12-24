@@ -988,7 +988,7 @@ pub fn bundle_adjust_in_passes(
                 sigma,
                 &options.classes,
                 &options.resection.resect,
-                &progress.phase("set-aside poses"),
+                &progress,
             );
             // A cancel during the fit leaves images out of it: the call is
             // a cancelled one, and reports none.

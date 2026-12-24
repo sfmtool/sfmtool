@@ -1452,9 +1452,9 @@ the work the resection does for one stuck image on each pass; on the test
 data's starts it attempted a median of 4 images per run, 15% of them, and
 read a median of 2.6% of the observations, at most 32%, and on the early
 solve 28 to 41 of 136 images and about 1,000 of 16,000 observations. Its
-phase is "set-aside poses", with a phase "fit poses to set-aside
-observations" and a count of the images inside it; a cancel is read before
-each image, and the passes then end `Stopped`, for which nothing is
+phase is "set-aside poses", with a count of the images, opened only where
+an image is listed, so that the passes' progress shows it only where an
+observation was set aside; a cancel is read before each image, and the passes then end `Stopped`, for which nothing is
 reported. A caller that does not read the report can turn it off.
 
 **Points at infinity** take part in every step: a direction's observation has

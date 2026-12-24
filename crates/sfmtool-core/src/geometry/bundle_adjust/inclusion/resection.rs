@@ -615,8 +615,9 @@ pub struct SetAsidePoseReport {
 /// the thread count.
 ///
 /// The arrays are those the passes checked. `progress` carries one phase,
-/// "fit poses to set-aside observations", with a count of the images; a
-/// cancel is read before each image, and an image not begun is left out.
+/// "set-aside poses", with a count of the images, opened only where there is
+/// an image to list; a cancel is read before each image, and an image not
+/// begun is left out.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fit_set_aside_poses(
     cameras: &BaCameras<'_>,
@@ -656,7 +657,7 @@ pub(super) fn fit_set_aside_poses(
     }
     let bound = classes.inlier_sigmas * sigma_px;
     let floor = resect.min_consensus.max(ESTIMATOR_MIN_INLIERS);
-    let phase = progress.phase("fit poses to set-aside observations");
+    let phase = progress.phase("set-aside poses");
     let total = images.len() as u64;
     let done = AtomicUsize::new(0);
     let reports: Vec<Option<SetAsidePoseReport>> = images
