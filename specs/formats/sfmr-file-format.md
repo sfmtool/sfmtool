@@ -311,8 +311,10 @@ name, refuses a version 21 file as newer than it reads. The refused files are
 version 21 files that development builds wrote with the old name; a build from
 before the change can switch such a file's camera to `SIMPLE_RADIAL_FISHEYE`,
 which with a `k1` of 0 is the same projection
-(`sfm xform --camera-model SIMPLE_RADIAL_FISHEYE`), and a reader reads the
-result. `sfm ws upgrade` does not convert such a file and counts it as already
+(`sfm xform --camera-model SIMPLE_RADIAL_FISHEYE`). The result no longer holds
+the old name, but a build from before that change also wrote no view-direction
+entries, so a reader refuses the result for those, as the paragraph above
+says. `sfm ws upgrade` does not convert such a file and counts it as already
 current.
 
 ## Coordinate System Conventions
