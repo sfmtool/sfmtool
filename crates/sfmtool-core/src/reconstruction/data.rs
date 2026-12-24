@@ -6,7 +6,7 @@
 //! [`SfmrReconstruction`] holds all data from a `.sfmr` file using nalgebra
 //! geometric types — the in-memory side of the format's I/O boundary, described
 //! in `specs/formats/sfmr-file-format.md`. This file owns the type definitions
-//! and their accessors; the rest of the type's surface lives in eight children:
+//! and their accessors; the rest of the type's surface lives in its children:
 //!
 //! - [`conversion`] — the `.sfmr` boundary: the [`sfmtool_sfmr_format::SfmrData`] round
 //!   trip (the raw columnar I/O representation) plus the `load`/`save` wrappers.
@@ -57,6 +57,7 @@ mod readings;
 mod recompute;
 mod select_rows;
 mod sift_keypoints;
+mod view_direction_terms;
 
 pub use affine_shape::patch_affine_shape;
 #[cfg(test)]
@@ -66,7 +67,10 @@ pub(crate) use demo_scene::{default_demo_scene, value_noise};
 pub use demo_scene::{DemoScene, DemoSceneError, DemoSceneOptions};
 pub use image_set::{ImageSet, PerImageAdjustments};
 #[cfg(test)]
-pub(crate) use patch_surface::test_support;
+pub(crate) mod test_support {
+    pub(crate) use super::patch_surface::test_support::*;
+    pub(crate) use super::view_direction_terms::test_support::*;
+}
 pub use patch_surface::{
     carry_patch_surface_rows, carry_visibility_row, march_patch_surface, OldPatchRows,
     PatchFrameEdit, PatchSurfaceCarry, PatchSurfaceHeights, StoredPatchFrame,
@@ -86,6 +90,7 @@ pub use readings::{
 /// of, defined by the format crate beside the derived normals that read it.
 pub use sfmtool_sfmr_format::patch_frame_is_stored;
 pub use sift_keypoints::SiftKeypointFill;
+pub use view_direction_terms::carry_view_direction_term;
 
 // Re-exported at the old path: `analysis::infinity::discover` imports it as
 // `crate::reconstruction::data::observation_reprojection_error`.
@@ -590,7 +595,8 @@ impl SfmrReconstruction {
 
     /// This reconstruction with its colour model replaced by `model`, as a
     /// new value that is no longer the file this one was read from
-    /// ([`Self::clone_for_edit`]).
+    /// ([`Self::clone_for_edit`]). The points' view-direction terms go as
+    /// [`Self::set_colour_model`] says.
     ///
     /// # Errors
     ///
@@ -598,8 +604,36 @@ impl SfmrReconstruction {
     /// per image and one vignetting curve per camera of this reconstruction.
     pub fn with_colour_model(&self, model: StoredColourModel) -> Result<Self, ColourModelError> {
         let mut out = self.clone_for_edit();
-        out.image_set.set_colour_model(model)?;
+        out.set_colour_model(model)?;
         Ok(out)
+    }
+
+    /// Replace the colour model.
+    ///
+    /// The points' view-direction terms belong to the calibration they were
+    /// fitted with, so they are kept only where `model` holds the figures the
+    /// present model holds for them
+    /// ([`ColourCalibrationRecord::view_direction_term`]), as one that adds
+    /// the records of newly calibrated images does. The identity model and a
+    /// new joint calibration hold none, and another calibration's figures
+    /// are not those of these terms.
+    ///
+    /// # Errors
+    ///
+    /// [`ColourModelError::Counts`] where `model` does not hold one record
+    /// per image and one vignetting curve per camera of this reconstruction;
+    /// the value is then left as it is.
+    ///
+    /// [`ColourCalibrationRecord::view_direction_term`]: sfmtool_sfmr_format::ColourCalibrationRecord::view_direction_term
+    pub fn set_colour_model(&mut self, model: StoredColourModel) -> Result<(), ColourModelError> {
+        let figures = |r: &Self| Some(r.colour_model().calibration()?.view_direction_term);
+        let held = figures(self);
+        self.image_set.set_colour_model(model)?;
+        if figures(self) != held {
+            self.point_set.view_direction_terms = None;
+        }
+        self.drop_view_direction_terms_without_figures();
+        Ok(())
     }
 
     /// The intrinsics image `image_index` was taken with. See

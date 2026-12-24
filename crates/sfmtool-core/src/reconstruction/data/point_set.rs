@@ -325,6 +325,21 @@ pub struct PointSet {
     /// ([`Self::carry_patch_surface`]); an edit never gives a value without
     /// one a surface.
     pub patch_surface: Option<Arc<sfmtool_sfmr_format::PatchSurfaceColumns>>,
+    /// Per point (parallel to `points`), its **view-direction term**: three
+    /// coefficients in stops along its patch frame's unit `u`, unit `v` and
+    /// outward normal, or `None` where its term is not fitted. The column
+    /// `None` is every point not fitted. Persisted as the two per-point
+    /// entries of the `colour_model/` section.
+    ///
+    /// Held here rather than in the image set's colour model so that a row
+    /// moves with its point, and as `f32` rather than the file's `float16` so
+    /// that successive turns do not add up the coarser rounding. The figures
+    /// the terms were fitted under are in the colour model's calibration
+    /// record, and no point has a term where it holds none. A point at
+    /// infinity, and one whose frame gives no normal, has none. Every edit
+    /// turns, keeps or drops a term by one rule
+    /// ([`carry_view_direction_term`](super::carry_view_direction_term)).
+    pub view_direction_terms: Option<Vec<Option<[f32; 3]>>>,
 
     // --- Derived data (computed from the fields above, not stored in .sfmr) ---
     /// Prefix sum of `observation_counts`: `observation_offsets[i]` is the

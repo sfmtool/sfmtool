@@ -2020,12 +2020,13 @@ fn rays_are_cast_through_each_images_intrinsics() {
 #[test]
 fn a_point_moved_off_its_patch_becomes_unmeasured_and_a_held_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
-        assert_carried_in_place, with_test_patch_surface,
+        assert_carried_in_place, assert_terms_kept_in_place, with_test_patch_surface,
+        with_test_view_direction_terms,
     };
     let mut start = nudged();
     constrain(&mut start, 0, POINT_CONSTRAINT_HELD, f64::NAN, u32::MAX);
     with_test_patch_surface(&mut start, 4);
-    let start = edited(start);
+    let start = edited(with_test_view_direction_terms(&start));
     let (next, _, report) = retriangulate_points(
         &start,
         RetriangulateWhich::All,
@@ -2051,6 +2052,13 @@ fn a_point_moved_off_its_patch_becomes_unmeasured_and_a_held_one_keeps_it() {
         counts.unchanged > 0 && counts.made_unmeasured > 0,
         "{counts:?}"
     );
+    // The patches kept their angular size and so changed in size; each
+    // view-direction term stays with its point.
+    assert_ne!(
+        start.base.point_set.patch_u_halfvec_xyz,
+        next.base.point_set.patch_u_halfvec_xyz
+    );
+    assert_terms_kept_in_place(&start.base, &next.base);
 }
 
 /// The overlay form rewrites each point it moves from the record it read,
@@ -2060,11 +2068,12 @@ fn a_point_moved_off_its_patch_becomes_unmeasured_and_a_held_one_keeps_it() {
 #[test]
 fn the_overlay_form_leaves_a_moved_point_unmeasured_and_keeps_the_others() {
     use crate::reconstruction::data::test_support::{
-        default_rows, surface_rows, surface_status, with_test_patch_surface,
+        assert_terms_kept_in_place, default_rows, surface_rows, surface_status,
+        with_test_patch_surface, with_test_view_direction_terms,
     };
     let mut start = nudged();
     with_test_patch_surface(&mut start, 4);
-    let start = edited(start);
+    let start = edited(with_test_view_direction_terms(&start));
     let (next, map, report) = retriangulate_points(
         &start,
         RetriangulateWhich::These(&[1]),
@@ -2079,6 +2088,11 @@ fn the_overlay_form_leaves_a_moved_point_unmeasured_and_keeps_the_others() {
         .unwrap() as usize;
     assert_eq!(at, 1);
     mat.point_set.validate_patch_surface().unwrap();
+    assert_ne!(
+        start.base.point_set.stored_patch_frame(1).unwrap().u,
+        mat.point_set.stored_patch_frame(1).unwrap().u
+    );
+    assert_terms_kept_in_place(&start.base, &mat);
     assert_eq!(
         surface_rows(&mat.point_set, 1),
         default_rows(&mat.point_set, 1)

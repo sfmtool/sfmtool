@@ -26,6 +26,7 @@ from sfmtool.fileio import (
     write_sfmr,
 )
 from sfmtool.geometry import CameraIntrinsics
+from sfmtool.patches import PatchCloud
 from sfmtool.reconstruction import SfmrReconstruction
 from tests.conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH
 
@@ -104,6 +105,7 @@ def calibrated_model(images: int, cameras: int) -> dict:
                 "anisotropic_threshold": 1.5,
             },
             "colour_test": colour_test(),
+            "view_direction_term": None,
         },
     }
 
@@ -128,7 +130,40 @@ def colour_test() -> dict:
             "pair_max_scale_ratio": 1.15,
             "sampler": "per_view",
             "anisotropic_threshold": 1.5,
+            "view_direction_term": False,
         },
+    }
+
+
+# The figures of view-direction terms, each float one a `float32` holds.
+FIGURES = {
+    "leftover_stops": 0.0625,
+    "leftover_without_term_stops": 0.125,
+    "coefficient_spread_stops": 0.25,
+    "gain_noise_factor": 1.5,
+    "min_views": 6,
+    "point_count": 180,
+}
+
+
+def with_view_direction_terms(data: dict) -> dict:
+    """`data`, of a reconstruction with patch frames, with a calibrated model
+    that holds `FIGURES` and a term on every even point: values a `float16`
+    holds, another for each of them."""
+    model = calibrated_model(len(data["image_names"]), len(data["cameras"]))
+    model["calibration"]["view_direction_term"] = dict(FIGURES)
+    points = len(data["positions_xyzw"])
+    fitted = np.arange(points) % 2 == 0
+    fitted &= data["positions_xyzw"][:, 3] != 0
+    fitted &= data["patch_u_halfvec_xyz"].any(axis=1)
+    coefficients = np.zeros((points, 3), dtype=np.float32)
+    steps = (np.arange(points, dtype=np.float32) % 128) / 256
+    coefficients[fitted] = np.stack([steps, 0.5 - steps, steps - 0.75], 1)[fitted]
+    return {
+        **data,
+        "colour_model": model,
+        "point_view_direction_coefficients": coefficients,
+        "point_view_direction_status": fitted.astype(np.uint8),
     }
 
 
@@ -219,6 +254,221 @@ def test_the_dict_round_trips_a_calibrated_model_bit_for_bit(calibrated):
     again = path.with_name("again.sfmr")
     write_sfmr(again, data)
     assert read_sfmr_content_hash(again) == read_sfmr_content_hash(path)
+
+
+def test_the_view_direction_terms_round_trip_through_a_file(tmp_path):
+    """The two columns and their figures through `write_sfmr`, `read_sfmr`,
+    a load, the getters and a save."""
+    shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
+    plain = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
+    names = ["point_view_direction_coefficients", "point_view_direction_status"]
+    # An older file has none: every point not fitted.
+    points = len(plain["positions_xyzw"])
+    assert plain[names[0]].dtype == np.float32
+    assert plain[names[0]].shape == (points, 3)
+    assert not plain[names[0]].any()
+    assert plain[names[1]].tolist() == [0] * points
+
+    data = with_view_direction_terms(plain)
+    assert 0 < data[names[1]].sum() < points
+    path, saved = tmp_path / "terms.sfmr", tmp_path / "saved.sfmr"
+    write_sfmr(path, data)
+    recon = SfmrReconstruction.load(path)
+    recon.save(saved)
+    for file in (path, saved):
+        assert verify_sfmr(file) == (True, [])
+        got = read_sfmr(file)
+        for name in names:
+            np.testing.assert_array_equal(got[name], data[name])
+        assert got["colour_model"]["calibration"]["view_direction_term"] == FIGURES
+    for name in names:
+        value = getattr(recon, name)
+        np.testing.assert_array_equal(value, data[name])
+        assert not value.flags.writeable
+    assert recon.colour_model["calibration"]["view_direction_term"] == FIGURES
+
+
+def test_the_view_direction_terms_a_dict_holds_are_checked(tmp_path):
+    plain = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
+    path = tmp_path / "out.sfmr"
+    coefficients = "point_view_direction_coefficients"
+    status = "point_view_direction_status"
+    fitted = int(np.flatnonzero(with_view_direction_terms(plain)[status])[1])
+
+    def refused(edit, error, message):
+        data = with_view_direction_terms(plain)
+        edit(data)
+        with pytest.raises(error, match=message):
+            write_sfmr(path, data)
+        with pytest.raises(error, match=message):
+            SfmrReconstruction.from_data(tmp_path, data)
+        assert not path.exists()
+
+    def calibration(data):
+        return data["colour_model"]["calibration"]
+
+    refused(lambda d: d.pop(status), ValueError, "together or not at all")
+    refused(lambda d: d.update({status: d[status].astype(np.int32)}), TypeError, status)
+    refused(lambda d: d[status].__setitem__(fitted, 0), ValueError, f"point {fitted}")
+    refused(
+        lambda d: d[coefficients].__setitem__((fitted, 1), np.nan),
+        ValueError,
+        "finite",
+    )
+    refused(
+        lambda d: d.update({coefficients: d[coefficients][:-1]}), ValueError, "shape"
+    )
+    refused(
+        lambda d: calibration(d).update(view_direction_term=None),
+        ValueError,
+        "view_direction_term",
+    )
+    refused(
+        lambda d: calibration(d).pop("view_direction_term"),
+        KeyError,
+        "view_direction_term",
+    )
+    refused(
+        lambda d: calibration(d)["view_direction_term"].update(phi=1.0),
+        ValueError,
+        "unexpected key 'phi'",
+    )
+    refused(
+        lambda d: calibration(d)["view_direction_term"].update(leftover_stops=0.5),
+        ValueError,
+        "leftover_stops is 0.5",
+    )
+    refused(
+        lambda d: calibration(d)["colour_test"]["options"].pop("view_direction_term"),
+        KeyError,
+        "view_direction_term",
+    )
+
+
+def test_a_dict_whose_points_were_dropped_converts_and_writes(tmp_path):
+    """The dict of a file with no term, one point taken out of every column
+    but the two of the terms, is taken by `from_data` as by `write_sfmr`; with
+    a term, both refuse it."""
+    names = ["point_view_direction_coefficients", "point_view_direction_status"]
+    plain = read_sfmr(SEOUL_BULL_GROUND_TRUTH)
+    points, last = len(plain["positions_xyzw"]), len(plain["positions_xyzw"]) - 1
+    keep = plain["point_indexes"] != last
+    rows = {points: slice(last), len(keep): keep}
+    assert len(rows) == 2
+
+    def without_last_point(data):
+        out = {
+            key: value[rows[len(value)]]
+            if isinstance(value, np.ndarray) and key not in names and len(value) in rows
+            else value
+            for key, value in data.items()
+        }
+        out["metadata"] = {
+            **data["metadata"],
+            "point_count": last,
+            "observation_count": int(keep.sum()),
+        }
+        return out
+
+    path = tmp_path / "out.sfmr"
+    data = without_last_point(plain)
+    assert [len(data[name]) for name in names] == [points, points]
+    recon = SfmrReconstruction.from_data(tmp_path, data)
+    assert recon.point_count == last
+    assert recon.point_view_direction_status.tolist() == [0] * last
+    write_sfmr(path, data)
+    assert read_sfmr(path)[names[0]].shape == (last, 3)
+
+    termed = without_last_point(with_view_direction_terms(plain))
+    with pytest.raises(ValueError, match="shape"):
+        SfmrReconstruction.from_data(tmp_path, termed)
+    with pytest.raises(ValueError, match="shape"):
+        write_sfmr(path, termed)
+
+
+def test_clone_with_changes_carries_the_view_direction_terms(tmp_path):
+    data = with_view_direction_terms(read_sfmr(SEOUL_BULL_GROUND_TRUTH))
+    terms = data["point_view_direction_coefficients"]
+    status = data["point_view_direction_status"]
+    recon = SfmrReconstruction.from_data(tmp_path, data)
+    n = recon.point_count
+
+    # A point whose centre moves keeps its term; each point taken from
+    # another takes that one's, and one with no source has none.
+    moved = recon.clone_with_changes(positions=recon.positions + 0.25)
+    np.testing.assert_array_equal(moved.point_view_direction_coefficients, terms)
+    np.testing.assert_array_equal(moved.point_view_direction_status, status)
+    sources = np.arange(n)
+    sources[0] = -1
+    renamed = recon.clone_with_changes(source_point_indexes=sources)
+    assert status[0] == 1
+    assert renamed.point_view_direction_status[0] == 0
+    np.testing.assert_array_equal(
+        renamed.point_view_direction_coefficients[1:], terms[1:]
+    )
+
+    # Each frame a half turn about its normal, which negates `u` and `v`.
+    u, v = data["patch_u_halfvec_xyz"], data["patch_v_halfvec_xyz"]
+    centres = data["positions_xyzw"]
+    turned = recon.clone_with_changes(
+        patches=PatchCloud.from_halfvec_arrays(-u, -v, centres)
+    )
+    np.testing.assert_array_equal(turned.point_view_direction_status, status)
+    np.testing.assert_allclose(
+        turned.point_view_direction_coefficients,
+        terms * [-1, -1, 1],
+        atol=1e-5,
+    )
+    # Twice the size, and no frame at all: no term is left, nor a figure.
+    for patches in (PatchCloud.from_halfvec_arrays(2 * u, 2 * v, centres), None):
+        out = recon.clone_with_changes(patches=patches)
+        assert not out.point_view_direction_status.any()
+        assert not out.point_view_direction_coefficients.any()
+        assert out.colour_model["calibration"]["view_direction_term"] is None
+
+    # Another colour model takes the terms with it, the same one keeps them.
+    kept = recon.clone_with_changes(colour_model=recon.colour_model)
+    np.testing.assert_array_equal(kept.point_view_direction_status, status)
+    plain = recon.clone_with_changes(
+        colour_model=calibrated_model(recon.image_count, recon.camera_count)
+    )
+    assert not plain.point_view_direction_status.any()
+
+
+def test_clone_with_changes_sets_and_checks_the_view_direction_terms(tmp_path):
+    data = with_view_direction_terms(read_sfmr(SEOUL_BULL_GROUND_TRUTH))
+    terms = data["point_view_direction_coefficients"]
+    status = data["point_view_direction_status"]
+    recon = SfmrReconstruction.from_data(tmp_path, data)
+
+    def change(coefficients, codes, **kwargs):
+        return recon.clone_with_changes(
+            point_view_direction_coefficients=coefficients,
+            point_view_direction_status=codes,
+            **kwargs,
+        )
+
+    halved = change(terms / 2, status)
+    np.testing.assert_array_equal(halved.point_view_direction_coefficients, terms / 2)
+    dropped = change(None, None)
+    assert not dropped.point_view_direction_status.any()
+    # Set with the model whose figures they need.
+    both = dropped.clone_with_changes(
+        point_view_direction_status=status,
+        point_view_direction_coefficients=terms,
+        colour_model=recon.colour_model,
+    )
+    np.testing.assert_array_equal(both.point_view_direction_coefficients, terms)
+    np.testing.assert_array_equal(both.point_view_direction_status, status)
+
+    with pytest.raises(ValueError, match="passed together"):
+        recon.clone_with_changes(point_view_direction_status=status)
+    with pytest.raises(ValueError, match="passed together"):
+        change(terms, None)
+    with pytest.raises(ValueError, match="point 0"):
+        change(terms, np.zeros_like(status))
+    with pytest.raises(ValueError, match="view_direction_term"):
+        change(terms, status, colour_model=None)
 
 
 def test_a_dict_without_the_key_writes_the_identity_model(tmp_path):
@@ -760,6 +1010,52 @@ def test_a_merge_keeps_the_first_inputs_model_and_no_curve_on_another_lens(
     assert not got["image_exposure_offsets"][[*range(6), *range(13, 17)]].any()
     assert got["calibration"]["point_count"] == 259
     assert second["colour_model"]["image_status"].sum() > 0
+
+
+def test_a_merge_leaves_no_point_with_an_input_points_term(
+    seoul_bull_workspace, monkeypatch
+):
+    """A merge renumbers the points, so where it gives as many as its first
+    input has, no row keeps the term or the measured surface of the input's
+    point of that index."""
+    from sfmtool.merge import reconstructions as merge
+
+    # The poses are not what is tested, and refining them is the slow step.
+    monkeypatch.setattr(
+        merge, "refine_camera_poses", lambda **kwargs: kwargs["merged_images"]
+    )
+    recon = SfmrReconstruction.load(seoul_bull_workspace)
+    n, m = recon.point_count, len(recon.track_point_indexes)
+    axis = np.tile(np.float32([0.125, 0.0, 0.0]), (n, 1))
+    model = calibrated_model(recon.image_count, recon.camera_count)
+    model["calibration"]["view_direction_term"] = dict(FIGURES)
+    first = recon.clone_with_changes(
+        patches=PatchCloud.from_halfvec_arrays(
+            axis, axis[:, [1, 0, 2]], recon.positions_xyzw
+        )
+    ).clone_with_changes(
+        colour_model=model,
+        point_view_direction_coefficients=np.full((n, 3), 0.25, np.float32),
+        point_view_direction_status=np.ones(n, np.uint8),
+        patch_height_codes_y_x=np.zeros((n, 4, 4), np.int8),
+        patch_visibility_y_x_bits=np.full((m, 2), 255, np.uint8),
+        patch_surface_status=np.ones(n, np.uint8),
+    )
+    assert first.point_view_direction_status.all()
+    assert first.patch_surface_status.all()
+    second = first.subset_by_image_indices(
+        np.arange(recon.image_count - 1, dtype=np.uint32), drop_orphaned_points=True
+    )
+
+    merged = merge.merge_reconstructions([first, second])
+
+    # As many points, in another order.
+    assert merged.point_count == n
+    assert (np.abs(merged.positions - first.positions).max(axis=1) > 1e-6).any()
+    assert not merged.point_view_direction_status.any()
+    assert not merged.point_view_direction_coefficients.any()
+    assert merged.colour_model["calibration"]["view_direction_term"] is None
+    assert not merged.patch_surface_status.any()
 
 
 def test_a_command_that_removes_images_carries_the_model(calibrated):

@@ -862,6 +862,15 @@ impl OptionalPresence {
 /// `specs/formats/sfmr-file-format.md` § "Format versions".
 pub const SFMR_FORMAT_VERSION: u32 = 21;
 
+/// First `.sfmr` format version whose `colour_model/` section holds the
+/// view-direction terms: the two `point_view_direction_*` entries
+/// ([`crate::ViewDirectionTermColumns`]), the
+/// `point_view_direction_status_names` legend, the calibration's
+/// `view_direction_term` ([`crate::ViewDirectionTermFigures`]) and that
+/// setting of the colour test. A file of an older version holds none of them
+/// and reads with no point fitted.
+pub const VIEW_DIRECTION_TERM_FORMAT_VERSION: u32 = 21;
+
 /// First `.sfmr` format version whose colour model calibration record holds
 /// the colour test: the `colour_test` key of the `calibration` object of
 /// `colour_model/metadata.json`, which holds the noise floors, the bar and
@@ -1387,4 +1396,14 @@ pub struct SfmrData {
     /// value whose images or cameras were replaced after it was read still
     /// writes; a model with a fitted value and other counts is refused.
     pub colour_model: Option<crate::ColourModelColumns>,
+    /// The points' view-direction terms, the two per-point entries of the
+    /// `colour_model/` section. Always `Some` in a value
+    /// [`crate::read_sfmr`] returns: a file older than
+    /// [`VIEW_DIRECTION_TERM_FORMAT_VERSION`] reads with no point fitted.
+    /// `None` in a value built in memory means no point fitted, for the
+    /// value's points, and so do columns of another point count that hold no
+    /// term ([`crate::ViewDirectionTermColumns::is_not_fitted`]); a write
+    /// stores that and sets this field to it. Columns that hold a term and
+    /// are of another count are refused.
+    pub view_direction_terms: Option<crate::ViewDirectionTermColumns>,
 }

@@ -618,6 +618,47 @@ pub(crate) fn colour_model_camera_response_status(camera_count: impl std::fmt::D
     format!("colour_model/camera_response_status.{camera_count}.uint8.zst")
 }
 
+/// `colour_model/point_view_direction_` — what the name of each of the two
+/// view-direction term entries starts with.
+///
+/// The reader and verifier look for an entry with this prefix to refuse a
+/// file older than version 21 carrying one.
+pub(crate) fn colour_model_point_view_direction_prefix() -> &'static str {
+    "colour_model/point_view_direction_"
+}
+
+/// `colour_model/point_view_direction_coefficients` — three view-direction
+/// coefficients per point (version 21+).
+///
+/// Sized by `point_count`, not `image_count`.
+pub(crate) fn colour_model_point_view_direction_coefficients(
+    point_count: impl std::fmt::Display,
+) -> String {
+    format!("colour_model/point_view_direction_coefficients.{point_count}.3.float16.zst")
+}
+
+/// `colour_model/point_view_direction_status` — legend-indexed status code
+/// per point (version 21+).
+///
+/// Sized by `point_count`, not `image_count`.
+pub(crate) fn colour_model_point_view_direction_status(
+    point_count: impl std::fmt::Display,
+) -> String {
+    format!("colour_model/point_view_direction_status.{point_count}.uint8.zst")
+}
+
+/// The two `colour_model/point_view_direction_*` entries of a file of
+/// `point_count` points, in lexicographic path order, which is the order the
+/// section's hash takes them in, after its other entries.
+pub(crate) fn colour_model_point_view_direction_entries(
+    point_count: impl std::fmt::Display + Copy,
+) -> [String; 2] {
+    [
+        colour_model_point_view_direction_coefficients(point_count),
+        colour_model_point_view_direction_status(point_count),
+    ]
+}
+
 /// The three `colour_model/camera_response_*` entries of a file of
 /// `camera_count` cameras, in lexicographic path order, which is the order
 /// the section's hash takes them in, ahead of its other entries.

@@ -1,8 +1,12 @@
 # The View-Direction Term, Stored and Fitted in a Loop
 
-**Status:** Draft. Nothing here is built. The view-direction term itself is
-built, as an option of clearing inconsistent colour that is off by default
-and stores nothing.
+**Status:** Draft. The storage of the term is built, and its specs are
+[core/reconstruction/colour-model.md § The view-direction terms](../core/reconstruction/colour-model.md#the-view-direction-terms)
+and
+[formats/sfmr-file-format.md § The view-direction term](../formats/sfmr-file-format.md#the-view-direction-term).
+Nothing fits a stored term or reads one. The term itself is built as an
+option of clearing inconsistent colour that is off by default and stores
+nothing.
 
 Amends:
 [core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term),
@@ -26,7 +30,8 @@ the views, such as glare, that the step goes on to flag.
 This draft proposes two things the maintainer asked for:
 
 - **A. Storing the term** in the reconstruction, so that the colour
-  calibration, the masked-plane normal and the 3D view can read it.
+  calibration, the masked-plane normal and the 3D view can read it. The
+  storage is built; the readers are proposed here.
 - **B. An outer loop** that calibrates the colour model, fits the terms,
   finds the views whose brightness depends too much on the direction, and
   solves again without them. In the maintainer's words: "we'll have bias
@@ -65,7 +70,7 @@ code does with them, in
   leaving out one more of them makes. The fit to all the views
   (`DirectionTermModel::coefficients`) serves only the report's spread and
   count.
-- **Nothing is stored,** and the stored colour test is not used: with
+- **The step stores nothing,** and does not use the stored colour test: with
   `view_direction_term` on, `ColourTest::from_stored` declines it, since a
   calibration reads its test with no term. The step then needs the photograph
   of every image to read `η²` and `τ²`.
@@ -107,166 +112,43 @@ darker seen from the front.
 
 ## Part A: the stored term
 
-### What is stored
+The entries, what they mean to a reader of the file, and what a writer does
+to them when a patch, its observations or the records change are in the two
+standing specs named at the top. Two entries of the `colour_model/` section
+hold each point's coefficients and status, `calibration.view_direction_term`
+holds the figures `η`, `η₀`, `τ`, `k`, the minimum view count and the point
+count, and the `options` of the stored colour test say whether it was read
+with the views compared through their terms. What follows is what the fit and
+the readers still have to do or decide.
 
-Two entries per point, one object of figures and one setting, in the
-`colour_model/` section. `P` is the point count.
-
-| Entry | Shape, type | Meaning |
-|---|---|---|
-| `colour_model/point_view_direction_coefficients.{P}.3.float16.zst` | `(P, 3)` `float16` | Per point, its coefficients along `u`, along `v` and along the outward normal, in stops |
-| `colour_model/point_view_direction_status.{P}.uint8.zst` | `(P,)` `uint8` | Per point, a code into the legend `point_view_direction_status_names`: `not_fitted` or `fitted` |
-| `view_direction_term`, a key of `calibration` in `colour_model/metadata.json.zst` | object or `null` | The figures the terms were fitted under; `null` where no point has a term |
-| `view_direction_term`, a key of the `options` of the calibration's stored `colour_test` | boolean | Whether the test was read with the views compared through their terms |
-
-- **`float16` is enough.** A `float16` rounds a coefficient below 0.5 stops
-  by at most 0.00012 stops and one below 2 stops by at most 0.0005. The three
-  roundings change a predicted brightness by at most 0.0009 stops (`√3` times
-  the largest one, since `d` has unit length). The smallest held-out error
-  above is 0.046 stops, fifty times that. A reader converts to `f32` or `f64`
-  to compute.
-- **The status is a column of its own**, as an image's and a camera's are: a
-  term fitted at zero and a point with no term are different statements. The
-  coefficients of a point that is `not_fitted` are `0`, and a reader refuses
-  others.
 - **No covariance is stored.** The consumers that need the error of a
   prediction (the colour test and the masked-plane normal) hold the
-  photographs of the point's views and can compute it from the figures below.
-  The error they need is that of a fit without the judged view, which one
-  stored covariance per point would not give.
-- **No level is stored.** It is relative to the views that were fitted, and
-  every consumer has its own consensus to take it from.
+  photographs of the point's views and can compute it from the stored
+  figures. The error they need is that of a fit without the judged view,
+  which one stored covariance per point would not give.
+- **Points the fit gives no term.** A point held or ranged by a constraint,
+  which the step does not judge, and a point with fewer than the minimum of
+  usable views are `not_fitted`, as a point at infinity or without a frame
+  always is.
+- **A kept term can be out of date.** An observation removed as glare did
+  bend the kept term, and a patch whose texels changed keeps the term of the
+  old ones. That is a reason to fit again, which the loop of
+  [Part B](#part-b-the-outer-loop) does before it ends, and not for a third
+  status.
 
-The object holds measured outputs of the fit, in the sense of
-[operations.md § Values versus object state](operations.md#values-versus-object-state):
-later operations read them, so they are object state as well as values of the
-run.
+### When a centre moves along the surface
 
-| Key | Meaning |
-|---|---|
-| `leftover_stops` | `η`: the standard deviation of a view's brightness about its point's level and term, beyond the noise of its reading |
-| `leftover_without_term_stops` | `η₀`: the same with no term. `φ` is the square of the ratio of the two and is not stored beside them |
-| `coefficient_spread_stops` | `τ`: the standard deviation of a coefficient between points, about zero |
-| `gain_noise_factor` | `k`: the variance of a view's gain over `s²/n` |
-| `min_views` | The fewest views a point needed |
-| `point_count` | The points that had a term when the figures were read |
+A patch whose centre moves along the surface covers another piece of it, and
+its term should be dropped, as it is when the patch's size changes. A centre
+that moves for another reason (triangulation, bundle adjustment) keeps its
+term: the directions change by the move over the camera distance. What
+separates the two is not settled. One candidate is a move of more than a
+texel in the patch's plane. As built, every move of the centre alone keeps the
+term.
 
-The two leftovers, `τ` and `k` take the photographs of the whole
-reconstruction to read, for the same reason as the stored colour test.
-Storing them lets a caller that holds one track's photographs fit that
-track's terms.
-
-### What it means, for a reader of the file alone
-
-The format spec has to define the term without reference to sfmtool's code
-([TEMPLATE.md](../TEMPLATE.md#file-format-specs-stand-alone)). Proposed text:
-
-> A point's patch is seen from the unit direction `d = (d_u, d_v, d_n)`, from
-> the patch centre to the camera centre, along the unit vectors of the
-> point's stored half-extents `u` and `v` and along its outward normal
-> `normalize(u × v)`. The light of the patch in a calibrated photograph,
-> taken into the common colour space, is modelled as
-> `2^(b_u d_u + b_v d_v + b_n d_n)` times a light that is the same from every
-> direction, equally in the three channels. The coefficients `b` are in
-> stops. To compare what two cameras at directions `d_1` and `d_2` see, a
-> reader multiplies the light seen from `d_1` by `2^(b · (d_2 − d_1))`. The
-> model is a fit to the directions the point was photographed from; it says
-> nothing of others, and it names no cause.
-
-The term does not enter `L_common`, the formula that applies the colour model
-to a pixel: that formula depends on the photograph and the term on the point.
-
-### Why it is in the colour model
-
-The coefficients are fitted to brightness read through the image records, and
-part of them can move between the records and the coefficients without
-changing any comparison
-([The part the data do not determine](#the-part-the-data-do-not-determine)).
-So a set of coefficients belongs to the records it was fitted with: dropping
-the colour model drops the terms, and a joint calibration replaces them. The
-file's `colour_model_xxh128` covers both.
-
-In memory the choice is different. `StoredColourModel` is held by the image
-set and holds one entry per image and per camera, and every operation on
-points carries it as it is. A per-point column there would fall out of step
-with the points. Proposed: the coefficients and the status are held with the
-other per-point columns, such as `normal_confidence`, so that a removal, a
-subset or a reordering of points carries them by its row map; the figures are
-held in the calibration record; and the writer puts both in the section.
-
-### When the patch or its observations change
-
-**A turn of the frame does not invalidate the term, if the coefficients are
-turned with it.** `β · d` is linear in `d`, so it is the dot product of two
-vectors, whatever frame both are written in. With `R` the matrix whose
-columns are the unit `u`, the unit `v` and the normal, the same function of
-direction in a new frame `R′` has the coefficients `β′ = R′ᵀ R β`. The turn is
-exact, needs no photograph, and agrees with the fit, whose shrinkage is the
-same for the three axes. Coefficients left as they were under a turned frame
-are wrong.
-
-A reader cannot detect that mistake from the columns, so the file format
-states a duty of the writer, and the in-memory reconstruction does it in one
-place: the function that replaces a point's patch frame. The format spec's
-present rule, that a writer that moves points or adds or removes tracks keeps
-the colour model's section as it is
-([§ Keeping the model true](../formats/sfmr-file-format.md#keeping-the-model-true)),
-would no longer hold for the terms. Proposed rules:
-
-| Change | The term |
-|---|---|
-| The normal or the in-plane axes turn, the centre and size stay | Turned with the frame |
-| A rotation, translation or scale of the whole scene | Kept: the directions and the frame turn together |
-| The patch's size changes, or its centre moves along the surface | Dropped: the patch covers another piece of surface |
-| The centre moves for another reason (triangulation, bundle adjustment) | Kept. The directions change by the move over the camera distance |
-| A patch surface is measured, or its texels change | Kept, until the next fit reads the new texels |
-| An observation is added or removed | Kept: the term describes the patch, not the views |
-| The point becomes a point at infinity or loses its frame | Dropped |
-| Two points are merged, or a point is new | `not_fitted` |
-
-What separates "for another reason" from "along the surface" is not settled.
-One candidate is a move of more than a texel in the patch's plane.
-
-An observation removed as glare did bend the kept term. That is a reason to
-fit again, which the loop of [Part B](#part-b-the-outer-loop) does before it
-ends, and not for a third status.
-
-**Points that have no term.** All views of a point at infinity share one
-direction, and a point without a patch frame has no axes to write the
-coefficients in, so both are `not_fitted`. So is a point held or ranged by a
-constraint, which the step does not judge, and a point with fewer than the
-minimum of usable views.
-
-**Images that change.** Removing an image, or calibrating one that was not
-calibrated, changes no other record and keeps the terms. When no calibrated
-image is left, the calibration record is dropped, as today, and the terms
-with it.
-
-### The format version
-
-[format-versions.md](../formats/format-versions.md#when-a-formats-version-changes)
-counts a new required entry, a new optional entry and a new metadata key as
-changes of version. It allows a version that no release has written to change
-in place, where no file under `test-data/` holds what the change affects.
-
-- The current version is 21. The last release, 0.4.1, writes version 16. The
-  `colour_model/` section starts at version 19, so no release has written
-  it, and no file under `test-data/` holds one.
-- Built before the next release, this change may therefore be made in
-  version 21, with no conversion. Every version 21 file a development build
-  wrote before the change would then be refused, calibrated or not, since
-  each holds the section and none has the new entries, and `sfm ws upgrade`
-  would not convert it. Version 19, which no release has written either,
-  became version 20 partly for that reason
-  ([§ Version 19 → Version 20](../formats/sfmr-file-format.md#version-19--version-20)),
-  so a new version is open before the release too.
-- Built after a release that writes version 21 or later, it is a new version,
-  with a reader conversion (every point `not_fitted`, the object `null`),
-  `sfm ws upgrade` support, tests and a "Version N → N+1" section.
-
-Which case applies depends on when it is built, and is checked then. In both,
-the entries are required in every file, as the rest of the section is, so
-that a reconstruction with no terms has one spelling and one hash.
+A bench commit is a second case. It is compared by its patch frames alone, and
+a fit that moved the point may have scaled its patch with the distance, which
+looks the same as a resize. As built, such a commit drops the term.
 
 ### Who reads it
 

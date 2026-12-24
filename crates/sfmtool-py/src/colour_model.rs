@@ -25,6 +25,7 @@ use sfmtool_core::reconstruction::colour_model::{
 use sfmtool_sfmr_format::{
     ColourCalibrationRecord, ColourModelColumns, ColourTestNullSource,
     StoredColourCalibrationOptions, StoredColourTest, StoredColourTestOptions,
+    ViewDirectionTermFigures,
 };
 
 use crate::helpers::{
@@ -77,7 +78,7 @@ pub(crate) const COLOUR_MODEL_KEYS: [&str; 11] = [
 ];
 
 /// The keys of a colour model dict's `calibration`.
-const CALIBRATION_KEYS: [&str; 12] = [
+const CALIBRATION_KEYS: [&str; 13] = [
     "image_connected_sets",
     "point_count",
     "observation_count",
@@ -90,6 +91,17 @@ const CALIBRATION_KEYS: [&str; 12] = [
     "held_out_record_variance_ratio",
     "options",
     "colour_test",
+    "view_direction_term",
+];
+
+/// The keys of a calibration's `view_direction_term`.
+const VIEW_DIRECTION_TERM_KEYS: [&str; 6] = [
+    "leftover_stops",
+    "leftover_without_term_stops",
+    "coefficient_spread_stops",
+    "gain_noise_factor",
+    "min_views",
+    "point_count",
 ];
 
 /// The keys of a calibration's `colour_test`.
@@ -106,7 +118,7 @@ const COLOUR_TEST_KEYS: [&str; 9] = [
 ];
 
 /// The keys of a colour test's `options`.
-const COLOUR_TEST_OPTION_KEYS: [&str; 7] = [
+const COLOUR_TEST_OPTION_KEYS: [&str; 8] = [
     "texel_quantile",
     "view_quantile",
     "min_null_pairs",
@@ -114,7 +126,53 @@ const COLOUR_TEST_OPTION_KEYS: [&str; 7] = [
     "pair_max_scale_ratio",
     "sampler",
     "anisotropic_threshold",
+    "view_direction_term",
 ];
+
+/// The figures of the view-direction terms as their Python dict: the
+/// `view_direction_term` object of the file's calibration record, key for
+/// key.
+fn view_direction_figures_to_py<'py>(
+    py: Python<'py>,
+    figures: &ViewDirectionTermFigures,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("leftover_stops", figures.leftover_stops)?;
+    d.set_item(
+        "leftover_without_term_stops",
+        figures.leftover_without_term_stops,
+    )?;
+    d.set_item("coefficient_spread_stops", figures.coefficient_spread_stops)?;
+    d.set_item("gain_noise_factor", figures.gain_noise_factor)?;
+    d.set_item("min_views", figures.min_views)?;
+    d.set_item("point_count", figures.point_count)?;
+    Ok(d)
+}
+
+/// The figures a calibration dict's `view_direction_term` holds: `None` for
+/// `None`, and otherwise a dict of the form [`view_direction_figures_to_py`]
+/// makes, with its keys checked. The values are checked where the model is
+/// used, by the format's own rules.
+fn view_direction_figures_from_py(
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Option<ViewDirectionTermFigures>> {
+    if value.is_none() {
+        return Ok(None);
+    }
+    const WHAT: &str = "colour_model['calibration']['view_direction_term']";
+    let d = value
+        .cast::<PyDict>()
+        .map_err(|_| PyTypeError::new_err(format!("{WHAT} must be a dict or None")))?;
+    refuse_unknown_keys(d, WHAT, &VIEW_DIRECTION_TERM_KEYS)?;
+    Ok(Some(ViewDirectionTermFigures {
+        leftover_stops: get_item(d, "leftover_stops")?.extract()?,
+        leftover_without_term_stops: get_item(d, "leftover_without_term_stops")?.extract()?,
+        coefficient_spread_stops: get_item(d, "coefficient_spread_stops")?.extract()?,
+        gain_noise_factor: get_item(d, "gain_noise_factor")?.extract()?,
+        min_views: get_item(d, "min_views")?.extract()?,
+        point_count: get_item(d, "point_count")?.extract()?,
+    }))
+}
 
 /// A stored colour test as its Python dict: the `colour_test` object of the
 /// file's calibration record, key for key, with `bar` `None` where the test
@@ -145,6 +203,7 @@ fn colour_test_to_py<'py>(
     let sampler = serde_json::to_value(options.sampler).map_err(value_err)?;
     o.set_item("sampler", serde_to_py(py, &sampler)?)?;
     o.set_item("anisotropic_threshold", options.anisotropic_threshold)?;
+    o.set_item("view_direction_term", options.view_direction_term)?;
     t.set_item("options", o)?;
     Ok(t)
 }
@@ -199,6 +258,7 @@ fn colour_test_from_py(
             anisotropic_threshold: get_optional_item(o, "anisotropic_threshold")?
                 .map(|v| v.extract())
                 .transpose()?,
+            view_direction_term: get_item(o, "view_direction_term")?.extract()?,
         },
     }))
 }
@@ -362,6 +422,13 @@ pub(crate) fn colour_model_to_py<'py>(
                 None => c.set_item("colour_test", py.None())?,
                 Some(test) => c.set_item("colour_test", colour_test_to_py(py, test)?)?,
             }
+            match &record.view_direction_term {
+                None => c.set_item("view_direction_term", py.None())?,
+                Some(figures) => c.set_item(
+                    "view_direction_term",
+                    view_direction_figures_to_py(py, figures)?,
+                )?,
+            }
             d.set_item("calibration", c)?;
         }
     }
@@ -467,6 +534,11 @@ pub(crate) fn colour_model_from_py(
                 },
                 // Required, `None` where no colour test is stored.
                 colour_test: colour_test_from_py(py, &get_item(c, "colour_test")?)?,
+                // Required, `None` where no point has a term.
+                view_direction_term: view_direction_figures_from_py(&get_item(
+                    c,
+                    "view_direction_term",
+                )?)?,
             })
         }
     };

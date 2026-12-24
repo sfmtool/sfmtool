@@ -377,6 +377,40 @@ pub struct ColourCalibrationRecord {
     /// not read every calibrated image's photograph, or the file is older
     /// than [`crate::COLOUR_TEST_FORMAT_VERSION`].
     pub colour_test: Option<StoredColourTest>,
+    /// The figures the points' view-direction terms were fitted under
+    /// ([`crate::ViewDirectionTermColumns`]): `Some` exactly when some point
+    /// has a term, which [`crate::validate_view_direction_terms`] checks. A
+    /// file older than [`crate::VIEW_DIRECTION_TERM_FORMAT_VERSION`] reads
+    /// as `None`.
+    pub view_direction_term: Option<ViewDirectionTermFigures>,
+}
+
+/// The figures the view-direction terms of a file's points were fitted
+/// under: the `view_direction_term` object of the calibration in
+/// `colour_model/metadata.json`. They are read from the whole reconstruction
+/// at once and are the same for every point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewDirectionTermFigures {
+    /// The standard deviation of a view's brightness about its point's level
+    /// and term, beyond the noise of its reading, in stops. Finite, not
+    /// negative and at most [`Self::leftover_without_term_stops`].
+    pub leftover_stops: f32,
+    /// The same with no term. Finite and greater than `0`, so that the share
+    /// of the variance the terms leave, the square of the first over this
+    /// one, is a number.
+    pub leftover_without_term_stops: f32,
+    /// The standard deviation of a coefficient between points, about zero,
+    /// in stops. Finite and not negative.
+    pub coefficient_spread_stops: f32,
+    /// The variance of a view's gain from its texels' noise, over their
+    /// squared spread divided by their count. Finite and not negative.
+    pub gain_noise_factor: f32,
+    /// The fewest views a point needed for its term to be fitted. At least
+    /// `1`.
+    pub min_views: u32,
+    /// The points that had a term when the figures were read. At least `1`,
+    /// and not updated when points are added or removed afterwards.
+    pub point_count: u64,
 }
 
 /// What the null of a [`StoredColourTest`] was read from. Stored by its
@@ -437,6 +471,9 @@ pub struct StoredColourTestOptions {
     /// The sampler rule's threshold; `Some` exactly for
     /// [`ReadingSampler::PerView`], and then finite.
     pub anisotropic_threshold: Option<f64>,
+    /// Whether the views were compared through their points' view-direction
+    /// terms ([`crate::ViewDirectionTermColumns`]).
+    pub view_direction_term: bool,
 }
 
 /// The colour test a calibration read from a reconstruction: what a view of
@@ -484,8 +521,9 @@ pub struct StoredColourTest {
     pub options: StoredColourTestOptions,
 }
 
-/// The colour model of a `.sfmr` file: the ten columns of its
-/// `colour_model/` section and the calibration its metadata records.
+/// The colour model of a `.sfmr` file: the ten per-image and per-camera
+/// columns of its `colour_model/` section and the calibration its metadata
+/// records.
 ///
 /// `N` is the image count and `C` the camera count. Equality compares the
 /// standard errors with two `NaN`s equal, since both say the same thing is
@@ -692,6 +730,16 @@ impl ColourModelColumns {
                     *threshold += 0.0;
                 }
             }
+            if let Some(figures) = &mut record.view_direction_term {
+                for value in [
+                    &mut figures.leftover_stops,
+                    &mut figures.leftover_without_term_stops,
+                    &mut figures.coefficient_spread_stops,
+                    &mut figures.gain_noise_factor,
+                ] {
+                    number(value);
+                }
+            }
         }
     }
 
@@ -769,6 +817,14 @@ impl ColourModelColumns {
                     "anisotropic_threshold": record.options.anisotropic_threshold,
                 },
                 "colour_test": record.colour_test.as_ref().map(colour_test_json),
+                "view_direction_term": record.view_direction_term.map(|figures| json!({
+                    "leftover_stops": figures.leftover_stops,
+                    "leftover_without_term_stops": figures.leftover_without_term_stops,
+                    "coefficient_spread_stops": figures.coefficient_spread_stops,
+                    "gain_noise_factor": figures.gain_noise_factor,
+                    "min_views": figures.min_views,
+                    "point_count": figures.point_count,
+                })),
             }),
         };
         json!({
@@ -777,6 +833,7 @@ impl ColourModelColumns {
             "model": colour_model_definition(crate::SFMR_FORMAT_VERSION),
             "image_status_names": ColourImageStatus::NAMES,
             "camera_response_status_names": ColourResponseStatus::NAMES,
+            "point_view_direction_status_names": crate::ViewDirectionStatus::NAMES,
             "calibration": calibration,
             "applied_to": applied_to(),
         })
@@ -803,6 +860,7 @@ pub(crate) fn colour_test_json(test: &StoredColourTest) -> Value {
             "pair_max_scale_ratio": test.options.pair_max_scale_ratio,
             "sampler": test.options.sampler,
             "anisotropic_threshold": test.options.anisotropic_threshold,
+            "view_direction_term": test.options.view_direction_term,
         },
     })
 }
@@ -949,8 +1007,10 @@ const MEASURED_KEYS: [&str; 3] = [
 /// `held_out_leftover_levels_rgb` key and reads with that leftover not
 /// measured, and a file older than [`crate::COLOUR_TEST_FORMAT_VERSION`] has
 /// neither a `colour_test` key nor those of [`MEASURED_KEYS`] and reads with
-/// no colour test stored and their figures not measured. The values are
-/// checked by [`validate_colour_model`].
+/// no colour test stored and their figures not measured. A file older than
+/// [`crate::VIEW_DIRECTION_TERM_FORMAT_VERSION`] has no `view_direction_term`
+/// key and reads with no figures. The values are checked by
+/// [`validate_colour_model`].
 fn parse_calibration(
     value: &Value,
     version: u32,
@@ -989,6 +1049,9 @@ fn parse_calibration(
                 keys.push("colour_test");
                 keys.extend(MEASURED_KEYS);
             }
+            if version >= crate::VIEW_DIRECTION_TERM_FORMAT_VERSION {
+                keys.push("view_direction_term");
+            }
             // A file of this version that a development build wrote before one
             // of these keys was added has a colour test, so its refusal says
             // what to do about it.
@@ -1004,6 +1067,13 @@ fn parse_calibration(
             let colour_test = match object.get("colour_test") {
                 None | Some(Value::Null) => None,
                 Some(test) => Some(parse_colour_test(&format!("{what}.colour_test"), test)?),
+            };
+            let view_direction_term = match object.get("view_direction_term") {
+                None | Some(Value::Null) => None,
+                Some(figures) => Some(parse_view_direction_figures(
+                    &format!("{what}.view_direction_term"),
+                    figures,
+                )?),
             };
             let sets = &object["image_connected_sets"];
             let image_connected_sets: Vec<u32> = sets
@@ -1090,9 +1160,39 @@ fn parse_calibration(
                     anisotropic_threshold,
                 },
                 colour_test,
+                view_direction_term,
             }))
         }
     }
+}
+
+/// The `view_direction_term` object of a calibration, named `what` in a
+/// refusal. The values are checked by [`validate_colour_model`].
+fn parse_view_direction_figures(
+    what: &str,
+    value: &Value,
+) -> Result<ViewDirectionTermFigures, String> {
+    let object = exact_object(
+        what,
+        value,
+        &[
+            "leftover_stops",
+            "leftover_without_term_stops",
+            "coefficient_spread_stops",
+            "gain_noise_factor",
+            "min_views",
+            "point_count",
+        ],
+    )?;
+    let number = |key: &str| float(&format!("{what}.{key}"), &object[key]);
+    Ok(ViewDirectionTermFigures {
+        leftover_stops: number("leftover_stops")?,
+        leftover_without_term_stops: number("leftover_without_term_stops")?,
+        coefficient_spread_stops: number("coefficient_spread_stops")?,
+        gain_noise_factor: number("gain_noise_factor")?,
+        min_views: count(what, object, "min_views", u64::from(u32::MAX))? as u32,
+        point_count: count(what, object, "point_count", u64::MAX)?,
+    })
 }
 
 /// The sampler and its threshold under `object`'s keys `sampler` and
@@ -1190,6 +1290,7 @@ fn parse_colour_test(what: &str, value: &Value) -> Result<StoredColourTest, Stri
             "pair_max_scale_ratio",
             "sampler",
             "anisotropic_threshold",
+            "view_direction_term",
         ],
     )?;
     let number = |key: &str| {
@@ -1197,6 +1298,12 @@ fn parse_colour_test(what: &str, value: &Value) -> Result<StoredColourTest, Stri
             .as_f64()
             .ok_or_else(|| format!("{options_what}.{key} is {}, not a number", options[key]))
     };
+    let view_direction_term = options["view_direction_term"].as_bool().ok_or_else(|| {
+        format!(
+            "{options_what}.view_direction_term is {}, not true or false",
+            options["view_direction_term"]
+        )
+    })?;
     let (sampler, anisotropic_threshold) = parse_sampler(&options_what, options)?;
     Ok(StoredColourTest {
         resolution: small("resolution")?,
@@ -1215,6 +1322,7 @@ fn parse_colour_test(what: &str, value: &Value) -> Result<StoredColourTest, Stri
             pair_max_scale_ratio: number("pair_max_scale_ratio")?,
             sampler,
             anisotropic_threshold,
+            view_direction_term,
         },
     })
 }
@@ -1231,14 +1339,21 @@ pub(crate) struct ColourModelMetadata {
     /// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`], which holds no such
     /// column.
     pub(crate) response_legend: Vec<u8>,
+    /// The canonical [`crate::ViewDirectionStatus`] code of each stored
+    /// `point_view_direction_status` code; empty for a file older than
+    /// [`crate::VIEW_DIRECTION_TERM_FORMAT_VERSION`], which holds no such
+    /// column.
+    pub(crate) view_direction_legend: Vec<u8>,
     pub(crate) calibration: Option<ColourCalibrationRecord>,
 }
 
 /// Parse and check `colour_model/metadata.json` of a file of format version
 /// `version`, `image_count` images and `camera_count` cameras: exactly the
-/// keys that version defines (seven from
-/// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`] on, six before it, without
-/// `camera_response_status_names`), the counts those of the file, `model`
+/// keys that version defines (eight from
+/// [`crate::VIEW_DIRECTION_TERM_FORMAT_VERSION`] on; without
+/// `point_view_direction_status_names` before it, and without
+/// `camera_response_status_names` before
+/// [`crate::COLOUR_RESPONSE_FORMAT_VERSION`]), the counts those of the file, `model`
 /// exactly what that version states and `applied_to` exactly what the format
 /// states, legends of defined names and a calibration object of its state's
 /// keys.
@@ -1259,6 +1374,10 @@ pub(crate) fn parse_colour_model_metadata(
     ];
     if with_response {
         keys.push("camera_response_status_names");
+    }
+    let with_terms = version >= crate::VIEW_DIRECTION_TERM_FORMAT_VERSION;
+    if with_terms {
+        keys.push("point_view_direction_status_names");
     }
     let object = exact_object(SECTION, value, &keys)?;
     for (key, expected) in [("image_count", image_count), ("camera_count", camera_count)] {
@@ -1298,6 +1417,15 @@ pub(crate) fn parse_colour_model_metadata(
         } else {
             Vec::new()
         },
+        view_direction_legend: if with_terms {
+            parse_status_names(
+                "point_view_direction_status_names",
+                &object["point_view_direction_status_names"],
+                &crate::ViewDirectionStatus::NAMES,
+            )?
+        } else {
+            Vec::new()
+        },
         calibration: parse_calibration(&object["calibration"], version)?,
     })
 }
@@ -1333,7 +1461,8 @@ fn first_difference(path: &str, given: &Value, expected: &Value) -> String {
 }
 
 /// The canonical code of each stored status code of the column `column`
-/// (`image_status` or `camera_response_status`), resolved through `legend`;
+/// (`image_status`, `camera_response_status` or
+/// `point_view_direction_status`), resolved through `legend`;
 /// a code past the legend's end is refused.
 pub(crate) fn resolve_status(column: &str, codes: &[u8], legend: &[u8]) -> Result<Vec<u8>, String> {
     codes
@@ -1393,8 +1522,10 @@ fn canonical_column(name: &str, mut values: impl Iterator<Item = f32>) -> Result
 /// that the calibration record is present exactly when some
 /// image is calibrated, with one connected set per image, a held-out
 /// leftover that is finite and not negative, in stops and, where it is
-/// stated, in stored levels, options in their ranges, and a colour test,
-/// where it holds one, whose values keep the rules of [`StoredColourTest`].
+/// stated, in stored levels, options in their ranges, a colour test,
+/// where it holds one, whose values keep the rules of [`StoredColourTest`],
+/// and view-direction figures, where it holds them, in the ranges
+/// [`ViewDirectionTermFigures`] gives.
 ///
 /// Read, write and verify all route through this, so the three enforce the
 /// same rules.
@@ -1716,9 +1847,60 @@ pub fn validate_colour_model(
         options.anisotropic_threshold,
     )?;
     match &record.colour_test {
-        None => Ok(()),
-        Some(test) => validate_colour_test(&format!("{what}.colour_test"), test),
+        None => {}
+        Some(test) => validate_colour_test(&format!("{what}.colour_test"), test)?,
     }
+    match &record.view_direction_term {
+        None => Ok(()),
+        Some(figures) => {
+            validate_view_direction_figures(&format!("{what}.view_direction_term"), figures)
+        }
+    }
+}
+
+/// Refuse the figures the view-direction terms were fitted under, the
+/// calibration's `view_direction_term` named `what`, where one is out of the
+/// range [`ViewDirectionTermFigures`] gives it.
+fn validate_view_direction_figures(
+    what: &str,
+    figures: &ViewDirectionTermFigures,
+) -> Result<(), String> {
+    for (key, value) in [
+        ("leftover_stops", figures.leftover_stops),
+        (
+            "leftover_without_term_stops",
+            figures.leftover_without_term_stops,
+        ),
+        ("coefficient_spread_stops", figures.coefficient_spread_stops),
+        ("gain_noise_factor", figures.gain_noise_factor),
+    ] {
+        if !(value.is_finite() && value >= 0.0 && has_canonical_bits(value)) {
+            return Err(format!(
+                "{what}.{key} is {value}; it is a finite number, 0 or more, with 0 stored as +0"
+            ));
+        }
+    }
+    let (with, without) = (figures.leftover_stops, figures.leftover_without_term_stops);
+    if without == 0.0 {
+        return Err(format!(
+            "{what}.leftover_without_term_stops is 0; it is greater than 0"
+        ));
+    }
+    if with > without {
+        return Err(format!(
+            "{what}.leftover_stops is {with}, more than the {without} of \
+             leftover_without_term_stops; the terms leave no more than there is without them"
+        ));
+    }
+    for (key, value) in [
+        ("min_views", u64::from(figures.min_views)),
+        ("point_count", figures.point_count),
+    ] {
+        if value < 1 {
+            return Err(format!("{what}.{key} is 0; it is at least 1"));
+        }
+    }
+    Ok(())
 }
 
 /// Refuse a sampler and threshold, of the options object `what`, that do not

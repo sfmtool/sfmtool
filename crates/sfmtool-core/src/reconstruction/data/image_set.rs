@@ -163,7 +163,7 @@ pub struct ImageSet {
     /// [`Self::colour_model_in_step`] says what that stands for, and a save
     /// refuses a model with a fitted value and another image or camera
     /// count. Read it with [`Self::colour_model`] and replace it with
-    /// [`Self::set_colour_model`].
+    /// [`SfmrReconstruction::set_colour_model`](super::SfmrReconstruction::set_colour_model).
     pub(crate) colour_model: StoredColourModel,
 }
 
@@ -233,14 +233,21 @@ impl ImageSet {
         }
     }
 
-    /// Replace the colour model.
+    /// Replace the colour model. [`SfmrReconstruction::set_colour_model`] is
+    /// the call for a whole reconstruction, whose points hold view-direction
+    /// terms that belong to the model.
+    ///
+    /// [`SfmrReconstruction::set_colour_model`]: super::SfmrReconstruction::set_colour_model
     ///
     /// # Errors
     ///
     /// [`ColourModelError::Counts`] where `model` does not hold one record
     /// per image and one vignetting curve per camera of this set; the model
     /// held is then left as it is.
-    pub fn set_colour_model(&mut self, model: StoredColourModel) -> Result<(), ColourModelError> {
+    pub(crate) fn set_colour_model(
+        &mut self,
+        model: StoredColourModel,
+    ) -> Result<(), ColourModelError> {
         let (model_images, model_cameras) = (
             model.model().images().len(),
             model.model().vignetting().len(),

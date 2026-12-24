@@ -93,6 +93,7 @@ fn stored_model(
             anisotropic_threshold: Some(0.1),
         },
         colour_test: None,
+        view_direction_term: None,
     };
     StoredColourModel::new(model, errors, Some(calibration)).unwrap()
 }

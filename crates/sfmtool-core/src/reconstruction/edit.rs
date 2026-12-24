@@ -268,6 +268,7 @@ impl SfmrReconstruction {
                 max_track_feature_index: self.point_set.max_track_feature_index.clone(),
                 // Settled below.
                 patch_surface: None,
+                view_direction_terms: None,
             },
         };
         // A similarity of positive scale carries every patch's centre, u and v
@@ -686,6 +687,7 @@ impl SfmrReconstruction {
                 image_feature_to_point: new_image_feature_to_point,
                 max_track_feature_index: new_max_track_feature_index,
                 patch_surface: None,
+                view_direction_terms: None,
             },
         };
         // No frame moves: each surviving patch keeps its rows, and each kept
@@ -699,6 +701,8 @@ impl SfmrReconstruction {
             PatchFrameEdit::Compared,
             &crate::progress::Progress::none(),
         );
+        // A subset with no calibrated image has no calibration record.
+        subset.drop_view_direction_terms_without_figures();
         subset.rescore_points_from_inline_keypoints(&lost_observation);
         Ok(subset)
     }
@@ -875,6 +879,7 @@ impl SfmrReconstruction {
                 image_feature_to_point: new_image_feature_to_point,
                 max_track_feature_index: new_max_track_feature_index,
                 patch_surface: None,
+                view_direction_terms: None,
             },
         };
         // No frame moves: each surviving patch keeps its rows and its

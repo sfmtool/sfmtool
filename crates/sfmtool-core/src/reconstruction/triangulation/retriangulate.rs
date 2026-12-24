@@ -1051,7 +1051,7 @@ fn write_in_place(
     // new frame or left unmeasured).
     out.point_set.carry_patch_surface_in_place(
         &work.base.point_set,
-        crate::reconstruction::PatchFrameEdit::Compared,
+        crate::reconstruction::PatchFrameEdit::MovedAtAngularSize,
         progress,
     )?;
     out.rebuild_derived_fields();
@@ -1138,7 +1138,8 @@ fn write_overlay(
                 pixels,
             );
         }
-        let to = next.replace_point(index, record)?;
+        let edit = crate::reconstruction::PatchFrameEdit::MovedAtAngularSize;
+        let to = next.replace_point_by(index, record, Some(edit))?;
         moves.push((index, to));
         points.push(RetriangulatedPoint {
             index,

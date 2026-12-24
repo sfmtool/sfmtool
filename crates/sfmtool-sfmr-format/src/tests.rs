@@ -19,6 +19,7 @@ mod patch_surface;
 mod per_image_adjustments;
 mod sift_files_keypoints;
 mod stored_json;
+mod view_direction_terms;
 
 /// Image readings for `image_count` images: image `i` has sharpness
 /// `(i + 1) / 64` and tensor `[0.002 · (i + 1), 0.001 · (i + 1), -0.0005]`,
@@ -240,6 +241,7 @@ fn make_test_data() -> SfmrData {
         observed_depth_histogram_counts: Array2::zeros((image_count, num_buckets)),
         measurements: MeasurementsData::default(),
         colour_model: None,
+        view_direction_terms: None,
     }
 }
 
@@ -727,7 +729,9 @@ fn test_content_hash_populated() {
     write_sfmr(&path, &mut data).unwrap();
     let loaded = read_sfmr(&path).unwrap();
     // Frozen at format version 21 as it changed in place, which no release
-    // wrote: the `clipped` text of the colour model's `model` object names
+    // wrote: the `colour_model/` section holds the two view-direction
+    // entries and their legend; the fixture has no term. Before that it was
+    // frozen at format version 21 as it changed in place: the `clipped` text of the colour model's `model` object names
     // 255 alone. Before that it was frozen at format version 21 as it changed
     // in place: the standard error of each image's colour record became two
     // entries, of the exposure offset and of the channel offsets, in place
@@ -777,7 +781,7 @@ fn test_content_hash_populated() {
     // that; otherwise the writer has regressed.
     assert_eq!(
         loaded.content_hash.content_xxh128,
-        "66f8b6ffc108c97ee6704fa61cf6ce33"
+        "8cb1aa25b93a2386b76a834a2d74974d"
     );
 
     // All hashes should be non-empty 32-char hex strings
@@ -1328,6 +1332,7 @@ fn test_empty_reconstruction() {
         observed_depth_histogram_counts: Array2::zeros((0, num_buckets)),
         measurements: MeasurementsData::default(),
         colour_model: None,
+        view_direction_terms: None,
     };
 
     let tmp = tempfile::tempdir().unwrap();
@@ -3795,6 +3800,14 @@ fn entry_names_are_pinned() {
         e::distance_measurements_units(37),
         "measurements/distance/units.37.uint8.zst"
     );
+    assert_eq!(
+        e::colour_model_point_view_direction_coefficients(37),
+        "colour_model/point_view_direction_coefficients.37.3.float16.zst"
+    );
+    assert_eq!(
+        e::colour_model_point_view_direction_status(37),
+        "colour_model/point_view_direction_status.37.uint8.zst"
+    );
 }
 
 /// The archive a real write produces, pinned entry by entry.
@@ -3849,6 +3862,8 @@ fn archive_entry_names_pin_call_sites() {
         "colour_model/image_exposure_offsets.3.float32.zst",
         "colour_model/image_status.3.uint8.zst",
         "colour_model/metadata.json.zst",
+        "colour_model/point_view_direction_coefficients.5.3.float16.zst",
+        "colour_model/point_view_direction_status.5.uint8.zst",
         "content_hash.json.zst",
         "derived/depth_statistics.json.zst",
         "derived/observed_depth_histogram_counts.3.128.uint32.zst",

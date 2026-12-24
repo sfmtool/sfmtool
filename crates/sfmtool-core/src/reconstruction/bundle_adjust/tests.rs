@@ -2334,7 +2334,8 @@ fn a_solve_with_no_per_image_release_reports_no_spread() {
 #[test]
 fn a_moved_point_has_its_patch_surface_resampled_and_a_still_one_keeps_it() {
     use crate::reconstruction::data::test_support::{
-        assert_carried_in_place, default_rows, surface_rows, with_test_patch_surface,
+        assert_carried_in_place, assert_terms_kept_in_place, default_rows, surface_rows,
+        with_test_patch_surface, with_test_view_direction_terms,
     };
     use crate::reconstruction::PatchFrameEdit;
     let mut source = perturbed();
@@ -2347,6 +2348,7 @@ fn a_moved_point_has_its_patch_surface_resampled_and_a_still_one_keeps_it() {
         .collect();
     let (mut source, _) = source.select_rows(&keep_row, &[true; POINTS]);
     with_test_patch_surface(&mut source, 4);
+    let source = with_test_view_direction_terms(&source);
     let options = BundleAdjustOptions::default();
     let (out, report) =
         bundle_adjust(&source, &options, &Progress::none()).expect("the fixture is well posed");
@@ -2357,6 +2359,14 @@ fn a_moved_point_has_its_patch_surface_resampled_and_a_still_one_keeps_it() {
         assert_carried_in_place(&source.point_set, &out.point_set, PatchFrameEdit::Compared);
     assert!(counts.unchanged == 1 && counts.resampled > 0, "{counts:?}");
     assert_eq!(counts.kept + counts.made_unmeasured, 0, "{counts:?}");
+    // The solve scaled the patches with their points' distance, which keeps
+    // each view-direction term.
+    let half_extent = |r: &SfmrReconstruction| {
+        let u = r.point_set.stored_patch_frame(1).unwrap().u;
+        Vector3::from(u).norm()
+    };
+    assert!((half_extent(&out) / half_extent(&source) - 1.0).abs() > 1e-4);
+    assert_terms_kept_in_place(&source, &out);
 
     // From the adjusted value with one point pushed off by about half a
     // texel, a second adjustment moves the rest only slightly.

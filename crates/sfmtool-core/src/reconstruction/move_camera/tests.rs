@@ -585,7 +585,8 @@ fn the_edited_gatherer_agrees_with_the_plain_one() {
 #[test]
 fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface() {
     use crate::reconstruction::data::test_support::{
-        assert_carried_in_place, with_test_patch_surface,
+        assert_carried_in_place, assert_terms_kept_in_place, with_test_patch_surface,
+        with_test_view_direction_terms,
     };
     // Point 0 is not seen by image 0, which moves, so it is left alone.
     let mut observed_by = all_seen(WORLD.len());
@@ -593,6 +594,7 @@ fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface() {
     let truth_recon = truth(&observed_by, &[]);
     let mut wrong = displaced(&truth_recon);
     with_test_patch_surface(&mut wrong, TILE);
+    let wrong = with_test_view_direction_terms(&wrong);
     let (moved, report) = move_camera(&wrong, 0, &pose(&truth_recon, 0)).expect("a finite pose");
     let counts = assert_carried_in_place(
         &wrong.point_set,
@@ -610,6 +612,7 @@ fn a_re_triangulated_point_keeps_or_resamples_its_patch_surface() {
         "{counts:?}"
     );
     assert_eq!(counts.made_unmeasured, 0, "{counts:?}");
+    assert_terms_kept_in_place(&wrong, &moved);
 }
 
 #[test]

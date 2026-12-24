@@ -1221,6 +1221,7 @@ fn stored_test_options(options: &ClearInconsistentColourOptions) -> StoredColour
         pair_max_scale_ratio: options.pair_max_scale_ratio,
         sampler: reading_sampler(options.sampler),
         anisotropic_threshold: options.sampler.anisotropic_threshold(),
+        view_direction_term: options.view_direction_term,
     }
 }
 

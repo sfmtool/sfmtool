@@ -90,6 +90,8 @@ struct ArrayCache {
     colors: PyOnceLock<Py<PyArray2<u8>>>,
     rms_reprojection_errors: PyOnceLock<Py<PyArray1<f32>>>,
     normals: PyOnceLock<Py<PyArray2<f32>>>,
+    point_view_direction_coefficients: PyOnceLock<Py<PyArray2<f32>>>,
+    point_view_direction_status: PyOnceLock<Py<PyArray1<u8>>>,
     track_image_indexes: PyOnceLock<Py<PyArray1<u32>>>,
     track_point_indexes: PyOnceLock<Py<PyArray1<u32>>>,
     depth_histogram_counts: PyOnceLock<Py<PyArray2<u32>>>,
@@ -115,6 +117,8 @@ impl Default for ArrayCache {
             colors: PyOnceLock::new(),
             rms_reprojection_errors: PyOnceLock::new(),
             normals: PyOnceLock::new(),
+            point_view_direction_coefficients: PyOnceLock::new(),
+            point_view_direction_status: PyOnceLock::new(),
             track_image_indexes: PyOnceLock::new(),
             track_point_indexes: PyOnceLock::new(),
             depth_histogram_counts: PyOnceLock::new(),
@@ -237,7 +241,9 @@ impl PySfmrReconstruction {
     /// without them gives a reconstruction whose :meth:`save` gathers them.
     /// The colour model (``colour_model``, the dict `read_sfmr` returns) is
     /// optional too: a dict without it, or with ``None``, gives a
-    /// reconstruction with the identity model, no image calibrated.
+    /// reconstruction with the identity model, no image calibrated. So are the
+    /// view-direction terms (``point_view_direction_coefficients`` and
+    /// ``point_view_direction_status``, given together or not at all).
     ///
     /// Args:
     ///     workspace_dir: Resolved workspace directory path.
@@ -466,7 +472,9 @@ impl PySfmrReconstruction {
     /// ``held_out_leftover_levels_rgb`` ``None`` where that calibration did
     /// not measure it and its ``colour_test``, the noise floors, bar and
     /// minimum region that calibration read through the model, ``None``
-    /// where it read none, or ``None`` where no image is calibrated. Each value is in the
+    /// where it read none, and its ``view_direction_term``, the figures
+    /// :attr:`point_view_direction_coefficients` was fitted under, ``None``
+    /// where no point has a term, or ``None`` where no image is calibrated. Each value is in the
     /// one spelling a file stores: ``+0`` for a ``-0``, and the format's one
     /// ``NaN``.
     ///
@@ -477,7 +485,7 @@ impl PySfmrReconstruction {
     /// :meth:`drop_colour_model`.
     #[getter]
     fn colour_model<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let columns = self.inner.image_set.colour_model_in_step().to_columns();
+        let columns = self.inner.colour_model_columns();
         crate::colour_model::colour_model_to_py(py, &columns, true)
     }
 
@@ -1129,6 +1137,44 @@ impl PySfmrReconstruction {
                 .normal_confidence
                 .as_deref()
                 .map(ArrayView1::from)
+        })
+    }
+
+    /// Each point's view-direction coefficients, shape ``(N, 3)`` float32,
+    /// in stops: along the unit vectors of its patch frame's ``u`` and ``v``
+    /// and along its outward normal ``normalize(u x v)``. The point's patch is
+    /// their dot product with ``d`` stops brighter from the unit direction
+    /// ``d``, from the point to the camera's centre in that frame. A row is
+    /// ``(0, 0, 0)`` where :attr:`point_view_direction_status` says the
+    /// point's term is not fitted, and every row is where the reconstruction
+    /// holds none.
+    ///
+    /// An edit that turns a patch frame turns the coefficients with it, so
+    /// they are held to float32 precision; a file stores float16. The figures
+    /// they were fitted under are
+    /// ``colour_model["calibration"]["view_direction_term"]``. Set both
+    /// columns with ``clone_with_changes(point_view_direction_coefficients=...,
+    /// point_view_direction_status=...)``. Read-only, and the same array on
+    /// each read.
+    #[getter]
+    fn point_view_direction_coefficients<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f32>> {
+        cached(py, &self.cache.point_view_direction_coefficients, || {
+            self.inner
+                .point_set
+                .view_direction_term_columns()
+                .coefficients
+        })
+    }
+
+    /// Whether each point has a view-direction term, shape ``(N,)`` uint8:
+    /// ``0`` not fitted and ``1`` fitted. A point at
+    /// infinity, and one whose patch frame gives no normal, is not fitted.
+    /// Read-only, and the same array on each read. See
+    /// :attr:`point_view_direction_coefficients`.
+    #[getter]
+    fn point_view_direction_status<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u8>> {
+        cached(py, &self.cache.point_view_direction_status, || {
+            self.inner.point_set.view_direction_term_columns().status
         })
     }
 
@@ -2957,8 +3003,16 @@ impl PySfmrReconstruction {
     /// ``source_point_indexes`` (an ``(N,)`` int64 array naming, for each
     /// point of the result, the point of this reconstruction it is, or ``-1``
     /// for a new one, so that a call that drops, reorders or adds points
-    /// carries the patch surface rows of each point it names by the same
-    /// rule),
+    /// carries the patch surface rows and the view-direction term of each
+    /// point it names by the same rules),
+    /// ``point_view_direction_coefficients`` and
+    /// ``point_view_direction_status`` (the view-direction terms: an
+    /// ``(N, 3)`` float32 array and an ``(N,)`` uint8 array, passed together
+    /// and checked by the format's rules after ``colour_model`` is applied,
+    /// or both ``None`` to drop the terms; when they are not passed, a point
+    /// whose patch frame turned has its coefficients turned with it, one
+    /// whose patch changed size, or that has no source point, has none, and
+    /// every other keeps its own),
     /// ``image_names``, ``camera_indexes``, ``cameras``,
     /// ``feature_tool_hashes``, ``sift_content_hashes``, ``thumbnails_y_x_rgb``,
     /// ``rig_frame_data``, ``measurements`` (a dict with ``distances``,
@@ -3011,7 +3065,9 @@ impl PySfmrReconstruction {
     /// ``ValueError``, an unknown key ``ValueError``, a column of another
     /// dtype ``TypeError``, and a missing column ``KeyError`` naming it, as
     /// for every dict ``write_sfmr`` and ``from_data`` take; a missing
-    /// ``calibration`` is ``None``.
+    /// ``calibration`` is ``None``. The points' view-direction terms belong
+    /// to the calibration, so a model whose ``view_direction_term`` figures
+    /// are not those held here drops them.
     ///
     /// Without it the colour model is carried. An image
     /// is carried by name where this reconstruction holds an image of its
