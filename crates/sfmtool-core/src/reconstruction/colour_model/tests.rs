@@ -2538,7 +2538,10 @@ fn the_huber_location_is_the_mean_of_close_values_and_bounds_a_far_one() {
 #[test]
 fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_is_refused() {
     let model = random_model(3, 0.5, 0.1, vec![CameraVignetting::default()], 1);
-    let run_with = |sets: &[u32], leftover: [f32; 2], ratio: f32| {
+    let run_with_terms = |sets: &[u32],
+                          leftover: [f32; 2],
+                          ratio: f32,
+                          terms: Option<SettledViewDirectionTerms<'_>>| {
         calibrate_images_from_tiles(
             &Referenced::default(),
             &SettledColourCalibration {
@@ -2547,12 +2550,14 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
                 held_out_leftover_common_stops: leftover[0],
                 held_out_leftover_chromatic_stops: leftover[1],
                 held_out_record_variance_ratios: [0.02, ratio],
-                view_direction_terms: None,
+                view_direction_terms: terms,
             },
             &ColourCalibrationOptions::default(),
             &Progress::none(),
         )
     };
+    let run_with =
+        |sets: &[u32], leftover: [f32; 2], ratio: f32| run_with_terms(sets, leftover, ratio, None);
     let run = |sets: &[u32], leftover: [f32; 2]| run_with(sets, leftover, 0.02);
     assert_eq!(
         run(&[0, 0], [0.1; 2]),
@@ -2587,6 +2592,31 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
         run_with(&[0; 3], [0.1; 2], f32::NAN),
         Err(ColourCalibrationError::HeldOutRecordVarianceRatio { value }) if value.is_nan()
     ));
+    // The view-direction terms: finite coefficients and a share from 0 to 1.
+    let run_terms = |coefficient: f32, leftover_share: f32| {
+        let coefficients = [None, Some([0.1, coefficient, 0.0])];
+        let terms = SettledViewDirectionTerms {
+            coefficients: &coefficients,
+            leftover_share,
+        };
+        run_with_terms(&[0; 3], [0.1; 2], 0.02, Some(terms))
+    };
+    for share in [0.0, 1.0] {
+        assert!(run_terms(0.2, share).is_ok(), "{share}");
+    }
+    for (coefficient, share) in [
+        (f32::NAN, 0.5),
+        (f32::INFINITY, 0.5),
+        (0.2, -0.1),
+        (0.2, 1.1),
+        (0.2, f32::NAN),
+    ] {
+        assert_eq!(
+            run_terms(coefficient, share),
+            Err(ColourCalibrationError::ViewDirectionTerms),
+            "{coefficient}, {share}"
+        );
+    }
     // An image that is not calibrated holds the identity record, so no
     // model gives the fit a record of the caller's to start from: `new`
     // refuses one, in the exposure offset and in a channel offset.

@@ -3731,8 +3731,10 @@ more between sets of runs.
   reported whether or not it runs, so the last count a collector sees is
   the same for every input: the phase `fit colour model` counts fits of
   thirty-two. The fits that settle the shrinkage of the view-direction terms
-  are part of the pair they settle and are not counted. A count is reported once, so the counts rise strictly. With no
-  view-direction term, on
+  are part of the pair they settle and are not counted there: the phase
+  `settle direction terms`, inside `fit colour model`, counts the repeats of
+  the pair, from one, each time a pair is settled. The number of fits is
+  reported once, so it rises strictly. With no view-direction term, on
   the checked-in reconstructions 13 fits run where a response is kept
   (`dino_dog_toy`, `kerry_park`, `seattle_backyard`'s solve file) and
   where none is proposed (the ground truths of `seoul_bull_sculpture` and
@@ -4049,14 +4051,16 @@ holds the response, from the curve to the calibration that decides it:
 [colour_model/tests/direction_terms.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/direction_terms.rs)
 holds the tests of
 [the view-direction terms in the fit](#the-view-direction-terms-in-the-fit), on
-synthetic tiles of 24 images with known records, coefficients and errors but
+synthetic tiles of 16 images with known records, coefficients and errors but
 where it says otherwise:
 
 - **Recovery** at 6, 8 and 14 views a point: `η` and `τ` within 15% and 10% of
   those the tiles were made with, the squared error of the coefficients within
   a quarter of what the errors and the prior leave, `T (Σ off offᵀ + λ I)⁻¹`,
   and the exposure offsets within 0.01 stops and within half of what their
-  stated standard errors expect.
+  stated standard errors expect. The common `ρ` over the chromatic one is
+  within a quarter of `(η/η₀)²` over the share of the views' errors that a
+  level and the coefficients leave of what a level alone leaves.
 - **What the data do not determine**: every patch in an image seen from the
   image's one direction and every patch brighter from the same side. The
   records take the shared part, the coefficients have a mean of zero, and the
@@ -4066,19 +4070,23 @@ where it says otherwise:
   none and one seen from one direction have none and are not counted, although
   they look as different from each side as the others, and the exposure offsets
   are within 0.01 stops, where they are more than 0.02 off with a level alone
-  fitted to those points. On the demo scene's photographs, a point
+  fitted to those points. The repeats that settle the shrinkage are counted
+  from one, inside their phase. On the demo scene's photographs, a point
   held by a constraint, one given a range and one at infinity can have no term
   and every other point can, and the point at infinity alone has one direction
   in all its views.
 - **No term**: with nineteen points that could have one, the calibration is, to
   the bit, that of the same tiles with no direction.
-- **The reconstruction's terms**, on a copy of `seoul_bull_sculpture` with one
-  image withheld: the points hold the reported terms, as many as the figures
-  count, a second run gives the same content hash, and the image added on its
+- **The reconstruction's terms**, on a copy of `seoul_bull_sculpture` with every
+  other point of six views or more and one image withheld: the points hold the
+  reported terms, as many as the figures count, a second run gives the same content hash, and the image added on its
   own is calibrated with every term and figure as it was.
 - **An added image**: on the demo scene, image 0 calibrated against the same
   records with one term at every point and without. Its exposure offset moves by
-  what the terms say of its views against the others', to within a tenth.
+  what the terms say of its views against the others', to within a tenth. On
+  synthetic tiles of points with a term and points without, with a `ρ` for
+  each part and a share of a quarter, the standard errors of both parts of its
+  record are those worked out from them, to a ten-thousandth.
 
 [colour_model/tests/keep_rule.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/keep_rule.rs)
 holds the rule that keeps a camera's vignetting, and the passes:
@@ -4254,8 +4262,9 @@ read again bit for bit; an image reset to not calibrated calibrated again,
 judged against the stored leftover, within 0.03 stops of its joint record, with
 every other record, standard error and curve bit for bit, the record's
 counts, leftover and options kept and its connected sets the
-calibration's, saved and read again bit for bit, and the same image with
-its photograph withheld left not calibrated, with the reason
+calibration's, saved and read again bit for bit, its record more than 0.05
+stops away where the reconstruction holds a view-direction term at every
+point, and the same image with its photograph withheld left not calibrated, with the reason
 `NoComparableView`, and the model unchanged; the same image judged against
 a leftover far below what its views scatter left not calibrated with the
 reason `StandardError` naming the channel furthest above the leftover and

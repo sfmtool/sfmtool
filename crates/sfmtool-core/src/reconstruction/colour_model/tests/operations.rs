@@ -233,6 +233,20 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
         assert_eq!(value.point_set.view_direction_term_columns(), terms);
         assert_eq!(value.view_direction_figures(), Some(&test_figures()));
     }
+    // The terms the reconstruction holds are divided out of what the image
+    // is compared by: a term at every point moves its record.
+    let mut every_point = reset.clone_for_edit();
+    let mut terms = ViewDirectionTermColumns::not_fitted(reset.point_count());
+    terms.status.fill(ViewDirectionStatus::Fitted.code());
+    for mut row in terms.coefficients.rows_mut() {
+        row.assign(&ndarray::arr1(&[0.125, -0.0625, 0.25]));
+    }
+    every_point.set_view_direction_terms(&terms).unwrap();
+    let (_, with_terms) = every_point
+        .calibrate_uncalibrated_images(&views, test_pool(), &options, &Progress::none())
+        .unwrap();
+    let moved = with_terms.model.images()[0].exposure_offset - alone.exposure_offset;
+    assert!(moved.abs() > 0.05, "the terms move the record by {moved}");
     // The colour test is read again, through the model with the new record,
     // in place of the one the joint calibration stored.
     let defaults = ClearInconsistentColourOptions::default();

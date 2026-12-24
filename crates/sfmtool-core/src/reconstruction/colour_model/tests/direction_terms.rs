@@ -6,9 +6,11 @@
 //! data do not determine, the points with no term, the figures, what the
 //! reconstruction holds, and a settled calibration that keeps them.
 
+use std::sync::atomic::AtomicUsize;
+
 use nalgebra::{Matrix3, Point3, Vector3};
 
-use super::super::calibrate::render_points;
+use super::super::calibrate::{calibrate_from_tiles_with, render_points, CalibrationTestOptions};
 use super::super::fit::{fit_increment, FitRow, FitTerms, TermRows};
 use super::super::gains::PointDirections;
 use super::*;
@@ -34,10 +36,12 @@ struct Scene {
     /// Whether every patch in an image is seen from one direction in its own
     /// frame. Otherwise each view has a direction of its own.
     one_direction_per_image: bool,
+    /// The texels of a point, no fewer than the fewest a view is used with.
+    texels: usize,
     seed: u64,
 }
 
-const IMAGES: usize = 24;
+const IMAGES: usize = 16;
 
 impl Scene {
     fn new(points: usize, views: &'static [usize], seed: u64) -> Self {
@@ -48,6 +52,7 @@ impl Scene {
             shared: Vector3::zeros(),
             error: 0.05,
             one_direction_per_image: false,
+            texels: 24,
             seed,
         }
     }
@@ -86,7 +91,7 @@ fn make(scene: &Scene) -> Made {
         .collect();
     let mut points = Vec::new();
     for (p, term) in coefficients.iter().enumerate() {
-        let texture: Vec<[f64; 3]> = (0..TEXELS)
+        let texture: Vec<[f64; 3]> = (0..scene.texels)
             .map(|_| [0; 3].map(|_| 0.04 + 0.2 * uniform(&mut state)))
             .collect();
         let count = scene.views[p % scene.views.len()];
@@ -108,7 +113,7 @@ fn make(scene: &Scene) -> Made {
                 of_views.push(seen_from);
                 let common = term.dot(&seen_from) + scene.error * normal(&mut state);
                 let record = records.images()[image as usize].log2_gains();
-                let mut rgb = Vec::with_capacity(3 * TEXELS);
+                let mut rgb = Vec::with_capacity(3 * scene.texels);
                 for texel in &texture {
                     for (value, gain) in texel.iter().zip(record) {
                         let light = value * (f64::from(gain) + common).exp2();
@@ -125,12 +130,12 @@ fn make(scene: &Scene) -> Made {
             .collect();
         points.push(PointTiles {
             point: p as u32,
-            texels: TEXELS,
+            texels: scene.texels,
             views,
             own: Vec::new(),
             directions: Some(PointDirections {
                 of_views,
-                second_half: (0..TEXELS).map(|t| t % 2 == 1).collect(),
+                second_half: (0..scene.texels).map(|t| t % 2 == 1).collect(),
                 can_have_term: true,
             }),
         });
@@ -148,14 +153,24 @@ fn make(scene: &Scene) -> Made {
 }
 
 fn calibrated(tiles: &Rendered) -> ColourCalibration {
-    let options = ColourCalibrationOptions::default();
-    calibrate_from_tiles(
+    calibrated_reporting(tiles, &Progress::none())
+}
+
+/// The calibration of `tiles`, whose refits that judge the vignetting run
+/// one round: the scenes have none, and no test here reads what they judge.
+fn calibrated_reporting(tiles: &Rendered, progress: &Progress<'_>) -> ColourCalibration {
+    calibrate_from_tiles_with(
         tiles,
         &[0; IMAGES],
         1,
-        &options,
+        &ColourCalibrationOptions::default(),
         ResponseTerm::Left,
-        &Progress::none(),
+        CalibrationTestOptions {
+            jackknife_max_rounds: Some(1),
+            ..Default::default()
+        },
+        &AtomicUsize::new(0),
+        progress,
     )
     .unwrap()
 }
@@ -180,7 +195,7 @@ fn exposures(model: &ColourModel) -> Vec<f64> {
 fn known_coefficients_and_records_are_recovered_within_their_expected_error() {
     for (views, seed) in [(&[6][..], 1), (&[8], 2), (&[14], 3)] {
         let n = views[0];
-        let scene = Scene::new(2400 / n, views, seed);
+        let scene = Scene::new(1600 / n, views, seed);
         let made = make(&scene);
         let got = calibrated(&made.tiles);
         let figures = got.view_direction_term.unwrap();
@@ -197,6 +212,9 @@ fn known_coefficients_and_records_are_recovered_within_their_expected_error() {
         // The squared error of the coefficients over what the readings'
         // error and the prior leave of them, `T (Σ off offᵀ + λ I)⁻¹`.
         let (mut error, mut expected) = (0.0, 0.0);
+        // What a level alone leaves of the views, and what a level and the
+        // coefficients, as far as they are not shrunk, leave.
+        let (mut of_level, mut of_term) = (0.0, 0.0);
         for (p, truth) in made.coefficients.iter().enumerate() {
             let fitted = got.point_view_direction_terms[p].expect("a term");
             error += (Vector3::from(fitted.map(f64::from)) - truth).norm_squared();
@@ -206,7 +224,10 @@ fn known_coefficients_and_records_are_recovered_within_their_expected_error() {
             for off in of_views.iter().map(|d| d - mean) {
                 information += off * off.transpose() / scene.error.powi(2);
             }
-            expected += information.try_inverse().unwrap().trace();
+            let left = information.try_inverse().unwrap().trace();
+            expected += left;
+            of_level += n as f64 - 1.0;
+            of_term += n as f64 - 4.0 + left / scene.spread.powi(2);
         }
         let ratio = error / expected;
         assert!((0.8..1.25).contains(&ratio), "{n} views: {ratio}");
@@ -216,6 +237,18 @@ fn known_coefficients_and_records_are_recovered_within_their_expected_error() {
         let stated = got.image_record_standard_errors[0].exposure_offset_stops;
         let ratio = off / f64::from(stated);
         assert!((0.5..1.5).contains(&ratio), "{n} views: {off} of {stated}");
+        // The half fits' records err in their common part by what the terms
+        // leave of a view, with a point's level and coefficients taken off
+        // its views, and in their chromatic part by a view's whole
+        // chromatic error, with a level alone taken off. The common ratio is
+        // to the spread with no term taken out.
+        let left = (figures.leftover_stops / figures.leftover_without_term_stops).powi(2);
+        let expected = f64::from(left) * of_level / of_term;
+        let ratio = f64::from(
+            got.held_out_record_variance_ratio_common
+                / got.held_out_record_variance_ratio_chromatic,
+        ) / expected;
+        assert!((0.75..1.25).contains(&ratio), "{n} views: {ratio}");
     }
 }
 
@@ -314,7 +347,24 @@ fn a_point_with_few_views_or_at_infinity_has_no_term_and_does_not_bend_the_recor
     let mut one_direction = of(&mut made.tiles.points, 9);
     one_direction.of_views.fill(Vector3::z());
     made.tiles.points[9].directions = Some(one_direction);
-    let got = calibrated(&made.tiles);
+    let repeats = std::sync::Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| match event {
+        Event::Enter { phase, .. } if phase == "settle direction terms" => {
+            repeats.lock().unwrap().push(Vec::new());
+        }
+        Event::Count { done, unit, .. } if unit == "repeats" => {
+            repeats.lock().unwrap().last_mut().unwrap().push(done);
+        }
+        _ => {}
+    };
+    let got = calibrated_reporting(&made.tiles, &Progress::to(&sink));
+    // Each repeat of the half fits that settles the shrinkage is counted.
+    let repeats = repeats.into_inner().unwrap();
+    assert!(!repeats.is_empty());
+    for repeats in &repeats {
+        assert!(repeats.iter().copied().eq(1..=repeats.len() as u64));
+        assert!(!repeats.is_empty(), "{repeats:?}");
+    }
     for (p, term) in got.point_view_direction_terms.iter().enumerate() {
         assert_eq!(term.is_some(), p % 5 == 4 && p > 9, "point {p}");
     }
@@ -441,6 +491,50 @@ fn an_added_image_is_read_with_the_stored_terms_divided_out() {
 }
 
 #[test]
+fn an_added_image_s_standard_errors_take_each_part_s_ratio_and_the_share_the_terms_leave() {
+    let made = make(&Scene {
+        spread: 0.0,
+        error: 0.02,
+        // What `referenced` gives a point.
+        texels: TEXELS,
+        ..Scene::new(120, &[8], 41)
+    });
+    let mut records = made.records.images().to_vec();
+    records[0] = ImageColourRecord::IDENTITY;
+    let model = without_response(records, made.records.vignetting().to_vec()).unwrap();
+    // Leftovers far above what the views differ by, so that they and not the
+    // views' own spread give the standard errors.
+    let settled = SettledColourCalibration {
+        model: &model,
+        image_connected_sets: &[0; IMAGES],
+        held_out_leftover_common_stops: 0.4,
+        held_out_leftover_chromatic_stops: 0.3,
+        held_out_record_variance_ratios: [0.5, 2.0],
+        view_direction_terms: Some(SettledViewDirectionTerms {
+            coefficients: &[],
+            leftover_share: 0.25,
+        }),
+    };
+    // Every other point has a term, which says nothing of any view.
+    let mut tiles = referenced(&made.tiles, &settled);
+    for point in tiles.points.iter_mut().step_by(2) {
+        let views = point.reference.views.len() + point.views.len();
+        point.direction_stops = Some(vec![0.0; views]);
+    }
+    let with_term = tiles.points.iter().step_by(2).count() as f32;
+    let n = tiles.points.len() as f32;
+    let options = ColourCalibrationOptions::default();
+    let added = calibrate_images_from_tiles(&tiles, &settled, &options, &Progress::none()).unwrap();
+    assert_eq!(added.image_observation_counts[0] as f32, n);
+    let share = (0.25 * with_term + (n - with_term)) / n;
+    let expected = [0.4 * (share / 1.5).sqrt(), 0.3 / 3.0_f32.sqrt()].map(|e| e / n.sqrt());
+    let got = added.image_record_standard_errors[0].to_array();
+    for (got, expected) in got.into_iter().zip(expected) {
+        assert!((got / expected - 1.0).abs() < 1e-4, "{got}, not {expected}");
+    }
+}
+
+#[test]
 fn too_few_points_or_no_dependence_on_the_direction_fits_no_term() {
     // Nineteen points could have a term, one fewer than the figures need.
     let few = make(&Scene::new(76, &[8, 4, 4, 4], 31));
@@ -461,7 +555,19 @@ fn too_few_points_or_no_dependence_on_the_direction_fits_no_term() {
 
 #[test]
 fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
-    let (_dir, recon) = seoul_bull_copy();
+    let (_dir, whole) = seoul_bull_copy();
+    // Every other point of six views or more: enough of them have a term,
+    // and the fewer the points, the fewer tiles each calibration reads.
+    let offsets = &whole.point_set.observation_offsets;
+    let mut long = 0;
+    let mask: Vec<bool> = (offsets.windows(2))
+        .map(|of_point| {
+            let is_long = of_point[1] - of_point[0] >= MIN_TERM_VIEWS;
+            long += usize::from(is_long);
+            is_long && long % 2 == 0
+        })
+        .collect();
+    let recon = whole.filter_points_by_mask(&mask);
     let cache = PhotographCache::new(PhotographCacheOptions {
         budget_bytes: 1 << 30,
         ..Default::default()
@@ -486,7 +592,10 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
         fitted += u64::from(term.is_some());
     }
     assert_eq!(fitted, figures.point_count);
-    assert!((50..100).contains(&fitted), "{fitted}");
+    assert!(
+        (20..recon.point_count() as u64).contains(&fitted),
+        "{fitted}"
+    );
     // Run again it gives the same bits.
     let (again, report_again) = run();
     assert_eq!(format!("{report_again:?}"), format!("{report:?}"));

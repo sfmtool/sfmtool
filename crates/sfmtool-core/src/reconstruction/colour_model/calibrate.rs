@@ -962,8 +962,10 @@ impl<'r> ReadViews<'r> {
 ///
 /// `progress` receives a phase `render tiles` that counts the points
 /// rendered and a phase `fit colour model` that counts the fits finished, of
-/// thirty-two, each count never decreasing. The photographs are read through
-/// `pool`, the region pool the caller made for this call.
+/// thirty-two, each count never decreasing. Where points have view-direction
+/// terms, a phase `settle direction terms` inside it counts the repeats of a
+/// pair of half fits that settle their shrinkage. The photographs are read
+/// through `pool`, the region pool the caller made for this call.
 ///
 /// # Errors
 ///
@@ -3057,6 +3059,7 @@ impl Fitter<'_, '_> {
             None => self.held_out(terms, prior.as_ref(), None)?,
         };
         let (mut step, mut length) = (0.0_f64, 1.0_f64);
+        let mut phase = None;
         for round in 0.. {
             let read = TermFigures::read(
                 &pair.views(self.points, terms.images, &has_term),
@@ -3093,7 +3096,9 @@ impl Fitter<'_, '_> {
                 has_term: has_term.clone(),
                 shrinkage,
             };
+            let phase = phase.get_or_insert_with(|| self.progress.phase("settle direction terms"));
             pair = self.held_out(terms, Some(&next), Some(&pair))?;
+            phase.count(round as u64 + 1, None, "repeats");
             prior = Some(next);
             figures = Some(read);
         }
