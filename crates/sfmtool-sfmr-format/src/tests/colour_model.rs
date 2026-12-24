@@ -344,7 +344,7 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
     let base = written(tmp.path(), "base.sfmr", Some(calibrated_model()));
     let base_hash = read_sfmr_content_hash(&base).unwrap();
     type Change = fn(&mut ColourModelColumns);
-    let changes: [(&str, Change); 27] = [
+    let changes: [(&str, Change); 28] = [
         ("exposure", |m| m.image_exposure_offsets[0] = 0.5),
         ("channel offsets", |m| {
             m.image_channel_offsets_rgb[[2, 0]] = -0.25;
@@ -528,7 +528,7 @@ fn a_corrupted_colour_model_entry_fails_its_section_hash() {
 #[test]
 fn the_writer_refuses_a_model_the_format_does_not_allow() {
     type Change = fn(&mut ColourModelColumns);
-    let cases: [(&str, Change, &str); 40] = [
+    let cases: [(&str, Change, &str); 41] = [
         (
             "exposure shape",
             |m| m.image_exposure_offsets = Array1::zeros(4),
@@ -1044,12 +1044,13 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
             "calibration.held_out_record_variance_ratio_common is \"0.1\", not a number, or null \
              where it was not measured",
         ),
+        // As a development build wrote it, with one key for the two ratios.
         (
             |m| {
-                m["calibration"]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("held_out_record_variance_ratio_common");
+                let calibration = m["calibration"].as_object_mut().unwrap();
+                calibration.remove("held_out_record_variance_ratio_common");
+                calibration.remove("held_out_record_variance_ratio_chromatic");
+                calibration.insert("held_out_record_variance_ratio".into(), 0.02.into());
             },
             "calibration has no held_out_record_variance_ratio_common; calibrate the reconstruction \
              again from a copy without the colour model",
@@ -1943,7 +1944,7 @@ fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version(
 
     // A version 20 file carrying one of the keys, null or not, is refused by the
     // reader and the verifier; a version 21 file without them is too.
-    let [common, _, ratio] = NOT_MEASURED_BEFORE_21;
+    let [common, _, ratio, _] = NOT_MEASURED_BEFORE_21;
     let carrying: [(&str, &str, serde_json::Value, u32); 5] = [
         ("carrying", "colour_test", 1.into(), 20),
         ("carrying_null", "colour_test", serde_json::Value::Null, 20),

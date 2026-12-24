@@ -424,20 +424,20 @@ impl System<'_, '_> {
         let Some(terms) = self.directions else {
             return Vec::new();
         };
-        let n = self.rows.len();
+        let (n, channels) = (self.rows.len(), self.channels.len());
         let mut coefficients = vec![Vector3::zeros(); eliminations.len()];
         for (g, Elimination { mean, inverse }) in eliminations.iter().enumerate() {
             let its_rows = |k: usize| self.groups[k * eliminations.len() + g].clone();
             let mut product = Vector3::zeros();
-            for k in 0..self.channels.len() {
+            for (k, mean) in mean.iter().enumerate().take(channels) {
                 for s in its_rows(k) {
-                    product += (terms.directions[s % n] - mean[k]) * (w[s] * z[s]);
+                    product += (terms.directions[s % n] - mean) * (w[s] * z[s]);
                 }
             }
             let fitted: Vector3<f64> = inverse * product;
-            for k in 0..self.channels.len() {
+            for (k, mean) in mean.iter().enumerate().take(channels) {
                 for s in its_rows(k) {
-                    z[s] -= (terms.directions[s % n] - mean[k]).dot(&fitted);
+                    z[s] -= (terms.directions[s % n] - mean).dot(&fitted);
                 }
             }
             coefficients[g] = fitted;
