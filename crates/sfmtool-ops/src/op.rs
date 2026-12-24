@@ -6,7 +6,7 @@
 use sfmtool_params::{Params, Values};
 use sfmtool_progress::Progress;
 
-use crate::context::Resources;
+use crate::context::{OpReads, Resources};
 use crate::error::OpError;
 use crate::port::{Inputs, Outputs};
 use crate::text::OpText;
@@ -77,6 +77,20 @@ pub trait Op: Send + Sync + 'static {
     fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError> {
         Self::check_params(params)?;
         Self::check_inputs(inputs, params)
+    }
+
+    /// What a run at `params` reads besides its ports, for `params` that
+    /// [`Op::check_params`] takes: all that [`Op::Resources`] declares,
+    /// unless the op overrides this to name fewer resources for settings
+    /// whose run does without some. The answer chooses only among the
+    /// resources that the type holds in an `Option`:
+    /// [`Resources::narrow`] of it is what the run reads, and
+    /// [`Resources::for_run`] takes that much from the context, so an answer
+    /// can add nothing to the declaration. A caller that holds a
+    /// [`DynOp`](crate::DynOp) asks [`DynOp::run_reads`](crate::DynOp::run_reads).
+    fn run_reads(params: &Self::Params) -> OpReads {
+        let _ = params;
+        <Self::Resources<'static> as Resources<'static>>::READS
     }
 
     /// Runs the op.
