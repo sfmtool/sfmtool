@@ -98,7 +98,9 @@ def test_the_signature_is_the_schemas(op_id):
     # A setting named as an argument of the run could not be given.
     assert not set(defaults) & set(RUN_ARGUMENTS)
     assert list(parameters) == ["reconstruction", *defaults, *RUN_ARGUMENTS[1:]]
-    assert {name: parameters[name].default for name in defaults} == defaults
+    # By their text, which tells 2 from 2.0.
+    shown = {name: parameters[name].default for name in defaults}
+    assert repr(shown) == repr(defaults)
     assert parameters["reconstruction"].default is inspect.Parameter.empty
     for name in [*defaults, *RUN_ARGUMENTS[1:]]:
         assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
