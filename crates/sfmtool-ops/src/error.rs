@@ -6,8 +6,11 @@
 use std::fmt;
 
 use sfmtool_core::bench::{ExpandTrackViewsError, NormalError, RefineNormalsError};
+use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
 use sfmtool_params::{ParamPath, ParamsError};
+use sfmtool_progress::Cancelled;
 
+use crate::context::Resource;
 use crate::object::ObjectType;
 
 /// Why an op refused to run, or failed.
@@ -43,6 +46,14 @@ pub enum OpError {
         /// The index given.
         point: u32,
     },
+    /// The context the run was given lacks a resource the op needs.
+    MissingResource {
+        /// The resource.
+        resource: Resource,
+    },
+    /// The run was asked to stop, and it did, so it wrote nothing. Every
+    /// op's own cancelled error converts to this one.
+    Cancelled,
     /// A normal step refused the track or its settings, or failed.
     Normal(NormalError),
     /// Refine All Normals refused the reconstruction or its settings, or
@@ -57,6 +68,9 @@ pub enum OpError {
     /// Expand All Track Views refused the reconstruction or its settings, or
     /// failed.
     ExpandTrackViews(ExpandTrackViewsError),
+    /// Prune Covered Observations refused the reconstruction or its
+    /// settings.
+    PruneCovered(PruneCoveredError),
 }
 
 impl fmt::Display for OpError {
@@ -76,6 +90,14 @@ impl fmt::Display for OpError {
                 f,
                 "`{path}`: the reconstruction on port `{port}` has no point {point}"
             ),
+            OpError::MissingResource { resource } => write!(
+                f,
+                "the operation reads the {resource}, and the run was given none"
+            ),
+            OpError::Cancelled => write!(
+                f,
+                "the operation was asked to stop before it had an answer, so nothing was written"
+            ),
             OpError::Normal(e) => e.fmt(f),
             OpError::RefineNormals(e) => e.fmt(f),
             OpError::NoViewSource { path } => write!(
@@ -84,6 +106,7 @@ impl fmt::Display for OpError {
                  for views; switch one on"
             ),
             OpError::ExpandTrackViews(e) => e.fmt(f),
+            OpError::PruneCovered(e) => e.fmt(f),
         }
     }
 }
@@ -96,20 +119,48 @@ impl From<ParamsError> for OpError {
     }
 }
 
+impl From<Cancelled> for OpError {
+    fn from(_: Cancelled) -> Self {
+        OpError::Cancelled
+    }
+}
+
 impl From<NormalError> for OpError {
     fn from(e: NormalError) -> Self {
-        OpError::Normal(e)
+        match e {
+            NormalError::Cancelled => OpError::Cancelled,
+            e => OpError::Normal(e),
+        }
     }
 }
 
 impl From<RefineNormalsError> for OpError {
     fn from(e: RefineNormalsError) -> Self {
-        OpError::RefineNormals(e)
+        match e {
+            RefineNormalsError::Cancelled => OpError::Cancelled,
+            e => OpError::RefineNormals(e),
+        }
     }
 }
 
+/// With every source of views switched off, the refusal names the switch.
 impl From<ExpandTrackViewsError> for OpError {
     fn from(e: ExpandTrackViewsError) -> Self {
-        OpError::ExpandTrackViews(e)
+        match e {
+            ExpandTrackViewsError::Cancelled => OpError::Cancelled,
+            ExpandTrackViewsError::NoSource => OpError::NoViewSource {
+                path: ParamPath::root().key("geometry").key("enabled"),
+            },
+            e => OpError::ExpandTrackViews(e),
+        }
+    }
+}
+
+impl From<PruneCoveredError> for OpError {
+    fn from(e: PruneCoveredError) -> Self {
+        match e {
+            PruneCoveredError::Cancelled => OpError::Cancelled,
+            e => OpError::PruneCovered(e),
+        }
     }
 }

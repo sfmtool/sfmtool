@@ -96,9 +96,9 @@ pub use evaluate::{
     DEFAULT_MAX_CACHE_BYTES, DEFAULT_MAX_SEED_OFFSET_PX,
 };
 pub use expand_track_views::{
-    expand_track_views, ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsOutcome,
-    ExpandTrackViewsReport, ExpandTrackViewsSkip, ExpandTrackViewsSkipCounts, ExpandedTrack,
-    GeometryViewSourceOptions,
+    expand_track_views, expand_track_views_preconditions, ExpandTrackViewsError,
+    ExpandTrackViewsOptions, ExpandTrackViewsOutcome, ExpandTrackViewsReport, ExpandTrackViewsSkip,
+    ExpandTrackViewsSkipCounts, ExpandedTrack, GeometryViewSourceOptions,
 };
 pub use fill_surface_gaps::{
     fill_surface_gaps, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsError,
@@ -134,16 +134,16 @@ pub use nearby::{
 };
 pub use normal::{
     grown_plane_normal, masked_plane_normal, normal_preconditions, pairwise_flow_normal,
-    GrownPlaneAttempt, GrownPlaneGridRound, GrownPlaneNormalOptions, GrownPlaneOutcome,
-    GrownPlanePair, GrownPlanePartner, GrownPlanePick, GrownPlanePrecision, GrownPlaneRefusal,
-    GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry, GrownPlaneTryOutcome, GrownPlaneView,
-    MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit, MaskedPlaneNormalOptions,
-    MaskedPlaneOutcome, MaskedPlaneReading, MaskedPlaneShares, MaskedPlaneSkipReason,
-    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart, NormalError,
-    NormalEstimate, NormalReport, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
-    PairwiseFlowOutcome, PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound,
-    PairwiseFlowRounds, TrackNormal, WorkingCause, WorkingMemory, WorkingSizes,
-    MASKED_PLANE_NORMAL, MAX_POINT_WORKING_BYTES,
+    track_normal_preconditions, GrownPlaneAttempt, GrownPlaneGridRound, GrownPlaneNormalOptions,
+    GrownPlaneOutcome, GrownPlanePair, GrownPlanePartner, GrownPlanePick, GrownPlanePrecision,
+    GrownPlaneRefusal, GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry,
+    GrownPlaneTryOutcome, GrownPlaneView, MaskedPlaneCellClass, MaskedPlaneColourTest,
+    MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading,
+    MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState,
+    MaskedPlaneSurface, MaskedPlaneWarmStart, NormalError, NormalEstimate, NormalReport,
+    PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions, PairwiseFlowOutcome,
+    PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound, PairwiseFlowRounds, TrackNormal,
+    WorkingCause, WorkingMemory, WorkingSizes, MASKED_PLANE_NORMAL, MAX_POINT_WORKING_BYTES,
 };
 pub use patch_file::{
     load_patch, load_patch_on_bench, patch_file_data, save_patch, save_point_patch,
@@ -153,9 +153,9 @@ pub use patch_file::{
 };
 pub use patch_surface::{RenderSurface, TrackPatchSurface};
 pub use refine_normals::{
-    refine_normals, refine_normals_by, NormalLeftUnchanged, NormalTurned, RefineNormalsError,
-    RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
-    RefinedNormal,
+    refine_normals, refine_normals_by, refine_normals_preconditions, NormalLeftUnchanged,
+    NormalTurned, RefineNormalsError, RefineNormalsOptions, RefineNormalsOutcome,
+    RefineNormalsReport, RefineNormalsStep, RefinedNormal,
 };
 pub use refit_points::{
     refit_points, RefitOutcome, RefitPoint, RefitPointsError, RefitPointsOptions,

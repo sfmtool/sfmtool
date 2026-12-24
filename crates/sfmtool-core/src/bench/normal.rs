@@ -26,7 +26,9 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::edited::EditedReconstruction;
 
-use super::evaluate::{evaluate_rendering_bitmap, EvaluateError, EvaluateReport};
+use super::evaluate::{
+    check_observation_images, evaluate_rendering_bitmap, EvaluateError, EvaluateReport,
+};
 use super::fit::FitOptions;
 use super::patch_surface::{stored_frame, TrackPatchSurface};
 use super::steps::{tilt_patch, TiltReport, TrackEditError};
@@ -481,6 +483,21 @@ pub fn normal_preconditions(track: &EditableTrack) -> Result<(), NormalError> {
         return Err(NormalError::TooFewObservations(ins));
     }
     Ok(())
+}
+
+/// [`normal_preconditions`], and that every observation of `track` names an
+/// image of `edited`, the reconstruction it was put on the bench from: all
+/// that a normal step refuses of its two inputs without reading a photograph.
+///
+/// # Errors
+///
+/// The [`NormalError`] the step would return.
+pub fn track_normal_preconditions(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+) -> Result<(), NormalError> {
+    normal_preconditions(track)?;
+    Ok(check_observation_images(track, edited.image_count())?)
 }
 
 /// The square patch the track carries, which [`normal_preconditions`] has

@@ -8,8 +8,7 @@
 //! the background task use for the step.
 
 use sfmtool_core::bench::{
-    EditableTrack, MaskedPlaneNormalOptions, MaskedPlaneState, NormalError, NormalReport,
-    TrackNormal,
+    EditableTrack, MaskedPlaneNormalOptions, MaskedPlaneState, NormalReport, TrackNormal,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
@@ -157,5 +156,5 @@ impl NormalStep {
 
 /// Whether `error` says the step was cancelled.
 pub(crate) fn is_cancelled(error: &OpError) -> bool {
-    matches!(error, OpError::Normal(NormalError::Cancelled))
+    matches!(error, OpError::Cancelled)
 }

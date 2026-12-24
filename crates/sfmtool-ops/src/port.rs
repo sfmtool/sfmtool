@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::error::OpError;
-use crate::object::{Object, ObjectType, ObjectValue};
+use crate::object::{Object, ObjectType, ObjectValue, OutputValue};
 
 /// One object an op reads or writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,10 +31,10 @@ pub enum PortRole {
     New,
 }
 
-/// An op's inputs or outputs as a typed struct: its ports, in order, and the
-/// conversion to and from the [`ObjectValue`]s a [`DynOp`](crate::DynOp)
-/// passes, one per port in that order.
-pub trait Ports: Sized {
+/// An op's inputs as a typed struct: its ports, in order, and the conversion
+/// from the [`ObjectValue`]s a [`DynOp`](crate::DynOp) takes, one per port in
+/// that order.
+pub trait Inputs: Sized {
     /// The ports, in the order the object values come in.
     const PORTS: &'static [Port];
 
@@ -46,9 +46,17 @@ pub trait Ports: Sized {
     /// [`OpError::WrongObjectType`] naming the port whose object is of
     /// another type.
     fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError>;
+}
 
-    /// One object value per port.
-    fn into_objects(self) -> Vec<ObjectValue>;
+/// An op's outputs as a typed value: its ports, in order, and the conversion
+/// to the [`OutputValue`]s a [`DynOp`](crate::DynOp) returns, one per port in
+/// that order.
+pub trait Outputs {
+    /// The ports, in the order the output values come in.
+    const PORTS: &'static [Port];
+
+    /// One output value per port.
+    fn into_values(self) -> Vec<OutputValue>;
 }
 
 /// Checks that `objects` has one value per port of `ports`.

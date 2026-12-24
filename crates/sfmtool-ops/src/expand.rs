@@ -4,74 +4,17 @@
 //! Expand All Track Views as an op: the bench's geometry search, evaluation
 //! and commit, run on the track of each point of a reconstruction.
 
-use std::sync::Arc;
-
 use sfmtool_core::bench::{
-    expand_track_views, ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
+    expand_track_views, expand_track_views_preconditions, ExpandTrackViewsOptions,
+    ExpandTrackViewsReport, ExpandTrackViewsSkipCounts,
 };
-use sfmtool_core::EditedReconstruction;
-use sfmtool_params::ParamPath;
 use sfmtool_progress::Progress;
 
+use crate::context::{AllPhotographs, Photographs};
 use crate::error::OpError;
-use crate::object::{ObjectType, ObjectValue};
-use crate::op::{Op, OpContext, OpMeta};
-use crate::port::{check_count, take, Port, PortRole, Ports};
-
-/// The reconstruction Expand All Track Views reads.
-#[derive(Debug, Clone)]
-pub struct ExpandTrackViewsInputs {
-    /// The reconstruction.
-    pub reconstruction: Arc<EditedReconstruction>,
-}
-
-impl Ports for ExpandTrackViewsInputs {
-    const PORTS: &'static [Port] = &[Port {
-        name: "reconstruction",
-        object_type: ObjectType::Reconstruction,
-        doc: "The reconstruction whose tracks are expanded.",
-        role: None,
-    }];
-
-    fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError> {
-        check_count(Self::PORTS, objects)?;
-        Ok(Self {
-            reconstruction: take(Self::PORTS, objects, 0)?,
-        })
-    }
-
-    fn into_objects(self) -> Vec<ObjectValue> {
-        vec![ObjectValue::from_arc(self.reconstruction)]
-    }
-}
-
-/// The reconstruction Expand All Track Views writes.
-#[derive(Debug, Clone)]
-pub struct ExpandTrackViewsOutputs {
-    /// The reconstruction with the added observations, the next version of
-    /// the input.
-    pub reconstruction: Arc<EditedReconstruction>,
-}
-
-impl Ports for ExpandTrackViewsOutputs {
-    const PORTS: &'static [Port] = &[Port {
-        name: "reconstruction",
-        object_type: ObjectType::Reconstruction,
-        doc: "The reconstruction with the added observations.",
-        role: Some(PortRole::Replaces("reconstruction")),
-    }];
-
-    fn from_objects(objects: &[ObjectValue]) -> Result<Self, OpError> {
-        check_count(Self::PORTS, objects)?;
-        Ok(Self {
-            reconstruction: take(Self::PORTS, objects, 0)?,
-        })
-    }
-
-    fn into_objects(self) -> Vec<ObjectValue> {
-        vec![ObjectValue::from_arc(self.reconstruction)]
-    }
-}
+use crate::op::{Op, OpMeta};
+use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
+use crate::text::{reasons, OpText, VersionLabel};
 
 /// Expand All Track Views: [`expand_track_views()`] on every point of a
 /// reconstruction.
@@ -79,32 +22,20 @@ impl Ports for ExpandTrackViewsOutputs {
 /// A reconstruction with point edits not yet merged is materialised first,
 /// and the output is a reconstruction with none. The report's
 /// [`index`](sfmtool_core::bench::ExpandedTrack::index) is a point's index
-/// in the output, which is its index in the input where the input has no
-/// pending edits.
+/// in the materialised value, which is its index in the output and, where
+/// the input has no pending edits, in the input. A run that adds no
+/// observation leaves the input unchanged
+/// ([`ReconstructionOutput::Unchanged`]).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandAllTrackViews;
-
-impl ExpandAllTrackViews {
-    /// The part of [`Op::check`] that reads the params alone, for a surface
-    /// that refuses its settings before it has a reconstruction, as a command
-    /// line does.
-    ///
-    /// # Errors
-    ///
-    /// [`OpError::NoViewSource`], naming `geometry.enabled`, where every
-    /// source of views is off, and [`OpError::ExpandTrackViews`] for a bar
-    /// that is not a number in `0 ..= 1`.
-    pub fn check_params(params: &ExpandTrackViewsOptions) -> Result<(), OpError> {
-        params.check().map_err(refusal)
-    }
-}
 
 impl Op for ExpandAllTrackViews {
     const ID: &'static str = "expand_all_track_views";
     type Params = ExpandTrackViewsOptions;
-    type Inputs = ExpandTrackViewsInputs;
-    type Outputs = ExpandTrackViewsOutputs;
+    type Inputs = ReconstructionInput;
+    type Outputs = ReconstructionOutput;
     type Values = ExpandTrackViewsReport;
+    type Resources<'a> = AllPhotographs<'a>;
 
     fn meta() -> OpMeta {
         OpMeta {
@@ -118,46 +49,71 @@ impl Op for ExpandAllTrackViews {
         }
     }
 
-    fn check(
-        _inputs: &ExpandTrackViewsInputs,
-        params: &ExpandTrackViewsOptions,
+    fn check_params(params: &ExpandTrackViewsOptions) -> Result<(), OpError> {
+        Ok(params.check()?)
+    }
+
+    fn check_inputs(
+        inputs: &ReconstructionInput,
+        _params: &ExpandTrackViewsOptions,
     ) -> Result<(), OpError> {
-        Self::check_params(params)
+        Ok(expand_track_views_preconditions(&inputs.reconstruction)?)
     }
 
     fn run(
-        inputs: ExpandTrackViewsInputs,
+        inputs: ReconstructionInput,
         params: &ExpandTrackViewsOptions,
-        ctx: &OpContext<'_>,
+        AllPhotographs(Photographs { images, pool }): AllPhotographs<'_>,
         progress: &Progress<'_>,
-    ) -> Result<(ExpandTrackViewsOutputs, ExpandTrackViewsReport), OpError> {
+    ) -> Result<(ReconstructionOutput, ExpandTrackViewsReport), OpError> {
         Self::check_params(params)?;
-        let edited = &inputs.reconstruction;
-        let materialized;
-        let recon = if edited.has_edits() {
-            materialized = edited.materialize().0;
-            &materialized
+        progress.check_cancel()?;
+        let (recon, map) = inputs.merged(progress);
+        let (next, report) = expand_track_views(&recon, images, pool, params, progress)?;
+        let output = if report.added == 0 {
+            ReconstructionOutput::Unchanged
         } else {
-            &*edited.base
+            ReconstructionOutput::next(next, map)
         };
-        let (next, report) =
-            expand_track_views(recon, ctx.images, ctx.pool, params, progress).map_err(refusal)?;
-        Ok((
-            ExpandTrackViewsOutputs {
-                reconstruction: Arc::new(EditedReconstruction::new(Arc::new(next))),
-            },
-            report,
-        ))
+        Ok((output, report))
+    }
+
+    fn text(_params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) -> OpText {
+        OpText {
+            label: VersionLabel::around("Expanded the track views of", ""),
+            outcome: outcome(report),
+        }
     }
 }
 
-/// The run's refusal as an op error: with every source switched off, the
-/// refusal names the switch.
-fn refusal(e: ExpandTrackViewsError) -> OpError {
-    match e {
-        ExpandTrackViewsError::NoSource => OpError::NoViewSource {
-            path: ParamPath::root().key("geometry").key("enabled"),
-        },
-        e => OpError::ExpandTrackViews(e),
+/// What one expansion did: the observations added and the points that gained
+/// one, out of the points searched and the candidates the sources admitted,
+/// then the points skipped, by reason, where there are any.
+fn outcome(report: &ExpandTrackViewsReport) -> String {
+    let mut text = format!(
+        "added {} observations to {} of {} points ({} candidates)",
+        report.added, report.expanded, report.searched, report.candidates
+    );
+    let ExpandTrackViewsSkipCounts {
+        no_observations,
+        no_patch_frame,
+        search_refused,
+        evaluation_refused,
+        observation_turned_out,
+        no_bitmap,
+        commit_refused,
+    } = report.skipped;
+    let skipped = reasons([
+        (no_observations, "no observations"),
+        (no_patch_frame, "no patch frame"),
+        (search_refused, "search refused"),
+        (evaluation_refused, "evaluation refused"),
+        (observation_turned_out, "observation turned out"),
+        (no_bitmap, "no bitmap"),
+        (commit_refused, "commit refused"),
+    ]);
+    if !skipped.is_empty() {
+        text.push_str(&format!("; skipped: {skipped}"));
     }
+    text
 }

@@ -12,12 +12,13 @@
 //!
 //! The ops so far are the bench's three normal steps, members of the
 //! [`TrackNormal`] family, Refine All Normals, whose params choose one of
-//! them by an [`OpChoice`](sfmtool_params::OpChoice), and Expand All Track
-//! Views. The viewer's MCP tools,
+//! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
+//! Views and Prune Covered Observations. The viewer's MCP tools,
 //! the Python binding `sfmtool.bench.refine_normals` and `sfm xform
 //! --refine-normals` run a member of the family with its params as JSON.
 //! The Python binding `sfmtool.bench.expand_track_views` and `sfm xform
-//! --expand-track-views` run Expand All Track Views.
+//! --expand-track-views` run Expand All Track Views. No surface runs Prune
+//! Covered Observations through this crate yet.
 //! `specs/ops.md` describes the crate.
 //!
 //! # Example
@@ -43,6 +44,7 @@
 //! # }
 //! ```
 
+mod context;
 mod dyn_op;
 mod error;
 mod expand;
@@ -50,22 +52,30 @@ mod normal;
 mod object;
 mod op;
 mod port;
+mod prune_covered;
+mod reconstruction;
 mod refine;
 pub mod registry;
+mod text;
 
+pub use context::{
+    AllPhotographs, ObservedPhotographs, OpContext, OpReads, PhotographScope, Photographs,
+    Resource, Resources,
+};
 pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;
-pub use expand::{ExpandAllTrackViews, ExpandTrackViewsInputs, ExpandTrackViewsOutputs};
+pub use expand::ExpandAllTrackViews;
 pub use normal::{
     GrownPlaneNormal, MaskedPlaneNormal, PairwiseFlowNormal, TrackInputs, TrackNormalFamily,
     TrackNormalMember, TrackOutputs,
 };
-pub use object::{Object, ObjectType, ObjectValue};
-pub use op::{Op, OpContext, OpMeta};
-pub use port::{Port, PortRole, Ports};
-pub use refine::{
-    ReconstructionPorts, RefineAllNormals, RefineAllNormalsOptions, RefinedReconstruction,
-};
+pub use object::{Object, ObjectType, ObjectValue, OutputValue};
+pub use op::{Op, OpMeta};
+pub use port::{Inputs, Outputs, Port, PortRole};
+pub use prune_covered::PruneCoveredObservations;
+pub use reconstruction::{ReconstructionInput, ReconstructionOutput};
+pub use refine::{RefineAllNormals, RefineAllNormalsOptions};
 /// The family of the normal steps, defined in core beside the steps, since
 /// core's Refine All Normals loop calls it.
 pub use sfmtool_core::bench::TrackNormal;
+pub use text::{OpText, VersionLabel};

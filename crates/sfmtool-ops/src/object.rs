@@ -8,6 +8,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use sfmtool_core::bench::EditableTrack;
+use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::EditedReconstruction;
 
 /// The type of an object on a port.
@@ -55,8 +56,8 @@ impl Object for EditableTrack {
     const TYPE: ObjectType = ObjectType::Track;
 }
 
-/// An object on a port, of any object type: what [`DynOp`](crate::DynOp)
-/// takes and returns. Cloning it shares the object.
+/// An object on an input port, of any object type: what
+/// [`DynOp`](crate::DynOp) takes. Cloning it shares the object.
 #[derive(Clone)]
 pub struct ObjectValue {
     object_type: ObjectType,
@@ -99,4 +100,26 @@ impl fmt::Debug for ObjectValue {
             .field("object_type", &self.object_type)
             .finish_non_exhaustive()
     }
+}
+
+/// What a run did on an output port that replaces an input: left the input
+/// as it was, or wrote its next version, one variant per object type. A next
+/// reconstruction always comes with its map, so a surface can push it as a
+/// version and carry a selection over without knowing the op.
+#[derive(Debug, Clone)]
+pub enum OutputValue {
+    /// The run changed nothing: the input stands as it was given, and there
+    /// is no next version to keep.
+    Unchanged,
+    /// The next version of a reconstruction.
+    Reconstruction {
+        /// The reconstruction, with no pending point edits.
+        next: Arc<EditedReconstruction>,
+        /// Where each point of the input is in it: an index of the input as
+        /// it was given, pending point edits included, to an index of
+        /// `next`.
+        map: PointMap,
+    },
+    /// The next version of a track.
+    Track(Arc<EditableTrack>),
 }
