@@ -249,7 +249,7 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
-| `prune_covered_observations` | write | Retire every observation a finer tracked one covers, and drop the points left with fewer than two, on a worker thread |
+| `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
 | `resect_camera_image` | write | Re-estimate one image's pose as the node's next version |
@@ -6158,17 +6158,43 @@ on the worker.
 
 ### `prune_covered_observations`
 
-The structure's coarse evidence handed over to the finer features that supersede
-it: every observation another one covers in the same photograph is retired, and
-the points left standing on fewer than two go with them
-([prune-covered-observations.md](edits/prune-covered-observations.md)).
+Every observation another one covers in the same photograph is retired, and the
+points left with too few go with them
+([edits/prune-covered-observations.md](edits/prune-covered-observations.md)).
+It is the tool of the op Prune Covered Observations ([../ops.md](../ops.md)),
+and what this section says of its schema, its parse, its command and its reply
+holds for the tool of any op that `AppState::start_op` runs.
 
 ```jsonc
 // prune_covered_observations { "reconstruction_label": "seoul_bull" }
 // prune_covered_observations { "reconstruction_label": "seoul_bull",
 //                              "footprint_fraction": 0.4545,
-//                              "ratio": 2.0,
-//                              "min_fine_radius_px": 0.0 }
+//                              "min_observations": 3 }
+```
+
+**The arguments beside `reconstruction_label` are the op's params**, each with
+the description, default and range of its schema, and none is required:
+
+| Argument | Type | Default | What it is |
+|---|---|---|---|
+| `footprint_fraction` | number, above 0 | `1.0` | what fraction of an observation's projected patch radius its footprint is |
+| `ratio` | number, 1 or more | `2.0` | how many times finer the covering observation has to be |
+| `min_fine_radius_px` | number, 0 or more | `1.0` | the projected radius below which a covering observation says nothing |
+| `min_observations` | integer, 1 or more | `2` | how many observations a point needs to be kept |
+
+The tool's description is the op's doc and what a call does beside it. The
+catalog entry is `op_tool`'s
+([`catalog/mod.rs`](../../crates/sfm-explorer/src/mcp/tools/catalog/mod.rs)),
+which takes the op and the example calls. A tool with no arm of its own in the
+parse is looked up in the registry by its name, which is the op's id, and
+parses to `Command::RunOp`, the label and the op with its settings.
+
+**A refusal of a setting names it by its path**, at the parse, so `sfm
+explorer-call` refuses it without a viewer:
+
+```text
+prune_covered_observations refuses `ratio`: 0.5 is outside the range 1.0..
+prune_covered_observations refuses `footprint_fraction`: the footprint fraction must be finite and above zero, and 0 is not
 ```
 
 Nothing is re-solved and nothing moves: a surviving point keeps its position,
@@ -6178,22 +6204,15 @@ an agent read before the call no longer means what it meant. It answers the two
 ways `bundle_adjust` does, with `"operation": "Prune covered observations"`, and
 polls the cancel flag between its stages.
 
-The three thresholds are the operation's own, and a call that names none takes
-its defaults: `footprint_fraction` is what fraction of an observation's
-projected patch radius its footprint is, `ratio` how many times finer the
-covering observation has to be, and `min_fine_radius_px` the floor below which a
-covering observation says nothing. The fourth, how many observations a point
-needs to survive, is not on the wire: two is what the format's own writer
-requires.
-
 A prune that retires nothing **pushes no version** and reports that it had no
 effect, answering `changed: false` at the version the node still stands at,
 which is the difference between an operation that ran and found nothing and one
-that was refused. A refusal is in `AppState`'s own words, which are the
-words the greyed `Prune Covered Observations` entry in the Scene tree carries: a
-reconstruction whose points carry no patch frame has no footprint to read, one
-whose observations carry no pixel has nowhere for a footprint to sit, and one no
-image of which carries a pose projects nothing.
+that was refused. A refusal begins `Prune covered observations of <label>
+refused:` and goes on with the words the greyed `Prune Covered Observations...`
+entry in the Scene tree carries, which are the op's: a reconstruction whose
+points carry no patch frame has no footprint to read, one whose observations
+carry no pixel has nowhere for a footprint to sit, and one no image of which
+carries a pose projects nothing.
 
 ### The bench family
 
@@ -7388,7 +7407,9 @@ testable without a window:
 
 `Command`, in [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs), is the
 command vocabulary: one variant per tool, except that the six input tools
-share `Input`, holding the arguments as the parse left them. A reconstruction
+share `Input`, holding the arguments as the parse left them, and the tools of
+the ops that `AppState::start_op` runs share `RunOp`, holding the op and its
+settings. A reconstruction
 is named by its label, which `apply` resolves against `AppState::scene`; an
 `Option<String>` label means the selected reconstruction when the argument is
 left out, and every editing variant that names a node takes a plain `String`,
@@ -8000,7 +8021,8 @@ where a test hands no host over.
   which is the wire's rule rather than the pose edit's: `move_camera_image`
   leaves the hand's move and the wire's as two versions, and a `delete_point`
   on the same node commits the lock too, its sentence recorded before the one
-  that displaced it.
+  that displaced it. The tool of an op commits it before its run starts, so the
+  run reads the pose the hand left.
 - **A refused edit pushes no version and is logged once**: an out-of-range
   camera image leaves one failed row, and a resection of a node with no
   cluster-patches file leaves one failed row that is the **state's** sentence

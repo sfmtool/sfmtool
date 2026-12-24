@@ -3455,7 +3455,10 @@ pub(crate) fn prunable_node(path: &str) -> SceneNode {
     }
     recon.point_set.patch_u_halfvec_xyz = Some(u);
     recon.point_set.patch_v_halfvec_xyz = Some(v);
-    node
+    // A node of its own, whose overlay has the frames' columns too, so that a
+    // pending edit of it can be merged.
+    let recon = recon.clone();
+    SceneNode::from_path(std::path::Path::new(path), recon)
 }
 
 /// A state holding one resectable node, with its image list expanded and the
@@ -4646,7 +4649,7 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
 
 /// `Expand All Track Views...` is live on a node that carries inline
 /// keypoints and a patch frame per point, is drawn directly under `Fill
-/// Surface Gaps` and above `Prune Covered Observations`, and reports the node
+/// Surface Gaps` and above `Prune Covered Observations...`, and reports the node
 /// it was opened on rather than the selection, which opens the dialog of the
 /// run's settings on that node and starts nothing.
 #[test]
@@ -4759,73 +4762,52 @@ fn the_expand_entry_is_greyed_without_keypoints_or_patch_frames_and_while_busy()
     state.finish_background_tasks();
 }
 
-/// `Prune Covered Observations` is live on a node that carries a patch frame
-/// per point, sits directly under `Expand All Track Views...`, after the
-/// entries that re-read the points and the two that add to them, and reports
-/// the node it was opened on.
+/// The row of the prune's entry, which is the entry of an op.
+const PRUNE_ROW: &str = "prune_covered_observations";
+
+/// Clicks the prune's entry on `id`, and gives whether it asked for the dialog
+/// of the run's settings.
+fn click_prune_entry(state: &mut AppState, id: crate::scene::ReconId) -> bool {
+    let (mut panel, ctx) = settled(state);
+    open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+    assert!(
+        panel.hit_rect(row_id(id, PRUNE_ROW)).is_some(),
+        "the entry was hidden"
+    );
+    let chosen = click(&mut panel, &ctx, state, row_id(id, PRUNE_ROW)).open_op_settings;
+    let prune: &dyn sfmtool_ops::DynOp = &sfmtool_ops::PruneCoveredObservations;
+    assert!(chosen.is_none() || chosen == Some((id, prune)));
+    chosen.is_some()
+}
+
+/// `Prune Covered Observations...` is live on a node that carries a patch
+/// frame per point, directly under `Expand All Track Views...`, and reports
+/// the node it was opened on rather than the selection.
 #[test]
 fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
     let mut state = AppState::new();
-    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    for path in ["/runs/run_a.sfmr", "/runs/run_b.sfmr"] {
+        state.append_node(prunable_node(path));
+    }
+    state.selected_recon = Some(state.scene[0].id);
+    let id = state.scene[1].id;
     let (mut panel, ctx) = settled(&mut state);
-    let id = state.scene[0].id;
-
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
-    let above = panel
-        .hit_rect(row_id(id, "expand_all_track_views"))
-        .expect("the expand entry");
-    let entry = panel
-        .hit_rect(row_id(id, "prune_covered_observations"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the reconstruction row's menu offered no {}",
-                super::menus::PRUNE_COVERED_OBSERVATIONS
-            )
-        });
-    assert!(
-        entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
-        "the prune entry is not directly under the expansion of the track views"
-    );
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "prune_covered_observations"),
-    );
-    assert_eq!(response.prune_covered_observations, Some(id));
+    let [above, entry] = ["expand_all_track_views", PRUNE_ROW]
+        .map(|row| panel.hit_rect(row_id(id, row)).expect(row));
+    let gap = entry.top() - above.bottom();
+    assert!((-1.0..entry.height()).contains(&gap), "{above:?} {entry:?}");
+    assert!(click_prune_entry(&mut state, id));
 }
 
-/// On a node whose points carry no patch frame it is drawn and dead: there is
-/// no footprint to read.
+/// It is drawn and dead on a node whose points carry no patch frame, which
+/// the op refuses, and while an operation is running on the node.
 #[test]
-fn the_prune_entry_is_greyed_without_patch_frames() {
+fn the_prune_entry_is_greyed_without_patch_frames_and_while_busy() {
     let mut state = resectable_scene();
-    let (mut panel, ctx) = settled(&mut state);
     let id = state.scene[0].id;
+    assert!(!click_prune_entry(&mut state, id));
 
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
-    assert!(
-        panel
-            .hit_rect(row_id(id, "prune_covered_observations"))
-            .is_some(),
-        "the entry was hidden rather than greyed"
-    );
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "prune_covered_observations"),
-    );
-    assert_eq!(
-        response.prune_covered_observations, None,
-        "a node with no patch frame offered to be pruned"
-    );
-}
-
-/// And dead while an operation is running on that node, which is the state's
-/// own refusal rather than a second rule.
-#[test]
-fn the_prune_entry_is_greyed_while_the_node_is_busy() {
     let mut state = AppState::new();
     state.append_node(prunable_node("/runs/run_a.sfmr"));
     let id = state.scene[0].id;
@@ -4840,22 +4822,53 @@ fn the_prune_entry_is_greyed_while_the_node_is_busy() {
             }),
         )
         .expect("nothing else is running");
-    let (mut panel, ctx) = settled(&mut state);
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "prune_covered_observations"),
-    );
-    assert_eq!(
-        response.prune_covered_observations, None,
-        "the entry was live on a busy node"
-    );
+    assert!(!click_prune_entry(&mut state, id));
 
     open.send(()).expect("the worker is waiting");
     state.finish_background_tasks();
+}
+
+/// Every registered op has an entry on the reconstruction row's menu, or this
+/// test says why not (`specs/ops.md` § "The surfaces"). An op `start_op` takes
+/// has a row keyed by its id; an op with a path of its own is listed here
+/// with the row it has.
+#[test]
+fn every_op_is_on_the_menu_or_says_why_not() {
+    const ONE_TRACK: &str = "it turns one track on the bench, from Track View's toolbar";
+    let own_path = [
+        ("grown_plane_normal", Err(ONE_TRACK)),
+        ("pairwise_flow_normal", Err(ONE_TRACK)),
+        ("masked_plane_normal", Err(ONE_TRACK)),
+        ("refine_all_normals", Ok("refine_all_normals")),
+        ("expand_all_track_views", Ok("expand_all_track_views")),
+    ];
+    let mut state = AppState::new();
+    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let drawn = |row: &str| panel.hit_rect(row_id(id, row)).is_some();
+    let mut listed = 0;
+    for op in sfmtool_ops::registry::OPS {
+        let op_id = op.id();
+        let own = own_path.iter().find(|(id, _)| *id == op_id);
+        listed += usize::from(own.is_some());
+        let taken = crate::state::edits::operation_of(*op).is_ok();
+        assert_ne!(taken, own.is_some(), "{op_id} is to be on one path");
+        match own.map(|(_, row)| *row) {
+            None => assert!(drawn(op_id), "{op_id} has no entry"),
+            Some(Ok(row)) => assert!(drawn(row), "{op_id} has no entry {row}"),
+            Some(Err(why)) => {
+                assert!(!drawn(op_id), "{op_id} has an entry, though {why}");
+                assert_eq!(op.inputs()[0].object_type.name(), "track", "{op_id}: {why}");
+            }
+        }
+    }
+    assert_eq!(
+        listed,
+        own_path.len(),
+        "an op listed here is not registered"
+    );
 }
 
 // ── The Index Files rows ───────────────────────────────────────────────

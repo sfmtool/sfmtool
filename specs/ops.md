@@ -26,10 +26,10 @@ normal ops are what the MCP tools `refine_all_normals` and
 xform --refine-normals` run, and Expand All Track Views is what the viewer's
 `Expand All Track Views...`, the MCP tool `expand_all_track_views`, Python's
 `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views` run
-([The surfaces](#the-surfaces)). Python's `sfmtool.ops.run` runs an op by its
-id, and `sfm xform --prune-covered-observations` runs Prune Covered
-Observations through it; the viewer and its MCP tool still call core for that
-one. The design in
+([The surfaces](#the-surfaces)). Prune Covered Observations is on every surface
+through code that names no op: Python's `sfmtool.ops.run` and `sfm xform
+--prune-covered-observations`, the viewer's two menu entries and settings
+dialog, and the MCP tool `prune_covered_observations`. The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
 
@@ -83,6 +83,7 @@ pub struct OpMeta {
     pub doc: &'static str,
     pub good_for: &'static str,
 }
+impl OpMeta { pub fn summary(&self) -> &'static str; } // the doc's first sentence
 
 pub struct Photographs<'a> {
     pub images: &'a [ProjectedImage<'a>], // one per image of the reconstruction
@@ -141,6 +142,9 @@ pub trait DynOp: Send + Sync { // implemented for every Op
     fn run(&self, inputs: &[ObjectValue], params: &Value, ctx: &OpContext<'_>,
         progress: &Progress<'_>) -> Result<DynRun, OpError>;
 }
+// Debug writes the id, and two ops are equal when their ids are.
+impl Debug for dyn DynOp;
+impl PartialEq for dyn DynOp;
 pub struct DynRun { pub outputs: Vec<OutputValue>, pub values: Value, pub text: OpText }
 
 #[non_exhaustive]
@@ -160,6 +164,8 @@ pub enum OpError {
 impl OpError {
     // Each path into the params moved under `at`, where the caller wrote them.
     pub fn under(self, at: &ParamPath) -> Self;
+    // The setting a refusal names, and the reason without the setting's path.
+    pub fn setting(&self) -> Option<(ParamPath, String)>;
 }
 
 pub mod registry {
@@ -200,6 +206,8 @@ impl ReconstructionOutput {
     // From an index of the input to the index the values use, in both cases.
     pub fn map(&self) -> &PointMap;
 }
+// Whether an op's ports are those two.
+pub fn edits_one_reconstruction(op: &dyn DynOp) -> bool;
 
 #[derive(Params)]
 pub struct RefineAllNormalsOptions {
@@ -453,9 +461,8 @@ Settings...* open runs them at the settings a person sets in it
 ([gui/edits/refine-all-normals.md](gui/edits/refine-all-normals.md) § "The
 settings dialog"), as `NormalStep`, an op id with its params
 ([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)). The label of
-the version that Refine All Normals or Prune Covered Observations pushes, and
-its Action Log sentence, are the op's (`Op::text`), though their jobs call
-core. `NormalStep`
+the version that Refine All Normals pushes, and its Action Log sentence, are
+the op's (`Op::text`), though its job calls core. `NormalStep`
 also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
@@ -510,6 +517,48 @@ sentence case with the settings the option gives. The one such option is
 `--prune-covered-observations`
 ([prune-covered-observations-command.md](cli/reconstruction/xform/prune-covered-observations-command.md)).
 `--op-help` takes the id of any op in the registry.
+
+**The viewer** runs such an op with `AppState::start_op(id, &ConfiguredOp)`
+([run_op.rs](../crates/sfm-explorer/src/state/edits/run_op.rs)), which names no
+op. A `ConfiguredOp` is an op with settings that `DynOp::check_params` has
+taken. Every surface of the viewer goes through it:
+
+- **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
+  this path does not take, by its ports and by what it reads, then the op's own
+  `check` on the value at the cursor, as a sentence. The menu entry, the
+  dialog, MCP and the start itself ask it. The path does not prepare
+  photographs, so an op that reads them is refused.
+- **The run** is a background task of the `background::Operation` that
+  `Operation::of_op` gives for the op's id
+  ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value
+  at the cursor. `OpError::Cancelled` lands as a cancel and any other error as a
+  failure, `<operation> of <label> refused: ` and the reason. An `Unchanged`
+  output pushes no version, and a `Next` one is the node's next version, with the
+  op's map carrying the selection, the bench's origins and the point ids. The
+  version's label and the Action Log's row are the op's texts with the node's
+  name.
+- **The menu** has one entry per op, drawn by `show_op_entry`
+  ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)). The rule for an
+  op with settings that is not a member of an op family: it gets one entry, named
+  by its title and ending in `...`, which opens its settings dialog, as `Bundle
+  Adjust...` does, and no second entry that runs it at its defaults. An op family
+  gets a submenu, as `Refine All Normals ▸` is: an entry per member, which runs it
+  at its defaults, and `With Settings...`, which opens the family's dialog. The
+  dialog of an op first opens at the defaults, so pressing `Run` at once is the
+  run at the defaults. The entry's hover text is the
+  op's doc and how it runs. The dialog
+  ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)) ends a
+  camera held in hand on the node before `Run` starts the op, as MCP does before
+  the tool of an op.
+
+**MCP** has a tool per such op, named by the op's id, with the op's doc and the
+JSON Schema of its params. It parses to `Command::RunOp`, a node's label and a
+`ConfiguredOp`, and runs through `start_op`
+([gui/mcp-server.md](gui/mcp-server.md) § "`prune_covered_observations`").
+
+For the viewer and MCP, one more op of this sort is its `background::Operation`
+constant and its arm of `Operation::of_op`, one `show_op_entry` call at its
+place in the menu, and one `op_tool` call with its example calls in the catalog.
 
 **Expand All Track Views** is on four surfaces, each of which reads the op's
 params, checks them with `ExpandAllTrackViews::check_params` and runs the op
@@ -615,7 +664,27 @@ them, and the resources that each registered op declares.
 [`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the
 registry and checks that each op runs from Python, through `sfmtool.ops.run` or
 a named function of `sfmtool.bench`, and from `sfm xform`, or that a reason is
-stated why it does not.
+stated why it does not. Two Rust tests of the viewer go through it for the other
+surfaces: `every_op_is_on_the_menu_or_says_why_not`
+([scene_graph/tests.rs](../crates/sfm-explorer/src/scene_graph/tests.rs)), which
+opens the menu, and `every_op_has_a_tool`
+([mcp/tests/catalog.rs](../crates/sfm-explorer/src/mcp/tests/catalog.rs)), which
+also compares the tool of each op that `start_op` runs with the op's doc and
+schema.
+[`run_op/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests.rs)
+checks `start_op` on Prune Covered Observations: the version holds what core
+gives at settings that are not the defaults; a run that changes nothing or is
+cancelled pushes no version, and the Action Log says which; the selection
+follows the op's map from an input with a deleted point; a refusal is the op's
+reason; and an op that takes a track or reads photographs is refused by what it
+declares.
+[`op_settings_prompt/tests.rs`](../crates/sfm-explorer/src/op_settings_prompt/tests.rs)
+checks what the op's dialog says, runs and refuses, and that `Run` commits a
+camera held in hand before the op starts; and
+[`mcp/tests/edit.rs`](../crates/sfm-explorer/src/mcp/tests/edit.rs) that the
+tool's version holds what core gives, that it answers `changed: false` for a run
+that changes nothing, and that a refused setting is named by its path, and that the
+tool too commits a held camera first.
 [`test_ops_rust_bindings.py`](../tests/rust_bindings/ops/test_ops_rust_bindings.py)
 checks what `run` gives and refuses, on Prune Covered Observations, and
 `op_info`, `op_help` and `parse_op_text`.

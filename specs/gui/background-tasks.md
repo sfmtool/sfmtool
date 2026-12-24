@@ -197,6 +197,10 @@ pub(crate) struct Operation {
 | Track Table reference picks | fast | no; it pushes no version (the panel keeps its picks), and it runs on a locked node (§ "Quiet tasks") | yes |
 | Build mipmaps | fast | no; it pushes no version (it writes mip level files and fills the photograph cache), and it runs on a locked node (§ "Quiet tasks") | yes |
 
+An op that `AppState::start_op` runs ([../ops.md](../ops.md) § "The surfaces")
+finds its operation by the op's id, through `Operation::of_op`. Prune covered
+observations is the one such operation.
+
 The **slow queue** holds the operations whose cost grows with the whole
 reconstruction and that use every core, Build SIFT files and Build index files
 among them; the

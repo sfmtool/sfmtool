@@ -63,7 +63,7 @@ mod text_form;
 mod values;
 
 pub use disclose::choice_settings;
-pub use doc_text::plain_text;
+pub use doc_text::{first_sentence, plain_text};
 pub use error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 pub use field::{FloatField, NumericField, ParamField, Params, ValueField, Values};
 pub use op_choice::{OpChoice, OpFamily};

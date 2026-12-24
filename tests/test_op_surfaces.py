@@ -3,7 +3,9 @@
 
 """Every registered op can be run from Python and from ``sfm xform``, or this
 file says why not (``specs/ops.md`` § "The surfaces"). An op added to the
-registry fails here until it is on both surfaces or has a reason."""
+registry fails here until it is on both surfaces or has a reason. The viewer's
+menu and its MCP tools are gone through by two Rust tests of ``sfm-explorer``,
+``every_op_is_on_the_menu_or_says_why_not`` and ``every_op_has_a_tool``."""
 
 import pytest
 

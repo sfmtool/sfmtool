@@ -33,27 +33,30 @@ pub(crate) const TITLE: &str = "Expand All Track Views";
 pub(crate) type ExpandAllTrackViewsPrompt = SettingsPrompt<ExpandAllTrackViewsSettings>;
 
 /// What the dialog is of: the op's params, run on a reconstruction.
+#[derive(Default)]
 pub(crate) struct ExpandAllTrackViewsSettings;
 
 impl Settings for ExpandAllTrackViewsSettings {
     type Target = ReconId;
     type Run = ExpandTrackViewsOptions;
 
-    const ID: &'static str = "expand_all_track_views";
+    fn id(&self) -> &'static str {
+        "expand_all_track_views"
+    }
 
-    fn schema() -> Schema {
+    fn schema(&self) -> Schema {
         ExpandTrackViewsOptions::schema()
     }
 
-    fn check(sheet: &PropertySheet) -> Result<ExpandTrackViewsOptions, Problem> {
+    fn check(&self, sheet: &PropertySheet) -> Result<ExpandTrackViewsOptions, Problem> {
         params_of(sheet)
     }
 
-    fn title(_: ReconId) -> &'static str {
+    fn title(&self, _: ReconId) -> &'static str {
         TITLE
     }
 
-    fn does(_: ReconId, label: &str) -> String {
+    fn does(&self, _: ReconId, label: &str) -> String {
         format!(
             "Add to every point of {label} an observation in each image that sees its patch and \
              that its track's thresholds take in, with every observation kept, as one version."

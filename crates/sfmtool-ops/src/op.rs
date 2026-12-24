@@ -3,7 +3,7 @@
 
 //! The `Op` trait: one op's id, metadata, params, ports, resources and values.
 
-use sfmtool_params::{Params, Values};
+use sfmtool_params::{first_sentence, Params, Values};
 use sfmtool_progress::Progress;
 
 use crate::context::Resources;
@@ -23,6 +23,14 @@ pub struct OpMeta {
     /// reader choosing between them. Empty for an op that is in no family,
     /// which is no alternative to another.
     pub good_for: &'static str,
+}
+
+impl OpMeta {
+    /// The first sentence of [`OpMeta::doc`]: what the op does, for a surface
+    /// with room for one line.
+    pub fn summary(&self) -> &'static str {
+        first_sentence(self.doc)
+    }
 }
 
 /// One op. Its associated types say what it takes and gives: settings

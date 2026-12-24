@@ -53,7 +53,7 @@ pub(crate) fn plain_paragraph(doc: &str) -> String {
 /// The first sentence of `paragraph`: up to the first full stop, question mark
 /// or exclamation mark that a space and a capital letter or a code span
 /// follow, so that neither `0.5` nor `e.g. this` ends one.
-pub(crate) fn first_sentence(paragraph: &str) -> &str {
+pub fn first_sentence(paragraph: &str) -> &str {
     let ends = |i: usize| {
         let mut after = paragraph[i + 1..].chars();
         after.next() == Some(' ') && after.next().is_some_and(|c| c.is_uppercase() || c == '`')

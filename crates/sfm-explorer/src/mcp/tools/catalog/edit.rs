@@ -1,6 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
+use sfmtool_params::Params;
+
 use super::*;
 use ToolKind::{Read, Save, Write};
 
@@ -714,10 +716,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           one posed image and a source of views switched on.",
             kind: Write,
             category: ToolCategory::Editing,
-            schema: op_params_object::<sfmtool_core::bench::ExpandTrackViewsOptions>(&[(
-                "reconstruction_label",
-                edited_label_schema(),
-            )]),
+            schema: op_params_object(
+                &sfmtool_core::bench::ExpandTrackViewsOptions::schema(),
+                &[("reconstruction_label", edited_label_schema())],
+            ),
             examples: vec![
                 example(
                     "Add to every point the observations the geometry finds, at the defaults",
@@ -733,72 +735,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ),
             ],
         },
-        ToolSpec {
-            name: "prune_covered_observations",
-            description: "Retire every observation of one reconstruction that a finer tracked \
-                          observation covers in the same image, and drop the points left with \
-                          fewer than two. Each observation's footprint is its point's patch frame \
-                          projected into the image that saw it; an observation goes when another \
-                          one, on another point, sits inside that footprint with a radius at \
-                          least ratio times smaller. The coarse side is the one retired, never \
-                          the fine one. Nothing is re-solved and nothing moves: a surviving point \
-                          keeps its position, frame, bitmap, colour and constraint, and only its \
-                          observation list is shorter. Points the reconstruction holds or ranges \
-                          are never retired, though they still cover. A bulk edit giving the node \
-                          a whole new base, so the surviving points are renumbered and point \
-                          indexes read before the call no longer mean what they meant. A prune \
-                          that retires nothing pushes no version and says so. Runs on a worker \
-                          thread, so one still going after 200 ms replies with running: true and \
-                          an operation_id instead of the version; cancel_background_tasks stops \
-                          it. Needs a patch frame per point and a pixel per observation.",
-            kind: Write,
-            category: ToolCategory::Editing,
-            schema: object(
-                &[
-                    (
-                        "footprint_fraction",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "What fraction of an observation's projected patch radius its \
-                                 footprint is. Defaults to 1.0, the whole projected patch, so a \
-                                 finer observation anywhere inside a coarse patch retires it. \
-                                 Smaller values retire less: 0.333 asks only within a \
-                                 keypoint's own support on a file embedded at the default patch \
-                                 size of 15.",
-                        }),
-                    ),
-                    (
-                        "ratio",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "How many times finer the covering observation has to be. \
-                                 Defaults to 2.0, which is one octave; the comparison is \
-                                 non-strict.",
-                        }),
-                    ),
-                    (
-                        "min_fine_radius_px",
-                        json!({
-                            "type": "number",
-                            "description":
-                                "A covering observation whose projected radius is below this says \
-                                 nothing, because a feature that projects to a fraction of a \
-                                 pixel is a collapsed measurement rather than finer evidence. \
-                                 Defaults to 1.0; 0 turns the floor off.",
-                        }),
-                    ),
-                ],
-                &[("reconstruction_label", edited_label_schema())],
-            ),
-            examples: vec![
+        op_tool(
+            &sfmtool_ops::PruneCoveredObservations,
+            vec![
                 example(
                     "Retire every observation a finer one covers, at the defaults",
                     json!({ "reconstruction_label": DINO }),
                 ),
+                example(
+                    "Retire them, and keep only the points left with three observations or more",
+                    json!({ "reconstruction_label": DINO, "min_observations": 3 }),
+                ),
             ],
-        },
+        ),
         ToolSpec {
             name: "delete_camera_image",
             description: "Delete one camera image, its observations, and any track left with \

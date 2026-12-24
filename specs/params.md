@@ -658,7 +658,8 @@ schema and a value, and applies edits to the value; it names no widget, so the
 egui renderer in `sfm-explorer` ([gui/property-sheet.md](gui/property-sheet.md))
 and any other renderer read the same model. A field's doc comment is Markdown
 for rustdoc; `plain_text` gives it as a form shows it, a line per paragraph and
-a link as its text. The renderer neutrality is shown by `Sheet::to_text`, a
+a link as its text, and `first_sentence` gives the first sentence of a text, for
+a caller with room for one line. The renderer neutrality is shown by `Sheet::to_text`, a
 renderer of a few lines that the tests read as expected output.
 
 ```rust

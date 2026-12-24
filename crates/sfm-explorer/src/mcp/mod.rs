@@ -490,10 +490,11 @@ pub(crate) enum Command {
         reconstruction_label: String,
         params: sfmtool_core::bench::ExpandTrackViewsOptions,
     },
-    /// Retire every observation of one node a finer tracked one covers.
-    PruneCoveredObservations {
+    /// Run an op of `sfmtool-ops` on one node, at the settings the call gives:
+    /// what the tool of every op `AppState::start_op` takes parses to.
+    RunOp {
         reconstruction_label: String,
-        options: sfmtool_core::reconstruction::prune_covered::PruneCoveredOptions,
+        op: crate::state::edits::ConfiguredOp,
     },
     DeleteCameraImage {
         reconstruction_label: String,
@@ -1989,10 +1990,10 @@ pub(crate) fn apply_with_window(
             reconstruction_label,
             params,
         } => edit::expand_all_track_views(state, &reconstruction_label, &params),
-        Command::PruneCoveredObservations {
+        Command::RunOp {
             reconstruction_label,
-            options,
-        } => edit::prune_covered_observations(state, &reconstruction_label, &options),
+            op,
+        } => edit::run_op(state, &reconstruction_label, &op),
         // Camera view follows its photograph to the index the deletion gives
         // it, or ends where the photograph deleted was the one looked through.
         Command::DeleteCameraImage {

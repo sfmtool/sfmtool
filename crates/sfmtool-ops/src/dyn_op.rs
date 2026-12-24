@@ -3,6 +3,8 @@
 
 //! The type-erased op, provided for every [`Op`].
 
+use std::fmt;
+
 use sfmtool_params::serde_json::Value;
 use sfmtool_params::{Params, Schema, Values};
 use sfmtool_progress::Progress;
@@ -78,6 +80,20 @@ pub trait DynOp: Send + Sync {
         ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<DynRun, OpError>;
+}
+
+/// An op's id.
+impl fmt::Debug for dyn DynOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.id())
+    }
+}
+
+/// Two ops are the same op when they have the same id.
+impl PartialEq for dyn DynOp {
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
 }
 
 /// Reads the typed inputs and params of `T`.
