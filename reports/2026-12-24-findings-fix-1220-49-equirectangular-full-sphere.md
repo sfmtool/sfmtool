@@ -15,7 +15,7 @@ full panorama of a camera's image size, on branch
 
 **Four kernels that compare keypoints by image distance, with no camera, do not compare them across a panorama's seam** (low priority)
 - Location: `crates/sfmtool-core/src/analysis/observation_adjacency.rs` (the pair search and `vet_pair`), `crates/sfmtool-core/src/spatial/keypoint_reach.rs` (read by `covered_by_finer`), `crates/sfmtool-core/src/reconstruction/point_correspondence/by_coordinate.rs` (`ImageKeypoints::nearest`), and `crates/sfmtool-core/src/features/cluster_match/covisibility.rs` (the mean displacement between two images).
-- Problem: each takes keypoint positions and no camera, so on an `EQUIRECTANGULAR` image two keypoints just inside the two edges are a whole width apart. The first three miss the pair: two points that are neighbours are not joined, an observation that a finer one across the seam covers is kept, and two reconstructions' keypoints that a sub-pixel move put on two sides of the seam are not matched. The fourth counts such a match as a displacement of nearly the width. The answers are incomplete; nothing false is written.
+- Problem: each takes keypoint positions and no camera, so on an `EQUIRECTANGULAR` image two keypoints just inside the two edges are a whole width apart. The first three miss the pair: two points that are neighbours are not joined, an observation that a finer one across the seam covers is kept, and two reconstructions' keypoints that a sub-pixel move put on two sides of the seam are not matched. The fourth counts such a match as a displacement of nearly the width. The first three answers are incomplete; the fourth is too large.
 - Proposed fix: give each an optional period per image, from `CameraIntrinsics`, and wrap the search and the difference there.
 - Effort: medium, since three of them are also Python bindings.
 - Risk: low.
@@ -43,5 +43,12 @@ full panorama of a camera's image size, on branch
 - Location: `src/sfmtool/strips/_solve.py`, `image_radius` and `world_feature_size`.
 - Problem: both subtract the camera centre from the stored position, which for a point at infinity is a direction, so the radius is that of another point and the size is of no meaning. `reproj_error` beside them handles `w = 0`. It is so for every camera model.
 - Proposed fix: project the rotated direction in `image_radius`, and return nothing, or an angle, for the feature size.
+- Effort: small.
+- Risk: low.
+
+**The far-field sweep does not read a window that crosses a panorama's seam** (low priority)
+- Location: `crates/sfmtool-core/src/bench/nearby/grey.rs`, `read_grey`.
+- Problem: a sample past the left or right edge has no value, so a pixel within the window's radius of the seam gets no far-field reading. The answer is missing, not wrong.
+- Proposed fix: wrap the samples' `x` for a panorama.
 - Effort: small.
 - Risk: low.

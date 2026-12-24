@@ -256,8 +256,9 @@ pub struct FarFieldReading {
     /// The widest angle between two sightings' rays to the point, in degrees;
     /// zero for a bearing.
     pub max_ray_angle_deg: f64,
-    /// The point's depth along the queried camera's axis; infinite for a
-    /// bearing.
+    /// The point's depth along the queried camera's axis, negative more than
+    /// 90° off a fisheye's, or its distance from a panorama's centre; infinite
+    /// for a bearing.
     pub depth: f64,
     /// The distances along the pixel's ray the reading allows, from the
     /// midpoints to the neighbouring disparities; `None` for a moved reading,

@@ -67,7 +67,7 @@ pub struct FarFieldReading {
     pub distance_px: f64,
     pub max_reproj_px: f64,
     pub max_ray_angle_deg: f64,
-    pub depth: f64,                  // along the queried camera's axis
+    pub depth: f64,                  // along the queried camera's axis, or a panorama's distance
     pub range: Option<[f64; 2]>,     // None once moved
     pub metrics: FarFieldMetrics,
     pub grouping: Option<FarFieldGrouping>,

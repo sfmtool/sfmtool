@@ -337,10 +337,10 @@ camera with any parameter is refused by a reader, a verifier and a writer.
 An `EQUIRECTANGULAR` camera has no focal length or principal point for its images
 to adjust, so a file of any version whose camera of that model lists `"focal"` or
 `"principal_point"` in `per_image_adjustments` is refused. sfmtool 0.4.1's bundle
-adjustment writes such a file, at version 16, when it releases the focal or the
-principal point of each image of a panorama, and releasing the principal points
-also moves the shared one off the image centre, so that the camera is no longer
-the full sphere. Such a file is not converted: adjust the original reconstruction
+adjustment writes such a file, at version 16, when it releases the principal
+point of each image of a panorama (it refuses to release the focal), which also
+moves the shared one off the image centre, so that the camera is no longer the
+full sphere. Such a file is not converted: adjust the original reconstruction
 again without that release.
 
 This changed in place while version 21 was current, for the reason the name did:
