@@ -98,12 +98,12 @@ not be contiguous. sfmtool uses 0-based indexes into arrays.
 ## Camera models
 
 The crate translates the COLMAP models with IDs 0–6 and 8–11 (`SIMPLE_PINHOLE`,
-`PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`,
-`FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`,
+`PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`,
+`SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`,
 `RAD_TAN_THIN_PRISM_FISHEYE`), mapping each positional parameter list to the
 named parameters of an `SfmrCamera`. A camera with any other model ID is refused
-on read with `UnknownModelId`. COLMAP has seven models that the crate does not
-translate: `FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12), `DIVISION`
+on read with `UnknownModelId`. COLMAP 4.2.1 has seven models that the crate does
+not translate: `FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12), `DIVISION`
 (13), `SIMPLE_FISHEYE` (14) and `FISHEYE` (15); and from COLMAP 4.1, `EUCM` (16)
 and `EQUIRECTANGULAR` (17).
 
@@ -124,7 +124,7 @@ Every other model name that is not in the table is refused on write with
   spline no COLMAP model holds.
 - sfmtool's `EQUIRECTANGULAR`, whose parameters are not those of COLMAP's model
   of that name. COLMAP's takes only a width `w` and a height `h`, and is the
-  projection of sfmtool's with `focal_length_x = w / 2π`,
+  projection of sfmtool's with `focal_length_x = w / (2π)`,
   `focal_length_y = h / π` and the principal point at `(w / 2, h / 2)`: a full
   sphere. sfmtool's takes any focal lengths and principal point.
 

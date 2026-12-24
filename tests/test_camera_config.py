@@ -541,7 +541,7 @@ class TestBuildIntrinsicsFromCameraConfig:
         with pytest.raises(
             CameraConfigError,
             match="^sfmtool cannot write camera model EQUIRECTANGULAR to COLMAP; "
-            "--camera-model can refit it to a model it can write$",
+            "--camera-model can refit it to one that sfmtool can write$",
         ):
             build_intrinsics_from_camera_config(
                 block, isolated_test_image, camera_model_override=None

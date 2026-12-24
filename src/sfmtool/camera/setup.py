@@ -206,7 +206,7 @@ def build_intrinsics_from_camera_config(
     if model not in _CAMERA_PARAM_NAMES and model not in _NATIVE_CAMERA_PARAM_NAMES:
         raise CameraConfigError(
             f"sfmtool cannot write camera model {model} to COLMAP; "
-            "--camera-model can refit it to a model it can write"
+            "--camera-model can refit it to one that sfmtool can write"
         )
 
     actual_w, actual_h = _read_image_size(image_path)
