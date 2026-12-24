@@ -1503,15 +1503,13 @@ One `*Options` struct per op gives the names, types, defaults, ranges, tooltips
 and help, the refusals that name a setting by its path, the MCP schema and
 parse, the Python dict, the text form and the property sheet.
 
-The best test was a change to the settings. PR #1840 cut the settings of Masked
-Plane from 227 to 5, of Grown Plane from 112 to 1 and of Pairwise Flow from 124
-to 1. Outside tests, the MCP code changed only in descriptions and examples,
-`src/sfmtool` in help text and in one caller that passes a setting, and the
-viewer in 22 added lines, none of which handles a setting that stayed. The
-binding `refine_normals` changed only in its docstring. The large change in
-`crates/sfmtool-py` was in the three step functions of `sfmtool.bench`, such as
-`grown_plane_normal`, which take each setting as a keyword written by hand and do
-not use the schema: 68 lines added and 675 removed.
+The best test was PR #1840, which cut the settings of Masked Plane from 227 to
+5, of Grown Plane from 112 to 1 and of Pairwise Flow from 124 to 1. Outside
+tests, the MCP code changed only in descriptions and examples, `src/sfmtool` in
+help text and one caller, and the viewer by 19 lines added. The large change, 68
+lines added and 675 removed, was in the step functions of `sfmtool.bench`, such
+as `grown_plane_normal`, which take each setting as a keyword written by hand and
+do not use the schema.
 
 The weak point is that exposing a setting costs nothing, so nobody chooses. 176
 of Masked Plane's 227 settings were two copies of the 88 settings of the bench's
@@ -1520,14 +1518,12 @@ exposes has to be decided for each op, before it goes on a surface.
 
 ### The property sheet
 
-The sheet holds. The second op's dialog names none of its settings. Three faults
-found in use were each fixed once, in the shared code: a control's egui id came
-from its position, so an edit could reach another box; a typed value could be
-dropped without a message; and `Run` moved when a message appeared. The first
-two are fixed in the sheet and so for every later form. The third is fixed in
-the dialog around it, which is not shared: `normal_settings_prompt.rs` and the
-dialog of Expand All Track Views each write their own window, `Run`, `Cancel`
-and problem text.
+The sheet needs no change for a second op: the dialog of Expand All Track Views
+names none of its settings. Three faults found in use were each fixed once: a
+control's egui id came from its position, so an edit could reach another box; a
+typed value could be dropped without a message; and `Run` moved when a message
+appeared. The third fix is in the dialog around the sheet, which is not shared:
+each op's dialog still writes its own window, `Run`, `Cancel` and problem text.
 
 ### Running an op
 
@@ -1554,9 +1550,8 @@ they are. The sentence about a run is written up to three times for each op: in
 core, in the viewer and in `sfm xform`. The MCP reply gives the viewer's
 sentence and none of the values.
 
-**The normal steps** have two special cases of their own: `NormalStep::operation()`
-maps each member's id to a constant, and a run from the last run's cells
-(`warm_start`) calls core's function in place of the op.
+**The normal steps** have two special cases: `NormalStep::operation()` maps each
+member's id to a constant, and a `warm_start` run calls core in place of the op.
 
 ### What the `Op` trait lacks
 
@@ -1583,28 +1578,31 @@ maps each member's id to a constant, and a run from the last run's cells
 
 ### Registration tests
 
-| Test | What it catches when an op is added |
-|---|---|
-| `the_registry_lists_every_op_and_the_family_s_members` (`sfmtool-ops`) | an op registered without a line in the test, bad defaults, an empty title, an output that replaces no input |
-| `every_alternative_with_settings_says_what_it_is_good_for`, `no_settings_text_holds_rust_syntax` (`sfmtool-ops`) | a missing or unreadable text |
-| `the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away` (viewer) | a member of the family that the two MCP tools do not list |
-| `every_member_of_the_family_has_its_names_and_its_operation` (viewer) | a member with no background operation |
-| `test_the_ops_are_listed_the_default_first` (Python) | a member missing from `NORMAL_OPS` |
+The tests, and what each catches when an op is added:
 
-They cover the family and not the registry. PR #1849 registered an op that was
-on no surface, and the only registration test it had to change was the list of
-ids. Missing is the test the draft proposes
-([The `Op` trait](#the-op-trait)): each op has an MCP tool, a Python name, an
-`sfm xform` step and a menu entry, or states that it has none and why.
-`sfmtool.bench` also has no `test_bench_registration.py`.
+- `the_registry_lists_every_op_and_the_family_s_members` (`sfmtool-ops`): an op
+  with no line in the test, bad defaults, an empty title, or an output that
+  replaces no input. Two more tests there: a missing or unreadable text.
+- `the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away`
+  (viewer): a member that the two MCP tools do not list.
+- `every_member_of_the_family_has_its_names_and_its_operation` (viewer): a member
+  with no background operation.
+- `test_the_ops_are_listed_the_default_first` (Python): a member missing from
+  `NORMAL_OPS`.
+
+Apart from those in `sfmtool-ops`, they cover the family and not the registry: PR #1849
+registered an op that was on no surface, and no test objected. Missing is the
+test the draft proposes ([The `Op` trait](#the-op-trait)): each op has an MCP
+tool, a Python name, an `sfm xform` step and a menu entry, or states that it has
+none and why. Missing too is a test that each surface offers every setting.
 
 ### Cost so far
 
 Without their tests and with their comments, `sfmtool-params` is about 5,000
 lines, `sfmtool-params-derive` 1,500 and `sfmtool-ops` 1,250; the sheet's
-renderer is another 1,250. For five ops that is more code than it replaces. It
-pays only as more ops use it, and until the run is shared each new op still
-costs the lines counted above.
+renderer is another 1,250. That is a large cost for five ops. It pays only as
+more ops use it, and until the run is shared each new op still costs the lines
+counted above.
 
 ### The next op: Prune Covered Observations
 
@@ -1623,7 +1621,7 @@ viewer's entry runs the defaults only. Its sentence is written three times.
 |---|---|---|---|---|
 | Prune Covered Observations | 4 numbers | no | drops points | |
 | Clear Inconsistent Colour | 9, of which the viewer and MCP offer none | yes | drops points | the same needs, with photographs and a stored measurement whose staleness is open |
-| Retriangulate All Points | rules, and a fit that is a choice | no | the fold only | on neither Python nor `sfm xform`; the viewer reads its report to select a point |
+| Retriangulate All Points | rules, and a fit that is a choice | no | the fold only | on neither Python nor `sfm xform`; the viewer reads its report to select points |
 | Bundle Adjust | nested, with lists per camera | no | the fold only | its settings depend on the cameras of the input, which the schema cannot say |
 
 ### Open choices
@@ -1645,8 +1643,7 @@ None of these is decided. Each has a recommendation.
   before it starts, naming the resource. An optional one that is missing is
   refused by the check only where the settings ask for it, naming the setting,
   and otherwise the run goes on and its values say it was absent. A declaration
-  is an upper bound, since settings can switch a source off; whether a caller may
-  ask again with the settings, to prepare less, is open too.
+  is an upper bound, since settings can switch a source off.
 - **What `check` covers.** Recommended: two functions, one of the settings alone
   and one of the settings with the inputs, the second refusing all that the run
   refuses without reading a file. The op gives the reason; a surface may add its
@@ -1712,8 +1709,8 @@ One op at a time, each step leaving every surface working:
 3. Evaluate the schema, the sheet and the registration tests on that one
    family before moving any further op. Done:
    [Evaluation of the first op family](#evaluation-of-the-first-op-family).
-   The maintainer decided to add one new op before this evaluation is made, Expand All Track Views
-   (`expand_all_track_views`, [ops.md](../ops.md)), the whole-reconstruction
+   The maintainer decided to add one new op before this evaluation, Expand All
+   Track Views (`expand_all_track_views`, [ops.md](../ops.md)), the whole-reconstruction
    form of Track View's Geometry Search, which no surface had. It is built
    as an op from the start, in `sfmtool-ops` over the core function
    `bench::expand_track_views`
