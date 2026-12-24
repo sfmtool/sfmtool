@@ -15,7 +15,7 @@ use crate::entries;
 use crate::types::*;
 use crate::validate::{
     check_backbone_counts, config_type_errors, content_errors, entry_name_errors,
-    image_name_count_errors, section_count_errors,
+    image_name_count_errors, image_name_errors, section_count_errors,
 };
 use sfmtool_archive_io::{read_json_entry, DecodedEntries};
 
@@ -134,7 +134,7 @@ pub fn resolve_workspace_dir(matches_path: &Path, metadata: &MatchesMetadata) ->
 /// For a caller that needs to know which images a file covers, in which order,
 /// without decompressing its correspondences: two JSON entries rather than the
 /// whole archive. The version is checked, and the names against the
-/// metadata's `image_count` and against the image-name rule, as
+/// metadata's `image_count`, the image-name rule and each other, as
 /// [`read_matches`] checks them.
 pub fn read_matches_image_names(
     path: &Path,
@@ -148,8 +148,8 @@ pub fn read_matches_image_names(
         metadata.image_count as usize,
         &mut errors,
     );
+    image_name_errors(&image_names, &mut errors);
     first_error(errors)?;
-    sfmtool_archive_io::validate_image_names(&image_names).map_err(MatchesError::InvalidFormat)?;
     Ok((metadata, image_names))
 }
 
@@ -179,7 +179,8 @@ pub fn read_matches_image_names(
 /// legend naming a status the format does not define, is rejected.
 ///
 /// The data read is held to the rules [`crate::write_matches`] holds its input
-/// to: every `image_dims` value at least 1, pairs sorted and within the image
+/// to: every image name a workspace-relative path that repeats no other, every
+/// `image_dims` value at least 1, pairs sorted and within the image
 /// count, match and inlier counts that sum to their totals, every feature
 /// index within its image's feature count, every inlier one of its pair's
 /// candidate matches, every config index naming a config type, a well-formed

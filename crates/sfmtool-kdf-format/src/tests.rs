@@ -151,10 +151,7 @@ fn source_origins_are_lazy_and_keep_requested_order() {
         got,
         [sources.origins[2], sources.origins[0], sources.origins[2]]
     );
-    assert_eq!(
-        file.image_table().unwrap().unwrap().names,
-        sources.image_names
-    );
+    assert_eq!(file.image_table().unwrap().names, sources.image_names);
     assert_eq!(
         file.resolve_feature_geometry(&[2, 0, 2]).unwrap().unwrap(),
         [

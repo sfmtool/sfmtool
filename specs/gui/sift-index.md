@@ -180,7 +180,8 @@ Track View draws, and when the first item goes onto the node's bench, through
 `AppState::refresh_index_files`, which looks for the cluster patches next.
 Opening a `.kdf` decodes no tree and no descriptor block
 ([`../core/features/lazy-kdforest-query.md`](../core/features/lazy-kdforest-query.md)),
-so looking costs a stat and a header read, and a session finds what the last one
+so looking costs a stat and a read of the header, the image table and the row
+map, and a session finds what the last one
 built. The look is remembered per node, including the miss, so a reconstruction
 with no index beside it is not stat-ed once a frame.
 

@@ -205,7 +205,9 @@ pub struct KdfOpenOptions {
     /// The integrity directory holds one digest a section, so its size does not
     /// depend on the corpus; what grows is the ZIP directory and the chunk
     /// directory inside `metadata.json`, at roughly four thousandths of a byte a
-    /// feature between them. Must be positive; defaults to 384 MiB.
+    /// feature between them. The limit also applies to the image table, which is
+    /// read at open and takes its names plus 32 bytes an image. Must be
+    /// positive; defaults to 384 MiB.
     pub max_metadata_bytes: usize,
     /// Maximum decoded size in bytes of any single cache item declared by the file.
     ///
@@ -277,7 +279,8 @@ pub struct KdfWorkspaceMetadata {
 pub struct KdfSiftSources {
     /// Source workspace location and feature settings.
     pub workspace: KdfWorkspaceMetadata,
-    /// Unique workspace-relative POSIX image paths, indexed by [`FeatureOrigin::image_index`].
+    /// Unique workspace-relative POSIX image paths, indexed by [`FeatureOrigin::image_index`];
+    /// the writer refuses a repeated one.
     pub image_names: Vec<String>,
     /// Per-image SIFT feature-tool XXH128 digests, stored as 16 bytes most significant first.
     pub feature_tool_hashes: Vec<[u8; 16]>,
@@ -289,7 +292,8 @@ pub struct KdfSiftSources {
     pub geometry: Vec<FeatureGeometry>,
 }
 
-/// Lazily available image table; it never opens a referenced SIFT file.
+/// The image table of a file with SIFT sources, read when the file is opened;
+/// reading it opens no referenced SIFT file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KdfImageTable {
     /// Unique workspace-relative POSIX image paths.

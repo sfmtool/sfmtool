@@ -1,7 +1,6 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashSet;
 use std::io::{Seek, Write};
 use std::path::Path;
 
@@ -298,12 +297,8 @@ fn validate_input<S: KdfScalar>(
         }
         sfmtool_archive_io::validate_image_names(&src.image_names)
             .map_err(KdfError::InvalidFormat)?;
-        let mut names = HashSet::new();
-        if let Some(name) = src.image_names.iter().find(|n| !names.insert(*n)) {
-            return Err(KdfError::InvalidFormat(format!(
-                "image name {name:?} appears more than once; image names must be unique"
-            )));
-        }
+        sfmtool_archive_io::validate_unique_image_names(&src.image_names)
+            .map_err(KdfError::InvalidFormat)?;
         if src
             .origins
             .par_iter()
