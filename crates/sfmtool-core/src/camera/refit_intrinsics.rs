@@ -12,7 +12,7 @@
 //! Two solvers serve the targets:
 //!
 //! - the spline models (`SFMTOOL_FISHEYE`, `SFMTOOL_PINHOLE`, and
-//!   `EQUIDISTANT_FISHEYE` as the spline with no coefficients) are linear in the
+//!   `SIMPLE_FISHEYE` as the spline with no coefficients) are linear in the
 //!   focal and the focal-scaled coefficients, so one least-squares solve gives
 //!   both, with a penalty on the coefficients' second difference so that the
 //!   coefficients no sample reaches are still determined;
@@ -96,9 +96,9 @@ pub enum RefitTarget {
         /// The spline's coefficient count, as for `SfmtoolFisheye`.
         coeff_count: Option<usize>,
     },
-    /// `EQUIDISTANT_FISHEYE`: the fisheye spline fit with no coefficients.
-    EquidistantFisheye,
-    /// A COLMAP polynomial model, by its registered name.
+    /// `SIMPLE_FISHEYE`: the fisheye spline fit with no coefficients.
+    SimpleFisheye,
+    /// Any other COLMAP lens model, by its registered name.
     Colmap(&'static str),
 }
 
@@ -114,7 +114,7 @@ impl RefitTarget {
         let target = match upper.as_str() {
             "SFMTOOL_FISHEYE" => RefitTarget::SfmtoolFisheye { coeff_count },
             "SFMTOOL_PINHOLE" => RefitTarget::SfmtoolPinhole { coeff_count },
-            "EQUIDISTANT_FISHEYE" => RefitTarget::EquidistantFisheye,
+            "SIMPLE_FISHEYE" => RefitTarget::SimpleFisheye,
             "EQUIRECTANGULAR" => {
                 return Err(RefitError::UnknownTarget {
                     camera_model: upper,
@@ -143,7 +143,7 @@ impl RefitTarget {
         match self {
             RefitTarget::SfmtoolFisheye { .. } => "SFMTOOL_FISHEYE",
             RefitTarget::SfmtoolPinhole { .. } => "SFMTOOL_PINHOLE",
-            RefitTarget::EquidistantFisheye => "EQUIDISTANT_FISHEYE",
+            RefitTarget::SimpleFisheye => "SIMPLE_FISHEYE",
             RefitTarget::Colmap(name) => name,
         }
     }
@@ -218,7 +218,7 @@ impl RefitTarget {
             }
         }
         if let RefitTarget::Colmap(name) = self {
-            if matches!(*name, "EQUIRECTANGULAR" | "EQUIDISTANT_FISHEYE")
+            if matches!(*name, "EQUIRECTANGULAR" | "SIMPLE_FISHEYE")
                 || fixed_arity_model_by_name(name).is_none()
             {
                 return Err(RefitError::UnknownTarget {
@@ -484,7 +484,7 @@ impl fmt::Display for RefitError {
             RefitError::UnknownTarget { camera_model } => write!(
                 f,
                 "'{camera_model}' is not a model a camera can be refitted to; the targets are \
-                 SFMTOOL_FISHEYE, SFMTOOL_PINHOLE, EQUIDISTANT_FISHEYE and the COLMAP lens models"
+                 SFMTOOL_FISHEYE, SFMTOOL_PINHOLE and the COLMAP lens models"
             ),
             RefitError::CoeffCount {
                 camera_model,
@@ -572,7 +572,7 @@ impl std::error::Error for RefitError {}
 /// use sfmtool_core::{CameraIntrinsics, CameraModel};
 ///
 /// let source = CameraIntrinsics {
-///     model: CameraModel::EquidistantFisheye {
+///     model: CameraModel::SimpleFisheye {
 ///         focal_length: 130.0,
 ///         principal_point_x: 240.0,
 ///         principal_point_y: 240.0,
@@ -646,10 +646,10 @@ pub(crate) fn refit_camera_intrinsics_over(
                 .expect("a spline target has a count");
             fit_spline_camera(source, &samples, radial, coeff_count, spline_domain_deg)?
         }
-        RefitTarget::EquidistantFisheye => {
+        RefitTarget::SimpleFisheye => {
             let f = fit_spline(&samples, cx, cy, SplineRadial::IncidenceAngle, 0, 1.0)?.0;
             let camera = CameraIntrinsics {
-                model: CameraModel::EquidistantFisheye {
+                model: CameraModel::SimpleFisheye {
                     focal_length: f,
                     principal_point_x: cx,
                     principal_point_y: cy,
@@ -1132,7 +1132,7 @@ impl Samples {
 /// coordinate and `û` the unit image direction.
 fn unit_base(radial: SplineRadial) -> CameraIntrinsics {
     let model = match radial {
-        SplineRadial::IncidenceAngle => CameraModel::EquidistantFisheye {
+        SplineRadial::IncidenceAngle => CameraModel::SimpleFisheye {
             focal_length: 1.0,
             principal_point_x: 0.0,
             principal_point_y: 0.0,

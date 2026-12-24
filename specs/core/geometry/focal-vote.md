@@ -776,7 +776,7 @@ that sets them is a forensic run, not a supported configuration.
   only on a subset near the principal point and so contributes no
   model-informative mass, while a narrow-FOV pinhole scene is the
   pinhole column's own ground; a synthetic pinhole capture is arbitrated
-  `Pinhole` and a synthetic fisheye capture `EquidistantFisheye`, with
+  `Pinhole` and a synthetic fisheye capture `SimpleFisheye`, with
   the top-level focal equal to the winning column's consensus and never
   a blend; the one-sided direction residual is pinned twice — the two
   directions score a fifth of the points more than 10% apart and certify
@@ -819,7 +819,7 @@ that sets them is a forensic run, not a supported configuration.
   returns a finite null vector for a rank-deficient one.
 - Python bindings: the default-argument dict is exactly the explicit
   pinhole-only dict; an unknown column name raises; a fisheye fixture is
-  arbitrated `EquidistantFisheye` with the per-column diagnostic dict
+  arbitrated `SimpleFisheye` with the per-column diagnostic dict
   shape checked; a pinhole fixture's two-column result matches its
   pinhole-only result field by field; seed reproducibility with columns.
 - Python bindings: array round-trip, dict shape, seed reproducibility,

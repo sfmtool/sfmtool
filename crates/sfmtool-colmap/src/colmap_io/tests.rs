@@ -666,24 +666,23 @@ fn test_implicit_rigs_frames_round_trip() {
 }
 
 // ---------------------------------------------------------------------------
-// EQUIDISTANT_FISHEYE ⇄ SIMPLE_RADIAL_FISHEYE interop
+// SIMPLE_FISHEYE and SIMPLE_RADIAL_FISHEYE each cross as themselves
 //
-// `EQUIDISTANT_FISHEYE` is not in the crate's model table and crosses as its
-// carrier: export writes `SIMPLE_RADIAL_FISHEYE` with `k = 0`; import claims a
-// `SIMPLE_RADIAL_FISHEYE` back iff its `k` is EXACTLY `0.0`.
+// The two are the same projection where `k1 = 0`, and neither is ever written
+// or read as the other.
 // ---------------------------------------------------------------------------
 
-fn equidistant_camera() -> SfmrCamera {
+fn simple_fisheye_camera() -> SfmrCamera {
     SfmrCamera {
-        model: "EQUIDISTANT_FISHEYE".into(),
-        width: 480,
+        model: "SIMPLE_FISHEYE".into(),
+        width: 640,
         height: 480,
         per_image_adjustments: Vec::new(),
         rolling_shutter_scanlines: None,
         parameters: [
-            ("focal_length".into(), 130.0),
-            ("principal_point_x".into(), 240.0),
-            ("principal_point_y".into(), 240.0),
+            ("focal_length".into(), 130.12345678901234),
+            ("principal_point_x".into(), 321.5),
+            ("principal_point_y".into(), 239.1),
         ]
         .into_iter()
         .collect(),
@@ -740,65 +739,42 @@ fn colmap_camera_round_trip(cameras: &[SfmrCamera]) -> Vec<SfmrCamera> {
 }
 
 #[test]
-fn equidistant_fisheye_round_trips_through_colmap_as_itself() {
-    let orig = equidistant_camera();
-    let loaded = colmap_camera_round_trip(std::slice::from_ref(&orig));
-    assert_eq!(loaded.len(), 1);
-    assert_eq!(loaded[0].model, "EQUIDISTANT_FISHEYE");
-    assert_eq!(loaded[0].width, 480);
-    assert_eq!(loaded[0].height, 480);
-    // The `k` carrier is not part of the native parameter list.
-    assert!(!loaded[0].parameters.contains_key("radial_distortion_k1"));
-    assert_eq!(loaded[0].parameters, orig.parameters);
-}
-
-#[test]
-fn equidistant_fisheye_exports_as_simple_radial_fisheye_with_zero_k() {
-    // What actually lands on disk: the carrier's model id and its four
-    // parameters, the last of which is a literal 0.0.
-    let cam = equidistant_camera();
-    assert_eq!(
-        colmap_model_id(&cam.model).unwrap(),
-        colmap_model_id("SIMPLE_RADIAL_FISHEYE").unwrap()
-    );
+fn simple_fisheye_is_colmap_model_14_with_its_own_three_parameters() {
+    let cam = simple_fisheye_camera();
+    assert_eq!(colmap_model_id(&cam.model).unwrap(), 14);
     assert_eq!(
         camera_params_to_array(&cam).unwrap(),
-        vec![130.0, 240.0, 240.0, 0.0]
+        vec![130.12345678901234, 321.5, 239.1]
     );
 }
 
+/// Through a real write and read of `cameras.bin`, a `SIMPLE_FISHEYE` camera
+/// and a `SIMPLE_RADIAL_FISHEYE` one keep their model and exact parameters,
+/// the latter with `k1 = 0` too.
 #[test]
-fn simple_radial_fisheye_is_claimed_only_at_exactly_zero_k() {
-    // k = 0 → claimed as the native model, `k` dropped.
-    let claimed = claim_native_camera_model(simple_radial_fisheye_camera(0.0));
-    assert_eq!(claimed.model, "EQUIDISTANT_FISHEYE");
-    assert!(!claimed.parameters.contains_key("radial_distortion_k1"));
-
-    // Any nonzero k — however small — stays SIMPLE_RADIAL_FISHEYE, unchanged.
-    for k in [1e-300, -1e-300, 1e-12, 0.01, -0.4] {
-        let cam = simple_radial_fisheye_camera(k);
-        let out = claim_native_camera_model(cam.clone());
+fn simple_fisheye_and_simple_radial_fisheye_cameras_read_back_as_written() {
+    let cameras = vec![
+        simple_fisheye_camera(),
+        simple_radial_fisheye_camera(0.0),
+        simple_radial_fisheye_camera(-0.017),
+    ];
+    let loaded = colmap_camera_round_trip(&cameras);
+    assert_eq!(loaded.len(), 3);
+    for (loaded, written) in loaded.iter().zip(&cameras) {
+        assert_eq!(loaded.model, written.model);
         assert_eq!(
-            out.model, "SIMPLE_RADIAL_FISHEYE",
-            "k = {k} must not be claimed"
+            (loaded.width, loaded.height),
+            (written.width, written.height)
         );
-        assert_eq!(out.parameters, cam.parameters);
-    }
-
-    // Every other model passes through untouched.
-    for model in ["SIMPLE_PINHOLE", "OPENCV_FISHEYE", "RADIAL_FISHEYE"] {
-        let mut cam = simple_radial_fisheye_camera(0.0);
-        cam.model = model.into();
-        assert_eq!(claim_native_camera_model(cam).model, model);
+        assert_eq!(loaded.parameters, written.parameters);
     }
 }
 
 // ---------------------------------------------------------------------------
-// SFMTOOL_FISHEYE: no COLMAP carrier
+// SFMTOOL_FISHEYE: no COLMAP model
 //
-// The spline fisheye has no COLMAP model that parameterizes it, so
-// unlike EQUIDISTANT_FISHEYE there is no export mapping at all: every write
-// path must reject it with `UnknownModelName` rather than silently
+// The spline fisheye has no COLMAP model that parameterizes it, so there is no
+// export mapping at all: every write path must reject it with `UnknownModelName` rather than silently
 // approximating.
 // ---------------------------------------------------------------------------
 
@@ -836,16 +812,6 @@ fn sfmtool_fisheye_has_no_colmap_export() {
         camera_params_to_array(&cam),
         Err(ColmapIoError::UnknownModelName(ref name)) if name == "SFMTOOL_FISHEYE"
     ));
-    // Import claiming is untouched: only the SIMPLE_RADIAL_FISHEYE k = 0
-    // carrier is ever relabelled, so this name passes through verbatim.
-    assert_eq!(
-        claim_native_camera_model(cam.clone()).model,
-        "SFMTOOL_FISHEYE"
-    );
-    assert_eq!(
-        claim_native_camera_model(cam.clone()).parameters,
-        cam.parameters
-    );
 }
 
 #[test]
@@ -886,7 +852,7 @@ fn sfmtool_fisheye_fails_the_binary_write_path() {
 }
 
 // ---------------------------------------------------------------------------
-// SFMTOOL_PINHOLE: no COLMAP carrier either
+// SFMTOOL_PINHOLE: no COLMAP model either
 //
 // The spline pinhole shares the fisheye's position: no COLMAP model
 // parameterizes a B-spline radial correction, so both export paths reject it
@@ -925,15 +891,6 @@ fn sfmtool_pinhole_has_no_colmap_export() {
         camera_params_to_array(&cam),
         Err(ColmapIoError::UnknownModelName(ref name)) if name == "SFMTOOL_PINHOLE"
     ));
-    // Import claiming is untouched: the name passes through verbatim.
-    assert_eq!(
-        claim_native_camera_model(cam.clone()).model,
-        "SFMTOOL_PINHOLE"
-    );
-    assert_eq!(
-        claim_native_camera_model(cam.clone()).parameters,
-        cam.parameters
-    );
 }
 
 #[test]
@@ -1006,20 +963,6 @@ fn a_camera_missing_a_parameter_is_refused_before_writing() {
         .to_string()
     );
     assert!(!dir.exists());
-}
-
-#[test]
-fn simple_radial_fisheye_import_claims_zero_k_and_keeps_the_rest() {
-    // The same rule through a real write/read cycle.
-    let cameras = vec![
-        simple_radial_fisheye_camera(0.0),
-        simple_radial_fisheye_camera(-0.017),
-    ];
-    let loaded = colmap_camera_round_trip(&cameras);
-    assert_eq!(loaded[0].model, "EQUIDISTANT_FISHEYE");
-    assert_eq!(loaded[0].parameters.len(), 3);
-    assert_eq!(loaded[1].model, "SIMPLE_RADIAL_FISHEYE");
-    assert_eq!(loaded[1].parameters["radial_distortion_k1"], -0.017);
 }
 
 #[test]

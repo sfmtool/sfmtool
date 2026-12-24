@@ -169,10 +169,9 @@ pub enum CameraModel {
     /// coefficients: both directions of the projection are closed form and
     /// exact at every `θ` up to π, with no iteration and no wide-angle blend.
     ///
-    /// `sfmtool-colmap` writes it to COLMAP as `SIMPLE_RADIAL_FISHEYE` with
-    /// `k = 0`, its carrier, which is the identical map, and converts back on
-    /// read (`specs/formats/colmap-interop.md` § "Camera models").
-    EquidistantFisheye {
+    /// This is COLMAP's `SIMPLE_FISHEYE`, which COLMAP has from version 4.0
+    /// (`specs/formats/colmap-interop.md` § "Camera models").
+    SimpleFisheye {
         focal_length: f64,
         principal_point_x: f64,
         principal_point_y: f64,
@@ -183,7 +182,7 @@ pub enum CameraModel {
     ///
     /// The coefficients are **dimensionless** (θ-units), so the focal length
     /// stays a pure multiplier of an `f`-independent distorted coordinate —
-    /// the same property [`CameraModel::EquidistantFisheye`] and
+    /// the same property [`CameraModel::SimpleFisheye`] and
     /// [`CameraModel::SimpleRadialFisheye`] have. The basis omits the first
     /// two functions of the full clamped basis, pinning `δ(0) = 0` and
     /// `δ'(0) = 0`: the spline cannot express a central-scale correction
@@ -193,7 +192,7 @@ pub enum CameraModel {
     /// slope it had at the domain end.
     ///
     /// An empty or all-zero `bspline` short-circuits to the exact
-    /// [`CameraModel::EquidistantFisheye`] arithmetic, bit for bit, and so
+    /// [`CameraModel::SimpleFisheye`] arithmetic, bit for bit, and so
     /// does a `bspline_theta_max` that is not positive and finite (there is no
     /// domain for the basis then, whatever the coefficients say). A valid
     /// non-empty coefficient vector has at least two entries (a cubic basis
@@ -203,8 +202,7 @@ pub enum CameraModel {
     /// rejects both a one-entry coefficient vector and a degenerate
     /// `bspline_theta_max`; only direct construction can produce them.
     ///
-    /// Not a COLMAP model — an sfmtool extension. Unlike
-    /// [`CameraModel::EquidistantFisheye`] it has **no COLMAP carrier**: no
+    /// Not a COLMAP model — an sfmtool extension: no
     /// COLMAP model parameterizes the spline, so `sfmtool-colmap` rejects it
     /// with `UnknownModelName` on every export path.
     ///
@@ -250,7 +248,7 @@ pub enum CameraModel {
     /// one-entry coefficient vector and a degenerate `bspline_rho_max`; only
     /// direct construction can produce them.
     ///
-    /// Not a COLMAP model — an sfmtool extension with **no COLMAP carrier**:
+    /// Not a COLMAP model — an sfmtool extension:
     /// no COLMAP model parameterizes the spline, so `sfmtool-colmap` rejects it
     /// with `UnknownModelName` on every export path.
     ///
@@ -337,7 +335,7 @@ impl CameraModel {
             CameraModel::Pinhole { .. }
             | CameraModel::SimplePinhole { .. }
             | CameraModel::Equirectangular { .. }
-            | CameraModel::EquidistantFisheye { .. } => false,
+            | CameraModel::SimpleFisheye { .. } => false,
             CameraModel::SimpleRadial {
                 radial_distortion_k1: k1,
                 ..
@@ -465,7 +463,7 @@ impl CameraModel {
     pub fn is_fisheye(&self) -> bool {
         matches!(
             self,
-            CameraModel::EquidistantFisheye { .. }
+            CameraModel::SimpleFisheye { .. }
                 | CameraModel::SfmtoolFisheye { .. }
                 | CameraModel::SimpleRadialFisheye { .. }
                 | CameraModel::RadialFisheye { .. }
@@ -492,7 +490,7 @@ impl CameraModel {
     /// (pinhole, polynomial-distortion and [`CameraModel::SfmtoolPinhole`],
     /// whose radial spline enters the family's shared `x_d = x·g(r²)` form as
     /// `g(ρ) = 1 + δ(ρ)/ρ`) and for the θ-map fisheye
-    /// trio [`CameraModel::EquidistantFisheye`],
+    /// trio [`CameraModel::SimpleFisheye`],
     /// [`CameraModel::SimpleRadialFisheye`] (`θ_d = θ·(1 + k1·θ²)`, `k1 = 0`
     /// for the first) and [`CameraModel::SfmtoolFisheye`]
     /// (`θ_d = θ + δ(θ)`, with the spline's `δ'` in closed form), all of
@@ -501,7 +499,7 @@ impl CameraModel {
     /// the ray path with no analytic derivative here.
     pub fn supports_pixel_jacobian(&self) -> bool {
         match self {
-            CameraModel::EquidistantFisheye { .. }
+            CameraModel::SimpleFisheye { .. }
             | CameraModel::SimpleRadialFisheye { .. }
             | CameraModel::SfmtoolFisheye { .. } => true,
             _ => !self.needs_ray_path(),
@@ -656,7 +654,7 @@ impl CameraIntrinsics {
             CameraModel::SimplePinhole { focal_length, .. }
             | CameraModel::SimpleRadial { focal_length, .. }
             | CameraModel::Radial { focal_length, .. }
-            | CameraModel::EquidistantFisheye { focal_length, .. }
+            | CameraModel::SimpleFisheye { focal_length, .. }
             | CameraModel::SfmtoolFisheye { focal_length, .. }
             | CameraModel::SfmtoolPinhole { focal_length, .. }
             | CameraModel::SimpleRadialFisheye { focal_length, .. }
@@ -727,7 +725,7 @@ impl CameraIntrinsics {
                 principal_point_y,
                 ..
             }
-            | CameraModel::EquidistantFisheye {
+            | CameraModel::SimpleFisheye {
                 principal_point_x,
                 principal_point_y,
                 ..
@@ -797,7 +795,7 @@ impl CameraIntrinsics {
             | CameraModel::Radial { focal_length, .. }
             | CameraModel::SimpleRadialFisheye { focal_length, .. }
             | CameraModel::RadialFisheye { focal_length, .. }
-            | CameraModel::EquidistantFisheye { focal_length, .. }
+            | CameraModel::SimpleFisheye { focal_length, .. }
             | CameraModel::SfmtoolFisheye { focal_length, .. }
             | CameraModel::SfmtoolPinhole { focal_length, .. } => *focal_length = f,
             CameraModel::Pinhole { .. }
@@ -888,7 +886,7 @@ impl CameraIntrinsics {
                 principal_point_y,
                 ..
             }
-            | CameraModel::EquidistantFisheye {
+            | CameraModel::SimpleFisheye {
                 principal_point_x,
                 principal_point_y,
                 ..
@@ -957,7 +955,7 @@ impl CameraIntrinsics {
             | CameraModel::Radial { focal_length, .. }
             | CameraModel::SimpleRadialFisheye { focal_length, .. }
             | CameraModel::RadialFisheye { focal_length, .. }
-            | CameraModel::EquidistantFisheye { focal_length, .. }
+            | CameraModel::SimpleFisheye { focal_length, .. }
             | CameraModel::SfmtoolFisheye { focal_length, .. }
             | CameraModel::SfmtoolPinhole { focal_length, .. } => *focal_length *= scale,
             CameraModel::Pinhole {
@@ -1071,7 +1069,7 @@ impl CameraIntrinsics {
                 principal_point_y,
                 ..
             }
-            | CameraModel::EquidistantFisheye {
+            | CameraModel::SimpleFisheye {
                 focal_length,
                 principal_point_x,
                 principal_point_y,

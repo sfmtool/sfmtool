@@ -107,7 +107,7 @@ pub enum CameraModel {
     /// `ray ∝ ((x − cx)/f, (y − cy)/f, 1)`.
     Pinhole,
     /// `θ = r/f`, `ray = (sin θ cos φ, sin θ sin φ, cos θ)`.
-    EquidistantFisheye,
+    SimpleFisheye,
 }
 
 impl CameraModel {
@@ -115,7 +115,7 @@ impl CameraModel {
     pub fn as_str(self) -> &'static str {
         match self {
             CameraModel::Pinhole => "Pinhole",
-            CameraModel::EquidistantFisheye => "EquidistantFisheye",
+            CameraModel::SimpleFisheye => "SimpleFisheye",
         }
     }
 
@@ -128,9 +128,7 @@ impl CameraModel {
             .collect();
         match norm.as_str() {
             "pinhole" => Some(CameraModel::Pinhole),
-            "equidistant" | "equidistantfisheye" | "fisheye" => {
-                Some(CameraModel::EquidistantFisheye)
-            }
+            "equidistant" | "simplefisheye" | "fisheye" => Some(CameraModel::SimpleFisheye),
             _ => None,
         }
     }
@@ -144,7 +142,7 @@ impl CameraModel {
     fn ray(self, uv: [f64; 2], r: f64, f: f64) -> Vector3<f64> {
         match self {
             CameraModel::Pinhole => Vector3::new(uv[0] / f, uv[1] / f, 1.0).normalize(),
-            CameraModel::EquidistantFisheye => {
+            CameraModel::SimpleFisheye => {
                 let th = r / f;
                 let s = if r > 1e-12 { th.sin() / r } else { 0.0 };
                 Vector3::new(uv[0] * s, uv[1] * s, th.cos())
@@ -158,7 +156,7 @@ impl CameraModel {
     fn scale(self, r: f64, f: f64) -> f64 {
         match self {
             CameraModel::Pinhole => f * (1.0 + (r / f) * (r / f)),
-            CameraModel::EquidistantFisheye => f,
+            CameraModel::SimpleFisheye => f,
         }
     }
 
@@ -168,7 +166,7 @@ impl CameraModel {
     fn admits(self, f: f64, r_hi: f64) -> bool {
         match self {
             CameraModel::Pinhole => f > 0.0,
-            CameraModel::EquidistantFisheye => f > 0.0 && r_hi / f < std::f64::consts::PI,
+            CameraModel::SimpleFisheye => f > 0.0 && r_hi / f < std::f64::consts::PI,
         }
     }
 }

@@ -11,7 +11,7 @@ These tests cover the boundaries it crosses in Python — the generic
 `CameraIntrinsics.from_dict` path (including its parameter-map validation),
 projection batch consistency, the exact zero-spline identity with
 SIMPLE_PINHOLE, pickling, the pinhole fits it (unlike its fisheye sibling)
-supports, and the pycolmap interop shim, which has NO carrier for it and must
+supports, and the pycolmap interop shim, which has no COLMAP model for it and must
 reject loudly.
 """
 
@@ -298,7 +298,7 @@ def test_best_fit_inside_pinhole_is_supported():
     assert fx == fy and math.isfinite(fx) and fx > 0.0
 
 
-# ── pycolmap interop: no carrier, hard error ────────────────────────────────
+# ── pycolmap interop: no model, hard error ─────────────────────────────────
 
 
 def test_export_to_pycolmap_is_rejected():

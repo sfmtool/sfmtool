@@ -226,7 +226,7 @@ def test_a_sequence_without_a_writable_estimate_gets_no_file(stub_run):
     names = ["a_01.jpg", "a_02.jpg", "b_01.jpg", "b_02.jpg", "c_01.jpg", "c_02.jpg"]
     estimates = {
         "a_01.jpg": _estimate(focal_px=None, camera_model=None),
-        "b_01.jpg": _estimate(camera_model="EquidistantFisheye", confirmed=False),
+        "b_01.jpg": _estimate(camera_model="SimpleFisheye", confirmed=False),
         "c_01.jpg": _estimate(focal_px=410.0),
     }
     out = stub_run(names, estimate_for=lambda chosen: estimates[chosen[0]])

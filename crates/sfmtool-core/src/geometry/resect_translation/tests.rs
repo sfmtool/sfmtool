@@ -198,9 +198,9 @@ fn near_parallel_rays_still_solve() {
 
 /// A >180 deg equidistant fisheye: `theta = r/f` with the image circle well
 /// past 90 deg (240 px across a 480 px sensor is theta = 240/138 = 99.6 deg).
-fn equidistant_fisheye() -> CameraIntrinsics {
+fn simple_fisheye() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,
@@ -242,12 +242,12 @@ fn make_wide_scene(cam: &CameraIntrinsics, rotation: &UnitQuaternion<f64>, count
 }
 
 #[test]
-fn equidistant_fisheye_resects_past_ninety_degrees() {
+fn simple_fisheye_resects_past_ninety_degrees() {
     // Regression: the trim gate used to be the perspective half-space
     // `(R.X + t)_z < 0`, which scores every past-90-degree observation as
     // INVALID_RESIDUAL — the whole periphery a >180 deg capture exists to
     // image. The gate is now positive range along the observed ray.
-    let cam = equidistant_fisheye();
+    let cam = simple_fisheye();
     let r = rotation();
     let (t_true, points, uv) = make_wide_scene(&cam, &r, 90);
     let past_90 = points
@@ -273,11 +273,11 @@ fn equidistant_fisheye_resects_past_ninety_degrees() {
 }
 
 #[test]
-fn equidistant_fisheye_still_rejects_the_antipodal_reflection() {
+fn simple_fisheye_still_rejects_the_antipodal_reflection() {
     // The cross-product rows are sign-blind, so dropping the half-space gate
     // must not admit the point mirrored through the camera centre: its range
     // along the observed ray is negative.
-    let cam = equidistant_fisheye();
+    let cam = simple_fisheye();
     let r = rotation();
     let (t_true, mut points, mut uv) = make_wide_scene(&cam, &r, 30);
     let c = Vector3::new(0.6, -0.3, -2.0); // in front, theta ~ 17 deg
@@ -293,12 +293,12 @@ fn equidistant_fisheye_still_rejects_the_antipodal_reflection() {
 }
 
 #[test]
-fn equidistant_fisheye_refuses_the_axis_antipode_on_its_own_pixel() {
+fn simple_fisheye_refuses_the_axis_antipode_on_its_own_pixel() {
     // The equidistant map sends both the axis and its antipode to the
     // principal point, so a point behind the camera on the axis reprojects
     // with no error onto an observation at the principal point; only the
     // range along the observed ray refuses it.
-    let cam = equidistant_fisheye();
+    let cam = simple_fisheye();
     let r = rotation();
     let (t_true, mut points, mut uv) = make_wide_scene(&cam, &r, 30);
     let behind = Vector3::new(0.0, 0.0, 2.0);

@@ -389,7 +389,7 @@ impl PyCameraIntrinsics {
     /// pixels per scene unit in the least-magnified tangent direction, so the
     /// result meets the pixel budget however the surface is oriented. One rule
     /// for every camera model; it reduces to ``radius_px·|z|/f`` for a pinhole
-    /// and ``radius_px·‖p_cam‖/f`` for ``EQUIDISTANT_FISHEYE`` (finite past
+    /// and ``radius_px·‖p_cam‖/f`` for ``SIMPLE_FISHEYE`` (finite past
     /// 90°, where ``|z|`` collapses), and picks up the local distortion
     /// magnification for every other model. This is the sizing rule for a patch
     /// anchored to a POSITION; :meth:`pixel_radius_to_angle_batch` is its
@@ -445,7 +445,7 @@ impl PyCameraIntrinsics {
     /// each ray matters (``σ_min`` goes as ``1/‖p_cam‖``, so the range cancels).
     /// This is the sizing rule for a patch anchored to a direction rather than a
     /// position, i.e. a point at infinity. For a pinhole it is
-    /// ``radius_px·cos θ/f``; for ``EQUIDISTANT_FISHEYE`` it is ``radius_px/f``
+    /// ``radius_px·cos θ/f``; for ``SIMPLE_FISHEYE`` it is ``radius_px/f``
     /// at every θ.
     ///
     /// Args:
@@ -501,7 +501,7 @@ impl PyCameraIntrinsics {
     ///     where the lens maps no ray to the pixel: past the reach of an
     ///     ``SFMTOOL_FISHEYE`` spline (the radius it maps 180° off the axis
     ///     to), past ``focal_length * pi`` from the principal point for
-    ///     ``EQUIDISTANT_FISHEYE``, or where a spline that is not monotone
+    ///     ``SIMPLE_FISHEYE``, or where a spline that is not monotone
     ///     has no preimage.
     fn pixel_to_ray(&self, u: f64, v: f64) -> Option<[f64; 3]> {
         self.inner.pixel_to_ray(u, v)
@@ -643,8 +643,7 @@ impl PyCameraIntrinsics {
     ///
     /// Args:
     ///     camera_model: The model name, case-insensitive: ``SFMTOOL_FISHEYE``,
-    ///         ``SFMTOOL_PINHOLE``, ``EQUIDISTANT_FISHEYE`` or a COLMAP lens
-    ///         model.
+    ///         ``SFMTOOL_PINHOLE`` or a COLMAP lens model.
     ///     coeff_count: Spline coefficients for the two spline models.
     ///         Default: this camera's own count when it already has this
     ///         model's spline, otherwise 8. Refused for any other model.

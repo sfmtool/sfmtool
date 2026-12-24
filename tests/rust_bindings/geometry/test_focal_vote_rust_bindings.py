@@ -538,10 +538,10 @@ def test_focal_vote_rejects_unknown_column():
 def test_focal_vote_fisheye_capture_is_arbitrated_equidistant():
     starts, im, pos = _fisheye_scene(2718)
     res = focal_vote(starts, im, pos, W, H, seed=0, columns=("pinhole", "equidistant"))
-    assert res["camera_model"] == "EquidistantFisheye", res["columns"]
+    assert res["camera_model"] == "SimpleFisheye", res["columns"]
     assert [c["camera_model"] for c in res["columns"]] == [
         "Pinhole",
-        "EquidistantFisheye",
+        "SimpleFisheye",
     ]
     pin, fish = res["columns"]
     assert fish["n_informative"] > pin["n_informative"]

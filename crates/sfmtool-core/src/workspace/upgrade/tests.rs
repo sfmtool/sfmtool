@@ -833,6 +833,69 @@ fn a_version_16_sfmr_is_upgraded_to_the_current_version() {
     assert!(again.nothing_to_do(), "{again:?}");
 }
 
+/// A version 16 `.sfmr` and a version 2 `.camrig` whose camera has the name
+/// those versions use for the distortion-free equidistant fisheye model are
+/// both rewritten at the current version with that camera named
+/// `SIMPLE_FISHEYE`.
+#[test]
+fn files_with_the_former_fisheye_name_are_upgraded_to_the_current_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("ws");
+    let fixture = Fixture { dir, root };
+    write_workspace_file(&fixture.root, 2);
+
+    let (sfmr, rig) = (fixture.path("sfmr/v16.sfmr"), fixture.path("v2.camrig"));
+    reconstruction().save(&sfmr, &Progress::none()).unwrap();
+    write_rig(&rig);
+    for (path, version) in [(&sfmr, 16), (&rig, 2)] {
+        rewrite_archive(path, relabel(version, |_| false));
+        rewrite_archive(path, |name, bytes| {
+            if name != "cameras/metadata.json.zst" {
+                return Some((name.to_string(), bytes));
+            }
+            let mut cameras: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            for camera in cameras.as_array_mut().unwrap() {
+                camera["model"] = "EQUIDISTANT_FISHEYE".into();
+                camera["parameters"] = serde_json::json!({
+                    "focal_length": 130.25,
+                    "principal_point_x": 135.5,
+                    "principal_point_y": 240.5,
+                });
+            }
+            Some((name.to_string(), serde_json::to_vec(&cameras).unwrap()))
+        });
+    }
+
+    let report = run(&fixture, false);
+    assert_eq!(
+        outcomes(&report),
+        vec![
+            (sfmr.clone(), UpgradeFileKind::Sfmr, "converted"),
+            (rig.clone(), UpgradeFileKind::Camrig, "converted"),
+        ]
+    );
+    for path in [&sfmr, &rig] {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let stored =
+            sfmtool_archive_io::read_zst_entry(&mut archive, "cameras/metadata.json.zst").unwrap();
+        let cameras: serde_json::Value = serde_json::from_slice(&stored).unwrap();
+        assert_eq!(cameras[0]["model"], "SIMPLE_FISHEYE");
+        assert_eq!(cameras[0]["parameters"]["focal_length"], 130.25);
+    }
+    assert_eq!(
+        sfmtool_camrig_format::read_camrig_metadata(&rig)
+            .unwrap()
+            .0
+            .version,
+        sfmtool_camrig_format::CAMRIG_FORMAT_VERSION
+    );
+    assert_eq!(
+        sfmtool_camrig_format::verify_camrig(&rig).unwrap(),
+        (true, vec![])
+    );
+    assert!(run(&fixture, false).nothing_to_do());
+}
+
 /// A version 16 `sift_files` file written without `tracks/keypoints_xy`, with
 /// no `.sift` files to build the column from, fails, and a dry run reports it
 /// failed with the reason the run gives, writing nothing either way.

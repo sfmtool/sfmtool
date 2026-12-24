@@ -1608,7 +1608,7 @@ fn test_recompute_point_errors_fisheye_keeps_past_ninety_observations() {
 
     let mut recon = demo_embedded(6);
     let cam = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

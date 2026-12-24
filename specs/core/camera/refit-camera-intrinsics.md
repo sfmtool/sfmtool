@@ -30,7 +30,7 @@ as `sfmtool_core::camera::refit_intrinsics`, and is bound as `CameraIntrinsics.r
 pub enum RefitTarget {
     SfmtoolFisheye { coeff_count: Option<usize> }, // None: resolved per source
     SfmtoolPinhole { coeff_count: Option<usize> },
-    EquidistantFisheye,
+    SimpleFisheye,
     Colmap(&'static str),
 }
 
@@ -269,7 +269,7 @@ on `[0, d_max]` (carried along its end tangent past `d_max`, exactly as the
 model's linear tail is). That is linear in `x = (f, f·c₀, …, f·c_{N−1})`, so one
 least-squares solve over the samples' two pixel coordinates gives the focal and
 the coefficients together, with no starting point and no iteration.
-`SFMTOOL_PINHOLE` is the same fit with `d = tan θ`. `EQUIDISTANT_FISHEYE` is the
+`SFMTOOL_PINHOLE` is the same fit with `d = tan θ`. `SIMPLE_FISHEYE` is the
 fit with no coefficients (`N = 0`), which the zero-spline identity makes the
 same model.
 
@@ -456,7 +456,7 @@ and drops the aspect 0.9978.
 
 **The spline solve is an SVD of the design matrix**, not of the normal
 equations. The normal equations square the condition number, and an exact
-source (an `EQUIDISTANT_FISHEYE` fitted as `SFMTOOL_FISHEYE`) then comes back
+source (a `SIMPLE_FISHEYE` fitted as `SFMTOOL_FISHEYE`) then comes back
 with coefficients of 1e-11 instead of zero to rounding. The matrix is
 `2·96·64 + (N − 2)` rows by `N + 1` columns, a few milliseconds to decompose.
 
@@ -523,8 +523,8 @@ print(report["rms_px"], report["radial_rms_px"], report["dropped"])
 
 [refit_intrinsics/tests.rs](../../../crates/sfmtool-core/src/camera/refit_intrinsics/tests.rs):
 
-- `EQUIDISTANT_FISHEYE` to `SFMTOOL_FISHEYE` fits to zero error with zero
-  coefficients, and `EQUIDISTANT_FISHEYE` as a target is the spline fit with
+- `SIMPLE_FISHEYE` to `SFMTOOL_FISHEYE` fits to zero error with zero
+  coefficients, and `SIMPLE_FISHEYE` as a target is the spline fit with
   none.
 - `SIMPLE_RADIAL` to `RADIAL` reproduces the copy; a COLMAP target equal to its
   source comes back unchanged.

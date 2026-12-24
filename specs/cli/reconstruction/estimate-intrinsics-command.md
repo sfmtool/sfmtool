@@ -299,7 +299,7 @@ to stdout, or to stderr under `--json`, so stdout holds the JSON alone.
 ### `--write-camrig`
 
 Writes a one-sensor `.camrig` whose camera is the verdict model
-(`SIMPLE_PINHOLE` or `EQUIDISTANT_FISHEYE`) at the consensus focal, the
+(`SIMPLE_PINHOLE` or `SIMPLE_FISHEYE`) at the consensus focal, the
 selected images' `width` / `height`, and the centred principal point, with
 identity sensor extrinsics -- the same shape `sfm camrig create` produces. The
 stored image pattern is `--pattern` when given, else derived from the
@@ -331,17 +331,15 @@ video's frames that were not picked for matching are still that video's, and
 a pattern covering them is what a later solve on more of its frames needs.
 Without `-r` no image is left out, so the derived pattern is never narrowed.
 
-A `SIMPLE_PINHOLE` camera written here has no distortion term, so a solve
-that starts from it as written cannot model a lens's radial distortion.
-`sfm solve --camera-model SIMPLE_RADIAL` (or another perspective model with
-distortion terms) starts instead from this camera refit to that model, at
+Neither a `SIMPLE_PINHOLE` nor a `SIMPLE_FISHEYE` camera written here has a
+distortion term, so a solve that starts from it as written cannot model a
+lens's radial distortion. `sfm solve --camera-model SIMPLE_RADIAL` for a
+`SIMPLE_PINHOLE` camera, `--camera-model SIMPLE_RADIAL_FISHEYE` for a
+`SIMPLE_FISHEYE` one, or another model of the same kind with more distortion
+terms, starts instead from this camera refit to that model, at
 the same focal and principal point with zero distortion, which the solve
-then refines; the `.camrig` is not changed. An `EQUIDISTANT_FISHEYE` camera
-written here reaches COLMAP as `SIMPLE_RADIAL_FISHEYE` with zero
-distortion, so a solve that starts from it as written already refines a
-radial term, and returns a `SIMPLE_RADIAL_FISHEYE` camera; `--camera-model`
-with another fisheye model, such as `RADIAL_FISHEYE`, starts from more
-terms ([solve-command.md § Camera Intrinsics](solve-command.md#camera-intrinsics)).
+then refines; the `.camrig` is not changed
+([solve-command.md § Camera Intrinsics](solve-command.md#camera-intrinsics)).
 
 The command prints a summary of the written file after the report: the path,
 the camera, the focal and the stored pattern. With `--json` the summary goes

@@ -10,9 +10,9 @@ use std::path::Path;
 use sfmtool_sfmr_format::SfmrCamera;
 
 use super::types::{
-    camera_params_from_array, claim_native_camera_model, colmap_model_name, colmap_num_params,
-    ColmapDataId, ColmapFrame, ColmapIoError, ColmapReconstruction, ColmapRig, ColmapRigSensor,
-    ColmapSensor, ColmapSensorType, Keypoint2D,
+    camera_params_from_array, colmap_model_name, colmap_num_params, ColmapDataId, ColmapFrame,
+    ColmapIoError, ColmapReconstruction, ColmapRig, ColmapRigSensor, ColmapSensor,
+    ColmapSensorType, Keypoint2D,
 };
 
 /// Sentinel value for unobserved 3D point references in COLMAP binary format.
@@ -286,17 +286,14 @@ fn read_cameras_bin(path: &Path) -> Result<(Vec<SfmrCamera>, HashMap<u32, u32>),
         }
 
         let parameters = camera_params_from_array(model_name, &params)?;
-        // A COLMAP model whose parameters make it exactly one of sfmtool's
-        // native models is claimed back as that model (see
-        // `EQUIDISTANT_FISHEYE_CARRIER`); everything else passes through.
-        cameras.push(claim_native_camera_model(SfmrCamera {
+        cameras.push(SfmrCamera {
             model: model_name.to_string(),
             width: width as u32,
             height: height as u32,
             per_image_adjustments: Vec::new(),
             rolling_shutter_scanlines: None,
             parameters,
-        }));
+        });
         id_map.insert(camera_id, idx as u32);
     }
 

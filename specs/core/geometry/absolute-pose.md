@@ -69,7 +69,7 @@ pycolmap's `estimate_and_refine_absolute_pose`
   model's domain (`ray_to_pixel` projects it). An observation whose pixel
   has no ray (`pixel_to_ray` is `None`: past the reach of an
   `SFMTOOL_FISHEYE` spline, past `f·π` from the principal point of an
-  `EQUIDISTANT_FISHEYE` camera, or where a spline that violates the
+  `SIMPLE_FISHEYE` camera, or where a spline that violates the
   monotonicity invariant has no preimage) sees no point, on every model,
   though a point near the rim of what the lens sees can project within a
   few pixels of it. Otherwise in front is `x_cam.z < 0` for
@@ -428,7 +428,7 @@ the Jacobian is analytic: the projection block from
 [`ray_to_pixel_with_jacobian`](../camera/projection-jacobian.md) composed with the exact
 `−[R·X]ₓ` rotation and identity translation blocks. The models with an analytic
 projection Jacobian are the perspective family and the fisheye models
-`EQUIDISTANT_FISHEYE`, `SIMPLE_RADIAL_FISHEYE` and `SFMTOOL_FISHEYE`
+`SIMPLE_FISHEYE`, `SIMPLE_RADIAL_FISHEYE` and `SFMTOOL_FISHEYE`
 (`CameraModel::supports_pixel_jacobian`). The others, the multi-coefficient
 fisheye models (`OPENCV_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`,
 `RAD_TAN_THIN_PRISM_FISHEYE`) and `EQUIRECTANGULAR`, fall back to a central

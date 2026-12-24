@@ -291,7 +291,7 @@ fn a_camera_compared_with_itself_changes_nothing() {
 #[test]
 fn an_exact_fits_change_is_zero_inside_the_fit() {
     let camera = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 130.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

@@ -76,6 +76,14 @@ pub enum SfmrError {
 
 sfmtool_archive_io::impl_from_archive_io_error!(SfmrError);
 
+/// Check that no camera of a current file has a model name only an older
+/// format version uses. The reader, the writer and the verifier share it.
+pub(crate) fn validate_camera_model_names(cameras: &[SfmrCamera]) -> Result<(), String> {
+    sfmtool_archive_io::validate_camera_model_names(
+        cameras.iter().map(|camera| camera.model.as_str()),
+    )
+}
+
 /// Camera intrinsics as stored in the `.sfmr` JSON format.
 ///
 /// This mirrors the on-disk JSON representation in `cameras/metadata.json.zst`,
@@ -862,6 +870,12 @@ pub const SFMR_FORMAT_VERSION: u32 = 21;
 /// [`COLOUR_MODEL_FORMAT_VERSION`] up to the version before this one holds
 /// no such key and reads with no colour test stored.
 pub const COLOUR_TEST_FORMAT_VERSION: u32 = 21;
+
+/// First `.sfmr` format version that names the distortion-free equidistant
+/// fisheye camera model `SIMPLE_FISHEYE`. A file of an older version names it
+/// `EQUIDISTANT_FISHEYE`, which [`crate::read_sfmr`] converts; a file of this
+/// version or later that holds the old name is refused.
+pub const SIMPLE_FISHEYE_FORMAT_VERSION: u32 = 21;
 
 /// First `.sfmr` format version whose `colour_model/` section holds the
 /// camera response: the three `camera_response_*` entries, the

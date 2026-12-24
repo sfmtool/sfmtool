@@ -30,7 +30,7 @@ model:
 | `read_colmap_binary(dir) -> ColmapReconstruction` | Reads the three required files, plus `rigs.bin` and `frames.bin` when present. |
 | `write_colmap_binary(dir, &ColmapWriteData)` | Writes all five files, creating `dir` if needed. |
 | `write_rigs_bin`, `write_frames_bin` | Write one of the two rig files on its own. |
-| `colmap_model_id`, `camera_params_to_array`, `claim_native_camera_model`, `EQUIDISTANT_FISHEYE`, `EQUIDISTANT_FISHEYE_CARRIER` | Camera-model translation, shared with the database writer. |
+| `colmap_model_id`, `camera_params_to_array`, `colmap_camera_model_names` | Camera-model translation, shared with the database writer. |
 | `ColmapRig`, `ColmapFrame`, `ColmapSensor`, `ColmapRigSensor`, `ColmapDataId`, `ColmapSensorType`, `Keypoint2D` | The records the reader returns and the writer takes. |
 | `ColmapIoError` | Every failure: I/O, unknown model ID or name, truncated file, inconsistent data. |
 
@@ -97,27 +97,31 @@ not be contiguous. sfmtool uses 0-based indexes into arrays.
 
 ## Camera models
 
-The crate translates the COLMAP models with IDs 0–6 and 8–11 (`SIMPLE_PINHOLE`,
-`PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`,
-`SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`,
-`RAD_TAN_THIN_PRISM_FISHEYE`), mapping each positional parameter list to the
-named parameters of an `SfmrCamera`. A camera with any other model ID is refused
-on read with `UnknownModelId`. COLMAP 4.2.1 has seven models that the crate does
-not translate: `FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12), `DIVISION`
-(13), `SIMPLE_FISHEYE` (14) and `FISHEYE` (15); and from COLMAP 4.1, `EUCM` (16)
-and `EQUIRECTANGULAR` (17).
+The crate translates the COLMAP models with IDs 0–6, 8–11 and 14
+(`SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`,
+`OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`,
+`THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`, `SIMPLE_FISHEYE`), mapping
+each positional parameter list to the named parameters of an `SfmrCamera`. A
+camera crosses in both directions under its own model name with its parameters
+unchanged. A camera with any other model ID is refused on read with
+`UnknownModelId`. COLMAP 4.2.1 has six models that the crate does not translate:
+`FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12), `DIVISION` (13) and
+`FISHEYE` (15); and from COLMAP 4.1, `EUCM` (16) and `EQUIRECTANGULAR` (17).
 
-One sfmtool model that is not in the crate's table crosses the boundary, through
-a **carrier**, a COLMAP model in the table that has the same projection:
-`EQUIDISTANT_FISHEYE` is written as `SIMPLE_RADIAL_FISHEYE` with
-`radial_distortion_k1 = 0`. On read, a `SIMPLE_RADIAL_FISHEYE` whose `k1` is
-exactly `0.0` becomes `EQUIDISTANT_FISHEYE` again, and one with any other `k1`,
-however small, stays `SIMPLE_RADIAL_FISHEYE`. COLMAP's `SIMPLE_FISHEYE` is the
-same projection with the same three parameters, but COLMAP has it only from 4.0,
-and `SIMPLE_RADIAL_FISHEYE` from 1.1, so a camera written through the carrier has
-a model that the versions before 4.0 know as well.
+**COLMAP before 4.0 does not have `SIMPLE_FISHEYE`**, and cannot read a binary
+model or a database that holds such a camera. For such a COLMAP, switch the
+camera to `SIMPLE_RADIAL_FISHEYE` before the export:
+with `radial_distortion_k1 = 0`, which is what the switch gives, it is the same
+projection. For a reconstruction,
+`sfm xform in.sfmr out.sfmr --camera-model SIMPLE_RADIAL_FISHEYE`
+([xform-command.md](../cli/reconstruction/xform/xform-command.md)) does it, and
+for a database made from a `.matches` file,
+`sfm to-colmap-db --camera-model SIMPLE_RADIAL_FISHEYE`
+([to-colmap-db-command.md](../cli/colmap-interop/to-colmap-db-command.md)).
+A `SIMPLE_RADIAL_FISHEYE` camera whose `k1` is 0 reads back as
+`SIMPLE_RADIAL_FISHEYE`.
 
-Every other model name that is not in the table is refused on write with
+A model name that is not in the table is refused on write with
 `UnknownModelName`:
 
 - [`SFMTOOL_PINHOLE` and `SFMTOOL_FISHEYE`](sfmtool-camera-models.md), whose

@@ -12,7 +12,7 @@ use sfmtool_core::reconstruction::bundle_adjust as core_bundle_adjust;
 use crate::geometry::PyCameraIntrinsics;
 
 /// Whether ``EditedReconstruction.bundle_adjust`` can release this camera's
-/// focal length: true for ``SIMPLE_PINHOLE``, ``EQUIDISTANT_FISHEYE``,
+/// focal length: true for ``SIMPLE_PINHOLE``, ``SIMPLE_FISHEYE``,
 /// ``SIMPLE_RADIAL_FISHEYE``, ``SFMTOOL_FISHEYE`` and ``SFMTOOL_PINHOLE``.
 #[pyfunction]
 fn focal_is_releasable(camera: PyRef<'_, PyCameraIntrinsics>) -> bool {

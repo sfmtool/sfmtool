@@ -480,7 +480,7 @@ def test_swaps_and_steps_at_the_floor_are_reported():
 def test_a_fisheye_pilot_vote_names_its_model():
     vote = {
         "frames": list(range(30)),
-        "camera_model": "EquidistantFisheye",
+        "camera_model": "SimpleFisheye",
         "confirmed": True,
         "focal_px": 1034.84,
         "pool_spread": 0.0912,

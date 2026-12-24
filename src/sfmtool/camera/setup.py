@@ -11,7 +11,6 @@ import pycolmap
 from .config import CameraConfigError, CameraConfigResolver
 from .cameras import (
     _CAMERA_PARAM_NAMES,
-    _NATIVE_CAMERA_PARAM_NAMES,
     FOCAL_PRINCIPAL_PARAM_NAMES,
     pycolmap_camera_to_intrinsics,
 )
@@ -49,6 +48,7 @@ def _infer_camera(
         old_params = cam.params
         if cam.model.name in (
             "SIMPLE_PINHOLE",
+            "SIMPLE_FISHEYE",
             "SIMPLE_RADIAL",
             "SIMPLE_RADIAL_FISHEYE",
         ):
@@ -63,6 +63,7 @@ def _infer_camera(
         # A ~190 deg FOV equidistant fisheye has f ~ image_size / pi.
         if target_model.name in (
             "OPENCV_FISHEYE",
+            "SIMPLE_FISHEYE",
             "SIMPLE_RADIAL_FISHEYE",
             "RADIAL_FISHEYE",
             "THIN_PRISM_FISHEYE",
@@ -85,7 +86,7 @@ def _infer_camera(
             new_cam.params = [fx, fy, cx, cy, 0, 0, 0, 0]
         elif model_name == "OPENCV":
             new_cam.params = [fx, fy, cx, cy, 0, 0, 0, 0]
-        elif model_name == "SIMPLE_PINHOLE":
+        elif model_name in ("SIMPLE_PINHOLE", "SIMPLE_FISHEYE"):
             new_cam.params = [fx, cx, cy]
         elif model_name == "PINHOLE":
             new_cam.params = [fx, fy, cx, cy]
@@ -134,18 +135,14 @@ def build_intrinsics_from_camera_config(
     - `camera_config` has full `parameters + width + height` — build directly,
       scaling focal+principal if the actual image resolution differs from the
       calibration resolution (uniform scale only). Aspect-ratio mismatch
-      raises `CameraConfigError`. The model may be a COLMAP model or
-      `EQUIDISTANT_FISHEYE`, which a `.camrig` can hold; the camera keeps it,
-      and `colmap_camera_from_intrinsics` writes it to COLMAP as its carrier.
+      raises `CameraConfigError`. The camera keeps the model
+      the block names.
       The camera is built through `CameraIntrinsics.from_dict`, so a model
       the camera-model registry does not know, or a parameter set other
       than the model's, raises `CameraConfigError` with that binding's
       message; a model the registry knows but sfmtool does not write to
       COLMAP, such as `SFMTOOL_PINHOLE`, raises one saying `--camera-model`
       can refit it.
-      A `camera_config.json`
-      never reaches this with `EQUIDISTANT_FISHEYE`, since
-      `load_camera_config` refuses every model outside the COLMAP ones.
     """
     if camera_config is None:
         cam = _infer_camera(image_path, camera_model_override)
@@ -203,7 +200,7 @@ def build_intrinsics_from_camera_config(
         )
     except ValueError as e:
         raise CameraConfigError(str(e)) from None
-    if model not in _CAMERA_PARAM_NAMES and model not in _NATIVE_CAMERA_PARAM_NAMES:
+    if model not in _CAMERA_PARAM_NAMES:
         raise CameraConfigError(
             f"sfmtool cannot write camera model {model} to COLMAP; "
             "--camera-model can refit it to one that sfmtool can write"

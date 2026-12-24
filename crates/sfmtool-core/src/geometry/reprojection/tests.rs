@@ -212,7 +212,7 @@ fn fisheye_residuals_are_zero_past_ninety_degrees() {
 #[test]
 fn fisheye_refuses_the_point_on_the_far_side_of_the_observed_ray() {
     let cam = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

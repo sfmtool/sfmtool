@@ -195,8 +195,7 @@ impl PyEditedReconstruction {
     ///
     /// Args:
     ///     camera_model: The model name, case-insensitive: ``SFMTOOL_FISHEYE``,
-    ///         ``SFMTOOL_PINHOLE``, ``EQUIDISTANT_FISHEYE`` or a COLMAP lens
-    ///         model.
+    ///         ``SFMTOOL_PINHOLE`` or a COLMAP lens model.
     ///     cameras: Camera indexes to switch (default: every camera).
     ///     coeff_count: Spline coefficients for the two spline models.
     ///         Default: the camera's own count when it already has this

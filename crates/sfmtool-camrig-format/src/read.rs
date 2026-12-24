@@ -74,7 +74,10 @@ pub fn read_camrig_metadata(
 /// A file of a version below [`CAMRIG_OLDEST_READ_VERSION`] is refused with
 /// [`CamRigError::VersionNoLongerRead`], and one of version 0 or newer than
 /// [`CAMRIG_FORMAT_VERSION`] as unsupported, before anything that depends on
-/// the version is parsed.
+/// the version is parsed. A camera of a file older than
+/// [`SIMPLE_FISHEYE_FORMAT_VERSION`] whose stored model name is
+/// `EQUIDISTANT_FISHEYE` is returned as `SIMPLE_FISHEYE`; the returned
+/// `metadata.version` and `content_hash` are the file's own.
 pub fn read_camrig(path: &Path) -> Result<CamRigData, CamRigError> {
     let data = read_camrig_unchecked(path)?;
     data.validate()?;
@@ -92,7 +95,13 @@ pub(crate) fn read_camrig_unchecked(path: &Path) -> Result<CamRigData, CamRigErr
 
     let metadata = parse_metadata(read_json_entry(&mut archive, "metadata.json.zst")?, path)?;
     let content_hash: CamRigContentHash = read_json_entry(&mut archive, "content_hash.json.zst")?;
-    let cameras: Vec<CamRigCamera> = read_json_entry(&mut archive, "cameras/metadata.json.zst")?;
+    let mut cameras: Vec<CamRigCamera> =
+        read_json_entry(&mut archive, "cameras/metadata.json.zst")?;
+    if metadata.version < SIMPLE_FISHEYE_FORMAT_VERSION {
+        for camera in &mut cameras {
+            sfmtool_archive_io::convert_former_camera_model_name(&mut camera.model);
+        }
+    }
     let sensor_image_patterns: Vec<String> =
         read_json_entry(&mut archive, "sensors/image_file_patterns.json.zst")?;
 

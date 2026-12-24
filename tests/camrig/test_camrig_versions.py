@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The `.camrig` versions this build reads: version 2 only. A version 1 file,
+"""The `.camrig` versions this build reads: versions 2 and 3. A version 1 file,
 which no release wrote, is refused by every reader with one message, raised as
 `OSError`, naming sfmtool 0.4.1 as the last release that reads it, and a
 version above the current one is refused as unsupported. See
@@ -10,11 +10,17 @@ version above the current one is refused as unsupported. See
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pytest
 from click.testing import CliRunner
 
 from sfmtool.cli import main
-from sfmtool.fileio import read_camrig, read_camrig_metadata, verify_camrig
+from sfmtool.fileio import (
+    read_camrig,
+    read_camrig_metadata,
+    verify_camrig,
+    write_camrig,
+)
 from sfmtool.spherical import SphericalTileRig
 
 from ..conftest import TEST_DATA_DIR, relabel_camrig
@@ -58,24 +64,56 @@ def test_a_version_1_file_is_refused_naming_the_last_release_that_reads_it(
 def test_a_version_above_the_current_one_is_refused_as_unsupported(tmp_path):
     """A version this build does not know yet is refused as unsupported,
     naming no release."""
-    path = _labelled(tmp_path, 3)
+    path = _labelled(tmp_path, 4)
     for read in _READERS:
-        with pytest.raises(OSError, match="unsupported .camrig format version 3"):
+        with pytest.raises(OSError, match="unsupported .camrig format version 4"):
             read(path)
     assert verify_camrig(path) == (
         False,
         [
-            "Invalid format: unsupported .camrig format version 3 (this build "
-            "reads versions 2 to 2)"
+            "Invalid format: unsupported .camrig format version 4 (this build "
+            "reads versions 2 to 3)"
         ],
     )
 
 
-def test_the_current_version_is_read(tmp_path):
-    """The same file labelled with its own version reads, so the refusals above
+@pytest.mark.parametrize("version", [2, 3])
+def test_each_accepted_version_is_read(tmp_path, version):
+    """The same file labelled with an accepted version reads, so the refusals above
     are the version's alone. (The relabelled `metadata.json` no longer matches
     its stored hash, which the readers do not check and `verify_camrig`
     does.)"""
-    path = _labelled(tmp_path, 2)
-    assert read_camrig_metadata(path)["metadata"]["version"] == 2
-    assert read_camrig(path)["metadata"]["version"] == 2
+    path = _labelled(tmp_path, version)
+    assert read_camrig_metadata(path)["metadata"]["version"] == version
+    assert read_camrig(path)["metadata"]["version"] == version
+
+
+def test_a_version_2_equidistant_camera_reads_under_the_current_name(tmp_path):
+    """`EQUIDISTANT_FISHEYE` in a version 2 file, as sfmtool 0.4.1 wrote it,
+    reads as `SIMPLE_FISHEYE`; in a version 3 file it is refused."""
+    camera = {
+        "model": "SIMPLE_FISHEYE",
+        "width": 640,
+        "height": 480,
+        "parameters": {
+            "focal_length": 130.12345678901234,
+            "principal_point_x": 321.5,
+            "principal_point_y": 239.1,
+        },
+    }
+    path = tmp_path / "rig.camrig"
+    write_camrig(
+        path=str(path),
+        name="rig",
+        rig_type="generic",
+        cameras=[camera],
+        sensor_image_patterns=["%04d.jpg"],
+        camera_indexes=[0],
+        quaternions_wxyz=np.array([[1.0, 0.0, 0.0, 0.0]]),
+        translations_xyz=np.zeros((1, 3)),
+    )
+    relabel_camrig(path, 2, camera_model="EQUIDISTANT_FISHEYE")
+    assert read_camrig(path)["cameras"] == [camera]
+    relabel_camrig(path, 3)
+    with pytest.raises(OSError, match="this version names the same model"):
+        read_camrig(path)

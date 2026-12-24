@@ -589,11 +589,13 @@ fn read_top_level(
     Ok((metadata, content_hash))
 }
 
+/// Read `cameras/metadata.json`, with the camera model name that a file older
+/// than [`SIMPLE_FISHEYE_FORMAT_VERSION`] uses converted to the current one.
 fn read_cameras(
     archive: &mut zip::ZipArchive<std::fs::File>,
     metadata: &SfmrMetadata,
 ) -> Result<Vec<SfmrCamera>, SfmrError> {
-    let cameras: Vec<SfmrCamera> = read_json_entry(archive, entries::cameras_metadata())?;
+    let mut cameras: Vec<SfmrCamera> = read_json_entry(archive, entries::cameras_metadata())?;
     if cameras.len() != metadata.camera_count as usize {
         return Err(SfmrError::InvalidFormat(format!(
             "Camera count mismatch: metadata says {}, got {}",
@@ -601,6 +603,12 @@ fn read_cameras(
             cameras.len()
         )));
     }
+    if metadata.version < SIMPLE_FISHEYE_FORMAT_VERSION {
+        for camera in &mut cameras {
+            sfmtool_archive_io::convert_former_camera_model_name(&mut camera.model);
+        }
+    }
+    validate_camera_model_names(&cameras).map_err(SfmrError::InvalidFormat)?;
     Ok(cameras)
 }
 
