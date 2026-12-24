@@ -85,7 +85,8 @@ fn op_problem(error: OpError) -> Problem {
         OpError::Params(error) => Problem::from(&error),
         OpError::NoViewSource { path } => Problem {
             path,
-            message: "No source of views is switched on, so there is nothing to ask for views."
+            message: "No source of views is switched on, so there is nothing to ask for views. \
+                      Switch one on."
                 .to_string(),
         },
         error => Problem {

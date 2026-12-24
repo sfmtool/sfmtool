@@ -121,8 +121,8 @@ schema and by the op's own check (`ExpandAllTrackViews::check_params`), which
 reads nothing of the reconstruction, so what the worker would refuse is
 refused here. With the geometry switched off no source of views is on, and
 the line reads *"Cannot run. geometry.enabled: No source of views is switched
-on, so there is nothing to ask for views."*. A typed value that a setting
-cannot hold is not taken, as in the Refine All Normals dialog
+on, so there is nothing to ask for views. Switch one on."*. A typed value
+that a setting cannot hold is not taken, as in the Refine All Normals dialog
 ([refine-all-normals.md](refine-all-normals.md) § "The settings dialog").
 
 **The settings are kept for the session**, after `Run` or `Cancel`, one set

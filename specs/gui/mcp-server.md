@@ -6141,10 +6141,13 @@ bar. A run that adds no observation pushes no version: the reply names the
 version the node stands at, with `changed: false` and the same sentence.
 
 It is refused at once, starting nothing, for the reasons that grey the menu
-entry, in a sentence beginning `Expand all track views of <label> refused:`:
-a busy node, an open camera model proposal, observations with no inline
-keypoints, points with no patch frame, no posed image. A photograph that
-cannot be read fails the run on the worker.
+entry. For a busy node, observations with no inline keypoints, points with no
+patch frame and no posed image, the sentence begins `Expand all track views
+of <label> refused:` and goes on with the menu entry's sentence. While a
+camera model proposal is open on the node, the refusal is the proposal's
+sentence alone, *"Apply or cancel the camera model proposal first."*, as for
+every other edit of the node. A photograph that cannot be read fails the run
+on the worker.
 
 ### `prune_covered_observations`
 
