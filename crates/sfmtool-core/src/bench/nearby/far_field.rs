@@ -462,7 +462,8 @@ pub fn far_field_sweep(
             oc.project_direction(&ray),
             oc.project_homogeneous(&far_point, 1.0),
         ) {
-            rates.push((j, (b[0] - a[0]).hypot(b[1] - a[1]) * probe));
+            let [du, dv] = oc.pixel_offset(a, b);
+            rates.push((j, du.hypot(dv) * probe));
         }
     }
     let widest = rates
@@ -858,7 +859,8 @@ impl Refitter<'_, '_> {
             reading.refit = Some(Refit::OffTheImage);
             return (reading, false);
         };
-        let off = (land[0] - self.pixel[0]).hypot(land[1] - self.pixel[1]);
+        let [du, dv] = cq.pixel_offset(self.pixel, land);
+        let off = du.hypot(dv);
         reading.refit_px = Some(off);
         if off <= self.options.refit_px {
             reading.refit = Some(Refit::Stands);

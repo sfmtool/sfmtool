@@ -169,7 +169,8 @@ fn verification_dict<'py>(py: Python<'py>, out: &PoseVerification) -> PyResult<B
 ///         no row for, an image index in the observations, the poses or
 ///         the pair arrays is 2**23 (8,388,608) or more, ``posed_indexes``
 ///         names an image twice, a pose is not finite or its quaternion has
-///         zero norm, the camera carries a rolling shutter the projection
+///         zero norm, the camera is ``EQUIRECTANGULAR``, since no homography
+///         relates two panoramas, or carries a rolling shutter the projection
 ///         cannot apply, the pair arrays are not a substrate (a pair of an
 ///         image with itself, a repeated pair), ``resect_accept_gate`` is
 ///         not between 0 and 1, or ``rotation_threshold_deg`` is NaN. Also

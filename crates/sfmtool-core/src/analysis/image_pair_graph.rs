@@ -505,6 +505,8 @@ impl Default for FrustumIntersectionOptions {
 /// image whose depth statistics hold no histogram range is left out.
 ///
 /// # Errors
+/// [`ImagePairGraphError::NoFrustum`] when an image is a full panorama, which
+/// sees every direction and so has no view frustum,
 /// [`ImagePairGraphError::NoDepthStatistics`] when no image's depth
 /// statistics hold a histogram range, and otherwise the errors of
 /// [`build_frustum_intersection_pairs`], which a reconstruction whose
@@ -522,6 +524,15 @@ pub fn reconstruction_frustum_intersection_pairs(
             .get(i)
             .and_then(|stats| stats.histogram_min_z.zip(stats.histogram_max_z))
     };
+    if let Some(image) = (0..n).find(|&i| {
+        let camera = image_set.images[i].camera_index as usize;
+        image_set.cameras[camera].model.is_equirectangular()
+    }) {
+        return Err(ImagePairGraphError::NoFrustum {
+            image,
+            camera: image_set.images[image].camera_index,
+        });
+    }
     if !(0..n).any(|i| range(i).is_some()) {
         return Err(ImagePairGraphError::NoDepthStatistics);
     }
@@ -617,11 +628,20 @@ pub enum ImagePairGraphError {
     /// [`reconstruction_frustum_intersection_pairs`]: no image's depth
     /// statistics hold a histogram range, so no image has a frustum.
     NoDepthStatistics,
+    /// [`reconstruction_frustum_intersection_pairs`]: an image's camera is
+    /// `EQUIRECTANGULAR`, a full panorama, which has no view frustum.
+    NoFrustum { image: usize, camera: u32 },
 }
 
 impl std::fmt::Display for ImagePairGraphError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::NoFrustum { image, camera } => write!(
+                f,
+                "image {image} is taken through camera {camera}, an EQUIRECTANGULAR one: a \
+                 full panorama sees every direction and has no view frustum to intersect \
+                 (pair the images by covisibility instead)"
+            ),
             Self::ArrayLength {
                 array,
                 len,

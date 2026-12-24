@@ -825,3 +825,9 @@ fn options_out_of_range_are_refused() {
         }) if value.is_nan()
     ));
 }
+
+#[test]
+fn a_panorama_is_refused() {
+    let error = Input::refused(|i| i.camera.model = crate::camera::CameraModel::Equirectangular);
+    assert_eq!(error, PoseVerificationError::PanoramaCamera);
+}

@@ -696,8 +696,10 @@ focal is kept, when the split at the camera's focal has a rotation below
 0.5°, where a focal error leaves little parallax, or a P50 less 0.12 times
 its rotation in degrees of at least 0.5°: 0.12° per degree is the most an
 error within the range adds, so no focal in it brings that pair under either
-gate. The focal the split was kept at is reported as a factor of the
-camera's. The search changes no camera outside the term's measure.
+gate. It does not run for an `EQUIRECTANGULAR` camera either, whose scale is
+known exactly from the image size. The focal the split was kept at is reported
+as a factor of the camera's. The search changes no camera outside the term's
+measure.
 
 Only accepted steps are measured: the candidates the walk tries are matched
 without a split, and the walk keeps the matched positions of each until its

@@ -116,9 +116,11 @@ assert_eq!(inlier_fraction(&res, 1.0), 1.0);
 For each observation `k`: transform its point into the camera frame,
 `x_cam = R_img · X_pt + t_img`, test that the camera sees it, project it with
 the model-general `CameraIntrinsics::ray_to_pixel`, and emit
-`(u − uv_x, v − uv_y)`. The output is a flat `(dx, dy)` per observation, in
-input order — observation `k`'s result depends only on `k`, and the pass is
-parallel over observations.
+`(u − uv_x, v − uv_y)`. On an `EQUIRECTANGULAR` camera `u − uv_x` is taken the
+shorter way round the panorama, so a keypoint beside one edge and a projection
+beside the other are a few pixels apart. The output is a flat `(dx, dy)` per
+observation, in input order — observation `k`'s result depends only on `k`, and
+the pass is parallel over observations.
 
 **Invalid observations.** A point that is non-finite, not seen, or outside
 the model's valid domain (`ray_to_pixel` returns `None`) has no meaningful

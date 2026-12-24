@@ -469,3 +469,29 @@ fn distorted_grid_pinhole_not_spherical() {
             "Pinhole flat plane: corner dist ({corner_dist}) should be greater than center dist ({center_dist})"
         );
 }
+
+/// A panorama's grid is the whole sphere at the far distance: its left and
+/// right edges meet behind the camera and its top row is the pole.
+#[test]
+fn distorted_grid_of_a_panorama_is_the_whole_sphere() {
+    let camera = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 640,
+        height: 320,
+        rolling_shutter: None,
+    };
+    let grid = compute_distorted_frustum_grid(&[0.0; 3], &identity_rotation(), &camera, 5.0, 8);
+    let n = grid.grid_size;
+    let at = |i: usize, j: usize| {
+        let k = (j * n + i) * 3;
+        nalgebra::Vector3::from_column_slice(&grid.positions[k..k + 3])
+    };
+    for j in 0..n {
+        for i in 0..n {
+            assert_relative_eq!(at(i, j).norm(), 5.0, epsilon = 1e-10);
+        }
+        assert_relative_eq!(at(0, j), at(n - 1, j), epsilon = 1e-10);
+        assert_relative_eq!(at(j, 0), at(0, 0), epsilon = 1e-10);
+    }
+    assert_relative_eq!(at(0, 0), -at(0, n - 1), epsilon = 1e-10);
+}

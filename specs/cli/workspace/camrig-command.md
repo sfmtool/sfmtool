@@ -48,7 +48,7 @@ later applies to it, so what `create` scans is exactly what `solve` covers.
 |--------|------|---------|-------------|
 | `IMAGE_PATTERN` | pattern | required | `.camrig` image pattern identifying the images, relative to the rig root (e.g. `*.jpg`, `images/**/*.png`, `cam_%04d.jpg`). Stored as the sensor's image pattern with each `\` written as `/` and surrounding whitespace removed. |
 | `OUTPUT_FILE` | path | required | Path of the `.camrig` file to write. Its directory is the rig root. |
-| `--camera-model` | choice | — | COLMAP camera model. Overrides the EXIF-inferred model; required with `--params`. |
+| `--camera-model` | choice | — | COLMAP camera model. Overrides the EXIF-inferred model; required with `--params`. `EQUIRECTANGULAR`, a full panorama, is described whole by the image size, so it is refused with `--params` or any focal or principal-point option. |
 | `--resolution` | `WxH` | — | Image resolution as `WIDTHxHEIGHT`. Every matched image must have it. |
 | `--focal-length` | float | — | Focal length in pixels; sets both `fx` and `fy`. |
 | `--focal-length-x` | float | — | Focal length `fx` in pixels. |

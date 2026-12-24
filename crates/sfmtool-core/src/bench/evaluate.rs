@@ -1864,7 +1864,8 @@ fn evaluate_track(
                 // triangulated position, which is the residual a commit
                 // stores. For a fitted track the two are one point.
                 if let Some((u, v)) = project_unclipped(view, &patch_frame.center, patch_frame.w) {
-                    measurement.projection_offset_px = finite((u - pixel[0]).hypot(v - pixel[1]));
+                    let [du, dv] = view.camera.pixel_offset(pixel, [u, v]);
+                    measurement.projection_offset_px = finite(du.hypot(dv));
                 }
                 if let Some(position) = payload.position {
                     let (error, angle) = observation_metrics(view, &position, patch_frame.w, pixel);
@@ -2254,7 +2255,8 @@ pub(super) fn observation_metrics(
     let Some((u, v)) = project_unclipped(view, position, w) else {
         return (f64::NAN, f64::NAN);
     };
-    let error = (u - keypoint[0]).hypot(v - keypoint[1]);
+    let [du, dv] = view.camera.pixel_offset(keypoint, [u, v]);
+    let error = du.hypot(dv);
     // A keypoint the lens maps no ray to has no angle to measure.
     let Some(ray) = view.camera.pixel_to_ray(keypoint[0], keypoint[1]) else {
         return (error, f64::NAN);

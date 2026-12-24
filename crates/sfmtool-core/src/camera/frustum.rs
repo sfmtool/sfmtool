@@ -381,7 +381,9 @@ pub struct DistortedFrustumGrid {
 /// ([`CameraIntrinsics::pixel_to_ray_within_reach`]).
 ///
 /// For pinhole cameras (no distortion), the result is a flat quad identical to
-/// `compute_frustum_corners()`.
+/// `compute_frustum_corners()`. For a fisheye or an `EQUIRECTANGULAR` camera
+/// it lies on the sphere of radius `far_z` about the camera, which a full
+/// panorama covers whole.
 ///
 /// # Arguments
 /// * `camera_center` - Camera center in world coordinates
@@ -426,7 +428,7 @@ pub fn compute_distorted_frustum_grid(
             let dir = Vector3::new(ray[0], ray[1], ray[2]);
 
             // Camera-space point on far surface
-            let p_cam = if camera.model.is_fisheye() {
+            let p_cam = if camera.model.needs_ray_path() {
                 // Spherical: place at distance far_z along ray
                 dir * far_z
             } else {

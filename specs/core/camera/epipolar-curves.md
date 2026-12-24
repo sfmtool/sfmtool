@@ -195,16 +195,35 @@ between two in-image endpoints — see the disconnected-interval note below)
 mark the gap as final rather than splitting further; the polyline closes
 across the gap with a straight chord through the unsampled region.
 
+#### A panorama as camera 2
+
+An `EQUIRECTANGULAR` camera 2 sees every direction, which changes three things:
+
+- The predicate has no `Xc.z < 0` test: a point behind the camera has a
+  pixel too.
+- The image's left and right edges are the same direction, the seam straight
+  behind the camera. The ray crosses the half plane of the seam at most once, at
+  a depth found in closed form, and the predicate holds only on `anchor_depth`'s
+  side of it. The polyline then ends at the edge it reaches instead of running
+  across the whole image to the other one, and the part of the curve past the
+  seam is not returned.
+- The curve can cover nearly half a great circle, which bends both ways, so its
+  middle can lie on the chord between its ends while the rest is far from it, and
+  step 3 would stop there. The vertices start as 16 pieces of equal angle
+  (`PANORAMA_PIECES`) rather than one, so each covers at most about 11° of the
+  circle and bends one way over nearly all of it.
+
 The reverse direction (curve in image 1 for a feature in image 2) is the same
 call with `(cam1, pose1)` and `(cam2, pose2)` swapped.
 
 ### Why one path serves every model
 
 The sampling drops the pinhole assumption entirely, so it is exact for pinhole,
-radial and fisheye models alike, and the "standard vs. undistort vs. rectify" split in
-the display code carries no correctness weight. `--undistort` / `--rectify` are purely
-*display* options (warp to a rectified frame, draw straight scanlines there), not
-workarounds for a model the curve cannot handle.
+radial, fisheye and equirectangular models alike, and the "standard vs.
+undistort vs. rectify" split in the display code carries no correctness weight.
+`--undistort` / `--rectify` are purely *display* options (warp to a rectified
+frame, draw straight scanlines there), not workarounds for a model the curve
+cannot handle.
 
 ### Degeneracies
 

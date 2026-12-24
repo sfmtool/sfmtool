@@ -656,3 +656,32 @@ fn spline_domain_deg_is_none_for_a_domain_end_the_kernels_ignore() {
     }
     assert_eq!(spline_domain_deg(&kerry_cam0()), None);
 }
+
+/// No lens model describes a full panorama, so one is refused as a source for
+/// every target, with the angle of the fit given or not.
+#[test]
+fn a_panorama_is_refused_as_a_source() {
+    let source = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        ..equidistant(300.0)
+    };
+    for target in [
+        "PINHOLE",
+        "OPENCV_FISHEYE",
+        "SFMTOOL_FISHEYE",
+        "SIMPLE_FISHEYE",
+    ] {
+        let target = RefitTarget::from_name(target, None).unwrap();
+        for theta_fit_deg in [None, Some(60.0)] {
+            let options = RefitOptions {
+                theta_fit_deg,
+                ..RefitOptions::default()
+            };
+            let err = refit_camera_intrinsics(&source, &target, &options).unwrap_err();
+            assert!(
+                matches!(err, RefitError::PanoramaSource),
+                "{target:?}: {err}"
+            );
+        }
+    }
+}

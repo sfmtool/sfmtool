@@ -1479,7 +1479,13 @@ pub fn sight_observation(
         }
     }
     target.pinned = true;
-    let moved_px = was.map(|was| (pixel[0] - was[0]).hypot(pixel[1] - was[1]));
+    let moved_px = was.map(|was| {
+        let [du, dv] = match view_of(edited, image) {
+            Ok((camera, _)) => camera.pixel_offset(was, pixel),
+            Err(_) => [pixel[0] - was[0], pixel[1] - was[1]],
+        };
+        du.hypot(dv)
+    });
     Ok((
         next,
         SightReport {
@@ -1959,12 +1965,12 @@ pub fn translate_patch_to_pixel(
             ) else {
                 break;
             };
-            let miss = [at[0] - pointed.pixel[0], at[1] - pointed.pixel[1]];
+            let miss = camera.pixel_offset(pointed.pixel, at);
             if miss[0].hypot(miss[1]) <= CARRY_TOLERANCE_PX {
                 break;
             }
-            let ju = [(at_u[0] - at[0]) / step, (at_u[1] - at[1]) / step];
-            let jv = [(at_v[0] - at[0]) / step, (at_v[1] - at[1]) / step];
+            let ju = camera.pixel_offset(at, at_u).map(|d| d / step);
+            let jv = camera.pixel_offset(at, at_v).map(|d| d / step);
             let det = ju[0] * jv[1] - jv[0] * ju[1];
             if !det.is_finite() || det.abs() < 1e-300 {
                 break;

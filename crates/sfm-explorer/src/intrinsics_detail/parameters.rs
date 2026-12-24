@@ -75,6 +75,9 @@ pub(super) fn show_parameters(
         .map(|p| statistics_rows(camera, p))
         .unwrap_or_default();
     let parameters = camera.parameters();
+    if parameters.is_empty() {
+        ui.add(egui::Label::new(NO_PARAMETERS).wrap());
+    }
     let anchors = anchors(&parameters);
     const SPACING: f32 = 12.0;
     let beside = histograms_fit_beside(ui, &parameters, &rows, SPACING);
@@ -109,6 +112,10 @@ pub(super) fn show_parameters(
         });
     response
 }
+
+/// What stands in for the parameter table of `EQUIRECTANGULAR`, the one model
+/// that has no parameters.
+pub(crate) const NO_PARAMETERS: &str = "None: a full 360° × 180° panorama, set by the image size.";
 
 /// Whether the table, each row's statistics on one line, leaves room at the
 /// width it is given for the histograms in a third column beside them.
@@ -637,7 +644,7 @@ pub(super) fn show_derived(
                     .on_hover_text(
                         "The largest incidence angle over the four image corners — a half-angle, \
                          so roughly half the diagonal span. For an equirectangular panorama the \
-                         corners are the poles, so it reads 90° whatever the panorama covers.",
+                         corners are the poles, so it reads 90° though the image reaches 180°.",
                     );
                 ui.end_row();
             }
@@ -739,22 +746,28 @@ pub(super) fn focal_unit(camera: &CameraIntrinsics) -> &'static str {
 
 /// The tooltip behind [`focal_unit`].
 fn focal_unit_note(camera: &CameraIntrinsics) -> &'static str {
-    if camera.model.needs_ray_path() {
+    if camera.model.is_equirectangular() {
+        "A full panorama has no focal length. These are its pixels per radian: width / 2π of \
+         longitude and height / π of latitude."
+    } else if camera.model.needs_ray_path() {
         "This model maps an incidence angle to a radius, so its focal length is pixels per radian."
     } else {
         "This model maps an image-plane coordinate to a pixel, so its focal length is pixels."
     }
 }
 
-/// Whether the model carries `fx` and `fy` separately.
+/// Whether the model has an `fx` and an `fy` that can differ: it carries both,
+/// or it is `EQUIRECTANGULAR`, whose two scales follow the image's width and
+/// height.
 ///
 /// Read off `parameter_names()` rather than compared numerically: a two-focal
 /// model whose two values happen to be equal still has an aspect ratio the file
 /// can express, and a single-focal model never does.
 pub(super) fn has_two_focal_lengths(camera: &CameraIntrinsics) -> bool {
-    camera
-        .model
-        .parameter_names()
-        .iter()
-        .any(|name| name == "focal_length_y")
+    camera.model.is_equirectangular()
+        || camera
+            .model
+            .parameter_names()
+            .iter()
+            .any(|name| name == "focal_length_y")
 }

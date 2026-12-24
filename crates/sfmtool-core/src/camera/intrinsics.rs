@@ -13,6 +13,7 @@
 //! `specs/core/camera/camera-model-registry.md`.
 
 use std::borrow::Cow;
+use std::f64::consts::PI;
 use std::fmt;
 
 use nalgebra::Matrix3;
@@ -142,24 +143,20 @@ pub enum CameraModel {
         radial_distortion_k5: f64,
         radial_distortion_k6: f64,
     },
-    /// Equirectangular projection for panoramic imagery.
+    /// Equirectangular projection of the whole sphere: a full 360° × 180°
+    /// panorama.
     ///
-    /// Maps longitude and latitude linearly to pixel coordinates. No distortion
-    /// parameters — `distort`/`undistort` are identity operations.
+    /// Maps longitude and latitude linearly to pixel coordinates, longitude
+    /// `−π..π` over the image width and latitude `−π/2..π/2` over its height.
+    /// The model has no parameters: the image size, which
+    /// [`CameraIntrinsics`] holds, says everything there is to say, so no
+    /// camera of it covers part of the sphere.
+    /// [`CameraIntrinsics::focal_lengths`] gives its angular scales, in pixels
+    /// per radian, and [`CameraIntrinsics::principal_point`] the image centre.
     ///
-    /// Focal lengths are in pixels per radian. For a standard full-sphere
-    /// panorama (360° × 180°): `focal_length_x = width / (2π)`,
-    /// `focal_length_y = height / π`, with principal point at `(width/2, height/2)`.
-    ///
-    /// COLMAP's `EQUIRECTANGULAR` has other parameters, and `sfmtool-colmap`
-    /// does not translate it (`specs/formats/colmap-interop.md` § "Camera
-    /// models").
-    Equirectangular {
-        focal_length_x: f64,
-        focal_length_y: f64,
-        principal_point_x: f64,
-        principal_point_y: f64,
-    },
+    /// It is COLMAP's `EQUIRECTANGULAR` (model ID 17), whose two parameters
+    /// `w, h` are the image size.
+    Equirectangular,
     /// Distortion-free equidistant (equiangular) fisheye: `θ = r / f`.
     ///
     /// Carries [`CameraModel::SimplePinhole`]'s exact parameter list — one
@@ -334,7 +331,7 @@ impl CameraModel {
         match self {
             CameraModel::Pinhole { .. }
             | CameraModel::SimplePinhole { .. }
-            | CameraModel::Equirectangular { .. }
+            | CameraModel::Equirectangular
             | CameraModel::SimpleFisheye { .. } => false,
             CameraModel::SimpleRadial {
                 radial_distortion_k1: k1,
@@ -475,7 +472,7 @@ impl CameraModel {
 
     /// Returns true for the equirectangular projection model.
     pub fn is_equirectangular(&self) -> bool {
-        matches!(self, CameraModel::Equirectangular { .. })
+        matches!(self, CameraModel::Equirectangular)
     }
 
     /// Returns true if this model requires the ray-based warp path
@@ -575,6 +572,12 @@ pub enum CameraIntrinsicsError {
     InvalidParameter { model: String, parameter: String },
     /// The parameter map holds a key the model does not define.
     UnknownParameter { model: String, parameter: String },
+    /// The parameter map of an `EQUIRECTANGULAR` camera holds a key. The model
+    /// takes no parameters: it is always a full 360° × 180° panorama.
+    PanoramaParameter { parameter: String },
+    /// An `EQUIRECTANGULAR` camera has a zero width or height, from which its
+    /// projection is defined.
+    PanoramaSize { width: u32, height: u32 },
     /// The camera model is not a perspective projection (fisheye or
     /// equirectangular) and cannot be converted to a pinhole.
     UnsupportedModel(String),
@@ -604,6 +607,23 @@ impl fmt::Display for CameraIntrinsicsError {
                     "unknown parameter '{parameter}' for camera model '{model}'"
                 )
             }
+            CameraIntrinsicsError::PanoramaParameter { parameter } => {
+                write!(
+                    f,
+                    "camera model 'EQUIRECTANGULAR' takes no parameters, but \
+                     '{parameter}' was given: it is always a full 360° × 180° \
+                     panorama, set by the image width and height, so give it an \
+                     empty parameter map. A panorama of part of the sphere is not \
+                     supported"
+                )
+            }
+            CameraIntrinsicsError::PanoramaSize { width, height } => {
+                write!(
+                    f,
+                    "camera model 'EQUIRECTANGULAR' needs a positive image width and \
+                     height, not {width}x{height}"
+                )
+            }
             CameraIntrinsicsError::UnsupportedModel(name) => {
                 write!(
                     f,
@@ -621,6 +641,13 @@ impl CameraIntrinsics {
     ///
     /// Distortion parameters are not part of K and are ignored.
     /// For single-focal-length models, `fx = fy = f`.
+    ///
+    /// K maps the model's own coordinates to pixels. Those are the image-plane
+    /// position `(X/Z, Y/Z)` only for a perspective model; for a fisheye they
+    /// are an angle off the axis with its direction, and for
+    /// [`CameraModel::Equirectangular`] the longitude and latitude. Code that
+    /// multiplies K by a camera-frame point checks
+    /// [`CameraModel::needs_ray_path`] first.
     ///
     /// ```text
     /// K = | fx  0  cx |
@@ -644,6 +671,10 @@ impl CameraIntrinsics {
     ///
     /// For single-focal-length models (SimplePinhole, SimpleRadial, Radial),
     /// both values are the same: `(f, f)`.
+    ///
+    /// [`CameraModel::Equirectangular`] stores none: these are its angular
+    /// scales, `width / (2π)` pixels per radian of longitude and `height / π`
+    /// per radian of latitude.
     pub fn focal_lengths(&self) -> (f64, f64) {
         match &self.model {
             CameraModel::Pinhole {
@@ -683,16 +714,17 @@ impl CameraIntrinsics {
                 focal_length_x,
                 focal_length_y,
                 ..
-            }
-            | CameraModel::Equirectangular {
-                focal_length_x,
-                focal_length_y,
-                ..
             } => (*focal_length_x, *focal_length_y),
+            CameraModel::Equirectangular => (
+                f64::from(self.width) / (2.0 * PI),
+                f64::from(self.height) / PI,
+            ),
         }
     }
 
-    /// Return the principal point as `(cx, cy)`.
+    /// Return the principal point as `(cx, cy)`, the pixel the optical axis
+    /// lands on. For [`CameraModel::Equirectangular`], which stores none, it is
+    /// the image centre.
     pub fn principal_point(&self) -> (f64, f64) {
         match &self.model {
             CameraModel::Pinhole {
@@ -764,12 +796,10 @@ impl CameraIntrinsics {
                 principal_point_x,
                 principal_point_y,
                 ..
-            }
-            | CameraModel::Equirectangular {
-                principal_point_x,
-                principal_point_y,
-                ..
             } => (*principal_point_x, *principal_point_y),
+            CameraModel::Equirectangular => {
+                (f64::from(self.width) / 2.0, f64::from(self.height) / 2.0)
+            }
         }
     }
 
@@ -786,7 +816,8 @@ impl CameraIntrinsics {
 
     /// This camera at focal `f`. Every model with a single `focal_length`
     /// takes `f`; a model with two focals (`focal_length_x`,
-    /// `focal_length_y`) comes back as an unchanged clone.
+    /// `focal_length_y`), or with none (`EQUIRECTANGULAR`), comes back as an
+    /// unchanged clone.
     pub(crate) fn with_focal(&self, f: f64) -> CameraIntrinsics {
         let mut out = self.clone();
         match &mut out.model {
@@ -804,7 +835,7 @@ impl CameraIntrinsics {
             | CameraModel::ThinPrismFisheye { .. }
             | CameraModel::RadTanThinPrismFisheye { .. }
             | CameraModel::FullOpenCV { .. }
-            | CameraModel::Equirectangular { .. } => {}
+            | CameraModel::Equirectangular => {}
         }
         out
     }
@@ -850,9 +881,9 @@ impl CameraIntrinsics {
     }
 
     /// This camera with its principal point at `(cx, cy)`, every other
-    /// parameter unchanged. Every model carries a principal point, so none is
-    /// left out: the bundle adjustment's principal-point release builds each
-    /// candidate camera through this.
+    /// parameter unchanged. Only `EQUIRECTANGULAR` carries no principal point,
+    /// and it comes back as an unchanged clone. The bundle adjustment's
+    /// principal-point release builds each candidate camera through this.
     pub(crate) fn with_principal_point(&self, cx: f64, cy: f64) -> CameraIntrinsics {
         let mut out = self.clone();
         match &mut out.model {
@@ -925,15 +956,11 @@ impl CameraIntrinsics {
                 principal_point_x,
                 principal_point_y,
                 ..
-            }
-            | CameraModel::Equirectangular {
-                principal_point_x,
-                principal_point_y,
-                ..
             } => {
                 *principal_point_x = cx;
                 *principal_point_y = cy;
             }
+            CameraModel::Equirectangular => {}
         }
         out
     }
@@ -943,7 +970,8 @@ impl CameraIntrinsics {
     /// parameters act on normalized image-plane coordinates or angles and the
     /// rolling-shutter rates on short-side units, so none of them changes.
     /// The caller chooses `width` and `height` of the same aspect, `scale`
-    /// times the camera's.
+    /// times the camera's. An `EQUIRECTANGULAR` camera has no parameter to
+    /// scale: at the new size it is the full panorama of that size.
     pub(crate) fn scaled(&self, scale: f64, width: u32, height: u32) -> CameraIntrinsics {
         let (cx, cy) = self.principal_point();
         let mut out = self.with_principal_point(cx * scale, cy * scale);
@@ -987,15 +1015,11 @@ impl CameraIntrinsics {
                 focal_length_x,
                 focal_length_y,
                 ..
-            }
-            | CameraModel::Equirectangular {
-                focal_length_x,
-                focal_length_y,
-                ..
             } => {
                 *focal_length_x *= scale;
                 *focal_length_y *= scale;
             }
+            CameraModel::Equirectangular => {}
         }
         out
     }
@@ -1021,7 +1045,8 @@ impl CameraIntrinsics {
     /// # Panics
     ///
     /// Panics when the adjustment carries a radial coefficient or a rate that
-    /// is not finite, a non-zero radial correction or
+    /// is not finite, a non-zero focal scale or principal-point offset on an
+    /// `EQUIRECTANGULAR` camera, a non-zero radial correction or
     /// non-zero rates on a model other than `SFMTOOL_PINHOLE`, a radial
     /// correction on a camera whose spline domain end is not positive and
     /// finite or whose spline has a single coefficient, or non-zero rates with
@@ -1126,16 +1151,12 @@ impl CameraIntrinsics {
                 principal_point_x,
                 principal_point_y,
                 ..
-            }
-            | CameraModel::Equirectangular {
-                focal_length_x,
-                focal_length_y,
-                principal_point_x,
-                principal_point_y,
             } => (
                 vec![focal_length_x, focal_length_y],
                 [principal_point_x, principal_point_y],
             ),
+            // `check_adjustment` has refused every non-zero part.
+            CameraModel::Equirectangular => return out,
         };
         for focal in focals {
             *focal *= scale;
@@ -1189,6 +1210,8 @@ impl CameraIntrinsics {
 
     /// Whether [`Self::with_adjustment`] can apply `adjustment` to this camera
     /// with the scanlines setting `scanlines`, or a message saying why not: a
+    /// non-zero focal scale or principal-point offset needs a camera with a
+    /// focal and a principal point, which an `EQUIRECTANGULAR` one has not, a
     /// non-zero radial correction needs finite coefficients and an
     /// `SFMTOOL_PINHOLE` camera whose spline domain end is positive and finite
     /// and whose spline is empty or has at least two coefficients, and
@@ -1199,6 +1222,15 @@ impl CameraIntrinsics {
         adjustment: &IntrinsicAdjustment,
         scanlines: Option<RollingShutterScanlines>,
     ) -> Result<(), String> {
+        if self.model.is_equirectangular()
+            && (adjustment.focal != 0.0 || adjustment.principal_point != [0.0, 0.0])
+        {
+            return Err(
+                "an EQUIRECTANGULAR camera has no focal length or principal point \
+                 for an image to adjust: it is always the full panorama of its image size"
+                    .to_string(),
+            );
+        }
         if adjustment.radial_bspline != [0.0, 0.0] {
             if let Some(e) = adjustment.radial_bspline.iter().find(|e| !e.is_finite()) {
                 return Err(format!(

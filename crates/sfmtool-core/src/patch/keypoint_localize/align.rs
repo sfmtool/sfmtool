@@ -1033,7 +1033,8 @@ fn finish(
         let Some(kp) = keypoint else {
             continue;
         };
-        let shift = (kp[0] - st.proj[0]).hypot(kp[1] - st.proj[1]);
+        let [du, dv] = views[st.idx as usize].camera.pixel_offset(st.proj, kp);
+        let shift = du.hypot(dv);
         if !is_anchor {
             if shift > params.max_shift_px {
                 prof::count(&prof::N_DROP_SHIFT, 1);

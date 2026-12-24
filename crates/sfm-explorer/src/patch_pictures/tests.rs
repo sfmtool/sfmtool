@@ -6,13 +6,17 @@
 
 use std::sync::Arc;
 
+use nalgebra::{Point3, Vector3};
 use ndarray::Array3;
 use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 use sfmtool_core::camera::remap::sample_bilinear_u8;
 use sfmtool_core::camera::sampler::{RegionPool, REGION_POOL_BYTES_PER_THREAD};
-use sfmtool_core::camera::TiledPhotograph;
+use sfmtool_core::camera::{CameraIntrinsics, CameraModel, TiledPhotograph};
+use sfmtool_core::geometry::RigidTransform;
+use sfmtool_core::patch::cloud::OrientedPatch;
 
-use super::crop::{cluster_outline, context, image, region, Region};
+use super::crop::{cluster_outline, context, image, patch_outline, region, Region};
+use super::marks::ProjectionOf;
 use super::stored_patch_image;
 
 /// A patch bitmap of one, three or four channels becomes an opaque picture of
@@ -38,6 +42,58 @@ fn a_stored_patch_image_reads_any_channel_count() {
         "a texel with colour is drawn opaque, whatever its alpha above 0"
     );
     assert!(image(4, &[0, 0, 0, 0]).is_none(), "an empty patch drew");
+}
+
+/// A patch behind a full panorama lies across its left and right edges. Its
+/// outline, its axes and the crop around it have the size the same patch has
+/// straight ahead, and the projection is as far from the keypoint.
+#[test]
+fn a_patch_across_a_panorama_s_seam_keeps_its_size() {
+    let camera = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 2000,
+        height: 1000,
+        rolling_shutter: None,
+    };
+    let pose = RigidTransform::identity();
+    let outline = |z: f64| {
+        let centre = Point3::new(0.0, 0.0, z);
+        let patch = OrientedPatch::new(centre, Vector3::x(), Vector3::y(), [0.05, 0.05]);
+        let at = camera
+            .project_homogeneous(&pose, centre.coords, 1.0)
+            .unwrap();
+        // Three pixels into the photograph from where the centre lands.
+        let keypoint = [
+            if at[0] > 1500.0 {
+                at[0] - 3.0
+            } else {
+                at[0] + 3.0
+            },
+            at[1],
+        ];
+        patch_outline(
+            &patch,
+            &camera,
+            &pose,
+            keypoint,
+            centre,
+            ProjectionOf::Point,
+        )
+    };
+    let (ahead, behind) = (outline(-4.0), outline(4.0));
+    let (tile, seam) = (region(&ahead).unwrap(), region(&behind).unwrap());
+    assert!(tile.size[0] < 20, "{tile:?}");
+    assert!(
+        (seam.size[0] - tile.size[0]).abs() <= 1,
+        "{seam:?} against {tile:?}"
+    );
+    let past = behind.samples.iter().flatten().filter(|p| p[0] > 2000.0);
+    assert!(past.count() > 0, "the outline does not reach the seam");
+    for (a, b) in ahead.axes_px.iter().zip(&behind.axes_px) {
+        assert!((a.unwrap() - b.unwrap()).abs() < 1e-6);
+    }
+    let off = |o: &super::crop::Outline| (o.projection.unwrap()[0] - o.keypoint[0]).abs();
+    assert!((off(&ahead) - 3.0).abs() < 1e-9 && (off(&behind) - 3.0).abs() < 1e-9);
 }
 
 /// A texel whose alpha is 0 carries no colour and is transparent, whether its

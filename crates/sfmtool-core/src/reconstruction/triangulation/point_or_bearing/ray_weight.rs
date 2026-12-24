@@ -66,7 +66,8 @@ pub fn observed_ray(
     }
     let ray_cam = ray_cam / n;
     let (u, v) = camera.ray_to_pixel([ray_cam.x, ray_cam.y, ray_cam.z])?;
-    if (u - pixel[0]).hypot(v - pixel[1]) > ROUND_TRIP_TOLERANCE_PX {
+    let [du, dv] = camera.pixel_offset(pixel, [u, v]);
+    if du.hypot(dv) > ROUND_TRIP_TOLERANCE_PX {
         return None;
     }
     let j = camera.pixel_jacobian([ray_cam.x, ray_cam.y, ray_cam.z])?;

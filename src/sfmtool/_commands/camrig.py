@@ -143,7 +143,8 @@ def create(
     click.echo(f"  images:   {summary['image_count']}")
     click.echo(f"  pattern:  {summary['pattern']}")
     click.echo(f"  camera:   {cam['model']} {cam['width']}x{cam['height']}")
-    click.echo(f"  focal:    {focal:.1f} px")
+    if focal is not None:
+        click.echo(f"  focal:    {focal:.1f} px")
 
 
 @camrig.command("cp")

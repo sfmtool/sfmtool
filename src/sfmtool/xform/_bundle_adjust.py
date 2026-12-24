@@ -346,7 +346,7 @@ class BundleAdjustTransform:
         model whose focal it can release for every posed image; it raises
         ``ValueError`` naming what does not hold. A released camera's
         principal point moves too where ``release_principal_point`` is set,
-        on any model.
+        on any model that has one (``EQUIRECTANGULAR`` has none).
         """
         if announce:
             print(

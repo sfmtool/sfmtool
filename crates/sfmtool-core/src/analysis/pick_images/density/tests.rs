@@ -539,3 +539,20 @@ fn the_term_serializes_with_its_status_and_reason() {
                            "camera": [4, 3], "frames": [3, 4]})
     );
 }
+
+#[test]
+fn a_panorama_s_split_is_measured_once() {
+    // Turned far enough that a lens camera's focal would be searched.
+    let given = turned(400, 10.0, 0.4);
+    assert!(focal_search_runs(&given));
+    let mut camera = pinhole(640, 480, 500.0);
+    camera.model = CameraModel::Equirectangular;
+    let split = EssentialSplitOptions::new(camera);
+    let mut runs = 0;
+    let kept = focal_searched_split(&split, |_| {
+        runs += 1;
+        Ok::<_, ()>(given.clone())
+    });
+    assert_eq!(kept, Ok((given.clone(), 1.0)));
+    assert_eq!(runs, 1);
+}

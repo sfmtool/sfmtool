@@ -107,8 +107,9 @@ impl RefitTarget {
     ///
     /// `coeff_count` applies to the two spline models, where `None` is
     /// resolved against each source by [`RefitTarget::coeff_count_for`], and
-    /// is refused for every other model rather than ignored. `EQUIRECTANGULAR` is not a lens model and is refused as a
-    /// target, as is any name the registry does not know.
+    /// is refused for every other model rather than ignored. `EQUIRECTANGULAR`
+    /// is not a lens model and is refused as a target, as is any name the
+    /// registry does not know.
     pub fn from_name(camera_model: &str, coeff_count: Option<usize>) -> Result<Self, RefitError> {
         let upper = camera_model.trim().to_ascii_uppercase();
         let target = match upper.as_str() {
@@ -471,6 +472,10 @@ pub enum RefitError {
         /// The source's model.
         camera_model: &'static str,
     },
+    /// The source is an `EQUIRECTANGULAR` camera. A full panorama's pixels do
+    /// not lie at a radius that depends on the angle off one axis, so no lens
+    /// model is close to it.
+    PanoramaSource,
     /// The samples do not determine the target's parameters.
     Degenerate {
         /// What did not hold.
@@ -550,6 +555,11 @@ impl fmt::Display for RefitError {
                 f,
                 "a {camera_model} camera has no spline; only SFMTOOL_FISHEYE and SFMTOOL_PINHOLE carry one"
             ),
+            RefitError::PanoramaSource => write!(
+                f,
+                "an EQUIRECTANGULAR camera cannot be refitted to another model: it is a full \
+                 360° × 180° panorama, and no lens model describes one"
+            ),
             RefitError::Degenerate { reason } => write!(f, "the fit is degenerate: {reason}"),
         }
     }
@@ -563,7 +573,8 @@ impl std::error::Error for RefitError {}
 /// with the source, and chooses the target's parameters to minimize the pixel
 /// distance between the source's pixel and the target's. The principal point
 /// and the image size are copied. See [`RefitOptions`] for the defaults of
-/// `θ_fit` and of a spline target's domain.
+/// `θ_fit` and of a spline target's domain. An `EQUIRECTANGULAR` source is
+/// refused ([`RefitError::PanoramaSource`]).
 ///
 /// # Example
 ///
@@ -617,6 +628,9 @@ pub(crate) fn refit_camera_intrinsics_over(
     spline_domain_deg: Option<f64>,
 ) -> Result<CameraIntrinsicsRefit, RefitError> {
     target.check()?;
+    if source.model.is_equirectangular() {
+        return Err(RefitError::PanoramaSource);
+    }
     if !(theta_fit_deg > 0.0 && theta_fit_deg <= 180.0) {
         return Err(RefitError::ThetaFitInvalid { theta_fit_deg });
     }

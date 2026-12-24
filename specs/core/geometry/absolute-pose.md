@@ -431,8 +431,13 @@ projection Jacobian are the perspective family and the fisheye models
 `SIMPLE_FISHEYE`, `SIMPLE_RADIAL_FISHEYE` and `SFMTOOL_FISHEYE`
 (`CameraModel::supports_pixel_jacobian`). The others, the multi-coefficient
 fisheye models (`OPENCV_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`,
-`RAD_TAN_THIN_PRISM_FISHEYE`) and `EQUIRECTANGULAR`, fall back to a central
-difference of the projection only, keeping the pose block exact. Damping `λ` is
+`RAD_TAN_THIN_PRISM_FISHEYE`), fall back to a central
+difference of the projection only, keeping the pose block exact. An
+`EQUIRECTANGULAR` camera's projection has its own closed form, since a difference
+jumps by the image width across the seam behind the camera; its residuals take
+`x` the shorter way round, and an observation of a point exactly above or below
+the camera, where the longitude has no derivative, contributes nothing to a
+step. Damping `λ` is
 adapted down on a cost improvement, up on a rejected step. The trimmed-L2
 choice is deliberate: a plain L2 fit over all correspondences is biased by gross
 outliers, whose large residuals dominate the sum, while a robust loss seeded

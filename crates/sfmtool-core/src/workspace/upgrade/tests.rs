@@ -896,6 +896,81 @@ fn files_with_the_former_fisheye_name_are_upgraded_to_the_current_name() {
     assert!(run(&fixture, false).nothing_to_do());
 }
 
+/// Older files whose `EQUIRECTANGULAR` camera holds the four values that
+/// describe the full sphere are rewritten with that camera's parameters empty.
+/// One that covers part of the sphere has no conversion, so its file is
+/// reported failed, naming the camera, and left as it was.
+#[test]
+fn older_panoramas_are_upgraded_only_when_they_are_the_full_sphere() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("ws");
+    let fixture = Fixture { dir, root };
+    write_workspace_file(&fixture.root, 2);
+
+    let full = (fixture.path("sfmr/full.sfmr"), fixture.path("full.camrig"));
+    let partial = (
+        fixture.path("sfmr/partial.sfmr"),
+        fixture.path("partial.camrig"),
+    );
+    for ((sfmr, rig), across) in [(&full, 1.0), (&partial, 0.5)] {
+        reconstruction().save(sfmr, &Progress::none()).unwrap();
+        write_rig(rig);
+        for (path, version) in [(sfmr, 16), (rig, 2)] {
+            rewrite_archive(path, relabel(version, |_| false));
+            rewrite_archive(path, |name, bytes| {
+                if name != "cameras/metadata.json.zst" {
+                    return Some((name.to_string(), bytes));
+                }
+                let mut cameras: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                for camera in cameras.as_array_mut().unwrap() {
+                    let w = camera["width"].as_f64().unwrap();
+                    let h = camera["height"].as_f64().unwrap();
+                    camera["model"] = "EQUIRECTANGULAR".into();
+                    camera["parameters"] = serde_json::json!({
+                        "focal_length_x": w / (2.0 * std::f64::consts::PI * across),
+                        "focal_length_y": h / std::f64::consts::PI,
+                        "principal_point_x": w / 2.0,
+                        "principal_point_y": h / 2.0,
+                    });
+                }
+                Some((name.to_string(), serde_json::to_vec(&cameras).unwrap()))
+            });
+        }
+    }
+
+    let before: Vec<Vec<u8>> = [&partial.0, &partial.1]
+        .map(|p| std::fs::read(p).unwrap())
+        .into();
+    let report = run(&fixture, false);
+    let mut got = outcomes(&report);
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut want = vec![
+        (full.0.clone(), UpgradeFileKind::Sfmr, "converted"),
+        (full.1.clone(), UpgradeFileKind::Camrig, "converted"),
+        (partial.0.clone(), UpgradeFileKind::Sfmr, "not_converted"),
+        (partial.1.clone(), UpgradeFileKind::Camrig, "not_converted"),
+    ];
+    want.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(got, want);
+    for (path, before) in [&partial.0, &partial.1].into_iter().zip(before) {
+        let reason = reason_of(&report, path);
+        assert!(reason.contains("camera 0"), "{reason}");
+        assert!(
+            reason.contains("partial panoramas are no longer supported"),
+            "{reason}"
+        );
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
+    for path in [&full.0, &full.1] {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let stored =
+            sfmtool_archive_io::read_zst_entry(&mut archive, "cameras/metadata.json.zst").unwrap();
+        let cameras: serde_json::Value = serde_json::from_slice(&stored).unwrap();
+        assert_eq!(cameras[0]["model"], "EQUIRECTANGULAR");
+        assert_eq!(cameras[0]["parameters"], serde_json::json!({}));
+    }
+}
+
 /// A version 16 `sift_files` file written without `tracks/keypoints_xy`, with
 /// no `.sift` files to build the column from, fails, and a dry run reports it
 /// failed with the reason the run gives, writing nothing either way.

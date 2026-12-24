@@ -28,7 +28,7 @@ use super::{CameraIntrinsics, CameraIntrinsicsError, CameraModel};
 /// Two blocks:
 ///
 /// - `fixed_arity` — models whose parameter list is a fixed set of `f64`
-///   fields. `Variant => "MODEL_NAME" { field, … }`. Both serialization
+///   fields, or empty. `Variant => "MODEL_NAME" { field, … }`. Both serialization
 ///   directions are generated, with each key coming from `stringify!` on the
 ///   field identifier.
 /// - `custom` — models whose parameter list is not a fixed set of `f64`
@@ -43,7 +43,7 @@ use super::{CameraIntrinsics, CameraIntrinsicsError, CameraModel};
 macro_rules! camera_models {
     (
         fixed_arity {
-            $( $fx_variant:ident => $fx_name:literal { $( $field:ident ),+ $(,)? } ),+ $(,)?
+            $( $fx_variant:ident => $fx_name:literal { $( $field:ident ),* $(,)? } ),+ $(,)?
         }
         custom {
             $( $cu_variant:ident => $cu_name:literal as $cu_const:ident ),+ $(,)?
@@ -88,8 +88,8 @@ macro_rules! camera_models {
             let mut parameters = BTreeMap::new();
             match model {
                 $(
-                    CameraModel::$fx_variant { $( $field ),+ } => {
-                        $( parameters.insert(stringify!($field).to_string(), *$field); )+
+                    CameraModel::$fx_variant { $( $field ),* } => {
+                        $( parameters.insert(stringify!($field).to_string(), *$field); )*
                     }
                 )+
                 $(
@@ -113,7 +113,7 @@ macro_rules! camera_models {
         fn fixed_arity_param_names(model: &CameraModel) -> &'static [&'static str] {
             match model {
                 $(
-                    CameraModel::$fx_variant { .. } => &[$( stringify!($field) ),+],
+                    CameraModel::$fx_variant { .. } => &[$( stringify!($field) ),*],
                 )+
                 $(
                     CameraModel::$cu_variant { .. } => unreachable!(
@@ -133,7 +133,7 @@ macro_rules! camera_models {
         /// camera's coefficient count, so only
         /// [`CameraModel::parameter_names`] on a camera of one can list them.
         pub const FIXED_ARITY_CAMERA_MODELS: &[(&str, &[&str])] = &[
-            $( ($fx_name, &[$( stringify!($field) ),+]), )+
+            $( ($fx_name, &[$( stringify!($field) ),*]), )+
         ];
 
         /// A fixed-arity model looked up by its model-name string: the name as
@@ -165,7 +165,7 @@ macro_rules! camera_models {
             match model {
                 $(
                     $fx_name => Ok(CameraModel::$fx_variant {
-                        $( $field: get_param(params, model, stringify!($field))?, )+
+                        $( $field: get_param(params, model, stringify!($field))?, )*
                     }),
                 )+
                 other => Err(CameraIntrinsicsError::UnknownModel(other.to_string())),
@@ -227,9 +227,7 @@ camera_models! {
             radial_distortion_k3, radial_distortion_k4,
             radial_distortion_k5, radial_distortion_k6,
         },
-        Equirectangular => "EQUIRECTANGULAR" {
-            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
-        },
+        Equirectangular => "EQUIRECTANGULAR" {},
         SimpleFisheye => "SIMPLE_FISHEYE" {
             focal_length, principal_point_x, principal_point_y,
         },
@@ -488,9 +486,20 @@ impl TryFrom<&SfmrCamera> for CameraIntrinsics {
         // read as something other than what its writer meant.
         let names = model.parameter_names();
         if let Some(unknown) = p.keys().find(|k| !names.iter().any(|n| n == k.as_str())) {
+            if model.is_equirectangular() {
+                return Err(CameraIntrinsicsError::PanoramaParameter {
+                    parameter: unknown.clone(),
+                });
+            }
             return Err(CameraIntrinsicsError::UnknownParameter {
                 model: m.to_string(),
                 parameter: unknown.clone(),
+            });
+        }
+        if model.is_equirectangular() && (cam.width == 0 || cam.height == 0) {
+            return Err(CameraIntrinsicsError::PanoramaSize {
+                width: cam.width,
+                height: cam.height,
             });
         }
 

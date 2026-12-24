@@ -110,7 +110,10 @@ with its per-image adjustment applied, takes `fx, fy, cx, cy` from their
 intrinsic matrix (the distortion is ignored), and gives an image whose depth
 statistics hold no histogram range `min_z = NaN`. It returns
 `ImagePairGraphError::NoDepthStatistics`, raised as `ValueError` by the
-binding, when no image has a range. A reconstruction whose columns agree
+binding, when no image has a range, and before that
+`ImagePairGraphError::NoFrustum`, raised the same way, when an image is taken
+through an `EQUIRECTANGULAR` camera: a full panorama sees every direction, so it
+has no view frustum. A reconstruction whose columns agree
 gives neither form any of the other errors.
 
 ## CLI surface

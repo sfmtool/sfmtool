@@ -196,8 +196,7 @@ pub fn reprojection_residuals(
             .flatten()
         {
             Some((u, v)) => {
-                r[0] = u - obs[0];
-                r[1] = v - obs[1];
+                r.copy_from_slice(&cam.pixel_offset(obs, [u, v]));
             }
             None => {
                 r[0] = invalid_residual;

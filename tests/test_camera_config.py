@@ -520,7 +520,7 @@ class TestBuildIntrinsicsFromCameraConfig:
         self, isolated_test_image: Path
     ):
         """A `.camrig` camera of a model sfmtool does not write to COLMAP, such
-        as `EQUIRECTANGULAR`, is a clean error naming the model."""
+        as `SFMTOOL_PINHOLE`, is a clean error naming the model."""
         from sfmtool.fileio import read_image_rgb
 
         from sfmtool.camera.setup import build_intrinsics_from_camera_config
@@ -528,19 +528,22 @@ class TestBuildIntrinsicsFromCameraConfig:
         img = read_image_rgb(isolated_test_image)
         actual_h, actual_w = img.shape[:2]
         block = {
-            "model": "EQUIRECTANGULAR",
+            "model": "SFMTOOL_PINHOLE",
             "width": actual_w,
             "height": actual_h,
             "parameters": {
-                "focal_length_x": 100.0,
-                "focal_length_y": 100.0,
+                "focal_length": 100.0,
                 "principal_point_x": actual_w / 2.0,
                 "principal_point_y": actual_h / 2.0,
+                "bspline_rho_max": 0.9,
+                "bspline_coeff_count": 2.0,
+                "bspline_c0": 0.0,
+                "bspline_c1": 0.0,
             },
         }
         with pytest.raises(
             CameraConfigError,
-            match="^sfmtool cannot write camera model EQUIRECTANGULAR to COLMAP; "
+            match="^sfmtool cannot write camera model SFMTOOL_PINHOLE to COLMAP; "
             "--camera-model can refit it to one that sfmtool can write$",
         ):
             build_intrinsics_from_camera_config(

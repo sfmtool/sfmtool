@@ -1067,7 +1067,8 @@ impl Context<'_, '_> {
             }
         }
         out.keypoint = Some(keypoint);
-        out.offset_px = (keypoint[0] - proj[0]).hypot(keypoint[1] - proj[1]);
+        let [dx, dy] = target.camera.pixel_offset(proj, keypoint);
+        out.offset_px = dx.hypot(dy);
         let Some(score) = references.score(
             &patch,
             &target,

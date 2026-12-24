@@ -13,7 +13,6 @@ use crate::camera::image::ImageF32WithGrad;
 use crate::progress::Progress;
 
 use crate::camera::sampler::{render_source_tile, render_source_tile_with_grad_into, ViewRegions};
-use crate::camera::warp_map::{source_x_period, wrap_difference};
 use crate::camera::{PhotographReadError, WarpMap};
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::keypoint_localize::shifted_center;
@@ -932,7 +931,6 @@ pub(in crate::patch::keypoint_subpixel) fn surface_slide_jacobian(
         side(0.0, 1.0),
         side(0.0, -1.0),
     );
-    let period = source_x_period(view.camera);
     let r = resolution as usize;
     let mut out = Vec::with_capacity(support.pixels.len());
     for &p in &support.pixels {
@@ -945,13 +943,8 @@ pub(in crate::patch::keypoint_subpixel) fn surface_slide_jacobian(
                 [f64::from(x), f64::from(y)]
             })
         };
-        let difference = |to: [f64; 2], from: [f64; 2], k: usize| {
-            let d = to[k] - from[k];
-            match period {
-                Some(period) if k == 0 => wrap_difference(d, period),
-                _ => d,
-            }
-        };
+        let difference =
+            |to: [f64; 2], from: [f64; 2], k: usize| view.camera.pixel_offset(from, to)[k];
         let axis = |plus: Option<[f64; 2]>, minus: Option<[f64; 2]>| -> Option<[f64; 2]> {
             match (plus, minus) {
                 (Some(a), Some(b)) => Some([difference(a, b, 0) / 2.0, difference(a, b, 1) / 2.0]),

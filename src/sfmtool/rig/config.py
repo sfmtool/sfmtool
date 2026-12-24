@@ -23,7 +23,7 @@ import json
 import os
 from pathlib import Path
 
-from ..camera.cameras import _CAMERA_PARAM_NAMES, CAMERA_MODEL_NAMES
+from ..camera.cameras import _COLMAP_PARAM_NAMES, CAMERA_MODEL_NAMES
 
 
 class RigConfigError(Exception):
@@ -170,7 +170,7 @@ def _validate_sensor(cam, where: str, seen_prefixes: dict[str, str]) -> bool:
     if model_name is not None:
         if not isinstance(model_name, str):
             raise RigConfigError(f"{where}: 'camera_model_name' must be a string")
-        if model_name not in _CAMERA_PARAM_NAMES:
+        if model_name not in _COLMAP_PARAM_NAMES:
             hint = difflib.get_close_matches(
                 model_name.upper(), CAMERA_MODEL_NAMES, n=1, cutoff=0.6
             )
@@ -194,7 +194,7 @@ def _validate_sensor(cam, where: str, seen_prefixes: dict[str, str]) -> bool:
             raise RigConfigError(f"{where}: 'camera_params' must be an array")
         if not all(_is_number(v) for v in camera_params):
             raise RigConfigError(f"{where}: 'camera_params' must be numbers")
-        expected = _CAMERA_PARAM_NAMES[model_name]
+        expected = _COLMAP_PARAM_NAMES[model_name]
         if len(camera_params) != len(expected):
             raise RigConfigError(
                 f"{where}: 'camera_params' for {model_name} needs "

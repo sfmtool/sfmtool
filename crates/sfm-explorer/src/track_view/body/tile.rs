@@ -787,7 +787,8 @@ fn context_through(
                 keypoint,
                 projection: projected.and_then(to_picture),
                 projection_px: projected
-                    .map(|p| (p[0] - site.pixel[0]).hypot(p[1] - site.pixel[1]))
+                    .map(|p| camera.pixel_offset(site.pixel, p))
+                    .map(|[dx, dy]| dx.hypot(dy))
                     .filter(|d| d.is_finite()),
                 projection_of: Some(match payload.position {
                     Some(_) => ProjectionOf::Point,

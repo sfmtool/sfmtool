@@ -53,6 +53,7 @@ mod plot;
 mod projection_plot;
 pub(crate) mod proposal;
 
+pub(crate) use parameters::NO_PARAMETERS;
 pub(crate) use proposal::ProposalAction;
 
 #[cfg(test)]

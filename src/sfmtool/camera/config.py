@@ -75,6 +75,12 @@ def load_camera_config(path: Path) -> dict | None:
             raise CameraConfigError(f"{path}: 'parameters' must be an object")
         param_names = set(_CAMERA_PARAM_NAMES[model])
         unknown_params = set(parameters.keys()) - param_names
+        if unknown_params and not param_names:
+            raise CameraConfigError(
+                f"{path}: model {model!r} takes no parameters, but "
+                f"{sorted(unknown_params)} were given: it is always the full "
+                "panorama of its image size, so remove them"
+            )
         if unknown_params:
             raise CameraConfigError(
                 f"{path}: unknown parameters for model {model!r}: "

@@ -20,13 +20,17 @@ version 2 `.camrig` files as version 3; the `.matches` reader reads only its
 current version, 10, so no `.matches` file is rewritten until that format next
 changes version. In a file below `.sfmr` version 21 or `.camrig` version 3, the
 camera model stored as `EQUIDISTANT_FISHEYE` is written as `SIMPLE_FISHEYE`,
-its name from those versions on. A `.sfmr` file below version 16, a
-`.matches` file below version 10 or a `.camrig` file below version 2 is one
-the reader refuses, and the run lists it with the reader's message, which
-names sfmtool 0.4.1 as the release to upgrade it with
-([What is not converted](#what-is-not-converted)).
-When it rewrites files it does so in place, which cannot be undone: **back up
-the workspace first** ([Backing up](#backing-up)).
+its name from those versions on, and an `EQUIRECTANGULAR` camera whose four
+values describe the full panorama of its image size is written with none. One
+that describes part of the sphere has no form in those versions: its file is left
+as it is and listed as not converted, with a message that names the camera and
+says that partial panoramas are no longer supported. A `.sfmr` file below
+version 16, a `.matches` file below version 10 or a `.camrig` file below version
+2 is one the reader refuses, and the run lists it with the reader's message,
+which names sfmtool 0.4.1 as the release to upgrade it with ([What is not
+converted](#what-is-not-converted)). When it rewrites files it does so in place,
+which cannot be undone: **back up the workspace first** ([Backing
+up](#backing-up)).
 
 A workspace sfmtool 0.3 or a development build made holds a version 1
 `.sfm-workspace.json` and `.sift`, `.sfmr`, `.matches` and `.camrig` files of
@@ -148,6 +152,10 @@ These files are listed in the report with the reason, and left unchanged:
   these;
   [format-versions.md § Refusing a file that breaks a rule](../../formats/format-versions.md#refusing-a-file-that-breaks-a-rule)
   says why it is refused and links what to do with it;
+- a `.sfmr` file below version 21 or a `.camrig` file below version 3 with an
+  `EQUIRECTANGULAR` camera that describes part of the sphere. The reason names
+  the camera and says that partial panoramas are no longer supported; no sfmtool
+  converts it, and sfmtool 0.4.1 still reads it;
 - any other `.sfmr`, `.matches`, `.camrig` or `.kdf` file the current reader
   refuses, such as a `.sfmr` below the current version whose camera has a
   parameter its model does not define, a `.kdf` index of a version no release

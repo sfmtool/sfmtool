@@ -11,6 +11,7 @@ import pycolmap
 from .config import CameraConfigError, CameraConfigResolver
 from .cameras import (
     _CAMERA_PARAM_NAMES,
+    EQUIRECTANGULAR,
     FOCAL_PRINCIPAL_PARAM_NAMES,
     pycolmap_camera_to_intrinsics,
 )
@@ -96,6 +97,9 @@ def _infer_camera(
             new_cam.params = [fx, fy, cx, cy, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         elif model_name == "FULL_OPENCV":
             new_cam.params = [fx, fy, cx, cy, 0, 0, 0, 0, 0, 0, 0, 0]
+        elif model_name == EQUIRECTANGULAR:
+            # A full panorama, which its image size describes whole.
+            new_cam.params = [cam.width, cam.height]
         else:
             raise ValueError(f"Unsupported camera model: {model_name}")
 
@@ -132,6 +136,10 @@ def build_intrinsics_from_camera_config(
       model as the override.
     - `camera_config` has distortion-only `parameters` (no focal/principal)
       — infer focal+principal from EXIF, overlay distortion coefficients.
+    - `camera_config` is `EQUIRECTANGULAR`, a full panorama with no parameters —
+      the image size is the whole calibration. With `width + height`, it is
+      the next branch's, so an image of another aspect ratio is refused;
+      without them it is the model-only one.
     - `camera_config` has full `parameters + width + height` — build directly,
       scaling focal+principal if the actual image resolution differs from the
       calibration resolution (uniform scale only). Aspect-ratio mismatch
@@ -157,13 +165,19 @@ def build_intrinsics_from_camera_config(
             name in parameters for name in FOCAL_PRINCIPAL_PARAM_NAMES
         )
 
+    # A full panorama has no parameters, so its block is whole once it states
+    # its size, and model-only until then.
+    is_panorama = model == EQUIRECTANGULAR
+    if is_panorama:
+        parameters = (parameters or {}) if has_full_size else (parameters or None)
+
     # Model-only branch
     if parameters is None:
         cam = _infer_camera(image_path, model)
         return pycolmap_camera_to_intrinsics(cam), False
 
     # Distortion-only branch
-    if not has_focal_or_principal:
+    if not has_focal_or_principal and not is_panorama:
         cam = _infer_camera(image_path, model)
         intrinsics = pycolmap_camera_to_intrinsics(cam)
         intrinsics_dict = intrinsics.to_dict()
@@ -253,10 +267,17 @@ def refit_intrinsics_to_model(intrinsics, camera_model: str, camera_name: str):
     `intrinsics`. Prints one line naming `camera_name` (a phrase such as
     `the camera of shopA.camrig`), the two models and the fit's rms and max, then
     one line per term the target model cannot represent. A refused fit raises
-    `IntrinsicsRefitError` naming `camera_name` and the reason.
+    `IntrinsicsRefitError` naming `camera_name` and the reason; a fit to or from
+    `EQUIRECTANGULAR` always is, since no lens model describes a full panorama.
+    An `EQUIRECTANGULAR` camera asked for as `EQUIRECTANGULAR` comes back as it
+    is, with no line printed.
     """
     target = camera_model.upper()
     source = intrinsics.model
+    if source == target == EQUIRECTANGULAR:
+        # A full panorama is the same camera at every size, so there is nothing
+        # to fit.
+        return intrinsics
     try:
         refit, report = intrinsics.refit(target)
     except ValueError as e:

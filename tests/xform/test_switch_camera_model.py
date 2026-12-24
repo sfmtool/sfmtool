@@ -177,8 +177,8 @@ def test_switch_names_the_target_vocabulary():
     with pytest.raises(ValueError, match="Unknown camera model"):
         SwitchCameraModelTransform("NOT_A_MODEL")
     # Equirectangular is not a lens model a camera can be refitted to.
-    with pytest.raises(ValueError, match="Unknown camera model"):
-        SwitchCameraModelTransform("EQUIRECTANGULAR")
+    with pytest.raises(ValueError, match="No camera can be switched to EQUIRECT"):
+        SwitchCameraModelTransform("equirectangular")
     with pytest.raises(ValueError, match="coeffs= applies only"):
         SwitchCameraModelTransform("RADIAL", coeff_count=4)
 

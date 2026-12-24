@@ -107,19 +107,21 @@ observations the solve keeps.
     job, so a camera's distortion is released only together with its own focal
     ([`../../core/reconstruction/bundle-adjust.md`](../../core/reconstruction/bundle-adjust.md)).
   - **Release principal point** releases that camera's principal point, the
-    pixel its optical axis passes through. It is **enabled on every model** and
-    needs no focal: every model's projection adds the principal point after
-    everything else, so the adjustment's columns for it are exact everywhere.
-    Its hover text says what it solves, and that on a narrow field of view the
-    data barely tell it from a turn of every image, so its change in the Action
-    Log is worth reading.
+    pixel its optical axis passes through. It needs no focal, and it is
+    **enabled on every model that has a principal point**: the projection adds it
+    after everything else, so the adjustment's columns for it are exact
+    everywhere. It is **disabled** on an `EQUIRECTANGULAR` camera, which has
+    none, with a hover explanation naming the camera. Its hover text says what
+    it solves, and that on a narrow field of view the data barely tell it from a
+    turn of every image, so its change in the Action Log is worth reading.
   - **Release focal length per image** releases a focal length for each image
     of that camera, a small scale of the camera's that autofocus changes from
     one photograph to the next. It is **disabled** where **Release focal
     length** is, for the same reason and with the same hover text.
   - **Release principal point per image** releases a principal point for each
     image of that camera, a small offset of the camera's that a stabilised lens
-    changes from one photograph to the next, on every model.
+    changes from one photograph to the next. It is **disabled** where **Release
+    principal point** is, with the same hover text.
   - **Release radial distortion per image** releases each image's radial
     correction, two coefficients added to the camera's spline for that image
     ([`../../formats/sfmtool-camera-models.md`](../../formats/sfmtool-camera-models.md#per-image-radial-correction)).
@@ -573,26 +575,25 @@ Explorer (`sfm-explorer` lib tests, headless):
   one row per camera the posed images use, each row releasing its own camera
   and the rest held, a release the camera's model cannot take never answered,
   a row's distortion released only with its own focal and cleared when a drawn
-  row's focal is clear, the principal point answered on every model with or
-  without the focal, the per-image releases answered without the shared one of
-  their kind and the per-image focal refused where the shared one is, a
-  per-image focal carrying the distortion, a drawn row keeping its distortion
-  beside a per-image focal and leaving its shared boxes as the user set them,
-  the Scanlines choice opening on the stored setting or on `Unknown`, a
-  camera's per-image boxes opening ticked for the parameters it varies and
-  clear for one varying nothing, with its shared boxes clear and `Enter`
-  answering the per-image releases they opened with, a varied parameter whose
-  box the model greys opening clear, the
-  corrections answered with the scanlines of each camera that releases its
-  rates and never on a camera that cannot take them, the options the answer
-  runs with, a Scanlines choice answered only beside a released rolling
-  shutter, a drawn row keeping its corrections and its Scanlines choice,
-  the refusal text naming the camera, the keys that run
-  and cancel it, an ordinary frame answering nothing, and a second ask not
-  stacking a second dialog; the decision steps on being the passes' defaults
-  and off one pass of one solve whose steps decide nothing, settings the
-  passes accept; `Enter` answering the decision steps the checkbox states, and
-  the checkbox opening as the last adjustment of that node ran them and
+  row's focal is clear, the principal point answered with or
+  without the focal, a panorama's row releasing nothing, the per-image releases
+  answered without the shared one of their kind and the per-image focal refused
+  where the shared one is, a per-image focal carrying the distortion, a drawn
+  row keeping its distortion beside a per-image focal and leaving its shared
+  boxes as the user set them, the Scanlines choice opening on the stored setting
+  or on `Unknown`, a camera's per-image boxes opening ticked for the parameters
+  it varies and clear for one varying nothing, with its shared boxes clear and
+  `Enter` answering the per-image releases they opened with, a varied parameter
+  whose box the model greys opening clear, the corrections answered with the
+  scanlines of each camera that releases its rates and never on a camera that
+  cannot take them, the options the answer runs with, a Scanlines choice
+  answered only beside a released rolling shutter, a drawn row keeping its
+  corrections and its Scanlines choice, the refusal text naming the camera, the
+  keys that run and cancel it, an ordinary frame answering nothing, and a second
+  ask not stacking a second dialog; the decision steps on being the passes'
+  defaults and off one pass of one solve whose steps decide nothing, settings
+  the passes accept; `Enter` answering the decision steps the checkbox states,
+  and the checkbox opening as the last adjustment of that node ran them and
   clear on another.
 - `state/edits/bundle_adjust_passes/tests.rs`: the passes' clause with each
   list counted and the first three images named, an empty list left out, a

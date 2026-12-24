@@ -2390,3 +2390,32 @@ fn a_moved_point_has_its_patch_surface_resampled_and_a_still_one_keeps_it() {
     );
     assert_ne!(rows, default_rows(&next.point_set, 3), "and not unmeasured");
 }
+
+/// A panorama has no principal point, so releasing one is refused by name,
+/// shared or per image. (The release is checked before anything is solved.)
+#[test]
+fn a_principal_point_release_on_a_panorama_is_refused() {
+    let mut source = perturbed();
+    source.image_set.cameras[0].model = CameraModel::Equirectangular;
+    let shared = CameraRelease {
+        principal_point: true,
+        ..CameraRelease::default()
+    };
+    let per_image = CameraRelease {
+        image_principal_point: true,
+        ..CameraRelease::default()
+    };
+    for release in [shared, per_image] {
+        let options = BundleAdjustOptions::uniform(1, release);
+        let err = bundle_adjust(&source, &options, &Progress::none())
+            .err()
+            .unwrap();
+        assert_eq!(
+            err,
+            BundleAdjustError::PrincipalPointNotReleasable {
+                camera: 0,
+                camera_model: "EQUIRECTANGULAR",
+            }
+        );
+    }
+}

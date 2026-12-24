@@ -96,7 +96,10 @@ fn cost(
                 return INVALID_RESIDUAL * INVALID_RESIDUAL;
             }
             match cam.ray_to_pixel([c.x, c.y, c.z]) {
-                Some((u, v)) => (u - uv[i][0]).powi(2) + (v - uv[i][1]).powi(2),
+                Some((u, v)) => {
+                    let [du, dv] = cam.pixel_offset(uv[i], [u, v]);
+                    du.powi(2) + dv.powi(2)
+                }
                 None => INVALID_RESIDUAL * INVALID_RESIDUAL,
             }
         })
@@ -109,8 +112,10 @@ fn cost(
 /// [`CameraModel::supports_pixel_jacobian`](crate::camera::CameraModel::supports_pixel_jacobian)
 /// (the perspective family and the equidistant, simple-radial and sfmtool
 /// fisheye models); otherwise a central difference of `ray_to_pixel`, for the
-/// multi-coefficient fisheye models and equirectangular. `None` when the point
-/// is outside the model domain (behind the camera / non-invertible).
+/// multi-coefficient fisheye models, and the closed form of
+/// [`CameraIntrinsics::pixel_jacobian`] for equirectangular, whose pixels jump
+/// by the image width at the seam. `None` when the point is outside the model
+/// domain (behind the camera / non-invertible), or at a pole of a panorama.
 ///
 /// The difference step is `1e-6` of the point's range. The projection is
 /// homogeneous of degree zero in the point, so its Jacobian scales as one over
@@ -127,6 +132,10 @@ pub(crate) fn project_with_jac(
         return cam.ray_to_pixel_with_jacobian([p_cam.x, p_cam.y, p_cam.z]);
     }
     let uv = cam.ray_to_pixel([p_cam.x, p_cam.y, p_cam.z])?;
+    if cam.model.is_equirectangular() {
+        let j = cam.pixel_jacobian([p_cam.x, p_cam.y, p_cam.z])?;
+        return Some((uv, j));
+    }
     let h = 1e-6 * p_cam.norm();
     if !(h > 0.0 && h.is_finite()) {
         return None;
@@ -201,7 +210,7 @@ fn lm_fit(
                 None
             };
             let (res, jp) = match projected {
-                Some(((u, v), jp)) => ([u - uv[i][0], v - uv[i][1]], jp),
+                Some(((u, v), jp)) => (cam.pixel_offset(uv[i], [u, v]), jp),
                 // Not seen: a large finite residual with a zero Jacobian
                 // row, so it is penalized but does not steer the step.
                 None => ([INVALID_RESIDUAL, 0.0], [[0.0; 3]; 2]),

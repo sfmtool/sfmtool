@@ -50,7 +50,7 @@ shape (a `model` string plus a `parameters` object).
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `model` | string | Camera model name: one of the COLMAP models `SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE` or `SIMPLE_FISHEYE`. The file is refused for any other name, COLMAP's `FOV` and sfmtool's own models such as `SFMTOOL_PINHOLE` included, whether or not it carries `parameters` |
+| `model` | string | Camera model name: one of the COLMAP models `SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`, `SIMPLE_FISHEYE` or `EQUIRECTANGULAR`. The file is refused for any other name, COLMAP's `FOV` and sfmtool's own models such as `SFMTOOL_PINHOLE` included, whether or not it carries `parameters` |
 | `width` | integer | Image width in pixels |
 | `height` | integer | Image height in pixels |
 | `parameters` | object | Model-specific named parameters |
@@ -101,6 +101,12 @@ changes. Useful tiers, from least to most specific:
 - **Full calibration.** `model + width + height + parameters`. The `width` and
   `height` describe the resolution at which the camera was calibrated, not a
   required runtime resolution. See *Resolution Mismatch* below.
+
+- **A panorama.** `EQUIRECTANGULAR` is the full 360° × 180° panorama of the
+  image, so the model alone is a whole calibration, and `parameters` is left out
+  or `{}`: a parameter is refused. `width` and `height` may be given, and an
+  image of another aspect ratio is then refused. ```json { "version": 1,
+  "camera_intrinsics": { "model": "EQUIRECTANGULAR" } } ```
 
 When any focal length or principal point value is supplied in `parameters`,
 `width` and `height` are required — those quantities are in pixels and only

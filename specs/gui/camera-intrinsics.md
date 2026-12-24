@@ -384,9 +384,9 @@ off-centre principal point puts them on a shallow cone and the sum runs slightly
 over, which is a far smaller error than the fold it replaces.
 
 `max_off_axis` stays a maximum over the four corners, and for an
-equirectangular panorama that means it reads 90° whatever the panorama covers —
-the corners of an equirectangular image are the two poles. The `horizontal` /
-`vertical` pair is the honest reading there.
+equirectangular panorama that means it reads 90° though the panorama covers 180°
+off its axis — the corners of an equirectangular image are the two poles. The
+`horizontal` / `vertical` pair is the honest reading there.
 
 ### Camera-frame conventions, stated once
 
@@ -1057,7 +1057,8 @@ camera refitted to another coefficient count or domain end, shown in this panel
 before it is applied
 ([edits/switch-camera-model.md](edits/switch-camera-model.md)). It is greyed,
 with the reason as hover text, on a busy node, on a node with a proposal open
-on another camera, on a node with no posed image, and while this camera's
+on another camera, on a node with no posed image, on an `EQUIRECTANGULAR` camera,
+which no lens model describes, and while this camera's
 proposal is already open below it. The panel reports the click as
 `IntrinsicsDetailResponse::switch_model`, and the dock opens the proposal,
 ending a Move Camera lock held on the node first.
@@ -1162,7 +1163,8 @@ it leaves the `Escape` rule above as it is.
 ### 2. Parameters
 
 The model's parameters in `parameter_names()` order — declaration order, the
-same order `sfm inspect` prints:
+same order `sfm inspect` prints. `EQUIRECTANGULAR` has none, and `None: a full
+360° × 180° panorama, set by the image size.` stands in place of the table:
 
 | Parameter | Value |
 |-----------|-------|
@@ -1353,7 +1355,7 @@ A second table, visually separated, holding what the parameters *mean*:
 
 | Row | Value | Notes |
 |-----|-------|-------|
-| `fx, fy` | `129.150, 129.257 px/rad` | unit is `px` for perspective models, `px/rad` for equidistant/equirectangular — mislabelling this is the single easiest way to make a fisheye's focal length look absurd |
+| `fx, fy` | `129.150, 129.257 px/rad` | unit is `px` for perspective models, `px/rad` for equidistant/equirectangular — mislabelling this is the single easiest way to make a fisheye's focal length look absurd. An equirectangular camera shows `width / 2π` and `height / π`, which follow from its image size |
 | aspect `fy/fx` | `1.0008` | hidden when the model has one focal length |
 | principal point offset | `(+0.000, +0.000) px · 0.00% of half-diagonal` | from the image centre |
 | horizontal FOV | `212.9°` | mid-left pixel to mid-right pixel |

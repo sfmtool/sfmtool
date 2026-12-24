@@ -1700,10 +1700,11 @@ and the image quad texture maps onto the dome correctly.
 
 **When to use spherical vs flat placement:**
 
-The spherical approach is used when `CameraModel::is_fisheye()` returns true
-(all 7 fisheye variants). All perspective-like distortion models continue to
-use the flat far-plane. This avoids changing the visual appearance of existing
-perspective camera frustums.
+The spherical approach is used when `CameraModel::needs_ray_path()` returns
+true: the 7 fisheye variants, for which `CameraModel::is_fisheye()` is true, and
+`EQUIRECTANGULAR`, whose full panorama is drawn as a whole sphere. All
+perspective-like distortion models continue to use the flat far-plane. This
+avoids changing the visual appearance of existing perspective camera frustums.
 
 ### Detection: `CameraModel::is_fisheye()`
 
@@ -1730,15 +1731,15 @@ impl CameraModel {
 
 This is distinct from `has_distortion()` — a fisheye camera with all-zero k
 values (or no distortion parameters at all, like `SimpleFisheye`, and
-`SfmtoolFisheye` with a zero spline)
-still needs spherical placement because its projection model is fundamentally
-different (equidistant vs perspective). The detection is by model type, not
-distortion magnitude.
+`SfmtoolFisheye` with a zero spline) still needs spherical placement because its
+projection model is fundamentally different (equidistant vs perspective). A full
+panorama, which has no distortion either, needs it for the same reason. The
+detection is by model type, not distortion magnitude.
 
 ### Changes to `compute_distorted_frustum_grid()`
 
 The grid computation in `camera/frustum.rs` is modified to use spherical placement
-for fisheye cameras:
+for fisheye and panorama cameras:
 
 ```rust
 for j in 0..n {
@@ -1746,7 +1747,7 @@ for j in 0..n {
         let u = (i as f64 / (n - 1) as f64) * w;
         let v = (j as f64 / (n - 1) as f64) * h;
 
-        let p_cam = if camera.model.is_fisheye() {
+        let p_cam = if camera.model.needs_ray_path() {
             // Spherical: place on sphere of radius far_z along the
             // canonical unit ray; a pixel past the lens's reach takes the
             // ray at the rim of it
@@ -1776,13 +1777,13 @@ warp from radial distortion. The default `DISTORTION_SUBDIVISIONS` (N-1 = 4,
 giving a 5×5 grid) is sufficient for perspective cameras but produces
 visible faceting on fisheye domes.
 
-Use a higher subdivision count for fisheye cameras:
+Use a higher subdivision count for fisheye and panorama cameras:
 
 ```rust
 const DISTORTION_SUBDIVISIONS: usize = 4;      // perspective distortion
-const FISHEYE_SUBDIVISIONS: usize = 16;         // fisheye dome
+const FISHEYE_SUBDIVISIONS: usize = 16;         // fisheye dome, panorama sphere
 
-let subdivisions = if camera.model.is_fisheye() {
+let subdivisions = if camera.model.needs_ray_path() {
     FISHEYE_SUBDIVISIONS
 } else {
     DISTORTION_SUBDIVISIONS
@@ -1845,7 +1846,7 @@ within the viewport's perspective FOV renders correctly.
 ```rust
 const BG_PINHOLE_SUBDIVISIONS: usize = 1;       // no distortion, 4 vertices
 const BG_DISTORTION_SUBDIVISIONS: usize = 32;   // perspective + distortion
-const BG_FISHEYE_SUBDIVISIONS: usize = 64;      // fisheye (highly non-linear)
+const BG_FISHEYE_SUBDIVISIONS: usize = 64;      // fisheye, panorama (highly non-linear)
 ```
 
 All cameras use the same pipeline — the subdivision count is the only
@@ -1853,11 +1854,11 @@ difference.
 
 ### FOV Handling for Fisheye Cameras
 
-For fisheye cameras, the FOV is **not changed** on entering camera view.
-The fisheye image is projected onto a unit sphere and the viewport provides
-a perspective window into that sphere. The user can free-look to explore the
-full fisheye field of view and adjust the viewport FOV with the slider to
-see more or less of the image at once.
+For fisheye cameras and full panoramas, the FOV is **not changed** on entering
+camera view. The fisheye image is projected onto a unit sphere and the viewport
+provides a perspective window into that sphere. The user can free-look to
+explore the full fisheye field of view and adjust the viewport FOV with the
+slider to see more or less of the image at once.
 
 This differs from perspective cameras, where `best_fit_fov()` is computed
 once on entry so the background image fills the viewport exactly. See
@@ -1950,7 +1951,8 @@ When entering camera view, the FOV behavior depends on the camera model:
 
 - **Perspective cameras**: set `camera.fov` to `best_fit_fov()` as today.
   This ensures the background image fills the viewport.
-- **Fisheye cameras**: do **not** change `camera.fov`. The viewport keeps
+- **Fisheye cameras and full panoramas**: do **not** change `camera.fov`. The
+  viewport keeps
   whatever FOV it had before entering camera view. The fisheye image covers
   a much wider area than the viewport's perspective projection can show, so
   best-fit is not meaningful. The user sees a perspective window into the

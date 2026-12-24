@@ -28,14 +28,22 @@ _PARAMETER_NAMES = camera_model_parameter_names()
 # Canonical COLMAP camera-model vocabulary accepted by the `--camera-model`
 # flag of `solve`, `match`, `to-colmap-db` and `camrig create`: the COLMAP
 # models `sfmtool-colmap` translates, in the order of their COLMAP model IDs.
-#
-# sfmtool's own `EQUIRECTANGULAR` is deliberately absent: the flag feeds
-# `pycolmap.CameraModelId`, whose `EQUIRECTANGULAR` has other parameters.
 CAMERA_MODEL_NAMES = COLMAP_CAMERA_MODEL_NAMES
 
-# The parameter names of each COLMAP model, which are also the order of
-# COLMAP's positional parameter array.
+# COLMAP's full 360° × 180° panorama. A camera of it has no parameters: COLMAP
+# gives it two, `w` and `h`, and they are the camera's own image size.
+EQUIRECTANGULAR = "EQUIRECTANGULAR"
+
+# How far, in pixels, a COLMAP panorama's `w` and `h` may be from its image
+# size, as the Rust COLMAP reader allows.
+_PANORAMA_SIZE_TOLERANCE_PX = 0.01
+
+# The parameter names of each COLMAP model.
 _CAMERA_PARAM_NAMES = {model: _PARAMETER_NAMES[model] for model in CAMERA_MODEL_NAMES}
+
+# What each value of COLMAP's positional parameter array is, per COLMAP model:
+# the parameter names, but for the panorama.
+_COLMAP_PARAM_NAMES = {**_CAMERA_PARAM_NAMES, EQUIRECTANGULAR: ("w", "h")}
 
 # sfmtool's spline models: a distortion-free base (equidistant / pinhole) plus
 # a monotone radial spline. No COLMAP model parameterizes the spline, and both
@@ -141,10 +149,33 @@ def _refuse_lens_corrections(recon, reason: str) -> None:
     raise ValueError(f"The images of camera {camera} carry {what}. {reason}")
 
 
-def get_intrinsic_matrix(camera) -> np.ndarray:
-    """Extract intrinsic matrix K from a camera object.
+def _colmap_params(model: str, width: int, height: int, parameters: dict) -> list:
+    """COLMAP's positional parameter array for a camera of ``model`` and size
+    with the named ``parameters``. ``ValueError`` for a model COLMAP lacks."""
+    if model == EQUIRECTANGULAR:
+        return [float(width), float(height)]
+    param_names = _CAMERA_PARAM_NAMES.get(model)
+    if param_names is None:
+        raise ValueError(f"Unsupported camera model: {model}")
+    return [parameters[name] for name in param_names]
 
-    Accepts either a pycolmap.Camera or a CameraIntrinsics object.
+
+def _refuse_panorama(model: str, what: str) -> None:
+    """Raise ``ValueError`` when ``model`` is ``EQUIRECTANGULAR``; ``what`` says
+    what needs an image a lens took, as the start of the message."""
+    if model == EQUIRECTANGULAR:
+        raise ValueError(
+            f"{what} and an EQUIRECTANGULAR camera is a full 360° × 180° panorama"
+        )
+
+
+def get_intrinsic_matrix(camera) -> np.ndarray:
+    """Extract intrinsic matrix K from a camera object, for a caller that works
+    on its pixels as a perspective image's.
+
+    Accepts either a pycolmap.Camera or a CameraIntrinsics object. An
+    ``EQUIRECTANGULAR`` camera raises ``ValueError``: no matrix takes a full
+    panorama's pixels to rays.
 
     Args:
         camera: pycolmap.Camera or CameraIntrinsics object
@@ -154,10 +185,14 @@ def get_intrinsic_matrix(camera) -> np.ndarray:
     """
     from .._sfmtool.geometry import CameraIntrinsics
 
-    if isinstance(camera, CameraIntrinsics):
+    is_intrinsics = isinstance(camera, CameraIntrinsics)
+    model_name = camera.model if is_intrinsics else camera.model.name
+    _refuse_panorama(
+        model_name, "The epipolar geometry of an image pair needs lens images,"
+    )
+    if is_intrinsics:
         return np.asarray(camera.intrinsic_matrix())
 
-    model_name = camera.model.name
     params = camera.params
 
     if model_name in (
@@ -193,7 +228,8 @@ def get_intrinsic_matrix(camera) -> np.ndarray:
 def colmap_camera_from_intrinsics(camera_meta, *, width=None, height=None):
     """Convert CameraIntrinsics to pycolmap.Camera object.
 
-    Each COLMAP model crosses as itself. `SFMTOOL_FISHEYE` and
+    Each COLMAP model crosses as itself, `EQUIRECTANGULAR` with the image size
+    as its `w` and `h`. `SFMTOOL_FISHEYE` and
     `SFMTOOL_PINHOLE`, which no COLMAP model represents, raise ValueError. So
     does an image's intrinsics with a radial correction or rolling-shutter
     rates, which only an `SFMTOOL_PINHOLE` camera carries.
@@ -227,26 +263,38 @@ def colmap_camera_from_intrinsics(camera_meta, *, width=None, height=None):
             "undistort it first"
         )
 
-    param_names = _CAMERA_PARAM_NAMES.get(model)
-    if param_names is None:
-        raise ValueError(f"Unsupported camera model: {model}")
-
-    param_list = [params[name] for name in param_names]
-
     return pycolmap.Camera(
         model=model,
         width=width,
         height=height,
-        params=param_list,
+        params=_colmap_params(model, width, height, params),
     )
 
 
 def pycolmap_camera_to_intrinsics(camera):
-    """Convert a pycolmap.Camera to a CameraIntrinsics object."""
+    """Convert a pycolmap.Camera to a CameraIntrinsics object.
+
+    An ``EQUIRECTANGULAR`` camera whose ``w`` and ``h`` are not its image size,
+    which COLMAP allows, raises ``ValueError``: a CameraIntrinsics of that model
+    is always the full panorama of its image.
+    """
     from .._sfmtool.geometry import CameraIntrinsics
 
     model_name = camera.model.name
     params = camera.params
+    if model_name == EQUIRECTANGULAR:
+        w, h = (float(v) for v in params)
+        if not (
+            abs(w - camera.width) <= _PANORAMA_SIZE_TOLERANCE_PX
+            and abs(h - camera.height) <= _PANORAMA_SIZE_TOLERANCE_PX
+        ):
+            raise ValueError(
+                f"an EQUIRECTANGULAR camera has w = {w:g}, h = {h:g} on a "
+                f"{camera.width}x{camera.height} image; sfmtool reads only a "
+                "panorama that covers its whole image, whose w and h are the image "
+                "width and height"
+            )
+        return CameraIntrinsics(model_name, camera.width, camera.height, {})
     names = _CAMERA_PARAM_NAMES.get(
         model_name, [f"param_{i}" for i in range(len(params))]
     )

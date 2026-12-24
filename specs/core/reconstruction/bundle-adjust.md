@@ -108,7 +108,7 @@ impl RollingShutterScanlinesChoice {
 pub struct CameraRelease {
     pub focal: bool,
     pub distortion: bool,      // k1, or the radial spline
-    pub principal_point: bool, // (cx, cy), on any model
+    pub principal_point: bool, // (cx, cy), on any model that has one
     pub image_focal: bool,           // each image's focal scale; moves the focal too
     pub image_principal_point: bool, // each image's offset; moves the principal point too
     pub image_radial_bspline: bool,  // each image's radial correction; SFMTOOL_PINHOLE
@@ -221,6 +221,7 @@ pub enum BundleAdjustError {
     ReleaseCount { releases: usize, cameras: usize },
     ScanlinesCount { choices: usize, cameras: usize },
     FocalNotReleasable { camera: usize, camera_model: &'static str },
+    PrincipalPointNotReleasable { camera: usize, camera_model: &'static str },
     ImageFocalNotReleasable { camera: usize, camera_model: &'static str },
     ImageRadialBsplineNotReleasable { camera: usize, camera_model: &'static str },
     ImageRollingShutterNotReleasable { camera: usize, camera_model: &'static str },
@@ -338,16 +339,20 @@ and slope there. A distortion released against a held focal could only bend the
 periphery around a scale it cannot fix, so a camera whose release has the
 distortion without the focal is refused (`DistortionWithoutFocal`, naming it).
 
-**The principal point is released on any model, and needs no focal.** Every
-model projects as `u = fx·x_d + cx` with a distorted coordinate that does not
-read the principal point, so the kernel's columns for it are exact everywhere,
-and it is not a scale, so it is not tied to the focal: a `PINHOLE` or an
-`OPENCV_FISHEYE`, whose focal cannot be released, releases its principal point
-all the same. It has no refusal of its own. It carries no prior: it is one pair
-of numbers fitted from every image of the camera, kept on the image by the
-kernel's step guard. On a narrow field it is barely told apart from a turn of
-every image ([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md)
-§ "The principal-point release"), so the report states how far it moved,
+**The principal point is released on any model that has one, and needs no
+focal.** Every model but `EQUIRECTANGULAR` projects as `u = fx·x_d + cx` with a
+distorted coordinate that does not read the principal point, so the kernel's
+columns for it are exact everywhere, and it is not a scale, so it is not tied to
+the focal: a `PINHOLE` or an `OPENCV_FISHEYE`, whose focal cannot be released,
+releases its principal point all the same. An `EQUIRECTANGULAR` camera has no
+principal point: it is always the full panorama of its image size, so a release
+of one, shared or per image, is refused (`PrincipalPointNotReleasable`, naming
+the camera), and `principal_point_is_releasable` answers it beforehand for a
+caller that offers the choice. It carries no prior: it is one pair of numbers
+fitted from every image of the camera, kept on the image by the kernel's step
+guard. On a narrow field it is barely told apart from a turn of every image
+([`../geometry/bundle-adjustment.md`](../geometry/bundle-adjustment.md) § "The
+principal-point release"), so the report states how far it moved,
 `principal_point_before` and `principal_point_after`, for a person to judge.
 
 **Each image's radial correction and rolling-shutter rates are read, and
@@ -512,18 +517,19 @@ without solving anything:
 - No image with a finite pose (`NoPosedImages`).
 - A release list whose length is neither zero nor the camera count
   (`ReleaseCount`), and the same of the scanlines list (`ScanlinesCount`).
-- Then, for each camera the posed images use, in camera index order, the first of: a
-  distortion release without the focal, shared or per image
-  (`DistortionWithoutFocal`); a
-  focal release on a model the kernel's focal column is not exact for
-  (`FocalNotReleasable`); a per-image focal release on such a model
-  (`ImageFocalNotReleasable`); and a distortion release on a camera that is neither a
-  `SIMPLE_RADIAL_FISHEYE` nor a spline model whose spline is defined, at least
-  two coefficients on a positive finite domain end (`DistortionNotReleasable`);
-  a per-image radial correction on a camera that is not an `SFMTOOL_PINHOLE`
-  whose spline domain end is positive and finite and whose spline is empty or
-  has at least two coefficients (`ImageRadialBsplineNotReleasable`); and
-  per-image rolling-shutter rates on a camera that is not an `SFMTOOL_PINHOLE`
+- Then, for each camera the posed images use, in camera index order, the first
+  of: a distortion release without the focal, shared or per image
+  (`DistortionWithoutFocal`); a focal release on a model the kernel's focal
+  column is not exact for (`FocalNotReleasable`); a per-image focal release on
+  such a model (`ImageFocalNotReleasable`); a principal-point release, shared or
+  per image, on an `EQUIRECTANGULAR` camera (`PrincipalPointNotReleasable`); and
+  a distortion release on a camera that is neither a `SIMPLE_RADIAL_FISHEYE` nor
+  a spline model whose spline is defined, at least two coefficients on a
+  positive finite domain end (`DistortionNotReleasable`); a per-image radial
+  correction on a camera that is not an `SFMTOOL_PINHOLE` whose spline domain
+  end is positive and finite and whose spline is empty or has at least two
+  coefficients (`ImageRadialBsplineNotReleasable`); and per-image
+  rolling-shutter rates on a camera that is not an `SFMTOOL_PINHOLE`
   (`ImageRollingShutterNotReleasable`). Each names the camera by its camera
   index, and every one but the first its model.
 - No observation of any point in a posed image (`NoObservations`).
@@ -1023,7 +1029,7 @@ either phase.
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
-| `releases` | empty: every camera held | One `CameraRelease` per camera of the image set: `focal` releases that camera's focal, `distortion` its `k1` or spline and needs `focal` or `image_focal`, `principal_point` its principal point on any model, `image_focal` each image's focal scale where `focal` is accepted, `image_principal_point` each image's principal-point offset on any model, and `image_radial_bspline` and `image_rolling_shutter` each image's radial correction and rolling-shutter rates on `SFMTOOL_PINHOLE`. |
+| `releases` | empty: every camera held | One `CameraRelease` per camera of the image set: `focal` releases that camera's focal, `distortion` its `k1` or spline and needs `focal` or `image_focal`, `principal_point` its principal point on any model but `EQUIRECTANGULAR`, `image_focal` each image's focal scale where `focal` is accepted, `image_principal_point` each image's principal-point offset where `principal_point` is accepted, and `image_radial_bspline` and `image_rolling_shutter` each image's radial correction and rolling-shutter rates on `SFMTOOL_PINHOLE`. |
 | `passes` | `AdjustmentPassesOptions::default()`: loss scales 40, 16, 8 σ, guard 20 σ, 60 iterations, `min_obs` 12, at most 8 passes, settled at 0.003 and a σ fall of 0.1, and the steps' defaults | The passes' settings ([`../geometry/bundle-adjustment.md § The passes`](../geometry/bundle-adjustment.md#the-passes)): `max_iters` is each solve's LM iteration budget, `min_obs` the observations below which a solve exits degenerate, and `tracks.min_track` the track test's minimum. |
 | `free_points` | `FreePointPolicy::CROSS` | Whether free points cross between a position and a direction by the storage decision; `NO_CROSS` honours the value's representation. |
 | `image_prior` | `ImagePriorOptions::default()`: loose 0.1, 0.1, 0.01, 0.01, floor 0.001, 0.001, 1e-4, 1e-4, derived | The widths of the prior on a per-image release, the focal's of the log focal scale `ln(1 + s)`, read as a fraction, the principal point's in the short-side unit, the radial correction's in units of `ρ` and the rates' in radians per short side: the first round's and the cap, the floor, and `fixed` widths that replace the derivation. |

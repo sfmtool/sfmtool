@@ -365,6 +365,23 @@ fn upload_frustums_tessellates_distorted_cameras() {
     assert_eq!(b.image_quad_count, 0);
 }
 
+/// A full panorama has no distortion and is no fisheye, and is drawn on the
+/// tessellated sphere as one is, not as a pinhole's flat quad.
+#[test]
+fn upload_frustums_draws_a_panorama_on_the_sphere() {
+    let (device, queue) = device();
+    let recon = with_camera_model(demo(16), CameraModel::Equirectangular);
+    let mut r = SceneRenderer::new();
+    r.upload_thumbnails(&device, &queue, RECON, &recon, None, &SILENT);
+    r.upload_frustums(&device, RECON, &recon, 1.0, 1.0);
+    let b = bundle(&r);
+    assert_eq!(
+        b.distorted_quad_index_count,
+        DEMO_IMAGES * (FISHEYE_SUBDIVISIONS * FISHEYE_SUBDIVISIONS * 6) as u32
+    );
+    assert_eq!(b.image_quad_count, 0);
+}
+
 #[test]
 fn upload_frustums_replaces_quad_buffers_when_the_camera_model_changes() {
     let (device, queue) = device();

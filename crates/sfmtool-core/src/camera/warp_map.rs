@@ -41,7 +41,7 @@ pub struct WarpMap {
     /// `c = dy/dcol`, `d = dy/drow`).
     jacobians: Option<Vec<f32>>,
     /// The period, in source px, at which the source image's `x` wraps, when
-    /// it does: `2π·fx` for an equirectangular source camera, whose `x` wraps
+    /// it does: the image width for an equirectangular source camera, whose `x` wraps
     /// at the longitude `±π`. `jacobian_at` brings each `x` difference into
     /// `±period/2` so the texels either side of the seam read the local
     /// Jacobian rather than one the panorama's width across. `None` for every
@@ -55,15 +55,6 @@ pub struct WarpMap {
     /// that is there, rather than falling back to the identity. `None` for
     /// every other map.
     off_surface: Option<Vec<bool>>,
-}
-
-/// The source `x` period of `camera`'s image, if it wraps: `2π·fx` for an
-/// equirectangular camera, whose `x` wraps at the longitude `±π`.
-pub(crate) fn source_x_period(camera: &CameraIntrinsics) -> Option<f64> {
-    camera
-        .model
-        .is_equirectangular()
-        .then(|| 2.0 * std::f64::consts::PI * camera.focal_lengths().0)
 }
 
 /// `d` brought into `±period/2` by whole periods: the shorter way round a
@@ -268,7 +259,7 @@ impl WarpMap {
             data,
             svd: None,
             jacobians: None,
-            x_period: source_x_period(src_camera),
+            x_period: src_camera.x_period(),
             off_surface: None,
         }
     }
@@ -394,7 +385,7 @@ impl WarpMap {
             data,
             svd: None,
             jacobians: None,
-            x_period: source_x_period(src_camera),
+            x_period: src_camera.x_period(),
             off_surface: None,
         }
     }
@@ -446,7 +437,7 @@ impl WarpMap {
             data,
             svd: None,
             jacobians: None,
-            x_period: source_x_period(camera),
+            x_period: camera.x_period(),
             off_surface: None,
         }
     }
@@ -622,7 +613,7 @@ impl WarpMap {
             data,
             svd: None,
             jacobians: None,
-            x_period: source_x_period(camera),
+            x_period: camera.x_period(),
             off_surface: Some(off_surface),
         }
     }
@@ -1020,8 +1011,8 @@ fn patch_grid_rays(
 /// project: behind a perspective camera, or outside the camera model's domain.
 ///
 /// An equirectangular camera's `x` wraps at the longitude `±π`, a period of
-/// `2π·fx` px, so each `x` difference is brought into `±π·fx` before the
-/// differences are averaged; a patch straddling the seam behind the camera
+/// the image width, so each `x` difference is taken the shorter way round
+/// ([`CameraIntrinsics::pixel_offset`]) before the differences are averaged; a patch straddling the seam behind the camera
 /// reads the same Jacobian as one in front of it.
 pub fn patch_grid_jacobian(
     patch_frame: &OrientedPatch,
@@ -1075,14 +1066,7 @@ fn centre_differences(
         at(-0.5, 0.5)?,
         at(0.5, 0.5)?,
     );
-    let x_period = source_x_period(camera);
-    let difference = |to: [f64; 2], from: [f64; 2], k: usize| {
-        let d = to[k] - from[k];
-        match x_period {
-            Some(period) if k == 0 => wrap_difference(d, period),
-            _ => d,
-        }
-    };
+    let difference = |to: [f64; 2], from: [f64; 2], k: usize| camera.pixel_offset(from, to)[k];
     let by_col = |k: usize| (difference(p10, p00, k) + difference(p11, p01, k)) / 2.0;
     let by_row = |k: usize| (difference(p01, p00, k) + difference(p11, p10, k)) / 2.0;
     Some([[by_col(0), by_row(0)], [by_col(1), by_row(1)]])

@@ -64,10 +64,12 @@ sfmtool_archive_io::impl_from_archive_io_error!(CamRigError);
 /// `specs/formats/camrig-file-format.md` § "Format versions".
 pub const CAMRIG_FORMAT_VERSION: u32 = 3;
 
-/// First `.camrig` format version that names the distortion-free equidistant
-/// fisheye camera model `SIMPLE_FISHEYE`. A file of an older version names it
-/// `EQUIDISTANT_FISHEYE`, which [`crate::read_camrig`] converts.
-pub const SIMPLE_FISHEYE_FORMAT_VERSION: u32 = 3;
+/// First `.camrig` format version whose `SIMPLE_FISHEYE` and `EQUIRECTANGULAR`
+/// camera models are COLMAP's models of those names. A file of an older
+/// version names the first `EQUIDISTANT_FISHEYE` and gives the second four
+/// parameters where it has none now. [`crate::read_camrig`] converts both, and
+/// refuses an older panorama that is not a full one.
+pub const COLMAP_CAMERA_MODELS_FORMAT_VERSION: u32 = 3;
 
 /// The oldest `.camrig` format version a reader accepts. A file of an older
 /// version is refused with [`CamRigError::VersionNoLongerRead`].
@@ -85,11 +87,12 @@ pub const CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS: &str = "0.4.1";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CamRigCamera {
     /// Camera model name: a COLMAP model such as `"PINHOLE"`,
-    /// `"OPENCV_FISHEYE"` or `"SIMPLE_FISHEYE"`, or one of sfmtool's own models
-    /// such as `"SFMTOOL_FISHEYE"` or `"EQUIRECTANGULAR"`. This crate refuses
-    /// the name only version 2 files use (`EQUIDISTANT_FISHEYE`, now
-    /// `"SIMPLE_FISHEYE"`), and otherwise checks neither the name nor the
-    /// `parameters` keys against a model registry; the camera-model layer that
+    /// `"OPENCV_FISHEYE"`, `"SIMPLE_FISHEYE"` or `"EQUIRECTANGULAR"`, or one of
+    /// sfmtool's own models such as `"SFMTOOL_FISHEYE"`. This crate refuses the
+    /// two forms only version 2 files use (the name `EQUIDISTANT_FISHEYE`, now
+    /// `"SIMPLE_FISHEYE"`, and parameters on an `"EQUIRECTANGULAR"` camera),
+    /// and otherwise checks neither the name nor the `parameters` keys against
+    /// a model registry; the camera-model layer that
     /// consumes the rig does.
     pub model: String,
     /// Image width in pixels.
@@ -372,8 +375,10 @@ impl CamRigData {
                 )));
             }
         }
-        sfmtool_archive_io::validate_camera_model_names(
-            self.cameras.iter().map(|camera| camera.model.as_str()),
+        sfmtool_archive_io::validate_stored_cameras(
+            self.cameras
+                .iter()
+                .map(|camera| (camera.model.as_str(), &camera.parameters)),
         )
         .map_err(CamRigError::InvalidFormat)?;
         // Camera dimensions must be positive: a zero width or height is a

@@ -202,13 +202,16 @@ def test_every_camera_model_choice_builds_a_starting_camera(
     """Each name `--camera-model` accepts, `SIMPLE_FISHEYE` among them, gives a
     camera of that model at the image's size with a centred principal point,
     from which the intrinsic matrix is read; a fisheye model starts at a focal
-    length of the short side over pi."""
+    length of the short side over pi, and the panorama has only its size."""
     from sfmtool.camera.cameras import get_intrinsic_matrix
     from sfmtool.camera.setup import _infer_camera
 
     camera = _infer_camera(isolated_seoul_bull_image, model)
     assert camera.model.name == model
     assert camera.verify_params()
+    if model == "EQUIRECTANGULAR":
+        assert camera.params.tolist() == [270.0, 480.0]
+        return
     matrix = get_intrinsic_matrix(camera)
     assert (matrix[0, 2], matrix[1, 2]) == (135.0, 240.0)
     if "FISHEYE" in model:

@@ -395,3 +395,53 @@ fn the_central_difference_step_scales_with_the_point() {
     }
     assert!(project_with_jac(&legacy, Vector3::zeros(), false).is_none());
 }
+
+/// A panorama's pose is refined from points all round it, some of them on the
+/// seam with keypoints a little on the other side of it.
+#[test]
+fn a_panorama_s_pose_is_refined_across_its_seam() {
+    let cam = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 2000,
+        height: 1000,
+        rolling_shutter: None,
+    };
+    let rotation = UnitQuaternion::from_euler_angles(0.02, -0.03, 0.01);
+    let translation = Vector3::new(0.05, -0.04, 0.03);
+    let mut points = Vec::new();
+    let mut uv = Vec::new();
+    for i in 0..60 {
+        let lon = if i % 3 == 0 {
+            std::f64::consts::PI + 1e-3 * (f64::from(i) - 30.0) / 30.0
+        } else {
+            f64::from(i) * 0.7
+        };
+        let lat = 0.9 * (f64::from(i) * 1.3).sin();
+        let r = 3.0 + f64::from(i % 5);
+        let c = Vector3::new(
+            r * lat.cos() * lon.sin(),
+            r * lat.sin(),
+            -r * lat.cos() * lon.cos(),
+        );
+        let (u, v) = cam.ray_to_pixel([c.x, c.y, c.z]).unwrap();
+        // Half a pixel of alternating error, which puts seam keypoints on the
+        // side their point is not on.
+        let e = if i % 2 == 0 { 0.5 } else { -0.5 };
+        uv.push([(u + e).rem_euclid(2000.0), v]);
+        points.push((rotation.inverse() * (c - translation)).into());
+    }
+    let out = refine_absolute_pose(
+        &cam,
+        &uv,
+        &points,
+        &UnitQuaternion::identity(),
+        &Vector3::zeros(),
+        2,
+        0.9,
+        2.0,
+    );
+    let angle = out.rotation.angle_to(&rotation).to_degrees();
+    let shift = (out.translation - translation).norm();
+    assert!(angle < 0.05 && shift < 0.01, "{angle}° {shift}");
+    assert_eq!(out.inlier_fraction, 1.0);
+}

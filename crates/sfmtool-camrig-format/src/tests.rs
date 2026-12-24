@@ -981,6 +981,109 @@ fn a_version_3_file_with_the_version_2_camera_name_is_refused() {
     assert!(!unwritten.exists());
 }
 
+/// [`equidistant_rig`] with camera 1 a 2000×1000 panorama that has
+/// `parameters`.
+fn panorama_rig(parameters: BTreeMap<String, f64>) -> CamRigData {
+    let mut rig = equidistant_rig("EQUIRECTANGULAR");
+    let camera = &mut rig.cameras[1];
+    (camera.width, camera.height) = (2000, 1000);
+    camera.parameters = parameters;
+    rig
+}
+
+/// The four parameters version 2 gives a panorama.
+fn four_parameters([fx, fy, cx, cy]: [f64; 4]) -> BTreeMap<String, f64> {
+    BTreeMap::from([
+        ("focal_length_x".to_string(), fx),
+        ("focal_length_y".to_string(), fy),
+        ("principal_point_x".to_string(), cx),
+        ("principal_point_y".to_string(), cy),
+    ])
+}
+
+/// Those of the full 2000×1000 panorama.
+fn full_panorama_parameters() -> BTreeMap<String, f64> {
+    use std::f64::consts::PI;
+    four_parameters([2000.0 / (2.0 * PI), 1000.0 / PI, 1000.0, 500.0])
+}
+
+/// A version 2 file reads its full panorama as an `EQUIRECTANGULAR` camera with
+/// no parameters, verifies over the bytes it stores, and is written back at
+/// the current version with an empty parameter map.
+#[test]
+fn a_version_2_file_reads_its_full_panorama_without_its_four_parameters() {
+    let tmp = tempfile::tempdir().unwrap();
+    let old = tmp.path().join("v2.camrig");
+    write_labelled(&old, &panorama_rig(full_panorama_parameters()), 2);
+    assert_eq!(verify_camrig(&old).unwrap(), (true, vec![]));
+
+    let read = read_camrig(&old).unwrap();
+    assert_eq!(read.metadata.version, 2);
+    let current = panorama_rig(BTreeMap::new());
+    assert_eq!(read.cameras, current.cameras);
+
+    let new = tmp.path().join("v3.camrig");
+    write_camrig(&new, &read, 3).unwrap();
+    assert_eq!(verify_camrig(&new).unwrap(), (true, vec![]));
+    let written = read_camrig(&new).unwrap();
+    assert_eq!(written.metadata.version, 3);
+    assert_eq!(written.cameras, current.cameras);
+}
+
+/// A partial panorama of version 2 has no current form, so the reader refuses
+/// the file and the verifier reports it, both naming the camera.
+#[test]
+fn a_version_2_file_with_a_partial_panorama_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let old = tmp.path().join("v2.camrig");
+    let partial = four_parameters([500.0, 500.0, 1000.0, 500.0]);
+    write_labelled(&old, &panorama_rig(partial), 2);
+    let error = read_camrig(&old).unwrap_err().to_string();
+    assert!(
+        error.starts_with(
+            "Invalid format: camera 1 is a partial EQUIRECTANGULAR panorama (focal lengths 500, \
+             500 and principal point 1000, 500 on a 2000x1000 image), and partial panoramas are \
+             no longer supported"
+        ),
+        "{error}"
+    );
+    assert_eq!(
+        verify_camrig(&old).unwrap(),
+        (
+            false,
+            vec![format!("Could not parse archive contents: {error}")]
+        )
+    );
+}
+
+/// A parameter on a version 3 panorama is refused by the reader, the verifier
+/// and the writer, which writes nothing, even where the four version 2 values
+/// describe the full panorama.
+#[test]
+fn a_version_3_file_with_a_panorama_that_has_parameters_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let rig = panorama_rig(full_panorama_parameters());
+    let refusal = "Invalid format: camera 1 is EQUIRECTANGULAR and has the parameter \
+                   focal_length_x; the model has no parameters in this format version, since it \
+                   is always the full 360° × 180° panorama of its image size";
+    let path = tmp.path().join("wrong.camrig");
+    write_labelled(&path, &rig, 3);
+    assert_eq!(read_camrig(&path).unwrap_err().to_string(), refusal);
+    assert_eq!(
+        verify_camrig(&path).unwrap(),
+        (
+            false,
+            vec![format!("Structural validation failed: {refusal}")]
+        )
+    );
+    let unwritten = tmp.path().join("unwritten.camrig");
+    assert_eq!(
+        write_camrig(&unwritten, &rig, 3).unwrap_err().to_string(),
+        refusal
+    );
+    assert!(!unwritten.exists());
+}
+
 #[test]
 fn read_nonexistent_file_reports_path() {
     let err = read_camrig(std::path::Path::new("does_not_exist.camrig")).unwrap_err();

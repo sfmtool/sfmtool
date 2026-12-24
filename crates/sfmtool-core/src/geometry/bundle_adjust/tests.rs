@@ -8362,6 +8362,14 @@ fn principal_point_columns_match_a_central_difference_on_every_model() {
     let h = 1e-4;
     for cam in crate::camera::intrinsics::tests::all_cameras() {
         let name = cam.model_name();
+        // Only a panorama has no principal point to release.
+        assert_eq!(
+            principal_point_is_releasable(&cam.model),
+            name != "EQUIRECTANGULAR"
+        );
+        if !principal_point_is_releasable(&cam.model) {
+            continue;
+        }
         let (cx, cy) = cam.principal_point();
         let (u0, v0) = cam
             .ray_to_pixel([point.x, point.y, point.z])

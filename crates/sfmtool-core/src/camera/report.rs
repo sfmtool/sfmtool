@@ -541,7 +541,7 @@ pub fn trustworthy_max_theta_deg(cam: &CameraIntrinsics) -> Option<f64> {
     match &cam.model {
         CameraModel::Pinhole { .. }
         | CameraModel::SimplePinhole { .. }
-        | CameraModel::Equirectangular { .. }
+        | CameraModel::Equirectangular
         | CameraModel::SimpleFisheye { .. }
         | CameraModel::SimpleRadial { .. }
         | CameraModel::Radial { .. }

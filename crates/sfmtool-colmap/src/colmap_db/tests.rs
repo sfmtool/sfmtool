@@ -409,9 +409,10 @@ fn test_pair_id_encoding() {
 
 /// A `SIMPLE_FISHEYE` camera is a row of COLMAP's model 14 with its three
 /// parameters, exactly, and a `SIMPLE_RADIAL_FISHEYE` one with `k1 = 0` stays a
-/// row of model 8 with its four.
+/// row of model 8 with its four. An `EQUIRECTANGULAR` camera is a row of model
+/// 17 with its image size as the two.
 #[test]
-fn simple_fisheye_is_written_to_the_db_as_itself() {
+fn simple_fisheye_and_equirectangular_are_written_to_the_db_as_themselves() {
     let tmp = tempfile::tempdir().unwrap();
     let db_path = tmp.path().join("fisheye.db");
     let params = [130.12345678901234, 321.5, 239.1, 0.0];
@@ -432,17 +433,18 @@ fn simple_fisheye_is_written_to_the_db_as_itself() {
     let cameras = [
         camera("SIMPLE_FISHEYE", &base),
         camera("SIMPLE_RADIAL_FISHEYE", &radial),
+        camera("EQUIRECTANGULAR", &[]),
     ];
     write_colmap_db(
         &db_path,
         &ColmapDbWriteData {
             cameras: &cameras,
-            image_names: &["a.jpg".to_string(), "b.jpg".to_string()],
-            camera_indexes: &[0, 1],
-            quaternions_wxyz: &[[1.0, 0.0, 0.0, 0.0]; 2],
-            translations_xyz: &[[0.0; 3]; 2],
-            keypoints_per_image: &[vec![], vec![]],
-            descriptors_per_image: &[vec![], vec![]],
+            image_names: &["a.jpg", "b.jpg", "c.jpg"].map(String::from),
+            camera_indexes: &[0, 1, 2],
+            quaternions_wxyz: &[[1.0, 0.0, 0.0, 0.0]; 3],
+            translations_xyz: &[[0.0; 3]; 3],
+            keypoints_per_image: &[vec![], vec![], vec![]],
+            descriptors_per_image: &[vec![], vec![], vec![]],
             descriptor_dim: 128,
             pose_priors: None,
             two_view_geometries: None,
@@ -462,7 +464,11 @@ fn simple_fisheye_is_written_to_the_db_as_itself() {
         .collect::<Result<_, _>>()
         .unwrap();
     let blob = |n: usize| -> Vec<u8> { params[..n].iter().flat_map(|v| v.to_le_bytes()).collect() };
-    assert_eq!(rows, vec![(14, blob(3)), (8, blob(4))]);
+    let size: Vec<u8> = [640.0f64, 480.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    assert_eq!(rows, vec![(14, blob(3)), (8, blob(4)), (17, size)]);
 }
 
 #[test]

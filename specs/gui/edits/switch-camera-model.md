@@ -118,7 +118,9 @@ Each entry is greyed, with the reason as its hover text, when
   other edits carry;
 - a proposal is already open on another camera of the node (*"A camera model
   proposal is open on camera 1 of kerry_park. Apply or cancel it first."*);
-- the node has no posed image.
+- the node has no posed image;
+- the camera is `EQUIRECTANGULAR`, a full panorama, which no lens model
+  describes.
 
 The panel's own button is also greyed while the proposal for its camera is open
 below it.

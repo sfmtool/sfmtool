@@ -206,12 +206,7 @@ fn rad_tan_thin_prism_fisheye() -> CameraIntrinsics {
 fn equirectangular() -> CameraIntrinsics {
     // Equirectangular with same principal point (320, 240) as other test cameras
     CameraIntrinsics {
-        model: CameraModel::Equirectangular {
-            focal_length_x: 640.0 / (2.0 * std::f64::consts::PI),
-            focal_length_y: 480.0 / std::f64::consts::PI,
-            principal_point_x: 320.0,
-            principal_point_y: 240.0,
-        },
+        model: CameraModel::Equirectangular,
         width: 640,
         height: 480,
         rolling_shutter: None,
@@ -716,15 +711,7 @@ const GOLDEN_MODEL_PARAMETERS: &[(&str, &[&str])] = &[
             "tangential_distortion_p2",
         ],
     ),
-    (
-        "EQUIRECTANGULAR",
-        &[
-            "focal_length_x",
-            "focal_length_y",
-            "principal_point_x",
-            "principal_point_y",
-        ],
-    ),
+    ("EQUIRECTANGULAR", &[]),
     (
         "SIMPLE_FISHEYE",
         &["focal_length", "principal_point_x", "principal_point_y"],
@@ -877,6 +864,13 @@ fn try_from_refuses_a_parameter_the_model_does_not_define() {
         let mut sfmr = SfmrCamera::from(&cam);
         sfmr.parameters.insert("not_a_parameter".to_string(), 0.0);
         let err = CameraIntrinsics::try_from(&sfmr).unwrap_err();
+        if cam.model.is_equirectangular() {
+            // The panorama takes none, and has its own message.
+            let parameter = "not_a_parameter".to_string();
+            let expected = CameraIntrinsicsError::PanoramaParameter { parameter };
+            assert_eq!(err.to_string(), expected.to_string());
+            continue;
+        }
         assert!(
             matches!(
                 err,
@@ -1940,7 +1934,7 @@ fn with_focal_moves_only_a_single_focal() {
                 | CameraModel::ThinPrismFisheye { .. }
                 | CameraModel::RadTanThinPrismFisheye { .. }
                 | CameraModel::FullOpenCV { .. }
-                | CameraModel::Equirectangular { .. }
+                | CameraModel::Equirectangular
         );
         if single_focal {
             assert_eq!(fx, fy, "{name}");
@@ -2235,4 +2229,68 @@ fn a_rolling_shutter_set_directly_is_checked() {
         .check_rolling_shutter()
         .unwrap_err()
         .contains("not finite"));
+}
+
+/// A panorama's scales and centre are its image size's, so it cannot be given
+/// others: not as parameters, by a shift, by a scale or by an image's
+/// adjustment.
+#[test]
+fn a_panorama_is_the_full_sphere_of_its_image_size() {
+    let cam = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 2000,
+        height: 900,
+        rolling_shutter: None,
+    };
+    let scales = (2000.0 / (2.0 * PI), 900.0 / PI);
+    assert_eq!(cam.focal_lengths(), scales);
+    assert_eq!(cam.principal_point(), (1000.0, 450.0));
+    assert_eq!(cam.with_principal_point(3.0, 4.0), cam);
+    assert_eq!(cam.with_focal(3.0), cam);
+
+    let half = cam.scaled(0.5, 1000, 450);
+    assert_eq!((half.width, half.height), (1000, 450));
+    assert_eq!(half.principal_point(), (500.0, 225.0));
+    assert_eq!(half.focal_lengths(), (scales.0 * 0.5, scales.1 * 0.5));
+
+    let mut old = SfmrCamera::from(&cam);
+    assert!(old.parameters.is_empty());
+    assert_eq!(CameraIntrinsics::try_from(&old).unwrap(), cam);
+    old.parameters.insert("focal_length_x".into(), scales.0);
+    let err = CameraIntrinsics::try_from(&old).unwrap_err();
+    let parameter = "focal_length_x".to_string();
+    let expected = CameraIntrinsicsError::PanoramaParameter { parameter };
+    assert_eq!(err.to_string(), expected.to_string());
+    let message = err.to_string();
+    assert!(message.contains("empty parameter map"), "{message}");
+    assert!(message.contains("part of the sphere"), "{message}");
+
+    for (width, height) in [(0, 900), (2000, 0)] {
+        let empty = SfmrCamera {
+            width,
+            height,
+            ..SfmrCamera::from(&cam)
+        };
+        let err = CameraIntrinsics::try_from(&empty).unwrap_err();
+        let expected = CameraIntrinsicsError::PanoramaSize { width, height };
+        assert_eq!(err.to_string(), expected.to_string());
+    }
+
+    let none = IntrinsicAdjustment::default();
+    assert_eq!(cam.check_adjustment(&none, None), Ok(()));
+    let focal = IntrinsicAdjustment {
+        focal: 0.01,
+        ..none
+    };
+    let shift = IntrinsicAdjustment {
+        principal_point: [0.0, 0.01],
+        ..none
+    };
+    for adjustment in [focal, shift] {
+        let message = cam.check_adjustment(&adjustment, None).unwrap_err();
+        assert!(
+            message.contains("no focal length or principal point"),
+            "{message}"
+        );
+    }
 }

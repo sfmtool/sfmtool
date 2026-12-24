@@ -32,8 +32,8 @@ use sfmtool_core::geometry::{
 };
 use sfmtool_core::reconstruction::bundle_adjust::{
     distortion_is_releasable, focal_is_releasable, image_radial_bspline_is_releasable,
-    image_rolling_shutter_is_releasable, CameraRelease, ImageAdjustmentParameter,
-    RollingShutterScanlinesChoice,
+    image_rolling_shutter_is_releasable, principal_point_is_releasable, CameraRelease,
+    ImageAdjustmentParameter, RollingShutterScanlinesChoice,
 };
 use sfmtool_core::reconstruction::switch_camera_model::varied_image_adjustments;
 use sfmtool_core::{CameraModel, EditedReconstruction};
@@ -119,9 +119,8 @@ pub(crate) fn passes_options(decision_steps: bool) -> AdjustmentPassesOptions {
 /// camera, how many posed images it takes, why its focal, distortion,
 /// per-image radial or per-image rolling-shutter checkbox is greyed, the
 /// per-image parameters it already varies, and the scanlines setting it
-/// stores. Its principal-point checkboxes are never
-/// greyed for the model, since every model can release its principal point,
-/// shared or per image; its per-image focal checkbox is greyed for the focal's
+/// stores. Its principal-point checkboxes, shared and per image, are greyed only
+/// on an `EQUIRECTANGULAR` camera, which has none; its per-image focal checkbox is greyed for the focal's
 /// reason.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CameraGate {
@@ -138,6 +137,10 @@ pub(crate) struct CameraGate {
     /// has some the adjustment can free. The distortion checkbox carries this
     /// as its disabled hover text.
     pub(crate) distortion_refusal: Option<String>,
+    /// Why its principal point cannot be released, shared or per image, or
+    /// `None` when it can. Both principal-point checkboxes carry this as their
+    /// disabled hover text.
+    pub(crate) principal_point_refusal: Option<String>,
     /// Why its images' radial correction cannot be released, or `None` when it
     /// can: on an `SFMTOOL_PINHOLE` whose spline domain end is positive and
     /// finite. The per-image radial checkbox carries this as its disabled
@@ -195,6 +198,12 @@ pub(crate) fn camera_gates(edited: &EditedReconstruction) -> Vec<CameraGate> {
                          adjustment can release. It releases k1 on SIMPLE_RADIAL_FISHEYE and the spline on \
                          SFMTOOL_FISHEYE and SFMTOOL_PINHOLE; switch the camera to one of those \
                          first."
+                    )
+                }),
+                principal_point_refusal: (!principal_point_is_releasable(camera)).then(|| {
+                    format!(
+                        "Camera {c}, an {camera_model} camera, has no principal point to \
+                         release: it is always the full panorama of its image size."
                     )
                 }),
                 image_radial_bspline_refusal: (!image_radial_bspline_is_releasable(camera)).then(
@@ -353,7 +362,8 @@ impl RowState {
         let varies = |p| gate.varied.contains(&p);
         Self {
             image_focal: varies(ImageAdjustmentParameter::Focal) && gate.focal_refusal.is_none(),
-            image_principal_point: varies(ImageAdjustmentParameter::PrincipalPoint),
+            image_principal_point: varies(ImageAdjustmentParameter::PrincipalPoint)
+                && gate.principal_point_refusal.is_none(),
             image_radial_bspline: varies(ImageAdjustmentParameter::RadialBspline)
                 && gate.image_radial_bspline_refusal.is_none(),
             image_rolling_shutter: varies(ImageAdjustmentParameter::RollingShutter)
@@ -384,8 +394,8 @@ struct Pending {
 impl Pending {
     /// What camera row `j` releases: what its checkboxes say, less anything its
     /// model cannot release, and the distortion only with the focal, shared or
-    /// per image. The principal point is released on any model, with or
-    /// without the focal. A per-image focal or principal point is passed as it
+    /// per image. The principal point is released with or without the
+    /// focal. A per-image focal or principal point is passed as it
     /// is, without the shared one of its kind, which it already moves. The
     /// radial correction and the rolling shutter per image are passed where
     /// the camera can take them.
@@ -395,14 +405,16 @@ impl Pending {
         let focal_ok = gate.focal_refusal.is_none();
         let image_focal = row.image_focal && focal_ok;
         let focal = row.focal && focal_ok && !image_focal;
+        let principal_point_ok = gate.principal_point_refusal.is_none();
+        let image_principal_point = row.image_principal_point && principal_point_ok;
         CameraRelease {
             focal,
             distortion: (focal || image_focal)
                 && row.distortion
                 && gate.distortion_refusal.is_none(),
-            principal_point: row.principal_point && !row.image_principal_point,
+            principal_point: row.principal_point && principal_point_ok && !image_principal_point,
             image_focal,
-            image_principal_point: row.image_principal_point,
+            image_principal_point,
             image_radial_bspline: row.image_radial_bspline
                 && gate.image_radial_bspline_refusal.is_none(),
             image_rolling_shutter: row.image_rolling_shutter
@@ -574,7 +586,7 @@ impl BundleAdjustPrompt {
 /// focal is released neither shared nor per image, and cleared when it is not:
 /// neither k1 nor the spline can change the scale at the centre of the image,
 /// which is the focal's job. The principal-point checkboxes are enabled on
-/// every model and need no focal. A ticked per-image focal or principal-point
+/// every model that has one and need no focal. A ticked per-image focal or principal-point
 /// box shows the shared box of its kind ticked and greyed, since releasing a
 /// value per image moves the camera's value to the images' mean.
 fn camera_rows(ui: &mut egui::Ui, pending: &mut Pending) {
@@ -624,9 +636,9 @@ fn camera_rows(ui: &mut egui::Ui, pending: &mut Pending) {
                 shared_checkbox(
                     ui,
                     &mut row.principal_point,
-                    row.image_principal_point,
+                    row.image_principal_point && gate.principal_point_refusal.is_none(),
                     "Release principal point",
-                    None,
+                    gate.principal_point_refusal.as_deref(),
                     "Solve this camera's principal point, the pixel its optical axis passes \
                      through, along with the poses and the points. With a narrow field of view \
                      the data barely tell it from a turn of every image, so check how far it \
@@ -665,17 +677,21 @@ fn camera_rows(ui: &mut egui::Ui, pending: &mut Pending) {
                          is held through each round and then moved into the camera's spline.",
                     );
                 });
-                ui.checkbox(
-                    &mut row.image_principal_point,
-                    "Release principal point per image",
-                )
-                .on_hover_text(
-                    "Solve a principal point for each image of this camera, a small offset of \
-                     the camera's that a stabilised lens changes from one photograph to the \
-                     next. Each image is held toward the mean of the camera's images by a prior \
-                     whose width the solve derives, and the camera's principal point moves to \
-                     that mean.",
-                );
+                let principal_point_why = gate.principal_point_refusal.as_deref();
+                ui.add_enabled_ui(principal_point_why.is_none(), |ui| {
+                    ui.checkbox(
+                        &mut row.image_principal_point,
+                        "Release principal point per image",
+                    )
+                    .on_disabled_hover_text(principal_point_why.unwrap_or_default())
+                    .on_hover_text(
+                        "Solve a principal point for each image of this camera, a small offset \
+                         of the camera's that a stabilised lens changes from one photograph to \
+                         the next. Each image is held toward the mean of the camera's images by \
+                         a prior whose width the solve derives, and the camera's principal \
+                         point moves to that mean.",
+                    );
+                });
                 let shutter_why = gate.image_rolling_shutter_refusal.as_deref();
                 ui.add_enabled_ui(shutter_why.is_none(), |ui| {
                     ui.checkbox(

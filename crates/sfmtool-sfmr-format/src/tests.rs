@@ -5,9 +5,9 @@ use crate::*;
 use ndarray::{Array1, Array2, Array4};
 use std::collections::BTreeMap;
 
-mod camera_model_names;
 mod colour_model;
 mod entry_names;
+mod former_cameras;
 mod image_names;
 mod image_readings;
 mod layout;

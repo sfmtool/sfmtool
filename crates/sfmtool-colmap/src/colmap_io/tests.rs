@@ -1,6 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
+
 use sfmtool_sfmr_format::SfmrCamera;
 
 use super::*;
@@ -767,6 +769,116 @@ fn simple_fisheye_and_simple_radial_fisheye_cameras_read_back_as_written() {
             (written.width, written.height)
         );
         assert_eq!(loaded.parameters, written.parameters);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// EQUIRECTANGULAR: COLMAP's w and h are the camera's own image size
+// ---------------------------------------------------------------------------
+
+fn equirectangular_camera(width: u32, height: u32) -> SfmrCamera {
+    SfmrCamera {
+        model: "EQUIRECTANGULAR".into(),
+        width,
+        height,
+        per_image_adjustments: Vec::new(),
+        rolling_shutter_scanlines: None,
+        parameters: BTreeMap::new(),
+    }
+}
+
+#[test]
+fn equirectangular_is_colmap_model_17_with_its_image_size_as_parameters() {
+    let cam = equirectangular_camera(2001, 1000);
+    assert_eq!(colmap_model_id(&cam.model).unwrap(), 17);
+    assert_eq!(camera_params_to_array(&cam).unwrap(), vec![2001.0, 1000.0]);
+
+    let mut wrong = cam;
+    wrong.parameters.insert("focal_length_x".into(), 318.3);
+    match camera_params_to_array(&wrong) {
+        Err(ColmapIoError::InvalidData(message)) => assert_eq!(
+            message,
+            "Camera model EQUIRECTANGULAR has no parameters, but 'focal_length_x' was given"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn equirectangular_cameras_read_back_as_written() {
+    let cameras = vec![
+        equirectangular_camera(2000, 1000),
+        simple_fisheye_camera(),
+        equirectangular_camera(3841, 1921),
+    ];
+    let loaded = colmap_camera_round_trip(&cameras);
+    assert_eq!(loaded.len(), 3);
+    for (loaded, written) in loaded.iter().zip(&cameras) {
+        assert_eq!(loaded.model, written.model);
+        assert_eq!(
+            (loaded.width, loaded.height),
+            (written.width, written.height)
+        );
+        assert_eq!(loaded.parameters, written.parameters);
+    }
+}
+
+/// COLMAP takes a panorama whose `w` and `h` are not the image size, and a
+/// camera here cannot hold one, so reading it names the camera and the values.
+/// The rounding COLMAP leaves on a rescaled camera reads.
+#[test]
+fn an_equirectangular_camera_that_is_not_its_image_size_is_refused() {
+    use super::types::camera_params_from_array;
+    let read = |w: f64, h: f64| camera_params_from_array("EQUIRECTANGULAR", 2000, 1000, &[w, h]);
+    assert_eq!(read(2000.0, 1000.0).unwrap(), BTreeMap::new());
+    assert_eq!(
+        read(2000.0 - 2e-13, 1000.0 + 1e-13).unwrap(),
+        BTreeMap::new()
+    );
+    for (w, h) in [
+        (4000.0, 1000.0),
+        (2000.0, 999.5),
+        (2000.02, 1000.0),
+        (f64::NAN, 1000.0),
+        (2000.0, f64::INFINITY),
+    ] {
+        assert!(read(w, h).is_err(), "{w} {h}");
+    }
+
+    // Through a file: `cameras.bin` holds one camera, whose two parameters are
+    // its last 16 bytes.
+    let tmp = tempfile::tempdir().unwrap();
+    let write_data = ColmapWriteData {
+        cameras: &[equirectangular_camera(2000, 1000)],
+        image_names: &["a.jpg".to_string()],
+        camera_indexes: &[0],
+        quaternions_wxyz: &[[1.0, 0.0, 0.0, 0.0]],
+        translations_xyz: &[[0.0; 3]],
+        positions_xyz: &[],
+        colors_rgb: &[],
+        reprojection_errors: &[],
+        track_image_indexes: &[],
+        track_feature_indexes: &[],
+        track_point3d_indexes: &[],
+        keypoints_per_image: &[vec![]],
+        rigs: None,
+        frames: None,
+    };
+    write_colmap_binary(tmp.path(), &write_data).unwrap();
+    let path = tmp.path().join("cameras.bin");
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.len() - 16;
+    assert_eq!(bytes[at..at + 8], 2000.0f64.to_le_bytes());
+    bytes[at..at + 8].copy_from_slice(&4000.0f64.to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    match read_colmap_binary(tmp.path()) {
+        Err(ColmapIoError::InvalidData(message)) => assert_eq!(
+            message,
+            "camera 1: an EQUIRECTANGULAR camera has w = 4000, h = 1000 on a 2000x1000 image; \
+             sfmtool reads only a panorama that covers its whole image, whose w and h are the \
+             image width and height"
+        ),
+        other => panic!("{:?}", other.map(|r| r.cameras)),
     }
 }
 

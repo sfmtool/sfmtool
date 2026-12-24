@@ -1019,8 +1019,8 @@ fn finalize(
         };
         out.views.push(st.idx);
         out.keypoints.push([kx, ky]);
-        out.offsets_px
-            .push((kx - st.proj[0]).hypot(ky - st.proj[1]));
+        let [du, dv] = view.camera.pixel_offset(st.proj, [kx, ky]);
+        out.offsets_px.push(du.hypot(dv));
         out.scores.push(st.score);
     }
     out

@@ -427,7 +427,9 @@ model in `CAMERA_MODEL_NAMES` (`SIMPLE_PINHOLE`, `PINHOLE`, `SIMPLE_RADIAL`,
 `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `SIMPLE_FISHEYE`, ...),
 `SFMTOOL_FISHEYE` or `SFMTOOL_PINHOLE`. The two spline models are targets here
 and nowhere else: they are still never a `solve` or `match` camera model, which
-is why `CAMERA_MODEL_NAMES` leaves them out. `EQUIRECTANGULAR` is not a target.
+is why `CAMERA_MODEL_NAMES` leaves them out. `EQUIRECTANGULAR` is refused: it is
+a full 360° × 180° panorama, and no lens is one. A camera that is
+`EQUIRECTANGULAR` cannot be switched to another model either.
 The other fields are `key=value`:
 
 | Key | Default | Meaning |
@@ -669,7 +671,9 @@ releases the shared principal point of every camera the run releases, on
 either path, as `BundleAdjustTransform(release_principal_point=True)` and the
 viewer's **Release principal point** do: pycolmap's `refine_principal_point`,
 or the `principal_point` field of each released camera's `CameraRelease` on
-sfmtool's path, which needs no focal and is accepted on every model. A held
+sfmtool's path, which needs no focal and is accepted on every model but
+`EQUIRECTANGULAR`, which has no principal point: sfmtool's path refuses it, and
+pycolmap's leaves the camera as it is. A held
 camera's principal point stays held. The key is the `CameraRelease` field's
 name, as the per-image keys are. On sfmtool's path each camera's line then
 names it and its change, as on the seoul_bull ground truth switched to

@@ -136,6 +136,12 @@ impl<'a> ViewCamera<'a> {
         Some(self.rotation.transpose() * Vector3::new(d[0], d[1], d[2]))
     }
 
+    /// The offset from pixel `from` to pixel `to`, the shorter way round on a
+    /// panorama ([`CameraIntrinsics::pixel_offset`](crate::camera::CameraIntrinsics::pixel_offset)).
+    pub(crate) fn pixel_offset(&self, from: [f64; 2], to: [f64; 2]) -> [f64; 2] {
+        self.view.camera.pixel_offset(from, to)
+    }
+
     /// Whether `pixel` lies at least `margin` px inside the frame.
     pub(crate) fn in_frame(&self, pixel: [f64; 2], margin: f64) -> bool {
         let (w, h) = (f64::from(self.width), f64::from(self.height));
@@ -294,8 +300,7 @@ impl<'a> ObservationIndex<'a> {
             Some(d) if d > 0.0 => half_extent * camera.focal / d,
             _ => f64::NAN,
         };
-        let dx = keypoint[0] - pixel[0];
-        let dy = keypoint[1] - pixel[1];
+        let [dx, dy] = camera.pixel_offset(pixel, keypoint);
         Some(NearbyObservation {
             point,
             keypoint,

@@ -29,10 +29,13 @@ use crate::bench::track_at_pixel::{
     MatchesClusters, SiftIndexSource, ViewCamera, STATUS_KEPT, STATUS_REFERENCE,
     STATUS_REJECTED_LOW_ZNCC, STATUS_REJECTED_SHIFT, STATUS_REJECTED_UNLOCALIZABLE_CELLS,
 };
+use crate::camera::{CameraIntrinsics, CameraModel};
 use crate::features::kdforest::{
     FeatureGeometry, FeatureOrigin, ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions,
     KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions, LazyKdForestU8,
 };
+use crate::geometry::RigidTransform;
+use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Event, Progress};
 use crate::reconstruction::data::SfmrReconstruction;
 use crate::reconstruction::edited::EditedReconstruction;
@@ -461,6 +464,52 @@ fn sightings_meet_where_their_rays_do_with_each_error() {
     // One ray fixes no point, and an image that is not there none either.
     assert!(triangulate_sightings(&views, &sightings[..1]).is_none());
     assert!(triangulate_sightings(&views, &[(0, [64.0, 64.0]), (9, [64.0, 64.0])]).is_none());
+}
+
+/// A sighting on the other side of a panorama's seam from where the point lands
+/// is off by the pixels between them round the panorama, not its width, so it
+/// still bounds how far along its ray the point can be.
+#[test]
+fn a_sighting_across_a_panorama_s_seam_bounds_the_distance() {
+    let scene = Scene::from_centers(&FOUR[..2], PLANE_Z);
+    let panorama = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 2000,
+        height: 1000,
+        rolling_shutter: None,
+    };
+    let poses = [[0.0; 3], [-1.0, 0.0, 0.0]]
+        .map(|t| RigidTransform::from_wxyz_translation([1.0, 0.0, 0.0, 0.0], t));
+    let views: Vec<ProjectedImage<'_>> = poses
+        .iter()
+        .zip(scene.views())
+        .map(|(cam_from_world, view)| ProjectedImage {
+            camera: &panorama,
+            cam_from_world,
+            source: view.source,
+        })
+        .collect();
+    // Behind both panoramas, whose forward axis is `-z`.
+    let point = Vector3::new(1e-3, 0.3, 4.0);
+    let [mut sighting, pixel] = [0, 1].map(|i| {
+        panorama
+            .project_homogeneous(&poses[i], point, 1.0)
+            .expect("a panorama sees every direction")
+    });
+    assert!(sighting[0] > 1999.5);
+    sighting[0] += 0.4 - 2000.0;
+    assert!((0.0..0.5).contains(&sighting[0]));
+    let distance = (point - Vector3::x()).norm();
+    let sightings = [(0, sighting), (1, pixel)];
+    let [near, far] = distance_range(&views, 1, pixel, &sightings, distance, 1.0).expect("valid");
+    assert!(
+        near > 0.98 * distance && near < distance,
+        "{near} of {distance}"
+    );
+    assert!(
+        far < 1.02 * distance && far > distance,
+        "{far} of {distance}"
+    );
 }
 
 // ---- Guided matching ---------------------------------------------------------

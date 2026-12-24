@@ -202,12 +202,7 @@ fn rad_tan_thin_prism_fisheye() -> CameraIntrinsics {
 
 fn equirectangular() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::Equirectangular {
-            focal_length_x: 640.0 / (2.0 * std::f64::consts::PI),
-            focal_length_y: 480.0 / std::f64::consts::PI,
-            principal_point_x: 320.0,
-            principal_point_y: 240.0,
-        },
+        model: CameraModel::Equirectangular,
         width: 640,
         height: 480,
         rolling_shutter: None,
@@ -4340,4 +4335,100 @@ fn thin_prism_family_perspective_and_ray_paths_agree_in_front_of_the_camera() {
             }
         }
     }
+}
+
+/// The poles, the seam and directions given as any multiple of a unit vector
+/// land where a full panorama has them.
+#[test]
+fn a_panorama_projects_its_poles_and_seam_exactly() {
+    let cam = equirectangular();
+    let (w, h) = (f64::from(cam.width), f64::from(cam.height));
+    for scale in [1e-6, 1.0, 1e6] {
+        let at = |x: f64, y: f64, z: f64| cam.ray_to_pixel([x * scale, y * scale, z * scale]);
+        // Up and down: any longitude is right at a pole, and the row is the edge.
+        assert_eq!(at(0.0, 1.0, 0.0).unwrap().1, 0.0);
+        assert_eq!(at(0.0, -1.0, 0.0).unwrap().1, h);
+        // Forward, right, left.
+        assert_eq!(at(0.0, 0.0, -1.0).unwrap(), (w / 2.0, h / 2.0));
+        assert_eq!(at(1.0, 0.0, 0.0).unwrap(), (0.75 * w, h / 2.0));
+        assert_eq!(at(-1.0, 0.0, 0.0).unwrap(), (0.25 * w, h / 2.0));
+        // Behind, from either side of the seam.
+        assert_eq!(at(1e-300 / scale, 0.0, 1.0).unwrap().0, w);
+        let right = at(1e-9, 0.0, 1.0).unwrap().0;
+        let left = at(-1e-9, 0.0, 1.0).unwrap().0;
+        assert!((w - right) < 1e-6 && left < 1e-6, "{right} {left}");
+    }
+    // Both edges are the same direction, and the whole top row is one pole.
+    let edge = |u: f64, v: f64| cam.pixel_to_ray(u, v).unwrap();
+    for k in 0..3 {
+        assert_relative_eq!(edge(0.0, 50.0)[k], edge(w, 50.0)[k], epsilon = 1e-15);
+        assert_relative_eq!(edge(0.0, 0.0)[k], edge(77.0, 0.0)[k], epsilon = 1e-15);
+    }
+    assert!(cam.ray_to_pixel([0.0; 3]).is_none());
+}
+
+/// The offset between two pixels goes the shorter way round a panorama, and is
+/// the plain difference on every other model.
+#[test]
+fn pixel_offsets_wrap_on_a_panorama_only() {
+    let cam = equirectangular();
+    let w = f64::from(cam.width);
+    assert_eq!(cam.pixel_offset([1.0, 5.0], [w - 1.0, 7.0]), [-2.0, 2.0]);
+    assert_eq!(cam.pixel_offset([w - 1.0, 5.0], [1.0, 7.0]), [2.0, 2.0]);
+    assert_eq!(cam.pixel_offset([10.0, 5.0], [30.0, 5.0]), [20.0, 0.0]);
+    let lens = pinhole();
+    let w = f64::from(lens.width);
+    assert_eq!(
+        lens.pixel_offset([1.0, 5.0], [w - 1.0, 7.0]),
+        [w - 2.0, 2.0]
+    );
+}
+
+/// The panorama's closed-form derivative against a central difference taken
+/// with the seam-aware offset, all round the sphere and next to the seam and
+/// the poles, and its smallest scale against the derivative's own.
+#[test]
+fn a_panorama_s_jacobian_matches_a_difference_all_round_the_sphere() {
+    let cam = equirectangular();
+    let mut checked = 0;
+    for lon_deg in [-179.999, -120.0, -45.0, 0.0, 90.0, 150.0, 179.999_f64] {
+        for lat_deg in [-89.0, -40.0, 0.0, 25.0, 89.0_f64] {
+            let (lon, lat) = (lon_deg.to_radians(), lat_deg.to_radians());
+            let range = 3.0;
+            let p = [
+                range * lat.cos() * lon.sin(),
+                range * lat.sin(),
+                -range * lat.cos() * lon.cos(),
+            ];
+            let j = cam.pixel_jacobian(p).unwrap();
+            let step = 1e-6;
+            for k in 0..3 {
+                let at = |d: f64| {
+                    let mut q = p;
+                    q[k] += d;
+                    let (u, v) = cam.ray_to_pixel(q).unwrap();
+                    [u, v]
+                };
+                let d = cam.pixel_offset(at(-step), at(step));
+                for r in 0..2 {
+                    let want = d[r] / (2.0 * step);
+                    assert!(
+                        (j[r][k] - want).abs() < 1e-4 * (1.0 + want.abs()),
+                        "lon {lon_deg} lat {lat_deg} d{r}/d{k}: {} against {want}",
+                        j[r][k]
+                    );
+                }
+            }
+            let m = nalgebra::Matrix2x3::from_fn(|r, k| j[r][k]);
+            let sigma = m.svd(false, false).singular_values.min();
+            let got = cam.min_pixel_scale(p).unwrap();
+            assert_relative_eq!(got, sigma, max_relative = 1e-9);
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 35);
+    // At a pole the longitude has no derivative; the scale is the meridian's.
+    let fy = cam.focal_lengths().1;
+    assert!(cam.pixel_jacobian([0.0, 2.0, 0.0]).is_none());
+    assert_eq!(cam.min_pixel_scale([0.0, 2.0, 0.0]), Some(fy / 2.0));
 }
