@@ -809,7 +809,7 @@ fn a_version_3_file_reads_and_upgrades_to_what_the_writer_writes() {
         );
         assert_ne!(old_file.content_xxh128(), new_file.content_xxh128());
         for tree in 0..new_file.tree_count() {
-            for chunk in 0..new_file.chunk_count(tree) {
+            for chunk in 0..new_file.chunk_count(tree).unwrap() {
                 assert_eq!(
                     format!("{:?}", old_file.decoded_chunk(tree as u32, chunk as u32)),
                     format!("{:?}", new_file.decoded_chunk(tree as u32, chunk as u32)),
@@ -1273,6 +1273,22 @@ fn nonfinite_and_missing_sift_geometry_are_rejected() {
         open_error(&wrong_width),
         "SIFT references require unchanged 128-D uint8 descriptors",
     );
+}
+
+/// A tree index equal to the tree count and one far past it.
+#[test]
+fn a_tree_index_past_the_forest_is_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = KdfFile::<u8>::open(&write_tiny_u8(dir.path(), "two.kdf", 2), roomy()).unwrap();
+    assert_eq!(file.tree_count(), 2);
+    assert!(file.root(1).is_some());
+    assert_eq!(file.chunk_count(1), Some(1));
+    assert_eq!(file.tree_node_count(1), Some(3));
+    for tree in [2, usize::MAX] {
+        assert_eq!(file.root(tree), None);
+        assert_eq!(file.chunk_count(tree), None);
+        assert_eq!(file.tree_node_count(tree), None);
+    }
 }
 
 #[test]

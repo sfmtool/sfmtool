@@ -13,6 +13,12 @@ functions to return errors for bad input, on branch
 - Effort: medium: the rule for a loose frame has to be settled first, and the spec changes with it.
 - Risk: medium, since it changes results.
 
+> _Status (2026-12-23): **Done** — one part of the graph is chosen from its
+> edges alone, the largest biconnected block or the connected blocks that state
+> lengths, and solved from its own edges; the census lists the other frames in
+> `loose_frames`, and a part that leaves more than its scale free is not solved,
+> branch `fix-1220-44-translation-avg-loose-frame`._
+
 **Give `average_translations` and `direction_reading` a `&Progress`**
 - Location: `crates/sfmtool-core/src/geometry/translation_averaging.rs`, `average_translations` and `direction_reading`; their bindings in `crates/sfmtool-py/src/geometry/translation_averaging.rs`.
 - Problem: each round decomposes a dense `3n × 3n` matrix, so the time grows with the cube of the frame count. Through Python, with ten edges per frame and the default five rounds, `average_translations` took 0.8 s for 200 frames and 6.9 s for 400 (best of two runs, on a machine with other work on it). Neither function takes a `Progress`, so a long call shows nothing and cannot be cancelled. [Long-running functions take a Progress](../specs/STANDARDS.md#long-running-functions-take-a-progress).

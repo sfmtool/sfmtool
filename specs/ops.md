@@ -17,10 +17,14 @@ that member's own params.
 
 The ops are the bench's three normal steps (Grown Plane, Pairwise
 Flow and Masked Plane Normal), which make up
-the `track_normal` family, and Refine All Normals, whose params choose one of
-them. The normal ops are what the MCP tools `refine_all_normals` and
+the `track_normal` family, Refine All Normals, whose params choose one of
+them, and Expand All Track Views, which adds to each point's track
+observations in the images that see its patch. The normal ops are what the
+MCP tools `refine_all_normals` and
 `fit_bench_track_normal`, Python's `sfmtool.bench.refine_normals` and `sfm
-xform --refine-normals` run ([The surfaces](#the-surfaces)). The design in
+xform --refine-normals` run ([The surfaces](#the-surfaces)). Expand All Track
+Views is on no surface: a Rust caller runs it through `Op` or `DynOp`. The
+design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
 
@@ -104,6 +108,8 @@ pub enum OpError {
     NoSuchPoint { path: ParamPath, port: &'static str, point: u32 },
     Normal(NormalError),
     RefineNormals(RefineNormalsError),
+    NoViewSource { path: ParamPath },
+    ExpandTrackViews(ExpandTrackViewsError),
 }
 
 pub mod registry {
@@ -129,6 +135,7 @@ pub struct GrownPlaneNormal;      // grown_plane_normal
 pub struct PairwiseFlowNormal;    // pairwise_flow_normal
 pub struct MaskedPlaneNormal;     // masked_plane_normal
 pub struct RefineAllNormals;      // refine_all_normals
+pub struct ExpandAllTrackViews;   // expand_all_track_views
 
 pub struct TrackInputs { pub track: Arc<EditableTrack>, pub reconstruction: Arc<EditedReconstruction> }
 pub struct TrackOutputs { pub track: Arc<EditableTrack> } // Replaces("track")
@@ -140,6 +147,20 @@ pub struct RefineAllNormalsOptions {
     pub normal: OpChoice<TrackNormalFamily>,
     #[param(advanced)]
     pub point_indexes: Option<Vec<u32>>,
+}
+
+pub struct ExpandTrackViewsInputs { pub reconstruction: Arc<EditedReconstruction> }
+pub struct ExpandTrackViewsOutputs { pub reconstruction: Arc<EditedReconstruction> } // Replaces("reconstruction")
+// Expand All Track Views' params are core's ExpandTrackViewsOptions:
+#[derive(Params)]
+pub struct ExpandTrackViewsOptions {
+    pub geometry: GeometryViewSourceOptions,
+}
+#[derive(Params)]
+pub struct GeometryViewSourceOptions {
+    pub enabled: bool, // true by default
+    #[param(show_if = "enabled", range = 0.0..=1.0)]
+    pub min_relative_zncc: f64, // 0.7 by default
 }
 ```
 
@@ -156,7 +177,10 @@ pub struct RefineAllNormalsOptions {
   a param of the wrong type, out of range or unknown is an `OpError`, never a
   panic; a params error carries the param's path (`normal.params.resolution`)
   and an object error the port's name. An index in a param that names no
-  point of the input is `OpError::NoSuchPoint`, with both.
+  point of the input is `OpError::NoSuchPoint`, with both. Params that are
+  each valid and together ask for nothing are refused with the path of the
+  param to change: `OpError::NoViewSource` names the switch of a source of
+  views, `geometry.enabled`, when every source is off.
 - **Ports are declared statically.** `Ports::PORTS` is a constant slice, so a
   surface lists an op's ports without running it, and `PortRole` says what an
   output is: `Replaces(input)` for the next version of that input, which the
@@ -243,6 +267,29 @@ of the point it replaced, and an added point follows the base's. The op
 returns the output reconstruction and the report, and not the map between the
 two numberings; the draft proposes that the output carry it.
 
+**Expand All Track Views.** It reads a reconstruction and writes the next
+version of it, in which each point's track also observes the images that see
+the point's patch and that the track's thresholds take in: for every point,
+the bench's Geometry Search, the evaluation that follows it and Commit, with
+every observation the point has kept
+([core/bench/expand-track-views.md](core/bench/expand-track-views.md)). No
+observation is removed or moved, and every point keeps its index. Its params
+are core's `ExpandTrackViewsOptions`, one group of settings per source of
+views, each with a switch `enabled` and the source's own settings beside it.
+The one source is `geometry`, on by default, with `min_relative_zncc`,
+Geometry Search's bar at its default of 0.7. Its check refuses params whose
+every source is off with `OpError::NoViewSource`, which names
+`geometry.enabled`; a bar outside `0 ..= 1` is refused by the params schema
+when the params are read from JSON, and by the check as
+`OpError::ExpandTrackViews` for a typed caller. Its run makes the same check,
+materialises a reconstruction with pending point edits, runs
+`expand_track_views`, and writes a reconstruction with no edits. Its values
+are core's `ExpandTrackViewsReport`: one status per point of the output, with
+how many candidate observations the sources admitted, how many were added and
+in which images, or why the point was skipped; and the totals over the points,
+with the count of points skipped for each reason. It takes no `point_indexes`,
+so the report's `index` is the only point numbering it has, the output's.
+
 ## The surfaces
 
 Three surfaces take a value of the `track_normal` op choice from their caller,
@@ -313,3 +360,17 @@ position, and reports them by the output's indexes; that its check and its run
 refuse a deleted, a replaced and an out-of-range index; and that the reports'
 schemas state no default and no range and write `null` for a measurement the run
 did not make.
+[`tests/expand_ops.rs`](../crates/sfmtool-ops/tests/expand_ops.rs) runs Expand
+All Track Views on the seoul_bull ground truth with one observation taken out
+of each of three points' tracks. It checks that the op's params schema has the
+`geometry` group with its switch on and its bar at Geometry Search's default;
+that the check and the run refuse the switch turned off, naming
+`geometry.enabled`, and a bar out of range by its path; that the typed op and
+`DynOp` give the reconstruction and the report of `expand_track_views`, with
+values that fit the values schema and totals that are the sums of the
+per-point statuses; that each observation the report says was added is in
+the output and was not in the input; that at least one of the three points
+gains back the observation taken out of it; that no point loses or moves
+an observation it had; and that an input with a point deletion not yet merged
+is materialised first, the output holding the other points with the same
+tracks and no edit.

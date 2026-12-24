@@ -201,17 +201,19 @@ where
         let mut trees = Vec::with_capacity(file.tree_count());
         let (rows, blocks) = file.descriptor_block_shape();
         let total = ((0..file.tree_count())
-            .map(|ti| file.chunk_count(ti))
+            .map(|ti| file.chunk_count(ti).expect("ti is below tree_count"))
             .sum::<usize>()
             + blocks) as u64;
         let mut read = 0;
         progress.count(read, Some(total), "block");
 
         for ti in 0..file.tree_count() {
-            let mut nodes = vec![Node::Leaf { start: 0, len: 0 }; file.tree_node_count(ti)];
+            let node_count = file.tree_node_count(ti).expect("ti is below tree_count");
+            let chunk_count = file.chunk_count(ti).expect("ti is below tree_count");
+            let mut nodes = vec![Node::Leaf { start: 0, len: 0 }; node_count];
             let mut defined = vec![false; nodes.len()];
             let mut point_ids: Vec<u32> = Vec::with_capacity(n_points);
-            for ci in 0..file.chunk_count(ti) {
+            for ci in 0..chunk_count {
                 progress.check_cancel()?;
                 let chunk = file.decoded_chunk(ti as u32, ci as u32)?;
                 let base = point_ids.len() as u32;
@@ -413,7 +415,9 @@ where
         let mut total = 0usize;
         for tree in 0..file.tree_count() {
             tree_node_offsets.push(total as u32);
-            total += file.tree_node_count(tree);
+            total += file
+                .tree_node_count(tree)
+                .expect("tree is below tree_count");
         }
         tree_node_offsets.push(total as u32);
         Ok(Self {

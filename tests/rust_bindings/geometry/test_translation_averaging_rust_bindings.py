@@ -96,13 +96,17 @@ def test_the_constellation_is_read_off_the_forms_null_space():
 def test_a_colinear_path_does_not_state_its_own_spacing():
     pairs = _all_pairs(len(COLINEAR))
     edges, d, w = _graph(COLINEAR, pairs)
-    cen, _lam, _res, census = average_translations(edges, d, w, n_frames=len(COLINEAR))
+    cen, lam, res, census = average_translations(edges, d, w, n_frames=len(COLINEAR))
     # One null direction per free spacing: six frames on a line have five gaps,
     # one of which the scale gauge fixes, so four are free on top of the
     # constellation's own direction.
     assert census["n_free"] == len(COLINEAR) - 2
     assert not census["read_off_null"]
-    assert not np.allclose(_spacing(cen), 1.0, atol=1e-3)
+    # That is more than the scale, so nothing is solved.
+    assert not census["solved"]
+    assert census["loose_frames"] == list(range(len(COLINEAR)))
+    assert cen.shape == (0, 3)
+    assert lam.size == 0 and res.size == 0
 
     # The pairs' own lengths close every one of those freedoms.
     ell = _lengths(COLINEAR, pairs)
@@ -136,14 +140,29 @@ def test_a_frame_on_one_lengthless_edge_is_loose():
     edges, d, w = _graph(centres, pairs)
     ell = _lengths(centres, pairs)
     ell[-1] = np.nan
-    cen, _lam, _res, census = average_translations(
+    cen, lam, res, census = average_translations(
         edges, d, w, ell, w, n_frames=len(centres)
     )
+    # What was not solved is NaN.
+    assert np.isnan(cen[8]).all() and np.isnan([lam[-1], res[-1]]).all()
+    assert np.isfinite(lam[:-1]).all() and np.isfinite(res[:-1]).all()
     assert census["n_loose"] == 1
-    assert not census["read_off_null"]
+    assert census["loose_frames"] == [8]
+    assert census["read_off_null"]
     assert census["n_lengths"] == len(pairs) - 1
     # The eight frames the graph does determine are still where they belong.
-    assert float(np.abs(_shape(cen[:8]) - _shape(TRUE_CENTRES)).max()) < 1e-3
+    assert float(np.abs(_shape(cen[:8]) - _shape(TRUE_CENTRES)).max()) < 1e-9
+    # The directions alone name the same frame.
+    assert direction_reading(edges, d, w, len(centres))["loose_frames"] == [8]
+
+
+def test_a_frame_far_from_the_others_is_not_loose():
+    centres = np.vstack([TRUE_CENTRES[:3], [[30.0, 80.0, -50.0]]])
+    edges, d, w = _graph(centres, _all_pairs(4))
+    cen, _lam, _res, census = average_translations(edges, d, w, n_frames=4)
+    assert census["solved"]
+    assert census["loose_frames"] == []
+    assert float(np.abs(_shape(cen) - _shape(centres)).max()) < 1e-9
 
 
 def test_a_contradicted_edge_is_reweighted_out_of_the_solve():
@@ -388,12 +407,14 @@ def test_magnitudes_the_solve_cannot_carry_are_refused():
     # A finite form whose eigenvalues are NaN.
     with pytest.raises(ValueError, match="the solve gives values that are not finite"):
         average_translations(
-            np.array([[1, 6]], np.int64),
-            np.array([[-0.6341728218585901, 0.7046374468562167, -0.31829373305779257]]),
-            np.array([1.0]),
-            np.array([6.801001477850509e35]),
-            np.array([6.0912350028708e56]),
-            n_frames=7,
+            np.array([[0, 1], [1, 2], [2, 3], [3, 4]], np.int64),
+            np.array(
+                [[-0.6341728218585901, 0.7046374468562167, -0.31829373305779257]] * 4
+            ),
+            np.array([1.0, 1e-100, 1e-100, 1e-100]),
+            np.array([6.801001477850509e35, 1.0, 1.0, 1.0]),
+            np.array([6.0912350028708e56, 1e-100, 1e-100, 1e-100]),
+            n_frames=5,
             rounds=3,
         )
     pairs = _all_pairs(len(TRUE_CENTRES))

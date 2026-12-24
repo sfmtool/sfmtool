@@ -556,7 +556,9 @@ fn read_kdf_counts_its_blocks_and_stops_when_asked() {
         )
         .unwrap();
     let file = KdfFile::<u8>::open(&path, KdfOpenOptions::default()).unwrap();
-    let chunks: usize = (0..file.tree_count()).map(|t| file.chunk_count(t)).sum();
+    let chunks: usize = (0..file.tree_count())
+        .map(|t| file.chunk_count(t).unwrap())
+        .sum();
     let blocks = file.descriptor_block_shape().1;
     assert!(chunks > 2 && blocks > 1, "{chunks} chunks, {blocks} blocks");
     let total = (chunks + blocks) as u64;

@@ -330,6 +330,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-23): **Done** — `KdfFile::chunk_count` and `tree_node_count` return `Option<usize>`, `None` for a tree index past the forest as `root()` does, with a test of an index equal to the tree count and one far past it. The callers in `persistent.rs` loop below `tree_count()` and `expect` a value. The reader's other public functions that take an index already return an error or `None` for one out of range, branch `fix-1220-23-kdf-tree-index-none`._
+
 ## Findings from the slow-test dives
 
 Three Python tests were dived; their figures are in "Slow tests examined". The ranking times come from a full `pixi run test` that shared the machine with other agents' builds and test runs, so they are three to eleven times the tests' times alone, which were taken twice each with `pixi run test -- <node id>` and are given below.
