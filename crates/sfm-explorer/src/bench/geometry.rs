@@ -598,6 +598,10 @@ pub(crate) const CORNERS: [(f64, f64); 4] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.
 /// with a sighting draws is this outline of the patch slid onto its keypoint's ray
 /// ([`SeenSquare::outline`]): Image Detail strokes that and Track View crops the
 /// photograph around it, so the two draw one curve.
+///
+/// The samples are pixels of the photograph, so an outline across a panorama's
+/// seam has some at each edge. A caller that joins them up places them beside
+/// one anchor first (`CameraIntrinsics::pixel_beside`).
 pub(crate) fn project_outline(
     patch_frame: &OrientedPatch,
     camera: &CameraIntrinsics,
@@ -610,7 +614,8 @@ pub(crate) fn project_outline(
         .collect();
     let span = corners.iter().fold(0.0f64, |span, a| {
         corners.iter().fold(span, |span, b| {
-            span.max((a[0] - b[0]).abs()).max((a[1] - b[1]).abs())
+            let [dx, dy] = camera.pixel_offset(*b, *a);
+            span.max(dx.abs()).max(dy.abs())
         })
     });
     // One sample per dozen source pixels of the widest side, which is finer
@@ -1191,5 +1196,6 @@ pub(crate) fn half_width_px(
     let center = camera.project_homogeneous(pose, center, w)?;
     let (edge, w) = patch_frame.corner_homogeneous(1.0, 0.0);
     let edge = camera.project_homogeneous(pose, edge, w)?;
-    Some((edge[0] - center[0]).hypot(edge[1] - center[1]))
+    let [dx, dy] = camera.pixel_offset(center, edge);
+    Some(dx.hypot(dy))
 }

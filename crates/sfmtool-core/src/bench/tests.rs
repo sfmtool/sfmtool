@@ -24,6 +24,7 @@ mod normal;
 mod normal_params;
 mod observation_readings;
 mod pairwise_flow_normal;
+mod panorama;
 mod reference_view;
 mod refine_normals;
 mod refit_points;

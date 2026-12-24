@@ -2408,3 +2408,65 @@ fn many_points_are_rescored_in_blocks() {
     let points = &recon.point_set.points;
     assert!(points.iter().all(|p| p.rms_reprojection_error >= 0.0));
 }
+
+/// A patch straight behind a panorama, across its seam, has the affine shape it
+/// has ahead: the camera turned half way round sees the same square half a
+/// width along.
+#[test]
+fn an_affine_shape_across_a_panorama_s_seam_is_the_shape_ahead() {
+    // The point to each side of the seam: both half-vectors lean towards `+x`,
+    // so on one of the two sides both cross.
+    for x in [1e-3, -1e-3] {
+        affine_shape_ahead_and_behind(x);
+    }
+}
+
+fn affine_shape_ahead_and_behind(x: f64) {
+    use nalgebra::{Point3, UnitQuaternion, Vector3};
+
+    let mut recon = SfmrReconstruction::demo(4);
+    let camera = crate::CameraIntrinsics {
+        model: crate::camera::CameraModel::Equirectangular,
+        width: 1600,
+        height: 800,
+        rolling_shutter: None,
+    };
+    recon.image_set.cameras[0] = camera.clone();
+    recon.point_set.points[0].position = Point3::new(x, 0.3, -4.0);
+    let n = recon.point_set.points.len();
+    let mut u = ndarray::Array2::<f32>::zeros((n, 3));
+    let mut v = ndarray::Array2::<f32>::zeros((n, 3));
+    for (k, half) in [0.3, 0.3].into_iter().enumerate() {
+        u[[0, k]] = half;
+        v[[0, k]] = [half, -half][k];
+    }
+    recon.point_set.patch_u_halfvec_xyz = Some(u);
+    recon.point_set.patch_v_halfvec_xyz = Some(v);
+    let [ahead, behind] = [0.0, std::f64::consts::PI].map(|turn| {
+        let mut recon = recon.clone();
+        let image = &mut recon.image_set.images[0];
+        image.camera_index = 0;
+        image.quaternion_wxyz = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), turn);
+        image.translation_xyz = Vector3::zeros();
+        let at = image.quaternion_wxyz * recon.point_set.points[0].position.coords;
+        let (x, y) = camera.ray_to_pixel([at.x, at.y, at.z]).unwrap();
+        let shape = recon
+            .observation_affine_shape(0, 0, [x as f32, y as f32])
+            .expect("a panorama sees the patch");
+        (x, shape)
+    });
+    assert!((ahead.0 - 800.0).abs() < 1.0);
+    assert!(behind.0 < 1.0 || behind.0 > 1599.0, "{}", behind.0);
+    // 0.3 at a distance of 4 is about 0.075 radians, 19 px.
+    assert!((ahead.1[0][0].abs() - 19.0).abs() < 0.5, "{:?}", ahead.1);
+    for i in 0..2 {
+        for j in 0..2 {
+            assert!(
+                (ahead.1[i][j] - behind.1[i][j]).abs() < 1e-3,
+                "{:?} ahead, {:?} behind",
+                ahead.1,
+                behind.1
+            );
+        }
+    }
+}

@@ -10,6 +10,7 @@ use nalgebra::Vector3;
 
 use crate::analysis::track_table::compute_max_pairwise_angle;
 use crate::bench::track_at_pixel::ViewCamera;
+use crate::camera::CameraIntrinsics;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Cancelled;
 
@@ -294,9 +295,10 @@ pub(super) fn check_query(
     Ok(())
 }
 
-/// The pixel distance between `a` and `b`.
-pub(super) fn pixel_distance(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let (dx, dy) = (a[0] - b[0], a[1] - b[1]);
+/// The pixel distance between `a` and `b` in `camera`'s photograph, the shorter
+/// way round on a panorama.
+pub(super) fn pixel_distance(camera: &CameraIntrinsics, a: [f64; 2], b: [f64; 2]) -> f64 {
+    let [dx, dy] = camera.pixel_offset(b, a);
     (dx * dx + dy * dy).sqrt()
 }
 
@@ -366,7 +368,10 @@ pub(super) fn candidate(
         position,
         at_infinity,
         query_pixel,
-        distance_px: pixel_distance(query_pixel, pixel),
+        distance_px: {
+            let [dx, dy] = cameras[image as usize].pixel_offset(pixel, query_pixel);
+            (dx * dx + dy * dy).sqrt()
+        },
         max_reproj_px,
         max_ray_angle_deg,
         depth,
@@ -383,8 +388,12 @@ pub(super) const SAME_SIGHTING_PX: f64 = 1.0;
 
 /// Whether `a` and `b` are the same track: sightings in the same images, one
 /// each, and in every image within [`SAME_SIGHTING_PX`] of each other. The
-/// order of the sightings does not matter.
-pub(super) fn same_sightings(a: &[(u32, [f64; 2])], b: &[(u32, [f64; 2])]) -> bool {
+/// order of the sightings does not matter. The images are indexes into `views`.
+pub(super) fn same_sightings(
+    views: &[ProjectedImage<'_>],
+    a: &[(u32, [f64; 2])],
+    b: &[(u32, [f64; 2])],
+) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -396,7 +405,7 @@ pub(super) fn same_sightings(a: &[(u32, [f64; 2])], b: &[(u32, [f64; 2])]) -> bo
     let (a, b) = (sorted(a), sorted(b));
     let distinct = a.windows(2).all(|w| w[0].0 != w[1].0);
     distinct
-        && a.iter()
-            .zip(&b)
-            .all(|(x, y)| x.0 == y.0 && pixel_distance(x.1, y.1) <= SAME_SIGHTING_PX)
+        && a.iter().zip(&b).all(|(x, y)| {
+            x.0 == y.0 && pixel_distance(views[x.0 as usize].camera, x.1, y.1) <= SAME_SIGHTING_PX
+        })
 }

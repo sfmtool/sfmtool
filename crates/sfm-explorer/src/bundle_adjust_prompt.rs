@@ -119,9 +119,9 @@ pub(crate) fn passes_options(decision_steps: bool) -> AdjustmentPassesOptions {
 /// camera, how many posed images it takes, why its focal, distortion,
 /// per-image radial or per-image rolling-shutter checkbox is greyed, the
 /// per-image parameters it already varies, and the scanlines setting it
-/// stores. Its principal-point checkboxes, shared and per image, are greyed only
-/// on an `EQUIRECTANGULAR` camera, which has none; its per-image focal checkbox is greyed for the focal's
-/// reason.
+/// stores. Its principal-point checkboxes, shared and per image, are greyed
+/// only on an `EQUIRECTANGULAR` camera, which has none; its per-image focal
+/// checkbox is greyed for the focal's reason.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CameraGate {
     /// The camera's index among the image set's cameras.

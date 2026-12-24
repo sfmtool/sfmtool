@@ -4432,3 +4432,28 @@ fn a_panorama_s_jacobian_matches_a_difference_all_round_the_sphere() {
     assert!(cam.pixel_jacobian([0.0, 2.0, 0.0]).is_none());
     assert_eq!(cam.min_pixel_scale([0.0, 2.0, 0.0]), Some(fy / 2.0));
 }
+
+/// A pixel is named beside another across a panorama's seam, where its ray is
+/// the same one, and is left as it is on every other model.
+#[test]
+fn a_pixel_is_named_beside_another_on_a_panorama_only() {
+    let cam = equirectangular();
+    let w = f64::from(cam.width);
+    let beside = cam.pixel_beside([1.0, 5.0], [w - 1.0, 70.0]);
+    assert_eq!(beside, [-1.0, 70.0]);
+    let (a, b) = (
+        cam.pixel_to_ray(-1.0, 70.0).unwrap(),
+        cam.pixel_to_ray(w - 1.0, 70.0).unwrap(),
+    );
+    for k in 0..3 {
+        assert_relative_eq!(a[k], b[k], epsilon = 1e-14);
+    }
+    assert_eq!(cam.pixel_beside([w - 1.0, 5.0], [1.0, 7.0]), [w + 1.0, 7.0]);
+    assert_eq!(cam.pixel_beside([10.0, 5.0], [30.0, 5.0]), [30.0, 5.0]);
+    let lens = pinhole();
+    let w = f64::from(lens.width);
+    assert_eq!(
+        lens.pixel_beside([1.0, 5.0], [w - 1.0, 7.0]),
+        [w - 1.0, 7.0]
+    );
+}

@@ -37,7 +37,7 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
 use crate::reconstruction::edited::EditedReconstruction;
 
-use super::{Ctx, FinishOptions, Refusal, RefusalStage, StageRecord, TiltRecord};
+use super::{Ctx, FinishOptions, Refusal, RefusalStage, StageRecord, TiltRecord, ViewCamera};
 
 /// One reading of each `in` observation that carries it, leaving out the row
 /// the stored bitmap is the render of ([`TrackPayload::reference`]), which
@@ -120,11 +120,18 @@ fn reading(track: &EditableTrack, o: usize, key: fn(&TrackMeasurement) -> Option
         .unwrap_or(f64::NAN)
 }
 
-/// How far observation `q`'s keypoint is from `pixel`, when it has one.
-pub(super) fn query_offset(track: &EditableTrack, q: usize, pixel: [f64; 2]) -> Option<f64> {
-    let kp = track.observations[q].track.as_ref()?.keypoint?;
-    let dx = f64::from(kp[0]) - pixel[0];
-    let dy = f64::from(kp[1]) - pixel[1];
+/// How far observation `q`'s keypoint is from `pixel` in its image, seen by
+/// one of `cameras`, when it has one.
+pub(super) fn query_offset(
+    cameras: &[ViewCamera<'_>],
+    track: &EditableTrack,
+    q: usize,
+    pixel: [f64; 2],
+) -> Option<f64> {
+    let observation = &track.observations[q];
+    let kp = observation.track.as_ref()?.keypoint?;
+    let camera = &cameras[observation.image as usize];
+    let [dx, dy] = camera.pixel_offset(pixel, kp.map(f64::from));
     Some((dx * dx + dy * dy).sqrt())
 }
 
@@ -541,19 +548,20 @@ pub(super) fn finish(
     if opts.clean {
         track = clean(ctx, track, q, pixel, opts, stages, progress);
     }
-    gate(track, q, pixel, opts, stages)
+    gate(ctx, track, q, pixel, opts, stages)
 }
 
 /// The final gates: the queried sighting `in` and on the pixel, enough views,
 /// a good median ZNCC, and every view near the point's projection.
 fn gate(
+    ctx: &Ctx<'_>,
     track: EditableTrack,
     q: usize,
     pixel: [f64; 2],
     opts: &FinishOptions,
     stages: &mut Vec<StageRecord>,
 ) -> Result<EditableTrack, Refusal> {
-    let offset = query_offset(&track, q, pixel);
+    let offset = query_offset(&ctx.cameras, &track, q, pixel);
     let n_in = in_count(&track);
     let zncc = median_zncc(&track);
     let zncc_middle = median_zncc_middle(&track);

@@ -105,8 +105,10 @@ changes. Useful tiers, from least to most specific:
 - **A panorama.** `EQUIRECTANGULAR` is the full 360° × 180° panorama of the
   image, so the model alone is a whole calibration, and `parameters` is left out
   or `{}`: a parameter is refused. `width` and `height` may be given, and an
-  image of another aspect ratio is then refused. ```json { "version": 1,
-  "camera_intrinsics": { "model": "EQUIRECTANGULAR" } } ```
+  image of another aspect ratio is then refused.
+  ```json
+  { "version": 1, "camera_intrinsics": { "model": "EQUIRECTANGULAR" } }
+  ```
 
 When any focal length or principal point value is supplied in `parameters`,
 `width` and `height` are required — those quantities are in pixels and only

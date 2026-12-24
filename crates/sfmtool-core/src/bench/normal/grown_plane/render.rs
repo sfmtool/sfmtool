@@ -453,8 +453,8 @@ impl Grid {
         ) else {
             return f64::NAN;
         };
-        let du = [(up[0] - un[0]) / (2.0 * h), (up[1] - un[1]) / (2.0 * h)];
-        let dv = [(vp[0] - vn[0]) / (2.0 * h), (vp[1] - vn[1]) / (2.0 * h)];
+        let du = view.camera.pixel_offset(un, up).map(|d| d / (2.0 * h));
+        let dv = view.camera.pixel_offset(vn, vp).map(|d| d / (2.0 * h));
         (du[0] * dv[1] - du[1] * dv[0]).abs().sqrt()
     }
 

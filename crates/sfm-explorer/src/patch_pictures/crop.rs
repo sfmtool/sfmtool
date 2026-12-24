@@ -138,13 +138,7 @@ pub(crate) fn patch_outline(
 ) -> Outline {
     let square = geometry::SeenSquare::at_keypoint(patch_frame, camera, pose, Some(keypoint));
     let (mut samples, per_edge) = square.outline(camera, pose);
-    let beside_keypoint = |p: [f64; 2]| {
-        if !camera.model.is_equirectangular() {
-            return p;
-        }
-        let [dx, dy] = camera.pixel_offset(keypoint, p);
-        [keypoint[0] + dx, keypoint[1] + dy]
-    };
+    let beside_keypoint = |p: [f64; 2]| camera.pixel_beside(keypoint, p);
     for sample in samples.iter_mut().flatten() {
         *sample = beside_keypoint(*sample);
     }

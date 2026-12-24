@@ -440,6 +440,22 @@ impl CameraIntrinsics {
         [du, to[1] - from[1]]
     }
 
+    /// `pixel` as the copy of it nearest to `anchor` on an unrolled panorama:
+    /// on an `EQUIRECTANGULAR` camera, `pixel` with a whole number of image
+    /// widths added to its `x`, so that it lies within half a width of
+    /// `anchor`'s and may fall outside the image; on every other model, `pixel`
+    /// itself. A line, a box or a fitted map through several pixels reads them
+    /// all beside one anchor, which keeps a shape that crosses the seam whole.
+    pub fn pixel_beside(&self, anchor: [f64; 2], pixel: [f64; 2]) -> [f64; 2] {
+        match self.x_period() {
+            Some(period) => {
+                let turns = ((pixel[0] - anchor[0]) / period).round();
+                [pixel[0] - turns * period, pixel[1]]
+            }
+            None => pixel,
+        }
+    }
+
     /// The local **pixel scale** at the camera-frame point `p_cam`: the smaller
     /// singular value `σ_min` of the pixel Jacobian `J = ∂(u, v)/∂p_cam`, in
     /// pixels per scene unit.

@@ -94,6 +94,19 @@ fn a_patch_across_a_panorama_s_seam_keeps_its_size() {
     }
     let off = |o: &super::crop::Outline| (o.projection.unwrap()[0] - o.keypoint[0]).abs();
     assert!((off(&ahead) - 3.0).abs() < 1e-9 && (off(&behind) - 3.0).abs() < 1e-9);
+    // The half-width the bench states in pixels, and the outline is sampled by
+    // its size, not by the width of the photograph.
+    // Its edge is towards `+x`, so of the two sides of the seam one has it across.
+    let [near, right, left] = [(0.0, -4.0), (1e-3, 4.0), (-1e-3, 4.0)].map(|(x, z)| {
+        let centre = Point3::new(x, 0.0, z);
+        let patch = OrientedPatch::new(centre, Vector3::x(), Vector3::y(), [0.05, 0.05]);
+        crate::bench::geometry::half_width_px(&patch, &camera, &pose).expect("it projects")
+    });
+    assert!((near - 3.98).abs() < 0.01, "{near}");
+    for seam in [right, left] {
+        assert!((near - seam).abs() < 1e-3, "{near} {seam}");
+    }
+    assert_eq!(ahead.samples.len(), behind.samples.len());
 }
 
 /// A texel whose alpha is 0 carries no colour and is transparent, whether its

@@ -21,10 +21,12 @@ from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.patches import PatchCloud
 from sfmtool.cli import main
 from sfmtool.fileio import read_image_rgb
+from sfmtool.geometry import CameraIntrinsics
 from sfmtool.progress import Event, Progress
 from sfmtool.visualization._patch_renderer import (
     MODES,
     PatchRenderError,
+    _render_image,
     collect_patches,
     render_patches,
 )
@@ -797,3 +799,69 @@ class TestRenderPatchesCLI:
             r"  images/demo_2\.jpg: \d+ patches -> images__demo_2_wire\.png", line
         ), line
         assert lines.index(line) < lines.index(f"Rendered 1 image(s) to: {out}")
+
+
+def _panorama_overlay(tmp_path, turn_wxyz, *, center=(0.02, 0.1, -2.0)):
+    """One square of half-width 0.4 at ``center``, drawn flat with a border on a
+    blank panorama whose camera is turned by ``turn_wxyz``: the canvas and the
+    number of squares drawn."""
+    path = tmp_path / "blank.png"
+    cv2.imwrite(str(path), np.full((200, 400, 3), 40, np.uint8))
+    center = np.asarray(center, dtype=np.float64)
+    facing = -center / np.linalg.norm(center)
+    u = np.cross([0.0, 1.0, 0.0], facing)
+    u = 0.4 * (u / np.linalg.norm(u) if np.linalg.norm(u) > 1e-9 else np.eye(3)[0])
+    v = np.cross(facing, u)
+    quad = np.stack([center - u - v, center + u - v, center + u + v, center - u + v])
+    return _render_image(
+        CameraIntrinsics("EQUIRECTANGULAR", 400, 200, {}),
+        np.array(turn_wxyz),
+        np.zeros(3),
+        path,
+        quad[None],
+        center[None],
+        facing[None],
+        np.array([[200, 100, 50]]),
+        np.array([0]),
+        np.array([[200, 100, 50]], dtype=np.uint8),
+        None,
+        np.ones(1),
+        mode="flat",
+        border=True,
+        border_color=(0, 255, 0),
+        border_thickness=1,
+        alpha=1.0,
+        opaque_threshold=None,
+        upscale=1.0,
+        backface_cull=True,
+    )
+
+
+def test_a_square_across_a_panorama_s_seam_is_drawn_at_both_edges(tmp_path):
+    """A square straight behind a panorama is the one drawn ahead, half a width
+    along and in two pieces, and is counted once."""
+    ahead, n_ahead = _panorama_overlay(tmp_path, [1.0, 0.0, 0.0, 0.0])
+    behind, n_behind = _panorama_overlay(tmp_path, [0.0, 0.0, 1.0, 0.0])
+    assert n_ahead == n_behind == 1
+    painted = (ahead != 40).any(axis=2)
+    assert painted[:, 180:220].any() and not painted[:, [0, -1]].any()
+    moved = np.roll(ahead, 200, axis=1)
+    edges = (behind != 40).any(axis=2)
+    assert edges[:, 0].any() and edges[:, -1].any()
+    # The same pixels, but for the rounding of the border's corners.
+    np.testing.assert_array_equal(
+        cv2.dilate(edges.astype(np.uint8), np.ones((3, 3)))
+        >= np.roll(painted, 200, axis=1),
+        True,
+    )
+    assert np.any(moved != behind, axis=2).mean() < 0.002
+
+
+def test_a_square_over_a_panorama_s_pole_is_left_out(tmp_path):
+    """A square round the zenith covers every longitude, which no four-sided
+    region of the image is, so it is not drawn rather than drawn wrongly."""
+    canvas, n = _panorama_overlay(
+        tmp_path, [1.0, 0.0, 0.0, 0.0], center=(0.01, 2.0, -0.01)
+    )
+    assert n == 0
+    assert (canvas == 40).all()

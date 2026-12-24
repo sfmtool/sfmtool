@@ -1355,6 +1355,7 @@ fn separate(
     options: &AddImageToTracksOptions,
 ) {
     let sep = options.min_keypoint_separation_px;
+    let period = recon.image_set.image_intrinsics(image).x_period();
     let cell = |xy: [f64; 2]| ((xy[0] / sep).floor() as i64, (xy[1] / sep).floor() as i64);
     let mut grid: HashMap<(i64, i64), Vec<[f64; 2]>> = HashMap::new();
     for (row, o) in recon.point_set.tracks.iter().enumerate() {
@@ -1379,17 +1380,25 @@ fn separate(
         let xy = candidates[i]
             .keypoint
             .expect("an accepted candidate has a keypoint");
-        let (cx, cy) = cell(xy);
-        let taken = (-1..=1).any(|dx| {
-            (-1..=1).any(|dy| {
-                grid.get(&(cx + dx, cy + dy))
-                    .is_some_and(|pts| pts.iter().any(|q| (q[0] - xy[0]).hypot(q[1] - xy[1]) < sep))
-            })
-        });
+        // A panorama's left and right edges meet, so a place beside one is also
+        // looked for a whole width along, beside the other.
+        let taken = std::iter::once(0.0)
+            .chain(period.into_iter().flat_map(|p| [p, -p]))
+            .any(|along| {
+                let xy = [xy[0] + along, xy[1]];
+                let (cx, cy) = cell(xy);
+                (-1..=1).any(|dx| {
+                    (-1..=1).any(|dy| {
+                        grid.get(&(cx + dx, cy + dy)).is_some_and(|pts| {
+                            pts.iter().any(|q| (q[0] - xy[0]).hypot(q[1] - xy[1]) < sep)
+                        })
+                    })
+                })
+            });
         if taken {
             candidates[i].refusal = Some(Refusal::SharedKeypoint);
         } else {
-            grid.entry((cx, cy)).or_default().push(xy);
+            grid.entry(cell(xy)).or_default().push(xy);
         }
     }
 }

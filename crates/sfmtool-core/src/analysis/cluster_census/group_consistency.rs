@@ -290,7 +290,8 @@ impl<'a> Solver<'a> {
                         .ray_to_pixel([xc.x, xc.y, xc.z])
                         .map(|(u, v)| {
                             let o = self.obs[k] * 2;
-                            [u - self.input.obs_uv[o], v - self.input.obs_uv[o + 1]]
+                            let observed = [self.input.obs_uv[o], self.input.obs_uv[o + 1]];
+                            self.input.camera.pixel_offset(observed, [u, v])
                         })
                 } else {
                     None

@@ -550,3 +550,59 @@ fn a_pixel_outside_the_lens_domain_draws_nothing() {
         "pixels past the lens's domain hit: {outside:?}"
     );
 }
+
+/// The render of one curved patch into a panorama `2 height` px wide whose
+/// camera is turned by `turn`.
+fn panorama_render(turn: UnitQuaternion<f64>, height: usize) -> PatchSurfaceRender {
+    let mut recon = scene(&[Patch::measured([0.05, 0.03, -1.5], |s, t| 0.3 * s * t)]);
+    recon.image_set.cameras[0] = CameraIntrinsics {
+        model: CameraModel::Equirectangular,
+        width: 2 * height as u32,
+        height: height as u32,
+        rolling_shutter: None,
+    };
+    recon.image_set.images[0].quaternion_wxyz = turn;
+    let options = PatchSurfaceRenderOptions {
+        width: 2 * height,
+        height,
+        ..options(true)
+    };
+    render(&recon, &options)
+}
+
+/// A surface straight behind a panorama is drawn on both sides of the seam: the
+/// render ahead, half a width along.
+#[test]
+fn a_surface_across_a_panorama_s_seam_is_the_render_ahead() {
+    // Fine enough that the samples of the box's edges are some pixels apart.
+    let ahead = panorama_render(UnitQuaternion::identity(), 256);
+    let turned = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), std::f64::consts::PI);
+    let behind = panorama_render(turned, 256);
+    assert!(ahead.pixels.len() > 100, "{}", ahead.pixels.len());
+    let mut moved: Vec<(usize, f32)> = ahead
+        .pixels
+        .iter()
+        .zip(&ahead.distances)
+        .map(|(&p, &d)| (p / 512 * 512 + (p % 512 + 256) % 512, d))
+        .collect();
+    moved.sort_by_key(|m| m.0);
+    let mut found: Vec<(usize, f32)> = behind.pixels.into_iter().zip(behind.distances).collect();
+    found.sort_by_key(|m| m.0);
+    assert_eq!(moved.len(), found.len());
+    for (a, b) in moved.iter().zip(&found) {
+        assert!(a.0 == b.0 && (a.1 - b.1).abs() < 1e-5, "{a:?} {b:?}");
+    }
+}
+
+/// A surface round a panorama's pole covers every longitude up to the pole,
+/// which none of its box's edges reaches.
+#[test]
+fn a_surface_over_a_panorama_s_pole_is_drawn_up_to_the_pole() {
+    for (sign, row) in [(1.0, 0), (-1.0, 63)] {
+        let angle = sign * std::f64::consts::FRAC_PI_2;
+        let turn = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), angle);
+        let out = panorama_render(turn, 64);
+        let at_the_pole = out.pixels.iter().filter(|&&p| p / 128 == row).count();
+        assert_eq!(at_the_pole, 128, "row {row}");
+    }
+}

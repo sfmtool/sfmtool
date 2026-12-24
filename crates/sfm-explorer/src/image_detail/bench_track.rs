@@ -416,9 +416,19 @@ impl Layer {
         let (Some((index, _)), Some((camera, pose))) = (anchor, view) else {
             return;
         };
-        self.center = patch
-            .and_then(|patch| camera.project_homogeneous(pose, patch.center.coords, patch.w))
-            .map(to_panel);
+        let centre =
+            patch.and_then(|patch| camera.project_homogeneous(pose, patch.center.coords, patch.w));
+        // Everything drawn for the patch goes beside the sighting it is centred
+        // on. Across a panorama's seam the figure then runs past the
+        // photograph's edge whole, rather than back over the photograph to the
+        // other edge.
+        let beside = here
+            .iter()
+            .find(|(i, _)| i == index)
+            .and_then(|(_, observation)| observation.site())
+            .or(centre);
+        let to_panel = &unrolled(camera, beside, to_panel);
+        self.center = centre.map(to_panel);
         let viewpoint = Viewpoint::Observation(*index);
         let Some(square) = square_of(track, viewpoint, camera, pose) else {
             return;
@@ -543,6 +553,7 @@ impl Layer {
         let square = geometry::SeenSquare::as_it_stands(patch);
         let (samples, per_edge) = square.outline(&camera, &pose);
         let color = ghost_color();
+        let to_panel = &unrolled(&camera, Some(centre), to_panel);
         let centre = to_panel(centre);
         Some(Layer {
             sightings: Vec::new(),
@@ -1012,6 +1023,17 @@ fn normal_arrow(
         color,
         tilt: geometry::tilt_gesture(patch, eye),
     })
+}
+
+/// `to_panel` reading each pixel beside `anchor`, on `anchor`'s side of a
+/// panorama's seam (`CameraIntrinsics::pixel_beside`). On any other camera, and
+/// with no anchor, it is `to_panel` itself.
+fn unrolled<'a>(
+    camera: &'a CameraIntrinsics,
+    anchor: Option<[f64; 2]>,
+    to_panel: &'a impl Fn([f64; 2]) -> Pos2,
+) -> impl Fn([f64; 2]) -> Pos2 + 'a {
+    move |pixel| to_panel(anchor.map_or(pixel, |anchor| camera.pixel_beside(anchor, pixel)))
 }
 
 /// Stroke a projected patch boundary, one polyline per run of samples that

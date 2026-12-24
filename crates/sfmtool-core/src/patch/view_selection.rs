@@ -410,7 +410,8 @@ impl AffineCoreMap {
 
 /// Fit the candidate's patch→image map from three **exactly projected** grid
 /// corners, pick the pyramid level to sample it from, and vet the result:
-/// `None` (→ exact warp) when a corner fails to project, the 4th-corner
+/// `None` (→ exact warp) when a corner fails to project, the corners lie on both
+/// sides of a panorama's seam, the 4th-corner
 /// residual exceeds [`AFFINE_MAX_RESIDUAL_PX`], or the mapped quad comes
 /// within [`AFFINE_BORDER_MARGIN_PX`] of the sampled level's frame border.
 /// Uses the same affine camera-frame ray basis as `WarpMap::from_patch`
@@ -458,6 +459,17 @@ fn affine_core_map(
     let p10 = project_corner(r1, 0.0)?;
     let p01 = project_corner(0.0, r1)?;
     let p11 = project_corner(r1, r1)?;
+
+    // A square across a panorama's seam has corners at both edges of the image.
+    // Their differences cancel in the residual below, so it is refused here.
+    if let Some(period) = view.camera.x_period() {
+        let xs = [p00.0, p10.0, p01.0, p11.0];
+        let low = xs.into_iter().fold(f64::INFINITY, f64::min);
+        let high = xs.into_iter().fold(f64::NEG_INFINITY, f64::max);
+        if high - low > 0.5 * period {
+            return None;
+        }
+    }
 
     // 4th-corner residual: how far the true (projective + distorted) map
     // deviates from the 3-corner affine over the patch.
@@ -1024,13 +1036,9 @@ pub fn projected_patch_frame(
     let center = project(patch.center.coords)?;
     let u = project(patch.center.coords + patch.u_axis * patch.half_extent[0])?;
     let v = project(patch.center.coords + patch.v_axis * patch.half_extent[1])?;
-    Some((
-        center,
-        [
-            [u[0] - center[0], v[0] - center[0]],
-            [u[1] - center[1], v[1] - center[1]],
-        ],
-    ))
+    let du = view.camera.pixel_offset(center, u);
+    let dv = view.camera.pixel_offset(center, v);
+    Some((center, [[du[0], dv[0]], [du[1], dv[1]]]))
 }
 
 /// Untimed body of [`select_patch_views`] (split so the enclosing

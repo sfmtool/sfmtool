@@ -30,6 +30,9 @@ use crate::reconstruction::edited::EditedReconstruction;
 pub(in crate::bench) const IMG_W: u32 = 128;
 pub(in crate::bench) const IMG_H: u32 = 128;
 const FOCAL: f64 = 160.0;
+/// The width of [`Scene::panoramas`]' photographs, which gives them about
+/// [`FOCAL`] px per radian.
+pub(in crate::bench) const PANORAMA_W: u32 = 1024;
 pub(in crate::bench) const PLANE_Z: f64 = 4.0;
 const HALF_EXTENT: f64 = 0.12;
 /// The camera centres, in world space. The first two observe the point; the
@@ -225,6 +228,67 @@ impl Scene {
                 }
                 let image = ImageU8::new(camera.width, camera.height, 1, data).unwrap();
                 in_memory(&image)
+            })
+            .unzip();
+        Self {
+            centers: centers.to_vec(),
+            cameras: centers.iter().map(|_| camera.clone()).collect(),
+            poses,
+            pyramids,
+            sources,
+        }
+    }
+
+    /// A capture of the textured plane `z = depth` from a full panorama at each
+    /// of `centers`, whose forward axis is world `+z` turned by `turn` radians
+    /// about the camera's up axis; what is not the plane is a flat grey.
+    ///
+    /// At a `turn` of zero the plane is ahead, round the middle of every
+    /// photograph, and at half a turn it is straight behind, across the seam
+    /// where the left and right edges meet. The two hold the same pixels moved
+    /// by half a width, so what a step reads must be the same in both.
+    pub(in crate::bench) fn panoramas(centers: &[[f64; 3]], depth: f64, turn: f64) -> Self {
+        let camera = CameraIntrinsics {
+            model: CameraModel::Equirectangular,
+            width: PANORAMA_W,
+            height: PANORAMA_W / 2,
+            rolling_shutter: None,
+        };
+        let turned = nalgebra::Rotation3::from_axis_angle(&Vector3::y_axis(), turn);
+        let poses: Vec<RigidTransform> = centers
+            .iter()
+            .map(|&c| {
+                let ahead = pose(c);
+                RigidTransform {
+                    rotation: crate::geometry::RotQuaternion::from_rotation_matrix(
+                        turned.matrix() * ahead.rotation.to_rotation_matrix(),
+                    ),
+                    translation: turned * ahead.translation,
+                }
+            })
+            .collect();
+        let (pyramids, sources) = centers
+            .iter()
+            .zip(&poses)
+            .map(|(&c, pose)| {
+                let world_from_cam = pose.rotation.to_rotation_matrix().transpose();
+                let mut data = Vec::with_capacity((camera.width * camera.height) as usize);
+                for row in 0..camera.height {
+                    for col in 0..camera.width {
+                        let ray = camera
+                            .pixel_to_ray(f64::from(col) + 0.5, f64::from(row) + 0.5)
+                            .expect("a panorama maps every pixel to a ray");
+                        let d = world_from_cam * Vector3::from(ray);
+                        let v = if d.z > 0.5 {
+                            let t = (depth - c[2]) / d.z;
+                            texture(c[0] + t * d.x, c[1] + t * d.y, depth)
+                        } else {
+                            128.0
+                        };
+                        data.push(v.clamp(0.0, 255.0).round() as u8);
+                    }
+                }
+                in_memory(&ImageU8::new(camera.width, camera.height, 1, data).unwrap())
             })
             .unzip();
         Self {

@@ -285,7 +285,8 @@ pub(super) fn read_checked(
                     oc.to_camera_homogeneous(ray, 0.0)
                 };
             }
-            if points.iter().any(|p| -p.z <= 1e-9) {
+            // A perspective lens sees nothing at or behind its image plane.
+            if !oc.sees_past_90() && points.iter().any(|p| -p.z <= 1e-9) {
                 continue;
             }
             for (k, p) in points.iter().enumerate() {

@@ -1012,8 +1012,9 @@ fn patch_grid_rays(
 ///
 /// An equirectangular camera's `x` wraps at the longitude `±π`, a period of
 /// the image width, so each `x` difference is taken the shorter way round
-/// ([`CameraIntrinsics::pixel_offset`]) before the differences are averaged; a patch straddling the seam behind the camera
-/// reads the same Jacobian as one in front of it.
+/// ([`CameraIntrinsics::pixel_offset`]) before the differences are averaged; a
+/// patch straddling the seam behind the camera reads the same Jacobian as one
+/// in front of it.
 pub fn patch_grid_jacobian(
     patch_frame: &OrientedPatch,
     camera: &CameraIntrinsics,

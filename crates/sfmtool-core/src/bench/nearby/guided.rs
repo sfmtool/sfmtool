@@ -17,6 +17,7 @@ use sfmtool_sift_format::{
 };
 
 use crate::bench::track_at_pixel::ViewCamera;
+use crate::camera::CameraIntrinsics;
 use crate::features::kdforest::ImageKeypoints;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
@@ -286,10 +287,11 @@ impl Default for GuidedOptions {
     }
 }
 
-/// The rows of `keypoints` within `radius_px` of `pixel` and further than
+/// The rows of `keypoints`, `camera`'s, within `radius_px` of `pixel` and further than
 /// `skip_px`, nearest first, at most `limit`; rows at one distance keep their
 /// order.
 pub(super) fn keypoints_near(
+    camera: &CameraIntrinsics,
     keypoints: &ImageKeypoints,
     pixel: [f64; 2],
     radius_px: f64,
@@ -300,7 +302,7 @@ pub(super) fn keypoints_near(
         .positions
         .iter()
         .enumerate()
-        .map(|(k, p)| (k, pixel_distance([f64::from(p[0]), f64::from(p[1])], pixel)))
+        .map(|(k, p)| (k, pixel_distance(camera, p.map(f64::from), pixel)))
         .filter(|&(_, d)| d <= radius_px && d > skip_px)
         .collect();
     rows.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -387,6 +389,7 @@ pub fn guided_matches(
     let q = image as usize;
     let kq = &source.keypoints[q];
     let rows = keypoints_near(
+        views[q].camera,
         kq,
         pixel,
         options.radius_px,

@@ -74,10 +74,11 @@ def _curve_anchor_depths(
     Uses the reconstructed track depth when a finite triangulated 3D point is
     available (and is in front of the camera); otherwise, as for a point at
     infinity, which has no depth, the baseline length
-    `‖C_other − C_from‖`. A panorama (`from_panorama`) sees points on every side,
-    so its depth is the distance to the point. `track_point_indexes` is one entry per feature pair with
-    `-1` marking unmatched features. See specs/core/camera/epipolar-curves.md
-    ("Caller-side seeding strategy") for the rationale.
+    `‖C_other − C_from‖`. A panorama (`from_panorama`) sees points on every
+    side, so its depth is the distance to the point. `track_point_indexes` is
+    one entry per feature pair with `-1` marking unmatched features. See
+    specs/core/camera/epipolar-curves.md ("Caller-side seeding strategy") for
+    the rationale.
     """
     c_from = -R_from.T @ t_from
     c_other = -R_other.T @ t_other

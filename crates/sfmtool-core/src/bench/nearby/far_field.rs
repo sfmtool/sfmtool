@@ -605,7 +605,7 @@ pub fn far_field_sweep(
         };
         let (reading, kept) = refit.group(reading, &read, k, &agree, progress);
         if kept {
-            sweep.keep_unless_repeated(reading);
+            sweep.keep_unless_repeated(views, reading);
         } else {
             sweep.dropped.push(reading);
         }
@@ -627,11 +627,15 @@ impl FarFieldSweep {
     /// the same group are refitted on the same sightings, move to the same
     /// place, and come out as one track twice. The readings are kept highest
     /// peak first, so the one kept is the higher.
-    pub(super) fn keep_unless_repeated(&mut self, mut reading: FarFieldReading) {
+    pub(super) fn keep_unless_repeated(
+        &mut self,
+        views: &[ProjectedImage<'_>],
+        mut reading: FarFieldReading,
+    ) {
         let repeated = self
             .readings
             .iter()
-            .find(|kept| same_sightings(&kept.views, &reading.views));
+            .find(|kept| same_sightings(views, &kept.views, &reading.views));
         match repeated {
             Some(kept) => {
                 reading.repeats = Some(kept.metrics.peak_rank);
@@ -850,10 +854,8 @@ impl Refitter<'_, '_> {
         let cq = &self.cameras[self.image as usize];
         let land = if at_inf {
             cq.project_direction(&x)
-        } else if cq.depth(&x) > 0.0 {
-            cq.project_homogeneous(&x, 1.0)
         } else {
-            None
+            cq.project_homogeneous(&x, 1.0)
         };
         let Some(land) = land.filter(|&l| cq.in_frame(l, 2.0)) else {
             reading.refit = Some(Refit::OffTheImage);

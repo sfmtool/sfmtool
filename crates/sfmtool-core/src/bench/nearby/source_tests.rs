@@ -23,12 +23,15 @@ use sfmtool_sift_format::{
     SIFT_FORMAT_VERSION,
 };
 
-use crate::bench::tests::scene::{edited as scene_edited, fixture_points, Scene, PLANE_Z};
+use crate::bench::tests::scene::{
+    edited as scene_edited, fixture_points, Scene, PANORAMA_W, PLANE_Z,
+};
 use crate::bench::track_at_pixel::tests::matches_file;
 use crate::bench::track_at_pixel::{
     MatchesClusters, SiftIndexSource, ViewCamera, STATUS_KEPT, STATUS_REFERENCE,
     STATUS_REJECTED_LOW_ZNCC, STATUS_REJECTED_SHIFT, STATUS_REJECTED_UNLOCALIZABLE_CELLS,
 };
+use crate::camera::sampler::RegionPool;
 use crate::camera::{CameraIntrinsics, CameraModel};
 use crate::features::kdforest::{
     FeatureGeometry, FeatureOrigin, ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions,
@@ -40,6 +43,7 @@ use crate::progress::{Event, Progress};
 use crate::reconstruction::data::SfmrReconstruction;
 use crate::reconstruction::edited::EditedReconstruction;
 
+use super::candidate::same_sightings;
 use super::*;
 
 /// The grid's point at the middle, which the queries hold out.
@@ -1540,4 +1544,199 @@ fn each_stage_of_a_find_moves_the_bar_over_a_share_of_its_own() {
             ("depth layers", 100.0),
         ],
     );
+}
+
+// ---- Across a panorama's seam ------------------------------------------------
+
+/// Two exact sightings of a point behind two panoramas meet at it, with one of
+/// them on the seam.
+#[test]
+fn sightings_behind_two_panoramas_meet_with_no_error() {
+    let scene = Scene::panoramas(&[[0.0; 3], [1.0, 0.0, 0.0]], PLANE_Z, std::f64::consts::PI);
+    let point = Point3::new(1e-3, 0.3, PLANE_Z);
+    let sightings = [0, 1].map(|i| (i, scene.project(i as usize, point)));
+    assert!(sightings[0].1[0] < 0.5 || sightings[0].1[0] > f64::from(PANORAMA_W) - 0.5);
+    let met = triangulate_sightings(&scene.views(), &sightings).expect("the rays meet");
+    assert!((met.position - point.coords).norm() < 1e-9);
+    assert!(met.max_error_px() < 1e-6);
+}
+
+/// Two cameras whose sightings of a point are at each edge of their panoramas,
+/// a fraction of a pixel off it, are off where the rays meet by that fraction.
+#[test]
+fn sightings_at_each_edge_of_a_panorama_are_off_by_a_fraction_of_a_pixel() {
+    let centers = [[0.0; 3], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]];
+    let scene = Scene::panoramas(&centers, PLANE_Z, std::f64::consts::PI);
+    let point = Point3::new(0.0, 0.3, PLANE_Z);
+    let mut sightings = [0, 1, 2].map(|i| (i, scene.project(i as usize, point)));
+    sightings[0].1[0] = 0.4;
+    sightings[1].1[0] = f64::from(PANORAMA_W) - 0.4;
+    let met = triangulate_sightings(&scene.views(), &sightings).expect("the rays meet");
+    assert!(
+        (0.2..1.0).contains(&met.max_error_px()),
+        "{}",
+        met.max_error_px()
+    );
+}
+
+/// A point whose keypoint is across the seam from its projection, by a fraction
+/// of a pixel, is found, with that fraction as its error.
+#[test]
+fn a_point_seen_across_the_seam_from_its_projection_is_found() {
+    let scene = Scene::panoramas(&FOUR, PLANE_Z, std::f64::consts::PI);
+    let point = Point3::new(FOUR[0][0] + 1e-4, 0.0, PLANE_Z);
+    let mut recon = fixture_points(&scene, &[point]);
+    let width = f64::from(PANORAMA_W);
+    let at = scene.project(0, point);
+    let across = if at[0] < 1.0 { width - 0.2 } else { 0.2 };
+    recon.point_set.keypoints_xy.as_mut().expect("keypoints")[[0, 0]] = across as f32;
+    let edited = EditedReconstruction::new(Arc::new(recon));
+    let options = PointsOptions::default();
+    let found = nearby_points(&edited, &scene.views(), 0, at, &options, &Progress::none())
+        .expect("the query is valid");
+    assert_eq!(found.len(), 1);
+    assert!(
+        (0.1..0.3).contains(&found[0].max_reproj_px),
+        "{}",
+        found[0].max_reproj_px
+    );
+}
+
+/// A fisheye's sightings of a point 100 degrees off its axis meet as a
+/// panorama's do; a perspective lens has no sighting there to meet.
+#[test]
+fn sightings_past_ninety_degrees_off_a_fisheye_meet() {
+    let fisheye = CameraIntrinsics {
+        model: CameraModel::SimpleFisheye {
+            focal_length: 240.0,
+            principal_point_x: 500.0,
+            principal_point_y: 500.0,
+        },
+        width: 1000,
+        height: 1000,
+        rolling_shutter: None,
+    };
+    let scene = Scene::looking_at(
+        &[[0.0; 3], [0.0, 1.0, 0.0]],
+        Point3::new(0.0, 0.0, 1000.0),
+        fisheye,
+        |_, _| 128.0,
+    );
+    let angle = 100f64.to_radians();
+    let point = Point3::new(5.0 * angle.sin(), 0.0, 5.0 * angle.cos());
+    let sightings = [0, 1].map(|i| (i, scene.project(i as usize, point)));
+    let met = triangulate_sightings(&scene.views(), &sightings).expect("the rays meet");
+    assert!((met.position - point.coords).norm() < 1e-9);
+    assert!(met.max_error_px() < 1e-6);
+}
+
+/// What each source finds round a pixel beside the seam, by its distances and
+/// positions, with the plane ahead of the panoramas or behind them.
+fn found_round(scene: &Scene) -> [Vec<NearbyCandidate>; 3] {
+    let views = scene.views();
+    let width = f64::from(PANORAMA_W);
+    // A pixel and a half to the left of the point, which puts the seam between
+    // the two when the point is behind.
+    let p = scene.project(0, ON_PLANE);
+    let pixel = [(p[0] - 1.5).rem_euclid(width), p[1]];
+    let points: Vec<Point3<f64>> = (-1..=1)
+        .flat_map(|j| {
+            (-1..=1).map(move |i| ON_PLANE + Vector3::new(f64::from(i), f64::from(j), 0.0) * 0.2)
+        })
+        .collect();
+    let edited = EditedReconstruction::new(Arc::new(fixture_points(scene, &points)));
+    let none = Progress::none();
+    let near = nearby_points(&edited, &views, 0, pixel, &PointsOptions::default(), &none);
+    let clusters = clusters_of(&[(0..4)
+        .map(|i| member(scene, i, ON_PLANE, 0.0, STATUS_KEPT))
+        .collect()]);
+    let options = ClusterTracksOptions::default();
+    let grouped = nearby_cluster_tracks(&views, &clusters, 0, pixel, &options, &none);
+    let f = features(scene);
+    let descriptors: Vec<ImageDescriptors> = f
+        .descriptors
+        .iter()
+        .map(|d| ImageDescriptors::new(d.clone()).expect("whole rows"))
+        .collect();
+    let rays = KeypointRays::new(views.len());
+    let source = GuidedSource {
+        keypoints: &f.keypoints,
+        descriptors: &descriptors,
+        rays: &rays,
+    };
+    let guided = guided_matches(&views, &source, 0, pixel, &GuidedOptions::default(), &none);
+    [near, grouped, guided].map(|found| found.expect("the query is valid"))
+}
+
+/// Every source finds round a pixel beside the seam, behind the panoramas, what
+/// it finds round the same pixel ahead of them.
+#[test]
+fn the_sources_find_behind_a_panorama_what_they_find_ahead() {
+    // The first camera sees `ON_PLANE` on its seam.
+    let mut centers = FOUR;
+    centers[0][0] = ON_PLANE.x - 1e-4;
+    let [ahead, behind] = [0.0, std::f64::consts::PI]
+        .map(|turn| found_round(&Scene::panoramas(&centers, PLANE_Z, turn)));
+    for ((a, b), least) in ahead.iter().zip(&behind).zip([8, 1, 6]) {
+        assert!(a.len() >= least, "{} found", a.len());
+        assert!(
+            (a[0].distance_px - 1.5).abs() < 1e-3,
+            "{}",
+            a[0].distance_px
+        );
+        assert!((a[0].position - ON_PLANE.coords).norm() < 1e-3);
+        assert_eq!(a.len(), b.len());
+        for (a, b) in a.iter().zip(b) {
+            assert_eq!((a.id, a.sightings.len()), (b.id, b.sightings.len()));
+            assert!((a.position - b.position).norm() < 1e-3);
+            assert!((a.distance_px - b.distance_px).abs() < 1e-3);
+            assert!((a.max_reproj_px - b.max_reproj_px).abs() < 1e-3);
+        }
+    }
+}
+
+/// Sightings on each side of the seam, a fraction of a pixel apart, are the
+/// same track; at one width apart on a lens they are not.
+#[test]
+fn sightings_either_side_of_the_seam_are_the_same_track() {
+    let panoramas = Scene::panoramas(&FOUR[..2], PLANE_Z, 0.0);
+    let w = f64::from(PANORAMA_W);
+    let a = [(0, [0.2, 50.0]), (1, [70.0, 40.0])];
+    let b = [(0, [w - 0.2, 50.0]), (1, [70.0, 40.0])];
+    assert!(same_sightings(&panoramas.views(), &a, &b));
+    let lenses = Scene::from_centers(&FOUR[..2], PLANE_Z);
+    assert!(!same_sightings(&lenses.views(), &a, &b));
+}
+
+/// The far-field sweep of a pixel behind the panoramas reads the plane's depth
+/// from the photographs' own content, as it does ahead. The pixel is 40 px off
+/// the seam, since a window that crosses the seam is not read.
+#[test]
+fn the_far_field_sweep_behind_a_panorama_reads_the_depth_ahead() {
+    // A plane far enough to be within the sweep's disparities.
+    let depth = 30.0;
+    let [ahead, behind] = [0.0, std::f64::consts::PI].map(|turn| {
+        let scene = Scene::panoramas(&FOUR, depth, turn);
+        let point = Point3::new(7.5, 0.0, depth);
+        let edited = EditedReconstruction::new(Arc::new(fixture_points(&scene, &[point])));
+        let found = far_field_sweep(
+            &edited,
+            &scene.views(),
+            &RegionPool::for_kernel_call(),
+            0,
+            scene.project(0, point),
+            &FarFieldOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the query is valid");
+        let first = found.readings.first().expect("a reading").clone();
+        assert!(
+            (first.position - point.coords).norm() < 0.1 * depth,
+            "{first:?}"
+        );
+        first
+    });
+    assert_eq!(ahead.views.len(), 4);
+    assert_eq!(behind.views.len(), 4);
+    assert!((ahead.position - behind.position).norm() < 0.05 * depth);
 }

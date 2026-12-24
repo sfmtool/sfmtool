@@ -596,8 +596,9 @@ impl PyCameraIntrinsics {
     ///         coefficient or a rate that is not finite, a radial correction
     ///         or rates on another model, a degenerate spline domain, or rates
     ///         without a scanlines setting, or a focal scale or offset on an
-    ///         ``EQUIRECTANGULAR`` camera, which has neither to adjust), as ``from_dict`` and pickling
-    ///         refuse a rolling shutter they cannot apply.
+    ///         ``EQUIRECTANGULAR`` camera, which has neither to adjust), as
+    ///         ``from_dict`` and pickling refuse a rolling shutter they cannot
+    ///         apply.
     #[pyo3(signature = (
         focal=0.0,
         principal_point=(0.0, 0.0),

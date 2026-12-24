@@ -327,14 +327,21 @@ by 0.01 px, which allows for rounding and is far below any difference that means
 another panorama. One that covers part of the sphere, or more than it, has no
 counterpart in version 21, so a reader refuses the file, naming the camera and
 saying that partial panoramas are no longer supported, and `sfm ws upgrade` lists
-it as not converted with that reason and leaves it as it is. No command of a
-release wrote one; a file holds one only if it was made through the Python or
-Rust API or by hand. In a version 21 file an `EQUIRECTANGULAR` camera with any
-parameter is refused by a reader, a verifier and a writer.
+it as not converted with that reason and leaves it as it is. A file holds one if
+it was made through the Python or Rust API or by hand, or if sfmtool 0.4.1's own
+bundle adjustment, in the viewer or through
+`EditedReconstruction.bundle_adjust`, released each image's principal point on a
+full panorama, as described next. In a version 21 file an `EQUIRECTANGULAR`
+camera with any parameter is refused by a reader, a verifier and a writer.
 
 An `EQUIRECTANGULAR` camera has no focal length or principal point for its images
 to adjust, so a file of any version whose camera of that model lists `"focal"` or
-`"principal_point"` in `per_image_adjustments` is refused.
+`"principal_point"` in `per_image_adjustments` is refused. sfmtool 0.4.1's bundle
+adjustment writes such a file, at version 16, when it releases the focal or the
+principal point of each image of a panorama, and releasing the principal points
+also moves the shared one off the image centre, so that the camera is no longer
+the full sphere. Such a file is not converted: adjust the original reconstruction
+again without that release.
 
 This changed in place while version 21 was current, for the reason the name did:
 no release writes the version and no file under `test-data/` holds a camera of

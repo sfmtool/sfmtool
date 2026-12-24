@@ -167,7 +167,7 @@ fn show_copy_menu(ui: &mut egui::Ui, camera: &CameraIntrinsics, pose: Option<&Po
             ui.ctx().copy_text(parameters_json(camera));
             ui.close();
         }
-        if ui.button("K matrix").clicked() {
+        if super::parameters::has_k(camera) && ui.button("K matrix").clicked() {
             let k = camera.intrinsic_matrix();
             let rows: Vec<Vec<f64>> = (0..3)
                 .map(|r| (0..3).map(|c| k[(r, c)]).collect())

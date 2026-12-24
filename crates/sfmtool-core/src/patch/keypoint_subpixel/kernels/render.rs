@@ -568,9 +568,11 @@ pub(in crate::patch::keypoint_subpixel) fn grid_to_source_scale(
     let p00 = project_corner(0.0, 0.0)?;
     let p10 = project_corner(r1, 0.0)?;
     let p01 = project_corner(0.0, r1)?;
-    let du = (p10.0 - p00.0).hypot(p10.1 - p00.1) / r1;
-    let dv = (p01.0 - p00.0).hypot(p01.1 - p00.1) / r1;
-    Some(du.max(dv))
+    let step_to = |p: (f64, f64)| {
+        let [dx, dy] = view.camera.pixel_offset([p00.0, p00.1], [p.0, p.1]);
+        dx.hypot(dy) / r1
+    };
+    Some(step_to(p10).max(step_to(p01)))
 }
 
 /// [`render_refine_tile`] behind the coarse-grid gate: `None` (no tile — the

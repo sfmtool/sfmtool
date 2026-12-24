@@ -2853,7 +2853,8 @@ impl<'a> Lens<'a> {
     /// on this camera alone, and a model a release is not exact for keeps that
     /// parameter fixed, whatever the other cameras of the solve do. The
     /// principal point is released, shared or per image, on every model that
-    /// has one ([`principal_point_is_releasable`]). A per-image release holds the shared value of its kind.
+    /// has one ([`principal_point_is_releasable`]). A per-image release holds
+    /// the shared value of its kind.
     #[allow(clippy::too_many_arguments)]
     fn new(
         base: &'a CameraIntrinsics,

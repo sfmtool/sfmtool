@@ -564,6 +564,23 @@ impl View<'_> {
         if missed {
             return Some([0, 0, self.options.width, self.options.height]);
         }
+        if let Some(period) = self.camera.x_period() {
+            // A box across a panorama's seam has edges at both sides of the
+            // canvas, and one that a pole's ray enters covers every longitude up
+            // to that pole, past the last of its edges.
+            for (pole, y) in [(1.0, 0.0), (-1.0, h)] {
+                let ray = self.rotation.transpose() * Vector3::new(0.0, pole, 0.0);
+                let origin = patch.inverse * (self.centre - patch.center.coords);
+                let unit = (patch.inverse * ray).normalize();
+                if ray_box_entry(origin, unit, patch.range).is_some() {
+                    (x_min, x_max) = (0.0, w);
+                    (y_min, y_max) = (y_min.min(y), y_max.max(y));
+                }
+            }
+            if x_max - x_min > 0.5 * period * ps {
+                (x_min, x_max) = (0.0, w);
+            }
+        }
         // A pixel whose centre is within a pixel of the projected box.
         let x0 = (x_min - 1.0).floor().max(0.0);
         let y0 = (y_min - 1.0).floor().max(0.0);

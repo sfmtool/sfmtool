@@ -504,8 +504,11 @@ top or bottom row is the same direction: the projection gives the row exactly an
 some column in it. The left and right edges are both longitude ±180°, the
 **seam** straight behind the camera, so two pixels beside it can be nearly the
 image width apart and nearly the same direction. `CameraIntrinsics::pixel_offset`
-is the offset between two pixels that takes `x` the shorter way round, and every
-reprojection residual outside the bundle adjustment uses it.
+is the offset between two pixels that takes `x` the shorter way round, which
+every reprojection residual outside the bundle adjustment and every size of a
+projected patch uses. `CameraIntrinsics::pixel_beside` is a pixel on the same side
+of the seam as another, up to a width outside the image, which keeps an outline or
+a box across the seam in one piece.
 
 **`pixel_to_ray`:**
 ```
@@ -513,18 +516,6 @@ longitude = (u - cx) / fx
 latitude  = -(v - cy) / fy
 ray = [sin(longitude) * cos(latitude), sin(latitude), -cos(longitude) * cos(latitude)]
 ```
-
-**Standard full-sphere panorama** (360° x 180°) at a given resolution:
-```
-focal_length_x = width / (2 * pi)
-focal_length_y = height / pi
-principal_point_x = width / 2
-principal_point_y = height / 2
-```
-
-The focal length and principal point parameterization allows sub-regions of a
-panorama to be represented (e.g. a 120° horizontal strip), or non-square pixel
-aspect ratios, using the same model.
 
 **Distortion:** `distort()` and `undistort()` are identity operations (no
 distortion coefficients). `has_distortion()` returns false.

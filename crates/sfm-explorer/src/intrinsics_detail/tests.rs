@@ -376,6 +376,27 @@ fn a_fisheye_replaces_the_p_row_with_a_statement() {
         "Not a linear projection — this model has no 3×4 P"
     ));
     assert!(!says(&painted, "P = K · S · [ R | t ]"));
+    // The note under `K` states no projection matrix either.
+    assert!(says(&painted, "K is in the optical frame"));
+    assert!(!says(&painted, "P = K"), "{painted:?}");
+}
+
+/// A panorama has no `K`, sees 180° off its axis, and has no diagonal apart
+/// from its vertical span.
+#[test]
+fn a_panorama_shows_its_whole_sphere_and_no_k() {
+    let painted = show(&equirectangular_node(), Some(0), Some(0));
+    for shown in ["horizontal FOV", "360.0°", "vertical FOV", "180.0°"] {
+        assert!(says(&painted, shown), "{shown}: {painted:?}");
+    }
+    for absent in ["diagonal FOV", "K is in", "P = K", "corner "] {
+        assert!(!says(&painted, absent), "{absent}: {painted:?}");
+    }
+    assert!(says(&painted, "Not a linear projection"));
+    let row = painted.iter().position(|t| t == "max off-axis angle");
+    assert_eq!(painted[row.expect("the row") + 1], "180.0°");
+    // The Projection plot runs to the left and right edges.
+    assert!(says(&painted, "h edge 180.0°"), "{painted:?}");
 }
 
 #[test]

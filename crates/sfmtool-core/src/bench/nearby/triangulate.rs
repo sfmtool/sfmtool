@@ -45,8 +45,10 @@ impl RayMeeting {
 /// Each sighting `(image, pixel)` contributes the ray from its camera centre
 /// through its pixel, and the point minimises the sum of squared distances to
 /// the rays. `None` when the rays fix no point (they are all parallel), when a
-/// sighting's image is not one of `views`, or when the point is behind a
-/// sighting's camera or outside its lens model.
+/// sighting's image is not one of `views`, or when a sighting's lens does not
+/// see the point: it is behind a perspective camera, or outside the lens model.
+/// A fisheye or a panorama sees past 90° off its axis, so a point back there is
+/// answered as any other.
 ///
 /// # Example
 ///
@@ -98,10 +100,7 @@ fn meet<'c, 'v: 'c>(
     for &(image, pixel) in sightings {
         let cam = camera(image);
         let q = cam.project_homogeneous(&x, 1.0)?;
-        if cam.depth(&x) <= 0.0 {
-            return None;
-        }
-        let (dx, dy) = (q[0] - pixel[0], q[1] - pixel[1]);
+        let [dx, dy] = cam.pixel_offset(pixel, q);
         errors_px.push((dx * dx + dy * dy).sqrt());
     }
     Some(RayMeeting {

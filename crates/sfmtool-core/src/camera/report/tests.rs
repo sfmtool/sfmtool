@@ -427,6 +427,23 @@ fn field_of_view_on_a_full_panorama_is_360_by_180() {
     let fov = field_of_view(&cam).unwrap();
     assert_relative_eq!(fov.horizontal, 360.0, epsilon = 1e-9);
     assert_relative_eq!(fov.vertical, 180.0, epsilon = 1e-9);
+    // Straight behind the camera, at the middle of the left and right edges.
+    // The corners are the poles, 90° off the axis.
+    assert_eq!(fov.max_off_axis, 180.0);
+    assert_relative_eq!(
+        off_axis_angle_deg(&cam, 0.0, 0.5 * f64::from(cam.height)),
+        180.0,
+        epsilon = 1e-9
+    );
+    // The radial profile reaches that far, along the equator, to half a width.
+    let profile = radial_profile(&cam, 0.0, 33);
+    assert_eq!(profile.len(), 33);
+    assert_eq!(profile[32].theta_deg, 180.0);
+    assert_relative_eq!(
+        profile[32].radius_px,
+        0.5 * f64::from(cam.width),
+        epsilon = 1e-9
+    );
 }
 
 #[test]

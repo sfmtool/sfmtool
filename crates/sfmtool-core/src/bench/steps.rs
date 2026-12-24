@@ -1807,7 +1807,11 @@ pub fn resize_patch_to_pixel(
             }
             // The pointer's offset from the sighting, written in the shape's own
             // two columns: one coefficient per axis, in keypoint-frame units.
-            let (dx, dy) = (pixel[0] - site[0], pixel[1] - site[1]);
+            let camera = view_of(edited, image).ok().map(|(camera, _)| camera);
+            let [dx, dy] = match &camera {
+                Some(camera) => camera.pixel_offset(site, pixel),
+                None => [pixel[0] - site[0], pixel[1] - site[1]],
+            };
             let along = match edge.axis() {
                 Axis::U => (shape[1][1] * dx - shape[0][1] * dy) / det,
                 Axis::V => (-shape[1][0] * dx + shape[0][0] * dy) / det,
@@ -1844,6 +1848,11 @@ pub fn resize_patch_to_pixel(
                 site[0] + reach[0] * (scale - 1.0),
                 site[1] + reach[1] * (scale - 1.0),
             ];
+            // Back into a panorama's image where the move crossed its seam.
+            let position = match &camera {
+                Some(camera) => camera.pixel_beside([0.5 * f64::from(camera.width), 0.0], position),
+                None => position,
+            };
             let scaled = [
                 [shape[0][0] * scale, shape[0][1] * scale],
                 [shape[1][0] * scale, shape[1][1] * scale],
@@ -2721,6 +2730,9 @@ pub const CLAMP_INSET_PX: f64 = 1e-6;
 /// step carries it through the patch and back (a ray, a slide onto it, a
 /// projection), which returns it a rounding error to either side, and a pixel
 /// on the edge would then land off the photograph as often as on it.
+///
+/// A panorama goes all the way round, so nothing is past its left or right
+/// edge: a pixel there is the one a whole width back, and is not a clamp.
 pub fn clamp_to_photograph(
     camera: &crate::camera::CameraIntrinsics,
     pixel: [f64; 2],
@@ -2735,11 +2747,17 @@ pub fn clamp_to_photograph(
             value
         }
     };
+    let named = match camera.x_period() {
+        Some(period) if !(0.0..period).contains(&pixel[0]) => {
+            [pixel[0].rem_euclid(period), pixel[1]]
+        }
+        _ => pixel,
+    };
     let landed = [
-        inside(pixel[0], camera.width),
-        inside(pixel[1], camera.height),
+        inside(named[0], camera.width),
+        inside(named[1], camera.height),
     ];
-    ((landed != pixel).then_some(pixel), landed)
+    ((landed != named).then_some(pixel), landed)
 }
 
 /// [`clamp_to_photograph`] against the camera of the image `observation` is in, and a

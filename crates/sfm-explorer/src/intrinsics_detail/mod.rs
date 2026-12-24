@@ -324,8 +324,10 @@ impl IntrinsicsDetail {
                     }
                 }
                 ui.separator();
-                parameters::show_k(ui, camera);
-                ui.separator();
+                if parameters::has_k(camera) {
+                    parameters::show_k(ui, camera);
+                    ui.separator();
+                }
                 let comparison = match (
                     proposed_camera.as_ref(),
                     proposed_derived.as_ref(),

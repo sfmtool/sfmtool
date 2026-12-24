@@ -82,7 +82,12 @@ sfm xform in.sfmr out.sfmr --to-embedded-patches --add-patch-bitmaps
 - **Projection** goes through the camera model's `ray_to_pixel`, so distorted
   and fisheye cameras (e.g. `OPENCV_FISHEYE` rigs) are handled. Each patch is
   drawn as a straight-edged quad, so a large patch on a fisheye does not follow
-  the lens curvature within the quad.
+  the lens curvature within the quad. A square behind the image plane, one more
+  than 90 degrees off the camera's axis, is not drawn, also where a fisheye sees
+  it. An `EQUIRECTANGULAR` camera sees all round, so its squares are drawn
+  wherever they are, one across the seam at both edges of the image, and are
+  sorted by distance from the camera; one that encloses a pole of the image is
+  left out.
 
 ## Measured patch surfaces
 

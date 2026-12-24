@@ -92,19 +92,17 @@ fn affine_shape_through(
     // translation for a point at infinity, so its corners project as
     // directions.
     let w = point.w;
-    let project = |world: Vector3<f64>| -> Option<(f64, f64)> {
+    let project = |world: Vector3<f64>| -> Option<[f64; 2]> {
         let p_cam = r * world + w * image.translation_xyz;
-        camera.ray_to_pixel([p_cam.x, p_cam.y, p_cam.z])
+        let (x, y) = camera.ray_to_pixel([p_cam.x, p_cam.y, p_cam.z])?;
+        Some([x, y])
     };
     let k = project(anchor)?;
-    let pu = project(anchor + u)?;
-    let pv = project(anchor + v)?;
+    let du = camera.pixel_offset(k, project(anchor + u)?);
+    let dv = camera.pixel_offset(k, project(anchor + v)?);
 
     // Columns are the projected half-axes: u -> column 0, v -> column 1.
-    Some([
-        [(pu.0 - k.0) as f32, (pv.0 - k.0) as f32],
-        [(pu.1 - k.1) as f32, (pv.1 - k.1) as f32],
-    ])
+    Some([[du[0] as f32, dv[0] as f32], [du[1] as f32, dv[1] as f32]])
 }
 
 impl SfmrReconstruction {
