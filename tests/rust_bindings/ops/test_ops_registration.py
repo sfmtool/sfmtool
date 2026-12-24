@@ -6,7 +6,15 @@
 import sfmtool._sfmtool.ops as extension_ops
 import sfmtool.ops
 
-_EXPECTED = {"OPS", "OpRun", "op_help", "op_info", "parse_op_text", "run"}
+_EXPECTED = {
+    "OPS",
+    "OpRefusedError",
+    "OpRun",
+    "op_help",
+    "op_info",
+    "parse_op_text",
+    "run",
+}
 
 
 def test_all_ops_bindings_registered():
@@ -22,4 +30,5 @@ def test_ops_submodule_public_name():
     `__module__` reads `sfmtool.ops`."""
     assert extension_ops.__name__ == "sfmtool.ops"
     assert extension_ops.OpRun.__module__ == "sfmtool.ops"
+    assert extension_ops.OpRefusedError.__module__ == "sfmtool.ops"
     assert extension_ops.run.__module__ == "sfmtool.ops"

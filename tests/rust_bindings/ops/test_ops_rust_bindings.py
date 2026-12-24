@@ -267,12 +267,62 @@ def test_the_photographs_are_read_after_the_input_is_checked(few, tmp_path):
     with pytest.raises(ValueError, match="`params.normal.op`: unknown op"):
         ops.run(REFINE, edited, {"normal": {"op": "wide"}})
     with pytest.raises(
-        ValueError, match=r"^`params.point_indexes\[0\]`: .* no point 9"
+        ops.OpRefusedError, match=r"^`params.point_indexes\[0\]`: .* no point 9"
     ):
         ops.run(REFINE, edited, {"point_indexes": [9]})
     for op_id in READING_OPS:
         with pytest.raises(FileNotFoundError):
             ops.run(op_id, edited)
+
+
+@pytest.mark.parametrize("resolution", [1000, 900])
+def test_a_run_too_large_for_memory_is_refused(few, resolution):
+    """At 1000 the check refuses it, taking the photographs to be grey; at 900
+    only the run does, which knows that they are in colour."""
+    recon, _ = few
+    settings = {"resolution": resolution, "read_half_extents": 8}
+    normal = {"op": "masked_plane_normal", "params": settings}
+    cache = PhotographCache()
+    with pytest.raises(ops.OpRefusedError, match="`resolution` is too large"):
+        ops.run(REFINE, EditedReconstruction(recon), {"normal": normal}, cache=cache)
+    # Each refusal comes from the side of the limit it is here for.
+    assert (cache.stats()["decodes"] > 0) == (resolution == 900)
+
+
+def test_only_what_the_op_refuses_is_an_op_refused_error(few, tmp_path):
+    """A ``ValueError`` too, so a caller that catches that one catches both."""
+    assert issubclass(ops.OpRefusedError, ValueError)
+    recon, _ = few
+    edited = EditedReconstruction(recon)
+    no_frames = EditedReconstruction(recon.clone_with_changes(patches=None))
+    for refused in (
+        lambda: ops.run(PRUNE, edited, {"ratio": 0.5}),
+        lambda: ops.run(PRUNE, edited, {"footprint_fraction": 0}),
+        lambda: ops.run(PRUNE, no_frames),
+        lambda: ops.parse_op_text(PRUNE, "radius=1"),
+        lambda: ops.parse_op_text(REFINE, "wide", setting="normal"),
+    ):
+        with pytest.raises(ops.OpRefusedError):
+            refused()
+
+    pyramids = ImagePyramidSet.read(recon)
+    image = int(recon.track_image_indexes[0])
+    photograph = _photograph(recon, image, tmp_path)
+    write_image_rgb(photograph, np.zeros((8, 6, 3), np.uint8))
+    for failed, says in (
+        (lambda: ops.run("no_such_op", edited), "unknown op"),
+        (
+            lambda: ops.run(EXPAND, edited, images=pyramids, cache=PhotographCache()),
+            "not both",
+        ),
+        (lambda: ops.run(EXPAND, edited), "is 6x8 but its camera is"),
+    ):
+        with pytest.raises(ValueError, match=says) as raised:
+            failed()
+        assert type(raised.value) is ValueError
+    photograph.unlink()
+    with pytest.raises(FileNotFoundError):
+        ops.run(EXPAND, edited)
 
 
 def test_a_photograph_that_is_not_its_cameras_size_is_refused(few, tmp_path):

@@ -11,7 +11,7 @@ needs no other code. See ``specs/ops.md`` § "The surfaces".
 import click
 
 from .._progress import _poll_counts
-from .._sfmtool.ops import op_info, parse_op_text, run
+from .._sfmtool.ops import OpRefusedError, op_info, parse_op_text, run
 from .._sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 
 
@@ -23,7 +23,8 @@ class OpTransform:
     its value is itself an op: ``settings`` is then ``[OP][,KEY=VALUE]...``.
 
     Raises ``ValueError`` for a setting the op does not take. :meth:`apply`
-    raises ``click.UsageError`` for a reconstruction the op cannot run on.
+    raises ``click.UsageError`` where the op refuses to run on the
+    reconstruction.
     """
 
     def __init__(self, op_id: str, settings: str = "", setting: str | None = None):
@@ -47,14 +48,10 @@ class OpTransform:
                     cache=cache,
                     progress=progress,
                 )
-        except ValueError as e:
-            # The op checks the reconstruction before the run reports anything.
-            # Its refusal there says that the chain does not fit this
-            # reconstruction, a usage error; a later one, such as a photograph
-            # of another size, is a failure of the step.
-            collected = progress.collected()
-            if collected.count() is not None or collected.phases():
-                raise
+        except OpRefusedError as e:
+            # The chain does not fit this reconstruction, a usage error. Any
+            # other exception, as for a photograph of another size, is a
+            # failure of the step.
             message = str(e)
             if recon.feature_source == "sift_files":
                 message += (

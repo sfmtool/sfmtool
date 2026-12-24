@@ -122,9 +122,9 @@ def workspace(tmp_path):
     return recon, path
 
 
-def _xform(path, option):
+def _xform(path, *option):
     out = path.with_name("out.sfmr")
-    result = CliRunner().invoke(main, ["xform", str(path), str(out), option])
+    result = CliRunner().invoke(main, ["xform", str(path), str(out), *option])
     assert not out.exists()
     return result
 
@@ -149,3 +149,30 @@ def test_a_photograph_of_another_size_is_a_failure_of_the_step(workspace, option
     result = _xform(path, option)
     assert result.exit_code == 1, result.output
     assert "is 6x8 but its camera is" in result.output
+
+
+@pytest.mark.parametrize("option", ["--refine-normals", "--expand-track-views"])
+def test_a_missing_photograph_is_a_failure_of_the_step(workspace, option):
+    recon, path = workspace
+    result = _xform(path, option)
+    assert result.exit_code == 1, result.output
+    assert any(name in result.output for name in recon.image_names)
+
+
+@pytest.mark.parametrize("resolution, photographs", [(1000, False), (900, True)])
+def test_a_run_too_large_for_memory_is_a_usage_error(
+    workspace, resolution, photographs
+):
+    """Refused at 1000 before a photograph is read, so none is there, and at 900
+    only once the photographs are read and known to be in colour."""
+    recon, path = workspace
+    settings = f"resolution={resolution},read_half_extents=8"
+    if photographs:
+        # Without them, the check passes and the read fails.
+        result = _xform(path, "--refine-normals", settings)
+        assert result.exit_code == 1, result.output
+        for name in recon.image_names:
+            shutil.copy(SEOUL_BULL_DIR / name, path.parent / name)
+    result = _xform(path, "--refine-normals", settings)
+    assert result.exit_code == 2, result.output
+    assert "`resolution` is too large" in result.output

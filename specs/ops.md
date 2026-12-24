@@ -167,6 +167,8 @@ impl OpError {
     pub fn under(self, at: &ParamPath) -> Self;
     // The setting a refusal names, and the reason without the setting's path.
     pub fn setting(&self) -> Option<(ParamPath, String)>;
+    // Whether the op refused the request, rather than failed while it ran.
+    pub fn is_refusal(&self) -> bool;
 }
 
 pub mod registry {
@@ -275,6 +277,21 @@ pub struct GeometryViewSourceOptions {
   check judges it at one channel, and the run by the photographs it is given,
   so a run whose check passed can still be refused for memory, before it works
   on any point.
+- **An error says whether it is a refusal by its kind.** `OpError::is_refusal`
+  is true for what the op refuses in the request, which it refuses again until
+  the request changes, and false for a run that failed or was cancelled. A
+  surface that treats the two differently asks it, and not when the error came,
+  since the memory refusal above comes from the check for some settings and from
+  the run for others:
+
+  | `OpError` | A refusal | Not a refusal |
+  |---|---|---|
+  | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
+  | `MissingResource`, `Cancelled` | | all: the first is a surface that prepared too little |
+  | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option` | `Flow`, `Tilt`, `Evaluate`, `Photograph`, `Cancelled` |
+  | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
+  | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
+  | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
 - **What a run reads besides its ports is a type.** `Op::Resources` names the
   context resources the op reads, and `run` receives that type and not the
   context, so an op cannot read a resource it has not declared. `DynOp::reads`
@@ -511,9 +528,12 @@ if done.changed:
   settings; then settings the op refuses, named by their path
   (`params.ratio`); then a reconstruction the op refuses, before it reads a
   photograph; then `images` and `cache` together, and a photograph that is not
-  its camera's size. Each is a
-  `ValueError`. A cancelled run is an `InterruptedError`, and a photograph that
-  does not exist a `FileNotFoundError`.
+  its camera's size. Each is a `ValueError`, and one that `OpError::is_refusal`
+  calls a refusal is an `sfmtool.ops.OpRefusedError`, a subclass of it, so a
+  caller can tell what the op refused from a photograph of the wrong size.
+  `parse_op_text` raises the same type for settings the op does not take. A
+  cancelled run is an `InterruptedError`, and a photograph that does not exist a
+  `FileNotFoundError`.
 - **What it can run** is an op that takes one reconstruction and writes its next
   version. The refusal of another, a normal step, says what it takes and points
   to `sfmtool.bench`, which has a function that does the same.
@@ -547,10 +567,10 @@ photograph cache. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in
 sentence case with the settings the option gives, as in `Expand all track views
 (geometry.min_relative_zncc=0.5)`. While the run goes, it prints every 5 s how
-many images it has read or points it has counted. A reconstruction that the op's
-check refuses is a usage error, `click.UsageError`, which adds for a `sift_files`
-one that `sfm xform --to-embedded-patches` converts it; the step tells such a
-refusal from a later failure by the run having reported no progress yet.
+many images it has read or points it has counted. An `OpRefusedError` from the run is
+a usage error, `click.UsageError`, exit status 2, which adds for a `sift_files`
+reconstruction that `sfm xform --to-embedded-patches` converts it. Any other
+exception is a failure of the step, exit status 1.
 `--op-help` takes the id of any op in the registry.
 
 **The viewer** runs such an op with `AppState::start_op(id, &ConfiguredOp)`
@@ -695,7 +715,11 @@ them, and the resources that each registered op declares.
 registry and checks that each op runs from Python, through `sfmtool.ops.run` or
 a named function of `sfmtool.bench`, and from `sfm xform`, or that a reason is
 stated why it does not; and that each op an option runs gives the same
-reconstruction and sentence from `sfm xform` as from Python. Two Rust tests of
+reconstruction and sentence from `sfm xform` as from Python. It also checks the
+exit status: 2 for a reconstruction the op refuses, and for a run refused for
+memory on each side of what the check knows, by the check at one channel and by
+the run at the photographs' three; 1 for a photograph that is missing or of
+another size. Two Rust tests of
 the viewer go through it for the other surfaces:
 `every_op_is_on_the_menu_or_says_why_not`
 ([scene_graph/tests.rs](../crates/sfm-explorer/src/scene_graph/tests.rs)), which
@@ -722,7 +746,8 @@ checks what `run` gives and refuses, on Prune Covered Observations, and
 `op_info`, `op_help` and `parse_op_text`. On six points of the seoul_bull
 ground truth and the two ops that read photographs, it checks that a run gives
 one answer whether it reads the files itself, through the caller's cache, or is
-given the photographs; that it decodes the photographs of the op's scope and no
+given the photographs; that an `OpRefusedError` is raised for each refusal and
+for no failure; that it decodes the photographs of the op's scope and no
 others, a deleted point's left out; that a missing file, one of another size, and
 `images` with `cache` are refused, and the settings and the reconstruction before
 any file is read; and the phase and count of the read, and a cancel in it. The

@@ -1057,7 +1057,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs) | `run`, which runs a registered op by its id, reading the photographs the op declares, and returns an `OpRun`, `OPS`, `op_info`, `op_help`, `parse_op_text` | [ops.md](ops.md) § "The surfaces" |
+| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs) | `run`, which runs a registered op by its id, reading the photographs the op declares, and returns an `OpRun`, `OpRefusedError`, the `ValueError` it raises for what the op refuses, `OPS`, `op_info`, `op_help`, `parse_op_text` | [ops.md](ops.md) § "The surfaces" |
 
 ### `matching`
 

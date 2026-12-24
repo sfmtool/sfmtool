@@ -132,8 +132,10 @@ refines and then bundle-adjusts.
 
 A reconstruction the op refuses, as one with no posed image is too, is a usage
 error with the refusal's sentence: `sfm xform` exits with status 2 and writes
-nothing. A photograph that is missing or not its camera's size is a failure of
-the step, status 1.
+nothing. So are settings at which one point would need too much memory,
+whether the op finds that before it reads the photographs or, since the memory
+grows with their channels, after. A photograph that is missing or not its
+camera's size is a failure of the step, status 1.
 
 ## What it writes
 

@@ -10,7 +10,8 @@
 
 use std::sync::Arc;
 
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::create_exception;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
@@ -31,12 +32,23 @@ use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 
 mod photographs;
 
-/// An op's refusal or failure as Python raises it: a param's refusal without
-/// [`OpError`]'s "bad params:", and any other error as [`kernel_err`] raises a
-/// kernel's.
+create_exception!(
+    sfmtool.ops,
+    OpRefusedError,
+    PyValueError,
+    "An op refused what it was asked: a setting, the reconstruction, or a run \
+     that would need too much memory. The same call is refused again until one \
+     of them changes. A run that fails, as on a photograph that cannot be read, \
+     raises another exception."
+);
+
+/// An op's error as Python raises it: a refusal ([`OpError::is_refusal`]) is an
+/// [`OpRefusedError`], a param's without [`OpError`]'s "bad params:", and any
+/// other error is raised as [`kernel_err`] raises a kernel's.
 fn op_err(e: OpError) -> PyErr {
     match e {
-        OpError::Params(e) => value_err(e),
+        OpError::Params(e) => OpRefusedError::new_err(e.to_string()),
+        e if e.is_refusal() => OpRefusedError::new_err(e.to_string()),
         e => kernel_err(e),
     }
 }
@@ -153,11 +165,13 @@ impl PyOpRun {
 /// that raises (``KeyboardInterrupt`` for Ctrl+C), or an ``on_event`` that
 /// raises, stops the run, and its exception is raised.
 ///
-/// Raises ``ValueError`` for an id that names no op, listing the ids; for an
-/// op that needs a track, saying so; for a setting the op
-/// does not have, or a value of the wrong type or out of its range, named by
-/// its path (``params.ratio``), settings the op refuses and a reconstruction
-/// the op refuses, before any photograph is read; for ``images`` and ``cache``
+/// Raises ``OpRefusedError``, a ``ValueError``, for what the op refuses: a
+/// setting it does not have, or a value of the wrong type or out of its range,
+/// named by its path (``params.ratio``), other settings it refuses and a
+/// reconstruction it refuses, all before any photograph is read; and a run that
+/// would need too much memory, which it may know only once the photographs are
+/// read. Raises a plain ``ValueError`` for an id that names no op, listing the
+/// ids; for an op that needs a track, saying so; for ``images`` and ``cache``
 /// together; and for a photograph that is not its camera's size, or ``images``
 /// that are not one per image. Raises ``TypeError`` for a value in ``params``
 /// that has no JSON form, ``FileNotFoundError`` for a photograph that does not
@@ -382,9 +396,9 @@ fn op_help(op_id: &str, setting: Option<&str>) -> PyResult<String> {
 ///
 /// Raises ``ValueError`` listing the ids for an id that names no op, for a
 /// ``setting`` that is none of the op's or whose value is no op, and
-/// ``ValueError`` naming the setting for an ``OP`` the setting does not take
-/// (with the ops it does), an unknown key (with the keys at its
-/// level), a value of the wrong type or out of its range, a key given twice,
+/// ``OpRefusedError``, a ``ValueError``, naming the setting for an ``OP`` the
+/// setting does not take (with the ops it does), an unknown key (with the keys
+/// at its level), a value of the wrong type or out of its range, a key given twice,
 /// and settings the op refuses.
 #[pyfunction]
 #[pyo3(signature = (op_id, text, *, setting = None))]
@@ -399,11 +413,11 @@ fn parse_op_text(
         None => op
             .params_schema()
             .parse_given_text(text)
-            .map_err(value_err)?,
+            .map_err(|e| op_err(e.into()))?,
         Some(setting) => {
             let choice = choice_of(op, setting)?
                 .parse_text(text)
-                .map_err(value_err)?;
+                .map_err(|e| op_err(e.into()))?;
             json!({ setting: choice })
         }
     };
@@ -411,7 +425,8 @@ fn parse_op_text(
     serde_to_py(py, &params)
 }
 
-/// Register `OPS`, `OpRun` and the functions on the `sfmtool.ops` submodule.
+/// Register `OPS`, `OpRun`, `OpRefusedError` and the functions on the
+/// `sfmtool.ops` submodule.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyOpRun>()?;
     m.add_function(wrap_pyfunction!(run_op, m)?)?;
@@ -419,6 +434,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(op_help, m)?)?;
     m.add_function(wrap_pyfunction!(parse_op_text, m)?)?;
     let ids = registry::OPS.iter().map(|op| op.id());
+    m.add("OpRefusedError", m.py().get_type::<OpRefusedError>())?;
     m.add("OPS", PyTuple::new(m.py(), ids)?)?;
     Ok(())
 }
