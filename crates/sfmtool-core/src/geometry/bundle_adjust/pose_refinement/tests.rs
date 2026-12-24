@@ -494,13 +494,25 @@ fn an_image_with_too_few_observations_or_too_far_a_start_is_reported_not_failed(
     assert_eq!(report[0].end, ImagePoseRefinementEnd::Unconstrained);
     assert_eq!(report[0].observations_of_finite_points, 5);
     assert_eq!((quats[0], trans[0]), (start.0[0], start.1[0]));
-    assert!(
-        !report[1].fits(),
-        "the half-turned image ended {:?}",
-        report[1].end
+    assert_eq!(
+        report[1].end,
+        ImagePoseRefinementEnd::Stuck,
+        "the half-turned image"
     );
     assert!(report[1].inliers_after < report[1].observations / 2);
     assert!(report[2..].iter().all(|r| r.fits()));
+
+    // Every point is behind the half-turned image, so none of its
+    // observations has a residual, and none is within even an unbounded
+    // inlier test.
+    let unbounded = ImagePoseRefinementOptions {
+        inlier_sigmas: f64::INFINITY,
+        ..Default::default()
+    };
+    let (mut quats, mut trans) = start;
+    let report = s.refine(&mut quats, &mut trans, &[1], &unbounded);
+    assert_eq!(report[0].set_aside, report[0].observations);
+    assert_eq!((report[0].inliers_before, report[0].inliers_after), (0, 0));
 }
 
 #[test]

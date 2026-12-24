@@ -742,9 +742,12 @@ fn refine_one(
     let last_scale = options.loss_scale_sigmas[options.loss_scale_sigmas.len() - 1] * sigma_px;
     let s2_last = last_scale * last_scale;
     let inlier_bound = options.inlier_sigmas * sigma_px;
+    // A row with no residual (a norm of `+∞`) is never within, even at an
+    // unbounded `inlier_sigmas`.
+    let within = |r: f64| r.is_finite() && r <= inlier_bound;
     let inliers = |pose: &Pose| {
         (0..n)
-            .filter(|&k| problem.residual_norm(k, pose) <= inlier_bound)
+            .filter(|&k| within(problem.residual_norm(k, pose)))
             .count()
     };
     let all: Vec<usize> = (0..n).collect();
@@ -837,7 +840,7 @@ fn refine_one(
         .filter(|&k| in_solve[k] && norms[k].is_finite() && norms[k] > last_scale)
         .count();
     entry.set_aside = n - used;
-    entry.inliers_after = norms.iter().filter(|&&r| r <= inlier_bound).count();
+    entry.inliers_after = norms.iter().filter(|&&r| within(r)).count();
     entry.cost = problem.cost(0..n, &pose, s2_last);
     entry.end = match end {
         SolveEnd::NotConverged => ImagePoseRefinementEnd::NotConverged,

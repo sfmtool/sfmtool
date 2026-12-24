@@ -59,7 +59,7 @@ The ranges are over the three seeds.
 |---|---|---|---|---|---|
 | seoul bull `_v02` | 17, 1,220, 0.086 px | 273–290 (15–16, 22–24), 19–20 k | 11, 13 k | 5×10⁻⁵°, 0.0097°; 4×10⁻⁵%, 0.0069% | 2.0–2.5 ms, 32–40 ms, 41–50 ms |
 | dino | 85, 23,432, 0.095 px | 2,207–2,259 (25–26, 41–45), 570–584 k | 14, 328 k | 2×10⁻⁴°, 0.0095°; 8×10⁻⁵%, 0.0021% | 26–37 ms, 241–396 ms, 780–1,300 ms |
-| seattle | 26, 2,377, 0.049 px | 444–496 (16.5–19, 23–27), 40–44 k | 11–12, 26–29 k | 3×10⁻⁶°, 0.0029°; 4×10⁻⁶%, 0.0036% | 3.3–4.7 ms, 47–58 ms, 71–86 ms |
+| seattle | 26, 2,377, 0.049 px | 444–496 (16.5–19, 23–27), 40–44 k | 12, 29 k | 3×10⁻⁶°, 0.0029°; 4×10⁻⁶%, 0.0036% | 3.3–4.7 ms, 47–58 ms, 71–86 ms |
 | Kerry Park `_v02` | 48, 3,602, 0.127 px | 838–869 (17, 37–40), 60–62 k | 17–18, 61–65 k | 3×10⁻⁵°, 0.047–0.066°; 1×10⁻⁵%, 0.0073–0.096% | 4.4–5.6 ms, 88–100 ms, 137–155 ms |
 | walking video | 333, 461,633, 0.135 px | 7,919–8,084 (23, 60–105), 10.5–10.8 M | 13, 6.0 M | 5×10⁻⁵°, 0.0051°; 5–7×10⁻⁵%, 0.0068% | 0.53–0.60 s, 3.2–4.4 s, 8.4–9.8 s |
 
@@ -69,7 +69,7 @@ settled in three passes on each.
 
 **The refinement and the passes reach the same poses.** The median image's
 pose differs by 10⁻⁴° or less and the worst image's by 0.01° or less, against
-starts 0.3° to 0.44° off at worst, but on Kerry Park, where the worst image's
+starts 0.28° to 0.44° off at worst, but on Kerry Park, where the worst image's
 rotation differs by up to 0.066° and its centre by up to 0.096% of the extent.
 That image's pose is also 0.21° from the ground truth's in both, so it is
 weakly constrained by the observations both keep, and the two set aside
@@ -89,12 +89,12 @@ damping factor for every image lets one image's step run away while the
 others are still settling, where each image's own damping in the refinement
 does not. The passes, which start at 40 σ, did not show this.
 
-**The work.** The refinement linearizes 1.0 to 1.8 times the rows the passes
+**The work.** The refinement linearizes 0.9 to 1.8 times the rows the passes
 do: its images take a median of 15 to 26 iterations over three scales and
 the set-aside solves, where the passes take 11 to 18 iterations over every
 image at once. Each of its iterations solves a 6×6 system per image instead
 of forming and factoring the reduced camera system, and its images run in
-parallel, so it takes 5% to 15% of the passes' time: 0.53 to 0.60 s
+parallel, so it takes 4% to 17% of the passes' time: 0.53 to 0.60 s
 against 3.2 to 4.4 s on the walking video, and 2 to 37 ms against 32 to
 396 ms on the test data. On the walking video the experiment's resection by
 the bundle adjuster with every point held took 3.1 to 4.3 s.
