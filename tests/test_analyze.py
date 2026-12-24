@@ -316,7 +316,7 @@ def test_analyze_count_lines_go_to_stderr(seoul_bull_ground_truth_sfmr, monkeypa
     """The count lines of a long call are printed on stderr, so the report on
     stdout is the one a quick call prints, and a cancelled call is not
     reported as unreadable pixels."""
-    import time
+    import threading
 
     from sfmtool import _progress
     from sfmtool.analyze import point_or_bearing
@@ -327,14 +327,21 @@ def test_analyze_count_lines_go_to_stderr(seoul_bull_ground_truth_sfmr, monkeypa
     assert quick.exit_code == 0, quick.output
 
     def slow(log):
-        """``_poll_counts`` polling often, around a body that counts and waits."""
-        poll = _progress._poll_counts(log, interval=0.01)
+        """``_poll_counts`` polling often, around a body that counts and waits
+        for the line."""
+        printed = threading.Event()
+
+        def log_and_tell(line):
+            log(line)
+            printed.set()
+
+        poll = _progress._poll_counts(log_and_tell, interval=0.01)
 
         class Slow:
             def __enter__(self):
                 progress = poll.__enter__()
                 progress.count(1, 4, "images")
-                time.sleep(0.1)
+                assert printed.wait(30), "no count line was printed"
                 return progress
 
             def __exit__(self, *exc):

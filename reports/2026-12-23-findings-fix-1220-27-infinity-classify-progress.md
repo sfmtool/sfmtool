@@ -31,3 +31,19 @@ scores and the rescoring of points a `Progress`, on the branch
 - **Effort:** Small to medium (the derivation is in `sfmtool-sfmr-format`,
   which does not depend on `sfmtool-progress`).
 - **Risk:** Low.
+
+**The pycolmap bundle adjustment step classifies points without a `Progress`**
+
+- **Location:** the `refined.classify_points_at_infinity()` call in
+  [`src/sfmtool/xform/_bundle_adjust.py`](../src/sfmtool/xform/_bundle_adjust.py).
+- **Problem:** The other callers of `classify_points_at_infinity` pass a
+  `Progress` and print a count line every 5 s while it runs. This one passes
+  none, so on a large reconstruction the step prints nothing while it
+  classifies.
+- **Proposed fix:** Run the call inside `_poll_counts(print)` from
+  [`src/sfmtool/_progress.py`](../src/sfmtool/_progress.py) and pass its
+  `progress`, as
+  [`src/sfmtool/xform/_find_points_at_infinity.py`](../src/sfmtool/xform/_find_points_at_infinity.py)
+  does.
+- **Effort:** Small.
+- **Risk:** Low.

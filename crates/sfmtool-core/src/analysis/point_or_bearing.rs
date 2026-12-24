@@ -420,8 +420,9 @@ impl SfmrReconstruction {
     /// `observations` the noise is measured over, when `sigma_px` is `None`;
     /// `score points`, with a count of the `points`; and `fit points`, with
     /// the same count, when `fit` is given. Each has a share of the range of
-    /// its own. The cancel flag is read before each `.sift` read and between
-    /// blocks of 262,144 observations.
+    /// its own. The cancel flag is read before each `.sift` read, between
+    /// blocks of 65,536 observations while the noise is measured, and between
+    /// blocks of 262,144 while the points are scored and fitted.
     ///
     /// # Errors
     ///

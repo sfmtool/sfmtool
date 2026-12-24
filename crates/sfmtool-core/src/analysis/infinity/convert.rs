@@ -308,7 +308,9 @@ impl SfmrReconstruction {
     /// and `carry patch surfaces`, with a count of the `patches` where the
     /// reconstruction holds surfaces. Each has a share of the range of its
     /// own. The cancel flag is read before each `.sift` read, between blocks
-    /// of 65,536 observations and before each patch.
+    /// of 65,536 observations while the noise is measured and the verdicts are
+    /// stored, between blocks of 262,144 while the points are scored, and
+    /// before each patch.
     ///
     /// # Errors
     ///
