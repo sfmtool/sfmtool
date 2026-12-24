@@ -90,7 +90,7 @@ the map's **reach**: in pixels `f·θ_d(π)`, the farthest any ray lands from
 the principal point. A monotone spline whose end slope is small reaches
 little past `θ_max`, so a pixel of the image, a corner of a full-frame fisheye
 or anything past the rim of a circular one, can lie past the reach; no ray
-projects there. An inactive spline's reach is `EQUIDISTANT_FISHEYE`'s, `r_d =
+projects there. An inactive spline's reach is `SIMPLE_FISHEYE`'s, `r_d =
 π`, `f·π` in pixels. The bundle adjustment's spline release asks a released map to
 reach the camera's observations
 ([bundle-adjustment.md](../geometry/bundle-adjustment.md) § "The solve", "The
@@ -131,7 +131,7 @@ returns `None` and `pixel_to_ray_batch` a `NaN` row for it, as
 - A radius past the reach recovers a `θ` above `π` on the linear tail, which
   no ray has, and the ray is `None`.
 - An inactive spline's inverse is `checked_equidistant_to_ray`, the
-  `EQUIDISTANT_FISHEYE` inverse `θ = r_d`, which is `None` past `r_d = π`
+  `SIMPLE_FISHEYE` inverse `θ = r_d`, which is `None` past `r_d = π`
   for the same reason.
 
 A caller drawing an image as a surface needs a vertex at every pixel.
@@ -224,7 +224,7 @@ empty one included) or every coefficient is **exactly** `0.0`.
 `bspline_is_inactive` widens it with the degenerate domain ends: identity
 coefficients, or a `θ_max` that is not positive and finite. Every map
 short-circuits on `bspline_is_inactive` to the corresponding
-`EQUIDISTANT_FISHEYE` kernel:
+`SIMPLE_FISHEYE` kernel:
 
 | entry point | short-circuits to |
 |-------------|-------------------|
@@ -255,7 +255,7 @@ which is what delivers the promotion contract
 ## Testing requirements
 
 - **Zero-spline bit-identity**: over a `θ` sweep past 90°, an empty spline and
-  an all-zero spline reproduce the `EQUIDISTANT_FISHEYE` camera's projection,
+  an all-zero spline reproduce the `SIMPLE_FISHEYE` camera's projection,
   unprojection and Jacobian bit for bit; so do live coefficients on a `θ_max`
   that is not positive and finite (zero, negative, infinite, NaN), with no NaN
   ever produced.
@@ -266,7 +266,7 @@ which is what delivers the promotion contract
   frame, a pixel past the reach has no ray in the scalar and the batch
   inverse, its within-reach ray is near `θ = π`, and a pixel just inside the
   reach round-trips. The same holds at `f·π` for an inactive spline,
-  `EQUIDISTANT_FISHEYE` and `SIMPLE_RADIAL_FISHEYE` with `k1 = 0`.
+  `SIMPLE_FISHEYE` and `SIMPLE_RADIAL_FISHEYE` with `k1 = 0`.
 - **Jacobian against a central difference** of the projection over a field
   sampled past 90°, and the on-axis Jacobian equal to the pinhole
   `diag(1/rz, 1/rz)` limit.

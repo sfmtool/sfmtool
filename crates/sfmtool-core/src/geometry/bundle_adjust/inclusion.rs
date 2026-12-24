@@ -136,7 +136,7 @@ impl BundleSolveOptions {
 /// `specs/core/geometry/bundle-adjustment.md`. An absent or all-`false` mask
 /// reproduces the unprotected behavior bit for bit.
 ///
-/// `opt_f` releases each camera's focal (SIMPLE_PINHOLE, EQUIDISTANT_FISHEYE,
+/// `opt_f` releases each camera's focal (SIMPLE_PINHOLE, SIMPLE_FISHEYE,
 /// SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE and SFMTOOL_PINHOLE — the models
 /// this kernel's analytic focal column `(u − cx)/f` is exact for), `opt_k1`
 /// each camera's radial coefficient (SIMPLE_RADIAL_FISHEYE only, the one model

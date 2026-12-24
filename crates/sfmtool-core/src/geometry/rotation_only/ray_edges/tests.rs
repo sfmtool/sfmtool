@@ -34,7 +34,7 @@ fn all_pairs(cluster: &[u32], image: &[u32], pos: &[[f64; 2]]) -> Vec<[u32; 2]> 
 
 fn fisheye() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 300.0,
             principal_point_x: W as f64 / 2.0,
             principal_point_y: H as f64 / 2.0,

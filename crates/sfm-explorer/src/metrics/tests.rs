@@ -76,7 +76,7 @@ fn observation_metrics_are_defined_past_90_degrees_in_a_fisheye() {
     // A fisheye sees rays with z >= 0 in camera space. At 100° off the axis
     // the equidistant radius is f·θ, so a keypoint there reprojects exactly.
     let camera = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 130.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

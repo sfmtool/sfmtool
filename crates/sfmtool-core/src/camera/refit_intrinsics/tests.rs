@@ -25,7 +25,7 @@ fn kerry_cam0() -> CameraIntrinsics {
 
 fn equidistant(f: f64) -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: f,
             principal_point_x: 240.0,
             principal_point_y: 236.0,
@@ -84,11 +84,11 @@ fn equidistant_target_is_the_spline_with_no_coefficients() {
     let source = sfmtool_fisheye(125.0, 2.5, vec![0.0; 6]);
     let refit = refit_camera_intrinsics(
         &source,
-        &RefitTarget::EquidistantFisheye,
+        &RefitTarget::SimpleFisheye,
         &RefitOptions::default(),
     )
     .unwrap();
-    assert_eq!(refit.camera.model_name(), "EQUIDISTANT_FISHEYE");
+    assert_eq!(refit.camera.model_name(), "SIMPLE_FISHEYE");
     assert!((refit.camera.focal_lengths().0 - 125.0).abs() < 1e-9);
     assert_eq!(refit.spline_domain_deg, None);
 }
@@ -642,7 +642,7 @@ fn an_unstated_count_keeps_a_spline_source_s_own() {
     // A stated count wins.
     let ten = RefitTarget::from_name("SFMTOOL_FISHEYE", Some(10)).unwrap();
     assert_eq!(ten.coeff_count_for(&six), Some(10));
-    assert_eq!(RefitTarget::EquidistantFisheye.coeff_count_for(&six), None);
+    assert_eq!(RefitTarget::SimpleFisheye.coeff_count_for(&six), None);
 }
 
 #[test]

@@ -144,12 +144,12 @@ fn equidistant_legacy() -> CameraIntrinsics {
     }
 }
 
-/// The same map as a native `EquidistantFisheye` — closed form, and (with
+/// The same map as a native `SimpleFisheye` — closed form, and (with
 /// `SimpleRadialFisheye`) one of the two ray-path models with an analytic
 /// pixel Jacobian.
 fn equidistant_native() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 130.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,
@@ -323,7 +323,7 @@ fn fisheye_residuals_are_finite_past_ninety_degrees() {
 
 /// The two representations of `θ = r/f` — `RadialFisheye { k1 = k2 = 0 }`
 /// (no analytic Jacobian, so `lm_fit` central-differences `ray_to_pixel`)
-/// and `EquidistantFisheye` (analytic) — must converge to the same pose from
+/// and `SimpleFisheye` (analytic) — must converge to the same pose from
 /// the same perturbed start.
 ///
 /// The projections themselves are identical, so the only difference between

@@ -250,7 +250,7 @@ fn the_inlier_fraction_refuses_a_fisheye_point_on_the_far_side_of_its_ray() {
     // An equidistant fisheye maps both its axis and the antipode of the axis
     // to the principal point, so only the in-front rule tells them apart.
     let cam = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

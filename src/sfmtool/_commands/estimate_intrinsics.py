@@ -43,12 +43,12 @@ _MODEL_COLUMNS = {
 
 # The binding's camera-model names.
 _PINHOLE = "Pinhole"
-_EQUIDISTANT = "EquidistantFisheye"
+_SIMPLE_FISHEYE = "SimpleFisheye"
 
 # The camera model each verdict is stored as in a `.camrig`. Both are
 # centred-principal-point, distortion-free maps, which is exactly what the
 # vote estimates.
-_CAMRIG_MODEL = {_PINHOLE: "SIMPLE_PINHOLE", _EQUIDISTANT: "EQUIDISTANT_FISHEYE"}
+_CAMRIG_MODEL = {_PINHOLE: "SIMPLE_PINHOLE", _SIMPLE_FISHEYE: "SIMPLE_FISHEYE"}
 
 
 def _resolve_dimensions(image_dims, image_names: list[str]) -> tuple[int, int]:
@@ -254,7 +254,7 @@ def _diagonal_fov_deg(
     r_corner = math.hypot(width, height) / 2.0
     if camera_model == _PINHOLE:
         return math.degrees(2.0 * math.atan(r_corner / focal_px))
-    if camera_model == _EQUIDISTANT:
+    if camera_model == _SIMPLE_FISHEYE:
         return math.degrees(2.0 * r_corner / focal_px)
     return None
 
@@ -278,7 +278,7 @@ def _json_payload(result: dict, data: dict) -> dict:
     payload["selected_image_count"] = len(data["image_names"])
     payload["fisheye_confirmed"] = result["confirmed"]
     equidistant = next(
-        (c for c in vote["columns"] if c["camera_model"] == _EQUIDISTANT), None
+        (c for c in vote["columns"] if c["camera_model"] == _SIMPLE_FISHEYE), None
     )
     payload["certified_rotation_mass"] = (
         None if equidistant is None else int(equidistant["n_certified_rotation"])

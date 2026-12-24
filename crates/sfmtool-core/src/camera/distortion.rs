@@ -176,7 +176,7 @@ impl CameraModel {
                 ..
             } => distort_fisheye(x, y, *k1, *k2, *k3, *k4),
 
-            CameraModel::EquidistantFisheye { .. } => distort_equidistant(x, y),
+            CameraModel::SimpleFisheye { .. } => distort_equidistant(x, y),
 
             CameraModel::SfmtoolFisheye {
                 bspline,
@@ -483,7 +483,7 @@ impl CameraModel {
                 ..
             } => undistort_fisheye(x_d, y_d, *k1, *k2, *k3, *k4),
 
-            CameraModel::EquidistantFisheye { .. } => undistort_equidistant(x_d, y_d),
+            CameraModel::SimpleFisheye { .. } => undistort_equidistant(x_d, y_d),
 
             // Explicit arm: the spline's θ-space Newton inverse. The generic
             // fixed-point fallback below is a perspective-model iteration and
@@ -610,7 +610,7 @@ impl CameraModel {
     /// principal monotonic branch, where the forward map folds; for the
     /// polynomial fisheye family and a live [`CameraModel::SfmtoolFisheye`]
     /// spline, only where `θ_d` falls to zero or below at a positive `θ`.
-    /// [`CameraModel::EquidistantFisheye`], the two thin-prism fisheye models
+    /// [`CameraModel::SimpleFisheye`], the two thin-prism fisheye models
     /// and [`CameraModel::Equirectangular`] have no invalid domain and always
     /// return `Some`.
     pub fn distort_ray(&self, ray: [f64; 3]) -> Option<(f64, f64)> {
@@ -656,9 +656,7 @@ impl CameraModel {
 
             // Distortion-free equidistant: exact closed form at every θ, so
             // there is no polynomial range to fall out of — always `Some`.
-            CameraModel::EquidistantFisheye { .. } => {
-                Some(distort_ray_equidistant_exact(rx, ry, rz))
-            }
+            CameraModel::SimpleFisheye { .. } => Some(distort_ray_equidistant_exact(rx, ry, rz)),
 
             // Spline equidistant: `θ_d = θ + δ(θ)`, with the same
             // fold gate as the polynomial family (`None` where a
@@ -744,7 +742,7 @@ impl CameraModel {
     ///
     /// `None` where no ray maps to the point: past the reach of an
     /// `SFMTOOL_FISHEYE` spline (the radius it maps `θ = π` to), past
-    /// `r_d = π` for `EQUIDISTANT_FISHEYE` and `SIMPLE_RADIAL_FISHEYE` with
+    /// `r_d = π` for `SIMPLE_FISHEYE` and `SIMPLE_RADIAL_FISHEYE` with
     /// `k1 = 0` (the same reach with no spline), and where a spline model's
     /// map has no preimage for the radius at all (a spline that violates the
     /// monotonicity invariant). Every other model has a ray for every point.
@@ -806,7 +804,7 @@ impl CameraModel {
             // Distortion-free equidistant: `θ = r_d` outright — no Newton
             // recovery and no wide-angle blend, both of which exist only to
             // cope with the distortion polynomial. No ray past `r_d = π`.
-            CameraModel::EquidistantFisheye { .. } => checked_equidistant_to_ray(x_d, y_d)?,
+            CameraModel::SimpleFisheye { .. } => checked_equidistant_to_ray(x_d, y_d)?,
 
             // Radial spline: the exact Newton inverse of the monotone
             // `θ_d(θ)`, no wide-angle blend (same policy as

@@ -299,7 +299,7 @@ pub struct PilotVote {
     pub frames_read: usize,        // the frames the pilot walk read
     pub features: usize,           // the features clustered; 0 with no vote
     pub clusters: usize,
-    pub camera_model: Option<&'static str>, // "Pinhole" or "EquidistantFisheye"
+    pub camera_model: Option<&'static str>, // "Pinhole" or "SimpleFisheye"
     pub confirmed: Option<bool>,   // of a fisheye verdict only
     pub focal_px: Option<f64>,     // the consensus, at the frames' size
     pub pool_spread: Option<f64>,  // of the votes behind the consensus

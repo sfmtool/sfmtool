@@ -124,7 +124,7 @@ descriptor that would be longer gives up detail in steps until it fits:
 | `--max-features` | int | | Maximum features per image |
 | `--output / -o` | path | auto | Output `.matches` file path (default: timestamped, required for `--merge`) |
 | `--range / -r` | string | | Range expression for file numbers, or the name of a named image list of the workspace, whose images are used in place of `PATHS`; one name with one range keeps the list's members whose frame number is in the range |
-| `--camera-model` | choice | auto | Camera model to use (e.g., `SIMPLE_RADIAL`, `OPENCV`): it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies (see [Camera Intrinsics](#camera-intrinsics)). Accepts the same 11 COLMAP model names as `solve` and `camrig create`. |
+| `--camera-model` | choice | auto | Camera model to use (e.g., `SIMPLE_RADIAL`, `OPENCV`): it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies (see [Camera Intrinsics](#camera-intrinsics)). Accepts the same 12 COLMAP model names as `solve` and `camrig create`. |
 
 `--cluster` has one more matcher option with no flag: the minimum cluster
 size, fixed at 2. A cluster is kept only when it spans at least two images,

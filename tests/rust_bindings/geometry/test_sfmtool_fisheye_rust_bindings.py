@@ -9,9 +9,9 @@ with ``bspline_coeff_count`` dimensionless coefficients
 ``bspline_c0..cN`` on ``[0, bspline_theta_max]``. These tests cover the
 boundaries it crosses in Python — the generic `CameraIntrinsics.from_dict`
 path (including its parameter-map validation), projection batch
-consistency, the exact zero-spline identity with EQUIDISTANT_FISHEYE,
-pickling, and the pycolmap interop shim, which (unlike EQUIDISTANT_FISHEYE)
-has NO carrier for it and must reject loudly.
+consistency, the exact zero-spline identity with SIMPLE_FISHEYE,
+pickling, and the pycolmap interop shim, which (unlike SIMPLE_FISHEYE)
+has no COLMAP model for it and must reject loudly.
 """
 
 import copy
@@ -69,7 +69,7 @@ ZERO_BSPLINE = {
 }
 
 EQUIDISTANT = {
-    "model": "EQUIDISTANT_FISHEYE",
+    "model": "SIMPLE_FISHEYE",
     "width": W,
     "height": H,
     "parameters": {
@@ -297,7 +297,7 @@ def test_best_fit_inside_pinhole_raises():
         cam.best_fit_inside_pinhole(W, H)
 
 
-# ── pycolmap interop: no carrier, hard error ────────────────────────────────
+# ── pycolmap interop: no model, hard error ─────────────────────────────────
 
 
 def test_export_to_pycolmap_is_rejected():

@@ -15,9 +15,12 @@ calibration of a version 19 or 20 file: the test is read from the
 photographs, which the upgrade does not read, and a file gets one when its
 colour model is calibrated again; the
 `.kdf` reader reads versions 3 and 4, so it rewrites version 3 `.kdf` indexes
-as version 4; the `.matches` and `.camrig` readers read only their current
-versions, 10 and 2, so no `.matches` or `.camrig` file is rewritten until one
-of those formats next changes version. A `.sfmr` file below version 16, a
+as version 4; the `.camrig` reader reads versions 2 and 3, so it rewrites
+version 2 `.camrig` files as version 3; the `.matches` reader reads only its
+current version, 10, so no `.matches` file is rewritten until that format next
+changes version. In a file below `.sfmr` version 21 or `.camrig` version 3, the
+camera model stored as `EQUIDISTANT_FISHEYE` is written as `SIMPLE_FISHEYE`,
+its name from those versions on. A `.sfmr` file below version 16, a
 `.matches` file below version 10 or a `.camrig` file below version 2 is one
 the reader refuses, and the run lists it with the reader's message, which
 names sfmtool 0.4.1 as the release to upgrade it with
@@ -109,8 +112,8 @@ The command then runs these phases in order.
      restore the `.sift` files the reconstruction was made with;
    - a `.matches` file is read and written as the current version (none
      today, since the reader reads only version 10);
-   - a `.camrig` file is read and written as the current version (none
-     today, since the reader reads only version 2);
+   - a `.camrig` file is read and written as the current version, 3
+     (version 2 is the one older version the reader reads);
    - a `.kdf` index below version 4 (version 3) is rewritten as version 4 by
      `upgrade_kdf`, which writes `metadata.json.zst` with the `chunk_layout`
      legend and `content_hash.json.zst` with the digests that cover it, and

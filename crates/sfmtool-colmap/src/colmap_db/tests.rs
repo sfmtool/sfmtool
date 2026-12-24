@@ -407,9 +407,67 @@ fn test_pair_id_encoding() {
     drop(conn);
 }
 
+/// A `SIMPLE_FISHEYE` camera is a row of COLMAP's model 14 with its three
+/// parameters, exactly, and a `SIMPLE_RADIAL_FISHEYE` one with `k1 = 0` stays a
+/// row of model 8 with its four.
+#[test]
+fn simple_fisheye_is_written_to_the_db_as_itself() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("fisheye.db");
+    let params = [130.12345678901234, 321.5, 239.1, 0.0];
+    let camera = |model: &str, names: &[&str]| SfmrCamera {
+        model: model.into(),
+        width: 640,
+        height: 480,
+        per_image_adjustments: Vec::new(),
+        rolling_shutter_scanlines: None,
+        parameters: names
+            .iter()
+            .zip(params)
+            .map(|(name, value)| (name.to_string(), value))
+            .collect(),
+    };
+    let base = ["focal_length", "principal_point_x", "principal_point_y"];
+    let radial = [base[0], base[1], base[2], "radial_distortion_k1"];
+    let cameras = [
+        camera("SIMPLE_FISHEYE", &base),
+        camera("SIMPLE_RADIAL_FISHEYE", &radial),
+    ];
+    write_colmap_db(
+        &db_path,
+        &ColmapDbWriteData {
+            cameras: &cameras,
+            image_names: &["a.jpg".to_string(), "b.jpg".to_string()],
+            camera_indexes: &[0, 1],
+            quaternions_wxyz: &[[1.0, 0.0, 0.0, 0.0]; 2],
+            translations_xyz: &[[0.0; 3]; 2],
+            keypoints_per_image: &[vec![], vec![]],
+            descriptors_per_image: &[vec![], vec![]],
+            descriptor_dim: 128,
+            pose_priors: None,
+            two_view_geometries: None,
+            rigs: None,
+            frames: None,
+        },
+    )
+    .unwrap();
+
+    let conn = Connection::open(&db_path).unwrap();
+    let mut rows = conn
+        .prepare("SELECT model, params FROM cameras ORDER BY camera_id")
+        .unwrap();
+    let rows: Vec<(i32, Vec<u8>)> = rows
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let blob = |n: usize| -> Vec<u8> { params[..n].iter().flat_map(|v| v.to_le_bytes()).collect() };
+    assert_eq!(rows, vec![(14, blob(3)), (8, blob(4))]);
+}
+
 #[test]
 fn sfmtool_fisheye_fails_the_db_export_path() {
-    // SFMTOOL_FISHEYE has no COLMAP carrier (unlike EQUIDISTANT_FISHEYE), so
+    // No COLMAP model holds the spline of SFMTOOL_FISHEYE, so
     // the DB writer must surface `UnknownModelName` — remapped from the
     // shared `colmap_io` lookup — rather than writing an approximation.
     let tmp = tempfile::tempdir().unwrap();
@@ -465,7 +523,7 @@ fn sfmtool_fisheye_fails_the_db_export_path() {
 
 #[test]
 fn sfmtool_pinhole_fails_the_db_export_path() {
-    // The spline pinhole has no COLMAP carrier either: no COLMAP model
+    // The spline pinhole has no COLMAP model either: none
     // parameterizes a B-spline radial correction, so the DB writer rejects it
     // by name rather than writing a polynomial approximation.
     let tmp = tempfile::tempdir().unwrap();

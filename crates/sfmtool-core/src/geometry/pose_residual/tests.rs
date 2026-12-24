@@ -8,7 +8,7 @@ use crate::camera::CameraModel;
 /// Its projection maps both the axis and its antipode to the principal point.
 fn fisheye() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

@@ -139,6 +139,50 @@ def test_a_version_16_or_17_file_is_read(tmp_path, version):
     assert verify_sfmr(out) == (True, [])
 
 
+def test_an_older_equidistant_camera_reads_under_the_current_name(tmp_path):
+    """`EQUIDISTANT_FISHEYE` in a file older than version 21, as sfmtool 0.4.1
+    wrote it, loads as `SIMPLE_FISHEYE` with the stored parameters and is saved
+    under that name; in a version 21 file it is refused."""
+    shutil.copy(
+        SEOUL_BULL_GROUND_TRUTH.parent / ".sfm-workspace.json",
+        tmp_path / ".sfm-workspace.json",
+    )
+    parameters = {
+        "focal_length": 312.123456789,
+        "principal_point_x": 135.25,
+        "principal_point_y": 239.75,
+    }
+
+    def with_old_name(src: Path, dst: Path) -> Path:
+        """Copy `src` to `dst` with its camera an `EQUIDISTANT_FISHEYE` one."""
+        with zipfile.ZipFile(src) as z:
+            entries = {name: z.read(name) for name in z.namelist()}
+        key = "cameras/metadata.json.zst"
+        (camera,) = json.loads(zstd.decompress(entries[key]))
+        camera["model"] = "EQUIDISTANT_FISHEYE"
+        camera["parameters"] = parameters
+        entries[key] = zstd.compress(json.dumps([camera]).encode())
+        with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
+            for name, data in entries.items():
+                z.writestr(name, data)
+        return dst
+
+    v16 = _rewrite(SEOUL_BULL_GROUND_TRUTH, tmp_path / "gt.sfmr", 16, widen=False)
+    recon = SfmrReconstruction.load(with_old_name(v16, tmp_path / "v16.sfmr"))
+    (camera,) = recon.cameras
+    assert (camera.model, camera.parameters) == ("SIMPLE_FISHEYE", parameters)
+    assert (camera.width, camera.height) == (270, 480)
+    saved = tmp_path / "saved.sfmr"
+    recon.save(saved)
+    assert [c.to_dict() for c in read_sfmr(saved)["cameras"]] == [camera.to_dict()]
+    assert verify_sfmr(saved) == (True, [])
+
+    wrong = with_old_name(saved, tmp_path / "wrong.sfmr")
+    for read in (read_sfmr, SfmrReconstruction.load):
+        with pytest.raises(OSError, match="this version names the same model"):
+            read(wrong)
+
+
 # `model.apply` as a version 19 file states it, before the response term.
 _APPLY_V19 = (
     "L_common = L / 2^(exposure_offset + channel_offset + log2_vignetting), per "

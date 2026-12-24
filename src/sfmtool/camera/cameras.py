@@ -29,32 +29,17 @@ _PARAMETER_NAMES = camera_model_parameter_names()
 # flag of `solve`, `match`, `to-colmap-db` and `camrig create`: the COLMAP
 # models `sfmtool-colmap` translates, in the order of their COLMAP model IDs.
 #
-# sfmtool's own `EQUIRECTANGULAR` and `EQUIDISTANT_FISHEYE` are deliberately
-# absent: the flag feeds `pycolmap.CameraModelId`, which has no
-# `EQUIDISTANT_FISHEYE`, and whose `EQUIRECTANGULAR` has other parameters.
+# sfmtool's own `EQUIRECTANGULAR` is deliberately absent: the flag feeds
+# `pycolmap.CameraModelId`, whose `EQUIRECTANGULAR` has other parameters.
 CAMERA_MODEL_NAMES = COLMAP_CAMERA_MODEL_NAMES
 
 # The parameter names of each COLMAP model, which are also the order of
 # COLMAP's positional parameter array.
 _CAMERA_PARAM_NAMES = {model: _PARAMETER_NAMES[model] for model in CAMERA_MODEL_NAMES}
 
-# The sfmtool models that cross the COLMAP boundary as a carrier model, with
-# their parameter names.
-EQUIDISTANT_FISHEYE = "EQUIDISTANT_FISHEYE"
-
-# `SIMPLE_RADIAL_FISHEYE` at `k = 0`, the identical `theta = r/f` map, carries it
-# in both directions, as `sfmtool-colmap`'s `EQUIDISTANT_FISHEYE_CARRIER` does;
-# `specs/formats/colmap-interop.md` § "Camera models" says why.
-EQUIDISTANT_FISHEYE_CARRIER = "SIMPLE_RADIAL_FISHEYE"
-
-_NATIVE_CAMERA_PARAM_NAMES = {
-    EQUIDISTANT_FISHEYE: _PARAMETER_NAMES[EQUIDISTANT_FISHEYE],
-}
-
 # sfmtool's spline models: a distortion-free base (equidistant / pinhole) plus
-# a monotone radial spline. Unlike EQUIDISTANT_FISHEYE neither has a COLMAP
-# carrier — no COLMAP model parameterizes the spline — and both are
-# deliberately absent from CAMERA_MODEL_NAMES: they are produced by
+# a monotone radial spline. No COLMAP model parameterizes the spline, and both
+# are deliberately absent from CAMERA_MODEL_NAMES: they are produced by
 # refinement, never user-specified. Beta: the parameterization may change,
 # and a change comes with a new .sfmr version that `sfm ws upgrade` converts to.
 SFMTOOL_FISHEYE = "SFMTOOL_FISHEYE"
@@ -185,7 +170,12 @@ def get_intrinsic_matrix(camera) -> np.ndarray:
     ):
         fx, fy = params[0], params[1]
         cx, cy = params[2], params[3]
-    elif model_name in ("SIMPLE_PINHOLE", "SIMPLE_RADIAL", "SIMPLE_RADIAL_FISHEYE"):
+    elif model_name in (
+        "SIMPLE_PINHOLE",
+        "SIMPLE_FISHEYE",
+        "SIMPLE_RADIAL",
+        "SIMPLE_RADIAL_FISHEYE",
+    ):
         fx = fy = params[0]
         cx, cy = params[1], params[2]
     elif model_name == "RADIAL":
@@ -203,12 +193,10 @@ def get_intrinsic_matrix(camera) -> np.ndarray:
 def colmap_camera_from_intrinsics(camera_meta, *, width=None, height=None):
     """Convert CameraIntrinsics to pycolmap.Camera object.
 
-    An sfmtool-native model is exported through its COLMAP carrier:
-    `EQUIDISTANT_FISHEYE` becomes `SIMPLE_RADIAL_FISHEYE` with `k = 0`, which
-    parameterizes the identical map (see `EQUIDISTANT_FISHEYE_CARRIER`).
-    `SFMTOOL_FISHEYE` and `SFMTOOL_PINHOLE` have no carrier and raise
-    ValueError. So does an image's intrinsics with a radial correction or
-    rolling-shutter rates, which only an `SFMTOOL_PINHOLE` camera carries.
+    Each COLMAP model crosses as itself. `SFMTOOL_FISHEYE` and
+    `SFMTOOL_PINHOLE`, which no COLMAP model represents, raise ValueError. So
+    does an image's intrinsics with a radial correction or rolling-shutter
+    rates, which only an `SFMTOOL_PINHOLE` camera carries.
 
     Args:
         camera_meta: CameraIntrinsics object
@@ -230,20 +218,14 @@ def colmap_camera_from_intrinsics(camera_meta, *, width=None, height=None):
         height = camera_meta.height
 
     if model in SFMTOOL_SPLINE_MODELS:
-        # No carrier exists: the radial spline is not expressible in any
-        # COLMAP model, and exporting a lossy approximation silently would
-        # corrupt downstream geometry.
+        # The radial spline is not expressible in any COLMAP model, and
+        # exporting a lossy approximation silently would corrupt downstream
+        # geometry.
         raise ValueError(
             f"camera model '{model}' has no COLMAP representation; "
             "convert the reconstruction to a COLMAP camera model or "
             "undistort it first"
         )
-
-    if model == EQUIDISTANT_FISHEYE:
-        model = EQUIDISTANT_FISHEYE_CARRIER
-        # The carrier's extra parameter is the zero the native model implies.
-        params = dict(params)
-        params.setdefault("radial_distortion_k1", 0.0)
 
     param_names = _CAMERA_PARAM_NAMES.get(model)
     if param_names is None:
@@ -259,23 +241,8 @@ def colmap_camera_from_intrinsics(camera_meta, *, width=None, height=None):
     )
 
 
-def pycolmap_camera_to_intrinsics(camera, *, claim_native=False):
-    """Convert a pycolmap.Camera to a CameraIntrinsics object.
-
-    With `claim_native=True`, a COLMAP camera whose parameters make it exactly
-    one of sfmtool's native models is relabelled as that model: a
-    `SIMPLE_RADIAL_FISHEYE` whose `k` is **exactly** `0.0` becomes
-    `EQUIDISTANT_FISHEYE` with `k` dropped. Any other `k`, however small, is
-    left alone. This is the import half of `colmap_camera_from_intrinsics`'s
-    export, and mirrors `sfmtool-colmap`'s `claim_native_camera_model`.
-
-    It is off by default because the same conversion also builds the *initial*
-    camera for a COLMAP solve, where the caller's requested model (from
-    `--camera-model` or a `camera_config.json`) must survive verbatim — a
-    freshly-initialized `SIMPLE_RADIAL_FISHEYE` has `k = 0` and is still meant
-    to be refined as one. Callers importing a *solved* reconstruction pass
-    `claim_native=True`.
-    """
+def pycolmap_camera_to_intrinsics(camera):
+    """Convert a pycolmap.Camera to a CameraIntrinsics object."""
     from .._sfmtool.geometry import CameraIntrinsics
 
     model_name = camera.model.name
@@ -284,16 +251,6 @@ def pycolmap_camera_to_intrinsics(camera, *, claim_native=False):
         model_name, [f"param_{i}" for i in range(len(params))]
     )
     parameters = {name: float(value) for name, value in zip(names, params)}
-
-    if (
-        claim_native
-        and model_name == EQUIDISTANT_FISHEYE_CARRIER
-        and parameters.get("radial_distortion_k1") == 0.0
-    ):
-        model_name = EQUIDISTANT_FISHEYE
-        parameters = {
-            name: parameters[name] for name in _NATIVE_CAMERA_PARAM_NAMES[model_name]
-        }
 
     return CameraIntrinsics.from_dict(
         {

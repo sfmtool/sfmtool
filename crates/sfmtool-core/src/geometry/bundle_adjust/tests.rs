@@ -2110,11 +2110,11 @@ fn equidistant_legacy(f: f64) -> CameraIntrinsics {
     }
 }
 
-/// The same map as a native `EquidistantFisheye`: identical projections, and
+/// The same map as a native `SimpleFisheye`: identical projections, and
 /// like `SimpleRadialFisheye` it carries an analytic pixel Jacobian.
 fn equidistant_native(f: f64) -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: f,
             principal_point_x: 240.0,
             principal_point_y: 240.0,
@@ -2352,7 +2352,7 @@ fn fixed_fisheye_intrinsics_converge_from_a_perturbed_state() {
 
 // ── Analytic vs central-difference Jacobian on the same fisheye scene ──────
 //
-// `EquidistantFisheye` and `RadialFisheye { k1 = k2 = 0 }` parameterize the
+// `SimpleFisheye` and `RadialFisheye { k1 = k2 = 0 }` parameterize the
 // same `θ = r/f` map, so the two arms differ ONLY in how each Gauss–Newton
 // step is linearized: the first from the closed-form pixel Jacobian, the
 // second from a central difference of `ray_to_pixel` (four extra projections
@@ -2430,7 +2430,7 @@ fn fisheye_analytic_and_central_difference_bundles_agree() {
 //
 // `opt_f` admits exactly the two single-focal, distortion-free models (the
 // gate in `solve_rounds`). The tests below pin the three things that claim
-// rests on: the analytic focal column is exact for `EquidistantFisheye`
+// rests on: the analytic focal column is exact for `SimpleFisheye`
 // INCLUDING past θ = 90°, a released focal actually recovers a planted one
 // there, and every other model still holds its focal fixed rather than taking
 // a half-modeled step.
@@ -2490,7 +2490,7 @@ fn equidistant_focal_column_matches_a_central_difference() {
     );
 }
 
-/// Free-focal BA under `EquidistantFisheye` recovers a planted focal from a
+/// Free-focal BA under `SimpleFisheye` recovers a planted focal from a
 /// start several percent off, on a scene whose periphery is past 90°.
 #[test]
 fn equidistant_opt_f_recovers_a_perturbed_focal() {
@@ -2530,7 +2530,7 @@ fn equidistant_opt_f_recovers_a_perturbed_focal() {
     );
 }
 
-/// The gauge tests, re-derived against `EquidistantFisheye`: `opt_f = false`
+/// The gauge tests, re-derived against `SimpleFisheye`: `opt_f = false`
 /// holds the focal EXACTLY, and the release is what moves it.
 #[test]
 fn equidistant_fixed_focal_holds_exactly() {
@@ -2817,7 +2817,7 @@ fn opt_f_and_opt_k1_recover_together() {
 }
 
 /// The fixed point that matters for the promotion
-/// EQUIDISTANT_FISHEYE → SIMPLE_RADIAL_FISHEYE(k1 = 0): on a scene that
+/// SIMPLE_FISHEYE → SIMPLE_RADIAL_FISHEYE(k1 = 0): on a scene that
 /// really is equidistant, releasing `k1` leaves it at zero and leaves the
 /// geometry where it was.
 #[test]
@@ -2871,7 +2871,7 @@ fn opt_k1_holds_at_zero_on_an_equidistant_scene() {
 #[test]
 fn opt_k1_is_gated_on_the_radial_fisheye_model() {
     let f = 130.0;
-    // EQUIDISTANT_FISHEYE has no k1 at all: the release is dropped, and the
+    // SIMPLE_FISHEYE has no k1 at all: the release is dropped, and the
     // solve is bit for bit the one without it.
     let (mut released, _) = make_fisheye_scene_for(equidistant_native(f), 6, 90);
     let mut plain = released.clone();
@@ -3417,7 +3417,7 @@ fn opt_f_and_opt_bspline_recover_together() {
 }
 
 /// The fixed point that matters for the promotion
-/// EQUIDISTANT_FISHEYE → SFMTOOL_FISHEYE(zero spline): on a scene that
+/// SIMPLE_FISHEYE → SFMTOOL_FISHEYE(zero spline): on a scene that
 /// really is equidistant, releasing the spline leaves it at zero and leaves
 /// the geometry where it was.
 #[test]
@@ -3472,7 +3472,7 @@ fn opt_bspline_holds_at_zero_on_an_equidistant_scene() {
 #[test]
 fn opt_bspline_is_gated_on_the_sfmtool_fisheye_model() {
     let f = 130.0;
-    // EQUIDISTANT_FISHEYE has no spline at all: the release is dropped, and
+    // SIMPLE_FISHEYE has no spline at all: the release is dropped, and
     // the solve is bit for bit the one without it.
     let (mut released, _) = make_fisheye_scene_for(equidistant_native(f), 6, 90);
     let mut plain = released.clone();
@@ -7748,7 +7748,7 @@ fn the_progress_line_counts_the_unscored_points() {
 fn focal_is_releasable_is_pinned_for_every_model() {
     const RELEASABLE: &[&str] = &[
         "SIMPLE_PINHOLE",
-        "EQUIDISTANT_FISHEYE",
+        "SIMPLE_FISHEYE",
         "SIMPLE_RADIAL_FISHEYE",
         "SFMTOOL_FISHEYE",
         "SFMTOOL_PINHOLE",

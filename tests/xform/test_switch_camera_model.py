@@ -121,16 +121,16 @@ def test_switch_without_pixels_is_refused(seoul_bull_v16_without_keypoints):
         recon.switch_camera_model("RADIAL")
 
 
-def test_switch_from_equidistant_fisheye_source(seoul_bull_ground_truth_sfmr, tmp_path):
-    """An ``EQUIDISTANT_FISHEYE`` switched to ``SIMPLE_RADIAL_FISHEYE`` fits to
-    the same focal with a zero coefficient: the carrier's identical map."""
+def test_switch_from_simple_fisheye_source(seoul_bull_ground_truth_sfmr, tmp_path):
+    """A ``SIMPLE_FISHEYE`` switched to ``SIMPLE_RADIAL_FISHEYE`` fits to
+    the same focal with a zero coefficient: the identical map."""
     from sfmtool.geometry import CameraIntrinsics
 
     source = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
     equidistant = [
         CameraIntrinsics.from_dict(
             {
-                "model": "EQUIDISTANT_FISHEYE",
+                "model": "SIMPLE_FISHEYE",
                 "width": c.width,
                 "height": c.height,
                 "parameters": {
@@ -146,7 +146,7 @@ def test_switch_from_equidistant_fisheye_source(seoul_bull_ground_truth_sfmr, tm
     staged = seoul_bull_ground_truth_sfmr.parent / "equidistant.sfmr"
     source.clone_with_changes(cameras=equidistant).save(staged)
 
-    output_path = tmp_path / "carrier.sfmr"
+    output_path = tmp_path / "radial.sfmr"
     apply_transforms_to_file(
         staged,
         output_path,
@@ -172,7 +172,7 @@ def test_switch_prints_the_report(seoul_bull_ground_truth_sfmr, capsys):
 
 
 def test_switch_names_the_target_vocabulary():
-    for name in ("SFMTOOL_FISHEYE", "sfmtool_pinhole", "EQUIDISTANT_FISHEYE", "radial"):
+    for name in ("SFMTOOL_FISHEYE", "sfmtool_pinhole", "SIMPLE_FISHEYE", "radial"):
         SwitchCameraModelTransform(name)
     with pytest.raises(ValueError, match="Unknown camera model"):
         SwitchCameraModelTransform("NOT_A_MODEL")

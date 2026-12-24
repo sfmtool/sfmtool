@@ -6,8 +6,8 @@
 These exercise `camera_config.json` and `.camrig` intrinsics through the full
 `sfm` CLI: that a configured calibration flows into the solved `.sfmr`, that
 `--camera-model` refits the camera a `camera_config.json` or `.camrig`
-supplies into the COLMAP database, that a `.camrig`'s `EQUIDISTANT_FISHEYE`
-camera reaches the database as its COLMAP carrier, that a refused refit is
+supplies into the COLMAP database, that a `.camrig`'s `SIMPLE_FISHEYE`
+camera reaches the database as itself, that a refused refit is
 a clean error, and that the commands that solve nothing name their own images
 in the line about the images no `.camrig` covers.
 The `camera/config.py` and `camera/setup.py` unit tests live in
@@ -237,13 +237,12 @@ def test_commands_that_solve_nothing_name_their_own_images(
     assert line in result.output
 
 
-def test_to_colmap_db_writes_equidistant_camrig_camera_as_carrier(
+def test_to_colmap_db_writes_a_simple_fisheye_camrig_camera(
     seoul_bull_workspace: Path, tmp_path: Path
 ):
-    """A covering `.camrig`'s EQUIDISTANT_FISHEYE camera, stated at twice the
-    images' resolution, reaches the database as its COLMAP carrier,
-    SIMPLE_RADIAL_FISHEYE at k = 0, scaled to the images, with the prior
-    flag."""
+    """A covering `.camrig`'s SIMPLE_FISHEYE camera, stated at twice the
+    images' resolution, reaches the database as COLMAP's own SIMPLE_FISHEYE,
+    scaled to the images, with the prior flag."""
     from click.testing import CliRunner
 
     from sfmtool.cli import main
@@ -257,7 +256,7 @@ def test_to_colmap_db_writes_equidistant_camrig_camera_as_carrier(
         rig_type="generic",
         cameras=[
             {
-                "model": "EQUIDISTANT_FISHEYE",
+                "model": "SIMPLE_FISHEYE",
                 "width": 540,
                 "height": 960,
                 "parameters": {
@@ -279,9 +278,9 @@ def test_to_colmap_db_writes_equidistant_camrig_camera_as_carrier(
     assert result.exit_code == 0, result.output
 
     (camera,) = _db_cameras(out_db)
-    assert camera.model.name == "SIMPLE_RADIAL_FISHEYE"
+    assert camera.model.name == "SIMPLE_FISHEYE"
     assert (camera.width, camera.height) == (270, 480)
-    assert [float(v) for v in camera.params] == [100.0, 135.0, 240.0, 0.0]
+    assert [float(v) for v in camera.params] == [100.0, 135.0, 240.0]
     assert camera.has_prior_focal_length
 
 
@@ -306,7 +305,7 @@ def test_solve_refused_refit_is_a_clean_error(isolated_seoul_bull_17_images):
         rig_type="generic",
         cameras=[
             {
-                "model": "EQUIDISTANT_FISHEYE",
+                "model": "SIMPLE_FISHEYE",
                 "width": 270,
                 "height": 480,
                 "parameters": {
@@ -330,7 +329,7 @@ def test_solve_refused_refit_is_a_clean_error(isolated_seoul_bull_17_images):
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert (
         f"cannot switch the camera of {camrig_file.relative_to(workspace_dir).as_posix()} from "
-        "EQUIDISTANT_FISHEYE to PINHOLE"
+        "SIMPLE_FISHEYE to PINHOLE"
     ) in result.output
     assert "Traceback" not in result.output
     assert not list(workspace_dir.rglob("*.sift"))

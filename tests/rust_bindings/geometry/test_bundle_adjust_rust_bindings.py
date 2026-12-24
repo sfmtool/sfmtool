@@ -270,7 +270,7 @@ def test_opt_f_rejected_for_models_without_an_exact_focal_column(model, paramete
 def _equidistant_cam(f, w=480, h=480):
     return CameraIntrinsics.from_dict(
         {
-            "model": "EQUIDISTANT_FISHEYE",
+            "model": "SIMPLE_FISHEYE",
             "width": w,
             "height": h,
             "parameters": {
@@ -773,7 +773,7 @@ def test_opt_f_and_opt_k1_release_together():
 
 
 def test_opt_k1_holds_at_zero_on_an_equidistant_scene():
-    # The promotion EQUIDISTANT_FISHEYE -> SIMPLE_RADIAL_FISHEYE(k1 = 0) is
+    # The promotion SIMPLE_FISHEYE -> SIMPLE_RADIAL_FISHEYE(k1 = 0) is
     # only safe if releasing k1 on a genuinely equidistant capture leaves it
     # alone.
     f = 130.0
@@ -794,7 +794,7 @@ def test_opt_f_accepts_the_radial_fisheye_model():
     assert _k1(out) == 0.02, "an unreleased k1 moved"
 
 
-@pytest.mark.parametrize("model", ["SIMPLE_PINHOLE", "EQUIDISTANT_FISHEYE"])
+@pytest.mark.parametrize("model", ["SIMPLE_PINHOLE", "SIMPLE_FISHEYE"])
 def test_opt_k1_rejected_for_models_without_the_coefficient(model):
     s = _scene()
     if model == "SIMPLE_PINHOLE":

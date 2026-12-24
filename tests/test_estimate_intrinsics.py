@@ -174,18 +174,18 @@ def stub_estimate(monkeypatch, tmp_path):
     [
         (True, "CONFIRMED", "UNCONFIRMED"),
         (False, "UNCONFIRMED", None),
-        (None, "Camera model:  EquidistantFisheye", "CONFIRMED"),
+        (None, "Camera model:  SimpleFisheye", "CONFIRMED"),
     ],
 )
 def test_report_marks_the_kernel_s_confirmation(
     stub_estimate, confirmed, expected, absent
 ):
     result = _estimate(
-        camera_model="EquidistantFisheye",
+        camera_model="SimpleFisheye",
         focal_px=131.0,
         columns=[
             _column("Pinhole", 210.0),
-            _column("EquidistantFisheye", 131.0, epipolar=9, rotation=4),
+            _column("SimpleFisheye", 131.0, epipolar=9, rotation=4),
         ],
         confirmed=confirmed,
     )
@@ -242,11 +242,11 @@ def test_draws_below_one_are_refused(stub_estimate, draws):
 
 def test_report_states_the_escalation_that_ran(stub_estimate):
     result = _estimate(
-        camera_model="EquidistantFisheye",
+        camera_model="SimpleFisheye",
         focal_px=131.0,
         columns=[
             _column("Pinhole", 210.0),
-            _column("EquidistantFisheye", 131.0, epipolar=9, rotation=4),
+            _column("SimpleFisheye", 131.0, epipolar=9, rotation=4),
         ],
         confirmed=True,
         escalation=["thin_pool", "family_disagreement"],
@@ -273,11 +273,11 @@ def test_report_is_silent_about_arbitration_for_a_named_model(stub_estimate):
 
 def test_unconfirmed_fisheye_report_recommends_pinhole(stub_estimate):
     result = _estimate(
-        camera_model="EquidistantFisheye",
+        camera_model="SimpleFisheye",
         focal_px=131.0,
         columns=[
             _column("Pinhole", 300.0),
-            _column("EquidistantFisheye", 131.0, rotation=0),
+            _column("SimpleFisheye", 131.0, rotation=0),
         ],
         confirmed=False,
     )
@@ -294,7 +294,7 @@ def test_diagonal_fov_uses_each_model_map():
     width, height, focal = 640, 480, 400.0
     r_corner = math.hypot(width, height) / 2.0
     pinhole = ei._diagonal_fov_deg("Pinhole", focal, width, height)
-    fisheye = ei._diagonal_fov_deg("EquidistantFisheye", focal, width, height)
+    fisheye = ei._diagonal_fov_deg("SimpleFisheye", focal, width, height)
     assert pinhole == pytest.approx(math.degrees(2 * math.atan(r_corner / focal)))
     assert fisheye == pytest.approx(math.degrees(2 * r_corner / focal))
     # The equidistant map opens faster than the pinhole one at the same focal.
@@ -416,11 +416,11 @@ def test_timing_line_ends_stdout_or_stderr_under_json(stub_estimate):
 
 def test_json_is_serializable_and_carries_the_derived_fields(stub_estimate):
     result = _estimate(
-        camera_model="EquidistantFisheye",
+        camera_model="SimpleFisheye",
         focal_px=131.0,
         columns=[
             _column("Pinhole", 300.0),
-            _column("EquidistantFisheye", 131.0, rotation=4),
+            _column("SimpleFisheye", 131.0, rotation=4),
         ],
         confirmed=True,
         verdict_votes=[{"cell": "Rotation", "focal_px": 131.0, "certified": True}],
@@ -429,17 +429,17 @@ def test_json_is_serializable_and_carries_the_derived_fields(stub_estimate):
     assert out.exit_code == 0, out.output
     payload = json.loads(out.stdout)
     # The binding's dict, verbatim.
-    assert payload["camera_model"] == "EquidistantFisheye"
+    assert payload["camera_model"] == "SimpleFisheye"
     assert payload["focal_px"] == pytest.approx(131.0)
     assert [c["camera_model"] for c in payload["columns"]] == [
         "Pinhole",
-        "EquidistantFisheye",
+        "SimpleFisheye",
     ]
     # Plus what the command derives.
     assert payload["fisheye_confirmed"] is True
     assert payload["certified_rotation_mass"] == 4
     assert payload["diagonal_fov_deg"] == pytest.approx(
-        ei._diagonal_fov_deg("EquidistantFisheye", 131.0, 640, 480)
+        ei._diagonal_fov_deg("SimpleFisheye", 131.0, 640, 480)
     )
     # The evidence behind THIS verdict, which the flat vote lists are not.
     assert payload["verdict_votes"] == [
@@ -452,11 +452,11 @@ def test_json_is_serializable_and_carries_the_derived_fields(stub_estimate):
 def test_json_carries_the_screening_vote_of_an_escalated_run(stub_estimate):
     screening = _vote_result("Pinhole", 95.0, n_pool=9)
     result = _estimate(
-        camera_model="EquidistantFisheye",
+        camera_model="SimpleFisheye",
         focal_px=131.0,
         columns=[
             _column("Pinhole", 300.0),
-            _column("EquidistantFisheye", 131.0, rotation=4),
+            _column("SimpleFisheye", 131.0, rotation=4),
         ],
         confirmed=True,
         escalation=["rotation_railed", "thin_pool"],
@@ -488,11 +488,11 @@ def test_write_camrig_writes_the_verdict_model(stub_estimate, camrig_root):
     from sfmtool.fileio import read_camrig
 
     result = _estimate(
-        camera_model="EquidistantFisheye",
+        camera_model="SimpleFisheye",
         focal_px=131.0,
         columns=[
             _column("Pinhole", 300.0),
-            _column("EquidistantFisheye", 131.0, rotation=4),
+            _column("SimpleFisheye", 131.0, rotation=4),
         ],
         confirmed=True,
     )
@@ -503,7 +503,7 @@ def test_write_camrig_writes_the_verdict_model(stub_estimate, camrig_root):
 
     rig = read_camrig(out_path)
     (camera,) = rig["cameras"]
-    assert camera["model"] == "EQUIDISTANT_FISHEYE"
+    assert camera["model"] == "SIMPLE_FISHEYE"
     assert (camera["width"], camera["height"]) == (640, 480)
     assert camera["parameters"]["focal_length"] == pytest.approx(131.0)
     # The vote's principal point is the image centre, so the rig's is too.
@@ -539,11 +539,11 @@ def test_write_camrig_refuses_without_a_consensus(stub_estimate, camrig_root):
 
 def test_write_camrig_refuses_an_unconfirmed_fisheye(stub_estimate, camrig_root):
     result = _estimate(
-        camera_model="EquidistantFisheye",
+        camera_model="SimpleFisheye",
         focal_px=131.0,
         columns=[
             _column("Pinhole", 300.0),
-            _column("EquidistantFisheye", 131.0, rotation=0),
+            _column("SimpleFisheye", 131.0, rotation=0),
         ],
         confirmed=False,
     )
@@ -1019,11 +1019,11 @@ def test_estimate_intrinsics_end_to_end(cluster_matches_file: Path):
         assert "the camera-model columns ran" in report
         assert ", ".join(escalation) in report
         assert "Columns:" in report
-        assert "EquidistantFisheye" in report
+        assert "SimpleFisheye" in report
     else:
         assert "Arbitration:   not run" in report
         assert "Columns:" not in report
-        assert "EquidistantFisheye" not in report
+        assert "SimpleFisheye" not in report
 
     # Committing the estimate to a rig.
     workspace_dir = cluster_matches_file.parent.parent
@@ -1054,7 +1054,7 @@ def test_estimate_intrinsics_named_model_runs_one_column(cluster_matches_file: P
         ["estimate-intrinsics", "-i", str(cluster_matches_file), "--model", "fisheye"],
     )
     assert out.exit_code == 0, out.output
-    assert "Camera model:  EquidistantFisheye (EQUIDISTANT_FISHEYE)" in out.output
+    assert "Camera model:  SimpleFisheye (SIMPLE_FISHEYE)" in out.output
     # One column ran, so nothing arbitrated and nothing is marked confirmed.
     assert "Pinhole" not in out.output
     assert "CONFIRMED" not in out.output
@@ -1214,5 +1214,5 @@ def test_each_lens_of_a_rig_is_estimated_from_its_own_images(
             matches.select_clusters(restrict_images=names), seed=0, columns="auto"
         )
         assert lens_estimate["focal_px"] == own["focal_px"]
-        assert lens_estimate["camera_model"] == "EquidistantFisheye"
+        assert lens_estimate["camera_model"] == "SimpleFisheye"
         assert lens_estimate["fisheye_confirmed"] is True

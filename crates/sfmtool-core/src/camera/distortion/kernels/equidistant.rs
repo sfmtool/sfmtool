@@ -297,7 +297,7 @@ pub(in crate::camera::distortion) fn equidistant_fisheye_to_ray(
 ///
 /// `k1 = 0` short-circuits to [`checked_equidistant_to_ray`], keeping the
 /// `SimpleRadialFisheye { k1 = 0 }` convention bit-identical to the native
-/// `EQUIDISTANT_FISHEYE` model at every radius: `None` past `r_d = π`, where
+/// `SIMPLE_FISHEYE` model at every radius: `None` past `r_d = π`, where
 /// no ray maps. With `k1 ≠ 0` the result is always `Some`. Past the fold (`r_d` above
 /// the map's peak, where Newton reports non-convergence) the identity
 /// extrapolation is kept: there is no inverse to return there.
@@ -415,7 +415,7 @@ pub(in crate::camera::distortion) fn distort_ray_equidistant_exact(
 /// one-coefficient equidistant map `θ_d = θ·(1 + k1·θ²)`, row-major, all in
 /// the optical frame.
 ///
-/// `k1 = 0` is [`distort_ray_equidistant_exact`] (the `EQUIDISTANT_FISHEYE`
+/// `k1 = 0` is [`distort_ray_equidistant_exact`] (the `SIMPLE_FISHEYE`
 /// model) and reproduces it bit for bit; a non-zero `k1` is
 /// `SIMPLE_RADIAL_FISHEYE`, whose forward map is
 /// [`distort_ray_equidistant`] with `k2 = k3 = k4 = 0`. Both are single-focal

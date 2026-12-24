@@ -17,7 +17,7 @@ use crate::camera::distortion::{bspline, UNDISTORT_EPS, UNDISTORT_MAX_ITER};
 /// An inactive spline ([`bspline::bspline_is_inactive`] — identity
 /// coefficients, or a degenerate domain end) short-circuits to
 /// [`distort_equidistant`], keeping the zero-spline model bit-identical to
-/// `EQUIDISTANT_FISHEYE`. Like [`distort_equidistant`], only meaningful for
+/// `SIMPLE_FISHEYE`. Like [`distort_equidistant`], only meaningful for
 /// `θ < 90°`; the ray-space entry point is [`distort_ray_sfmtool_fisheye`].
 pub(in crate::camera::distortion) fn distort_sfmtool_fisheye(
     x: f64,
@@ -42,7 +42,7 @@ pub(in crate::camera::distortion) fn distort_sfmtool_fisheye(
 /// tangent-plane `(x, y)` with `r = tan θ` out.
 ///
 /// Inactive splines short-circuit to [`undistort_equidistant`] (bit-identity
-/// with `EQUIDISTANT_FISHEYE`).
+/// with `SIMPLE_FISHEYE`).
 pub(in crate::camera::distortion) fn undistort_sfmtool_fisheye(
     x_d: f64,
     y_d: f64,
@@ -142,7 +142,7 @@ pub(in crate::camera::distortion) fn recover_radial_bspline(
 /// the unit 2D direction.
 ///
 /// Inactive splines short-circuit to [`distort_ray_equidistant_exact`]
-/// (bit-identity with `EQUIDISTANT_FISHEYE`, domain the whole sphere).
+/// (bit-identity with `SIMPLE_FISHEYE`, domain the whole sphere).
 /// Otherwise the same fold gate as [`distort_ray_equidistant`](super::distort_ray_equidistant): a spline
 /// that drives `θ_d` non-positive at a positive `θ` has left its principal
 /// monotonic branch, and the projection is `None` there.
@@ -181,7 +181,7 @@ pub(in crate::camera::distortion) fn distort_ray_sfmtool_fisheye(
 /// forward map's fold gate takes out of domain).
 ///
 /// Inactive splines short-circuit to [`checked_equidistant_to_ray`]
-/// (bit-identity with `EQUIDISTANT_FISHEYE`, whose reach is `r_d = π`).
+/// (bit-identity with `SIMPLE_FISHEYE`, whose reach is `r_d = π`).
 pub(in crate::camera::distortion) fn sfmtool_fisheye_to_ray(
     x_d: f64,
     y_d: f64,
@@ -216,7 +216,7 @@ pub(in crate::camera::distortion) fn sfmtool_fisheye_to_ray(
 /// and `θ_d' → 1` exactly as with `k1`.
 ///
 /// Inactive splines short-circuit to
-/// `radial_fisheye_ray_jacobian(…, k1 = 0)`, the `EQUIDISTANT_FISHEYE`
+/// `radial_fisheye_ray_jacobian(…, k1 = 0)`, the `SIMPLE_FISHEYE`
 /// arithmetic, bit for bit.
 pub(in crate::camera::distortion) fn sfmtool_fisheye_ray_jacobian(
     rx: f64,

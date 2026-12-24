@@ -13,6 +13,8 @@ change.
 - Effort: small.
 - Risk: low.
 
+> _Status (2026-12-23): **Partially done** — COLMAP's `SIMPLE_FISHEYE` (ID 14) is now read as itself, so six models are not translated instead of seven. The errors for those six are unchanged, branch `fix-1220-48-simple-fisheye-name`._
+
 **A refit of a full panorama to a fisheye model covers only the half in front of the camera** (low priority)
 - Location: `crates/sfmtool-core/src/camera/refit_intrinsics.rs`, `image_corner_deg`.
 - Problem: for a source with no trusted bound the fit reaches to the incidence angle of the far image corner. The corners of a full-sphere `EQUIRECTANGULAR` image are the poles, 90° off the axis, while the middle of its left and right edges is 180° off, so the corner is not the largest angle of the image. `CameraIntrinsics.refit("SIMPLE_RADIAL_FISHEYE")` of a 2000×1000 panorama fits over 90° and returns a camera with an rms of 73.9 px, which `--camera-model` prints and uses; `PINHOLE`, `OPENCV`, `OPENCV_FISHEYE` and `THIN_PRISM_FISHEYE` are refused.

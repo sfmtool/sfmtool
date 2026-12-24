@@ -79,7 +79,8 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     // The derived bytes are verified before images but excluded here.
     let mut section_digests = sfmtool_archive_io::SectionDigests::new();
     section_digests.push(verify_metadata_section(&metadata_raw, &stored, &mut errors));
-    let (cameras_hash, cameras) = verify_cameras_section(&mut archive, &stored, &mut errors)?;
+    let (cameras_hash, cameras) =
+        verify_cameras_section(&mut archive, &metadata, &stored, &mut errors)?;
     section_digests.push(cameras_hash);
 
     // An entry of a defined stem under a name other than the one the metadata
@@ -244,6 +245,7 @@ fn verify_metadata_section(
 
 fn verify_cameras_section<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
+    metadata: &SfmrMetadata,
     stored: &ContentHash,
     errors: &mut Vec<String>,
 ) -> Result<(u128, Vec<SfmrCamera>), SfmrError> {
@@ -267,6 +269,13 @@ fn verify_cameras_section<R: Read + Seek>(
             format_hash(cameras_hash),
             stored.cameras_xxh128
         ));
+    }
+    // The name an older file uses is that version's own, which the reader
+    // converts; its hash above is over the bytes the file stores.
+    if metadata.version >= SIMPLE_FISHEYE_FORMAT_VERSION {
+        if let Err(e) = validate_camera_model_names(&cameras) {
+            errors.push(e);
+        }
     }
 
     Ok((cameras_hash, cameras))

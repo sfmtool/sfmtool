@@ -499,7 +499,7 @@ fn the_camera_is_scaled_to_the_frames_or_the_term_says_why_it_is_off() {
 #[test]
 fn an_equidistant_fisheye_is_scaled_and_measured_with() {
     let camera = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 300.0,
             principal_point_x: 482.0,
             principal_point_y: 478.0,
@@ -511,7 +511,7 @@ fn an_equidistant_fisheye_is_scaled_and_measured_with() {
     let options = split_options(Some(&camera), 480, 480, 3.0).unwrap();
     assert_eq!(
         options.camera.model,
-        CameraModel::EquidistantFisheye {
+        CameraModel::SimpleFisheye {
             focal_length: 150.0,
             principal_point_x: 241.0,
             principal_point_y: 239.0,

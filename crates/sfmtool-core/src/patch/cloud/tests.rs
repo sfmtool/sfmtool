@@ -763,7 +763,7 @@ fn a_carried_slide_is_the_slide_the_moved_patch_shows() {
 #[test]
 fn a_fisheye_keypoint_past_a_right_angle_from_the_line_of_sight_is_not_slid() {
     let cam = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 100.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,
@@ -1452,7 +1452,7 @@ fn from_tracks_pixel_radius_reads_the_view_camera_model() {
 
     // Equidistant fisheye: half-extent = radius_px * range / f, exactly.
     let fisheye = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,
@@ -1526,7 +1526,7 @@ fn from_tracks_feature_size_reads_the_view_camera_model() {
     };
 
     let fisheye = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

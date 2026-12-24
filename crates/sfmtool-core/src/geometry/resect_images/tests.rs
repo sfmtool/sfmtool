@@ -2245,7 +2245,7 @@ fn a_bearing_constrains_the_rotation_and_not_the_translation() {
 fn a_fisheye_pair_does_not_see_a_point_behind_its_ray() {
     use super::finite::{pixels_per_radian, residual_px, Pair, Source, World};
     let camera = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 138.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

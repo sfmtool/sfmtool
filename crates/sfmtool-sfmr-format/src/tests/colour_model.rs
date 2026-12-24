@@ -17,7 +17,7 @@ use crate::*;
 /// with a standard error that is not known, image 1 not calibrated, and the
 /// camera's response calibrated to a covered level between two stored
 /// values.
-fn calibrated_model() -> ColourModelColumns {
+pub(super) fn calibrated_model() -> ColourModelColumns {
     ColourModelColumns {
         image_exposure_offsets: Array1::from_vec(vec![0.375, 0.0, -0.21]),
         image_channel_offsets_rgb: Array2::from_shape_vec(
@@ -1236,7 +1236,7 @@ const NOT_MEASURED_BEFORE_21: [&str; 3] = [
 /// version 20 wrote for the same model: `metadata.json` at version 20, and
 /// the calibration of `colour_model/metadata.json`, where it has one,
 /// without `colour_test` and the keys of [`NOT_MEASURED_BEFORE_21`].
-fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+pub(super) fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     entries
         .into_iter()
         .map(|(name, raw)| {
@@ -1263,7 +1263,7 @@ fn as_version_20(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
 /// `colour_model/metadata.json` with the version 19 `model` text, without
 /// the `camera_response_status_names` legend and without the calibration's
 /// `held_out_leftover_levels_rgb`.
-fn as_version_19(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+pub(super) fn as_version_19(entries: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     let edit = edit_json;
     as_version_20(entries)
         .into_iter()

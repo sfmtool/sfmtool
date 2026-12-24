@@ -30,10 +30,10 @@ fn the_verdict_camera_is_a_pinhole_or_an_equidistant_fisheye_at_the_centre() {
     assert_eq!((pinhole.width, pinhole.height), (640, 480));
     // No verdict, with a focal, is the pinhole column's focal.
     assert_eq!(verdict_camera(None, 700.0, 640, 480), pinhole);
-    let fisheye = verdict_camera(Some(CameraModel::EquidistantFisheye), 300.0, 480, 640);
+    let fisheye = verdict_camera(Some(CameraModel::SimpleFisheye), 300.0, 480, 640);
     assert_eq!(
         fisheye.model,
-        LensModel::EquidistantFisheye {
+        LensModel::SimpleFisheye {
             focal_length: 300.0,
             principal_point_x: 240.0,
             principal_point_y: 320.0,
@@ -129,7 +129,7 @@ fn the_vote_message_names_the_sequence_and_says_what_the_vote_found() {
 #[test]
 fn the_vote_message_names_a_fisheye_verdict_and_whether_it_is_confirmed() {
     let fisheye = |confirmed| PilotVote {
-        camera_model: Some("EquidistantFisheye"),
+        camera_model: Some("SimpleFisheye"),
         confirmed: Some(confirmed),
         ..vote(30, PilotOutcome::Used, 40)
     };

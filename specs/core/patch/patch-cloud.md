@@ -25,7 +25,7 @@ shape. That has three limitations the 3D formulation removes:
 2. **Geometry.** The affine shape is a local linearization; the true mapping for a
    planar patch is the full perspective projection (a homography for a pinhole
    camera, and the distorted/fisheye projection in general). `ray_to_pixel`
-   already models all 11 camera models, so projecting the patch is exact.
+   already models every camera model, so projecting the patch is exact.
 3. **Reuse.** The patch lives in world space, independent of any one image, so the
    same patch cloud drives cross-validation, track visualization, multi-view
    patch extraction, and (later) photometric refinement.
@@ -533,7 +533,7 @@ range and `θ` for the angle off the optical axis:
 - **Pinhole with `fx == fy == f`.** The tangent scales are `f·sec²θ/R` (radial)
   and `f·secθ/R` (azimuthal), so `σ_min = f·secθ/R = f/|z|` and the half-size is
   `radius_px·|z|/f`.
-- **`EquidistantFisheye`.** The tangent scales are `f·(θ/sin θ)/R` (azimuthal)
+- **`SimpleFisheye`.** The tangent scales are `f·(θ/sin θ)/R` (azimuthal)
   and `f/R` (radial), so `σ_min = f/R` and the half-size is `radius_px·R/f`,
   finite past 90° where `|z|` goes to zero and inverts beyond.
 
@@ -568,7 +568,7 @@ reduce across views exactly as the finite sizes do. The same two closed forms:
 - **Pinhole with `fx == fy == f`.** `‖p_cam‖·σ_min = f·secθ`, so the angle is
   `radius_px·cosθ/f`. A pixel budget buys **less angle off axis**, because the
   image plane magnifies there.
-- **`EquidistantFisheye`.** `‖p_cam‖·σ_min = f` at every `θ`, so the angle is
+- **`SimpleFisheye`.** `‖p_cam‖·σ_min = f` at every `θ`, so the angle is
   `radius_px/f` outright — the one model for which that reading is exact, since
   the map is angle-linear by construction.
 

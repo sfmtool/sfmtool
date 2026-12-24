@@ -139,7 +139,7 @@ fn check_releases(
         // same five.
         if opt_f && !focal_is_releasable(camera) {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "opt_f requires every camera to be SIMPLE_PINHOLE, EQUIDISTANT_FISHEYE, \
+                "opt_f requires every camera to be SIMPLE_PINHOLE, SIMPLE_FISHEYE, \
                  SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE or SFMTOOL_PINHOLE; camera {j} \
                  is {model}"
             )));
@@ -149,7 +149,7 @@ fn check_releases(
         if opt_image_f && !focal_is_releasable(camera) {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "opt_image_f requires every camera to be SIMPLE_PINHOLE, \
-                 EQUIDISTANT_FISHEYE, SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE or \
+                 SIMPLE_FISHEYE, SIMPLE_RADIAL_FISHEYE, SFMTOOL_FISHEYE or \
                  SFMTOOL_PINHOLE; camera {j} is {model}"
             )));
         }

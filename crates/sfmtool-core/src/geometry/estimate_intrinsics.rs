@@ -181,7 +181,7 @@ impl Default for IntrinsicsOptions {
             // Both columns: the verdict is the point of this API, and a
             // single-column run has nothing to arbitrate.
             vote: FocalVoteOptions {
-                columns: vec![CameraModel::Pinhole, CameraModel::EquidistantFisheye],
+                columns: vec![CameraModel::Pinhole, CameraModel::SimpleFisheye],
                 ..Default::default()
             },
             columns: ColumnPolicy::Fixed,
@@ -195,7 +195,7 @@ impl Default for IntrinsicsOptions {
 pub struct IntrinsicsEstimate {
     /// The verdict model, `None` when no column produced one.
     pub camera_model: Option<CameraModel>,
-    /// Whether a `EquidistantFisheye` verdict is corroborated by certified
+    /// Whether a `SimpleFisheye` verdict is corroborated by certified
     /// rotation mass. `None` when the question does not arise: a `Pinhole`
     /// verdict, no verdict at all, or a single-column run, which arbitrates
     /// nothing.
@@ -230,7 +230,7 @@ pub struct IntrinsicsEstimate {
     /// The camera the estimate implies: the one a caller solves with, built
     /// at the call's `width` x `height` with the image centre as its
     /// principal point. Equidistant at the verdict focal for a confirmed
-    /// [`CameraModel::EquidistantFisheye`] verdict, otherwise a pinhole at
+    /// [`CameraModel::SimpleFisheye`] verdict, otherwise a pinhole at
     /// the raw pinhole vote focal; `None` when there is no consensus focal to
     /// build from. The full rule, including where each focal is read from, is
     /// in `specs/core/geometry/estimate-intrinsics.md`.
@@ -306,7 +306,7 @@ pub fn estimate_intrinsics(
                 (
                     Some(reasons),
                     Some(screening),
-                    run(vec![CameraModel::Pinhole, CameraModel::EquidistantFisheye]),
+                    run(vec![CameraModel::Pinhole, CameraModel::SimpleFisheye]),
                 )
             }
         }
@@ -317,11 +317,10 @@ pub fn estimate_intrinsics(
     // and there is nothing to corroborate. The pinhole-only vote runs no scan at
     // all and reports an empty column list, which is the same case.
     let arbitrated = vote.columns.len() > 1;
-    let confirmed =
-        (arbitrated && camera_model == Some(CameraModel::EquidistantFisheye)).then(|| {
-            column(&vote, CameraModel::EquidistantFisheye)
-                .is_some_and(|c| c.n_certified_rotation >= options.min_rotation_mass)
-        });
+    let confirmed = (arbitrated && camera_model == Some(CameraModel::SimpleFisheye)).then(|| {
+        column(&vote, CameraModel::SimpleFisheye)
+            .is_some_and(|c| c.n_certified_rotation >= options.min_rotation_mass)
+    });
 
     // The verdict's own evidence: the winning column's certified scans, in the
     // order that column stored them (epipolar cell first, then rotation).
@@ -362,29 +361,29 @@ fn verdict_camera(
 ) -> Option<CameraIntrinsics> {
     let principal_point_x = f64::from(width) / 2.0;
     let principal_point_y = f64::from(height) / 2.0;
-    let model =
-        if vote.camera_model == Some(CameraModel::EquidistantFisheye) && confirmed == Some(true) {
-            crate::camera::CameraModel::EquidistantFisheye {
-                focal_length: vote.focal_px?,
-                principal_point_x,
-                principal_point_y,
-            }
-        } else {
-            // The raw pinhole vote, wherever this run holds it: the screening vote
-            // an escalated `Auto` run kept, else the top-level focal when `vote` is
-            // itself the pinhole answer, else the pinhole column's own consensus --
-            // which is the only place it survives a run that column lost.
-            let pinhole_focal = match screening_vote {
-                Some(screening) => screening.focal_px,
-                None if vote.camera_model == Some(CameraModel::Pinhole) => vote.focal_px,
-                None => column(vote, CameraModel::Pinhole).and_then(|c| c.focal_px),
-            };
-            crate::camera::CameraModel::SimplePinhole {
-                focal_length: pinhole_focal?,
-                principal_point_x,
-                principal_point_y,
-            }
+    let model = if vote.camera_model == Some(CameraModel::SimpleFisheye) && confirmed == Some(true)
+    {
+        crate::camera::CameraModel::SimpleFisheye {
+            focal_length: vote.focal_px?,
+            principal_point_x,
+            principal_point_y,
+        }
+    } else {
+        // The raw pinhole vote, wherever this run holds it: the screening vote
+        // an escalated `Auto` run kept, else the top-level focal when `vote` is
+        // itself the pinhole answer, else the pinhole column's own consensus --
+        // which is the only place it survives a run that column lost.
+        let pinhole_focal = match screening_vote {
+            Some(screening) => screening.focal_px,
+            None if vote.camera_model == Some(CameraModel::Pinhole) => vote.focal_px,
+            None => column(vote, CameraModel::Pinhole).and_then(|c| c.focal_px),
         };
+        crate::camera::CameraModel::SimplePinhole {
+            focal_length: pinhole_focal?,
+            principal_point_x,
+            principal_point_y,
+        }
+    };
     Some(CameraIntrinsics {
         model,
         width,

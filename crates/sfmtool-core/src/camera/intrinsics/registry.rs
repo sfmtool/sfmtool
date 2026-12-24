@@ -230,7 +230,7 @@ camera_models! {
         Equirectangular => "EQUIRECTANGULAR" {
             focal_length_x, focal_length_y, principal_point_x, principal_point_y,
         },
-        EquidistantFisheye => "EQUIDISTANT_FISHEYE" {
+        SimpleFisheye => "SIMPLE_FISHEYE" {
             focal_length, principal_point_x, principal_point_y,
         },
     }

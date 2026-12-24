@@ -312,9 +312,17 @@ fn assert_round_trip(data: &CamRigData, label: &str) -> CamRigData {
 #[test]
 fn round_trip_single_camera() {
     let loaded = assert_round_trip(&single_camera_rig(), "single");
-    // Frozen from the original writer at HEAD 6528c746.
     assert_eq!(
         loaded.content_hash.content_xxh128,
+        "e4178f4be2e0af68a36d48b146ff8725"
+    );
+    // The same rig labelled version 2 has the hash the version 2 writer gave
+    // it (frozen at HEAD 6528c746): only the version number changed it.
+    let tmp = tempfile::tempdir().unwrap();
+    let v2 = tmp.path().join("v2.camrig");
+    write_labelled(&v2, &single_camera_rig(), 2);
+    assert_eq!(
+        read_camrig(&v2).unwrap().content_hash.content_xxh128,
         "49e0f7bf297a165a8834f8ef6bab7e53"
     );
 }
@@ -861,7 +869,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
         let path = dir.join(format!("v{version}.camrig"));
         write_labelled(&path, &cubemap_rig(16), version);
         let expected = format!(
-            "unsupported .camrig format version {version} (this build reads versions 2 to 2)"
+            "unsupported .camrig format version {version} (this build reads versions 2 to 3)"
         );
         for (reader, error) in every_reader_error(&path) {
             match error {
@@ -882,11 +890,95 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
 fn the_current_version_is_read() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let path = dir.join("v2.camrig");
+    let path = dir.join("v3.camrig");
     write_labelled(&path, &cubemap_rig(16), CAMRIG_FORMAT_VERSION);
-    assert_eq!(read_camrig_metadata(&path).unwrap().0.version, 2);
-    assert_eq!(read_camrig(&path).unwrap().metadata.version, 2);
+    assert_eq!(read_camrig_metadata(&path).unwrap().0.version, 3);
+    assert_eq!(read_camrig(&path).unwrap().metadata.version, 3);
     assert_eq!(verify_camrig(&path).unwrap(), (true, vec![]));
+}
+
+/// A rig with an `OPENCV_FISHEYE` camera and a distortion-free equidistant
+/// fisheye camera stored under the name `model`.
+fn equidistant_rig(model: &str) -> CamRigData {
+    let (quaternions_wxyz, translations_xyz) =
+        pose_arrays(&[[1.0, 0.0, 0.0, 0.0]; 2], &[[0.0, 0.0, 0.0]; 2]);
+    CamRigData {
+        metadata: metadata("equidistant", 2, 2, "generic", serde_json::json!({})),
+        content_hash: CamRigContentHash::default(),
+        cameras: vec![
+            opencv_fisheye(480, 480),
+            CamRigCamera {
+                model: model.into(),
+                width: 640,
+                height: 480,
+                parameters: [
+                    ("focal_length".to_string(), 130.12345678901234),
+                    ("principal_point_x".to_string(), 321.5),
+                    ("principal_point_y".to_string(), 239.1),
+                ]
+                .into_iter()
+                .collect(),
+            },
+        ],
+        sensor_image_patterns: vec!["a/%04d.jpg".into(), "b/%04d.jpg".into()],
+        camera_indexes: vec![0, 1],
+        quaternions_wxyz,
+        translations_xyz,
+    }
+}
+
+/// A version 2 file, whose name for the distortion-free equidistant fisheye
+/// model is `EQUIDISTANT_FISHEYE`, reads with that camera named
+/// `SIMPLE_FISHEYE` and everything else as stored, verifies over the bytes it
+/// stores, and is written back at the current version.
+#[test]
+fn a_version_2_file_reads_its_equidistant_camera_under_the_current_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let old = tmp.path().join("v2.camrig");
+    write_labelled(&old, &equidistant_rig("EQUIDISTANT_FISHEYE"), 2);
+    assert_eq!(verify_camrig(&old).unwrap(), (true, vec![]));
+
+    let read = read_camrig(&old).unwrap();
+    assert_eq!(read.metadata.version, 2);
+    let current = equidistant_rig("SIMPLE_FISHEYE");
+    assert_eq!(read.cameras, current.cameras);
+
+    let new = tmp.path().join("v3.camrig");
+    write_camrig(&new, &read, 3).unwrap();
+    assert_eq!(verify_camrig(&new).unwrap(), (true, vec![]));
+    let written = read_camrig(&new).unwrap();
+    assert_eq!(written.metadata.version, 3);
+    assert_eq!(written.cameras, current.cameras);
+    assert_ne!(
+        written.content_hash.content_xxh128,
+        read.content_hash.content_xxh128
+    );
+}
+
+/// The name only version 2 uses is refused in a version 3 file, by the reader,
+/// the verifier and the writer, which writes nothing.
+#[test]
+fn a_version_3_file_with_the_version_2_camera_name_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let rig = equidistant_rig("EQUIDISTANT_FISHEYE");
+    let refusal = "Invalid format: camera 1 has the model EQUIDISTANT_FISHEYE, a name only older \
+                   format versions use; this version names the same model SIMPLE_FISHEYE";
+    let path = tmp.path().join("wrong.camrig");
+    write_labelled(&path, &rig, 3);
+    assert_eq!(read_camrig(&path).unwrap_err().to_string(), refusal);
+    assert_eq!(
+        verify_camrig(&path).unwrap(),
+        (
+            false,
+            vec![format!("Structural validation failed: {refusal}")]
+        )
+    );
+    let unwritten = tmp.path().join("unwritten.camrig");
+    assert_eq!(
+        write_camrig(&unwritten, &rig, 3).unwrap_err().to_string(),
+        refusal
+    );
+    assert!(!unwritten.exists());
 }
 
 #[test]

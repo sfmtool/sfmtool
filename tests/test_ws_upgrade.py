@@ -39,6 +39,7 @@ def workspace(tmp_path: Path) -> Path:
     rigs = root / "rigs"
     rigs.mkdir()
     shutil.copy(KERRY_PARK_RIG, rigs / "current.camrig")
+    relabel_camrig(rigs / "current.camrig", 3)
     shutil.copy(KERRY_PARK_RIG, rigs / "old.camrig")
     relabel_camrig(rigs / "old.camrig", 1)
     return root

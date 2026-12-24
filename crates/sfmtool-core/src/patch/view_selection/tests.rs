@@ -860,7 +860,7 @@ fn behind_camera_candidate_rejected_by_cheirality() {
 #[test]
 fn ray_path_camera_sees_past_ninety_degrees() {
     let equi = CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: FOCAL,
             principal_point_x: IMG_W as f64 / 2.0,
             principal_point_y: IMG_H as f64 / 2.0,

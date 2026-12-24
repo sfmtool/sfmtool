@@ -329,7 +329,7 @@ The unbounded classifications are each their own argument, not a default:
   `bspline_*_max`, so their radial map continues linearly there, and they
   enforce `1 + δ'(θ) > 0` as a construction invariant on that tail as well as
   on the domain. There is no peak to approach at any angle.
-- The exact maps — the plain pinholes, `EQUIDISTANT_FISHEYE`, `EQUIRECTANGULAR`
+- The exact maps — the plain pinholes, `SIMPLE_FISHEYE`, `EQUIRECTANGULAR`
   — have no polynomial, and the perspective polynomials are already hard
   bounded at the 90° their projective divide refuses.
 - A camera whose `has_distortion()` is `false` is `None` whatever its model: it
@@ -355,7 +355,7 @@ is per-family, not per-model:
 | Family | Ideal map | Members |
 |--------|-----------|---------|
 | Perspective | `r = f·tan θ` (pinhole with the same `fx, fy, cx, cy`) | Pinhole, SimplePinhole, SimpleRadial, Radial, OpenCV, FullOpenCV, SfmtoolPinhole |
-| Fisheye | `r = f·θ` (equidistant with the same `fx, fy, cx, cy`) | OpenCVFisheye, SimpleRadialFisheye, RadialFisheye, ThinPrismFisheye, RadTanThinPrismFisheye, EquidistantFisheye, SfmtoolFisheye |
+| Fisheye | `r = f·θ` (equidistant with the same `fx, fy, cx, cy`) | OpenCVFisheye, SimpleRadialFisheye, RadialFisheye, ThinPrismFisheye, RadTanThinPrismFisheye, SimpleFisheye, SfmtoolFisheye |
 | Equirectangular | itself | Equirectangular |
 
 Because the reference carries the *same* `fx, fy, cx, cy`, the displacement it
@@ -365,7 +365,7 @@ pixel aspect, nor the principal-point offset leaks into it. A model whose
 paths that draw it are skipped rather than drawing zero-length arrows.
 
 The fisheye ideal therefore keeps `fx` and `fy` **separate**, even though
-`CameraModel::EquidistantFisheye` carries only one focal length: three of the
+`CameraModel::SimpleFisheye` carries only one focal length: three of the
 seven fisheye models carry two, and collapsing them would fold the pixel aspect
 ratio into a measurement that is supposed to be about the lens alone. It is
 implemented as arithmetic rather than as a substitute `CameraIntrinsics` for
@@ -665,7 +665,7 @@ The intrinsics readout is suppressed entirely when the layer is off, so the
 feature tooltip is byte-for-byte what the panel draws without the layer. Over
 a pixel the lens maps no ray to, past the reach of an `SFMTOOL_FISHEYE` spline
 ([../core/camera/sfmtool-fisheye-kernels.md](../core/camera/sfmtool-fisheye-kernels.md#reach))
-or `f·π` from the principal point of an `EQUIDISTANT_FISHEYE` camera,
+or `f·π` from the principal point of a `SIMPLE_FISHEYE` camera,
 the readout is the pixel and `no ray: past the reach of the lens`, with no
 ray, angle or displacement.
 
@@ -1680,7 +1680,7 @@ The one table to check an implementation against:
 | SfmtoolPinhole | straight, ticks bunch, to <90° | shown; domain contour at `atan(ρ_max)` | `f·tan θ` | yes |
 | SimpleRadialFisheye, RadialFisheye, OpenCVFisheye | straight, ticks bunch, past 90° | shown | `f·θ` | no |
 | ThinPrismFisheye, RadTanThinPrismFisheye | bent, past 90° | shown, azimuth band on the plot | `f·θ` | no |
-| EquidistantFisheye | straight, evenly spaced ticks | suppressed | `f·θ`, residual ≡ 0 | no |
+| SimpleFisheye | straight, evenly spaced ticks | suppressed | `f·θ`, residual ≡ 0 | no |
 | SfmtoolFisheye | straight, ticks bunch; domain contour at `θ_max` | shown | `f·θ` | no |
 | Equirectangular | linear in lon/lat, ladder to ±180°/±90° | suppressed | identity, residual ≡ 0 | no |
 
@@ -1773,7 +1773,7 @@ egui frames for panels, real windows only for what needs one. They live in:
 
 **`sfmtool-core`, `camera::report` unit tests** (no GUI, runs everywhere):
 - `field_of_view` on a known pinhole matches the closed form
-  `2·atan(w / 2fx)`; on `EquidistantFisheye` with `f = w/π` gives 180°
+  `2·atan(w / 2fx)`; on `SimpleFisheye` with `f = w/π` gives 180°
   edge-to-edge; at `f = w/2π` gives 183.35° rather than the folded 176.65°,
   and on a full panorama 360° × 180°.
 - `radial_profile`'s reference curve equals the actual curve, to `1e-12`, for

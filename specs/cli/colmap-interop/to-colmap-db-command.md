@@ -40,7 +40,7 @@ required positional argument (matching the positional `OUTPUT` convention of
 |--------|------|---------|-------------|
 | `--max-features` | int | all | Maximum features per image (`.sfmr` only) |
 | `--no-guided-matching` | flag | | Disable two-view geometry pre-population (`.sfmr` only) |
-| `--camera-model` | choice | auto | Camera model to use (`.matches` only): it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies; one of the 11 shared COLMAP model names (same vocabulary as `solve` / `match` / `camrig create`) |
+| `--camera-model` | choice | auto | Camera model to use (`.matches` only): it replaces the model EXIF inference picks, and refits to this model the camera a `.camrig` or `camera_config.json` supplies; one of the 12 shared COLMAP model names (same vocabulary as `solve` / `match` / `camrig create`) |
 
 > **Known gap (cross-exporter parity):** unlike `to-colmap-bin` and
 > `to-nerfstudio`, this exporter has no `--range` image-subsetting option.

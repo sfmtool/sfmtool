@@ -48,7 +48,7 @@ fn kerry_cam0() -> CameraIntrinsics {
 
 fn equidistant() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 131.0,
             principal_point_x: 240.0,
             principal_point_y: 240.0,

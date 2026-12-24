@@ -317,7 +317,7 @@ on a model with no distortion the kernel can free.
 camera for the same reason, so a caller offering the releases as choices can
 grey each choice on its own camera instead of taking it and refusing. The focal
 answer depends on the model alone. The list of the five models
-(`SIMPLE_PINHOLE`, `EQUIDISTANT_FISHEYE`, `SIMPLE_RADIAL_FISHEYE`,
+(`SIMPLE_PINHOLE`, `SIMPLE_FISHEYE`, `SIMPLE_RADIAL_FISHEYE`,
 `SFMTOOL_FISHEYE`, `SFMTOOL_PINHOLE`) is written once, as the crate-private
 `focal_is_releasable` in the kernel module
 [`geometry/bundle_adjust.rs`](../../../crates/sfmtool-core/src/geometry/bundle_adjust.rs),

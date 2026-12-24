@@ -34,8 +34,8 @@ fn parallax_only_fisheye_scene(seed: u64) -> Obs {
 #[test]
 fn fisheye_verdict_with_rotation_mass_is_confirmed() {
     let est = estimate(&fisheye_scene(2718), &IntrinsicsOptions::default());
-    assert_eq!(est.camera_model, Some(CameraModel::EquidistantFisheye));
-    let fish = column(&est.vote, CameraModel::EquidistantFisheye).expect("equidistant column");
+    assert_eq!(est.camera_model, Some(CameraModel::SimpleFisheye));
+    let fish = column(&est.vote, CameraModel::SimpleFisheye).expect("equidistant column");
     assert!(
         fish.n_certified_rotation >= 1,
         "a real fisheye carries certified rotation mass, got {}",
@@ -52,11 +52,11 @@ fn fisheye_verdict_without_rotation_mass_is_unconfirmed() {
     );
     assert_eq!(
         est.camera_model,
-        Some(CameraModel::EquidistantFisheye),
+        Some(CameraModel::SimpleFisheye),
         "{:?}",
         est.vote.columns
     );
-    let fish = column(&est.vote, CameraModel::EquidistantFisheye).expect("equidistant column");
+    let fish = column(&est.vote, CameraModel::SimpleFisheye).expect("equidistant column");
     // A capture with no far-field pair certifies no rotation cell at all, and a
     // wrong ray map cannot fake one, so the verdict rests on nothing but the
     // arbitration.
@@ -69,7 +69,7 @@ fn min_rotation_mass_floor_is_respected() {
     let obs = fisheye_scene(2718);
     let mass = {
         let est = estimate(&obs, &IntrinsicsOptions::default());
-        column(&est.vote, CameraModel::EquidistantFisheye)
+        column(&est.vote, CameraModel::SimpleFisheye)
             .expect("equidistant column")
             .n_certified_rotation
     };
@@ -111,7 +111,7 @@ fn pinhole_verdict_has_no_confirmation_question() {
     assert_eq!(est.confirmed, None);
     // The equidistant column ran and even certified votes; that is simply not
     // the question a pinhole verdict raises.
-    assert!(column(&est.vote, CameraModel::EquidistantFisheye).is_some());
+    assert!(column(&est.vote, CameraModel::SimpleFisheye).is_some());
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn single_column_run_arbitrates_nothing() {
         &obs,
         &IntrinsicsOptions {
             vote: FocalVoteOptions {
-                columns: vec![CameraModel::EquidistantFisheye],
+                columns: vec![CameraModel::SimpleFisheye],
                 ..Default::default()
             },
             ..Default::default()
@@ -129,15 +129,15 @@ fn single_column_run_arbitrates_nothing() {
     );
     // One column is the verdict by construction, so there is no arbitration to
     // corroborate even when the rotation mass is there.
-    assert_eq!(est.camera_model, Some(CameraModel::EquidistantFisheye));
+    assert_eq!(est.camera_model, Some(CameraModel::SimpleFisheye));
     assert_eq!(est.confirmed, None);
 }
 
 #[test]
 fn verdict_votes_belong_to_the_winning_column() {
     let est = estimate(&fisheye_scene(2718), &IntrinsicsOptions::default());
-    assert_eq!(est.camera_model, Some(CameraModel::EquidistantFisheye));
-    let fish = column(&est.vote, CameraModel::EquidistantFisheye).expect("equidistant column");
+    assert_eq!(est.camera_model, Some(CameraModel::SimpleFisheye));
+    let fish = column(&est.vote, CameraModel::SimpleFisheye).expect("equidistant column");
 
     // Exactly the equidistant column's certified scans, in its stored order.
     let expected: Vec<(ScanCell, u32, u32, u64)> = fish
@@ -501,7 +501,7 @@ fn a_confirmed_equidistant_verdict_gives_an_equidistant_camera() {
     assert_eq!(
         read(cam),
         (
-            "EQUIDISTANT_FISHEYE",
+            "SIMPLE_FISHEYE",
             est.focal_px.expect("consensus").to_bits(),
             (f64::from(W) / 2.0, f64::from(H) / 2.0),
             W,
@@ -539,7 +539,7 @@ fn an_unconfirmed_equidistant_verdict_falls_back_to_the_pinhole_column() {
         &parallax_only_fisheye_scene(31337),
         &IntrinsicsOptions::default(),
     );
-    assert_eq!(est.camera_model, Some(CameraModel::EquidistantFisheye));
+    assert_eq!(est.camera_model, Some(CameraModel::SimpleFisheye));
     assert_eq!(est.confirmed, Some(false));
     assert!(est.screening_vote.is_none());
 
@@ -565,7 +565,7 @@ fn an_escalated_run_reads_the_pinhole_focal_off_the_screening_vote() {
     // verdict means that focal is the one the camera takes, not the top-level
     // equidistant consensus.
     let est = estimate(&parallax_only_fisheye_scene(31337), &auto());
-    assert_eq!(est.camera_model, Some(CameraModel::EquidistantFisheye));
+    assert_eq!(est.camera_model, Some(CameraModel::SimpleFisheye));
     assert_eq!(est.confirmed, Some(false));
     let screening = est.screening_vote.as_ref().expect("an escalated run");
     let cam = est.camera.as_ref().expect("a pinhole camera");

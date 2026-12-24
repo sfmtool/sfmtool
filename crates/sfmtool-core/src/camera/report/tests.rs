@@ -165,7 +165,7 @@ fn undistorted_cameras(f_fish: f64) -> Vec<CameraIntrinsics> {
             thin_prism_s2: 0.0,
             thin_prism_s3: 0.0,
         }),
-        cam(CameraModel::EquidistantFisheye {
+        cam(CameraModel::SimpleFisheye {
             focal_length: f_fish,
             principal_point_x: CX,
             principal_point_y: CY,
@@ -389,7 +389,7 @@ fn field_of_view_on_a_pinhole_matches_the_closed_form() {
 
 #[test]
 fn field_of_view_on_an_equidistant_fisheye_is_180_degrees_at_f_equals_w_over_pi() {
-    let cam = cam(CameraModel::EquidistantFisheye {
+    let cam = cam(CameraModel::SimpleFisheye {
         focal_length: f64::from(W) / PI,
         principal_point_x: CX,
         principal_point_y: CY,
@@ -406,7 +406,7 @@ fn field_of_view_does_not_fold_past_180_degrees() {
     // edge to edge is 183.35°. The angle *between* the two edge rays is the
     // 176.65° complement, which is the wrong answer and the one a naive
     // measurement gives.
-    let cam = cam(CameraModel::EquidistantFisheye {
+    let cam = cam(CameraModel::SimpleFisheye {
         focal_length: F_FISH_WIDE,
         principal_point_x: CX,
         principal_point_y: CY,

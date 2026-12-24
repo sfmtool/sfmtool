@@ -21,7 +21,7 @@ Each format crate has one constant for the version its writer writes:
 | `.sfmr` | [`SFMR_FORMAT_VERSION`](../../crates/sfmtool-sfmr-format/src/types.rs) | 21 | 16 |
 | `.matches` | [`MATCHES_FORMAT_VERSION`](../../crates/sfmtool-matches-format/src/types.rs) | 10 | 10 |
 | `.sift` | [`SIFT_FORMAT_VERSION`](../../crates/sfmtool-sift-format/src/types.rs) | 2 | 2 |
-| `.camrig` | [`CAMRIG_FORMAT_VERSION`](../../crates/sfmtool-camrig-format/src/types.rs) | 2 | 2 |
+| `.camrig` | [`CAMRIG_FORMAT_VERSION`](../../crates/sfmtool-camrig-format/src/types.rs) | 3 | 2 |
 | `.kdf` | [`KDF_FORMAT_VERSION`](../../crates/sfmtool-kdf-format/src/types.rs) | 4 | 3 |
 | `.sfmr-patch.json` | [`SFMR_PATCH_FORMAT_VERSION`](../../crates/sfmtool-sfmr-patch-format/src/types.rs) | 1 | 1 |
 
@@ -83,6 +83,10 @@ reader which rules an older file follows. The cases met so far:
   member-status legend name two new statuses. A version 9 reader refuses a
   legend name it does not define, and without the change it would meet them
   in a file claiming a version it reads ([worked example](#worked-example-matches-version-9--version-10)).
+- **A renamed value.** `.camrig` version 3 names a camera model
+  `SIMPLE_FISHEYE` that version 2 named `EQUIDISTANT_FISHEYE`. A version 2
+  reader does not know the new name, and the version tells the current reader
+  that a file with the old name is an older file to convert, not a wrong one.
 - **A changed meaning, unit, data type or entry name.** `.sfmr` version 16
   stores the sharpness and five observation-reading columns as `float16` and
   the two bitmap scores as their ZNCC deficits `1 − z`; `.sfmr` version 5,

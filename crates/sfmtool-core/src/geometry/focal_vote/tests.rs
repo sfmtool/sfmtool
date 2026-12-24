@@ -925,7 +925,7 @@ fn default_column_set_is_pinhole_only_and_bit_identical() {
 
     // ...and when BOTH columns run and pinhole wins, the top-level focal is
     // still exactly the closed-form answer — column focals are never blended.
-    let both = obs.run_columns(7, &[CameraModel::Pinhole, CameraModel::EquidistantFisheye]);
+    let both = obs.run_columns(7, &[CameraModel::Pinhole, CameraModel::SimpleFisheye]);
     assert_eq!(both.camera_model, Some(CameraModel::Pinhole));
     assert_eq!(
         both.focal_px.map(f64::to_bits),
@@ -939,7 +939,7 @@ fn default_column_set_is_pinhole_only_and_bit_identical() {
 #[test]
 fn pinhole_capture_is_arbitrated_pinhole() {
     let res = two_subcapture_scene(6, 8, F_TRUE, F_TRUE, 99)
-        .run_columns(0, &[CameraModel::Pinhole, CameraModel::EquidistantFisheye]);
+        .run_columns(0, &[CameraModel::Pinhole, CameraModel::SimpleFisheye]);
     assert_eq!(
         res.camera_model,
         Some(CameraModel::Pinhole),
@@ -949,7 +949,7 @@ fn pinhole_capture_is_arbitrated_pinhole() {
     let pin = &res.columns[0];
     let fish = &res.columns[1];
     assert_eq!(pin.model, CameraModel::Pinhole);
-    assert_eq!(fish.model, CameraModel::EquidistantFisheye);
+    assert_eq!(fish.model, CameraModel::SimpleFisheye);
     assert!(
         pin.n_informative > fish.n_informative,
         "pinhole {} vs equidistant {}",
@@ -969,11 +969,11 @@ fn pinhole_capture_is_arbitrated_pinhole() {
 
 #[test]
 fn fisheye_capture_is_arbitrated_equidistant() {
-    let res = fisheye_scene(2718)
-        .run_columns(0, &[CameraModel::Pinhole, CameraModel::EquidistantFisheye]);
+    let res =
+        fisheye_scene(2718).run_columns(0, &[CameraModel::Pinhole, CameraModel::SimpleFisheye]);
     assert_eq!(
         res.camera_model,
-        Some(CameraModel::EquidistantFisheye),
+        Some(CameraModel::SimpleFisheye),
         "{:?}",
         res.columns
     );
@@ -1052,10 +1052,10 @@ fn parallax_free_fisheye_capture_abstains_in_the_epipolar_cell() {
     // pinhole family's homography domination in its fisheye form: the rotation
     // cell carries the verdict alone.
     let res = pure_rotation_fisheye_scene(2718)
-        .run_columns(0, &[CameraModel::Pinhole, CameraModel::EquidistantFisheye]);
+        .run_columns(0, &[CameraModel::Pinhole, CameraModel::SimpleFisheye]);
     assert_eq!(
         res.camera_model,
-        Some(CameraModel::EquidistantFisheye),
+        Some(CameraModel::SimpleFisheye),
         "{:?}",
         res.columns
     );
@@ -1084,7 +1084,7 @@ fn parallax_free_fisheye_capture_abstains_in_the_epipolar_cell() {
 #[test]
 fn column_scans_are_deterministic() {
     let obs = fisheye_scene(2718);
-    let cols = [CameraModel::Pinhole, CameraModel::EquidistantFisheye];
+    let cols = [CameraModel::Pinhole, CameraModel::SimpleFisheye];
     let a = obs.run_columns(42, &cols);
     let b = obs.run_columns(42, &cols);
     assert_eq!(a.camera_model, b.camera_model);

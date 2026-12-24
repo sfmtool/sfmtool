@@ -27,7 +27,7 @@ fn pinhole() -> CameraIntrinsics {
 /// axis, so some of its rays point behind the image plane.
 fn fisheye() -> CameraIntrinsics {
     CameraIntrinsics {
-        model: CameraModel::EquidistantFisheye {
+        model: CameraModel::SimpleFisheye {
             focal_length: 240.0,
             principal_point_x: 480.0,
             principal_point_y: 480.0,

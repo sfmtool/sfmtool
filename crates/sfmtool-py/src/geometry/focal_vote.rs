@@ -262,7 +262,7 @@ fn column_dict<'py>(py: Python<'py>, c: &ColumnDiagnostics) -> PyResult<Bound<'p
 ///     ``family_disagreement``, ``parallax_poverty``, ``epipolar_spread``,
 ///     ``rotation_spread``, ``n_h_dominated``, ``n_estimator_failed``,
 ///     ``n_band_rejected``, ``n_degenerate``, ``n_inconsistent_pairs``,
-///     ``camera_model`` (``"Pinhole"`` / ``"EquidistantFisheye"`` / ``None``),
+///     ``camera_model`` (``"Pinhole"`` / ``"SimpleFisheye"`` / ``None``),
 ///     and three lists of dicts:
 ///
 ///     * ``epipolar_votes``: ``image_a``, ``image_b``, ``shared_clusters``,
