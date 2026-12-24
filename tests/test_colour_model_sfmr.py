@@ -308,12 +308,8 @@ def test_the_view_direction_terms_a_dict_holds_are_checked(tmp_path):
         return data["colour_model"]["calibration"]
 
     refused(lambda d: d.pop(status), ValueError, "together or not at all")
-    refused(
-        lambda d: d.update({status: d[status].astype(np.int32)}), TypeError, status
-    )
-    refused(
-        lambda d: d[status].__setitem__(fitted, 0), ValueError, f"point {fitted}"
-    )
+    refused(lambda d: d.update({status: d[status].astype(np.int32)}), TypeError, status)
+    refused(lambda d: d[status].__setitem__(fitted, 0), ValueError, f"point {fitted}")
     refused(
         lambda d: d[coefficients].__setitem__((fitted, 1), np.nan),
         ValueError,
@@ -370,16 +366,16 @@ def test_clone_with_changes_carries_the_view_direction_terms(tmp_path):
         renamed.point_view_direction_coefficients[1:], terms[1:]
     )
 
-    # Each frame a quarter turn about its normal: `u` is along the old `v`.
+    # Each frame a half turn about its normal, which negates `u` and `v`.
     u, v = data["patch_u_halfvec_xyz"], data["patch_v_halfvec_xyz"]
     centres = data["positions_xyzw"]
     turned = recon.clone_with_changes(
-        patches=PatchCloud.from_halfvec_arrays(v, -u, centres)
+        patches=PatchCloud.from_halfvec_arrays(-u, -v, centres)
     )
     np.testing.assert_array_equal(turned.point_view_direction_status, status)
     np.testing.assert_allclose(
         turned.point_view_direction_coefficients,
-        np.stack([terms[:, 1], -terms[:, 0], terms[:, 2]], axis=1),
+        terms * [-1, -1, 1],
         atol=1e-5,
     )
     # Twice the size, and no frame at all: no term is left, nor a figure.
