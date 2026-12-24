@@ -18,8 +18,10 @@ described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
 and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
 family of the three normal ops, Refine All Normals as an op whose params
 choose a member, and beside it Expand All Track Views, an op that adds to each
-point's track observations in the images that see its patch, which is on no
-surface yet; and the normal family on three surfaces, whose settings and
+point's track observations in the images that see its patch, on two surfaces,
+`sfmtool.bench.expand_track_views`, which takes the op's params as a dict and
+returns its values, and `sfm xform --expand-track-views`, which reads the
+params in the text form; and the normal family on three surfaces, whose settings and
 refusals come from the family's schema: the MCP tools `refine_all_normals`
 and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
@@ -1533,7 +1535,10 @@ One op at a time, each step leaving every surface working:
    as an op from the start, in `sfmtool-ops` over the core function
    `bench::expand_track_views`
    ([core/bench/expand-track-views.md](../core/bench/expand-track-views.md)),
-   with its params and values derived, and it is on no surface yet. Its
+   with its params and values derived. It is on two surfaces, Python's
+   `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
+   ([cli/reconstruction/xform/expand-track-views-command.md](../cli/reconstruction/xform/expand-track-views-command.md)),
+   and not in the viewer or on its MCP endpoint. Its
    params hold one group of settings per source of views, each with its own
    switch, and the one source built is the geometry.
 4. Move the viewer's background queues onto `DynOp`

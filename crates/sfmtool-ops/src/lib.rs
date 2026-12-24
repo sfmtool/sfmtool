@@ -13,9 +13,11 @@
 //! The ops so far are the bench's three normal steps, members of the
 //! [`TrackNormal`] family, Refine All Normals, whose params choose one of
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), and Expand All Track
-//! Views, which no surface runs yet. The viewer's MCP tools,
+//! Views. The viewer's MCP tools,
 //! the Python binding `sfmtool.bench.refine_normals` and `sfm xform
 //! --refine-normals` run a member of the family with its params as JSON.
+//! The Python binding `sfmtool.bench.expand_track_views` and `sfm xform
+//! --expand-track-views` run Expand All Track Views.
 //! `specs/ops.md` describes the crate.
 //!
 //! # Example

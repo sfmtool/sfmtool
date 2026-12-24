@@ -22,8 +22,9 @@ them, and Expand All Track Views, which adds to each point's track
 observations in the images that see its patch. The normal ops are what the
 MCP tools `refine_all_normals` and
 `fit_bench_track_normal`, Python's `sfmtool.bench.refine_normals` and `sfm
-xform --refine-normals` run ([The surfaces](#the-surfaces)). Expand All Track
-Views is on no surface: a Rust caller runs it through `Op` or `DynOp`. The
+xform --refine-normals` run, and Expand All Track Views is what Python's
+`sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views` run
+([The surfaces](#the-surfaces)). The
 design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
@@ -151,6 +152,10 @@ pub struct RefineAllNormalsOptions {
 
 pub struct ExpandTrackViewsInputs { pub reconstruction: Arc<EditedReconstruction> }
 pub struct ExpandTrackViewsOutputs { pub reconstruction: Arc<EditedReconstruction> } // Replaces("reconstruction")
+impl ExpandAllTrackViews {
+    // The part of the check that reads the params alone.
+    pub fn check_params(params: &ExpandTrackViewsOptions) -> Result<(), OpError>;
+}
 // Expand All Track Views' params are core's ExpandTrackViewsOptions:
 #[derive(Params)]
 pub struct ExpandTrackViewsOptions {
@@ -281,7 +286,10 @@ Geometry Search's bar at its default of 0.7. Its check refuses params whose
 every source is off with `OpError::NoViewSource`, which names
 `geometry.enabled`; a bar outside `0 ..= 1` is refused by the params schema
 when the params are read from JSON, and by the check as
-`OpError::ExpandTrackViews` for a typed caller. Its run makes the same check,
+`OpError::ExpandTrackViews` for a typed caller. The check reads nothing of
+the reconstruction, and `ExpandAllTrackViews::check_params` is the same check
+without one, for a surface that refuses its settings before it has loaded a
+reconstruction, as a command line does. Its run makes the same check,
 materialises a reconstruction with pending point edits, runs
 `expand_track_views`, and writes a reconstruction with no edits. Its values
 are core's `ExpandTrackViewsReport`: one status per point of the output, with
@@ -325,6 +333,24 @@ also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
 
+**Expand All Track Views** is on two surfaces, each of which reads the op's
+params, checks them with `ExpandAllTrackViews::check_params` and runs the op
+through `Op`. The names, types, defaults and ranges of the settings, and the
+refusals, are the op's, so a second source of views added to
+`ExpandTrackViewsOptions` is a group of settings on both:
+
+| Surface | How the params are given | An example |
+|---|---|---|
+| Python: `sfmtool.bench.expand_track_views` | the argument `params`, a dict ([core/bench/expand-track-views.md](core/bench/expand-track-views.md#python-binding)) | `params={"geometry": {"min_relative_zncc": 0.5}}` |
+| `sfm xform --expand-track-views` | the text form ([cli/reconstruction/xform/expand-track-views-command.md](cli/reconstruction/xform/expand-track-views-command.md)) | `geometry.min_relative_zncc=0.5` |
+
+Python's report is the op's values as `Values::to_value` writes them, read
+into a dict, and a refused setting is a `ValueError` that names it by its
+path, under `params` in Python and as the key on the command line.
+`expand_track_views_help` and `sfm xform --op-help expand_all_track_views`
+print the op's title and doc and every setting. The op is not in the viewer
+and has no MCP tool.
+
 ## Testing
 
 [`tests/normal_text_form.rs`](../crates/sfmtool-ops/tests/normal_text_form.rs)
@@ -364,8 +390,8 @@ did not make.
 All Track Views on the seoul_bull ground truth with one observation taken out
 of each of three points' tracks. It checks that the op's params schema has the
 `geometry` group with its switch on and its bar at Geometry Search's default;
-that the check and the run refuse the switch turned off, naming
-`geometry.enabled`, and a bar out of range by its path; that the typed op and
+that the check, the check of the params alone and the run refuse the switch
+turned off, naming `geometry.enabled`, and a bar out of range by its path; that the typed op and
 `DynOp` give the reconstruction and the report of `expand_track_views`, with
 values that fit the values schema and totals that are the sums of the
 per-point statuses; that each observation the report says was added is in

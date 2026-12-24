@@ -33,6 +33,7 @@ from ._find_points_at_infinity import (
     ClassifyPointsAtInfinityTransform,
     FindPointsAtInfinityTransform,
 )
+from ._expand_track_views import ExpandTrackViewsTransform
 from ._fill_surface_gaps import FillSurfaceGapsTransform
 from ._interface import Transform
 from ._localize_keypoints import LocalizeKeypointsTransform
@@ -79,6 +80,7 @@ __all__ = [
     "SelectByDistributionFilter",
     "SelectPointsFilter",
     "PruneCoveredObservationsTransform",
+    "ExpandTrackViewsTransform",
     "FillSurfaceGapsTransform",
     "BundleAdjustTransform",
     "DropImageAdjustmentsTransform",
