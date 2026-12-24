@@ -1585,8 +1585,8 @@ help, and the MCP catalog and parse. The two in MCP leave out
 
 ### Open choices
 
-None of these is decided. Step 4 needs them settled, except where one names
-step 5. Each is given with the recommended answer:
+Step 4 needs these settled. The last, on Python's names, is decided; the others
+are given with the recommended answer:
 
 - **Where the index map lives**: in the `Replaces` output, covering the fold, not
   among the values, since it describes the object and not a measurement.
@@ -1597,7 +1597,9 @@ step 5. Each is given with the recommended answer:
   resources (photographs, with which images, and the SIFT index), each required
   or optional, which the caller prepares. A missing required one refuses the run
   before it starts; a missing optional one is refused only where the settings
-  ask for it, and is otherwise reported in the values. To settle in step 5.
+  ask for it, and is otherwise reported in the values. Step 4 adds the
+  declaration, with which Prune Covered Observations says that it reads neither;
+  the photographs are first prepared from it in step 5.
 - **What `check` covers**: two functions, one of the settings alone and one of
   the settings with the inputs, which refuses all that the run refuses without
   reading a file. The op gives the reason; a surface may add its own remedy.
@@ -1608,10 +1610,17 @@ step 5. Each is given with the recommended answer:
   version's label too, to which the viewer adds the node's name.
 - **What MCP returns**: the sentence and the values that are not per element, and
   the others on request. The values schema has to mark which those are.
-- **Python's names**: a generic `sfmtool.ops.run` alone, not also a method for
-  each op. Removing `EditedReconstruction.prune_covered_observations` breaks
-  scripts that call it. The function takes an `EditedReconstruction`, since the
-  binding of PR #1851 copies its `SfmrReconstruction` on each call.
+- **Python's names** (decided by the maintainer): a generic `sfmtool.ops.run`,
+  not also a method written for each op. It replaces
+  `EditedReconstruction.prune_covered_observations`, which breaks scripts that
+  call that method. The function takes an `EditedReconstruction`, since the
+  binding of PR #1851 copies its `SfmrReconstruction` on each call. Later, each
+  registered op may also become a Python function of its own, such as
+  `sfmtool.ops.prune_covered_observations(recon, ratio=3)`, made from the
+  registry with the signature and the docstring its schema gives, and calling
+  `run`. So `run` holds everything such a function needs. How an editor completes
+  the names of functions made at import, for example from a generated stub file,
+  is open.
 
 ## Migration plan
 
@@ -1715,3 +1724,5 @@ One op at a time, each step leaving every surface working:
    `background::Operation` are removed with the last of them.
 7. The rest of the ops, one at a time, each with its exposed settings chosen
    before it goes on a surface.
+8. A Python function for each registered op, made from the registry
+   ([Open choices](#open-choices)). It needs only step 4 and can come earlier.
