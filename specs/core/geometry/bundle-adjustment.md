@@ -1380,8 +1380,8 @@ the observations that already fit, so where a camera is misplaced against
 the established points, they set aside exactly the observations that show
 it, and the answer alone does not say so. With `set_aside_poses` on, the
 default, the passes end, when they settle or reach the pass limit with a σ
-measured by the last pass, by fitting one pose to each image's set-aside observations and reporting it in
-`set_aside_poses`, one `SetAsidePoseReport` per image classed fitting that
+measured by the last pass, by fitting one pose to each image's set-aside
+observations and reporting it in `set_aside_poses`, one `SetAsidePoseReport` per image classed fitting that
 has an observation set aside as a mismatch of an included point, in image
 order. It moves nothing: the state, the inclusion and the pass reports are
 the same, bit for bit, with it off. A stuck image is not listed, since the
@@ -1451,11 +1451,12 @@ The fit runs once, after the last pass, at most one RANSAC per listed image,
 the work the resection does for one stuck image on each pass; on the test
 data's starts it attempted a median of 4 images per run, 15% of them, and
 read a median of 2.6% of the observations, at most 32%, and on the early
-solve 28 to 41 of 136 images and about 1,000 of 16,000 observations. Its
-phase is "set-aside poses", with a count of the images, opened only where
-an image is listed, so that the passes' progress shows it only where an
-observation was set aside; a cancel is read before each image, and the passes then end `Stopped`, for which nothing is
-reported. A caller that does not read the report can turn it off.
+solve 28 to 41 of about 136 images and about 1,000 of 16,000 observations.
+Its phase is "set-aside poses", with a count of the images, opened only
+where an image is listed, so that the passes' progress shows it only where
+an observation was set aside; a cancel is read before each image, and the
+passes then end `Stopped`, for which nothing is reported. A caller that does
+not read the report can turn it off.
 
 **Points at infinity** take part in every step: a direction's observation has
 a residual in pixels, counts toward σ and the classes' shares, is set aside

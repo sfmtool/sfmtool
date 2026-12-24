@@ -2858,7 +2858,7 @@ is for misplaced groups, which the passes leave fitting because the points
 the group alone observes move with it.
 
 **An early solve of a 143-image capture.** Six saved stages of an early solve
-of a 143-image, 200-megapixel capture, each at the defaults and with each
+of a 143-image capture, each at the defaults and with each
 camera's focal length, distortion, per-image principal point and per-image
 rolling-shutter rates released, 11 runs (the first stage's file refuses the
 release of its `SIMPLE_RADIAL` camera's focal length). Stages are numbered
