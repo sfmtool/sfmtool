@@ -60,8 +60,9 @@ pub use inclusion::{
     AdjustmentPassesOptions, BundleSolveOptions, ConsensusStart, ImageClass, ImageClassOptions,
     ImageClassification, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
     MismatchOptions, MismatchReport, ObservationInclusion, PassReport, PassesEnd, PointInclusion,
-    StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions, TrackReport,
-    CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
+    SetAsidePoseReport, StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions,
+    TrackReport, CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE,
+    DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
 mod pose_refinement;
 pub use pose_refinement::{

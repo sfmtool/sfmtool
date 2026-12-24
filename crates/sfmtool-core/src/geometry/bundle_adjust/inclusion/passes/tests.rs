@@ -21,6 +21,7 @@ use crate::progress::Event;
 
 mod consensus_start;
 mod set_aside_floor;
+mod set_aside_poses;
 
 /// Deterministic pseudo-random in [-1, 1] from an index.
 fn jitter(i: usize, salt: u64) -> f64 {

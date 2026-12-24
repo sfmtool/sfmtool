@@ -1415,6 +1415,9 @@ fn run_grow_ba(
         AdjustmentPassesOptions {
             max_passes: GROW_MAX_PASSES,
             set_aside_floor_fraction: GROW_SET_ASIDE_FLOOR_FRACTION,
+            // Growth reads no report of the poses set-aside observations
+            // agree on.
+            set_aside_poses: false,
             ..AdjustmentPassesOptions::default()
         },
         options.free_points,
@@ -1533,7 +1536,10 @@ fn finish(
         sub,
         &inp.equal_rank,
         release,
-        AdjustmentPassesOptions::default(),
+        AdjustmentPassesOptions {
+            set_aside_poses: false,
+            ..AdjustmentPassesOptions::default()
+        },
         inp.options.free_points,
         None,
         &phase,

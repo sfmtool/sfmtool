@@ -19,7 +19,7 @@ use crate::geometry::bundle_adjust::{
     bundle_adjust_in_passes, focal_is_releasable, median_noise, AdjustmentPassesError,
     AdjustmentPassesOptions, BaCameras, BaInputError, CameraRelease, ConsensusStart,
     FreePointDecision, FreePointPolicy, ImageClass, Inclusion, ObservationInclusion, PassReport,
-    PassesEnd, PointInclusion, DEFAULT_PROTECTED_LOSS_SCALE,
+    PassesEnd, PointInclusion, SetAsidePoseReport, DEFAULT_PROTECTED_LOSS_SCALE,
 };
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::bundle_adjust::distortion_is_releasable;
@@ -143,6 +143,10 @@ pub struct PointSubsetPasses {
     /// The images classed unconstrained when the passes ended: among them
     /// every image the adjustment was given no observation of.
     pub unconstrained: Vec<usize>,
+    /// The poses the set-aside observations of each image agree on
+    /// ([`AdjustmentPasses::set_aside_poses`](crate::geometry::AdjustmentPasses::set_aside_poses)),
+    /// each `image` its pose's index.
+    pub set_aside_poses: Vec<SetAsidePoseReport>,
 }
 
 /// Why [`bundle_adjust_point_subset`] returned no adjustment: input it
@@ -780,6 +784,7 @@ fn adjust_in_passes(
         unconstrained: (0..n_img)
             .filter(|&i| run.inclusion.images[i] == ImageClass::Unconstrained)
             .collect(),
+        set_aside_poses: run.set_aside_poses.clone(),
     };
     Ok(Adjusted {
         camera,

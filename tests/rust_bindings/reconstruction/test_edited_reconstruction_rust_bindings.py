@@ -889,15 +889,22 @@ class TestSwitchCameraModel:
         assert np.isfinite(result.positions).all()
         for key in ("set_aside", "points_set_aside", "stuck", "unconstrained"):
             assert passes[key].dtype == np.int64
+        # One report of the poses set-aside observations agree on per image
+        # classed fitting with an observation of an included point set
+        # aside, in image order and image set indexes.
+        fitting = passes["images"][passes["inclusion"].images == 0]
+        rows = passes["set_aside"]
+        of_included = passes["inclusion"].points[value.track_point_indexes[rows]] == 0
+        with_set_aside = set(value.track_image_indexes[rows[of_included]])
+        listed = [r["image"] for r in passes["set_aside_poses"]]
+        assert listed == sorted(set(fitting) & with_set_aside)
         for pass_ in passes["passes"]:
             assert pass_["loss_scale_sigmas"] in (40.0, 16.0, 8.0)
 
     def test_the_passes_settings_are_checked(self, embedded):
         with pytest.raises(ValueError, match="passes has no key 'max_iters'"):
             embedded.bundle_adjust(passes={"max_iters": 5})
-        with pytest.raises(
-            ValueError, match="'settled_sigma_fall' and 'consensus_start'"
-        ):
+        with pytest.raises(ValueError, match="'consensus_start' and 'set_aside_poses'"):
             embedded.bundle_adjust(passes={"max_iters": 5})
         # The consensus start's setting is a key of the passes' dict, and its
         # report is the passes' first entry, its observations as track rows.

@@ -433,3 +433,47 @@ def test_the_consensus_start_sets_aside_moved_keypoints_before_the_first_solve()
     assert off["consensus_start"] is None
     assert off["passes"][0]["solve_sigma_px"] == start["start_sigma_px"]
     assert off["passes"][0]["observations"] == len(s["uv"])
+
+
+def test_the_passes_report_the_pose_set_aside_observations_agree_on():
+    """Image 6's observations of every other point are projected through its
+    pose turned 2° about its centre: the passes set them aside and report the
+    pose they agree on, with its fields as named; ``set_aside_poses=False``
+    reports none and leaves the answer bit for bit the same."""
+    s = scene()
+    axis = np.array([0.2, 1.0, 0.3]) / np.linalg.norm([0.2, 1.0, 0.3])
+    centre = -_matrix(s["truth_quats"][6]).T @ s["truth_trans"][6]
+    r_other = _matrix(_turned(s["truth_quats"][6], axis, 2.0))
+    t_other = -r_other @ centre
+    rows = np.flatnonzero((s["obs_image"] == 6) & (s["obs_point"] % 2 == 0))
+    rays = (r_other @ s["points"][s["obs_point"][rows]].T).T + t_other
+    s["uv"][rows] = s["cam"].ray_to_pixel_batch(rays)
+    perturb(s)
+
+    on = bundle_adjust_in_passes(*args(s))
+    reports = on["set_aside_poses"]
+    flagged = [r for r in reports if r["other_pose"]]
+    assert [r["image"] for r in flagged] == [6]
+    r = flagged[0]
+    assert set(r) == {
+        "image",
+        "set_aside",
+        "correspondences",
+        "included",
+        "quaternion_wxyz",
+        "translation",
+        "agreeing",
+        "included_agreeing",
+        "rotation_deg",
+        "centre_shift_depths",
+        "other_pose",
+    }
+    assert r["set_aside"] == r["agreeing"] >= 0.9 * len(rows)
+    assert r["included_agreeing"] == 0
+    assert len(r["quaternion_wxyz"]) == 4 and len(r["translation"]) == 3
+    assert abs(r["rotation_deg"] - 2.0) < 0.05, r["rotation_deg"]
+
+    off = bundle_adjust_in_passes(*args(s), set_aside_poses=False)
+    assert off["set_aside_poses"] == []
+    for key in ("quaternions_wxyz", "translations", "points"):
+        assert _bits(off["solve"][key]) == _bits(on["solve"][key])

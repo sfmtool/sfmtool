@@ -15,6 +15,8 @@ use crate::geometry::BaInputError;
 use crate::progress::Event;
 use crate::CameraIntrinsics;
 
+mod set_aside_poses;
+
 /// Deterministic pseudo-random in [-1, 1] from an index.
 fn jitter(i: usize, salt: u64) -> f64 {
     let mut z = (i as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ salt;
@@ -44,6 +46,7 @@ fn simple_pinhole() -> CameraIntrinsics {
 
 /// Four images that each observe 100 finite points and 10 points at
 /// infinity, with the true poses they were projected from.
+#[derive(Clone)]
 struct Scene {
     cameras: Vec<CameraIntrinsics>,
     adjustments: Option<Vec<IntrinsicAdjustment>>,

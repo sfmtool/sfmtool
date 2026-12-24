@@ -244,6 +244,8 @@ def test_by_default_matches_selection_passes_and_score(scene, caps, opt_f):
         passes["points_set_aside"],
         np.flatnonzero(np.asarray(ref["run"]["inclusion"].points) == 1),
     )
+    # The poses the set-aside observations agree on, by pose index.
+    assert passes["set_aside_poses"] == ref["run"]["set_aside_poses"]
     # The adjustment did something, and the bound is the noise level's, a
     # fraction of a pixel on these captures.
     assert not np.array_equal(

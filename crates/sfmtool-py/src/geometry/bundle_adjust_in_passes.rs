@@ -14,8 +14,8 @@ use sfmtool_core::geometry::{
     bundle_adjust_in_passes as core_bundle_adjust_in_passes,
     resect_stuck_images as core_resect_stuck_images, AdjustmentPassesOptions, ConsensusStart,
     FreePointPolicy, ImageClassOptions, Inclusion, MedianNoiseOptions, MismatchOptions, PassReport,
-    PassesEnd, ResectPoseOptions, SplineTrendOptions, StuckResection, StuckResectionEnd,
-    StuckResectionOptions, TrackOptions, DEFAULT_PROTECTED_LOSS_SCALE,
+    PassesEnd, ResectPoseOptions, SetAsidePoseReport, SplineTrendOptions, StuckResection,
+    StuckResectionEnd, StuckResectionOptions, TrackOptions, DEFAULT_PROTECTED_LOSS_SCALE,
 };
 use sfmtool_core::progress::Cancelled;
 
@@ -122,6 +122,33 @@ pub(crate) fn consensus_start_to_py<'py>(
     d.set_item("set_aside", indexes_to_py(py, &c.set_aside))?;
     d.set_item("points_set_aside", indexes_to_py(py, &c.points_set_aside))?;
     Ok(d)
+}
+
+/// The poses the set-aside observations of each image agree on, as a list
+/// with one dict of `SetAsidePoseReport`'s fields per image, its pose as
+/// ``quaternion_wxyz`` and ``translation`` (each ``None`` where there is no
+/// pose).
+pub(crate) fn set_aside_poses_to_py<'py>(
+    py: Python<'py>,
+    poses: &[SetAsidePoseReport],
+) -> PyResult<Bound<'py, PyList>> {
+    let list = PyList::empty(py);
+    for r in poses {
+        let d = PyDict::new(py);
+        d.set_item("image", r.image)?;
+        d.set_item("set_aside", r.set_aside)?;
+        d.set_item("correspondences", r.correspondences)?;
+        d.set_item("included", r.included)?;
+        d.set_item("quaternion_wxyz", r.pose.map(|(q, _)| [q.w, q.i, q.j, q.k]))?;
+        d.set_item("translation", r.pose.map(|(_, t)| [t.x, t.y, t.z]))?;
+        d.set_item("agreeing", r.agreeing)?;
+        d.set_item("included_agreeing", r.included_agreeing)?;
+        d.set_item("rotation_deg", r.rotation_deg)?;
+        d.set_item("centre_shift_depths", r.centre_shift_depths)?;
+        d.set_item("other_pose", r.other_pose)?;
+        list.append(d)?;
+    }
+    Ok(list)
 }
 
 /// Read one of the passes' option dicts: each key a setting of the step, set
@@ -260,7 +287,7 @@ pub(crate) fn passes_options_from_py(
         dict,
         "'loss_scale_sigmas', 'guard_sigmas', 'noise', 'classes', 'resection', \
          'mismatch', 'set_aside_floor_fraction', 'tracks', 'max_passes', 'settled_fraction', \
-         'settled_sigma_fall' and 'consensus_start'",
+         'settled_sigma_fall', 'consensus_start' and 'set_aside_poses'",
         |k, v| {
             let step = || -> PyResult<Option<Bound<'_, PyDict>>> {
                 if v.is_none() {
@@ -282,6 +309,7 @@ pub(crate) fn passes_options_from_py(
                 "settled_fraction" => o.settled_fraction = v.extract()?,
                 "settled_sigma_fall" => o.settled_sigma_fall = v.extract()?,
                 "consensus_start" => o.consensus_start = v.extract()?,
+                "set_aside_poses" => o.set_aside_poses = v.extract()?,
                 _ => return Ok(false),
             }
             Ok(true)
@@ -546,13 +574,17 @@ pub fn resect_stuck_images<'py>(
 ///         the residuals' lower quartile reads where that is lower, setting
 ///         aside the observations it names as disagreeing and the points it
 ///         finds no consensus for, where that lowers σ (default True).
+///     set_aside_poses: Whether the passes end by fitting a pose to each
+///         fitting image's set-aside observations and reporting it in
+///         ``set_aside_poses`` (default True). It moves nothing.
 ///     progress: A ``sfmtool.progress.Progress`` that receives a ``pass``
 ///         phase per pass, with the resection, re-triangulation, solve and
 ///         decision phases inside it. Cancelling it stops the call. The GIL
 ///         is released while it runs.
 ///
 /// Returns:
-///     A dict ``{"solve", "consensus_start", "inclusion", "passes", "end"}``.
+///     A dict ``{"solve", "consensus_start", "inclusion", "passes", "end",
+///     "set_aside_poses"}``.
 ///     ``solve`` is the last pass's solve as ``bundle_adjust_solve``
 ///     returns it, whose poses, points, cameras and image adjustments are the
 ///     state the passes ended at, or ``None`` where no solve ran, as when the
@@ -573,8 +605,22 @@ pub fn resect_stuck_images<'py>(
 ///     (or ``None``), ``classes_changed``, ``stuck``, ``unconstrained``,
 ///     ``set_aside``, ``readmitted``, ``points_set_aside``,
 ///     ``points_readmitted`` (each int64 indexes) and ``changed_fraction``.
-///     ``end`` is ``"settled"``, ``"pass_limit"`` or ``"degenerate"``. No
-///     argument is changed.
+///     ``end`` is ``"settled"``, ``"pass_limit"`` or ``"degenerate"``.
+///     ``set_aside_poses`` holds one dict per image classed fitting when the
+///     passes ended with an observation set aside as a mismatch, in image
+///     order: ``image``, ``set_aside``, ``correspondences`` (those of finite
+///     points the RANSAC reads) and ``included`` (counts of the image's
+///     observations of included points), ``quaternion_wxyz`` and
+///     ``translation`` (the RANSAC pose from the set-aside observations,
+///     world to camera, or ``None`` where there are fewer correspondences
+///     than the resection's floor or no consensus), ``agreeing`` and
+///     ``included_agreeing`` (the set-aside and the included observations
+///     within the image classes' ``inlier_sigmas`` times σ at that pose),
+///     ``rotation_deg``, ``centre_shift_depths`` (the centre's move over the
+///     median distance to the image's points) and ``other_pose`` (whether
+///     the set-aside observations agree on that pose and the included ones
+///     do not); empty with ``set_aside_poses=False`` or a degenerate end.
+///     No argument is changed.
 ///
 /// Raises:
 ///     ValueError: For what ``bundle_adjust_solve`` refuses, an ``inclusion``
@@ -639,6 +685,7 @@ pub fn resect_stuck_images<'py>(
     settled_fraction = AdjustmentPassesOptions::default().settled_fraction,
     settled_sigma_fall = AdjustmentPassesOptions::default().settled_sigma_fall,
     consensus_start = AdjustmentPassesOptions::default().consensus_start,
+    set_aside_poses = AdjustmentPassesOptions::default().set_aside_poses,
     progress = None,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -690,6 +737,7 @@ pub fn bundle_adjust_in_passes<'py>(
     settled_fraction: f64,
     settled_sigma_fall: f64,
     consensus_start: bool,
+    set_aside_poses: bool,
     progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let SceneArgs {
@@ -759,6 +807,7 @@ pub fn bundle_adjust_in_passes<'py>(
         settled_fraction,
         settled_sigma_fall,
         consensus_start,
+        set_aside_poses,
     };
     let trend = spline_trend(bspline_trend, bspline_trend_cubic);
 
@@ -823,6 +872,10 @@ pub fn bundle_adjust_in_passes<'py>(
     }
     d.set_item("passes", passes)?;
     d.set_item("end", passes_end_name(out.end))?;
+    d.set_item(
+        "set_aside_poses",
+        set_aside_poses_to_py(py, &out.set_aside_poses)?,
+    )?;
     Ok(d)
 }
 

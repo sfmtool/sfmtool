@@ -100,7 +100,9 @@ posed set and repeat until no image is added or the core reaches its size
 budget (`max_images`, default 14). Finish with the adjustment in passes
 ([bundle-adjustment.md § The passes](bundle-adjustment.md#the-passes)) over
 the posed set at fixed `f0`, at `RotationInitOptions::passes`, the passes'
-defaults with the consensus start unless the caller changes them. On the
+defaults with the consensus start but without the fit of the poses the
+set-aside observations agree on (`set_aside_poses`, whose report the call
+does not return), unless the caller changes them. On the
 synthetic far-field scenes without mismatches the passes end within 0.001°
 of the schedule's median rotation error on every scene but one whose core is
 the seed pair, where they end at 0.038° against the schedule's 0.048°. Where
@@ -250,7 +252,7 @@ pub struct RotationInitOptions {
     pub seed: u64,                       // default 0
     pub min_images: usize,               // DEFAULT_MIN_IMAGES = 8
     pub max_images: usize,               // DEFAULT_MAX_IMAGES = 14
-    pub passes: AdjustmentPassesOptions, // the passes' defaults
+    pub passes: AdjustmentPassesOptions, // the passes' defaults, set_aside_poses off
 }
 
 pub enum RotationInitOutcome {

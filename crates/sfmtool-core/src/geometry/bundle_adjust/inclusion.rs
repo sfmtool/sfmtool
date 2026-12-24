@@ -30,7 +30,8 @@ pub use passes::{
     DEFAULT_PASS_LOSS_SCALE_SIGMAS,
 };
 pub use resection::{
-    resect_stuck_images, StuckResection, StuckResectionEnd, StuckResectionOptions,
+    resect_stuck_images, SetAsidePoseReport, StuckResection, StuckResectionEnd,
+    StuckResectionOptions,
 };
 
 #[cfg(test)]
