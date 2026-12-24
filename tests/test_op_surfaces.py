@@ -15,7 +15,7 @@ from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from sfmtool.xform import OpTransform
 from sfmtool.xform._arg_parser import parse_transform_args
 
-from .conftest import SEOUL_BULL_GROUND_TRUTH, every_nth_point
+from .conftest import SEOUL_BULL_GROUND_TRUTH, with_shortened_tracks
 
 # The ops that `sfmtool.ops.run` refuses, and the function that does the same.
 PYTHON_FUNCTIONS = {
@@ -75,12 +75,14 @@ def test_every_op_runs_from_xform_or_says_why_not():
 def test_an_op_does_the_same_from_xform_as_from_python(op_id, capsys):
     """Read in place from the checked-in ground truth, never written. The two
     surfaces read the photographs themselves, where the op reads any."""
-    recon = every_nth_point(
-        SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH)), 40, keep=[86]
-    )
+    recon = SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
+    if ops.op_info(op_id)["reads"]:
+        # A few points, since a run on them costs more than a prune of them all.
+        recon, _ = with_shortened_tracks(recon)
     (step,) = parse_transform_args([XFORM_OPTIONS[op_id]])
     out = step.apply(recon)
     done = ops.run(op_id, EditedReconstruction(recon), step.params)
+    assert done.changed, "test setup: the run changes nothing"
     # A run that takes longer than 5 s prints how far it is on lines before.
     assert capsys.readouterr().out.splitlines()[-1] == f"  {done.outcome}"
     expected = done.reconstruction.materialize()[0]
