@@ -64,7 +64,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_expand_track_views_entry(ui, node, out);
     // Directly under the entries that re-read the points and that add to them,
     // since a reviewer uses it after them.
-    show_op_entries(ui, node, &sfmtool_ops::PruneCoveredObservations, out);
+    show_op_entry(ui, node, &sfmtool_ops::PruneCoveredObservations, out);
     show_add_images_entry(ui, node, out);
     show_sort_images_entry(ui, node, out);
     // Above the conversion because it is where a person looks first: the
@@ -569,15 +569,14 @@ fn show_expand_track_views_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut 
     }
 }
 
-/// The two entries of `op`, one under the other: its title, which runs it at
-/// its defaults, and `<title> With Settings...`, which opens its settings
-/// dialog. Their rows are keyed by the op's id and `<id>_with_settings`.
+/// The entry of `op`, its title and three dots, which opens its settings
+/// dialog. Its row is keyed by the op's id.
 ///
 /// Every word is the op's, so an op `AppState::start_op` takes needs one call
-/// here to be on the menu. Both are greyed rather than hidden when the op
-/// cannot run, on the refusal of the job and the wire
+/// here to be on the menu. Greyed rather than hidden when the op cannot run,
+/// on the refusal of the dialog, the job and the wire
 /// (`state::edits::op_refusal`).
-fn show_op_entries(
+fn show_op_entry(
     ui: &mut egui::Ui,
     node: &SceneNode,
     op: &'static dyn DynOp,
@@ -587,33 +586,20 @@ fn show_op_entries(
     let meta = op.meta();
     let at_defaults = ConfiguredOp::at_defaults(op);
     let refusal = op_refusal(node, out.edit_refusal(id), &at_defaults);
-    let mut entry = |ui: &mut egui::Ui, key: &str, name: &str, how: &str| {
-        let entry = ui
-            .add_enabled(refusal.is_none(), egui::Button::new(name))
-            .on_disabled_hover_text(refusal.clone().unwrap_or_default())
-            .on_hover_text(format!(
-                "{} {how} on a worker thread, as one version, and can be cancelled; Undo \
-                 (Ctrl+Z) takes the version back.",
-                meta.doc
-            ));
-        let clicked = out.hit(row_id(id, key), entry).clicked();
-        if clicked {
-            ui.close();
-        }
-        clicked
-    };
-    let run = entry(ui, op.id(), meta.title, "Runs at the default settings,");
-    let with_settings = entry(
-        ui,
-        &format!("{}_with_settings", op.id()),
-        &format!("{} With Settings...", meta.title),
-        "Opens its settings first. Runs",
-    );
-    if run {
-        out.response.run_op = Some((id, op));
-    }
-    if with_settings {
+    let entry = ui
+        .add_enabled(
+            refusal.is_none(),
+            egui::Button::new(format!("{}...", meta.title)),
+        )
+        .on_disabled_hover_text(refusal.unwrap_or_default())
+        .on_hover_text(format!(
+            "{} Opens its settings first. Runs on a worker thread, as one version, and can be \
+             cancelled; Undo (Ctrl+Z) takes the version back.",
+            meta.doc
+        ));
+    if out.hit(row_id(id, op.id()), entry).clicked() {
         out.response.open_op_settings = Some((id, op));
+        ui.close();
     }
 }
 

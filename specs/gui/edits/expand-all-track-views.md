@@ -44,9 +44,8 @@ Track Views...`, which opens [the settings dialog](#the-settings-dialog); the
 dialog's `Run` starts the run. The whole-reconstruction entries read `Bundle
 Adjust...`, `Retriangulate All Points ▸`, `Refit All Points`, `Refine All
 Normals ▸`, `Fill Surface Gaps`, `Expand All Track Views...`, `Prune Covered
-Observations`, `Prune Covered
-Observations With Settings...`. It sits directly under `Fill Surface Gaps` and above `Prune
-Covered Observations`: the first adds points, this adds observations to the
+Observations...`. It sits directly under `Fill Surface Gaps` and above `Prune
+Covered Observations...`: the first adds points, this adds observations to the
 points there are, and the prune retires observations. The right-click is G3
 of [../interaction-rules.md](../interaction-rules.md): the entry acts on the
 node the menu was opened on, not on the selection, so the panel reports it as
@@ -287,7 +286,7 @@ photographs and never written.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is live on an embedded_patches node with frames, drawn directly under `Fill
-  Surface Gaps` and above `Prune Covered Observations`; it reports the node
+  Surface Gaps` and above `Prune Covered Observations...`; it reports the node
   the menu was opened on while another is selected, the dialog opens on that
   node, and nothing starts. It is drawn and dead, with the gate's sentence,
   on a `sift_files` node, a node with no frames and a busy node.
@@ -329,7 +328,7 @@ photographs and never written.
   reviewer who wants the added keypoints localized and the points solved with
   them runs `Refit All Points` afterwards.
 - **Removing an observation.** An observation the track's thresholds would
-  turn out is kept; removing observations is `Prune Covered Observations`
+  turn out is kept; removing observations is `Prune Covered Observations...`
   and the bench.
 - **Expanding the selection or a list of points.** The run is over every
   point; one point is *Geometry Search* and *Commit* on the bench.

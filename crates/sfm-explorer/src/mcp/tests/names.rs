@@ -396,7 +396,7 @@ fn the_dialogs_name_their_fields() {
         let _ = state.bundle_adjust_prompt.show(ctx);
         state.show_normal_settings(ctx);
         state.show_expand_all_track_views(ctx);
-        state.show_op_settings(ctx);
+        state.show_op_settings(ctx, &mut crate::viewer_3d::Viewer3D::new());
         let _ = state.save_minimal_prompt.show(ctx);
     });
     let titles: Vec<&Value> = listing["dialogs"]

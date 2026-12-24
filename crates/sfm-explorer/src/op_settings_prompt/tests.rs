@@ -29,6 +29,8 @@ const RATIO: &str = "Scale ratio";
 struct Open {
     driver: FormDriver,
     state: AppState,
+    viewer: Viewer3D,
+    moved: Option<ReconId>,
     id: ReconId,
 }
 
@@ -38,7 +40,13 @@ impl Open {
         state.append_node(node);
         let id = state.scene[0].id;
         let driver = FormDriver::new(egui::vec2(1200.0, 1000.0));
-        let mut open = Self { driver, state, id };
+        let mut open = Self {
+            driver,
+            state,
+            viewer: Viewer3D::new(),
+            moved: None,
+            id,
+        };
         open.ask();
         open
     }
@@ -53,8 +61,16 @@ impl Open {
     }
 
     fn with(&mut self, act: impl FnOnce(&mut FormDriver, &mut dyn FnMut(&mut egui::Ui))) {
-        let Self { driver, state, .. } = self;
-        act(driver, &mut |ui| state.show_op_settings(ui.ctx()));
+        let Self {
+            driver,
+            state,
+            viewer,
+            moved,
+            ..
+        } = self;
+        act(driver, &mut |ui| {
+            *moved = state.show_op_settings(ui.ctx(), viewer).or(*moved);
+        });
     }
 
     #[track_caller]
@@ -108,6 +124,42 @@ fn run_starts_the_op_at_the_settings_made_and_they_are_kept() {
     assert!(!open.up());
     open.state.finish_background_tasks();
     assert_eq!(open.versions(), 2);
+    assert!(*open.state.scene[0].edited() == expected);
+}
+
+/// `Run` ends a camera held in hand on the node first, committing its move, so
+/// the op runs on the version with the pose the hand left. Nothing before `Run`
+/// ends it.
+#[test]
+fn run_commits_a_camera_held_in_hand_before_the_op_starts() {
+    let mut open = Open::on(prunable_node("/runs/run_a.sfmr"));
+    open.viewer.panel_size = [1280, 720];
+    let image = crate::scene::ImageRef::new(open.id, 1);
+    open.state.select_image(Some(image));
+    open.viewer
+        .jump_to_camera_view(image, &open.state.scene[0])
+        .expect("a posed image is looked through");
+    crate::camera_lock::enter(&mut open.viewer, &mut open.state)
+        .expect("camera view of a posed image");
+    open.viewer.camera.nodal_pan(50.0, 0.0);
+
+    open.click("Cancel");
+    open.ask();
+    assert!(open.viewer.camera_lock.is_some(), "the dialog ended it");
+    assert_eq!(open.moved, None);
+
+    open.click("Run");
+    assert!(open.viewer.camera_lock.is_none(), "the lock survived");
+    assert_eq!(open.moved, Some(open.id));
+    assert_eq!(open.versions(), 2, "the move was not committed");
+    let (expected, _, _) = prune_covered_observations(
+        open.state.scene[0].edited(),
+        &Default::default(),
+        &Progress::none(),
+    )
+    .expect("the fixture carries frames, pixels and poses");
+    open.state.finish_background_tasks();
+    assert_eq!(open.versions(), 3);
     assert!(*open.state.scene[0].edited() == expected);
 }
 

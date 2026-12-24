@@ -4649,7 +4649,7 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
 
 /// `Expand All Track Views...` is live on a node that carries inline
 /// keypoints and a patch frame per point, is drawn directly under `Fill
-/// Surface Gaps` and above `Prune Covered Observations`, and reports the node
+/// Surface Gaps` and above `Prune Covered Observations...`, and reports the node
 /// it was opened on rather than the selection, which opens the dialog of the
 /// run's settings on that node and starts nothing.
 #[test]
@@ -4762,41 +4762,29 @@ fn the_expand_entry_is_greyed_without_keypoints_or_patch_frames_and_while_busy()
     state.finish_background_tasks();
 }
 
-/// The rows of the prune's two entries, which are the entries of an op.
-const PRUNE_ROWS: [&str; 2] = [
-    "prune_covered_observations",
-    "prune_covered_observations_with_settings",
-];
+/// The row of the prune's entry, which is the entry of an op.
+const PRUNE_ROW: &str = "prune_covered_observations";
 
-/// Clicks each of the prune's entries on `id`, and gives what they reported:
-/// a run at the defaults, and the dialog of the run's settings.
-fn click_prune_entries(state: &mut AppState, id: crate::scene::ReconId) -> [bool; 2] {
-    PRUNE_ROWS.map(|row| {
-        let (mut panel, ctx) = settled(state);
-        open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
-        assert!(
-            panel.hit_rect(row_id(id, row)).is_some(),
-            "{row} was hidden"
-        );
-        let response = click(&mut panel, &ctx, state, row_id(id, row));
-        let prune: &dyn sfmtool_ops::DynOp = &sfmtool_ops::PruneCoveredObservations;
-        let (chosen, other) = if row == PRUNE_ROWS[0] {
-            (response.run_op, response.open_op_settings)
-        } else {
-            (response.open_op_settings, response.run_op)
-        };
-        assert_eq!(other, None, "{row}");
-        assert!(chosen.is_none() || chosen == Some((id, prune)), "{row}");
-        chosen.is_some()
-    })
+/// Clicks the prune's entry on `id`, and gives whether it asked for the dialog
+/// of the run's settings.
+fn click_prune_entry(state: &mut AppState, id: crate::scene::ReconId) -> bool {
+    let (mut panel, ctx) = settled(state);
+    open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+    assert!(
+        panel.hit_rect(row_id(id, PRUNE_ROW)).is_some(),
+        "the entry was hidden"
+    );
+    let chosen = click(&mut panel, &ctx, state, row_id(id, PRUNE_ROW)).open_op_settings;
+    let prune: &dyn sfmtool_ops::DynOp = &sfmtool_ops::PruneCoveredObservations;
+    assert!(chosen.is_none() || chosen == Some((id, prune)));
+    chosen.is_some()
 }
 
-/// `Prune Covered Observations` and `Prune Covered Observations With
-/// Settings...` are live on a node that carries a patch frame per point, one
-/// directly under the other and under `Expand All Track Views...`, and report
-/// the node they were opened on rather than the selection.
+/// `Prune Covered Observations...` is live on a node that carries a patch
+/// frame per point, directly under `Expand All Track Views...`, and reports
+/// the node it was opened on rather than the selection.
 #[test]
-fn the_prune_entries_are_live_on_a_node_with_patch_frames() {
+fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
     let mut state = AppState::new();
     for path in ["/runs/run_a.sfmr", "/runs/run_b.sfmr"] {
         state.append_node(prunable_node(path));
@@ -4805,22 +4793,20 @@ fn the_prune_entries_are_live_on_a_node_with_patch_frames() {
     let id = state.scene[1].id;
     let (mut panel, ctx) = settled(&mut state);
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
-    let rows = ["expand_all_track_views", PRUNE_ROWS[0], PRUNE_ROWS[1]]
+    let [above, entry] = ["expand_all_track_views", PRUNE_ROW]
         .map(|row| panel.hit_rect(row_id(id, row)).expect(row));
-    for pair in rows.windows(2) {
-        let gap = pair[1].top() - pair[0].bottom();
-        assert!((-1.0..pair[1].height()).contains(&gap), "{rows:?}");
-    }
-    assert_eq!(click_prune_entries(&mut state, id), [true, true]);
+    let gap = entry.top() - above.bottom();
+    assert!((-1.0..entry.height()).contains(&gap), "{above:?} {entry:?}");
+    assert!(click_prune_entry(&mut state, id));
 }
 
-/// Both are drawn and dead on a node whose points carry no patch frame, which
+/// It is drawn and dead on a node whose points carry no patch frame, which
 /// the op refuses, and while an operation is running on the node.
 #[test]
-fn the_prune_entries_are_greyed_without_patch_frames_and_while_busy() {
+fn the_prune_entry_is_greyed_without_patch_frames_and_while_busy() {
     let mut state = resectable_scene();
     let id = state.scene[0].id;
-    assert_eq!(click_prune_entries(&mut state, id), [false, false]);
+    assert!(!click_prune_entry(&mut state, id));
 
     let mut state = AppState::new();
     state.append_node(prunable_node("/runs/run_a.sfmr"));
@@ -4836,7 +4822,7 @@ fn the_prune_entries_are_greyed_without_patch_frames_and_while_busy() {
             }),
         )
         .expect("nothing else is running");
-    assert_eq!(click_prune_entries(&mut state, id), [false, false]);
+    assert!(!click_prune_entry(&mut state, id));
 
     open.send(()).expect("the worker is waiting");
     state.finish_background_tasks();
@@ -4844,7 +4830,7 @@ fn the_prune_entries_are_greyed_without_patch_frames_and_while_busy() {
 
 /// Every registered op has an entry on the reconstruction row's menu, or this
 /// test says why not (`specs/ops.md` § "The surfaces"). An op `start_op` takes
-/// has two rows keyed by its id; an op with a path of its own is listed here
+/// has a row keyed by its id; an op with a path of its own is listed here
 /// with the row it has.
 #[test]
 fn every_op_is_on_the_menu_or_says_why_not() {
@@ -4870,10 +4856,7 @@ fn every_op_is_on_the_menu_or_says_why_not() {
         let taken = crate::state::edits::operation_of(*op).is_ok();
         assert_ne!(taken, own.is_some(), "{op_id} is to be on one path");
         match own.map(|(_, row)| *row) {
-            None => {
-                assert!(drawn(op_id), "{op_id} has no entry");
-                assert!(drawn(&format!("{op_id}_with_settings")), "{op_id}");
-            }
+            None => assert!(drawn(op_id), "{op_id} has no entry"),
             Some(Ok(row)) => assert!(drawn(row), "{op_id} has no entry {row}"),
             Some(Err(why)) => {
                 assert!(!drawn(op_id), "{op_id} has an entry, though {why}");

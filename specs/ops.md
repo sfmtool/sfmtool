@@ -525,7 +525,7 @@ taken. Every surface of the viewer goes through it:
 
 - **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
   this path does not take, by its ports and by what it reads, then the op's own
-  `check` on the value at the cursor, as a sentence. The menu entries, the
+  `check` on the value at the cursor, as a sentence. The menu entry, the
   dialog, MCP and the start itself ask it. The path does not prepare
   photographs, so an op that reads them is refused.
 - **The run** is a background task of the `background::Operation` that
@@ -537,12 +537,16 @@ taken. Every surface of the viewer goes through it:
   op's map carrying the selection, the bench's origins and the point ids. The
   version's label and the Action Log's row are the op's texts with the node's
   name.
-- **The menu** has two entries per op, drawn by `show_op_entries`
-  ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)): the op's title,
-  which runs it at its defaults, and `<title> With Settings...`, which opens the
-  settings dialog of the op
-  ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)). Both have
-  the op's doc as their hover text.
+- **The menu** has one entry per op, drawn by `show_op_entry`
+  ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)). The rule for
+  every op with settings: it gets one entry, named by its title and ending in
+  `...`, which opens its settings dialog, as `Bundle Adjust...` does, and no
+  second entry that runs it at its defaults. The dialog first opens at the
+  defaults, so pressing `Run` at once is that run. The entry's hover text is the
+  op's doc and how it runs. The dialog
+  ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)) ends a
+  camera held in hand on the node before `Run` starts the op, as MCP does before
+  the tool of an op.
 
 **MCP** has a tool per such op, named by the op's id, with the op's doc and the
 JSON Schema of its params. It parses to `Command::RunOp`, a node's label and a
@@ -550,7 +554,7 @@ JSON Schema of its params. It parses to `Command::RunOp`, a node's label and a
 ([gui/mcp-server.md](gui/mcp-server.md) § "`prune_covered_observations`").
 
 For the viewer and MCP, one more op of this sort is its `background::Operation`
-constant and its arm of `Operation::of_op`, one `show_op_entries` call at its
+constant and its arm of `Operation::of_op`, one `show_op_entry` call at its
 place in the menu, and one `op_tool` call with its example calls in the catalog.
 
 **Expand All Track Views** is on four surfaces, each of which reads the op's
@@ -672,10 +676,12 @@ follows the op's map from an input with a deleted point; a refusal is the op's
 reason; and an op that takes a track or reads photographs is refused by what it
 declares.
 [`op_settings_prompt/tests.rs`](../crates/sfm-explorer/src/op_settings_prompt/tests.rs)
-checks what the op's dialog says, runs and refuses, and
+checks what the op's dialog says, runs and refuses, and that `Run` commits a
+camera held in hand before the op starts; and
 [`mcp/tests/edit.rs`](../crates/sfm-explorer/src/mcp/tests/edit.rs) that the
 tool's version holds what core gives, that it answers `changed: false` for a run
-that changes nothing, and that a refused setting is named by its path.
+that changes nothing, and that a refused setting is named by its path, and that the
+tool too commits a held camera first.
 [`test_ops_rust_bindings.py`](../tests/rust_bindings/ops/test_ops_rust_bindings.py)
 checks what `run` gives and refuses, on Prune Covered Observations, and
 `op_info`, `op_help` and `parse_op_text`.

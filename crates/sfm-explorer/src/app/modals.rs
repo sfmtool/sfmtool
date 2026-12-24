@@ -82,7 +82,15 @@ pub(super) fn show(root_ui: &mut egui::Ui, parts: &mut UiParts<'_>, requests: &m
     app_state.show_expand_all_track_views(root_ui.ctx());
 
     // The settings dialogs of the ops, and the edits they start.
-    app_state.show_op_settings(root_ui.ctx());
+    // A camera held in hand on the node is ended by `Run` first.
+    let moved = app_state.show_op_settings(root_ui.ctx(), viewer_3d);
+    forget_selected(
+        moved,
+        image_browser,
+        image_detail,
+        track_view,
+        intrinsics_detail,
+    );
 
     // The Add Images dialog. `Add` starts the edit on a worker, whose version
     // is installed by a later frame's poll; `Browse...` asks for files here,

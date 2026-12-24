@@ -30,7 +30,7 @@ families). It is the first step of
 
 `Add Images...` is an entry of the **reconstruction row's context menu** in
 the Scene tree (G3 of [../interaction-rules.md](../interaction-rules.md)),
-directly under `Prune Covered Observations With Settings...` and above `Build SIFT Files`, the
+directly under `Prune Covered Observations...` and above `Build SIFT Files`, the
 step that follows it: an added image has no `.sift` file until that entry
 builds one. *Sort Images by Name* is the one entry between them. It acts on
 the node the menu was opened on, not on the selection.
@@ -190,7 +190,7 @@ closed node closes it; the entry's refusals on a rig, a `sift_files` node, a
 node with no workspace and a busy node; the step on a worker landing as one
 version that appends the images unposed in the order given, with its row, and
 an undo taking them out; a refusal of an image on the worker adding nothing;
-the entry drawn under `Prune Covered Observations With Settings...`, reporting its node, and
+the entry drawn under `Prune Covered Observations...`, reporting its node, and
 dead on a node with no workspace; the tree listing an added image and its
 camera framing the posed images; in camera view `.` onto the added image
 selecting it and leaving camera view with a failed row naming it, and `.`

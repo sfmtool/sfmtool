@@ -6208,7 +6208,7 @@ A prune that retires nothing **pushes no version** and reports that it had no
 effect, answering `changed: false` at the version the node still stands at,
 which is the difference between an operation that ran and found nothing and one
 that was refused. A refusal begins `Prune covered observations of <label>
-refused:` and goes on with the words the greyed `Prune Covered Observations`
+refused:` and goes on with the words the greyed `Prune Covered Observations...`
 entry in the Scene tree carries, which are the op's: a reconstruction whose
 points carry no patch frame has no footprint to read, one whose observations
 carry no pixel has nowhere for a footprint to sit, and one no image of which
@@ -8021,7 +8021,8 @@ where a test hands no host over.
   which is the wire's rule rather than the pose edit's: `move_camera_image`
   leaves the hand's move and the wire's as two versions, and a `delete_point`
   on the same node commits the lock too, its sentence recorded before the one
-  that displaced it.
+  that displaced it. The tool of an op commits it before its run starts, so the
+  run reads the pose the hand left.
 - **A refused edit pushes no version and is logged once**: an out-of-range
   camera image leaves one failed row, and a resection of a node with no
   cluster-patches file leaves one failed row that is the **state's** sentence

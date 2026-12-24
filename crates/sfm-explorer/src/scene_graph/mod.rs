@@ -306,13 +306,9 @@ pub(crate) struct SceneGraphResponse {
     /// point an observation in each image that sees its patch and that its
     /// track's thresholds take in, as the node's next version.
     pub(crate) expand_all_track_views: Option<ReconId>,
-    /// An op's entry chosen from a reconstruction's context menu: run it at
-    /// its defaults, as the node's next version. `AppState::start_op` sends it
-    /// to a worker after the frame.
-    pub(crate) run_op: Option<(ReconId, &'static dyn DynOp)>,
-    /// An op's `... With Settings...` entry chosen from a reconstruction's
-    /// context menu: ask for the run's settings, through
-    /// `AppState::open_op_settings`.
+    /// An op's entry chosen from a reconstruction's context menu: ask for the
+    /// run's settings, through `AppState::open_op_settings`, whose `Run`
+    /// starts the op.
     pub(crate) open_op_settings: Option<(ReconId, &'static dyn DynOp)>,
     /// `Build SIFT Files` / `Switch SIFT Extraction to sfmtool and Build SIFT
     /// Files` chosen, from any Scene tree menu that offers the index-files

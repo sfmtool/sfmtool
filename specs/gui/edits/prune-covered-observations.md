@@ -49,29 +49,29 @@ for a reviewer to ask for afterwards
 
 ## Invocation
 
-Right-click a reconstruction row in the Scene Graph tree. There are two
-entries, one under the other:
+Right-click a reconstruction row in the Scene Graph tree and choose `Prune
+Covered Observations...`. It opens the settings dialog
+([../property-sheet.md](../property-sheet.md) § "The settings dialog") over the
+op's four settings: *Footprint fraction*, *Scale ratio*, *Min observations*, and
+*Min fine radius* in the *Advanced* section, whose header says how many settings
+in it differ from their defaults. The dialog first opens at the defaults, so
+`Run` pressed at once is the prune at its defaults. `Run` starts the prune at
+the settings made, which are kept for the session. A Move Camera lock held on
+the node is ended first, by the lock's implicit rule
+([move-camera.md](move-camera.md)), so the prune reads the pose the hand left.
 
-- `Prune Covered Observations` runs at the default settings.
-- `Prune Covered Observations With Settings...` opens the settings dialog
-  ([../property-sheet.md](../property-sheet.md) § "The settings dialog") over
-  the op's four settings: *Footprint fraction*, *Scale ratio*, *Min
-  observations*, and *Min fine radius* in the *Advanced* section, whose header
-  says how many settings in it differ from their defaults. `Run` starts the
-  prune at the settings made, which are kept for the session.
-
-They sit directly under `Expand All Track Views...`, after the entries that
+The entry sits directly under `Expand All Track Views...`, after the entries that
 re-read the points (`Retriangulate All Points ▸`, `Refit All Points`,
 `Refine All Normals ▸`) and the two that add to them, because a reviewer uses
 the prune after them: they re-read what each track says, and this decides
 which observations a track keeps.
 
-Both entries are greyed, with the reason as hover text, when the node cannot be
+The entry is greyed, with the reason as hover text, when the node cannot be
 pruned: its points carry no patch frame to read a footprint off, its
 observations carry no pixel for one to sit at, no image carries a pose, or an
 operation is already running on it. The reasons but the last are the op's own
 (`DynOp::check`), asked through `state::edits::op_refusal`, which the menu
-entries, the dialog, the wire's tool and the start of the run all ask, so the
+entry, the dialog, the wire's tool and the start of the run all ask, so the
 greyed entry and a call that asks anyway give one answer.
 
 Over MCP the same action is `prune_covered_observations`
@@ -158,9 +158,8 @@ tool of an op are tested on this op ([../../ops.md](../../ops.md) § "Testing"):
 the version core gives, no version for a run that retires nothing or is
 cancelled, and the refusals.
 
-- **The Scene tree entries** are live on a node with patch frames, drawn
-  directly under `Expand All Track Views...` and one under the other, and
-  report the node they were opened on; drawn and dead without patch frames and
+- **The Scene tree entry** is live on a node with patch frames, drawn directly
+  under `Expand All Track Views...`, and reports the node it was opened on; drawn and dead without patch frames and
   while an operation runs on the node.
 - **The operation's cancellability claim** is held to by the same test that
   holds every other background operation to its claim.

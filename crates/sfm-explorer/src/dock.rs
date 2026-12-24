@@ -1630,10 +1630,6 @@ impl TabContext<'_> {
         if let Some(id) = response.expand_all_track_views {
             self.state.open_expand_all_track_views(id);
         }
-        if let Some((id, op)) = response.run_op {
-            let op = crate::state::edits::ConfiguredOp::at_defaults(op);
-            let _ = self.state.start_op(id, &op);
-        }
         if let Some((id, op)) = response.open_op_settings {
             self.state.open_op_settings(id, op);
         }

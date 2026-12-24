@@ -27,7 +27,7 @@ the MCP tool `expand_all_track_views`, whose schema and parse are the
 params'; and Prune Covered Observations, on every surface through code that
 names no op: `sfmtool.ops.run`, which runs an op by its id, `sfm xform
 --prune-covered-observations`, the viewer's `AppState::start_op` with its menu
-entries and settings dialog, and the MCP tool `prune_covered_observations`; and
+entry and settings dialog, and the MCP tool `prune_covered_observations`; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the resources a run
 reads, the point map and "unchanged" in the output, one cancelled error, and
@@ -1506,6 +1506,13 @@ does not change.
 - **Relative paths outside a workspace.** What a pipeline file run outside
   any workspace takes a relative `Input` or `Output` path against
   ([Paths](#paths)).
+- **How the viewer presents its operations.** The reconstruction row's context
+  menu holds nearly every operation on a whole reconstruction and is about 700
+  points high, so it is already higher than a small window. Each further op
+  adds an entry. The maintainer wants a deeper study of this later: menus,
+  submenus, a search over the operations, and groupings by task. Until then the
+  simplest form that works is used: one entry per op, which opens its settings
+  dialog ([ops.md](../ops.md#the-surfaces)).
 
 ## Evaluation of the first op family
 

@@ -18,6 +18,7 @@ use crate::scene::ReconId;
 use crate::settings_prompt::{Settings, SettingsPrompt, TargetNow};
 use crate::state::edits::{op_refusal, ConfiguredOp};
 use crate::state::AppState;
+use crate::viewer_3d::Viewer3D;
 
 #[cfg(test)]
 mod tests;
@@ -80,10 +81,19 @@ impl AppState {
         }
     }
 
-    /// Draw each op's settings dialog that is open. `Run` starts the op on a
-    /// worker through [`AppState::start_op`], which writes a refusal to the
-    /// Action Log itself.
-    pub(crate) fn show_op_settings(&mut self, ctx: &egui::Context) {
+    /// Draw each op's settings dialog that is open. `Run` ends a camera held in
+    /// hand on the node, as any edit of the node does, so the op reads the pose
+    /// the hand left, and starts the op on a worker through
+    /// [`AppState::start_op`], which writes a refusal to the Action Log itself.
+    ///
+    /// Gives the node the held camera's move was committed on, whose panel
+    /// caches the caller drops.
+    pub(crate) fn show_op_settings(
+        &mut self,
+        ctx: &egui::Context,
+        viewer: &mut Viewer3D,
+    ) -> Option<ReconId> {
+        let mut moved = None;
         let mut prompts = std::mem::take(&mut self.op_settings_prompts);
         for prompt in prompts.values_mut() {
             let Some(id) = prompt.target() else { continue };
@@ -98,9 +108,11 @@ impl AppState {
                 }
             });
             if let Some(op) = prompt.show(ctx, now.as_ref()) {
+                moved = crate::camera_lock::exit_implicitly_for(viewer, self, id).or(moved);
                 let _ = self.start_op(id, &op);
             }
         }
         self.op_settings_prompts = prompts;
+        moved
     }
 }

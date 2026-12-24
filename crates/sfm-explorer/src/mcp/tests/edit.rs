@@ -4046,6 +4046,49 @@ fn another_edit_on_the_node_commits_a_held_lock_too() {
     assert!(moved < deleted, "{texts:?}");
 }
 
+/// An op's tool runs on a worker, and the lock ends before the run is given
+/// its input: the op's version comes after the hand's, from the pose it left.
+#[test]
+fn an_op_s_tool_commits_a_held_lock_before_it_starts() {
+    let (mut state, mut viewer) = editable();
+    state.scene.clear();
+    state.append_node(crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr"));
+    hold_the_camera(&mut state, &mut viewer, 1);
+    let before = stored_pose(&state, 1);
+    let held = crate::camera_lock::pending_pose(&viewer, &state.scene[0]);
+    assert!(
+        (held
+            .rotation
+            .as_nalgebra()
+            .angle_to(before.rotation.as_nalgebra()))
+            > 1e-3
+    );
+
+    let command = tools::parse(
+        "prune_covered_observations",
+        json!({ "reconstruction_label": "run_a" }).as_object(),
+    )
+    .expect("a well-formed call");
+    let _ = agent(&mut state, &mut viewer, command);
+    assert!(viewer.camera_lock.is_none(), "the lock survived the prune");
+    assert_eq!(
+        version_count(&state),
+        2,
+        "the hand's move was not committed"
+    );
+    state.finish_background_tasks();
+    assert_eq!(version_count(&state), 3);
+    let pruned = stored_pose(&state, 1);
+    assert!(
+        pruned
+            .rotation
+            .as_nalgebra()
+            .angle_to(held.rotation.as_nalgebra())
+            < 1e-9,
+        "the prune ran on the pose stored before the move"
+    );
+}
+
 /// Take image `index` of `run_a` in hand and move it past the dead band, which
 /// is what makes an implicit end a commit rather than a silent drop.
 fn hold_the_camera(state: &mut AppState, viewer: &mut Viewer3D, index: usize) {

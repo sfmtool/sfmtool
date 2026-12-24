@@ -181,7 +181,8 @@ title, and the first line, which is the first sentence of the op's doc and then
 `Runs on <label>, as one version.` Its `check` is the schema's and then
 `DynOp::check_params`, whose refusal is shown at the setting
 `OpError::setting` names. `Run` answers with a `ConfiguredOp`, the op with its
-settings, which `start_op` takes. `AppState` holds one prompt per op id, made
+settings, which `start_op` takes; a Move Camera lock held on the node is ended
+first ([edits/move-camera.md](edits/move-camera.md)). `AppState` holds one prompt per op id, made
 when `open_op_settings(id, op)` first opens it, so an op needs no dialog code
 of its own, and each op keeps its settings for the session.
 

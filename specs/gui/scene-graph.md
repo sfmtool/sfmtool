@@ -396,7 +396,7 @@ fixed-height for virtualization.
   `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane /
   With Settings...), `Fill
   Surface Gaps`, `Expand All Track Views...`, `Prune Covered
-  Observations`, `Prune Covered Observations With Settings...`, `Add
+  Observations...`, `Add
   Images...`, `Sort Images by Name`, `Build SIFT Files`,
   `Build Index Files`,
   `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
@@ -412,7 +412,7 @@ fixed-height for virtualization.
   ([edits/switch-camera-model.md](edits/switch-camera-model.md)), the entries
   that edit it (`Reset Transform`, `Bake Transform`, `Scale to Median
   Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps`, `Expand All Track Views...`, `Prune
-  Covered Observations`, `Prune Covered Observations With Settings...`, `Add Images...`, `Sort Images by Name`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
+  Covered Observations...`, `Add Images...`, `Sort Images by Name`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`, `Calibrate Colour Model`, `Calibrate Images Not Calibrated`, `Drop
   Colour Model`) are greyed with *"Apply or cancel the camera
   model proposal first."*, after a busy node's sentence; `Close` applies the
@@ -543,20 +543,19 @@ fixed-height for virtualization.
   the dialog, the wire's `expand_all_track_views` and the operation itself
   also ask. A run that adds no observation pushes no version and says so in
   the Action Log.
-- **`Prune Covered Observations`** and **`Prune Covered Observations With
-  Settings...`** retire every observation of the node a finer tracked one
-  covers in the same photograph, and drop the points left with too few, as the
-  node's next version and on a worker thread
+- **`Prune Covered Observations...`** retires every observation of the node a
+  finer tracked one covers in the same photograph, and drops the points left
+  with too few, as the node's next version and on a worker thread
   ([background-tasks.md](background-tasks.md),
   [edits/prune-covered-observations.md](edits/prune-covered-observations.md)),
-  the first at the default settings and the second at those set in its dialog.
-  They re-solve nothing and move nothing; the surviving points are renumbered,
-  so the panel caches for the node are dropped when the version lands. They sit
+  at the settings of the dialog it opens. It re-solves nothing and moves
+  nothing; the surviving points are renumbered,
+  so the panel caches for the node are dropped when the version lands. It sits
   directly under `Expand All Track Views...`, after the three entries that
   re-read the points and the two that add to them, because it is what a
-  reviewer uses after them. They are the entries `show_op_entries` draws for
+  reviewer uses after them. It is the entry `show_op_entry` draws for
   an op that `AppState::start_op` runs ([../ops.md](../ops.md) § "The
-  surfaces"), so their names and hover texts are the op's. They are **live only
+  surfaces"), so its name and hover text are the op's. It is **live only
   on a node whose points carry a patch frame, whose observations carry a pixel,
   that has a posed image, and that nothing is running on**, and greyed with the
   reason otherwise. The reason is the op's own, asked by
@@ -1878,7 +1877,7 @@ bundle from `retain_nodes` on the next frame.
   § "Testing").
 - **The reconstruction row's `Add Images...`**, in
   [add_images/tests.rs](../../crates/sfm-explorer/src/add_images/tests.rs):
-  drawn directly **under** `Prune Covered Observations With Settings...`, reporting the node the
+  drawn directly **under** `Prune Covered Observations...`, reporting the node the
   menu was opened on while another node is selected, and drawn and dead on a
   node with no workspace directory ([edits/add-images.md](edits/add-images.md)
   § "Testing").
@@ -1918,7 +1917,7 @@ bundle from `retain_nodes` on the next frame.
 - **The reconstruction row's `Expand All Track Views...`**, through the same
   whole frames: live on an embedded_patches node with patch frames, drawn
   directly **under** `Fill Surface Gaps` and **above** `Prune Covered
-  Observations`, reporting the node the menu was opened on while another node
+  Observations...`, reporting the node the menu was opened on while another node
   is selected, and opening its dialog on that node with nothing started;
   drawn and dead, with the gate's sentence, on a `sift_files` node, on a node
   with no patch frames and on a busy one.
@@ -2027,7 +2026,7 @@ bundle from `retain_nodes` on the next frame.
   is the demo scene, an `embedded_patches` file with patch frames and
   photographs, so `Refit All Points`, `Refine All Normals`, `Expand All Track
   Views...`, `Prune Covered
-  Observations`, `Prune Covered Observations With Settings...`, `Add
+  Observations...`, `Add
   Images...` and `Build SIFT Files` are enabled, `Sort Images by
   Name` is greyed since the demo's images are in order, `Convert to Embedded
   Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no

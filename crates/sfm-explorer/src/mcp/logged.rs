@@ -204,6 +204,10 @@ impl Command {
                 reconstruction_label,
                 ..
             }
+            | Command::RunOp {
+                reconstruction_label,
+                ..
+            }
             | Command::FillSurfaceGaps {
                 request:
                     super::fill_surface_gaps::FillSurfaceGapsRequest {
@@ -305,11 +309,7 @@ impl Command {
     pub(super) fn ends_proposal(&self) -> Option<&str> {
         match self {
             Command::ApplyCameraModelProposal { .. } | Command::ProposeCameraModel { .. } => None,
-            Command::RunOp {
-                reconstruction_label,
-                ..
-            }
-            | Command::CreateTrackAtPixel {
+            Command::CreateTrackAtPixel {
                 reconstruction_label,
                 ..
             }
