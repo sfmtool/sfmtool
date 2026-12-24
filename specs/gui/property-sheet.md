@@ -17,9 +17,11 @@ The forms in the viewer are in its settings dialogs
 settings, which `Refine All Normals ▸ With Settings...` opens over a
 reconstruction and Track View's *Normal With Settings...* over one bench track
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
-dialog"), and the Expand All Track Views dialog
+dialog"), the Expand All Track Views dialog
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
-settings dialog").
+settings dialog"), and the dialog of an op that the viewer runs through its one
+run path, such as Prune Covered Observations
+([edits/prune-covered-observations.md](edits/prune-covered-observations.md)).
 
 ## Interface
 
@@ -90,13 +92,14 @@ the text comes or goes.
 
 A settings dialog is a window with, from the top, a line that says what `Run`
 does and to what, the property sheet of an operation's params, and `Run` and
-`Cancel`. The viewer's two are the dialog of the normal steps' settings
+`Cancel`. The viewer has the dialog of the normal steps' settings
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
-dialog") and the Expand All Track Views dialog
+dialog"), the Expand All Track Views dialog
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
-settings dialog"). Both are one piece of code,
+settings dialog"), and [one for each op](#the-dialog-of-an-op) that
+`AppState::start_op` runs. All are one piece of code,
 [`settings_prompt.rs`](../../crates/sfm-explorer/src/settings_prompt.rs), which
-names no operation, so what this section says holds for both, and a fix to
+names no operation, so what this section says holds for each, and a fix to
 it is made once.
 
 ```rust
@@ -106,20 +109,23 @@ pub(crate) trait Settings {
     type Target: Copy + PartialEq;
     /// What `Run` answers with.
     type Run: Clone;
-    /// The buttons' panel is `<ID>_buttons` and the buttons are keyed by `<ID>_run`.
-    const ID: &'static str;
-    fn schema() -> Schema;
-    fn check(sheet: &PropertySheet) -> Result<Self::Run, Problem>;
-    fn title(target: Self::Target) -> &'static str;
-    fn does(target: Self::Target, label: &str) -> String;
-    fn key(problem: &Problem) -> String { problem.path.to_string() }
+    /// The buttons' panel is `<id>_buttons` and the buttons are keyed by `<id>_run`.
+    fn id(&self) -> &'static str;
+    fn schema(&self) -> Schema;
+    fn check(&self, sheet: &PropertySheet) -> Result<Self::Run, Problem>;
+    fn title(&self, target: Self::Target) -> &'static str;
+    fn does(&self, target: Self::Target, label: &str) -> String;
+    fn key(&self, problem: &Problem) -> String { problem.path.to_string() }
 }
 
 /// The target as the scene holds it on this frame.
 pub(crate) struct TargetNow { pub(crate) label: String, pub(crate) refusal: Option<String> }
 
-pub(crate) struct SettingsPrompt<S: Settings> { /* the target, the form */ }
+pub(crate) struct SettingsPrompt<S: Settings> { /* the settings, the target, the form */ }
 impl<S: Settings> SettingsPrompt<S> {
+    pub(crate) fn new(settings: S) -> Self;
+    /// What the settings make, where nothing is wrong with them.
+    pub(crate) fn made(&self) -> Option<&S::Run>;
     pub(crate) fn ask(&mut self, target: S::Target);
     pub(crate) fn target(&self) -> Option<S::Target>;
     pub(crate) fn show(&mut self, ctx: &egui::Context, now: Option<&TargetNow>)
@@ -160,7 +166,26 @@ if let Some(params) = self.expand_all_track_views_prompt.show(ctx, now.as_ref())
 }
 ```
 
-What every settings dialog does:
+### The dialog of an op
+
+[`op_settings_prompt.rs`](../../crates/sfm-explorer/src/op_settings_prompt.rs)
+holds one `Settings` type for every op of `sfmtool-ops` that
+`AppState::start_op` runs ([../ops.md](../ops.md) § "The surfaces"):
+
+```rust
+pub(crate) struct OpSettings { pub(crate) op: &'static dyn DynOp }
+```
+
+Everything it says comes from the op: the id, the schema of the params, the
+title, and the first line, which is the first sentence of the op's doc and then
+`Runs on <label>, as one version.` Its `check` is the schema's and then
+`DynOp::check_params`, whose refusal is shown at the setting
+`OpError::setting` names. `Run` answers with a `ConfiguredOp`, the op with its
+settings, which `start_op` takes. `AppState` holds one prompt per op id, made
+when `open_op_settings(id, op)` first opens it, so an op needs no dialog code
+of its own, and each op keeps its settings for the session.
+
+### What every settings dialog does
 
 - **It is as high as its settings need**, up to 680 points and less where the
   window is smaller; past that the settings scroll, and the buttons stay in

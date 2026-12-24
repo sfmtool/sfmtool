@@ -44,7 +44,8 @@ Track Views...`, which opens [the settings dialog](#the-settings-dialog); the
 dialog's `Run` starts the run. The whole-reconstruction entries read `Bundle
 Adjust...`, `Retriangulate All Points ▸`, `Refit All Points`, `Refine All
 Normals ▸`, `Fill Surface Gaps`, `Expand All Track Views...`, `Prune Covered
-Observations`. It sits directly under `Fill Surface Gaps` and above `Prune
+Observations`, `Prune Covered
+Observations With Settings...`. It sits directly under `Fill Surface Gaps` and above `Prune
 Covered Observations`: the first adds points, this adds observations to the
 points there are, and the prune retires observations. The right-click is G3
 of [../interaction-rules.md](../interaction-rules.md): the entry acts on the

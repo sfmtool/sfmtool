@@ -615,6 +615,15 @@ impl Operation {
         quiet: false,
     };
 
+    /// The operation an op started through `AppState::start_op` runs as, by the
+    /// op's id, or `None` for an op with none.
+    pub(crate) fn of_op(op_id: &str) -> Option<Operation> {
+        match op_id {
+            "prune_covered_observations" => Some(Self::PRUNE_COVERED_OBSERVATIONS),
+            _ => None,
+        }
+    }
+
     /// One node's coarse observations retired where a finer tracked one covers
     /// them (`specs/gui/edits/prune-covered-observations.md`).
     ///

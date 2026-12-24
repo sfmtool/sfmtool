@@ -1245,6 +1245,43 @@ fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
     }
 }
 
+/// Every registered op has a tool, or is the choice of one: the tool of an op
+/// `AppState::start_op` takes is named by its id and gives the op's doc and its
+/// settings, and an op with a path of its own is listed here with its tool
+/// (`specs/ops.md` § "The surfaces").
+#[test]
+fn every_op_has_a_tool() {
+    use sfmtool_ops::registry;
+    let tool = |name: &str| {
+        let spec = tools::catalog().iter().find(|spec| spec.name == name);
+        spec.unwrap_or_else(|| panic!("there is no tool {name}"))
+    };
+    let own_path = ["refine_all_normals", "expand_all_track_views"];
+    for op in registry::OPS {
+        let id = op.id();
+        if registry::track_normal_member(id).is_some() {
+            let normal = &tool("fit_bench_track_normal").schema["properties"]["normal"];
+            let ids = normal["properties"]["op"]["enum"].as_array();
+            assert!(ids.expect("a list").contains(&json!(id)), "{id}: {normal}");
+            continue;
+        }
+        let spec = tool(id);
+        assert_eq!(spec.kind, ToolKind::Write, "{id}");
+        assert_eq!(spec.schema["required"], json!(["reconstruction_label"]));
+        let taken = crate::state::edits::operation_of(*op).is_ok();
+        assert_ne!(taken, own_path.contains(&id), "{id} is to be on one path");
+        if !taken {
+            continue;
+        }
+        assert!(spec.description.starts_with(op.meta().doc), "{id}");
+        let settings = op.params_schema().to_json_schema("");
+        let mut expected = settings["properties"].clone();
+        let label = &spec.schema["properties"]["reconstruction_label"];
+        expected["reconstruction_label"] = label.clone();
+        assert_eq!(spec.schema["properties"], expected, "{id}");
+    }
+}
+
 /// `expand_all_track_views` advertises its op's params and nothing else
 /// beside the node's label: each setting's schema is the one the params'
 /// own JSON Schema gives, with its description, default and range, and no

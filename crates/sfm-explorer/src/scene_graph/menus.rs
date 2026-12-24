@@ -28,10 +28,12 @@
 //! tree half-walked.
 
 use eframe::egui;
+use sfmtool_ops::DynOp;
 
 use crate::action_log::{tint_text, Kind};
 use crate::align::AlignSource;
 use crate::scene::{NodeTint, ReconId, SceneNode, TINT_PALETTE};
+use crate::state::edits::{op_refusal, ConfiguredOp};
 
 use super::{row_id, AlignTarget, IndexFilesRows, TreeOutput};
 
@@ -60,7 +62,9 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_refine_normals_entry(ui, node, out);
     show_fill_surface_gaps_entry(ui, node, out);
     show_expand_track_views_entry(ui, node, out);
-    show_prune_covered_entry(ui, node, out);
+    // Directly under the entries that re-read the points and that add to them,
+    // since a reviewer uses it after them.
+    show_op_entries(ui, node, &sfmtool_ops::PruneCoveredObservations, out);
     show_add_images_entry(ui, node, out);
     show_sort_images_entry(ui, node, out);
     // Above the conversion because it is where a person looks first: the
@@ -565,38 +569,51 @@ fn show_expand_track_views_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut 
     }
 }
 
-/// What the entry that retires a node's covered observations is called, in the
-/// menu and in the tests that aim at it.
-pub(crate) const PRUNE_COVERED_OBSERVATIONS: &str = "Prune Covered Observations";
-
-/// `Prune Covered Observations`: every observation of the node a finer tracked
-/// one covers, handed over to the feature that supersedes it.
+/// The two entries of `op`, one under the other: its title, which runs it at
+/// its defaults, and `<title> With Settings...`, which opens its settings
+/// dialog. Their rows are keyed by the op's id and `<id>_with_settings`.
 ///
-/// Sits directly under [`show_expand_track_views_entry`], after the three
-/// entries that re-read the points and the two that add to them, because it
-/// is what a reviewer reaches for with them: they re-read what each track
-/// says, and this decides which tracks should still be saying it. Greyed rather than hidden when it cannot run, on `AppState`'s own
-/// sentence.
-fn show_prune_covered_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
-    let refusal = crate::state::edits::prune_covered_refusal(node, out.edit_refusal(node.id));
-    let entry = ui
-        .add_enabled(
-            refusal.is_none(),
-            egui::Button::new(PRUNE_COVERED_OBSERVATIONS),
-        )
-        .on_disabled_hover_text(refusal.unwrap_or_default())
-        .on_hover_text(
-            "Retire every observation a finer tracked one covers in the same image, and drop \
-             the points left with fewer than two, as one version. Moves nothing and re-solves \
-             nothing. Pinned points are spared. Runs on a worker thread and can be cancelled; \
-             Undo (Ctrl+Z) puts the observations back.",
-        );
-    if out
-        .hit(row_id(node.id, "prune_covered_observations"), entry)
-        .clicked()
-    {
-        out.response.prune_covered_observations = Some(node.id);
-        ui.close();
+/// Every word is the op's, so an op `AppState::start_op` takes needs one call
+/// here to be on the menu. Both are greyed rather than hidden when the op
+/// cannot run, on the refusal of the job and the wire
+/// (`state::edits::op_refusal`).
+fn show_op_entries(
+    ui: &mut egui::Ui,
+    node: &SceneNode,
+    op: &'static dyn DynOp,
+    out: &mut TreeOutput,
+) {
+    let id = node.id;
+    let meta = op.meta();
+    let at_defaults = ConfiguredOp::at_defaults(op);
+    let refusal = op_refusal(node, out.edit_refusal(id), &at_defaults);
+    let mut entry = |ui: &mut egui::Ui, key: &str, name: &str, how: &str| {
+        let entry = ui
+            .add_enabled(refusal.is_none(), egui::Button::new(name))
+            .on_disabled_hover_text(refusal.clone().unwrap_or_default())
+            .on_hover_text(format!(
+                "{} {how} on a worker thread, as one version, and can be cancelled; Undo \
+                 (Ctrl+Z) takes the version back.",
+                meta.doc
+            ));
+        let clicked = out.hit(row_id(id, key), entry).clicked();
+        if clicked {
+            ui.close();
+        }
+        clicked
+    };
+    let run = entry(ui, op.id(), meta.title, "Runs at the default settings,");
+    let with_settings = entry(
+        ui,
+        &format!("{}_with_settings", op.id()),
+        &format!("{} With Settings...", meta.title),
+        "Opens its settings first. Runs",
+    );
+    if run {
+        out.response.run_op = Some((id, op));
+    }
+    if with_settings {
+        out.response.open_op_settings = Some((id, op));
     }
 }
 

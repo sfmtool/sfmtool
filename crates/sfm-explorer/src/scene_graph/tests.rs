@@ -3455,7 +3455,10 @@ pub(crate) fn prunable_node(path: &str) -> SceneNode {
     }
     recon.point_set.patch_u_halfvec_xyz = Some(u);
     recon.point_set.patch_v_halfvec_xyz = Some(v);
-    node
+    // A node of its own, whose overlay has the frames' columns too, so that a
+    // pending edit of it can be merged.
+    let recon = recon.clone();
+    SceneNode::from_path(std::path::Path::new(path), recon)
 }
 
 /// A state holding one resectable node, with its image list expanded and the
@@ -4759,73 +4762,66 @@ fn the_expand_entry_is_greyed_without_keypoints_or_patch_frames_and_while_busy()
     state.finish_background_tasks();
 }
 
-/// `Prune Covered Observations` is live on a node that carries a patch frame
-/// per point, sits directly under `Expand All Track Views...`, after the
-/// entries that re-read the points and the two that add to them, and reports
-/// the node it was opened on.
+/// The rows of the prune's two entries, which are the entries of an op.
+const PRUNE_ROWS: [&str; 2] = [
+    "prune_covered_observations",
+    "prune_covered_observations_with_settings",
+];
+
+/// Clicks each of the prune's entries on `id`, and gives what they reported:
+/// a run at the defaults, and the dialog of the run's settings.
+fn click_prune_entries(state: &mut AppState, id: crate::scene::ReconId) -> [bool; 2] {
+    PRUNE_ROWS.map(|row| {
+        let (mut panel, ctx) = settled(state);
+        open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
+        assert!(
+            panel.hit_rect(row_id(id, row)).is_some(),
+            "{row} was hidden"
+        );
+        let response = click(&mut panel, &ctx, state, row_id(id, row));
+        let prune: &dyn sfmtool_ops::DynOp = &sfmtool_ops::PruneCoveredObservations;
+        let (chosen, other) = if row == PRUNE_ROWS[0] {
+            (response.run_op, response.open_op_settings)
+        } else {
+            (response.open_op_settings, response.run_op)
+        };
+        assert_eq!(other, None, "{row}");
+        assert!(chosen.is_none() || chosen == Some((id, prune)), "{row}");
+        chosen.is_some()
+    })
+}
+
+/// `Prune Covered Observations` and `Prune Covered Observations With
+/// Settings...` are live on a node that carries a patch frame per point, one
+/// directly under the other and under `Expand All Track Views...`, and report
+/// the node they were opened on rather than the selection.
 #[test]
-fn the_prune_entry_is_live_on_a_node_with_patch_frames() {
+fn the_prune_entries_are_live_on_a_node_with_patch_frames() {
     let mut state = AppState::new();
-    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    for path in ["/runs/run_a.sfmr", "/runs/run_b.sfmr"] {
+        state.append_node(prunable_node(path));
+    }
+    state.selected_recon = Some(state.scene[0].id);
+    let id = state.scene[1].id;
     let (mut panel, ctx) = settled(&mut state);
-    let id = state.scene[0].id;
-
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
-    let above = panel
-        .hit_rect(row_id(id, "expand_all_track_views"))
-        .expect("the expand entry");
-    let entry = panel
-        .hit_rect(row_id(id, "prune_covered_observations"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the reconstruction row's menu offered no {}",
-                super::menus::PRUNE_COVERED_OBSERVATIONS
-            )
-        });
-    assert!(
-        entry.top() >= above.bottom() - 1.0 && entry.top() - above.bottom() < entry.height(),
-        "the prune entry is not directly under the expansion of the track views"
-    );
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "prune_covered_observations"),
-    );
-    assert_eq!(response.prune_covered_observations, Some(id));
+    let rows = ["expand_all_track_views", PRUNE_ROWS[0], PRUNE_ROWS[1]]
+        .map(|row| panel.hit_rect(row_id(id, row)).expect(row));
+    for pair in rows.windows(2) {
+        let gap = pair[1].top() - pair[0].bottom();
+        assert!((-1.0..pair[1].height()).contains(&gap), "{rows:?}");
+    }
+    assert_eq!(click_prune_entries(&mut state, id), [true, true]);
 }
 
-/// On a node whose points carry no patch frame it is drawn and dead: there is
-/// no footprint to read.
+/// Both are drawn and dead on a node whose points carry no patch frame, which
+/// the op refuses, and while an operation is running on the node.
 #[test]
-fn the_prune_entry_is_greyed_without_patch_frames() {
+fn the_prune_entries_are_greyed_without_patch_frames_and_while_busy() {
     let mut state = resectable_scene();
-    let (mut panel, ctx) = settled(&mut state);
     let id = state.scene[0].id;
+    assert_eq!(click_prune_entries(&mut state, id), [false, false]);
 
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
-    assert!(
-        panel
-            .hit_rect(row_id(id, "prune_covered_observations"))
-            .is_some(),
-        "the entry was hidden rather than greyed"
-    );
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "prune_covered_observations"),
-    );
-    assert_eq!(
-        response.prune_covered_observations, None,
-        "a node with no patch frame offered to be pruned"
-    );
-}
-
-/// And dead while an operation is running on that node, which is the state's
-/// own refusal rather than a second rule.
-#[test]
-fn the_prune_entry_is_greyed_while_the_node_is_busy() {
     let mut state = AppState::new();
     state.append_node(prunable_node("/runs/run_a.sfmr"));
     let id = state.scene[0].id;
@@ -4840,22 +4836,56 @@ fn the_prune_entry_is_greyed_while_the_node_is_busy() {
             }),
         )
         .expect("nothing else is running");
-    let (mut panel, ctx) = settled(&mut state);
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "prune_covered_observations"),
-    );
-    assert_eq!(
-        response.prune_covered_observations, None,
-        "the entry was live on a busy node"
-    );
+    assert_eq!(click_prune_entries(&mut state, id), [false, false]);
 
     open.send(()).expect("the worker is waiting");
     state.finish_background_tasks();
+}
+
+/// Every registered op has an entry on the reconstruction row's menu, or this
+/// test says why not (`specs/ops.md` § "The surfaces"). An op `start_op` takes
+/// has two rows keyed by its id; an op with a path of its own is listed here
+/// with the row it has.
+#[test]
+fn every_op_is_on_the_menu_or_says_why_not() {
+    const ONE_TRACK: &str = "it turns one track on the bench, from Track View's toolbar";
+    let own_path = [
+        ("grown_plane_normal", Err(ONE_TRACK)),
+        ("pairwise_flow_normal", Err(ONE_TRACK)),
+        ("masked_plane_normal", Err(ONE_TRACK)),
+        ("refine_all_normals", Ok("refine_all_normals")),
+        ("expand_all_track_views", Ok("expand_all_track_views")),
+    ];
+    let mut state = AppState::new();
+    state.append_node(prunable_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let drawn = |row: &str| panel.hit_rect(row_id(id, row)).is_some();
+    let mut listed = 0;
+    for op in sfmtool_ops::registry::OPS {
+        let op_id = op.id();
+        let own = own_path.iter().find(|(id, _)| *id == op_id);
+        listed += usize::from(own.is_some());
+        let taken = crate::state::edits::operation_of(*op).is_ok();
+        assert_ne!(taken, own.is_some(), "{op_id} is to be on one path");
+        match own.map(|(_, row)| *row) {
+            None => {
+                assert!(drawn(op_id), "{op_id} has no entry");
+                assert!(drawn(&format!("{op_id}_with_settings")), "{op_id}");
+            }
+            Some(Ok(row)) => assert!(drawn(row), "{op_id} has no entry {row}"),
+            Some(Err(why)) => {
+                assert!(!drawn(op_id), "{op_id} has an entry, though {why}");
+                assert_eq!(op.inputs()[0].object_type.name(), "track", "{op_id}: {why}");
+            }
+        }
+    }
+    assert_eq!(
+        listed,
+        own_path.len(),
+        "an op listed here is not registered"
+    );
 }
 
 // ── The Index Files rows ───────────────────────────────────────────────

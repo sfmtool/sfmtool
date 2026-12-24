@@ -81,6 +81,9 @@ pub(super) fn show(root_ui: &mut egui::Ui, parts: &mut UiParts<'_>, requests: &m
     // The Expand All Track Views dialog, and the edit it starts.
     app_state.show_expand_all_track_views(root_ui.ctx());
 
+    // The settings dialogs of the ops, and the edits they start.
+    app_state.show_op_settings(root_ui.ctx());
+
     // The Add Images dialog. `Add` starts the edit on a worker, whose version
     // is installed by a later frame's poll; `Browse...` asks for files here,
     // through the native dialog, and lists each in the dialog or says there

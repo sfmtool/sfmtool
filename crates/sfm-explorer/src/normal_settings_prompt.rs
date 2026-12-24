@@ -43,15 +43,18 @@ pub(crate) type NormalSettingsPrompt = SettingsPrompt<NormalSettings>;
 
 /// What the dialog is of: a normal step and its params, run on a
 /// [`NormalTarget`].
+#[derive(Default)]
 pub(crate) struct NormalSettings;
 
 impl Settings for NormalSettings {
     type Target = NormalTarget;
     type Run = NormalStep;
 
-    const ID: &'static str = "normal_settings";
+    fn id(&self) -> &'static str {
+        "normal_settings"
+    }
 
-    fn schema() -> Schema {
+    fn schema(&self) -> Schema {
         let mut schema = RefineAllNormalsOptions::schema();
         // The dialog refines every point, as the menu's other entries do, or
         // one track, so the list of points to refine is not on the form.
@@ -59,19 +62,19 @@ impl Settings for NormalSettings {
         schema
     }
 
-    fn check(sheet: &PropertySheet) -> Result<NormalStep, Problem> {
+    fn check(&self, sheet: &PropertySheet) -> Result<NormalStep, Problem> {
         step_of(sheet)
     }
 
     /// The entry that opens the dialog, or the submenu it is in.
-    fn title(target: NormalTarget) -> &'static str {
+    fn title(&self, target: NormalTarget) -> &'static str {
         match target {
             NormalTarget::Recon(_) => "Refine All Normals",
             NormalTarget::Track(_) => "Normal With Settings",
         }
     }
 
-    fn does(target: NormalTarget, label: &str) -> String {
+    fn does(&self, target: NormalTarget, label: &str) -> String {
         match target {
             NormalTarget::Recon(_) => format!(
                 "Turn every finite point's patch of {label} to the normal a step finds, with \
@@ -85,7 +88,7 @@ impl Settings for NormalSettings {
     }
 
     /// The setting's key, where the schema's error does not name it.
-    fn key(problem: &Problem) -> String {
+    fn key(&self, problem: &Problem) -> String {
         let path = problem.path.to_string();
         let key = path.strip_prefix("normal.params.").unwrap_or(&path);
         key.to_string()

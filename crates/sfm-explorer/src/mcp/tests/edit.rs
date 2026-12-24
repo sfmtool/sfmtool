@@ -782,24 +782,17 @@ fn expand_all_track_views_is_refused_without_patch_frames() {
     assert_eq!(version_count(&state), 1);
 }
 
-/// The prune goes to a worker, and the version it comes back with is the
-/// node's next one.
-#[test]
-fn prune_covered_observations_defers_and_comes_back_with_a_version() {
+/// Starts `prune_covered_observations` with `arguments` on a fresh node it runs
+/// on, waits for it, and gives the state and the reply.
+fn pruned(mut arguments: Value) -> (AppState, Value) {
     let (mut state, mut viewer) = editable();
     // The fixture's points carry no patch frame, so the node the wire acts on
     // is the one that does.
     state.scene.clear();
     state.append_node(crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr"));
-    let id = state.scene[0].id;
-    state.select_recon(id);
-
-    let map = json!({ "reconstruction_label": "run_a" })
-        .as_object()
-        .cloned()
-        .expect("an object");
-    let command =
-        tools::parse("prune_covered_observations", Some(&map)).expect("a well-formed call");
+    arguments["reconstruction_label"] = json!("run_a");
+    let command = tools::parse("prune_covered_observations", arguments.as_object())
+        .expect("a well-formed call");
     let pending = match agent(&mut state, &mut viewer, command) {
         Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
         Outcome::Done(Err(e)) => panic!("expected a deferral, got refusal: {e}"),
@@ -807,53 +800,78 @@ fn prune_covered_observations_defers_and_comes_back_with_a_version() {
     };
     assert_eq!(pending.operation_name, "Prune covered observations");
     state.finish_background_tasks();
-
-    let reply = match super::super::edit::background_reply(&state, &pending).expect("it finished") {
-        Ok(ToolOutput::Json(value)) => value,
+    match super::super::edit::background_reply(&state, &pending).expect("it finished") {
+        Ok(ToolOutput::Json(reply)) => (state, reply),
         Ok(ToolOutput::Png { .. }) => panic!("expected JSON, got an image"),
         Err(e) => panic!("expected success, got refusal: {e}"),
+    }
+}
+
+/// An op's tool goes to a worker, and the version it comes back with holds what
+/// core gives at the settings of the call, which are not the defaults.
+#[test]
+fn an_op_s_tool_defers_and_comes_back_with_the_version_core_gives() {
+    use sfmtool_core::reconstruction::prune_covered::{
+        prune_covered_observations, PruneCoveredOptions,
     };
+    let node = crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr");
+    let by_core = |options| {
+        prune_covered_observations(
+            node.edited(),
+            &options,
+            &sfmtool_core::progress::Progress::none(),
+        )
+        .expect("the fixture carries frames, pixels and poses")
+        .0
+    };
+    let options = PruneCoveredOptions {
+        ratio: 4.0,
+        ..Default::default()
+    };
+    let expected = by_core(options);
+    assert!(expected != by_core(PruneCoveredOptions::default()));
+
+    let (state, reply) = pruned(json!({ "ratio": 4.0 }));
     assert_eq!(version_count(&state), 2);
+    assert!(*state.scene[0].edited() == expected);
     assert_eq!(
         reply["label"],
-        json!("Pruned covered observations in run_a"),
-        "{reply}"
+        json!("Pruned covered observations in run_a")
     );
     let report = reply["report"].as_str().expect("a report");
     assert!(report.contains("observations retired"), "{report}");
 }
 
-/// The three thresholds cross the wire, and a call that names none takes the
-/// operation's own defaults.
+/// A run of an op that changes nothing answers `changed: false` at the version
+/// the node still stands at.
 #[test]
-fn prune_covered_observations_carries_its_thresholds() {
-    let defaults = sfmtool_core::reconstruction::prune_covered::PruneCoveredOptions::default();
-    let bare = json!({ "reconstruction_label": "run_a" })
-        .as_object()
-        .cloned()
-        .expect("an object");
-    match tools::parse("prune_covered_observations", Some(&bare)).expect("a well-formed call") {
-        Command::PruneCoveredObservations { options, .. } => assert_eq!(options, defaults),
-        other => panic!("parsed to {other:?}"),
-    }
+fn an_op_s_tool_that_changes_nothing_answers_changed_false() {
+    let (state, reply) = pruned(json!({ "footprint_fraction": 0.02 }));
+    assert_eq!(version_count(&state), 1);
+    assert_eq!(reply["changed"], json!(false), "{reply}");
+    let report = reply["report"].as_str().expect("a report");
+    assert!(report.contains("no effect"), "{report}");
+}
 
-    let named = json!({
-        "reconstruction_label": "run_a",
-        "footprint_fraction": 0.4545,
-        "ratio": 3.0,
-        "min_fine_radius_px": 0.0,
-    })
-    .as_object()
-    .cloned()
-    .expect("an object");
-    match tools::parse("prune_covered_observations", Some(&named)).expect("a well-formed call") {
-        Command::PruneCoveredObservations { options, .. } => {
-            assert_eq!(options.footprint_fraction, 0.4545);
-            assert_eq!(options.ratio, 3.0);
-            assert_eq!(options.min_fine_radius_px, 0.0);
-            assert_eq!(options.min_observations, defaults.min_observations);
-        }
-        other => panic!("parsed to {other:?}"),
+/// A setting an op does not take is refused at the parse, by its path: one the
+/// schema refuses, and one only the op's own check does.
+#[test]
+fn an_op_s_tool_refuses_a_setting_by_its_path() {
+    for (setting, value, why) in [
+        ("ratio", json!(0.5), "0.5 is outside the range 1.0.."),
+        ("min_observations", json!("two"), "expected "),
+        (
+            "footprint_fraction",
+            json!(0),
+            "the footprint fraction must be finite and above zero, and 0 is not",
+        ),
+    ] {
+        let mut arguments = json!({ "reconstruction_label": "run_a" });
+        arguments[setting] = value;
+        let refused = tools::parse("prune_covered_observations", arguments.as_object())
+            .expect_err("not a setting the op takes");
+        let expected = format!("prune_covered_observations refuses `{setting}`: {why}");
+        assert!(refused.0.starts_with(&expected), "{refused}");
     }
 }
 

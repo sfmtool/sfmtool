@@ -15,8 +15,8 @@ use pyo3::types::{PyDict, PyTuple};
 
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{
-    registry, DynOp, ObjectType, ObjectValue, OpContext, OpError, OpReads, OpText, OutputValue,
-    PhotographScope, Port, ReconstructionOutput,
+    edits_one_reconstruction, registry, DynOp, ObjectValue, OpContext, OpError, OpReads, OpText,
+    OutputValue, PhotographScope, ReconstructionOutput,
 };
 use sfmtool_params::serde_json::json;
 use sfmtool_params::ParamPath;
@@ -49,11 +49,8 @@ fn find(op_id: &str) -> PyResult<&'static dyn DynOp> {
 /// Refuses an op that needs more than one reconstruction and nothing else,
 /// from its ports and what it reads.
 fn refuse_unless_runnable(op: &dyn DynOp) -> PyResult<()> {
-    let one_reconstruction =
-        |ports: &[Port]| matches!(ports, [port] if port.object_type == ObjectType::Reconstruction);
     let reads = op.reads();
-    if one_reconstruction(op.inputs()) && one_reconstruction(op.outputs()) && reads == OpReads::NONE
-    {
+    if edits_one_reconstruction(op) && reads == OpReads::NONE {
         return Ok(());
     }
     let inputs: Vec<String> = op

@@ -17,7 +17,7 @@
 
 use serde_json::{json, Map, Value};
 use sfmtool_core::bench::{check_label, BenchError};
-use sfmtool_core::reconstruction::prune_covered::PruneCoveredOptions;
+use sfmtool_ops::DynOp;
 
 use super::input::{InputCommand, ModifierKeys, PointerTarget, ScrollDelta, MAX_DRAG_POINTS};
 use super::{
@@ -28,6 +28,7 @@ use crate::action_log::Actor;
 use crate::dock::Tab;
 use crate::goto_point::{parse_point_query, PointQuery};
 use crate::scene::PointStyle;
+use crate::state::edits::{operation_of, ConfiguredOp};
 
 /// What a tool does to the viewer, which is all the MCP annotations need to
 /// know.
@@ -711,22 +712,6 @@ pub(crate) fn parse(
             reconstruction_label: args.required_string("reconstruction_label")?,
             params: args.expand_track_views_params()?,
         },
-        "prune_covered_observations" => {
-            let defaults = PruneCoveredOptions::default();
-            Command::PruneCoveredObservations {
-                reconstruction_label: args.required_string("reconstruction_label")?,
-                options: PruneCoveredOptions {
-                    footprint_fraction: args
-                        .optional_f64("footprint_fraction")?
-                        .unwrap_or(defaults.footprint_fraction),
-                    ratio: args.optional_f64("ratio")?.unwrap_or(defaults.ratio),
-                    min_fine_radius_px: args
-                        .optional_f64("min_fine_radius_px")?
-                        .unwrap_or(defaults.min_fine_radius_px),
-                    min_observations: defaults.min_observations,
-                },
-            }
-        }
         "get_bench" => Command::GetBench {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
@@ -1064,11 +1049,19 @@ pub(crate) fn parse(
                 widget: args.widget("widget")?,
             })
         }
-        other => {
-            return Err(ToolError::new(format!(
-                "There is no tool named {other:?}. Call tools/list for what this viewer offers."
-            )))
-        }
+        // A tool with no arm of its own is an op's, named by the op's id.
+        other => match sfmtool_ops::registry::op(other).filter(|op| operation_of(*op).is_ok()) {
+            Some(op) => Command::RunOp {
+                reconstruction_label: args.required_string("reconstruction_label")?,
+                op: args.configured_op(op)?,
+            },
+            None => {
+                return Err(ToolError::new(format!(
+                    "There is no tool named {other:?}. Call tools/list for what this viewer \
+                     offers."
+                )))
+            }
+        },
     };
     Ok(command)
 }
@@ -2432,6 +2425,20 @@ impl Args<'_> {
                 "does not know the fit {other:?} — the fits are all_observations and consensus."
             ))),
         }
+    }
+
+    /// `op` at the settings every argument but the node's label gives, read by
+    /// the op's schema and checked by the op. A refusal names the setting's
+    /// path.
+    fn configured_op(&self, op: &'static dyn DynOp) -> Result<ConfiguredOp, ToolError> {
+        let mut given = self.map.clone();
+        given.remove("reconstruction_label");
+        ConfiguredOp::new(op, Value::Object(given)).map_err(|error| {
+            self.error(match error.setting() {
+                Some((path, why)) => format!("refuses `{path}`: {why}"),
+                None => format!("refuses its settings: {error}"),
+            })
+        })
     }
 
     /// `expand_all_track_views`' settings: the params of the op Expand All

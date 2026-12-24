@@ -49,25 +49,33 @@ for a reviewer to ask for afterwards
 
 ## Invocation
 
-Right-click a reconstruction row in the Scene Graph tree and choose
-`Prune Covered Observations`. It sits directly under `Expand All Track
-Views...`, after the entries that re-read the points (`Retriangulate All
-Points ▸`, `Refit All Points`, `Refine All Normals ▸`) and the two that add to
-them, because it
-is what a reviewer reaches for with them: they re-read what each track says,
-and this decides which tracks should still be saying it.
+Right-click a reconstruction row in the Scene Graph tree. There are two
+entries, one under the other:
 
-The entry is greyed, with the reason as hover text, when the node cannot be
+- `Prune Covered Observations` runs at the default settings.
+- `Prune Covered Observations With Settings...` opens the settings dialog
+  ([../property-sheet.md](../property-sheet.md) § "The settings dialog") over
+  the op's four settings: *Footprint fraction*, *Scale ratio*, *Min
+  observations*, and *Min fine radius* in the *Advanced* section, whose header
+  says how many settings in it differ from their defaults. `Run` starts the
+  prune at the settings made, which are kept for the session.
+
+They sit directly under `Expand All Track Views...`, after the entries that
+re-read the points (`Retriangulate All Points ▸`, `Refit All Points`,
+`Refine All Normals ▸`) and the two that add to them, because a reviewer uses
+the prune after them: they re-read what each track says, and this decides
+which observations a track keeps.
+
+Both entries are greyed, with the reason as hover text, when the node cannot be
 pruned: its points carry no patch frame to read a footprint off, its
 observations carry no pixel for one to sit at, no image carries a pose, or an
-operation is already running on it. One function answers that question --
-`state::edits::prune_covered_refusal` -- and the menu entry, the wire's tool and
-the operation itself all ask it, so the greyed entry and a call that asks anyway
-give one answer.
+operation is already running on it. The reasons but the last are the op's own
+(`DynOp::check`), asked through `state::edits::op_refusal`, which the menu
+entries, the dialog, the wire's tool and the start of the run all ask, so the
+greyed entry and a call that asks anyway give one answer.
 
 Over MCP the same action is `prune_covered_observations`
-([../mcp-server.md](../mcp-server.md)), which additionally takes the three
-thresholds; the menu passes the operation's defaults.
+([../mcp-server.md](../mcp-server.md)), which takes the same four settings.
 
 ---
 
@@ -76,8 +84,11 @@ thresholds; the menu passes the operation's defaults.
 Everything below lives in `sfmtool-core` as one function,
 `reconstruction::prune_covered_observations` in
 [prune_covered.rs](../../../crates/sfmtool-core/src/reconstruction/prune_covered.rs).
-The viewer wraps it once, as a background job, in
-[edits.rs](../../../crates/sfm-explorer/src/state/edits.rs).
+`sfmtool-ops` defines the op `prune_covered_observations` over it, with its
+settings, its refusals and its texts, and the viewer runs that op through
+`AppState::start_op`
+([run_op.rs](../../../crates/sfm-explorer/src/state/edits/run_op.rs)), which
+names no op ([../../ops.md](../../ops.md) § "The surfaces").
 
 Per observation the operation projects its point's patch frame into the
 observing camera and reads two lengths off that one projection: the **radius**,
@@ -86,7 +97,8 @@ whole of that radius at the operation's default. An observation is retired
 where another observation in the same image, on another point, sits inside
 that footprint with a radius at least twice smaller.
 The coarse side goes, never the fine one. A point left with fewer than two
-survivors is dropped and its survivors with it.
+survivors is dropped and its survivors with it. The settings change each of
+these numbers.
 
 Two populations are spared by name. A point the value **ranges or holds** is a
 statement a reviewer made by hand, so none of its observations is retired
@@ -131,8 +143,9 @@ by a finer one` and the history is untouched. A version that changed nothing
 would be a row a reader cannot tell from one that did something, and it would
 cost an undo to get past.
 
-A refusal pushes no version and writes one failed entry, in the state's own
-words, which are the words the greyed menu entry carries.
+A refusal pushes no version and writes one failed entry, `Prune covered
+observations of <node> refused: `, then the words the greyed menu entry
+carries.
 
 ---
 
@@ -140,25 +153,17 @@ words, which are the words the greyed menu entry carries.
 
 The core function's own tests are
 [../../core/reconstruction/prune-covered-observations.md](../../core/reconstruction/prune-covered-observations.md)
-§ "Testing"; what is tested here is the wrapping.
+§ "Testing". The viewer's one run path, the settings dialog of an op and the
+tool of an op are tested on this op ([../../ops.md](../../ops.md) § "Testing"):
+the version core gives, no version for a run that retires nothing or is
+cancelled, and the refusals.
 
-- **The edit pushes one version with a new base**, shorter than its input, under
-  the label `Pruned covered observations in <node>`, and the entry names the
-  counts.
-- **A prune that retires nothing pushes no version** and writes one successful
-  row saying so.
-- **A cancelled run pushes no version**, leaves the observations where they
-  were, and writes one failed entry saying it was cancelled.
-- **A node with no patch frame is refused** in the sentence the greyed entry
-  carries, and the refusal quotes it.
-- **The Scene tree entry** is live on a node with patch frames, drawn directly
-  under `Expand All Track Views...`, drawn and dead without them, and drawn and
-  dead while an operation runs on the node.
+- **The Scene tree entries** are live on a node with patch frames, drawn
+  directly under `Expand All Track Views...` and one under the other, and
+  report the node they were opened on; drawn and dead without patch frames and
+  while an operation runs on the node.
 - **The operation's cancellability claim** is held to by the same test that
   holds every other background operation to its claim.
-- **The wire**: `prune_covered_observations` defers to the worker and comes back
-  with the version, and the three thresholds cross it, a call that names none
-  taking the operation's own defaults.
 
 ---
 
@@ -173,6 +178,3 @@ The core function's own tests are
   as one.
 - **Adding an observation.** The edit only subtracts. Deciding which sightings a
   track should have is the bench's work ([../track-view.md](../track-view.md)).
-- **A dialog for the thresholds.** The menu passes the operation's defaults; the
-  wire is where the three are named. A dialog is a thing to add when somebody
-  wants one, not before.

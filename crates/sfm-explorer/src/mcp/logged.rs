@@ -88,7 +88,7 @@ impl Command {
             Command::FillSurfaceGaps { .. } => "fill_surface_gaps",
             Command::GetFillSurfaceGapsReport { .. } => "get_fill_surface_gaps_report",
             Command::ExpandAllTrackViews { .. } => "expand_all_track_views",
-            Command::PruneCoveredObservations { .. } => "prune_covered_observations",
+            Command::RunOp { op, .. } => op.id(),
             Command::DeleteCameraImage { .. } => "delete_camera_image",
             Command::MoveCameraImage { .. } => "move_camera_image",
             Command::ResectCameraImage { .. } => "resect_camera_image",
@@ -305,7 +305,7 @@ impl Command {
     pub(super) fn ends_proposal(&self) -> Option<&str> {
         match self {
             Command::ApplyCameraModelProposal { .. } | Command::ProposeCameraModel { .. } => None,
-            Command::PruneCoveredObservations {
+            Command::RunOp {
                 reconstruction_label,
                 ..
             }
@@ -500,7 +500,7 @@ impl Command {
             | Command::RefineAllNormals { .. }
             | Command::FillSurfaceGaps { .. }
             | Command::ExpandAllTrackViews { .. }
-            | Command::PruneCoveredObservations { .. }
+            | Command::RunOp { .. }
             | Command::DeleteCameraImage { .. }
             | Command::MoveCameraImage { .. }
             | Command::ResectCameraImage { .. }

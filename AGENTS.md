@@ -210,8 +210,10 @@ empty-handed". Name the thing and say what it does.
     steps through it, and the viewer's `Expand All Track Views...`, the MCP
     tool `expand_all_track_views`, the Python binding
     `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
-    run Expand All Track Views, and `sfmtool.ops.run` runs an op by its id,
-    which `sfm xform --prune-covered-observations` does (`specs/ops.md`)
+    run Expand All Track Views. Prune Covered Observations runs through code
+    that names no op: `sfmtool.ops.run`, which `sfm xform
+    --prune-covered-observations` calls, and the viewer's `start_op`, which
+    its menu entries, settings dialog and MCP tool call (`specs/ops.md`)
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title
     "SfM Explorer", or "SfM Explorer - <file>.sfmr" once a file is loaded
   - `sfmtool-py` — PyO3 bindings, compiled as `sfmtool._sfmtool`; also carries

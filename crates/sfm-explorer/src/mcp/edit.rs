@@ -388,27 +388,27 @@ pub(super) fn expand_all_track_views(
     }
 }
 
-/// `prune_covered_observations`: start the prune, and answer with its version
+/// The tool of an op: start the op at its settings, and answer with its version
 /// or with a handle, whichever the clock reaches first.
 ///
-/// It replies the way the other background operations do: a reconstruction of
-/// any size spends real time projecting every patch frame into every image that
-/// sees it, so a large node outlives [`REPLY_DIRECTLY_WITHIN`] and answers with
-/// a [`BackgroundReply`] the frame resolves. A prune that retires nothing
-/// pushes no version, and the Action Log row says so.
-pub(super) fn prune_covered_observations(
+/// It replies the way the other background operations do: a run still going
+/// after [`REPLY_DIRECTLY_WITHIN`] answers with a [`BackgroundReply`] the frame
+/// resolves. A run that changes nothing pushes no version, and answers with the
+/// version the node stands at and the Action Log row's sentence. A refusal to
+/// begin is immediate and in the greyed menu entry's words.
+pub(super) fn run_op(
     state: &mut AppState,
     label: &str,
-    options: &sfmtool_core::reconstruction::prune_covered::PruneCoveredOptions,
+    op: &crate::state::edits::ConfiguredOp,
 ) -> super::Outcome {
     let id = match resolve_reconstruction(state, Some(label)) {
         Ok(id) => id,
         Err(error) => return super::Outcome::Done(Err(error)),
     };
     let since = state.action_log.revision();
-    match state.start_prune_covered_observations(id, options) {
+    match state.start_op(id, op) {
         Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
-        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
+        Ok(task) => started_or(state, Some(task), super::Answer::Version(id), |state| {
             unchanged_reply(state, id, since)
         }),
     }

@@ -84,15 +84,15 @@ fn normal_step_object(
     }
 }
 
-/// The schema of a tool whose settings are the params `P` of an op:
-/// [`object`] of the tool's `required` properties and, optional, one property
-/// per field of `P`, as the params' own JSON Schema gives it
+/// The schema of a tool whose settings are the `params` of an op: [`object`]
+/// of the tool's `required` properties and, optional, one property per field of
+/// `params`, as the params' own JSON Schema gives it
 /// (`sfmtool_params::Schema::to_json_schema`), with its description, default
 /// and range.
-fn op_params_object<P: sfmtool_params::Params>(required: &[(&str, Value)]) -> Value {
+fn op_params_object(params: &sfmtool_params::Schema, required: &[(&str, Value)]) -> Value {
     // No field of these params is a choice between ops, so there is no
     // sentence about where a choice's settings are listed.
-    let params = P::schema().to_json_schema("");
+    let params = params.to_json_schema("");
     let settings: Vec<(&str, Value)> = params["properties"]
         .as_object()
         .expect("a params schema is an object")
@@ -100,6 +100,33 @@ fn op_params_object<P: sfmtool_params::Params>(required: &[(&str, Value)]) -> Va
         .map(|(name, schema)| (name.as_str(), schema.clone()))
         .collect();
     object(&settings, required)
+}
+
+/// The tool of an op `AppState::start_op` takes, which the parse gives
+/// `Command::RunOp` for: named by the op's id, with the op's doc and what the
+/// call does beside it, and the op's settings as arguments.
+fn op_tool(op: &dyn sfmtool_ops::DynOp, examples: Vec<ToolExample>) -> ToolSpec {
+    let meta = op.meta();
+    let description = format!(
+        "{} Does what the Scene panel's {} does, at the settings given. The next version is a \
+         whole new base, so a point index read before the call may no longer mean what it meant. A \
+         run that changes nothing pushes no version and says so. Runs on a worker thread, so one \
+         still going after 200 ms replies with running: true and an operation_id instead of the \
+         version; cancel_background_tasks stops it.",
+        meta.doc, meta.title,
+    );
+    ToolSpec {
+        name: op.id(),
+        // The catalog is built once and lives as long as the process.
+        description: description.leak(),
+        kind: ToolKind::Write,
+        category: ToolCategory::Editing,
+        schema: op_params_object(
+            &op.params_schema(),
+            &[("reconstruction_label", edited_label_schema())],
+        ),
+        examples,
+    }
 }
 
 /// An object schema from its optional and required properties.

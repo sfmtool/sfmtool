@@ -19,9 +19,10 @@
 //! The viewer's `Expand All Track Views...`, its MCP tool
 //! `expand_all_track_views`, the Python binding
 //! `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
-//! run Expand All Track Views. The Python binding `sfmtool.ops.run` runs an
-//! op by its id, and `sfm xform --prune-covered-observations` runs Prune
-//! Covered Observations through it.
+//! run Expand All Track Views. Prune Covered Observations is on every surface
+//! through code that names no op: the Python binding `sfmtool.ops.run` and
+//! `sfm xform --prune-covered-observations`, and the viewer's
+//! `AppState::start_op` with its menu entries, settings dialog and MCP tool.
 //! `specs/ops.md` describes the crate.
 //!
 //! # Example
@@ -76,7 +77,7 @@ pub use object::{Object, ObjectType, ObjectValue, OutputValue};
 pub use op::{Op, OpMeta};
 pub use port::{Inputs, Outputs, Port, PortRole};
 pub use prune_covered::PruneCoveredObservations;
-pub use reconstruction::{ReconstructionInput, ReconstructionOutput};
+pub use reconstruction::{edits_one_reconstruction, ReconstructionInput, ReconstructionOutput};
 pub use refine::{RefineAllNormals, RefineAllNormalsOptions};
 /// The family of the normal steps, defined in core beside the steps, since
 /// core's Refine All Normals loop calls it.

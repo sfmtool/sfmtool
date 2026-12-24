@@ -61,6 +61,7 @@
 
 use eframe::egui;
 use sfmtool_core::bench::{BenchEntry, BenchItem, StageKind};
+use sfmtool_ops::DynOp;
 
 use crate::action_log::{
     interactive_text, point_style_text, visibility_text, ActionLog, Kind, Layer,
@@ -305,12 +306,14 @@ pub(crate) struct SceneGraphResponse {
     /// point an observation in each image that sees its patch and that its
     /// track's thresholds take in, as the node's next version.
     pub(crate) expand_all_track_views: Option<ReconId>,
-    /// `Prune Covered Observations` chosen from a reconstruction's context
-    /// menu: retire every observation a finer tracked one covers, as the node's
-    /// next version. A bulk edit, and a long one, so
-    /// `AppState::start_prune_covered_observations` sends it to a worker after
-    /// the frame.
-    pub(crate) prune_covered_observations: Option<ReconId>,
+    /// An op's entry chosen from a reconstruction's context menu: run it at
+    /// its defaults, as the node's next version. `AppState::start_op` sends it
+    /// to a worker after the frame.
+    pub(crate) run_op: Option<(ReconId, &'static dyn DynOp)>,
+    /// An op's `... With Settings...` entry chosen from a reconstruction's
+    /// context menu: ask for the run's settings, through
+    /// `AppState::open_op_settings`.
+    pub(crate) open_op_settings: Option<(ReconId, &'static dyn DynOp)>,
     /// `Build SIFT Files` / `Switch SIFT Extraction to sfmtool and Build SIFT
     /// Files` chosen, from any Scene tree menu that offers the index-files
     /// build. Extracts features from every photograph of the node, so

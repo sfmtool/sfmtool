@@ -1630,11 +1630,12 @@ impl TabContext<'_> {
         if let Some(id) = response.expand_all_track_views {
             self.state.open_expand_all_track_views(id);
         }
-        if let Some(id) = response.prune_covered_observations {
-            let _ = self.state.start_prune_covered_observations(
-                id,
-                &sfmtool_core::reconstruction::prune_covered::PruneCoveredOptions::default(),
-            );
+        if let Some((id, op)) = response.run_op {
+            let op = crate::state::edits::ConfiguredOp::at_defaults(op);
+            let _ = self.state.start_op(id, &op);
+        }
+        if let Some((id, op)) = response.open_op_settings {
+            self.state.open_op_settings(id, op);
         }
         if let Some(id) = response.build_sift_files {
             // A refusal to begin is logged by the starter, in the words its own
