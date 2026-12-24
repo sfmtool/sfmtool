@@ -135,9 +135,11 @@ the subset did not place are triangulated by the re-triangulation the
 reconstruction-level adjustment places its set-aside points with,
 `retriangulate_points_at`, which runs the point estimation operation
 ([triangulation-rules.md](../reconstruction/triangulation-rules.md)) over the
-observations in images classed fitting through each image's own intrinsics,
-with the crossing between a position and a direction that the passes'
-re-triangulation of set-aside points uses. The two functions the draft names
+observations in images classed fitting through each image's own intrinsics.
+Its crossing between a position and a direction is the reconstruction-level
+adjustment's: an observation that does not project costs
+`INVALID_RESIDUAL`, where the passes' own re-triangulation caps that cost
+at their mismatch bound. The two functions the draft names
 do not fit: `triangulate_unplaced_points`
 ([growth-steps.md](growth-steps.md)) reads every image through one camera
 with no intrinsic adjustment, so it cannot read a rig of two fisheyes or a
@@ -243,7 +245,7 @@ have too few observations of the subset's points, are reported
 ([image-subset-adjustment-measurements.md](image-subset-adjustment-measurements.md#one-run)).
 
 **The σ the other images are refined at** is the subset's. It is smaller
-than the capture's, by up to a factor of four at the smallest subsets
+than the capture's, by up to a factor of six at the smallest subsets
 measured, since the subset's points are fitted to few observations each, so
 at a small subset the refinement calls stuck some images whose poses are
 near. The passes over every image, run from the result, measure σ again
@@ -253,8 +255,9 @@ over every observation.
 under the phase "adjust the image subset", 30% for the refinement under
 "place the other images", and 10% for the triangulation under "triangulate
 the other points"; inside each phase the step reports its own phases. A
-cancel is read before the adjustment and by each step as its own spec says,
-and a cancelled step ends the call `Cancelled` with the state it reached,
+cancel is read before the adjustment, by the adjustment and the refinement
+as their own specs say, and after each step; the triangulation does not read
+one. A cancel ends the call `Cancelled` with the state its steps reached,
 running no later step.
 
 ## Determinism
@@ -326,11 +329,11 @@ left fitting, since the subset's adjustment fixes no gauge:
 - **One run brings the poses back.** From a random subset of 10 images the
   images left fitting number at least 13 of the seoul bull's 17, 75 of the
   dino's 85 and 24 of seattle's 26, with their median rotation under 0.15°,
-  0.03° and 0.05°, their worst under 0.25°, 0.15° and 0.15°, and their median
-  centre under 0.3%, 0.03% and 0.1% of the extent, against a start whose
+  0.025° and 0.05°, their worst under 0.25°, 0.1° and 0.12°, and their median
+  centre under 0.3%, 0.01% and 0.06% of the extent, against a start whose
   median image is 0.18° to 0.2° and 0.5% off; more than 70% of every
-  observation ends within the inlier bound. The bounds are about one and a
-  half to two times what was measured.
+  observation ends within the inlier bound. The bounds are one and a half
+  to two and a half times what was measured.
 - **A rig's frames are chosen together.** On Kerry Park's 24 frames of two
   fisheyes a subset of 6 frames is 12 images, both of each chosen frame and
   none of any other; at least 45 of the 48 images end fitting, the median

@@ -291,9 +291,9 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 ///
 /// `progress` carries a phase per step, "adjust the image subset", "place
 /// the other images" and "triangulate the other points", inside which the
-/// steps report their own. A cancel is read by each step and between them;
-/// a cancelled call ends [`ImageSubsetAdjustmentEnd::Cancelled`] with the
-/// state its steps reached.
+/// steps report their own. A cancel is read before the adjustment, by the
+/// adjustment and the refinement, and after each step; a cancelled call ends
+/// [`ImageSubsetAdjustmentEnd::Cancelled`] with the state its steps reached.
 ///
 /// # Errors
 ///

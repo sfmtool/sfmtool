@@ -42,7 +42,9 @@ gauge and an image the run did not place would pull a frame fitted to every
 image. *All images* are the images with an observation; *fitting* are the
 images the run left fitting. *Inliers* are the observations within the
 refinement's inlier bound, 5 σ at the subset's σ, at the end. *Worst over
-1°* counts the runs whose worst image is more than 1° off.
+1°* counts the runs whose worst image of all images, fitting or not, is more
+than 1° off, so a run can count there while its worst fitting image is under
+1°.
 
 *Work* is counted as in
 [image-pose-refinement-measurements.md](image-pose-refinement-measurements.md#the-setup):
@@ -131,7 +133,8 @@ subset ended:
 **The subset's σ is smaller than the capture's.** A subset's points are
 fitted to fewer observations each, two or three where the full adjustment
 has more, so its residuals are smaller than the noise of the observations,
-by up to a factor of four on Kerry Park at 2 frames, and closer to it as the
+by up to a factor of six at the smallest subsets (0.0077 px against 0.045 on
+seattle at 3 images, 0.024 against 0.116 on Kerry Park at 2 frames), and closer to it as the
 subset grows (0.072–0.075 px against 0.074 on the seoul bull at 16). The
 refinement reads that σ, so at small subsets its inlier bound is tight and
 its stuck test fails some images whose poses are near: on the seoul bull at 6
@@ -148,13 +151,15 @@ median within 0.0019° to 0.0068°, as the draft's runs did, and at 6 images
 it places 261 to 333 of the 333 images, the worst of them within 0.31°. On
 the four test-data captures one run places every
 image the report calls fitting near the reference once the subset is large
-enough: from 10 images on the dino and seattle, 16 on the seoul bull and 6
+enough: at 10 images on the dino and seattle, 16 on the seoul bull and 6
 frames on Kerry Park, the median image is within 0.010° to 0.053° of the
 reference against a start 0.15° to 0.2° off, and the worst fitting image
 within 0.030° to 0.40°. Below that, single runs break, as the draft found:
 the seoul bull's 17 images seen by 275 points leave a subset of 6 images
-loosely held, and the images the report calls fitting end up to 11° off. None of these is as close as the full adjustment,
-which reaches 0.0015° to 0.028° at the median.
+loosely held, and the images the report calls fitting end up to 11° off. The full adjustment from the same
+start reaches 0.0015° to 0.028° at the median, closer than every run but
+three of the nine on the seoul bull at 16 images, whose medians of 0.015° to
+0.017° are under the full adjustment's 0.020° to 0.021° from their starts.
 
 **The early solve.** On an early solve of a 143-image capture, with 7 posed
 images that have no observations and about 30 with fewer than 10, one run

@@ -302,8 +302,8 @@ fn assert_report_shape(s: &Scene, out: &ImageSubsetAdjustment) {
 #[test]
 fn one_run_brings_perturbed_poses_back_on_each_ground_truth() {
     // Every pose turned by 0.2° and moved by 0.5% of the extent; one run from
-    // a random subset of 10 images. The bounds are about one and a half times
-    // to twice what was measured, against a start whose median image is
+    // a random subset of 10 images. The bounds are one and a half to two and
+    // a half times what was measured, against a start whose median image is
     // 0.18° to 0.2° and 0.5% off.
     // (path, start seed, subset seed, fitting images, median rotation, worst
     // rotation and median centre of the fitting images)
@@ -312,10 +312,10 @@ fn one_run_brings_perturbed_poses_back_on_each_ground_truth() {
         // of 10 is itself 0.08° off: its points, seen by few images of a
         // narrow view, leave the rotations loosely held.
         (SEOUL_BULL, 10, 0, 13, 0.15, 0.25, 0.003),
-        // Measured: 80 fitting, 0.012°, 0.054°, 0.002%.
-        (DINO, 12, 2, 75, 0.03, 0.15, 0.0003),
-        // Measured: 26 fitting, 0.028°, 0.062°, 0.03%.
-        (SEATTLE, 11, 1, 24, 0.05, 0.15, 0.001),
+        // Measured: 80 fitting, 0.012°, 0.054°, 0.0046%.
+        (DINO, 12, 2, 75, 0.025, 0.1, 0.0001),
+        // Measured: 26 fitting, 0.028°, 0.062°, 0.033%.
+        (SEATTLE, 11, 1, 24, 0.05, 0.12, 0.0006),
     ];
     for (path, start_seed, seed, min_fitting, rot_med, rot_max, ctr_med) in cases {
         let s = scene(path);
