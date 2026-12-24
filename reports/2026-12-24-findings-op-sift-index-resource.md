@@ -26,3 +26,28 @@ that change adds only those two pieces.
   crate, say so in `specs/ops.md` and in `Op`'s doc comment. If an op can be
   defined elsewhere, make `VersionLabel::around` public.
 - **Effort:** S. **Risk:** low.
+
+### Rustdoc links into `sfmtool_core` have no page as their target
+
+- **Location:** the pages `pixi run doc` writes under `target/doc/`. In
+  `sfmtool-ops`, the links at `crates/sfmtool-ops/src/context.rs`
+  (`search_descriptors`, in `SiftIndex::Present`'s doc),
+  `crates/sfmtool-ops/src/expand.rs` (`ExpandedTrack::index`) and
+  `crates/sfmtool-ops/src/refine.rs` (`RefinedNormal::index`).
+- **Problem:** `pixi run doc` passes with no warning, and the three links
+  come out as `<a href="sfmtool_core::bench::search_descriptors">` and the
+  like: the Rust path as the address, which opens no page. A type of
+  `sfmtool_core` in a signature, such as `SiftIndexSource` in
+  `SiftIndex::Present`, is plain text with no link. No page under
+  `target/doc/sfmtool_ops/` or `target/doc/sfm_explorer/` has a link into
+  `sfmtool_core/`, while 29 pages of `sfmtool_ops` link into
+  `sfmtool_params/`, and links inside one crate resolve. The two links in
+  `expand.rs` and `refine.rs` are on `main`, so the condition is older than
+  this branch. The cause is not confirmed.
+  [Rustdoc builds without warnings](../specs/STANDARDS.md#rustdoc-builds-without-warnings)
+  exists so that a link that stops resolving is noticed, and these are not.
+- **Proposed fix:** find why rustdoc does not know where `sfmtool_core`'s
+  pages are when it documents the crates that depend on it, and fix that,
+  so the links and signatures resolve. Then check the other crates' pages
+  for addresses that are Rust paths.
+- **Effort:** S to M, depending on the cause. **Risk:** low.
