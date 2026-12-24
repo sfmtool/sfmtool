@@ -98,19 +98,35 @@ not be contiguous. sfmtool uses 0-based indexes into arrays.
 ## Camera models
 
 The crate translates the COLMAP models with IDs 0–6 and 8–11 (`SIMPLE_PINHOLE`,
-`PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`,
-`FULL_OPENCV`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`,
+`PINHOLE`, `SIMPLE_RADIAL`, `RADIAL`, `OPENCV`, `OPENCV_FISHEYE`, `FULL_OPENCV`,
+`SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`, `THIN_PRISM_FISHEYE`,
 `RAD_TAN_THIN_PRISM_FISHEYE`), mapping each positional parameter list to the
-named parameters of an `SfmrCamera`. A camera with any other model ID, such as
-COLMAP's `FOV` (ID 7), is refused on read with `UnknownModelId`.
+named parameters of an `SfmrCamera`. A camera with any other model ID is refused
+on read with `UnknownModelId`. COLMAP 4.2.1 has seven models that the crate does
+not translate: `FOV` (ID 7); from COLMAP 4.0, `SIMPLE_DIVISION` (12), `DIVISION`
+(13), `SIMPLE_FISHEYE` (14) and `FISHEYE` (15); and from COLMAP 4.1, `EUCM` (16)
+and `EQUIRECTANGULAR` (17).
 
-One sfmtool model with no COLMAP counterpart crosses the boundary:
+One sfmtool model that is not in the crate's table crosses the boundary, through
+a **carrier**, a COLMAP model in the table that has the same projection:
 `EQUIDISTANT_FISHEYE` is written as `SIMPLE_RADIAL_FISHEYE` with
-`radial_distortion_k1 = 0`, and on read a `SIMPLE_RADIAL_FISHEYE` whose `k1` is
-exactly `0.0` becomes `EQUIDISTANT_FISHEYE` again. Every other model name that is
-not in the COLMAP table, including the
-[`SFMTOOL_PINHOLE` and `SFMTOOL_FISHEYE`](sfmtool-camera-models.md) models, is
-refused on write with `UnknownModelName`.
+`radial_distortion_k1 = 0`. On read, a `SIMPLE_RADIAL_FISHEYE` whose `k1` is
+exactly `0.0` becomes `EQUIDISTANT_FISHEYE` again, and one with any other `k1`,
+however small, stays `SIMPLE_RADIAL_FISHEYE`. COLMAP's `SIMPLE_FISHEYE` is the
+same projection with the same three parameters, but COLMAP has it only from 4.0,
+and `SIMPLE_RADIAL_FISHEYE` from 1.1, so a camera written through the carrier has
+a model that the versions before 4.0 know as well.
+
+Every other model name that is not in the table is refused on write with
+`UnknownModelName`:
+
+- [`SFMTOOL_PINHOLE` and `SFMTOOL_FISHEYE`](sfmtool-camera-models.md), whose
+  spline no COLMAP model holds.
+- sfmtool's `EQUIRECTANGULAR`, whose parameters are not those of COLMAP's model
+  of that name. COLMAP's takes only a width `w` and a height `h`, and is the
+  projection of sfmtool's with `focal_length_x = w / (2π)`,
+  `focal_length_y = h / π` and the principal point at `(w / 2, h / 2)`: a full
+  sphere. sfmtool's takes any focal lengths and principal point.
 
 ## Coordinate conventions
 

@@ -34,7 +34,8 @@ pub(crate) use registry::MODEL_COUNT;
 
 /// Camera model with typed parameters.
 ///
-/// Each variant carries exactly the parameters defined by its COLMAP model.
+/// A variant for a COLMAP model that `sfmtool-colmap` translates carries exactly
+/// that model's parameters; the others are sfmtool's own.
 /// Parameter names match the serialization convention used by [`sfmtool_sfmr_format::SfmrCamera`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum CameraModel {
@@ -149,6 +150,10 @@ pub enum CameraModel {
     /// Focal lengths are in pixels per radian. For a standard full-sphere
     /// panorama (360° × 180°): `focal_length_x = width / (2π)`,
     /// `focal_length_y = height / π`, with principal point at `(width/2, height/2)`.
+    ///
+    /// COLMAP's `EQUIRECTANGULAR` has other parameters, and `sfmtool-colmap`
+    /// does not translate it (`specs/formats/colmap-interop.md` § "Camera
+    /// models").
     Equirectangular {
         focal_length_x: f64,
         focal_length_y: f64,
@@ -164,10 +169,9 @@ pub enum CameraModel {
     /// coefficients: both directions of the projection are closed form and
     /// exact at every `θ` up to π, with no iteration and no wide-angle blend.
     ///
-    /// Not a COLMAP model — an sfmtool extension, like
-    /// [`CameraModel::Equirectangular`]. The COLMAP carrier is
-    /// `SIMPLE_RADIAL_FISHEYE` with `k = 0`, which parameterizes the identical
-    /// map; `sfmtool-colmap` converts in both directions.
+    /// `sfmtool-colmap` writes it to COLMAP as `SIMPLE_RADIAL_FISHEYE` with
+    /// `k = 0`, its carrier, which is the identical map, and converts back on
+    /// read (`specs/formats/colmap-interop.md` § "Camera models").
     EquidistantFisheye {
         focal_length: f64,
         principal_point_x: f64,

@@ -3,7 +3,7 @@
 
 """The EQUIDISTANT_FISHEYE camera model through the Python surface.
 
-`EQUIDISTANT_FISHEYE` is an sfmtool-native (non-COLMAP) model: the
+`EQUIDISTANT_FISHEYE` is an sfmtool-native model: the
 distortion-free equidistant map ``theta = r / f`` with SIMPLE_PINHOLE's
 parameter list. These tests cover the three boundaries it crosses in Python —
 the generic `CameraIntrinsics.from_dict` path, `.sfmr` storage, and the
