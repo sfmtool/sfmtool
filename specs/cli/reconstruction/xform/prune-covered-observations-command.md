@@ -38,7 +38,8 @@ prune_covered_observations` prints them and exits.
 The projected radius is read off the point's patch frame, so the step needs
 patch frames. Run it on an `embedded_patches` reconstruction, or after
 `--to-embedded-patches` in the same chain; a `sift_files` reconstruction
-without them is refused with the operation's own sentence. The
+without them is refused with the operation's own sentence, which adds that `sfm
+xform --to-embedded-patches` converts it. The
 `footprint_fraction` default of 1 asks containment over the whole projected
 patch, because a coarse patch averages over every finer structure inside it.
 A smaller value retires less: on a file embedded at the default size of 15,
