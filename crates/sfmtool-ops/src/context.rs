@@ -40,10 +40,11 @@ pub enum SiftIndex<'a> {
     Absent(SiftIndexAbsent),
 }
 
-/// An open SIFT index and the keypoints of the images it indexes: what
-/// [`search_descriptors`](sfmtool_core::bench::search_descriptors) takes
-/// besides the track. Both are borrowed, so a surface keeps the index open
-/// and the keypoints read for as many runs as it likes.
+/// An open SIFT index and the keypoints of the images it indexes.
+/// [`search_descriptors`](sfmtool_core::bench::search_descriptors) takes the
+/// index and the keypoints of the one image it searches from. Both are
+/// borrowed, so a surface keeps the index open and the keypoints read for as
+/// many runs as it likes.
 #[derive(Clone, Copy)]
 pub struct OpenSiftIndex<'a> {
     /// The index, whose image table has the reconstruction's images in the

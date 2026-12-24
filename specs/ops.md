@@ -310,7 +310,8 @@ pub struct GeometryViewSourceOptions {
   declares.
 - **The SIFT index is a resource whose absence the op judges.** A
   workspace's SIFT index is `SiftIndex`: the open index with the keypoints of
-  each image, which is what `search_descriptors` takes besides the track
+  each image, from which `search_descriptors` takes the index and the
+  keypoints of the image it searches from
   ([core/bench/editable-track.md](core/bench/editable-track.md)), or why
   there is none, `NoFile` for no index file beside the reconstruction and
   `Stale` for a file that is not an index of the reconstruction's images as
