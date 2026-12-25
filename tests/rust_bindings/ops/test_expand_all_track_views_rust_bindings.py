@@ -1,8 +1,8 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for ``sfmtool.bench.expand_track_views``: the op Expand All Track
-Views run on a reconstruction, which adds to each point's track an
+"""Tests for the op Expand All Track Views run by ``sfmtool.ops.run`` on a
+reconstruction, which adds to each point's track an
 observation in every image that sees the point's patch and that the track's
 thresholds take in.
 
@@ -14,20 +14,17 @@ read in place and never written.
 import numpy as np
 import pytest
 
-from sfmtool.bench import (
-    EXPAND_TRACK_VIEWS_OP,
-    expand_track_views,
-    parse_expand_track_views_text,
-)
 from sfmtool.fileio import read_image_rgb
-from sfmtool.ops import op_help
+from sfmtool.ops import op_help, op_info, parse_op_text, run
 from sfmtool.progress import Event, Progress
-from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from tests.conftest import (
     SEOUL_BULL_DIR,
     SEOUL_BULL_GROUND_TRUTH,
     with_shortened_tracks,
 )
+
+OP = "expand_all_track_views"
 
 POINTS = 6
 
@@ -40,6 +37,15 @@ SKIP_REASONS = [
     "no_bitmap",
     "commit_refused",
 ]
+
+
+def expand_track_views(recon, images=None, *, params=None, progress=None):
+    """The op run on ``recon``: the resulting reconstruction and the values."""
+    done = run(
+        OP, EditedReconstruction(recon), params, images=images, progress=progress
+    )
+    assert done.changed == (done.values["added"] > 0)
+    return done.reconstruction.materialize()[0], done.values
 
 
 def _shortened():
@@ -74,10 +80,6 @@ def _observations(recon, point):
     images = np.asarray(recon.track_image_indexes)[rows]
     keypoints = np.asarray(recon.keypoints_xy)[rows]
     return [(int(i), tuple(k.tolist())) for i, k in zip(images, keypoints)]
-
-
-def test_the_op_id_is_the_registrys():
-    assert EXPAND_TRACK_VIEWS_OP == "expand_all_track_views"
 
 
 def test_a_run_adds_observations_and_reports_them(shortened, expanded):
@@ -256,17 +258,16 @@ def test_a_cancelled_progress_stops_the_run(shortened, images):
         expand_track_views(recon, images, progress=progress)
 
 
-def test_the_text_form_reads_the_settings():
-    defaults = {"geometry": {"enabled": True, "min_relative_zncc": 0.7}}
-    assert parse_expand_track_views_text("") == defaults
-    assert parse_expand_track_views_text(" , ") == defaults
-    assert parse_expand_track_views_text("geometry.min_relative_zncc=0.5") == {
-        "geometry": {"enabled": True, "min_relative_zncc": 0.5}
+def test_the_text_form_reads_the_settings_it_is_given():
+    assert parse_op_text(OP, "") == {}
+    assert parse_op_text(OP, " , ") == {}
+    assert parse_op_text(OP, "geometry.min_relative_zncc=0.5") == {
+        "geometry": {"min_relative_zncc": 0.5}
     }
+    defaults = {"geometry": {"enabled": True, "min_relative_zncc": 0.7}}
+    assert op_info(OP)["defaults"] == defaults
     assert (
-        parse_expand_track_views_text(
-            "geometry.enabled=on, geometry.min_relative_zncc=0.7"
-        )
+        parse_op_text(OP, "geometry.enabled=on, geometry.min_relative_zncc=0.7")
         == defaults
     )
 
@@ -288,12 +289,12 @@ def test_the_text_form_reads_the_settings():
 )
 def test_the_text_form_refuses_what_the_op_does_not_take(text, says):
     with pytest.raises(ValueError) as raised:
-        parse_expand_track_views_text(text)
+        parse_op_text(OP, text)
     assert says in str(raised.value)
 
 
 def test_the_help_lists_every_setting_as_the_text_form_reads_it():
-    text = op_help(EXPAND_TRACK_VIEWS_OP)
+    text = op_help(OP)
     assert text.startswith("expand_all_track_views: Expand All Track Views\n")
     keys = [
         line.split("  ")[0]
@@ -303,6 +304,4 @@ def test_the_help_lists_every_setting_as_the_text_form_reads_it():
     assert keys == ["geometry.enabled=on", "geometry.min_relative_zncc=0.7"]
     # Each line is a pair the text form reads, and together they are the
     # defaults.
-    assert parse_expand_track_views_text(",".join(keys)) == (
-        parse_expand_track_views_text("")
-    )
+    assert parse_op_text(OP, ",".join(keys)) == op_info(OP)["defaults"]

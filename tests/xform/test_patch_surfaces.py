@@ -80,7 +80,7 @@ def test_convert_then_masked_plane_stores_a_measured_surface(two_points):
     assert "Converted to patch surfaces: 2 points unmeasured, 16x16 texels" in (
         result.output
     )
-    assert "1 with a measured patch surface" in result.output
+    assert "1 of them with a measured patch surface" in result.output
     measured = SfmrReconstruction.load(str(out))
     at_infinity = np.asarray(measured.point_is_at_infinity, dtype=bool)
     np.testing.assert_array_equal(

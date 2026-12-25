@@ -6,7 +6,6 @@
 import click
 
 from .._cli_utils import timed_command
-from .._sfmtool.bench import normal_op_help
 from .._sfmtool.ops import op_help
 from ._sfmr_path import check_sfmr_path
 from ..xform import apply_transforms
@@ -102,7 +101,7 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
         # and can be copied.
         "OP, as in 'grown_plane_normal,resolution=32'; "
         "--op-help OP lists them. What each OP is good for:\n\n"
-        + normal_op_help()
+        + op_help("refine_all_normals", "normal")
         + "\n\nIn a reconstruction that holds patch surfaces, each point "
         "masked_plane_normal turns gets the patch surface it measures, and a "
         "point that already holds one skips the grown-plane normal and "

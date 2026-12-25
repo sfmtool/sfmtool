@@ -7,21 +7,22 @@ patch surface as each observation sees it, and score NCC only over the
 samples both views carry image data at. See
 ``specs/cli/reconstruction/inspect-command.md`` § "Tiles".
 
-The surfaces are measured by ``refine_normals(normal="masked_plane_normal")`` on two
+The surfaces are measured by the op ``refine_all_normals`` on two
 points of the seoul_bull v02 ground truth, read in place and never written."""
+
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 import sfmtool.strips._solve as solve_module
-from sfmtool.bench import refine_normals
 from sfmtool.fileio import read_image_rgb
 from sfmtool.geometry import CameraIntrinsics, RotQuaternion
 from sfmtool.patches import BitmapSurface
-from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from sfmtool.strips._ncc import gauss_window, masked_wncc, render_track_strip
 from sfmtool.strips._solve import _SolveStrips
-from tests.conftest import SEOUL_BULL_DIR
+from tests.conftest import SEOUL_BULL_DIR, refine_all_normals
 
 # Points whose surfaces the masked-plane normal measures.
 MEASURED = [2, 50]
@@ -45,7 +46,7 @@ def measured():
     recon = recon.clone_with_changes(
         patch_bitmaps=bitmaps, reference_observations=references
     ).to_patch_surfaces()
-    recon, report = refine_normals(
+    recon, report = refine_all_normals(
         recon, images, normal="masked_plane_normal", point_indexes=MEASURED
     )
     assert report["measured_surfaces"] == len(MEASURED)
@@ -262,7 +263,7 @@ def test_refine_renders_a_point_left_unturned_as_the_run_left_it(measured, monke
     """A point the run answered for without turning it, but whose surface it
     discarded, renders as the run left it: flat. A point the run did not
     change keeps its stored surface."""
-    import sfmtool.bench as bench
+    from sfmtool import ops
 
     recon = measured
     p, kept = MEASURED
@@ -279,14 +280,18 @@ def test_refine_renders_a_point_left_unturned_as_the_run_left_it(measured, monke
         patch_surface_status=status,
     )
 
-    def stand_in(value, images, **kwargs):
+    def stand_in(op_id, edited, params, **kwargs):
+        unturned = {"kind": "left_unchanged", "value": {"kind": "none_joined"}}
         points = [
-            {"index": p, "outcome": "none_joined", "surface_discarded": True},
-            {"index": kept, "outcome": "none_joined", "surface_discarded": False},
+            {"index": p, "outcome": unturned, "surface_discarded": True},
+            {"index": kept, "outcome": unturned, "surface_discarded": False},
         ]
-        return left, {"points": points, "mean_agreement": None}
+        return SimpleNamespace(
+            reconstruction=EditedReconstruction(left),
+            values={"points": points, "mean_agreement": None},
+        )
 
-    monkeypatch.setattr(bench, "refine_normals", stand_in)
+    monkeypatch.setattr(ops, "run", stand_in)
     engine = _engine(recon)
     engine.refine([p, kept])
     assert sorted(engine._refined_frames) == [p]

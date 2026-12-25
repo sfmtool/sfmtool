@@ -174,6 +174,6 @@ def test_a_reconstruction_without_patch_frames_is_refused(
             "--prune-covered-observations",
         ],
     )
-    assert result.exit_code != 0
+    assert result.exit_code == 2, result.output
     assert "patch frame" in result.output
     assert not out_path.exists()

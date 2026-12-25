@@ -8,7 +8,7 @@ loaded back as an editable track: ``sfmtool.bench``'s ``save_patch``,
 ``specs/formats/sfmr-patch-file-format.md`` and
 ``specs/core/bench/patch-file.md``.
 
-The patches are measured by ``refine_normals(normal="masked_plane_normal")`` on a
+The patches are measured by the op ``refine_all_normals`` on a
 few points of the seoul_bull v02 ground truth, read in place and never
 written; every file goes under ``tmp_path``."""
 
@@ -24,7 +24,6 @@ from sfmtool.bench import (
     create_track,
     load_patch,
     load_patch_on_bench,
-    refine_normals,
     save_patch,
     save_point_patch,
 )
@@ -37,7 +36,7 @@ from sfmtool.fileio import (
 )
 from sfmtool.geometry import RotQuaternion, Se3Transform
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
-from tests.conftest import SEOUL_BULL_DIR
+from tests.conftest import SEOUL_BULL_DIR, refine_all_normals
 
 # Points whose surfaces the masked-plane normal measures.
 MEASURED = [2, 50, 100, 150]
@@ -55,7 +54,7 @@ def measured():
     recon = recon.clone_with_changes(
         patch_bitmaps=bitmaps, reference_observations=references
     ).to_patch_surfaces()
-    out, report = refine_normals(
+    out, report = refine_all_normals(
         recon, images, normal="masked_plane_normal", point_indexes=MEASURED
     )
     assert report["measured_surfaces"] == len(MEASURED)

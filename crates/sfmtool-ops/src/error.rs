@@ -5,7 +5,8 @@
 
 use std::fmt;
 
-use sfmtool_core::bench::{ExpandTrackViewsError, NormalError, RefineNormalsError};
+use sfmtool_core::analysis::covered_by_finer::CoveredByFinerError;
+use sfmtool_core::bench::{EvaluateError, ExpandTrackViewsError, NormalError, RefineNormalsError};
 use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
 use sfmtool_params::{ParamPath, ParamsError};
 use sfmtool_progress::Cancelled;
@@ -97,6 +98,80 @@ impl OpError {
         let named = format!("`{path}`: ");
         let text = text.strip_prefix(&named).unwrap_or(&text).to_string();
         Some((path, text))
+    }
+
+    /// Whether the op refused the request, its settings or its inputs, or a
+    /// run of them that would need too much memory: the same request is refused
+    /// again until one of them changes. `false` for a run that failed or was
+    /// cancelled, and for views or a resource that the surface did not prepare.
+    ///
+    /// The kind alone decides, not when the run found it: Refine All Normals
+    /// refuses some settings only once it knows the photographs' channels.
+    pub fn is_refusal(&self) -> bool {
+        match self {
+            OpError::Params(_)
+            | OpError::PortCount { .. }
+            | OpError::WrongObjectType { .. }
+            | OpError::NoSuchPoint { .. }
+            | OpError::NoViewSource { .. } => true,
+            OpError::MissingResource { .. } | OpError::Cancelled => false,
+            OpError::Normal(e) => match e {
+                NormalError::ClusterStage
+                | NormalError::NoPatchFrame
+                | NormalError::AtInfinity
+                | NormalError::TooFewObservations(_)
+                | NormalError::BadGrownPlaneOption(_)
+                | NormalError::BadPairwiseFlowOption(_)
+                | NormalError::BadMaskedPlaneOption(_)
+                | NormalError::Evaluate(EvaluateError::TooLarge { .. }) => true,
+                NormalError::Flow(_)
+                | NormalError::Tilt(_)
+                | NormalError::Evaluate(_)
+                | NormalError::Photograph(_)
+                | NormalError::Cancelled => false,
+            },
+            OpError::RefineNormals(e) => match e {
+                RefineNormalsError::NoKeypoints
+                | RefineNormalsError::NoPatchFrames
+                | RefineNormalsError::NoPosedImage
+                | RefineNormalsError::ImageOutOfRange { .. }
+                | RefineNormalsError::BadOption(_)
+                | RefineNormalsError::TooLarge { .. }
+                | RefineNormalsError::PointOutOfRange { .. } => true,
+                RefineNormalsError::ViewsMissing { .. }
+                | RefineNormalsError::Photograph(_)
+                | RefineNormalsError::Cancelled => false,
+            },
+            OpError::ExpandTrackViews(e) => match e {
+                ExpandTrackViewsError::NoSource
+                | ExpandTrackViewsError::BadMinRelativeZncc(_)
+                | ExpandTrackViewsError::NoKeypoints
+                | ExpandTrackViewsError::NoPatchFrames
+                | ExpandTrackViewsError::NoPosedImage
+                | ExpandTrackViewsError::ImageOutOfRange { .. } => true,
+                ExpandTrackViewsError::ViewsMissing { .. }
+                | ExpandTrackViewsError::Photograph(_)
+                | ExpandTrackViewsError::Cancelled => false,
+            },
+            OpError::PruneCovered(e) => match e {
+                PruneCoveredError::NoPatchFrames
+                | PruneCoveredError::NoKeypoints
+                | PruneCoveredError::NoPosedImages
+                | PruneCoveredError::BadFootprintFraction(_)
+                | PruneCoveredError::ZeroMinObservations
+                | PruneCoveredError::Rule(
+                    CoveredByFinerError::BadRatio(_) | CoveredByFinerError::BadMinFineRadius(_),
+                ) => true,
+                // Rows that the prune itself built wrongly.
+                PruneCoveredError::Rule(
+                    CoveredByFinerError::LengthMismatch { .. }
+                    | CoveredByFinerError::OwnerOutOfRange { .. }
+                    | CoveredByFinerError::Reach(_)
+                    | CoveredByFinerError::Cancelled,
+                )
+                | PruneCoveredError::Cancelled => false,
+            },
+        }
     }
 
     /// The same error where the params are themselves at `at` in a larger
@@ -271,5 +346,56 @@ mod tests {
             OpError::PruneCovered(PruneCoveredError::NoPatchFrames).setting(),
             None
         );
+    }
+
+    /// The kinds a surface has to tell apart: what the user asked for, and
+    /// what went wrong while it ran.
+    #[test]
+    fn a_refusal_is_told_from_a_failure_by_its_kind() {
+        use sfmtool_core::bench::WorkingCause;
+        use sfmtool_core::camera::PhotographReadError;
+        let photograph = || PhotographReadError::NotFound {
+            path: "missing.jpg".into(),
+        };
+        for refusal in [
+            OpError::RefineNormals(RefineNormalsError::TooLarge {
+                cause: WorkingCause::Setting("resolution".into()),
+                bytes: 2,
+                budget: 1,
+            }),
+            OpError::RefineNormals(RefineNormalsError::NoKeypoints),
+            OpError::ExpandTrackViews(ExpandTrackViewsError::NoPosedImage),
+            OpError::PruneCovered(PruneCoveredError::NoPatchFrames),
+            OpError::PruneCovered(PruneCoveredError::Rule(CoveredByFinerError::BadRatio(0.5))),
+            OpError::Normal(NormalError::AtInfinity),
+            OpError::Normal(NormalError::Evaluate(EvaluateError::TooLarge {
+                bytes: 2,
+                budget: 1,
+            })),
+        ] {
+            assert!(refusal.is_refusal(), "{refusal}");
+        }
+        for failure in [
+            OpError::Cancelled,
+            OpError::MissingResource {
+                resource: Resource::Photographs,
+            },
+            OpError::RefineNormals(RefineNormalsError::Photograph(photograph())),
+            OpError::ExpandTrackViews(ExpandTrackViewsError::Photograph(photograph())),
+            OpError::Normal(NormalError::Photograph(photograph())),
+            OpError::PruneCovered(PruneCoveredError::Rule(
+                CoveredByFinerError::OwnerOutOfRange {
+                    row: 0,
+                    owner: 1,
+                    owner_count: 1,
+                },
+            )),
+            OpError::RefineNormals(RefineNormalsError::ViewsMissing {
+                got: 0,
+                expected: 1,
+            }),
+        ] {
+            assert!(!failure.is_refusal(), "{failure}");
+        }
     }
 }

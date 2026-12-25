@@ -281,13 +281,69 @@ pub struct RefinedNormal {
     pub surface_discarded: bool,
 }
 
-/// What one refinement did, point by point.
+/// What one refinement did, point by point, with the totals over the points.
 ///
-/// [`Self::points`] is the record, and every count is read off it.
+/// [`Self::points`] is the record. Every total is read off it, by
+/// [`Self::of_points`].
 #[derive(Debug, Clone, PartialEq, Default, sfmtool_params::Values)]
 pub struct RefineNormalsReport {
     /// One status per point of the value, in index order.
     pub points: Vec<RefinedNormal>,
+    /// Points the step ran on or tried to: every point but the ones at
+    /// infinity and the ones not asked for.
+    pub read: usize,
+    /// Points turned, the unchanged ones included.
+    pub turned: usize,
+    /// Of the turned points, the ones whose record agrees with the stored
+    /// one, which were not rewritten.
+    pub unchanged: usize,
+    /// Of the turned points, the ones whose plane the grown plane normal
+    /// found with low confidence.
+    pub low_confidence: usize,
+    /// Of the turned points, the ones the pairwise-flow normal read as a
+    /// single pair.
+    pub single_pair: usize,
+    /// Of the turned points, the ones the masked-plane normal's masked fit
+    /// took no step on, so that the answer is its Grown Plane stage's.
+    pub grown_plane_only: usize,
+    /// Of the turned points, the ones the masked-plane normal gave a measured
+    /// patch surface.
+    pub measured_surfaces: usize,
+    /// Points whose measured patch surface the run discarded, turned or left
+    /// unchanged.
+    pub discarded_surfaces: usize,
+    /// Points the step left as they were because no view joined.
+    pub none_joined: usize,
+    /// Points the step left as they were because the turn was a large one on
+    /// weak evidence.
+    pub weak_turn: usize,
+    /// Points the pairwise-flow normal left as they were because the
+    /// photographs carry too little evidence about the tilt.
+    pub undetermined: usize,
+    /// Points the pairwise-flow normal left as they were because its pairs
+    /// disagree at every radius or its answer is too far from the mean
+    /// viewing direction.
+    pub unstable: usize,
+    /// Points the masked-plane normal left as they were because neither its
+    /// Grown Plane stage nor its masked fit found a plane.
+    pub no_masked_fit: usize,
+    /// Points kept as they were because the step refused them or rendered
+    /// them no bitmap.
+    pub kept: usize,
+    /// Points at infinity, which the run skipped.
+    pub at_infinity: usize,
+    /// Points left out of the list of points to refine, which the run did not
+    /// look at.
+    pub not_asked: usize,
+    /// The median turn of the turned points, degrees; `None` where none was
+    /// turned.
+    pub median_turn_deg: Option<f64>,
+    /// The mean agreement of the points the grown plane normal turned, a
+    /// point with no agreement left out; `None` where no turned point has one.
+    /// A point left unchanged on a large turn on weak evidence does not count:
+    /// its agreement is at a plane the run did not write. The pairwise-flow
+    /// normal scores no agreement, so a run of it has none.
+    pub mean_agreement: Option<f64>,
     /// Whether the value's colour test decided the visibility bits of the
     /// surfaces the run measured: `None` for a run that measures none (a
     /// step other than the masked-plane normal, or a value that holds no
@@ -298,238 +354,95 @@ pub struct RefineNormalsReport {
 }
 
 impl RefineNormalsReport {
+    /// The report of `points`, one status per point in index order, with its
+    /// totals read off them.
+    pub fn of_points(
+        points: Vec<RefinedNormal>,
+        colour_test: Option<MaskedPlaneColourTest>,
+    ) -> Self {
+        let mut report = RefineNormalsReport {
+            colour_test,
+            ..Default::default()
+        };
+        let mut turns = Vec::new();
+        let mut agreements = Vec::new();
+        for point in &points {
+            report.discarded_surfaces += usize::from(point.surface_discarded);
+            match &point.outcome {
+                RefineNormalsOutcome::AtInfinity => {
+                    report.at_infinity += 1;
+                    continue;
+                }
+                RefineNormalsOutcome::NotAsked => {
+                    report.not_asked += 1;
+                    continue;
+                }
+                RefineNormalsOutcome::NotRefined(_) | RefineNormalsOutcome::NoBitmap => {
+                    report.kept += 1;
+                }
+                RefineNormalsOutcome::LeftUnchanged(why) => {
+                    *match why {
+                        NormalLeftUnchanged::NoneJoined => &mut report.none_joined,
+                        NormalLeftUnchanged::WeakTurn { .. } => &mut report.weak_turn,
+                        NormalLeftUnchanged::Undetermined => &mut report.undetermined,
+                        NormalLeftUnchanged::Unstable => &mut report.unstable,
+                        NormalLeftUnchanged::NoMaskedFit => &mut report.no_masked_fit,
+                    } += 1;
+                }
+                RefineNormalsOutcome::Turned {
+                    turn_deg,
+                    unchanged,
+                    by,
+                } => {
+                    report.turned += 1;
+                    report.unchanged += usize::from(*unchanged);
+                    turns.push(*turn_deg);
+                    match by {
+                        NormalTurned::GrownPlane {
+                            low_confidence,
+                            agreement,
+                            ..
+                        } => {
+                            report.low_confidence += usize::from(*low_confidence);
+                            agreements.extend(*agreement);
+                        }
+                        NormalTurned::PairwiseFlow { single_pair, .. } => {
+                            report.single_pair += usize::from(*single_pair);
+                        }
+                        NormalTurned::MaskedPlane {
+                            masked_rounds,
+                            surface,
+                            ..
+                        } => {
+                            report.grown_plane_only += usize::from(*masked_rounds == 0);
+                            report.measured_surfaces += usize::from(matches!(
+                                surface,
+                                Some(MaskedPlaneSurface::Measured { .. })
+                            ));
+                        }
+                    }
+                }
+            }
+            report.read += 1;
+        }
+        report.median_turn_deg = (!turns.is_empty()).then(|| median_in_place(&mut turns));
+        report.mean_agreement = (!agreements.is_empty())
+            .then(|| agreements.iter().sum::<f64>() / agreements.len() as f64);
+        report.points = points;
+        report
+    }
+
     /// The status of the point at `index`, or `None` past the last point.
     pub fn point(&self, index: u32) -> Option<&RefinedNormal> {
         self.points.get(index as usize)
     }
 
-    /// Points the step ran on or tried to: every status but
-    /// [`RefineNormalsOutcome::AtInfinity`] and
-    /// [`RefineNormalsOutcome::NotAsked`].
-    pub fn read(&self) -> usize {
-        self.count(|o| {
-            !matches!(
-                o,
-                RefineNormalsOutcome::AtInfinity | RefineNormalsOutcome::NotAsked
-            )
-        })
-    }
-
-    /// Points turned: [`RefineNormalsOutcome::Turned`], unchanged ones
-    /// included.
-    pub fn turned(&self) -> usize {
-        self.count(|o| matches!(o, RefineNormalsOutcome::Turned { .. }))
-    }
-
-    /// Of the turned points, the ones whose record agrees with the stored
-    /// one, which were not rewritten.
-    pub fn unchanged(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::Turned {
-                    unchanged: true,
-                    ..
-                }
-            )
-        })
-    }
-
-    /// Of the turned points, the ones whose plane the grown plane normal
-    /// found with low confidence.
-    pub fn low_confidence(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::Turned {
-                    by: NormalTurned::GrownPlane {
-                        low_confidence: true,
-                        ..
-                    },
-                    ..
-                }
-            )
-        })
-    }
-
-    /// Of the turned points, the ones the pairwise-flow normal read as a
-    /// single pair.
-    pub fn single_pair(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::Turned {
-                    by: NormalTurned::PairwiseFlow {
-                        single_pair: true,
-                        ..
-                    },
-                    ..
-                }
-            )
-        })
-    }
-
-    /// Of the turned points, the ones the masked-plane normal's masked fit
-    /// took no step on, so that the answer is its Grown Plane stage's.
-    pub fn grown_plane_only(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::Turned {
-                    by: NormalTurned::MaskedPlane {
-                        masked_rounds: 0,
-                        ..
-                    },
-                    ..
-                }
-            )
-        })
-    }
-
-    /// Points the step left as they were because no view joined.
-    pub fn none_joined(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined)
-            )
-        })
-    }
-
-    /// Points the step left as they were because the turn was a large one on
-    /// weak evidence.
-    pub fn weak_turn(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::WeakTurn { .. })
-            )
-        })
-    }
-
-    /// Points the pairwise-flow normal left as they were because the
-    /// photographs carry too little evidence about the tilt.
-    pub fn undetermined(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Undetermined)
-            )
-        })
-    }
-
-    /// Points the pairwise-flow normal left as they were because its pairs
-    /// disagree at every radius or its answer is too far from the mean
-    /// viewing direction.
-    pub fn unstable(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Unstable)
-            )
-        })
-    }
-
-    /// Of the turned points, the ones the masked-plane normal gave a measured
-    /// patch surface.
-    pub fn measured_surfaces(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::Turned {
-                    by: NormalTurned::MaskedPlane {
-                        surface: Some(MaskedPlaneSurface::Measured { .. }),
-                        ..
-                    },
-                    ..
-                }
-            )
-        })
-    }
-
-    /// Points whose measured patch surface the run discarded
-    /// ([`RefinedNormal::surface_discarded`]), turned or left unchanged.
-    pub fn discarded_surfaces(&self) -> usize {
-        self.points.iter().filter(|p| p.surface_discarded).count()
-    }
-
-    /// Points the masked-plane normal left as they were because neither its
-    /// Grown Plane stage nor its masked fit found a plane.
-    pub fn no_masked_fit(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoMaskedFit)
-            )
-        })
-    }
-
-    /// Points kept as they were because the step refused them
-    /// ([`RefineNormalsOutcome::NotRefined`]) or rendered them no bitmap
-    /// ([`RefineNormalsOutcome::NoBitmap`]).
-    pub fn kept(&self) -> usize {
-        self.count(|o| {
-            matches!(
-                o,
-                RefineNormalsOutcome::NotRefined(_) | RefineNormalsOutcome::NoBitmap
-            )
-        })
-    }
-
-    /// Points at infinity, which the run skipped.
-    pub fn at_infinity(&self) -> usize {
-        self.count(|o| matches!(o, RefineNormalsOutcome::AtInfinity))
-    }
-
-    /// Points left out of [`RefineNormalsOptions::point_indexes`], which the
-    /// run did not look at.
-    pub fn not_asked(&self) -> usize {
-        self.count(|o| matches!(o, RefineNormalsOutcome::NotAsked))
-    }
-
     /// Points the step refused with an error `is` accepts, such as
     /// `|e| matches!(e, NormalError::TooFewObservations(_))`.
     pub fn with_error(&self, is: impl Fn(&NormalError) -> bool) -> usize {
-        self.count(|o| matches!(o, RefineNormalsOutcome::NotRefined(e) if is(e)))
-    }
-
-    /// The median turn of the turned points, degrees; `None` where none was
-    /// turned.
-    pub fn median_turn_deg(&self) -> Option<f64> {
-        let mut turns: Vec<f64> = self
-            .points
-            .iter()
-            .filter_map(|p| match p.outcome {
-                RefineNormalsOutcome::Turned { turn_deg, .. } => Some(turn_deg),
-                _ => None,
-            })
-            .collect();
-        (!turns.is_empty()).then(|| median_in_place(&mut turns))
-    }
-
-    /// The mean agreement of the points the grown plane normal turned, a
-    /// point with no agreement left out; `None` where no turned point has one. A point
-    /// left unchanged on a large turn on weak evidence does not count: its
-    /// agreement is at a plane the run did not write. The pairwise-flow
-    /// normal scores no agreement, so a run of it has none.
-    pub fn mean_agreement(&self) -> Option<f64> {
-        let (sum, n) = self
-            .points
-            .iter()
-            .filter_map(|p| match p.outcome {
-                RefineNormalsOutcome::Turned {
-                    by: NormalTurned::GrownPlane { agreement, .. },
-                    ..
-                } => agreement,
-                _ => None,
-            })
-            .fold((0.0, 0usize), |(sum, n), z| (sum + z, n + 1));
-        (n > 0).then(|| sum / n as f64)
-    }
-
-    /// How many statuses `keep` accepts.
-    fn count(&self, keep: impl Fn(&RefineNormalsOutcome) -> bool) -> usize {
-        self.points.iter().filter(|p| keep(&p.outcome)).count()
+        let refused =
+            |p: &&RefinedNormal| matches!(&p.outcome, RefineNormalsOutcome::NotRefined(e) if is(e));
+        self.points.iter().filter(refused).count()
     }
 }
 
@@ -816,9 +729,9 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// )?;
 /// println!(
 ///     "{} of {} finite points turned, {} at infinity skipped",
-///     report.turned(),
-///     report.read(),
-///     report.at_infinity(),
+///     report.turned,
+///     report.read,
+///     report.at_infinity,
 /// );
 /// # let _ = next;
 /// # Ok(())
@@ -1122,20 +1035,17 @@ fn run_in(
             );
         }
     }
-    let report = RefineNormalsReport {
-        points,
-        colour_test,
-    };
+    let report = RefineNormalsReport::of_points(points, colour_test);
     // Only a run that measures surfaces says how many it measured, and only
     // one that discarded surfaces says how many it discarded.
     let measured = match (step.measures_patch_surfaces(), resolution) {
         (true, Some(_)) => format!(
             ", {} with a measured patch surface",
-            report.measured_surfaces()
+            report.measured_surfaces
         ),
         _ => String::new(),
     };
-    let discarded = match report.discarded_surfaces() {
+    let discarded = match report.discarded_surfaces {
         0 => String::new(),
         1 => ", 1 measured patch surface discarded".to_string(),
         n => format!(", {n} measured patch surfaces discarded"),
@@ -1144,15 +1054,15 @@ fn run_in(
         progress,
         "{} of {} finite points turned{measured}{discarded}, {} unchanged, {} left as they \
          were, {} at infinity",
-        report.turned(),
-        report.read(),
-        report.none_joined()
-            + report.weak_turn()
-            + report.undetermined()
-            + report.unstable()
-            + report.no_masked_fit(),
-        report.kept(),
-        report.at_infinity()
+        report.turned,
+        report.read,
+        report.none_joined
+            + report.weak_turn
+            + report.undetermined
+            + report.unstable
+            + report.no_masked_fit,
+        report.kept,
+        report.at_infinity
     );
     Ok((out, report))
 }

@@ -22,11 +22,11 @@ Two further sets of copies were made from those, through the Python bindings
 `sfmtool._sfmtool.bench.refit_points` (Track View's *Fit* and *Commit* of
 every point: each observation's keypoint aligned to the render through the
 surface, and the point re-triangulated) and
-`sfmtool._sfmtool.bench.refine_normals(normal="masked_plane_normal")`:
+Refine All Normals with the op `masked_plane_normal`:
 
 - **fit**: one `refit_points` pass, so the keypoints are fitted to the
   surface the reading reads;
-- **alternated**: `refit_points` then `refine_normals`, repeated three times.
+- **alternated**: `refit_points` then Refine All Normals, repeated three times.
   The keypoints' median move per round was 0.03–0.06 px in the first round
   and 0.009–0.021 px in the third.
 

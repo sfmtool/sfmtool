@@ -624,7 +624,7 @@ fn assert_refined_alike(
         by_op.base.point_set.patch_u_halfvec_xyz,
         direct.point_set.patch_u_halfvec_xyz
     );
-    assert_eq!(report.read(), 3);
+    assert_eq!(report.read, 3);
 }
 
 /// Refine All Normals through the op, for each member that the existing
@@ -700,9 +700,19 @@ fn the_report_schemas_hold_no_default_and_no_range() {
         // `show_if` it could carry is consistent.
         schema.check_conditions().unwrap();
     }
-    // An empty report writes every field, `colour_test` as null.
+    // An empty report writes every field: no point, every count 0 and the
+    // figures of the turned points and `colour_test` null.
     let empty = RefineNormalsReport::default().to_value();
-    assert_eq!(empty, json!({ "points": [], "colour_test": null }));
+    let written = empty.as_object().unwrap();
+    assert_eq!(written.len(), RefineNormalsReport::schema().fields.len());
+    for (name, value) in written {
+        let expected = match name.as_str() {
+            "points" => json!([]),
+            "median_turn_deg" | "mean_agreement" | "colour_test" => Value::Null,
+            _ => json!(0),
+        };
+        assert_eq!(*value, expected, "{name}");
+    }
     RefineNormalsReport::schema().check_values(&empty).unwrap();
 }
 

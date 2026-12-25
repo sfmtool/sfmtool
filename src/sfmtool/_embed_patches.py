@@ -30,8 +30,8 @@ from sfmtool._patch_compaction import (
     with_observation_readings,
 )
 from sfmtool._pose_math import recon_camera_centers
-from sfmtool._sfmtool.bench import refine_normals
-from sfmtool._sfmtool.reconstruction import SfmrReconstruction
+from sfmtool._sfmtool import ops
+from sfmtool._sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from sfmtool._sfmtool.patches import ImagePyramidSet, PatchCloud
 from sfmtool.xform._filter_by_zncc_self_similarity_radius import (
     DEFAULT_MAX_ZNCC_SELF_SIMILARITY_RADIUS,
@@ -268,7 +268,7 @@ def _stored_keypoints_by_image(
 
 def _patch_normals(cloud: PatchCloud) -> np.ndarray:
     """Per-patch unit normal (``u × v``, normalized) for every patch, as an
-    ``(N, 3)`` array — the quantity ``refine_normals`` moves. Used only to report
+    ``(N, 3)`` array — the quantity a normal step moves. Used only to report
     per-round normal evolution."""
     return np.asarray(
         [np.asarray(cloud[i].normal, np.float64) for i in range(len(cloud))]
@@ -292,7 +292,7 @@ def _grown_plane_normals(
     label: str,
 ) -> PatchCloud:
     """Turn each finite point's patch of ``recon`` to its grown-plane normal
-    (``sfmtool.bench.refine_normals`` at the patch resolution ``resolution``)
+    (the op ``refine_all_normals`` at the patch resolution ``resolution``)
     and return the turned patch frames.
 
     ``recon`` stores no patch bitmaps, so ``resolution`` is the ``R`` the step
@@ -314,15 +314,19 @@ def _grown_plane_normals(
     with _stage(
         progress, f"{label}: refining normals ({recon.point_count} pts)"
     ) as stage:
-        refined, report = refine_normals(
-            recon,
-            pyramids,
-            normal={
-                "op": "grown_plane_normal",
-                "params": {"resolution": resolution},
+        done = ops.run(
+            "refine_all_normals",
+            EditedReconstruction(recon),
+            {
+                "normal": {
+                    "op": "grown_plane_normal",
+                    "params": {"resolution": resolution},
+                }
             },
+            images=pyramids,
             progress=stage,
         )
+        report = done.values
         if stage is not None:
             agreement = report["mean_agreement"]
             agreement_text = "n/a" if agreement is None else f"{agreement:.2f}"
@@ -332,7 +336,7 @@ def _grown_plane_normals(
                 f"{report['none_joined'] + report['weak_turn']}, "
                 f"refused: {report['kept']}"
             )
-    return refined.patches
+    return done.reconstruction.materialize()[0].patches
 
 
 def _drop_grazing_observations(
@@ -490,7 +494,7 @@ def embed_patches(
        each image's hash from the ``.sift`` metadata. Everything below runs
        ``embedded_patches → embedded_patches``.
     1. **Refine each normal**: turn each finite point's patch to its
-       grown-plane normal (``sfmtool.bench.refine_normals`` at ``resolution``,
+       grown-plane normal (the op ``refine_all_normals`` at ``resolution``,
        its other settings at their defaults), the one plane fitted over the
        point's track at the stored (SIFT) keypoints. No keypoint moves. A
        point at infinity, and a point the step leaves unchanged or refuses,

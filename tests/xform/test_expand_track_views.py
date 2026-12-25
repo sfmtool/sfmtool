@@ -3,12 +3,12 @@
 
 """Tests for the ``--expand-track-views`` xform operation.
 
-Covers the option's value (the op's settings in the text form), the summary
-line, and runs of the command on six points of the seoul_bull ground truth
-with one observation taken out of three of the tracks: the step adds
-observations and prints how many, the output's counts are the report's, no
-observation the input had is gone or moved, and the step is in the output's
-metadata. See specs/cli/reconstruction/xform/expand-track-views-command.md.
+Covers the option's value (the op's settings in the text form), and runs of the
+command on six points of the seoul_bull ground truth with one observation taken
+out of three of the tracks: the step adds observations and prints how many, the
+output's counts are the report's, no observation the input had is gone or
+moved, and the step is in the output's metadata. See
+specs/cli/reconstruction/xform/expand-track-views-command.md.
 """
 
 import io
@@ -21,19 +21,21 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
-from sfmtool.bench import parse_expand_track_views_text
 from sfmtool.cli import main
 from sfmtool.fileio import read_sfmr_metadata
-from sfmtool.ops import OPS, op_help
+from sfmtool.ops import OPS, op_help, op_info
 from sfmtool.reconstruction import SfmrReconstruction
-from sfmtool.xform import ExpandTrackViewsTransform
-from sfmtool.xform._arg_parser import (
-    parse_expand_track_views_params,
-    parse_transform_args,
-)
-from sfmtool.xform._expand_track_views import _summary
+from sfmtool.xform import OpTransform
+from sfmtool.xform._arg_parser import parse_transform_args
 
 from ..conftest import SEOUL_BULL_GROUND_TRUTH, with_shortened_tracks
+
+
+def _expand(value=""):
+    """The step ``--expand-track-views`` with ``value`` is parsed to."""
+    (step,) = parse_transform_args([f"--expand-track-views={value}"])
+    assert isinstance(step, OpTransform) and step.op_id == "expand_all_track_views"
+    return step
 
 
 # ── The option's value ──────────────────────────────────────────────────────
@@ -41,18 +43,25 @@ from ..conftest import SEOUL_BULL_GROUND_TRUTH, with_shortened_tracks
 
 @pytest.mark.parametrize("param", ["", ",", " , "])
 def test_parse_without_keys_is_the_defaults(param):
-    transform = parse_expand_track_views_params(param)
-    assert isinstance(transform, ExpandTrackViewsTransform)
-    assert transform.params == parse_expand_track_views_text("")
-    assert transform.params["geometry"] == {"enabled": True, "min_relative_zncc": 0.7}
-    assert transform.description() == "Expand track views"
+    transform = _expand(param)
+    assert transform.params == {}
+    assert transform.reads_photographs
+    assert op_info(transform.op_id)["defaults"] == {
+        "geometry": {"enabled": True, "min_relative_zncc": 0.7}
+    }
+    assert transform.description() == "Expand all track views"
 
 
 def test_parse_a_setting():
-    transform = parse_expand_track_views_params(" geometry.min_relative_zncc=0.5,")
-    assert transform.params["geometry"]["min_relative_zncc"] == 0.5
+    transform = _expand(" geometry.min_relative_zncc=0.5,")
+    assert transform.params == {"geometry": {"min_relative_zncc": 0.5}}
     assert transform.description() == (
-        "Expand track views (geometry.min_relative_zncc=0.5)"
+        "Expand all track views (geometry.min_relative_zncc=0.5)"
+    )
+    # In the order of the op's settings, as the text form writes them.
+    both = _expand("geometry.min_relative_zncc=0.5,geometry.enabled=yes")
+    assert both.description() == (
+        "Expand all track views (geometry.enabled=on, geometry.min_relative_zncc=0.5)"
     )
 
 
@@ -67,12 +76,11 @@ def test_the_option_is_read_bare_separated_and_joined():
             "--drop-thumbnails",
         ]
     )
-    assert [type(t) for t in transforms[:4]] == [ExpandTrackViewsTransform] * 4
-    assert [t.params["geometry"]["min_relative_zncc"] for t in transforms[:4]] == [
-        0.7,
-        0.5,
-        0.25,
-        0.7,
+    assert [t.params for t in transforms[:4]] == [
+        {},
+        {"geometry": {"min_relative_zncc": 0.5}},
+        {"geometry": {"min_relative_zncc": 0.25}},
+        {},
     ]
     assert len(transforms) == 5
 
@@ -91,7 +99,7 @@ def test_the_option_is_read_bare_separated_and_joined():
 )
 def test_a_value_it_cannot_take_is_a_usage_error_naming_the_key(param, says):
     with pytest.raises(click.UsageError) as raised:
-        parse_expand_track_views_params(param)
+        _expand(param)
     message = str(raised.value)
     assert message.startswith("Invalid value for --expand-track-views: ")
     assert says in message
@@ -118,52 +126,6 @@ def test_cli_op_help_prints_the_ops_settings_and_exits():
     assert "'geometry.min_relative_zncc=0.5'" in text
 
 
-# ── The summary line ────────────────────────────────────────────────────────
-
-
-def _report(**counts) -> dict:
-    report = {
-        "points": [],
-        "searched": 0,
-        "expanded": 0,
-        "candidates": 0,
-        "added": 0,
-        "skipped": {
-            "no_observations": 0,
-            "no_patch_frame": 0,
-            "search_refused": 0,
-            "evaluation_refused": 0,
-            "observation_turned_out": 0,
-            "no_bitmap": 0,
-            "commit_refused": 0,
-        },
-    }
-    report["skipped"].update(counts.pop("skipped", {}))
-    report.update(counts)
-    return report
-
-
-def test_summary_reports_the_totals():
-    line = _summary(_report(searched=6, expanded=3, candidates=7, added=4))
-    assert line == "  Added 4 observations to 3 of 6 points (7 candidates)"
-
-
-def test_summary_counts_the_skipped_points_by_reason():
-    line = _summary(
-        _report(
-            searched=5,
-            expanded=1,
-            candidates=2,
-            added=1,
-            skipped={"no_patch_frame": 2, "observation_turned_out": 1},
-        )
-    )
-    assert line == (
-        "  Added 1 observations to 1 of 5 points (2 candidates); "
-        "skipped: 2 no patch frame, 1 observation turned out"
-    )
-
-
 # ── Runs on the ground truth ────────────────────────────────────────────────
 
 
@@ -175,18 +137,18 @@ def _observations(recon, point):
     return [(int(i), tuple(k.tolist())) for i, k in zip(images, keypoints)]
 
 
-def test_the_transform_adds_observations_and_prints_its_summary():
+def test_the_transform_adds_observations_and_prints_the_ops_outcome():
     """Read in place from the checked-in ground truth, never written."""
     recon, _ = with_shortened_tracks(
         SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
     )
     printed = io.StringIO()
     with redirect_stdout(printed):
-        out = ExpandTrackViewsTransform().apply(recon)
+        out = _expand().apply(recon)
     text = printed.getvalue()
-    assert "Expanding the track views of 6 points across 17 images..." in text
     found = re.search(
-        r"Added (\d+) observations to (\d+) of 6 points \((\d+) candidates\)\n", text
+        r"  added (\d+) observations? to (\d+) of 6 points \((\d+) candidates?\)\n",
+        text,
     )
     assert found, text
     added, expanded, candidates = map(int, found.groups())
@@ -210,13 +172,13 @@ def test_the_transforms_setting_reaches_the_run():
     )
     printed = io.StringIO()
     with redirect_stdout(printed):
-        out = ExpandTrackViewsTransform("geometry.min_relative_zncc=1").apply(recon)
-    assert "Added 0 observations to 0 of 6 points" in printed.getvalue()
+        out = _expand("geometry.min_relative_zncc=1").apply(recon)
+    assert "added 0 observations to 0 of 6 points" in printed.getvalue()
     assert out.observation_count == recon.observation_count
 
 
 def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
-    """The command writes the longer tracks, prints the summary, and records
+    """The command writes the longer tracks, prints the op's outcome, and records
     the step with its setting in the output's metadata."""
     recon, _ = with_shortened_tracks(
         SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
@@ -235,8 +197,8 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
         ],
     )
     assert result.exit_code == 0, result.output
-    assert "Expand track views (geometry.min_relative_zncc=0.6)" in result.output
-    found = re.search(r"Added (\d+) observations to (\d+) of 6 points", result.output)
+    assert "Expand all track views (geometry.min_relative_zncc=0.6)" in result.output
+    found = re.search(r"added (\d+) observations? to (\d+) of 6 points", result.output)
     assert found, result.output
     added = int(found.group(1))
     assert added >= 1
@@ -252,7 +214,7 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
         np.asarray(after.positions_xyzw), np.asarray(before.positions_xyzw)
     )
     assert read_sfmr_metadata(output_sfmr)["tool_options"]["transforms"] == [
-        "Expand track views (geometry.min_relative_zncc=0.6)"
+        "Expand all track views (geometry.min_relative_zncc=0.6)"
     ]
 
 
@@ -284,13 +246,13 @@ def test_cli_bare_before_another_option_reaches_the_transform(
     """A bare ``--expand-track-views`` followed by another option leaves that
     option alone. The expansion is stubbed: this checks the option reading."""
     output_sfmr = seoul_bull_ground_truth_sfmr.with_name("bare.sfmr")
-    captured: list[ExpandTrackViewsTransform] = []
+    captured: list[OpTransform] = []
 
     def _stub_apply(self, recon, cache=None):
         captured.append(self)
         return recon
 
-    with patch.object(ExpandTrackViewsTransform, "apply", _stub_apply):
+    with patch.object(OpTransform, "apply", _stub_apply):
         result = CliRunner().invoke(
             main,
             [
@@ -302,8 +264,8 @@ def test_cli_bare_before_another_option_reaches_the_transform(
             ],
         )
     assert result.exit_code == 0, result.output
-    assert [t.params["geometry"]["min_relative_zncc"] for t in captured] == [0.7]
-    assert "[1/2] Expand track views" in result.output
+    assert [t.params for t in captured] == [{}]
+    assert "[1/2] Expand all track views" in result.output
     assert "[2/2]" in result.output
 
 
@@ -315,6 +277,6 @@ def test_expand_track_views_rejects_sift_files(seoul_bull_workspace):
         main,
         ["xform", str(seoul_bull_workspace), str(output_sfmr), "--expand-track-views"],
     )
-    assert result.exit_code != 0
-    assert "embedded_patches" in result.output
+    assert result.exit_code == 2, result.output
+    assert "--to-embedded-patches" in result.output
     assert not output_sfmr.exists()

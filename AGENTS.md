@@ -206,14 +206,13 @@ empty-handed". Name the thing and say what it does.
     values, the type-erased `DynOp` a surface calls, and the registry of ops
     and op families; so far the three bench normal steps, Refine All
     Normals, Expand All Track Views and Prune Covered Observations. Above
-    core; the viewer, its MCP tools and the Python bindings run the normal
-    steps through it, and the viewer's `Expand All Track Views...`, the MCP
-    tool `expand_all_track_views`, the Python binding
-    `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
-    run Expand All Track Views. Prune Covered Observations runs through code
-    that names no op: `sfmtool.ops.run`, which `sfm xform
-    --prune-covered-observations` calls, and the viewer's `start_op`, which
-    its menu entries, settings dialog and MCP tool call (`specs/ops.md`)
+    core. Refine All Normals, Expand All Track Views and Prune Covered
+    Observations run from Python and `sfm xform` through code that names no
+    op: `sfmtool.ops.run`, which reads the photographs an op declares, and
+    `sfm xform`'s `OpTransform`. In the viewer and MCP, Prune Covered
+    Observations runs through `start_op`, which names no op either, and the
+    normal steps and Expand All Track Views through code of their own
+    (`specs/ops.md`)
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title
     "SfM Explorer", or "SfM Explorer - <file>.sfmr" once a file is loaded
   - `sfmtool-py` — PyO3 bindings, compiled as `sfmtool._sfmtool`; also carries

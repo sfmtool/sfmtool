@@ -9,6 +9,7 @@ use std::fmt;
 
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
+use sfmtool_core::EditedReconstruction;
 
 use crate::error::OpError;
 
@@ -53,6 +54,30 @@ pub enum PhotographScope {
     Observed,
     /// Every image of the reconstruction.
     All,
+}
+
+impl PhotographScope {
+    /// The images of `reconstruction` whose photographs a run on it reads, by
+    /// index, ascending: every image, or those a live point observes. A caller
+    /// can prepare a placeholder for any other image.
+    pub fn images(self, reconstruction: &EditedReconstruction) -> Vec<usize> {
+        let mut read = vec![self == PhotographScope::All; reconstruction.image_count()];
+        if self == PhotographScope::Observed {
+            for point in reconstruction
+                .live_indexes()
+                .filter_map(|index| reconstruction.point(index))
+            {
+                for observation in point.observations() {
+                    // An observation of an image the reconstruction does not
+                    // hold is the op's to refuse.
+                    if let Some(read) = read.get_mut(observation.image_index as usize) {
+                        *read = true;
+                    }
+                }
+            }
+        }
+        (0..read.len()).filter(|&image| read[image]).collect()
+    }
 }
 
 /// What an op's run reads besides its ports, declared statically so that a

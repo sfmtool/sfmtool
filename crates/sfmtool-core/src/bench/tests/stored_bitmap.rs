@@ -183,7 +183,7 @@ fn refine_normals_stores_the_render_of_the_frame_it_stores() {
             &Progress::none(),
         )
         .expect("the run refines");
-        assert!(report.turned() > grid().len() / 2, "{by}: {report:?}");
+        assert!(report.turned > grid().len() / 2, "{by}: {report:?}");
         let (b, n) = bytes_off_a_render_of_the_stored_value(&scene, &out);
         bytes += b;
         named += n;

@@ -786,12 +786,8 @@ says, with or without a `Progress`:
 - **Every 50 ms from the calling thread** (`Watch::Polled`), while the run
   goes on a thread of its own, for the runs whose work is on the rayon pool,
   whose workers cannot run the handlers, or that report nothing for long
-  stretches: `sfmtool.bench.refine_normals`
-  ([refine-normals.md](core/bench/refine-normals.md)),
-  `sfmtool.bench.fill_surface_gaps`
+  stretches: `sfmtool.bench.fill_surface_gaps`
   ([fill-surface-gaps.md](core/bench/fill-surface-gaps.md)),
-  `sfmtool.bench.expand_track_views`
-  ([expand-track-views.md](core/bench/expand-track-views.md)),
   `sfmtool.ops.run` ([ops.md](ops.md#the-surfaces)),
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are
   adjusted on the pool
@@ -1053,9 +1049,7 @@ Paths in the *Source* column are relative to
 | [bench/nearby_tracks.rs](../crates/sfmtool-py/src/bench/nearby_tracks.rs) | `find_nearby_tracks` | [nearby-tracks.md](core/bench/nearby-tracks.md) |
 | [bench/range.rs](../crates/sfmtool-py/src/bench/range.rs) | `distance_range`, `camera_spread`, `classify_range` | [distance-range.md](core/bench/distance-range.md) |
 | [bench/refit_points.rs](../crates/sfmtool-py/src/bench/refit_points.rs) | `refit_points` | [refit-points.md](core/bench/refit-points.md) |
-| [bench/refine_normals.rs](../crates/sfmtool-py/src/bench/refine_normals.rs) | `refine_normals`, `parse_normal_text`, `normal_op_help`, `NORMAL_OPS` | [refine-normals.md](core/bench/refine-normals.md) |
 | [bench/fill_surface_gaps.rs](../crates/sfmtool-py/src/bench/fill_surface_gaps.rs) | `fill_surface_gaps` | [fill-surface-gaps.md](core/bench/fill-surface-gaps.md) § "Python binding" |
-| [bench/expand_track_views.rs](../crates/sfmtool-py/src/bench/expand_track_views.rs) | `expand_track_views`, which runs the op Expand All Track Views with its params as a dict and returns the op's values as its report, `parse_expand_track_views_text`, `EXPAND_TRACK_VIEWS_OP` | [expand-track-views.md](core/bench/expand-track-views.md) § "Python binding" |
 | [bench/layers.rs](../crates/sfmtool-py/src/bench/layers.rs) | `depth_layers` | [depth-layers.md](core/bench/depth-layers.md) |
 | [bench/far_field.rs](../crates/sfmtool-py/src/bench/far_field.rs), [patch_read.rs](../crates/sfmtool-py/src/bench/patch_read.rs) | `far_field_sweep`, `read_patch_along_ray` | [far-field-sweep.md](core/bench/far-field-sweep.md) |
 
@@ -1063,7 +1057,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [ops.rs](../crates/sfmtool-py/src/ops.rs) | `run`, which runs a registered op by its id and returns an `OpRun`, `OPS`, `op_info`, `op_help`, `parse_op_text` | [ops.md](ops.md) § "The surfaces" |
+| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs) | `run`, which runs a registered op by its id, reading the photographs the op declares, and returns an `OpRun`, `OpRefusedError`, the `ValueError` it raises for what the op refuses, `OPS`, `op_info`, `op_help`, `parse_op_text` | [ops.md](ops.md) § "The surfaces" |
 
 ### `matching`
 

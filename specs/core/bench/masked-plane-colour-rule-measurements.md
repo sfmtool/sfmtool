@@ -31,8 +31,8 @@ made with a pixel at `0` clipped as well.
 | dino ground truth | `dino_dog_toy_ground_truth_v01.sfmr` (1,243 points, 23,432 observations), calibrated, then given patch surfaces by `to_patch_surfaces`, every point unmeasured |
 | bull v02 | `seoul_bull_sculpture_ground_truth_v02.sfmr` (275 points, 1,220 observations, 17 images), calibrated and given patch surfaces the same way |
 
-Each input was then run through `sfmtool.bench.refine_normals(normal=
-"masked_plane_normal")` at its defaults. All 85 and all 17 images are calibrated,
+Each input was then run through Refine All Normals with the op
+`masked_plane_normal` at its defaults. All 85 and all 17 images are calibrated,
 so every view of a point with two views is judged by colour. The colour
 test read from each input: a bar of 11.53 and a minimum region of 15 texels
 on dino with surfaces, 6.84 and 19 on the dino ground truth, and 55.3 and 15
@@ -294,7 +294,7 @@ three inputs above and a fourth:
 |---|---|
 | seattle ground truth | `seattle_backyard_ground_truth_v01.sfmr` (281 points, 2,377 observations, 26 images), calibrated by `calibrate_colour_model` at its defaults, then given patch surfaces by `to_patch_surfaces`, every point unmeasured |
 
-Each was run through `sfmtool.bench.refine_normals(normal="masked_plane_normal")`
+Each was run through Refine All Normals with the op `masked_plane_normal`
 at its defaults. Every image of the four is calibrated, so every finite
 point is read by colour: 274, 281, 1,243 and 6,156 points on bull v02, the
 seattle ground truth, the dino ground truth and dino with surfaces. The
@@ -513,7 +513,7 @@ On 2026-12-19, bull v02 and the seattle ground truth, each calibrated by
 `calibrate_colour_model` at its defaults, which stores the colour test in
 the colour model (`.sfmr` version 21), and given patch surfaces by
 `to_patch_surfaces`, were run through
-`sfmtool.bench.refine_normals(normal="masked_plane_normal")` with three
+Refine All Normals with the op `masked_plane_normal`, with three
 extensions: one built at `ced4281f2`, the tip of the branch that stores the
 colour test in the colour model, with no colour reading; one built on the
 colour reading's commit put on that tip, which reads by colour wherever it

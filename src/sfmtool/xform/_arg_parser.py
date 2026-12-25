@@ -26,7 +26,6 @@ from pathlib import Path
 import click
 import numpy as np
 
-from .._sfmtool.bench import EXPAND_TRACK_VIEWS_OP
 from .._sfmtool.reconstruction import RangeExpr
 from ._colour_model import CALIBRATE_COLOUR_MODEL_IMAGES
 from . import (
@@ -45,7 +44,6 @@ from . import (
     DropThumbnailsTransform,
     ExcludeGlobFilter,
     ExcludeRangeFilter,
-    ExpandTrackViewsTransform,
     FillSurfaceGapsTransform,
     FilterByPatchSizeTransform,
     FilterByReprojectionErrorTransform,
@@ -57,7 +55,6 @@ from . import (
     MinimalTransform,
     OpTransform,
     RefineKeypointsTransform,
-    RefineNormalsTransform,
     RemoveIsolatedPointsFilter,
     RemoveLargeFeaturesFilter,
     RemoveNarrowTracksFilter,
@@ -173,53 +170,23 @@ def _take_arg(args: list[str], i: int, option: str) -> tuple[str, int]:
     return args[i], i
 
 
-def parse_refine_normals_params(param: str) -> RefineNormalsTransform:
-    """Parse a ``--refine-normals`` value, ``[OP][,KEY=VALUE]...``: a normal op
-    and its settings in the text form of ``specs/params.md``.
-
-    An empty value is the masked-plane normal at its defaults. An unknown op or
-    key, or a value a setting does not take, raises ``click.UsageError`` with
-    the refusal, which names the key.
-    """
-    try:
-        return RefineNormalsTransform(param)
-    except ValueError as e:
-        raise click.UsageError(
-            f"Invalid value for --refine-normals: {e} "
-            "(`sfm xform --op-help OP` lists an op's settings)"
-        )
-
-
-def parse_expand_track_views_params(param: str) -> ExpandTrackViewsTransform:
-    """Parse a ``--expand-track-views`` value, ``[KEY=VALUE][,KEY=VALUE]...``:
-    the settings of the op Expand All Track Views in the text form of
-    ``specs/params.md``.
-
-    An empty value is the op's defaults. An unknown key, a value a setting
-    does not take, or every source of views switched off raises
-    ``click.UsageError`` with the refusal, which names the key.
-    """
-    try:
-        return ExpandTrackViewsTransform(param)
-    except ValueError as e:
-        raise click.UsageError(
-            f"Invalid value for --expand-track-views: {e} "
-            f"(`sfm xform --op-help {EXPAND_TRACK_VIEWS_OP}` lists the settings)"
-        )
-
-
-def _parse_op(param: str, option: str, op_id: str) -> OpTransform:
+def _parse_op(
+    param: str, option: str, op_id: str, setting: str | None = None
+) -> OpTransform:
     """Parse the value of an ``option`` that runs the op ``op_id``: the op's
-    settings in the text form of ``specs/params.md``. A refusal of them raises
-    ``click.UsageError``, which names the setting.
+    settings in the text form of ``specs/params.md``, or with ``setting``, the
+    name of a setting whose value is an op, that op and its settings. A refusal
+    of them raises ``click.UsageError``, which names the setting.
     """
     try:
-        return OpTransform(op_id, param)
+        return OpTransform(op_id, param, setting)
     except ValueError as e:
-        raise click.UsageError(
-            f"Invalid value for {option}: {e} "
-            f"(`sfm xform --op-help {op_id}` lists the settings)"
+        lists = (
+            f"--op-help {op_id}` lists the settings"
+            if setting is None
+            else "--op-help OP` lists an op's settings"
         )
+        raise click.UsageError(f"Invalid value for {option}: {e} (`sfm xform {lists})")
 
 
 # Each --refine-keypoints key maps to a caster for its value; the
@@ -829,15 +796,11 @@ _TRANSFORM_OPTIONS: dict[str, tuple[str, Callable[[str, int | None], object]]] =
     ),
     "--refine-normals": (
         "optional",
-        lambda p, _: _parse_optional(
-            p, "--refine-normals", parse_refine_normals_params
-        ),
+        lambda p, _: _parse_op(p, "--refine-normals", "refine_all_normals", "normal"),
     ),
     "--expand-track-views": (
         "optional",
-        lambda p, _: _parse_optional(
-            p, "--expand-track-views", parse_expand_track_views_params
-        ),
+        lambda p, _: _parse_op(p, "--expand-track-views", "expand_all_track_views"),
     ),
     "--refine-keypoints": (
         "optional",

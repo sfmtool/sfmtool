@@ -11,20 +11,19 @@ render is the flat one. See ``specs/core/patch/reference-view.md`` § "The
 stored bitmap" and ``specs/core/patch/patch-cloud.md`` § "Through a patch
 surface".
 
-The surfaces are measured by ``refine_normals(normal="masked_plane_normal")`` on a
+The surfaces are measured by the op ``refine_all_normals`` on a
 few points of the seoul_bull v02 ground truth, read in place and never
 written."""
 
 import numpy as np
 import pytest
 
-from sfmtool.bench import refine_normals
 from sfmtool.fileio import read_image_rgb
 from sfmtool.flow import WarpMap
 from sfmtool.geometry import RigidTransform
 from sfmtool.patches import BitmapSurface
 from sfmtool.reconstruction import SfmrReconstruction
-from tests.conftest import SEOUL_BULL_DIR
+from tests.conftest import SEOUL_BULL_DIR, refine_all_normals
 
 # Points whose surfaces the masked-plane normal measures.
 MEASURED = [2, 50, 100, 150]
@@ -42,7 +41,7 @@ def measured():
     recon = recon.clone_with_changes(
         patch_bitmaps=bitmaps, reference_observations=references
     ).to_patch_surfaces()
-    out, report = refine_normals(
+    out, report = refine_all_normals(
         recon, images, normal="masked_plane_normal", point_indexes=MEASURED
     )
     assert report["measured_surfaces"] == len(MEASURED)
