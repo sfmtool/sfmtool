@@ -355,7 +355,8 @@ impl ColourTest {
     ///
     /// Where the test was stored by the calibration of `recon`'s model and
     /// every calibrated image's photograph is to hand, it equals the test
-    /// [`Self::of_reconstruction`] reads.
+    /// [`Self::of_reconstruction`] reads with the views left out that the
+    /// calibration left out.
     pub(crate) fn of_stored(
         recon: &SfmrReconstruction,
         options: &ClearInconsistentColourOptions,
