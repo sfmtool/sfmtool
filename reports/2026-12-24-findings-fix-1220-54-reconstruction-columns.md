@@ -33,12 +33,13 @@ counts and track point indexes that name nothing, on the branch
   [`src/sfmtool/merge/reconstructions.py`](../src/sfmtool/merge/reconstructions.py).
 - **Problem:** The merge renumbers the points and passes `clone_with_changes`
   no `normals`, so where the inputs have normals, each merged point gets the
-  normal the first input stores at the same index. Confirmed by merging two
-  image subsets of the seoul_bull ground truth, made into `sift_files` values:
-  the median cosine between a merged point's normal and the true one is 0.15.
+  normal the first input stores at the same index, and a point past the first
+  input's count gets a zero one, which a save fills with the mean viewing
+  direction. Confirmed by merging two image subsets of the seoul_bull ground
+  truth, made into `sift_files` values: the median cosine between a merged point's normal and the true one is 0.15.
 - **Proposed fix:** Give each merged point the normal of one of the input
-  points it is made from, turned by that input's alignment, as its colour
-  comes from its input points. `normal_confidence`, which the merge drops,
-  could then be carried with it.
+  points it is made from, unchanged, since the inputs are already aligned to
+  one frame. `normal_confidence`, which the merge drops, could then be carried
+  with it.
 - **Effort:** Small to medium.
 - **Risk:** Low.
