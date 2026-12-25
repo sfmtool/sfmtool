@@ -710,7 +710,7 @@ fn assert_refine_matches_step(
     let measured_colour = report.colour_test.is_some();
     assert_eq!(values["colour_test"].is_null(), !measured_colour);
     (points.iter())
-        .map(|&p| report.points[p as usize].outcome.clone())
+        .map(|&p| report.points.get(p).unwrap().outcome.clone())
         .collect()
 }
 
