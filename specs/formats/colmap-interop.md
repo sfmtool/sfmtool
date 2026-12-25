@@ -116,6 +116,12 @@ camera by its COLMAP ID:
 - An ID COLMAP 4.2.1 does not define is `UnknownModelId`, whose message gives the
   ID.
 
+It also refuses, naming the camera by its COLMAP ID and the parameter, a camera
+of a model it reads whose focal length is not positive or that has a parameter
+that is NaN or infinite, since no `.sfmr` file can hold it
+([sfmr-file-format.md § Cameras](sfmr-file-format.md#4-cameras-camerasmetadatajsonzst)).
+Reading a database's matches reads no camera parameters, so it checks none.
+
 In Python, `pycolmap_camera_to_intrinsics`
 ([`cameras.py`](../../src/sfmtool/camera/cameras.py)) refuses a pycolmap camera
 of one of the four with the same message, without the model ID. It refuses a

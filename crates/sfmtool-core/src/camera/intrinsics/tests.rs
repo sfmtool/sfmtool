@@ -8,6 +8,14 @@ use super::*;
 use approx::assert_relative_eq;
 use sfmtool_sfmr_format::SfmrCamera;
 
+/// The reason a camera is refused for its model name, parameters or size.
+fn refusal(camera: &SfmrCamera) -> CameraParameterError {
+    match CameraIntrinsics::try_from(camera) {
+        Err(CameraIntrinsicsError::Parameters(error)) => error,
+        other => panic!("not refused for its parameters: {other:?}"),
+    }
+}
+
 // -----------------------------------------------------------------------
 // Helper: build test instances for each model
 // -----------------------------------------------------------------------
@@ -851,10 +859,8 @@ fn try_from_unknown_model() {
         rolling_shutter_scanlines: None,
         parameters: BTreeMap::new(),
     };
-    let err = CameraIntrinsics::try_from(&sfmr).unwrap_err();
-    assert!(
-        matches!(err, CameraIntrinsicsError::UnknownModel(ref name) if name == "UNKNOWN_MODEL")
-    );
+    let err = refusal(&sfmr);
+    assert!(matches!(err, CameraParameterError::UnknownModel(ref name) if name == "UNKNOWN_MODEL"));
 }
 
 #[test]
@@ -870,10 +876,10 @@ fn try_from_missing_parameter() {
         rolling_shutter_scanlines: None,
         parameters: params,
     };
-    let err = CameraIntrinsics::try_from(&sfmr).unwrap_err();
+    let err = refusal(&sfmr);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::MissingParameter {
+        CameraParameterError::MissingParameter {
             ref model,
             ref parameter,
         } if model == "PINHOLE" && parameter == "focal_length_y"
@@ -888,18 +894,18 @@ fn try_from_refuses_a_parameter_the_model_does_not_define() {
         let name = cam.model_name().to_string();
         let mut sfmr = SfmrCamera::from(&cam);
         sfmr.parameters.insert("not_a_parameter".to_string(), 0.0);
-        let err = CameraIntrinsics::try_from(&sfmr).unwrap_err();
+        let err = refusal(&sfmr);
         if cam.model.is_equirectangular() {
             // The panorama takes none, and has its own message.
             let parameter = "not_a_parameter".to_string();
-            let expected = CameraIntrinsicsError::PanoramaParameter { parameter };
+            let expected = CameraParameterError::PanoramaParameter { parameter };
             assert_eq!(err.to_string(), expected.to_string());
             continue;
         }
         assert!(
             matches!(
                 err,
-                CameraIntrinsicsError::UnknownParameter {
+                CameraParameterError::UnknownParameter {
                     ref model,
                     ref parameter,
                 } if *model == name && parameter == "not_a_parameter"
@@ -912,9 +918,42 @@ fn try_from_refuses_a_parameter_the_model_does_not_define() {
     sfmr.parameters
         .insert("radial_distortion_k1".to_string(), 0.0);
     assert_eq!(
-        CameraIntrinsics::try_from(&sfmr).unwrap_err().to_string(),
+        refusal(&sfmr).to_string(),
         "unknown parameter 'radial_distortion_k1' for camera model 'PINHOLE'"
     );
+}
+
+/// No model takes a focal length that is not positive and finite, and the
+/// message says which one it is and its value. A camera built from its
+/// parameters is the only kind Python and the file readers make.
+#[test]
+fn try_from_refuses_a_focal_length_that_is_not_positive() {
+    let mut tried = 0;
+    for cam in all_cameras() {
+        let stored = SfmrCamera::from(&cam);
+        for name in stored
+            .parameters
+            .keys()
+            .filter(|k| k.starts_with("focal_length"))
+        {
+            for bad in [0.0, -500.0, f64::NAN, f64::INFINITY] {
+                let mut stored = stored.clone();
+                stored.parameters.insert(name.clone(), bad);
+                assert_eq!(
+                    refusal(&stored).to_string(),
+                    format!(
+                        "invalid parameter '{name}' for camera model '{}': {bad} is not positive \
+                         and finite",
+                        cam.model_name()
+                    )
+                );
+                tried += 1;
+            }
+        }
+    }
+    // Eight models with one focal length, seven with two and the panorama with
+    // none.
+    assert_eq!(tried, 4 * (8 + 2 * 7));
 }
 
 // -----------------------------------------------------------------------
@@ -982,14 +1021,14 @@ fn debug_formatting() {
 
 #[test]
 fn error_display_unknown_model() {
-    let err = CameraIntrinsicsError::UnknownModel("FANCY".to_string());
+    let err = CameraParameterError::UnknownModel("FANCY".to_string());
     let msg = format!("{err}");
     assert_eq!(msg, "unknown camera model: FANCY");
 }
 
 #[test]
 fn error_display_missing_parameter() {
-    let err = CameraIntrinsicsError::MissingParameter {
+    let err = CameraParameterError::MissingParameter {
         model: "PINHOLE".to_string(),
         parameter: "focal_length_x".to_string(),
     };
@@ -1002,14 +1041,17 @@ fn error_display_missing_parameter() {
 
 #[test]
 fn error_display_invalid_parameter() {
-    let err = CameraIntrinsicsError::InvalidParameter {
+    let err = CameraParameterError::InvalidParameter {
         model: "SFMTOOL_FISHEYE".to_string(),
         parameter: "bspline_coeff_count".to_string(),
+        value: 1.0,
+        requirement: "0 or a whole number of at least 2",
     };
     let msg = format!("{err}");
     assert_eq!(
         msg,
-        "invalid parameter 'bspline_coeff_count' for camera model 'SFMTOOL_FISHEYE'"
+        "invalid parameter 'bspline_coeff_count' for camera model 'SFMTOOL_FISHEYE': 1 is not 0 \
+         or a whole number of at least 2"
     );
 }
 
@@ -1269,10 +1311,10 @@ fn sfmtool_fisheye_gapped_bspline_is_a_missing_parameter() {
     stored.parameters.insert("bspline_c0".to_string(), -0.001);
     stored.parameters.insert("bspline_c2".to_string(), -0.01);
     stored.parameters.insert("bspline_c3".to_string(), -0.02);
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::MissingParameter {
+        CameraParameterError::MissingParameter {
             ref model,
             ref parameter,
         } if model == "SFMTOOL_FISHEYE" && parameter == "bspline_c1"
@@ -1283,10 +1325,10 @@ fn sfmtool_fisheye_gapped_bspline_is_a_missing_parameter() {
 fn sfmtool_fisheye_missing_theta_max_is_a_missing_parameter() {
     let mut stored = SfmrCamera::from(&sfmtool_fisheye());
     stored.parameters.remove("bspline_theta_max");
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::MissingParameter { ref parameter, .. }
+        CameraParameterError::MissingParameter { ref parameter, .. }
             if parameter == "bspline_theta_max"
     ));
 }
@@ -1297,10 +1339,10 @@ fn sfmtool_fisheye_missing_coeff_count_is_a_missing_parameter() {
     // is deliberately NOT a fallback.
     let mut stored = SfmrCamera::from(&sfmtool_fisheye());
     stored.parameters.remove("bspline_coeff_count");
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::MissingParameter {
+        CameraParameterError::MissingParameter {
             ref model,
             ref parameter,
         } if model == "SFMTOOL_FISHEYE" && parameter == "bspline_coeff_count"
@@ -1316,13 +1358,14 @@ fn sfmtool_fisheye_non_integer_coeff_count_is_an_invalid_parameter() {
         stored
             .parameters
             .insert("bspline_coeff_count".to_string(), bad);
-        let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+        let err = refusal(&stored);
         assert!(
             matches!(
                 err,
-                CameraIntrinsicsError::InvalidParameter {
+                CameraParameterError::InvalidParameter {
                     ref model,
                     ref parameter,
+                    ..
                 } if model == "SFMTOOL_FISHEYE" && parameter == "bspline_coeff_count"
             ),
             "bspline_coeff_count = {bad} was accepted: {err}"
@@ -1344,13 +1387,14 @@ fn sfmtool_fisheye_single_coefficient_count_is_an_invalid_parameter() {
         .parameters
         .insert("bspline_coeff_count".to_string(), 1.0);
     stored.parameters.insert("bspline_c0".to_string(), -0.001);
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(
         matches!(
             err,
-            CameraIntrinsicsError::InvalidParameter {
+            CameraParameterError::InvalidParameter {
                 ref model,
                 ref parameter,
+                ..
             } if model == "SFMTOOL_FISHEYE" && parameter == "bspline_coeff_count"
         ),
         "a one-coefficient spline was accepted: {err}"
@@ -1366,13 +1410,14 @@ fn sfmtool_fisheye_degenerate_theta_max_is_an_invalid_parameter() {
         stored
             .parameters
             .insert("bspline_theta_max".to_string(), bad);
-        let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+        let err = refusal(&stored);
         assert!(
             matches!(
                 err,
-                CameraIntrinsicsError::InvalidParameter {
+                CameraParameterError::InvalidParameter {
                     ref model,
                     ref parameter,
+                    ..
                 } if model == "SFMTOOL_FISHEYE" && parameter == "bspline_theta_max"
             ),
             "bspline_theta_max = {bad} was accepted: {err}"
@@ -1381,15 +1426,15 @@ fn sfmtool_fisheye_degenerate_theta_max_is_an_invalid_parameter() {
 }
 
 #[test]
-fn sfmtool_fisheye_coefficient_beyond_the_declared_length_is_an_invalid_parameter() {
+fn sfmtool_fisheye_coefficient_beyond_the_declared_length_is_an_unknown_parameter() {
     // Eight coefficients declared, nine present: the extra key is named,
     // rather than read as a ninth coefficient.
     let mut stored = SfmrCamera::from(&sfmtool_fisheye());
     stored.parameters.insert("bspline_c8".to_string(), -0.11);
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::InvalidParameter {
+        CameraParameterError::UnknownParameter {
             ref model,
             ref parameter,
         } if model == "SFMTOOL_FISHEYE" && parameter == "bspline_c8"
@@ -1397,18 +1442,18 @@ fn sfmtool_fisheye_coefficient_beyond_the_declared_length_is_an_invalid_paramete
 }
 
 #[test]
-fn sfmtool_fisheye_non_canonical_coefficient_key_is_an_invalid_parameter() {
+fn sfmtool_fisheye_non_canonical_coefficient_key_is_an_unknown_parameter() {
     // An index spelled differently from the writer's `bspline_c{i}` names an
     // in-range coefficient but is not the key it was read from, so it is a
     // stray rather than a silently ignored duplicate.
     for key in ["bspline_c01", "bspline_c+1"] {
         let mut stored = SfmrCamera::from(&sfmtool_fisheye());
         stored.parameters.insert(key.to_string(), -0.11);
-        let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+        let err = refusal(&stored);
         assert!(
             matches!(
                 err,
-                CameraIntrinsicsError::InvalidParameter {
+                CameraParameterError::UnknownParameter {
                     ref model,
                     ref parameter,
                 } if model == "SFMTOOL_FISHEYE" && parameter == key
@@ -1554,10 +1599,10 @@ fn sfmtool_pinhole_gapped_bspline_is_a_missing_parameter() {
     stored.parameters.insert("bspline_c0".to_string(), 0.0008);
     stored.parameters.insert("bspline_c2".to_string(), 0.0075);
     stored.parameters.insert("bspline_c3".to_string(), 0.0142);
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::MissingParameter {
+        CameraParameterError::MissingParameter {
             ref model,
             ref parameter,
         } if model == "SFMTOOL_PINHOLE" && parameter == "bspline_c1"
@@ -1568,10 +1613,10 @@ fn sfmtool_pinhole_gapped_bspline_is_a_missing_parameter() {
 fn sfmtool_pinhole_missing_rho_max_is_a_missing_parameter() {
     let mut stored = SfmrCamera::from(&sfmtool_pinhole());
     stored.parameters.remove("bspline_rho_max");
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::MissingParameter { ref parameter, .. }
+        CameraParameterError::MissingParameter { ref parameter, .. }
             if parameter == "bspline_rho_max"
     ));
 }
@@ -1580,10 +1625,10 @@ fn sfmtool_pinhole_missing_rho_max_is_a_missing_parameter() {
 fn sfmtool_pinhole_missing_coeff_count_is_a_missing_parameter() {
     let mut stored = SfmrCamera::from(&sfmtool_pinhole());
     stored.parameters.remove("bspline_coeff_count");
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::MissingParameter {
+        CameraParameterError::MissingParameter {
             ref model,
             ref parameter,
         } if model == "SFMTOOL_PINHOLE" && parameter == "bspline_coeff_count"
@@ -1597,13 +1642,14 @@ fn sfmtool_pinhole_non_integer_coeff_count_is_an_invalid_parameter() {
         stored
             .parameters
             .insert("bspline_coeff_count".to_string(), bad);
-        let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+        let err = refusal(&stored);
         assert!(
             matches!(
                 err,
-                CameraIntrinsicsError::InvalidParameter {
+                CameraParameterError::InvalidParameter {
                     ref model,
                     ref parameter,
+                    ..
                 } if model == "SFMTOOL_PINHOLE" && parameter == "bspline_coeff_count"
             ),
             "bspline_coeff_count = {bad} was accepted: {err}"
@@ -1622,13 +1668,14 @@ fn sfmtool_pinhole_single_coefficient_count_is_an_invalid_parameter() {
         .parameters
         .insert("bspline_coeff_count".to_string(), 1.0);
     stored.parameters.insert("bspline_c0".to_string(), 0.0008);
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(
         matches!(
             err,
-            CameraIntrinsicsError::InvalidParameter {
+            CameraParameterError::InvalidParameter {
                 ref model,
                 ref parameter,
+                ..
             } if model == "SFMTOOL_PINHOLE" && parameter == "bspline_coeff_count"
         ),
         "a one-coefficient spline was accepted: {err}"
@@ -1640,13 +1687,14 @@ fn sfmtool_pinhole_degenerate_rho_max_is_an_invalid_parameter() {
     for bad in [0.0, -1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
         let mut stored = SfmrCamera::from(&sfmtool_pinhole());
         stored.parameters.insert("bspline_rho_max".to_string(), bad);
-        let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+        let err = refusal(&stored);
         assert!(
             matches!(
                 err,
-                CameraIntrinsicsError::InvalidParameter {
+                CameraParameterError::InvalidParameter {
                     ref model,
                     ref parameter,
+                    ..
                 } if model == "SFMTOOL_PINHOLE" && parameter == "bspline_rho_max"
             ),
             "bspline_rho_max = {bad} was accepted: {err}"
@@ -1655,13 +1703,13 @@ fn sfmtool_pinhole_degenerate_rho_max_is_an_invalid_parameter() {
 }
 
 #[test]
-fn sfmtool_pinhole_coefficient_beyond_the_declared_length_is_an_invalid_parameter() {
+fn sfmtool_pinhole_coefficient_beyond_the_declared_length_is_an_unknown_parameter() {
     let mut stored = SfmrCamera::from(&sfmtool_pinhole());
     stored.parameters.insert("bspline_c8".to_string(), 0.09);
-    let err = CameraIntrinsics::try_from(&stored).unwrap_err();
+    let err = refusal(&stored);
     assert!(matches!(
         err,
-        CameraIntrinsicsError::InvalidParameter {
+        CameraParameterError::UnknownParameter {
             ref model,
             ref parameter,
         } if model == "SFMTOOL_PINHOLE" && parameter == "bspline_c8"
@@ -2288,9 +2336,9 @@ fn a_panorama_is_the_full_sphere_of_its_image_size() {
     assert!(old.parameters.is_empty());
     assert_eq!(CameraIntrinsics::try_from(&old).unwrap(), cam);
     old.parameters.insert("focal_length_x".into(), scales.0);
-    let err = CameraIntrinsics::try_from(&old).unwrap_err();
+    let err = refusal(&old);
     let parameter = "focal_length_x".to_string();
-    let expected = CameraIntrinsicsError::PanoramaParameter { parameter };
+    let expected = CameraParameterError::PanoramaParameter { parameter };
     assert_eq!(err.to_string(), expected.to_string());
     let message = err.to_string();
     assert!(message.contains("empty parameter map"), "{message}");
@@ -2302,8 +2350,8 @@ fn a_panorama_is_the_full_sphere_of_its_image_size() {
             height,
             ..SfmrCamera::from(&cam)
         };
-        let err = CameraIntrinsics::try_from(&empty).unwrap_err();
-        let expected = CameraIntrinsicsError::PanoramaSize { width, height };
+        let err = refusal(&empty);
+        let expected = CameraParameterError::PanoramaSize { width, height };
         assert_eq!(err.to_string(), expected.to_string());
     }
 

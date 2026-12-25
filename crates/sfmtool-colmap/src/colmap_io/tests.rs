@@ -908,6 +908,47 @@ fn an_equirectangular_camera_that_is_not_its_image_size_is_refused() {
     }
 }
 
+/// A camera whose focal length is not positive, or that holds NaN, is refused
+/// with its COLMAP camera ID, since no `.sfmr` file holds one.
+#[test]
+fn a_camera_with_a_bad_focal_length_is_refused_naming_its_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (fy, cx, refusal) in [
+        (
+            -97.0,
+            320.0,
+            "'focal_length_y' for camera model 'PINHOLE': -97 is not positive and finite",
+        ),
+        (
+            0.0,
+            320.0,
+            "'focal_length_y' for camera model 'PINHOLE': 0 is not positive and finite",
+        ),
+        (
+            97.0,
+            f64::NAN,
+            "'principal_point_x' for camera model 'PINHOLE': NaN is not finite",
+        ),
+    ] {
+        let mut bytes = Vec::new();
+        bytes.extend(1u64.to_le_bytes());
+        bytes.extend(9u32.to_le_bytes());
+        bytes.extend(1i32.to_le_bytes());
+        bytes.extend(640u64.to_le_bytes());
+        bytes.extend(480u64.to_le_bytes());
+        for value in [500.0, fy, cx, 240.0] {
+            bytes.extend(value.to_le_bytes());
+        }
+        std::fs::write(tmp.path().join("cameras.bin"), bytes).unwrap();
+        match read_colmap_binary(tmp.path()) {
+            Err(ColmapIoError::InvalidData(message)) => {
+                assert_eq!(message, format!("camera 9: invalid parameter {refusal}"))
+            }
+            other => panic!("{:?}", other.map(|r| r.cameras)),
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Camera model IDs that are not read
 // ---------------------------------------------------------------------------

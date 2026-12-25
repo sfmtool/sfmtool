@@ -88,18 +88,16 @@ pub const CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS: &str = "0.4.1";
 pub struct CamRigCamera {
     /// Camera model name: a COLMAP model such as `"PINHOLE"`,
     /// `"OPENCV_FISHEYE"`, `"SIMPLE_FISHEYE"` or `"EQUIRECTANGULAR"`, or one of
-    /// sfmtool's own models such as `"SFMTOOL_FISHEYE"`. This crate refuses the
-    /// two forms only version 2 files use (the name `EQUIDISTANT_FISHEYE`, now
-    /// `"SIMPLE_FISHEYE"`, and parameters on an `"EQUIRECTANGULAR"` camera),
-    /// and otherwise checks neither the name nor the `parameters` keys against
-    /// a model registry; the camera-model layer that
-    /// consumes the rig does.
+    /// sfmtool's own models such as `"SFMTOOL_FISHEYE"`. Any other name is
+    /// refused, `EQUIDISTANT_FISHEYE`, which a version 2 file has for
+    /// `"SIMPLE_FISHEYE"`, included.
     pub model: String,
     /// Image width in pixels.
     pub width: u32,
     /// Image height in pixels.
     pub height: u32,
-    /// Named model parameters; the key set is determined by `model`.
+    /// Named model parameters: exactly those of `model`, each with a value the
+    /// model can use ([`sfmtool_archive_io::check_camera_parameters`]).
     pub parameters: BTreeMap<String, f64>,
 }
 
@@ -379,7 +377,7 @@ impl CamRigData {
         sfmtool_archive_io::validate_stored_cameras(
             self.cameras
                 .iter()
-                .map(|camera| (camera.model.as_str(), &camera.parameters)),
+                .map(|c| (c.model.as_str(), c.width, c.height, &c.parameters)),
         )
         .map_err(CamRigError::InvalidFormat)?;
         // Camera dimensions must be positive: a zero width or height is a

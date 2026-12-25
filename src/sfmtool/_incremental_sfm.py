@@ -8,6 +8,7 @@ from pathlib import Path
 import pycolmap
 
 from ._solve_setup import prepare_solve_inputs
+from .camera.cameras import pycolmap_camera_to_intrinsics
 from .colmap.db_setup import MatchesImageFilter
 from .colmap.io import (
     build_metadata,
@@ -98,6 +99,22 @@ def run_incremental_sfm(
     )
 
 
+def _refused_camera(reconstruction) -> str | None:
+    """Why no `.sfmr` file can hold a camera of the mapper's `reconstruction`,
+    naming the first such camera by its COLMAP ID, or `None` when each can be
+    held.
+
+    COLMAP's bundle adjustment does not keep a focal length positive, so a
+    model can end with one that is not.
+    """
+    for camera_id in sorted(reconstruction.cameras):
+        try:
+            pycolmap_camera_to_intrinsics(reconstruction.cameras[camera_id])
+        except ValueError as e:
+            return f"camera {camera_id}: {e}"
+    return None
+
+
 def _save_reconstructions(
     reconstructions,
     *,
@@ -115,8 +132,9 @@ def _save_reconstructions(
 ) -> Path:
     """Convert and save the mapper's reconstructions, returning the primary one.
 
-    Models with no 3D points are skipped with a warning, and a `RuntimeError`
-    is raised when none is left. The rest are saved largest first (by
+    Models with no 3D points, and models with a camera no `.sfmr` file can
+    hold, are skipped with a warning, and a `RuntimeError` saying why is raised
+    when none is left. The rest are saved largest first (by
     registered image count, then observation count); the first saved takes
     `explicit_output` and is returned. See
     specs/cli/reconstruction/solve-command.md § "Outputs and Multiple Models".
@@ -127,9 +145,26 @@ def _save_reconstructions(
     """
     image_dir_rel = str(Path(image_dir).relative_to(workspace_dir))
 
-    # Gather per-model stats first, dropping degenerate (0-point) fragments.
+    # Gather per-model stats first, dropping the models that cannot be saved:
+    # those with a refused camera and degenerate (0-point) fragments.
     models: list[dict] = []
+    empty_count = 0
+    refused: list[str] = []
     for idx in sorted(reconstructions):
+        # Checked on the mapper's own model, before `read_colmap_binary` reads
+        # the copy on disk, because that raises one exception type for a refused
+        # camera and for a file it cannot read, and the second must stop the
+        # command.
+        refusal = _refused_camera(reconstructions[idx])
+        if refusal is not None:
+            print(
+                f"Warning: skipping model {idx} "
+                f"({len(reconstructions[idx].images)} image(s)), which has a "
+                f"camera that cannot be saved: {refusal}"
+            )
+            refused.append(f"model {idx}, {refusal}")
+            continue
+
         if has_rig:
             pycolmap_recon = reconstructions[idx]
             recon_image_paths = [
@@ -161,6 +196,7 @@ def _save_reconstructions(
                 f"({image_count} image(s), 0 points) — the mapper split off a "
                 "junk fragment. A split can mean the run is worth re-seeding."
             )
+            empty_count += 1
             continue
 
         models.append(
@@ -175,7 +211,15 @@ def _save_reconstructions(
         )
 
     if not models:
-        raise RuntimeError("No 3D points found in reconstruction.")
+        if not refused:
+            raise RuntimeError("No 3D points found in reconstruction.")
+        message = (
+            "No model can be saved. Models with a camera that cannot be saved: "
+            f"{len(refused)} ({'; '.join(refused)})."
+        )
+        if empty_count:
+            message += f" Models with no 3D points: {empty_count}."
+        raise RuntimeError(message)
 
     # Largest model first, so it claims the primary / --output slot.
     models.sort(key=lambda m: (m["image_count"], m["obs_count"]), reverse=True)

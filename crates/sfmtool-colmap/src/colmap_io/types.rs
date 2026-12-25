@@ -159,8 +159,8 @@ pub struct ColmapWriteData<'a> {
 /// Camera model definitions: (model_id, model_name, num_params, param_names).
 ///
 /// `param_names` is in the order of COLMAP's positional parameter array. The
-/// names are a copy of those in `sfmtool-core`'s camera model registry, which
-/// this crate does not depend on. The Python suite, which loads both crates,
+/// names are a second copy of those in the camera model table of
+/// `sfmtool-archive-io`, listed here by COLMAP model ID. The Python suite
 /// compares the two in `test_camera_model_parameter_names_rust_bindings.py`.
 /// `EQUIRECTANGULAR` is the exception: COLMAP's `w` and `h` are the size of the
 /// panorama, which an [`SfmrCamera`] holds as its `width` and `height` and not

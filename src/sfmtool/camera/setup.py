@@ -117,6 +117,19 @@ def _distortion_param_names(model: str) -> list[str]:
     ]
 
 
+def _camera_config_intrinsics(model: str, width: int, height: int, parameters: dict):
+    """The `CameraIntrinsics` of a camera block. A model the camera-model
+    registry does not know, a parameter set other than the model's, or a value
+    the model cannot use raises `CameraConfigError` with the binding's
+    message."""
+    from .._sfmtool.geometry import CameraIntrinsics
+
+    try:
+        return CameraIntrinsics(model, width, height, parameters)
+    except ValueError as e:
+        raise CameraConfigError(str(e)) from None
+
+
 def build_intrinsics_from_camera_config(
     camera_config: dict | None,
     image_path: Path,
@@ -145,12 +158,13 @@ def build_intrinsics_from_camera_config(
       scaling focal+principal if the actual image resolution differs from the
       calibration resolution (uniform scale only). Aspect-ratio mismatch
       raises `CameraConfigError`. The camera keeps the model the block names.
-      The camera is built through `CameraIntrinsics.from_dict`, so a model
-      the camera-model registry does not know, or a parameter set other
-      than the model's, raises `CameraConfigError` with that binding's
-      message; a model the registry knows but sfmtool does not write to
-      COLMAP, such as `SFMTOOL_PINHOLE`, raises one saying `--camera-model`
-      can refit it.
+      A model the registry knows but sfmtool does not write to COLMAP, such
+      as `SFMTOOL_PINHOLE`, raises `CameraConfigError` saying
+      `--camera-model` can refit it.
+
+    A camera the block describes that the camera-model registry refuses, such
+    as one with a parameter its model does not have or a focal length that is
+    not positive, raises `CameraConfigError` with the binding's message.
     """
     if camera_config is None:
         cam = _infer_camera(image_path, camera_model_override)
@@ -181,12 +195,15 @@ def build_intrinsics_from_camera_config(
     if not has_focal_or_principal and not is_panorama:
         cam = _infer_camera(image_path, model)
         intrinsics = pycolmap_camera_to_intrinsics(cam)
-        intrinsics_dict = intrinsics.to_dict()
+        overlaid = dict(intrinsics.parameters)
         for name in _distortion_param_names(model):
-            intrinsics_dict["parameters"][name] = float(parameters.get(name, 0.0))
-        from .._sfmtool.geometry import CameraIntrinsics
-
-        return CameraIntrinsics.from_dict(intrinsics_dict), False
+            overlaid[name] = float(parameters.get(name, 0.0))
+        return (
+            _camera_config_intrinsics(
+                model, intrinsics.width, intrinsics.height, overlaid
+            ),
+            False,
+        )
 
     # Full-block branch — must include width and height (validated in load)
     if not has_full_size:
@@ -198,22 +215,7 @@ def build_intrinsics_from_camera_config(
     calib_w = int(camera_config["width"])
     calib_h = int(camera_config["height"])
 
-    from .._sfmtool.geometry import CameraIntrinsics
-
-    # The binding checks the model and the parameter key set, so an unknown
-    # model, a missing parameter or one the model does not define is refused
-    # with its message.
-    try:
-        calibrated = CameraIntrinsics.from_dict(
-            {
-                "model": model,
-                "width": calib_w,
-                "height": calib_h,
-                "parameters": parameters,
-            }
-        )
-    except ValueError as e:
-        raise CameraConfigError(str(e)) from None
+    calibrated = _camera_config_intrinsics(model, calib_w, calib_h, parameters)
     if model not in _CAMERA_PARAM_NAMES:
         raise CameraConfigError(
             f"sfmtool cannot write camera model {model} to COLMAP; "
@@ -233,13 +235,11 @@ def build_intrinsics_from_camera_config(
             f"{calib_w}x{calib_h} (aspect {calib_aspect:.4f})"
         )
     scale = actual_w / calib_w
-    scaled = calibrated.to_dict()
-    scaled["width"] = actual_w
-    scaled["height"] = actual_h
+    scaled = dict(calibrated.parameters)
     for name in FOCAL_PRINCIPAL_PARAM_NAMES:
-        if name in scaled["parameters"]:
-            scaled["parameters"][name] *= scale
-    return CameraIntrinsics.from_dict(scaled), True
+        if name in scaled:
+            scaled[name] *= scale
+    return _camera_config_intrinsics(model, actual_w, actual_h, scaled), True
 
 
 def _read_image_size(image_path: Path) -> tuple[int, int]:
@@ -322,9 +322,12 @@ def intrinsics_for_image(
         return build_intrinsics_from_camera_config(
             None, Path(image_path), camera_model_override
         )
-    intrinsics, prior = build_intrinsics_from_camera_config(
-        camera_config, Path(image_path), None
-    )
+    try:
+        intrinsics, prior = build_intrinsics_from_camera_config(
+            camera_config, Path(image_path), None
+        )
+    except CameraConfigError as e:
+        raise CameraConfigError(f"{config_path}: {e}") from None
     if camera_model_override is not None:
         # The report line names the file by its path in the workspace, as
         # the `.camrig` lines do; a resolved file is always inside it.

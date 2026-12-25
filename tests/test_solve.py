@@ -4,6 +4,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 from types import SimpleNamespace
 
 from click.testing import CliRunner
@@ -452,6 +453,12 @@ class _FakeRecon:
         self._saved[self._idx] = Path(path)
 
 
+def _models_without_cameras(count: int) -> dict:
+    """What the mapper returns, for a test whose models are read from fakes of
+    the files on disk: the save path only checks the cameras of these."""
+    return {idx: SimpleNamespace(cameras={}, images={}) for idx in range(count)}
+
+
 def _patch_save_reconstructions(monkeypatch, fake_models: dict[str, dict]):
     """Patch the disk/convert dependencies of `_save_reconstructions`.
 
@@ -514,7 +521,7 @@ def test_save_reconstructions_skips_empty_and_orders_largest_first(
     explicit = tmp_path / "out.sfmr"
 
     primary = _save_reconstructions(
-        {0: None, 1: None, 2: None},
+        _models_without_cameras(3),
         has_rig=False,
         reconstruction_path=tmp_path / "reconstruction",
         image_dir=image_dir,
@@ -539,8 +546,6 @@ def test_save_reconstructions_skips_empty_and_orders_largest_first(
 
 def test_save_reconstructions_all_degenerate_raises(tmp_path: Path, monkeypatch):
     """If every model is degenerate, the solve still raises (nothing to save)."""
-    import pytest
-
     from sfmtool._incremental_sfm import _save_reconstructions
 
     fake_models = {
@@ -555,7 +560,7 @@ def test_save_reconstructions_all_degenerate_raises(tmp_path: Path, monkeypatch)
 
     with pytest.raises(RuntimeError, match="No 3D points found"):
         _save_reconstructions(
-            {0: None},
+            _models_without_cameras(1),
             has_rig=False,
             reconstruction_path=tmp_path / "reconstruction",
             image_dir=tmp_path / "images",
@@ -586,7 +591,7 @@ class _FakePycolmapRecon:
             i: SimpleNamespace(track=SimpleNamespace(elements=[None] * obs))
             for i, obs in enumerate(obs_per_point)
         }
-        self.cameras = {0: object()}
+        self.cameras = {}
 
 
 def _patch_save_reconstructions_rig(monkeypatch):
@@ -644,3 +649,135 @@ def test_save_reconstructions_rig_skips_empty_and_orders_largest_first(
     assert primary == explicit
     # The smaller surviving model lands under the `-1` sibling name.
     assert saved["1"] == tmp_path / "out-1.sfmr"
+
+
+def _write_mapper_models(
+    reconstruction_path: Path, models: list[tuple[int, int, float]]
+) -> dict:
+    """The mapper's output for `models`, one `(image count, point count, focal
+    length)` each: the `pycolmap.Reconstruction`s by index, each also written to
+    its own subdirectory of `reconstruction_path`."""
+    import pycolmap
+
+    reconstructions = {}
+    for idx, (image_count, point_count, focal_length) in enumerate(models):
+        options = pycolmap.SyntheticDatasetOptions()
+        options.num_rigs = 1
+        options.num_cameras_per_rig = 1
+        options.num_frames_per_rig = image_count
+        options.num_points3D = point_count
+        reconstruction = pycolmap.synthesize_dataset(options)
+        (camera,) = reconstruction.cameras.values()
+        camera.params = [focal_length, *camera.params[1:]]
+        model_dir = reconstruction_path / str(idx)
+        model_dir.mkdir(parents=True)
+        reconstruction.write_binary(str(model_dir))
+        reconstructions[idx] = reconstruction
+    return reconstructions
+
+
+def _save_mapper_models(tmp_path: Path, reconstructions: dict, has_rig: bool) -> Path:
+    """`_save_reconstructions` of `_write_mapper_models`' output, to `out.sfmr`."""
+    from sfmtool._incremental_sfm import _save_reconstructions
+
+    return _save_reconstructions(
+        reconstructions,
+        has_rig=has_rig,
+        reconstruction_path=tmp_path / "reconstruction",
+        image_dir=tmp_path / "images",
+        workspace_dir=tmp_path,
+        features={},
+        tool_name="colmap",
+        tool_options={},
+        input_image_count=11,
+        explicit_output=tmp_path / "out.sfmr",
+        sfmr_dir=None,
+        detect_infinity=False,
+    )
+
+
+def _patch_converters(monkeypatch, reconstructions: dict) -> dict[str, Path]:
+    """Replace the two conversions, which need the images' `.sift` files, and
+    return the dict that records each saved model's output path by its index.
+    The cameras are still read and checked by the real code."""
+    from sfmtool import _incremental_sfm
+
+    saved: dict[str, Path] = {}
+
+    def fake_binary(recon_dir, image_dir, metadata, classify_infinity=True):
+        idx = Path(recon_dir).name
+        return _FakeRecon(idx, len(reconstructions[int(idx)].images), saved)
+
+    def fake_pycolmap(recon, image_dir, metadata, classify_infinity=True):
+        (idx,) = (i for i, r in reconstructions.items() if r is recon)
+        return _FakeRecon(str(idx), len(recon.images), saved)
+
+    monkeypatch.setattr(_incremental_sfm, "colmap_binary_to_rust_sfmr", fake_binary)
+    monkeypatch.setattr(_incremental_sfm, "pycolmap_to_rust_sfmr", fake_pycolmap)
+    monkeypatch.setattr(_incremental_sfm, "build_metadata", lambda **kwargs: {})
+    return saved
+
+
+@pytest.mark.parametrize("has_rig", [False, True])
+def test_save_reconstructions_skips_a_model_with_a_refused_camera(
+    tmp_path: Path, monkeypatch, capsys, has_rig: bool
+):
+    """A model whose focal length COLMAP left negative is skipped with a warning,
+    and the largest of the others takes `--output`, though the bad one is larger."""
+    reconstructions = _write_mapper_models(
+        tmp_path / "reconstruction", [(3, 10, 900.0), (6, 10, -5.5), (4, 10, 900.0)]
+    )
+    saved = _patch_converters(monkeypatch, reconstructions)
+
+    primary = _save_mapper_models(tmp_path, reconstructions, has_rig)
+
+    assert primary == tmp_path / "out.sfmr"
+    assert saved == {"2": tmp_path / "out.sfmr", "0": tmp_path / "out-1.sfmr"}
+    warnings = [
+        line for line in capsys.readouterr().out.splitlines() if "Warning" in line
+    ]
+    assert warnings == [
+        "Warning: skipping model 1 (6 image(s)), which has a camera that cannot be "
+        "saved: camera 1: invalid parameter 'focal_length' for camera model "
+        "'SIMPLE_RADIAL': -5.5 is not positive and finite"
+    ]
+
+
+@pytest.mark.parametrize("has_rig", [False, True])
+@pytest.mark.parametrize("with_empty", [False, True])
+def test_save_reconstructions_says_why_no_model_is_left(
+    tmp_path: Path, monkeypatch, has_rig: bool, with_empty: bool
+):
+    """When every model is skipped and a camera was refused, the error is one
+    line that gives that reason, and the count of models with no points."""
+    models = [(3, 10, -5.5)] + [(2, 0, 900.0)] * with_empty
+    reconstructions = _write_mapper_models(tmp_path / "reconstruction", models)
+    saved = _patch_converters(monkeypatch, reconstructions)
+
+    with pytest.raises(RuntimeError) as error:
+        _save_mapper_models(tmp_path, reconstructions, has_rig)
+
+    expected = (
+        "No model can be saved. Models with a camera that cannot be saved: 1 "
+        "(model 0, camera 1: invalid parameter 'focal_length' for camera model "
+        "'SIMPLE_RADIAL': -5.5 is not positive and finite)."
+    )
+    if with_empty:
+        expected += " Models with no 3D points: 1."
+    assert str(error.value) == expected
+    assert saved == {}
+
+
+def test_save_reconstructions_does_not_skip_an_unreadable_model(
+    tmp_path: Path, monkeypatch
+):
+    """Only a refused camera skips a model: a model whose files cannot be read
+    stops the command, even beside a good one."""
+    reconstructions = _write_mapper_models(
+        tmp_path / "reconstruction", [(3, 10, 900.0), (4, 10, 900.0)]
+    )
+    _patch_converters(monkeypatch, reconstructions)
+    (tmp_path / "reconstruction" / "1" / "images.bin").unlink()
+
+    with pytest.raises(OSError, match="images.bin"):
+        _save_mapper_models(tmp_path, reconstructions, has_rig=False)

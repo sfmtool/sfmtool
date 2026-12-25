@@ -53,10 +53,14 @@ distortion and GPU-mesh code path is exhaustively matched by the compiler.
 - Using `SfmrCamera` for computation loses exhaustiveness. Adding a variant
   would stop being a compile error and start being a runtime `KeyError`
   equivalent — `parameters["focal_length_x"]` in a hot loop.
-- The map can carry a model this build does not know. That is what makes
-  `TryFrom<&SfmrCamera>` fallible and `From<&CameraIntrinsics>` infallible, and
-  it is a deliberate forward-compatibility property of the format: an unknown
-  model is an error at the boundary, not a panic in a solver.
+- The map can hold a model, a parameter or a value that no camera has. That is
+  what makes `TryFrom<&SfmrCamera>` fallible and `From<&CameraIntrinsics>`
+  infallible: such a camera is an error at the boundary, not a panic in a solver.
+
+What the I/O crates do need is the list of models and the rule their parameters
+obey, so that a file with a bad camera is refused by its reader, writer and
+verifier. Those two are in `sfmtool-archive-io`, below all of them (§ "The
+registry").
 
 ## The naming invariant
 
@@ -76,17 +80,20 @@ this spec governs how the code realizes it.
 
 ## The registry
 
-The registry and both `SfmrCamera` conversions live in
+The table of models is in
+[camera_model.rs](../../../crates/sfmtool-archive-io/src/camera_model.rs) of
+`sfmtool-archive-io`, the crate that both camera file formats and `sfmtool-core`
+depend on. Both `SfmrCamera` conversions live in
 [registry.rs](../../../crates/sfmtool-core/src/camera/intrinsics/registry.rs),
 while the `CameraModel` enum and its accessors stay in
 [intrinsics.rs](../../../crates/sfmtool-core/src/camera/intrinsics.rs); the tests
 are in
 [intrinsics/tests.rs](../../../crates/sfmtool-core/src/camera/intrinsics/tests.rs).
-The registry declares every model once, in a `camera_models!` invocation with
-two blocks:
+The table declares every model once, in two blocks. It is the body of a macro,
+`with_camera_models!`, that passes the table to the macro it is given:
 
 ```rust
-camera_models! {
+$callback! {
     fixed_arity {
         Pinhole => "PINHOLE" {
             focal_length_x, focal_length_y, principal_point_x, principal_point_y
@@ -94,13 +101,23 @@ camera_models! {
         …
     }
     custom {
-        SfmtoolFisheye => "SFMTOOL_FISHEYE" as SFMTOOL_FISHEYE,
-        SfmtoolPinhole => "SFMTOOL_PINHOLE" as SFMTOOL_PINHOLE,
+        SfmtoolFisheye => "SFMTOOL_FISHEYE" as SFMTOOL_FISHEYE, "bspline_theta_max",
+        SfmtoolPinhole => "SFMTOOL_PINHOLE" as SFMTOOL_PINHOLE, "bspline_rho_max",
     }
 }
 ```
 
-From that one table the macro generates:
+`sfmtool-archive-io` passes it to a macro that generates the lists its check
+reads:
+
+- `FIXED_ARITY_CAMERA_MODELS: &[(&str, &[&str])]` — every fixed-arity model's
+  name with its parameter names, models and names both in declaration order.
+  It is public, re-exported as `sfmtool_core::camera::FIXED_ARITY_CAMERA_MODELS`,
+  and is what the Python binding of § "Python" reads.
+- `SPLINE_CAMERA_MODELS`, private: each custom model's name with the name of its
+  domain end.
+
+`sfmtool-core` passes it to `camera_models!` in `registry.rs`, which generates:
 
 - `CameraModel::model_name()` — over **all** variants, fixed and custom.
 - `fixed_arity_params(&CameraModel) -> BTreeMap<String, f64>` — the write
@@ -112,20 +129,17 @@ From that one table the macro generates:
 - `fixed_arity_from_sfmr(&str, &BTreeMap<…>) -> Result<CameraModel, …>` — the
   read half, with the same `stringify!` supplying each lookup, and an
   `UnknownModel` error for any name not in the table.
-- `FIXED_ARITY_CAMERA_MODELS: &[(&str, &[&str])]` — every fixed-arity model's
-  name with its parameter names, models and names both in declaration order.
-  It is public, re-exported as `sfmtool_core::camera::FIXED_ARITY_CAMERA_MODELS`,
-  and is what the Python binding of § "Python" reads.
-- `fixed_arity_model_by_name(&str) -> Option<(&'static str, &'static [&'static str])>`
-  — a fixed-arity model's name and its parameter names in declaration order,
-  looked up by model name before there is a camera of that model, and `None`
-  for any other name, a custom model's included. Refitting a camera to a named
-  model uses it to learn which parameters the target carries
-  ([refit_intrinsics.rs](../../../crates/sfmtool-core/src/camera/refit_intrinsics.rs)).
 - `MODEL_COUNT`, the number of registered models — test-only, since its whole
   job is letting the test corpus assert its own completeness.
 - One `&'static str` constant per custom model, so its name is not respelled at
   the dispatch site.
+
+`fixed_arity_model_by_name(&str) -> Option<(&'static str, &'static [&'static str])>`,
+beside them, looks a model up in `FIXED_ARITY_CAMERA_MODELS` before there is a
+camera of that model, and is `None` for any other name, a custom model's
+included. Refitting a camera to a named model uses it to learn which parameters
+the target carries
+([refit_intrinsics.rs](../../../crates/sfmtool-core/src/camera/refit_intrinsics.rs)).
 
 For a fixed-arity model the serialized key is therefore **never written as a
 string at all**. The name appears twice as an *identifier* — the enum's field
@@ -143,18 +157,35 @@ camera's images rather than with its model, so the reconstruction's own conversi
 ([conversion.rs](../../../crates/sfmtool-core/src/reconstruction/data/conversion.rs))
 reads and writes them around the registry's.
 
-`TryFrom<&SfmrCamera>` refuses a map that is not exactly its model's: a name
-not in the table is `UnknownModel`, a key the model needs and the map lacks is
-`MissingParameter`, a value the model cannot accept is `InvalidParameter`, as
-is a `bspline_c*` key that is not one of a spline model's declared
-coefficients, and any other key the model does not define is
-`UnknownParameter`, checked against `CameraModel::parameter_names()` once the
-model is read. A key the model does not define is refused rather than
-dropped, so a camera is never read as something other than what its writer
-meant. Every camera built from a map goes through this conversion: in the
-`.sfmr` reader, COLMAP import, `CameraIntrinsics.from_dict` and the
-`CameraIntrinsics` constructor in Python, and for the `.camrig` cameras a
-solve uses, which the `.camrig` reader itself does not check.
+### The check of a camera's parameters
+
+`check_camera_parameters(model, width, height, parameters)` in
+`sfmtool-archive-io` refuses a camera that breaks a rule of
+[sfmr-file-format.md § "4. Cameras"](../../formats/sfmr-file-format.md#4-cameras-camerasmetadatajsonzst).
+Its `CameraParameterError` is one of:
+
+- `UnknownModel`: the name is not in the table.
+- `MissingParameter`: the map lacks a key the model needs.
+- `UnknownParameter`: the map has a key the model does not define, a `bspline_c*`
+  key beyond a spline model's declared count included. It is refused rather than
+  dropped, so a camera is never read as something other than what its writer
+  meant.
+- `InvalidParameter`: a value is not finite, a focal length or the end of a
+  spline's domain is not positive, or a coefficient count is not 0 or a whole
+  number of at least `MIN_BSPLINE_COEFFS`.
+- `PanoramaParameter` and `PanoramaSize`: an `EQUIRECTANGULAR` camera has a
+  parameter, or a zero width or height.
+
+`TryFrom<&SfmrCamera>` calls it first and returns its error as
+`CameraIntrinsicsError::Parameters`. So it applies to every camera built from a
+map: `CameraIntrinsics.from_dict` and the `CameraIntrinsics` constructor in
+Python, and through them `camera_config.json`, `sfm camrig create`, a
+`rig_config.json` and a camera pycolmap solved. The `.sfmr` and `.camrig`
+readers, writers and verifiers call it for each camera of a file, and the COLMAP
+binary reader for each camera of `cameras.bin`.
+
+A `CameraIntrinsics` that Rust code builds from a `CameraModel` directly is not
+checked until it is written.
 
 ### What the compiler enforces
 
@@ -183,11 +214,10 @@ absorbing them into a `_` arm.
 
 The two sfmtool spline models, `SFMTOOL_FISHEYE` and `SFMTOOL_PINHOLE`, are the
 custom models today. Each carries a variable-length parameter list
-(`bspline_c0..bspline_c{N−1}` behind a declared `bspline_coeff_count`) and a
-read path that performs real validation — declared count against stray keys, the
-`MIN_BSPLINE_COEFFS` floor, the domain end. They differ only in the name of that
-domain end (`bspline_theta_max` against `bspline_rho_max`), so one `get_bspline`
-helper takes the key as a parameter and serves both. That asymmetry is the
+(`bspline_c0..bspline_c{N−1}` behind a declared `bspline_coeff_count`), which
+`check_camera_parameters` checks. They differ only in the name of the domain end
+(`bspline_theta_max` against `bspline_rho_max`), which the table gives, so one
+`get_bspline` helper takes the key as a parameter and reads both. That asymmetry is the
 models' design, specified in
 [../../formats/sfmtool-camera-models.md](../../formats/sfmtool-camera-models.md), and
 must not be flattened into the table.
@@ -246,6 +276,8 @@ it, `w` and `h`, are the camera's image size.
   model's written map and expects `UnknownParameter`, or for `EQUIRECTANGULAR`,
   which defines none, `PanoramaParameter`, whose message says to give an empty
   map.
+- **A focal length that is not positive is refused**, for every registered model
+  that has one, by `try_from_refuses_a_focal_length_that_is_not_positive`.
 - **The Python names are the registry's.**
   [test_camera_model_parameter_names_rust_bindings.py](../../../tests/rust_bindings/geometry/test_camera_model_parameter_names_rust_bindings.py)
   pins `camera_model_parameter_names()` against the registry's table, models
@@ -270,8 +302,7 @@ it translates: the `CAMERA_MODELS` table in
 [types.rs](../../../crates/sfmtool-colmap/src/colmap_io/types.rs), which lists
 each model's names in the order of COLMAP's positional parameter array, with
 COLMAP's own `w` and `h` for `EQUIRECTANGULAR`. It is
-written by hand because `sfmtool-colmap` does not depend on `sfmtool-core`, so
-the compiler does not check it against the registry. Two tests in
+written by hand, so the compiler does not check it against the registry. Two tests in
 [test_camera_model_parameter_names_rust_bindings.py](../../../tests/rust_bindings/geometry/test_camera_model_parameter_names_rust_bindings.py)
 do, from Python, where both crates are loaded:
 

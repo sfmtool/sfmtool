@@ -17,6 +17,32 @@ use ndarray::Array2;
 const RADIAL_ENTRY: &str = "images/radial_bspline_adjustments.3.2.float64.zst";
 const ROLLING_ENTRY: &str = "images/rolling_shutter_rates_xyz.3.3.float64.zst";
 
+/// The parameters of a spline camera of focal 500 with no coefficients, whose
+/// domain end is named `domain_end`.
+fn spline_parameters(domain_end: &str) -> std::collections::BTreeMap<String, f64> {
+    [
+        ("focal_length", 500.0),
+        ("principal_point_x", 320.0),
+        ("principal_point_y", 240.0),
+        (domain_end, 1.0),
+        ("bspline_coeff_count", 0.0),
+    ]
+    .map(|(name, value)| (name.to_string(), value))
+    .into()
+}
+
+/// Make `camera` an `SFMTOOL_FISHEYE` one.
+fn make_fisheye(camera: &mut SfmrCamera) {
+    camera.model = "SFMTOOL_FISHEYE".into();
+    camera.parameters = spline_parameters("bspline_theta_max");
+}
+
+/// Make camera 0 of a `cameras/metadata.json` an `SFMTOOL_FISHEYE` one.
+fn make_stored_fisheye(json: &mut serde_json::Value) {
+    json[0]["model"] = "SFMTOOL_FISHEYE".into();
+    json[0]["parameters"] = serde_json::json!(spline_parameters("bspline_theta_max"));
+}
+
 /// Give `data` a second camera, holding image 2, that varies nothing, and
 /// make camera 0 an `SFMTOOL_PINHOLE` camera that reads rows and varies the
 /// radial B-spline correction and the rolling shutter, with values in images
@@ -29,6 +55,7 @@ fn add_corrections(data: &mut SfmrData) {
     data.metadata.camera_count = 2;
     data.camera_indexes[2] = 1;
     data.cameras[0].model = "SFMTOOL_PINHOLE".into();
+    data.cameras[0].parameters = spline_parameters("bspline_rho_max");
     data.cameras[0].per_image_adjustments = vec!["radial_bspline".into(), "rolling_shutter".into()];
     data.cameras[0].rolling_shutter_scanlines = Some(RollingShutterScanlines::Rows);
     data.radial_bspline_adjustments = Some(
@@ -416,14 +443,12 @@ fn a_non_finite_value_is_refused() {
 fn a_radial_bspline_correction_on_a_camera_that_is_not_sfmtool_pinhole_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let (err, errors) = read_and_verify_edited(
-        &dir,
-        edit_cameras(|json| json[0]["model"] = serde_json::json!("SFMTOOL_FISHEYE")),
-    );
+    let (err, errors) = read_and_verify_edited(&dir, edit_cameras(make_stored_fisheye));
     assert_named(&err, &errors, "only an SFMTOOL_PINHOLE camera may list it");
 
     let mut data = data_with_corrections();
     data.cameras[0].model = "PINHOLE".into();
+    data.cameras[0].parameters = data.cameras[1].parameters.clone();
     let err = write_error(&dir, data);
     assert!(err.contains("on a PINHOLE camera"), "{err}");
 }
@@ -579,7 +604,7 @@ fn rolling_shutter_rates_on_a_camera_that_is_not_sfmtool_pinhole_are_refused() {
     };
 
     let mut data = rolling_only();
-    data.cameras[0].model = "SFMTOOL_FISHEYE".into();
+    make_fisheye(&mut data.cameras[0]);
     let err = write_error(&dir, data);
     assert!(
         err.contains("rolling_shutter_rates_xyz row 0")
@@ -589,7 +614,7 @@ fn rolling_shutter_rates_on_a_camera_that_is_not_sfmtool_pinhole_are_refused() {
 
     // Zero rates on such a camera are no rolling shutter, and are written.
     let mut zero = rolling_only();
-    zero.cameras[0].model = "SFMTOOL_FISHEYE".into();
+    make_fisheye(&mut zero.cameras[0]);
     zero.rolling_shutter_rates_xyz = Some(Array2::zeros((3, 3)));
     write_sfmr_with_options(&dir.join("zero.sfmr"), &mut zero, &WriteOptions::default()).unwrap();
     assert!(verify_sfmr(&dir.join("zero.sfmr")).unwrap().0);
@@ -599,11 +624,7 @@ fn rolling_shutter_rates_on_a_camera_that_is_not_sfmtool_pinhole_are_refused() {
     let good = dir.join("pinhole.sfmr");
     write_sfmr_with_options(&good, &mut rolling_only(), &WriteOptions::default()).unwrap();
     let bad = dir.join("fisheye.sfmr");
-    rewrite_entries(
-        &good,
-        &bad,
-        edit_cameras(|json| json[0]["model"] = serde_json::json!("SFMTOOL_FISHEYE")),
-    );
+    rewrite_entries(&good, &bad, edit_cameras(make_stored_fisheye));
     let err = match read_sfmr(&bad) {
         Ok(_) => panic!("the reader accepted rates on a SFMTOOL_FISHEYE camera"),
         Err(e) => e.to_string(),

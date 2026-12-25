@@ -293,6 +293,11 @@ and combined, and for the hex encoding.
   `cameras` array length.
 - Every entry of `camera_indexes` is in `[0, camera_count)`.
 - Every camera's `width` and `height` are at least 1.
+- Every camera's `model`, `parameters` and their values follow the rules a
+  `.sfmr` camera follows
+  ([sfmr-file-format.md § Cameras](sfmr-file-format.md#4-cameras-camerasmetadatajsonzst)):
+  a model of that list, exactly its parameters, every value finite and every
+  focal length greater than 0.
 - In a version 3 file, no camera's `model` is `EQUIDISTANT_FISHEYE`, the
   version 2 name of `SIMPLE_FISHEYE`, and no `EQUIRECTANGULAR` camera's
   `parameters` has a key
@@ -316,17 +321,6 @@ and combined, and for the hex encoding.
 A reader must reject a file that violates any of these constraints, rather
 than passing it through to a consumer — a file can be byte-intact (its
 content hashes verify) yet structurally invalid.
-
-Each camera's `parameters` key set must match the key set its `model`
-defines, with no key missing and none added. Apart from the retired model name
-above, the format layer does not enforce this — `.camrig` carries no
-camera-model registry — so it is checked by the camera-model layer that consumes the rig, not by the `.camrig` reader:
-building a camera from the map refuses an unknown model, a missing parameter
-and a parameter the model does not define
-([camera-model-registry.md](../core/camera/camera-model-registry.md#the-registry)).
-`sfm solve`, `sfm match` and `sfm to-colmap-db` build each camera they use
-this way before using it
-([solve-command.md](../cli/reconstruction/solve-command.md)).
 
 - The pool should contain only *distinct* cameras; a writer is expected to
   deduplicate intrinsics so that, e.g., a 100 000-tile rig stores one camera.
@@ -380,9 +374,8 @@ stored value may fall short of the exact maximum by a small amount.
 the wrong type, is invalid**, and a reader refuses it, as it refuses a file
 that breaks any rule of
 [Data ordering and constraints](#data-ordering-and-constraints). The rig
-shape the first paragraph describes depends on the camera model, so, like a
-camera's parameter key set, it is checked by the reader that rebuilds the tile
-rig rather than by every `.camrig` reader; that reader refuses a rig that
+shape the first paragraph describes is checked by the reader that rebuilds the
+tile rig rather than by every `.camrig` reader; that reader refuses a rig that
 breaks it.
 
 `rig_attributes` may also hold `half_fov_rad` and `patch_size`. They are
@@ -610,7 +603,10 @@ the oldest version read as `CAMRIG_OLDEST_READ_VERSION` and the release the
 version 1 refusal names as `CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS`
 ([`types.rs`](../../crates/sfmtool-camrig-format/src/types.rs)). `read_camrig`
 converts a version 2 file's cameras; `CamRigData::validate` refuses the old
-name and the old parameters, on write and on verify too. Both
+name, the old parameters and any other camera that breaks the rules of [Data
+ordering and constraints](#data-ordering-and-constraints), on write and on
+verify too, by the check the `.sfmr` crate also makes
+([archive-io-crate.md § Camera models](archive-io-crate.md#camera-models-and-their-parameters)). Both
 readers return the version 1 refusal as
 `CamRigError::VersionNoLongerRead`, and the refusal of version 0 or a newer
 version as `CamRigError::InvalidFormat` with the message
@@ -653,6 +649,23 @@ of sfmtool 0.4 and 0.4.1 could write one from two kinds of source:
   in `rig_config.json` and convert the rig again.
 - **A `.camrig` or `.sfmr` file** that held such a pose, which the command
   copied. Make the source file again, then copy the rig again.
+
+### Files with a refused camera
+
+A file with a camera whose model is unknown, whose parameters are not exactly
+its model's, or that holds a value its model cannot use breaks a rule of [Data
+ordering and constraints](#data-ordering-and-constraints) and is refused
+([format-versions.md § Refusing a file that breaks a
+rule](format-versions.md#refusing-a-file-that-breaks-a-rule)). These commands
+of sfmtool 0.4 and 0.4.1 could write one:
+
+- **`sfm camrig create`**, given a focal length that is zero or negative in
+  `--params` or a `--focal-length` option. Run it again with the focal length
+  that was meant.
+- **`sfm camrig cp`**, from a `rig_config.json` whose `camera_params` hold such
+  a focal length, or from a `.camrig` or `.sfmr` file that held a refused
+  camera, which the command copied. Correct `rig_config.json`, or make the
+  source file again, then copy the rig again.
 
 ## Version History
 

@@ -1008,6 +1008,24 @@ The "pycolmap" column shows the corresponding short parameter names from COLMAP/
 
 This table is the authoritative list of models and their parameter keys.
 
+A reader, a writer and a verifier refuse a file with a camera that breaks one
+of these rules, naming the camera by its index and the parameter:
+
+- `model` is a name in the table.
+- `parameters` holds exactly the model's keys: none is missing, and none is
+  added. A spline model's `bspline_c*` keys are the `bspline_coeff_count` ones
+  from `bspline_c0` on.
+- Every value is finite.
+- `focal_length`, `focal_length_x` and `focal_length_y` are greater than 0, as
+  is the end of a spline's domain (`bspline_theta_max`, `bspline_rho_max`).
+- `bspline_coeff_count` is 0 or a whole number of at least 2.
+- An `EQUIRECTANGULAR` camera's `width` and `height` are greater than 0.
+
+A principal point may lie anywhere, outside the image included. A reader
+applies the rules to a camera of an older version once it is converted. Of the
+files a released sfmtool wrote, those with a focal length that is not positive
+break one ([Files with a refused camera](#files-with-a-refused-camera)).
+
 `EQUIRECTANGULAR` is COLMAP's model of that name, which COLMAP has from 4.1: a
 panorama of the full 360° × 180° sphere. Longitude, 0 straight ahead and positive
 to the right, maps linearly to `x`, `−π` at `0` and `π` at `width`, and
@@ -5020,6 +5038,8 @@ For the structure, a file fails verification when:
   not one of its two values, or `world_space_unit` is not one of the five
   units;
 - a `frames/` section is present without a `rigs/` section;
+- a camera breaks a rule of [Cameras](#4-cameras-camerasmetadatajsonzst) on its
+  model, its parameters or their values;
 - a sensor pose in `rigs/` is not finite, a sensor's quaternion is not of unit
   length, or either column does not hold one row per sensor;
 - the archive holds an entry where its flag, `feature_source` or section says
@@ -5734,6 +5754,36 @@ of sfmtool 0.4 and 0.4.1 could write one:
   reconstruction with a rig, with a scale factor that is infinite, or so large
   that a scaled sensor translation becomes infinite. Run `sfm xform` again on
   its input with the scale that was meant.
+
+A file that a command or the viewer of those releases made from such a file
+has the same fault and the same remedy.
+
+### Files with a refused camera
+
+A file with a camera that breaks a rule of
+[Cameras](#4-cameras-camerasmetadatajsonzst) is refused at every version read
+([format-versions.md § Refusing a file that breaks a
+rule](format-versions.md#refusing-a-file-that-breaks-a-rule)). These commands
+of sfmtool 0.4 and 0.4.1 could write one, with a focal length that is zero or
+negative:
+
+- **`sfm solve`**, with a `camera_config.json` or `.camrig` file that holds such
+  a focal length for some of the images. Correct the value in
+  `camera_config.json`, or make the `.camrig` file again
+  ([camrig-file-format.md § Files with a refused
+  camera](camrig-file-format.md#files-with-a-refused-camera)), then solve again.
+- **`sfm from-colmap-bin`**, from a COLMAP reconstruction whose `cameras.bin`
+  holds such a focal length. Correct it in the COLMAP reconstruction and import
+  it again.
+- **`sfm xform --bundle-adjust`**, **`sfm densify`** and **`sfm solve`**, when
+  COLMAP's bundle adjustment, which does not keep a focal length positive, ended
+  with such a value. With `sfm solve --incremental` that needs a model of fewer
+  than 20 frames, since COLMAP removes the images of such a camera from a larger
+  one. It can happen when the adjustment starts far from the right cameras and
+  points, and the poses and points of the file are then wrong too. The input of
+  `sfm xform` and `sfm densify` is unchanged: use it, or run the command again
+  after removing its bad points or images. For `sfm solve`, solve again with
+  other images or matches, or with the other mapper.
 
 A file that a command or the viewer of those releases made from such a file
 has the same fault and the same remedy.
