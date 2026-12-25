@@ -5,17 +5,16 @@
 //! cells, each cell's shift and its information in each view, one height per
 //! cell across the views, the cells' classes and the mask.
 //!
-//! The renders are the pairwise-flow normal's crops ([`CropGrid`](super::super::pairwise_flow::crops::CropGrid),
-//! [`render_crops`](super::super::pairwise_flow::crops::render_crops)); the cell search is the cell registration's
-//! ([`score_shifts`], [`search_window`] and [`window_zncc_at`] on a
-//! [`WorkingPatch`]); a cell's
-//! information is the pairwise-flow normal's structure tensor
-//! ([`structure_tensors`]) kept where it is significant against the noise
-//! ([`significant`]) and floored ([`floored`]). What is new here is the
-//! per-cell height along the views' parallax directions, the classes and the
-//! mask. [`read_views`] reads a point's views by ZNCC, as this module does,
-//! or by colour, as [`colour`] does; the heights, the classes
-//! and the mask are the same for either.
+//! The renders are the round's crops ([`CropGrid`](super::crops::CropGrid),
+//! [`render_crops`](super::crops::render_crops)); the cell search is the cell
+//! registration's ([`score_shifts`], [`search_window`] and
+//! [`window_zncc_at`] on a [`WorkingPatch`]); a cell's information is the
+//! structure tensor of its texture ([`structure_tensors`]) kept where it is
+//! significant against the noise ([`significant`]) and floored ([`floored`]).
+//! This module adds the per-cell height along the views' parallax directions,
+//! the classes and the mask. [`read_views`] reads a point's views by ZNCC, as
+//! this module does, or by colour, as [`colour`] does; the heights, the
+//! classes and the mask are the same for either.
 //!
 //! Grid coordinates are `[x, y]` samples from the read square's centre, `x`
 //! along the grid's columns (the plane's `x_axis`) and `y` along its rows
@@ -38,13 +37,11 @@ use crate::patch::cell_registration::{
 use crate::progress::Progress;
 use crate::reconstruction::inconsistent_colour::{ColourCrop, ColourPair, ColourTest};
 
-use super::super::pairwise_flow::crops::Crop;
-use super::super::pairwise_flow::model::CommonPlane;
-use super::super::pairwise_flow::texture::{
-    eigen, floored, immerkaer_sigma, significant, structure_tensors, Sym2,
-};
 use super::colour::{self, FlaggedViewPolicy};
+use super::common_plane::CommonPlane;
+use super::crops::Crop;
 use super::report::MaskedPlaneCellClass;
+use super::texture::{eigen, floored, immerkaer_sigma, significant, structure_tensors, Sym2};
 use super::{
     MaskedPlaneNormalOptions, CELL_REACH, HEIGHT_SIGMAS, HYSTERESIS_SIGMAS, MAX_CHI2,
     MAX_HEIGHT_SIGMA, MIN_CELL_COVERAGE, MIN_VIEW_ZNCC, OFF_PARALLAX_PX, SHIFT_FLOOR_SAMPLES,
@@ -527,7 +524,7 @@ fn read_view_at(
         let zb = best.clamp(-1.0, 1.0);
         let s2 = (2.0 * (1.0 - zb) * reference.variance[k]).max(noise2);
         let w = reference.tensor[k].map(|v| v / s2);
-        view.information[k] = floored(w, SHIFT_FLOOR_SAMPLES, 1.0);
+        view.information[k] = floored(w, SHIFT_FLOOR_SAMPLES);
     }
     view
 }

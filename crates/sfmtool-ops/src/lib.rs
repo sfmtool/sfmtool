@@ -10,7 +10,7 @@
 //! as [`ObjectValue`]s and the params as JSON, and which the [`registry`]
 //! lists for every op.
 //!
-//! The ops so far are the bench's three normal steps, members of the
+//! The ops so far are the bench's two normal steps, members of the
 //! [`TrackNormal`] family, Refine All Normals, whose params choose one of
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
 //! Views and Prune Covered Observations. `sfmtool.ops.run` in Python and the
@@ -74,8 +74,8 @@ pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;
 pub use expand::ExpandAllTrackViews;
 pub use normal::{
-    GrownPlaneNormal, MaskedPlaneNormal, PairwiseFlowNormal, TrackInputs, TrackNormalFamily,
-    TrackNormalMember, TrackOutputs,
+    GrownPlaneNormal, MaskedPlaneNormal, TrackInputs, TrackNormalFamily, TrackNormalMember,
+    TrackOutputs,
 };
 pub use object::{Object, ObjectType, ObjectValue, OutputValue};
 pub use op::{Op, OpMeta};

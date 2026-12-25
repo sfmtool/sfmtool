@@ -65,9 +65,9 @@ use sfmtool_sfmr_format::{
     centre_texels, decode_patch_height, encode_patch_height, PATCH_HEIGHT_EXCLUDED,
 };
 
-use super::super::pairwise_flow::model::CommonPlane;
 use super::cells::{components, quad, rank, Analysis, CellGrid};
 use super::colour::FlaggedViewPolicy;
+use super::common_plane::CommonPlane;
 use super::report::MaskedPlaneCellClass as Class;
 use super::{MAX_CHI2, OVERLAP};
 use crate::bench::normal::NormalError;

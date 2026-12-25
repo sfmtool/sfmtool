@@ -23,11 +23,6 @@ fn every_member_of_the_family_has_its_names_and_its_operation() {
                 "Grown-plane normal of a",
                 "Grown plane normal",
             ),
-            "pairwise_flow_normal" => (
-                "pairwise-flow normal",
-                "Pairwise-flow normal of a",
-                "Pairwise flow normal",
-            ),
             "masked_plane_normal" => (
                 "masked-plane normal",
                 "Masked-plane normal of a",
@@ -49,11 +44,7 @@ fn every_member_of_the_family_has_its_names_and_its_operation() {
 /// The toolbar's and the menu's steps are the ops at their defaults.
 #[test]
 fn the_buttons_run_the_ops_at_their_defaults() {
-    for step in [
-        NormalStep::grown_plane(),
-        NormalStep::pairwise_flow(),
-        NormalStep::masked_plane(),
-    ] {
+    for step in [NormalStep::grown_plane(), NormalStep::masked_plane()] {
         assert!(registry::op(step.op).is_some());
         assert_eq!(step.params, json!({}), "{}", step.op);
     }

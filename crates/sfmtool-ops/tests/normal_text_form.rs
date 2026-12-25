@@ -6,8 +6,7 @@
 //! every field type is tested in `sfmtool-params`.
 
 use sfmtool_core::bench::{
-    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart, PairwiseFlowNormalOptions,
-    TrackNormal,
+    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart, TrackNormal,
 };
 use sfmtool_ops::TrackNormalFamily;
 use sfmtool_params::serde_json::Value;
@@ -39,10 +38,6 @@ fn an_op_named_alone_runs_at_its_options_defaults() {
         (
             "grown_plane_normal",
             text(&GrownPlaneNormalOptions::default()),
-        ),
-        (
-            "pairwise_flow_normal",
-            text(&PairwiseFlowNormalOptions::default()),
         ),
     ] {
         assert_eq!(text(&*built(id)), options, "{id}");
@@ -88,14 +83,15 @@ fn a_setting_reaches_the_configured_step_and_an_unknown_one_is_refused() {
     }
 }
 
-/// A step's old name is no op, and the refusal lists the ops.
+/// A name that is no op's is refused, a step's bare name among them, and the
+/// refusal lists the ops.
 #[test]
 fn an_unknown_op_is_refused_with_the_members() {
     let family = TrackNormalFamily::choice_type();
-    for old in ["masked_plane", "grown_plane", "pairwise_flow"] {
-        let refused = family.parse_text(old).unwrap_err().to_string();
+    for name in ["masked_plane", "grown_plane", "pairwise_flow_normal"] {
+        let refused = family.parse_text(name).unwrap_err().to_string();
         assert!(
-            refused.starts_with(&format!("`op`: unknown op {old:?}")),
+            refused.starts_with(&format!("`op`: unknown op {name:?}")),
             "{refused}"
         );
         for id in family.ids() {

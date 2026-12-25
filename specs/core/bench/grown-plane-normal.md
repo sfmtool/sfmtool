@@ -15,7 +15,7 @@ one, turns the patch to it, and reports how precisely the photographs determine
 it. It moves neither the patch's centre nor any of the point's image positions.
 
 The step is a bench step: it takes an editable track at the track stage, as
-the bench's other normal steps do ([editable-track.md](editable-track.md)
+the bench's other normal step does ([editable-track.md](editable-track.md)
 § "Estimating the normal"), and gives the track back turned with a report. It is
 Track View's *Grown Plane Normal* ([../../gui/track-view.md](../../gui/track-view.md)
 § "The toolbar") and the wire's `fit_bench_track_normal` with the op
@@ -113,7 +113,7 @@ and the selection, the wide pairs and the shift-only fits in
 [grown_plane/selected.rs](../../../crates/sfmtool-core/src/bench/normal/grown_plane/selected.rs).
 It has the signature every bench normal step has
 ([bench/normal.rs](../../../crates/sfmtool-core/src/bench/normal.rs)), so
-Track View and the wire call it the way they call the other normal steps.
+Track View and the wire call it the way they call the masked-plane normal.
 
 ```rust
 /// The setting of the step. Everything else it reads is a constant, § Constants.
@@ -287,7 +287,7 @@ the attempts and pairs carry.
 
 ### Why it is shaped this way
 
-The signature is the other normal steps', and the step ends as they do: it
+The signature is the masked-plane normal's, and the step ends as that one does: it
 turns the patch with `tilt_patch`, which moves no keypoint, and reads the track
 back through `turn_and_read` in
 [bench/normal.rs](../../../crates/sfmtool-core/src/bench/normal.rs), so a
@@ -1389,7 +1389,7 @@ moved them straight back
   keypoint's gap from the centre's projection, so no keypoint moves
   (`follow_centre` in
   [bench/steps.rs](../../../crates/sfmtool-core/src/bench/steps.rs)), as under
-  every other normal step. A row never localized takes the centre's projection,
+  the masked-plane normal. A row never localized takes the centre's projection,
   as under every patch step.
 - **The reference** needs nothing of its own. The anchor lies on the reference
   keypoint's ray, so it projects back to that keypoint, and the reference's

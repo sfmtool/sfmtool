@@ -721,7 +721,6 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Fit track", Fast, true, false),
         ("Set track stage", Fast, true, false),
         ("Grown plane normal", Fast, true, false),
-        ("Pairwise flow normal", Fast, true, false),
         ("Masked plane normal", Fast, true, false),
         ("Search descriptors", Fast, true, false),
         ("Geometry search", Fast, true, false),
@@ -1242,20 +1241,13 @@ fn real_task(operation: Operation) -> RealTask {
         }
         // The two steps that read photographs, over the bench fixture: a point
         // on the bench and a textured photograph cached for every image.
-        "Fit track"
-        | "Set track stage"
-        | "Grown plane normal"
-        | "Pairwise flow normal"
-        | "Masked plane normal" => {
+        "Fit track" | "Set track stage" | "Grown plane normal" | "Masked plane normal" => {
             let (mut state, id) = crate::bench::tests::state();
             let label = crate::bench::tests::put_on_bench(&mut state, id);
             let job = match operation.name {
                 "Fit track" => state.bench_fit_job(id, &label, None),
                 "Grown plane normal" => {
                     state.bench_normal_job(id, &label, NormalStep::grown_plane())
-                }
-                "Pairwise flow normal" => {
-                    state.bench_normal_job(id, &label, NormalStep::pairwise_flow())
                 }
                 "Masked plane normal" => {
                     state.bench_normal_job(id, &label, NormalStep::masked_plane())

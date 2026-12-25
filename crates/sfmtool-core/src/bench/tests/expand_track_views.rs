@@ -25,8 +25,8 @@ use rand::{RngExt, SeedableRng};
 use sfmtool_params::Values;
 use sfmtool_sfmr_format::{NO_REFERENCE_IMAGE, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_RANGED};
 
-use super::pairwise_flow_normal::{camera, centres, plane, texture, DISTANCE};
 use super::scene::{fixture_with_columns, with_rendered_columns, PANORAMA_W};
+use super::textured_scene::{camera, centres, plane, texture, DISTANCE};
 use super::*;
 use crate::features::kdforest::{
     FeatureGeometry, FeatureOrigin, ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions,

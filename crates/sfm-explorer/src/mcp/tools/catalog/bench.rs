@@ -1469,21 +1469,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "fit_bench_track_normal",
             description: "Estimate which way a track-stage bench track's patch faces and \
                           turn it there, keeping its centre, by the step that normal \
-                          names. grown_plane_normal, pairwise_flow_normal and \
-                          masked_plane_normal are Track View's Grown Plane Normal, \
-                          Pairwise Flow Normal and Masked Plane Normal, at the settings \
-                          those buttons run when params is left out. The description of op \
+                          names. grown_plane_normal and masked_plane_normal are Track \
+                          View's Grown Plane Normal and Masked Plane Normal, at the \
+                          settings those buttons run when params is left out. The \
+                          description of op \
                           says what each step is good for. Every step takes the \
                           keypoints it is given and moves none, so fit the track first \
                           where they may be off, and again afterwards to relocalize \
                           them against the turned patch. The \
                           report says what the step found: for grown_plane_normal the \
                           plane's sigma along its weakest and strongest directions, and \
-                          when that precision is low; for pairwise_flow_normal the rounds \
-                          run and, where it turned the patch, the radius chosen and the \
-                          normal's sigma, and \"normal left unchanged: undetermined\" \
-                          when the photographs do not determine the normal or \"normal \
-                          left unchanged: unstable\" when the pairs do not agree; for \
+                          when that precision is low; for \
                           masked_plane_normal the Grown Plane stage's turn, the masked \
                           fit's outcome and rounds, its sigma along its weakest and \
                           strongest directions, the member cells, the mask's share of \
@@ -1496,8 +1492,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           masked_plane_normal also measures the patch's surface, its \
                           report ends with what it measured, and the track carries the \
                           surface (get_bench_track's stage_data.patch_surface) to \
-                          commit_bench_track, which writes it. Every other op than \
-                          masked_plane_normal measures no surface: on a track that \
+                          commit_bench_track, which writes it. grown_plane_normal \
+                          measures no surface: on a track that \
                           carries a measured surface it leaves the patch its flat \
                           square, unmeasured, also where it leaves the normal unchanged, \
                           and its report ends saying the measured surface was discarded. \

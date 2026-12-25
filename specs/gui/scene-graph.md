@@ -392,16 +392,12 @@ fixed-height for virtualization.
   `Bake Transform`, `Scale to Median Measurement...`, `Tint ▸` (Original /
   palette of distinguishable colors),
   `Bundle Adjust...`, `Retriangulate All Points ▸` (All Observations /
-  Consensus), `Refit All Points`,
-  `Refine All Normals ▸` (Grown Plane / Pairwise Flow / Masked Plane /
-  With Settings...), `Fill
-  Surface Gaps`, `Expand All Track Views...`, `Prune Covered
-  Observations...`, `Add
-  Images...`, `Sort Images by Name`, `Build SIFT Files`,
-  `Build Index Files`,
-  `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
-  Surfaces`, `Calibrate Colour Model`, `Calibrate Images Not Calibrated`,
-  `Drop Colour Model`, `Close`.
+  Consensus), `Refit All Points`, `Refine All Normals ▸` (Grown Plane / Masked
+  Plane / With Settings...), `Fill Surface Gaps`, `Expand All Track Views...`,
+  `Prune Covered Observations...`, `Add Images...`, `Sort Images by Name`,
+  `Build SIFT Files`, `Build Index Files`, `Convert to Embedded Patches`,
+  `Convert to Patch Surfaces`, `Drop Patch Surfaces`, `Calibrate Colour Model`,
+  `Calibrate Images Not Calibrated`, `Drop Colour Model`, `Close`.
   The menu is the viewer's longest, about 670 points high, which is more
   than the window's minimum height of 600. In a window it does not fit, it is
   as high as the window and its entries scroll, under a wheel, a trackpad or
@@ -491,10 +487,9 @@ fixed-height for virtualization.
   measured are not asked by the gate, which runs every frame the menu is open;
   the operation refuses both on the worker.
 - **`Refine All Normals ▸`** turns the patch of every finite point of the node
-  to its grown-plane normal (the `Grown Plane` entry), its pairwise-flow
-  normal (`Pairwise Flow`) or its masked-plane normal (`Masked Plane`), or by
-  the step and the settings chosen in a dialog (`With Settings...`), as
-  Track View's *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
+  to its grown-plane normal (the `Grown Plane` entry) or its masked-plane
+  normal (`Masked Plane`), or by the step and the settings chosen in a dialog
+  (`With Settings...`), as Track View's *Grown Plane Normal* or *Masked Plane
   Normal* does for one track with every observation kept, and commits it,
   as the node's next version and on a worker thread
   ([background-tasks.md](background-tasks.md),
@@ -1903,12 +1898,10 @@ bundle from `retain_nodes` on the next frame.
 - **The reconstruction row's `Refine All Normals ▸`**, through the same whole
   frames: a live submenu on an embedded_patches node with patch frames, drawn
   directly **under** `Refit All Points` and **above** `Fill Surface Gaps`,
-  holding `Grown Plane`, `Pairwise Flow` and `Masked Plane` in
-  that order and `With Settings...` last, each entry
-  reporting the node the menu was opened on while another node is selected,
-  with its own step;
-  drawn and dead, with the gate's sentence, on a `sift_files` node, on a node
-  with no patch frames and on a busy one.
+  holding `Grown Plane` and `Masked Plane` in that order and `With Settings...`
+  last, each entry reporting the node the menu was opened on while another node
+  is selected, with its own step; drawn and dead, with the gate's sentence, on
+  a `sift_files` node, on a node with no patch frames and on a busy one.
 - **The reconstruction row's `Fill Surface Gaps`**, through the same whole
   frames: live on a node that holds patch surfaces, drawn directly **under**
   `Refine All Normals` and **above** `Expand All Track Views...`, and

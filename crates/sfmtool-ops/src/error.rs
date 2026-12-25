@@ -122,11 +122,9 @@ impl OpError {
                 | NormalError::AtInfinity
                 | NormalError::TooFewObservations(_)
                 | NormalError::BadGrownPlaneOption(_)
-                | NormalError::BadPairwiseFlowOption(_)
                 | NormalError::BadMaskedPlaneOption(_)
                 | NormalError::Evaluate(EvaluateError::TooLarge { .. }) => true,
-                NormalError::Flow(_)
-                | NormalError::Tilt(_)
+                NormalError::Tilt(_)
                 | NormalError::Evaluate(_)
                 | NormalError::Photograph(_)
                 | NormalError::Cancelled => false,

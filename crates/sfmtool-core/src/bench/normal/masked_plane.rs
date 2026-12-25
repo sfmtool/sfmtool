@@ -30,6 +30,10 @@
 //! measured surface is left out of the fit. Every other point, and every
 //! point without that setting, is read by ZNCC.
 //!
+//! - `crops`: every view rendered on the round's plane, on one grid;
+//! - `common_plane`: that plane and its grid;
+//! - `texture`: a render's structure tensor, its significance against noise
+//!   and the noise estimate;
 //! - `cells`: the renders cut into cells, each view's reading of them, the
 //!   heights, the classes and the mask;
 //! - `colour`: a view's reading of the cells by colour, and the policy for
@@ -60,8 +64,6 @@ use super::super::steps::tilt_patch;
 use super::super::track::{EditableTrack, Stage};
 use super::grown_plane::solve::angle_deg;
 use super::grown_plane::{grown_plane_turning, Tuning};
-use super::pairwise_flow::crops::{render_crops_keeping, Crop, CropGrid};
-use super::pairwise_flow::model::CommonPlane;
 use super::working_memory::{closing_bytes, grid_bytes, WorkingCause, WorkingMemory, WorkingSizes};
 use super::{
     check_ranges, closing_options, in_views_once, mean_view_direction, normal_preconditions,
@@ -71,9 +73,12 @@ use super::{
 
 mod cells;
 mod colour;
+mod common_plane;
+mod crops;
 mod fit;
 mod report;
 pub(crate) mod surface;
+mod texture;
 
 #[cfg(test)]
 mod tests;
@@ -87,6 +92,8 @@ pub use report::{
 use cells::{read_views, summarise, Analysis, CellGrid, ColourCrops, ReferenceCells};
 use colour::colour_crop;
 pub(crate) use colour::FlaggedViewPolicy;
+use common_plane::CommonPlane;
+use crops::{render_crops, Crop, CropGrid};
 use fit::{fit_tilt, sigma_along_deg, sigmas_deg, TiltFit};
 
 /// The step's name, as Track View's entry shows it. One constant, so the
@@ -1428,7 +1435,7 @@ impl Reader<'_, '_> {
         progress: &Progress<'_>,
     ) -> Result<Option<Reading>, NormalError> {
         let crops_phase = progress.detail_phase("crops");
-        let (crop_grid, sights) = CropGrid::fixed(
+        let (crop_grid, angles) = CropGrid::new(
             self.point,
             normal,
             self.axes(normal),
@@ -1441,11 +1448,11 @@ impl Reader<'_, '_> {
         let Some(crop_grid) = crop_grid else {
             return Ok(None);
         };
-        let crops = render_crops_keeping(
+        let crops = render_crops(
             &crop_grid,
             self.views,
             &self.regions,
-            &sights,
+            &angles,
             self.colour.is_some(),
             &crops_phase,
         )?;

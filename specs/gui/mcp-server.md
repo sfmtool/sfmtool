@@ -308,7 +308,7 @@ spelling").
 | `apply_bench_track_thresholds` | write | Set a track's bars and paint the verdicts they propose; Track View's threshold boxes are this step on their release |
 | `select_bench_observations` | write | Replace the selected observations of the focused item: Track View's highlighted rows |
 | `fit_bench_track` | write | Localize, re-triangulate and re-render the bitmap of a bench track, then read it back, on a worker thread |
-| `fit_bench_track_normal` | write | Turn a track-stage bench track's patch to the normal the step `normal` names finds (one of the three normal ops, with any of its settings), keeping its centre, then read it back, on a worker thread |
+| `fit_bench_track_normal` | write | Turn a track-stage bench track's patch to the normal the step `normal` names finds (one of the two normal ops, with any of its settings), keeping its centre, then read it back, on a worker thread |
 | `search_bench_track_descriptors` | write | Find the photographs holding the patch around one observation, and add each, unpinned and `out`, on a worker thread |
 | `search_bench_track_geometry` | write | Project a track's surfel into every camera, and add each photograph that matches it, unpinned and `out`, on a worker thread |
 
@@ -5801,7 +5801,7 @@ on the worker, as a failed entry.
 
 One of the bench's normal steps followed by *Commit*, for every finite point
 at once, as the Scene tree's `Refine All
-Normals ▸` submenu runs three of them: the patch is turned to the normal the step finds,
+Normals ▸` submenu runs them: the patch is turned to the normal the step finds,
 the stored bitmap is rendered again and each observation's readings are taken
 again. No point's centre, no keypoint, no camera and no lens moves, and points
 at infinity are skipped
@@ -5810,7 +5810,7 @@ at infinity are skipped
 ```jsonc
 // refine_all_normals { "reconstruction_label": "seoul_bull" }
 // refine_all_normals { "reconstruction_label": "seoul_bull",
-//   "normal": { "op": "pairwise_flow_normal" } }
+//   "normal": { "op": "grown_plane_normal" } }
 // refine_all_normals { "reconstruction_label": "seoul_bull",
 //   "normal": { "op": "masked_plane_normal", "params": { "colour_reading": true } } }
 ```
@@ -5835,11 +5835,6 @@ step is `masked_plane_normal` at its defaults.
 - `grown_plane_normal`, the submenu's *Grown Plane*: one plane is fitted
   to the photographs each point is seen in, and the patch is turned to it
   whenever a view joined unless the turn is large on weak evidence.
-- `pairwise_flow_normal`, the submenu's *Pairwise Flow*: the plane is fitted to the
-  optical flow between pairs of the point's views, and the patch is turned to
-  it unless the pairs are undetermined or unstable. It costs far more per
-  point ([../core/bench/refine-normals.md](../core/bench/refine-normals.md) §
-  "Choosing the step").
 
 It is a **bulk edit** that runs on a worker thread and answers the two ways
 `bundle_adjust` does, with `"operation": "Refine all normals"`. It deletes no
@@ -5857,18 +5852,17 @@ them on the turned patches.
 
 Its `report` is the Action Log sentence, which counts the per-point statuses:
 the points turned out of the finite points, how many of them agree with what
-was stored, how many were turned to a plane found with low confidence, how
-many were read from a single pair, how many were turned by Grown Plane
-alone and how many were given a measured patch surface, the points whose normal the step kept with why (no view joined, a large
-turn on weak evidence, undetermined, unstable or no plane found), the points
-left as they were with
-the reason for each, the points at infinity skipped, and the median turn. A run
+was stored, how many were turned to a plane found with low confidence, how many were
+turned by Grown Plane alone and how many were given a measured patch surface,
+the points whose normal the step kept with why (no view joined, a large turn on
+weak evidence or no plane found), the points left as they were with the reason
+for each, the points at infinity skipped, and the median turn. A run
 that turns no normal away from the stored one and discards no measured patch
 surface pushes no version: the reply names the version the node stands at, with
 `changed: false` and the same sentence.
 
 It refuses in `AppState`'s own words, which are the words the greyed `Refine
-All Normals` entry in the Scene tree carries for every step, for the reasons `refit_all_points`
+All Normals` entry in the Scene tree carries for either step, for the reasons `refit_all_points`
 refuses for and in its order: a reconstruction whose observations are `.sift`
 feature indexes with no inline keypoint (the sentence names `Convert to
 Embedded Patches`), one whose points carry no patch frame, and one with no
@@ -5926,7 +5920,7 @@ inside an op's params. It reads nothing of the scene.
 
 `tool`, `setting` and `choice` are required. A reply gives the settings of the
 one level asked for: a group nested in it is listed with how many settings it
-holds and the `setting` and `choice` that open it. The three normal ops have no
+holds and the `setting` and `choice` that open it. The two normal ops have no
 such group, so one reply gives every setting of an op, in 1.1 to 2.4 KB. A tool with no such setting, a
 setting or an alternative there is none of, is refused with the names there are,
 by the parse, so `sfm explorer-call` refuses it without a viewer.
@@ -6669,17 +6663,13 @@ a fit or upgrade there without it fails, saying so.
 
 **`fit_bench_track_normal` turns the patch and keeps its centre.** It runs the
 normal step its required `normal` names, with that step's settings (§ "The
-`normal` argument"). `grown_plane_normal`, `pairwise_flow_normal` and
-`masked_plane_normal` are Track View's *Grown Plane Normal*, *Pairwise Flow
-Normal* and *Masked Plane Normal*. `grown_plane_normal` moves no keypoint, so a
+`normal` argument"). `grown_plane_normal` and
+`masked_plane_normal` are Track View's *Grown Plane Normal* and *Masked Plane
+Normal*. `grown_plane_normal` moves no keypoint, so a
 `fit_bench_track` after it relocalizes the keypoints on the turned patch, and
 its `report` gives the plane's σ along its weakest and strongest directions and
 says *low confidence* when that precision is low, as Track View's Action Log row
-does ([track-view.md](track-view.md) § "The toolbar"). `pairwise_flow_normal`
-reads no keypoint and moves none, and its `report` gives the rounds run and then
-either the radius the pairs agree at, or the one pair it read, with the normal's
-σ, or *normal left unchanged: undetermined* or *normal left unchanged:
-unstable*, as Track View's Action Log row does. `masked_plane_normal` runs Grown
+does ([track-view.md](track-view.md) § "The toolbar"). `masked_plane_normal` runs Grown
 Plane Normal, then the plane fitted to the member cells of a square three patch
 widths across around the point, round by round. It reads no keypoint and moves
 none. A later call on the same track in the session starts from the per-cell
@@ -6695,12 +6685,11 @@ that surface, which `get_bench_track`'s `stage_data.patch_surface` reports and
 `commit_bench_track` writes ([track-view.md](track-view.md) § "The toolbar"). It
 is refused in the call, before a photograph is read, at the cluster stage, with
 no patch yet, at infinity and with fewer than two `in` observations, in a
-sentence that starts *"Cannot take the grown-plane normal of …"*, *"Cannot take
-the pairwise-flow normal of …"* or *"Cannot take the masked-plane normal of …"*.
+sentence that starts *"Cannot take the grown-plane normal of …"* or *"Cannot take the masked-plane normal of …"*.
 It runs on a worker and answers in the two levels `fit_bench_track` does: inside
 the reply window, an edit's reply (`serial`, `cursor`, `label`, `dirty`,
 `report`, `changed`), and after it a `running: true` handle whose `operation` is
-`Grown plane normal`, `Pairwise flow normal` or `Masked plane normal`. Like the
+`Grown plane normal` or `Masked plane normal`. Like the
 other bench steps that run on a worker, the reply carries no `item`.
 
 **A fit's sentence names the representation the rays earned.** Finite or at

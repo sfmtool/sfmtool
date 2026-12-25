@@ -480,9 +480,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and creates none, so every index still means what it meant unless a \
                           point edit is pending, in which case the deleted slots close up \
                           first, as delete_point describes. The report counts the points \
-                          turned, unchanged, with low confidence, from a single pair, by \
-                          Grown Plane alone, the \
-                          points whose normal was left unchanged and why, the points left as \
+                          turned, unchanged, with low confidence, by Grown Plane \
+                          alone, the points whose normal was left unchanged and why, the points left as \
                           they were and why, the points at infinity skipped, and the median \
                           turn. A run that turns no normal and discards no measured patch \
                           surface pushes no version and replies changed: false. \

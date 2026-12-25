@@ -397,9 +397,6 @@ pub(crate) const REFINE_ALL_NORMALS: &str = "Refine All Normals";
 /// What the submenu's entry for the grown-plane normal is called.
 pub(crate) const REFINE_BY_GROWN_PLANE: &str = "Grown Plane";
 
-/// What the submenu's entry for the pairwise-flow normal is called.
-pub(crate) const REFINE_BY_PAIRWISE_FLOW: &str = "Pairwise Flow";
-
 /// What the submenu's entry for the masked-plane normal is called.
 pub(crate) const REFINE_BY_MASKED_PLANE: &str = "Masked Plane";
 
@@ -414,13 +411,12 @@ const REFINE_HOVER_TAIL: &str = "with every observation kept, and render each pa
      and can be cancelled; Undo (Ctrl+Z) puts the points back.";
 
 /// `Refine All Normals ▸`: every finite point of the node turned to its
-/// grown-plane, pairwise-flow or masked-plane normal, as Track View's *Grown
-/// Plane Normal*, *Pairwise Flow Normal* or *Masked Plane Normal* does with
-/// every observation kept, and committed.
+/// grown-plane or masked-plane normal, as Track View's *Grown Plane Normal* or
+/// *Masked Plane Normal* does with every observation kept, and committed.
 ///
 /// Directly under [`show_refit_entry`], since it is the same kind of run over
 /// the bench's steps: that one moves each point and keeps the way it faces,
-/// this one turns each patch and keeps its centre. A submenu of the three steps,
+/// this one turns each patch and keeps its centre. A submenu of the two steps,
 /// named as the step is in Track View without its *Normal*. Below them
 /// `With Settings...` opens the dialog of the steps' settings. Greyed rather
 /// than hidden when it cannot run, on the gate the job and the wire ask
@@ -445,17 +441,6 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
                 format!(
                     "Turn every finite point's patch to its grown-plane normal, as Track View's \
                      Grown Plane Normal does {REFINE_HOVER_TAIL}"
-                ),
-            ),
-            (
-                NormalStep::pairwise_flow(),
-                REFINE_BY_PAIRWISE_FLOW,
-                "refine_all_normals_pairwise_flow",
-                format!(
-                    "Turn every finite point's patch to its pairwise-flow normal, as Track \
-                     View's Pairwise Flow Normal does {REFINE_HOVER_TAIL} It reads the optical \
-                     flow between pairs of each point's views, so it takes far longer than \
-                     Grown Plane."
                 ),
             ),
             (

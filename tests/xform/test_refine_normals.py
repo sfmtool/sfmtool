@@ -33,7 +33,7 @@ from sfmtool.xform._arg_parser import parse_transform_args
 
 from ..conftest import SEOUL_BULL_GROUND_TRUTH, SEOUL_BULL_POINT_STEP, every_nth_point
 
-NORMAL_OPS = ("masked_plane_normal", "grown_plane_normal", "pairwise_flow_normal")
+NORMAL_OPS = ("masked_plane_normal", "grown_plane_normal")
 
 
 def _refine(value=""):
@@ -95,8 +95,8 @@ def test_parse_a_named_ops_setting():
     "param, says",
     [
         *(
-            (old, f'unknown op "{old}"')
-            for old in ("masked_plane", "grown_plane", "pairwise_flow")
+            (name, f'unknown op "{name}"')
+            for name in ("masked_plane", "grown_plane", "pairwise_flow_normal")
         ),
         ("method=grown_plane", "`method`: unknown key; the keys here are"),
         ("max_rounds=3", "`max_rounds`: unknown key; the keys here are"),
@@ -106,7 +106,7 @@ def test_parse_a_named_ops_setting():
         ("colour_reading=maybe", "`colour_reading`: expected on or off"),
         ("colour_reading=on,colour_reading=off", "`colour_reading`: given twice"),
         ("colour_reading=on,resolution", "`resolution`: no value"),
-        ("pairwise_flow_normal,resolution=0", "`resolution`: 0 is outside the range"),
+        ("grown_plane_normal,resolution=0", "`resolution`: 0 is outside the range"),
     ],
 )
 def test_a_value_it_cannot_take_is_a_usage_error_naming_the_key(param, says):
@@ -122,7 +122,7 @@ def test_a_value_it_cannot_take_is_a_usage_error_naming_the_key(param, says):
         assert "`colour_reading`" in message
 
 
-def test_cli_old_method_is_rejected_before_loading(seoul_bull_workspace):
+def test_cli_unknown_op_is_rejected_before_loading(seoul_bull_workspace):
     output_sfmr = seoul_bull_workspace.with_name("rejected_op.sfmr")
     result = CliRunner().invoke(
         main,
@@ -132,11 +132,11 @@ def test_cli_old_method_is_rejected_before_loading(seoul_bull_workspace):
             str(output_sfmr),
             "--to-embedded-patches",
             "--refine-normals",
-            "pairwise_flow",
+            "pairwise_flow_normal",
         ],
     )
     assert result.exit_code == 2
-    assert 'unknown op "pairwise_flow"' in result.output
+    assert 'unknown op "pairwise_flow_normal"' in result.output
     assert "Loading reconstruction" not in result.output
     assert not output_sfmr.exists()
 
@@ -255,51 +255,6 @@ def test_a_run_that_writes_no_point_hands_on_its_input(capsys):
     assert capsys.readouterr().out.splitlines()[-1] == (
         "  0 of 0 finite points turned, 2 points at infinity skipped"
     )
-
-
-# Point 24 of the ground truth, which the pairwise-flow normal turns in about
-# a second of one thread, and point 86, which is at infinity. Point 24 is far
-# from the step's bars: its sigma is 1.0 degree against a bar of 10, and it
-# stays turned when any one bar is tightened: sigma to 3 degrees, mean
-# chi-squared to 0.7 (from 2), agreement to 1 sigma and 1.5 degrees (from 3
-# and 5), or the angle from the mean viewing direction to 55 degrees (from
-# 80).
-_PAIRWISE_FLOW_POINTS = [24, 86]
-
-
-def test_pairwise_flow_turns_finite_normals_and_skips_infinity(capsys):
-    """``pairwise_flow_normal`` reaches the binding: on point 24 of the
-    ground truth, and point 86, which is at infinity, the run writes a normal
-    other than the grown plane's, moves no point, leaves the point at
-    infinity alone and prints the op's outcome. The pairwise-flow
-    normal costs seconds of one thread per point, so the run reads one finite
-    point, which it turns."""
-    ground_truth = SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
-    mask = np.zeros(ground_truth.point_count, dtype=bool)
-    mask[_PAIRWISE_FLOW_POINTS] = True
-    recon = ground_truth.filter_points_by_mask(mask)
-    at_infinity = np.asarray(recon.point_is_at_infinity, dtype=bool)
-    assert at_infinity.sum() == 1
-
-    out = _refine("pairwise_flow_normal").apply(recon)
-    printed = capsys.readouterr().out
-    grown = _refine("grown_plane_normal").apply(recon)
-
-    outcome = printed.splitlines()[-1]
-    assert outcome.startswith("  1 of 1 finite points turned")
-    assert "1 point at infinity skipped" in outcome
-
-    np.testing.assert_array_equal(
-        np.asarray(out.positions_xyzw), np.asarray(recon.positions_xyzw)
-    )
-    np.testing.assert_array_equal(
-        np.asarray(out.keypoints_xy), np.asarray(recon.keypoints_xy)
-    )
-    before = np.asarray(recon.normals)
-    after = np.asarray(out.normals)
-    np.testing.assert_array_equal(after[at_infinity], before[at_infinity])
-    assert (after[~at_infinity] != before[~at_infinity]).any(axis=1).any()
-    assert not np.array_equal(after, np.asarray(grown.normals))
 
 
 def _embedded(workspace) -> SfmrReconstruction:
@@ -432,32 +387,31 @@ def test_the_run_counts_every_point_on_its_progress():
 
 
 # The points the Ctrl-C test refines: point 86 of the ground truth is at
-# infinity, so it is skipped and counted at once, and point 116 is finite,
-# its pairwise-flow step taking 0.8 s on a 32-thread machine and 2.8 s on one
-# thread. Its step gains less from more threads than most points' do, so it
-# is long beside the binding's 50 ms between signal checks on any machine
-# while a run that ignores Ctrl-C still ends in seconds.
-_CTRL_C_POINTS = [86, 116]
+# infinity, so it is skipped and counted at once, and point 90 is finite, its
+# masked-plane step with cells of two samples taking 1.8 s on a 32-thread
+# machine and 4.3 s on one thread. It is long beside the binding's 50 ms
+# between signal checks on any machine, while a run that ignores Ctrl-C still
+# ends in seconds.
+_CTRL_C_POINTS = [86, 90]
+_CTRL_C_VALUE = "masked_plane_normal,cell_side=2"
 
 # Well above the Ctrl-C test's time, 0.1 s on a 32-thread machine with one
 # thread or all; a run that does not return has the test process ended then.
 _CTRL_C_TIME_LIMIT_S = 120
 
 
-def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
-    tmp_path, pytestconfig
-):
-    """Ctrl-C part way through ``--refine-normals pairwise_flow_normal``
+def test_cli_ctrl_c_stops_a_masked_plane_run_and_writes_nothing(tmp_path, pytestconfig):
+    """Ctrl-C part way through ``--refine-normals`` with the masked-plane normal
     stops the run before it has counted every point, and the command aborts
     without writing.
 
-    The ground truth is read in place, cut to points 86 and 116; the output
+    The ground truth is read in place, cut to points 86 and 90; the output
     would go to a temporary folder. SIGINT is raised once the run has counted
     a point. That is point 86, skipped as a point at infinity, since on one
     worker the points are taken in order and on more they start together. So
     the binding's next check for signals, at most 50 ms later, finds SIGINT
-    while point 116's step, 0.8 s even on 32 threads, still runs: the
-    interrupt lands inside the binding with point 116 still to count.
+    while point 90's step, 1.8 s even on 32 threads, still runs: the
+    interrupt lands inside the binding with point 90 still to count.
 
     A run that ignored Ctrl-C would count both points in seconds and fail the
     count's assertion. One that never returned is ended by faulthandler,
@@ -515,7 +469,7 @@ def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
                     str(SEOUL_BULL_GROUND_TRUTH),
                     str(output_sfmr),
                     "--refine-normals",
-                    "pairwise_flow_normal",
+                    _CTRL_C_VALUE,
                 ],
             )
     finally:
@@ -540,7 +494,7 @@ def test_cli_ctrl_c_stops_a_pairwise_flow_run_and_writes_nothing(
 
 
 def test_cli_refine_normals_op_reaches_the_transform(seoul_bull_workspace):
-    """``--refine-normals pairwise_flow_normal`` builds a pairwise-flow step,
+    """``--refine-normals grown_plane_normal`` builds a grown-plane step,
     separated or joined. The refinement is stubbed: this checks the option
     reading."""
     output_sfmr = seoul_bull_workspace.with_name("refined_op.sfmr")
@@ -559,20 +513,20 @@ def test_cli_refine_normals_op_reaches_the_transform(seoul_bull_workspace):
                 str(output_sfmr),
                 "--to-embedded-patches",
                 "--refine-normals",
-                "pairwise_flow_normal",
-                "--refine-normals=pairwise_flow_normal,resolution=32",
+                "grown_plane_normal",
+                "--refine-normals=grown_plane_normal,resolution=32",
                 "--refine-normals",
             ],
         )
 
     assert result.exit_code == 0, result.output
     assert [t.params["normal"]["op"] for t in captured] == [
-        "pairwise_flow_normal",
-        "pairwise_flow_normal",
+        "grown_plane_normal",
+        "grown_plane_normal",
         "masked_plane_normal",
     ]
     assert captured[1].params["normal"]["params"]["resolution"] == 32
-    assert "Refine all normals (pairwise_flow_normal)" in result.output
+    assert "Refine all normals (grown_plane_normal)" in result.output
 
 
 def test_refine_normals_rejects_sift_files(seoul_bull_workspace):

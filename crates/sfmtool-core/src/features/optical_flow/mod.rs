@@ -66,10 +66,7 @@ pub(crate) use params::check_data_length;
 
 use crate::progress::Progress;
 
-// Crate-visible for the bench's pairwise-flow normal, which reads each crop
-// it renders at the level of this pyramid that a pair of crops is compared
-// at, so every crop is blurred with the kernel the flow itself uses.
-pub(crate) use pyramid::ImagePyramid;
+use pyramid::ImagePyramid;
 
 /// Internals exposed for benchmarking only. Not part of the public API.
 #[doc(hidden)]

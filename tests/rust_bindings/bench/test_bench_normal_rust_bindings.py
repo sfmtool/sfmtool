@@ -3,12 +3,12 @@
 
 """Tests for the bindings of the bench's normal steps.
 
-``grown_plane_normal``, ``pairwise_flow_normal`` and ``masked_plane_normal``
-are proved in Rust on synthetic planes; what is checked here is that each
-binding hands back a new track and a report that carries the step's numbers in
-the documented words, and that the settings reach the step. One test runs the
-grown plane normal on a ground-truth point whose repeated passes did not settle
-before the working grid was laid at each stage's plane.
+``grown_plane_normal`` and ``masked_plane_normal`` are proved in Rust on
+synthetic planes; what is checked here is that each binding hands back a new
+track and a report that carries the step's numbers in the documented words, and
+that the settings reach the step. One test runs the grown plane normal on a
+ground-truth point whose repeated passes did not settle before the working grid
+was laid at each stage's plane.
 """
 
 from pathlib import Path
@@ -24,7 +24,6 @@ from sfmtool.bench import (
     fit,
     grown_plane_normal,
     masked_plane_normal,
-    pairwise_flow_normal,
 )
 from sfmtool.fileio import read_image_rgb
 from sfmtool.patches import ImagePyramidSet
@@ -526,43 +525,12 @@ def _assert_same(a, b):
         assert a == b
 
 
-# The rounds the step runs at most, the radii it fits each pair at, the most
-# pairs it reads, and the largest sigma of a determined fit.
-PAIRWISE_ROUNDS = 3
-PAIRWISE_RADII = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0]
-PAIRWISE_MAX_PAIRS = 10
-PAIRWISE_MAX_SIGMA_DEG = 10.0
+# The point of seoul_bull v02, seen in 7 images, that the masked-plane normal's
+# tests run on.
+V02_POINT = 2
 
-PAIRWISE_OUTCOMES = {"turned", "single_pair", "undetermined", "unstable"}
-PAIRWISE_CROP_KEYS = {
-    "rendered": {"kind", "image", "angle_deg", "samples_per_pixel", "coverage"},
-    "too_oblique": {"kind", "image", "angle_deg"},
-    "not_attempted": {"kind"},
-}
-PAIRWISE_FIT_KEYS = {
-    "normal",
-    "sigma_deg",
-    "sigma_texture_deg",
-    "sigma_residual_deg",
-    "offset",
-    "rms_residual",
-    "residual_variance",
-    "determined",
-    "combined",
-}
-
-
-# A point of seoul_bull v02 seen in 7 images, which the step turns in three
-# rounds of 10 pairs (2.5 degrees, at 3 half-extents), in well under a second.
-PAIRWISE_POINT = 2
-
-# The point of seoul_bull v01 whose Grown Plane turn is a weak one, and points
-# of v02 whose pairwise-flow normal is undetermined and unstable. Each keeps its
-# outcome when the keypoints move by a hundredth of a pixel, so the rounding of
-# another platform does not change it.
+# The point of seoul_bull v01 whose Grown Plane turn is a weak one.
 WEAK_TURN_POINT = 180
-UNDETERMINED_POINT = 84
-UNSTABLE_POINT = 110
 
 
 @pytest.fixture(scope="module")
@@ -575,164 +543,11 @@ def ground_truth():
 
 
 @pytest.fixture(scope="module")
-def flow_track(ground_truth):
-    """The track of ``PAIRWISE_POINT``, as put on the bench."""
+def v02_track(ground_truth):
+    """The track of ``V02_POINT``, as put on the bench."""
     edited, _ = ground_truth
-    _, track = create_track(Bench(), edited, PAIRWISE_POINT)
+    _, track = create_track(Bench(), edited, V02_POINT)
     return track
-
-
-@pytest.fixture(scope="module")
-def pairwise(flow_track, ground_truth):
-    """``pairwise_flow_normal`` at its defaults from ``flow_track``."""
-    edited, images = ground_truth
-    return pairwise_flow_normal(flow_track, edited, images)
-
-
-def _check_round(round_, track):
-    """One round's dict holds the step's numbers in the documented shape, and
-    its per-radius counts agree with its pairs' fits."""
-    radii, max_sigma_deg = PAIRWISE_RADII, PAIRWISE_MAX_SIGMA_DEG
-    assert np.linalg.norm(round_["plane_normal"]) == pytest.approx(1.0)
-    crops = round_["crops"]
-    assert len(crops) == track.observation_count
-    for crop in crops:
-        assert set(crop) == PAIRWISE_CROP_KEYS[crop["kind"]]
-    rendered = {k for k, c in enumerate(crops) if c["kind"] == "rendered"}
-    assert len(rendered) >= 2
-    assert round_["crop_half_width"] > 0
-    assert round_["sample_spacing"] > 0.0
-    assert [row["radius"] for row in round_["radii"]] == radii
-    assert round_["pairs"]
-    for pair in round_["pairs"]:
-        a, b = pair["observations"]
-        assert a < b and {a, b} <= rendered
-        assert pair["images"] == [crops[a]["image"], crops[b]["image"]]
-        assert pair["half_width"] > 0
-        assert len(pair["fits"]) == len(radii)
-        for fit_ in pair["fits"]:
-            if fit_ is None:
-                continue
-            assert set(fit_) == PAIRWISE_FIT_KEYS
-            assert fit_["normal"].shape == (3,) and fit_["offset"].shape == (2,)
-            assert fit_["sigma_deg"] == max(
-                fit_["sigma_texture_deg"], fit_["sigma_residual_deg"]
-            )
-            assert fit_["determined"] == (fit_["sigma_deg"] <= max_sigma_deg)
-            assert fit_["determined"] or not fit_["combined"]
-    for k, row in enumerate(round_["radii"]):
-        fits = [p["fits"][k] for p in round_["pairs"] if p["fits"][k] is not None]
-        assert row["pairs_fitted"] == len(fits)
-        assert row["pairs_determined"] == sum(f["determined"] for f in fits)
-        assert row["pairs_combined"] == sum(f["combined"] for f in fits)
-        assert (row["normal"] is None) == (row["pairs_determined"] == 0)
-    assert round_["outcome"] in PAIRWISE_OUTCOMES
-    if round_["normal"] is not None:
-        assert round_["chosen_radius"] in radii
-        assert np.linalg.norm(round_["normal"]) == pytest.approx(1.0)
-
-
-class TestPairwiseFlowNormal:
-    def test_the_report_carries_every_round(self, flow_track, pairwise):
-        turned, report = pairwise
-        _check_common(report, flow_track, turned)
-        assert _keypoints(turned) == _keypoints(flow_track)
-        est = report["estimate"]
-        assert set(est) == {
-            "kind",
-            "outcome",
-            "chosen_radius",
-            "normal",
-            "sigma_deg",
-            "turn_deg",
-            "rounds",
-        }
-        assert est["kind"] == "pairwise_flow"
-        rounds = est["rounds"]
-        assert len(rounds) == PAIRWISE_ROUNDS
-        for round_ in rounds:
-            _check_round(round_, flow_track)
-            assert len(round_["pairs"]) == PAIRWISE_MAX_PAIRS
-            assert round_["samples_per_patch"] >= 24
-        # Each round renders on the plane the round before handed on, and the
-        # last hands on none.
-        for before, after in zip(rounds, rounds[1:]):
-            np.testing.assert_array_equal(before["next_plane"], after["plane_normal"])
-        assert rounds[-1]["next_plane"] is None
-        assert est["outcome"] == rounds[-1]["outcome"] == "turned"
-        # The patch is turned to the last round's answer, facing as it did.
-        np.testing.assert_allclose(report["normal"], est["normal"], atol=1e-9)
-        assert np.dot(est["normal"], _normal(flow_track)) > 0.0
-        assert est["chosen_radius"] == rounds[-1]["chosen_radius"]
-        assert est["sigma_deg"] == rounds[-1]["sigma_deg"]
-        assert est["turn_deg"] == pytest.approx(report["tilt"]["degrees"])
-
-    def test_the_default_is_the_rust_steps_and_phases_change_nothing(
-        self, flow_track, ground_truth, pairwise
-    ):
-        edited, images = ground_truth
-        plain_track, plain = pairwise
-        progress = Progress(detailed=True)
-        turned, report = pairwise_flow_normal(
-            flow_track, edited, images, resolution=24, progress=progress
-        )
-        phases = progress.collected().phases()
-        assert "phases" not in report and "phases" not in plain
-        _assert_same(report, plain)
-        np.testing.assert_array_equal(_normal(turned), _normal(plain_track))
-        names = [phase.name for phase in phases]
-        assert names[0] == "pairwise flow normal"
-        assert phases[0].depth == 0
-        assert names.count("round") == PAIRWISE_ROUNDS
-        assert names.count("crops") == PAIRWISE_ROUNDS
-
-    def test_resolution_is_the_tile_the_closing_evaluation_reads(
-        self, flow_track, ground_truth, pairwise
-    ):
-        """The step's normal does not depend on ``resolution``, which is the
-        side of the tiles its closing evaluation reads the photographs at."""
-        edited, images = ground_truth
-        plain_track, plain = pairwise
-        turned, report = pairwise_flow_normal(flow_track, edited, images, resolution=12)
-        _assert_same(report["estimate"], plain["estimate"])
-        np.testing.assert_array_equal(_normal(turned), _normal(plain_track))
-        read, plain_read = (
-            [o["track"]["pair_zncc"] for o in t.observations]
-            for t in (turned, plain_track)
-        )
-        assert read != plain_read
-
-    def test_an_undetermined_normal_is_reported_and_not_turned_to(self, ground_truth):
-        """Point 84, seen in three images, of whose pairs no radius of the
-        first round gives a determined fit, so that round is the last."""
-        edited, images = ground_truth
-        _, track = create_track(Bench(), edited, UNDETERMINED_POINT)
-        turned, report = pairwise_flow_normal(track, edited, images)
-        est = report["estimate"]
-        assert est["outcome"] == "undetermined"
-        assert est["rounds"][0]["pairs"]
-        assert all(row["normal"] is None for row in est["rounds"][-1]["radii"])
-        for key in ("chosen_radius", "normal", "sigma_deg", "turn_deg"):
-            assert est[key] is None, key
-        np.testing.assert_allclose(_normal(turned), _normal(track), atol=1e-9)
-
-    def test_bad_settings_are_refused(self, flow_track, ground_truth):
-        edited, images = ground_truth
-        for value in [1, 1025, 2**31]:
-            with pytest.raises(ValueError, match="resolution"):
-                pairwise_flow_normal(flow_track, edited, images, resolution=value)
-
-    def test_a_constant_of_the_step_is_not_a_keyword(self, flow_track, ground_truth):
-        edited, images = ground_truth
-        for name in ["rounds", "radii", "flow_patch_size", "fit"]:
-            with pytest.raises(TypeError, match=name):
-                pairwise_flow_normal(flow_track, edited, images, **{name: 1})
-
-    def test_a_cluster_is_refused(self, ground_truth):
-        edited, images = ground_truth
-        _, track = create_cluster(Bench(), 4, "IMG_0042", (142.0, 197.5), radius_px=7.5)
-        with pytest.raises(ValueError, match="cluster"):
-            pairwise_flow_normal(track, edited, images)
 
 
 MASKED_OUTCOMES = {
@@ -747,16 +562,16 @@ SHARE_KEYS = {"member", "off", "no_height", "unknown", "mask"}
 
 
 @pytest.fixture(scope="module")
-def masked(flow_track, ground_truth):
-    """``masked_plane_normal`` at its defaults from ``flow_track``."""
+def masked(v02_track, ground_truth):
+    """``masked_plane_normal`` at its defaults from ``v02_track``."""
     edited, images = ground_truth
-    return masked_plane_normal(flow_track, edited, images)
+    return masked_plane_normal(v02_track, edited, images)
 
 
 class TestMaskedPlaneNormal:
-    def test_the_report_carries_both_stages(self, flow_track, ground_truth, masked):
+    def test_the_report_carries_both_stages(self, v02_track, ground_truth, masked):
         turned, report = masked
-        _check_common(report, flow_track, turned)
+        _check_common(report, v02_track, turned)
         e = report["estimate"]
         assert e["kind"] == "masked_plane"
         assert e["start"] == "grown_plane"
@@ -783,7 +598,7 @@ class TestMaskedPlaneNormal:
         # The masked fit starts where Grown Plane Normal leaves the patch.
         edited, images = ground_truth
         progress = Progress()
-        grown, _ = grown_plane_normal(flow_track, edited, images, progress=progress)
+        grown, _ = grown_plane_normal(v02_track, edited, images, progress=progress)
         np.testing.assert_allclose(e["start_normal"], _normal(grown), atol=1e-9)
         # Without detail the step's phases are recorded and its detail
         # phases, such as `setup` and `turn`, are not.
@@ -792,18 +607,18 @@ class TestMaskedPlaneNormal:
         assert "setup" not in names and "turn" not in names
 
     def test_the_masked_fit_alone_starts_from_the_given_normal(
-        self, flow_track, ground_truth
+        self, v02_track, ground_truth
     ):
         edited, images = ground_truth
         progress = Progress()
         _, report = masked_plane_normal(
-            flow_track, edited, images, start="given", progress=progress
+            v02_track, edited, images, start="given", progress=progress
         )
         phases = progress.collected().phases()
         assert (phases[0].name, phases[0].depth) == ("masked plane normal", 0)
         e = report["estimate"]
         assert e["start"] == "given" and e["grown_plane"] is None
-        np.testing.assert_allclose(e["start_normal"], _normal(flow_track), atol=1e-9)
+        np.testing.assert_allclose(e["start_normal"], _normal(v02_track), atol=1e-9)
 
     def test_a_state_returned_is_taken_back(self, ground_truth, masked):
         edited, images = ground_truth
@@ -841,7 +656,7 @@ class TestMaskedPlaneNormal:
                 warm_start=dict(state, classes=["sideways"] * len(state["classes"])),
             )
 
-    def test_bad_settings_are_refused(self, flow_track, ground_truth):
+    def test_bad_settings_are_refused(self, v02_track, ground_truth):
         edited, images = ground_truth
         for name, value in [
             ("cell_side", 7),
@@ -851,9 +666,9 @@ class TestMaskedPlaneNormal:
             ("read_half_extents", float("nan")),
         ]:
             with pytest.raises(ValueError, match=name):
-                masked_plane_normal(flow_track, edited, images, **{name: value})
+                masked_plane_normal(v02_track, edited, images, **{name: value})
         with pytest.raises(ValueError, match="start"):
-            masked_plane_normal(flow_track, edited, images, start="sideways")
+            masked_plane_normal(v02_track, edited, images, start="sideways")
 
     def test_repeated_presses_with_the_state_returned_stay_put(self, ground_truth):
         """seoul_bull v02 point 37, seen by four views: each call after the
@@ -906,7 +721,7 @@ class TestMaskedPlaneNormal:
             images
         )
         edited = EditedReconstruction(calibrated)
-        _, track = create_track(Bench(), edited, PAIRWISE_POINT)
+        _, track = create_track(Bench(), edited, V02_POINT)
         _, report = masked_plane_normal(track, edited, images)
         e = report["estimate"]
         assert e["read_by_colour"] is False
@@ -932,7 +747,7 @@ class TestMaskedPlaneNormal:
         path = SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr"
         recon = SfmrReconstruction.load(str(path)).to_patch_surfaces()
         edited = EditedReconstruction(recon)
-        _, track = create_track(Bench(), edited, PAIRWISE_POINT)
+        _, track = create_track(Bench(), edited, V02_POINT)
         before = track.patch_surface
         assert before["patch_surface_status"] == "unmeasured"
         assert np.all(before["patch_height_codes_y_x"] == 0)
@@ -961,16 +776,14 @@ class TestMaskedPlaneNormal:
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
         run, run_report = refine_all_normals(
-            recon, images, point_indexes=[PAIRWISE_POINT], normal="masked_plane_normal"
+            recon, images, point_indexes=[V02_POINT], normal="masked_plane_normal"
         )
         # The run reports the same answer for its colour test as the step.
         assert run_report["colour_test"] == "not_available"
-        assert (
-            bench.patch_surface_status[row] == run.patch_surface_status[PAIRWISE_POINT]
-        )
+        assert bench.patch_surface_status[row] == run.patch_surface_status[V02_POINT]
         np.testing.assert_array_equal(
             bench.patch_height_codes_y_x[row],
-            run.patch_height_codes_y_x[PAIRWISE_POINT],
+            run.patch_height_codes_y_x[V02_POINT],
         )
         np.testing.assert_array_equal(bench.patch_height_codes_y_x[row], codes)
 
@@ -979,9 +792,7 @@ class TestMaskedPlaneNormal:
             count = np.count_nonzero(rec.track_point_indexes == point)
             return rec.patch_visibility_y_x_bits[first : first + count]
 
-        np.testing.assert_array_equal(
-            observed(bench, row), observed(run, PAIRWISE_POINT)
-        )
+        np.testing.assert_array_equal(observed(bench, row), observed(run, V02_POINT))
 
     def test_the_bench_commits_the_bitmap_and_readings_refine_all_normals_stores(
         self, ground_truth

@@ -9,17 +9,15 @@
 
 use nalgebra::Vector3;
 
-use super::super::pairwise_flow::texture::Sym2;
 use super::cells::{
     read_views, summarise, Analysis, CellGrid, ColourCrops, ReferenceCells, ViewCells,
 };
 use super::colour::{self, colour_crop, FlaggedViewPolicy};
 use super::fit::fit_tilt;
+use super::texture::Sym2;
 use super::*;
 use crate::features::optical_flow::GrayImage;
 use crate::progress::Progress;
-
-use super::super::pairwise_flow::crops::Crop;
 
 /// A read square of 48 samples over six half-extents of 1: 11 cells a side,
 /// one photograph pixel a sample.
@@ -261,8 +259,6 @@ fn a_texture_that_locks_one_direction_informs_only_that_direction() {
         valid: vec![true; side * side],
         centre: Vector3::new(0.0, 0.0, 4.0),
         angle_deg: 0.0,
-        samples_per_pixel: 1.0,
-        coverage: 1.0,
         stored: None,
     };
     let reference = ReferenceCells::new(&crop, &grid);
@@ -779,8 +775,6 @@ fn the_cell_search_reads_the_same_shifts_and_scores_to_the_last_bit() {
             valid: read.iter().map(Option::is_some).collect(),
             centre,
             angle_deg: 0.0,
-            samples_per_pixel: 1.0,
-            coverage: 1.0,
             stored: None,
         }
     };
@@ -886,7 +880,7 @@ fn colour_crop_of(
     colour: &dyn Fn(f64, f64) -> [u8; 3],
     centre: Vector3<f64>,
 ) -> Crop {
-    use super::super::pairwise_flow::crops::StoredCrop;
+    use super::crops::StoredCrop;
     let side = grid.side + 2 * grid.margin;
     let at = |k: usize| ((k % side) as f64, (k / side) as f64);
     let rgb: Vec<[u8; 3]> = (0..side * side).map(|k| colour(at(k).0, at(k).1)).collect();
@@ -899,8 +893,6 @@ fn colour_crop_of(
         valid: vec![true; side * side],
         centre,
         angle_deg: 0.0,
-        samples_per_pixel: 1.0,
-        coverage: 1.0,
         stored: Some(StoredCrop {
             rgb,
             // Every crop of these tests at one place in the photograph, so

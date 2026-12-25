@@ -1,12 +1,10 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The three steps that estimate which way a track's patch faces and tilt it
+//! The two steps that estimate which way a track's patch faces and tilt it
 //! there: [`grown_plane_normal`], from one plane fitted directly to the
-//! photographs, view by view, [`pairwise_flow_normal`], from the dense optical
-//! flow between pairs of the views rendered on a common plane, and
-//! [`masked_plane_normal`], from the cells of a wider square that lie on one
-//! plane, after Grown Plane.
+//! photographs, view by view, and [`masked_plane_normal`], from the cells of
+//! a wider square that lie on one plane, after Grown Plane.
 //!
 //! `specs/core/bench/editable-track.md` § "Estimating the normal" is the
 //! design. A [`fit`](super::fit::fit) moves the patch's centre and leaves its
@@ -36,11 +34,8 @@ use super::track::{EditableTrack, Stage, StageKind};
 use sfmtool_sfmr_format::PatchSurfaceStatus;
 use working_memory::{closing_bytes, grid_bytes};
 
-use crate::features::optical_flow::OpticalFlowError;
-
 mod grown_plane;
 mod masked_plane;
-mod pairwise_flow;
 pub(in crate::bench) mod working_memory;
 
 pub use working_memory::{WorkingCause, WorkingMemory, WorkingSizes, MAX_POINT_WORKING_BYTES};
@@ -58,11 +53,6 @@ pub use masked_plane::{
     MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading, MaskedPlaneShares,
     MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
     MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
-};
-pub use pairwise_flow::{
-    pairwise_flow_normal, PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions,
-    PairwiseFlowOutcome, PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound,
-    PairwiseFlowRounds,
 };
 
 /// The default patch resolution of the normal steps, samples a side: that of
@@ -101,14 +91,9 @@ pub enum NormalError {
     /// A [`GrownPlaneNormalOptions`] setting, named by its key path, is outside what the step
     /// takes ([`GrownPlaneNormalOptions::check`]).
     BadGrownPlaneOption(String),
-    /// A [`PairwiseFlowNormalOptions`] setting, named by its key path, is outside what the
-    /// pairwise-flow normal takes ([`PairwiseFlowNormalOptions::check`]).
-    BadPairwiseFlowOption(String),
     /// A [`MaskedPlaneNormalOptions`] setting, named by its key path, is outside what the
     /// step takes ([`MaskedPlaneNormalOptions::check`]).
     BadMaskedPlaneOption(String),
-    /// The optical flow refused a pair of the pairwise-flow normal's crops.
-    Flow(OpticalFlowError),
     /// The turn to the estimated normal was refused.
     Tilt(TrackEditError),
     /// The views were refused before the step read any
@@ -144,19 +129,12 @@ impl std::fmt::Display for NormalError {
                     "the grown plane normal's {name} is outside what it takes"
                 )
             }
-            NormalError::BadPairwiseFlowOption(name) => {
-                write!(
-                    f,
-                    "the pairwise flow normal's {name} is outside what it takes"
-                )
-            }
             NormalError::BadMaskedPlaneOption(name) => {
                 write!(
                     f,
                     "the masked plane normal's {name} is outside what it takes"
                 )
             }
-            NormalError::Flow(e) => write!(f, "the optical flow refused a pair of crops: {e}"),
             NormalError::Tilt(e) => write!(f, "{e}"),
             NormalError::Evaluate(e) => write!(f, "{e}"),
             NormalError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
@@ -177,9 +155,7 @@ impl NormalError {
             NormalError::AtInfinity => "at_infinity",
             NormalError::TooFewObservations(_) => "too_few_observations",
             NormalError::BadGrownPlaneOption(_) => "bad_grown_plane_option",
-            NormalError::BadPairwiseFlowOption(_) => "bad_pairwise_flow_option",
             NormalError::BadMaskedPlaneOption(_) => "bad_masked_plane_option",
-            NormalError::Flow(_) => "flow",
             NormalError::Tilt(_) => "tilt",
             NormalError::Evaluate(_) => "evaluate",
             NormalError::Photograph(_) => "photograph",
@@ -254,8 +230,6 @@ impl From<TrackEditError> for NormalError {
 pub enum NormalEstimate {
     /// [`grown_plane_normal`]'s sequence of views.
     GrownPlane(Box<GrownPlaneSequence>),
-    /// [`pairwise_flow_normal`]'s rounds.
-    PairwiseFlow(Box<PairwiseFlowRounds>),
     /// [`masked_plane_normal`]'s Grown Plane stage and masked fit.
     MaskedPlane(Box<MaskedPlaneFit>),
 }
@@ -271,7 +245,7 @@ pub struct NormalReport {
     /// The reading of the turned track.
     pub evaluate: EvaluateReport,
     /// Whether the track carried a measured patch surface that the step
-    /// discarded: every step but [`masked_plane_normal`] measures no
+    /// discarded: [`grown_plane_normal`] measures no
     /// surface, so where it answers it leaves the patch its flat square in
     /// the frame it answers with, the point unmeasured. `false` for the
     /// masked-plane normal, which states the surface it measured
@@ -284,7 +258,6 @@ impl std::fmt::Display for NormalReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.estimate {
             NormalEstimate::GrownPlane(sequence) => write!(f, "{sequence}")?,
-            NormalEstimate::PairwiseFlow(rounds) => write!(f, "{rounds}")?,
             NormalEstimate::MaskedPlane(fit) => write!(f, "{fit}")?,
         }
         write!(f, ", turned {:.1}\u{b0}", self.tilt.degrees)?;
@@ -332,7 +305,8 @@ impl std::fmt::Display for NormalReport {
 /// ```
 pub trait TrackNormal: std::fmt::Debug + Send + Sync {
     /// Turn `track`'s patch to the step's normal, as the step's own function
-    /// does ([`grown_plane_normal`] and the others) with these settings.
+    /// does ([`grown_plane_normal`] or [`masked_plane_normal`]) with these
+    /// settings.
     fn run(
         &self,
         track: &EditableTrack,
@@ -394,36 +368,6 @@ impl TrackNormal for GrownPlaneNormalOptions {
             per_point: grid.saturating_add(records).saturating_add(closing),
             per_part: 0,
             parts: 0,
-            cause,
-        }
-    }
-}
-
-impl TrackNormal for PairwiseFlowNormalOptions {
-    fn run(
-        &self,
-        track: &EditableTrack,
-        edited: &EditedReconstruction,
-        images: &[ProjectedImage<'_>],
-        pool: &RegionPool,
-        progress: &Progress<'_>,
-    ) -> Result<(EditableTrack, NormalReport), NormalError> {
-        pairwise_flow_normal(track, edited, images, pool, self, progress)
-    }
-
-    fn check(&self) -> Result<(), NormalError> {
-        PairwiseFlowNormalOptions::check(self)
-    }
-
-    fn working_memory(&self, sizes: WorkingSizes) -> WorkingMemory {
-        // Every view of the chosen pairs has a crop and its pyramid.
-        let views = sizes.views.min(2 * pairwise_flow::MAX_PAIRS) as u64;
-        let crops = grid_bytes(pairwise_flow::MAX_CROP_SAMPLES, 16).saturating_mul(views);
-        let (closing, cause) = closing_bytes(self.resolution, sizes);
-        WorkingMemory {
-            per_point: crops.saturating_add(closing),
-            per_part: pairwise_flow::PAIR_BYTES,
-            parts: pairwise_flow::MAX_PAIRS,
             cause,
         }
     }
@@ -546,8 +490,7 @@ fn patch_frame_of(track: &EditableTrack) -> OrientedPatch {
 }
 
 /// The track's `in` observations, the first of each image: `(observation,
-/// image)`, in the track's order. The views the pairwise-flow and the
-/// masked-plane normals read.
+/// image)`, in the track's order. The views the masked-plane normal reads.
 fn in_views_once(track: &EditableTrack) -> Vec<(usize, u32)> {
     let mut images_seen = std::collections::HashSet::new();
     track
@@ -601,8 +544,8 @@ pub(crate) fn measured(value: f64) -> Option<f64> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::bench) enum TurnSurface {
     /// Give the turned track the flat square of its frame
-    /// ([`flatten_patch_surface`]): the end of every step that measures no
-    /// surface.
+    /// ([`flatten_patch_surface`]): the end of [`grown_plane_normal`], which
+    /// measures no surface.
     Flat,
     /// Keep the surface the track carries, read in the turned frame by the
     /// carry rule: the masked-plane normal's, which then states the surface

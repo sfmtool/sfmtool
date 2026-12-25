@@ -64,7 +64,6 @@ mod measurement;
 mod nearby;
 mod nearby_tracks;
 mod normal;
-mod pairwise_flow_normal;
 mod patch_file;
 mod patch_read;
 mod range;
@@ -2587,7 +2586,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     nearby::register(m)?;
     nearby_tracks::register(m)?;
     normal::register(m)?;
-    pairwise_flow_normal::register(m)?;
     patch_file::register(m)?;
     patch_read::register(m)?;
     range::register(m)?;

@@ -136,17 +136,15 @@ pub use nearby::{
     ReadSiftFilesError, Refit, SourceReport, StopRule, WideAmong, PATCH_GRID,
 };
 pub use normal::{
-    grown_plane_normal, masked_plane_normal, normal_preconditions, pairwise_flow_normal,
-    track_normal_preconditions, GrownPlaneAttempt, GrownPlaneGridRound, GrownPlaneNormalOptions,
-    GrownPlaneOutcome, GrownPlanePair, GrownPlanePartner, GrownPlanePick, GrownPlanePrecision,
-    GrownPlaneRefusal, GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry,
-    GrownPlaneTryOutcome, GrownPlaneView, MaskedPlaneCellClass, MaskedPlaneColourTest,
-    MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading,
-    MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState,
-    MaskedPlaneSurface, MaskedPlaneWarmStart, NormalError, NormalEstimate, NormalReport,
-    PairwiseFlowCrop, PairwiseFlowFit, PairwiseFlowNormalOptions, PairwiseFlowOutcome,
-    PairwiseFlowPair, PairwiseFlowRadius, PairwiseFlowRound, PairwiseFlowRounds, TrackNormal,
-    WorkingCause, WorkingMemory, WorkingSizes, MASKED_PLANE_NORMAL, MAX_POINT_WORKING_BYTES,
+    grown_plane_normal, masked_plane_normal, normal_preconditions, track_normal_preconditions,
+    GrownPlaneAttempt, GrownPlaneGridRound, GrownPlaneNormalOptions, GrownPlaneOutcome,
+    GrownPlanePair, GrownPlanePartner, GrownPlanePick, GrownPlanePrecision, GrownPlaneRefusal,
+    GrownPlaneSequence, GrownPlaneTiltStart, GrownPlaneTry, GrownPlaneTryOutcome, GrownPlaneView,
+    MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit, MaskedPlaneNormalOptions,
+    MaskedPlaneOutcome, MaskedPlaneReading, MaskedPlaneShares, MaskedPlaneSkipReason,
+    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart, NormalError,
+    NormalEstimate, NormalReport, TrackNormal, WorkingCause, WorkingMemory, WorkingSizes,
+    MASKED_PLANE_NORMAL, MAX_POINT_WORKING_BYTES,
 };
 pub use patch_file::{
     load_patch, load_patch_on_bench, patch_file_data, save_patch, save_point_patch,

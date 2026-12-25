@@ -813,11 +813,8 @@ positions, keypoints, poses and cameras unchanged; a point that already holds
 a measured patch surface skips the grown-plane normal and continues from its
 own frame, whatever produced that surface, and in a reconstruction that holds
 patch surfaces each turned point gets the patch surface it measures.
-`grown_plane_normal` runs the grown-plane normal alone, as *Refine All
-Normals ▸ Grown Plane* does, tens of milliseconds per point.
-`pairwise_flow_normal` fits the plane to the
-optical flow between pairs of the point's views, as *Refine All Normals ▸
-Pairwise Flow* does, seconds of one thread per point. `KEY=VALUE`
+`grown_plane_normal` runs the grown-plane normal alone, as *Refine All Normals
+▸ Grown Plane* does, tens of milliseconds per point. `KEY=VALUE`
 sets any setting of the op, in the text form of
 [params.md](../../../params.md#the-text-form), and `--op-help OP` prints them
 and exits.
@@ -841,7 +838,6 @@ and prints.
 --refine-normals
 --to-embedded-patches --refine-normals
 --to-embedded-patches --add-patch-bitmaps --refine-normals
---refine-normals pairwise_flow_normal
 --refine-normals grown_plane_normal,resolution=32
 --refine-normals colour_reading=on
 ```

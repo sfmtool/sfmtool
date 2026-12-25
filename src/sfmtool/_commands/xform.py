@@ -591,7 +591,7 @@ def xform(ctx, input_path, output_path, **kwargs):
     \b
     Optimization:
       --bundle-adjust [PARAMS]            Apply bundle adjustment (cameras=, cross=, principal_point=, image_*=, scanlines=, trend=)
-      --refine-normals [OP][,KEY=VAL...]  Turn each patch to the normal OP finds (reads source images); OP is masked_plane_normal (the default), grown_plane_normal or pairwise_flow_normal
+      --refine-normals [OP][,KEY=VAL...]  Turn each patch to the normal OP finds (reads source images); OP is masked_plane_normal (the default) or grown_plane_normal
       --op-help OP                        Say what OP does, list its KEY=VAL settings, and exit
       --refine-keypoints [PARAMS]         Refine per-observation keypoints to sub-pixel (reads source images)
       --localize-keypoints [PARAMS]       Cross-view keypoint search; drops non-registering views (reads source images)
@@ -682,10 +682,6 @@ def xform(ctx, input_path, output_path, **kwargs):
     \b
         # Refine keypoints to sub-pixel and refine normals in one pass
         sfm xform in.sfmr out.sfmr --refine-keypoints --refine-normals
-
-    \b
-        # Refine normals with the pairwise-flow normal (seconds of one thread per point)
-        sfm xform in.sfmr out.sfmr --refine-normals pairwise_flow_normal
 
     \b
         # Refine normals with the grown-plane normal alone (tens of milliseconds

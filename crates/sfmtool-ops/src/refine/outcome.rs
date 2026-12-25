@@ -8,7 +8,7 @@ use sfmtool_core::bench::{NormalError, RefineNormalsOutcome, RefineNormalsReport
 use crate::text::{counted, reasons};
 
 /// How many groups [`left_as_they_were`] names.
-const LEFT_REASONS: usize = 9;
+const LEFT_REASONS: usize = 8;
 
 /// Where a point the step refused goes in the sentence, and the words that
 /// say why: the step's refusal, or `None` for a point the step turned and
@@ -27,17 +27,15 @@ fn left_as_they_were(error: Option<&NormalError>) -> (usize, &'static str) {
         // of a value comes onto its track at the track stage.
         Some(NormalError::AtInfinity) => (5, "at infinity"),
         Some(NormalError::ClusterStage) => (6, "at the cluster stage"),
-        Some(NormalError::Flow(_)) => (7, "whose optical flow was refused"),
         // None of these reaches a point: the run checks the step's options
         // once, up front, and a photograph that cannot be read ends the run
         // as a cancel does.
         Some(
             NormalError::BadGrownPlaneOption(_)
-            | NormalError::BadPairwiseFlowOption(_)
             | NormalError::BadMaskedPlaneOption(_)
             | NormalError::Cancelled
             | NormalError::Photograph(_),
-        ) => (8, "whose step did not run"),
+        ) => (7, "whose step did not run"),
     }
 }
 
@@ -53,10 +51,6 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
     if low > 0 {
         text.push_str(&format!(", {low} of them with low confidence"));
     }
-    let single_pair = report.single_pair;
-    if single_pair > 0 {
-        text.push_str(&format!(", {single_pair} of them from a single pair"));
-    }
     let grown_plane_only = report.grown_plane_only;
     if grown_plane_only > 0 {
         text.push_str(&format!(
@@ -69,8 +63,8 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
             ", {measured} of them with a measured patch surface"
         ));
     }
-    // A step that measures no surface leaves a measured point its flat
-    // square, turned or not, as Track View's step does.
+    // The grown-plane normal measures no surface and leaves a measured point
+    // its flat square, turned or not, as Track View's step does.
     let discarded = report.discarded_surfaces;
     if discarded > 0 {
         text.push_str(&format!(
@@ -85,8 +79,6 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
     let left = [
         (report.none_joined, "with no view joined"),
         (report.weak_turn, "with a large turn on weak evidence"),
-        (report.undetermined, "undetermined"),
-        (report.unstable, "unstable"),
         (report.no_masked_fit, "with no plane found"),
     ];
     let unchanged_normals: usize = left.iter().map(|(n, _)| n).sum();

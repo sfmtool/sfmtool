@@ -42,12 +42,12 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 ([core/geometry/rotation-only-start.md](core/geometry/rotation-only-start.md)),
 `rotation_init`
 ([core/geometry/rotation-init.md](core/geometry/rotation-init.md)),
-`NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
-`pairwise_flow_normal` and `masked_plane_normal`,
-`sfmtool.matching.refine_cluster_patches`, `PatchCloud`'s
-`from_reconstruction`, `from_tracks`, `select_views`, `localize_keypoints`,
-`refine_keypoints`, `validate_member_coherence`, `render_bitmaps` and
-`read_observations`, `sfmtool.patches.spawn_candidate_tracks`
+`NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal` and
+`masked_plane_normal`, `sfmtool.matching.refine_cluster_patches`,
+`PatchCloud`'s `from_reconstruction`, `from_tracks`, `select_views`,
+`localize_keypoints`, `refine_keypoints`, `validate_member_coherence`,
+`render_bitmaps` and `read_observations`,
+`sfmtool.patches.spawn_candidate_tracks`
 ([core/patch/candidate-track-spawning.md](core/patch/candidate-track-spawning.md)),
 `sfmtool.spherical.PerSphericalTileSourceStack.build_rotation_only`
 ([core/spherical/per-spherical-tile-source-stack.md](core/spherical/per-spherical-tile-source-stack.md)),

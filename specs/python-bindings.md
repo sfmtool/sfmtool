@@ -875,8 +875,8 @@ says, with or without a `Progress`:
   ([rotation-init.md](core/geometry/rotation-init.md)),
   `NamedImageLists.resolve`
   ([named-image-lists.md](workspace/named-image-lists.md)), the normal steps
-  `sfmtool.bench.grown_plane_normal`, `pairwise_flow_normal` and
-  `masked_plane_normal` ([editable-track.md](core/bench/editable-track.md)),
+  `sfmtool.bench.grown_plane_normal` and `masked_plane_normal`
+  ([editable-track.md](core/bench/editable-track.md)),
   `sfmtool.fileio.read_sift`, `read_sift_partial`, `write_sift` and
   `verify_sift` ([sift-file-format.md](formats/sift-file-format.md#implementations)),
   which count the archive's `entry`s,
@@ -1061,8 +1061,7 @@ Paths in the *Source* column are relative to
 | [bench.rs](../crates/sfmtool-py/src/bench.rs) | `Bench`, `EditableTrack`, and the track steps `create_track`, `create_cluster`, `add_observation`, `sight_observation`, `shape_observation`, the verdict steps (`set_verdict`, `pin_verdict`, `unpin_verdict`, `apply_thresholds`), `set_reference`, the patch steps (`translate_patch`, `translate_patch_to_pixel`, `tilt_patch`, `spin_patch`, `resize_patch`, `resize_patch_to_pixel`), `search_descriptors`, `search_geometry`, `evaluate`, `fit`, `set_stage`, `split`, `duplicate`, `commit` | [bench.md](core/bench/bench.md), [editable-track.md](core/bench/editable-track.md) |
 | [bench/patch_file.rs](../crates/sfmtool-py/src/bench/patch_file.rs) | `save_patch`, `save_point_patch`, `load_patch`, `load_patch_on_bench` | [patch-file.md](core/bench/patch-file.md) |
 | [bench/measurement.rs](../crates/sfmtool-py/src/bench/measurement.rs) | `EditableMeasurement`, `put_measurement`, `commit_measurement` | [editable-measurement.md](core/bench/editable-measurement.md) |
-| [bench/normal.rs](../crates/sfmtool-py/src/bench/normal.rs) | the normal step `grown_plane_normal`, and the report dict of every normal step | [grown-plane-normal.md](core/bench/grown-plane-normal.md) § "Python binding" |
-| [bench/pairwise_flow_normal.rs](../crates/sfmtool-py/src/bench/pairwise_flow_normal.rs) | the normal step `pairwise_flow_normal` | [pairwise-flow-normal.md](core/bench/pairwise-flow-normal.md) § "Python binding" |
+| [bench/normal.rs](../crates/sfmtool-py/src/bench/normal.rs) | the normal step `grown_plane_normal`, and the report dict of both normal steps | [grown-plane-normal.md](core/bench/grown-plane-normal.md) § "Python binding" |
 | [bench/masked_plane_normal.rs](../crates/sfmtool-py/src/bench/masked_plane_normal.rs) | the normal step `masked_plane_normal` | [masked-plane-normal.md](core/bench/masked-plane-normal.md) § "Python binding" |
 | [bench/track_at_pixel.rs](../crates/sfmtool-py/src/bench/track_at_pixel.rs) | `build_track_at_pixel`, `TrackAtPixelSources`, `TrackAtPixelError` | [track-at-pixel.md](core/bench/track-at-pixel.md) |
 | [bench/nearby.rs](../crates/sfmtool-py/src/bench/nearby.rs) | `NearbyTrackSources`, whose `progress=None` receives the count of `.sift` files read, as `image`, `nearby_points`, `nearby_cluster_tracks`, `guided_matches`, `constellation_seeds` | [nearby-sources.md](core/bench/nearby-sources.md) |
