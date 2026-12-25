@@ -756,7 +756,8 @@ an `ImagePyramidSet`, and a `sfmtool.progress.Progress` run under
 observation, checked as the calibration checks its own: a view it marks takes
 no part in what the views are judged against, and is judged itself
 ([core/reconstruction/clear-inconsistent-colour.md § Left-out views](core/reconstruction/clear-inconsistent-colour.md#left-out-views)).
-The other keywords are the fields of `ClearInconsistentColourOptions`, a keyword left `None` taking its default
+The other keywords are the fields of `ClearInconsistentColourOptions`, a
+keyword left `None` taking its default
 (0.9973, 0.99, 0.33, 0.5, 100, 5, 1.15, `"per_view"` and `True`). A value out of
 range raises `ValueError` before a list of images is built into pyramids
 (`ClearInconsistentColourOptions::validate`), as does a `sampler` that is not

@@ -256,13 +256,19 @@ What is decided for the other views is therefore what the same noise floors,
 bar and minimum region decide where the reconstruction does not hold the
 left-out ones. The decision for a left-out view has the same effect as for
 any other: it is retired where it is flagged over the limit, and otherwise
-keeps its observation.
+keeps its observation. A left-out view can be its point's reference view, which
+is replaced where it is flagged, and one with no flagged texel can be chosen as
+the new reference, as any other view can.
 
-A stored test is judged by whichever views are left out. The colour model does
+The step judges by a stored test, where it judges by one at all, whichever
+views are left out. The colour model does
 not record which views its calibration left out, so a caller gives the
 calibration and the step the same ones: the test the calibration stored is
-then the one the step would read. The `sfm xform` step and the viewer's edit
-leave no view out. The caller that chooses which views to leave out, a loop of
+then the one the step would read. A run that is given none, on a
+reconstruction whose calibration left views out, judges by noise floors, a bar
+and a minimum region that were read with those views left out, as it takes the
+views into the common colour space by records fitted without them. The
+`sfm xform` step and the viewer's edit leave no view out. The caller that chooses which views to leave out, a loop of
 the two, is proposed in
 [drafts/view-direction-term-stored.md § Part B](../../drafts/view-direction-term-stored.md#part-b-the-outer-loop).
 
