@@ -30,26 +30,32 @@ that change adds only those two pieces.
 ### The paths that run an op by its id take every resource for photographs
 
 - **Location:** `crates/sfm-explorer/src/state/edits/run_op.rs`,
-  `operation_of`; `crates/sfmtool-py/src/ops.rs`, `refuse_unless_runnable`
-  and `op_info`.
-- **Problem:** both paths refuse an op whose `DynOp::reads()` is not
-  `OpReads::NONE`, and were written when photographs were the one resource.
-  With the SIFT index in `OpReads`, an op that reads the index and no
-  photograph would be refused by `operation_of` with "The operation reads
+  `operation_of`; `crates/sfmtool-py/src/ops.rs`, `run_op` and `op_info`.
+- **Problem:** both paths were written when photographs were the one
+  resource. `operation_of` refuses an op whose `DynOp::reads()` is not
+  `OpReads::NONE`, so with the SIFT index in `OpReads` it would refuse an op
+  that reads the index and no photograph with "The operation reads
   photographs, which the viewer does not give it yet.", which is false of
-  it; by `refuse_unless_runnable` with a sentence that names its ports and
-  no resource; and `op_info` would give it an empty `reads`, which its
-  docstring and [`specs/ops.md`](../specs/ops.md) say is an op that reads
-  nothing. Both paths also go by the declaration and not by
-  `DynOp::run_reads`, so an op that holds a resource in an `Option` would be
-  refused at settings whose run reads nothing. No registered op reads the
-  index or overrides `run_reads`, so nothing is wrong today and no standard
-  in [`specs/STANDARDS.md`](../specs/STANDARDS.md) is broken; the first op
-  that does either meets this.
-- **Proposed fix:** name the resource in each refusal from the `OpReads`
-  (`sift_index` as well as `photographs`), add `sift_index` to `op_info`'s
-  `reads` and to the spec's sentence on it, and decide whether these paths
-  ask `run_reads` at the params.
+  it. `run_op`, behind `sfmtool.ops.run` and `sfm xform`, looks only at
+  `reads().photographs` and builds a context with the photographs or with
+  nothing, so the run of an op that reads the index would end in
+  `OpError::MissingResource` naming the SIFT index, raised as a `ValueError`
+  that is not an `OpRefusedError`, and for an op that reads photographs too
+  only after they are read. `op_info` would give an op that reads only the
+  index an empty `reads`, which its docstring and
+  [`specs/ops.md`](../specs/ops.md) say is an op that reads nothing. Both
+  paths also go by the declaration and not by `DynOp::run_reads`: for an op
+  that holds its photographs in an `Option`, at settings whose run reads
+  none, `operation_of` would refuse the op and `run_op` would read
+  photographs that the run does not take. No registered op reads the index
+  or overrides `run_reads`, so nothing is wrong today and no standard in
+  [`specs/STANDARDS.md`](../specs/STANDARDS.md) is broken; the first op that
+  does either meets this.
+- **Proposed fix:** name the resource in `operation_of`'s refusal from the
+  `OpReads` (`sift_index` as well as `photographs`), have `run_op` prepare
+  the index or refuse an op that reads it before any photograph is read, add
+  `sift_index` to `op_info`'s `reads` and to the spec's sentence on it, and
+  decide whether these paths ask `run_reads` at the params.
 - **Effort:** S. **Risk:** low.
 
 ### Rustdoc links into `sfmtool_core` have no page as their target

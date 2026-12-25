@@ -314,13 +314,12 @@ pub struct GeometryViewSourceOptions {
   observes, or every image's; and whether to prepare the SIFT index. For a
   reconstruction `PhotographScope::images` lists the images whose photographs
   a run reads, its pending edits included. The caller puts the resources in an
-  `OpContext`, which
-  starts empty. A run whose context lacks a resource the run reads is refused
-  with `OpError::MissingResource`, naming it, before any work. `OpReads` and
-  `Resource` are `#[non_exhaustive]` and the fields of `OpContext` are private,
-  so a new resource changes no op and no caller that does not read it. An op
-  that reads two resources names a pair, `(A, B)`, which declares what either
-  member declares, so no type is written for a combination.
+  `OpContext`, which starts empty. A run whose context lacks a resource the run
+  reads is refused with `OpError::MissingResource`, naming it, before any work.
+  `OpReads` and `Resource` are `#[non_exhaustive]` and the fields of `OpContext`
+  are private, so a new resource changes no op and no caller that does not read
+  it. An op that reads two resources names a pair, `(A, B)`, which declares what
+  either member declares, so no type is written for a combination.
 - **One run can read less than the type declares.** A run at some settings
   does without a resource: an op with two sources of views, one switched
   off, reads nothing for that source. The op's type says which resources a
