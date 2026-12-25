@@ -11,8 +11,11 @@ Calibrate Colour Model fits a term per point together with the image records
 and stores it. Of the readers, the colour test of clearing inconsistent
 colour is built
 ([core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)),
-in an option that is on by default. The masked-plane normal's colour reading,
-the 3D view and the outer loop are not.
+in an option that is on by default. The calibration and the colour test also
+take the views to leave out, which the outer loop needs
+([core/reconstruction/clear-inconsistent-colour.md § Left-out views](../core/reconstruction/clear-inconsistent-colour.md#left-out-views)).
+The masked-plane normal's colour reading, the 3D view and the outer loop are
+not built.
 
 Amends:
 [core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term),
@@ -176,9 +179,9 @@ out, so a reader that compares a view through its term applies `φ`.
 **2. The colour test of clearing inconsistent colour** is built, in an option
 that is on by default ([open question 9](#open-questions)): the step reads
 which points have a term and the figures, and solves each point's term again
-without the view it judges. A view the loop left out of the calibration's fits
-would be judged the same way, since the file does not say which views took
-part.
+without the view it judges. The file does not say which views the calibration
+left out, so the loop gives the step the left-out views, and a run of the step
+that is given none judges with all of them.
 
 **3. The masked-plane normal's colour reading.** It compares crops of a view
 and of the reference in the common colour space, with an expected error that
@@ -230,19 +233,24 @@ now expected, and that section says so.
 The loop's state is one set, the **left-out views**: observations that take no
 part in the fits. It starts empty. A pass is:
 
-1. **Calibrate.** Fit the colour model, the figures `η`, `τ` and `k` and each
-   point's coefficients, as Calibrate Colour Model does, from the views that
-   are not left out. The
-   per-texel median the gains are read against is taken over those views too.
+1. **Calibrate** without the left-out views: the `left_out_views` argument of
+   `calibrate_colour_model`, which is built
+   ([colour-model.md § Rust API](../core/reconstruction/colour-model.md#rust-api)).
 2. **Judge** every view of every judged point, the left-out ones included,
-   and make the new left-out set.
+   and make the new left-out set. The colour test takes the same argument and
+   judges a left-out view against the views that are not left out
+   ([clear-inconsistent-colour.md § Left-out views](../core/reconstruction/clear-inconsistent-colour.md#left-out-views)).
 
 Two choices make a pass a function of the left-out set alone. It starts from
 the identity colour model and no terms, not from the last pass's, and the
-near-identical pairs that give its bar are chosen once, before the first
-pass. The fit is deterministic, so the same set always gives the same
-result. Starting from the last pass's model would take fewer rounds, but the
-result would then depend on the sets before it.
+near-identical pairs that give its bar do not depend on the sets of earlier
+passes. As built, the colour test chooses its pairs in each run among all the
+judged views, the left-out ones too. They are then the same in every pass that
+calibrates the same images, and an image that loses its record with its views
+left out takes its views out of the pairs. The loop's own bar can choose its
+pairs once, before the first pass. The fit is deterministic, so the same set
+always gives the same result. Starting from the last pass's model would take
+fewer rounds, but the result would then depend on the sets before it.
 
 ### Excessive view dependence
 
@@ -277,10 +285,10 @@ direction cannot follow leaves its views far from the prediction.
   far apart. The alternative is a quantile over all views, which always
   leaves out about that share of them. To be measured.
 - **The pairs stay the same in every pass**, with left-out views still among
-  them. If the pairs were chosen again from what is left, each pass would
-  remove the largest values, lower the bar and leave out more. The standing
-  spec records that a second run of the step has this effect where it reads
-  its own bars.
+  them, as the colour test's are. If the pairs were chosen again from what is
+  left, each pass would remove the largest values, lower the bar and leave out
+  more. The standing spec records that a second run of the step has this effect
+  where it reads its own bars.
 - **Points without a term** are judged against the level alone (`β = 0`, `η₀`
   in place of `η`) where they have at least three views. With two, nothing
   says which one differs, and the loop leaves both in.
@@ -358,14 +366,13 @@ Refine All Normals calls a normal step for each point.
 - **Source of its figures:** all are read in the run, none taken from the
   input's stored test, and its values say so.
 
-What the existing functions lack: `calibrate_colour_model_at_views` and the
-colour test each take every observation of the reconstruction, so both need
-an argument that names the observations to leave out. Under
+The functions the op calls take the left-out set as an argument, one flag per
+observation, so "calibrate without these views" is also usable outside the
+loop. An op that offered it would need another form: under
 [operations.md § Not field types](operations.md#not-field-types), an array
 sized by the data is not a param. It is an optional input port, or a value
 keyed to the input's observations. The element references that draft lists
-are images, cameras and points, so observations would be a fourth. With that
-argument, "calibrate without these views" is also usable outside the loop.
+are images, cameras and points, so observations would be a fourth.
 
 The op's name is open. A setting of Calibrate Colour Model is the other
 choice, but that op would then remove observations under one setting only.

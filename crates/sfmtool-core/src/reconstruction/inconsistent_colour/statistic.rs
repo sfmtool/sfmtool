@@ -87,6 +87,9 @@ pub(super) struct View {
     pub direction_term: Option<DirectionTerm>,
     /// The squared standard errors of the image's colour record.
     pub record_variance: RecordVariance,
+    /// Whether the view is left out: it is judged, and takes no part in what
+    /// its point's views are judged against.
+    pub left_out: bool,
 }
 
 /// The squared standard errors of an image's colour record, in stops²: of
@@ -665,12 +668,12 @@ fn directed_consensus(
 /// others.
 ///
 /// `read[j]` are the texels view `j` is compared on and `members[j]` the
-/// texels it gives to the others' consensus. The view and the others are
-/// compared at the larger of the view's own blur and the median blur of the
-/// others, each one that is sharper blurred up to it. The difference is the
-/// part of the view's value outside the range its consensus takes within
-/// [`POSITION_TOLERANCE_TEXELS`] of the texel, per plane, over the expected
-/// error of `model`.
+/// texels it gives to the others' consensus: none for a view `left_out`
+/// marks. The view and the others are compared at the larger of the view's own
+/// blur and the median blur of the others that are not left out, each one that
+/// is sharper blurred up to it. The difference is the part of the view's value
+/// outside the range its consensus takes within [`POSITION_TOLERANCE_TEXELS`]
+/// of the texel, per plane, over the expected error of `model`.
 ///
 /// The level plane of a view with a view-direction term
 /// ([`View::direction_term`]) is read against the other views each brought
@@ -682,6 +685,7 @@ pub(super) fn compare(
     views: &[&View],
     read: &[&[bool]],
     members: &[&[bool]],
+    left_out: &[bool],
     r: usize,
     model: &ErrorModel,
 ) -> Vec<Compared> {
@@ -700,7 +704,10 @@ pub(super) fn compare(
     let blur: Vec<f32> = views.iter().map(|view| view_blur(view.scale)).collect();
     let level_of: Vec<f32> = (0..n)
         .map(|j| {
-            let rest: Vec<f32> = (0..n).filter(|&k| k != j).map(|k| blur[k]).collect();
+            let rest: Vec<f32> = (0..n)
+                .filter(|&k| k != j && !left_out[k])
+                .map(|k| blur[k])
+                .collect();
             let level = blur[j].max(median(&rest));
             nearest_level(|l| (l - level).abs())
         })

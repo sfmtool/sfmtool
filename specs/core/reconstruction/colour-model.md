@@ -324,6 +324,7 @@ pub enum ColourCalibrationError {
     NoInlineKeypoints,
     PatchFrames(String),
     ViewCount { views: usize, images: usize },
+    LeftOutViewCount { flags: usize, observations: usize },
     ModelSize { model_images: usize, model_cameras: usize, images: usize, cameras: usize },
     ConnectedSetCount { sets: usize, images: usize },
     HeldOutLeftover { part: ImageRecordPart, value: f32 },
@@ -335,6 +336,7 @@ pub enum ColourCalibrationError {
 pub fn calibrate_colour_model(
     recon: &SfmrReconstruction,
     photographs: &PhotographCache,
+    left_out_views: Option<&[bool]>,      // one flag per observation
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
@@ -343,6 +345,7 @@ pub fn calibrate_colour_model(
 pub fn calibrate_colour_model_at_views(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,      // one flag per observation
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
@@ -477,6 +480,7 @@ impl SfmrReconstruction {
     pub fn calibrate_colour_model(
         &self,
         views: &[Option<ProjectedImage<'_>>],
+        left_out_views: Option<&[bool]>,
         pool: &RegionPool,
         options: &ColourCalibrationOptions,
         progress: &Progress<'_>,
@@ -611,8 +615,9 @@ Why it is shaped this way:
   image, or with fewer than two usable points, gets the identity model in state
   `NotCalibrated`; an image the data do not constrain keeps
   `ImageColourRecord::IDENTITY`. An error is for input the calibration
-  cannot read (options out of range, a views slice of the wrong length, no
-  inline keypoints, patch frame columns that disagree with the points), for
+  cannot read (options out of range, a views slice or left-out views of the
+  wrong length, no inline keypoints, patch frame columns that disagree with
+  the points), for
   a failed read of a photograph, and for a cancel.
 - **Two entry points.** `calibrate_colour_model` reads the photographs
   through the photograph cache, as `render_patch_bitmap_column` does, and
@@ -621,6 +626,20 @@ Why it is shaped this way:
   `read_cloud_observations` does, for a caller that holds its photographs
   already. Both take the region pool the caller made for the call, as every
   whole-cloud render does.
+- **The left-out views are an argument, not an option.** `left_out_views`
+  holds one flag per observation, in the order of the reconstruction's
+  tracks, and an observation it marks is a **left-out view**: one the
+  calibration does not render, so that it takes no part in the records, the
+  vignetting, the responses, the view-direction terms or their figures, nor in
+  the per-texel medians the gains are read against, the held-out figures and
+  the counts. The result is the one the reconstruction without those
+  observations gives, to the bit: they count toward no `min_observations`, and
+  a point left with fewer views than a view-direction term needs has none.
+  `None` and flags that are all `false` leave nothing out. It is an argument
+  because its length is that of the reconstruction, while the options are
+  settings that can be stored and given to another one. Flags of another
+  length are `ColourCalibrationError::LeftOutViewCount`. The file does not
+  record which views were left out.
 - **A tile is not rendered in the common colour space.** `render_view_tile`
   and the renders built on it are unchanged and return the photograph's own
   values, so every existing reading computes what it did.
@@ -698,6 +717,7 @@ let photographs = PhotographCache::new(PhotographCacheOptions::default());
 let calibration = calibrate_colour_model(
     &recon,
     &photographs,
+    None, // No view left out.
     &RegionPool::for_kernel_call(),
     &ColourCalibrationOptions::default(),
     &Progress::none(),
@@ -1100,7 +1120,7 @@ joint calibration's result and `SfmrReconstruction::with_colour_model`
 returns the reconstruction with the model replaced:
 
 ```rust
-let calibration = calibrate_colour_model(&recon, &photographs, &pool, &options, &progress)?;
+let calibration = calibrate_colour_model(&recon, &photographs, None, &pool, &options, &progress)?;
 let calibrated = recon.with_colour_model(StoredColourModel::from_calibration(&calibration)?)?;
 calibrated.save("scene-calibrated.sfmr".as_ref(), &Progress::none())?;
 ```
@@ -1241,7 +1261,7 @@ else.
 ```rust
 let views: Vec<Option<ProjectedImage<'_>>> = /* one per image */;
 let (calibrated, report) =
-    recon.calibrate_colour_model(&views, &pool, &ColourCalibrationOptions::default(), &progress)?;
+    recon.calibrate_colour_model(&views, None, &pool, &ColourCalibrationOptions::default(), &progress)?;
 println!("{} rounds, leftover {:?} stops", report.rounds, report.held_out_leftover_stops_rgb);
 
 // Later, with images added or reset to not calibrated:
@@ -1255,8 +1275,8 @@ println!("{} images were calibrated", dropped.calibrated_images);
 - **`calibrate_colour_model`** runs `calibrate_colour_model_at_views` and
   stores its result with `StoredColourModel::from_calibration`, which
   replaces whatever model the reconstruction held, then reads the colour
-  test through that model from the same views and stores it in the
-  calibration record
+  test through that model from the same views, with the same views left out,
+  and stores it in the calibration record
   ([The colour test of a calibration](#the-colour-test-of-a-calibration)). It returns the
   `ColourCalibration` beside the reconstruction as the report of what was
   done: the images calibrated, the held-out leftover per channel with its
@@ -1356,22 +1376,23 @@ calibration record (`ColourCalibrationRecord::colour_test`, a
 [formats/sfmr-file-format.md § The colour test](../../formats/sfmr-file-format.md#the-colour-test)).
 
 ```rust
-let (calibrated, _) = recon.calibrate_colour_model(&views, &pool, &options, &progress)?;
+let (calibrated, _) = recon.calibrate_colour_model(&views, None, &pool, &options, &progress)?;
 let test = calibrated.colour_model().colour_test(); // Some(&StoredColourTest)
 // Clearing inconsistent colour at its defaults judges by it, with no test read:
 let (cleared, report) = clear_inconsistent_colour_at_views(
-    &calibrated, &views, &pool, &ClearInconsistentColourOptions::default(), &progress,
+    &calibrated, &views, None, &pool, &ClearInconsistentColourOptions::default(), &progress,
 )?;
 assert_eq!(report.bar, test.unwrap().bar.unwrap_or(f32::INFINITY));
 ```
 
 - **What is read.** The test clearing inconsistent colour reads at
   `ClearInconsistentColourOptions::default()`, from the reconstruction
-  holding the model just fitted, with the views the calibration was given:
+  holding the model just fitted, with the views and the left-out views the
+  calibration was given:
   the same function on the same inputs, so the stored figures are those a
   run of the step over the calibrated reconstruction with the same
-  photographs reads, to the bit. It holds the settings it was read at (among
-  them whether the views were compared through the points' view-direction
+  photographs and left-out views reads, to the bit. It holds the settings it
+  was read at (among them whether the views were compared through the points' view-direction
   terms) and
   the patch resolution of its tiles, its null source and counts, and
   whether its floors were fitted.
@@ -1503,7 +1524,8 @@ records, the rounds and the time is measured in that section.
 ### What is used
 
 1. **Points.** Every point that has a patch frame and at least
-   `min_observations` observations in images whose photograph is to hand.
+   `min_observations` observations in images whose photograph is to hand. An
+   observation that is left out is not counted here or read below.
 2. **Tiles.** Each such observation is rendered at its stored keypoint, at
    the reconstruction's patch resolution, with `options.sampler`, through
    the point's measured surface with the observation's stored visibility

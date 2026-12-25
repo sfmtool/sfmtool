@@ -392,6 +392,7 @@ fn rendered_points(recon: &SfmrReconstruction) -> Vec<PointTiles> {
         &cloud,
         recon,
         &photographs.views(),
+        None,
         test_pool(),
         &ColourCalibrationOptions::default(),
         &Progress::none(),
@@ -585,7 +586,7 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
     let options = ColourCalibrationOptions::default();
     let run = || {
         recon
-            .calibrate_colour_model(&views, test_pool(), &options, &Progress::none())
+            .calibrate_colour_model(&views, None, test_pool(), &options, &Progress::none())
             .unwrap()
     };
     let (held, report) = run();

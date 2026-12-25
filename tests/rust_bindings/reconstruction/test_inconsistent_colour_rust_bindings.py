@@ -448,3 +448,36 @@ def test_a_flagged_view_of_a_measured_point_keeps_its_observation_and_bits(
         np.asarray(out.patch_visibility_y_x_bits)
         == np.asarray(measured.patch_visibility_y_x_bits)[kept]
     ).all()
+
+
+def test_the_left_out_views_reach_the_step_and_are_checked(calibrated, images):
+    row, point, image, x, y = a_view(calibrated)
+    covered = painted(images, image, x - 20, y - 20, 40, 235)
+    _, unset = calibrated.clear_inconsistent_colour(covered)
+    flags = np.zeros(calibrated.observation_count, dtype=bool)
+    _, none = calibrated.clear_inconsistent_colour(covered, left_out_views=flags)
+    for name in OBSERVATION_COLUMNS:
+        assert (none[name] == unset[name]).all(), name
+    # A left-out view is judged and found to differ, and with only one view of
+    # the point left in, that one has nothing to be judged against.
+    points = calibrated.track_point_indexes
+    flags[row] = True
+    _, one = calibrated.clear_inconsistent_colour(covered, left_out_views=flags)
+    assert one["observation_flagged_texels"][row] > 0
+    assert one["point_judged"][point] == 5
+    kept = np.flatnonzero((points == point) & ~flags)[0]
+    flags[points == point] = True
+    flags[kept] = False
+    _, four = calibrated.clear_inconsistent_colour(covered, left_out_views=flags)
+    reasons = four["not_judged_reason_names"]
+    assert (
+        reasons[four["observation_not_judged_reasons"][kept]]
+        == "too_few_calibrated_views"
+    )
+    assert four["point_judged"][point] == 4
+    with pytest.raises(ValueError, match="left-out"):
+        calibrated.clear_inconsistent_colour(images, left_out_views=flags[:-1])
+    with pytest.raises(TypeError):
+        calibrated.clear_inconsistent_colour(
+            images, left_out_views=flags.astype(np.uint8)
+        )

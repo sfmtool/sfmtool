@@ -225,6 +225,13 @@ pub enum ClearInconsistentColourError {
         /// The reconstruction's images.
         images: usize,
     },
+    /// The left-out views do not hold one flag per observation.
+    LeftOutViewCount {
+        /// The flags given.
+        flags: usize,
+        /// The reconstruction's observations.
+        observations: usize,
+    },
     /// `progress` was cancelled.
     Cancelled,
     /// A read of a photograph failed.
@@ -252,6 +259,15 @@ impl std::fmt::Display for ClearInconsistentColourError {
             Self::ViewCount { views, images } => write!(
                 f,
                 "clear inconsistent colour: {views} views were given for {images} images"
+            ),
+            Self::LeftOutViewCount {
+                flags,
+                observations,
+            } => write!(
+                f,
+                "clear inconsistent colour: the left-out views have {flags} flags but the \
+                 reconstruction has {observations} observations; there is one flag per \
+                 observation"
             ),
             Self::Cancelled => write!(f, "clear inconsistent colour: cancelled"),
             Self::Photograph(e) => write!(f, "clear inconsistent colour: {e}"),
@@ -293,7 +309,8 @@ pub enum NotJudgedReason {
     /// observations are left as they are, as the prune step leaves them.
     PointConstrained,
     /// The view's point has fewer than two views in calibrated images with
-    /// photographs, so there is nothing to compare the view with.
+    /// photographs, or no such view beside this one that is not left out, so
+    /// there is nothing to compare the view with.
     TooFewCalibratedViews,
     /// No texel of the view was read against another view: its tile carries
     /// no data that is not clipped, or no other view reads a texel it reads.
@@ -650,8 +667,8 @@ pub struct ClearInconsistentColourReport {
 /// image's name, read in a phase `decode photographs`. A photograph that
 /// cannot be read, or is not the size its camera says, is left out, and its
 /// image's views are not judged. The rest is
-/// [`clear_inconsistent_colour_at_views`]; see there for what is judged and
-/// what changes.
+/// [`clear_inconsistent_colour_at_views`], which this calls with the views it
+/// read and `left_out_views`; see there for what is judged and what changes.
 ///
 /// ```no_run
 /// use sfmtool_core::camera::sampler::RegionPool;
@@ -668,6 +685,7 @@ pub struct ClearInconsistentColourReport {
 /// let (out, report) = clear_inconsistent_colour(
 ///     &recon,
 ///     &photographs,
+///     None,
 ///     &RegionPool::for_kernel_call(),
 ///     &ClearInconsistentColourOptions::default(),
 ///     &Progress::none(),
@@ -690,11 +708,13 @@ pub struct ClearInconsistentColourReport {
 pub fn clear_inconsistent_colour(
     recon: &SfmrReconstruction,
     photographs: &PhotographCache,
+    left_out_views: Option<&[bool]>,
     pool: &RegionPool,
     options: &ClearInconsistentColourOptions,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, ClearInconsistentColourReport), ClearInconsistentColourError> {
     options.validate()?;
+    check_left_out_views(recon, left_out_views)?;
     let [decode, rest] = progress.split([1.0, 9.0]);
     let images = &recon.image_set.images;
     let intrinsics = recon.image_set.all_image_intrinsics();
@@ -731,7 +751,25 @@ pub fn clear_inconsistent_colour(
             })
         })
         .collect();
-    clear_inconsistent_colour_at_views(recon, &views, pool, options, &rest)
+    clear_inconsistent_colour_at_views(recon, &views, left_out_views, pool, options, &rest)
+}
+
+/// Check that `left_out_views`, where given, holds one flag per observation
+/// of `recon`.
+fn check_left_out_views(
+    recon: &SfmrReconstruction,
+    left_out_views: Option<&[bool]>,
+) -> Result<(), ClearInconsistentColourError> {
+    let observations = recon.point_set.tracks.len();
+    match left_out_views {
+        Some(flags) if flags.len() != observations => {
+            Err(ClearInconsistentColourError::LeftOutViewCount {
+                flags: flags.len(),
+                observations,
+            })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// `Ok` where the step can run on `recon`, and otherwise the error
@@ -761,7 +799,8 @@ pub fn can_clear_inconsistent_colour(
 
 /// The colour test of `recon` as its colour model stores it: the test the
 /// step reads at [`ClearInconsistentColourOptions::default`] from `views`,
-/// one per image (`None` for an image whose photograph is not to hand).
+/// one per image (`None` for an image whose photograph is not to hand), with
+/// the observations `left_out_views` marks left out.
 /// `Ok(None)` where none is read: the step cannot run on `recon`
 /// ([`can_clear_inconsistent_colour`]), or a calibrated image has no view, so
 /// that the test read would not be the one every calibrated image's
@@ -774,6 +813,7 @@ pub fn can_clear_inconsistent_colour(
 pub(crate) fn read_colour_test_to_store(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,
     pool: &RegionPool,
     progress: &Progress<'_>,
 ) -> Result<Option<StoredColourTest>, ClearInconsistentColourError> {
@@ -787,7 +827,8 @@ pub(crate) fn read_colour_test_to_store(
         return Ok(None);
     }
     let options = ClearInconsistentColourOptions::default();
-    let test = ColourTest::of_reconstruction(recon, views, pool, &options, progress)?;
+    let test =
+        ColourTest::of_reconstruction(recon, views, left_out_views, pool, &options, progress)?;
     Ok(Some(test.to_stored(&options)))
 }
 
@@ -834,6 +875,22 @@ fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
 /// the noise floors, the bar and the minimum region are the stored ones and
 /// none is read.
 ///
+/// **What is left out.** `left_out_views`, where given, holds one flag per
+/// observation of `recon`, in the order of its tracks. A view it marks is in
+/// no consensus, in no reading of the noise floors, and in no fit of its
+/// point's view-direction term, the per-texel median the gains of that fit
+/// are read against included: what is decided for the other views is what the
+/// same test decides for them where the reconstruction does not hold it. It is
+/// judged itself, against its point's views that are not left out, and what
+/// changes follows from its decision as from any other view's. A
+/// view with no other view that is not left out is not judged. The
+/// near-identical pairs, or the views in place of too few of them, are chosen
+/// among every view, the left-out ones too, so that leaving out the views
+/// that differ most does not lower the bar. A stored test is taken whatever
+/// is left out: the colour model does not record the views its calibration
+/// left out, so a caller gives both the same ones. `None` and no flag set
+/// leave nothing out.
+///
 /// **What changes.** A view whose flagged share of its read texels is over
 /// the limit of its point's state
 /// ([`max_flagged_share_surface`](ClearInconsistentColourOptions::max_flagged_share_surface),
@@ -858,16 +915,18 @@ fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
 ///
 /// [`ClearInconsistentColourError::Options`] for a setting out of its
 /// range; [`ClearInconsistentColourError::ViewCount`],
+/// [`ClearInconsistentColourError::LeftOutViewCount`],
 /// [`ClearInconsistentColourError::NotCalibrated`],
 /// [`ClearInconsistentColourError::NoInlineKeypoints`] and
-/// [`ClearInconsistentColourError::PatchFrames`] for views or a
-/// reconstruction the step cannot read;
+/// [`ClearInconsistentColourError::PatchFrames`] for views, left-out views or
+/// a reconstruction the step cannot read;
 /// [`ClearInconsistentColourError::Cancelled`] when `progress` was
 /// cancelled; [`ClearInconsistentColourError::Photograph`] when a read of a
 /// photograph failed.
 pub fn clear_inconsistent_colour_at_views(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,
     pool: &RegionPool,
     options: &ClearInconsistentColourOptions,
     progress: &Progress<'_>,
@@ -875,8 +934,8 @@ pub fn clear_inconsistent_colour_at_views(
     options.validate()?;
     progress.check_cancel()?;
     let image_count = recon.image_count();
-    let cloud = stored_patches(recon, views)?;
-    let context = Context::new(recon, &cloud, views, pool, options.sampler)?;
+    let cloud = stored_patches(recon, views, left_out_views)?;
+    let context = Context::new(recon, &cloud, views, left_out_views, pool, options.sampler)?;
     let set = &recon.point_set;
     let r = context.resolution;
     let [p_test, p_judge, p_reference, p_write] = progress.split([0.5, 0.3, 0.05, 0.15]);
@@ -1001,18 +1060,21 @@ pub fn clear_inconsistent_colour_at_views(
     Ok((if changed { out } else { recon.clone() }, report))
 }
 
-/// The patches `recon` stores, for a reconstruction and views the step can
-/// read: the checks that read no patch frame are made first.
+/// The patches `recon` stores, for a reconstruction, views and left-out views
+/// the step can read: the checks that read no patch frame are made first.
 ///
 /// # Errors
 ///
 /// [`ClearInconsistentColourError::ViewCount`] where `views` does not hold one
-/// entry per image, the error of [`can_clear_inconsistent_colour`], and
+/// entry per image, [`ClearInconsistentColourError::LeftOutViewCount`] where
+/// `left_out_views` does not hold one flag per observation, the error of
+/// [`can_clear_inconsistent_colour`], and
 /// [`ClearInconsistentColourError::PatchFrames`] where the stored patch frames
 /// cannot be read.
 fn stored_patches(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,
 ) -> Result<PatchCloud, ClearInconsistentColourError> {
     if views.len() != recon.image_count() {
         return Err(ClearInconsistentColourError::ViewCount {
@@ -1020,6 +1082,7 @@ fn stored_patches(
             images: recon.image_count(),
         });
     }
+    check_left_out_views(recon, left_out_views)?;
     can_clear_inconsistent_colour(recon)?;
     Ok(PatchCloud::from_stored_patch_frames(recon)
         .map_err(|e| ClearInconsistentColourError::PatchFrames(e.to_string()))?
@@ -1249,6 +1312,9 @@ struct Context<'a> {
     recon: &'a SfmrReconstruction,
     cloud: &'a PatchCloud,
     views: &'a [Option<ProjectedImage<'a>>],
+    /// Per observation, whether it is left out ([`View::left_out`]); `None`
+    /// where none is.
+    left_out_views: Option<&'a [bool]>,
     pool: &'a RegionPool,
     /// Per image, its colour record where it is calibrated and has a view.
     records: Vec<Option<PhotographColourRecord>>,
@@ -1274,12 +1340,18 @@ impl PointRead {
     fn view_refs(&self) -> Vec<&View> {
         self.views.iter().collect()
     }
+
+    /// The views that are not left out.
+    fn kept_refs(&self) -> Vec<&View> {
+        self.views.iter().filter(|view| !view.left_out).collect()
+    }
 }
 
 impl<'a> Context<'a> {
     /// What the passes share for `recon`, whose stored patch frames are
     /// `cloud` ([`stored_patches`], which checks `recon` and `views`) and
-    /// whose images' views are `views`, one entry per image.
+    /// whose images' views are `views`, one entry per image, with the
+    /// observations `left_out_views` marks left out.
     ///
     /// # Errors
     ///
@@ -1290,6 +1362,7 @@ impl<'a> Context<'a> {
         recon: &'a SfmrReconstruction,
         cloud: &'a PatchCloud,
         views: &'a [Option<ProjectedImage<'a>>],
+        left_out_views: Option<&'a [bool]>,
         pool: &'a RegionPool,
         sampler: SamplerChoice,
     ) -> Result<Self, ClearInconsistentColourError> {
@@ -1320,6 +1393,7 @@ impl<'a> Context<'a> {
             recon,
             cloud,
             views,
+            left_out_views,
             pool,
             records,
             record_variances: record_variances(recon),
@@ -1467,7 +1541,8 @@ impl<'a> Context<'a> {
             ) else {
                 continue;
             };
-            let view = self.read_view(patch, p, row, view, record, progress)?;
+            let mut view = self.read_view(patch, p, row, view, record, progress)?;
+            view.left_out = self.left_out_views.is_some_and(|flags| flags[row]);
             read.measured |= view.measured;
             if reference == Some(row) {
                 read.reference = Some(read.views.len());
@@ -1605,6 +1680,7 @@ fn read_view(
         direction_in_patch: in_patch_frame(patch, &direction).map(|d| d as f32),
         direction_term: None,
         record_variance,
+        left_out: false,
     })
 }
 
@@ -1657,12 +1733,15 @@ fn judge_point(
         views: Vec::with_capacity(point.views.len()),
         not_judged: point.not_judged.clone(),
     };
-    if point.views.len() < 2 {
-        for view in &point.views {
-            judged
-                .not_judged
-                .push((view.row, NotJudgedReason::TooFewCalibratedViews));
-        }
+    // A view is judged where another view that is not left out gives it a
+    // consensus.
+    let kept = point.views.iter().filter(|view| !view.left_out).count();
+    let alone = |view: &View| kept == usize::from(!view.left_out);
+    judged.not_judged.extend(
+        (point.views.iter().filter(|view| alone(view)))
+            .map(|view| (view.row, NotJudgedReason::TooFewCalibratedViews)),
+    );
+    if point.views.iter().all(alone) {
         return judged;
     }
     let views = point.view_refs();
@@ -1672,7 +1751,7 @@ fn judge_point(
     } else {
         options.max_flagged_share_flat
     };
-    for (j, view) in point.views.iter().enumerate() {
+    for (j, view) in point.views.iter().enumerate().filter(|(_, v)| !alone(v)) {
         let compared = &flagged.compared[j];
         let read = compared.ok.iter().filter(|&&ok| ok).count();
         if read == 0 {

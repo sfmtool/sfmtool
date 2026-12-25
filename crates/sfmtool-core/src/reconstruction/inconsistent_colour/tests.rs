@@ -5,6 +5,8 @@
 //! tiles, and the step on the demo scene's five-view points with blocks
 //! painted into its photographs.
 
+mod left_out;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
@@ -57,6 +59,7 @@ fn tile(row: usize, colour: impl Fn(usize, usize) -> [f32; 3]) -> View {
         direction_in_patch: [0.0, 0.0, 1.0],
         direction_term: None,
         record_variance: RecordVariance::default(),
+        left_out: false,
     }
 }
 
@@ -133,7 +136,7 @@ fn the_difference_is_over_the_expected_error_of_the_floors_and_the_view_count() 
         floors: [[4.0, 0.0]; 3],
         ..UNIT_MODEL
     };
-    let compared = compare(&refs, &read, &read, R, &model);
+    let compared = compare(&refs, &read, &read, &vec![false; refs.len()], R, &model);
     let expected = 300.0 / (4.0 * (2.0 - 3.0_f32.sqrt() / std::f32::consts::PI));
     let inside = 6 * R + 6;
     assert!((compared[3].q[inside] - expected).abs() < 1e-3 * expected);
@@ -151,7 +154,7 @@ fn the_difference_is_over_the_expected_error_of_the_floors_and_the_view_count() 
         view.scale = 0.25;
     }
     let refs: Vec<&View> = soft.iter().collect();
-    let blurred = compare(&refs, &read, &read, R, &model);
+    let blurred = compare(&refs, &read, &read, &vec![false; refs.len()], R, &model);
     assert!(blurred[3].q[4 * R + 4] < 0.25 * compared[3].q[4 * R + 4]);
     assert!(blurred[3].q[7 * R + 7] > 0.6 * expected);
     assert!(blurred[3].q[7 * R + 7] < expected);
@@ -1027,11 +1030,18 @@ fn a_point_with_few_views_or_one_viewing_direction_is_compared_as_with_no_term()
         let q = |views: &[View]| {
             let refs: Vec<&View> = views.iter().collect();
             let read: Vec<&[bool]> = views.iter().map(|v| v.read.as_slice()).collect();
-            compare(&refs, &read, &read, R, &TERM_ERROR_MODEL)
-                .into_iter()
-                .flat_map(|view| view.q)
-                .map(f32::to_bits)
-                .collect::<Vec<u32>>()
+            compare(
+                &refs,
+                &read,
+                &read,
+                &vec![false; refs.len()],
+                R,
+                &TERM_ERROR_MODEL,
+            )
+            .into_iter()
+            .flat_map(|view| view.q)
+            .map(f32::to_bits)
+            .collect::<Vec<u32>>()
         };
         assert!(q(&views).iter().any(|&bits| f32::from_bits(bits) > 0.0));
         assert_eq!(q(&with_term), q(&views));
@@ -1112,11 +1122,18 @@ fn a_moderate_outlying_view_moves_few_predictions_past_their_error_and_flags_no_
                     -size
                 };
                 // The outlying view's own reading is not in its prediction.
-                assert_eq!(model.term(&views, outlier), model.term(&clean, outlier));
+                assert_eq!(
+                    model.term(&views, Some(outlier), &views[outlier].direction),
+                    model.term(&clean, Some(outlier), &clean[outlier].direction)
+                );
                 for j in (0..count).filter(|&j| j != outlier) {
-                    let term = model.term(&views, j).unwrap();
+                    let term = model.term(&views, Some(j), &views[j].direction).unwrap();
                     let (difference, trend, off_by) = compared(&views, j, Some(&term));
-                    let (_, clean_trend, _) = compared(&clean, j, model.term(&clean, j).as_ref());
+                    let (_, clean_trend, _) = compared(
+                        &clean,
+                        j,
+                        model.term(&clean, Some(j), &clean[j].direction).as_ref(),
+                    );
                     moved += usize::from((trend - clean_trend).abs() > off_by);
                     flagged += usize::from(difference.abs() > 3.0 * off_by);
                     let (difference, _, off_by) = compared(&views, j, None);
@@ -1144,7 +1161,10 @@ fn the_coefficients_are_drawn_to_zero_where_the_views_say_little_of_them() {
     // which are fitted to every one of `views`.
     let coefficients = |model: &DirectionTermModel, views: &[DirectionReading]| {
         let and_one_more = [views, &views[..1]].concat();
-        model.term(&and_one_more, views.len()).unwrap().coefficients
+        (model
+            .term(&and_one_more, Some(views.len()), &views[0].direction)
+            .unwrap())
+        .coefficients
     };
     // Many views spread widely give the planted coefficients back.
     let wide = readings_of(&spread_directions(40), |_, d| 0.5 * trend(d));
@@ -1321,7 +1341,8 @@ fn a_view_with_a_term_is_expected_to_be_off_by_the_leftover_it_leaves_and_its_pr
     let q_and_level = |views: &[View], model: &ErrorModel| {
         let refs: Vec<&View> = views.iter().collect();
         let read: Vec<&[bool]> = views.iter().map(|v| v.read.as_slice()).collect();
-        let compared = compare(&refs, &read, &read, R, model).swap_remove(3);
+        let compared =
+            compare(&refs, &read, &read, &vec![false; refs.len()], R, model).swap_remove(3);
         (compared.q[0], compared.level[0])
     };
     let model = ErrorModel {
@@ -1414,8 +1435,8 @@ pub(crate) fn with_test_at(
     let photographs = Photographs::new(recon, pixels);
     let views = photographs.views();
     let progress = Progress::none();
-    let test =
-        ColourTest::of_reconstruction(recon, &views, test_pool(), options, &progress).unwrap();
+    let test = ColourTest::of_reconstruction(recon, &views, None, test_pool(), options, &progress)
+        .unwrap();
     with_model_test(recon, test.to_stored(options))
 }
 
@@ -1579,9 +1600,15 @@ fn stored_figures_at_the_ends_of_their_ranges_give_a_report() {
     };
     for figures in [largest, least, free] {
         let recon = with_terms(demo(), figures, [0.0; 3], &[]);
-        let (_, report) =
-            clear_inconsistent_colour_at_views(&recon, &views, test_pool(), &on, &Progress::none())
-                .unwrap();
+        let (_, report) = clear_inconsistent_colour_at_views(
+            &recon,
+            &views,
+            None,
+            test_pool(),
+            &on,
+            &Progress::none(),
+        )
+        .unwrap();
         assert!(!report.bar.is_nan(), "{figures:?}");
         let term = report.view_direction_term.unwrap();
         assert_eq!(term.point_count, demo().point_count(), "{figures:?}");
@@ -1751,9 +1778,14 @@ pub(crate) fn with_stored_test(
     pixels: &[Pixels],
 ) -> SfmrReconstruction {
     let photographs = Photographs::new(recon, pixels);
-    let test =
-        read_colour_test_to_store(recon, &photographs.views(), test_pool(), &Progress::none())
-            .unwrap();
+    let test = read_colour_test_to_store(
+        recon,
+        &photographs.views(),
+        None,
+        test_pool(),
+        &Progress::none(),
+    )
+    .unwrap();
     assert!(test.is_some());
     let model = recon.colour_model().with_colour_test(test).unwrap();
     recon.with_colour_model(model).unwrap()
@@ -1770,6 +1802,7 @@ fn demo_with_full_scene_test() -> SfmrReconstruction {
     let (recon, calibration) = recon
         .calibrate_colour_model(
             &photographs.views(),
+            None,
             test_pool(),
             &ColourCalibrationOptions::default(),
             &Progress::none(),
@@ -1831,6 +1864,7 @@ fn run(
     clear_inconsistent_colour_at_views(
         recon,
         &photographs.views(),
+        None,
         test_pool(),
         options,
         &Progress::none(),
@@ -2139,9 +2173,15 @@ fn a_view_that_is_not_judged_keeps_its_observation_and_bits_and_is_reported_as_n
     let photographs = Photographs::new(&recon, &demo_pixels());
     let mut views = photographs.views();
     views[3] = None;
-    let (_, report) =
-        clear_inconsistent_colour_at_views(&recon, &views, test_pool(), &wide(), &Progress::none())
-            .unwrap();
+    let (_, report) = clear_inconsistent_colour_at_views(
+        &recon,
+        &views,
+        None,
+        test_pool(),
+        &wide(),
+        &Progress::none(),
+    )
+    .unwrap();
     assert_eq!(report.counts.not_judged, [79, 79, 0, 0, 0, 0]);
     assert_eq!(report.counts.judged, 237);
     for o in report.observations.iter().filter(|o| o.image == 3) {
@@ -2168,6 +2208,7 @@ fn a_view_that_is_not_judged_keeps_its_observation_and_bits_and_is_reported_as_n
         clear_inconsistent_colour_at_views(
             &none,
             &photographs.views(),
+            None,
             test_pool(),
             &wide(),
             &Progress::none()
@@ -2264,6 +2305,7 @@ fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
         recon,
         cloud: &cloud,
         views: &views,
+        left_out_views: None,
         pool: test_pool(),
         records: vec![None; 5],
         record_variances: vec![RecordVariance::default(); 5],
@@ -2520,7 +2562,7 @@ fn bad_views_and_a_cancelled_call_are_errors_and_the_phases_are_reported_in_orde
     let call = |recon: &SfmrReconstruction,
                 views: &[Option<ProjectedImage<'_>>],
                 progress: &Progress<'_>| {
-        clear_inconsistent_colour_at_views(recon, views, test_pool(), &wide(), progress)
+        clear_inconsistent_colour_at_views(recon, views, None, test_pool(), &wide(), progress)
             .map(|(_, report)| report)
     };
     assert!(matches!(
@@ -2541,7 +2583,14 @@ fn bad_views_and_a_cancelled_call_are_errors_and_the_phases_are_reported_in_orde
         ..wide()
     };
     assert!(matches!(
-        clear_inconsistent_colour_at_views(recon, &views, test_pool(), &bad, &Progress::none()),
+        clear_inconsistent_colour_at_views(
+            recon,
+            &views,
+            None,
+            test_pool(),
+            &bad,
+            &Progress::none()
+        ),
         Err(ClearInconsistentColourError::Options(_))
     ));
 

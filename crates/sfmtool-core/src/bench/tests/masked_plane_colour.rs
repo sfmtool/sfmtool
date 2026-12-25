@@ -1002,6 +1002,7 @@ fn the_bar_is_the_one_clearing_inconsistent_colour_reads_from_the_value_read_onc
     let (_, step) = clear_inconsistent_colour_at_views(
         &calibrated,
         &photographs.views(),
+        None,
         test_pool(),
         &ClearInconsistentColourOptions::default(),
         &Progress::none(),

@@ -1813,7 +1813,11 @@ impl PySfmrReconstruction {
     ///
     /// ``images`` is one decoded image per image of the reconstruction, or
     /// an :class:`ImagePyramidSet`, as :meth:`drop_patch_surfaces` takes
-    /// them. A keyword left ``None`` takes the Rust default:
+    /// them. ``left_out_views`` is a ``(M,)`` bool array, one entry per
+    /// observation of this reconstruction in its track order: an observation
+    /// it marks takes no part in the calibration, as if this reconstruction
+    /// did not hold it, nor in the colour test stored with it. ``None`` leaves
+    /// none out. Any other keyword left ``None`` takes the Rust default:
     /// ``min_observations`` 3 (at least 2), ``min_texels`` 20 (at least 1),
     /// ``trim_share`` 0.8 (in ``(0, 1]``), ``max_rounds`` 20 (at least 1),
     /// ``tolerance_stops`` 0.003 (finite, 0 or more) and ``sampler``
@@ -1924,15 +1928,18 @@ impl PySfmrReconstruction {
     ///
     /// Raises:
     ///     ValueError: An option is out of its range or ``sampler`` is not a
-    ///         sampler's name, the reconstruction stores no inline keypoints
+    ///         sampler's name, ``left_out_views`` does not have one entry per
+    ///         observation, the reconstruction stores no inline keypoints
     ///         (a ``sift_files`` one), or its patch frames do not agree with
     ///         its points.
+    ///     TypeError: ``left_out_views`` is not a 1-D bool array.
     ///     OverflowError: A count is negative.
     ///     RuntimeError: A photograph could not be read.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (
         images,
         *,
+        left_out_views = None,
         min_observations = None,
         min_texels = None,
         trim_share = None,
@@ -1946,6 +1953,7 @@ impl PySfmrReconstruction {
         &self,
         py: Python<'py>,
         images: &Bound<'py, PyAny>,
+        left_out_views: Option<numpy::PyReadonlyArray1<'py, bool>>,
         min_observations: Option<usize>,
         min_texels: Option<usize>,
         trim_share: Option<f32>,
@@ -1973,10 +1981,17 @@ impl PySfmrReconstruction {
             .into_iter()
             .map(Some)
             .collect();
+        let left_out_views = left_out_views.map(|flags| flags.as_array().to_vec());
         let recon = &self.inner;
         // The points are rendered on the rayon pool.
         let (inner, calibration) = run(py, progress.as_deref(), Watch::Polled, |p| {
-            recon.calibrate_colour_model(&views, &RegionPool::for_kernel_call(), &options, p)
+            recon.calibrate_colour_model(
+                &views,
+                left_out_views.as_deref(),
+                &RegionPool::for_kernel_call(),
+                &options,
+                p,
+            )
         })?
         .map_err(crate::helpers::kernel_err)?;
         let report = crate::colour_model::calibration_report_to_py(py, &calibration)?;
@@ -2158,7 +2173,12 @@ impl PySfmrReconstruction {
     /// ``images`` and ``progress`` are as :meth:`calibrate_colour_model`
     /// takes them; the phases are ``read noise floors`` and ``read null
     /// views`` where the test is read, and ``judge views``, each with a count
-    /// of ``points``, then ``choose references`` and ``write back``. A
+    /// of ``points``, then ``choose references`` and ``write back``.
+    /// ``left_out_views`` is as :meth:`calibrate_colour_model` takes it: a view
+    /// it marks is in no other view's consensus, view-direction term or
+    /// noise-floor fit, and is judged itself against its point's views that
+    /// are not left out. The colour model does not record which views its
+    /// calibration left out, so give both calls the same ones. Any other
     /// keyword left ``None`` takes the
     /// Rust default: ``texel_quantile`` 0.9973 and ``view_quantile`` 0.99
     /// (each in ``(0, 1)``), ``max_flagged_share_surface`` 0.33 and
@@ -2235,14 +2255,17 @@ impl PySfmrReconstruction {
     ///         (calibrate it first with :meth:`calibrate_colour_model`) or
     ///         the reconstruction stores no inline keypoints, which are
     ///         refused before ``images`` is read; ``images`` is not one
-    ///         image per image; or the patch frames do not agree with the
+    ///         image per image; ``left_out_views`` does not have one entry per
+    ///         observation; or the patch frames do not agree with the
     ///         points.
+    ///     TypeError: ``left_out_views`` is not a 1-D bool array.
     ///     OverflowError: A count is negative.
     ///     RuntimeError: A photograph could not be read.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (
         images,
         *,
+        left_out_views = None,
         texel_quantile = None,
         view_quantile = None,
         max_flagged_share_surface = None,
@@ -2259,6 +2282,7 @@ impl PySfmrReconstruction {
         &self,
         py: Python<'py>,
         images: &Bound<'py, PyAny>,
+        left_out_views: Option<numpy::PyReadonlyArray1<'py, bool>>,
         texel_quantile: Option<f64>,
         view_quantile: Option<f64>,
         max_flagged_share_surface: Option<f32>,
@@ -2297,12 +2321,14 @@ impl PySfmrReconstruction {
             .into_iter()
             .map(Some)
             .collect();
+        let left_out_views = left_out_views.map(|flags| flags.as_array().to_vec());
         let recon = &self.inner;
         // The points are rendered on the rayon pool.
         let (inner, report) = run(py, progress.as_deref(), Watch::Polled, |p| {
             clear_inconsistent_colour_at_views(
                 recon,
                 &views,
+                left_out_views.as_deref(),
                 &RegionPool::for_kernel_call(),
                 &options,
                 p,

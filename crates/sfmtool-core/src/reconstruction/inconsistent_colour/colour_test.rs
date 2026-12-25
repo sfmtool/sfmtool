@@ -112,6 +112,10 @@ impl ColourTest {
     /// Read the test from the reconstruction of `context`: the noise floors
     /// in a phase `read noise floors`, then the null views, the bar and the
     /// minimum region in a phase `read null views`, each counting points.
+    ///
+    /// The floors, and the tile gains divided out before they are fitted, are
+    /// read from the views that are not left out. The null views are chosen
+    /// among every view, so leaving views out does not change which they are.
     pub(super) fn read(
         context: &Context<'_>,
         options: &ClearInconsistentColourOptions,
@@ -138,7 +142,7 @@ impl ColourTest {
             // evenly thinned share of the points where there are many.
             let stride = candidate_views.div_ceil(MAX_GAIN_VIEWS).max(1);
             let per_point = context.over_thinned_points(stride, &p_gains, |point| {
-                let views = point.view_refs();
+                let views = point.kept_refs();
                 (views.iter().zip(read_gains(&views, r)))
                     .filter_map(|(view, reading)| Some((image(view), reading?)))
                     .collect::<Vec<_>>()
@@ -148,7 +152,7 @@ impl ColourTest {
             drop(readings);
             let share = (MAX_FIT_ROWS as f64 / (candidate_views.max(1) * r * r) as f64).min(1.0);
             let per_point = context.over_points(&p_rows, |point| {
-                let views = point.view_refs();
+                let views = point.kept_refs();
                 let shrunk: Vec<f32> = (views.iter().zip(read_gains(&views, r)))
                     .map(|(view, reading)| gains.shrunk(image(view), reading.as_ref()))
                     .collect();
@@ -236,9 +240,10 @@ impl ColourTest {
     }
 
     /// The test of `recon`, given each image's view (`None` for an image
-    /// whose photograph is not to hand), as clearing inconsistent colour
-    /// reads it at `options` before it judges a view. `progress` receives
-    /// the phases `read noise floors` and `read null views`.
+    /// whose photograph is not to hand) and the left-out views, as clearing
+    /// inconsistent colour reads it at `options` before it judges a view.
+    /// `progress` receives the phases `read noise floors` and `read null
+    /// views`.
     ///
     /// # Errors
     ///
@@ -248,14 +253,15 @@ impl ColourTest {
     pub(crate) fn of_reconstruction(
         recon: &SfmrReconstruction,
         views: &[Option<ProjectedImage<'_>>],
+        left_out_views: Option<&[bool]>,
         pool: &RegionPool,
         options: &ClearInconsistentColourOptions,
         progress: &Progress<'_>,
     ) -> Result<Self, ClearInconsistentColourError> {
         options.validate()?;
         progress.check_cancel()?;
-        let cloud = stored_patches(recon, views)?;
-        let context = Context::new(recon, &cloud, views, pool, options.sampler)?;
+        let cloud = stored_patches(recon, views, left_out_views)?;
+        let context = Context::new(recon, &cloud, views, left_out_views, pool, options.sampler)?;
         Self::read(&context, options, progress)
     }
 
@@ -349,7 +355,8 @@ impl ColourTest {
     ///
     /// Where the test was stored by the calibration of `recon`'s model and
     /// every calibrated image's photograph is to hand, it equals the test
-    /// [`Self::of_reconstruction`] reads.
+    /// [`Self::of_reconstruction`] reads with the views left out that the
+    /// calibration left out.
     pub(crate) fn of_stored(
         recon: &SfmrReconstruction,
         options: &ClearInconsistentColourOptions,
