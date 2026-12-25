@@ -788,7 +788,8 @@ says, with or without a `Progress`:
   whose workers cannot run the handlers, or that report nothing for long
   stretches: `sfmtool.bench.fill_surface_gaps`
   ([fill-surface-gaps.md](core/bench/fill-surface-gaps.md)),
-  `sfmtool.ops.run` ([ops.md](ops.md#the-surfaces)),
+  `sfmtool.ops.run` and the function of each op
+  ([ops.md](ops.md#the-surfaces)),
   `sfmtool.geometry.bundle_adjust_point_subset_at_focals`, whose focals are
   adjusted on the pool
   ([point-subset-adjustment.md](core/geometry/point-subset-adjustment.md)),
@@ -1057,7 +1058,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs) | `run`, which runs a registered op by its id, reading the photographs the op declares, and returns an `OpRun`, `OpRefusedError`, the `ValueError` it raises for what the op refuses, `OPS`, `op_info`, `op_help`, `parse_op_text` | [ops.md](ops.md) § "The surfaces" |
+| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs), [ops/functions.rs](../crates/sfmtool-py/src/ops/functions.rs) | `run`, which runs a registered op by its id, reading the photographs the op declares, and returns an `OpRun`, `OpRefusedError`, the `ValueError` it raises for what the op refuses, `OPS`, `op_info`, `op_help`, `parse_op_text`, and a function per op that `run` runs, made from the registry and named by the op's id, such as `prune_covered_observations`, which takes the op's settings as keywords | [ops.md](ops.md) § "The surfaces" |
 
 ### `matching`
 

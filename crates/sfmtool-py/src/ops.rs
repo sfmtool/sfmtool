@@ -6,7 +6,8 @@
 //! and its settings in the text form. Everything goes through
 //! [`DynOp`], so no op is named here and an op added to the registry needs no
 //! code in this file. The photographs an op declares it reads are prepared in
-//! [`photographs`]. See `specs/ops.md`.
+//! [`photographs`], and [`functions`] makes a Python function of each op that
+//! [`run_op`] runs. See `specs/ops.md`.
 
 use std::sync::Arc;
 
@@ -21,7 +22,7 @@ use sfmtool_ops::{
     edits_one_reconstruction, registry, DynOp, ObjectValue, OpContext, OpError, OpText,
     OutputValue, PhotographScope, Photographs, ReconstructionOutput,
 };
-use sfmtool_params::serde_json::json;
+use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, OpChoiceType, ParamPath};
 
 use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
@@ -30,6 +31,7 @@ use crate::photographs::PyPhotographCache;
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 
+mod functions;
 mod photographs;
 
 create_exception!(
@@ -145,6 +147,8 @@ impl PyOpRun {
 /// settings as a dict; one left out, or ``params`` left out, is the default.
 ///
 /// It runs an op that takes one reconstruction and writes its next version.
+/// Each such op is also a function of this module, named by its id, that takes
+/// the settings as keywords: ``prune_covered_observations(edited, ratio=3)``.
 ///
 /// Where the op reads photographs (``op_info(op_id)["reads"]``), the run reads
 /// them from the reconstruction's workspace: those of the images its points
@@ -198,21 +202,52 @@ fn run_op(
         None => json!({}),
         Some(params) => py_to_json(params, "params")?,
     };
+    let arguments = RunArguments {
+        images,
+        cache,
+        progress,
+    };
     let at = ParamPath::root().key("params");
-    op.check_params(&params).map_err(|e| op_err(e.under(&at)))?;
+    run_checked(py, op, reconstruction.clone(), &params, &at, arguments)
+}
+
+/// What a run takes besides the reconstruction and the settings, as [`run_op`]
+/// describes them.
+struct RunArguments<'a, 'py> {
+    images: Option<&'a Bound<'py, PyAny>>,
+    cache: Option<PyRef<'py, PyPhotographCache>>,
+    progress: Option<PyRef<'py, PyProgress>>,
+}
+
+/// Runs `op`, which takes one reconstruction and writes its next version, at
+/// the settings `params`, which a refusal names by their paths under `at`.
+fn run_checked<'py>(
+    py: Python<'py>,
+    op: &dyn DynOp,
+    reconstruction: Bound<'py, PyEditedReconstruction>,
+    params: &Value,
+    at: &ParamPath,
+    arguments: RunArguments<'_, 'py>,
+) -> PyResult<PyOpRun> {
+    let RunArguments {
+        images,
+        cache,
+        progress,
+    } = arguments;
+    op.check_params(params).map_err(|e| op_err(e.under(at)))?;
     // A clone shares the base, and the object is not borrowed while the run
     // goes.
     let input = Arc::new(reconstruction.try_borrow()?.inner.clone());
     let inputs = [ObjectValue::from_arc(Arc::clone(&input))];
-    let op_failed = |e: OpError| op_err(e.under(&at));
+    let op_failed = |e: OpError| op_err(e.under(at));
     let done = match op.reads().photographs {
         None => run(py, progress.as_deref(), Watch::Polled, |progress| {
-            op.run(&inputs, &params, &OpContext::new(), progress)
+            op.run(&inputs, params, &OpContext::new(), progress)
                 .map_err(op_failed)
         })?,
         Some(scope) => {
             // Refuse the reconstruction before a photograph is read.
-            op.check(&inputs, &params).map_err(op_failed)?;
+            op.check(&inputs, params).map_err(op_failed)?;
             let posed = PosedViews::from_reconstruction(&input.base);
             let source = photographs::source(&posed, images, cache.as_deref())?;
             run(py, progress.as_deref(), Watch::Polled, |progress| {
@@ -231,13 +266,14 @@ fn run_op(
                     images: &views,
                     pool: &pool,
                 });
-                op.run(&inputs, &params, &ctx, &progress).map_err(op_failed)
+                op.run(&inputs, params, &ctx, &progress).map_err(op_failed)
             })?
         }
     }?;
     let Some(OutputValue::Reconstruction(output)) = done.outputs.into_iter().next() else {
         return Err(PyRuntimeError::new_err(format!(
-            "the op {op_id} wrote no reconstruction, which its ports declare"
+            "the op {} wrote no reconstruction, which its ports declare",
+            op.id()
         )));
     };
     let (next, changed, map): (Arc<EditedReconstruction>, _, _) = match output {
@@ -425,8 +461,8 @@ fn parse_op_text(
     serde_to_py(py, &params)
 }
 
-/// Register `OPS`, `OpRun`, `OpRefusedError` and the functions on the
-/// `sfmtool.ops` submodule.
+/// Register `OPS`, `OpRun`, `OpRefusedError`, the functions that take an op's
+/// id and the function of each op on the `sfmtool.ops` submodule.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyOpRun>()?;
     m.add_function(wrap_pyfunction!(run_op, m)?)?;
@@ -436,5 +472,5 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let ids = registry::OPS.iter().map(|op| op.id());
     m.add("OpRefusedError", m.py().get_type::<OpRefusedError>())?;
     m.add("OPS", PyTuple::new(m.py(), ids)?)?;
-    Ok(())
+    functions::register(m)
 }

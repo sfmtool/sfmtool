@@ -1071,8 +1071,8 @@ What each surface derives from the registry:
 
 - **MCP**: each op's input schema and its parse into arguments. Tool names do
   not change. The examples in the catalog stay hand-written.
-- **Python**: a generic binding, `sfmtool.ops.run(id, inputs, params)`, and
-  generated stubs giving each op a typed function, so the logic stays in Rust
+- **Python**: a generic binding, `sfmtool.ops.run(id, reconstruction, params)`,
+  and a function per op, made from the registry in Rust, so the logic stays there
   as [STANDARDS.md](../STANDARDS.md#logic-lives-in-rust-not-in-python-wrappers)
   asks.
 - **`sfm xform`**: its steps and flags.
@@ -1642,18 +1642,25 @@ gives the reasons:
   ([ops.md](../ops.md#the-surfaces)) and removed
   `EditedReconstruction.prune_covered_observations`, which breaks scripts that
   call that method. The function takes an `EditedReconstruction`, since the
-  binding of PR #1851 copies its `SfmrReconstruction` on each call. Later, each
-  registered op may also become a Python function of its own, such as
-  `sfmtool.ops.prune_covered_observations(recon, ratio=3)`, made from the
+  binding of PR #1851 copies its `SfmrReconstruction` on each call. Each
+  op that `run` can run is also a Python function of its own, such as
+  `sfmtool.ops.prune_covered_observations(edited, ratio=3)`, made from the
   registry with the signature and the docstring its schema gives, and calling
-  `run`. `op_info`, whose `defaults` name the settings and give their defaults,
-  and `op_help`, whose text describes them, hold what the signature and the
-  docstring need, except type annotations, which need the field types of the
-  schema. How an editor completes the names of functions made at import, for
-  example from a generated stub file, is open.
+  the code `run` calls (step 8, [ops.md](../ops.md#the-surfaces)).
 
 ### Open choices
 
+- **Whether the Python package has type stubs.** The functions of the ops are
+  made at import, so an editor or a type checker that reads the source does not
+  see them, as it sees no binding of the extension. The package has no `.pyi`
+  file and no `py.typed`, and no type checker runs in its environments or in CI.
+  A `src/sfmtool/ops.pyi` generated from the registry would be the first stub.
+  It would replace `ops.py` for a checker, so it would have to declare `run`,
+  `OpRun` and the module's other names too, whose types no schema holds. And mypy
+  reads an installed package's types only where it has a `py.typed`, which
+  speaks for the whole package. So the choice is for the package: no
+  stubs, stubs for all of the extension's modules with `py.typed`, or one for
+  `ops` alone, which some editors read without the marker.
 - **Whether Refine All Normals says "unchanged"** where no normal turned. It
   always writes a next version, as it did, on every surface. To decide in part 2
   of step 5, where it says whether the viewer pushes a version.
@@ -1807,4 +1814,8 @@ One op at a time, each step leaving every surface working:
 7. The rest of the ops, one at a time, each with its exposed settings chosen
    before it goes on a surface.
 8. A Python function for each registered op, made from the registry
-   ([Settled choices](#settled-choices)). It needs only step 4 and can come earlier.
+   ([Settled choices](#settled-choices)). Built for the ops that take one
+   reconstruction and write its next version, which are those
+   `sfmtool.ops.run` runs. An op that also takes a track, a normal step, gets one
+   when `run` can take a track. Type stubs are an
+   [open choice](#open-choices).
