@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
+from sfmtool.patches import PatchCloud
 from sfmtool.reconstruction import RangeExpr
 from sfmtool.merge.reconstructions import merge_reconstructions
 from sfmtool.reconstruction import SfmrReconstruction
@@ -251,6 +252,78 @@ class TestMergeQuality:
         merged = SfmrReconstruction.load(merged_path)
         assert merged.point_count >= original.point_count
         assert merged.point_count <= int(original.point_count * 1.05)
+
+    @pytest.mark.parametrize("first_images", ["1-10", "1-17"])
+    def test_merge_gives_each_point_its_own_columns(
+        self, seoul_bull_workspace, tmp_path, first_images
+    ):
+        """The merge renumbers the points. Each keeps the normal and the
+        confidence of the input points it is made from, points of the second
+        input alone included, and the columns the merge does not carry are
+        dropped, not left on other points. With all the images in the first
+        input the merged point count is that input's, so a column kept by
+        index would fit."""
+        original = SfmrReconstruction.load(seoul_bull_workspace)
+        n = original.point_count
+        rng = np.random.default_rng(0)
+        normals = rng.normal(size=(n, 3))
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        original = original.clone_with_changes(
+            normals=np.ascontiguousarray(normals, dtype=np.float32),
+            normal_confidence=rng.integers(0, 256, n, dtype=np.uint8),
+        )
+        first, second = (
+            apply_transforms(original, [IncludeRangeFilter(RangeExpr(images))])
+            for images in (first_images, "6-17")
+        )
+        k = first.point_count
+        # Two unit axes at right angles to each normal, so the frame of a
+        # point gives the normal the point has.
+        first_normals = np.asarray(first.normals, dtype=np.float64)
+        u = np.cross(first_normals, [0.0, 0.0, 1.0])
+        u /= np.linalg.norm(u, axis=1, keepdims=True)
+        v = np.cross(first_normals, u)
+        first = first.clone_with_changes(
+            patches=PatchCloud.from_halfvec_arrays(
+                np.ascontiguousarray(0.01 * u, dtype=np.float32),
+                np.ascontiguousarray(0.01 * v, dtype=np.float32),
+                np.asarray(first.positions_xyzw, dtype=np.float64),
+            ),
+            point_constraints=np.full(k, 2, dtype=np.uint8),
+            constraint_distances=np.full(k, np.nan),
+            constraint_reference_images=np.full(k, 0xFFFFFFFF, dtype=np.uint32),
+            observation_confidence=np.full(
+                len(first.track_image_indexes), 9, dtype=np.uint8
+            ),
+        )
+        assert first.patches is not None
+        assert first.reference_observations is not None
+
+        path = tmp_path / "merged.sfmr"
+        merge_reconstructions(reconstructions=[first, second]).save(path)
+        merged = SfmrReconstruction.load(path)
+
+        assert (merged.point_count == k) == (first_images == "1-17")
+        merged_ids = _merged_point_ids(original, merged, set(range(n)))
+        assert len(merged_ids) == n
+        in_original = np.array(list(merged_ids))
+        in_merged = np.array(list(merged_ids.values()))
+        np.testing.assert_allclose(
+            merged.normals[in_merged], original.normals[in_original], atol=1e-6
+        )
+        np.testing.assert_array_equal(
+            merged.normal_confidence[in_merged],
+            original.normal_confidence[in_original],
+        )
+        if first_images == "1-10":
+            seen_first = np.asarray(original.track_image_indexes) < 10
+            seen_by_first = np.asarray(original.track_point_indexes)[seen_first]
+            assert np.setdiff1d(in_original, seen_by_first).size > 0
+
+        assert merged.patches is None
+        assert merged.reference_observations is None
+        assert merged.point_constraints is None
+        assert merged.observation_confidence is None
 
     def test_merge_preserves_point_positions(self, seoul_bull_workspace, tmp_path):
         """After merge, point positions should match original via feature mapping."""

@@ -105,6 +105,8 @@ def merge_reconstructions(
         "positions_xyzw": merge_result["positions_xyzw"],
         "colors": merge_result["colors"],
         "errors": merge_result["errors"],
+        "normals_xyz": merge_result["normals_xyz"],
+        "normal_confidence": merge_result["normal_confidence"],
     }
     merged_tracks = {
         "image_indexes": merge_result["image_indexes"],
@@ -738,6 +740,17 @@ def _create_merged_reconstruction(
         # The merge renumbers the points, so none of them is the first input's
         # point of the same index, even where the two counts are equal.
         source_point_indexes=np.full(len(points["positions_xyzw"]), -1, dtype=np.int64),
+        normals=points["normals_xyz"],
+        normal_confidence=points["normal_confidence"],
+        # The first input's other per-point columns, and its observations'
+        # confidences, are for its own points and tracks, so none is kept.
+        # Without patch frames there are no reference observations, no patch
+        # surface and no view-direction terms either.
+        patches=None,
+        point_constraints=None,
+        constraint_distances=None,
+        constraint_reference_images=None,
+        observation_confidence=None,
         colors=np.ascontiguousarray(points["colors"], dtype=np.uint8),
         rms_reprojection_errors=np.ascontiguousarray(
             points["errors"], dtype=np.float32

@@ -117,7 +117,9 @@ def _summary(report: dict, observation_count: int) -> list[str]:
         f"{_plural(min_region, 'texel')}, {source}; {floors}"
     ]
     term = report["view_direction_term"]
-    if term is not None:
+    if term is not None and not term["point_count"]:
+        lines.append("  View-direction term at no point")
+    elif term is not None:
         lines.append(
             f"  View-direction term at {_plural(term['point_count'], 'point')}: "
             f"coefficients spread by {term['coefficient_spread_stops']:.2f} stops, "

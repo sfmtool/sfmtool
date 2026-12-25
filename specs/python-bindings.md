@@ -522,10 +522,15 @@ model changed and leave the input as it is; each is the `sfmtool-core`
 operation of the same name on `SfmrReconstruction`
 ([core/reconstruction/colour-model.md § "Calibrating, storing and dropping the model"](core/reconstruction/colour-model.md#calibrating-storing-and-dropping-the-model)):
 
-- `calibrate_colour_model(images, *, min_observations=None,
-  min_texels=None, trim_share=None, max_rounds=None, tolerance_stops=None,
-  sampler=None, progress=None)` calibrates jointly and returns
-  `(reconstruction, report)`. Beside the records, the vignetting and the
+- `calibrate_colour_model(images, *, left_out_views=None,
+  min_observations=None, min_texels=None, trim_share=None, max_rounds=None,
+  tolerance_stops=None, sampler=None, progress=None)` calibrates jointly and
+  returns `(reconstruction, report)`. `left_out_views` is a 1-D `bool` array
+  with one entry per observation, in track order: an observation it marks
+  takes no part in the calibration, as if the reconstruction did not hold it,
+  nor in the colour test stored with the result. `None` leaves none out, an
+  array of another length raises `ValueError` and one of another dtype or rank
+  `TypeError`. Beside the records, the vignetting and the
   held-out leftover in stops, its report holds `rounds` and `converged`,
   the rounds of the fit on every point that gave the model and whether it
   met its tolerance rather than ending on `max_rounds`, that fit holding no
@@ -737,19 +742,23 @@ gives the rule of every other operation.
 ### Clearing inconsistent colour
 
 `SfmrReconstruction.clear_inconsistent_colour(images, *,
-texel_quantile=None, view_quantile=None, max_flagged_share_surface=None,
-max_flagged_share_flat=None, min_null_pairs=None, pair_max_angle_deg=None,
-pair_max_scale_ratio=None, sampler=None, view_direction_term=None,
-progress=None)` runs the `sfmtool-core` step
+left_out_views=None, texel_quantile=None, view_quantile=None,
+max_flagged_share_surface=None, max_flagged_share_flat=None,
+min_null_pairs=None, pair_max_angle_deg=None, pair_max_scale_ratio=None,
+sampler=None, view_direction_term=None, progress=None)` runs the `sfmtool-core` step
 `clear_inconsistent_colour_at_views` and returns
 `(reconstruction, report)`, leaving the input as it is
 ([core/reconstruction/clear-inconsistent-colour.md](core/reconstruction/clear-inconsistent-colour.md)).
 `images` and `progress` are as the colour calibrations take them
 ([§ "The colour model"](#the-colour-model)): one decoded image per image, or
 an `ImagePyramidSet`, and a `sfmtool.progress.Progress` run under
-`Watch::Polled`. The keywords are the fields of
-`ClearInconsistentColourOptions`, a keyword left `None` taking its default
-(0.9973, 0.99, 0.33, 0.5, 100, 5, 1.15, `"per_view"` and `False`). A value out of
+`Watch::Polled`. `left_out_views` is a `bool` array with one entry per
+observation, checked as the calibration checks its own: a view it marks takes
+no part in what the views are judged against, and is judged itself
+([core/reconstruction/clear-inconsistent-colour.md § Left-out views](core/reconstruction/clear-inconsistent-colour.md#left-out-views)).
+The other keywords are the fields of `ClearInconsistentColourOptions`, a
+keyword left `None` taking its default
+(0.9973, 0.99, 0.33, 0.5, 100, 5, 1.15, `"per_view"` and `True`). A value out of
 range raises `ValueError` before a list of images is built into pyramids
 (`ClearInconsistentColourOptions::validate`), as does a `sampler` that is not
 `per_view`, `bilinear`, `bilinear_mip` or `anisotropic`, and a negative
@@ -766,9 +775,11 @@ The report is a dict of the core's `ClearInconsistentColourReport`: the
 bar, the minimum region, what they were read from (`null`,
 `"near_identical_pairs"` or `"all_views"`) and the pair and null view
 counts, the noise floors and whether they were fitted; `view_direction_term`,
-`None` with the option off and otherwise a dict of `point_count`,
-`coefficient_spread_stops` and `leftover_common_stops`, what the terms leave
-of the calibration's view spread without its records' errors; `counts`, `flat` and
+`None` with the option off (it is on by default) and otherwise a dict of `point_count`, the points
+compared through a term, `coefficient_spread_stops`, the colour model's figure
+of that name, and `leftover_common_stops`, what the terms leave
+of the calibration's view spread without its records' errors (`0`, `0` and
+all of it where no point stores a term); `counts`, `flat` and
 `surface`, each the decision counts as a dict with the views not judged per
 reason; per observation of the input, in its track order, the decision, the
 not-judged reason, the read and flagged texels and the direction, each

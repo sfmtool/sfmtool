@@ -709,6 +709,7 @@ fn the_demo_scene_s_vignetting_is_kept_exactly_where_its_figures_say() {
     let calibration = calibrate_colour_model_at_views(
         recon,
         &photographs.views(),
+        None,
         test_pool(),
         &ColourCalibrationOptions::default(),
         &Progress::none(),

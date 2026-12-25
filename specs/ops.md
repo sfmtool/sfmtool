@@ -804,23 +804,40 @@ goes through every numeric setting the three schemas list: each integer has a
 limit, a value past a limit is refused at its key, and each setting runs at its
 largest value on a short track.
 [`tests/normal_working_memory.rs`](../crates/sfmtool-ops/tests/normal_working_memory.rs)
-counts what each step holds on a track of 11 observations and checks it against
-the bound a run over many points keeps to
-([refine-normals.md](core/bench/refine-normals.md#memory)).
+counts what each step holds and checks it against the bound a run over many
+points keeps to ([refine-normals.md](core/bench/refine-normals.md#memory)), on
+a track of 11 observations and, for the pairwise flow on its largest crops, on
+one of three, and for the masked plane on its smallest cells, on one of
+eight. It asserts that each run does what it is measured for: a view joins the
+grown plane; one run of the pairwise flow reads 10 pairs in each of
+three rounds on small crops, and the other three pairs in each of three rounds
+on crops of 384 samples a side; every image's colours are calibrated; and the
+masked plane reads its square at the most samples its settings allow, runs at
+least two rounds, its first step at least three times the one that would end the
+fit, reads by colour where asked, and measures a surface where the value holds
+surfaces. The second run of the pairwise flow is on one thread,
+where the bound is less than the step would hold if it kept what each pair
+works on after that pair is read.
 [`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on the
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
-first point that has eight observations evaluated on the bench. It checks that
-the registry lists every op and the family's members in order, with consistent
-ports and params schemas; that every member, and every variant with settings
-inside the bench's `FitOptions`, says what it is good for; that each normal op through
-`DynOp` gives the same track and values as its core step called directly, the
+first point that has eight observations evaluated on the bench. The pairwise
+flow takes most of the time these tests take, so its op runs on a point of
+three observations with a small patch, on which three rounds of three pairs
+turn the normal. It checks that the registry lists every op and the family's
+members in order, with consistent ports and params schemas; that every member,
+and every variant with settings inside the bench's `FitOptions`, says what it
+is good for; that each normal op through `DynOp` gives the same track, its
+normal turned, and the same values as its core step called directly, the
 estimate of the expected kind, and values that fit its values schema; that a
 swapped or missing object and a bad, unknown or out-of-range param are refused
 by port or by path, on a normal op and on Refine All Normals; that Refine All
 Normals' op choice lists the three members with their schemas and defaults to
 the masked plane; that Refine All Normals through the typed op and through
-`DynOp` gives, for three points, the report and normals of `refine_normals` with
-each step; that on an input with deleted, replaced and added points it refines
+`DynOp` gives, for three points, the report and normals of `refine_normals`
+with each step (for the pairwise flow, points turned by a single pair, turned
+to the plane three pairs agree on, and left as given; for the masked plane,
+points turned by both of its stages); that on an input with deleted, replaced
+and added points it refines
 the points at the asked indexes of the input, found again in the output by
 position, and reports them by the output's indexes; that its check and its run
 refuse a deleted, a replaced and an out-of-range index; and that the reports'

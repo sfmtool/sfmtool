@@ -364,6 +364,9 @@ def compact_to_embedded_patches(
     }
     if normals is not None:
         kwargs["normals"] = normals
+    confidence = recon.normal_confidence
+    if confidence is not None:
+        kwargs["normal_confidence"] = confidence[survivors]
     kwargs["patches"] = culled_cloud
     kwargs["feature_source"] = "embedded_patches"
     kwargs["image_file_hashes"] = list(image_file_hashes)

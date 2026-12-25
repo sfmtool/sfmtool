@@ -870,18 +870,21 @@ fn apply_observation_field(
 /// 5. The tracks, which also recompute `observation_counts` and so override an
 ///    `observation_counts` value passed in the same call.
 /// 6. The constraint triple, checked against the settled point count.
-/// 7. The check that every track row names an image of the settled image set,
-///    then `rebuild_derived_fields`, which indexes the image set by those images.
-/// 8. The inline keypoint column of a `sift_files` value whose tracks were
-///    replaced, which reads image names and the rebuilt tracks.
-/// 9. The patch frames' and bitmaps' row counts, checked against the settled
-///    point count ([`check_patch_rows`]) before the references, so a call that
-///    changed the point count and kept the old frames is refused for that.
-/// 10. The reference observations, which read the rebuilt tracks
+/// 7. The observation counts of points `positions` added or dropped, then the
+///    check that every track row names an image of the settled image set.
+/// 8. The patch frames' and bitmaps' row counts, checked against the settled
+///    point count ([`check_patch_rows`]) before the tracks and the references
+///    are, so a call that changed the point count and kept the old frames is
+///    refused for that.
+/// 9. The check that every track row is one of its point's rows, then
+///    `rebuild_derived_fields`, which indexes the image set by the rows' images.
+/// 10. The inline keypoint column of a `sift_files` value whose tracks were
+///     replaced, which reads image names and the rebuilt tracks.
+/// 11. The reference observations, which read the rebuilt tracks
 ///     ([`settle_reference_observations`]).
-/// 11. The checks that every per-observation and per-point column matches its
-///     count.
-/// 12. The colour model, and then the view-direction terms, which are checked
+/// 12. The checks that every per-observation and per-point column, and the
+///     thumbnails, match their count.
+/// 13. The colour model, and then the view-direction terms, which are checked
 ///     against its calibration record.
 fn finalize(
     inner: &SfmrReconstruction,
@@ -1018,16 +1021,33 @@ fn finalize(
         constraint_reference_images,
     )?;
 
+    // Points added by a longer `positions` have no observation yet, and points
+    // a shorter one drops take their counts with them; the check below refuses
+    // the latter where a kept track row still names one.
+    if !replacing_tracks && !kw.contains("observation_counts")? {
+        let point_count = recon.point_set.points.len();
+        recon.point_set.observation_counts.resize(point_count, 0);
+    }
+
     // Every track row must name an image of the settled image set before the
     // per-image maps are rebuilt from the rows, since the rebuild and
-    // `carry_sift_keypoints` index the image set by each row's image. This covers
-    // replaced tracks and kept tracks under a shortened `image_names` alike.
+    // `carry_sift_keypoints` index the image set by each row's image, and be one
+    // of its point's rows before anything below reads a point's observations.
+    // This covers replaced tracks and counts, and kept tracks under a shortened
+    // `image_names` or `positions`, alike. The patch rows come between the two:
+    // where `positions` alone changed the point count, their message says what
+    // to pass.
+    let to_value_error =
+        |e: String| pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"));
     recon
         .point_set
         .validate_track_image_indexes(recon.image_count())
-        .map_err(|e| {
-            pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
-        })?;
+        .map_err(to_value_error)?;
+    check_patch_rows(&recon)?;
+    recon
+        .point_set
+        .validate_track_points()
+        .map_err(to_value_error)?;
 
     // Recompute derived fields
     recon.rebuild_derived_fields();
@@ -1038,7 +1058,6 @@ fn finalize(
         carry_sift_keypoints(inner, &mut recon);
     }
 
-    check_patch_rows(&recon)?;
     settle_reference_observations(
         inner,
         &mut recon,
@@ -1077,6 +1096,10 @@ fn finalize(
     // The same guard on the point axis: the constraint columns can be replaced
     // in the same call that replaces the images a distance references.
     recon.validate_point_columns().map_err(|e| {
+        pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
+    })?;
+
+    recon.image_set.validate_thumbnail_column().map_err(|e| {
         pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
     })?;
 

@@ -269,15 +269,20 @@ fn set_at_infinity(recon: &mut SfmrReconstruction, point_id: usize, direction: [
     point.w = 0.0;
 }
 
-/// The merged position of the point that holds the observation of feature
-/// `feature` in image `image`.
-fn merged_xyzw(merged: &MergedPointsAndTracks, image: u32, feature: u32) -> [f64; 4] {
+/// The merged point that holds the observation of feature `feature` in image
+/// `image`.
+fn merged_point(merged: &MergedPointsAndTracks, image: u32, feature: u32) -> usize {
     let row = (0..merged.track_image_indexes.len())
         .find(|&j| {
             merged.track_image_indexes[j] == image && merged.track_feature_indexes[j] == feature
         })
         .expect("the observation is in the merged tracks");
-    merged.positions_xyzw[merged.track_point_indexes[row] as usize]
+    merged.track_point_indexes[row] as usize
+}
+
+/// The position of [`merged_point`].
+fn merged_xyzw(merged: &MergedPointsAndTracks, image: u32, feature: u32) -> [f64; 4] {
+    merged.positions_xyzw[merged_point(merged, image, feature)]
 }
 
 #[test]
@@ -341,6 +346,122 @@ fn test_merge_group_averages_only_its_finite_points() {
     for (got, want) in got[..3].iter().zip([p.x + 1.0, p.y, p.z]) {
         assert!((got - want).abs() < 1e-12);
     }
+}
+
+const X: [f32; 3] = [1.0, 0.0, 0.0];
+const Y: [f32; 3] = [0.0, 1.0, 0.0];
+const NO_NORMAL: [f32; 3] = [0.0; 3];
+
+/// Give the four points of a demo copy these normals and confidences.
+fn set_normals(
+    recon: &mut SfmrReconstruction,
+    normals: [[f32; 3]; 4],
+    confidence: Option<[u8; 4]>,
+) {
+    recon.point_set.has_normals = true;
+    for (point, normal) in recon.point_set.points.iter_mut().zip(normals) {
+        point.normal = normal.into();
+    }
+    recon.point_set.normal_confidence = confidence.map(|c| c.to_vec());
+}
+
+/// Merge the inputs by their shared observations and return the normal and
+/// the confidence of each demo point.
+fn merged_normals(recons: &[&SfmrReconstruction]) -> (Option<[[f32; 3]; 4]>, Option<[u8; 4]>) {
+    let mapping = identity_mapping(recons.len(), recons[0].image_set.images.len());
+    let Ok(merged) = merge_points_and_tracks(recons, &[], &mapping) else {
+        panic!("merge must succeed");
+    };
+    // Demo point i is feature i in images i and i + 1.
+    let rows: [usize; 4] = std::array::from_fn(|i| merged_point(&merged, i as u32, i as u32));
+    (
+        merged.normals_xyz.map(|n| rows.map(|p| n[p])),
+        merged.normal_confidence.map(|c| rows.map(|p| c[p])),
+    )
+}
+
+#[test]
+fn test_merge_copies_the_normal_of_the_best_supported_point() {
+    let (mut a, mut b, _) = two_demo_copies();
+    // Point 0: `b` is more confident. Point 1: `b` has more observations.
+    // Point 2: nothing differs, so the first input's. Point 3: `a` has no
+    // normal, whatever its confidence says.
+    set_normals(&mut a, [X, X, X, NO_NORMAL], Some([0, 255, 255, 255]));
+    set_normals(&mut b, [Y; 4], Some([255, 255, 255, 0]));
+    // Drop point 1's second observation in `a`.
+    let row = a.point_set.observation_offsets[1] + 1;
+    a.point_set.tracks.remove(row);
+    a.point_set.observation_counts[1] -= 1;
+    let crate::reconstruction::ObservationSource::SiftFiles {
+        feature_indexes, ..
+    } = &mut a.point_set.observations
+    else {
+        panic!("the demo is sift_files");
+    };
+    feature_indexes.remove(row);
+    a.rebuild_derived_fields();
+
+    let expected = (Some([Y, Y, X, Y]), Some([255, 255, 255, 0]));
+    assert_eq!(merged_normals(&[&a, &b]), expected);
+
+    // The confidence comes before the number of observations.
+    b.point_set.normal_confidence = Some(vec![255, 254, 255, 0]);
+    let expected = (Some([Y, X, X, Y]), Some([255, 255, 255, 0]));
+    assert_eq!(merged_normals(&[&a, &b]), expected);
+
+    // The same choice within a correspondence group.
+    let mapping = identity_mapping(2, a.image_set.images.len());
+    let Ok(merged) = merge_points_and_tracks(&[&a, &b], &[vec![(0, 0), (1, 0)]], &mapping) else {
+        panic!("merge must succeed");
+    };
+    let p = merged_point(&merged, 0, 0);
+    assert_eq!(merged.normals_xyz.unwrap()[p], Y);
+
+    // Two points of one input that differ in nothing: the lower index.
+    set_normals(&mut b, [X, Y, Y, Y], Some([255; 4]));
+    let mapping = identity_mapping(1, b.image_set.images.len());
+    let Ok(merged) = merge_points_and_tracks(&[&b], &[vec![(0, 2), (0, 0)]], &mapping) else {
+        panic!("merge must succeed");
+    };
+    let p = merged_point(&merged, 0, 0);
+    assert_eq!(merged.normals_xyz.unwrap()[p], X);
+}
+
+#[test]
+fn test_merge_normals_when_an_input_lacks_a_column() {
+    let (mut a, mut b, _) = two_demo_copies();
+    for recon in [&mut a, &mut b] {
+        set_normals(recon, [NO_NORMAL; 4], None);
+        recon.point_set.has_normals = false;
+    }
+    assert_eq!(merged_normals(&[&a, &b]), (None, None));
+
+    // Only the second input has normals, and no input has confidences.
+    set_normals(&mut b, [Y; 4], None);
+    assert_eq!(merged_normals(&[&a, &b]), (Some([Y; 4]), None));
+
+    // An input without confidences counts as 0 beside one that has them.
+    set_normals(&mut a, [X; 4], None);
+    set_normals(&mut b, [Y; 4], Some([0, 1, 255, 0]));
+    assert_eq!(
+        merged_normals(&[&a, &b]),
+        (Some([X, Y, Y, X]), Some([0, 1, 255, 0]))
+    );
+}
+
+#[test]
+fn test_merge_takes_no_normal_from_a_point_at_infinity() {
+    let (mut a, mut b, _) = two_demo_copies();
+    set_normals(&mut a, [X; 4], Some([255; 4]));
+    set_normals(&mut b, [Y; 4], Some([9; 4]));
+    // Point 0 is at infinity in `a` alone, point 1 in both.
+    set_at_infinity(&mut a, 0, [0.0, 0.0, 1.0]);
+    set_at_infinity(&mut a, 1, [0.0, 0.0, 1.0]);
+    set_at_infinity(&mut b, 1, [0.0, 0.0, 1.0]);
+    assert_eq!(
+        merged_normals(&[&a, &b]),
+        (Some([Y, NO_NORMAL, X, X]), Some([9, 0, 255, 255]))
+    );
 }
 
 #[test]

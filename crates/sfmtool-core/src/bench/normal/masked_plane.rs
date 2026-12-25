@@ -991,6 +991,7 @@ fn masked_pass(
     )?;
     drop(turn);
     let mut over_limit = Vec::new();
+    let has_term = (track.track()).is_some_and(|payload| payload.has_view_direction_term);
     // The texels decided by the views' agreement and the bits, in that frame,
     // which the turned track holds, for the reference observation its render
     // holds.
@@ -1008,6 +1009,7 @@ fn masked_pass(
                 images,
                 surface::RowsColour {
                     test: test.as_deref(),
+                    has_term,
                     policy,
                     membership: colour_fit.is_some(),
                     left_out,
@@ -1028,6 +1030,7 @@ fn masked_pass(
         let phase = progress.detail_phase("colour test");
         over_limit = surface::SurfaceCells::over_limit_on_flat(
             test,
+            has_term,
             policy,
             &patch_frame_of(&turned),
             &observed_images(&turned),

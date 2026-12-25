@@ -1099,19 +1099,20 @@ impl EditedReconstruction {
         if observed_without_photograph {
             return Ok(BaseColourTest::PhotographsMissing);
         }
-        let test = match ColourTest::of_reconstruction(&self.base, &views, pool, &options, progress)
-        {
-            Ok(test) => Some(Arc::new(test)),
-            Err(ClearInconsistentColourError::Cancelled) => {
-                return Err(BaseColourTestError::Cancelled)
-            }
-            Err(ClearInconsistentColourError::Photograph(e)) => {
-                return Err(BaseColourTestError::Photograph(e))
-            }
-            // What is left is the base's: patch frames or colour records
-            // that cannot be read.
-            Err(_) => None,
-        };
+        let test =
+            match ColourTest::of_reconstruction(&self.base, &views, None, pool, &options, progress)
+            {
+                Ok(test) => Some(Arc::new(test)),
+                Err(ClearInconsistentColourError::Cancelled) => {
+                    return Err(BaseColourTestError::Cancelled)
+                }
+                Err(ClearInconsistentColourError::Photograph(e)) => {
+                    return Err(BaseColourTestError::Photograph(e))
+                }
+                // What is left is the base's: patch frames or colour records
+                // that cannot be read.
+                Err(_) => None,
+            };
         Ok(answer(kept.get_or_init(|| test)))
     }
 

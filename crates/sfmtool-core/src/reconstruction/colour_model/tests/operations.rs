@@ -78,6 +78,7 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
     let (calibrated, calibration) = recon
         .calibrate_colour_model(
             &photographs.views(),
+            None,
             test_pool(),
             &options,
             &Progress::none(),
@@ -93,6 +94,7 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
     let read = ColourTest::of_reconstruction(
         &calibrated,
         &photographs.views(),
+        None,
         test_pool(),
         &defaults,
         &Progress::none(),
@@ -142,7 +144,7 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
     let views = photographs.views();
     let options = ColourCalibrationOptions::default();
     let (calibrated, _) = recon
-        .calibrate_colour_model(&views, test_pool(), &options, &Progress::none())
+        .calibrate_colour_model(&views, None, test_pool(), &options, &Progress::none())
         .unwrap();
     let mut calibrated = with_figures(&calibrated);
     let mut terms = ViewDirectionTermColumns::not_fitted(calibrated.point_count());
@@ -236,10 +238,16 @@ fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest
     // The colour test is read again, through the model with the new record,
     // in place of the one the joint calibration stored.
     let defaults = ClearInconsistentColourOptions::default();
-    let read_again =
-        ColourTest::of_reconstruction(&added, &views, test_pool(), &defaults, &Progress::none())
-            .unwrap()
-            .to_stored(&defaults);
+    let read_again = ColourTest::of_reconstruction(
+        &added,
+        &views,
+        None,
+        test_pool(),
+        &defaults,
+        &Progress::none(),
+    )
+    .unwrap()
+    .to_stored(&defaults);
     assert_eq!(is.colour_test, Some(read_again));
     assert_ne!(is.colour_test, was.colour_test);
     // Where a calibrated image has no photograph, no test is read, and none
@@ -426,7 +434,13 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
         ..Default::default()
     };
     assert!(matches!(
-        recon.calibrate_colour_model(&photographs.views(), test_pool(), &bad, &Progress::none()),
+        recon.calibrate_colour_model(
+            &photographs.views(),
+            None,
+            test_pool(),
+            &bad,
+            &Progress::none()
+        ),
         Err(ColourCalibrationError::Options(_))
     ));
     let flag = AtomicBool::new(true);
@@ -434,6 +448,7 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
     assert!(matches!(
         recon.calibrate_colour_model(
             &photographs.views(),
+            None,
             test_pool(),
             &ColourCalibrationOptions::default(),
             &cancelled

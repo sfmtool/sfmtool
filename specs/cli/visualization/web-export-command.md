@@ -104,12 +104,13 @@ are checked the same way before anything is written:
   offsets; the message gives the offsets' length and the counts' length, the
   first wrong entry and what it should be, or the counts' sum and the track
   row count;
-- a track row naming an image past the images, or an observation or per-image
-  column (`keypoints_xy`, `feature_indexes`, the per-image hashes) whose length
-  is not the observation or image count, or `keypoints_xy` without two columns
-  (`SfmrReconstruction::validate_observation_columns`); the message names the
-  row and its image index, the column and its length with the count it must
-  match, or the keypoint column count;
+- a track row naming an image past the images, `observation_counts` that do not
+  give each point exactly the track rows that name it, or an observation or
+  per-image column (`keypoints_xy`, `feature_indexes`, the per-image hashes)
+  whose length is not the observation or image count, or `keypoints_xy` without
+  two columns (`SfmrReconstruction::validate_observation_columns`); the message names the
+  row and its image index, the point and its two counts, the column and its
+  length with the count it must match, or the keypoint column count;
 - an image whose camera index is past the cameras, or whose per-image
   adjustment its camera cannot take (`ImageSet::check_image_intrinsics`); the
   message names the image by index and name, and the camera index and camera
@@ -118,8 +119,8 @@ are checked the same way before anything is written:
   (`ImageSet::validate_thumbnail_column`); the message gives its shape and the
   image count.
 
-A file `read_sfmr` reads cannot be like that; a Rust caller that builds the
-value itself can.
+A reconstruction that `SfmrReconstruction::load` returns cannot be like that; a
+Rust caller that builds the value itself can.
 
 The command prints the points written, the patches and where their bitmaps came
 from, where the thumbnails came from, the GPU memory the atlases take once

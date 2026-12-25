@@ -486,6 +486,20 @@ def test_compact_min_views_culls_points(pipeline):
     assert np.asarray(low.observation_counts).min() >= 2
 
 
+def test_compact_keeps_each_survivors_normal_confidence(pipeline):
+    recon, cloud, _, locs = pipeline
+    hashes = image_file_hashes_from_images(recon)
+    confidence = (np.arange(recon.point_count) % 256).astype(np.uint8)
+    recon = recon.clone_with_changes(normal_confidence=confidence)
+    new = compact_to_embedded_patches(recon, cloud, locs, hashes, min_views=4)
+
+    survivors = sorted(
+        int(loc["point_index"]) for loc in locs if len(np.asarray(loc["views"])) >= 4
+    )
+    assert new.point_count == len(survivors) < recon.point_count
+    np.testing.assert_array_equal(new.normal_confidence, confidence[survivors])
+
+
 def test_compact_preserves_points_at_infinity(seoul_bull_workspace: Path):
     """A point at infinity (w = 0) with enough covering views produces a real
     **stored bitmap** in the sub-pixel refiner (it is refined, not
