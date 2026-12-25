@@ -28,7 +28,7 @@ use crate::scene::ReconId;
 use crate::state::{AppState, NOT_LOADED};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Why the normals of every point of `node` cannot be refined, or `None`
 /// when they can.

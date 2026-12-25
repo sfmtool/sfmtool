@@ -5862,7 +5862,10 @@ many were read from a single pair, how many were turned by Grown Plane
 alone and how many were given a measured patch surface, the points whose normal the step kept with why (no view joined, a large
 turn on weak evidence, undetermined, unstable or no plane found), the points
 left as they were with
-the reason for each, the points at infinity skipped, and the median turn.
+the reason for each, the points at infinity skipped, and the median turn. A run
+that turns no normal away from the stored one and discards no measured patch
+surface pushes no version: the reply names the version the node stands at, with
+`changed: false` and the same sentence.
 
 It refuses in `AppState`'s own words, which are the words the greyed `Refine
 All Normals` entry in the Scene tree carries for every step, for the reasons `refit_all_points`

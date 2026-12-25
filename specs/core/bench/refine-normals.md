@@ -119,7 +119,7 @@ pub trait TrackNormal: Debug + Send + Sync {
 }
 
 pub struct RefineNormalsReport {
-    pub points: Vec<RefinedNormal>, // one per point, in index order
+    pub points: PerPoint<RefinedNormal>, // one per point, by its index
     // The counts over `points`:
     pub read: usize,    // the points the step was asked about
     pub turned: usize,
@@ -144,8 +144,13 @@ pub struct RefineNormalsReport {
     pub colour_test: Option<MaskedPlaneColourTest>,
 }
 
+impl RefineNormalsReport {
+    // Whether the run wrote any point; without one the returned value is the input.
+    pub fn changed(&self) -> bool;
+    pub fn point(&self, index: u32) -> Option<&RefinedNormal>;
+}
+
 pub struct RefinedNormal {
-    pub index: u32, // in the value the run worked on and the returned one alike
     pub outcome: RefineNormalsOutcome,
     pub surface_discarded: bool, // a measured patch surface the run discarded
 }
@@ -449,6 +454,8 @@ value that holds no patch surface), `discarded_surfaces` (the points whose
 `surface_discarded` is set), `none_joined`, `weak_turn`,
 `undetermined`, `unstable`, `no_masked_fit`, `kept`
 (`NotRefined` and `NoBitmap`), `at_infinity`, `not_asked`, `with_error(is)`,
+`changed()` (whether the run wrote a point: `turned` is more than `unchanged`,
+or `discarded_surfaces` is above 0),
 `median_turn_deg` (over every turned point, whichever step turned it; `None` where none
 was turned) and `mean_agreement`.
 
@@ -952,8 +959,10 @@ print(done.values["turned"], done.values["median_turn_deg"])
   observe, so the file of an image that no point observes need not exist.
 - **`values`** is `RefineNormalsReport` as the
   [values schema](../../params.md) writes it: the counts and the two means of
-  the struct above, `colour_test`, and `points`, one dict per point in index
-  order with its `index`, its `surface_discarded` and its `outcome`. An
+  the struct above, `colour_test`, and `points`, one dict per live point of
+  `done.reconstruction`, in the order of their indexes, with its `index` there,
+  its `surface_discarded` and its `outcome`. A point not in `point_indexes` has
+  one too, of the kind `"not_asked"`. An
   `outcome` is a dict whose `kind` is `"turned"`, `"left_unchanged"`,
   `"not_refined"`, `"no_bitmap"`, `"at_infinity"` or `"not_asked"`. A turned
   point's holds `turn_deg`, `unchanged` and `by`, a dict of the step's own
@@ -965,6 +974,12 @@ print(done.values["turned"], done.values["median_turn_deg"])
   `"none_joined"`, `"weak_turn"` (with `turn_deg` and `agreement`),
   `"undetermined"`, `"unstable"` or `"no_masked_fit"`. A refused point's holds
   `error`, `NormalError::name`, and `reason`, its sentence.
+
+- **`changed`** is `False` where the run wrote no point: it turned no normal, or
+  only to what the points store, and discarded no measured patch surface.
+  `reconstruction` is then the input with its edits still pending, and the
+  indexes in `points` are the input's, with gaps where it has deleted or
+  replaced points.
 
 The points are refined on the rayon pool while the calling thread runs the
 signal handlers every 50 ms, so Ctrl-C stops `sfm xform --refine-normals`, the
@@ -1005,7 +1020,9 @@ on the grown plane normal's synthetic textured plane seen from six views out to
 - **Held and ranged points** are turned and keep their constraint triple and
   their position.
 - **A flat wall** joins no view, so every point is left unchanged, comes back
-  as it was, its keypoints included, and no readings column is added.
+  as it was, its keypoints included, no readings column is added, and the report
+  says that nothing changed; the same wall with measured patch surfaces, which
+  the grown plane discards, says that something did.
 - **A point with one observation** is refused with `TooFewObservations` and
   comes back as it was.
 - **The run's stages** are `refine normals` and `write back`, and the count
@@ -1099,8 +1116,13 @@ change, and the input is unchanged; the report's statuses and counts; each
 turned point's agreement is finite and `mean_agreement` is their mean; point
 180, whose plane is 79° from its normal at a weakest `σ` of 90°, is a weak turn
 and keeps its normal; a list of points gets the statuses a run over every point
-gives them, and the other points keep their normals and are `"not_asked"`. On
-all of its points: the refusals; a refused point's `error` and `reason`; the
+gives them, and the other points keep their normals and are `"not_asked"`; a run
+asked only about points at infinity, on an input with points deleted and
+replaced, has `changed` false, the pending edits still there, a map that leads
+each live index to itself and one status per live point at that index. On
+all of its points: that the grown plane on point 40, which no view joins, gives
+a next version where the point holds a measured patch surface, and none when run
+again; the refusals; a refused point's `error` and `reason`; the
 progress counter; that a detailed masked-plane run over twenty points of the
 value with patch surfaces, its photographs read through a cache, collects
 `refine normals`, `write back`, `photograph reads` and `photograph cache` at the

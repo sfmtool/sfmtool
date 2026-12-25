@@ -43,9 +43,14 @@ pub struct RefineAllNormalsOptions {
 /// of the points: [`RefineAllNormalsOptions::point_indexes`] are indexes into
 /// the input as it is given, and the report's
 /// [`points`](RefineNormalsReport::points) go by the indexes of the output.
-/// They are the same for an input with no pending edits. A run that turned no
-/// normal leaves the input unchanged ([`ReconstructionOutput::Unchanged`]), and
-/// its report goes by the indexes of the input as it was given.
+/// They are the same for an input with no pending edits.
+///
+/// A run that wrote no point leaves the input unchanged
+/// ([`ReconstructionOutput::Unchanged`]), and its report goes by the indexes of
+/// the input as it was given. A point is written where its normal turned away
+/// from the stored one, and also where the step discarded the measured patch
+/// surface the point held, so a run that turned no normal and discarded a
+/// surface writes a next version.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RefineAllNormals;
 
@@ -61,7 +66,8 @@ impl Op for RefineAllNormals {
         OpMeta {
             title: "Refine All Normals",
             doc: "Run a normal step on each finite point and commit the turned patch. A \
-                  run that turns no normal leaves the reconstruction unchanged. \
+                  run that turns no normal and discards no measured patch surface \
+                  leaves the reconstruction unchanged. \
                   `point_indexes` number the points of the reconstruction the run is given.",
             good_for: "",
         }

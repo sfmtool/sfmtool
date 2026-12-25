@@ -20,8 +20,20 @@ use crate::schema::{Field, FieldType, Schema};
 /// It is the field type [`FieldType::PerPoint`], by which a surface tells it
 /// from the values that describe the whole run. On the wire it is a list with
 /// one object per point, in the order of the indexes: `index`, then the
-/// fields of `T` where it is a struct, or else `value`. A struct with a field
-/// `index` of its own does not compile there:
+/// fields of `T` where it is a struct, or else `value`. A struct whose field has
+/// another name than `index` is an entry:
+///
+/// ```
+/// use sfmtool_params::{PerPoint, Values};
+/// #[derive(Values)]
+/// struct Turn {
+///     round: u32,
+/// }
+/// PerPoint::of_every_point(vec![Turn { round: 0 }]).to_field_value();
+/// # use sfmtool_params::ValueField;
+/// ```
+///
+/// A struct with a field `index` of its own does not compile there:
 ///
 /// ```compile_fail
 /// use sfmtool_params::{PerPoint, Values};

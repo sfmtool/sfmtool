@@ -245,6 +245,18 @@ def test_refine_normals_prints_the_ops_outcome(ground_truth_refined):
     assert "median turn " in line
 
 
+def test_a_run_that_writes_no_point_hands_on_its_input(capsys):
+    """Over two points at infinity, which the step skips."""
+    ground_truth = SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
+    mask = np.zeros(ground_truth.point_count, dtype=bool)
+    mask[np.flatnonzero(ground_truth.point_is_at_infinity)[:2]] = True
+    recon = ground_truth.filter_points_by_mask(mask)
+    assert _refine("grown_plane_normal").apply(recon) is recon
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "  0 of 0 finite points turned, 2 points at infinity skipped"
+    )
+
+
 # Point 24 of the ground truth, which the pairwise-flow normal turns in about
 # a second of one thread, and point 86, which is at infinity. Point 24 is far
 # from the step's bars: its sigma is 1.0 degree against a bar of 10, and it
