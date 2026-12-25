@@ -60,6 +60,14 @@ def expand_paths(
     filter the list of paths from directories. A directory's expansion skips
     every file under a directory named `.sfm-mipmaps`, where a workspace keeps
     its mip level files.
+
+    A file that several of `paths` name, such as a directory and a file in it,
+    is listed once, at its first place and as the first of them spells it. Two
+    paths name one file when they are equal once made absolute, with `.` and
+    `..` folded, and, on Windows, without regard to letter case. No file is
+    opened or looked up to decide it, so a file reached through a link is
+    listed under each of its paths, which are different image names in a
+    workspace.
     """
     if numbers and not isinstance(numbers, set):
         numbers = set(numbers)
@@ -100,7 +108,10 @@ def expand_paths(
                 continue
             filenames.append(path)
 
-    return filenames
+    first: dict[str, Path] = {}
+    for path in filenames:
+        first.setdefault(os.path.normcase(os.path.abspath(path)), path)
+    return list(first.values())
 
 
 def group_by_directory(

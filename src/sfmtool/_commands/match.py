@@ -312,10 +312,6 @@ def match(
         absolute_paths = [Path(os.path.normpath(os.path.abspath(p))) for p in filenames]
         workspace_dir = deduce_workspace({p.parent for p in absolute_paths})
 
-    # A file the paths name twice, such as a directory and a file in it, is one
-    # image, and a `.matches` file holds each image once.
-    absolute_paths = list(dict.fromkeys(absolute_paths))
-
     from ..feature_match._run import _run_matching
 
     try:

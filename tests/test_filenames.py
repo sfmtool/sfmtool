@@ -1,6 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 from pathlib import Path
 
 import pytest
@@ -99,6 +100,45 @@ def test_expand_paths_recursive(tmp_path: Path):
     (deep_dir / "img1.png").touch()
     result = expand_paths([images_dir], extensions=(".png",))
     assert deep_dir / "img1.png" in result
+
+
+def test_expand_paths_lists_a_file_once(tmp_path: Path, monkeypatch):
+    """A file that several paths name is listed once, at its first place and
+    in its first spelling, whatever way the later paths name it."""
+    images = tmp_path / "images"
+    (images / "sub").mkdir(parents=True)
+    (images / "a_1.jpg").touch()
+    (images / "sub" / "a_2.jpg").touch()
+    monkeypatch.chdir(tmp_path)
+    a = Path("images/a_1.jpg")
+    b = Path("images/sub/a_2.jpg")
+
+    # Two different files stay two, in the order given, not a sorted one.
+    assert expand_paths([b, a]) == [b, a]
+    # The same path again.
+    assert expand_paths([b, a, b, a]) == [b, a]
+    # A file and then the directory that holds it, and the reverse.
+    assert expand_paths([b, "images"]) == [b, a]
+    assert sorted(expand_paths(["images", a, b])) == sorted([a, b])
+    # A directory and one nested in it.
+    assert sorted(expand_paths(["images", "images/sub"])) == sorted([a, b])
+    # Other spellings: `..` folded, and absolute. The first one is kept.
+    other = "images/../images/a_1.jpg"
+    assert expand_paths([a, other, tmp_path / a]) == [a]
+    assert expand_paths([other, a]) == [Path(other)]
+    # `numbers` counts the file once too.
+    assert expand_paths(["images", b], numbers={2}) == [b]
+
+
+def test_expand_paths_compares_letter_case_as_the_system_does(tmp_path: Path):
+    """Paths that differ only in letter case are one file on Windows. Elsewhere
+    they are listed as two."""
+    lower, upper = tmp_path / "a_1.jpg", tmp_path / "A_1.JPG"
+    result = [p.name for p in expand_paths([lower, upper])]
+    if os.name == "nt":
+        assert result == ["a_1.jpg"]
+    else:
+        assert result == ["a_1.jpg", "A_1.JPG"]
 
 
 class TestNormalizeWorkspacePath:
