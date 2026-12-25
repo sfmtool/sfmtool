@@ -482,8 +482,7 @@ A run that wrote no point says that its input is unchanged, and its report goes
 by the input's own indexes. `RefineNormalsReport::changed` decides it: a point
 is written where the step turned its normal to another than the stored one, or
 where the step discarded the measured patch surface the point held, which the
-grown-plane and pairwise-flow normals do to every measured point they answer
-for. So a run that turned no normal and discarded a surface writes a next
+grown-plane normal does to every measured point it answers for. So a run that turned no normal and discarded a surface writes a next
 version, and one whose every turned point came back as stored does not.
 
 **Expand All Track Views.** It reads a reconstruction and writes the next
