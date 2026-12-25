@@ -64,8 +64,8 @@ pub fn verify_kdf(path: &Path, progress: &Progress<'_>) -> Result<(bool, Vec<Str
 /// they are independent: that the bytes on disk are the bytes the file records
 /// digests for, which [`KdfFile::verify_content`] settles section by section,
 /// and that what those bytes decode to is a well-formed forest — every node
-/// reachable once, every feature ID a permutation, every descriptor on the right
-/// side of the splits above it, and every tree describing the same vectors.
+/// reachable once, every feature ID a permutation, and every descriptor on the
+/// right side of the splits above it.
 /// The first failure is returned as an error; [`verify_kdf`] reports it the way
 /// every format's verifier does.
 ///
@@ -84,19 +84,24 @@ pub fn verify_kdf_counts<S: KdfScalar>(
     let [digests, structure] = progress.split([1.0, 1.0]);
     let file = KdfFile::<S>::open(path, options)?;
     file.verify_content(&digests)?;
-    let mut reference: Option<Vec<S>> = None;
     let mut chunk_addresses = HashSet::new();
     let trees = file.tree_count() as u64;
     structure.count(0, Some(trees), "tree");
     for ti in 0..file.tree_count() {
         let mut seen_nodes = HashSet::new();
         let mut seen_features = vec![false; file.len()];
-        let mut vectors = vec![S::ZERO; file.len() * file.dim()];
+        // The splits above the node being read, one per level. A node waiting
+        // on the stack holds only its depth and the split its parent adds, so
+        // the memory is linear in the depth of a tree that need not be
+        // balanced.
+        let mut constraints: Vec<Constraint<S>> = Vec::new();
         let mut stack = Vec::new();
         if let Some(root) = file.root(ti) {
-            stack.push((root, Vec::<Constraint<S>>::new()));
+            stack.push((root, 0, None));
         }
-        while let Some((address, constraints)) = stack.pop() {
+        while let Some((address, parent_depth, constraint)) = stack.pop() {
+            constraints.truncate(parent_depth);
+            constraints.extend(constraint);
             if !seen_nodes.insert(address.logical) {
                 return Err(KdfError::InvalidFormat(format!(
                     "tree {ti} revisits logical node {}",
@@ -111,20 +116,14 @@ pub fn verify_kdf_counts<S: KdfScalar>(
                     left,
                     right,
                 } => {
-                    let mut rc = constraints.clone();
-                    rc.push(Constraint {
-                        dim: split_dimension as usize,
-                        split,
-                        left: false,
-                    });
-                    let mut lc = constraints;
-                    lc.push(Constraint {
-                        dim: split_dimension as usize,
-                        split,
-                        left: true,
-                    });
-                    stack.push((right, rc));
-                    stack.push((left, lc));
+                    for (child, left) in [(right, false), (left, true)] {
+                        let constraint = Constraint {
+                            dim: split_dimension as usize,
+                            split,
+                            left,
+                        };
+                        stack.push((child, constraints.len(), Some(constraint)));
+                    }
                 }
                 DecodedNode::Leaf { .. } => {
                     structure.check_cancel()?;
@@ -151,8 +150,6 @@ pub fn verify_kdf_counts<S: KdfScalar>(
                                 )));
                             }
                         }
-                        vectors[id as usize * file.dim()..(id as usize + 1) * file.dim()]
-                            .copy_from_slice(&row);
                     }
                 }
             }
@@ -166,15 +163,6 @@ pub fn verify_kdf_counts<S: KdfScalar>(
             return Err(KdfError::InvalidFormat(format!(
                 "tree {ti} is incomplete or has unreachable nodes"
             )));
-        }
-        if let Some(expected) = &reference {
-            if expected != &vectors {
-                return Err(KdfError::InvalidFormat(format!(
-                    "tree {ti} vectors differ from tree 0"
-                )));
-            }
-        } else {
-            reference = Some(vectors);
         }
         structure.count(ti as u64 + 1, Some(trees), "tree");
     }
@@ -219,7 +207,7 @@ pub fn verify_kdf_counts<S: KdfScalar>(
     })
 }
 
-#[derive(Clone)]
+/// The side of one split that every vector below it must be on.
 struct Constraint<S> {
     dim: usize,
     split: S,

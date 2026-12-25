@@ -459,6 +459,77 @@ def test_a_newer_version_is_refused_for_its_version_whatever_its_fields(tmp_path
     assert str(raised.value) == message
 
 
+def _edit_metadata(source, target, edit):
+    """Copy `source` to `target` with `edit` applied to its metadata, and the
+    metadata's and the whole file's digests recomputed to match."""
+    from compression import zstd
+
+    import xxhash
+
+    raw = None
+
+    def metadata(data):
+        nonlocal raw
+        value = json.loads(zstd.decompress(data))
+        edit(value)
+        raw = json.dumps(value).encode()
+        return zstd.compress(raw)
+
+    def hashes(data):
+        value = json.loads(zstd.decompress(data))
+        value["metadata_xxh128"] = xxhash.xxh3_128_hexdigest(raw)
+        sections = "metadata images origins storage_rows descriptors geometry trees"
+        folded = [value.get(f"{name}_xxh128", "") for name in sections.split()]
+        value["content_xxh128"] = xxhash.xxh3_128_hexdigest(
+            bytes.fromhex("".join(folded))
+        )
+        return zstd.compress(json.dumps(value).encode())
+
+    edited = target.with_suffix(".edited")
+    _rewrite_entry(source, edited, "metadata.json.zst", metadata)
+    _rewrite_entry(edited, target, "content_hash.json.zst", hashes)
+
+
+def test_a_generic_file_with_an_origin_block_size_is_refused(tmp_path):
+    """`origin_block_rows` without SIFT sources used to open, and then made
+    `verify_kdf` panic for the origins the file does not have."""
+    path = _export(tmp_path, _forest(_descriptors()), "corpus", {})
+    bad = tmp_path / "bad.kdf"
+    _edit_metadata(path, bad, lambda metadata: metadata.update(origin_block_rows=1))
+    message = (
+        "invalid KDF format: invalid SIFT source metadata: origin_block_rows and "
+        'workspace must both be absent when feature_source is "none"'
+    )
+    assert verify_kdf(str(bad)) == (False, [message])
+    with pytest.raises(OSError) as raised:
+        LazyKdForest(str(bad))
+    assert str(raised.value) == message
+
+
+def test_more_declared_origin_blocks_than_the_archive_has_are_refused(tmp_path):
+    """The reader counts the entries the metadata implies instead of building
+    every name, which for `2**32 - 1` one-row blocks would not fit in memory.
+    The count here is small enough for a reader that builds them to finish."""
+    declared = 60_000
+    descriptors = _descriptors(n=4, dim=128)
+    forest = _forest(descriptors, num_trees=1)
+    path = _export(tmp_path, forest, "corpus", {}, sources=_sources(descriptors))
+
+    def declare(metadata):
+        metadata["feature_count"] = declared
+        metadata["origin_block_rows"] = 1
+        [chunk] = metadata["trees"][0]["chunks"]
+        chunk["decoded_bytes"] += 4 * (declared - chunk["feature_count"])
+        chunk["feature_count"] = declared
+
+    bad = tmp_path / "bad.kdf"
+    _edit_metadata(path, bad, declare)
+    with pytest.raises(
+        OSError, match="metadata implies 120012 entries and the archive has 14; "
+    ):
+        LazyKdForest(str(bad))
+
+
 # ── SIFT provenance ───────────────────────────────────────────────────────
 
 

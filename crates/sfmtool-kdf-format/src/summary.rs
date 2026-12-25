@@ -183,6 +183,15 @@ fn section_of(name: &str) -> &'static str {
     }
 }
 
+/// Add one entry's size to a total of them. The sizes come from entry names
+/// and the ZIP directory, which can declare any `u64`. A bucket's total is at
+/// most the payload's, so it needs no check of its own.
+fn add_bytes(total: u64, bytes: u64) -> Result<u64, KdfError> {
+    total
+        .checked_add(bytes)
+        .ok_or_else(|| KdfError::InvalidFormat("the entries' declared sizes overflow".into()))
+}
+
 /// Account for a `.kdf`'s size without decoding its payloads.
 ///
 /// Reads the ZIP central directory and `metadata.json.zst` only, so the cost is
@@ -243,8 +252,8 @@ pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary,
                 0
             }
         };
-        payload_compressed += compressed;
-        payload_decoded += decoded;
+        payload_compressed = add_bytes(payload_compressed, compressed)?;
+        payload_decoded = add_bytes(payload_decoded, decoded)?;
         let key = section_of(&name);
         let bucket = buckets.entry(key).or_insert_with(|| KdfSection {
             section: key.to_string(),
@@ -270,7 +279,7 @@ pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary,
         std::io::Read::read_to_end(&mut entry, &mut frame)?;
         sfmtool_archive_io::check_one_zst_frame(name, &frame)?;
         let decoded = zstd::bulk::decompress(&frame, max_metadata_bytes)?.len() as u64;
-        payload_decoded += decoded;
+        payload_decoded = add_bytes(payload_decoded, decoded)?;
         if let Some(bucket) = buckets.get_mut(section_of(name)) {
             bucket.decoded_bytes += decoded;
         }

@@ -156,7 +156,10 @@ Each tree has `root: [chunk_id, local_node_index]` and `chunks`, an array in
 chunk-ID order. When N is positive the root is `[0, 0]`, the first node of chunk
 0, and readers reject any other address; when N = 0 it is `null`. Each chunk
 object has integer `node_count` M, `feature_count` P, and `decoded_bytes`. The
-latter equals `40*M + sizeof(scalar_type)*M + 4*P`.
+latter equals `40*M + sizeof(scalar_type)*M + 4*P`. Every feature ID is in one
+leaf of a tree and every leaf holds at least one, so when N is positive the P of
+a tree's chunks sum to N and their M sum to at most `2N - 1`; readers reject any
+other counts.
 Chunk and local node indices fit uint32. M is positive; an empty forest has
 no chunks in any tree. No tree is empty when N is positive.
 
@@ -228,7 +231,10 @@ preserves the indices without renumbering.
 | `features/geometry.{N}.3.2.float32.frames` | Keypoint centers and affine shapes in corpus storage order |
 | `features/geometry_block_offsets.{C+1}.uint64.zst` | Geometry frame boundaries |
 
-Metadata additionally has positive integer `origin_block_rows` B. Block b covers
+Metadata additionally has `origin_block_rows` and `workspace`. Each is present
+exactly when `feature_source` is `"sift_files"`, and readers reject a file in
+which either is missing from that mode or present in the other.
+`origin_block_rows` is a positive integer B. Block b covers
 original feature IDs `[b*B, min((b+1)*B, N))`, R is that range's length, and b ranges
 from zero through `ceil(N/B)-1`, using decimal names without leading zeroes.
 There are no blocks when N = 0. The mapping is stored once, independent of trees,
@@ -459,14 +465,17 @@ does not depend on how large the file is.
 Full verification is the one place a file's integrity is established. It
 recomputes every section digest from the bytes on disk, folds them, and compares
 both the sections and the whole-file digest against the directory; it also checks
-reachability, ID permutations, split constraints, and that every tree describes
-the same vectors. It necessarily reads the whole file. The digest check runs
-first, then the structural checks.
+reachability, ID permutations and split constraints. Every tree describes the
+same vectors, since the vectors are stored once. It necessarily reads the whole
+file. The digest check runs first, then the structural checks.
 
 All size arithmetic is checked before allocation, and readers may reject files
-exceeding explicit resource limits. A reader rejects a central directory that
-names an entry twice, so that no entry can hide behind another of the same
-name from the entry-set check.
+exceeding explicit resource limits. The counts in the metadata are only
+declared, and a file of a few kilobytes can declare more origin blocks than a
+reader has memory to name, so a reader compares the entry set the metadata
+implies with the central directory without first building that set. A reader
+rejects a central directory that names an entry twice, so that no entry can hide
+behind another of the same name from the entry-set check.
 
 ## How this format meets the container rules
 
