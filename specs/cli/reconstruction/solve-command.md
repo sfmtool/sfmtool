@@ -198,9 +198,20 @@ it cannot register every image into a single one). `sfm solve` writes one
 - **Models with no points are skipped.** A model the mapper abandoned with no
   3D points is not saved, and the command prints a warning for each one, since
   a split can mean the run is worth re-seeding. A model with no points does not
-  stop the other models from being saved. When no model is left, the command
-  fails with `No 3D points found in reconstruction.`. When the mapper returns
-  no model at all, it fails with `Incremental mapping failed.` (`-i`) or
+  stop the other models from being saved.
+- **Models with a camera that cannot be saved are skipped.** COLMAP's bundle
+  adjustment does not keep a focal length positive, and no `.sfmr` file can hold
+  a camera whose focal length is zero or negative, or that breaks another rule of
+  [sfmr-file-format.md § Cameras](../../formats/sfmr-file-format.md#4-cameras-camerasmetadatajsonzst).
+  The command prints a warning that names the model, the camera by its COLMAP ID,
+  the parameter and its value, and saves the other models. Any other error in
+  reading or converting a model stops the command.
+- **When no model is left, the command fails.** The message is
+  `No 3D points found in reconstruction.` when every model had no points.
+  Otherwise it starts with `No model can be saved.`, gives each model with a
+  camera that cannot be saved and the reason, and counts the models with no
+  points, if there are any. When the mapper returns no model at all, the command
+  fails with `Incremental mapping failed.` (`-i`) or
   `Global mapping failed or produced no reconstructions.` (`-g`).
 - **The largest model is primary.** The models left are ordered by
   registered image count (ties broken by observation count), and that ordering,

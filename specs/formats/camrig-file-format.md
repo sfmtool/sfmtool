@@ -374,9 +374,8 @@ stored value may fall short of the exact maximum by a small amount.
 the wrong type, is invalid**, and a reader refuses it, as it refuses a file
 that breaks any rule of
 [Data ordering and constraints](#data-ordering-and-constraints). The rig
-shape the first paragraph describes depends on the camera model, so, like a
-camera's parameter key set, it is checked by the reader that rebuilds the tile
-rig rather than by every `.camrig` reader; that reader refuses a rig that
+shape the first paragraph describes is checked by the reader that rebuilds the
+tile rig rather than by every `.camrig` reader; that reader refuses a rig that
 breaks it.
 
 `rig_attributes` may also hold `half_fov_rad` and `patch_size`. They are

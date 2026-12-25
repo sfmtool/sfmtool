@@ -5765,7 +5765,7 @@ A file with a camera that breaks a rule of
 ([format-versions.md § Refusing a file that breaks a
 rule](format-versions.md#refusing-a-file-that-breaks-a-rule)). These commands
 of sfmtool 0.4 and 0.4.1 could write one, with a focal length that is zero or
-negative, when they were given one:
+negative:
 
 - **`sfm solve`**, with a `camera_config.json` or `.camrig` file that holds such
   a focal length for some of the images. Correct the value in
@@ -5775,6 +5775,14 @@ negative, when they were given one:
 - **`sfm from-colmap-bin`**, from a COLMAP reconstruction whose `cameras.bin`
   holds such a focal length. Correct it in the COLMAP reconstruction and import
   it again.
+- **`sfm xform --bundle-adjust`**, **`sfm densify`** and **`sfm solve
+  --global`**, when COLMAP's bundle adjustment, which does not keep a focal
+  length positive, ended with such a value. That can happen when the
+  adjustment starts far from the right cameras and points, and the poses and
+  points of the file are then wrong too. The input of `sfm xform` and `sfm
+  densify` is unchanged: use it, or run the command again after removing its
+  bad points or images. For `sfm solve --global`, solve again with other images
+  or matches, or with `--incremental`.
 
 A file that a command or the viewer of those releases made from such a file
 has the same fault and the same remedy.

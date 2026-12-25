@@ -302,8 +302,7 @@ it translates: the `CAMERA_MODELS` table in
 [types.rs](../../../crates/sfmtool-colmap/src/colmap_io/types.rs), which lists
 each model's names in the order of COLMAP's positional parameter array, with
 COLMAP's own `w` and `h` for `EQUIRECTANGULAR`. It is
-written by hand because `sfmtool-colmap` does not depend on `sfmtool-core`, so
-the compiler does not check it against the registry. Two tests in
+written by hand, so the compiler does not check it against the registry. Two tests in
 [test_camera_model_parameter_names_rust_bindings.py](../../../tests/rust_bindings/geometry/test_camera_model_parameter_names_rust_bindings.py)
 do, from Python, where both crates are loaded:
 
