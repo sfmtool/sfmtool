@@ -805,7 +805,8 @@ counts what each step allocates for a point of 11 observations, at its
 defaults and at larger sizes, with small cells, by colour and with patch
 surfaces, and checks that it is within the bound. The pairwise flow's largest
 crops are read on a point of three observations, since a flow over one takes
-seconds.
+seconds: three rounds of three pairs, on one thread, where the bound is less
+than the run would hold if each pair's samples were kept until the step ends.
 
 ### The limits of the settings
 

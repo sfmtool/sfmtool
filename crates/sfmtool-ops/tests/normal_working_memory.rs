@@ -71,15 +71,10 @@ const SIZES: WorkingSizes = WorkingSizes {
 /// is a small part of what a run is allowed and hides none of the rest.
 const THREADS: usize = 4;
 
-/// The threads of the pairwise flow's runs: fewer than the three pairs of a
-/// point that three images see, so that every thread reads a pair and one is
-/// left that a waiting thread could start beside its own.
-const FLOW_THREADS: usize = 2;
-
 /// A point of the ground truth that three images see and whose patch, made
-/// [`WIDE`] times its size, the pairwise flow reads on the largest crops. Its
-/// pairs agree on no plane there, so the step ends after one round.
-const FLOW_POINT: usize = 54;
+/// [`WIDE`] times its size, the pairwise flow reads on the largest crops in
+/// each of its three rounds.
+const FLOW_POINT: usize = 3;
 
 /// How many times its size a patch is made for the largest buffers: large
 /// enough that every read square below is read at the most samples its
@@ -173,14 +168,24 @@ fn a_point_holds_no_more_than_its_step_says() {
     let point = (0..recon.point_count())
         .max_by_key(|&p| offsets[p + 1] - offsets[p])
         .expect("the ground truth has points");
-    // That one, the pairwise flow's and one point in twelve, which are enough to
-    // calibrate the images' colours and to read the colour test from: both
-    // render every view of every point.
+    // The copy that stores no patch bitmap runs at the settings' resolutions.
+    let without_bitmaps = |recon: &SfmrReconstruction| {
+        let mut bare = recon.clone();
+        bare.point_set.patch_bitmaps_y_x_rgba = None;
+        bare.point_set.reference_observations = None;
+        bare
+    };
+    // Of the whole reconstruction, so that which point it is has no part in
+    // the colours calibrated below.
+    let flow_wide = Input::new(&without_bitmaps(&recon), FLOW_POINT, WIDE);
+    // The point most images see and one point in four, which are enough to
+    // calibrate every image's colours and to read the colour test from: both
+    // render every view of every point. One in twelve leaves some images with
+    // too few views to calibrate.
     let kept: Vec<bool> = (0..recon.point_count())
-        .map(|p| p % 12 == 0 || p == point || p == FLOW_POINT)
+        .map(|p| p % 4 == 0 || p == point)
         .collect();
-    let index_among_kept = |p: usize| kept[..p].iter().filter(|&&k| k).count();
-    let (point, flow_point) = (index_among_kept(point), index_among_kept(FLOW_POINT));
+    let point = kept[..point].iter().filter(|&&k| k).count();
     let recon = recon.filter_points_by_mask(&kept);
     let images = &recon.image_set.images;
     let paths: Vec<PathBuf> = images.iter().map(|i| dir.join(&i.name)).collect();
@@ -207,7 +212,7 @@ fn a_point_holds_no_more_than_its_step_says() {
         .collect();
     // With a colour model, so that the masked plane can read by colour.
     let seen: Vec<Option<ProjectedImage<'_>>> = views.iter().copied().map(Some).collect();
-    let (recon, _) = recon
+    let (recon, calibration) = recon
         .calibrate_colour_model(
             &seen,
             &RegionPool::for_kernel_call(),
@@ -215,10 +220,9 @@ fn a_point_holds_no_more_than_its_step_says() {
             &Progress::none(),
         )
         .expect("the ground truth's points calibrate its images");
-    // The copy that stores no patch bitmap runs at the settings' resolutions.
-    let mut bare = recon.clone();
-    bare.point_set.patch_bitmaps_y_x_rgba = None;
-    bare.point_set.reference_observations = None;
+    let calibrated = calibration.model.images().iter().map(|i| i.calibrated);
+    assert_eq!(calibrated.filter(|&c| c).count(), images.len());
+    let bare = without_bitmaps(&recon);
     // And one that holds a surface for each point, every one unmeasured, which
     // makes the masked plane read every view of the point once more.
     let mut surfaced = bare.clone();
@@ -239,7 +243,6 @@ fn a_point_holds_no_more_than_its_step_says() {
     // Within the photographs, so that the grown plane's views join.
     let own_size = Input::new(&bare, point, 1.0);
     let flow_small = Input::new(&bare, point, 0.5);
-    let flow_wide = Input::new(&bare, flow_point, WIDE);
     assert_eq!(wide.sizes, SIZES);
     let pool = RegionPool::for_kernel_call();
     let pool_of = |threads| {
@@ -248,7 +251,7 @@ fn a_point_holds_no_more_than_its_step_says() {
             .build()
             .expect("a small pool")
     };
-    let (few, two) = (pool_of(THREADS), pool_of(FLOW_THREADS));
+    let (few, one) = (pool_of(THREADS), pool_of(1));
 
     let given = |mut params: Value| {
         params["start"] = json!("given");
@@ -290,14 +293,19 @@ fn a_point_holds_no_more_than_its_step_says() {
     let mut runs: Vec<(&str, Value, &Input)> = vec![
         ("grown_plane_normal", json!({}), &own_size),
         ("grown_plane_normal", json!({ "resolution": 64 }), &own_size),
-        // A flow over the largest crops takes seconds a pair, so the run on
-        // them reads three pairs in one round, and the run with as many pairs
-        // as a round reads, in three rounds, reads the smallest crops.
+        // The flow of many pairs on several threads, on the smallest crops,
+        // since a flow over the largest takes seconds. What it holds is a few
+        // hundredths of its bound, so the next run is the one that checks the
+        // bound.
         (
             "pairwise_flow_normal",
             json!({ "resolution": 64 }),
             &flow_small,
         ),
+        // Nine pairs on the largest crops, three in each of three rounds. The
+        // bound has room for the pairs being read and none for those already
+        // read, so on one thread it is less than this run would hold if each
+        // pair's samples were kept until the step ends.
         (
             "pairwise_flow_normal",
             json!({ "resolution": 64 }),
@@ -312,7 +320,7 @@ fn a_point_holds_no_more_than_its_step_says() {
     for (id, params, input) in runs {
         let sizes = input.sizes;
         let threads = match id {
-            "pairwise_flow_normal" => &two,
+            "pairwise_flow_normal" if sizes.views < SIZES.views => &one,
             _ => &few,
         };
         let step = configured(id, &params);
@@ -331,16 +339,16 @@ fn a_point_holds_no_more_than_its_step_says() {
                 assert!(fit.joined() > 0, "{id} {params}: no view joined");
             }
             NormalEstimate::PairwiseFlow(fit) => {
-                let first = &fit.rounds[0];
-                if sizes.views == SIZES.views {
-                    // As many pairs as a round reads, over every round.
-                    assert_eq!((first.pairs.len(), fit.rounds.len()), (10, 3));
-                } else {
+                let many = sizes.views == SIZES.views;
+                assert_eq!(fit.rounds.len(), 3);
+                for round in &fit.rounds {
+                    // As many pairs as a round reads, or every pair of three.
+                    assert_eq!(round.pairs.len(), if many { 10 } else { 3 });
                     // The largest crops, 128 samples a patch and a half-width
                     // of three half-extents, each read at its full side.
-                    assert!(first.crop_half_width > 180, "{}", first.crop_half_width);
-                    assert!(first.pairs.iter().all(|pair| pair.level == 0));
-                    assert!(first.pairs.len() > threads.current_num_threads());
+                    let half_width = round.crop_half_width;
+                    assert!(many || half_width == 192, "{half_width}");
+                    assert!(many || round.pairs.iter().all(|pair| pair.level == 0));
                 }
             }
             NormalEstimate::MaskedPlane(fit) => {
