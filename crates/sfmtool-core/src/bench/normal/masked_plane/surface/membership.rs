@@ -350,6 +350,9 @@ pub(crate) struct RowsColour<'a> {
     /// The colour test of the reconstruction, where it has one: a view it
     /// judges has its bits decided by it.
     pub(crate) test: Option<&'a ColourTest>,
+    /// Whether the point has a view-direction term in the reconstruction,
+    /// which the test then compares its views through where it reads terms.
+    pub(crate) has_term: bool,
     /// What the run does with a view the test flags over the limit, under
     /// the colour reading; `None` without it, when no view is taken out for
     /// being over the limit and the test decides the bits of every view it
@@ -496,6 +499,7 @@ impl SurfaceCells {
             };
             let flags = Self::colour_flags(
                 test,
+                colour.has_term,
                 &through,
                 observations,
                 views,
@@ -581,6 +585,7 @@ impl SurfaceCells {
         let flags = match colour.test {
             Some(test) => Self::colour_flags(
                 test,
+                colour.has_term,
                 &finished,
                 observations,
                 views,

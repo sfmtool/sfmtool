@@ -923,14 +923,16 @@ impl SurfaceCells {
     /// the surface's geometry lets its camera see, in the common colour
     /// space, and flagged against the leave-one-out consensus of the other
     /// judged views, the stored bitmap's reference view among them
-    /// (`ColourTest::flag_surface_views`). Where the test cannot be applied
-    /// to the surface, no view is judged.
+    /// (`ColourTest::flag_surface_views`, which `has_term` is passed to).
+    /// Where the test cannot be applied to the surface, no view is judged.
     ///
     /// # Errors
     ///
     /// [`NormalError::Cancelled`] and [`NormalError::Photograph`].
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn colour_flags(
         test: &ColourTest,
+        has_term: bool,
         heights: &SurfaceHeights,
         observations: &[ObservedImage],
         views: &[ProjectedImage<'_>],
@@ -964,6 +966,7 @@ impl SurfaceCells {
             &heights.patch_frame,
             &field,
             &surface_views,
+            has_term,
             reference,
             pool,
             progress,
@@ -990,6 +993,7 @@ impl SurfaceCells {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn over_limit_on_flat(
         test: &ColourTest,
+        has_term: bool,
         policy: FlaggedViewPolicy,
         patch_frame: &OrientedPatch,
         observations: &[ObservedImage],
@@ -1006,7 +1010,16 @@ impl SurfaceCells {
             world: texel_world(patch_frame, r, &vec![0.0; r * r]),
             cell: vec![0; r * r],
         };
-        let flags = Self::colour_flags(test, &flat, observations, views, left_out, pool, progress)?;
+        let flags = Self::colour_flags(
+            test,
+            has_term,
+            &flat,
+            observations,
+            views,
+            left_out,
+            pool,
+            progress,
+        )?;
         Ok(policy.over_limit_images(observations, &flags, false))
     }
 

@@ -182,6 +182,19 @@ pub(crate) fn clear_inconsistent_colour_text(
             "no bar, since no null view could be read, so no texel was flagged; {floors}"
         ));
     }
+    if let Some(term) = &report.view_direction_term {
+        parts.push(if term.point_count == 0 {
+            "view-direction term at no point".to_string()
+        } else {
+            format!(
+                "view-direction term at {}: coefficients spread by {:.2} stops, common \
+                 leftover {:.3} stops",
+                counted(term.point_count, "point", "points"),
+                term.coefficient_spread_stops,
+                term.leftover_common_stops
+            )
+        });
+    }
     let c = &report.counts;
     parts.push(format!(
         "judged {} of {}: {} clean, {} kept whole, {} retired",

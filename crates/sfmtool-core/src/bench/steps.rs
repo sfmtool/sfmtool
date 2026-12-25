@@ -300,6 +300,7 @@ pub fn track_of_point(
         color: stored.color,
         color_is_explicit: false,
         normal_confidence: view.normal_confidence(),
+        has_view_direction_term: view.view_direction_term().is_some(),
         condition_number: None,
         // The point's patch surface, in a value that holds patch surfaces,
         // stated against its stored frame.

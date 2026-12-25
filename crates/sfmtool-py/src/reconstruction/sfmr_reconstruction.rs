@@ -2157,12 +2157,14 @@ impl PySfmrReconstruction {
     /// ``min_null_pairs`` 100, ``pair_max_angle_deg`` 5 (in ``(0, 180]``),
     /// ``pair_max_scale_ratio`` 1.15 (finite, at least 1) and ``sampler``
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
-    /// ``"anisotropic"``), and ``view_direction_term`` ``False``. With
-    /// ``view_direction_term=True`` a view of a point with at least six views
-    /// is compared with its other views through three coefficients, fitted
-    /// to those other views, that say how the patch's brightness varies with
-    /// the direction it is viewed from; the step then reads the test itself,
-    /// since the stored one is read without them.
+    /// ``"anisotropic"``), and ``view_direction_term`` ``True``. With
+    /// ``view_direction_term=True`` a view of a point the colour model stores
+    /// a view-direction term for (``point_view_direction_status`` 1) is
+    /// compared with its other views through three coefficients that say how
+    /// the patch's brightness varies with the direction it is viewed from,
+    /// fitted to those other views under the stored figures (the
+    /// ``view_direction_term`` of :attr:`colour_model`'s calibration). Where
+    /// no point stores a term the option changes nothing.
     ///
     /// Returns ``(SfmrReconstruction, report)``. The report is a dict:
     /// ``bar`` (the bar on ``q``, ``inf`` where no null view was read),
@@ -2174,8 +2176,8 @@ impl PySfmrReconstruction {
     /// stored levels), ``noise_floors_fitted``; ``view_direction_term``
     /// (``None`` where the option is off, and otherwise a dict of
     /// ``point_count``, the points compared through coefficients,
-    /// ``coefficient_spread_stops``, the standard deviation of a coefficient
-    /// between points, and ``leftover_common_stops``, the common leftover
+    /// ``coefficient_spread_stops``, the stored standard deviation of a
+    /// coefficient between points, and ``leftover_common_stops``, the common leftover
     /// their views were judged with: what the terms leave of the
     /// calibration's held-out view spread, without its records' errors); ``counts``, ``flat`` and
     /// ``surface``, the decisions over every view, the views of flat points

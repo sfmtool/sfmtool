@@ -45,7 +45,8 @@ use crate::reconstruction::colour_model::{
 use crate::reconstruction::data::test_support::surface_rows;
 use crate::reconstruction::edited::{BaseColourTest, BaseColourTestError, EditedReconstruction};
 use crate::reconstruction::inconsistent_colour::tests::{
-    calibrated_only, demo, demo_pixels, keypoint_pixel, with_stored_test, Photographs, Pixels,
+    calibrated_only, demo, demo_pixels, keypoint_pixel, with_model_test, with_stored_test,
+    with_terms, Photographs, Pixels, FIGURES,
 };
 use crate::reconstruction::inconsistent_colour::{
     clear_inconsistent_colour_at_views, ClearInconsistentColourOptions,
@@ -1055,6 +1056,63 @@ fn the_bar_is_the_one_clearing_inconsistent_colour_reads_from_the_value_read_onc
     }
     let cleared = bench.cleared_count(image);
     assert!(BLOCK_TEXELS.contains(&cleared), "{cleared} texels cleared");
+}
+
+#[test]
+fn the_colour_test_compares_the_views_of_a_point_with_a_term_through_it() {
+    let clean = value([true; 5]);
+    let judged = measure(&clean, &demo_pixels()).judged_images()[0];
+    // The middle of the point's tile at 30% of its stored levels: darker in
+    // the three channels alike, which is the part of a difference a term
+    // changes the expected error of.
+    let mut pixels = demo_pixels();
+    let (x, y) = keypoint_pixel(demo(), judged);
+    let Block { side, offset } = MIDDLE_BLOCK;
+    let (w, _, data) = &mut pixels[judged];
+    for row in y + offset..y + offset + side {
+        for column in x + offset..x + offset + side {
+            let k = (row * i64::from(*w) + column) as usize * 3;
+            for level in &mut data[k..k + 3] {
+                *level = (u32::from(*level) * 30 / 100) as u8;
+            }
+        }
+    }
+    let every = with_terms(&clean, FIGURES, [0.0; 3], &[]);
+    let every = with_stored_test(&every, &demo_pixels());
+    let test = *every.colour_model().colour_test().unwrap();
+    assert!(test.options.view_direction_term);
+    // The same colour test over the point with a term and with none.
+    let but_one = with_terms(&clean, FIGURES, [0.0; 3], &[POINT as usize]);
+    let but_one = with_model_test(&but_one, test);
+    let [with_term, without] = [&every, &but_one].map(|recon| {
+        let bench = measure(recon, &pixels);
+        assert_eq!(bench.colour_test, MaskedPlaneColourTest::Applied);
+        // A run over the value stores the bits the bench measured.
+        let photographs = Photographs::new(recon, &pixels);
+        let views: Vec<ProjectedImage<'_>> = photographs.views().into_iter().flatten().collect();
+        let (out, _) = refine_normals(
+            recon,
+            &views,
+            test_pool(),
+            &RefineNormalsOptions {
+                step: RefineNormalsStep::MaskedPlane(Default::default()),
+                point_indexes: Some(vec![POINT]),
+            },
+            &Progress::none(),
+        )
+        .unwrap();
+        let (codes, bits) = surface_rows(&out.point_set, POINT as usize);
+        let bits: Vec<Vec<bool>> = (bits.iter())
+            .map(|packed| unpack_visibility_bits(packed, codes.len()))
+            .collect();
+        assert_eq!((&codes, &bits), (&bench.codes, &bench.bits));
+        bench
+    });
+    // The surface is the geometry's, and the term changes the views' bits.
+    assert_eq!(with_term.codes, without.codes);
+    let cleared = [&with_term, &without].map(|m| m.cleared_count(judged));
+    assert!(cleared[0] > 0 && cleared[1] > 0, "{cleared:?}");
+    assert_ne!(cleared[0], cleared[1]);
 }
 
 #[test]

@@ -36,7 +36,7 @@ DEFAULTS = {
     "pair_max_angle_deg": 5.0,
     "pair_max_scale_ratio": 1.15,
     "sampler": "per_view",
-    "view_direction_term": False,
+    "view_direction_term": True,
 }
 
 # The report's per-observation, per-image, per-point and per-change arrays,
@@ -288,16 +288,16 @@ def test_the_options_reach_the_step(calibrated, images, cleared):
     # A lower texel quantile gives a lower bar.
     _, low = calibrated.clear_inconsistent_colour(images, texel_quantile=0.9)
     assert low["bar"] < report["bar"]
-    # The report states the view-direction term only where it is on. The
-    # scene's five views of a point are too few for one.
-    assert report["view_direction_term"] is None
-    _, term = calibrated.clear_inconsistent_colour(images, view_direction_term=True)
-    assert set(term["view_direction_term"]) == {
+    # The report states the view-direction term only where it is on, as by
+    # default. The scene's five views of a point are too few for one.
+    _, off = calibrated.clear_inconsistent_colour(images, view_direction_term=False)
+    assert off["view_direction_term"] is None
+    assert set(report["view_direction_term"]) == {
         "point_count",
         "coefficient_spread_stops",
         "leftover_common_stops",
     }
-    assert term["view_direction_term"]["point_count"] == 0
+    assert report["view_direction_term"]["point_count"] == 0
 
 
 def test_the_view_direction_term_is_used_at_points_with_six_views_or_more():
@@ -308,18 +308,36 @@ def test_the_view_direction_term_is_used_at_points_with_six_views_or_more():
         for name in recon.image_names
     ]
     recon, calibration = recon.calibrate_colour_model(photographs)
-    _, off = recon.clear_inconsistent_colour(photographs)
+    _, off = recon.clear_inconsistent_colour(photographs, view_direction_term=False)
     _, on = recon.clear_inconsistent_colour(photographs, view_direction_term=True)
     term = on["view_direction_term"]
-    # Every view of this file that is judged has a gain.
-    assert term["point_count"] == np.count_nonzero(on["point_judged"] >= 6) > 20
-    assert term["coefficient_spread_stops"] > 0
+    # Compared through a term are the points the calibration gave one, under
+    # the figures it stored.
+    figures = calibration["view_direction_term"]
+    fitted = recon.point_view_direction_status == 1
+    assert term["point_count"] == fitted.sum() == figures["point_count"] > 20
+    assert (on["point_judged"][fitted] >= figures["min_views"]).all()
+    assert term["coefficient_spread_stops"] == pytest.approx(
+        figures["coefficient_spread_stops"], rel=1e-6
+    )
     # The term leaves a part of the leftover the views are judged with.
     whole = calibration["held_out_leftover_common_stops"]
     assert 0 < term["leftover_common_stops"] < 0.95 * whole
     # It changes what the views are found to be, and not which are judged.
     assert (on["point_judged"] == off["point_judged"]).all()
     assert (on["observation_flagged_texels"] != off["observation_flagged_texels"]).any()
+    # The calibration reads the test it stores through the terms, and the step
+    # at its defaults judges by it.
+    test = recon.colour_model["calibration"]["colour_test"]
+    assert test["options"]["view_direction_term"] is True
+    events = []
+    _, default = recon.clear_inconsistent_colour(
+        photographs, progress=Progress(on_event=events.append)
+    )
+    assert np.float32(default["bar"]) == np.float32(test["bar"])
+    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+    assert "judge views" in entered and "read null views" not in entered
+    assert default["view_direction_term"] == term
 
 
 def test_options_out_of_range_are_refused(calibrated, images):

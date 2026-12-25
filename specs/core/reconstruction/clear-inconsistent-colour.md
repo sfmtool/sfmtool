@@ -64,7 +64,7 @@ pub struct ClearInconsistentColourOptions {
     pub pair_max_angle_deg: f64,        // 5
     pub pair_max_scale_ratio: f64,      // 1.15
     pub sampler: SamplerChoice,         // the sampler rule, per view
-    pub view_direction_term: bool,      // false
+    pub view_direction_term: bool,      // true
 }
 
 pub fn clear_inconsistent_colour(
@@ -144,11 +144,14 @@ pub struct ClearInconsistentColourReport {
   keep it apart from `clean`. Such a view keeps its observation and its
   visibility bits.
 - `view_direction_term` is an option because it changes what a view is
-  compared with ([§ The view-direction term](#the-view-direction-term)). The
+  compared with ([§ The view-direction term](#the-view-direction-term)). It
+  applies to the points for which the colour model stores a term, so in a
+  reconstruction that stores none it changes nothing. The
   report's field of the same name is `None` with it off, and with it on gives
-  how many points were compared through a term, the spread of the
+  how many points were compared through a term, the stored spread of the
   coefficients between points, and the common leftover the views of those
-  points were judged with, `κ_c √φ`.
+  points were judged with, `κ_c √φ`. Where no point stores a term those are
+  0, 0 and `κ_c`.
 - `dropped_points` with the input's point count is the map from the input's
   points to the result's (`RowMap::by_removal`), which an edit that knows
   what it dropped states rather than has guessed.
@@ -443,7 +446,7 @@ differences are taken for the fit, in
 
 The images' trends and spreads are read from at most 50,000 views, an
 evenly thinned share of the points where there are more. Only this fit, and
-that of the view-direction term where it is on, see the gains. The
+the solve of a view's direction term where it is on, see the gains. The
 statistic, the null, the bar and the minimum region compare the views with
 no gain applied to any tile, and their expected error keeps the
 `κ_c² · A_p` and `κ_x² · B_p` terms and the whole of `S_p`; the
@@ -454,26 +457,47 @@ next section says.
 
 A patch does not look equally bright from every side: an uneven surface
 scatters more light in some directions than in others, by an amount of its
-own. With `view_direction_term` on, a view is compared with what its point's
-other views say the patch looks like **from the view's own direction**. With
-it off, which is the default, nothing in this section takes part.
+own. With `view_direction_term` on, which is the default, a view is compared
+with what its point's other views say the patch looks like **from the view's
+own direction**. With it off, nothing in this section takes part.
 
 With `d` the unit direction from the patch centre to a view's camera, in the
 patch's frame (along `u`, along `v` and along the normal), the view's
 brightness in stops is modelled as a level common to the point's views plus
 `β · d`. The three numbers of `β` are the point's **view-direction
 coefficients**. The level is not one of them: the consensus supplies it. The
-fit is in
+solve is in
 [inconsistent_colour/direction_term.rs](../../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/direction_term.rs).
 
-**Which points have a term.** A point has one where at least six of its
-judged views have a gain (as defined for the tile gains above) and their
-directions are not all one. A view is compared through a fit that leaves it
-out, so six leaves five, one more than the level and the three coefficients.
-The views of a point at infinity all have one direction, so it has no term.
-Every view of a point with no term is compared as with the option off,
-except that the noise floors, the bar and the minimum region are those of
-the whole reconstruction.
+**What is read from the reconstruction, and what is solved again.** Calibrate
+Colour Model fits a term per point and stores its coefficients, its status and
+the figures `η`, `η₀`, `τ`, `k` and `min_views` the terms were fitted under
+([colour-model.md § The view-direction terms](colour-model.md#the-view-direction-terms)).
+The step reads the figures and the statuses. It does not read the
+coefficients: they were fitted with the view being judged among the views, so
+that view would be compared partly with itself. For each judged view the
+step solves the point's term again from the point's other judged views, under
+the stored figures.
+
+**Which points have a term.** A point has one where
+
+- its stored status is `fitted`; and
+- at least `min_views` of its judged views (6 in a file the calibration
+  writes) have a gain, as defined for the tile gains above, and their
+  directions are not all one. This is the condition the calibration fits a
+  term under, asked again because observations and photographs can have gone
+  since.
+
+A view is compared through a fit that leaves it out, so six views leave five,
+one more than the level and the three coefficients. Every view of a point
+with no term is compared as with the option off, except that the noise
+floors, the bar and the minimum region are those of the whole reconstruction.
+
+A reconstruction that stores no term has no figures
+(`calibration.view_direction_term` is `null`): its calibration found too few
+points that could have one or no dependence on the direction, it is not
+calibrated, or edits have dropped the last term. The option then changes
+nothing. The step derives no figures of its own.
 
 **The fit of a view.** For view `j`, the level and `β` are fitted to the
 gains `x_k` of the point's other views, by the least of
@@ -488,7 +512,7 @@ gains `x_k` of the point's other views, by the least of
   the variance a view's brightness has beside its point's level and term and
   beyond those two, and
   `τ²` the variance of each coefficient between the reconstruction's points.
-  Both are read from the reconstruction (below). The second term draws the
+  Both, and `k`, are the stored figures (below). The second term draws the
   coefficients toward zero, by the noise of the readings over the spread the
   coefficients have: a point with few views, or with views from nearly one
   direction, gets coefficients near zero. `τ²` is one value for the three
@@ -519,9 +543,16 @@ gains `x_k` of the point's other views, by the least of
   in number. It enters only the comparison of view `j`, not the reading of
   `η²` and `τ²` below.
 
-**The two variances** are read before the noise floors are fitted, from the
-points whose gains the tile gains are read from, each at the last value of
-the other until both settle:
+This is the calibration's model of a view, with the same shrinkage. The
+calibration solves the coefficients together with the image records, over
+Huber weights and in three channels; here the records are held at their
+stored values, a view's gain stands for its three channels, and the biweight
+lets one view that differs lose all of its weight.
+
+**The two variances** are read by the calibration, from the gains of its half
+fits
+([colour-model.md § The view-direction terms in the fit](colour-model.md#the-view-direction-terms-in-the-fit)),
+each at the last value of the other until both settle:
 
 - `η²` is the value at which the squared error of each view against the fit
   to its point's other views, over the variance expected of that error (`η²`,
@@ -568,20 +599,29 @@ chroma planes keep `κ_c` whole: they are read against
 the consensus as it is. The noise floors need no change: the fit divides
 each view's whole gain out, and the term is part of that gain. The bar and
 the minimum region are read from the null views compared through their
-terms, as the judged views are.
+terms, as the judged views are. The solved coefficients last for one run, and
+the step writes no term.
 
-With the option on the step reads the test itself, as a calibration's stored
-test is read with no term, which its settings state. A calibration,
-and the masked-plane normal, read and use the test with the term off. The
-coefficients last for one run, and the step neither reads nor writes the
-terms a reconstruction holds, which a joint calibration fits beside its records
-([colour-model.md § The view-direction terms in the fit](colour-model.md#the-view-direction-terms-in-the-fit)).
-Those records leave the dependence on the direction to the terms, so with the
-option off the views of a point that has one disagree by more than they do
-under records fitted without terms; that section gives the views flagged under
-both.
-[view-direction-term-stored.md](../../drafts/view-direction-term-stored.md)
-proposes reading the stored terms here.
+The calibration's records leave the dependence on the direction to the terms,
+so with the option off the views of a point that has one disagree by more
+than they do under records fitted without terms.
+
+**Measured** on 2026-12-24 on copies of the ground truths, each calibrated,
+as bar; views flagged / kept whole / retired; flagged texels:
+
+| Ground truth | Option off | Option on |
+|---|---|---|
+| `seoul_bull_sculpture`, second | 61.79; 47 / 47 / 0; 1,845 | 61.79; 47 / 47 / 0; 1,840 |
+| `seattle_backyard` | 10.13; 463 / 457 / 6; 22,592 | 11.60; 372 / 371 / 1; 13,240 |
+| `kerry_park`, first | 97.27; 87 / 79 / 8; 9,799 | 102.58; 95 / 88 / 7; 9,924 |
+| `dino_dog_toy` | 6.93; 1974 / 1527 / 447; 307,852 | 7.98; 1640 / 1276 / 364; 231,150 |
+
+Comparing the views through the stored coefficients as they are, with the
+view being judged among those they were fitted to, flags fewer: 1518 views
+and 209,097 texels on `dino_dog_toy`, 371 and 13,085 on `seattle_backyard`,
+94 and 9,844 on `kerry_park` and 46 and 1,828 on `seoul_bull_sculpture`, at
+a bar within 0.2 of the one above. A view that differs pulls coefficients it
+was fitted with toward itself, which makes its difference smaller.
 
 `q` is not χ² distributed and the step does not assume it is: every bar is a
 quantile of the reconstruction's own null, so the expected error only has
@@ -642,12 +682,17 @@ default options, from the reconstruction it calibrated, and stores them in
 the model ([colour-model.md § The colour test of a
 calibration](colour-model.md#the-colour-test-of-a-calibration)). Where the
 reconstruction's model stores a test read at the settings the step runs at
-(`texel_quantile`, `view_quantile`, `min_null_pairs`, the pair limits and
-the sampler, with `view_direction_term` off) and at its patch resolution,
-the step judges by it and reads none: the report's bar, minimum region,
+(`texel_quantile`, `view_quantile`, `min_null_pairs`, the pair limits,
+the sampler and whether views are compared through terms) and at its patch
+resolution, the step judges by it and reads none: the report's bar, minimum region,
 null, counts and floors are the stored ones, and `progress` receives no
 `read noise floors` or `read null views`. Otherwise it reads the test as
-above. The stored test is that of the reconstruction as it was calibrated;
+above. `view_direction_term` of a stored test is `true` only where the option
+was on and the reconstruction stored a term, and a run compares its views
+through terms under the same two conditions. So where no point stores a term, a
+test read with no term serves a run with the option on or off, and where an
+edit has dropped the last term, a test read through terms serves neither. The
+stored test is that of the reconstruction as it was calibrated;
 the step's retirements do not change it, since the bar is a far quantile
 over every point's views.
 
@@ -830,10 +875,11 @@ report and result are the same for every thread count.
   too, which is flagged in 37% of the points of six views and in 85% of those
   of ten. With two views 0.5 stops off, the other views are flagged more
   often with the option on than off where a point has six to nine views:
-  3.4% against 2.3% at six and 1.8% against 1.6% at nine. The step fits each
-  term once, with the views it goes on to flag still among them; removing
-  those views and running the step again on the result removes their effect
-  on the terms.
+  3.4% against 2.3% at six and 1.8% against 1.6% at nine. The step solves each
+  term once, with the other views it goes on to flag still among them;
+  removing those views and running the step again on the result removes their
+  effect on the solves, and calibrating again removes their effect on the
+  stored figures.
 - **A view has a part in its own prediction where the views read different
   texels.** The prediction leaves the view's gain out, but the other views'
   gains are read against a median per texel that includes the view: on

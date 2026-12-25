@@ -180,6 +180,14 @@ def test_the_summary_states_each_part_of_a_report():
         "  View-direction term at 1 point: coefficients spread by 0.41 stops, "
         "common leftover 0.101 stops"
     )
+    none = {
+        "point_count": 0,
+        "coefficient_spread_stops": 0.0,
+        "leftover_common_stops": 0.17,
+    }
+    assert _summary(dict(report, view_direction_term=none), 14)[1] == (
+        "  View-direction term at no point"
+    )
     # A report with nothing flagged, its bars read from every view.
     quiet = dict(
         report,

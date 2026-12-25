@@ -8,6 +8,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
+use sfmtool_sfmr_format::{
+    ViewDirectionStatus, ViewDirectionTermColumns, ViewDirectionTermFigures,
+};
+
 use super::direction_term::{
     DirectionReading, DirectionTerm, DirectionTermModel, MIN_FIT_POINTS, MIN_TERM_VIEWS,
 };
@@ -925,6 +929,7 @@ fn term_model() -> DirectionTermModel {
         leftover_variance: 0.0064,
         leftover_share: 0.1,
         noise_factor: 1.0,
+        min_views: MIN_TERM_VIEWS,
     }
 }
 
@@ -961,7 +966,7 @@ fn trend(direction: [f64; 3]) -> f64 {
 /// expected errors, through the terms of [`term_model`] where `with_term`.
 fn flagged_rows(mut views: Vec<View>, with_term: bool) -> Vec<usize> {
     if with_term {
-        assert!(term_model().take_terms(&mut views, R).is_some());
+        assert!(term_model().take_terms(&mut views, R));
         // Each view is judged with the share of the common leftover that the
         // term leaves, not with the whole.
         for view in &views {
@@ -1018,7 +1023,7 @@ fn a_point_with_few_views_or_one_viewing_direction_is_compared_as_with_no_term()
         // Views that differ, so that what they are compared to matters.
         let views = views_from(&directions, |row, d| trend(d) + 0.1 * row as f64);
         let mut with_term = views.clone();
-        assert_eq!(term_model().take_terms(&mut with_term, R), None);
+        assert!(!term_model().take_terms(&mut with_term, R));
         let q = |views: &[View]| {
             let refs: Vec<&View> = views.iter().collect();
             let read: Vec<&[bool]> = views.iter().map(|v| v.read.as_slice()).collect();
@@ -1032,12 +1037,12 @@ fn a_point_with_few_views_or_one_viewing_direction_is_compared_as_with_no_term()
         assert_eq!(q(&with_term), q(&views));
     }
     // No view at all, and views with no texel read.
-    assert_eq!(term_model().take_terms(&mut [], R), None);
+    assert!(!term_model().take_terms(&mut [], R));
     let mut unread = views_from(&spread_directions(8), |_, d| trend(d));
     for view in &mut unread {
         view.read.fill(false);
     }
-    assert_eq!(term_model().take_terms(&mut unread, R), None);
+    assert!(!term_model().take_terms(&mut unread, R));
 }
 
 /// Readings of `directions` with the gain `gain(place, direction)` and no
@@ -1135,9 +1140,15 @@ fn a_moderate_outlying_view_moves_few_predictions_past_their_error_and_flags_no_
 #[test]
 fn the_coefficients_are_drawn_to_zero_where_the_views_say_little_of_them() {
     let model = term_model();
+    // The coefficients a view past the last of `views` is compared through,
+    // which are fitted to every one of `views`.
+    let coefficients = |model: &DirectionTermModel, views: &[DirectionReading]| {
+        let and_one_more = [views, &views[..1]].concat();
+        model.term(&and_one_more, views.len()).unwrap().coefficients
+    };
     // Many views spread widely give the planted coefficients back.
     let wide = readings_of(&spread_directions(40), |_, d| 0.5 * trend(d));
-    let found = model.coefficients(&wide).unwrap();
+    let found = coefficients(&model, &wide);
     for a in 0..3 {
         let planted = 0.5 * TREND[a] as f32;
         assert!(
@@ -1153,7 +1164,7 @@ fn the_coefficients_are_drawn_to_zero_where_the_views_say_little_of_them() {
         .collect();
     let views = readings_of(&near, |k, _| 0.08 * [1.0, -1.0][k % 2]);
     let size = |c: [f32; 3]| c.iter().map(|v| v * v).sum::<f32>().sqrt();
-    let shrunk = size(model.coefficients(&views).unwrap());
+    let shrunk = size(coefficients(&model, &views));
     assert!(shrunk < 0.2, "{shrunk}");
     // Were the coefficients known to spread far, the same views would give
     // large ones.
@@ -1161,7 +1172,7 @@ fn the_coefficients_are_drawn_to_zero_where_the_views_say_little_of_them() {
         coefficient_variance: 1e4,
         ..model
     };
-    let free = size(loose.coefficients(&views).unwrap());
+    let free = size(coefficients(&loose, &views));
     assert!(free > 0.8, "{free}");
 }
 
@@ -1352,48 +1363,295 @@ fn a_gain_of_the_light_is_the_change_of_the_encoded_value() {
     }
 }
 
+/// The figures [`with_terms`] stores: a leftover of a third of the one with
+/// no term, and a term at the five views the demo scene's points have.
+pub(crate) const FIGURES: ViewDirectionTermFigures = ViewDirectionTermFigures {
+    leftover_stops: 0.05,
+    leftover_without_term_stops: 0.15,
+    coefficient_spread_stops: 0.4,
+    gain_noise_factor: 1.5,
+    min_views: 5,
+    point_count: 79,
+};
+
+/// `recon` storing `figures` and, for each point but those of `without`, a
+/// view-direction term of the coefficients `b`.
+pub(crate) fn with_terms(
+    recon: &SfmrReconstruction,
+    figures: ViewDirectionTermFigures,
+    b: [f32; 3],
+    without: &[usize],
+) -> SfmrReconstruction {
+    let model = (recon.colour_model())
+        .with_view_direction_figures(Some(figures))
+        .unwrap();
+    let mut out = recon.with_colour_model(model).unwrap();
+    let mut columns = ViewDirectionTermColumns::not_fitted(recon.point_count());
+    for p in (0..recon.point_count()).filter(|p| !without.contains(p)) {
+        columns.status[p] = ViewDirectionStatus::Fitted.code();
+        for (axis, &b) in b.iter().enumerate() {
+            columns.coefficients[[p, axis]] = b;
+        }
+    }
+    out.set_view_direction_terms(&columns).unwrap();
+    out
+}
+
+/// The step's defaults with the view-direction term off and on.
+fn term_off_and_on() -> [ClearInconsistentColourOptions; 2] {
+    [false, true].map(|view_direction_term| ClearInconsistentColourOptions {
+        view_direction_term,
+        ..Default::default()
+    })
+}
+
+/// `recon` with the test of `pixels` stored at `options`.
+pub(crate) fn with_test_at(
+    recon: &SfmrReconstruction,
+    pixels: &[Pixels],
+    options: &ClearInconsistentColourOptions,
+) -> SfmrReconstruction {
+    let photographs = Photographs::new(recon, pixels);
+    let views = photographs.views();
+    let progress = Progress::none();
+    let test =
+        ColourTest::of_reconstruction(recon, &views, test_pool(), options, &progress).unwrap();
+    with_model_test(recon, test.to_stored(options))
+}
+
+/// `recon` with `test` in its colour model.
+pub(crate) fn with_model_test(
+    recon: &SfmrReconstruction,
+    test: StoredColourTest,
+) -> SfmrReconstruction {
+    let model = (recon.colour_model().with_colour_test(Some(test))).unwrap();
+    recon.with_colour_model(model).unwrap()
+}
+
 #[test]
-fn the_step_with_the_direction_term_on_reads_its_own_test_and_leaves_five_view_points_alone() {
-    // The demo points have five views, one under the fewest a term is fitted
-    // to, and one of them is put at infinity.
-    let mut recon = demo().clone();
-    let camera = recon.image_set.images[0].camera_center();
-    let point = &mut recon.point_set.points[POINT];
-    point.position = (point.position - camera).normalize().into();
-    point.w = 0.0;
-    let stored = with_stored_test(&recon, &demo_pixels());
-    let off = ClearInconsistentColourOptions::default();
-    assert!(!off.view_direction_term);
-    let on = ClearInconsistentColourOptions {
-        view_direction_term: true,
-        ..off
+fn the_step_compares_the_points_that_store_a_term_under_the_stored_figures() {
+    let [off, on] = term_off_and_on();
+    let pixels = with_block(OTHER_ROW, 12, 235);
+    // One test, stored as read with the terms and as read without them, so
+    // that the runs differ in what a view is compared through alone.
+    let plain = with_test_at(demo(), &pixels, &off);
+    let test = *plain.colour_model().colour_test().unwrap();
+    assert!(!test.options.view_direction_term);
+    let mut with_term = test;
+    with_term.options.view_direction_term = true;
+    let stored = |figures, b, without: &[usize]| {
+        with_model_test(&with_terms(demo(), figures, b, without), with_term)
     };
+    let (_, by_level) = run(&plain, &pixels, &off);
+    let flagged = |report: &ClearInconsistentColourReport, p: usize| {
+        (report.observations.iter())
+            .filter(|o| o.point as usize == p)
+            .map(|o| o.flagged_texels)
+            .collect::<Vec<_>>()
+    };
+    assert!(flagged(&by_level, POINT)[OTHER_ROW] > 0);
+
+    let every = stored(FIGURES, [0.0; 3], &[]);
+    let (_, report) = run(&every, &pixels, &on);
+    assert_eq!(report.bar, by_level.bar);
+    let term = report.view_direction_term.unwrap();
+    assert_eq!(term.point_count, demo().point_count());
+    assert_eq!(term.coefficient_spread_stops, 0.4);
+    // The common leftover is the calibration's view spread without the
+    // errors of its half fits' records, times the stored `η / η₀`.
+    let record = demo().colour_model().calibration().unwrap();
+    let ratio = record.held_out_record_variance_ratio_common.unwrap();
+    let whole = record.held_out_view_spread_common_stops.unwrap() / (1.0 + ratio).sqrt();
+    assert!((term.leftover_common_stops / whole * 3.0 - 1.0).abs() < 1e-5);
+    assert_ne!(flagged(&report, POINT), flagged(&by_level, POINT));
+
+    // The coefficients are fitted again to each view's others: what the file
+    // holds of them changes nothing.
+    let (_, others) = run(&stored(FIGURES, [3.0, -2.0, 1.0], &[]), &pixels, &on);
+    assert_eq!(others, report);
+
+    // A point that stores no term is compared with none, and the others as
+    // before.
+    let (_, but_one) = run(&stored(FIGURES, [0.0; 3], &[POINT]), &pixels, &on);
+    let count = but_one.view_direction_term.unwrap().point_count;
+    assert_eq!(count, demo().point_count() - 1);
+    for p in 0..demo().point_count() {
+        let want = if p == POINT { &by_level } else { &report };
+        assert_eq!(flagged(&but_one, p), flagged(want, p), "point {p}");
+    }
+
+    // Under figures whose terms need six views, no point of five has one.
+    let six = ViewDirectionTermFigures {
+        min_views: 6,
+        ..FIGURES
+    };
+    let (_, none) = run(&stored(six, [0.0; 3], &[]), &pixels, &on);
+    assert_eq!(none.view_direction_term.unwrap().point_count, 0);
+    assert_eq!(none.observations, by_level.observations);
+}
+
+#[test]
+fn a_test_is_stored_and_taken_back_with_whether_it_was_read_through_terms() {
+    let [off, on] = term_off_and_on();
+    let recon = with_terms(demo(), FIGURES, [0.0; 3], &[]);
+    let stored = with_test_at(&recon, &demo_pixels(), &on);
+    let test = *stored.colour_model().colour_test().unwrap();
+    assert!(test.options.view_direction_term);
+    // The bar is that of views compared through their terms.
+    let (_, read) = run(&recon, &demo_pixels(), &on);
+    assert_eq!(test.bar, Some(read.bar));
+    let (_, read_off) = run(&recon, &demo_pixels(), &off);
+    assert_ne!(read_off.bar, read.bar);
+
+    // With photographs the test was not read from, a run with the term on
+    // judges by the stored one and a run with it off reads its own.
+    let pixels = with_cover(OTHER_ROW, 235);
+    let (_, judged) = run(&stored, &pixels, &on);
+    assert_eq!(judged.bar, read.bar);
+    let (_, own) = run(&recon, &pixels, &on);
+    assert_ne!(own.bar, read.bar);
+    let (_, off_by_stored) = run(&stored, &pixels, &off);
+    let (_, off_read) = run(&recon, &pixels, &off);
+    assert_eq!(off_by_stored, off_read);
+    assert!(ColourTest::of_stored(&stored, &on).is_some());
+    assert_eq!(ColourTest::of_stored(&stored, &off), None);
+
+    // Where an edit left no point a term, the views are compared with none,
+    // and the test read through terms does not serve.
+    let mut dropped = stored.clone();
+    let none = ViewDirectionTermColumns::not_fitted(dropped.point_count());
+    dropped.set_view_direction_terms(&none).unwrap();
+    assert_eq!(ColourTest::of_stored(&dropped, &on), None);
+}
+
+#[test]
+fn in_a_reconstruction_that_stores_no_term_the_option_changes_nothing() {
+    let [off, on] = term_off_and_on();
+    assert_eq!(demo().view_direction_figures(), None);
+    let stored = with_test_at(demo(), &demo_pixels(), &on);
+    // The test records that no view was compared through a term.
+    let test = stored.colour_model().colour_test().unwrap();
+    assert!(!test.options.view_direction_term);
     // Photographs that differ from those the stored test was read from, so
-    // judging by it differs from reading the test again.
-    let pixels = with_cover(REFERENCE_ROW + 5, 235);
+    // that judging by it differs from reading the test again.
+    let pixels = with_cover(OTHER_ROW, 235);
     let (_, by_stored) = run(&stored, &pixels, &off);
-    assert_eq!(by_stored.view_direction_term, None);
-    let (_, read) = run(&recon, &pixels, &off);
-    let (_, mut with_term) = run(&stored, &pixels, &on);
+    let (_, read) = run(demo(), &pixels, &off);
     assert_ne!(by_stored.bar, read.bar);
+    assert_eq!(by_stored.view_direction_term, None);
+    let (_, mut with_term) = run(&stored, &pixels, &on);
     let term = with_term.view_direction_term.take().unwrap();
     assert_eq!((term.point_count, term.coefficient_spread_stops), (0, 0.0));
-    // What the step judges with is the calibration's view spread without the
-    // errors of its half fits' records.
-    let record = recon.colour_model().calibration().unwrap();
+    let record = demo().colour_model().calibration().unwrap();
     let ratio = record.held_out_record_variance_ratio_common.unwrap();
     assert!(ratio > 0.0);
     assert_eq!(
         term.leftover_common_stops,
         record.held_out_view_spread_common_stops.unwrap() / (1.0 + ratio).sqrt()
     );
-    assert_eq!(with_term, read);
-    // The point at infinity is judged.
-    assert_eq!(with_term.points[POINT].judged, 5);
-    // The test a calibration stores is read with no term, and is not the
-    // test of a run with one.
-    assert!(ColourTest::of_stored(&stored, &off).is_some());
-    assert_eq!(ColourTest::of_stored(&stored, &on), None);
+    assert_eq!(with_term, by_stored);
+}
+
+#[test]
+fn stored_figures_at_the_ends_of_their_ranges_give_a_report() {
+    let [_, on] = term_off_and_on();
+    let photographs = Photographs::new(demo(), &demo_pixels());
+    let views = photographs.views();
+    let largest = ViewDirectionTermFigures {
+        leftover_stops: f32::MAX,
+        leftover_without_term_stops: f32::MAX,
+        coefficient_spread_stops: f32::MAX,
+        gain_noise_factor: f32::MAX,
+        min_views: 1,
+        point_count: 1,
+    };
+    let least = ViewDirectionTermFigures {
+        leftover_stops: 0.0,
+        leftover_without_term_stops: f32::MIN_POSITIVE,
+        coefficient_spread_stops: 0.0,
+        gain_noise_factor: 0.0,
+        min_views: 1,
+        point_count: 1,
+    };
+    let free = ViewDirectionTermFigures {
+        coefficient_spread_stops: f32::MAX,
+        ..least
+    };
+    for figures in [largest, least, free] {
+        let recon = with_terms(demo(), figures, [0.0; 3], &[]);
+        let (_, report) =
+            clear_inconsistent_colour_at_views(&recon, &views, test_pool(), &on, &Progress::none())
+                .unwrap();
+        assert!(!report.bar.is_nan(), "{figures:?}");
+        let term = report.view_direction_term.unwrap();
+        assert_eq!(term.point_count, demo().point_count(), "{figures:?}");
+    }
+    // A point with one view, the fewest the figures allow, has no other to
+    // fit a term to.
+    let mut one = views_from(&spread_directions(8)[..1], |_, _| 0.0);
+    let model = DirectionTermModel::of_figures(&largest);
+    model.take_terms(&mut one, R);
+    assert_eq!(one[0].direction_term, None);
+}
+
+#[test]
+fn the_masked_plane_normal_s_flags_are_the_step_s_with_and_without_a_term() {
+    let [_, on] = term_off_and_on();
+    let pixels = with_block(OTHER_ROW, 12, 235);
+    let photographs = Photographs::new(demo(), &pixels);
+    let views = photographs.views();
+    let flat = measured();
+    let heights = BitmapSurface::of_observation(&flat.point_set, POINT, OTHER_ROW)
+        .unwrap()
+        .heights;
+    let cloud = PatchCloud::from_stored_patch_frames(&flat)
+        .unwrap()
+        .unwrap();
+    let i = cloud
+        .point_indexes
+        .iter()
+        .position(|&p| p as usize == POINT);
+    let patch = &cloud.patches[i.unwrap()];
+    let keypoints = flat.keypoints_xy().unwrap();
+    let surface_views: Vec<SurfaceView<'_>> = (0..5)
+        .map(|row| {
+            let view = views[row].unwrap();
+            SurfaceView {
+                image: row as u32,
+                view,
+                keypoint: Some([0, 1].map(|a| f64::from(keypoints[[row, a]]))),
+                seen: stored_surface_seen_texels(patch, &heights, view.camera, view.cam_from_world),
+            }
+        })
+        .collect();
+    let mut counts = Vec::new();
+    for without in [&[][..], &[POINT]] {
+        let recon = with_test_at(&with_terms(&flat, FIGURES, [0.0; 3], without), &pixels, &on);
+        let (_, report) = run(&recon, &pixels, &on);
+        let test = ColourTest::of_stored(&recon, &on).unwrap();
+        let has_term = recon.point_set.view_direction_term(POINT).is_some();
+        let flags = test
+            .flag_surface_views(
+                patch,
+                &heights,
+                &surface_views,
+                has_term,
+                Some(REFERENCE_ROW),
+                test_pool(),
+                &Progress::none(),
+            )
+            .unwrap();
+        let flagged: Vec<u32> = (flags.iter().flatten())
+            .map(|view| view.flag.iter().filter(|&&f| f).count() as u32)
+            .collect();
+        let by_the_step: Vec<u32> = (report.observations[..5].iter())
+            .map(|o| o.flagged_texels)
+            .collect();
+        assert_eq!(flagged, by_the_step);
+        assert!(flagged[OTHER_ROW] > 0);
+        counts.push(flagged);
+    }
+    assert_ne!(counts[0], counts[1]);
 }
 
 // ---- The step on the demo scene ----

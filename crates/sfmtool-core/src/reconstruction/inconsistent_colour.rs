@@ -60,7 +60,7 @@ pub(in crate::reconstruction) mod tile_gain;
 
 pub(crate) use colour_test::{ColourTest, SurfaceFlags, SurfaceView};
 pub(crate) use crop::{ColourCrop, ColourPair};
-use direction_term::{direction_to_camera, in_patch_frame};
+use direction_term::{direction_to_camera, in_patch_frame, DirectionTermModel};
 use rule::flag_views;
 use statistic::{ErrorModel, RecordVariance, View};
 
@@ -128,9 +128,12 @@ pub struct ClearInconsistentColourOptions {
     /// The sampler the views are rendered with.
     pub sampler: SamplerChoice,
     /// Whether a view is compared with what its point's other views agree on
-    /// through the point's view-direction term: three coefficients, fitted
-    /// to the other views, that say how the brightness of the patch varies
-    /// with the direction it is viewed from.
+    /// through the point's view-direction term: three coefficients that say
+    /// how the brightness of the patch varies with the direction it is viewed
+    /// from. A point has one where the calibration of the colour model gave
+    /// it one; it is fitted again to the other views, under the figures the
+    /// calibration stored. In a reconstruction that stores no term this
+    /// changes nothing.
     pub view_direction_term: bool,
 }
 
@@ -145,7 +148,7 @@ impl Default for ClearInconsistentColourOptions {
             pair_max_angle_deg: 5.0,
             pair_max_scale_ratio: 1.15,
             sampler: SamplerChoice::default(),
-            view_direction_term: false,
+            view_direction_term: true,
         }
     }
 }
@@ -573,11 +576,13 @@ pub enum RemadeBitmaps {
 /// on read of the points' view-direction terms.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewDirectionTermReport {
-    /// The points whose views were compared through a term.
+    /// The points whose views were compared through a term. `0` where the
+    /// reconstruction stores no term.
     pub point_count: usize,
     /// The standard deviation, between points and about zero, of each of the
     /// three coefficients, in stops: how far the brightness of a patch
-    /// varies per unit of direction. `0` where no point has a term.
+    /// varies per unit of direction, as the calibration of the colour model
+    /// stored it. `0` where the reconstruction stores no term.
     pub coefficient_spread_stops: f32,
     /// The common leftover the views of those points were judged with, in
     /// stops: what the terms leave of the spread of one view's own error
@@ -781,12 +786,7 @@ pub(crate) fn read_colour_test_to_store(
     if !every_calibrated_image_seen {
         return Ok(None);
     }
-    // A stored test is one read with no view-direction term, whatever the
-    // default is: the file has no place for the term's model.
-    let options = ClearInconsistentColourOptions {
-        view_direction_term: false,
-        ..Default::default()
-    };
+    let options = ClearInconsistentColourOptions::default();
     let test = ColourTest::of_reconstruction(recon, views, pool, &options, progress)?;
     Ok(Some(test.to_stored(&options)))
 }
@@ -895,15 +895,14 @@ pub fn clear_inconsistent_colour_at_views(
     let (judged, term_points) = {
         let mut phase = p_judge.phase("judge views");
         let judged = context.over_points(&phase, |point| {
-            let term = (test.direction_term.as_ref())
-                .and_then(|terms| terms.take_terms(&mut point.views, r));
+            let has_term = context.take_terms(test.direction_term.as_ref(), point);
             (
                 judge_point(point, r, &error_model, bar, min_region, options),
-                term.is_some(),
+                has_term,
             )
         })?;
         progress_note!(phase, "bar {bar:.3}, minimum region {min_region} texels");
-        let term_points = judged.iter().filter(|(_, term)| *term).count();
+        let term_points = judged.iter().filter(|(_, has_term)| *has_term).count();
         let judged: Vec<JudgedPoint> = judged.into_iter().map(|(point, _)| point).collect();
         (judged, term_points)
     };
@@ -1209,9 +1208,30 @@ fn record_variances(recon: &SfmrReconstruction) -> Vec<RecordVariance> {
         .collect()
 }
 
+/// What the points' view-direction terms are fitted with in a run on `recon`
+/// at `options`: the figures its calibration stored. `None` where `options`
+/// ask for no term, and where no point of `recon` has one: every view is then
+/// compared with no term, whatever `options` ask for.
+fn direction_term_model(
+    recon: &SfmrReconstruction,
+    options: &ClearInconsistentColourOptions,
+) -> Option<DirectionTermModel> {
+    if !options.view_direction_term {
+        return None;
+    }
+    recon
+        .view_direction_figures()
+        .map(DirectionTermModel::of_figures)
+}
+
 /// The settings of the colour test a reading at `options` records: those of
-/// `options` the noise floors, the bar and the minimum region depend on.
-fn stored_test_options(options: &ClearInconsistentColourOptions) -> StoredColourTestOptions {
+/// `options` the noise floors, the bar and the minimum region depend on, and
+/// whether the views were compared through view-direction terms, which
+/// `direction_term` says ([`direction_term_model`]).
+fn stored_test_options(
+    options: &ClearInconsistentColourOptions,
+    direction_term: bool,
+) -> StoredColourTestOptions {
     StoredColourTestOptions {
         texel_quantile: options.texel_quantile,
         view_quantile: options.view_quantile,
@@ -1220,7 +1240,7 @@ fn stored_test_options(options: &ClearInconsistentColourOptions) -> StoredColour
         pair_max_scale_ratio: options.pair_max_scale_ratio,
         sampler: reading_sampler(options.sampler),
         anisotropic_threshold: options.sampler.anisotropic_threshold(),
-        view_direction_term: options.view_direction_term,
+        view_direction_term: direction_term,
     }
 }
 
@@ -1362,6 +1382,18 @@ impl<'a> Context<'a> {
                 (row, reason)
             })
             .collect()
+    }
+
+    /// Give the views of `point` the terms of `model` they are compared
+    /// through, where there is a model and the reconstruction stores a term
+    /// for the point, and return whether the point has one
+    /// ([`DirectionTermModel::take_terms`]).
+    fn take_terms(&self, model: Option<&DirectionTermModel>, point: &mut PointRead) -> bool {
+        let set = &self.recon.point_set;
+        model.is_some_and(|model| {
+            set.view_direction_term(point.point as usize).is_some()
+                && model.take_terms(&mut point.views, self.resolution)
+        })
     }
 
     /// Run `f` on every point of the cloud as read from the photographs, in

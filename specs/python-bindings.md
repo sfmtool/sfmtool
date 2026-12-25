@@ -766,9 +766,11 @@ The report is a dict of the core's `ClearInconsistentColourReport`: the
 bar, the minimum region, what they were read from (`null`,
 `"near_identical_pairs"` or `"all_views"`) and the pair and null view
 counts, the noise floors and whether they were fitted; `view_direction_term`,
-`None` with the option off and otherwise a dict of `point_count`,
-`coefficient_spread_stops` and `leftover_common_stops`, what the terms leave
-of the calibration's view spread without its records' errors; `counts`, `flat` and
+`None` with the option off (it is on by default) and otherwise a dict of `point_count`, the points
+compared through a term, `coefficient_spread_stops`, the colour model's figure
+of that name, and `leftover_common_stops`, what the terms leave
+of the calibration's view spread without its records' errors (`0`, `0` and
+all of it where no point stores a term); `counts`, `flat` and
 `surface`, each the decision counts as a dict with the views not judged per
 reason; per observation of the input, in its track order, the decision, the
 not-judged reason, the read and flagged texels and the direction, each
