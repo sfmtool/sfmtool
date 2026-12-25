@@ -13,7 +13,7 @@ use sfmtool_core::spherical::tile_rig::{
     CamRigConversionError, SphericalTileRig, SphericalTileRigParams,
 };
 
-use crate::flow::warp::PyWarpMap;
+use crate::flow::warp::{dst_err, PyWarpMap};
 use crate::format_errors::{read_err, write_err, Direction};
 use crate::geometry::camera_intrinsics::PyCameraIntrinsics;
 use crate::geometry::rot_quaternion::PyRotQuaternion;
@@ -277,28 +277,35 @@ impl PySphericalTileRig {
         py: Python<'_>,
         src: &PyCameraIntrinsics,
         rot_src_from_world: &PyRotQuaternion,
-    ) -> PyWarpMap {
-        let inner = py.detach(|| {
-            self.inner
-                .warp_to_atlas_with_rotation(&src.inner, &rot_src_from_world.inner)
-        });
-        PyWarpMap::from_inner(inner)
+    ) -> PyResult<PyWarpMap> {
+        let inner = py
+            .detach(|| {
+                self.inner
+                    .warp_to_atlas_with_rotation(&src.inner, &rot_src_from_world.inner)
+            })
+            .map_err(|e| value_err(format!("the rig's atlas: {e}")))?;
+        Ok(PyWarpMap::from_inner(inner))
     }
 
     /// Build a `WarpMap` with the atlas as the **source** image.
     /// See [`SphericalTileRig::warp_from_atlas_with_rotation`].
+    ///
+    /// Raises:
+    ///     ValueError: ``dst`` has a width or height of 0, or is too large.
     #[pyo3(signature = (dst, rot_world_from_dst))]
     fn warp_from_atlas_with_rotation(
         &self,
         py: Python<'_>,
         dst: &PyCameraIntrinsics,
         rot_world_from_dst: &PyRotQuaternion,
-    ) -> PyWarpMap {
-        let inner = py.detach(|| {
-            self.inner
-                .warp_from_atlas_with_rotation(&dst.inner, &rot_world_from_dst.inner)
-        });
-        PyWarpMap::from_inner(inner)
+    ) -> PyResult<PyWarpMap> {
+        let inner = py
+            .detach(|| {
+                self.inner
+                    .warp_from_atlas_with_rotation(&dst.inner, &rot_world_from_dst.inner)
+            })
+            .map_err(dst_err)?;
+        Ok(PyWarpMap::from_inner(inner))
     }
 
     /// Resample an atlas image into the destination camera, blending the

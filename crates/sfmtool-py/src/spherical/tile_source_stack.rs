@@ -499,7 +499,7 @@ pub(crate) fn parse_sources(
     )>,
 > {
     let mut out = Vec::new();
-    for item in obj.try_iter()? {
+    for (i, item) in obj.try_iter()?.enumerate() {
         let item = item?;
         let tup: Bound<'_, PyTuple> = item.cast_into::<PyTuple>().map_err(|_| {
             pyo3::exceptions::PyTypeError::new_err(
@@ -513,7 +513,7 @@ pub(crate) fn parse_sources(
         }
         let cam: PyRef<'_, PyCameraIntrinsics> = tup.get_item(0)?.extract()?;
         let rot: PyRef<'_, PyRotQuaternion> = tup.get_item(1)?.extract()?;
-        let img = extract_image_u8(&tup.get_item(2)?)?;
+        let img = extract_image_u8(&format!("the image of source {i}"), &tup.get_item(2)?)?;
         out.push((cam.inner.clone(), rot.inner.clone(), img));
     }
     Ok(out)

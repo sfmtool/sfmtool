@@ -135,7 +135,7 @@ fn remap_bilinear_seq(src: &ImageU8, map: &WarpMap) -> ImageU8 {
     let out_w = map.width();
     let out_h = map.height();
     let c = src.channels();
-    let mut out = ImageU8::from_channels(out_w, out_h, c);
+    let mut out = ImageU8::from_channels(out_w, out_h, c).unwrap();
     let stride = out_w as usize * c as usize;
     for row in 0..out_h {
         for col in 0..out_w {
@@ -159,7 +159,7 @@ fn remap_aniso_seq(pyramid: &ImageU8Pyramid, map: &WarpMap, max_anisotropy: u32)
     let out_h = map.height();
     let c = pyramid.level(0).channels();
     let num_levels = pyramid.num_levels();
-    let mut out = ImageU8::from_channels(out_w, out_h, c);
+    let mut out = ImageU8::from_channels(out_w, out_h, c).unwrap();
     let stride = out_w as usize * c as usize;
     for row in 0..out_h {
         for col in 0..out_w {

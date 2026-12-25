@@ -24,8 +24,6 @@ pub struct PyramidLevel {
 pub enum PyramidRegionsError {
     /// No level is held.
     NoLevels,
-    /// A held level has no pixels, or no channels.
-    Empty { level: usize },
     /// A held rectangle reaches past its full level.
     OutsideLevel { level: usize },
     /// Two held levels have different channel counts.
@@ -38,7 +36,6 @@ impl fmt::Display for PyramidRegionsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoLevels => write!(f, "a region pyramid needs at least one held level"),
-            Self::Empty { level } => write!(f, "the region of level {level} has no pixels"),
             Self::OutsideLevel { level } => {
                 write!(f, "the region of level {level} reaches past the level")
             }
@@ -68,19 +65,15 @@ impl ImageU8Pyramid {
     /// level not held is a 1 x 1 black image with the origin `[0, 0]` and the
     /// full size `[0, 0]`.
     ///
-    /// Refuses no held level, a held level with no pixels or channels, a
-    /// rectangle past its full level, channel counts that differ, and full
-    /// sizes that are not each other halved as [`ImageU8::downsample_2x`]
-    /// halves a level.
+    /// Refuses no held level, a rectangle past its full level, channel counts
+    /// that differ, and full sizes that are not each other halved as
+    /// [`ImageU8::downsample_2x`] halves a level.
     pub fn from_regions(levels: Vec<Option<PyramidLevel>>) -> Result<Self, PyramidRegionsError> {
         let mut channels = None;
         let mut finer: Option<(usize, [u32; 2])> = None;
         for (l, level) in levels.iter().enumerate() {
             let Some(level) = level else { continue };
             let image = &level.image;
-            if image.width == 0 || image.height == 0 || image.channels == 0 {
-                return Err(PyramidRegionsError::Empty { level: l });
-            }
             let fits = |origin: u32, size: u32, full: u32| {
                 origin.checked_add(size).is_some_and(|end| end <= full)
             };
@@ -119,7 +112,10 @@ impl ImageU8Pyramid {
                     full_sizes.push(level.full_size);
                 }
                 None => {
-                    images.push(ImageU8::from_channels(1, 1, channels));
+                    images.push(
+                        ImageU8::from_channels(1, 1, channels)
+                            .expect("channels is the count of an image given here"),
+                    );
                     origins.push([0, 0]);
                     full_sizes.push([0, 0]);
                 }

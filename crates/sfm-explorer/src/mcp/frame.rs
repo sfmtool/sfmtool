@@ -712,11 +712,13 @@ fn encode(
 
     // Encoded by sfmtool's one image writer, as a PNG file it writes would be.
     let (width, height) = (rgba.width(), rgba.height());
-    let mut picture = ImageU8::from_channels(width, height, 4);
-    picture.data_mut().copy_from_slice(rgba.as_raw());
-    let bytes = picture
+    let not_encoded = |e: &dyn std::fmt::Display| {
+        ToolError::new(format!("The screenshot could not be encoded: {e}"))
+    };
+    let bytes = ImageU8::new(width, height, 4, rgba.into_raw())
+        .map_err(|e| not_encoded(&e))?
         .encode(ImageFormat::Png, &ImageEncodeOptions::default())
-        .map_err(|e| ToolError::new(format!("The screenshot could not be encoded: {e}")))?;
+        .map_err(|e| not_encoded(&e))?;
     debug_assert_eq!(image::guess_format(&bytes).ok(), Some(ImageFormat::Png));
 
     Ok(ToolOutput::Png {

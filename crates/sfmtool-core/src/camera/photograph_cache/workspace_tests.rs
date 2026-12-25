@@ -267,7 +267,7 @@ fn both_tiers_average_through_the_workspace_s_gamma() {
         image.data()[0]
     }
     let checkerboard = |path: &Path, width: u32| {
-        let mut image = ImageU8::from_channels(width, 16, 3);
+        let mut image = ImageU8::from_channels(width, 16, 3).unwrap();
         for (i, pixel) in image
             .data_mut()
             .as_chunks_mut::<3>()

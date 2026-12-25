@@ -104,6 +104,17 @@ NaN propagates naturally through interpolation arithmetic, so the resampler only
 needs a single `is_nan()` check per pixel to detect invalid entries — no separate
 validity mask needed. Invalid pixels in the output are written as zero (black).
 
+**A map is at least 1 pixel and at most `MAX_IMAGE_SIDE` (`2^31 − 1`) on each
+side, and so is an `ImageU8`.** Every constructor of either type that takes a
+size refuses any other with an `ImageSizeError`, `Empty` or `TooLarge`,
+through one check (`check_image_size` in `image.rs`). A bilinear tap is clamped
+to `0 ..= side − 1` in `i32`, which has no answer for a side of 0 or past
+`i32`, and the output of a remap is an image of the map's size. Refusing such
+a size where the image or map is made leaves the remaps and samplers, which
+only borrow them, no size to check and no such error to return. The patch
+constructors take one `resolution` for both sides instead of a size, and read
+0 as 1.
+
 The `WarpMap` exposes a pixel's source coordinates and their validity. Each
 accessor answers a pixel past the map's width or height with `None` (or
 `false`), so a caller's out-of-range `(col, row)` never reads another pixel's
@@ -230,12 +241,16 @@ impl WarpMap {
     ///
     /// This is the "inverse map" convention: for each destination pixel, we
     /// compute where to read from in the source. This is what resampling needs.
+    ///
+    /// `WarpMapError::Size` when `dst_camera`'s image has a side of 0 or is
+    /// too large.
     pub fn from_cameras(
         src_camera: &CameraIntrinsics,
         dst_camera: &CameraIntrinsics,
-    ) -> Self;
+    ) -> Result<Self, WarpMapError>;
 
     /// A map from raw interleaved `(x, y)` source coordinates, row-major;
+    /// `WarpMapError::Size` for a side of 0 or a size too large, and
     /// `WarpMapError::DataLength` unless `data` holds `2 * width * height`.
     pub fn new(width: u32, height: u32, data: Vec<f32>) -> Result<Self, WarpMapError>;
 }
@@ -568,7 +583,8 @@ pipeline uses.
 ```rust
 /// A multi-channel image stored as packed u8 values.
 ///
-/// Supports 1 (gray), 3 (RGB), or 4 (RGBA) channels.
+/// Supports 1 (gray), 3 (RGB), or 4 (RGBA) channels. At least 1 pixel on each
+/// side and at least 1 channel.
 pub struct ImageU8 {
     width: u32,
     height: u32,
@@ -791,12 +807,13 @@ impl Gamma {
 impl Display for Gamma; // "sRGB", "2.2", "2": one spelling for each gamma
 
 impl ImageU8 {
-    pub fn downsample_2x(&self, gamma: Gamma) -> Self;
+    /// `None` for an image 1 pixel wide or high.
+    pub fn downsample_2x(&self, gamma: Gamma) -> Option<Self>;
 }
 ```
 
 ```rust
-let half = checkerboard.downsample_2x(Gamma::SRGB);
+let half = checkerboard.downsample_2x(Gamma::SRGB).unwrap();
 ```
 
 [camera/image/gamma.rs](../../../crates/sfmtool-core/src/camera/image/gamma.rs)
@@ -1238,6 +1255,10 @@ convention, so a caller can resample with `cv2.remap()` instead of the Rust
 resampler; `from_numpy` takes such a pair back, with `(NaN, NaN)` marking a
 pixel with no source, and raises `ValueError` when the two shapes differ.
 
+An array with no rows or no columns raises `ValueError` naming the argument,
+`image` or `map_x and map_y`, and so does a `dst` camera whose width or height
+is 0, in every function here that takes one.
+
 The `remap_bilinear` and `remap_aniso` methods accept a numpy `uint8` array
 of shape H×W, H×W×1, H×W×3 or H×W×4. The result has the map's height and
 width and the image's channel count, and a single-channel result is H×W, for
@@ -1380,7 +1401,8 @@ between paths.
 ### Python
 
 `tests/patch/test_warp_map_from_numpy.py` checks `from_numpy` against
-`to_numpy` and `ImagePyramid.remap_aniso` against `WarpMap.remap_aniso`;
+`to_numpy` and `ImagePyramid.remap_aniso` against `WarpMap.remap_aniso`, and
+that every function here refuses an image, map or `dst` with a side of 0;
 `tests/patch/test_warp_map_pose.py` checks the pose constructors, against real
 seoul_bull geometry among others;
 `tests/rust_bindings/flow/test_warp_map_remap_bilinear_rust_bindings.py` checks
@@ -1429,7 +1451,7 @@ impl WarpMap {
         src: &CameraIntrinsics,
         dst: &CameraIntrinsics,
         rot_src_from_dst: &RotQuaternion,
-    ) -> Self;
+    ) -> Result<Self, WarpMapError>;
 
     /// Full pose + depth construction.
     ///
@@ -1454,12 +1476,12 @@ impl WarpMap {
         src_from_world: &RigidTransform,
         dst_from_world: &RigidTransform,
         depth: f64,
-    ) -> Self;
+    ) -> Result<Self, WarpMapError>;
 }
 ```
 
-Both constructors share one implementation, parallel over rows as
-`from_cameras` is (§ "Parallelization"). It uses the collapsed
+Both refuse the destination sizes `from_cameras` refuses. Both constructors
+share one implementation, parallel over rows as `from_cameras` is (§ "Parallelization"). It uses the collapsed
 `p_src = R_sd * p_dst + T_sd` form, with no small-angle approximation, so it
 is exact at every baseline.
 

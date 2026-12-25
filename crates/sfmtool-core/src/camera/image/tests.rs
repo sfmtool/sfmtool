@@ -50,7 +50,7 @@ fn test_image_u8_single_channel() {
 
 #[test]
 fn test_image_u8_from_channels() {
-    let img = ImageU8::from_channels(4, 3, 3);
+    let img = ImageU8::from_channels(4, 3, 3).unwrap();
     assert_eq!(img.width(), 4);
     assert_eq!(img.height(), 3);
     assert_eq!(img.channels(), 3);
@@ -60,7 +60,7 @@ fn test_image_u8_from_channels() {
 
 #[test]
 fn test_image_u8_data_mut() {
-    let mut img = ImageU8::from_channels(2, 2, 1);
+    let mut img = ImageU8::from_channels(2, 2, 1).unwrap();
     img.data_mut()[0] = 42;
     assert_eq!(img.get_pixel(0, 0, 0).unwrap(), 42);
 }
@@ -80,7 +80,7 @@ fn test_downsample_2x_single_channel() {
             130, 140, 150, 160,
         ];
     let img = ImageU8::new(4, 4, 1, data).unwrap();
-    let down = img.downsample_2x(Gamma::power(1.0).unwrap());
+    let down = img.downsample_2x(Gamma::power(1.0).unwrap()).unwrap();
     assert_eq!(down.width(), 2);
     assert_eq!(down.height(), 2);
 
@@ -103,7 +103,7 @@ fn test_downsample_2x_rgb() {
             70, 80, 90,  100, 110, 120,
         ];
     let img = ImageU8::new(2, 2, 3, data).unwrap();
-    let down = img.downsample_2x(Gamma::power(1.0).unwrap());
+    let down = img.downsample_2x(Gamma::power(1.0).unwrap()).unwrap();
     assert_eq!(down.width(), 1);
     assert_eq!(down.height(), 1);
 
@@ -121,7 +121,7 @@ fn test_downsample_2x_rgb() {
 
 #[test]
 fn test_pyramid_builds_correct_levels() {
-    let img = ImageU8::from_channels(64, 32, 1);
+    let img = ImageU8::from_channels(64, 32, 1).unwrap();
     let pyr = ImageU8Pyramid::build(&img, 4, Gamma::SRGB).unwrap();
     assert_eq!(pyr.num_levels(), 4);
     assert_eq!(pyr.level(0).width(), 64);
@@ -136,7 +136,7 @@ fn test_pyramid_builds_correct_levels() {
 
 #[test]
 fn test_pyramid_halves_dimensions() {
-    let img = ImageU8::from_channels(128, 128, 3);
+    let img = ImageU8::from_channels(128, 128, 3).unwrap();
     let pyr = ImageU8Pyramid::build(&img, 6, Gamma::SRGB).unwrap();
     for i in 1..pyr.num_levels() {
         assert_eq!(pyr.level(i).width(), pyr.level(i - 1).width() / 2);
@@ -147,7 +147,7 @@ fn test_pyramid_halves_dimensions() {
 
 #[test]
 fn test_pyramid_single_level() {
-    let img = ImageU8::from_channels(8, 8, 1);
+    let img = ImageU8::from_channels(8, 8, 1).unwrap();
     let pyr = ImageU8Pyramid::build(&img, 1, Gamma::SRGB).unwrap();
     assert_eq!(pyr.num_levels(), 1);
     assert_eq!(pyr.level(0).width(), 8);
@@ -190,7 +190,7 @@ fn full_levels_is_set_by_the_short_side() {
     assert_eq!(ImageU8Pyramid::full_levels(0, 0), 2);
     // A pyramid built at that depth ends at one or two pixels.
     let pyr = ImageU8Pyramid::build(
-        &ImageU8::from_channels(270, 480, 1),
+        &ImageU8::from_channels(270, 480, 1).unwrap(),
         ImageU8Pyramid::full_levels(270, 480),
         Gamma::SRGB,
     )
@@ -203,7 +203,7 @@ fn full_levels_is_set_by_the_short_side() {
 fn test_pyramid_stops_at_small_dimension() {
     // 4x4 → 2x2 → 1x1. Requesting 10 levels should stop after 3
     // because 1x1 has width < 2 so no further downsample.
-    let img = ImageU8::from_channels(4, 4, 1);
+    let img = ImageU8::from_channels(4, 4, 1).unwrap();
     let pyr = ImageU8Pyramid::build(&img, 10, Gamma::SRGB).unwrap();
     assert_eq!(pyr.num_levels(), 3);
     assert_eq!(pyr.level(0).width(), 4);
@@ -504,14 +504,9 @@ fn write_refuses_what_it_cannot_encode_and_leaves_no_file() {
         Err(::image::ImageError::Parameter(_))
     ));
 
-    let empty = ImageU8::new(0, 4, 3, Vec::new()).unwrap();
     let two_channels = ImageU8::new(2, 2, 2, vec![0; 8]).unwrap();
     let too_wide = ImageU8::new(65536, 1, 1, vec![0; 65536]).unwrap();
-    for (image, name) in [
-        (&empty, "empty.png"),
-        (&two_channels, "two.png"),
-        (&too_wide, "wide.jpg"),
-    ] {
+    for (image, name) in [(&two_channels, "two.png"), (&too_wide, "wide.jpg")] {
         let path = dir.path().join(name);
         assert!(
             matches!(
@@ -528,7 +523,7 @@ fn write_refuses_what_it_cannot_encode_and_leaves_no_file() {
 fn write_refuses_a_floating_point_only_format_and_a_webp_over_16384() {
     let dir = tempfile::tempdir().unwrap();
     // OpenEXR and Radiance HDR hold only floating-point pixels.
-    let rgb = ImageU8::from_channels(4, 4, 3);
+    let rgb = ImageU8::from_channels(4, 4, 3).unwrap();
     for name in ["image.exr", "image.hdr"] {
         let path = dir.path().join(name);
         assert!(
@@ -543,7 +538,9 @@ fn write_refuses_a_floating_point_only_format_and_a_webp_over_16384() {
     // The WebP encoder refuses a side over 16384, the largest WebP allows.
     let path = dir.path().join("wide.webp");
     assert!(matches!(
-        ImageU8::from_channels(16385, 1, 3).write(&path, &ImageEncodeOptions::default()),
+        ImageU8::from_channels(16385, 1, 3)
+            .unwrap()
+            .write(&path, &ImageEncodeOptions::default()),
         Err(::image::ImageError::Encoding(_))
     ));
     assert!(!path.exists());
@@ -556,6 +553,7 @@ fn a_webp_16384_wide_is_written_and_read() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wide.webp");
     ImageU8::from_channels(16384, 1, 3)
+        .unwrap()
         .write(&path, &ImageEncodeOptions::default())
         .unwrap();
     assert_eq!(image_dimensions(&path).unwrap(), (16384, 1));
@@ -1461,4 +1459,61 @@ fn pyramid_refuses_zero_levels() {
             .num_levels(),
         3
     );
+}
+
+#[test]
+fn no_image_has_a_side_of_0_or_past_the_largest_or_no_channels() {
+    for (width, height) in [(0, 4), (4, 0), (0, 0)] {
+        let empty = ImageU8Error::Size(ImageSizeError::Empty { width, height });
+        assert_eq!(
+            ImageU8::new(width, height, 3, Vec::new()).err(),
+            Some(empty)
+        );
+        assert_eq!(ImageU8::from_channels(width, height, 3).err(), Some(empty));
+    }
+    let side = MAX_IMAGE_SIDE + 1;
+    for (width, height) in [(side, 1), (1, side), (MAX_IMAGE_SIDE, MAX_IMAGE_SIDE)] {
+        let too_large = ImageU8Error::Size(ImageSizeError::TooLarge { width, height });
+        // The largest size is refused for its bytes, at 4 channels a pixel.
+        assert_eq!(
+            ImageU8::new(width, height, 4, Vec::new()).err(),
+            Some(too_large)
+        );
+        assert_eq!(
+            ImageU8::from_channels(width, height, 4).err(),
+            Some(too_large)
+        );
+    }
+    let no_channels = Some(ImageU8Error::NoChannels);
+    assert_eq!(ImageU8::new(2, 2, 0, Vec::new()).err(), no_channels);
+    assert_eq!(ImageU8::from_channels(2, 2, 0).err(), no_channels);
+}
+
+#[test]
+fn an_image_one_pixel_on_a_side_has_no_reduced_level() {
+    for (width, height) in [(1, 1), (1, 9), (9, 1)] {
+        let image = gradient(width, height, 3);
+        assert!(image.downsample_2x(Gamma::SRGB).is_none());
+        // `full_levels` asks for two levels, and the pyramid stops at one.
+        let levels = ImageU8Pyramid::full_levels(width, height);
+        assert_eq!(levels, 2);
+        let pyramid = ImageU8Pyramid::from_image(image, levels, Gamma::SRGB).unwrap();
+        assert_eq!(pyramid.num_levels(), 1, "{width} x {height}");
+    }
+    let half = gradient(3, 2, 3).downsample_2x(Gamma::SRGB).unwrap();
+    assert_eq!((half.width(), half.height()), (1, 1));
+}
+
+#[test]
+fn a_header_with_a_side_past_the_largest_image_is_refused() {
+    // A header alone: the size is refused before a pixel is read.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wide.pgm");
+    std::fs::write(&path, format!("P5 {} 1 255\n", MAX_IMAGE_SIDE + 1)).unwrap();
+    match image_dimensions(&path) {
+        Err(e @ ::image::ImageError::Decoding(_)) => {
+            assert!(e.to_string().contains("which is too large to read"), "{e}")
+        }
+        other => panic!("{other:?}"),
+    }
 }

@@ -813,7 +813,8 @@ unsafe fn warp_and_downsample_into<T: PatchPixel>(
     // (the canonical tile camera rotation from `tile_rotation`).
     let r_st = r_sw * r_world_from_tile;
     let r_st_quat = RotQuaternion::from_rotation_matrix(r_st);
-    let warp = WarpMap::from_cameras_with_rotation(src_intrinsics, tile_camera, &r_st_quat);
+    let warp = WarpMap::from_cameras_with_rotation(src_intrinsics, tile_camera, &r_st_quat)
+        .expect("a tile's side is a power of two, and the stack holds its pixels");
     let patch_img = remap_bilinear(image, &warp);
     debug_assert_eq!(patch_img.width(), b);
     debug_assert_eq!(patch_img.height(), b);

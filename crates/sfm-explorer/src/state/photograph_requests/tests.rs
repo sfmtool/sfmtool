@@ -1799,3 +1799,26 @@ fn a_workspace_file_broken_before_a_queued_build_is_a_workspace_file_error() {
         assert_eq!(cache.stats().mipmaps_made, 1, "{budget}");
     }
 }
+
+/// A photograph 1 px wide has a level 1 with no pixels in its layout. It is
+/// out of range, as a level the layout does not have is, and level 0 reads.
+#[test]
+fn a_level_with_no_pixels_is_out_of_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("narrow.png");
+    image::RgbImage::from_pixel(1, 5, image::Rgb([9, 8, 7]))
+        .save(&path)
+        .unwrap();
+    let cache = tile_cache(1 << 20, 1 << 20);
+    let layout = cache
+        .read_layout(&path, &Progress::none())
+        .expect("a layout")
+        .layout;
+    assert_eq!((layout.levels(), layout.level_size(1)), (2, (0, 2)));
+    let level0 = read_level(&cache, &path, &layout, 0).unwrap().unwrap();
+    assert_eq!((level0.width(), level0.height()), (1, 5));
+    assert!(matches!(
+        level_from_tiles(&path, &layout, 1, &[]),
+        Err(TileError::OutOfRange { .. })
+    ));
+}

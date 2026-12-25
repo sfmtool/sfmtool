@@ -23,8 +23,8 @@
 use nalgebra::{Matrix3, Vector3};
 use rayon::prelude::*;
 
-use crate::camera::WarpMap;
-use crate::camera::{CameraIntrinsics, CameraModel};
+use crate::camera::warp_map::check_map_size;
+use crate::camera::{CameraIntrinsics, CameraModel, WarpMap, WarpMapError};
 use crate::geometry::RotQuaternion;
 use crate::geometry::Se3Transform;
 use crate::spatial::PointCloud3;
@@ -646,12 +646,17 @@ impl SphericalTileRig {
     /// frame via `rot_src_from_world`, and finally projected through `src`.
     /// Atlas slots that do not belong to any tile (the trailing slots when
     /// `atlas_cols` does not divide `n` evenly) are filled with `NaN`.
+    ///
+    /// # Errors
+    ///
+    /// [`WarpMapError::Size`] when the atlas is too large for a warp map.
     pub fn warp_to_atlas_with_rotation(
         &self,
         src: &CameraIntrinsics,
         rot_src_from_world: &RotQuaternion,
-    ) -> WarpMap {
+    ) -> Result<WarpMap, WarpMapError> {
         let (atlas_w, atlas_h) = self.atlas_size();
+        check_map_size(atlas_w, atlas_h)?;
         let src_w = src.width as f64;
         let src_h = src.height as f64;
         let r_sw = rot_src_from_world.to_rotation_matrix();
@@ -707,7 +712,7 @@ impl SphericalTileRig {
             })
             .collect();
 
-        WarpMap::new(atlas_w, atlas_h, data).expect("one (x, y) pair per pixel")
+        WarpMap::new(atlas_w, atlas_h, data)
     }
 
     /// Resample an atlas image into a destination camera, blending the `k`
@@ -937,13 +942,19 @@ impl SphericalTileRig {
     /// ([`tile_rotation`](Self::tile_rotation)), project through
     /// `tile_camera()` to an in-tile pixel, and offset by
     /// `tile_atlas_origin(tile_idx)` to get the atlas pixel.
+    ///
+    /// # Errors
+    ///
+    /// [`WarpMapError::Size`] when `dst`'s image has a side of 0 or is too
+    /// large.
     pub fn warp_from_atlas_with_rotation(
         &self,
         dst: &CameraIntrinsics,
         rot_world_from_dst: &RotQuaternion,
-    ) -> WarpMap {
+    ) -> Result<WarpMap, WarpMapError> {
         let dst_w = dst.width;
         let dst_h = dst.height;
+        check_map_size(dst_w, dst_h)?;
         let (atlas_w, atlas_h) = self.atlas_size();
         let r_wd = rot_world_from_dst.to_rotation_matrix();
         let tile_cam = self.tile_camera();
@@ -993,7 +1004,7 @@ impl SphericalTileRig {
             })
             .collect();
 
-        WarpMap::new(dst_w, dst_h, data).expect("one (x, y) pair per pixel")
+        WarpMap::new(dst_w, dst_h, data)
     }
 }
 

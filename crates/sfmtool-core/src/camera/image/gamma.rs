@@ -27,8 +27,9 @@ use sfmtool_sfmr_format::colour_srgb_decode;
 ///
 /// // Half black and half white is half the light, stored as sRGB 188.
 /// let checker = ImageU8::new(2, 2, 1, vec![0, 255, 255, 0]).unwrap();
-/// assert_eq!(checker.downsample_2x(Gamma::SRGB).data(), &[188]);
-/// assert_eq!(checker.downsample_2x(Gamma::power(1.0).unwrap()).data(), &[128]);
+/// assert_eq!(checker.downsample_2x(Gamma::SRGB).unwrap().data(), &[188]);
+/// let linear = Gamma::power(1.0).unwrap();
+/// assert_eq!(checker.downsample_2x(linear).unwrap().data(), &[128]);
 /// assert_eq!(Gamma::power(2.2).unwrap().to_string(), "2.2");
 /// assert_eq!(Gamma::power(0.45), None);
 /// ```

@@ -36,13 +36,13 @@ and `sample_source_member_grid` beside `sample_member_grid` in
 /// One level of a pyramid that may hold only a rectangle of the full level.
 pub struct PyramidLevel { pub image: ImageU8, pub origin: [u32; 2], pub full_size: [u32; 2] }
 pub enum PyramidRegionsError {
-    NoLevels, Empty { level: usize }, OutsideLevel { level: usize },
+    NoLevels, OutsideLevel { level: usize },
     Channels { level: usize }, FullSize { level: usize },
 }
 impl ImageU8Pyramid {
-    /// `None` for a level the read does not take; refuses no held level, an
-    /// empty level, a rectangle past its level, mixed channel counts and full
-    /// sizes that are not each other halved.
+    /// `None` for a level the read does not take; refuses no held level, a
+    /// rectangle past its level, mixed channel counts and full sizes that are
+    /// not each other halved.
     pub fn from_regions(levels: Vec<Option<PyramidLevel>>) -> Result<Self, PyramidRegionsError>;
     pub fn level_origin(&self, l: usize) -> [u32; 2];   // [0, 0] for a whole level
     pub fn level_full_size(&self, l: usize) -> [u32; 2];

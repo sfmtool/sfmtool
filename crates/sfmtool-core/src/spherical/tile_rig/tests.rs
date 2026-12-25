@@ -399,9 +399,13 @@ fn set_patch_size_round_trip() {
     let h = w / 2;
     let equirect = equirect_camera(w, h);
     let img = equirect_pattern(w, h);
-    let to_atlas = rig.warp_to_atlas_with_rotation(&equirect, &RotQuaternion::identity());
+    let to_atlas = rig
+        .warp_to_atlas_with_rotation(&equirect, &RotQuaternion::identity())
+        .unwrap();
     let atlas_img = remap_bilinear(w, h, &img, &to_atlas, true);
-    let from_atlas = rig.warp_from_atlas_with_rotation(&equirect, &RotQuaternion::identity());
+    let from_atlas = rig
+        .warp_from_atlas_with_rotation(&equirect, &RotQuaternion::identity())
+        .unwrap();
     let (aw, ah) = rig.atlas_size();
     let recovered = remap_bilinear(aw, ah, &atlas_img, &from_atlas, false);
     let mae: f64 = img
@@ -613,11 +617,15 @@ fn equirect_atlas_round_trip() {
     let equirect = equirect_camera(w, h);
     let img = equirect_pattern(w, h);
 
-    let to_atlas = rig.warp_to_atlas_with_rotation(&equirect, &RotQuaternion::identity());
+    let to_atlas = rig
+        .warp_to_atlas_with_rotation(&equirect, &RotQuaternion::identity())
+        .unwrap();
     // Sampling INTO the equirect: x wraps by longitude.
     let atlas_img = remap_bilinear(w, h, &img, &to_atlas, true);
 
-    let from_atlas = rig.warp_from_atlas_with_rotation(&equirect, &RotQuaternion::identity());
+    let from_atlas = rig
+        .warp_from_atlas_with_rotation(&equirect, &RotQuaternion::identity())
+        .unwrap();
     let (aw, ah) = rig.atlas_size();
     // Sampling INTO the atlas: rectangular, no wrap.
     let recovered = remap_bilinear(aw, ah, &atlas_img, &from_atlas, false);
@@ -776,7 +784,9 @@ fn closest_tile_warp_lands_inside_patch() {
         rolling_shutter: None,
     };
 
-    let map = rig.warp_from_atlas_with_rotation(&dst, &RotQuaternion::identity());
+    let map = rig
+        .warp_from_atlas_with_rotation(&dst, &RotQuaternion::identity())
+        .unwrap();
     assert_eq!(map.width(), dst_w);
     assert_eq!(map.height(), dst_h);
 
@@ -1106,5 +1116,19 @@ fn tiles_subset_full_range_matches_parent() {
     for i in 0..rig.len() {
         assert_eq!(sub.direction(i), rig.direction(i));
         assert_eq!(sub.basis(i), rig.basis(i));
+    }
+}
+
+#[test]
+fn a_warp_from_the_atlas_refuses_a_destination_with_no_pixels() {
+    use crate::camera::{image::ImageSizeError, WarpMapError};
+    let rig = make_rig(4, 64);
+    for (width, height) in [(0, 4), (4, 0), (0, 0)] {
+        let dst = equirect_camera(width, height);
+        assert_eq!(
+            rig.warp_from_atlas_with_rotation(&dst, &RotQuaternion::identity())
+                .err(),
+            Some(WarpMapError::Size(ImageSizeError::Empty { width, height }))
+        );
     }
 }

@@ -161,7 +161,7 @@ impl PyOrientedPatch {
                      single photograph; pass the set, or leave image_index out"
                 )));
             }
-            let image = extract_image_u8(image)?;
+            let image = extract_image_u8("image", image)?;
             built = py.detach(|| TiledPhotograph::from_image(image, Gamma::SRGB));
             &built
         };

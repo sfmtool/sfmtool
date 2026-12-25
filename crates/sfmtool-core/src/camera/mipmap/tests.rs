@@ -990,7 +990,7 @@ fn a_gamma_change_makes_the_reduced_levels_again_and_keeps_mip0() {
     assert_eq!(built.level(0).unwrap().record().sfmtool_version, "older");
     let mut exact = synthetic_rgb(1600, 200);
     for level in 1..=4 {
-        exact = exact.downsample_2x(power.gamma);
+        exact = exact.downsample_2x(power.gamma).unwrap();
         let made = built.level(level).unwrap();
         assert_eq!(made.record().gamma, Some(power.gamma));
         let expected = encode_mip_level(&exact, false, 95, made.record()).unwrap();

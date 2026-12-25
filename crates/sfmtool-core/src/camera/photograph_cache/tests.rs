@@ -114,7 +114,8 @@ fn width(photograph: &Option<Arc<TiledPhotograph>>) -> u32 {
 #[test]
 fn byte_len_sums_every_level() {
     let pyramid =
-        ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3), 3, Gamma::SRGB).unwrap();
+        ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3).unwrap(), 3, Gamma::SRGB)
+            .unwrap();
     assert_eq!(pyramid.byte_len(), 8 * 4 * 3 + 4 * 2 * 3 + 2 * 3);
 }
 

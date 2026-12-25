@@ -13,6 +13,7 @@
 use nalgebra::{Matrix3, Vector3};
 use rayon::prelude::*;
 
+use crate::camera::image::{check_image_size, ImageSizeError};
 use crate::camera::CameraIntrinsics;
 use crate::geometry::RigidTransform;
 use crate::geometry::RotQuaternion;
@@ -24,6 +25,10 @@ use crate::reconstruction::PatchSurfaceHeights;
 /// Coordinates are stored as interleaved `(x, y)` f32 pairs in row-major order.
 /// The total length of the internal buffer is `2 * width * height`.
 /// Out-of-bounds or invalid pixels are stored as `(NaN, NaN)`.
+///
+/// A map is at least 1 pixel and at most
+/// [`MAX_IMAGE_SIDE`](crate::camera::image::MAX_IMAGE_SIDE) on each side, as
+/// the image a remap makes with it is: the constructors refuse any other size.
 pub struct WarpMap {
     width: u32,
     height: u32,
@@ -106,9 +111,6 @@ pub(crate) fn parallelize_rows(pixels: usize, min_pixels: usize) -> bool {
 fn build_rows(cols: u32, rows: u32, fill_row: impl Fn(u32, &mut [f32]) + Sync) -> Vec<f32> {
     let row_len = 2 * cols as usize;
     let mut data = vec![0.0f32; row_len * rows as usize];
-    if row_len == 0 {
-        return data;
-    }
     if !parallelize_rows(cols as usize * rows as usize, MAP_PAR_MIN_PIXELS) {
         for (row, row_data) in data.chunks_exact_mut(row_len).enumerate() {
             fill_row(row as u32, row_data);
@@ -143,9 +145,12 @@ pub struct WarpMapSvd {
     pub source_major_dir: Vec<f32>,
 }
 
-/// Why [`WarpMap::new`] refused its data.
+/// Why a constructor of [`WarpMap`] refused its arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WarpMapError {
+    /// No map has the size: for a map built from cameras, the size of the
+    /// destination camera's image.
+    Size(ImageSizeError),
     /// `data` does not hold one `(x, y)` pair per pixel of a `width` x
     /// `height` map.
     DataLength {
@@ -161,6 +166,7 @@ pub enum WarpMapError {
 impl std::fmt::Display for WarpMapError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Size(e) => e.fmt(f),
             Self::DataLength { width, height, len } => write!(
                 f,
                 "a {width} x {height} warp map holds 2 * {width} * {height} values, but {len} were given"
@@ -171,15 +177,30 @@ impl std::fmt::Display for WarpMapError {
 
 impl std::error::Error for WarpMapError {}
 
+impl From<ImageSizeError> for WarpMapError {
+    fn from(e: ImageSizeError) -> Self {
+        Self::Size(e)
+    }
+}
+
+/// Check that a warp map can be `width` x `height`, and return the number of
+/// values its data holds, `2 * width * height`.
+pub(crate) fn check_map_size(width: u32, height: u32) -> Result<usize, WarpMapError> {
+    let bytes = check_image_size(width, height, 2 * size_of::<f32>())?;
+    Ok(bytes / size_of::<f32>())
+}
+
 impl WarpMap {
     /// Create a warp map from raw data: interleaved `(x, y)` source
-    /// coordinates, row-major. [`WarpMapError::DataLength`] unless `data`
-    /// holds `2 * width * height` values.
+    /// coordinates, row-major.
+    ///
+    /// # Errors
+    ///
+    /// [`WarpMapError::Size`] for a side of 0 or a size too large, and
+    /// [`WarpMapError::DataLength`] unless `data` holds
+    /// `2 * width * height` values.
     pub fn new(width: u32, height: u32, data: Vec<f32>) -> Result<Self, WarpMapError> {
-        let expected = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|n| n.checked_mul(2));
-        if expected != Some(data.len()) {
+        if check_map_size(width, height)? != data.len() {
             return Err(WarpMapError::DataLength {
                 width,
                 height,
@@ -212,9 +233,19 @@ impl WarpMap {
     /// Rows go to rayon only when the destination is large enough AND the
     /// caller is not itself a rayon worker (see `parallelize_rows`); either way
     /// the result is the same buffer.
-    pub fn from_cameras(src_camera: &CameraIntrinsics, dst_camera: &CameraIntrinsics) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`WarpMapError::Size`] when `dst_camera`'s image has a side of 0 or is
+    /// too large. A `src_camera` whose image has a side of 0 gives a map of
+    /// `(NaN, NaN)`.
+    pub fn from_cameras(
+        src_camera: &CameraIntrinsics,
+        dst_camera: &CameraIntrinsics,
+    ) -> Result<Self, WarpMapError> {
         let dst_w = dst_camera.width;
         let dst_h = dst_camera.height;
+        check_map_size(dst_w, dst_h)?;
         let src_w = src_camera.width as f64;
         let src_h = src_camera.height as f64;
         let use_ray_path = src_camera.model.needs_ray_path() || dst_camera.model.needs_ray_path();
@@ -253,7 +284,7 @@ impl WarpMap {
             }
         });
 
-        WarpMap {
+        Ok(WarpMap {
             width: dst_w,
             height: dst_h,
             data,
@@ -261,7 +292,7 @@ impl WarpMap {
             jacobians: None,
             x_period: src_camera.x_period(),
             off_surface: None,
-        }
+        })
     }
 
     /// Build a warp map that assumes the scene is infinitely far away — only
@@ -279,11 +310,13 @@ impl WarpMap {
     /// Rows go to rayon only when the destination is large enough AND the
     /// caller is not itself a rayon worker (see `parallelize_rows`); either way
     /// the result is the same buffer.
+    ///
+    /// The errors are those of [`Self::from_cameras`].
     pub fn from_cameras_with_rotation(
         src_camera: &CameraIntrinsics,
         dst_camera: &CameraIntrinsics,
         rot_src_from_dst: &RotQuaternion,
-    ) -> Self {
+    ) -> Result<Self, WarpMapError> {
         let r = rot_src_from_dst.to_rotation_matrix();
         Self::build_with_pose_impl(src_camera, dst_camera, &r, None, f64::INFINITY)
     }
@@ -313,13 +346,15 @@ impl WarpMap {
     /// Rows go to rayon only when the destination is large enough AND the
     /// caller is not itself a rayon worker (see `parallelize_rows`); either way
     /// the result is the same buffer.
+    ///
+    /// The errors are those of [`Self::from_cameras`].
     pub fn from_cameras_with_pose(
         src_camera: &CameraIntrinsics,
         dst_camera: &CameraIntrinsics,
         src_from_world: &RigidTransform,
         dst_from_world: &RigidTransform,
         depth: f64,
-    ) -> Self {
+    ) -> Result<Self, WarpMapError> {
         let r_sw = src_from_world.to_rotation_matrix();
         let r_dw = dst_from_world.to_rotation_matrix();
         let r_sd = r_sw * r_dw.transpose();
@@ -344,9 +379,10 @@ impl WarpMap {
         r_sd: &Matrix3<f64>,
         t_sd: Option<Vector3<f64>>,
         depth: f64,
-    ) -> Self {
+    ) -> Result<Self, WarpMapError> {
         let dst_w = dst_camera.width;
         let dst_h = dst_camera.height;
+        check_map_size(dst_w, dst_h)?;
         let src_w = src_camera.width as f64;
         let src_h = src_camera.height as f64;
         let data: Vec<f32> = build_rows(dst_w, dst_h, |row, row_data| {
@@ -379,7 +415,7 @@ impl WarpMap {
             }
         });
 
-        WarpMap {
+        Ok(WarpMap {
             width: dst_w,
             height: dst_h,
             data,
@@ -387,7 +423,7 @@ impl WarpMap {
             jacobians: None,
             x_period: src_camera.x_period(),
             off_surface: None,
-        }
+        })
     }
 
     /// Build a `resolution × resolution` warp map sampling `camera`'s image over
@@ -760,28 +796,26 @@ impl WarpMap {
                     jac[4 * col..4 * col + 4].copy_from_slice(&j);
                 }
             };
-        if n > 0 {
-            if !parallelize_rows(n, SVD_PAR_MIN_PIXELS) {
-                for (row, (((major, minor), dir), jac)) in sigma_major
-                    .chunks_exact_mut(w)
-                    .zip(sigma_minor.chunks_exact_mut(w))
-                    .zip(source_major_dir.chunks_exact_mut(2 * w))
-                    .zip(jacobians.chunks_exact_mut(4 * w))
-                    .enumerate()
-                {
-                    fill_row(row, major, minor, dir, jac);
-                }
-            } else {
-                sigma_major
-                    .par_chunks_exact_mut(w)
-                    .zip(sigma_minor.par_chunks_exact_mut(w))
-                    .zip(source_major_dir.par_chunks_exact_mut(2 * w))
-                    .zip(jacobians.par_chunks_exact_mut(4 * w))
-                    .enumerate()
-                    .for_each(|(row, (((major, minor), dir), jac))| {
-                        fill_row(row, major, minor, dir, jac);
-                    });
+        if !parallelize_rows(n, SVD_PAR_MIN_PIXELS) {
+            for (row, (((major, minor), dir), jac)) in sigma_major
+                .chunks_exact_mut(w)
+                .zip(sigma_minor.chunks_exact_mut(w))
+                .zip(source_major_dir.chunks_exact_mut(2 * w))
+                .zip(jacobians.chunks_exact_mut(4 * w))
+                .enumerate()
+            {
+                fill_row(row, major, minor, dir, jac);
             }
+        } else {
+            sigma_major
+                .par_chunks_exact_mut(w)
+                .zip(sigma_minor.par_chunks_exact_mut(w))
+                .zip(source_major_dir.par_chunks_exact_mut(2 * w))
+                .zip(jacobians.par_chunks_exact_mut(4 * w))
+                .enumerate()
+                .for_each(|(row, (((major, minor), dir), jac))| {
+                    fill_row(row, major, minor, dir, jac);
+                });
         }
 
         self.svd = Some(WarpMapSvd {
@@ -814,17 +848,15 @@ impl WarpMap {
                 jac[4 * col..4 * col + 4].copy_from_slice(&self.jacobian_at(col, row, w, h));
             }
         };
-        if n > 0 {
-            if !parallelize_rows(n, MAP_PAR_MIN_PIXELS) {
-                for (row, jac) in jacobians.chunks_exact_mut(4 * w).enumerate() {
-                    fill_row(row, jac);
-                }
-            } else {
-                jacobians
-                    .par_chunks_exact_mut(4 * w)
-                    .enumerate()
-                    .for_each(|(row, jac)| fill_row(row, jac));
+        if !parallelize_rows(n, MAP_PAR_MIN_PIXELS) {
+            for (row, jac) in jacobians.chunks_exact_mut(4 * w).enumerate() {
+                fill_row(row, jac);
             }
+        } else {
+            jacobians
+                .par_chunks_exact_mut(4 * w)
+                .enumerate()
+                .for_each(|(row, jac)| fill_row(row, jac));
         }
 
         self.jacobians = Some(jacobians);

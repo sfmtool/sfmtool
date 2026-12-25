@@ -400,7 +400,7 @@ pub(super) fn cut_coarse(
     for l in k..layout.levels() {
         cut_level(layout, l, &level, &mut tiles);
         if l + 1 < layout.levels() {
-            level = level.downsample_2x(layout.gamma());
+            level = level.downsample_2x(layout.gamma())?;
         }
     }
     if let Some((totals, decoded)) = totals.zip(decoded) {

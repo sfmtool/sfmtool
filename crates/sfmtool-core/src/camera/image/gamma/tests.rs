@@ -29,7 +29,7 @@ fn reduced(blocks: &[[u8; 4]], gamma: Gamma) -> Vec<u8> {
     let bottom = blocks.iter().flat_map(|v| [v[2], v[3]]);
     let width = 2 * blocks.len() as u32;
     let image = ImageU8::new(width, 2, 1, top.chain(bottom).collect()).unwrap();
-    image.downsample_2x(gamma).data().to_vec()
+    image.downsample_2x(gamma).unwrap().data().to_vec()
 }
 
 /// Four values for each pair of values.
@@ -41,7 +41,7 @@ fn fours() -> Vec<[u8; 4]> {
 
 #[test]
 fn a_black_and_white_checkerboard_is_half_the_light() {
-    let mut checker = ImageU8::from_channels(16, 16, 3);
+    let mut checker = ImageU8::from_channels(16, 16, 3).unwrap();
     for (i, pixel) in checker
         .data_mut()
         .as_chunks_mut::<3>()
@@ -138,7 +138,7 @@ fn alpha_is_averaged_as_stored() {
         data.extend(vec![255; 2 * channels]);
         data.extend(vec![0; channels]);
         let image = ImageU8::new(2, 2, channels as u32, data).unwrap();
-        assert_eq!(image.downsample_2x(Gamma::SRGB).data(), expected);
+        assert_eq!(image.downsample_2x(Gamma::SRGB).unwrap().data(), expected);
     }
 }
 
