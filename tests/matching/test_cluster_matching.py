@@ -6,6 +6,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 from click.testing import CliRunner
 
 from sfmtool.cli import main
@@ -111,6 +112,37 @@ class TestClusterMatch:
             feats = clusters.member_features[lo:hi]
             assert hi - lo == N_IMAGES
             assert np.all(feats == feats[0]) and feats[0] < N_POINTS
+
+    def test_the_command_layer_shows_the_matchers_progress(self, tmp_path, monkeypatch):
+        """`_materialize_clusters`, which `sfm match --cluster` runs, gives
+        the matcher the `Progress` its count lines are printed from, and the
+        phases and counts of both steps reach it."""
+        from contextlib import nullcontext
+
+        from sfmtool.feature_match import _run
+        from sfmtool.progress import Event, Progress
+
+        counts = []
+
+        def on_event(event):
+            if isinstance(event, Event.Count) and event.done == event.total:
+                counts.append((event.total, event.unit))
+
+        progress = Progress(on_event=on_event)
+        monkeypatch.setattr(_run, "_poll_counts", lambda log: nullcontext(progress))
+        image_paths, sift_paths = _synthetic_sift_set(tmp_path)
+        clusters, _ = _run._materialize_clusters(image_paths, sift_paths, d=16)
+
+        assert [phase.name for phase in progress.collected().phases()] == [
+            "forest build",
+            "neighbour search",
+            "clustering",
+            "pair expansion",
+        ]
+        n = N_IMAGES * (N_POINTS + N_BACKGROUND)
+        n_clusters = len(clusters.cluster_starts) - 1
+        assert counts == [(n, "descriptor")] * 2 + [(n_clusters, "clusters")]
+        assert progress.collected().fraction() == pytest.approx(1.0)
 
     def test_pair_matches_one_to_one(self, tmp_path):
         image_paths, sift_paths = _synthetic_sift_set(tmp_path)

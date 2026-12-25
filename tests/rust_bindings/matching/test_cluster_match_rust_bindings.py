@@ -60,6 +60,13 @@ class TestBackgroundFloorClusters:
             "neighbour search",
             "clustering",
         ]
+        count = progress.collected().count()
+        assert (count.done, count.total, count.unit) == (
+            len(corpus),
+            len(corpus),
+            "descriptor",
+        )
+        assert progress.collected().fraction() == pytest.approx(1.0)
         silent = background_floor_clusters(corpus, image_starts, **kwargs)
         for a, b in zip(reported, silent):
             np.testing.assert_array_equal(a, b)
@@ -104,6 +111,56 @@ class TestBackgroundFloorClusters:
             # All members carry the same planted point id.
             assert np.all(features[lo:hi] == features[lo])
             assert features[lo] < N_POINTS
+
+    def test_the_pair_expansion_reports_its_clusters_and_the_same_pairs(self):
+        corpus, image_starts = _planted_corpus()
+        clusters = background_floor_clusters(
+            corpus, image_starts, **_exact_kwargs(len(corpus))
+        )
+        progress = Progress()
+        reported = clusters_to_pair_matches(
+            *clusters, corpus, image_starts, progress=progress
+        )
+        collected = progress.collected()
+        count = collected.count()
+        n_clusters = len(clusters[0]) - 1
+        assert n_clusters > 0
+        assert (count.done, count.total, count.unit) == (
+            n_clusters,
+            n_clusters,
+            "clusters",
+        )
+        assert collected.fraction() == pytest.approx(1.0)
+        silent = clusters_to_pair_matches(*clusters, corpus, image_starts)
+        for a, b in zip(reported, silent, strict=True):
+            np.testing.assert_array_equal(a, b)
+
+    def test_a_cancel_during_the_pair_expansion_raises_interrupted_error(self):
+        """A cancel made at the expansion's first count, from the handler,
+        stops it with its own error. The handler runs beside the expansion,
+        which could finish first on a loaded machine, so a run that does is
+        tried again."""
+        images, rows = 10, 20_000
+        starts = np.arange(rows + 1, dtype=np.uint32) * images
+        member_images = np.tile(np.arange(images, dtype=np.uint32), rows)
+        member_features = np.repeat(np.arange(rows, dtype=np.uint32), images)
+        corpus = np.zeros((images * rows, DIM), dtype=np.uint8)
+        image_starts = np.arange(images + 1, dtype=np.uint32) * rows
+
+        def expand():
+            progress = Progress(on_event=lambda _: progress.cancel())
+            clusters_to_pair_matches(
+                starts,
+                member_images,
+                member_features,
+                corpus,
+                image_starts,
+                progress=progress,
+            )
+
+        with pytest.raises(InterruptedError, match="cluster matching was cancelled"):
+            for _ in range(20):
+                expand()
 
     def test_clusters_to_pair_matches_roundtrip(self):
         corpus, image_starts = _planted_corpus()

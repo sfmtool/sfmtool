@@ -158,6 +158,25 @@ def test_cluster_expansion_equals_canonical(tmp_path):
     assert result["match_descriptor_distances"].dtype == np.float32
 
 
+def test_the_expansion_reports_to_and_is_cancelled_by_its_progress(tmp_path):
+    from sfmtool.progress import Progress
+
+    image_paths, sift_paths = _synthetic_sift_set(tmp_path)
+    clusters, _ = cluster_match(image_paths, sift_paths, d=16)
+    feature_counts = np.full(N_IMAGES, N_POINTS + N_BACKGROUND, dtype=np.uint32)
+    data = _cluster_data_dict(clusters, feature_counts, [p.name for p in image_paths])
+
+    progress = Progress()
+    pairs_from_matches(data, progress=progress)
+    count = progress.collected().count()
+    n_clusters = len(clusters.cluster_starts) - 1
+    assert (count.done, count.unit) == (n_clusters, "clusters")
+
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        pairs_from_matches(data, progress=progress)
+
+
 def test_cluster_expansion_nan_distances_without_sift(tmp_path):
     """Without sift_paths the index arrays are identical and every distance
     is NaN."""

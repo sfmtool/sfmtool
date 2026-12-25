@@ -17,7 +17,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::features::cluster_match::{self, BackgroundFloorParams, Clusters};
+use sfmtool_core::features::cluster_match::{
+    self, BackgroundFloorParams, ClusterMatchError, Clusters,
+};
 use sfmtool_core::patch::cluster_refine::{
     member_cell_data, refine_cluster_patches as core_refine_cluster_patches,
     warp_consistency_residuals, ClusterRefineParams, FeatureGeometry, LoopStop, PiecewiseParams,
@@ -60,6 +62,17 @@ fn extract_corpus<'py>(
         )));
     }
     Ok((descriptors, n, dim))
+}
+
+/// `InterruptedError` for a cancelled call, and `ValueError` for input the
+/// matcher or the pair expansion refuses.
+fn cluster_match_err(error: ClusterMatchError) -> PyErr {
+    match error {
+        ClusterMatchError::Cancelled => {
+            pyo3::exceptions::PyInterruptedError::new_err(error.to_string())
+        }
+        error => value_err(error),
+    }
 }
 
 /// Background-floor track-cluster matcher over a persistent `.kdf` forest.
@@ -155,7 +168,8 @@ pub fn background_floor_clusters_kdf(
         )
         .map_err(|e| match e {
             LazyClusterError::Kdf(e) => crate::fileio::kdf::to_py_err(e),
-            LazyClusterError::Cluster(e) => pyo3::exceptions::PyValueError::new_err(e.to_string()),
+            LazyClusterError::Cluster(e) => cluster_match_err(e),
+            LazyClusterError::Cancelled => cluster_match_err(ClusterMatchError::Cancelled),
         })
     })?;
 
@@ -189,7 +203,8 @@ pub fn background_floor_clusters_kdf(
 ///     progress: A ``sfmtool.progress.Progress`` the matcher reports
 ///         through, in the phases ``forest build``, ``neighbour search``
 ///         (with the count of ``descriptor`` queries answered) and
-///         ``clustering``. Cancelling it stops the build or the search with
+///         ``clustering`` (with the count of ``descriptor`` rows visited as
+///         seeds). Cancelling it stops the matcher in any of them with
 ///         ``InterruptedError``. The matcher runs with the GIL released on a
 ///         thread of its own, so Ctrl+C stops it within about 50 ms, raising
 ///         the signal handler's exception (``KeyboardInterrupt``), with or
@@ -225,8 +240,6 @@ pub fn background_floor_clusters(
     seed: Option<u64>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(Py<PyAny>, Py<PyAny>, Py<PyAny>)> {
-    use cluster_match::ClusterMatchError;
-
     if d == 0 {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "d (background rank) must be at least 1",
@@ -256,12 +269,7 @@ pub fn background_floor_clusters(
         let view = ArrayView2::from_shape((n, dim), data.as_ref()).expect("contiguous corpus");
         cluster_match::background_floor_clusters(view, &starts, &params, progress)
     })?
-    .map_err(|e| match e {
-        ClusterMatchError::Cancelled => {
-            pyo3::exceptions::PyInterruptedError::new_err(e.to_string())
-        }
-        e => pyo3::exceptions::PyValueError::new_err(e.to_string()),
-    })?;
+    .map_err(cluster_match_err)?;
 
     let cluster_starts =
         numpy::PyArray1::from_vec(py, clusters.cluster_starts.into_raw_vec_and_offset().0);
@@ -284,6 +292,13 @@ pub fn background_floor_clusters(
 ///     descriptors: the same (N, 128) uint8 corpus the clusters were built
 ///         from (supplies the L2 match distances).
 ///     image_starts: the same (n_images + 1,) uint32 CSR offsets.
+///     progress: A ``sfmtool.progress.Progress`` that receives the count of
+///         ``clusters`` expanded and then the fraction of the matches grouped
+///         by image pair. Cancelling it stops the expansion with
+///         ``InterruptedError``. The expansion runs with the GIL released on
+///         a thread of its own, so Ctrl+C stops it, raising the signal
+///         handler's exception (``KeyboardInterrupt``), with or without a
+///         ``progress``.
 ///
 /// Returns:
 ///     Tuple (image_index_pairs, match_counts, match_feature_indexes,
@@ -292,7 +307,13 @@ pub fn background_floor_clusters(
 ///     - match_counts: (P,) uint32 matches per pair.
 ///     - match_feature_indexes: (M, 2) uint32 feature pairs grouped by pair.
 ///     - match_descriptor_distances: (M,) float32 Euclidean L2 distances.
+///
+/// Raises:
+///     ValueError: The inputs disagree with each other.
+///     InterruptedError: The progress was cancelled.
 #[pyfunction]
+#[pyo3(signature = (cluster_starts, member_images, member_features, descriptors,
+                    image_starts, progress=None))]
 #[allow(clippy::type_complexity)]
 pub fn clusters_to_pair_matches(
     py: Python<'_>,
@@ -301,6 +322,7 @@ pub fn clusters_to_pair_matches(
     member_features: &Bound<'_, PyAny>,
     descriptors: &Bound<'_, PyAny>,
     image_starts: &Bound<'_, PyAny>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyAny>)> {
     let cluster_starts = extract_u32_1d(cluster_starts, "cluster_starts")?;
     let member_images = extract_u32_1d(member_images, "member_images")?;
@@ -314,17 +336,16 @@ pub fn clusters_to_pair_matches(
     let features: Cow<'_, [u32]> = to_contiguous!(member_features);
     let img_starts: Cow<'_, [u32]> = to_contiguous!(image_starts);
 
-    let pairs = py
-        .detach(|| {
-            let clusters = Clusters {
-                cluster_starts: ndarray::Array1::from_vec(starts.into_owned()),
-                member_images: ndarray::Array1::from_vec(images.into_owned()),
-                member_features: ndarray::Array1::from_vec(features.into_owned()),
-            };
-            let view = ArrayView2::from_shape((n, dim), data.as_ref()).expect("contiguous corpus");
-            cluster_match::clusters_to_pair_matches(&clusters, view, &img_starts)
-        })
-        .map_err(value_err)?;
+    let pairs = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        let clusters = Clusters {
+            cluster_starts: ndarray::Array1::from_vec(starts.into_owned()),
+            member_images: ndarray::Array1::from_vec(images.into_owned()),
+            member_features: ndarray::Array1::from_vec(features.into_owned()),
+        };
+        let view = ArrayView2::from_shape((n, dim), data.as_ref()).expect("contiguous corpus");
+        cluster_match::clusters_to_pair_matches(&clusters, view, &img_starts, progress)
+    })?
+    .map_err(cluster_match_err)?;
 
     let pair_count = pairs.image_index_pairs.nrows();
     let match_count = pairs.match_feature_indexes.nrows();
