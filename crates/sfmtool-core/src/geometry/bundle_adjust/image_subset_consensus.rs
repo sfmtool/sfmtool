@@ -45,7 +45,8 @@ const ALIGN_PARAMS: AlignmentParams = AlignmentParams {
 };
 
 /// The fewest images two runs must both place for one to be brought into the
-/// other's frame: two leave the rotation about the line joining them free.
+/// other's frame: with two, the scale would rest on the one distance between
+/// their centres.
 const MIN_COMMON_IMAGES: usize = 3;
 
 /// The settings of [`bundle_adjust_image_subset_consensus`].

@@ -223,8 +223,7 @@ fn point_at(points: &[f64], i: usize) -> Vector3<f64> {
 ///
 /// This is the single fit underlying [`estimate_alignment`],
 /// [`estimate_alignment_at_rotation`] and [`estimate_weighted_alignment`],
-/// which pass it at least one index and
-/// weights with a positive sum.
+/// which pass it at least one index and weights with a positive sum.
 fn fit_indexed(
     source_points: &[f64],
     target_points: &[f64],
