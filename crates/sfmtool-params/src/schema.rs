@@ -124,6 +124,13 @@ pub enum FieldType {
     Optional(Box<FieldType>),
     /// A list of values of one field type.
     List(Box<FieldType>),
+    /// A value with one entry per point of the reconstruction a run returned,
+    /// each entry of one field type: the field type of
+    /// [`PerPoint`](crate::PerPoint), which only a report holds. It is written
+    /// as a list with one object per point, `{ "index": <the point>,
+    /// …fields }`, or `{ "index": <the point>, "value": … }` where an entry is
+    /// not a struct.
+    PerPoint(Box<FieldType>),
     /// An enum whose variants carry their own fields, written as
     /// `{ "kind": <variant>, …fields }`.
     TaggedVariant {
@@ -217,7 +224,7 @@ impl FieldType {
                 .map_or(Value::Null, |v| Value::String(v.name.to_owned())),
             FieldType::Struct(schema) => schema.default_value(),
             FieldType::Optional(_) => Value::Null,
-            FieldType::List(_) => Value::Array(Vec::new()),
+            FieldType::List(_) | FieldType::PerPoint(_) => Value::Array(Vec::new()),
             FieldType::TaggedVariant { variants } => {
                 variants.first().map_or(Value::Null, Variant::default_value)
             }

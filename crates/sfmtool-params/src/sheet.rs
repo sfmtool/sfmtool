@@ -11,6 +11,7 @@
 use serde_json::{Map, Value};
 
 use crate::error::{ParamPath, ParamsError, ParamsErrorKind};
+use crate::per_point::as_list;
 use crate::schema::{Constraints, Field, FieldType, Range, Schema, Variant};
 
 mod condition;
@@ -509,6 +510,10 @@ fn build_row(
                 }
             };
             RowContent::List { elements }
+        }
+        FieldType::PerPoint(item) => {
+            let list = as_list(item);
+            return build_row(meta, &list, value, default, path, within, unplaced);
         }
         FieldType::TaggedVariant { variants } => {
             let choices: Vec<Choice> = variants.iter().map(Choice::of).collect();

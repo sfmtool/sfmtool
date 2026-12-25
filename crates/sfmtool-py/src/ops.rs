@@ -93,11 +93,14 @@ fn refuse_unless_runnable(op: &dyn DynOp) -> PyResult<()> {
 ///   included, as an object of its own.
 /// - ``changed``: whether ``reconstruction`` is a next version.
 /// - ``map``: the :class:`~sfmtool.reconstruction.PointMap` from an index of
-///   the input, as it was given, to the index by which ``values`` names the
-///   point; where ``changed``, that is also its index in ``reconstruction``.
-///   Where not ``changed`` and ``values`` names no point, it leads every index
-///   to itself, a deleted point's too.
-/// - ``values``: what the op measured, a dict.
+///   the input, as it was given, to the index of the point in
+///   ``reconstruction``. Where not ``changed``, the input stands, so it leads
+///   every index to itself, a deleted point's too.
+/// - ``values``: what the op measured, a dict. A value with one entry per point,
+///   such as ``values["points"]`` of ``refine_all_normals``, is a list of dicts,
+///   one per live point of ``reconstruction``, whose ``index`` is the point's
+///   index there, in ascending order. The indexes have gaps where the run
+///   changed nothing and ``reconstruction`` holds pending point edits.
 /// - ``outcome``: what the run did, a sentence that starts in lower case and
 ///   has no full stop.
 ///
@@ -276,12 +279,10 @@ fn run_checked<'py>(
             op.id()
         )));
     };
-    let (next, changed, map): (Arc<EditedReconstruction>, _, _) = match output {
-        ReconstructionOutput::Unchanged { map } => (input, false, map),
-        ReconstructionOutput::Next {
-            reconstruction,
-            map,
-        } => (reconstruction, true, map),
+    let map = output.map().clone();
+    let (next, changed): (Arc<EditedReconstruction>, _) = match output {
+        ReconstructionOutput::Unchanged => (input, false),
+        ReconstructionOutput::Next { reconstruction, .. } => (reconstruction, true),
     };
     Ok(PyOpRun {
         reconstruction: Py::new(

@@ -632,7 +632,7 @@ fn refine_through_op(
     )
     .unwrap();
     let ReconstructionOutput::Next { reconstruction, .. } = output else {
-        panic!("a refinement always writes a next version");
+        panic!("a refinement that turned a normal writes a next version");
     };
     let dynamic = registry::op("refine_all_normals")
         .unwrap()
@@ -882,6 +882,82 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
         .collect();
     assert!(!turned.is_empty());
     assert_eq!(changed, turned);
+}
+
+/// A run that turns no normal and writes no point leaves its input as it was
+/// given, pending edits and all, and its report goes by the input's own
+/// indexes: here the points asked for are ones at infinity, which it skips,
+/// one of them behind a pending replacement.
+#[test]
+fn a_refinement_that_writes_no_point_leaves_its_input_unchanged() {
+    let truth = GroundTruth::get();
+    let far: Vec<u32> = (5..truth.recon.point_count() as u32)
+        .filter(|&i| truth.recon.point_set.points[i as usize].is_at_infinity())
+        .collect();
+    let (mut edited, _, _) = edited_with_pending_points();
+    let record = edited.point(far[0]).unwrap().to_record();
+    let replacement = edited.replace_point(far[0], record).unwrap();
+    let asked = [far[1], replacement];
+    let views = truth.views();
+    let pool = RegionPool::for_kernel_call();
+    let run = registry::op("refine_all_normals")
+        .unwrap()
+        .run(
+            &[ObjectValue::new(edited.clone())],
+            &json!({ "normal": { "op": "grown_plane_normal" }, "point_indexes": asked }),
+            &OpContext::new().with_photographs(Photographs {
+                images: &views,
+                pool: &pool,
+            }),
+            &Progress::none(),
+        )
+        .unwrap();
+    let [OutputValue::Reconstruction(output @ ReconstructionOutput::Unchanged)] = &run.outputs[..]
+    else {
+        panic!("an unchanged reconstruction, not {:?}", run.outputs);
+    };
+    RefineNormalsReport::schema()
+        .check_values(&run.values)
+        .unwrap();
+    // One entry per live point of the input, at its index there, also for
+    // the points the run was not asked about.
+    let points = run.values["points"].as_array().unwrap();
+    let index = |p: &Value| p["index"].as_u64().unwrap() as u32;
+    let indexes: Vec<u32> = points.iter().map(index).collect();
+    assert_eq!(indexes, edited.live_indexes().collect::<Vec<_>>());
+    assert!(indexes.iter().all(|&i| output.map().forward(i) == Some(i)));
+    // Each status is with its own point: the two asked for and no other were
+    // read as points at infinity.
+    let skipped: Vec<u32> = (points.iter())
+        .filter(|p| p["outcome"]["kind"] == "at_infinity")
+        .map(index)
+        .collect();
+    assert_eq!(skipped, asked);
+    assert_eq!(
+        run.values["not_asked"],
+        json!(edited.point_count() - asked.len())
+    );
+    assert_eq!(
+        run.text.outcome,
+        "0 of 0 finite points turned, 2 points at infinity skipped"
+    );
+}
+
+/// A report says that a point was written where one turned away from its
+/// stored record or lost its measured surface, and not where each that turned
+/// came back to what it stored.
+#[test]
+fn a_refinement_changed_something_where_it_wrote_a_point() {
+    let report = |turned, unchanged, discarded_surfaces| RefineNormalsReport {
+        turned,
+        unchanged,
+        discarded_surfaces,
+        ..Default::default()
+    };
+    assert!(report(2, 1, 0).changed());
+    assert!(report(0, 0, 1).changed());
+    assert!(!report(2, 2, 0).changed());
+    assert!(!report(0, 0, 0).changed());
 }
 
 #[test]

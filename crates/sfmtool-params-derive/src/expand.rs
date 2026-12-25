@@ -336,6 +336,7 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
     let settings: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
     let names: Vec<&String> = settings.iter().map(|f| &f.name).collect();
     let has_kind_field = settings.iter().any(|f| f.name == "kind");
+    let has_index_field = settings.iter().any(|f| f.name == "index");
 
     let schema_fields = settings.iter().map(|f| {
         let member = &f.ident;
@@ -376,6 +377,7 @@ fn expand_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
         impl ::sfmtool_params::ValueField for #ident {
             const IS_STRUCT: bool = true;
             const HAS_KIND_FIELD: bool = #has_kind_field;
+            const HAS_INDEX_FIELD: bool = #has_index_field;
 
             fn field_type() -> ::sfmtool_params::FieldType {
                 ::sfmtool_params::FieldType::Struct(<Self as ::sfmtool_params::Params>::schema())
@@ -473,6 +475,7 @@ fn value_field_value(field: &FieldInfo, access: TokenStream) -> TokenStream {
 fn expand_values_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
     let values: Vec<&FieldInfo> = fields.iter().filter(|f| !f.attrs.skip).collect();
     let has_kind_field = values.iter().any(|f| f.name == "kind");
+    let has_index_field = values.iter().any(|f| f.name == "index");
     let schema_fields = values.iter().map(|f| {
         field_tokens(
             f,
@@ -493,6 +496,7 @@ fn expand_values_struct(ident: &Ident, fields: &[FieldInfo]) -> TokenStream {
         impl ::sfmtool_params::ValueField for #ident {
             const IS_STRUCT: bool = true;
             const HAS_KIND_FIELD: bool = #has_kind_field;
+            const HAS_INDEX_FIELD: bool = #has_index_field;
 
             fn field_type() -> ::sfmtool_params::FieldType {
                 ::sfmtool_params::FieldType::Struct(<Self as ::sfmtool_params::Values>::schema())

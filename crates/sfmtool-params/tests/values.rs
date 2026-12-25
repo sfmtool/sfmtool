@@ -6,10 +6,13 @@
 //! and no range, the JSON a value writes, `null` for a missing measurement,
 //! a NaN kept as `"nan"`, a variant with one unnamed field, `with` and
 //! `skip`, and `Schema::check_values` on what the derive writes and on
-//! values that do not fit.
+//! values that do not fit; and `PerPoint`, a value with one entry per point,
+//! whose entries go by the points' indexes.
 
 use sfmtool_params::serde_json::{json, Value};
-use sfmtool_params::{FieldType, FloatWidth, Params, ParamsErrorKind, ValueField, Values};
+use sfmtool_params::{
+    FieldType, FloatWidth, Params, ParamsErrorKind, PerPoint, ValueField, Values,
+};
 
 /// A vector of a type that implements no `ValueField`, as `nalgebra`'s
 /// vectors do not.
@@ -323,4 +326,94 @@ fn a_struct_says_whether_it_would_overwrite_a_kind_tag() {
     assert!(!has::<Rounds>());
     // An enum in a variant is written under `value`, so its own tag is safe.
     assert!(!has::<Estimate>());
+}
+
+/// What a step did to one point.
+#[derive(Debug, Clone, PartialEq, Values)]
+struct Moved {
+    /// How far.
+    #[value(unit = "px")]
+    shift: Option<f64>,
+}
+
+/// A report with values per point beside one of the whole run.
+#[derive(Debug, Clone, PartialEq, Default, Values)]
+struct PerPointReport {
+    moved: PerPoint<Moved>,
+    turn_deg: PerPoint<f64>,
+    count: usize,
+}
+
+fn per_point_report() -> PerPointReport {
+    let shift = |shift| Moved { shift };
+    PerPointReport {
+        moved: PerPoint::of_every_point(vec![shift(Some(1.5)), shift(None)]),
+        turn_deg: PerPoint::of_every_point(vec![f64::NAN, 3.0]),
+        count: 2,
+    }
+}
+
+#[test]
+fn a_value_per_point_writes_each_entry_under_the_index_of_its_point() {
+    let report = per_point_report();
+    let value = report.to_value();
+    assert_eq!(
+        value,
+        json!({
+            "moved": [{ "index": 0, "shift": 1.5 }, { "index": 1, "shift": null }],
+            "turn_deg": [{ "index": 0, "value": "nan" }, { "index": 1, "value": 3.0 }],
+            "count": 2,
+        })
+    );
+    let schema = PerPointReport::schema();
+    schema.check_values(&value).unwrap();
+    // The schema tells the values per point from the rest.
+    let per_point: Vec<&str> = (schema.fields.iter())
+        .filter(|f| matches!(f.field_type, FieldType::PerPoint(_)))
+        .map(|f| f.name)
+        .collect();
+    assert_eq!(per_point, ["moved", "turn_deg"]);
+    assert_eq!(
+        schema.field("moved").unwrap().field_type,
+        FieldType::PerPoint(Box::new(Moved::field_type()))
+    );
+    let entry = &schema.to_json_schema("")["properties"]["moved"]["items"]["properties"];
+    assert_eq!(entry["index"]["type"], "integer");
+    assert!(entry["shift"].is_object());
+}
+
+/// Renumbered, the entries go by the new indexes, in their order, and an entry
+/// whose point has none is left out.
+#[test]
+fn a_value_per_point_follows_its_points_to_other_indexes() {
+    let turns = PerPoint::of_every_point(vec!["a", "b", "c", "d"]);
+    let to = [Some(2), Some(7), None, Some(5)];
+    let turns = turns.renumbered(|index| to[index as usize]);
+    let entries: Vec<(u32, &str)> = turns.iter().map(|(i, name)| (i, *name)).collect();
+    assert_eq!(entries, [(2, "a"), (5, "d"), (7, "b")]);
+    assert_eq!(turns.len(), 3);
+    assert_eq!((turns.get(5), turns.get(3)), (Some(&"d"), None));
+}
+
+#[test]
+fn a_value_per_point_that_does_not_fit_is_refused_by_path() {
+    let schema = PerPointReport::schema();
+    let refused = |moved: Value| {
+        let mut value = per_point_report().to_value();
+        value["moved"] = moved;
+        schema.check_values(&value).unwrap_err()
+    };
+    let error = refused(json!([{ "shift": 1.0 }]));
+    assert_eq!(error.path().to_string(), "moved[0].index");
+    assert_eq!(*error.kind(), ParamsErrorKind::MissingKey);
+    let error = refused(json!([{ "index": 3 }]));
+    assert_eq!(error.path().to_string(), "moved[0].shift");
+    // Two entries of one point, and entries out of order.
+    for second in [4, 2] {
+        let error = refused(json!([
+            { "index": 4, "shift": 1.0 },
+            { "index": second, "shift": 1.0 },
+        ]));
+        assert_eq!(error.path().to_string(), "moved[1].index");
+    }
 }

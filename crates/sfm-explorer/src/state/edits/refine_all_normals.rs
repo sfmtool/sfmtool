@@ -106,7 +106,8 @@ impl AppState {
     /// observes, as for Refit All Points. The worker reads the photographs
     /// (`decode images`; one that cannot be read fails the run), folds the
     /// overlay in where it is not empty (`materialise`), and runs the core
-    /// refinement with `step`, whose stages nest under the operation's.
+    /// refinement with `step`, whose stages nest under the operation's. A run
+    /// that wrote no point pushes no version.
     pub(crate) fn refine_all_normals_job(
         &self,
         id: ReconId,
@@ -179,6 +180,11 @@ impl AppState {
             let said = RefineAllNormals::text(&options, &report);
             let version_label = said.label.with_name(&label);
             let text = format!("{version_label}: {}", said.outcome);
+            // As the op decides it: a run that wrote no point has no version
+            // to make, and the pending point edits stay pending.
+            if !report.changed() {
+                return Finished::NoChange(text);
+            }
             Finished::Produced {
                 value: next,
                 map: PointMap::Chain(steps),

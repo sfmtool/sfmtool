@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use crate::error::{quoted_list, ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 use crate::field::{integer_of, wrong_type, ParamField, ValueField};
 use crate::json::{integer_bounds, integer_value};
+use crate::per_point::as_list;
 use crate::schema::{
     Constraints, Field, FieldType, FloatWidth, OpChoiceType, Range, Schema, Variant,
 };
@@ -706,6 +707,9 @@ pub(crate) fn checked(
                 })
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::Array)
+        }
+        FieldType::PerPoint(item) => {
+            checked(&as_list(item), constraints, new, current, given_only, path)
         }
         FieldType::TaggedVariant { variants } => {
             let variant = &variants[selected_variant(variants, new, path)?];
