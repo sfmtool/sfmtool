@@ -509,6 +509,8 @@ Still-open findings of the 2026-11-13 report, with their status lines. A finding
 > _Status (2026-12-19): **Partially done** — the `KdForest` constructor binding, one of the binding sites listed, takes a keyword-only `progress=None` and runs the build through `progress::run`, raising `InterruptedError` when it is cancelled. Still open: the whole-file `read_*`, `write_*` and `verify_*` of `sfmtool-sfmr-format`, `sfmtool-matches-format` and `sfmtool-colmap`, and the other binding sites, branch `fix-1219-09-kdforest-progress`._
 >
 > _Status (2026-12-23): **Partially done** — `EditedReconstruction.prune_covered_observations`, one of the binding sites listed, is removed; `sfmtool.ops.run`, which runs the op in its place, takes `progress=None` and raises `InterruptedError` when it is cancelled. The other sites are unchanged, branch `op-run-python`._
+>
+> _Status (2026-12-25): **Partially done** — `sfmtool.bench.search_descriptors`, one of the binding sites listed (`bench.rs:2362`), takes a keyword `progress=None` and runs through `progress::run`, so a cancel and Ctrl+C stop it. The other functions the finding lists are unchanged, branch `fix-1220-52-kdf-query-limits`._
 
 **Panics reachable from Python in the sweep bindings and from Rust callers of the solvers and writers**
 - Location (check 12): the public core functions still documenting or asserting a `# Panics` on caller input, listed under Problem.

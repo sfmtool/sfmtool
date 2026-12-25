@@ -1153,6 +1153,156 @@ fn the_query_counts_its_fits_and_stops_when_asked() {
     assert_eq!(fitted.into_inner().unwrap(), 1);
 }
 
+/// A cancel set while the last candidate image is being fitted stops that fit,
+/// not only the fits after it.
+#[test]
+fn a_cancel_stops_the_fit_of_one_image() {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let corpus = corpus();
+    let forest = forest(&corpus);
+    let sources = resident(&corpus);
+    let ask = query(&corpus, &corpus.query_ids);
+    // Only image 1 holds the whole patch, and three neighbours a feature give
+    // no other image as many hits, so it is the one candidate and nothing after
+    // its fit reads the flag.
+    let one_candidate = ConstellationParams {
+        k: 3,
+        min_correspondences: PLANTED,
+        ..params()
+    };
+    assert!(one_candidate.iterations >= CANCEL_CHECK_EVERY);
+    let flag = AtomicBool::new(false);
+    let fits = AtomicBool::new(false);
+    let cancel_at_the_fit = |event: Event<'_>| {
+        if let Event::Count {
+            done: 0,
+            total,
+            unit: "image",
+        } = event
+        {
+            assert_eq!(total, Some(1));
+            fits.store(true, Ordering::Relaxed);
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let stopped = constellation_query(
+        &forest,
+        &sources,
+        &ask,
+        &one_candidate,
+        &Progress::to(&cancel_at_the_fit).cancelled_by(&flag),
+    );
+    assert!(fits.into_inner(), "the query never reached a fit");
+    assert!(
+        matches!(stopped, Err(KdfError::Cancelled(_))),
+        "{stopped:?}"
+    );
+}
+
+/// A forest and source tables that fail the test when they are read.
+struct Unread;
+
+impl NeighborIndex<u8> for Unread {
+    fn dim(&self) -> usize {
+        unreachable!("the index was read")
+    }
+
+    fn search_batch_with_distances(
+        &self,
+        _: &[u8],
+        _: usize,
+        _: usize,
+        _: usize,
+        _: Option<f32>,
+        _: &Progress<'_>,
+    ) -> Result<(Vec<u32>, Vec<f32>), KdfError> {
+        unreachable!("the index was read")
+    }
+
+    fn resolve_descriptors(&self, _: &[u32]) -> Result<Vec<u8>, KdfError> {
+        unreachable!("the index was read")
+    }
+}
+
+impl FeatureSources for Unread {
+    fn feature_count(&self) -> usize {
+        unreachable!("the sources were read")
+    }
+
+    fn resolve_origins(&self, _: &[u32]) -> Result<Vec<FeatureOrigin>, KdfError> {
+        unreachable!("the sources were read")
+    }
+
+    fn resolve_feature_geometry(&self, _: &[u32]) -> Result<Vec<FeatureGeometry>, KdfError> {
+        unreachable!("the sources were read")
+    }
+}
+
+/// Every entry point refuses an `iterations` above the limit by name before it
+/// reads the index, the source tables or the `.sift` file, and the limit itself
+/// is accepted.
+#[test]
+fn too_many_iterations_are_refused_before_anything_is_read() {
+    let too_many = |iterations| ConstellationParams {
+        iterations,
+        ..params()
+    };
+    let none = &Progress::none();
+    for iterations in [ConstellationParams::MAX_ITERATIONS + 1, usize::MAX] {
+        let params = too_many(iterations);
+        let ask = Constellation {
+            positions: &[[0.0, 0.0]],
+            descriptors: ConstellationDescriptors::FeatureIds(&[0]),
+            image_index: None,
+            center: None,
+        };
+        let keypoints = ImageKeypoints {
+            positions: vec![[0.0, 0.0]],
+            affine_shapes: vec![[[1.0, 0.0], [0.0, 1.0]]],
+        };
+        let missing = QueryImage {
+            sift_path: Path::new("no such directory/missing.sift"),
+            keypoints: None,
+            image_index: None,
+        };
+        let at = [0.0, 0.0];
+        let refusals = [
+            constellation_query(&Unread, &Unread, &ask, &params, none).unwrap_err(),
+            constellation_from_keypoints(&Unread, &Unread, &keypoints, 0, at, 1.0, &params, none)
+                .unwrap_err(),
+            constellation_at_pixel(&Unread, &Unread, &missing, at, 1.0, &params, none).unwrap_err(),
+        ];
+        for refusal in refusals {
+            match refusal {
+                KdfError::InvalidQuery(why) => assert_eq!(
+                    why,
+                    format!("iterations must be at most 100000, got {iterations}")
+                ),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    // No image reaches this many correspondences, so nothing is fitted and the
+    // limit costs no trials.
+    let corpus = corpus();
+    let at_the_limit = ConstellationParams {
+        min_correspondences: usize::MAX,
+        ..too_many(ConstellationParams::MAX_ITERATIONS)
+    };
+    let found = constellation_query(
+        &forest(&corpus),
+        &resident(&corpus),
+        &query(&corpus, &corpus.query_ids),
+        &at_the_limit,
+        none,
+    )
+    .unwrap();
+    assert!(found.is_empty());
+}
+
 /// The corpus's own sources followed by `padding` further features of an
 /// image no test asks about, so the origin scan has more than one chunk to
 /// cross without a forest that large. It counts the scan's chunks.

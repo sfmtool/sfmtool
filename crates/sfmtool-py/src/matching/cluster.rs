@@ -85,15 +85,15 @@ fn extract_corpus<'py>(
 ///     max_leaf_checks: Per-query budget. A `.kdf` stores no build-time default,
 ///         so this is always the caller's choice (default 128).
 ///     cache_bytes / max_chunk_bytes / query_workers: reader limits, as for
-///         `LazyKdForest`.
+///         `LazyKdForest`; `query_workers` is from 1 to 4096.
 ///
 /// Returns:
 ///     Tuple (cluster_starts, member_images, member_features), as for
 ///     `background_floor_clusters`.
 ///
 /// Raises:
-///     ValueError: `d` is not from 1 to 1023, or the inputs disagree with each
-///         other.
+///     ValueError: `d` is not from 1 to 1023, `query_workers` is not from 1 to
+///         4096, or the inputs disagree with each other.
 ///     OSError: The file is malformed or damaged.
 #[pyfunction]
 #[pyo3(signature = (path, image_starts, d=10, alpha=0.8, min_size=2,

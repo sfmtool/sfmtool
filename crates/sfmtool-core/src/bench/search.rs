@@ -370,8 +370,8 @@ pub fn search_descriptors(
         ..options.constellation
     };
     // Where a cancel can land: in front of the forest query; inside it, before
-    // each chunk of its scan of the origin table, in its index batch and
-    // before each candidate image it fits; and between
+    // each chunk of its scan of the origin table, in its index batch, before
+    // each candidate image it fits and within 256 trials of a fit; and between
     // the candidates it found, each of which grows the track.
     progress.check_cancel()?;
     let found = {

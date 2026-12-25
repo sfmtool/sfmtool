@@ -845,7 +845,12 @@ says, with or without a `Progress`:
   cache, `read_level`, `read_tile` or `read_region`, that the cache cannot
   answer from what it holds: one that may make a mipmap, decode the
   photograph whole, or wait while another thread does either in the same
-  cache. So do `DemoScene.render`,
+  cache. So do `constellation_query` and `constellation_at_pixel` of
+  `sfmtool.spatial.KdForest` and `LazyKdForest` and
+  `sfmtool.bench.search_descriptors`, whose index batch runs on the pool and
+  whose fits report nothing until each ends
+  ([kdf-constellation-query.md](core/features/kdf-constellation-query.md#python-bindings)),
+  `DemoScene.render`,
   `reconstruction` and `write_workspace`, which render on the rayon pool,
   and `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
   `drop_patch_surfaces` and `save`, which read, render or gather image
@@ -920,7 +925,7 @@ shared ones to the same table. The split is by who is at fault:
 | A filesystem call failed (`Io`, `IoPath`) | `OSError`, as the subclass for its kind: `FileNotFoundError` for a missing file, `PermissionError`, `FileExistsError`, `NotADirectoryError`, … | the same |
 | The ZIP container or a JSON entry could not be parsed or written (`Zip`, `Json`) | `OSError` | `OSError` |
 | The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata`, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
-| The call asks for something the data cannot give (`.kdf`'s `InvalidQuery` and `ScalarType`) | `ValueError` | `ValueError` |
+| The call asks for something the data cannot give, or passes an option out of range (`.kdf`'s `InvalidQuery`, `InvalidOptions` and `ScalarType`) | `ValueError` | `ValueError` |
 | The call stopped because its `Progress` was cancelled (`.sift`'s `Cancelled`) | `InterruptedError` | `InterruptedError` |
 
 Every format's verifier, `verify_<fmt>`, returns `(is_valid, errors)`:

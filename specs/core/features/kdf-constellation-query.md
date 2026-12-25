@@ -62,7 +62,10 @@ pub struct ConstellationParams {
     pub min_inliers: usize, pub max_scale: f64,
     pub refit: AffineRefit, pub seed: u64,
 }
-impl ConstellationParams { pub const DEFAULT: Self; }
+impl ConstellationParams {
+    pub const DEFAULT: Self;
+    pub const MAX_ITERATIONS: usize = 100_000; // the largest `iterations`
+}
 pub enum ConstellationDescriptors<'a, S> { Vectors(&'a [S]), FeatureIds(&'a [u32]) }
 pub struct Constellation<'a, S> {
     pub positions: &'a [[f32; 2]],
@@ -169,8 +172,10 @@ the `.sift` file because the corpus has none of them.
 the count of `descriptor` queries answered to the first, and the fits report
 the count of candidate `image`s fitted to the second, a candidate being an
 image with enough correspondences to be fitted at all. A cancel stops the
-batch, or the fits before the next candidate image, with `KdfError::Cancelled`
-and no answer, never the images fitted so far. `constellation_from_keypoints`
+batch, or the fits before the next candidate image or within 256 trials of the
+one being fitted, with `KdfError::Cancelled` and no answer, never the images
+fitted so far. The check inside a fit draws nothing from its generator, so it
+changes no result. `constellation_from_keypoints`
 splits its `Progress` in two halves: the first goes to `image_feature_ids`,
 whose scan of the origin table reports the count of corpus `feature`s scanned
 and checks for a cancel before each chunk, and the second to the query, so a
@@ -515,7 +520,7 @@ their keyword defaults, so there is one copy of each number.
 | `k` | `32` | Neighbours retrieved per constellation feature, at most `MAX_NEIGHBORS` (1024). |
 | `max_leaf_checks` | `512` | Per-query budget of distance evaluations in the forest traversal. |
 | `threshold_px` | `8.0` | Reprojection distance, in the candidate image's pixels, within which a correspondence agrees with a model. |
-| `iterations` | `200` | Three-point samples drawn per candidate image. |
+| `iterations` | `200` | Three-point samples drawn per candidate image, at most `MAX_ITERATIONS` (100,000). |
 | `min_correspondences` | `3` | Fewest correspondences before an image is fitted at all; three is also the floor the model needs, so a smaller value has no effect. |
 | `one_hit_per_image` | `true` | Keep only the nearest hit of each constellation feature in each candidate image, dropping the rest of that cell. |
 | `same_image_ratio` | `1.0` | Lowe's ratio inside one (constellation feature, candidate image) cell. Below 1.0 the cell collapses to its nearest hit and keeps it only when that hit's distance is under this factor times the cell's runner-up; a cell with one hit is kept. 1.0 and above is off. |
@@ -532,6 +537,19 @@ recall on four of five captures and +0.04 to +0.20 image recall on all five, for
 1.7 to 2.3 times the wall time, with residual medians and the correspondence
 count per candidate unchanged -- unlike a larger `k`, the budget replaces wrong
 correspondences rather than adding them.
+
+`MAX_ITERATIONS` exists because a fit's time is proportional to `iterations`, so
+a count given by mistake would run for hours. All three entry points refuse a
+larger one with `KdfError::InvalidQuery` before they read the index or the
+`.sift` file. A hundred thousand trials draw at least one all-correct sample
+with probability 0.986 when only 8 of 200 correspondences are correct, 8 being
+the default `min_inliers`. The largest value this repository
+uses is 5000, in the sweep of
+[`kdf_constellation_eval.py`](../../../scripts/kdf_constellation_eval.py). In a
+release build on the development machine a trial takes about 85 ns with 50
+correspondences and 2 µs with 2000, so a fit at the limit takes about 9 ms and
+0.2 s. A query fits every candidate image, so at the limit it can run for
+seconds, which is why a fit reads the cancel flag as it goes.
 
 `one_hit_per_image` is on because the hits it drops cannot be right: a point of
 the patch's surface appears once per photograph of it, so at most one hit of a
@@ -609,7 +627,12 @@ built from), `feature_ids` (their corpus IDs, empty when the image is not
 indexed) and `matches`. Both methods take a keyword `progress=None`, a
 `sfmtool.progress.Progress`, that the call reports to and stops at as the Rust
 function does ("Why the query takes a `Progress`" above), raising
-`InterruptedError` at a cancel. The `KdForest` forms
+`InterruptedError` at a cancel. Both run the query on a thread of its own
+(`Watch::Polled`,
+[python-progress.md](../../python-progress.md#how-a-binding-takes-it)), since
+its index batch runs on the rayon pool and a fit reports nothing until it ends,
+so Ctrl+C stops it where a cancel does, with or without a `progress`. The
+`KdForest` forms
 take `sources` as an extra positional argument, after `positions` and after
 `radius` respectively.
 

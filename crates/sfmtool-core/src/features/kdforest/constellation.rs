@@ -23,8 +23,8 @@ use sfmtool_sift_format::SiftError;
 
 use super::distance::ForestScalar;
 use super::neighbor_index::NeighborIndex;
-use super::{FeatureGeometry, FeatureOrigin, KdfError, LazyKdForest};
-use crate::progress::Progress;
+use super::{FeatureGeometry, FeatureOrigin, KdForestError, KdfError, LazyKdForest};
+use crate::progress::{Cancelled, Progress};
 
 #[cfg(test)]
 mod tests;
@@ -36,6 +36,10 @@ mod tests;
 /// one call would allocate an origin per corpus feature; a chunk keeps that
 /// bounded while still reading each origin block exactly once.
 const ORIGIN_SCAN_CHUNK: usize = 1 << 16;
+
+/// How many RANSAC trials one candidate image's fit makes between two reads of
+/// the cancel flag.
+const CANCEL_CHECK_EVERY: usize = 256;
 
 /// How the affine a candidate image is reported with is fitted to its consensus.
 ///
@@ -80,7 +84,9 @@ pub struct ConstellationParams {
     /// Reprojection distance, in the candidate image's pixels, within which a
     /// correspondence agrees with a model.
     pub threshold_px: f64,
-    /// Three-point samples drawn per candidate image.
+    /// Three-point samples drawn per candidate image, at most
+    /// [`MAX_ITERATIONS`](Self::MAX_ITERATIONS). With 0 nothing is fitted and
+    /// no image is found.
     pub iterations: usize,
     /// Fewest correspondences an image needs before it is fitted at all.
     pub min_correspondences: usize,
@@ -141,6 +147,30 @@ impl ConstellationParams {
         refit: AffineRefit::CenterWeighted { sigma: 0.5 },
         seed: 0,
     };
+
+    /// The most [`iterations`](Self::iterations) a query takes.
+    ///
+    /// A fit's time is proportional to `iterations`, so a count given by
+    /// mistake would run for hours. This many trials draw at least one
+    /// all-correct three-point sample with probability 0.986 when only 8 of 200
+    /// correspondences are correct, 8 being the default `min_inliers`.
+    pub const MAX_ITERATIONS: usize = 100_000;
+
+    /// Refuse an `iterations` above [`MAX_ITERATIONS`](Self::MAX_ITERATIONS),
+    /// naming it. Each entry point calls this before it reads anything.
+    fn check_iterations(&self) -> Result<(), KdForestError> {
+        if self.iterations > Self::MAX_ITERATIONS {
+            return Err(KdForestError::invalid(
+                "iterations",
+                format!(
+                    "must be at most {}, got {}",
+                    Self::MAX_ITERATIONS,
+                    self.iterations
+                ),
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl Default for ConstellationParams {
@@ -400,8 +430,11 @@ fn out_of_range(id: u32) -> KdfError {
 /// `progress` is split in two halves. The index batch reports to the first the
 /// count of `descriptor` queries answered, and the fits report to the second
 /// the count of candidate `image`s fitted. A cancel stops the batch, or the
-/// fits before the next candidate image, with [`KdfError::Cancelled`] and no
-/// answer.
+/// fits, before the next candidate image or within 256 trials of the one being
+/// fitted, with [`KdfError::Cancelled`] and no answer.
+///
+/// An `iterations` above [`ConstellationParams::MAX_ITERATIONS`] is
+/// [`KdfError::InvalidQuery`], before the index is read.
 pub fn constellation_query<S, I, F>(
     index: &I,
     sources: &F,
@@ -414,6 +447,7 @@ where
     I: NeighborIndex<S> + ?Sized,
     F: FeatureSources + ?Sized,
 {
+    params.check_iterations()?;
     let n = query.positions.len();
     let dim = index.dim();
     let owned;
@@ -551,7 +585,9 @@ where
             .map(|c| [c.position[0] as f64, c.position[1] as f64])
             .collect();
         let mut rng = StdRng::seed_from_u64(params.seed.wrapping_add(image as u64));
-        let Some((affine, inliers)) = fit_affine_ransac(&src, &dst, params, &mut rng) else {
+        let Some((affine, inliers)) =
+            fit_affine_ransac(&src, &dst, params, &mut rng, &fit_progress)?
+        else {
             continue;
         };
         if inliers.len() < params.min_inliers {
@@ -637,6 +673,9 @@ fn collapse_cells(
     )
 }
 
+/// A fitted affine and the positions of its inliers within the correspondences.
+type AffineConsensus = ([[f64; 3]; 2], Vec<usize>);
+
 /// Best affine fit and its inlier positions within `src`/`dst`.
 ///
 /// Three correspondences determine an affine transform, so each trial draws
@@ -644,19 +683,26 @@ fn collapse_cells(
 /// homography because a small patch seen from a nearby viewpoint is well
 /// approximated by one, and a three-point model reaches a clean sample in far
 /// fewer trials than a four-point one.
+///
+/// `progress` is read for a cancel once every [`CANCEL_CHECK_EVERY`] trials and
+/// given no event; the read draws nothing from `rng`.
 fn fit_affine_ransac(
     src: &[[f64; 2]],
     dst: &[[f64; 2]],
     params: &ConstellationParams,
     rng: &mut StdRng,
-) -> Option<([[f64; 3]; 2], Vec<usize>)> {
+    progress: &Progress,
+) -> Result<Option<AffineConsensus>, Cancelled> {
     let n = src.len();
     if n < 3 {
-        return None;
+        return Ok(None);
     }
     let threshold_sq = params.threshold_px * params.threshold_px;
     let mut best: Option<([[f64; 3]; 2], usize)> = None;
-    for _ in 0..params.iterations {
+    for trial in 1..=params.iterations {
+        if trial.is_multiple_of(CANCEL_CHECK_EVERY) {
+            progress.check_cancel()?;
+        }
         let pick = sample(rng, n, 3).into_vec();
         let Some(model) = solve_affine(
             [src[pick[0]], src[pick[1]], src[pick[2]]],
@@ -672,11 +718,13 @@ fn fit_affine_ransac(
             best = Some((model, count));
         }
     }
-    let (model, _) = best?;
+    let Some((model, _)) = best else {
+        return Ok(None);
+    };
     let inliers: Vec<usize> = (0..n)
         .filter(|&i| residual_sq(&model, src[i], dst[i]) <= threshold_sq)
         .collect();
-    Some((model, inliers))
+    Ok(Some((model, inliers)))
 }
 
 /// The affine transform through three correspondences, or `None` when it is not
@@ -983,6 +1031,9 @@ pub fn radius_for_feature_count(
 /// halves, the first for the read of the `.sift` file's descriptors and the
 /// second for [`constellation_query`]. Each stops with [`KdfError::Cancelled`]
 /// when it is cancelled.
+///
+/// An `iterations` above [`ConstellationParams::MAX_ITERATIONS`] is
+/// [`KdfError::InvalidQuery`], before the `.sift` file is opened.
 pub fn constellation_at_pixel<I, F>(
     index: &I,
     sources: &F,
@@ -996,6 +1047,7 @@ where
     I: NeighborIndex<u8> + ?Sized,
     F: FeatureSources + ?Sized,
 {
+    params.check_iterations()?;
     let read;
     let keypoints = match image.keypoints {
         Some(keypoints) => keypoints,
@@ -1054,6 +1106,9 @@ where
 /// of corpus `feature`s scanned, and [`constellation_query`] reports to the
 /// second. A cancel stops the scan before its next chunk, or the query, with
 /// [`KdfError::Cancelled`] and no answer.
+///
+/// An `iterations` above [`ConstellationParams::MAX_ITERATIONS`] is
+/// [`KdfError::InvalidQuery`], before the scan.
 #[allow(clippy::too_many_arguments)]
 pub fn constellation_from_keypoints<I, F>(
     index: &I,
@@ -1069,6 +1124,7 @@ where
     I: NeighborIndex<u8> + ?Sized,
     F: FeatureSources + ?Sized,
 {
+    params.check_iterations()?;
     let [scan_progress, query_progress] = progress.split([0.5, 0.5]);
     let mut rows = keypoints.within(center, radius);
     let map = sources.image_feature_ids(image_index, &scan_progress)?;

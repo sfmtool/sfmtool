@@ -4014,7 +4014,10 @@ keywords beside the constellation query's own; its report is a dict carrying
 `already_in_track`, `sentence` and `matches`, one dict per found image with its
 `image`, `inliers`, `correspondences`, `affine`, `pixel` and `found` --
 `"added"` or `"already_in_track"` with the observation index that goes with it,
-or `"own_image"`.
+or `"own_image"`. It takes a keyword `progress=None`, a
+`sfmtool.progress.Progress` that receives the `query index` phase and whose
+cancel raises `InterruptedError`, and runs on a thread of its own
+(`Watch::Polled`), so Ctrl+C stops it with or without one.
 
 `search_geometry` takes the track, the observation to search from, the
 reconstruction and `images` the way `evaluate` does, plus the view selector's
