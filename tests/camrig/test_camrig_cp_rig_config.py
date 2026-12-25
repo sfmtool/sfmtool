@@ -397,3 +397,41 @@ def test_mip_level_files_are_not_sensor_images(tmp_path: Path):
         "a/f_%d.jpg",
         "b/f_%d.jpg",
     ]
+
+
+@pytest.mark.parametrize(
+    ("pose", "key"),
+    [
+        ('"cam_from_rig_rotation": [NaN, 0, 0, 0]', "cam_from_rig_rotation"),
+        ('"cam_from_rig_rotation": [2, 0, 0, 0]', "cam_from_rig_rotation"),
+        (
+            '"cam_from_rig_rotation": [1, 0, 0, 0], '
+            '"cam_from_rig_translation": [0, 1e999, 0]',
+            "cam_from_rig_translation",
+        ),
+    ],
+)
+def test_a_pose_that_is_not_one_is_a_command_error(tmp_path: Path, pose, key):
+    """The command names the sensor and the key, and writes no file."""
+    _images(tmp_path, "a/f_1.jpg", "b/f_1.jpg")
+    source = tmp_path / "rig_config.json"
+    source.write_text(
+        '[{"cameras": [{"image_prefix": "a/", "ref_sensor": true}, '
+        f'{{"image_prefix": "b/", {pose}}}]}}]'
+    )
+    out = tmp_path / "rig.camrig"
+    result = _cp(str(source), str(out))
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert f"rig 0, camera 1: '{key}'" in result.output
+    assert not out.exists()
+
+
+def test_an_output_that_cannot_be_written_is_a_command_error(tmp_path: Path):
+    """What the `.camrig` writer refuses is the command's error, not a
+    traceback; here a folder is missing."""
+    out = tmp_path / "missing" / "rig.camrig"
+    result = _cp(str(_KERRY_PARK_CAMRIG), str(out))
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "could not write" in result.output

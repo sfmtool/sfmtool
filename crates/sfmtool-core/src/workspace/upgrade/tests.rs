@@ -699,7 +699,7 @@ fn a_current_file_the_reader_refuses_is_not_called_current() {
             let refusal = match file.path.file_stem().unwrap().to_str().unwrap() {
                 "repeat" => "repeats image name 0",
                 "climb" => "is not a path relative to the workspace directory",
-                _ => "sensor 0 quaternion is not unit length (norm NaN)",
+                _ => "sensor 0 quaternion is not finite",
             };
             assert!(reason.contains(refusal), "{file:?}");
         }

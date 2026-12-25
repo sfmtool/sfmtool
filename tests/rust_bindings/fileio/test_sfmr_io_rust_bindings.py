@@ -1769,3 +1769,32 @@ def test_a_second_entry_of_a_defined_stem_is_refused(tmp_path):
         with pytest.raises(OSError, match=re.escape(message)):
             read(bad)
     assert verify_sfmr(bad) == (False, [message])
+
+
+@pytest.mark.parametrize(
+    ("column", "field", "row"),
+    [
+        ("sensor_quaternions_wxyz", "quaternion", [np.nan, 0, 0, 0]),
+        ("sensor_quaternions_wxyz", "quaternion", [2, 0, 0, 0]),
+        ("sensor_translations_xyz", "translation", [0, np.inf, 0]),
+    ],
+)
+def test_a_bad_sensor_pose_is_refused_naming_the_sensor(tmp_path, column, field, row):
+    """`write_sfmr` and a save of a `clone_with_changes` both refuse it."""
+    path = (
+        Path(__file__).parents[3]
+        / "test-data/images/kerry_park/kerry_park_ground_truth_v01.sfmr"
+    )
+    data = read_sfmr(path)
+    values = data["rig_frame_data"][column].copy()
+    values[1] = row
+    data["rig_frame_data"][column] = values
+    out = tmp_path / "bad.sfmr"
+    message = rf"rigs/{column}: sensor 1 \('sensor1' of rig 'rig0'\) {field} is not"
+    with pytest.raises(ValueError, match=message):
+        write_sfmr(out, data)
+    recon = SfmrReconstruction.load(path)
+    changed = recon.clone_with_changes(rig_frame_data=data["rig_frame_data"])
+    with pytest.raises(ValueError, match=message):
+        changed.save(out)
+    assert not out.exists()

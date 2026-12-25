@@ -38,6 +38,7 @@ use zip::{ZipArchive, ZipWriter};
 
 mod canonical_json;
 mod image_name;
+mod sensor_pose;
 mod stored_camera;
 mod workspace;
 
@@ -46,6 +47,7 @@ pub use image_name::{
     compare_image_names, file_number_span, image_name_order, image_name_parts, validate_image_name,
     validate_image_names, validate_unique_image_names, ImageNameParts,
 };
+pub use sensor_pose::{validate_sensor_quaternions, validate_sensor_translations};
 pub use stored_camera::{convert_former_camera, validate_stored_cameras};
 pub use workspace::{find_workspace_for_path, resolve_workspace_dir, WORKSPACE_MARKER};
 

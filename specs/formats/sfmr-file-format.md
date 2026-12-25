@@ -1110,13 +1110,15 @@ convention ([Coordinate System Conventions](#coordinate-system-conventions)).
 
 - **Shape**: `(S, 4)` where S = sensor_count
 - **Data type**: `float64` (little-endian)
-- `sensor_from_rig` rotation for each sensor as WXYZ quaternion.
+- `sensor_from_rig` rotation for each sensor as a WXYZ unit quaternion.
   The rig coordinate frame is defined by the reference sensor, so this rotation
   expresses each sensor's orientation relative to the reference sensor.
   The reference sensor has quaternion `[1, 0, 0, 0]` (identity).
   Both the rig frame and each sensor frame are camera frames in the canonical
   convention (−Z forward, +Y up); see
   [Coordinate System Conventions](#coordinate-system-conventions).
+- **Constraint**: every component is finite, and each quaternion's Euclidean
+  norm differs from 1 by at most `1e-6`.
 
 #### `rigs/sensor_translations_xyz.{S}.3.float64.zst`
 
@@ -1125,6 +1127,7 @@ convention ([Coordinate System Conventions](#coordinate-system-conventions)).
 - `sensor_from_rig` translation for each sensor, expressing each sensor's
   position relative to the reference sensor in the rig coordinate frame.
   The reference sensor has translation `[0, 0, 0]`.
+- **Constraint**: every component is finite.
 
 ### 6. Frames (Optional)
 
@@ -4984,6 +4987,8 @@ For the structure, a file fails verification when:
   not one of its two values, or `world_space_unit` is not one of the five
   units;
 - a `frames/` section is present without a `rigs/` section;
+- a sensor pose in `rigs/` is not finite, a sensor's quaternion is not of unit
+  length, or either column does not hold one row per sensor;
 - the archive holds an entry where its flag, `feature_source` or section says
   the file holds none ([File Structure](#file-structure)), one error per
   entry;
@@ -5668,6 +5673,34 @@ read, though a released sfmtool could write one:
 A file that a command or the viewer of those releases made from such a file,
 such as an `sfm xform` output or an edited reconstruction, has the same fault
 and the same remedy.
+
+### Files with a refused sensor pose
+
+A file whose rig has a sensor pose that is not finite, or a sensor quaternion
+that is not of unit length, breaks the constraint of
+[`rigs/sensor_quaternions_wxyz`](#rigssensor_quaternions_wxyzs4float64zst) or
+[`rigs/sensor_translations_xyz`](#rigssensor_translations_xyzs3float64zst) and
+is refused at every version read
+([format-versions.md § Refusing a file that breaks a
+rule](format-versions.md#refusing-a-file-that-breaks-a-rule)). These commands
+of sfmtool 0.4 and 0.4.1 could write one:
+
+- **`sfm from-colmap-bin`**, from a COLMAP reconstruction whose `rigs.bin`
+  holds a sensor pose with NaN or an infinite number, or a sensor rotation
+  whose squared length is 0, or too small or too large for a double to hold
+  accurately. Correct the pose in the COLMAP reconstruction and import it
+  again.
+- **`sfm solve`**, with a `.camrig` file that holds a sensor pose that is not
+  finite
+  ([camrig-file-format.md § Files with a refused sensor pose](camrig-file-format.md#files-with-a-refused-sensor-pose)).
+  Make the `.camrig` file again as that section says, then solve again.
+- **`sfm xform --scale`** and **`sfm xform --scale-by-measurements`** on a
+  reconstruction with a rig, with a scale factor that is infinite, or so large
+  that a scaled sensor translation becomes infinite. Run `sfm xform` again on
+  its input with the scale that was meant.
+
+A file that a command or the viewer of those releases made from such a file
+has the same fault and the same remedy.
 
 ## Point ID: Portable 3D Point References
 

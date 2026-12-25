@@ -112,10 +112,10 @@ The rules enforced:
 | sensor | `image_prefix` is required, is a non-empty string, contains no backslash, and is distinct across the whole file. |
 | sensor | `ref_sensor`, when present, is a boolean; absent, it is `false`. |
 | sensor | The reference sensor carries neither `cam_from_rig_rotation` nor `cam_from_rig_translation`: its `cam_from_rig` is the identity, so a pose written there would have no effect. |
-| sensor | Every non-reference sensor carries `cam_from_rig_rotation` — four numbers, not all zero. |
-| sensor | `cam_from_rig_translation`, when present, is three numbers. |
+| sensor | Every non-reference sensor carries `cam_from_rig_rotation` — four finite numbers whose length is within 0.1 of 1. |
+| sensor | `cam_from_rig_translation`, when present, is three finite numbers. |
 | sensor | `camera_model_name`, when present, is one of the COLMAP camera models in `CAMERA_MODEL_NAMES`. The error for one of the COLMAP models that sfmtool does not read says so and lists those it does ([colmap-interop.md § "Camera models"](../formats/colmap-interop.md#camera-models)); for any other name it suggests the nearest model, or lists them all. |
-| sensor | `camera_params`, when present, is an array of numbers, requires `camera_model_name`, and has exactly the positional length that model has in COLMAP. For `EQUIRECTANGULAR` that is two, `w` and `h`, which must be the size of the sensor's images. |
+| sensor | `camera_params`, when present, is an array of finite numbers, requires `camera_model_name`, and has exactly the positional length that model has in COLMAP. For `EQUIRECTANGULAR` that is two, `w` and `h`, which must be the size of the sensor's images. |
 
 ## Relationship to the COLMAP Rig Format
 
@@ -157,6 +157,12 @@ format.
 | 180° about X | `[0, 1, 0, 0]` |
 | 180° about Y | `[0, 0, 1, 0]` |
 | 180° about Z | `[0, 0, 0, 1]` |
+
+The quaternion may be rounded: the converter makes it unit. Rounding every
+component to one decimal changes the length by at most 0.1, so a quaternion
+written with any number of decimals is accepted. One whose length is farther
+from 1 is refused: COLMAP uses the four numbers as they are, and with such a
+length they do not describe a rotation.
 
 A back-to-back rig (right sensor pointing opposite the left) flips the
 optical axis with `[0, 0, 1, 0]` (180° about Y, "look behind"), as in the

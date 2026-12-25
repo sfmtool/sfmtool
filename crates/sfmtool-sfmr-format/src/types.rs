@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use ndarray::{Array1, Array2, Array4};
+use ndarray::{Array1, Array2, Array4, ArrayView2};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
@@ -1112,7 +1112,7 @@ pub struct RigFrameData {
     pub rigs_metadata: RigsMetadata,
     /// `(S,)` camera intrinsics index per sensor.
     pub sensor_camera_indexes: Array1<u32>,
-    /// `(S, 4)` WXYZ quaternions for `sensor_from_rig` rotation.
+    /// `(S, 4)` WXYZ unit quaternions for `sensor_from_rig` rotation.
     pub sensor_quaternions_wxyz: Array2<f64>,
     /// `(S, 3)` XYZ translations for `sensor_from_rig`.
     pub sensor_translations_xyz: Array2<f64>,
@@ -1125,6 +1125,44 @@ pub struct RigFrameData {
     pub image_sensor_indexes: Array1<u32>,
     /// `(N,)` frame index per image.
     pub image_frame_indexes: Array1<u32>,
+}
+
+impl RigsMetadata {
+    /// How an error names sensor `sensor` of the sensor arrays: by its index,
+    /// and by its name and its rig's where the metadata gives them.
+    fn sensor_label(&self, sensor: usize) -> String {
+        let named = self.rigs.iter().find_map(|rig| {
+            let within = sensor.checked_sub(rig.sensor_offset as usize)?;
+            if within >= rig.sensor_count as usize {
+                return None;
+            }
+            Some((rig.sensor_names.get(within)?, &rig.name))
+        });
+        match named {
+            Some((name, rig)) => format!("sensor {sensor} ('{name}' of rig '{rig}')"),
+            None => format!("sensor {sensor}"),
+        }
+    }
+
+    /// Check that every `sensor_from_rig` rotation is a finite unit quaternion.
+    /// The reader, the writer and the verifier share it.
+    pub(crate) fn validate_sensor_quaternions(
+        &self,
+        quaternions_wxyz: ArrayView2<'_, f64>,
+    ) -> Result<(), String> {
+        sfmtool_archive_io::validate_sensor_quaternions(quaternions_wxyz, |i| self.sensor_label(i))
+            .map_err(|e| format!("rigs/sensor_quaternions_wxyz: {e}"))
+    }
+
+    /// Check that every `sensor_from_rig` translation is finite. The reader,
+    /// the writer and the verifier share it.
+    pub(crate) fn validate_sensor_translations(
+        &self,
+        translations_xyz: ArrayView2<'_, f64>,
+    ) -> Result<(), String> {
+        sfmtool_archive_io::validate_sensor_translations(translations_xyz, |i| self.sensor_label(i))
+            .map_err(|e| format!("rigs/sensor_translations_xyz: {e}"))
+    }
 }
 
 /// Columnar reconstruction data, mirroring the `.sfmr` file layout.

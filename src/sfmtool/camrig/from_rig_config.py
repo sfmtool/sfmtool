@@ -138,8 +138,8 @@ def _sensor_pattern(rel_images: list[str], root: Path, out_dir: Path, prefix: st
 
 def _sensor_from_rig(sensor: dict) -> tuple[np.ndarray, np.ndarray]:
     """The canonical `sensor_from_rig` of a `rig_config.json` sensor entry as
-    a WXYZ quaternion and a translation. The file's quaternion need not be
-    unit; the conjugation returns a unit one."""
+    a WXYZ quaternion and a translation. The file's quaternion may be rounded;
+    the conjugation returns a unit one."""
     from ..colmap.convention import relative_pose_conjugate_s
 
     if sensor.get("ref_sensor", False):
@@ -283,7 +283,7 @@ def copy_from_rig_config(
     try:
         data = json.loads(source.read_text())
         rig_configs = validate_rig_config(data, str(source))
-    except json.JSONDecodeError as e:
+    except ValueError as e:  # not JSON, not text, or an integer too long to read
         raise CamrigCpError(f"Invalid JSON in {source}: {e}") from None
     except OSError as e:
         raise CamrigCpError(str(e)) from None
