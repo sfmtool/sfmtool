@@ -249,8 +249,9 @@ In order: the observations added (`added`); the points that gained one
 (`expanded`) out of the points the sources were asked about (`searched`); the
 candidate images the sources admitted (`candidates`), of which the
 evaluation took in the ones added; the sources asked, which with both is the
-observations added in images only the geometry proposed, only the index
-proposed and both proposed, and the images the two placed apart, with one is
+observations added in images only the geometry proposed or the two placed
+apart, in images only the index proposed and in images the two agreed on,
+and the images the two placed apart, with one is
 `, all from the geometry` or `, all from the SIFT index`, and for an index
 that is switched on and absent ends `; the SIFT index was not asked: there
 is no index file` or `the index file is stale`; and the points skipped

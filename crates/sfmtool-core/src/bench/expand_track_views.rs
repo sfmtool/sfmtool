@@ -225,13 +225,15 @@ pub enum ExpandTrackViewsOutcome {
         /// The images of the added observations, ascending.
         added_images: Vec<u32>,
         /// How many of the added observations are in an image that the
-        /// geometry proposed and the SIFT index did not, or at the
-        /// geometry's place in an image that both proposed at places they
-        /// disagree on.
+        /// geometry proposed and the SIFT index did not, or in an image
+        /// that both proposed at places they disagree on, where the one
+        /// place an observation is added at is the geometry's.
         added_by_geometry: usize,
         /// How many are in an image that the SIFT index proposed and the
-        /// geometry did not, or at the index's place in an image that both
-        /// proposed at places they disagree on.
+        /// geometry did not. An image that both proposed at places they
+        /// disagree on adds none: the index's place in it is further from
+        /// the patch centre's projection than the largest reprojection
+        /// error the evaluation takes in, so the evaluation leaves it out.
         added_by_sift_index: usize,
         /// How many are in an image that both proposed, at places they agree
         /// on.
@@ -325,7 +327,8 @@ pub struct ExpandTrackViewsReport {
     pub candidates: usize,
     /// Observations added, over every point.
     pub added: usize,
-    /// Of them, those only the geometry proposed, over every point.
+    /// Of them, those in images only the geometry proposed or the two
+    /// sources proposed at places they disagree on, over every point.
     pub added_by_geometry: usize,
     /// Of them, those only the SIFT index proposed, over every point.
     pub added_by_sift_index: usize,

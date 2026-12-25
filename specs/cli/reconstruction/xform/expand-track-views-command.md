@@ -163,9 +163,9 @@ admitted that the tracks did not observe, over every point. Then come the
 sources asked: `, all from the geometry` or `, all from the SIFT index` for
 one source; for both, `: G from the geometry, I from the SIFT index and B
 from both, which disagreed on D candidates`, the observations added in images
-only the geometry proposed, only the index proposed and both proposed, and
-the images the two placed further apart than the track's largest reprojection
-error; and for an index that is switched on and was not asked, `; the SIFT
+only the geometry proposed or the two placed apart, in images only the index
+proposed and in images the two agreed on, and the images the two placed
+further apart than the track's largest reprojection error; and for an index that is switched on and was not asked, `; the SIFT
 index was not asked: there is no index file` or `the index file is stale`.
 Where points were
 skipped, the line goes on with the count for each reason that has one, as `;

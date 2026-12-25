@@ -129,7 +129,8 @@ pub struct ExpandTrackViewsReport {
     pub expanded: usize,            // points that gained an observation
     pub candidates: usize,          // candidate images, over every point
     pub added: usize,               // observations added, over every point
-    pub added_by_geometry: usize,   // of them, in images only the geometry proposed
+    // Of them, in images only the geometry proposed or the two placed apart.
+    pub added_by_geometry: usize,
     pub added_by_sift_index: usize, // of them, in images only the index proposed
     pub added_by_both: usize,       // of them, in images both proposed at one place
     pub source_disagreements: usize, // images both proposed at places that disagree
@@ -248,9 +249,9 @@ pub fn expand_track_views_preconditions(
   are `SearchOptions::default()`.
 - **What each source added is counted, per point and in total.** A run with
   both sources says how much the second one brought: observations in images
-  only the geometry proposed, in images only the index proposed, and in
-  images both proposed, with the images on whose place the two disagree
-  counted apart. The per-point counts are plain fields of the `Searched`
+  only the geometry proposed or the two placed apart, in images only the
+  index proposed, and in images the two agreed on, with the images on whose
+  place the two disagree counted as well. The per-point counts are plain fields of the `Searched`
   status beside `added`, and the report's are their sums.
 - **The geometry's one setting is the bar the per-track search takes.**
   `min_relative_zncc` is written into each point's track as
