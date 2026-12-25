@@ -70,6 +70,7 @@ pub struct ClearInconsistentColourOptions {
 pub fn clear_inconsistent_colour(
     recon: &SfmrReconstruction,
     photographs: &PhotographCache,
+    left_out_views: Option<&[bool]>,    // one flag per observation
     pool: &RegionPool,
     options: &ClearInconsistentColourOptions,
     progress: &Progress<'_>,
@@ -78,6 +79,7 @@ pub fn clear_inconsistent_colour(
 pub fn clear_inconsistent_colour_at_views(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,    // one flag per observation
     pool: &RegionPool,
     options: &ClearInconsistentColourOptions,
     progress: &Progress<'_>,
@@ -129,6 +131,11 @@ pub struct ClearInconsistentColourReport {
   photograph cache, the other takes each image's view, so a caller that
   already holds the photographs, and a test, pass them directly. Both take
   one options struct, the region pool of the call and a `&Progress`.
+- `left_out_views` names the observations that take no part in what the views
+  are judged against ([§ Left-out views](#left-out-views)). It is the argument
+  of the same name of the calibration, one flag per observation in track
+  order, and not an option for the reason given there
+  ([colour-model.md § Rust API](colour-model.md#rust-api)).
 - The result is a new reconstruction and a report, with the input left as it
   was. A reconstruction the step leaves unchanged comes back as the input's
   clone, with its content hash.
@@ -160,7 +167,8 @@ pub struct ClearInconsistentColourReport {
   test, run the step at another limit.
 - Errors are an enum: an option out of its range, a colour model with no
   calibrated image, a reconstruction with no inline keypoints or unreadable
-  patch frames, a wrong view count, a cancelled call, a photograph read
+  patch frames, a wrong view count, left-out views that are not one flag per
+  observation (`LeftOutViewCount`), a cancelled call, a photograph read
   that failed. No input panics.
 - `can_clear_inconsistent_colour` is the check `clear_inconsistent_colour_at_views`
   makes of the reconstruction before it renders a view (a calibrated image,
@@ -181,6 +189,7 @@ let photographs = PhotographCache::new(PhotographCacheOptions::default());
 let (out, report) = clear_inconsistent_colour(
     &recon,
     &photographs,
+    None, // No view left out.
     &RegionPool::for_kernel_call(),
     &ClearInconsistentColourOptions::default(),
     &Progress::none(),
@@ -202,7 +211,7 @@ has at least two such views. Every other view is **not judged**:
 | `no_photograph` | is of an image with no photograph to hand, or one that is not the size its camera says |
 | `no_patch` | is of a point that stores no patch frame |
 | `point_constrained` | is of a point held or ranged by a constraint, whose observations the prune step also leaves ([prune-covered-observations.md](prune-covered-observations.md)) |
-| `too_few_calibrated_views` | is the only view of its point in a calibrated image with a photograph |
+| `too_few_calibrated_views` | is the only view of its point in a calibrated image with a photograph, or every other such view is left out |
 | `no_texel_read` | has no texel that it and another view both read |
 
 A point at infinity with a patch is judged like any other, since the
@@ -220,6 +229,42 @@ lets the camera see it. The visibility bits the view holds are not read. A
 pixel with a channel at `0` is read
 ([colour-model.md § What is used](colour-model.md#what-is-used), under
 "Clipping").
+
+### Left-out views
+
+A caller can name observations to leave out, the **left-out views**. A
+left-out view is judged like any other, against the point's views that are not
+left out, and takes no part in what the views are judged against:
+
+- **The consensus.** It is in no view's consensus, nor in the median blur the
+  consensus is compared at. In the region rule's order it is not one of the
+  views flagged a few at a time and is not counted in the third of them, and
+  the rule of a two-view point applies where two views are not left out.
+- **The view-direction term.** No term is fitted to it: it is not among the
+  views the gains are read against, nor among the `min_views` a point needs.
+  It is compared through the term fitted to every view that is not left out.
+- **The noise floors.** They are fitted to the differences of the views that
+  are not left out, with the images' tile gains read from those too.
+- **The null.** The near-identical pairs are chosen among all the views, and
+  read, with left-out views still among them, and so are the views read in
+  their place where there are too few pairs, each against the consensus of the
+  views that are not left out. If the null were chosen from the views that are
+  left, a caller that leaves out the views that differ most would lower the
+  bar by doing so, and leave out more the next time.
+
+What is decided for the other views is therefore what the same noise floors,
+bar and minimum region decide where the reconstruction does not hold the
+left-out ones. The decision for a left-out view has the same effect as for
+any other: it is retired where it is flagged over the limit, and otherwise
+keeps its observation.
+
+A stored test is judged by whichever views are left out. The colour model does
+not record which views its calibration left out, so a caller gives the
+calibration and the step the same ones: the test the calibration stored is
+then the one the step would read. The `sfm xform` step and the viewer's edit
+leave no view out. The caller that chooses which views to leave out, a loop of
+the two, is proposed in
+[drafts/view-direction-term-stored.md § Part B](../../drafts/view-direction-term-stored.md#part-b-the-outer-loop).
 
 ## The statistic
 
