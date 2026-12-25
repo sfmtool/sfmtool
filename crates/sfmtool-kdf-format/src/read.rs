@@ -465,13 +465,7 @@ impl<S: KdfScalar> KdfFile<S> {
             .map(serde_json::from_slice::<ImagesMetadata>)
             .transpose()?
             .map(|images| images.image_count as usize);
-        let expected = expected_entries::<S>(&metadata, image_count)?;
-        let actual: HashSet<String> = entries.keys().cloned().collect();
-        if expected != actual {
-            return Err(KdfError::InvalidFormat(describe_entry_difference(
-                &expected, &actual,
-            )));
-        }
+        check_entry_set::<S>(&metadata, image_count, &entries)?;
         let image_table = match (&images_metadata_raw, image_count) {
             (Some(metadata_raw), Some(count)) => Some(read_image_table(
                 &mut archive,
@@ -1461,16 +1455,25 @@ fn validate_metadata<S: KdfScalar>(
             "target_chunk_bytes must be positive".into(),
         ));
     }
-    if (m.feature_source == "sift_files")
-        != (m.origin_block_rows.is_some() && m.workspace.is_some())
-        || m.origin_block_rows == Some(0)
-    {
+    // Each field is checked on its own: one of them in a generic file would
+    // otherwise pass, and every reader of the origins takes `origin_block_rows`
+    // to mean that the file has them.
+    let sift = m.feature_source == "sift_files";
+    if m.origin_block_rows.is_some() != sift || m.workspace.is_some() != sift {
+        return Err(KdfError::InvalidFormat(format!(
+            "invalid SIFT source metadata: origin_block_rows and workspace must both be {} \
+             when feature_source is {:?}",
+            if sift { "present" } else { "absent" },
+            m.feature_source
+        )));
+    }
+    if m.origin_block_rows == Some(0) {
         return Err(KdfError::InvalidFormat(
-            "invalid SIFT source metadata".into(),
+            "invalid SIFT source metadata: origin_block_rows must be positive".into(),
         ));
     }
     let mut largest = 0usize;
-    for tree in m.trees.iter() {
+    for (ti, tree) in m.trees.iter().enumerate() {
         if m.feature_count == 0 {
             if tree.root.is_some() || !tree.chunks.is_empty() {
                 return Err(KdfError::InvalidFormat(
@@ -1506,6 +1509,18 @@ fn validate_metadata<S: KdfScalar>(
             }
             largest = largest.max(decoded);
         }
+        // Every feature is in one leaf of the tree and no leaf is empty, so
+        // the chunks' counts add up. A reader sizes a tree's nodes by their
+        // declared count, which this bounds by the feature count.
+        let features = u64::from(m.feature_count);
+        let rows: u64 = tree.chunks.iter().map(|c| u64::from(c.feature_count)).sum();
+        let nodes: u64 = tree.chunks.iter().map(|c| u64::from(c.node_count)).sum();
+        if rows != features || nodes > (2 * features).saturating_sub(1) {
+            return Err(KdfError::InvalidFormat(format!(
+                "the chunks of tree {ti} declare {rows} feature IDs and {nodes} nodes, which \
+                 cannot be a tree over {features} features"
+            )));
+        }
     }
     let row_bytes = m.dimension as usize * std::mem::size_of::<S>();
     let descriptor_rows = (m.descriptor_block_rows as usize).min(m.feature_count as usize);
@@ -1538,8 +1553,9 @@ fn validate_metadata<S: KdfScalar>(
 /// on the corpus.
 fn validate_hash_shape(h: &ContentHash, m: &Metadata) -> Result<(), KdfError> {
     let sift = m.feature_source == "sift_files";
-    if sift
-        != (h.images_xxh128.is_some() && h.origins_xxh128.is_some() && h.geometry_xxh128.is_some())
+    if [&h.images_xxh128, &h.origins_xxh128, &h.geometry_xxh128]
+        .iter()
+        .any(|digest| digest.is_some() != sift)
     {
         return Err(KdfError::InvalidFormat(
             "source hash fields mismatch feature source".into(),
@@ -1590,58 +1606,110 @@ pub(crate) fn compose_content_hash(h: &ContentHash) -> Result<u128, KdfError> {
     Ok(sections.finish())
 }
 
+/// Refuse an archive whose entries are not exactly the ones its metadata
+/// implies, saying how many each has and naming one entry that differs.
+///
+/// The counts in the metadata are only declared: a few kilobytes can declare
+/// `2^32 - 1` features in one-row origin blocks, whose entry names would not
+/// fit in memory. So the names are made one at a time and looked up in the
+/// archive's directory, which ends at the first missing one, at most one name
+/// after as many as the archive has entries. A set of them is built only to
+/// name an unexpected entry, when none is missing.
+fn check_entry_set<S: KdfScalar>(
+    m: &Metadata,
+    image_count: Option<usize>,
+    entries: &HashMap<String, u64>,
+) -> Result<(), KdfError> {
+    let missing = expected_entries::<S>(m, image_count).find(|name| !entries.contains_key(name));
+    // The expected names are distinct, so with none missing the two sets are
+    // equal exactly when their sizes are.
+    let expected_count = expected_entry_count(m);
+    if missing.is_none() && expected_count == entries.len() as u64 {
+        return Ok(());
+    }
+    let difference = match missing {
+        Some(name) => format!("{name:?} is missing"),
+        None => {
+            let expected: HashSet<String> = expected_entries::<S>(m, image_count).collect();
+            // The smallest name, so that the message does not depend on the
+            // map's order.
+            let extra = entries
+                .keys()
+                .filter(|name| !expected.contains(*name))
+                .min();
+            format!("{:?} is unexpected", extra.map_or("", String::as_str))
+        }
+    };
+    Err(KdfError::InvalidFormat(format!(
+        "archive entry set mismatch: the metadata implies {expected_count} entries and the \
+         archive has {}; {difference}",
+        entries.len()
+    )))
+}
+
+/// How many names [`expected_entries`] gives, by arithmetic on the metadata.
+fn expected_entry_count(m: &Metadata) -> u64 {
+    let features = u64::from(m.feature_count);
+    let chunks: u64 = m.trees.iter().map(|tree| tree.chunks.len() as u64).sum();
+    let sources = match m.origin_block_rows {
+        // Four image entries, two of geometry, and two per origin block.
+        Some(rows) => 6 + 2 * features.div_ceil(u64::from(rows)),
+        None => 0,
+    };
+    // The metadata, the digests, the row map, the corpus and its offsets.
+    5 + sources + chunks
+}
+
+/// The name of every entry the metadata implies, each once, made as it is
+/// asked for.
 fn expected_entries<S: KdfScalar>(
     m: &Metadata,
     image_count: Option<usize>,
-) -> Result<HashSet<String>, KdfError> {
-    let mut owned = HashSet::from([
+) -> impl Iterator<Item = String> + '_ {
+    let features = m.feature_count as usize;
+    let offsets = features.div_ceil(m.descriptor_block_rows as usize) + 1;
+    let fixed = [
         "metadata.json.zst".to_string(),
         "content_hash.json.zst".to_string(),
-    ]);
-    if m.feature_source == "sift_files" {
-        let count =
-            image_count.ok_or_else(|| KdfError::InvalidFormat("missing image count".into()))?;
-        owned.insert("images/metadata.json.zst".into());
-        owned.insert("images/names.json.zst".into());
-        owned.insert(format!("images/feature_tool_hashes.{count}.uint128.zst"));
-        owned.insert(format!("images/sift_content_hashes.{count}.uint128.zst"));
-        let q = m.origin_block_rows.expect("validated") as usize;
-        for b in 0..(m.feature_count as usize).div_ceil(q) {
-            let r = q.min(m.feature_count as usize - b * q);
-            owned.insert(format!("origins/{b}/image_indexes.{r}.uint32.zst"));
-            owned.insert(format!("origins/{b}/image_feature_indexes.{r}.uint32.zst"));
-        }
-        let blocks = (m.feature_count as usize).div_ceil(m.descriptor_block_rows as usize);
-        owned.insert(geometry_entry_name(m.feature_count as usize));
-        owned.insert(geometry_block_offsets_entry_name(blocks + 1));
-    }
-    owned.insert(format!(
-        "features/storage_rows.{}.uint32.zst",
-        m.feature_count
-    ));
-    let blocks = (m.feature_count as usize).div_ceil(m.descriptor_block_rows as usize);
-    owned.insert(corpus_entry_name::<S>(
-        m.feature_count as usize,
-        m.dimension as usize,
-    ));
-    owned.insert(block_offsets_entry_name(blocks + 1));
-    for (ti, tree) in m.trees.iter().enumerate() {
-        for (ci, chunk) in tree.chunks.iter().enumerate() {
-            owned.insert(chunk_entry_name::<S>(
+        format!("features/storage_rows.{features}.uint32.zst"),
+        corpus_entry_name::<S>(features, m.dimension as usize),
+        block_offsets_entry_name(offsets),
+    ];
+    let sources = image_count.into_iter().flat_map(move |count| {
+        [
+            "images/metadata.json.zst".to_string(),
+            "images/names.json.zst".to_string(),
+            format!("images/feature_tool_hashes.{count}.uint128.zst"),
+            format!("images/sift_content_hashes.{count}.uint128.zst"),
+            geometry_entry_name(features),
+            geometry_block_offsets_entry_name(offsets),
+        ]
+    });
+    let origins = m.origin_block_rows.into_iter().flat_map(move |rows| {
+        let rows = rows as usize;
+        (0..features.div_ceil(rows)).flat_map(move |b| {
+            let r = rows.min(features - b * rows);
+            [
+                format!("origins/{b}/image_indexes.{r}.uint32.zst"),
+                format!("origins/{b}/image_feature_indexes.{r}.uint32.zst"),
+            ]
+        })
+    });
+    let chunks = m.trees.iter().enumerate().flat_map(|(ti, tree)| {
+        tree.chunks.iter().enumerate().map(move |(ci, chunk)| {
+            chunk_entry_name::<S>(
                 ti,
                 ci,
                 chunk.node_count as usize,
                 chunk.feature_count as usize,
-            ));
-        }
-    }
-    Ok(owned)
-}
-
-fn describe_entry_difference(expected: &HashSet<String>, actual: &HashSet<String>) -> String {
-    let missing = expected.difference(actual).next();
-    let extra = actual.difference(expected).next();
-    format!("archive entry set mismatch (missing={missing:?}, unexpected={extra:?})")
+            )
+        })
+    });
+    fixed
+        .into_iter()
+        .chain(sources)
+        .chain(origins)
+        .chain(chunks)
 }
 
 fn decode_nodes<S: KdfScalar>(
