@@ -124,10 +124,21 @@ def test_a_joint_calibration_is_saved_and_its_summary_states_the_file(workspace)
         f"{record['held_out_leftover_chromatic_stops']:.3f}); R {levels[0]:.1f}, "
         f"G {levels[1]:.1f}, B {levels[2]:.1f} stored levels\n"
     ) in output
+    figures = record["view_direction_term"]
+    assert (
+        f"  View-direction terms: at {figures['point_count']} of "
+        f"{record['point_count']} points, leftover {figures['leftover_stops']:.3f} "
+    ) in output
+    # The terms are the points' own, zero where a point has none.
+    fitted = recon.point_view_direction_status == 1
+    assert fitted.sum() == figures["point_count"] >= 20
+    coefficients = recon.point_view_direction_coefficients
+    assert (coefficients[fitted] != 0).any(axis=1).all()
+    assert (coefficients[~fitted] == 0).all()
     # seoul_bull's camera has data for a response and its response is not
     # calibrated, so the summary lists it with a reason. Which reason is not
     # pinned: it is `not_better`, the camera's leftover in stored levels
-    # higher with the response by 0.012 (2.938 against 2.951), too close to
+    # higher with the response by 0.009 (2.888 against 2.897), too close to
     # pin; the reasons themselves are tested in Rust, on constructed cases
     # with wide margins.
     assert model["camera_response_status"].tolist() == [0]
@@ -271,6 +282,7 @@ def test_each_summary_sentence_reads_for_one_and_for_many():
     ]
     joint = {
         "calibrated_image_count": 1,
+        "view_direction_term": None,
         "point_count": 1,
         "observation_count": 1,
         "rounds": 1,
@@ -321,6 +333,7 @@ def _joint_report(responses: list[tuple]) -> dict:
         "held_out_leftover_common_stops": 0.15,
         "held_out_leftover_chromatic_stops": 0.059,
         "held_out_leftover_levels_rgb": [5.52, 5.449, 6.16],
+        "view_direction_term": None,
         "camera_keeps_vignetting": np.array([True] + [False] * (count - 1)),
         "camera_vignetting_reasons": [None] + [{"reason": "no_data"}] * (count - 1),
         "camera_covered_radii": np.full(count, 0.81, dtype=np.float32),
@@ -343,6 +356,7 @@ def test_the_summary_states_each_cameras_response():
     assert _joint_summary(one, ["a.jpg"])[1:] == [
         "  Held-out leftover: R 0.107, G 0.136, B 0.223 stops (common 0.150, "
         "chromatic 0.059); R 5.5, G 5.4, B 6.2 stored levels",
+        "  View-direction terms: at no point",
         "  Vignetting kept: camera 0 to radius 0.81",
         "  Response calibrated: camera 0 to stored level 236, -1.28 stops there",
     ]
@@ -387,7 +401,7 @@ def test_the_summary_states_each_cameras_response():
             ),
         ]
     )
-    assert _joint_summary(many, ["a.jpg"])[3:] == [
+    assert _joint_summary(many, ["a.jpg"])[4:] == [
         "  Response calibrated: camera 0 to stored level 236, -1.28 stops there, "
         "camera 5 to stored level 211, -2.38 stops there",
         "  Response not calibrated: camera 1 (not determined: its coefficient is 1.37 "
@@ -403,9 +417,28 @@ def test_the_summary_states_each_cameras_response():
     # No camera calibrated, and the one left so had no data: no line of
     # reasons.
     none = _joint_report([(False, 0.0, 0.0, {"reason": "no_data"})])
-    assert _joint_summary(none, ["a.jpg"])[3:] == [
+    assert _joint_summary(none, ["a.jpg"])[4:] == [
         "  Response calibrated: by no camera"
     ]
+
+
+def test_the_summary_counts_the_points_with_a_view_direction_term():
+    """The step formats the figures of the report's view-direction terms;
+    the figures themselves are tested in Rust."""
+    report = _joint_report([(False, 0.0, 0.0, {"reason": "no_data"})])
+    report["point_count"] = 259
+    report["view_direction_term"] = {
+        "leftover_stops": 0.0554,
+        "leftover_without_term_stops": 0.0816,
+        "coefficient_spread_stops": 0.15,
+        "gain_noise_factor": 1.5,
+        "min_views": 6,
+        "point_count": 114,
+    }
+    assert _joint_summary(report, ["a.jpg"])[2] == (
+        "  View-direction terms: at 114 of 259 points, leftover 0.055 stops with "
+        "them and 0.082 without"
+    )
 
 
 def test_the_summary_states_each_cameras_vignetting():
@@ -429,7 +462,7 @@ def test_the_summary_states_each_cameras_vignetting():
         None,
         {"reason": "not_converged"},
     ]
-    assert _joint_summary(report, ["a.jpg"])[2:4] == [
+    assert _joint_summary(report, ["a.jpg"])[3:5] == [
         "  Vignetting kept: camera 0 to radius 0.69, camera 3 to radius 0.68",
         "  Vignetting not kept: camera 2 (not determined: its curve is not told "
         "from none, p 0.331, not under the 0.05 needed), camera 4 (not converged: "
@@ -448,13 +481,13 @@ def test_the_summary_states_each_cameras_vignetting():
             "standard_errors_stops_rgb": [float("inf")] * 3,
         }
     ]
-    assert _joint_summary(report, ["a.jpg"])[2:4] == [
+    assert _joint_summary(report, ["a.jpg"])[3:5] == [
         "  Vignetting kept: by no camera",
         "  Vignetting not kept: camera 4 (not determined: its views are in fewer "
         "than four groups of photographs, too few to tell a curve from none)",
     ]
     report["camera_vignetting_reasons"] = [{"reason": "no_data"}] * 5
-    assert _joint_summary(report, ["a.jpg"])[2:4] == [
+    assert _joint_summary(report, ["a.jpg"])[3:5] == [
         "  Vignetting kept: by no camera",
         "  Response calibrated: by no camera",
     ]

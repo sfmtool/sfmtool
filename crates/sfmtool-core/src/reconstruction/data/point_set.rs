@@ -11,6 +11,7 @@ use ndarray::{Array2, Array4};
 
 use sfmtool_sfmr_format::{
     FEATURE_SOURCE_EMBEDDED_PATCHES, FEATURE_SOURCE_SIFT_FILES, NO_REFERENCE_OBSERVATION,
+    POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
 };
 
 use super::PointConstraintColumns;
@@ -364,6 +365,15 @@ impl PointSet {
     /// Number of 3D points.
     pub fn point_count(&self) -> usize {
         self.points.len()
+    }
+
+    /// Whether point `p` is held or ranged by a constraint.
+    pub(crate) fn is_held_or_ranged(&self, p: usize) -> bool {
+        (self.point_constraints.as_ref()).is_some_and(|c| {
+            (c.point_constraints.get(p)).is_some_and(|&kind| {
+                kind == POINT_CONSTRAINT_HELD || kind == POINT_CONSTRAINT_RANGED
+            })
+        })
     }
 
     /// Number of track observations.

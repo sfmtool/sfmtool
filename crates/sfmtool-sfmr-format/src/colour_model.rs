@@ -363,13 +363,17 @@ pub struct ColourCalibrationRecord {
     /// The chromatic part of that spread, as
     /// [`Self::held_out_view_spread_common_stops`].
     pub held_out_view_spread_chromatic_stops: Option<f32>,
-    /// The variance the errors of the half fits' image records add to a
-    /// held-out residual, over the residual's variance without them. A
-    /// leftover, or a view spread, over the square root of one plus this is
-    /// the same with that part taken out. Finite and not negative. `None`
-    /// where the calibration did not measure it, which is what a file older
-    /// than [`crate::COLOUR_TEST_FORMAT_VERSION`] reads as.
-    pub held_out_record_variance_ratio: Option<f32>,
+    /// The variance the errors of the half fits' image records add to the
+    /// part of a held-out residual common to the three channels, over that
+    /// part's variance without them. The common part of the leftover, or of
+    /// the view spread, over the square root of one plus this is the same with
+    /// that part taken out. Finite and not negative. `None` where the
+    /// calibration did not measure it, which is what a file older than
+    /// [`crate::COLOUR_TEST_FORMAT_VERSION`] reads as.
+    pub held_out_record_variance_ratio_common: Option<f32>,
+    /// The same of the chromatic part, as
+    /// [`Self::held_out_record_variance_ratio_common`].
+    pub held_out_record_variance_ratio_chromatic: Option<f32>,
     /// The settings the calibration ran with.
     pub options: StoredColourCalibrationOptions,
     /// The colour test the calibration read from the reconstruction through
@@ -707,7 +711,8 @@ impl ColourModelColumns {
             for measured in [
                 &mut record.held_out_view_spread_common_stops,
                 &mut record.held_out_view_spread_chromatic_stops,
-                &mut record.held_out_record_variance_ratio,
+                &mut record.held_out_record_variance_ratio_common,
+                &mut record.held_out_record_variance_ratio_chromatic,
             ]
             .into_iter()
             .flatten()
@@ -806,7 +811,10 @@ impl ColourModelColumns {
                 "held_out_view_spread_common_stops": record.held_out_view_spread_common_stops,
                 "held_out_view_spread_chromatic_stops":
                     record.held_out_view_spread_chromatic_stops,
-                "held_out_record_variance_ratio": record.held_out_record_variance_ratio,
+                "held_out_record_variance_ratio_common":
+                    record.held_out_record_variance_ratio_common,
+                "held_out_record_variance_ratio_chromatic":
+                    record.held_out_record_variance_ratio_chromatic,
                 "options": {
                     "min_observations": record.options.min_observations,
                     "min_texels": record.options.min_texels,
@@ -995,10 +1003,11 @@ fn three_floats(what: &str, value: &Value) -> Result<[f32; 3], String> {
 
 /// The keys of a `calibration` object that hold a number the calibration may
 /// not have measured, or `null`, since [`crate::COLOUR_TEST_FORMAT_VERSION`].
-const MEASURED_KEYS: [&str; 3] = [
+const MEASURED_KEYS: [&str; 4] = [
     "held_out_view_spread_common_stops",
     "held_out_view_spread_chromatic_stops",
-    "held_out_record_variance_ratio",
+    "held_out_record_variance_ratio_common",
+    "held_out_record_variance_ratio_chromatic",
 ];
 
 /// The `calibration` object of a file of format version `version` as a
@@ -1108,7 +1117,8 @@ fn parse_calibration(
                     .map(Some)
                     .map_err(|why| format!("{why}, or null where it was not measured")),
             };
-            let [view_common, view_chromatic, ratio] = MEASURED_KEYS.map(measured);
+            let [view_common, view_chromatic, ratio_common, ratio_chromatic] =
+                MEASURED_KEYS.map(measured);
             let options_what = format!("{what}.options");
             let options = exact_object(
                 &options_what,
@@ -1143,7 +1153,8 @@ fn parse_calibration(
                 )?,
                 held_out_view_spread_common_stops: view_common?,
                 held_out_view_spread_chromatic_stops: view_chromatic?,
-                held_out_record_variance_ratio: ratio?,
+                held_out_record_variance_ratio_common: ratio_common?,
+                held_out_record_variance_ratio_chromatic: ratio_chromatic?,
                 options: StoredColourCalibrationOptions {
                     min_observations: small("min_observations")?,
                     min_texels: small("min_texels")?,
@@ -1802,7 +1813,8 @@ pub fn validate_colour_model(
     let measured = [
         record.held_out_view_spread_common_stops,
         record.held_out_view_spread_chromatic_stops,
-        record.held_out_record_variance_ratio,
+        record.held_out_record_variance_ratio_common,
+        record.held_out_record_variance_ratio_chromatic,
     ];
     for (key, value) in MEASURED_KEYS.into_iter().zip(measured) {
         let Some(value) = value else { continue };

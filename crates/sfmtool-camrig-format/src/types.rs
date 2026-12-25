@@ -309,7 +309,8 @@ impl CamRigData {
     ///
     /// Run on both write and read: a file whose content hashes are valid but
     /// whose tables are inconsistent — an out-of-range camera index, a
-    /// non-unit quaternion, a count that disagrees with a table length —
+    /// non-unit quaternion, a translation that is not finite, a count that
+    /// disagrees with a table length —
     /// must be rejected before a downstream consumer can panic on it. The
     /// metadata's own rules come first, through [`CamRigMetadata::validate`].
     pub fn validate(&self) -> Result<(), CamRigError> {
@@ -393,16 +394,11 @@ impl CamRigData {
                 )));
             }
         }
-        for i in 0..s {
-            let q = self.quaternions_wxyz.row(i);
-            let norm = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-            // A NaN norm compares false with anything, so it is checked on its own.
-            if norm.is_nan() || (norm - 1.0).abs() > 1e-6 {
-                return Err(CamRigError::InvalidFormat(format!(
-                    "sensor {i} quaternion is not unit length (norm {norm})"
-                )));
-            }
-        }
+        let sensor = |i: usize| format!("sensor {i}");
+        sfmtool_archive_io::validate_sensor_quaternions(self.quaternions_wxyz.view(), sensor)
+            .map_err(CamRigError::InvalidFormat)?;
+        sfmtool_archive_io::validate_sensor_translations(self.translations_xyz.view(), sensor)
+            .map_err(CamRigError::InvalidFormat)?;
 
         Ok(())
     }

@@ -7,6 +7,7 @@
 //! `seoul_bull_sculpture`; then the same for the calibration of the images
 //! a model holds as not calibrated.
 
+mod direction_terms;
 mod keep_rule;
 mod operations;
 mod own_texels;
@@ -197,6 +198,7 @@ fn synthetic_tiles_of_brightness(
             })
             .collect();
         points.push(PointTiles {
+            directions: None,
             point: point as u32,
             texels: TEXELS,
             views,
@@ -774,12 +776,13 @@ fn the_record_variance_ratio_is_the_part_of_the_leftover_the_half_fits_records_a
         .map(|stops| stops * stops)
     };
     let many = calibrated(600, 1);
-    let ratio = many.held_out_record_variance_ratio;
+    let ratio = many.held_out_record_variance_ratio_common;
+    assert_eq!(ratio, many.held_out_record_variance_ratio_chromatic);
     assert!((0.0055..0.0060).contains(&ratio), "{ratio}");
     let few: Vec<ColourCalibration> = (0..40).map(|seed| calibrated(18, 100 + seed)).collect();
     let mean =
         |of: &dyn Fn(&ColourCalibration) -> f32| few.iter().map(of).sum::<f32>() / few.len() as f32;
-    let ratio = mean(&|c| c.held_out_record_variance_ratio);
+    let ratio = mean(&|c| c.held_out_record_variance_ratio_common);
     assert!((0.19..0.24).contains(&ratio), "{ratio}");
     // Over 400 such calibrations the leftover's variance is 1.23 times that
     // of calibrations of 600 points, and 1.02 times once the ratio is taken
@@ -787,7 +790,7 @@ fn the_record_variance_ratio_is_the_part_of_the_leftover_the_half_fits_records_a
     for (part, known) in variances(&many).into_iter().enumerate() {
         let whole = mean(&|c| variances(c)[part]) / known;
         let without =
-            mean(&|c| variances(c)[part] / (1.0 + c.held_out_record_variance_ratio)) / known;
+            mean(&|c| variances(c)[part] / (1.0 + c.held_out_record_variance_ratio_common)) / known;
         assert!(whole > 1.2, "part {part}: {whole}");
         assert!((0.9..1.13).contains(&without), "part {part}: {without}");
     }
@@ -881,7 +884,7 @@ fn the_view_spread_of_a_calibration_is_one_view_s_error_at_any_view_count() {
     for (case, tiles) in cases {
         let c = calibrate_tiles(&tiles, &image_cameras, 1, &options);
         let over_known = |common: f32, chromatic: f32| {
-            let records = 1.0 + c.held_out_record_variance_ratio;
+            let records = 1.0 + c.held_out_record_variance_ratio_common;
             [
                 common * common / records / (0.01 / 3.0),
                 chromatic * chromatic / records / (0.02 / 3.0),
@@ -1243,7 +1246,7 @@ fn a_fit_stops_inside_its_solve_when_cancelled() {
         vignetting: &[false],
         response: &[false],
     };
-    let fitted = fit_increment(&rows, &groups, terms, &Progress::none()).unwrap();
+    let fitted = fit_increment(&rows, &groups, terms, None, &Progress::none()).unwrap();
     // The offsets come back up to the gauge, a constant over the images.
     let shift = fitted.image_log2_gains[0][0] - offsets[0];
     for (image, offset) in offsets.iter().enumerate() {
@@ -1257,7 +1260,7 @@ fn a_fit_stops_inside_its_solve_when_cancelled() {
     let flag = AtomicBool::new(true);
     let cancelled = Progress::none().cancelled_by(&flag);
     assert_eq!(
-        fit_increment(&rows, &groups, terms, &cancelled),
+        fit_increment(&rows, &groups, terms, None, &cancelled),
         Err(crate::progress::Cancelled)
     );
 }
@@ -2003,7 +2006,13 @@ fn settled(calibration: &ColourCalibration) -> SettledColourCalibration<'_> {
         image_connected_sets: &calibration.image_connected_sets,
         held_out_leftover_common_stops: calibration.held_out_leftover_common_stops,
         held_out_leftover_chromatic_stops: calibration.held_out_leftover_chromatic_stops,
-        held_out_record_variance_ratio: calibration.held_out_record_variance_ratio,
+        held_out_record_variance_ratios: [
+            calibration.held_out_record_variance_ratio_common,
+            calibration.held_out_record_variance_ratio_chromatic,
+        ],
+        view_direction_terms: (calibration.view_direction_term.as_ref()).map(|figures| {
+            SettledViewDirectionTerms::new(&calibration.point_view_direction_terms, figures)
+        }),
     }
 }
 
@@ -2034,7 +2043,9 @@ fn referenced(rendered: &Rendered, settled: &SettledColourCalibration<'_>) -> Re
         };
         out.common_texel_count += (uncalibrated.len() * TEXELS) as u64;
         out.points.push(ReferencedPoint {
+            direction_stops: None,
             reference: PointTiles {
+                directions: None,
                 point: point.point,
                 texels: TEXELS,
                 views: (references.iter())
@@ -2308,7 +2319,7 @@ fn an_added_image_the_data_do_not_determine_stays_not_calibrated() {
     assert!(added.image_observation_counts[6] > 100);
     assert_eq!(added.image_observation_counts[7..], [1, 12, 0, 0, 0]);
     let leftover = floors(&joint);
-    let records = (1.0 + joint.held_out_record_variance_ratio).sqrt();
+    let records = (1.0 + joint.held_out_record_variance_ratio_common).sqrt();
     assert!(records > 1.001, "{records}");
     let errors: Vec<[f32; 2]> = (added.image_record_standard_errors.iter())
         .map(|e| e.to_array())
@@ -2527,7 +2538,10 @@ fn the_huber_location_is_the_mean_of_close_values_and_bounds_a_far_one() {
 #[test]
 fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_is_refused() {
     let model = random_model(3, 0.5, 0.1, vec![CameraVignetting::default()], 1);
-    let run_with = |sets: &[u32], leftover: [f32; 2], ratio: f32| {
+    let run_with_terms = |sets: &[u32],
+                          leftover: [f32; 2],
+                          ratio: f32,
+                          terms: Option<SettledViewDirectionTerms<'_>>| {
         calibrate_images_from_tiles(
             &Referenced::default(),
             &SettledColourCalibration {
@@ -2535,12 +2549,15 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
                 image_connected_sets: sets,
                 held_out_leftover_common_stops: leftover[0],
                 held_out_leftover_chromatic_stops: leftover[1],
-                held_out_record_variance_ratio: ratio,
+                held_out_record_variance_ratios: [0.02, ratio],
+                view_direction_terms: terms,
             },
             &ColourCalibrationOptions::default(),
             &Progress::none(),
         )
     };
+    let run_with =
+        |sets: &[u32], leftover: [f32; 2], ratio: f32| run_with_terms(sets, leftover, ratio, None);
     let run = |sets: &[u32], leftover: [f32; 2]| run_with(sets, leftover, 0.02);
     assert_eq!(
         run(&[0, 0], [0.1; 2]),
@@ -2575,6 +2592,31 @@ fn a_settled_calibration_is_checked_and_a_record_given_to_an_uncalibrated_image_
         run_with(&[0; 3], [0.1; 2], f32::NAN),
         Err(ColourCalibrationError::HeldOutRecordVarianceRatio { value }) if value.is_nan()
     ));
+    // The view-direction terms: finite coefficients and a share from 0 to 1.
+    let run_terms = |coefficient: f32, leftover_share: f32| {
+        let coefficients = [None, Some([0.1, coefficient, 0.0])];
+        let terms = SettledViewDirectionTerms {
+            coefficients: &coefficients,
+            leftover_share,
+        };
+        run_with_terms(&[0; 3], [0.1; 2], 0.02, Some(terms))
+    };
+    for share in [0.0, 1.0] {
+        assert!(run_terms(0.2, share).is_ok(), "{share}");
+    }
+    for (coefficient, share) in [
+        (f32::NAN, 0.5),
+        (f32::INFINITY, 0.5),
+        (0.2, -0.1),
+        (0.2, 1.1),
+        (0.2, f32::NAN),
+    ] {
+        assert_eq!(
+            run_terms(coefficient, share),
+            Err(ColourCalibrationError::ViewDirectionTerms),
+            "{coefficient}, {share}"
+        );
+    }
     // An image that is not calibrated holds the identity record, so no
     // model gives the fit a record of the caller's to start from: `new`
     // refuses one, in the exposure offset and in a channel offset.
@@ -2755,7 +2797,8 @@ fn a_model_or_views_that_do_not_fit_the_reconstruction_are_errors() {
                 image_connected_sets: sets,
                 held_out_leftover_common_stops: leftover[0],
                 held_out_leftover_chromatic_stops: leftover[1],
-                held_out_record_variance_ratio: 0.02,
+                held_out_record_variance_ratios: [0.02; 2],
+                view_direction_terms: None,
             },
             &options,
             &Progress::none(),

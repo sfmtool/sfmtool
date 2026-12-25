@@ -297,8 +297,9 @@ and combined, and for the hex encoding.
   version 2 name of `SIMPLE_FISHEYE`, and no `EQUIRECTANGULAR` camera's
   `parameters` has a key
   ([Version 2 → Version 3](#version-2--version-3)).
-- Every quaternion is unit length: its Euclidean norm differs from 1 by at
-  most `1e-6`.
+- Every component of every quaternion and translation is finite, and every
+  quaternion is unit length: its Euclidean norm differs from 1 by at most
+  `1e-6`.
 - Every image pattern is a non-empty relative forward-slash path: no leading
   `/`, no `:` as its second byte (a drive prefix such as `C:`), no `..`
   component, and every `**` stands alone as a whole path segment.
@@ -637,18 +638,21 @@ input the file does not store; `resample_atlas` uses the angle as the radius
 inside which a direction is taken from a single tile. `measured_max_nn_angle`
 is exposed by `measured_max_nn_angle()` and used by no algorithm.
 
-### Files with a refused rotation
+### Files with a refused sensor pose
 
-A file in which a sensor's quaternion is not of unit length, or holds NaN,
-breaks a rule of [Data ordering and
-constraints](#data-ordering-and-constraints) and is refused
+A file in which a sensor's quaternion is not of unit length, or its quaternion
+or translation holds NaN or an infinite number, breaks a rule of [Data ordering
+and constraints](#data-ordering-and-constraints) and is refused
 ([format-versions.md § Refusing a file that breaks a
 rule](format-versions.md#refusing-a-file-that-breaks-a-rule)). `sfm camrig cp`
-of sfmtool 0.4 and 0.4.1 wrote NaN for a `rig_config.json` whose
-`cam_from_rig_rotation` holds NaN or a number too large for a double, or
-numbers so small that the length computed from them is 0, and copied a NaN
-rotation from a `.camrig` or `.sfmr` file that held one. Correct the rotation
-in `rig_config.json`, or make the source file again, and copy the rig again.
+of sfmtool 0.4 and 0.4.1 could write one from two kinds of source:
+
+- **A `rig_config.json`** whose `cam_from_rig_rotation` holds NaN, an infinite
+  number or numbers so small that the length computed from them is 0, or whose
+  `cam_from_rig_translation` holds NaN or an infinite number. Correct the pose
+  in `rig_config.json` and convert the rig again.
+- **A `.camrig` or `.sfmr` file** that held such a pose, which the command
+  copied. Make the source file again, then copy the rig again.
 
 ## Version History
 

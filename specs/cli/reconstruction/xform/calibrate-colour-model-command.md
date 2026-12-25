@@ -8,6 +8,9 @@ different pixel values in different photographs. The colour model says by
 how much: per image an exposure offset and three channel offsets, and per
 camera a vignetting curve and a response, how the curve the camera stores
 light through differs from the sRGB curve in its highlights, all in stops.
+Beside them the step fits, per point with enough views, how the brightness of
+its patch varies with the direction it is seen from, its **view-direction
+term**.
 The step compares the views of each point with one another in the
 workspace's photographs, fits those numbers, and prints how many images it
 calibrated and how much brightness difference between views the model
@@ -16,7 +19,7 @@ and pose of the input is in the output as it was, and no reading of the
 reconstruction uses the model. The model, its calibration and the words
 this spec uses (**calibrated**, **joint calibration**, **held-out
 leftover**, **leftover in stored levels**, **covered radius**,
-**response**, **covered level**) are specified in
+**response**, **covered level**, **view-direction term**) are specified in
 [core/reconstruction/colour-model.md](../../../core/reconstruction/colour-model.md).
 
 ## Command syntax
@@ -113,10 +116,12 @@ by the calibration's result, in the `.sfmr` file's `colour_model/` section
 ([formats/sfmr-file-format.md § "Colour model"](../../../formats/sfmr-file-format.md#11-colour-model-version-19)):
 
 - **`images=all`**: the fitted model, each camera's response and covered
-  level among it, the standard errors of each calibrated image's record, and
+  level among it, the standard errors of each calibrated image's record,
+  each point's view-direction term, and
   a calibration record of this calibration: each image's connected set, the
   points and observations it used, its held-out leftover in stops and in
-  stored levels, its options, and the colour test read through the fitted
+  stored levels, the figures the terms were fitted under, its options, and the
+  colour test read through the fitted
   model from the same photographs: the noise floors, the bar and the
   minimum region that `--clear-inconsistent-colour` at its defaults and the
   masked-plane normal then judge by without reading them again
@@ -125,7 +130,7 @@ by the calibration's result, in the `.sfmr` file's `colour_model/` section
 - **`images=uncalibrated`**: the model held, with each newly calibrated
   image's record and standard error added. Every other record, standard
   error, curve and response is the input's bit for bit, nothing is
-  recentred, and the
+  recentred, the points' view-direction terms are the input's, and the
   calibration record still describes the last joint calibration: its counts,
   leftover and options are unchanged, and only its connected sets take the
   set each newly calibrated image was fitted in. Where an image was newly
@@ -156,11 +161,13 @@ ground truth with no value:
   read null views...
     ...done (0.0s)
   318 near-identical pairs, bars from near_identical_pairs
-  Calibrated 17 of 17 images from 259 points and 1235 observations in 3 rounds
-  Held-out leftover: R 0.087, G 0.076, B 0.116 stops (common 0.085, chromatic 0.048); R 3.0, G 2.5, B 3.2 stored levels
-  Vignetting kept: camera 0 to radius 0.83
+  Calibrated 17 of 17 images from 259 points and 1235 observations in 4 rounds
+  Held-out leftover: R 0.088, G 0.079, B 0.117 stops (common 0.090, chromatic 0.048); R 3.1, G 2.6, B 3.1 stored levels
+  View-direction terms: at 80 of 259 points, leftover 0.048 stops with them and 0.058 without
+  Vignetting kept: by no camera
+  Vignetting not kept: camera 0 (not determined: its curve is not told from none, p 0.142, not under the 0.05 needed)
   Response calibrated: by no camera
-  Response not calibrated: camera 0 (not better: held-out leftover 2.93 stored levels with the response, not below 2.92 without)
+  Response not calibrated: camera 0 (not better: held-out leftover 2.90 stored levels with the response, not below 2.89 without)
 ```
 
 On `dino_dog_toy`'s ground truth, whose camera keeps its response, the
@@ -188,6 +195,12 @@ response line reads:
   the report's `held_out_leftover_levels_rgb`. The stops are those of the
   model's own decode, so they compare with another file's only where both
   hold the same responses; the stored levels compare with any file's.
+- **`View-direction terms`** gives how many of the points the fit used have a
+  view-direction term, and the standard deviation of a view's brightness about
+  its point's level and term, and about its level alone, in stops: the report's
+  `view_direction_term`, its `point_count`, `leftover_stops` and
+  `leftover_without_term_stops`. It says `at no point` where no point has one.
+  Unlike the held-out leftover, neither holds the noise of reading a view.
 - **`Vignetting kept`** names each camera that keeps a curve and the
   covered radius past which the curve is held, in units of the
   centre-to-corner distance, or says `by no camera`.
@@ -249,7 +262,7 @@ image 2's record reset to not calibrated:
   fit colour records...
     ...done (0.0s)
   1 newly calibrated, 0 left not calibrated
-  Calibrated 1 of 1 image that was not calibrated, against the leftover 0.084 common and 0.047 chromatic stops; 16 were calibrated already
+  Calibrated 1 of 1 image that was not calibrated, against the leftover 0.090 common and 0.048 chromatic stops; 16 were calibrated already
   Newly calibrated: seoul_bull_sculpture_03.jpg (100 views)
 ```
 

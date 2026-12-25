@@ -47,7 +47,7 @@ what the model holds now (`state::edits::colour_model_state`):
 > identity response. Reads no files. Runs on a worker thread; Undo (Ctrl+Z)
 > puts the colour model back. 17 of 17
 > images are calibrated; the last joint calibration's held-out leftover is
-> R 0.087, G 0.076, B 0.116 stops; cameras with a calibrated response: 0 of
+> R 0.088, G 0.079, B 0.117 stops; cameras with a calibrated response: 0 of
 > 1.
 
 The last sentence reads `1 of 17 images is calibrated; …` for one image,

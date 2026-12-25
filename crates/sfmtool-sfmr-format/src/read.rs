@@ -1578,6 +1578,9 @@ fn read_rig_frames(
             Array2::from_shape_vec((sensor_count, 4), sensor_quaternions_vec).map_err(|e| {
                 SfmrError::ShapeMismatch(format!("sensor quaternions reshape: {e}"))
             })?;
+        rigs_metadata
+            .validate_sensor_quaternions(sensor_quaternions_wxyz.view())
+            .map_err(SfmrError::InvalidFormat)?;
 
         let sensor_translations_vec: Vec<f64> = read_binary_array(
             archive,
@@ -1588,6 +1591,9 @@ fn read_rig_frames(
             Array2::from_shape_vec((sensor_count, 3), sensor_translations_vec).map_err(|e| {
                 SfmrError::ShapeMismatch(format!("sensor translations reshape: {e}"))
             })?;
+        rigs_metadata
+            .validate_sensor_translations(sensor_translations_xyz.view())
+            .map_err(SfmrError::InvalidFormat)?;
 
         // Frames
         let frames_metadata: FramesMetadata = read_json_entry(archive, entries::frames_metadata())?;

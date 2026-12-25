@@ -112,21 +112,25 @@ def _write(
     rig_attributes: dict | None = None,
     zstd_level: int = 3,
 ) -> None:
-    """Write a `.camrig` file from prepared columnar rig data."""
+    """Write a `.camrig` file from prepared columnar rig data. Raises
+    `CamrigCpError` when the writer refuses the data or cannot write the file."""
     from .._sfmtool.fileio import write_camrig
 
-    write_camrig(
-        path=str(output),
-        name=name,
-        rig_type=rig_type,
-        cameras=cameras,
-        sensor_image_patterns=patterns,
-        camera_indexes=[int(c) for c in camera_indexes],
-        quaternions_wxyz=np.ascontiguousarray(quats, dtype=np.float64),
-        translations_xyz=np.ascontiguousarray(trans, dtype=np.float64),
-        rig_attributes=rig_attributes,
-        zstd_level=zstd_level,
-    )
+    try:
+        write_camrig(
+            path=str(output),
+            name=name,
+            rig_type=rig_type,
+            cameras=cameras,
+            sensor_image_patterns=patterns,
+            camera_indexes=[int(c) for c in camera_indexes],
+            quaternions_wxyz=np.ascontiguousarray(quats, dtype=np.float64),
+            translations_xyz=np.ascontiguousarray(trans, dtype=np.float64),
+            rig_attributes=rig_attributes,
+            zstd_level=zstd_level,
+        )
+    except (ValueError, OSError) as e:
+        raise CamrigCpError(f"could not write {output}: {e}") from None
 
 
 def _parse_sensor_range(expr: str, sensor_count: int, source: Path) -> list[int]:

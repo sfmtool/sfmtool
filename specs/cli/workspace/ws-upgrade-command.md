@@ -148,7 +148,7 @@ These files are listed in the report with the reason, and left unchanged:
 - a file of any version that breaks a rule of its format, where the run reads
   the part that does, such as a `.sfmr`, `.matches` or `.kdf` file in which an
   image name repeats another or breaks the image name rule, or a `.camrig` file
-  with a rotation that is not a number. A released sfmtool could write some of
+  with a sensor pose that is not finite. A released sfmtool could write some of
   these;
   [format-versions.md § Refusing a file that breaks a rule](../../formats/format-versions.md#refusing-a-file-that-breaks-a-rule)
   says why it is refused and links what to do with it;

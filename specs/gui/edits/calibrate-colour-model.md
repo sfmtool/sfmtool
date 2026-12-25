@@ -165,8 +165,8 @@ answers with `Finished::NoChange`: it pushes no version, and its entry says so.
 
 | | Calibrate Colour Model | Calibrate Images Not Calibrated |
 |---|---|---|
-| Version label | `Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.087, G 0.076, B 0.116 stops` | `Calibrated 2 images of seoul_bull that were not calibrated` |
-| Entry | that label, then the leftover in stored levels, the points, observations and rounds, the response of each camera, then the serials | that label, then the leftover the records were judged against, the images left not calibrated with their reasons and the images calibrated already, then the serials |
+| Version label | `Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.088, G 0.079, B 0.117 stops` | `Calibrated 2 images of seoul_bull that were not calibrated` |
+| Entry | that label, then the leftover in stored levels, the points, observations and rounds, the points with a view-direction term, the response of each camera, then the serials | that label, then the leftover the records were judged against, the images left not calibrated with their reasons and the images calibrated already, then the serials |
 
 One version, a bulk edit with a new base and an empty overlay, pushed by the
 frame that polls the finished task. No point moves and no index changes, so
@@ -178,7 +178,8 @@ proposed, so the Edit History panel says what each calibration measured. Where
 no image was calibrated it reads `Calibrated the colour model of seoul_bull:
 no image calibrated`. The label stays in stops, the figure the records are
 judged by. The entry adds the held-out leftover in stored levels, the figure
-that compares across files, then what it was fitted from, then each
+that compares across files, then what it was fitted from, then the points
+with a view-direction term, then each
 camera's vignetting and response as the `Vignetting kept`, `Vignetting not
 kept`, `Response calibrated` and `Response not calibrated` lines of
 `sfm xform --calibrate-colour-model`'s summary give them
@@ -189,17 +190,26 @@ ground truth, whose camera's response is not calibrated:
 
 ```text
 Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover
-R 0.087, G 0.076, B 0.116 stops and R 3.0, G 2.5, B 3.2 stored levels, from
-259 points and 1235 observations in 3 rounds; vignetting kept: camera 0 to
-radius 0.83; response calibrated: by no camera; response not calibrated:
-camera 0 (not better: held-out leftover 2.93 stored levels with the
-response, not below 2.92 without) (v3 → v4)
+R 0.088, G 0.079, B 0.117 stops and R 3.1, G 2.6, B 3.1 stored levels, from
+259 points and 1235 observations in 4 rounds; view-direction terms: at 80 of
+259 points, leftover 0.048 stops with them and 0.058 without; vignetting kept:
+by no camera; vignetting not kept: camera 0 (not determined: its curve is not
+told from none, p 0.142, not under the 0.05 needed); response calibrated: by no
+camera; response not calibrated: camera 0 (not better: held-out leftover 2.90
+stored levels with the response, not below 2.89 without) (v3 → v4)
 ```
 
 Where the fit on every point ended on the most rounds allowed without
 meeting its tolerance (the report's `converged` is false), the rounds read
 as the summary's line reads them: `… in 20 rounds, the most allowed,
-without meeting the tolerance; vignetting kept: …`.
+without meeting the tolerance; view-direction terms: …`.
+
+The clause `view-direction terms: at …` gives how many of the points the fit
+used have a view-direction term, and the spread of a view's brightness about
+its point with the terms and without them, from the report's
+`view_direction_term`
+([core/reconstruction/colour-model.md § The view-direction terms in the fit](../../core/reconstruction/colour-model.md#the-view-direction-terms-in-the-fit)).
+It reads `view-direction terms: at no point` where no point has one.
 
 The clause `vignetting kept: camera 0 to radius 0.83` names each camera that
 keeps a curve with its covered radius, joined by commas, or reads
@@ -242,7 +252,7 @@ of zero left out:
 
 ```text
 Calibrated 2 images of seoul_bull that were not calibrated: judged against the
-held-out leftover 0.084 common and 0.047 chromatic stops, 3 images left not
+held-out leftover 0.090 common and 0.048 chromatic stops, 3 images left not
 calibrated (1 with no view that can be compared with calibrated views, 2 whose
 record's standard error is not below the held-out leftover), 12 images
 calibrated already (v4 → v5)
@@ -273,7 +283,7 @@ refused:`.
 
 - **`Drop Colour Model`'s hover text** ends with what the model holds,
   `state::edits::colour_model_state`: *"17 of 17 images are calibrated; the
-  last joint calibration's held-out leftover is R 0.087, G 0.076, B 0.116
+  last joint calibration's held-out leftover is R 0.088, G 0.079, B 0.117
   stops; cameras with a calibrated response: 0 of 1."*, or *"No image is
   calibrated."*, which reads *"No image is calibrated; cameras with a
   calibrated response: 1 of 1."* where some camera's response is

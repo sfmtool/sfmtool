@@ -1811,7 +1811,9 @@ impl PySfmrReconstruction {
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
     /// ``"anisotropic"``). ``progress``, a :class:`sfmtool.progress.Progress`,
     /// receives the phases ``render tiles``, with a count of ``points``, and
-    /// ``fit colour model``, with a count of ``fits`` up to 32, then
+    /// ``fit colour model``, with a count of ``fits`` up to 32 and, inside it
+    /// where points have view-direction terms, ``settle direction terms`` with
+    /// a count of ``repeats``, then
     /// ``read noise floors`` and ``read null views`` of the colour test, each
     /// with a count of ``points``; cancelling it stops the call. The points are rendered in parallel with the GIL
     /// released, while the calling thread takes the GIL every 50 ms to run
@@ -1840,9 +1842,17 @@ impl PySfmrReconstruction {
     /// ``held_out_view_spread_chromatic_stops`` (the spread of one view's
     /// own error in stops, the leftover's two parts without the noise of the
     /// views each view is read against, ``nan`` when nothing was calibrated),
-    /// ``held_out_record_variance_ratio`` (the variance the errors of the
-    /// half fits' image records add to a held-out residual, over its
-    /// variance without them, ``nan`` when nothing was calibrated),
+    /// ``held_out_record_variance_ratio_common`` and
+    /// ``held_out_record_variance_ratio_chromatic`` (the variance the errors
+    /// of the half fits' image records add to the part of a held-out residual
+    /// common to the channels and to its chromatic part, over the part's
+    /// variance without them, ``nan`` when nothing was calibrated; equal
+    /// where no point has a view-direction term),
+    /// ``view_direction_term`` (the figures the points' view-direction terms
+    /// were fitted under, a dict with the keys of
+    /// ``colour_model["calibration"]["view_direction_term"]``, or ``None``
+    /// where no point has one; the terms are
+    /// :attr:`point_view_direction_coefficients` of the reconstruction),
     /// ``uncorrected_spread_stops_rgb``, ``rounds`` (the rounds the fit on
     /// every point that gave the model ran), ``converged`` (whether that fit
     /// met ``tolerance_stops`` rather than ending on ``max_rounds`` short of

@@ -7,7 +7,9 @@
 //! views of its point, and the image's record is the robust location of
 //! those gains.
 
+use nalgebra::Vector3;
 use rayon::prelude::*;
+use sfmtool_sfmr_format::ViewDirectionTermFigures;
 
 use crate::camera::sampler::RegionPool;
 use crate::camera::{PhotographCache, PhotographReadError};
@@ -55,12 +57,46 @@ pub struct SettledColourCalibration<'a> {
     /// what the standard error of newly fitted channel offsets is judged
     /// against. Finite and not negative.
     pub held_out_leftover_chromatic_stops: f32,
-    /// The part of both leftovers the errors of its half fits' records are
-    /// ([`ColourCalibration::held_out_record_variance_ratio`](super::ColourCalibration::held_out_record_variance_ratio)),
+    /// The part of the common and of the chromatic leftover the errors of its
+    /// half fits' records are
+    /// ([`ColourCalibration::held_out_record_variance_ratio_common`](super::ColourCalibration::held_out_record_variance_ratio_common)),
     /// which is taken out of them where they stand for the spread of an
     /// image's views. Finite and not negative; `0` where it was not
     /// measured, which takes nothing out.
-    pub held_out_record_variance_ratio: f32,
+    pub held_out_record_variance_ratios: [f32; 2],
+    /// The view-direction terms fitted beside the model's records, `None`
+    /// where no point has one.
+    pub view_direction_terms: Option<SettledViewDirectionTerms<'a>>,
+}
+
+/// The view-direction terms of a settled calibration
+/// ([`SettledColourCalibration::view_direction_terms`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SettledViewDirectionTerms<'a> {
+    /// Per point of the reconstruction, its coefficients along its patch
+    /// frame's unit `u`, unit `v` and outward normal, in stops, and `None`
+    /// for a point with no term. A point past the end has none.
+    pub coefficients: &'a [Option<[f32; 3]>],
+    /// The share of the variance of a view's gain about its point's level
+    /// that is left once its term is known: the square of
+    /// `leftover_stops / leftover_without_term_stops` of the figures
+    /// ([`ViewDirectionTermFigures`]). From 0 to 1.
+    pub leftover_share: f32,
+}
+
+impl<'a> SettledViewDirectionTerms<'a> {
+    /// The terms `coefficients` with the share `figures` give.
+    pub fn new(coefficients: &'a [Option<[f32; 3]>], figures: &ViewDirectionTermFigures) -> Self {
+        let share = (figures.leftover_stops / figures.leftover_without_term_stops).powi(2);
+        Self {
+            coefficients,
+            leftover_share: if share.is_finite() {
+                share.clamp(0.0, 1.0)
+            } else {
+                1.0
+            },
+        }
+    }
 }
 
 /// What [`calibrate_uncalibrated_images`] did with one image.
@@ -205,7 +241,7 @@ pub struct UncalibratedImageCalibration {
 /// use sfmtool_core::progress::Progress;
 /// use sfmtool_core::reconstruction::colour_model::{
 ///     calibrate_colour_model, calibrate_uncalibrated_images, ColourCalibrationOptions,
-///     SettledColourCalibration,
+///     SettledColourCalibration, SettledViewDirectionTerms,
 /// };
 /// use sfmtool_core::SfmrReconstruction;
 ///
@@ -237,7 +273,12 @@ pub struct UncalibratedImageCalibration {
 ///         image_connected_sets: &sets,
 ///         held_out_leftover_common_stops: joint.held_out_leftover_common_stops,
 ///         held_out_leftover_chromatic_stops: joint.held_out_leftover_chromatic_stops,
-///         held_out_record_variance_ratio: joint.held_out_record_variance_ratio,
+///         held_out_record_variance_ratios: [
+///             joint.held_out_record_variance_ratio_common,
+///             joint.held_out_record_variance_ratio_chromatic,
+///         ],
+///         view_direction_terms: (joint.view_direction_term.as_ref())
+///             .map(|f| SettledViewDirectionTerms::new(&joint.point_view_direction_terms, f)),
 ///     },
 ///     &options,
 ///     &Progress::none(),
@@ -456,9 +497,18 @@ fn validate_settled_sizes(
             return Err(ColourCalibrationError::HeldOutLeftover { part, value });
         }
     }
-    let ratio = settled.held_out_record_variance_ratio;
-    if !(ratio.is_finite() && ratio >= 0.0) {
-        return Err(ColourCalibrationError::HeldOutRecordVarianceRatio { value: ratio });
+    for value in settled.held_out_record_variance_ratios {
+        if !(value.is_finite() && value >= 0.0) {
+            return Err(ColourCalibrationError::HeldOutRecordVarianceRatio { value });
+        }
+    }
+    if let Some(terms) = settled.view_direction_terms {
+        let finite = |b: &[f32; 3]| b.iter().all(|b| b.is_finite());
+        if !(0.0..=1.0).contains(&terms.leftover_share)
+            || !terms.coefficients.iter().flatten().all(finite)
+        {
+            return Err(ColourCalibrationError::ViewDirectionTerms);
+        }
     }
     Ok(())
 }
@@ -636,6 +686,19 @@ fn render_point(
     for (at, &s) in texels.iter().enumerate() {
         place[s] = at as u32;
     }
+    let coefficients = (settled.view_direction_terms)
+        .and_then(|terms| terms.coefficients.get(p).copied().flatten())
+        .map(|b| Vector3::from(b.map(f64::from)));
+    let said = |view: &RenderedView| {
+        let of = views[view.image as usize].as_ref();
+        let direction = of.map(|of| view.direction_in_patch(patch, of));
+        coefficients
+            .zip(direction)
+            .map_or(0.0, |(b, d)| b.dot(&d) as f32)
+    };
+    let mut direction_stops: Vec<f32> = (kept_references.iter())
+        .map(|&v| said(&reference_views[v]))
+        .collect();
     let mut kept = Vec::new();
     for view in &uncalibrated_views {
         let own: Vec<usize> = (texels.iter().copied())
@@ -644,6 +707,7 @@ fn render_point(
         if own.len() < options.min_texels {
             continue;
         }
+        direction_stops.push(said(view));
         kept.push(UncalibratedView {
             texels: own.iter().map(|&s| place[s]).collect(),
             view: view.on_texels(&texels, &own, recon),
@@ -659,6 +723,7 @@ fn render_point(
                 &texels,
                 recon,
             ),
+            direction_stops: coefficients.map(|_| direction_stops),
             set: connected_set,
             views: kept,
         });
@@ -740,11 +805,20 @@ pub(super) fn calibrate_images_from_tiles(
 
     // Per image: the connected set, the point's place and the measurement
     // of each of its views that has one in every channel.
-    let mut of_image: Vec<Vec<(u32, usize, [f32; 3])>> = vec![Vec::new(); image_count];
+    let mut of_image: Vec<Vec<ComparedView>> = vec![Vec::new(); image_count];
+    let leftover_share = (settled.view_direction_terms).map_or(1.0, |terms| terms.leftover_share);
     for (at, (point, gains)) in rendered.points.iter().zip(&gains).enumerate() {
         for (view, y) in point.views.iter().zip(gains) {
             if y.iter().all(|y| y.is_finite()) {
-                of_image[view.view.image as usize].push((point.set, at, *y));
+                of_image[view.view.image as usize].push(ComparedView {
+                    set: point.set,
+                    point: at,
+                    log2_gains: *y,
+                    leftover_share: match point.direction_stops {
+                        Some(_) => leftover_share,
+                        None => 1.0,
+                    },
+                });
             }
         }
     }
@@ -756,7 +830,7 @@ pub(super) fn calibrate_images_from_tiles(
             continue;
         }
         progress.check_cancel()?;
-        if let Some(fit) = fit_image(views, floors, settled.held_out_record_variance_ratio) {
+        if let Some(fit) = fit_image(views, floors, settled.held_out_record_variance_ratios) {
             calibration.image_observation_counts[image] = fit.views.len() as u32;
             calibration.observation_count += fit.views.len();
             for &at in &fit.views {
@@ -780,6 +854,20 @@ pub(super) fn calibrate_images_from_tiles(
     Ok(calibration)
 }
 
+/// What one view of an image that is not calibrated measures of its record.
+#[derive(Clone, Copy)]
+struct ComparedView {
+    /// The connected set the images of its point's calibrated views are in.
+    set: u32,
+    /// The place of its point.
+    point: usize,
+    /// The record it measures ([`read_gains_against_references`]).
+    log2_gains: [f32; 3],
+    /// The share of the variance of the common part of the leftover that its
+    /// point's view-direction term leaves, 1 for a point with none.
+    leftover_share: f32,
+}
+
 /// One image's record as its views determine it.
 struct ImageFit {
     record: ImageColourRecord,
@@ -794,9 +882,7 @@ struct ImageFit {
     refusal: Option<UncalibratedImageReason>,
 }
 
-/// Fit one image's record to `views`, each the connected set its point's
-/// calibrated views are in, the point's place and what the view measures
-/// the record as ([`read_gains_against_references`]): the
+/// Fit one image's record to `views`: the
 /// Huber location per channel of the views of the connected set that holds
 /// the most of them, the lowest-numbered of several that hold as many, with
 /// its standard errors ([`record_standard_errors`]), judged against
@@ -808,28 +894,35 @@ struct ImageFit {
 /// views is that of the errors the record is the mean of, and no factor is
 /// taken out of it or out of their number. The leftover that stands for it
 /// where the views happen to agree holds the errors of the half fits'
-/// records as well, `ratio` of the rest, and that part is taken out.
+/// records as well, `ratios` of the rest, and that part is taken out. The
+/// common part of the leftover holds what the view-direction terms say, and
+/// a view of a point with a term has it divided out, so the leftover that
+/// stands for the views is the root of the mean over them of the share of its
+/// square each has left. What the record is judged by is the leftover whole,
+/// since the leftover it is compared with is.
 ///
 /// The views were read through the record the image has, which is the
 /// identity: a [`ColourModel`] holds no other record on an image that is
 /// not calibrated. So what is fitted is the record.
-fn fit_image(views: &[(u32, usize, [f32; 3])], floors: [f32; 2], ratio: f32) -> Option<ImageFit> {
+fn fit_image(views: &[ComparedView], floors: [f32; 2], ratios: [f32; 2]) -> Option<ImageFit> {
     let mut counts: std::collections::BTreeMap<u32, usize> = Default::default();
-    for (set, _, _) in views {
-        *counts.entry(*set).or_default() += 1;
+    for view in views {
+        *counts.entry(view.set).or_default() += 1;
     }
     // The first of the largest: `max_by_key` returns the last, so the sets
     // are passed from the highest number down.
     let (&set, &n) = counts.iter().rev().max_by_key(|entry| *entry.1)?;
-    let of_set = || views.iter().filter(move |view| view.0 == set);
+    let of_set = || views.iter().filter(move |view| view.set == set);
     let log2_gains = [0, 1, 2].map(|c| {
-        let y: Vec<f64> = of_set().map(|view| f64::from(view.2[c])).collect();
+        let y: Vec<f64> = of_set().map(|view| f64::from(view.log2_gains[c])).collect();
         huber_location(&y)
     });
     let residuals: Vec<[f64; 3]> = of_set()
-        .map(|view| [0, 1, 2].map(|c| f64::from(view.2[c]) - log2_gains[c]))
+        .map(|view| [0, 1, 2].map(|c| f64::from(view.log2_gains[c]) - log2_gains[c]))
         .collect();
-    let without_records = floors.map(|stops| stops / (1.0 + ratio).sqrt());
+    let mut without_records = [0, 1].map(|k| floors[k] / (1.0 + ratios[k]).sqrt());
+    let share = of_set().map(|view| view.leftover_share).sum::<f32>() / n as f32;
+    without_records[0] *= share.sqrt();
     let standard_errors = record_standard_errors(&residuals, without_records, n as f64);
     let judged = record_standard_errors(&residuals, floors, n as f64);
     let refusal = record_refusal(judged, floors, n).map(|part| {
@@ -848,7 +941,7 @@ fn fit_image(views: &[(u32, usize, [f32; 3])], floors: [f32; 2], ratio: f32) -> 
             calibrated: true,
         },
         set,
-        views: of_set().map(|view| view.1).collect(),
+        views: of_set().map(|view| view.point).collect(),
         standard_errors,
         refusal,
     })

@@ -248,7 +248,8 @@ _APPLY_V19 = (
 _NOT_MEASURED_BEFORE_21 = (
     "held_out_view_spread_common_stops",
     "held_out_view_spread_chromatic_stops",
-    "held_out_record_variance_ratio",
+    "held_out_record_variance_ratio_common",
+    "held_out_record_variance_ratio_chromatic",
     "view_direction_term",
 )
 

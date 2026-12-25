@@ -9,6 +9,8 @@
 //! ([`SfmrReconstruction::drop_patch_surfaces`] among them), so the CLI and
 //! the viewer call one implementation.
 
+use sfmtool_sfmr_format::{ViewDirectionStatus, ViewDirectionTermColumns};
+
 use crate::camera::sampler::RegionPool;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::Progress;
@@ -20,7 +22,8 @@ use crate::SfmrReconstruction;
 use super::{
     calibrate_colour_model_at_views, calibrate_uncalibrated_images_at_views, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourModelError, ImageCalibrationOutcome,
-    SettledColourCalibration, StoredColourModel, UncalibratedImageCalibration,
+    SettledColourCalibration, SettledViewDirectionTerms, StoredColourModel,
+    UncalibratedImageCalibration,
 };
 
 /// The shares of a calibration's progress that the calibration and the
@@ -59,9 +62,11 @@ impl SfmrReconstruction {
     /// calibration record with the connected sets, counts, held-out leftover
     /// in stops and in stored levels, and options of this calibration. Too little data is a result, not an
     /// error: a calibration that calibrated no image is stored as the
-    /// identity model. The points' view-direction terms belong to the records
-    /// they were fitted with, so the value returned has none. The returned value is no longer the file this one was
-    /// read from, so it carries no content hash until it is saved.
+    /// identity model. The points' view-direction terms are replaced by those
+    /// fitted beside the records, a point with none left not fitted, and their
+    /// figures are in the calibration record. The returned value is no longer
+    /// the file this one was read from, so it carries no content hash until it
+    /// is saved.
     ///
     /// The [`ColourCalibration`] returned beside it is the report of what
     /// was done: the images calibrated, the held-out leftover per channel
@@ -87,8 +92,19 @@ impl SfmrReconstruction {
             calibrate_colour_model_at_views(self, views, pool, options, &p_calibrate)?;
         let stored = StoredColourModel::from_calibration(&calibration)
             .map_err(ColourCalibrationError::Model)?;
-        let out = self
+        let mut out = self
             .with_colour_model(stored)
+            .map_err(ColourCalibrationError::Model)?;
+        let mut terms = ViewDirectionTermColumns::not_fitted(self.point_count());
+        for (p, term) in calibration.point_view_direction_terms.iter().enumerate() {
+            if let Some(term) = term {
+                terms.status[p] = ViewDirectionStatus::Fitted.code();
+                for (axis, &b) in term.iter().enumerate() {
+                    terms.coefficients[[p, axis]] = b;
+                }
+            }
+        }
+        out.set_view_direction_terms(&terms)
             .map_err(ColourCalibrationError::Model)?;
         let out = out.with_colour_test_read(views, pool, &p_test)?;
         Ok((out, calibration))
@@ -146,7 +162,8 @@ impl SfmrReconstruction {
     ///
     /// The settled calibration is the stored model's: its model, the
     /// connected sets of its calibration record and that record's held-out
-    /// leftover. The calibration is
+    /// leftover, with the points' view-direction terms, which stay as they are.
+    /// The calibration is
     /// [`calibrate_uncalibrated_images_at_views`] with `views`, one per
     /// image, `None` for an image whose photograph is not to hand; see there
     /// for what is fitted and what `progress` receives. Every record that
@@ -192,7 +209,15 @@ impl SfmrReconstruction {
             image_connected_sets: &record.image_connected_sets,
             held_out_leftover_common_stops: record.held_out_leftover_common_stops,
             held_out_leftover_chromatic_stops: record.held_out_leftover_chromatic_stops,
-            held_out_record_variance_ratio: record.held_out_record_variance_ratio.unwrap_or(0.0),
+            held_out_record_variance_ratios: [
+                record.held_out_record_variance_ratio_common.unwrap_or(0.0),
+                record
+                    .held_out_record_variance_ratio_chromatic
+                    .unwrap_or(0.0),
+            ],
+            view_direction_terms: (self.point_set.view_direction_terms.as_deref())
+                .zip(record.view_direction_term.as_ref())
+                .map(|(terms, figures)| SettledViewDirectionTerms::new(terms, figures)),
         };
         let [p_calibrate, p_test] = progress.split(CALIBRATION_AND_TEST_SHARES);
         let calibration = calibrate_uncalibrated_images_at_views(

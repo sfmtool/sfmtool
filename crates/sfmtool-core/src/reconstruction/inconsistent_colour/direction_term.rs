@@ -26,13 +26,15 @@ use rayon::prelude::*;
 use super::statistic::View;
 use super::tile_gain::{read_gains, GainReading, MEDIAN_CHI2_1};
 use crate::numeric::{median, median_in_place};
+use crate::patch::cloud::OrientedPatch;
+use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
 
 /// The fewest views with a gain a point needs for its coefficients to be
 /// fitted. A view's fit leaves the view out, so this leaves five: one more
 /// than the level and the three coefficients, so that a view that differs
 /// from the rest can be told from them. A point with fewer has no term.
-pub(super) const MIN_TERM_VIEWS: usize = 6;
+pub(in crate::reconstruction) const MIN_TERM_VIEWS: usize = 6;
 
 /// The fewest points the spread of the coefficients and the leftover are
 /// read from. Each point gives three coefficients, and the variance read
@@ -109,7 +111,7 @@ impl DirectionTerm {
 
 /// One view of a point as the fits read it.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct DirectionReading {
+pub(in crate::reconstruction) struct DirectionReading {
     /// The unit direction to the camera in the patch's frame.
     pub direction: Vector3<f64>,
     /// The view's gain against its point's views, in stops.
@@ -149,7 +151,7 @@ impl DirectionReading {
 /// leftover beside them, which set how far a point's coefficients are drawn
 /// toward zero.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct DirectionTermModel {
+pub(in crate::reconstruction) struct DirectionTermModel {
     /// The variance of each coefficient between points, about zero, stops².
     pub coefficient_variance: f64,
     /// The variance of a view's brightness about its point's level and
@@ -456,23 +458,72 @@ fn fit_views(
     Some(Fits(found))
 }
 
-/// Whether a point read as `views` has a term: at least [`MIN_TERM_VIEWS`]
-/// views, not all from one direction.
+/// Whether a point read as `views` has a term ([`directions_give_term`]).
 fn has_term(views: &[DirectionReading]) -> bool {
-    if views.len() < MIN_TERM_VIEWS {
+    directions_give_term(views.iter().map(|v| v.direction))
+}
+
+/// Whether a point seen from `directions` has a term: at least
+/// [`MIN_TERM_VIEWS`] views, not all from one direction.
+pub(in crate::reconstruction) fn directions_give_term(
+    directions: impl Iterator<Item = Vector3<f64>> + Clone,
+) -> bool {
+    let count = directions.clone().count();
+    if count < MIN_TERM_VIEWS {
         return false;
     }
-    let n = views.len() as f64;
-    let mean = views.iter().map(|v| v.direction).sum::<Vector3<f64>>() / n;
-    let spread2 = (views.iter())
-        .map(|v| (v.direction - mean).norm_squared())
-        .sum::<f64>()
-        / n;
+    let n = count as f64;
+    let mean = directions.clone().sum::<Vector3<f64>>() / n;
+    let spread2 = directions.map(|d| (d - mean).norm_squared()).sum::<f64>() / n;
     spread2 > ONE_DIRECTION_SPREAD2
 }
 
-/// Every view of `points` against the fit to its point's other views, as its
-/// squared error over the variance expected of that error.
+/// The unit direction from `centre`, in the world, to the camera of `view`,
+/// for the patch `patch`: its normal for a patch at infinity, all of whose
+/// views share one direction, and for a camera at the centre.
+pub(in crate::reconstruction) fn direction_to_camera(
+    patch: &OrientedPatch,
+    centre: Vector3<f64>,
+    view: &ProjectedImage<'_>,
+) -> Vector3<f64> {
+    if patch.w == 0.0 {
+        return patch.normal();
+    }
+    let camera = view
+        .cam_from_world
+        .rotation
+        .camera_center(&view.cam_from_world.translation);
+    (camera - centre)
+        .try_normalize(0.0)
+        .unwrap_or_else(|| patch.normal())
+}
+
+/// The world direction `direction` in the frame of `patch`: along its `u`
+/// axis, its `v` axis and its normal.
+pub(in crate::reconstruction) fn in_patch_frame(
+    patch: &OrientedPatch,
+    direction: &Vector3<f64>,
+) -> [f64; 3] {
+    [patch.u_axis, patch.v_axis, patch.normal()].map(|axis| axis.dot(direction))
+}
+
+/// The error of view `j` of a point against the fit to the point's other
+/// views, over the standard deviation expected of that error. `None` where
+/// there is no other view.
+fn left_out_error(
+    views: &[DirectionReading],
+    j: usize,
+    leftover_variance: f64,
+    coefficient_variance: f64,
+) -> Option<f64> {
+    let fit = fit_views(views, Some(j), leftover_variance, coefficient_variance)?;
+    let (gain, variance) = fit.predict(&views[j].direction, coefficient_variance);
+    let expected = views[j].variance(leftover_variance) + variance;
+    Some((views[j].gain - gain) / expected.sqrt())
+}
+
+/// Every view of `points` against the fit to its point's other views, as the
+/// square of its [`left_out_error`].
 fn left_out_errors(
     points: &[&[DirectionReading]],
     leftover_variance: f64,
@@ -482,12 +533,8 @@ fn left_out_errors(
         .par_iter()
         .map(|views| {
             (0..views.len())
-                .filter_map(|j| {
-                    let fit = fit_views(views, Some(j), leftover_variance, coefficient_variance)?;
-                    let (gain, variance) = fit.predict(&views[j].direction, coefficient_variance);
-                    let expected = views[j].variance(leftover_variance) + variance;
-                    Some((views[j].gain - gain).powi(2) / expected)
-                })
+                .filter_map(|j| left_out_error(views, j, leftover_variance, coefficient_variance))
+                .map(|error| error * error)
                 .collect()
         })
         .collect();
@@ -577,7 +624,7 @@ impl DirectionTermModel {
     /// the rest without effect. The leftover is read once more with no term,
     /// and the ratio of the two is the share of the common leftover's
     /// variance the term leaves.
-    pub(super) fn fit(
+    pub(in crate::reconstruction) fn fit(
         readings: &[Vec<DirectionReading>],
         noise_factor: f32,
         progress: &Progress<'_>,
@@ -624,6 +671,18 @@ impl DirectionTermModel {
             leftover_share: leftover_variance / without,
             noise_factor,
         }))
+    }
+
+    /// Per view of a point read as `views`, its error against the level and
+    /// the term fitted to the point's other views, over the standard
+    /// deviation expected of that error; `None` where there is no other view.
+    pub(in crate::reconstruction) fn own_errors(
+        &self,
+        views: &[DirectionReading],
+    ) -> Vec<Option<f64>> {
+        (0..views.len())
+            .map(|j| left_out_error(views, j, self.leftover_variance, self.coefficient_variance))
+            .collect()
     }
 
     /// The coefficients fitted to every view of a point read as `views`, in

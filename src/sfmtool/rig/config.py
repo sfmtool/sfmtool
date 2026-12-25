@@ -20,6 +20,7 @@ See `specs/workspace/rig-config.md` for the file format.
 
 import difflib
 import json
+import math
 import os
 from pathlib import Path
 
@@ -84,6 +85,26 @@ _SCHEMA_NOTE = (
 def _is_number(value) -> bool:
     """True for a JSON number (bools are not numbers here)."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+# How far the length of a 'cam_from_rig_rotation' may be from 1. Rounding each
+# component to one decimal moves the length by at most 0.1, so a quaternion
+# written with any number of decimals passes.
+_ROTATION_LENGTH_TOLERANCE = 0.1
+
+
+def _finite_floats(values: list, key: str, where: str) -> list[float]:
+    """The JSON numbers `values` of `key` as floats. Raises `RigConfigError`
+    when one is NaN, infinite or too large for a float."""
+    floats = []
+    for value in values:
+        try:
+            floats.append(float(value))
+        except OverflowError:
+            floats.append(math.inf if value > 0 else -math.inf)
+    if not all(math.isfinite(v) for v in floats):
+        raise RigConfigError(f"{where}: {key!r} must be finite numbers, got {floats}")
+    return floats
 
 
 def _reject_unknown_keys(entry: dict, allowed: tuple[str, ...], where: str) -> None:
@@ -155,10 +176,18 @@ def _validate_sensor(cam, where: str, seen_prefixes: dict[str, str]) -> bool:
             )
         if not all(_is_number(v) for v in rotation):
             raise RigConfigError(f"{where}: 'cam_from_rig_rotation' must be numbers")
-        if all(float(v) == 0.0 for v in rotation):
+        rotation = _finite_floats(rotation, "cam_from_rig_rotation", where)
+        length = math.hypot(*rotation)
+        if length == 0.0:
             raise RigConfigError(
                 f"{where}: 'cam_from_rig_rotation' is all zeros, which is not a "
                 f"rotation; the identity is [1, 0, 0, 0]"
+            )
+        if abs(length - 1.0) > _ROTATION_LENGTH_TOLERANCE:
+            raise RigConfigError(
+                f"{where}: 'cam_from_rig_rotation' {rotation} has length "
+                f"{length:g}, and a rotation is a quaternion of length 1; if it is "
+                f"the right one, divide it by its length"
             )
         if translation is not None:
             if not isinstance(translation, list) or len(translation) != 3:
@@ -170,6 +199,7 @@ def _validate_sensor(cam, where: str, seen_prefixes: dict[str, str]) -> bool:
                 raise RigConfigError(
                     f"{where}: 'cam_from_rig_translation' must be numbers"
                 )
+            _finite_floats(translation, "cam_from_rig_translation", where)
 
     model_name = cam.get("camera_model_name")
     if model_name is not None:
@@ -204,6 +234,7 @@ def _validate_sensor(cam, where: str, seen_prefixes: dict[str, str]) -> bool:
             raise RigConfigError(f"{where}: 'camera_params' must be an array")
         if not all(_is_number(v) for v in camera_params):
             raise RigConfigError(f"{where}: 'camera_params' must be numbers")
+        _finite_floats(camera_params, "camera_params", where)
         expected = _COLMAP_PARAM_NAMES[model_name]
         if len(camera_params) != len(expected):
             raise RigConfigError(

@@ -10,6 +10,7 @@
 use std::io::{Read, Seek};
 use std::path::Path;
 
+use ndarray::Array2;
 use xxhash_rust::xxh3::Xxh3;
 use zip::ZipArchive;
 
@@ -22,7 +23,7 @@ use crate::measurements::{
 };
 use crate::observation_readings::{observation_reading_options, observation_readings_flagged};
 use crate::types::*;
-use sfmtool_archive_io::{format_hash, raw_to_u32, read_zst_entry};
+use sfmtool_archive_io::{format_hash, raw_to_f64, raw_to_u32, read_zst_entry};
 
 /// Verify integrity of a `.sfmr` file using content hashes.
 ///
@@ -305,15 +306,17 @@ fn verify_rigs_section<R: Read + Seek>(
         &entries::rigs_sensor_camera_indexes(sensor_count),
     )?);
     // rigs/sensor_quaternions_wxyz
-    rigs_hasher.update(&read_zst_entry(
+    let quaternions_raw = read_zst_entry(
         archive,
         &entries::rigs_sensor_quaternions_wxyz(sensor_count),
-    )?);
+    )?;
+    rigs_hasher.update(&quaternions_raw);
     // rigs/sensor_translations_xyz
-    rigs_hasher.update(&read_zst_entry(
+    let translations_raw = read_zst_entry(
         archive,
         &entries::rigs_sensor_translations_xyz(sensor_count),
-    )?);
+    )?;
+    rigs_hasher.update(&translations_raw);
 
     let rigs_hash = rigs_hasher.digest128();
     if let Some(stored_rigs) = &stored.rigs_xxh128 {
@@ -324,6 +327,40 @@ fn verify_rigs_section<R: Read + Seek>(
                 stored_rigs
             ));
         }
+    }
+
+    // === Validate the sensor poses ===
+    // The rules are the reader's and the writer's.
+    let sensor_count = sensor_count as usize;
+    let expected = [sensor_count * 32, sensor_count * 24];
+    if [quaternions_raw.len(), translations_raw.len()] == expected {
+        let quaternions =
+            Array2::from_shape_vec((sensor_count, 4), raw_to_f64(&quaternions_raw).into_owned())
+                .expect("the length was checked");
+        let translations = Array2::from_shape_vec(
+            (sensor_count, 3),
+            raw_to_f64(&translations_raw).into_owned(),
+        )
+        .expect("the length was checked");
+        errors.extend(
+            rigs_meta
+                .validate_sensor_quaternions(quaternions.view())
+                .err(),
+        );
+        errors.extend(
+            rigs_meta
+                .validate_sensor_translations(translations.view())
+                .err(),
+        );
+    } else {
+        errors.push(format!(
+            "rigs/sensor_quaternions_wxyz and rigs/sensor_translations_xyz hold {} and {} \
+             bytes, not {} and {}",
+            quaternions_raw.len(),
+            translations_raw.len(),
+            expected[0],
+            expected[1]
+        ));
     }
 
     Ok(rigs_hash)
