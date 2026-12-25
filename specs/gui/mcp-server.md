@@ -6241,6 +6241,9 @@ of the op's values schema:
   "changed": true,
   "values": { "points": { "count": 280 },   // one entry per point: its count alone
               "searched": 280, "expanded": 31, "candidates": 74, "added": 40,
+              "added_by_geometry": 40, "added_by_sift_index": 0, "added_by_both": 0,
+              "source_disagreements": 0,
+              "sift_index_skipped": "no_file",   // the node holds no SIFT index
               "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
 ```
 
@@ -6283,7 +6286,8 @@ op. The run's values are kept with the version it made
   "points": [
     { "point": 12, "index": 13,   // its index in v2
       "records": { "points": { "outcome": { "kind": "searched", "candidates": 1,
-                                            "added": 1, "added_images": [4] } } } },
+                                            "added": 1, "added_images": [4],
+                                            "added_by_geometry": 1, /* … */ } } } },
     { "point": "pt3d_6e010380_40", "index": null, "records": null,
       "refused": "seoul_bull: the point pt3d_6e010380_40 names is not in …" } ] }
 ```
