@@ -100,6 +100,7 @@ impl PointSet {
     pub fn keypoints_xy(&self) -> Option<&Array2<f32>>;
     pub fn rebuild_derived_fields(&mut self, image_count: usize);
     pub fn validate_track_image_indexes(&self, image_count: usize) -> Result<(), String>;
+    pub fn validate_track_points(&self) -> Result<(), String>;
     pub fn validate_observation_columns(&self, image_count: usize) -> Result<(), String>;
 }
 
@@ -975,10 +976,14 @@ distances as agreeing, since both say the point is at no distance from anything.
 **Validation is split the same way.** `validate_observation_columns` checks that
 every track row names an image of the image set (`validate_track_image_indexes`,
 which it runs first: `track row {j}: image index {i} out of range for {n}
-images`), the per-observation columns against the track count and the per-image
-hashes against the image count, and refuses an `embedded_patches` value
-without `keypoints_xy`; `validate_point_columns` checks the constraint triple against
-the point count and its reference images against the image count, and each
+images`), that `observation_counts` has one entry per point and gives each
+point exactly the track rows that name it, in point order
+(`validate_track_points`), the per-observation columns against the track count
+and the per-image hashes against the image count, and refuses an
+`embedded_patches` value without `keypoints_xy`. A point with no observation
+passes, and so does any order of the images within a point's rows.
+`validate_point_columns` checks the normal confidence and the constraint triple
+against the point count and its reference images against the image count, and each
 reference observation against its point's track. A record's
 `reference_observation` is refused unless it is `-1` or an index into its own
 observations (`EditError::ReferenceObservationOutOfRange`), and like every
@@ -987,7 +992,22 @@ reachable from `SfmrReconstruction`, which supplies the count the point set
 cannot see, and both are what the `.sfmr` conversion and the kwargs-driven
 Python editor run before handing back a value. Both run the track image check
 before `rebuild_derived_fields`, because the rebuild indexes the per-image maps
-by each row's image and would panic on a row past the image set. A record added
+by each row's image and would panic on a row past the image set. The Python
+editor also runs `validate_track_points` there, since its later steps read each
+point's observations; a longer `positions` first gives its new points a count of
+zero. Both also check the thumbnails against the image count.
+
+`from_sfmr_data` first checks that every column it reads by the metadata's
+counts has the shape they call for (a depth histogram may be larger, since a
+write computes that column again), and that every image names a camera
+(`camera_indexes row {i}: camera index {c} out of range for {n} cameras`). Track
+rows out of point order are sorted there, as a write sorts them
+(`sfmtool_sfmr_format::ensure_tracks_sorted`), while `clone_with_changes`
+refuses them. The rig and frame indexes are checked by the operation that reads
+them, `subset_by_image_indices`, which returns an error for a kept image or
+frame with no row and for a frame that is not there.
+
+A record added
 through `EditedReconstruction` is checked against the base's image count when it
 is pushed (`EditError::ImageOutOfRange`), and the whole-value edits remap tracks
 of a value that already passed, so neither runs the check again.

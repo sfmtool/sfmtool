@@ -451,8 +451,9 @@ impl SfmrReconstruction {
         self.point_set.image_file_hashes()
     }
 
-    /// Validates the point set's track image indexes and observation-source
-    /// columns against this reconstruction's image count. See
+    /// Validates the point set's tracks, observation counts and
+    /// observation-source columns against its points and this reconstruction's
+    /// image count. See
     /// [`PointSet::validate_observation_columns`].
     pub fn validate_observation_columns(&self) -> Result<(), String> {
         self.point_set
@@ -460,7 +461,8 @@ impl SfmrReconstruction {
     }
 
     /// Check that the patch frame and bitmap columns are parallel to `points`
-    /// ([`PointSet::validate_patch_columns`]), that the optional per-point
+    /// ([`PointSet::validate_patch_columns`]), that the normal confidence is
+    /// parallel to `points`, that the optional per-point
     /// constraint columns are parallel to
     /// `points`, carry a constraint this format defines, and reference only images
     /// this reconstruction holds, and that each reference observation is `-1` or
@@ -476,6 +478,15 @@ impl SfmrReconstruction {
     /// catch at write time.
     pub fn validate_point_columns(&self) -> Result<(), String> {
         self.point_set.validate_patch_columns()?;
+        if let Some(confidence) = &self.point_set.normal_confidence {
+            if confidence.len() != self.point_set.points.len() {
+                return Err(format!(
+                    "normal_confidence length ({}) must match point count ({})",
+                    confidence.len(),
+                    self.point_set.points.len()
+                ));
+            }
+        }
         if let Some(marks) = &self.point_set.display_only_references {
             if self.point_set.reference_observations.is_none() {
                 return Err("display_only_references requires reference_observations".to_string());

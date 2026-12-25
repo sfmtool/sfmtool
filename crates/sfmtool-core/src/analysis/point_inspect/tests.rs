@@ -8,7 +8,6 @@ use super::*;
 use crate::analysis::reprojection_noise::tests::{
     as_sift_only, cancel_at_each_entry, noisy_demo, reported,
 };
-use sfmtool_sfmr_format::SfmrData;
 
 /// The error of inspecting `index`.
 fn refused(recon: &SfmrReconstruction, index: usize) -> InspectPointError {
@@ -44,45 +43,24 @@ fn refuses_an_index_past_the_points() {
         .is_ok());
 }
 
-/// A change to one column of a value.
-type Edit = fn(&mut SfmrData);
-
-/// `from_sfmr_data` builds each of these values, so a caller can hold one.
-#[test]
-fn refuses_a_reconstruction_whose_columns_disagree() {
-    let demo = SfmrReconstruction::demo(5);
-    let edits: [(&str, Edit); 4] = [
-        ("observation_counts add up to", |d| {
-            d.observation_counts[4] += 1
-        }),
-        // The sum is right, but point 0's last observation falls to point 1.
-        (
-            "of point 0, but observation_counts gives it to point 1",
-            |d| {
-                d.observation_counts[0] -= 1;
-                d.observation_counts[1] += 1;
-            },
-        ),
-        ("image 7 ", |d| d.camera_indexes[7] = 1),
-        ("point index 5 out of range", |d| d.point_indexes[0] = 5),
-    ];
-    for (names, edit) in edits {
-        let mut data = demo.to_sfmr_data();
-        edit(&mut data);
-        let recon = SfmrReconstruction::from_sfmr_data(data).unwrap();
-        let e = refused(&recon, 4);
-        assert!(matches!(e, InspectPointError::Inconsistent(_)), "{e:?}");
-        assert!(e.to_string().contains(names), "{e}");
-    }
-}
-
 /// A change to a reconstruction's public columns.
 type ReconEdit = fn(&mut SfmrReconstruction);
 
 /// The columns are public fields, so a caller can put them out of step.
 #[test]
 fn refuses_a_reconstruction_edited_out_of_step() {
-    let edits: [(&str, ReconEdit); 3] = [
+    let edits: [(&str, ReconEdit); 7] = [
+        ("observation_counts row 3 is", |r| {
+            r.point_set.observation_counts[3] += 1
+        }),
+        // Counts and offsets that no longer agree.
+        ("observation_offsets entry 1 is", |r| {
+            r.point_set.observation_offsets[1] += 1
+        }),
+        ("image 7 ", |r| r.image_set.images[7].camera_index = 1),
+        ("point index 4 out of range", |r| {
+            r.point_set.tracks[0].point_index = 4
+        }),
         ("image index 8 out of range", |r| {
             r.point_set.tracks[0].image_index = 8
         }),

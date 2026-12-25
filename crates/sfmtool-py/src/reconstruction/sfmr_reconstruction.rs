@@ -245,9 +245,18 @@ impl PySfmrReconstruction {
     /// view-direction terms (``point_view_direction_coefficients`` and
     /// ``point_view_direction_status``, given together or not at all).
     ///
+    /// Track rows that are not in point order are sorted by point and image, as
+    /// `write_sfmr` sorts them.
+    ///
     /// Args:
     ///     workspace_dir: Resolved workspace directory path.
     ///     data: Dict with the same keys as `write_sfmr` expects.
+    ///
+    /// Raises:
+    ///     ValueError: a column does not have the length its ``metadata`` count
+    ///         gives, or names a camera, image or point that is not there, or
+    ///         ``observation_counts`` is not each point's number of track rows.
+    ///         The message names the column and the row.
     #[staticmethod]
     fn from_data(
         py: Python<'_>,
@@ -3099,11 +3108,18 @@ impl PySfmrReconstruction {
     /// on the result, so the stored errors are the RMS for what the value holds.
     ///
     /// When the track arrays are replaced, ``observation_counts`` is recomputed
-    /// from the new tracks (which must stay grouped by point), so an
-    /// ``observation_counts`` value passed in the same call is ignored.
-    /// Every track row must name an image of the result: a
-    /// ``track_image_indexes`` entry past the image set, or kept tracks that
-    /// name an image a shorter ``image_names`` drops, raise ``ValueError``.
+    /// from the new tracks (which must stay in point order, each point's rows
+    /// together), so an ``observation_counts`` value passed in the same call
+    /// is ignored. A point added by a longer ``positions`` has no observation.
+    /// Every track row must name an image of the result and be one of the rows
+    /// ``observation_counts`` gives its point: a ``track_image_indexes`` entry
+    /// past the image set, a ``track_point_indexes`` entry past the points or
+    /// out of point order, ``observation_counts`` that are not each point's
+    /// number of track rows, and kept tracks that name an image or a point a
+    /// shorter ``image_names`` or ``positions`` drops, raise ``ValueError``.
+    /// So does a call that changes the number of images or points and keeps
+    /// ``thumbnails_y_x_rgb`` or ``normal_confidence`` of the old length: pass
+    /// the column for the new images or points, or ``None``.
     ///
     /// ``keypoints_xy=None`` raises ``ValueError`` in either mode, since a
     /// ``.sfmr`` file stores every observation's pixel. On a ``sift_files``

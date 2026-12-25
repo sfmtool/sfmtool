@@ -287,10 +287,23 @@ class TestReferenceObservations:
         fewer = changed.filter_points_by_mask(np.arange(len(counts)) % 2 == 0)
         np.testing.assert_array_equal(fewer.reference_observations, new_refs[::2])
         # A clone that changes the point count has no mapping from the old
-        # points to the new, and every point names none.
+        # points to the new, and every point names none. The tracks of the
+        # point it drops go with it.
         positions = np.asarray(changed.positions_xyzw)[: len(counts) - 1]
+        kept = changed.track_point_indexes < len(positions)
+        confidence = changed.normal_confidence
         shorter = changed.clone_with_changes(
             positions=np.ascontiguousarray(positions),
+            normal_confidence=None
+            if confidence is None
+            else np.ascontiguousarray(confidence[: len(positions)]),
+            track_image_indexes=np.ascontiguousarray(new_imgs[kept]),
+            track_feature_indexes=np.zeros(int(kept.sum()), dtype=np.uint32),
+            track_point_indexes=np.ascontiguousarray(changed.track_point_indexes[kept]),
+            keypoints_xy=np.ascontiguousarray(changed.keypoints_xy[kept]),
+            observation_confidence=np.ascontiguousarray(
+                changed.observation_confidence[kept]
+            ),
             patches=None,
         )
         assert shorter.reference_observations is None
@@ -376,6 +389,7 @@ class TestReferenceObservations:
             **tracks,
             image_names=list(recon.image_names) + ["extra.jpg"],
             image_file_hashes=list(recon.image_file_hashes) + [bytes(16)],
+            thumbnails_y_x_rgb=None,
         )
         np.testing.assert_array_equal(appended.reference_observations, refs)
         old_names = list(recon.image_names)
