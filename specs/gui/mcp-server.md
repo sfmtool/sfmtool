@@ -5899,7 +5899,7 @@ schema, so a refusal names the setting's path and what it takes, as in
 *"fit_bench_track_normal refuses `normal.params.resolution`: 1 is outside the
 range 2..=1024"*.
 
-An op id that names no member, such as `grown_plane`, is refused with the three
+An op id that names no member, such as `grown_plane`, is refused with the two
 ids. A value that is in range and that the step refuses, an odd `cell_side`, is
 refused in the call as well, in the step's words.
 
@@ -6007,9 +6007,8 @@ fill-ins that agree worst. `fill_surface_gaps` is the report as
 run that outlived the window answers with the handle, and the report is read
 with `get_fill_surface_gaps_report` once the task has landed.
 
-A run that writes no fill-in **pushes no version**, as a prune that retires
-nothing does: it answers `changed: false` at the version the node still
-stands at, its `report` says what it found, and its `fill_surface_gaps`
+A run that writes no fill-in **pushes no version**: it answers
+`changed: false` at the version the node still stands at, its `report` says what it found, and its `fill_surface_gaps`
 carries the counts with `version` null and no fill-in. No report is kept for
 it. A second run over the first one's answer usually ends so, each filled
 pair refused as covered by its own fill-in.

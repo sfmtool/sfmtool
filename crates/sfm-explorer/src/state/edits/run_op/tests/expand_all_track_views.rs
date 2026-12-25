@@ -205,6 +205,12 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_one_of_the_same_v
     state.finish_background_tasks();
     assert_eq!(versions(&state), 3);
     assert!(Arc::ptr_eq(&after, &state.scene[0].edited().base));
+    // The history's budget counts the statuses that the run kept: the empty
+    // overlay alone is a few bytes.
+    let version = state.scene[0].history.current_version();
+    let kept = version.op_run.as_ref().expect("a run made it").bytes();
+    assert!(kept > 100, "{kept}");
+    assert!(version.unshared_bytes >= kept, "{}", version.unshared_bytes);
     let entry = newest(&state);
     assert!(!entry.failed, "{}", entry.text);
     assert!(

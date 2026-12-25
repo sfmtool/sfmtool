@@ -1727,7 +1727,7 @@ One op at a time, each step leaving every surface working:
    `Values` derive on both reports and every type inside
    them, the op choice field type with its schema, JSON Schema and sheet
    edits, and `sfmtool-ops` with `ObjectType`, ports, `Op`, `DynOp`, the
-   registry, the `TrackNormal` family and its three ops, and Refine All
+   registry, the `TrackNormal` family and its two ops, and Refine All
    Normals as an op ([ops.md](../ops.md)), with the glossary rows **op**,
    **object type**, **values**, **op family** and **op choice**; and the MCP
    schema and parse, the Python binding and the `xform` step for these ops,
@@ -1758,9 +1758,8 @@ One op at a time, each step leaving every surface working:
    the viewer's `Expand All Track Views...` and the MCP tool
    `expand_all_track_views`
    ([gui/edits/expand-all-track-views.md](../gui/edits/expand-all-track-views.md)).
-   In the viewer it is an `Operation` constant with a `Job` that calls the
-   op, as the other background tasks are built today, and its version label
-   and Action Log sentence are the op's. Its
+   In the viewer it is an `Operation` constant that `start_op` runs, and its
+   version label and Action Log sentence are the op's. Its
    params hold one group of settings per source of views, each with its own
    switch, and the one source built is the geometry.
 4. One run path that a surface calls, and Prune Covered Observations on every
