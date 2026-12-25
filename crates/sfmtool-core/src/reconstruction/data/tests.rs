@@ -423,8 +423,8 @@ fn test_subset_filters_rig_frame_data() {
             "image_sensor_indexes has 2 rows and none for image 3",
             |rf| rf.image_sensor_indexes = Array1::zeros(2),
         ),
-        ("rig_indexes has 7 rows for 8 rig frames", |rf| {
-            rf.rig_indexes = Array1::zeros(7)
+        ("rig_indexes has 4 rows and none for rig frame 5", |rf| {
+            rf.rig_indexes = Array1::zeros(4)
         }),
     ];
     for (message, edit) in edits {
@@ -435,6 +435,16 @@ fn test_subset_filters_rig_frame_data() {
             Some(message.to_string())
         );
     }
+
+    // A missing row that no kept frame needs is not read.
+    let mut shorter = recon.clone();
+    shorter
+        .image_set
+        .rig_frame_data
+        .as_mut()
+        .unwrap()
+        .rig_indexes = Array1::zeros(6);
+    shorter.subset_by_image_indices(&[0, 3, 5], false).unwrap();
 }
 
 /// Build an `embedded_patches` reconstruction from the sift_files `demo`, by

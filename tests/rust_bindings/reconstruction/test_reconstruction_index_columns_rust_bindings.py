@@ -53,9 +53,7 @@ def test_from_data_refuses_a_camera_or_a_count_that_names_nothing(recon):
         ValueError,
         match=f"observation_counts row {last} is {count + 5}, but {count} track rows",
     ):
-        _from_data(
-            observation_counts=_with(recon.observation_counts, last, count + 5)
-        )
+        _from_data(observation_counts=_with(recon.observation_counts, last, count + 5))
     with pytest.raises(ValueError, match="colors_rgb has shape"):
         _from_data(colors_rgb=np.array(recon.colors[:-1]))
 

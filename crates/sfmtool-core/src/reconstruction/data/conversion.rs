@@ -67,20 +67,27 @@ pub fn unit_quaternion_preserving(qw: f64, qx: f64, qy: f64, qz: f64) -> UnitQua
 /// Check that every column [`SfmrReconstruction::from_sfmr_data`] reads by the
 /// metadata's counts has the rows and the width they call for. The other
 /// columns are checked on the value it builds.
+///
+/// The depth histogram may be larger: a write computes that column again rather
+/// than storing the caller's, so it takes one of any shape, and only a smaller
+/// one would be read past its end here.
 fn check_column_shapes(data: &SfmrData) -> Result<(), SfmrError> {
     let n = data.metadata.image_count as usize;
     let p = data.metadata.point_count as usize;
     let m = data.metadata.observation_count as usize;
     let buckets = data.depth_statistics.num_histogram_buckets as usize;
-    let columns: [(&str, &[usize], &[usize]); 11] = [
+    let histogram = data.observed_depth_histogram_counts.shape();
+    if histogram[0] < n || histogram[1] < buckets {
+        return Err(SfmrError::ShapeMismatch(format!(
+            "observed_depth_histogram_counts has shape {histogram:?}, smaller than \
+             {:?}, for {n} images and {buckets} buckets",
+            [n, buckets]
+        )));
+    }
+    let columns: [(&str, &[usize], &[usize]); 10] = [
         ("camera_indexes", data.camera_indexes.shape(), &[n]),
         ("quaternions_wxyz", data.quaternions_wxyz.shape(), &[n, 4]),
         ("translations_xyz", data.translations_xyz.shape(), &[n, 3]),
-        (
-            "observed_depth_histogram_counts",
-            data.observed_depth_histogram_counts.shape(),
-            &[n, buckets],
-        ),
         ("positions_xyzw", data.positions_xyzw.shape(), &[p, 4]),
         ("colors_rgb", data.colors_rgb.shape(), &[p, 3]),
         (

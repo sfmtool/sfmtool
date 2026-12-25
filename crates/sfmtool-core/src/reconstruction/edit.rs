@@ -911,20 +911,14 @@ impl SfmrReconstruction {
 /// # Errors
 ///
 /// A message naming the column when `image_sensor_indexes` or
-/// `image_frame_indexes` has no row for an image of the subset, when
-/// `rig_indexes` does not have one row per frame, or when a kept image's frame
-/// is past the frames.
+/// `image_frame_indexes` has no row for an image of the subset, when a kept
+/// image's frame is past the frames, or when frames are dropped and
+/// `rig_indexes` has no row for one that is kept.
 fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> Result<RigFrameData, String> {
     use ndarray::Array1;
 
     let new_image_count = image_indices.len();
     let old_frame_count = rf.frames_metadata.frame_count as usize;
-    if rf.rig_indexes.len() != old_frame_count {
-        return Err(format!(
-            "rig_indexes has {} rows for {old_frame_count} rig frames",
-            rf.rig_indexes.len()
-        ));
-    }
     for &image in image_indices {
         for (name, column) in [
             ("image_sensor_indexes", &rf.image_sensor_indexes),
@@ -985,7 +979,13 @@ fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> Result<Rig
     for (old_frame_idx, &keep) in frame_kept.iter().enumerate() {
         if keep {
             frame_remap[old_frame_idx] = next_frame_idx;
-            new_rig_indexes_vec.push(rf.rig_indexes[old_frame_idx]);
+            let rig = rf.rig_indexes.get(old_frame_idx).ok_or_else(|| {
+                format!(
+                    "rig_indexes has {} rows and none for rig frame {old_frame_idx}",
+                    rf.rig_indexes.len()
+                )
+            })?;
+            new_rig_indexes_vec.push(*rig);
             next_frame_idx += 1;
         }
     }

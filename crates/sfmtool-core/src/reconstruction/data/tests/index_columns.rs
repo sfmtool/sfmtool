@@ -69,7 +69,7 @@ fn an_index_or_a_count_that_names_nothing_is_refused() {
 
 #[test]
 fn a_column_of_another_length_than_its_count_is_refused() {
-    let edits: [(&str, Edit); 12] = [
+    let edits: [(&str, Edit); 13] = [
         ("camera_indexes", |d| {
             d.camera_indexes = d.camera_indexes.slice(s![..-1]).to_owned()
         }),
@@ -110,6 +110,10 @@ fn a_column_of_another_length_than_its_count_is_refused() {
             let side = crate::THUMBNAIL_SIZE;
             d.thumbnails_y_x_rgb = Some(Array4::zeros((3, side, side, 3)))
         }),
+        // Adding images copies the rows into full-size ones.
+        ("thumbnails_y_x_rgb", |d| {
+            d.thumbnails_y_x_rgb = Some(Array4::zeros((8, 8, 8, 3)))
+        }),
     ];
     let demo = SfmrReconstruction::demo(5);
     for (name, edit) in edits {
@@ -120,8 +124,9 @@ fn a_column_of_another_length_than_its_count_is_refused() {
     }
 }
 
-/// Points with no observation, no points, no images, and a point's rows in
-/// another image order are states a reconstruction may be in.
+/// Points with no observation, no points, no images, a point's rows in another
+/// image order, and a depth histogram larger than its counts, which a write
+/// takes too, are nothing to refuse.
 #[test]
 fn a_value_with_nothing_to_refuse_is_built() {
     let demo = SfmrReconstruction::demo(5);
@@ -152,6 +157,11 @@ fn a_value_with_nothing_to_refuse_is_built() {
         .map(|t| t.image_index)
         .collect();
     assert_eq!(kept, images);
+
+    let mut data = demo.to_sfmr_data();
+    let (n, buckets) = data.observed_depth_histogram_counts.dim();
+    data.observed_depth_histogram_counts = ndarray::Array2::zeros((n + 1, buckets + 1));
+    SfmrReconstruction::from_sfmr_data(data).unwrap();
 }
 
 /// A writer sorts rows that are out of point order, so a value built from them

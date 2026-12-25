@@ -3105,6 +3105,9 @@ impl PySfmrReconstruction {
     /// out of point order, ``observation_counts`` that are not each point's
     /// number of track rows, and kept tracks that name an image or a point a
     /// shorter ``image_names`` or ``positions`` drops, raise ``ValueError``.
+    /// So does a call that changes the number of images or points and keeps
+    /// ``thumbnails_y_x_rgb`` or ``normal_confidence`` of the old length: pass
+    /// the column for the new images or points, or ``None``.
     ///
     /// ``keypoints_xy=None`` raises ``ValueError`` in either mode, since a
     /// ``.sfmr`` file stores every observation's pixel. On a ``sift_files``

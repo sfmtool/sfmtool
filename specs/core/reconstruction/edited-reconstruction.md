@@ -998,13 +998,14 @@ point's observations; a longer `positions` first gives its new points a count of
 zero. Both also check the thumbnails against the image count.
 
 `from_sfmr_data` first checks that every column it reads by the metadata's
-counts has the shape they call for, and that every image names a camera
+counts has the shape they call for (a depth histogram may be larger, since a
+write computes that column again), and that every image names a camera
 (`camera_indexes row {i}: camera index {c} out of range for {n} cameras`). Track
 rows out of point order are sorted there, as a write sorts them
 (`sfmtool_sfmr_format::ensure_tracks_sorted`), while `clone_with_changes`
 refuses them. The rig and frame indexes are checked by the operation that reads
-them, `subset_by_image_indices`, which returns an error for an image with no row
-or a frame that is not there.
+them, `subset_by_image_indices`, which returns an error for a kept image or
+frame with no row and for a frame that is not there.
 
 A record added
 through `EditedReconstruction` is checked against the base's image count when it
