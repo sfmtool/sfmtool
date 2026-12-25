@@ -1208,11 +1208,12 @@ fn seam_index(scene: &Scene, at: Point3<f64>) -> PlantedIndex {
 fn places_a_few_pixels_apart_across_a_panorama_s_seam_agree() {
     // The point is observed by the second and third panoramas. The geometry
     // proposes the first at the point's projection, 2 px inside the
-    // photograph's right edge, and the index proposes it 5 px further on,
-    // which is 3 px inside the left edge. The two places are 5 px apart the
+    // photograph's right edge. The index's keypoints are planted 5 px on,
+    // and the warp fitted to them carries the observation to about 2.5 px
+    // inside the left edge. The two places are about 4.5 px apart the
     // shorter way round the panorama, as a reprojection error is measured,
-    // and 1019 px apart as a plain difference of pixels, which is over the
-    // 40 px the sources may be apart and agree.
+    // and about 1019.5 px apart as a plain difference of pixels, which is
+    // over the 40 px the sources may be apart and agree.
     let (scene, at) = seam_scene();
     let projection = scene.project(0, at);
     let left_of_seam = f64::from(PANORAMA_W) - projection[0];

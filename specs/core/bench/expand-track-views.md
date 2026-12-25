@@ -571,7 +571,7 @@ image is a disagreement and its observation is at the geometry's place and
 counted as the geometry's, and that at 30 px off the two agree and the
 image is still added; that on a panorama whose seam is between the two
 places, the projection 2 px inside the photograph's right edge and the
-index's pixel 3 px inside its left, the two agree and the image is counted
+index's pixel about 2.5 px inside its left, the two agree and the image is counted
 as found by both; that with no index, for each reason, a run with
 both sources on gives the geometry's answer and the reason, and a run with
 the index alone adds nothing, returns the input's content and gives the
