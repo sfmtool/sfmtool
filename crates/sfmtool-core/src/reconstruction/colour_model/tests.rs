@@ -9,6 +9,7 @@
 
 mod direction_terms;
 mod keep_rule;
+mod left_out;
 mod operations;
 mod own_texels;
 mod response;
@@ -1449,6 +1450,7 @@ fn calibrate_demo(
     calibrate_colour_model_at_views(
         recon,
         &photographs.views(),
+        None,
         test_pool(),
         &converged(),
         progress,
@@ -1592,7 +1594,14 @@ fn invalid_options_and_views_are_errors() {
     let photographs = Photographs::new(recon, default_demo_scene().tiled_photographs());
     let views = photographs.views();
     let run = |options: ColourCalibrationOptions, views: &[Option<ProjectedImage<'_>>]| {
-        calibrate_colour_model_at_views(recon, views, test_pool(), &options, &Progress::none())
+        calibrate_colour_model_at_views(
+            recon,
+            views,
+            None,
+            test_pool(),
+            &options,
+            &Progress::none(),
+        )
     };
     let default = ColourCalibrationOptions::default();
     for options in [
@@ -1837,6 +1846,7 @@ fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop
     let calibration = calibrate_colour_model(
         &recon,
         &cache,
+        None,
         test_pool(),
         &ColourCalibrationOptions::default(),
         &Progress::none(),
@@ -2665,6 +2675,7 @@ fn add_demo_image_0(
     let joint = calibrate_colour_model_at_views(
         recon,
         &without,
+        None,
         test_pool(),
         &converged(),
         &Progress::none(),
@@ -2873,8 +2884,15 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
     let views = read.views();
     assert!(views.iter().all(|view| view.is_some()));
     let calibrate = |views: &[Option<ProjectedImage<'_>>]| {
-        calibrate_colour_model_at_views(&recon, views, test_pool(), &options, &Progress::none())
-            .unwrap()
+        calibrate_colour_model_at_views(
+            &recon,
+            views,
+            None,
+            test_pool(),
+            &options,
+            &Progress::none(),
+        )
+        .unwrap()
     };
     // Every image calibrated together, and the same with three withheld.
     let all = calibrate(&views);

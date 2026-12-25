@@ -312,8 +312,8 @@ impl Fits {
     /// The largest change that leaving one more view out makes to the
     /// brightness the coefficients give `direction` against the mean
     /// direction of the views fitted, as the change of the coefficients. The
-    /// views are those of `views` but `skip`, and the arguments the ones the
-    /// fits were found with.
+    /// views are those of `views` but `skip`, where there is one, and the
+    /// arguments the ones the fits were found with.
     ///
     /// Each minimum is solved again without the view, at the weights it ended
     /// with for the others.
@@ -321,13 +321,13 @@ impl Fits {
         &self,
         direction: &Vector3<f64>,
         views: &[DirectionReading],
-        skip: usize,
+        skip: Option<usize>,
         leftover_variance: f64,
         coefficient_variance: f64,
     ) -> Vector3<f64> {
         let used = || {
             (views.iter().enumerate())
-                .filter(|&(k, _)| k != skip)
+                .filter(|&(k, _)| Some(k) != skip)
                 .map(|(_, view)| view)
         };
         let count = used().count().max(1) as f64;
@@ -707,8 +707,9 @@ impl DirectionTermModel {
             .collect()
     }
 
-    /// The term view `left_out` of a point read as `views` is compared
-    /// through, fitted to the other views.
+    /// The term a view from `direction` is compared through at a point read as
+    /// `views`, fitted to those views but `skip`, the view's own place among
+    /// them; `None` for a view that is not one of them.
     ///
     /// The covariance of its error holds, beside the fit's own, the square of
     /// the largest change that leaving out one of those views makes
@@ -718,22 +719,23 @@ impl DirectionTermModel {
     pub(super) fn term(
         &self,
         views: &[DirectionReading],
-        left_out: usize,
+        skip: Option<usize>,
+        direction: &Vector3<f64>,
     ) -> Option<DirectionTerm> {
         if !has_term(views, self.min_views) {
             return None;
         }
         let fit = fit_views(
             views,
-            Some(left_out),
+            skip,
             self.leftover_variance,
             self.coefficient_variance,
         )?;
         let (coefficients, covariance) = fit.coefficients(self.coefficient_variance);
         let change = fit.change_without_one_view(
-            &views[left_out].direction,
+            direction,
             views,
-            left_out,
+            skip,
             self.leftover_variance,
             self.coefficient_variance,
         );
@@ -749,16 +751,22 @@ impl DirectionTermModel {
     /// the one it is compared through ([`View::direction_term`]). Returns
     /// whether the point has a term; where it has none its views are left as
     /// they are. The caller asks only for a point the calibration gave one.
+    ///
+    /// The terms are fitted to the views that are not left out
+    /// ([`View::left_out`]), their gains read against those views alone, and
+    /// the views a point needs are counted among them. A left-out view is
+    /// given the term fitted to all of them.
     pub(super) fn take_terms(&self, views: &mut [View], r: usize) -> bool {
-        if views.len() < self.min_views {
+        let kept: Vec<usize> = (0..views.len()).filter(|&k| !views[k].left_out).collect();
+        if kept.len() < self.min_views {
             return false;
         }
         let gains = {
-            let refs: Vec<&View> = views.iter().collect();
+            let refs: Vec<&View> = kept.iter().map(|&k| &views[k]).collect();
             read_gains(&refs, r)
         };
-        let (rows, readings): (Vec<usize>, Vec<DirectionReading>) = (gains.iter().enumerate())
-            .filter_map(|(k, gain)| {
+        let (rows, readings): (Vec<usize>, Vec<DirectionReading>) = (kept.iter().zip(&gains))
+            .filter_map(|(&k, gain)| {
                 let reading = DirectionReading::of(&views[k], gain.as_ref()?, self.noise_factor);
                 Some((k, reading))
             })
@@ -767,7 +775,11 @@ impl DirectionTermModel {
             return false;
         }
         for (j, &k) in rows.iter().enumerate() {
-            views[k].direction_term = self.term(&readings, j);
+            views[k].direction_term = self.term(&readings, Some(j), &readings[j].direction);
+        }
+        for view in views.iter_mut().filter(|view| view.left_out) {
+            let direction = Vector3::from(view.direction_in_patch.map(f64::from));
+            view.direction_term = self.term(&readings, None, &direction);
         }
         true
     }

@@ -660,7 +660,7 @@ impl AppState {
             let options = ColourCalibrationOptions::default();
             let calibrated = match kind {
                 ColourCalibrationKind::Joint => source
-                    .calibrate_colour_model(&views, &pool, &options, &p_calibrate)
+                    .calibrate_colour_model(&views, None, &pool, &options, &p_calibrate)
                     .map(|(value, calibration)| {
                         let text = joint_text(&label, &calibration);
                         (value, joint_label(&label, &calibration), text)

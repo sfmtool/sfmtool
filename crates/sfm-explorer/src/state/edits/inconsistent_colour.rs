@@ -83,6 +83,7 @@ pub(crate) fn clear_inconsistent_colour_refusal(
             e @ (ClearInconsistentColourError::Options(_)
             | ClearInconsistentColourError::PatchFrames(_)
             | ClearInconsistentColourError::ViewCount { .. }
+            | ClearInconsistentColourError::LeftOutViewCount { .. }
             | ClearInconsistentColourError::Cancelled
             | ClearInconsistentColourError::Photograph(_)
             | ClearInconsistentColourError::Model(_)
@@ -358,6 +359,7 @@ impl AppState {
             let cleared = clear_inconsistent_colour_at_views(
                 source,
                 &views,
+                None,
                 &pool,
                 &ClearInconsistentColourOptions::default(),
                 &p_clear,

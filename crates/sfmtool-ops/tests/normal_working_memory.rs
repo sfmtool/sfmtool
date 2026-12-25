@@ -137,6 +137,7 @@ fn a_point_holds_no_more_than_its_step_says() {
     let (recon, _) = recon
         .calibrate_colour_model(
             &seen,
+            None,
             &RegionPool::for_kernel_call(),
             &ColourCalibrationOptions::default(),
             &Progress::none(),

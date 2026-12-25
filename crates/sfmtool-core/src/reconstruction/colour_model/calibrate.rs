@@ -640,6 +640,9 @@ pub enum ColourCalibrationError {
     /// `views` has `views` entries where the reconstruction has `images`
     /// images.
     ViewCount { views: usize, images: usize },
+    /// The left-out views were given as `flags` flags where the
+    /// reconstruction has `observations` observations.
+    LeftOutViewCount { flags: usize, observations: usize },
     /// The settled model holds `model_images` records and `model_cameras`
     /// cameras where the reconstruction has `images` images and `cameras`
     /// cameras.
@@ -693,6 +696,14 @@ impl std::fmt::Display for ColourCalibrationError {
             Self::ViewCount { views, images } => write!(
                 f,
                 "{views} views were given for a reconstruction of {images} images"
+            ),
+            Self::LeftOutViewCount {
+                flags,
+                observations,
+            } => write!(
+                f,
+                "the left-out views have {flags} flags but the reconstruction has \
+                 {observations} observations; there is one flag per observation"
             ),
             Self::ModelSize {
                 model_images,
@@ -763,8 +774,8 @@ impl From<PhotographReadError> for ColourCalibrationError {
 /// not the size its camera says, is left out: its image's observations are
 /// not used and its image is not calibrated. The rest is
 /// [`calibrate_colour_model_at_views`], which this calls with the views it
-/// read; see there for what is fitted and reported. `pool` is the region
-/// pool the caller made for this call.
+/// read and `left_out_views`; see there for what is fitted and reported.
+/// `pool` is the region pool the caller made for this call.
 ///
 /// ```no_run
 /// use sfmtool_core::camera::sampler::RegionPool;
@@ -781,6 +792,7 @@ impl From<PhotographReadError> for ColourCalibrationError {
 /// let calibration = calibrate_colour_model(
 ///     &recon,
 ///     &photographs,
+///     None,
 ///     &RegionPool::for_kernel_call(),
 ///     &ColourCalibrationOptions::default(),
 ///     &Progress::none(),
@@ -800,15 +812,35 @@ impl From<PhotographReadError> for ColourCalibrationError {
 pub fn calibrate_colour_model(
     recon: &SfmrReconstruction,
     photographs: &PhotographCache,
+    left_out_views: Option<&[bool]>,
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<ColourCalibration, ColourCalibrationError> {
     options.validate()?;
+    check_left_out_views(recon, left_out_views)?;
     let [decode, rest] = progress.split([1.0, 5.0]);
     let read = ReadViews::read(recon, photographs, None, &decode)?;
     let views = read.views();
-    calibrate_colour_model_at_views(recon, &views, pool, options, &rest)
+    calibrate_colour_model_at_views(recon, &views, left_out_views, pool, options, &rest)
+}
+
+/// Check that `left_out_views`, where given, holds one flag per observation
+/// of `recon`.
+fn check_left_out_views(
+    recon: &SfmrReconstruction,
+    left_out_views: Option<&[bool]>,
+) -> Result<(), ColourCalibrationError> {
+    let observations = recon.point_set.tracks.len();
+    match left_out_views {
+        Some(flags) if flags.len() != observations => {
+            Err(ColourCalibrationError::LeftOutViewCount {
+                flags: flags.len(),
+                observations,
+            })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The views of a reconstruction's images, read through a photograph cache:
@@ -906,6 +938,14 @@ impl<'r> ReadViews<'r> {
 /// the point, the texels are counted again without it, and a point left
 /// with fewer than `min_observations` views is not used.
 ///
+/// **What is left out.** `left_out_views`, where given, holds one flag per
+/// observation of `recon`, in the order of its tracks, and an observation it
+/// marks is a left-out view: it is not rendered and takes no part in
+/// anything here. The result is the one a reconstruction without that
+/// observation gives: the view counts in no minimum number of views, is not
+/// among the views the gains are read against, and is in no count reported.
+/// `None` and no flag set leave nothing out.
+///
 /// **What is fitted.** Per view and channel, the gain that maps the view's
 /// linear tile, over its own texels, onto the per-texel median of the
 /// point's other views that have the texel; then
@@ -971,25 +1011,37 @@ impl<'r> ReadViews<'r> {
 ///
 /// [`ColourCalibrationError::Options`] for an option out of its range;
 /// [`ColourCalibrationError::NoInlineKeypoints`],
-/// [`ColourCalibrationError::PatchFrames`] and
-/// [`ColourCalibrationError::ViewCount`] for a reconstruction or views the
-/// calibration cannot read; [`ColourCalibrationError::Cancelled`] when
+/// [`ColourCalibrationError::PatchFrames`],
+/// [`ColourCalibrationError::ViewCount`] and
+/// [`ColourCalibrationError::LeftOutViewCount`] for a reconstruction, views
+/// or left-out views the calibration cannot read;
+/// [`ColourCalibrationError::Cancelled`] when
 /// `progress` was cancelled; and [`ColourCalibrationError::Photograph`] when
 /// a read of a photograph failed.
 pub fn calibrate_colour_model_at_views(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
 ) -> Result<ColourCalibration, ColourCalibrationError> {
-    calibrate_at_views(recon, views, pool, options, ResponseTerm::Fitted, progress)
+    calibrate_at_views(
+        recon,
+        views,
+        left_out_views,
+        pool,
+        options,
+        ResponseTerm::Fitted,
+        progress,
+    )
 }
 
 /// [`calibrate_colour_model_at_views`], with or without the response term.
 pub(super) fn calibrate_at_views(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     response_term: ResponseTerm,
@@ -1003,6 +1055,7 @@ pub(super) fn calibrate_at_views(
             images: image_count,
         });
     }
+    check_left_out_views(recon, left_out_views)?;
     let image_cameras: Vec<u32> = recon
         .image_set
         .images
@@ -1019,7 +1072,8 @@ pub(super) fn calibrate_at_views(
                 return Err(ColourCalibrationError::NoInlineKeypoints);
             }
             let mut phase = render.phase("render tiles");
-            let rendered = render_points(cloud, recon, views, pool, options, &phase)?;
+            let rendered =
+                render_points(cloud, recon, views, left_out_views, pool, options, &phase)?;
             progress_note!(
                 phase,
                 "{} of {} points used",
@@ -1072,11 +1126,12 @@ struct RenderedPoint {
 }
 
 /// Render every point of `cloud` with enough views, in parallel across
-/// points.
+/// points. An observation `left_out_views` marks is not one of its views.
 pub(super) fn render_points(
     cloud: &PatchCloud,
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
@@ -1092,7 +1147,16 @@ pub(super) fn render_points(
                 return None;
             }
             let rendered = if (point as usize) < points {
-                render_point(patch, point, recon, views, pool, options, progress)
+                render_point(
+                    patch,
+                    point,
+                    recon,
+                    views,
+                    left_out_views,
+                    pool,
+                    options,
+                    progress,
+                )
             } else {
                 Ok(RenderedPoint {
                     tiles: None,
@@ -1115,13 +1179,15 @@ pub(super) fn render_points(
     Ok(out)
 }
 
-/// Render the views of point `point` and keep, for each, its own texels
-/// ([`own_texels`]).
+/// Render the views of point `point` that `left_out_views` does not mark and
+/// keep, for each, its own texels ([`own_texels`]).
+#[allow(clippy::too_many_arguments)]
 fn render_point(
     patch: &crate::patch::cloud::OrientedPatch,
     point: u32,
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
@@ -1137,7 +1203,9 @@ fn render_point(
     };
     let p = point as usize;
     let observations = set.observation_offsets[p]..set.observation_offsets[p + 1];
-    let with_view = |j: usize| views[set.tracks[j].image_index as usize].as_ref();
+    let left_out = |j: usize| left_out_views.is_some_and(|flags| flags[j]);
+    let with_view =
+        |j: usize| (views[set.tracks[j].image_index as usize].as_ref()).filter(|_| !left_out(j));
     if observations
         .clone()
         .filter(|&j| with_view(j).is_some())

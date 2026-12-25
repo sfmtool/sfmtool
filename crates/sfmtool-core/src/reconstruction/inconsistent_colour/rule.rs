@@ -109,6 +109,16 @@ fn over_bar(compared: &Compared, r: usize, bar: f32, min_region: usize) -> Vec<b
     regions_at_least(&over, r, min_region)
 }
 
+/// Per texel, whether `view` can be in the consensus of its point's other
+/// views there: it is read there, and is not left out.
+fn consensus_texels(view: &View) -> Vec<bool> {
+    if view.left_out {
+        vec![false; view.read.len()]
+    } else {
+        view.read.clone()
+    }
+}
+
 /// Apply the rule to the views of one point.
 ///
 /// Views are flagged a few at a time, the strongest first: each pass reads
@@ -120,6 +130,11 @@ fn over_bar(compared: &Compared, r: usize, bar: f32, min_region: usize) -> Vec<b
 /// are not flagged, and its flags are those of the last reading alone. With
 /// few views this keeps one view's difference from being charged to the
 /// others.
+///
+/// A view that is left out ([`View::left_out`]) is in no consensus, and is
+/// not among the views flagged a few at a time or counted in the third. Its
+/// flags are those of the last reading, as every view's are, so the flags of
+/// the other views are the ones they have without it.
 pub(super) fn flag_point(
     views: &[&View],
     r: usize,
@@ -129,15 +144,17 @@ pub(super) fn flag_point(
 ) -> Flagged {
     let n = views.len();
     let read: Vec<&[bool]> = views.iter().map(|view| view.read.as_slice()).collect();
+    let left_out: Vec<bool> = views.iter().map(|view| view.left_out).collect();
+    let kept: Vec<usize> = (0..n).filter(|&j| !left_out[j]).collect();
     let mut flag: Vec<Vec<bool>> = vec![vec![false; r * r]; n];
-    let mut members: Vec<Vec<bool>> = views.iter().map(|view| view.read.clone()).collect();
-    for _ in 0..n {
+    let mut members: Vec<Vec<bool>> = views.iter().map(|view| consensus_texels(view)).collect();
+    for _ in 0..kept.len() {
         let compared = {
             let refs: Vec<&[bool]> = members.iter().map(Vec::as_slice).collect();
-            compare(views, &read, &refs, r, model)
+            compare(views, &read, &refs, &left_out, r, model)
         };
         let mut candidates: Vec<(f32, usize, Vec<bool>)> = Vec::new();
-        for j in 0..n {
+        for &j in &kept {
             let new = Compared {
                 q: compared[j].q.clone(),
                 level: Vec::new(),
@@ -160,7 +177,7 @@ pub(super) fn flag_point(
         let top = candidates.iter().map(|c| c.0).fold(0.0_f32, f32::max);
         candidates.retain(|c| c.0 >= FLAG_TOGETHER_SHARE * top);
         candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        candidates.truncate((n / 3).max(1));
+        candidates.truncate((kept.len() / 3).max(1));
         for (_, j, region) in candidates {
             for t in 0..r * r {
                 if region[t] {
@@ -174,7 +191,7 @@ pub(super) fn flag_point(
     for _ in 0..2 {
         compared = {
             let refs: Vec<&[bool]> = members.iter().map(Vec::as_slice).collect();
-            compare(views, &read, &refs, r, model)
+            compare(views, &read, &refs, &left_out, r, model)
         };
         flag = compared
             .iter()
@@ -182,8 +199,8 @@ pub(super) fn flag_point(
             .collect();
         members = (views.iter().zip(&flag))
             .map(|(view, flag)| {
-                (view.read.iter().zip(flag))
-                    .map(|(&read, &flagged)| read && !flagged)
+                (consensus_texels(view).iter().zip(flag))
+                    .map(|(&member, &flagged)| member && !flagged)
                     .collect()
             })
             .collect();
@@ -196,7 +213,7 @@ pub(super) fn flag_point(
 /// the view that is not `reference` (an index into `views`), and to that one
 /// alone, which leaves the stored bitmap whole. With more views, or where
 /// neither of two views is the reference, each view keeps the flags the rule
-/// gives it.
+/// gives it. Views that are left out are not counted and keep theirs.
 pub(super) fn flag_views(
     views: &[&View],
     reference: Option<usize>,
@@ -206,8 +223,13 @@ pub(super) fn flag_views(
     min_region: usize,
 ) -> Flagged {
     let mut flagged = flag_point(views, r, model, bar, min_region);
-    if let (2, Some(reference)) = (views.len(), reference.filter(|&k| k < 2)) {
-        let other = 1 - reference;
+    let kept: Vec<usize> = (0..views.len()).filter(|&k| !views[k].left_out).collect();
+    let pair = match (kept.as_slice(), reference) {
+        (&[a, b], Some(reference)) if reference == a => Some((a, b)),
+        (&[a, b], Some(reference)) if reference == b => Some((b, a)),
+        _ => None,
+    };
+    if let Some((reference, other)) = pair {
         for t in 0..r * r {
             if flagged.flag[reference][t] {
                 flagged.flag[reference][t] = false;
@@ -281,7 +303,9 @@ pub(super) fn near_identical_pairs(
 
 /// The null views of one point from its near-identical pairs: the first view
 /// of each pair read against the second, exactly as a view with one other
-/// view is read.
+/// view is read, whether or not either is left out: the pairs and what is read
+/// of them do not turn on which views are, but for the view-direction terms
+/// they are compared through.
 pub(super) fn pair_null_views(
     views: &[&View],
     r: usize,
@@ -293,18 +317,21 @@ pub(super) fn pair_null_views(
         .filter_map(|(a, b)| {
             let pair = [views[a], views[b]];
             let read = [views[a].read.as_slice(), views[b].read.as_slice()];
-            let first = compare(&pair, &read, &read, r, model).swap_remove(0);
+            let first = compare(&pair, &read, &read, &[false; 2], r, model).swap_remove(0);
             null_view(first, r)
         })
         .collect()
 }
 
 /// The null views of one point where the reconstruction has too few
-/// near-identical pairs: every view read against the consensus of all the
-/// others.
+/// near-identical pairs: every view, a left-out one too, read against the
+/// consensus of all the others that are not left out.
 pub(super) fn all_null_views(views: &[&View], r: usize, model: &ErrorModel) -> Vec<NullView> {
     let read: Vec<&[bool]> = views.iter().map(|view| view.read.as_slice()).collect();
-    compare(views, &read, &read, r, model)
+    let members: Vec<Vec<bool>> = views.iter().map(|view| consensus_texels(view)).collect();
+    let members: Vec<&[bool]> = members.iter().map(Vec::as_slice).collect();
+    let left_out: Vec<bool> = views.iter().map(|view| view.left_out).collect();
+    compare(views, &read, &members, &left_out, r, model)
         .into_iter()
         .filter_map(|view| null_view(view, r))
         .collect()

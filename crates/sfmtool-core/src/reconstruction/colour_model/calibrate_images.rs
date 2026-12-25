@@ -252,6 +252,7 @@ pub struct UncalibratedImageCalibration {
 /// let joint = calibrate_colour_model(
 ///     &before,
 ///     &photographs,
+///     None,
 ///     &RegionPool::for_kernel_call(),
 ///     &options,
 ///     &Progress::none(),
