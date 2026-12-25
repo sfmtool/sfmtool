@@ -90,6 +90,7 @@ fn a_view_with_too_few_texels_is_taken_out_and_the_texels_are_counted_again() {
 /// black pixels.
 fn marked_point(views: usize, texels: usize, own: Vec<bool>) -> PointTiles {
     PointTiles {
+        directions: None,
         point: 0,
         texels,
         views: (0..views as u32)
@@ -133,6 +134,7 @@ fn textured_point(stops: &[f64], texels: usize, seed: u64) -> PointTiles {
         })
         .collect();
     PointTiles {
+        directions: None,
         point: 0,
         texels,
         views,
@@ -143,6 +145,7 @@ fn textured_point(stops: &[f64], texels: usize, seed: u64) -> PointTiles {
 /// `point` on its texels `range`, with the views `views`.
 fn sub_point(point: &PointTiles, views: &[usize], range: std::ops::Range<usize>) -> PointTiles {
     PointTiles {
+        directions: None,
         point: point.point,
         texels: range.len(),
         views: views
@@ -192,6 +195,7 @@ fn read_through(point: &PointTiles, texels: GainTexels<'_>, coefficient: f32) ->
         point,
         &model,
         &ResponseTables::of(&model),
+        None,
         texels,
         ALL_READS,
         &mut GainScratch::default(),
@@ -740,6 +744,7 @@ fn tiles_on_the_texels_all_views_see(
         out.clipped_texel_count += (common.len() - used.len()) as u64;
         if used.len() >= options.min_texels {
             out.points.push(PointTiles {
+                directions: None,
                 point,
                 texels: used.len(),
                 views: (rendered.iter())
@@ -784,7 +789,12 @@ fn where_every_view_sees_every_texel_the_tiles_are_those_of_the_texels_all_views
     assert!(rendered.points.len() > 100, "{}", rendered.points.len());
     assert!(rendered.clipped_texel_count > 10_000);
     assert!(rendered.points.iter().all(|point| point.own.is_empty()));
-    // Tiles and counts are the same, every byte and every radius power.
+    // Tiles and counts are the same, every byte and every radius power. The
+    // reference reads no direction.
+    let mut rendered = rendered;
+    for point in &mut rendered.points {
+        point.directions = None;
+    }
     assert_eq!(
         rendered,
         tiles_on_the_texels_all_views_see(recon, &views, &options)

@@ -1,12 +1,16 @@
-# The View-Direction Term, Stored and Fitted in a Loop
+# Reading the Stored View-Direction Terms, and the Outer Loop
 
-**Status:** Draft. The storage of the term is built, and its specs are
+**Status:** Draft. The storage of the terms and their fit are built, and their
+specs are
 [core/reconstruction/colour-model.md § The view-direction terms](../core/reconstruction/colour-model.md#the-view-direction-terms)
 and
+[§ The view-direction terms in the fit](../core/reconstruction/colour-model.md#the-view-direction-terms-in-the-fit),
+and
 [formats/sfmr-file-format.md § The view-direction term](../formats/sfmr-file-format.md#the-view-direction-term).
-Nothing fits a stored term or reads one. The term itself is built as an
-option of clearing inconsistent colour that is off by default and stores
-nothing.
+Calibrate Colour Model fits a term per point together with the image records
+and stores it. Of the readers proposed here none is built. Clearing
+inconsistent colour can fit terms of its own, in an option that is off by
+default and stores nothing.
 
 Amends:
 [core/reconstruction/clear-inconsistent-colour.md § The view-direction term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term),
@@ -29,10 +33,9 @@ the views, such as glare, that the step goes on to flag.
 
 This draft proposes two things the maintainer asked for:
 
-- **A. Storing the term** in the reconstruction, so that the colour
-  calibration, the masked-plane normal and the 3D view can read it. The
-  storage is built; the readers are proposed here.
-- **B. An outer loop** that calibrates the colour model, fits the terms,
+- **A. Reading the stored terms** in the colour test, the masked-plane normal
+  and the 3D view.
+- **B. An outer loop** that calibrates the colour model with the terms,
   finds the views whose brightness depends too much on the direction, and
   solves again without them. In the maintainer's words: "we'll have bias
   towards the glare, but we'll have an outer loop that co-evolves the colour
@@ -42,7 +45,7 @@ This draft proposes two things the maintainer asked for:
 How each is done below is a proposal, and the choices that most need a decision
 are under [Open questions](#open-questions).
 
-## The term today
+## The term of clearing inconsistent colour
 
 For a view with unit direction `d` from the patch centre to its camera, in
 the patch's frame (along `u`, along `v` and along the outward normal), the
@@ -110,26 +113,28 @@ the label. These counts are small.
 coefficient along the normal has a median of about −0.25 stops: a patch is
 darker seen from the front.
 
-## Part A: the stored term
+## Part A: reading the stored terms
 
-The entries, what they mean to a reader of the file, and what a writer does
-to them when a patch, its observations or the records change are in the two
-standing specs named at the top. Two entries of the `colour_model/` section
-hold each point's coefficients and status, `calibration.view_direction_term`
-holds the figures `η`, `η₀`, `τ`, `k`, the minimum view count and the point
-count, and the `options` of the stored colour test say whether it was read
-with the views compared through their terms. What follows is what the fit and
+The entries, what they mean to a reader of the file, what a writer does
+to them when a patch, its observations or the records change, and the fit are
+in the standing specs named at the top. The `options` of the stored colour
+test say whether it was read
+with the views compared through their terms. What follows is what
 the readers still have to do or decide.
+
+Until they are built, a reader that compares views through the records alone
+sees more disagreement at the points with a term than it did before the
+calibration fitted them, since the records no longer hold part of the
+dependence. The standing spec
+[gives the size of it](../core/reconstruction/colour-model.md#the-view-direction-terms-in-the-fit):
+at its defaults the colour test flags 463 views of `seattle_backyard`, where it
+flagged 330.
 
 - **No covariance is stored.** The consumers that need the error of a
   prediction (the colour test and the masked-plane normal) hold the
   photographs of the point's views and can compute it from the stored
   figures. The error they need is that of a fit without the judged view,
   which one stored covariance per point would not give.
-- **Points the fit gives no term.** A point held or ranged by a constraint,
-  which the step does not judge, and a point with fewer than the minimum of
-  usable views are `not_fitted`, as a point at infinity or without a frame
-  always is.
 - **A kept term can be out of date.** An observation removed as glare did
   bend the kept term, and a patch whose texels changed keeps the term of the
   old ones. That is a reason to fit again, which the loop of
@@ -152,25 +157,9 @@ looks the same as a resize. As built, such a commit drops the term.
 
 ### Who reads it
 
-**1. The colour calibration.** Today it fits a view's gain as a level of the
-point, the record of the image and the camera's curves, so a patch that is
-darker from the front is explained by the records as far as they can.
-
-- *Changes:* the light of a view at direction `d` is divided by `2^(β · d)`
-  before its gain is read, for every view of a point that has a term. The
-  records are then fitted to what the direction does not explain.
-- *Reads:* the coefficients, the status, and the poses and frames that give
-  the directions.
-- *Must not assume* that every point has a term. The other points still
-  carry the dependence, and they pull the records toward it. Nor that the
-  terms are independent of the records they were fitted with.
-- *The leftover:* `κ_c`, the held-out leftover common to the channels, holds
-  what the term explains, and the colour test multiplies its variance by `φ`
-  for that reason. A `κ_c` measured with the terms divided out no longer
-  holds it, and `φ` would then count it twice. Proposed: the calibration goes
-  on measuring `κ_c` with no term divided out, so that its definition stays,
-  and `φ` is applied where a term is used. A held-out measurement with terms
-  would also have to use, for each view, a term fitted without that view.
+**1. The colour calibration** is built: it fits the terms and the records as one
+system, and it goes on measuring the common leftover `κ_c` with no term divided
+out, so a reader that compares a view through its term applies `φ`.
 
 **2. The colour test of clearing inconsistent colour.**
 
@@ -231,22 +220,6 @@ does, however, relax that section's second consequence, that view dependence
 is measured as disagreement and not tolerated: a smooth first-order part is
 now expected. If the term becomes the default, that section has to say so.
 
-### The part the data do not determine
-
-Take one vector `b`, in the patches' frames, away from every point's
-coefficients, and add to each image's exposure offset what `b · d` amounts to
-in that image. Where all patches in an image are seen from about the same
-direction in their own frames, as on one flat wall far from the camera, every
-view is predicted as before. The records and the terms cannot be told apart
-there. In a scene with many orientations in each image, most of that freedom
-goes.
-
-So what decides the split is the prior. Drawing the coefficients toward zero
-puts the shared part in the records; drawing them toward the capture's own
-mean puts it in the terms and leaves the size of that mean undetermined by
-these images. The exposure times in EXIF, where present, are a check that
-uses neither.
-
 ## Part B: the outer loop
 
 ### The passes
@@ -254,20 +227,17 @@ uses neither.
 The loop's state is one set, the **left-out views**: observations that take no
 part in the fits. It starts empty. A pass is:
 
-1. **Calibrate.** Fit the colour model from the views that are not left out.
-2. **Fit the terms.** Read each view's gain, the figures `η`, `τ` and `k`,
-   and each point's coefficients, from the views that are not left out. The
+1. **Calibrate.** Fit the colour model, the figures `η`, `τ` and `k` and each
+   point's coefficients, as Calibrate Colour Model does, from the views that
+   are not left out. The
    per-texel median the gains are read against is taken over those views too.
-3. **Calibrate and fit again** with the terms divided out, as reader 1
-   does. How many times these two alternate inside a pass, or whether they
-   are one joint fit, is [open](#open-questions).
-4. **Judge** every view of every judged point, the left-out ones included,
+2. **Judge** every view of every judged point, the left-out ones included,
    and make the new left-out set.
 
 Two choices make a pass a function of the left-out set alone. It starts from
 the identity colour model and no terms, not from the last pass's, and the
 near-identical pairs that give its bar are chosen once, before the first
-pass. Both fits are deterministic, so the same set always gives the same
+pass. The fit is deterministic, so the same set always gives the same
 result. Starting from the last pass's model would take fewer rounds, but the
 result would then depend on the sets before it.
 
@@ -428,41 +398,34 @@ on one fixed set of views.
 
 ## Open questions
 
-Each is a choice, with what would decide it.
+Each is a choice, with what would decide it. A settled one says so and keeps
+its number.
 
 1. **How the colour test uses the stored coefficients** for a view that took
    part in their fit: solve again without the view under the stored figures
    (proposed); use them as they are and accept a difference that is too
    small; or store, per observation, whether it took part. Decided by whether
    the first two flag the same views of the labelled cases.
-2. **Shrink toward zero or toward the capture's mean.** Zero, as today, or a
-   mean read from the reconstruction, given the −0.25 stops above. Only the
-   normal axis has a mean with a meaning, because the in-plane axes point
-   another way on every patch. Decided by the held-out error at points of six
-   to nine views, where shrinkage matters most, and by which records agree
-   better with EXIF exposure.
-3. **The minimum view count,** six today. A lower one gives more points a
-   term, mostly shrunk to near zero; a higher one leaves fewer terms that a
-   single outlier can bend. Decided by held-out error and false flags per
-   view count.
+2. **Shrink toward zero or toward the capture's mean.** Settled by the
+   maintainer (2026-12-23): toward zero, as proposed and as built.
+3. **The minimum view count.** Settled (2026-12-23): six, as proposed and as
+   built.
 4. **A fifth number,** the second-order coefficient about the normal, which
    helped on `seattle_backyard` only. Stored alone it cannot be turned with
-   the frame: turned, it needs all five second-order coefficients. Proposed:
-   not stored. Decided by its held-out gain on more captures.
+   the frame: turned, it needs all five second-order coefficients. Settled
+   (2026-12-23): not fitted and not stored.
 5. **Level only, or chroma as well.** Glare is usually whiter than the
    surface, so hue varies with direction too. Three coefficients for each
    chroma plane triple the storage and let the fit follow glare that the test
-   finds by its hue. Proposed: level only. Decided by the held-out gain in
-   chroma and by the flags lost.
+   finds by its hue. Settled (2026-12-23): level only.
 6. **Whether views are removed during the loop, at its end, or not by the
    loop at all,** which would then only calibrate without them and leave
    removal to Clear Inconsistent Colour. Proposed: at the end. Decided by the
    views among those removed that a person would have kept.
-7. **Fitted jointly or by turns.** The calibration and the terms alternate
-   inside a pass (proposed, since both exist), or one system holds the
-   records and three more unknowns per point. Alternating can be slow where
-   the two can stand in for each other. Decided by the rounds it needs on
-   `test-data` and how far its records end from the joint fit's.
+7. **Fitted jointly or by turns.** Settled (2026-12-23): jointly. In the
+   maintainer's words, "Calibrate colour model should fit these terms jointly
+   too": one system holds the records and three more unknowns per point, as
+   built.
 8. **What the bar is read from:** near-identical pairs (proposed) or all
    views. Decided by the views each leaves out of the labelled cases.
 9. **The default of `view_direction_term`,** off today. Decided by more
@@ -470,8 +433,6 @@ Each is a choice, with what would decide it.
    views that are no longer flagged. The calibration's stored test and the
    step have to change their defaults together, or the step declines the
    stored test on every run.
-10. **What fits the terms outside the loop.** This draft says that a joint
-    calibration replaces them, and not whether Calibrate Colour Model run
-    alone fits new terms and stores them, or leaves every point `not_fitted`
-    until the loop runs. Decided with question 7, by what one calibration
-    without the loop costs and gains from fitting them.
+10. **What fits the terms outside the loop.** Settled (2026-12-23) with
+    question 7: Calibrate Colour Model run alone fits the terms and stores
+    them.

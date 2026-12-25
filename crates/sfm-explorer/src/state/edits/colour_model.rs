@@ -225,7 +225,8 @@ fn calibrated_count(calibration: &ColourCalibration) -> usize {
 /// label, then the held-out leftover in stored levels, the points,
 /// observations and rounds it was fitted from, with the words of
 /// `sfm xform --calibrate-colour-model` where the fit on every point ended
-/// on the most rounds allowed without meeting its tolerance, the vignetting
+/// on the most rounds allowed without meeting its tolerance, the points with
+/// a view-direction term, the vignetting
 /// and the response of each camera in the words of
 /// `sfm xform --calibrate-colour-model`'s `Vignetting kept`, `Vignetting not
 /// kept`, `Response calibrated` and `Response not calibrated` lines, and the images
@@ -252,9 +253,10 @@ pub(crate) fn joint_text(label: &str, calibration: &ColourCalibration) -> String
         );
     }
     let mut text = format!(
-        "{} and {}, {fitted_from}; vignetting kept: {}",
+        "{} and {}, {fitted_from}; view-direction terms: {}; vignetting kept: {}",
         joint_label(label, calibration),
         levels(calibration.held_out_leftover_levels_rgb),
+        view_direction_terms(calibration),
         vignetting_kept(calibration),
     );
     if let Some(not_kept) = vignetting_not_kept(calibration) {
@@ -274,6 +276,23 @@ pub(crate) fn joint_text(label: &str, calibration: &ColourCalibration) -> String
         ));
     }
     text
+}
+
+/// How many of the points a joint calibration used have a view-direction
+/// term, with the leftover with the terms and without them, as `at 114 of 253
+/// points, leftover 0.055 stops with them and 0.082 without`, or `at no
+/// point`.
+fn view_direction_terms(calibration: &ColourCalibration) -> String {
+    match &calibration.view_direction_term {
+        None => "at no point".to_string(),
+        Some(figures) => format!(
+            "at {} of {}, leftover {:.3} stops with them and {:.3} without",
+            figures.point_count,
+            counted(calibration.point_count, "point", "points"),
+            figures.leftover_stops,
+            figures.leftover_without_term_stops
+        ),
+    }
 }
 
 /// The cameras whose vignetting a joint calibration kept, each with the

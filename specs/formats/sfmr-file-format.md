@@ -239,7 +239,7 @@ version:
 | Area | Version 20 | Version 21 |
 |------|------------|------------|
 | `colour_model/` | Eleven entries | Thirteen: `point_view_direction_coefficients` and `point_view_direction_status`, each point's [view-direction term](#the-view-direction-term), with the legend `point_view_direction_status_names` in `metadata.json` |
-| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Fourteen: `view_direction_term`, the figures the view-direction terms were fitted under, or `null`; `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); `held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`, the spread of one view's own error, each a number or `null`; and `held_out_record_variance_ratio`, the variance the errors of the image records add to a held-out residual over the rest of it, or `null` |
+| `colour_model/metadata.json.zst`'s `calibration` | Nine keys in the state `calibrated` | Fifteen: `view_direction_term`, the figures the view-direction terms were fitted under, or `null`; `colour_test`, the colour test the calibration read from the reconstruction, or `null` ([The colour test](#the-colour-test)); `held_out_view_spread_common_stops` and `held_out_view_spread_chromatic_stops`, the spread of one view's own error, each a number or `null`; and `held_out_record_variance_ratio_common` and `held_out_record_variance_ratio_chromatic`, the variance the errors of the image records add to each part of a held-out residual over the rest of it, each a number or `null` |
 | A camera's `model` in `cameras/metadata.json.zst` | The distortion-free equidistant fisheye model is named `EQUIDISTANT_FISHEYE` in every version from 16 to 20 | The same model is named `SIMPLE_FISHEYE`, the name COLMAP 4.0 gave it |
 | The `parameters` of an `EQUIRECTANGULAR` camera | `focal_length_x`, `focal_length_y`, `principal_point_x` and `principal_point_y` in every version from 16 to 20, which can describe a panorama of part of the sphere | Empty: the camera is the full 360° × 180° panorama of its image size, as COLMAP's model of that name is |
 | The camera models | No `FISHEYE` | COLMAP's `FISHEYE`, `SIMPLE_FISHEYE` with a focal length for each axis |
@@ -247,17 +247,17 @@ version:
 A version 20 file reads with every point's view-direction term
 `not_fitted`. Its `calibration`, where it has one, reads with
 the two view spreads and
-`held_out_record_variance_ratio` `null`, not measured, with
+the two record variance ratios `null`, not measured, with
 `view_direction_term` `null`, no point having a term, and with
 `colour_test` `null`: no colour test stored, which is what a calibration
 that read none stores. Apart from the two camera models below, nothing else
 changes, and every other value reads as stored. A read followed by a write
 rewrites it at version 21 with
-all five `null`, and a new `content_xxh128`; the photographs the test is
+all six `null`, and a new `content_xxh128`; the photographs the test is
 read from are not in the file, so neither a reader nor `sfm ws upgrade`
 can supply it, and a file gets a test when its colour model is calibrated
 again. A reader and a verifier refuse a version 20 file whose `calibration`
-holds any of the five keys, `null` or not, or that holds either of the two
+holds any of the six keys, `null` or not, or that holds either of the two
 entries or their legend, since no writer of version 20
 wrote one, and a version 21 file that lacks an entry or the legend, or whose
 `calibration` in the state `calibrated` lacks any of the keys.
@@ -278,13 +278,19 @@ the refused files are ones development builds wrote. `sfm ws upgrade` does
 not convert such a file and counts it as already current; calibrate its
 reconstruction again from a copy without the colour model.
 
-`held_out_record_variance_ratio`, and after it the two view spreads, were
+The record variance ratio, and after it the two view spreads, were
 added in place while version 21 was
 current, for the same reason: no release writes the version and no file
 under `test-data/` holds a `calibration` in the state `calibrated`. A
 version 21 file with a calibrated image that a development build wrote
 before lacks one or more of the keys and is refused for it, with an error that says to
 calibrate its reconstruction again from a copy without the colour model.
+
+The record variance ratio was one key, `held_out_record_variance_ratio`,
+until a calibration could fit view-direction terms, which enter the common part
+of a residual and not the chromatic part. It became the two keys in place, for
+the same reason. A version 21 file with a calibrated image that a development
+build wrote with the one key lacks the two and is refused with the same error.
 
 The view-direction terms (the two entries, their legend, the figures in
 `calibration` and the `view_direction_term` option of `colour_test`) were
@@ -4100,10 +4106,15 @@ are those the view spread is read from
 part the errors of the half fits' records add to them, and the image's
 spread is never taken below that of every image's views together. A view of a
 point with `n` views counts `1 − 1/n` in the weight, since the brightness of
-the point itself is read from the same `n` views. For a record fitted on its
+the point itself is read from the same `n` views. Where the calibration fitted
+view-direction terms, `σ_t` is that of a fit with them: a view's own error is
+that about its point's level and term, and its weight is less by the share of
+the view that its point's three coefficients take. For a record fitted on its
 own against the calibrated ones, it is the spread of what the image's views
-measure the record as, never taken below the held-out leftover over the
-square root of one plus the record variance ratio, over the square root of
+measure the record as, their points' terms divided out, never taken below the
+held-out leftover over the
+square root of one plus the record variance ratio, the common part first
+multiplied by the share of it the terms of those points leave, over the square root of
 the number of views. The views are taken as independent, which nearby patches
 of one photograph are not quite, so the figures are somewhat small. The
 channel offsets sum to zero, so their errors do too,
@@ -4189,7 +4200,8 @@ version 21 file it has exactly these eight keys:
     "held_out_leftover_levels_rgb": [3.06, 2.52, 3.15],
     "held_out_view_spread_common_stops": 0.081,
     "held_out_view_spread_chromatic_stops": 0.041,
-    "held_out_record_variance_ratio": 0.036,
+    "held_out_record_variance_ratio_common": 0.013,
+    "held_out_record_variance_ratio_chromatic": 0.036,
     "options": {
       "min_observations": 3,
       "min_texels": 20,
@@ -4272,12 +4284,13 @@ and a reader takes the nearest `float32` of the number it reads.)
   `state` is `calibrated` exactly when at least one image is calibrated, and
   `not_calibrated` otherwise.
   - With the state `not_calibrated` the object holds `state` alone.
-  - With the state `calibrated` it holds exactly the fourteen keys above; in a
+  - With the state `calibrated` it holds exactly the fifteen keys above; in a
     version 20 file the nine that are not `colour_test`,
     `view_direction_term`,
     `held_out_view_spread_common_stops`,
-    `held_out_view_spread_chromatic_stops` or
-    `held_out_record_variance_ratio`, and in a version
+    `held_out_view_spread_chromatic_stops`,
+    `held_out_record_variance_ratio_common` or
+    `held_out_record_variance_ratio_chromatic`, and in a version
     19 file the eight that are none of those or
     `held_out_leftover_levels_rgb`.
     `point_count` and `observation_count` are the points and the
@@ -4294,6 +4307,10 @@ and a reader takes the nearest `float32` of the number it reads.)
     mean over the three channels and `held_out_leftover_chromatic_stops`
     that of each channel's difference from that mean. These three are in
     the stops of the file's own decode, its cameras' responses included.
+    The brightness is read through the records and the curves alone: what a
+    point's [view-direction term](#the-view-direction-term) says of a view is
+    in the leftover per channel and in its common part, and in the view spread
+    below.
     `held_out_leftover_levels_rgb` (version 20+) is the **held-out leftover
     in stored levels** per channel, the same reading on the photographs'
     own scale, in steps of the stored 8-bit value: for each view of a point
@@ -4323,18 +4340,22 @@ and a reader takes the nearest `float32` of the number it reads.)
     each channel's difference from that mean. Each is a finite number that is
     not negative, or `null` where the calibration did not measure it, as in a
     file brought from version 19 or 20.
-    `held_out_record_variance_ratio` (version 21+) is the part of the
-    leftover in stops, and of the view spread, that the errors of the image
-    records are: each view
-    was read through records fitted to other points, and the error of the
-    record of its image, fitted to views of the weight `w`, adds `1/w` of
-    the variance of one view's own error to the view's, a view of a point
+    `held_out_record_variance_ratio_common` and
+    `held_out_record_variance_ratio_chromatic` (version 21+) are the part of
+    the leftover in stops, and of the view spread, that the errors of the image
+    records are: each view was read through records fitted to other points, and
+    the error of the record of its image adds a variance to the view's. Each
+    ratio is the mean of that variance, over the views the leftover was read on
+    whose image had such a record, over the variance of one view without it, for
+    the part common to the channels and for the chromatic part. For the
+    chromatic part, and for both where no point has a view-direction term, the
+    record of an image fitted to views of the weight `w` adds `1/w` of the
+    variance of one view's own error, a view of a point
     with `n` views counting `1 − 1/n` in `w`
-    ([The standard errors of a record](#the-standard-errors-of-a-record)).
-    The ratio is the mean of `1/w` over
-    the views the leftover was read on whose image had such a record, so
-    either over the square root of one plus the ratio is what it is without
-    those errors. It is a finite number that is not negative,
+    ([The standard errors of a record](#the-standard-errors-of-a-record)), and
+    the ratio is the mean of `1/w`. Each part of
+    either figure over the square root of one plus its ratio is what it is
+    without those errors. Each is a finite number that is not negative,
     or `null` where the calibration did not measure it, as in a file
     brought from version 19 or 20. `options` are the
     settings of the fit: the
@@ -4431,7 +4452,9 @@ the stored value at the texel; `κ_c` and `κ_x` are this calibration's
 since `f(m)` adds the noise of the other views (for `null`,
 `held_out_leftover_common_stops` and `held_out_leftover_chromatic_stops` in
 their place),
-each over the square root of one plus its `held_out_record_variance_ratio`
+each over the square root of one plus its record variance ratio,
+`held_out_record_variance_ratio_common` for `κ_c` and
+`held_out_record_variance_ratio_chromatic` for `κ_x`
 (`0` for `null`), which takes the errors of the records out of them, since
 `S_p` holds those,
 with `A_p` and `B_p` the squared changes of plane `p`, in levels, for a
@@ -4772,8 +4795,9 @@ the reader and the verifier all enforce them:
   finite and not negative (`held_out_leftover_levels_rgb` three such
   numbers or `null`), each option in its range, and, from version 21, a
   `held_out_view_spread_common_stops`, a
-  `held_out_view_spread_chromatic_stops` and a
-  `held_out_record_variance_ratio` that are each `null` or finite and not
+  `held_out_view_spread_chromatic_stops`, a
+  `held_out_record_variance_ratio_common` and a
+  `held_out_record_variance_ratio_chromatic` that are each `null` or finite and not
   negative, and a
   `colour_test` that is `null` or an object whose keys and values are
   those [The colour test](#the-colour-test) defines;
@@ -5527,8 +5551,9 @@ describes. Other parts of this spec are implemented by:
   their entries and `calibration`, the record as a dict with
   `image_connected_sets` as a `uint32` array and `held_out_leftover_levels_rgb`
   three numbers or `None` and `held_out_view_spread_common_stops`,
-  `held_out_view_spread_chromatic_stops` and
-  `held_out_record_variance_ratio` each a number or
+  `held_out_view_spread_chromatic_stops`,
+  `held_out_record_variance_ratio_common` and
+  `held_out_record_variance_ratio_chromatic` each a number or
   `None`, or `None` where no image is
   calibrated; `SfmrReconstruction.colour_model` gives a dict of that form for a
   reconstruction in memory, and a `load` followed by a `save` writes the
@@ -5880,8 +5905,9 @@ reads versions 1 to 15; this build reads versions 16 to 21
   the null they were read from, and the settings, or `null` where it read
   none; `held_out_view_spread_common_stops` and
   `held_out_view_spread_chromatic_stops`, the spread of one view's own error,
-  or `null` for each; and `held_out_record_variance_ratio`, the part of the
-  held-out leftover that the errors of the image records are, or `null`.
+  or `null` for each; and `held_out_record_variance_ratio_common` and
+  `held_out_record_variance_ratio_chromatic`, the part of the
+  held-out leftover that the errors of the image records are, or `null` for each.
   Adds each point's view-direction term, two entries in the `colour_model/`
   section of every file: three coefficients in stops along the patch
   frame's axes (`point_view_direction_coefficients`) and a status
@@ -5890,7 +5916,7 @@ reads versions 1 to 15; this build reads versions 16 to 21
   `calibration.view_direction_term`, or `null`; and the
   `view_direction_term` option of `colour_test`. `colour_model_xxh128` is
   over thirteen entries. A version 20 file reads with every point
-  `not_fitted` and the five keys of `calibration` `null`. The camera model
+  `not_fitted` and the six keys of `calibration` `null`. The camera model
   `EQUIDISTANT_FISHEYE` is named `SIMPLE_FISHEYE`, with the same parameters and
   the same projection; an older file's camera of the old name reads under the
   new one. An `EQUIRECTANGULAR` camera has no parameters and is always the full

@@ -45,7 +45,8 @@ pub(super) fn calibrated_model() -> ColourModelColumns {
             held_out_leftover_chromatic_stops: 0.048,
             held_out_view_spread_common_stops: Some(0.076),
             held_out_view_spread_chromatic_stops: Some(0.043),
-            held_out_record_variance_ratio: Some(0.0275),
+            held_out_record_variance_ratio_common: Some(0.0275),
+            held_out_record_variance_ratio_chromatic: Some(0.0125),
             options: StoredColourCalibrationOptions {
                 min_observations: 3,
                 min_texels: 20,
@@ -220,7 +221,7 @@ fn a_calibrated_model_round_trips_bit_for_bit_and_verifies() {
         .map(|v| v.as_f64().unwrap() as f32)
         .collect();
     assert_eq!(stored_levels, vec![5.52, 5.45, 6.16]);
-    assert_eq!(meta["calibration"].as_object().unwrap().len(), 14);
+    assert_eq!(meta["calibration"].as_object().unwrap().len(), 15);
     let stored_test = &meta["calibration"]["colour_test"];
     assert_eq!(stored_test.as_object().unwrap().len(), 9);
     assert_eq!(stored_test["resolution"], 24);
@@ -343,7 +344,7 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
     let base = written(tmp.path(), "base.sfmr", Some(calibrated_model()));
     let base_hash = read_sfmr_content_hash(&base).unwrap();
     type Change = fn(&mut ColourModelColumns);
-    let changes: [(&str, Change); 27] = [
+    let changes: [(&str, Change); 28] = [
         ("exposure", |m| m.image_exposure_offsets[0] = 0.5),
         ("channel offsets", |m| {
             m.image_channel_offsets_rgb[[2, 0]] = -0.25;
@@ -406,13 +407,19 @@ fn every_colour_model_value_reaches_the_section_and_content_hash() {
             m.calibration
                 .as_mut()
                 .unwrap()
-                .held_out_record_variance_ratio = Some(0.028)
+                .held_out_record_variance_ratio_common = Some(0.028)
+        }),
+        ("chromatic record variance ratio", |m| {
+            m.calibration
+                .as_mut()
+                .unwrap()
+                .held_out_record_variance_ratio_chromatic = Some(0.013)
         }),
         ("record variance ratio not measured", |m| {
             m.calibration
                 .as_mut()
                 .unwrap()
-                .held_out_record_variance_ratio = None
+                .held_out_record_variance_ratio_common = None
         }),
         ("connected sets", |m| {
             m.calibration.as_mut().unwrap().image_connected_sets[2] = 1
@@ -521,7 +528,7 @@ fn a_corrupted_colour_model_entry_fails_its_section_hash() {
 #[test]
 fn the_writer_refuses_a_model_the_format_does_not_allow() {
     type Change = fn(&mut ColourModelColumns);
-    let cases: [(&str, Change, &str); 40] = [
+    let cases: [(&str, Change, &str); 41] = [
         (
             "exposure shape",
             |m| m.image_exposure_offsets = Array1::zeros(4),
@@ -712,9 +719,9 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
                 m.calibration
                     .as_mut()
                     .unwrap()
-                    .held_out_record_variance_ratio = Some(-0.5)
+                    .held_out_record_variance_ratio_common = Some(-0.5)
             },
-            "calibration.held_out_record_variance_ratio is -0.5; it is a finite number",
+            "calibration.held_out_record_variance_ratio_common is -0.5; it is a finite number",
         ),
         (
             "a record variance ratio that is NaN",
@@ -722,9 +729,19 @@ fn the_writer_refuses_a_model_the_format_does_not_allow() {
                 m.calibration
                     .as_mut()
                     .unwrap()
-                    .held_out_record_variance_ratio = Some(f32::NAN)
+                    .held_out_record_variance_ratio_common = Some(f32::NAN)
             },
-            "calibration.held_out_record_variance_ratio is NaN",
+            "calibration.held_out_record_variance_ratio_common is NaN",
+        ),
+        (
+            "a chromatic record variance ratio that is negative",
+            |m| {
+                m.calibration
+                    .as_mut()
+                    .unwrap()
+                    .held_out_record_variance_ratio_chromatic = Some(-0.5)
+            },
+            "calibration.held_out_record_variance_ratio_chromatic is -0.5",
         ),
         (
             "no calibration with calibrated images",
@@ -1023,18 +1040,19 @@ fn the_reader_and_verifier_refuse_metadata_the_format_does_not_state() {
              reconstruction again from a copy without the colour model",
         ),
         (
-            |m| m["calibration"]["held_out_record_variance_ratio"] = "0.1".into(),
-            "calibration.held_out_record_variance_ratio is \"0.1\", not a number, or null \
+            |m| m["calibration"]["held_out_record_variance_ratio_common"] = "0.1".into(),
+            "calibration.held_out_record_variance_ratio_common is \"0.1\", not a number, or null \
              where it was not measured",
         ),
+        // As a development build wrote it, with one key for the two ratios.
         (
             |m| {
-                m["calibration"]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("held_out_record_variance_ratio");
+                let calibration = m["calibration"].as_object_mut().unwrap();
+                calibration.remove("held_out_record_variance_ratio_common");
+                calibration.remove("held_out_record_variance_ratio_chromatic");
+                calibration.insert("held_out_record_variance_ratio".into(), 0.02.into());
             },
-            "calibration has no held_out_record_variance_ratio; calibrate the reconstruction \
+            "calibration has no held_out_record_variance_ratio_common; calibrate the reconstruction \
              again from a copy without the colour model",
         ),
         (
@@ -1228,10 +1246,11 @@ fn edit_json(raw: &[u8], f: &dyn Fn(&mut serde_json::Value)) -> Vec<u8> {
 
 /// The keys of a calibration, `null` where not measured, that version 21
 /// added beside `colour_test`.
-const NOT_MEASURED_BEFORE_21: [&str; 3] = [
+const NOT_MEASURED_BEFORE_21: [&str; 4] = [
     "held_out_view_spread_common_stops",
     "held_out_view_spread_chromatic_stops",
-    "held_out_record_variance_ratio",
+    "held_out_record_variance_ratio_common",
+    "held_out_record_variance_ratio_chromatic",
 ];
 
 /// `entries` of a file of the current version, edited into what a writer of
@@ -1322,7 +1341,8 @@ fn a_version_19_file_reads_with_the_identity_response_and_saves_as_the_current_v
     record.colour_test = None;
     record.held_out_view_spread_common_stops = None;
     record.held_out_view_spread_chromatic_stops = None;
-    record.held_out_record_variance_ratio = None;
+    record.held_out_record_variance_ratio_common = None;
+    record.held_out_record_variance_ratio_chromatic = None;
     let model = loaded.colour_model.clone().unwrap();
     assert_eq!(model, expected);
     assert_eq!(model.camera_response_q2.to_vec(), vec![0.0]);
@@ -1721,7 +1741,7 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
     zero.calibration
         .as_mut()
         .unwrap()
-        .held_out_record_variance_ratio = Some(0.0);
+        .held_out_record_variance_ratio_common = Some(0.0);
     let zero_plus = written(tmp.path(), "zero_plus.sfmr", Some(zero.clone()));
     type Negate = fn(&mut ColourModelColumns);
     let negations: [(Negate, &str); 4] = [
@@ -1748,9 +1768,9 @@ fn each_value_has_one_spelling_whatever_bits_the_writer_is_handed() {
                 m.calibration
                     .as_mut()
                     .unwrap()
-                    .held_out_record_variance_ratio = Some(-0.0)
+                    .held_out_record_variance_ratio_common = Some(-0.0)
             },
-            "calibration.held_out_record_variance_ratio is -0; it is a finite number, 0 or \
+            "calibration.held_out_record_variance_ratio_common is -0; it is a finite number, 0 or \
              more, with 0 stored as +0",
         ),
     ];
@@ -1903,7 +1923,8 @@ fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version(
     record.colour_test = None;
     record.held_out_view_spread_common_stops = None;
     record.held_out_view_spread_chromatic_stops = None;
-    record.held_out_record_variance_ratio = None;
+    record.held_out_record_variance_ratio_common = None;
+    record.held_out_record_variance_ratio_chromatic = None;
     assert_eq!(loaded.colour_model, Some(expected.clone()));
 
     // Saved again, it is a file of the current version whose calibration
@@ -1923,7 +1944,7 @@ fn a_version_20_file_reads_with_no_colour_test_and_saves_as_the_current_version(
 
     // A version 20 file carrying one of the keys, null or not, is refused by the
     // reader and the verifier; a version 21 file without them is too.
-    let [common, _, ratio] = NOT_MEASURED_BEFORE_21;
+    let [common, _, ratio, _] = NOT_MEASURED_BEFORE_21;
     let carrying: [(&str, &str, serde_json::Value, u32); 5] = [
         ("carrying", "colour_test", 1.into(), 20),
         ("carrying_null", "colour_test", serde_json::Value::Null, 20),

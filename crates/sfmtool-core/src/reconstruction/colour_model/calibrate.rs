@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
+use nalgebra::Vector3;
 use rayon::prelude::*;
+use sfmtool_sfmr_format::ViewDirectionTermFigures;
 
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
 use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
@@ -28,12 +30,17 @@ use crate::patch::reference_view::{source_clipped_samples, view_tile_sample_posi
 use crate::patch::stored_bitmap::{render_observation_tile, BitmapSurface};
 use crate::patch::{PatchCloud, PatchCounter};
 use crate::progress::{Cancelled, Progress};
+use crate::reconstruction::inconsistent_colour::direction_term::{
+    direction_to_camera, in_patch_frame,
+};
+use crate::reconstruction::inconsistent_colour::tile_gain::{tile_half, GainReading};
 use crate::{progress_note, SfmrReconstruction};
 
-use super::fit::{fit_increment, robust_sd, FitRow, FitTerms};
+use super::direction_prior::{points_with_term, DirectionPrior, HeldOutViews, TermFigures};
+use super::fit::{fit_increment, robust_sd, FitRow, FitTerms, TermRows};
 use super::gains::{
-    own_texels, read_point, GainScratch, GainTexels, PointReading, PointReads, PointTiles,
-    ResponseTables, TileView,
+    own_texels, read_point, GainScratch, GainTexels, PointDirections, PointReading, PointReads,
+    PointTiles, ResponseTables, TileView,
 };
 use super::significance::curve_significance;
 use super::{
@@ -53,7 +60,9 @@ use super::{
 /// camera has data for one; the second pass, where the first dropped no term
 /// or kept none; a pair of folds or a fit on every point already run with
 /// the same terms; and the last five, where the fit on every point converged
-/// or holds no response), are counted without being run.
+/// or holds no response), are counted without being run. The fits that settle
+/// the shrinkage of the view-direction terms (`Fitter::held_out_settled`)
+/// count as part of the pair they settle.
 const FIT_COUNT: u64 = 14 + 2 * (1 + JACKKNIFE_GROUPS as u64);
 
 /// The rounds of a fit in which each view's gain is trimmed afresh. The
@@ -72,6 +81,14 @@ const TRIM_FREE_ROUNDS: usize = 6;
 /// and response are read over: each group's photographs are left out of one
 /// refit in turn ([`jackknife_groups`]).
 const JACKKNIFE_GROUPS: usize = 8;
+
+/// The relative change of the shrinkage a pair of half fits is fitted under
+/// that is not worth another fit of the pair.
+const SHRINKAGE_TOLERANCE: f64 = 0.02;
+
+/// The most times a pair of half fits is fitted again under the shrinkage
+/// its held-out gains give.
+const SHRINKAGE_ROUNDS: usize = 8;
 
 /// The passes of the keep rule, at most: the terms that pass the first are
 /// judged once more where the first dropped a term, and not a third time.
@@ -388,7 +405,9 @@ pub struct ColourCalibration {
     /// The held-out leftover per channel, in stops: the robust standard
     /// deviation of the gains of held-out points about their per-point
     /// median, read through a model fitted on the other half of the points.
-    /// `NaN` when not calibrated. The stops are those of the model's own
+    /// `NaN` when not calibrated. Only the model is divided out: the
+    /// residual of a view of a point with a view-direction term holds what
+    /// the term says of it. The stops are those of the model's own
     /// decode: where a camera's response is calibrated a stored level in
     /// the highlights is more stops than under the sRGB decode, so this
     /// figure does not compare a model with a response against one without;
@@ -424,15 +443,41 @@ pub struct ColourCalibration {
     /// The chromatic part of the same spread: that of each channel's
     /// difference from the mean of the three.
     pub held_out_view_spread_chromatic_stops: f32,
-    /// The variance the errors of the half fits' image records add to a
-    /// held-out residual, over the residual's variance without them: the
-    /// mean, over the held-out views of calibrated images, of one over the
-    /// weight of the views the image's record was fitted to in the half fit
-    /// the view is read through, a view of a point of `n` views counting
-    /// `1 - 1/n`. The held-out leftover in stops, or the held-out
-    /// view spread, over the square root of one plus this is the same without
-    /// those errors. `NaN` when not calibrated.
-    pub held_out_record_variance_ratio: f32,
+    /// The variance the errors of the half fits' image records add to the
+    /// part of a held-out residual common to the three channels, over that
+    /// part's variance without them, meaned over the held-out views of
+    /// calibrated images. The residual holds what the point's view-direction
+    /// term says of the view, and so does its variance here. The held-out
+    /// leftover common to the channels, or
+    /// the held-out view spread, over the square root of one plus this is
+    /// the same without those errors. `NaN` when not calibrated.
+    ///
+    /// Where no point has a view-direction term the variance of a record's
+    /// error over that of one view is one over the weight of the views it was
+    /// fitted to, a view of a point of `n` views counting `1 - 1/n`, and this
+    /// is [`Self::held_out_record_variance_ratio_chromatic`]. A view of a
+    /// point with a term counts less, since the point's term takes part of
+    /// it, and errs by less, about the term.
+    pub held_out_record_variance_ratio_common: f32,
+    /// The same of the chromatic part, each channel's difference from the
+    /// mean of the three, which the view-direction terms do not change.
+    pub held_out_record_variance_ratio_chromatic: f32,
+    /// The figures the view-direction terms were fitted under, `None` where
+    /// no point has one: fewer than twenty points could have one, the
+    /// coefficients spread no more than their errors, a term predicts a
+    /// held-out view no better than the level alone, or no image is
+    /// calibrated. They are read from held-out gains, a point's views through
+    /// the half fit that did not see the point.
+    pub view_direction_term: Option<ViewDirectionTermFigures>,
+    /// Per point of the reconstruction, up to the last one with a used view,
+    /// its view-direction coefficients in stops along its patch frame's unit
+    /// `u`, unit `v` and outward normal, and `None` for a point with no term:
+    /// one with fewer than six used views of calibrated images, or whose
+    /// views are all from one direction, at infinity, without a patch normal,
+    /// or held or ranged by a constraint. Empty where
+    /// [`Self::view_direction_term`] is `None`. A point past the end has no
+    /// term.
+    pub point_view_direction_terms: Vec<Option<[f32; 3]>>,
     /// The same statistic per channel with no model applied: what the
     /// held-out leftover is compared with. `NaN` with fewer than two
     /// usable points.
@@ -449,6 +494,14 @@ pub struct ColourCalibration {
     /// (`own_errors`) without the part the errors of the half fits' records
     /// add. `INFINITY` for an image with no view of positive weight, and for
     /// every image where fewer than two points are usable.
+    ///
+    /// Where points have view-direction terms, the exposure offset's figure
+    /// is that of a fit with them: `sqrt(Σ a T) / Σ a` over the same views,
+    /// with `a` the `1 - 1/n` less the view's leverage on its point's
+    /// coefficients and `T` the variance of its gain about its point's level
+    /// and term, times the robust standard deviation of its views' errors
+    /// over what is expected of them where that is above one. The channel
+    /// offsets' figure is the same with and without terms.
     ///
     /// An image is calibrated where its views determine its record, which is
     /// judged on the held-out leftover and not on these figures: where the
@@ -609,6 +662,10 @@ pub enum ColourCalibrationError {
     /// out of its held-out leftover, is `value`, which is not finite or is
     /// negative.
     HeldOutRecordVarianceRatio { value: f32 },
+    /// A view-direction term of a settled calibration has a coefficient that
+    /// is not finite, or the share of the leftover the terms leave is not a
+    /// number from 0 to 1.
+    ViewDirectionTerms,
     /// [`SfmrReconstruction::calibrate_uncalibrated_images`] was called on a
     /// reconstruction whose colour model has no calibrated image, so there is
     /// no joint calibration to settle new records against: no settled record
@@ -665,6 +722,10 @@ impl std::fmt::Display for ColourCalibrationError {
                 f,
                 "the held-out record variance ratio is {value}; it must be a finite number, 0 \
                  or more, 0 where the calibration did not measure it"
+            ),
+            Self::ViewDirectionTerms => f.write_str(
+                "a view-direction term has a coefficient that is not finite, or the share of \
+                 the leftover the terms leave is not a number from 0 to 1",
             ),
             Self::NoSettledCalibration => f.write_str(
                 "the colour model has no calibrated image, so there is no joint calibration \
@@ -901,8 +962,10 @@ impl<'r> ReadViews<'r> {
 ///
 /// `progress` receives a phase `render tiles` that counts the points
 /// rendered and a phase `fit colour model` that counts the fits finished, of
-/// thirty-two, each count never decreasing. The photographs are read through
-/// `pool`, the region pool the caller made for this call.
+/// thirty-two, each count never decreasing. Where points have view-direction
+/// terms, a phase `settle direction terms` inside it counts the repeats of a
+/// pair of half fits that settle their shrinkage. The photographs are read
+/// through `pool`, the region pool the caller made for this call.
 ///
 /// # Errors
 ///
@@ -1114,8 +1177,24 @@ fn render_point(
     if kept.len() < options.min_observations {
         return Ok(counts);
     }
+    let mut tiles = point_tiles(point, &rendered, &own, &kept, &texels, recon);
+    let frame = set.stored_patch_frame(p);
+    let resolution = set.default_bitmap_resolution() as usize;
+    tiles.directions = Some(PointDirections {
+        of_views: (kept.iter())
+            .filter_map(|&v| {
+                let view = views[rendered[v].image as usize].as_ref()?;
+                Some(rendered[v].direction_in_patch(patch, view))
+            })
+            .collect(),
+        second_half: (texels.iter())
+            .map(|&t| tile_half(t, resolution) == 1)
+            .collect(),
+        can_have_term: frame.is_some_and(|f| f.w != 0.0 && f.has_patch_surface())
+            && !set.is_held_or_ranged(p),
+    });
     Ok(RenderedPoint {
-        tiles: Some(point_tiles(point, &rendered, &own, &kept, &texels, recon)),
+        tiles: Some(tiles),
         ..counts
     })
 }
@@ -1160,12 +1239,13 @@ pub(super) fn point_tiles(
         texels: texels.len(),
         views,
         own: flags,
+        directions: None,
     }
 }
 
 /// One observation's tile as the calibration reads it.
 pub(super) struct RenderedView {
-    image: u32,
+    pub(super) image: u32,
     tile: crate::patch::reference_view::ViewTile,
     positions: Vec<Option<[f32; 2]>>,
     size: [u32; 2],
@@ -1229,6 +1309,20 @@ pub(super) fn render_view(
 }
 
 impl RenderedView {
+    /// The unit direction from the patch centre to the camera of `view`, the
+    /// view this is a render of, in the frame of `patch`.
+    pub(super) fn direction_in_patch(
+        &self,
+        patch: &crate::patch::cloud::OrientedPatch,
+        view: &ProjectedImage<'_>,
+    ) -> Vector3<f64> {
+        let centre = self.tile.patch_frame.center.coords;
+        Vector3::from(in_patch_frame(
+            patch,
+            &direction_to_camera(patch, centre, view),
+        ))
+    }
+
     /// Per sample, whether the view sees it and `clipped` does not mark
     /// it: the samples that can be the view's own texels.
     pub(super) fn unclipped(&self, clipped: &[bool]) -> Vec<bool> {
@@ -1576,7 +1670,10 @@ pub(super) fn calibrate_from_tiles_with(
         held_out_leftover_levels_rgb: [f32::NAN; 3],
         held_out_view_spread_common_stops: f32::NAN,
         held_out_view_spread_chromatic_stops: f32::NAN,
-        held_out_record_variance_ratio: f32::NAN,
+        held_out_record_variance_ratio_common: f32::NAN,
+        held_out_record_variance_ratio_chromatic: f32::NAN,
+        view_direction_term: None,
+        point_view_direction_terms: Vec::new(),
         uncorrected_spread_stops_rgb: [f32::NAN; 3],
         image_record_standard_errors: vec![ImageRecordStandardErrors::INFINITY; image_count],
         camera_vignetting_log2_gains_at_covered_radii_rgb: vec![[f32::NAN; 3]; camera_count],
@@ -1687,11 +1784,18 @@ pub(super) fn calibrate_from_tiles_with(
     // The two folds with every camera's vignetting and no response, then
     // the same with a response fitted for every camera that has data for
     // one: the vignetting is in the model the responses are proposed in.
-    let vignetted_pair = fitter.held_out(FitTerms {
-        images: &with_data,
-        vignetting: &camera_with_data,
-        response: &no_response,
-    })?;
+    // The view-direction terms are settled on that first pair: whether any
+    // point has one, and how far they are drawn toward zero.
+    let (vignetted_pair, direction_terms) = fitter.held_out_settled(
+        FitTerms {
+            images: &with_data,
+            vignetting: &camera_with_data,
+            response: &no_response,
+        },
+        None,
+        None,
+    )?;
+    let prior = direction_terms.as_ref().map(|terms| &terms.prior);
     finished(2);
     let response_fitted: Vec<bool> = (0..camera_count)
         .map(|camera| {
@@ -1701,11 +1805,15 @@ pub(super) fn calibrate_from_tiles_with(
         })
         .collect();
     let response_pair = if response_fitted.iter().any(|&fitted| fitted) {
-        Some(fitter.held_out(FitTerms {
-            images: &with_data,
-            vignetting: &camera_with_data,
-            response: &response_fitted,
-        })?)
+        Some(fitter.held_out(
+            FitTerms {
+                images: &with_data,
+                vignetting: &camera_with_data,
+                response: &response_fitted,
+            },
+            prior,
+            None,
+        )?)
     } else {
         None
     };
@@ -1737,8 +1845,8 @@ pub(super) fn calibrate_from_tiles_with(
                 continue;
             }
             let reason = response_reason_on_half_fits(&HalfFitEvidence {
-                converged: with.converged == [true; 2],
-                increasing: !(with.not_increasing[0][camera] || with.not_increasing[1][camera]),
+                converged: with.fits.iter().flatten().all(|fit| fit.converged),
+                increasing: !(with.fits.iter().flatten()).any(|fit| fit.not_increasing[camera]),
                 levels_without: camera_levels(&vignetted_pair, camera),
                 levels_with: camera_levels(with, camera),
             });
@@ -1787,7 +1895,7 @@ pub(super) fn calibrate_from_tiles_with(
             vignetting: &keep_vignetting,
             response: &keep_response,
         };
-        let base = jackknife_fitter.fit(terms, &all, None)?;
+        let base = jackknife_fitter.fit(terms, prior, &all, None)?;
         finished(counted + 1);
         let mut refits: Vec<Option<Fitted>> = Vec::new();
         for group in 0..JACKKNIFE_GROUPS {
@@ -1801,7 +1909,7 @@ pub(super) fn calibrate_from_tiles_with(
                     ..jackknife_fitter
                 };
                 let on: Vec<usize> = (0..kept.len()).collect();
-                Some(refitter.fit(terms, &on, Some(&base.model))?)
+                Some(refitter.fit(terms, prior, &on, Some(&base))?)
             } else {
                 None
             });
@@ -1927,23 +2035,36 @@ pub(super) fn calibrate_from_tiles_with(
         // The pair of half fits that holds the vignetting and the responses
         // kept and fits every observed image: one already run where it
         // holds those terms. The images are decided on its residuals.
-        let run_observed;
-        let observed: &HeldOut = match &response_pair {
-            _ if !any_kept_response && keep_vignetting == camera_with_data => &vignetted_pair,
+        // With view-direction terms their figures are read from it, and it
+        // is fitted again where those no longer agree with the shrinkage it
+        // was fitted under.
+        let known_pair = match &response_pair {
+            _ if !any_kept_response && keep_vignetting == camera_with_data => Some(&vignetted_pair),
             Some(pair)
                 if keep_response == response_fitted && keep_vignetting == camera_with_data =>
             {
-                pair
+                Some(pair)
             }
-            _ => {
-                run_observed = fitter.held_out(FitTerms {
-                    images: &with_data,
-                    vignetting: &keep_vignetting,
-                    response: keep_response,
-                })?;
-                &run_observed
-            }
+            _ => None,
         };
+        let observed_terms = FitTerms {
+            images: &with_data,
+            vignetting: &keep_vignetting,
+            response: keep_response,
+        };
+        let run_observed;
+        let (observed, observed_direction): (&HeldOut, Option<DirectionTerms>) =
+            match (known_pair, &direction_terms) {
+                (Some(pair), None) => (pair, None),
+                _ => {
+                    run_observed = fitter.held_out_settled(
+                        observed_terms,
+                        direction_terms.as_ref(),
+                        known_pair,
+                    )?;
+                    (&run_observed.0, run_observed.1.clone())
+                }
+            };
         finished(counted + 2);
         let chosen = &observed.stops;
         let pooled = leftover(chosen);
@@ -1990,6 +2111,20 @@ pub(super) fn calibrate_from_tiles_with(
             let judged = record_standard_errors(&views.residuals, floors, n as f64);
             keep_image[image] = record_refusal(judged, floors, n).is_none();
         }
+        // The terms change what is known of an exposure offset: a view of a
+        // point with one errs by less, and says less of its image's record.
+        // The channel offsets are fitted as without them, since a term is
+        // the same in the three channels.
+        if let Some(direction) = &observed_direction {
+            let errors = observed
+                .views(points, &with_data, &direction.prior.has_term)
+                .record_errors(&direction.figures, leftover(&observed.own_errors).common);
+            for (image, error) in image_errors.iter_mut().zip(errors.exposure_offset_stops) {
+                if let (Some(error), true) = (error, image.exposure_offset_stops.is_finite()) {
+                    image.exposure_offset_stops = error;
+                }
+            }
+        }
 
         // A calibration that calibrates no image returns the identity model,
         // so it keeps no response either.
@@ -2007,36 +2142,48 @@ pub(super) fn calibrate_from_tiles_with(
             response: &keep_response,
         };
         let run_kept;
-        let held_out: &HeldOut = if keep_image == with_data {
-            observed
+        let (held_out, direction): (&HeldOut, Option<DirectionTerms>) = if keep_image == with_data {
+            (observed, observed_direction)
         } else {
-            run_kept = fitter.held_out(terms)?;
-            &run_kept
+            run_kept = fitter.held_out_settled(terms, observed_direction.as_ref(), None)?;
+            (&run_kept.0, run_kept.1.clone())
         };
         finished(counted + 4);
         // The fit on every point; where its terms are those of the fit the
         // last pass judged them in, it is that fit.
+        let kept_prior = direction.as_ref().map(|direction| &direction.prior);
         let (fitted, judged_fit_returned) = match judged_fit {
-            Some(judged) if keep_image == with_data => (judged, true),
+            Some(judged) if keep_image == with_data && kept_prior == prior => (judged, true),
             _ => (
-                final_fitter.fit(terms, &all, None)?,
+                final_fitter.fit(terms, kept_prior, &all, None)?,
                 !keep_vignetting.iter().chain(&keep_response).any(|&c| c),
             ),
         };
         finished(counted + 5);
-        let held_out_record_variance_ratio = mean_ratio(&record_variance_ratios(
+        let chromatic_ratio = mean_ratio(&record_variance_ratios(
             points,
             &held_out.stops,
             &keep_image,
         ));
+        let held_out_view_spread = leftover(&held_out.own_errors);
+        let common_ratio = match &direction {
+            None => chromatic_ratio,
+            Some(direction) => {
+                held_out
+                    .views(points, &keep_image, &direction.prior.has_term)
+                    .record_errors(&direction.figures, held_out_view_spread.common)
+                    .held_out_variance_ratio
+            }
+        };
         Ok(Settled {
             keep_response,
             keep_image,
             image_errors,
             held_out_stops: leftover(&held_out.stops),
             held_out_levels: leftover_levels(held_out),
-            held_out_view_spread: leftover(&held_out.own_errors),
-            held_out_record_variance_ratio,
+            held_out_view_spread,
+            held_out_record_variance_ratios: [common_ratio, chromatic_ratio],
+            direction,
             fitted,
             judged_fit_returned,
         })
@@ -2066,7 +2213,18 @@ pub(super) fn calibrate_from_tiles_with(
         calibration.held_out_leftover_levels_rgb = settled.held_out_levels;
         calibration.held_out_view_spread_common_stops = settled.held_out_view_spread.common;
         calibration.held_out_view_spread_chromatic_stops = settled.held_out_view_spread.chromatic;
-        calibration.held_out_record_variance_ratio = settled.held_out_record_variance_ratio;
+        let [common, chromatic] = settled.held_out_record_variance_ratios;
+        calibration.held_out_record_variance_ratio_common = common;
+        calibration.held_out_record_variance_ratio_chromatic = chromatic;
+        if let Some(direction) = &settled.direction {
+            let coefficients = &settled.fitted.coefficients;
+            calibration.point_view_direction_terms = (direction.prior.has_term.iter())
+                .zip(coefficients)
+                .map(|(has_term, b)| has_term.then(|| [b.x as f32, b.y as f32, b.z as f32]))
+                .collect();
+            let fitted = direction.prior.has_term.iter().filter(|&&has| has).count();
+            calibration.view_direction_term = Some(direction.figures.stored(fitted));
+        }
         calibration.judged_fit_returned = settled.judged_fit_returned;
         calibration.rounds = settled.fitted.rounds;
         calibration.converged = settled.fitted.converged;
@@ -2099,7 +2257,10 @@ struct Settled {
     held_out_stops: Leftover,
     held_out_levels: [f32; 3],
     held_out_view_spread: Leftover,
-    held_out_record_variance_ratio: f32,
+    /// The common part's, then the chromatic part's.
+    held_out_record_variance_ratios: [f32; 2],
+    /// `None` where no point has a view-direction term.
+    direction: Option<DirectionTerms>,
     fitted: Fitted,
     judged_fit_returned: bool,
 }
@@ -2209,7 +2370,7 @@ fn mean_ratio(ratios: &[Vec<Option<f64>>]) -> f32 {
 }
 
 /// The held-out read of one pair of half fits.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 struct HeldOut {
     /// Per point and view, the residual in stops.
     stops: Residuals,
@@ -2220,32 +2381,61 @@ struct HeldOut {
     /// Per point and view, the error of the view alone in stops
     /// ([`own_errors`]).
     own_errors: Residuals,
-    /// Per half fit, the first half's then the second's, and camera, whether
-    /// the fit's last round reached a coefficient whose curve is not strictly
-    /// increasing, and so ended on the last one that is.
-    not_increasing: [Vec<bool>; 2],
-    /// Per half fit, whether it met the tolerance.
-    converged: [bool; 2],
+    /// Per point and view, the gain the figures of the view-direction terms
+    /// are read from ([`PointTiles::light_gains`]).
+    light_gains: Vec<Vec<Option<GainReading>>>,
+    /// The two fits, the first half's then the second's; `None` for a read
+    /// through no fit.
+    fits: [Option<Fitted>; 2],
+}
+
+/// The view-direction terms of a pair of half fits: what they were fitted
+/// under, and the figures read from the pair, whose shrinkage agrees with it.
+#[derive(Debug, Clone)]
+struct DirectionTerms {
+    prior: DirectionPrior,
+    figures: TermFigures,
 }
 
 impl HeldOut {
+    /// This read as the figures of the view-direction terms and the errors of
+    /// the records are read from it.
+    fn views<'a>(
+        &'a self,
+        points: &'a [PointTiles],
+        fitted: &'a [bool],
+        has_term: &'a [bool],
+    ) -> HeldOutViews<'a> {
+        HeldOutViews {
+            points,
+            own_errors: &self.own_errors,
+            light_gains: &self.light_gains,
+            fitted,
+            has_term,
+        }
+    }
+
     /// A read with no residual of `points` points yet.
     fn new(points: usize) -> Self {
         Self {
             stops: vec![Vec::new(); points],
             levels: vec![Vec::new(); points],
             own_errors: vec![Vec::new(); points],
-            not_increasing: Default::default(),
-            converged: [false; 2],
+            light_gains: vec![Vec::new(); points],
+            fits: [None, None],
         }
     }
 }
 
-/// One fit: the recentred model, the rounds it ran, whether its last round
+/// One fit: the recentred model, the view-direction terms, the rounds it ran, whether its last round
 /// met the tolerance and, per camera, whether its last round reached a
 /// response that is not strictly increasing.
+#[derive(Clone)]
 struct Fitted {
     model: ColourModel,
+    /// Per point of the reconstruction, its view-direction coefficients,
+    /// zero for a point with no term; empty for a fit that holds none.
+    coefficients: Vec<Vector3<f64>>,
     rounds: usize,
     converged: bool,
     not_increasing: Vec<bool>,
@@ -2455,7 +2645,9 @@ struct Fitter<'a, 'p> {
 }
 
 impl Fitter<'_, '_> {
-    /// `y` of every view of the points `of`, read through `model`, with what
+    /// `y` of every view of the points `of`, read through `model` and,
+    /// where `coefficients` is not empty, the view-direction coefficients it
+    /// holds for the point of the reconstruction, with what
     /// `reads` asks for beside it, in parallel across points. Each gain is
     /// trimmed afresh, or, with `held`, fitted on the texels `held` holds for
     /// its point, one entry per entry of `of`. The result is in the order of
@@ -2463,6 +2655,7 @@ impl Fitter<'_, '_> {
     fn read(
         &self,
         model: &ColourModel,
+        coefficients: &[Vector3<f64>],
         of: &[usize],
         reads: PointReads,
         held: Option<&[Vec<bool>]>,
@@ -2479,7 +2672,10 @@ impl Fitter<'_, '_> {
                     Some(held) => GainTexels::Held(&held[i]),
                     None => GainTexels::Trimmed(self.options.trim_share),
                 };
-                read_point(&self.points[p], model, &tables, texels, reads, scratch)
+                let point = &self.points[p];
+                let stops = point.direction_stops(coefficients.get(point.point as usize));
+                let stops = stops.as_deref();
+                read_point(point, model, &tables, stops, texels, reads, scratch)
             })
             .collect();
         self.progress.check_cancel()?;
@@ -2499,10 +2695,21 @@ impl Fitter<'_, '_> {
     /// largest coefficient toward it that keeps it increasing, so every
     /// model a fit reads through, and the one it returns, has an inverse.
     ///
-    /// With `start`, a model fitted with the same terms, the fit starts from
-    /// it instead of the identity: each fitted image's record, each fitted
-    /// camera's vignetting and response coefficient, recentred over the
-    /// images the fit fits.
+    /// With `prior`, three view-direction coefficients per point are fitted
+    /// in the same system, drawn toward zero by its shrinkage. Only the
+    /// points it says have a term keep them: their gains are read with the
+    /// term divided out, and the others' are not. The coefficients of the
+    /// others say how their views' errors go together: a patch seen from
+    /// three to five sides looks as different from each as one seen from
+    /// twenty, and rows weighed as if only the reading's error were in them
+    /// would move the records by it. A view by an image the fit does not fit
+    /// has no row in such a fit: it is read through the identity record, and
+    /// what its brightness is off by is its photograph's and not the point's.
+    ///
+    /// With `start`, a fit with the same terms, the fit starts from its
+    /// model instead of the identity: each fitted image's record, each
+    /// fitted camera's vignetting and response coefficient, recentred over
+    /// the images the fit fits, and its points' view-direction coefficients.
     ///
     /// Under [`TrimHold::AfterFreeRounds`], the rounds after
     /// [`TRIM_FREE_ROUNDS`] read each gain over the texels the last of those
@@ -2516,8 +2723,9 @@ impl Fitter<'_, '_> {
     fn fit(
         &self,
         terms: FitTerms<'_>,
+        prior: Option<&DirectionPrior>,
         on: &[usize],
-        start: Option<&ColourModel>,
+        start: Option<&Fitted>,
     ) -> Result<Fitted, Cancelled> {
         self.fits_run
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2554,7 +2762,15 @@ impl Fitter<'_, '_> {
                 })
                 .collect(),
         };
-        if let Some(start) = start {
+        let mut coefficients = match (prior, start) {
+            (Some(prior), Some(start)) if !start.coefficients.is_empty() => {
+                debug_assert_eq!(start.coefficients.len(), prior.has_term.len());
+                start.coefficients.clone()
+            }
+            (Some(prior), _) => vec![Vector3::zeros(); prior.has_term.len()],
+            (None, _) => Vec::new(),
+        };
+        if let Some(Fitted { model: start, .. }) = start {
             for ((record, from), &fitted) in (model.images.iter_mut())
                 .zip(&start.images)
                 .zip(terms.images)
@@ -2599,7 +2815,7 @@ impl Fitter<'_, '_> {
                 levels: false,
                 kept: record,
             };
-            let mut readings = self.read(&model, on, reads, held.as_deref())?;
+            let mut readings = self.read(&model, &coefficients, on, reads, held.as_deref())?;
             if record {
                 held = Some(
                     (readings.iter_mut())
@@ -2609,6 +2825,8 @@ impl Fitter<'_, '_> {
             }
             let mut rows = Vec::new();
             let mut groups = Vec::with_capacity(on.len());
+            // Per row, the direction of its view.
+            let mut directions = Vec::new();
             for (&p, reading) in on.iter().zip(&readings) {
                 let gains = &reading.gains;
                 let start = rows.len();
@@ -2623,8 +2841,21 @@ impl Fitter<'_, '_> {
                 // (`specs/core/reconstruction/colour-model.md` § "The fit").
                 let n = gains.iter().filter(|y| usable(y)).count() as f64;
                 let scale = if n > 1.0 { (n - 1.0) / n } else { 1.0 };
-                for (v, (view, y)) in self.points[p].views.iter().zip(gains).enumerate() {
+                let point = &self.points[p];
+                let term = prior
+                    .filter(|prior| prior.has_term[point.point as usize])
+                    .map(|_| coefficients[point.point as usize]);
+                for (v, (view, y)) in point.views.iter().zip(gains).enumerate() {
+                    if prior.is_some() && !terms.images[view.image as usize] {
+                        continue;
+                    }
                     if usable(y) {
+                        // The fit gives the whole term, so what the term so
+                        // far says of the view is part of its `y`.
+                        let direction =
+                            (point.directions.as_ref()).map_or(Vector3::zeros(), |d| d.of_views[v]);
+                        let said = term.map_or(0.0, |b| b.dot(&direction));
+                        directions.push(direction);
                         rows.push(FitRow {
                             image: view.image,
                             camera: view.camera,
@@ -2635,13 +2866,17 @@ impl Fitter<'_, '_> {
                                 .regressors
                                 .get(v)
                                 .map_or([0.0; 3], |regressor| regressor.map(f64::from)),
-                            y: y.map(|y| scale * f64::from(y)),
+                            y: y.map(|y| scale * f64::from(y) + said),
                         });
                     }
                 }
                 groups.push(start..rows.len());
             }
-            let increment = fit_increment(&rows, &groups, terms, self.progress)?;
+            let term_rows = prior.map(|prior| TermRows {
+                directions: &directions,
+                shrinkage: prior.shrinkage,
+            });
+            let increment = fit_increment(&rows, &groups, terms, term_rows, self.progress)?;
             let before = model.clone();
             for (record, u) in model.images.iter_mut().zip(&increment.image_log2_gains) {
                 let mean = (u[0] + u[1] + u[2]) / 3.0;
@@ -2672,14 +2907,37 @@ impl Fitter<'_, '_> {
             model
                 .recentre(self.sets)
                 .expect("the sets hold one entry per image");
+            // The largest change of what a term says of a view against the
+            // point's other views: a change of its mean over them is one of
+            // the point's level.
+            let mut term_change = 0.0_f32;
+            for (&p, now) in on.iter().zip(&increment.coefficients) {
+                let point = &self.points[p];
+                if !prior.is_some_and(|prior| prior.has_term[point.point as usize]) {
+                    continue;
+                }
+                let held = &mut coefficients[point.point as usize];
+                let change = now - *held;
+                *held = *now;
+                if let Some(directions) = &point.directions {
+                    let said: Vec<f64> = (directions.of_views.iter())
+                        .map(|d| change.dot(d))
+                        .collect();
+                    let mean = said.iter().sum::<f64>() / said.len().max(1) as f64;
+                    let largest = said.iter().fold(0.0_f64, |m, s| m.max((s - mean).abs()));
+                    term_change = term_change.max(largest as f32);
+                }
+            }
             let response_unread = fits_response && start.is_none() && rounds == 1;
-            if largest_change(&before, &model) < self.options.tolerance_stops && !response_unread {
+            let change = largest_change(&before, &model).max(term_change);
+            if change < self.options.tolerance_stops && !response_unread {
                 converged = true;
                 break;
             }
         }
         Ok(Fitted {
             model,
+            coefficients,
             rounds,
             converged,
             not_increasing,
@@ -2701,7 +2959,19 @@ impl Fitter<'_, '_> {
             levels,
             kept: false,
         };
-        let readings = self.read(model, of, reads, None)?;
+        let readings = self.read(model, &[], of, reads, None)?;
+        // What the figures of the view-direction terms are read from.
+        let tables = ResponseTables::of(model);
+        let light: Vec<Vec<Option<GainReading>>> = (of.par_iter())
+            .map(|&p| match self.progress.is_cancelled() || !levels {
+                true => Vec::new(),
+                false => self.points[p].light_gains(model, &tables),
+            })
+            .collect();
+        self.progress.check_cancel()?;
+        for (&p, light) in of.iter().zip(light) {
+            into.light_gains[p] = light;
+        }
         let mut column = Vec::new();
         // Each view's value less the median of the point's views, per
         // channel, over the views that have a value there.
@@ -2728,7 +2998,18 @@ impl Fitter<'_, '_> {
     /// The held-out residuals of every point under `terms`: the points are
     /// split in two halves ([`in_first_half`]), a model is fitted on each
     /// half and the other half is read through it.
-    fn held_out(&self, terms: FitTerms<'_>) -> Result<HeldOut, Cancelled> {
+    ///
+    /// Each half fit holds the view-direction terms of its own points, under
+    /// `prior`. The other half is read through its model alone, with no term
+    /// divided out: a half fit says nothing of the terms of points it did
+    /// not see. With `start`, a pair with the same model terms, each half fit
+    /// starts from the pair's.
+    fn held_out(
+        &self,
+        terms: FitTerms<'_>,
+        prior: Option<&DirectionPrior>,
+        start: Option<&HeldOut>,
+    ) -> Result<HeldOut, Cancelled> {
         let half = |first: bool| -> Vec<usize> {
             (0..self.points.len())
                 .filter(|&p| in_first_half(self.points[p].point) == first)
@@ -2737,12 +3018,91 @@ impl Fitter<'_, '_> {
         let (one, other) = (half(true), half(false));
         let mut held_out = HeldOut::new(self.points.len());
         for (at, (train, test)) in [(&one, &other), (&other, &one)].into_iter().enumerate() {
-            let fitted = self.fit(terms, train, None)?;
+            let from = start.and_then(|start| start.fits[at].as_ref());
+            let fitted = self.fit(terms, prior, train, from)?;
             self.residuals_through(&fitted.model, test, true, &mut held_out)?;
-            held_out.not_increasing[at] = fitted.not_increasing;
-            held_out.converged[at] = fitted.converged;
+            held_out.fits[at] = Some(fitted);
         }
         Ok(held_out)
+    }
+}
+
+impl Fitter<'_, '_> {
+    /// [`Self::held_out`] under `terms` with the view-direction terms
+    /// settled: the figures read from the pair of half fits agree with what
+    /// the pair was fitted under. `None` beside a pair without terms, where
+    /// its figures give no point one.
+    ///
+    /// It starts from the shrinkage of `from`, or with no terms, and from
+    /// `pair`, a pair already fitted under `terms` and that shrinkage. The
+    /// figures are read from the pair, and the pair is fitted again under
+    /// their shrinkage until that would change the shrinkage by no more than
+    /// [`SHRINKAGE_TOLERANCE`], at most [`SHRINKAGE_ROUNDS`] times. Each time
+    /// a step goes back on the one before, the steps from then on are half as
+    /// long in the logarithm: the figures are medians, which can jump between
+    /// two values where the shrinkage passes one, and the steps then close in
+    /// on that one.
+    fn held_out_settled(
+        &self,
+        terms: FitTerms<'_>,
+        from: Option<&DirectionTerms>,
+        pair: Option<&HeldOut>,
+    ) -> Result<(HeldOut, Option<DirectionTerms>), Cancelled> {
+        let has_term = points_with_term(self.points, terms.images);
+        let mut prior = from.map(|from| DirectionPrior {
+            has_term: has_term.clone(),
+            shrinkage: from.prior.shrinkage,
+        });
+        let mut figures = from.map(|from| from.figures);
+        let mut pair = match pair {
+            Some(pair) => pair.clone(),
+            None => self.held_out(terms, prior.as_ref(), None)?,
+        };
+        let (mut step, mut length) = (0.0_f64, 1.0_f64);
+        let mut phase = None;
+        for round in 0.. {
+            let read = TermFigures::read(
+                &pair.views(self.points, terms.images, &has_term),
+                figures.as_ref(),
+                self.progress,
+            )?;
+            let Some(read) = read else {
+                let pair = match prior {
+                    None => pair,
+                    Some(_) => self.held_out(terms, None, None)?,
+                };
+                return Ok((pair, None));
+            };
+            let shrinkage = match prior {
+                None => read.shrinkage(),
+                Some(held) => {
+                    let wanted = (read.shrinkage() / held.shrinkage).ln();
+                    if wanted * step < 0.0 {
+                        length *= 0.5;
+                    }
+                    step = wanted;
+                    let change = (length * wanted).exp();
+                    if (change - 1.0).abs() <= SHRINKAGE_TOLERANCE || round >= SHRINKAGE_ROUNDS {
+                        let direction = DirectionTerms {
+                            prior: held,
+                            figures: read,
+                        };
+                        return Ok((pair, Some(direction)));
+                    }
+                    held.shrinkage * change
+                }
+            };
+            let next = DirectionPrior {
+                has_term: has_term.clone(),
+                shrinkage,
+            };
+            let phase = phase.get_or_insert_with(|| self.progress.phase("settle direction terms"));
+            pair = self.held_out(terms, Some(&next), Some(&pair))?;
+            phase.count(round as u64 + 1, None, "repeats");
+            prior = Some(next);
+            figures = Some(read);
+        }
+        unreachable!("the rounds end")
     }
 }
 

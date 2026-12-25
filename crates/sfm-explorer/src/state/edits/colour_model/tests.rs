@@ -15,7 +15,7 @@ use sfmtool_core::reconstruction::colour_model::{
     ColourCalibrationOptions, ColourCalibrationState, ColourModel, DroppedColourModel,
     ImageCalibrationOutcome, ImageColourRecord, ImageRecordPart, ImageRecordStandardErrors,
     StoredColourModel, UncalibratedImageCalibration, UncalibratedImageReason,
-    UncalibratedResponseReason, VignettingNotKeptReason,
+    UncalibratedResponseReason, ViewDirectionTermFigures, VignettingNotKeptReason,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -482,7 +482,10 @@ fn joint_report_of(images: usize, calibrated: usize, points: usize) -> ColourCal
         held_out_leftover_levels_rgb: [3.06, 2.52, 3.15],
         held_out_view_spread_common_stops: 0.045,
         held_out_view_spread_chromatic_stops: 0.036,
-        held_out_record_variance_ratio: 0.03,
+        held_out_record_variance_ratio_common: 0.03,
+        held_out_record_variance_ratio_chromatic: 0.03,
+        view_direction_term: None,
+        point_view_direction_terms: Vec::new(),
         uncorrected_spread_stops_rgb: [0.5; 3],
         image_record_standard_errors: vec![
             ImageRecordStandardErrors {
@@ -521,21 +524,21 @@ fn the_joint_calibration_s_words_read_for_one_and_for_many() {
         joint_text("bull", &joint_report(1, 1, 1)),
         "Calibrated the colour model of bull: 1 of 1 image, held-out leftover R 0.086, \
          G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 1 point and 1 \
-         observation in 1 round; vignetting kept: by no camera; response calibrated: by no \
+         observation in 1 round; view-direction terms: at no point; vignetting kept: by no camera; response calibrated: by no \
          camera"
     );
     assert_eq!(
         joint_text("bull", &joint_report(17, 15, 280)),
         "Calibrated the colour model of bull: 15 of 17 images, held-out leftover R 0.086, \
          G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 280 points and \
-         280 observations in 280 rounds; vignetting kept: by no camera; response \
+         280 observations in 280 rounds; view-direction terms: at no point; vignetting kept: by no camera; response \
          calibrated: by no camera; 2 images left not calibrated"
     );
     assert_eq!(
         joint_text("bull", &joint_report(17, 16, 2)),
         "Calibrated the colour model of bull: 16 of 17 images, held-out leftover R 0.086, \
          G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 2 points and 2 \
-         observations in 2 rounds; vignetting kept: by no camera; response calibrated: by \
+         observations in 2 rounds; view-direction terms: at no point; vignetting kept: by no camera; response calibrated: by \
          no camera; 1 image left not calibrated"
     );
     let none = with_responses(
@@ -553,6 +556,32 @@ fn the_joint_calibration_s_words_read_for_one_and_for_many() {
         joint_text("bull", &none),
         "Calibrated the colour model of bull: no image calibrated, from 0 points and 0 \
          observations in 0 rounds; the colour model is the identity model"
+    );
+}
+
+/// The joint calibration's entry says how many points have a view-direction
+/// term and what is left with the terms and without them, in the words of
+/// `sfm xform --calibrate-colour-model`.
+#[test]
+fn the_joint_calibration_s_entry_counts_the_points_with_a_view_direction_term() {
+    let report = ColourCalibration {
+        view_direction_term: Some(ViewDirectionTermFigures {
+            leftover_stops: 0.0554,
+            leftover_without_term_stops: 0.0816,
+            coefficient_spread_stops: 0.15,
+            gain_noise_factor: 1.5,
+            min_views: 6,
+            point_count: 114,
+        }),
+        ..joint_report(17, 17, 259)
+    };
+    let text = joint_text("bull", &report);
+    assert!(
+        text.contains(
+            "in 259 rounds; view-direction terms: at 114 of 259 points, leftover 0.055 stops \
+             with them and 0.082 without; vignetting kept: "
+        ),
+        "{text}"
     );
 }
 
@@ -594,7 +623,7 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_response() {
     };
     let opening = "Calibrated the colour model of bull: 17 of 17 images, held-out leftover \
                    R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from \
-                   259 points and 259 observations in 259 rounds; vignetting kept: by no \
+                   259 points and 259 observations in 259 rounds; view-direction terms: at no point; vignetting kept: by no \
                    camera; ";
     assert_eq!(
         text(&[(dino, None)]),
@@ -674,7 +703,8 @@ fn the_joint_calibration_s_entry_gives_each_camera_s_vignetting() {
     };
     let opening = "Calibrated the colour model of bull: 17 of 17 images, held-out leftover \
                    R 0.086, G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from \
-                   259 points and 259 observations in 259 rounds; ";
+                   259 points and 259 observations in 259 rounds; view-direction terms: at no \
+                   point; ";
     let closing = "; response calibrated: by no camera";
     assert_eq!(
         text(&[(curve(0.829), None)]),
@@ -736,7 +766,7 @@ fn the_joint_calibration_s_entry_says_when_the_fit_did_not_converge() {
         "Calibrated the colour model of bull: 17 of 17 images, held-out leftover R 0.086, \
          G 0.075, B 0.113 stops and R 3.1, G 2.5, B 3.2 stored levels, from 259 points and 259 \
          observations in 20 rounds, the most allowed, without meeting the tolerance; \
-         vignetting kept: by no camera; response calibrated: by no camera"
+         view-direction terms: at no point; vignetting kept: by no camera; response calibrated: by no camera"
     );
 }
 

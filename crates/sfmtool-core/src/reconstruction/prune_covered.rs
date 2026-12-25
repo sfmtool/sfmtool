@@ -19,7 +19,6 @@
 use std::sync::Arc;
 
 use sfmtool_params::Params;
-use sfmtool_sfmr_format::{POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED};
 
 use crate::analysis::covered_by_finer::{
     covered_by_finer, CoveredByFinerError, CoveredCensus, CoveredOptions, CoveredRows,
@@ -464,14 +463,7 @@ fn measure(source: &SfmrReconstruction, options: &PruneCoveredOptions) -> Measur
         .expect("the caller refused a value with no inline keypoints");
     for point in 0..source.point_count() {
         let start = source.point_set.observation_offsets[point];
-        let held = source
-            .point_set
-            .point_constraints
-            .as_ref()
-            .is_some_and(|c| {
-                let kind = c.point_constraints[point];
-                kind == POINT_CONSTRAINT_HELD || kind == POINT_CONSTRAINT_RANGED
-            });
+        let held = source.point_set.is_held_or_ranged(point);
         let observations = source
             .observations_for_point(point)
             .expect("point runs over the point set");

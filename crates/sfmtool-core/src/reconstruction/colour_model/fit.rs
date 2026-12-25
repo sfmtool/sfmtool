@@ -13,7 +13,10 @@
 //! point terms are eliminated: under the weights `w`, a
 //! point's term is the weighted mean of its rows' `y − x·β`, so the normal
 //! equations left for `β` are those of each row with its point's weighted
-//! mean row taken out. They are solved by conjugate gradients without
+//! mean row taken out. A point's three view-direction coefficients are
+//! eliminated with it ([`TermRows`]): they are one set for the three
+//! channels, so a fit that holds any is one system too. The equations are
+//! solved by conjugate gradients without
 //! forming the matrix, which costs one pass over the rows per iteration and
 //! memory in proportion to the images, where a dense matrix would cost the
 //! square of the image count.
@@ -23,6 +26,8 @@
 //! point terms), and the three even powers of the radius are close to
 //! collinear over the range a lens covers, so the sums that decide a
 //! coefficient cancel most of their size.
+
+use nalgebra::{Matrix3, Vector3};
 
 use crate::numeric::median_in_place;
 use crate::progress::{Cancelled, Progress};
@@ -72,6 +77,21 @@ pub(super) struct FitTerms<'a> {
     pub response: &'a [bool],
 }
 
+/// The view-direction coefficients of a fit, three per point:
+/// `coefficients · direction` added to what the model says of a row's three
+/// channels.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TermRows<'a> {
+    /// Per row, the unit direction the view sees the patch from, in the
+    /// patch's frame.
+    pub directions: &'a [Vector3<f64>],
+    /// What the squared length of a point's coefficients is multiplied by
+    /// where it is added to the sum of the squared residuals of one channel:
+    /// the variance of a view's gain about its point's level and term over
+    /// the variance of a coefficient between points. Greater than zero.
+    pub shrinkage: f64,
+}
+
 /// What a fit adds to the model, before recentring.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Increment {
@@ -81,6 +101,9 @@ pub(super) struct Increment {
     pub vignetting: Vec<[[f64; 3]; 3]>,
     /// Per camera, the increment of its response coefficient.
     pub response: Vec<f64>,
+    /// Per group, its point's view-direction coefficients: the whole term
+    /// and not an increment. Empty for a fit that holds no term.
+    pub coefficients: Vec<Vector3<f64>>,
 }
 
 /// `1.4826` times the median absolute deviation of `values` from their
@@ -99,7 +122,13 @@ pub(super) fn robust_sd(values: &mut [f64]) -> f64 {
 /// Where no camera's response is fitted, each channel is a system of its
 /// own, solved as it was before the response term existed, so such a fit
 /// gives the same numbers to the bit. Where one is, the three channels are
-/// one system, with the Huber weights taking their scale per channel.
+/// one system, with the Huber weights taking their scale per channel. A fit
+/// with view-direction terms (`directions`) is one system too: a point's
+/// coefficients are the same in the three channels.
+///
+/// The coefficients fitted are the whole term, drawn toward zero, so where
+/// the model so far holds terms the caller adds what they say of a row back
+/// to its `y`.
 ///
 /// The solves of a fit, three reweighting passes for each system, are
 /// iterative, so `progress` is checked for a cancel at every iteration of
@@ -112,6 +141,7 @@ pub(super) fn fit_increment(
     rows: &[FitRow],
     groups: &[std::ops::Range<usize>],
     terms: FitTerms<'_>,
+    directions: Option<TermRows<'_>>,
     progress: &Progress<'_>,
 ) -> Result<Increment, Cancelled> {
     let (images, cameras) = (terms.images.len(), terms.vignetting.len());
@@ -119,6 +149,7 @@ pub(super) fn fit_increment(
         image_log2_gains: vec![[0.0; 3]; images],
         vignetting: vec![[[0.0; 3]; 3]; cameras],
         response: vec![0.0; cameras],
+        coefficients: Vec::new(),
     };
     // Each row's vignetting regressors in the fitted basis, zero for a
     // camera whose vignetting is not fitted.
@@ -156,7 +187,8 @@ pub(super) fn fit_increment(
             }
         }
     };
-    if !terms.response.iter().any(|&fitted| fitted) {
+    let fits_response = terms.response.iter().any(|&fitted| fitted);
+    if !fits_response && directions.is_none() {
         for channel in 0..3 {
             let system = System {
                 rows,
@@ -167,10 +199,11 @@ pub(super) fn fit_increment(
                 cameras,
                 channels: &[channel],
                 response_fitted: None,
+                directions: None,
                 progress,
             };
             let y: Vec<f64> = rows.iter().map(|row| row.y[channel]).collect();
-            let solution = system.solve_robust(&y)?;
+            let (solution, _) = system.solve_robust(&y)?;
             take(&solution, channel);
         }
         return Ok(increment);
@@ -194,17 +227,26 @@ pub(super) fn fit_increment(
         images,
         cameras,
         channels: &[0, 1, 2],
-        response_fitted: Some(terms.response),
+        response_fitted: fits_response.then_some(terms.response),
+        directions,
         progress,
     };
     let y: Vec<f64> = (0..3)
         .flat_map(|channel| rows.iter().map(move |row| row.y[channel]))
         .collect();
-    let solution = system.solve_robust(&y)?;
+    let (solution, w) = system.solve_robust(&y)?;
     for channel in 0..3 {
         take(&solution[channel * block..(channel + 1) * block], channel);
     }
-    increment.response.copy_from_slice(&solution[3 * block..]);
+    if fits_response {
+        increment.response.copy_from_slice(&solution[3 * block..]);
+    }
+    if directions.is_some() {
+        let mut rest: Vec<f64> = (y.iter().enumerate())
+            .map(|(s, y)| y - system.row_dot(s, &solution))
+            .collect();
+        increment.coefficients = system.take_point_terms(&w, &system.eliminations(&w), &mut rest);
+    }
     Ok(increment)
 }
 
@@ -229,8 +271,20 @@ struct System<'a, 'p> {
     /// Per camera, whether its response coefficient is an unknown; `None`
     /// for a system without the response.
     response_fitted: Option<&'a [bool]>,
+    /// The view-direction terms, for a system of the three channels.
+    directions: Option<TermRows<'a>>,
     /// Checked for a cancel at every iteration of a solve.
     progress: &'a Progress<'p>,
+}
+
+/// What takes a point's view-direction term out of a vector of system rows,
+/// under one set of weights.
+struct Elimination {
+    /// Per channel, the weighted mean direction of the point's rows.
+    mean: [Vector3<f64>; 3],
+    /// The inverse of the information the rows hold on the coefficients once
+    /// each channel's level is taken out, plus the shrinkage.
+    inverse: Matrix3<f64>,
 }
 
 impl System<'_, '_> {
@@ -308,51 +362,115 @@ impl System<'_, '_> {
         }
     }
 
-    /// `Σ w (z − z̄) x` over the rows, `z̄` each point's weighted mean of `z`:
-    /// the normal equations' matrix applied to `v` when `z = x·v`, and their
-    /// right-hand side when `z = y`.
-    fn project(&self, w: &[f64], z: &[f64], out: &mut [f64]) {
-        out.fill(0.0);
+    /// Per point, what takes its view-direction term out under the weights
+    /// `w`. Empty for a system without terms.
+    fn eliminations(&self, w: &[f64]) -> Vec<Elimination> {
+        let Some(terms) = self.directions else {
+            return Vec::new();
+        };
+        let (n, points) = (self.rows.len(), self.groups.len() / self.channels.len());
+        (0..points)
+            .map(|g| {
+                // The shrinkage is of one channel's sum of squares, and
+                // there is one such sum per channel.
+                let channels = self.channels.len();
+                let mut information = Matrix3::identity() * (channels as f64 * terms.shrinkage);
+                let mut mean = [Vector3::zeros(); 3];
+                for (k, mean) in mean.iter_mut().enumerate().take(channels) {
+                    let group = self.groups[k * points + g].clone();
+                    let sum_w: f64 = w[group.clone()].iter().sum();
+                    if sum_w <= 0.0 {
+                        continue;
+                    }
+                    for s in group.clone() {
+                        *mean += terms.directions[s % n] * w[s];
+                    }
+                    *mean /= sum_w;
+                    for s in group {
+                        let off = terms.directions[s % n] - *mean;
+                        information += off * off.transpose() * w[s];
+                    }
+                }
+                // The shrinkage is over zero, so the inverse exists; a point
+                // whose information is not finite takes no term out.
+                let inverse = information.try_inverse().unwrap_or_else(Matrix3::zeros);
+                Elimination { mean, inverse }
+            })
+            .collect()
+    }
+
+    /// Take the point terms out of `z`, one value per system row: each
+    /// point's weighted mean in each channel and, in a system with
+    /// view-direction terms, the term of least cost under the weights `w` and
+    /// the shrinkage. Returns the coefficients per point, none for a system
+    /// without terms.
+    fn take_point_terms(
+        &self,
+        w: &[f64],
+        eliminations: &[Elimination],
+        z: &mut [f64],
+    ) -> Vec<Vector3<f64>> {
         for group in self.groups.iter() {
             let (mut sum_w, mut sum_wz) = (0.0, 0.0);
             for j in group.clone() {
                 sum_w += w[j];
                 sum_wz += w[j] * z[j];
             }
-            if sum_w <= 0.0 {
-                continue;
+            let mean = if sum_w > 0.0 { sum_wz / sum_w } else { 0.0 };
+            for z in &mut z[group.clone()] {
+                *z -= mean;
             }
-            let mean = sum_wz / sum_w;
-            for j in group.clone() {
-                self.add_row(j, w[j] * (z[j] - mean), out);
+        }
+        let Some(terms) = self.directions else {
+            return Vec::new();
+        };
+        let (n, channels) = (self.rows.len(), self.channels.len());
+        let mut coefficients = vec![Vector3::zeros(); eliminations.len()];
+        for (g, Elimination { mean, inverse }) in eliminations.iter().enumerate() {
+            let its_rows = |k: usize| self.groups[k * eliminations.len() + g].clone();
+            let mut product = Vector3::zeros();
+            for (k, mean) in mean.iter().enumerate().take(channels) {
+                for s in its_rows(k) {
+                    product += (terms.directions[s % n] - mean) * (w[s] * z[s]);
+                }
             }
+            let fitted: Vector3<f64> = inverse * product;
+            for (k, mean) in mean.iter().enumerate().take(channels) {
+                for s in its_rows(k) {
+                    z[s] -= (terms.directions[s % n] - mean).dot(&fitted);
+                }
+            }
+            coefficients[g] = fitted;
+        }
+        coefficients
+    }
+
+    /// `Σ w z′ x` over the rows, `z′` being `z` with the point terms taken
+    /// out of it ([`Self::take_point_terms`]): the normal equations' matrix
+    /// applied to `v` when `z = x·v`, and their right-hand side when
+    /// `z = y`. `z` is left holding `z′`.
+    fn project(&self, w: &[f64], eliminations: &[Elimination], z: &mut [f64], out: &mut [f64]) {
+        self.take_point_terms(w, eliminations, z);
+        out.fill(0.0);
+        for (s, (w, z)) in w.iter().zip(z.iter()).enumerate() {
+            self.add_row(s, w * z, out);
         }
     }
 
-    /// The residuals `y − x·β − s`, `s` each point's weighted mean of
-    /// `y − x·β`.
+    /// The residuals `y − x·β` with the point terms taken out.
     fn residuals(&self, w: &[f64], y: &[f64], solution: &[f64]) -> Vec<f64> {
         let mut residuals: Vec<f64> = (0..self.system_rows())
             .map(|j| y[j] - self.row_dot(j, solution))
             .collect();
-        for group in self.groups.iter() {
-            let (mut sum_w, mut sum_wr) = (0.0, 0.0);
-            for j in group.clone() {
-                sum_w += w[j];
-                sum_wr += w[j] * residuals[j];
-            }
-            let mean = if sum_w > 0.0 { sum_wr / sum_w } else { 0.0 };
-            for j in group.clone() {
-                residuals[j] -= mean;
-            }
-        }
+        self.take_point_terms(w, &self.eliminations(w), &mut residuals);
         residuals
     }
 
     /// The Huber fit: [`IRLS_PASSES`] weighted solves, the weights of each
     /// taken from the residuals of the one before, with the scale of the
-    /// residuals taken per channel.
-    fn solve_robust(&self, y: &[f64]) -> Result<Vec<f64>, Cancelled> {
+    /// residuals taken per channel. Returns the solution and the weights it
+    /// was solved with.
+    fn solve_robust(&self, y: &[f64]) -> Result<(Vec<f64>, Vec<f64>), Cancelled> {
         let n = self.rows.len();
         let mut w = vec![1.0; self.system_rows()];
         let mut solution = vec![0.0; self.unknowns()];
@@ -375,7 +493,7 @@ impl System<'_, '_> {
                 }
             }
         }
-        Ok(solution)
+        Ok((solution, w))
     }
 
     /// A weighted least-squares solution, by conjugate gradients from zero
@@ -386,8 +504,9 @@ impl System<'_, '_> {
     /// out by the recentring that follows every fit.
     fn solve(&self, w: &[f64], y: &[f64]) -> Result<Vec<f64>, Cancelled> {
         let n = self.unknowns();
+        let eliminations = self.eliminations(w);
         let mut rhs = vec![0.0; n];
-        self.project(w, y, &mut rhs);
+        self.project(w, &eliminations, &mut y.to_vec(), &mut rhs);
         // A diagonal that bounds the matrix's own from above: each row's
         // squared regressors under its weight.
         let mut diagonal = vec![0.0; n];
@@ -429,7 +548,7 @@ impl System<'_, '_> {
             for (j, xp) in xp.iter_mut().enumerate() {
                 *xp = self.row_dot(j, &p);
             }
-            self.project(w, &xp, &mut ap);
+            self.project(w, &eliminations, &mut xp, &mut ap);
             let pap: f64 = p.iter().zip(&ap).map(|(p, a)| p * a).sum();
             if pap <= 0.0 {
                 break;

@@ -94,7 +94,8 @@ def calibrated_model(images: int, cameras: int) -> dict:
             "held_out_leftover_chromatic_stops": 0.0625,
             "held_out_view_spread_common_stops": 0.1875,
             "held_out_view_spread_chromatic_stops": 0.046875,
-            "held_out_record_variance_ratio": 0.03125,
+            "held_out_record_variance_ratio_common": 0.015625,
+            "held_out_record_variance_ratio_chromatic": 0.03125,
             "options": {
                 "min_observations": 3,
                 "min_texels": 20,
@@ -583,7 +584,8 @@ def test_a_response_the_format_does_not_allow_is_refused(tmp_path):
     for key in (
         "held_out_view_spread_common_stops",
         "held_out_view_spread_chromatic_stops",
-        "held_out_record_variance_ratio",
+        "held_out_record_variance_ratio_common",
+        "held_out_record_variance_ratio_chromatic",
     ):
         model = calibrated_model(images, cameras)
         del model["calibration"][key]
