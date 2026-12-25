@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What one run reads, and the SIFT index as a resource, on ops defined
-//! here: no registered op reads the index or reads less than its type
-//! declares. Each op has no port and reports which resources its run was
+//! here, which have no port and report which resources their run was
 //! handed.
 
 use sfmtool_core::bench::SiftIndexSource;

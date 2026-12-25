@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+pub use sfmtool_core::bench::SiftIndexAbsent;
 use sfmtool_core::bench::SiftIndexSource;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
@@ -50,16 +51,6 @@ pub enum SiftIndex<'a> {
     Present(SiftIndexSource<'a>),
     /// There is no index to read.
     Absent(SiftIndexAbsent),
-}
-
-/// Why a run has no SIFT index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SiftIndexAbsent {
-    /// There is no index file beside the reconstruction.
-    NoFile,
-    /// There is an index file, and it is not an index of this
-    /// reconstruction's images as they stand.
-    Stale,
 }
 
 /// The resources a caller prepared for a run. It starts with none, and each

@@ -51,8 +51,9 @@
 //! with a normal step (the masked-plane normal by default) in place of the
 //! fit, for every finite point; and
 //! [`expand_track_views`](expand_track_views::expand_track_views()), which
-//! runs the geometry search and the evaluation on every point's track and
-//! writes each grown track as a commit would, at the point's own index.
+//! runs the geometry search, the descriptor search and the evaluation on
+//! every point's track and writes each grown track as a commit would, at the
+//! point's own index.
 //!
 //! One function adds points with bench steps:
 //! [`fill_surface_gaps`](fill_surface_gaps::fill_surface_gaps()), which finds
@@ -98,7 +99,8 @@ pub use evaluate::{
 pub use expand_track_views::{
     expand_track_views, expand_track_views_preconditions, ExpandTrackViewsError,
     ExpandTrackViewsOptions, ExpandTrackViewsOutcome, ExpandTrackViewsReport, ExpandTrackViewsSkip,
-    ExpandTrackViewsSkipCounts, ExpandedTrack, GeometryViewSourceOptions,
+    ExpandTrackViewsSkipCounts, ExpandedTrack, GeometryViewSourceOptions, SiftIndexAbsent,
+    SiftIndexViewSourceOptions,
 };
 pub use fill_surface_gaps::{
     fill_surface_gaps, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsError,

@@ -1,16 +1,17 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Expand All Track Views as an op: the bench's geometry search, evaluation
-//! and commit, run on the track of each point of a reconstruction.
+//! Expand All Track Views as an op: the bench's geometry search, descriptor
+//! search, evaluation and commit, run on the track of each point of a
+//! reconstruction.
 
 use sfmtool_core::bench::{
     expand_track_views, expand_track_views_preconditions, ExpandTrackViewsOptions,
-    ExpandTrackViewsReport, ExpandTrackViewsSkipCounts,
+    ExpandTrackViewsReport, ExpandTrackViewsSkipCounts, SiftIndexAbsent,
 };
 use sfmtool_progress::Progress;
 
-use crate::context::{AllPhotographs, Photographs};
+use crate::context::{AllPhotographs, OpReads, PhotographScope, Photographs, SiftIndex};
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
 use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
@@ -25,6 +26,13 @@ use crate::text::{counted, reasons, OpText, VersionLabel};
 /// in the materialised value, to which the output's map leads from the
 /// input's. A run that adds no observation leaves the input unchanged
 /// ([`ReconstructionOutput::Unchanged`]).
+///
+/// Every run reads the photographs of every image, which the evaluation
+/// scores each candidate against whichever source proposed it. A run reads
+/// the SIFT index where its source is switched on ([`Op::run_reads`]). An
+/// index that is [`SiftIndex::Absent`] is not a refusal: the run asks the
+/// geometry alone where that is switched on, and asks nothing and changes
+/// nothing where it is not, and the report's `sift_index_skipped` says why.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandAllTrackViews;
 
@@ -34,14 +42,15 @@ impl Op for ExpandAllTrackViews {
     type Inputs = ReconstructionInput;
     type Outputs = ReconstructionOutput;
     type Values = ExpandTrackViewsReport;
-    type Resources<'a> = AllPhotographs<'a>;
+    type Resources<'a> = (AllPhotographs<'a>, Option<SiftIndex<'a>>);
 
     fn meta() -> OpMeta {
         OpMeta {
             title: "Expand All Track Views",
             doc: "For each point, find the images that see its patch and that its track does \
                   not observe, and add an observation in each one that the track's thresholds \
-                  take in. No observation a point has is removed or moved. The report's \
+                  take in. The images come from the geometry, from the workspace's SIFT index, \
+                  or from both. No observation a point has is removed or moved. The report's \
                   `index` numbers the points of the input with its pending point edits merged, \
                   which are the points of the output where the run added an observation.",
             good_for: "",
@@ -59,16 +68,30 @@ impl Op for ExpandAllTrackViews {
         Ok(expand_track_views_preconditions(&inputs.reconstruction)?)
     }
 
+    fn run_reads(params: &ExpandTrackViewsOptions) -> OpReads {
+        OpReads {
+            photographs: Some(PhotographScope::All),
+            sift_index: params.sift_index.enabled,
+        }
+    }
+
     fn run(
         inputs: ReconstructionInput,
         params: &ExpandTrackViewsOptions,
-        AllPhotographs(Photographs { images, pool }): AllPhotographs<'_>,
+        (AllPhotographs(Photographs { images, pool }), sift_index): Self::Resources<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, ExpandTrackViewsReport), OpError> {
         Self::check_params(params)?;
         progress.check_cancel()?;
         let (recon, map) = inputs.merged(progress);
-        let (next, report) = expand_track_views(&recon, images, pool, params, progress)?;
+        let sift_index = match sift_index {
+            Some(SiftIndex::Present(index)) => Ok(index),
+            Some(SiftIndex::Absent(why)) => Err(why),
+            // The source is switched off, so the run does not read this.
+            None => Err(SiftIndexAbsent::NoFile),
+        };
+        let (next, report) =
+            expand_track_views(&recon, images, pool, sift_index, params, progress)?;
         let output = if report.added == 0 {
             ReconstructionOutput::Unchanged { map }
         } else {
@@ -77,18 +100,20 @@ impl Op for ExpandAllTrackViews {
         Ok((output, report))
     }
 
-    fn text(_params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) -> OpText {
+    fn text(params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) -> OpText {
         OpText {
             label: VersionLabel::around("Expanded the track views of", ""),
-            outcome: outcome(report),
+            outcome: outcome(params, report),
         }
     }
 }
 
 /// What one expansion did: the observations added and the points that gained
-/// one, out of the points searched and the candidates the sources admitted,
-/// then the points skipped, by reason, where there are any.
-fn outcome(report: &ExpandTrackViewsReport) -> String {
+/// one, out of the points searched and the candidates the sources admitted;
+/// then the sources asked, with what each added where both were, and why
+/// the SIFT index was not asked where it is switched on and absent; then the
+/// points skipped, by reason, where there are any.
+fn outcome(params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) -> String {
     let mut text = format!(
         "added {} to {} of {} points ({})",
         counted(report.added, "observation", "observations"),
@@ -96,6 +121,35 @@ fn outcome(report: &ExpandTrackViewsReport) -> String {
         report.searched,
         counted(report.candidates, "candidate", "candidates")
     );
+    if params.sift_index.enabled {
+        let geometry = params.geometry.enabled;
+        match report.sift_index_skipped {
+            None if geometry => text.push_str(&format!(
+                ": {} from the geometry, {} from the SIFT index and {} from both, which \
+                 disagreed on {}",
+                report.added_by_geometry,
+                report.added_by_sift_index,
+                report.added_by_both,
+                counted(report.source_disagreements, "candidate", "candidates")
+            )),
+            None => text.push_str(", all from the SIFT index"),
+            Some(why) => {
+                let why = match why {
+                    SiftIndexAbsent::NoFile => "there is no index file",
+                    SiftIndexAbsent::Stale => "the index file is stale",
+                };
+                text.push_str(if geometry {
+                    ", all from the geometry; the SIFT index was not asked: "
+                } else {
+                    "; no source was asked: the geometry is switched off, and the SIFT index \
+                     was not asked: "
+                });
+                text.push_str(why);
+            }
+        }
+    } else {
+        text.push_str(", all from the geometry");
+    }
     let ExpandTrackViewsSkipCounts {
         no_observations,
         no_patch_frame,

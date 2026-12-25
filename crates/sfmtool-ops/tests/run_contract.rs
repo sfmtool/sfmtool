@@ -15,9 +15,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use sfmtool_core::bench::{
-    ExpandTrackViewsError, ExpandTrackViewsReport, ExpandTrackViewsSkipCounts,
-    MaskedPlaneColourTest, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError,
-    NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOutcome,
+    ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
+    ExpandTrackViewsSkipCounts, MaskedPlaneColourTest, MaskedPlaneOutcome, MaskedPlaneSurface,
+    NormalError, NormalLeftUnchanged, NormalTurned, RefineNormalsError, RefineNormalsOutcome,
     RefineNormalsReport, RefinedNormal,
 };
 use sfmtool_core::camera::image::ImageU8;
@@ -33,6 +33,7 @@ use sfmtool_ops::{
     registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
     OutputValue, PhotographScope, Photographs, PruneCoveredObservations, ReconstructionInput,
     ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, Resource, Resources,
+    SiftIndex, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -67,7 +68,8 @@ fn with_placeholders<R>(f: impl FnOnce(&OpContext<'_>) -> R) -> R {
     with_channels(&[3; IMAGES], f)
 }
 
-/// Calls `f` with a placeholder view per image, of these channel counts.
+/// Calls `f` with a placeholder view per image, of these channel counts, and
+/// no SIFT index file.
 fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> R) -> R {
     let sources = channels.map(|n| {
         let pixel = ImageU8::new(1, 1, n, vec![0; n as usize]).expect("one pixel");
@@ -82,10 +84,12 @@ fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> 
         })
         .collect();
     let pool = RegionPool::for_kernel_call();
-    f(&OpContext::new().with_photographs(Photographs {
-        images: &views,
-        pool: &pool,
-    }))
+    f(&OpContext::new()
+        .with_photographs(Photographs {
+            images: &views,
+            pool: &pool,
+        })
+        .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NoFile)))
 }
 
 /// The ops whose one input is a reconstruction.
@@ -150,11 +154,25 @@ fn settings_are_checked_without_an_input() {
         assert!(matches!(e.kind(), ParamsErrorKind::UnknownKey { .. }));
     }
     let expand = registry::op("expand_all_track_views").unwrap();
-    let off = json!({ "geometry": { "enabled": false } });
+    let off = json!({ "geometry": { "enabled": false }, "sift_index": { "enabled": false } });
     assert!(matches!(
         expand.check_params(&off),
         Err(OpError::NoViewSource { .. })
     ));
+    // One source off is taken, and a setting of the SIFT index out of its
+    // range is refused by its path.
+    for one_off in ["geometry", "sift_index"] {
+        let params = json!({ one_off: { "enabled": false } });
+        assert_eq!(expand.check_params(&params), Ok(()), "{one_off}");
+    }
+    for (key, bad) in [("constellation_target", 0), ("min_inliers", 2)] {
+        let Err(OpError::Params(e)) = expand.check_params(&json!({ "sift_index": { key: bad } }))
+        else {
+            panic!("a {key} of {bad} is refused");
+        };
+        assert!(matches!(e.kind(), ParamsErrorKind::OutOfRange { .. }));
+        assert_eq!(e.path().to_string(), format!("sift_index.{key}"));
+    }
 
     let prune = registry::op("prune_covered_observations").unwrap();
     for (key, bad) in [
@@ -360,6 +378,35 @@ fn a_run_without_a_resource_the_op_reads_is_refused() {
         assert!(refused.to_string().contains("photographs"));
         assert_eq!(events.into_inner(), 0, "{}", op.id());
     }
+    // With the photographs and nothing said of the SIFT index, the expansion
+    // is refused for the index where its source is on, and runs where it is
+    // off.
+    let expand = registry::op("expand_all_track_views").unwrap();
+    with_channels(&[1; IMAGES], |with_index| {
+        let Photographs { images, pool } =
+            <sfmtool_ops::AllPhotographs<'_> as Resources<'_>>::from_context(with_index)
+                .expect("the context holds the photographs")
+                .0;
+        let photographs_only = OpContext::new().with_photographs(Photographs { images, pool });
+        let inputs = [ObjectValue::new(solve())];
+        let refused = expand
+            .run(&inputs, &json!({}), &photographs_only, &Progress::none())
+            .expect_err("the run reads the SIFT index");
+        assert_eq!(
+            refused,
+            OpError::MissingResource {
+                resource: Resource::SiftIndex
+            }
+        );
+        assert!(!refused.is_refusal());
+        let off = json!({ "sift_index": { "enabled": false } });
+        let run = expand.run(&inputs, &off, &photographs_only, &Progress::none());
+        assert!(
+            !matches!(run, Err(OpError::MissingResource { .. })),
+            "{:?}",
+            run.err()
+        );
+    });
 }
 
 /// A cancel is [`OpError::Cancelled`] from every op, whether it comes before
@@ -601,15 +648,62 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
         added: 3,
         ..Default::default()
     };
-    let text = ExpandAllTrackViews::text(&Default::default(), &report);
+    // The options with the named sources switched on.
+    let sources = |geometry: bool, sift_index: bool| {
+        let mut options = ExpandTrackViewsOptions::default();
+        options.geometry.enabled = geometry;
+        options.sift_index.enabled = sift_index;
+        options
+    };
+    // With the SIFT index switched off, the geometry is the one source.
+    let text = ExpandAllTrackViews::text(&sources(true, false), &report);
     assert_eq!(
         text.label.with_name("bull"),
         "Expanded the track views of bull"
     );
     assert_eq!(
         text.outcome,
-        "added 3 observations to 2 of 6 points (5 candidates)"
+        "added 3 observations to 2 of 6 points (5 candidates), all from the geometry"
     );
+
+    // Both sources asked: what each added, and what they disagreed on.
+    (report.added_by_geometry, report.added_by_both) = (2, 1);
+    report.source_disagreements = 1;
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(true, true), &report).outcome,
+        "added 3 observations to 2 of 6 points (5 candidates): 2 from the geometry, 0 from \
+         the SIFT index and 1 from both, which disagreed on 1 candidate"
+    );
+    // The index alone.
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(false, true), &report).outcome,
+        "added 3 observations to 2 of 6 points (5 candidates), all from the SIFT index"
+    );
+    // The index switched on and not there, for each reason, with the geometry
+    // and without it.
+    report.sift_index_skipped = Some(SiftIndexAbsent::NoFile);
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(true, true), &report).outcome,
+        "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; the \
+         SIFT index was not asked: there is no index file"
+    );
+    report.sift_index_skipped = Some(SiftIndexAbsent::Stale);
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(true, true), &report).outcome,
+        "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; the \
+         SIFT index was not asked: the index file is stale"
+    );
+    let none = ExpandTrackViewsReport {
+        searched: 6,
+        sift_index_skipped: Some(SiftIndexAbsent::NoFile),
+        ..Default::default()
+    };
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(false, true), &none).outcome,
+        "added 0 observations to 0 of 6 points (0 candidates); no source was asked: the \
+         geometry is switched off, and the SIFT index was not asked: there is no index file"
+    );
+
     (report.expanded, report.candidates, report.added) = (1, 1, 1);
     report.skipped = ExpandTrackViewsSkipCounts {
         no_patch_frame: 4,
@@ -617,8 +711,15 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
         ..Default::default()
     };
     assert_eq!(
-        ExpandAllTrackViews::text(&Default::default(), &report).outcome,
-        "added 1 observation to 1 of 6 points (1 candidate); skipped: 4 no patch frame, 1 \
+        ExpandAllTrackViews::text(&sources(true, false), &report).outcome,
+        "added 1 observation to 1 of 6 points (1 candidate), all from the geometry; skipped: \
+         4 no patch frame, 1 observation turned out"
+    );
+    // The skipped points come after the sources.
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(true, true), &report).outcome,
+        "added 1 observation to 1 of 6 points (1 candidate), all from the geometry; the SIFT \
+         index was not asked: the index file is stale; skipped: 4 no patch frame, 1 \
          observation turned out"
     );
 }

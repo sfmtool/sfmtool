@@ -15,19 +15,26 @@ point, patch or camera moves.
 
 For each point it does what the bench, the place in the viewer where a point's
 track is held and judged before it is committed ([`bench.md`](bench.md)), does
-when a person puts the point on it, runs *Geometry Search*, lets the
-evaluation that follows judge what the search added, and presses *Commit*,
-with every observation the point has kept. The search asks the
-reconstruction's geometry which other images see the patch from its front and
-show what the track's own views show, and adds each as a candidate
-observation at the patch centre's projection. The evaluation scores each
-candidate against the point's stored bitmap and takes in the ones that clear
-the track's thresholds. The commit's record holds the point's observations and
-the ones taken in.
+when a person puts the point on it, runs *Geometry Search* and the descriptor
+search, lets the evaluation that follows judge what the searches added, and
+presses *Commit*, with every observation the point has kept. The two searches
+are the run's two sources of views, each with a switch of its own. The
+geometry search asks the reconstruction's geometry which other images see the
+patch from its front and show what the track's own views show, and adds each
+as a candidate observation at the patch centre's projection. The descriptor
+search asks the workspace's SIFT index, a search structure over the SIFT
+descriptors of every image, for the images in which the keypoints around the
+track's reference observation are found under one affine warp, and adds each
+image the track does not yet name as a candidate observation at the pixel the
+warp carries the observation to. The evaluation scores each candidate against
+the point's stored bitmap and takes in the ones that clear the track's
+thresholds, whichever source proposed it. The commit's record holds the
+point's observations and the ones taken in.
 
 The per-point steps are the bench's own, specified in
 [`editable-track.md`](editable-track.md): `search_geometry` (§ "Searching by
-geometry"), the evaluation (§ "Evaluating") and the commit. `sfmtool-ops`
+geometry"), `search_descriptors`, the evaluation (§ "Evaluating") and the
+commit. `sfmtool-ops`
 defines the op Expand All Track Views over this function
 ([`../../ops.md`](../../ops.md)), and the op is what Python's
 `sfmtool.ops.run` ([Python binding](#python-binding)),
@@ -62,22 +69,48 @@ pub struct GeometryViewSourceOptions {
     pub min_relative_zncc: f64,
 }
 
+/// The workspace's SIFT index as a source of views.
+#[derive(Debug, Clone, PartialEq, Params)]
+pub struct SiftIndexViewSourceOptions {
+    /// Ask the SIFT index for views. `true` by default.
+    pub enabled: bool,
+    /// How many of the image's keypoints the query is made with. 50 by
+    /// default.
+    #[param(show_if = "enabled", range = 1..=100000)]
+    pub constellation_target: usize,
+    /// The fewest of them whose matches in an image have to agree on one
+    /// affine warp. The default of `SearchOptions::min_inliers`.
+    #[param(show_if = "enabled", range = 3..=100000)]
+    pub min_inliers: usize,
+}
+
 /// One group of settings per source of views, each with its own switch.
 #[derive(Debug, Clone, PartialEq, Default, Params)]
 pub struct ExpandTrackViewsOptions {
     pub geometry: GeometryViewSourceOptions,
+    pub sift_index: SiftIndexViewSourceOptions,
 }
 
 impl ExpandTrackViewsOptions {
     /// `NoSource` where every source is off, `BadMinRelativeZncc` where the
-    /// geometry's bar is not a number in `0 ..= 1`.
+    /// geometry's bar is not a number in `0 ..= 1`, `BadConstellationTarget`
+    /// for a target of zero and `BadMinInliers` for fewer than three.
     pub fn check(&self) -> Result<(), ExpandTrackViewsError>;
+}
+
+/// Why a run has no SIFT index to read.
+#[derive(Values)]
+pub enum SiftIndexAbsent {
+    NoFile, // no index file beside the reconstruction
+    Stale,  // a file that is not an index of the images as they stand
 }
 
 pub fn expand_track_views(
     recon: &SfmrReconstruction,
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
+    // The open index with every image's keypoints, or why there is none.
+    sift_index: Result<SiftIndexSource<'_>, SiftIndexAbsent>,
     options: &ExpandTrackViewsOptions,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, ExpandTrackViewsReport), ExpandTrackViewsError>;
@@ -89,6 +122,13 @@ pub struct ExpandTrackViewsReport {
     pub expanded: usize,            // points that gained an observation
     pub candidates: usize,          // candidate observations, over every point
     pub added: usize,               // observations added, over every point
+    pub added_by_geometry: usize,   // of them, in images only the geometry proposed
+    pub added_by_sift_index: usize, // of them, in images only the index proposed
+    pub added_by_both: usize,       // of them, in images both proposed at one place
+    pub source_disagreements: usize, // images both proposed at places that disagree
+    // Why the index was not asked although its source is on; `None` where it
+    // was asked and where its source is off.
+    pub sift_index_skipped: Option<SiftIndexAbsent>,
     pub skipped: ExpandTrackViewsSkipCounts, // points skipped, by why
 }
 
@@ -109,6 +149,10 @@ pub enum ExpandTrackViewsOutcome {
         candidates: usize,      // images the sources admitted that the track did not observe
         added: usize,           // of them, the ones the evaluation took in
         added_images: Vec<u32>, // their images, ascending
+        added_by_geometry: usize,    // the point's part of each of the
+        added_by_sift_index: usize,  // report's four counts by source
+        added_by_both: usize,
+        source_disagreements: usize,
     },
     Skipped { why: ExpandTrackViewsSkip },
 }
@@ -139,6 +183,10 @@ impl ExpandTrackViewsSkipCounts { pub fn total(&self) -> usize; }
 pub enum ExpandTrackViewsError {
     NoSource,
     BadMinRelativeZncc(f64),
+    BadConstellationTarget(usize),
+    BadMinInliers(usize),
+    // The index handed in is not one of the value's images.
+    SiftIndexImages { keypoints: usize, forest: usize, expected: usize },
     NoKeypoints,
     NoPatchFrames,
     NoPosedImage,
@@ -161,14 +209,42 @@ pub fn expand_track_views_preconditions(
   a report out, with the decoded photographs passed as one `ProjectedImage`
   per image and the region pool their reads reserve from, as
   [`refit_points`](refit-points.md) and [`refine_normals`](refine-normals.md)
-  take them. Reading the photographs stays the caller's.
+  take them. Reading the photographs and opening the SIFT index stay the
+  caller's.
 - **The options are one group per source of views.** A source is a way of
-  finding images that may see a track's patch. The geometry is the one source:
-  it asks the cameras and the photographs. Each source's group holds its
-  switch, `enabled`, and its own settings beside it, so a second source is a
-  second group and changes nothing in the first. With every source off there
-  is nothing to ask, and the run is refused (`NoSource`) and not answered
-  with a report of points that gained nothing.
+  finding images that may see a track's patch. There are two: the geometry,
+  which asks the cameras and the photographs, and the SIFT index, which asks
+  the descriptors. Each source's group holds its switch, `enabled`, and its
+  own settings beside it, so a source's group changes nothing in another's.
+  Both are on by default. With every source off there is nothing to ask, and
+  the run is refused (`NoSource`) and not answered with a report of points
+  that gained nothing.
+- **The SIFT index is an argument that can say it is absent.** A workspace
+  may hold no index file, or one built from other images, and the geometry
+  can still be asked. So the argument is the index or the reason there is
+  none, and a run whose index source is on and whose index is absent is not
+  refused: it asks the geometry where that is on, and no source where it is
+  not, in which case every point is `Searched` with no candidates and the
+  returned value is the copy of the input. `sift_index_skipped` carries the
+  reason in both cases. A run with the index source off does not read the
+  argument, so a caller that knows the switch is off passes any reason
+  without looking for a file. An index that is present and is not of the
+  value's images (another count of keypoint sets, or a forest over another
+  count of images) is the caller's mistake and is refused
+  (`SiftIndexImages`); the function cannot tell a stale index of the right
+  size from a current one, which is the caller's check.
+- **The index's two settings are the descriptor search's.**
+  `constellation_target` sets the search radius: `radius_for_feature_count`
+  gives the radius around the observation that holds about that many of its
+  image's keypoints, as Track View's descriptor search chooses it.
+  `min_inliers` is `SearchOptions::min_inliers`. The search's other settings
+  are `SearchOptions::default()`.
+- **What each source added is counted, per point and in total.** A run with
+  both sources says how much the second one brought: observations in images
+  only the geometry proposed, in images only the index proposed, and in
+  images both proposed, with the images on whose place the two disagree
+  counted apart. The per-point counts are plain fields of the `Searched`
+  status beside `added`, and the report's are their sums.
 - **The geometry's one setting is the bar the per-track search takes.**
   `min_relative_zncc` is written into each point's track as
   `Thresholds::geometry_search_min_relative_zncc`, the bar
@@ -192,7 +268,7 @@ pub fn expand_track_views_preconditions(
 ### Example
 
 ```rust
-use sfmtool_core::bench::{expand_track_views, ExpandTrackViewsOptions};
+use sfmtool_core::bench::{expand_track_views, ExpandTrackViewsOptions, SiftIndexAbsent};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::progress::Progress;
 
@@ -200,6 +276,8 @@ let (next, report) = expand_track_views(
     &recon,
     &views,
     &RegionPool::for_kernel_call(),
+    // No index file: the geometry alone is asked.
+    Err(SiftIndexAbsent::NoFile),
     &ExpandTrackViewsOptions::default(),
     &Progress::none(),
 )?;
@@ -217,8 +295,10 @@ println!(
 1. **The track.** `track_of_point` builds the point's track as the bench
    holds a point put on it: its patch frame, bitmap, keypoints and stored
    readings, every observation `in` and pinned, and the default thresholds.
-   The geometry's bar is written into the thresholds.
-2. **The search.** `search_geometry` runs from the point's reference
+   The geometry's bar is written into the thresholds. A point with no
+   observation or no patch frame is skipped here, whichever sources are on.
+2. **The geometry search**, where the geometry is switched on.
+   `search_geometry` runs from the point's reference
    observation, or from its first observation with a keypoint where the point
    names no reference. Every observation is `in`, so the reference appearance
    is fused from all of the track's images, each rendered at its own
@@ -229,9 +309,36 @@ println!(
    another (a self-agreement under view selection's trust gate) admits none.
    An admitted image the track does not observe becomes a candidate
    observation, `out` and not pinned, with the patch centre's projection as
-   its keypoint. A point whose search admits no new image is done: its status
-   is `Searched` with no candidates, and nothing is written for it.
-3. **The evaluation.** `evaluate_rendering_bitmap`, the evaluation the viewer
+   its keypoint.
+3. **The descriptor search**, where the SIFT index is switched on and there
+   is one. `search_descriptors` runs from the same observation, on the track
+   as the geometry search left it. Its query is the keypoints of that
+   observation's image within the radius `constellation_target` gives, and it
+   finds each image in which at least `min_inliers` of their matches agree on
+   one affine warp. An image the track does not name, neither among the
+   point's observations nor among the geometry's candidates, becomes a
+   candidate observation, `out` and not pinned, at the pixel the warp carries
+   the reference observation to. An observation with no indexed keypoint
+   within the radius, as in an image with no `.sift` file, or with no
+   keypoint of its own, gives no candidate and is not a skip. An index that
+   cannot be read skips the point (`SearchRefused`).
+
+   **An image both sources propose** is one candidate, at the geometry's
+   place, and is judged there. The two sources agree on it where the index's
+   pixel is within the track's largest reprojection error
+   (`Thresholds::max_projection_error_px`) of the patch centre's projection,
+   and disagree where it is further. A disagreement is counted in
+   `source_disagreements` whether or not the evaluation takes the candidate
+   in. An added observation counts under `added_by_both` where the sources
+   agreed on its image, under `added_by_sift_index` where only the index
+   proposed it, and under `added_by_geometry` otherwise, which includes an
+   image the sources disagreed on, since the geometry's place is the one
+   judged. An image the point already observes is no candidate of either
+   source and enters none of these counts.
+
+   A point whose searches propose no new image is done: its status is
+   `Searched` with no candidates, and nothing is written for it.
+4. **The evaluation.** `evaluate_rendering_bitmap`, the evaluation the viewer
    runs after every step, reads every observation's view of the patch, scores
    it against the point's stored bitmap and lets the thresholds decide each
    observation that is not pinned: a candidate that clears every bar is turned
@@ -239,7 +346,9 @@ println!(
    observations are `in`, the track is evaluated once more so that its
    readings are taken under the observations it ends with, as the viewer
    evaluates a track again after such a change; at most four evaluations run.
-4. **The record.** `point_record` builds the record a commit writes from the
+   A candidate of the index is judged by the same bars as one of the
+   geometry, so no observation is added on a descriptor match alone.
+5. **The record.** `point_record` builds the record a commit writes from the
    observations that are `in`, in image order. The point's constraint is
    kept, as the normal refinement keeps it, since its centre has not moved.
 
@@ -278,7 +387,9 @@ A point at infinity (`w = 0`) is searched like any other, because the
 per-track *Geometry Search* searches a direction patch: view selection
 projects the patch as a direction, the evaluation reads it as a bearing, and
 the record is written with `w = 0` and a zero normal, as a commit writes a
-bearing. Nothing in the function divides by `w`.
+bearing. The descriptor search reads the observation's pixel and the index
+and nothing of the point, so it asks the same of a bearing as of a finite
+point. Nothing in the function divides by `w`.
 
 ### Points that are skipped
 
@@ -288,7 +399,7 @@ A skipped point keeps every column it had, and its status says why:
 |---|---|
 | `NoObservations` | the point has no observation, so there is no appearance to search with |
 | `NoPatchFrame` | the point's stored half-vectors are zero, so it has no patch to project |
-| `SearchRefused(sentence)` | `search_geometry` refused the track for another reason, such as an observation with no keypoint |
+| `SearchRefused(sentence)` | a source's search refused the track for another reason: for the geometry, such as an observation with no keypoint; for the SIFT index, an index that cannot be read |
 | `EvaluationRefused(sentence)` | the evaluation refused the grown track, such as one whose views would take more memory than `EvaluateOptions::max_cache_bytes` |
 | `ObservationTurnedOut` | the evaluation turned out an observation the point already had |
 | `NoBitmap` | the grown track has no bitmap to commit, in a reconstruction that stores one per point |
@@ -325,11 +436,13 @@ the file the input was read from.
 ## The run
 
 **Refusals.** Read before anything is copied: the options' check (`NoSource`,
-`BadMinRelativeZncc`), then the refit's preconditions, in this function's own
+`BadMinRelativeZncc`, `BadConstellationTarget`, `BadMinInliers`), then the
+refit's preconditions, in this function's own
 error type: a reconstruction whose observations are `.sift` feature indexes
 (`NoKeypoints`), one with no patch frames (`NoPatchFrames`), one with no posed
 image, fewer views than images, and an observation that names an image the
-reconstruction does not hold.
+reconstruction does not hold; then, where the index is asked, an index that
+is not of the value's images (`SiftIndexImages`).
 
 **Stages and progress.** `progress` reports two phases: `expand track views`,
 which counts the points, and `write back`. The per-point steps run with a
@@ -345,10 +458,12 @@ the run was handed. The records are applied after the loop, in index order,
 so no point's search reads an observation the run added to another point,
 and the answer is the same for any thread count.
 
-**Cost.** A point's search renders its patch in every image that could see
-it, so a run reads far more of the photographs than a refit does, which
-renders each patch only in the images its track observes. The run time on the
-checked-in reconstructions is not measured.
+**Cost.** A point's geometry search renders its patch in every image that
+could see it, so a run reads far more of the photographs than a refit does,
+which renders each patch only in the images its track observes. A point's
+descriptor search is one query of the index per keypoint of its
+constellation. The run time on the checked-in reconstructions is not
+measured.
 
 ## Python binding
 
@@ -408,6 +523,22 @@ and a reconstruction without patch frames are refused; and that the run
 reports its two stages and its count of points, and stops when cancelled
 before it starts and part way.
 
+The same file tests the SIFT index as a source on an index it builds in a
+temporary directory: thirty keypoints of the plane around the point, the same
+thirty in every image with one descriptor each, placed at their projections.
+It checks that with the index alone the point gains the images in front that
+it does not observe, each counted as the index's, at the pixel the warp gives,
+and that the image the evaluation leaves out is a candidate and is not added;
+that with both sources the same images are added once, counted as found by
+both, with no disagreement; that with one image's keypoints shifted, that
+image is a disagreement and its observation is at the geometry's place and
+counted as the geometry's; that with no index, for each reason, a run with
+both sources on gives the geometry's answer and the reason, and a run with
+the index alone adds nothing, returns the input's content and gives the
+reason; that the counts by source of the points sum to the report's; that
+the index finds the fourth view of a bearing; and that an index of another
+count of images is refused and a run with an index stops when cancelled.
+
 The op's tests are in
 [`sfmtool-ops/tests/expand_ops.rs`](../../../crates/sfmtool-ops/tests/expand_ops.rs)
 ([`../../ops.md`](../../ops.md#testing)).
@@ -431,9 +562,6 @@ the help.
 
 ## Non-goals
 
-- **No second source of views.** The geometry is the only source. A source
-  that asks the reconstruction's SIFT index, as Track View's *Search
-  Descriptors* does for one track, is not built.
 - **No fit.** An added observation's keypoint is the patch centre's
   projection, and the point is not triangulated again. A caller that wants the
   added keypoints localized and the points solved with them runs
