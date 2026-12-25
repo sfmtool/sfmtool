@@ -67,7 +67,7 @@ sfm motion [OPTIONS] PATHS...
 
 | Argument | Description |
 |----------|-------------|
-| `PATHS` | Image paths, directories, or a single `.sfmr` file. |
+| `PATHS` | Image paths, directories, or a single `.sfmr` file. An image named more than once, such as by its directory and by its own path, is used once ([sift-command.md § Command Syntax](../image-feature/sift-command.md#command-syntax)). |
 
 ### Options
 
