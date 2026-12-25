@@ -1,0 +1,14 @@
+# Findings: expand-track-views-sift-index
+
+Findings made while giving Expand All Track Views the SIFT index as a second
+source of views, on branch `expand-track-views-sift-index`, and outside that
+change.
+
+## Hygiene
+
+**The descriptor search's place in a panorama is not added where its warp carries it past the seam**
+- Location: `crates/sfmtool-core/src/bench/search.rs`, `search_descriptors`, which places an image's candidate at `apply_affine` of the image's warp; `crates/sfmtool-core/src/bench/steps.rs`, `add_observation`, which keeps the seed's pixel as given; `crates/sfmtool-core/src/bench/evaluate.rs`, the `readable` check in `plan_rounds`, which writes `Unmeasured::OffSensor` for a seed whose `x` is under zero or at least the image width.
+- Problem: on an `EQUIRECTANGULAR` camera the left and right edges of the photograph are the same longitude, so a pixel at `x = -2` is the place at `x = width - 2`. The warp of an image is an affine map fitted to keypoint positions as plain pixels, so where the keypoints it is fitted to are on one side of the seam and the observation's place is on the other, the candidate's pixel is past the photograph's edge, and the evaluation leaves it out as off the sensor although the photograph shows the patch there. Seen by running Expand All Track Views with the SIFT index alone on three panoramas whose plane is behind the cameras (the scene of `places_a_few_pixels_apart_across_a_panorama_s_seam_agree` in `crates/sfmtool-core/src/bench/tests/expand_track_views.rs`, with the keypoints at their projections): a point 2 px left of the first image's seam, with the index's keypoints all right of it, had that image as a candidate and it was not added, and the same point with the keypoints all left of the seam gained it. That the candidate's pixel was past the edge and was refused as `OffSensor` is read from the code, not confirmed by running. The search also fits the warp to at most one side's keypoints where a constellation's matches are on both sides of the seam, since it does not read them beside one anchor (`CameraIntrinsics::pixel_beside`); that is read from the code as well. Track View's descriptor search goes through the same steps. A run with the geometry switched on adds such an image at the geometry's place, so only a run of the index alone, or an image the geometry does not admit, loses it.
+- Proposed fix: have `search_descriptors` bring each candidate's pixel onto the photograph the way a panorama wraps (`x` modulo the width on an `EQUIRECTANGULAR` camera, as `clamp_to_photograph` does for a pointer), which needs the cameras the search does not take now, or have its callers do it; and read a constellation's keypoints beside the observation's pixel before fitting a warp. Add a test on the panorama scene with the index alone.
+- Effort: medium.
+- Risk: low: it changes nothing on a camera model that does not wrap.

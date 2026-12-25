@@ -10,7 +10,7 @@
 //! can be cancelled and refuses what it cannot run. Then the SIFT index as a
 //! second source of views: what it adds alone and beside the geometry, that
 //! the evaluation judges its candidates, what the two sources agree and
-//! disagree on, and a run with no index.
+//! disagree on, a run with no index, and two places across a panorama's seam.
 //!
 //! The scene is the one the tests of filling surface gaps use, a textured
 //! plane seen by pinholes that look at it from 25 degrees off its normal,
@@ -26,7 +26,7 @@ use sfmtool_params::Values;
 use sfmtool_sfmr_format::{NO_REFERENCE_IMAGE, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_RANGED};
 
 use super::pairwise_flow_normal::{camera, centres, plane, texture, DISTANCE};
-use super::scene::{fixture_with_columns, with_rendered_columns};
+use super::scene::{fixture_with_columns, with_rendered_columns, PANORAMA_W};
 use super::*;
 use crate::features::kdforest::{
     FeatureGeometry, FeatureOrigin, ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions,
@@ -1166,4 +1166,77 @@ fn an_index_of_other_images_is_refused_and_a_run_with_one_stops_when_cancelled()
     // Not stopped, the same run adds the views.
     let (_, report) = run(&index, &Progress::none()).expect("the run expands");
     assert_eq!(report.added, 3);
+}
+
+/// How far left of the first panorama's seam [`seam_scene`]'s point
+/// projects, in px.
+const SEAM_LEFT_PX: f64 = 2.0;
+
+/// How far right of where the first panorama shows them [`seam_index`]
+/// plants its keypoints, in px.
+const SEAM_SHIFT_PX: f64 = 5.0;
+
+/// Three full panoramas with the textured plane straight behind them, and a
+/// point of the plane. The first camera's seam, where its photograph's left
+/// and right edges meet, is 2 px to the right of the point, and the seams of
+/// the other two are 60 px from it.
+fn seam_scene() -> (Scene, Point3<f64>) {
+    let centers = [[1e-4, 0.0, 0.0], [1.5, 0.25, 0.0], [-1.5, -0.55, 0.0]];
+    let scene = Scene::panoramas(&centers, PLANE_Z, std::f64::consts::PI);
+    (scene, Point3::new(-0.05, 0.0, PLANE_Z))
+}
+
+/// An index of `scene` whose thirty points are all across the first camera's
+/// seam from `at`, each at its projection in every image, with those of the
+/// first image moved [`SEAM_SHIFT_PX`] further from the seam. The warp into
+/// the first image is fitted to keypoints right of the seam, so it carries an
+/// observation of `at` to a pixel right of the seam as well.
+fn seam_index(scene: &Scene, at: Point3<f64>) -> PlantedIndex {
+    let beside = Point3::new(at.x + 0.5, at.y, at.z);
+    planted_index(scene.len(), &surface_points(beside, 0.4), |image, p| {
+        let [x, y] = scene.project(image, p);
+        if image == 0 {
+            assert!((0.0..40.0).contains(&x), "a keypoint at x = {x}");
+            [x + SEAM_SHIFT_PX, y]
+        } else {
+            [x, y]
+        }
+    })
+}
+
+#[test]
+fn places_a_few_pixels_apart_across_a_panorama_s_seam_agree() {
+    // The point is observed by the second and third panoramas. The geometry
+    // proposes the first at the point's projection, 2 px inside the
+    // photograph's right edge, and the index proposes it 5 px further on,
+    // which is 3 px inside the left edge. The two places are 5 px apart the
+    // shorter way round the panorama, as a reprojection error is measured,
+    // and 1019 px apart as a plain difference of pixels, which is over the
+    // 40 px the sources may be apart and agree.
+    let (scene, at) = seam_scene();
+    let projection = scene.project(0, at);
+    let left_of_seam = f64::from(PANORAMA_W) - projection[0];
+    assert!(
+        (left_of_seam - SEAM_LEFT_PX).abs() < 0.1,
+        "the point is {left_of_seam} px left of the seam"
+    );
+    let patch =
+        OrientedPatch::from_center_normal(at, normal(), Vector3::new(0.0, 1.0, 0.0), [HALF, HALF]);
+    let recon = with_rendered_columns(
+        fixture_of(&scene, at, 1.0, &[1, 2], &patch),
+        &scene,
+        BITMAP_R,
+    );
+    let index = seam_index(&scene, at);
+    let (out, report) = expand_with(&scene, &recon, Ok(&index), &sources(true, true));
+    assert_eq!(searched(&report, 0), (1, 1, vec![0]));
+    // Both proposed the image, at places that agree.
+    assert_eq!(by_source(&report, 0), (0, 0, 1, 0));
+    assert_eq!((report.added_by_both, report.source_disagreements), (1, 0));
+    // The place taken in is the geometry's, where the photograph shows the
+    // patch.
+    assert_eq!(images_of(&out, 0), [0, 1, 2]);
+    let [x, y] = keypoint_in(&out, 0, 0).map(f64::from);
+    let off = (x - projection[0]).hypot(y - projection[1]);
+    assert!(off < 1e-3, "the observation is {off} px off the projection");
 }

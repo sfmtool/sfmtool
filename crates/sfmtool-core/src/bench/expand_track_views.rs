@@ -242,7 +242,9 @@ pub enum ExpandTrackViewsOutcome {
         /// the pixel the index's warp carries the observation to is further
         /// from the patch centre's projection, where the geometry puts it,
         /// than the largest reprojection error the track's thresholds take
-        /// in. They are counted whether or not the evaluation took the
+        /// in, by the distance a reprojection error is, which on an
+        /// `EQUIRECTANGULAR` camera goes the shorter way round the
+        /// panorama. They are counted whether or not the evaluation took the
         /// candidate in.
         source_disagreements: usize,
     },
@@ -604,7 +606,13 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 /// where the index's pixel is within the track's largest reprojection error
 /// (`Thresholds::max_projection_error_px`) of the projection, and disagree
 /// where it is further, which
-/// [`ExpandTrackViewsReport::source_disagreements`] counts.
+/// [`ExpandTrackViewsReport::source_disagreements`] counts. The distance is
+/// measured as the evaluation measures a reprojection error, by the image's
+/// camera
+/// ([`CameraIntrinsics::pixel_offset`](crate::camera::CameraIntrinsics::pixel_offset)):
+/// the pixel distance, taken the shorter way round the panorama on an
+/// `EQUIRECTANGULAR` camera, so two places a few pixels apart across the
+/// seam agree.
 /// [`ExpandTrackViewsOutcome::Searched`]'s `candidates` counts such an image
 /// once.
 ///
@@ -953,8 +961,15 @@ fn expand_one(
                     let Some(at) = grown.observations[observation].site() else {
                         continue;
                     };
-                    let apart = (found.pixel[0] - at[0]).hypot(found.pixel[1] - at[1]);
-                    if apart <= bar {
+                    // The distance the evaluation's reprojection error is:
+                    // the camera's offset from the index's pixel to the
+                    // projection, which on a panorama goes the shorter way
+                    // round. The geometry proposed the image, so it is one
+                    // of `images`.
+                    let [du, dv] = images[found.image as usize]
+                        .camera
+                        .pixel_offset(found.pixel, at);
+                    if du.hypot(dv) <= bar {
                         agreed.push(found.image);
                     } else {
                         source_disagreements += 1;

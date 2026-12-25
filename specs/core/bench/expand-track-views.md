@@ -343,7 +343,12 @@ println!(
    in `candidates`. The two sources agree on it where the index's
    pixel is within the track's largest reprojection error
    (`Thresholds::max_projection_error_px`) of the patch centre's projection,
-   and disagree where it is further. A disagreement is counted in
+   and disagree where it is further. The distance is the one a reprojection
+   error is, the length of the image's camera's
+   `CameraIntrinsics::pixel_offset` from the index's pixel to the
+   projection: the pixel distance, which on an `EQUIRECTANGULAR` camera is
+   taken the shorter way round the panorama, so two places a few pixels
+   apart across the seam agree. A disagreement is counted in
    `source_disagreements` whether or not the evaluation takes a candidate
    in. That bar is also the one the evaluation judges an observation's
    reprojection error by, so the index's place in an image the two disagree
@@ -564,7 +569,10 @@ added at the index's place and counted as found by both; that with one
 image's keypoints planted 50 px off, that
 image is a disagreement and its observation is at the geometry's place and
 counted as the geometry's, and that at 30 px off the two agree and the
-image is still added; that with no index, for each reason, a run with
+image is still added; that on a panorama whose seam is between the two
+places, the projection 2 px inside the photograph's right edge and the
+index's pixel 3 px inside its left, the two agree and the image is counted
+as found by both; that with no index, for each reason, a run with
 both sources on gives the geometry's answer and the reason, and a run with
 the index alone adds nothing, returns the input's content and gives the
 reason; that the counts by source of the points sum to the report's; that
