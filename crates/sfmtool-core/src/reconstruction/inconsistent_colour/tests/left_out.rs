@@ -344,7 +344,7 @@ fn held_and_infinite_points_with_left_out_views_are_judged_as_others_are() {
         }
     }
     recon.rebuild_derived_fields();
-    // Every point is given a term, whether or not it can have one.
+    // Every point but those two is given a term.
     let [_, on] = term_off_and_on();
     let figures = ViewDirectionTermFigures {
         min_views: 3,
@@ -355,13 +355,14 @@ fn held_and_infinite_points_with_left_out_views_are_judged_as_others_are() {
         &demo_pixels(),
         &on,
     );
-    // Three views of the point at infinity are covered, and left out with one
-    // of the held point.
+    // Three views of the point at infinity are covered with a dark grey, and
+    // left out with one of the held point. Were they left in, the other two
+    // would be the ones flagged.
     let covered = [5 * far, 5 * far + 2, 5 * far + 3];
     let pixels = (covered.iter()).fold(demo_pixels(), |pixels, &row| {
         let image = recon.point_set.tracks[row].image_index as usize;
         let (x, y) = keypoint_pixel(&recon, row);
-        painted(&pixels, image, x - 20, y - 20, 40, 235)
+        painted(&pixels, image, x - 20, y - 20, 40, 10)
     });
     let left_out = flags(&recon, &[5 * held, covered[0], covered[1], covered[2]]);
     let (_, report) = run_leaving_out(&recon, &pixels, &left_out, &on);
@@ -371,6 +372,12 @@ fn held_and_infinite_points_with_left_out_views_are_judged_as_others_are() {
     assert_eq!(report.points[far].judged, 5);
     for k in [0, 2, 3] {
         assert_eq!(of(far)[k].decision, ColourDecision::Retired);
+    }
+    let (_, whole) = run(&recon, &pixels, &on);
+    for k in [1, 4] {
+        assert_eq!(of(far)[k].decision, ColourDecision::Clean);
+        let left_in = whole.observations[5 * far + k].decision;
+        assert_eq!(left_in, ColourDecision::Retired);
     }
     // The other two are judged as without the three.
     let keep_row: Vec<bool> = left_out.iter().map(|&flag| !flag).collect();

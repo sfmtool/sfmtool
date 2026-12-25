@@ -341,8 +341,8 @@ def test_the_left_out_views_reach_the_calibration_and_are_checked(
     _, unset = recon.calibrate_colour_model(images, left_out_views=none)
     for key in ("observation_count", "held_out_leftover_common_stops"):
         assert unset[key] == report[key], key
-    # Leaving out every view in one image leaves it not calibrated, and uses
-    # exactly its observations fewer.
+    # Leaving out every view in one image leaves it not calibrated, with none
+    # of its observations used.
     flags = recon.track_image_indexes == 2
     out, left = recon.calibrate_colour_model(images, left_out_views=flags)
     assert left["image_observation_counts"][2] == 0
