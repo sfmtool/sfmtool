@@ -197,10 +197,10 @@ fn each_range_agrees_with_the_steps_own_check() {
 
 /// The settings keywords of `sfmtool._sfmtool.bench`'s normal steps, from
 /// their `#[pyo3(signature = …)]`s in `crates/sfmtool-py/src/bench/`
-/// (`normal.rs` and `masked_plane_normal.rs`), without the arguments that are not settings (`track`, `edited`, `images`,
-/// `progress`, and `masked_plane_normal`'s `warm_start`, which is per-track
-/// state). A Rust test cannot read a pyo3 signature, so the lists are written
-/// here.
+/// (`normal.rs` and `masked_plane_normal.rs`), without the arguments that are
+/// not settings (`track`, `edited`, `images`, `progress`, and
+/// `masked_plane_normal`'s `warm_start`, which is per-track state). A Rust test
+/// cannot read a pyo3 signature, so the lists are written here.
 #[test]
 fn the_wire_names_are_the_python_bindings_keywords() {
     fn names<T: Params>() -> Vec<&'static str> {

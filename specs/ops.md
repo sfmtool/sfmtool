@@ -15,10 +15,9 @@ JSON params and returns its objects and JSON values. A registry lists every
 op, and an op **family** lets a param choose any member of the family with
 that member's own params.
 
-The ops are the bench's two normal steps (Grown Plane
-and Masked Plane Normal), which make up
-the `track_normal` family, Refine All Normals, whose params choose one of
-them, Expand All Track Views, which adds to each point's track
+The ops are the bench's two normal steps (Grown Plane and Masked Plane Normal),
+which make up the `track_normal` family, Refine All Normals, whose params
+choose one of them, Expand All Track Views, which adds to each point's track
 observations in the images that see its patch, and Prune Covered
 Observations, which retires the observations that finer ones cover. The
 three that edit a whole reconstruction (Refine All Normals, Expand All Track
@@ -443,18 +442,17 @@ println!("{}: {}", run.text.label.with_name("bull"), run.text.outcome);
 
 ## The ops
 
-**The normal steps.** Each of the two reads a track and the reconstruction
-the track was put on the bench from, and writes the turned track, which
-replaces its input track. Its params are the step's own options struct
+**The normal steps.** Each of the two reads a track and the reconstruction the
+track was put on the bench from, and writes the turned track, which replaces
+its input track. Its params are the step's own options struct
 (`GrownPlaneNormalOptions` and `MaskedPlaneNormalOptions`, which derive
-`Params` in core), and
-its values are the step's `NormalReport`, which derives `Values`. Its check is
-the step's own check of its options and `track_normal_preconditions`: a track
-at the track stage with a finite patch frame and two `in` observations, each
-of whose observations names an image of the reconstruction. Its run calls the
-core step function.
-The masked-plane normal's `warm_start` is no param, so through `DynOp` it is
-always `None`; a typed caller that sets it gives the step its state.
+`Params` in core), and its values are the step's `NormalReport`, which derives
+`Values`. Its check is the step's own check of its options and
+`track_normal_preconditions`: a track at the track stage with a finite patch
+frame and two `in` observations, each of whose observations names an image of
+the reconstruction. Its run calls the core step function. The masked-plane
+normal's `warm_start` is no param, so through `DynOp` it is always `None`; a
+typed caller that sets it gives the step its state.
 
 **Refine All Normals.** It reads a reconstruction and writes the next version
 of it. Its params are `normal`, an op choice of the `track_normal` family
@@ -754,8 +752,8 @@ tool's reply does not carry the values as an object.
 [`tests/normal_text_form.rs`](../crates/sfmtool-ops/tests/normal_text_form.rs)
 reads the text form to the configured steps: an op with no settings is its
 options struct's default, a setting reaches the step, and an unknown key is
-refused; and names that are no op's are refused with the members listed. The text
-form itself, over every field type, is tested in `sfmtool-params`
+refused; and names that are no op's are refused with the members listed. The
+text form itself, over every field type, is tested in `sfmtool-params`
 ([params.md](params.md#testing)).
 [`tests/normal_setting_limits.rs`](../crates/sfmtool-ops/tests/normal_setting_limits.rs)
 goes through every numeric setting the two schemas list: each integer has a

@@ -875,8 +875,8 @@ says, with or without a `Progress`:
   ([rotation-init.md](core/geometry/rotation-init.md)),
   `NamedImageLists.resolve`
   ([named-image-lists.md](workspace/named-image-lists.md)), the normal steps
-  `sfmtool.bench.grown_plane_normal` and
-  `masked_plane_normal` ([editable-track.md](core/bench/editable-track.md)),
+  `sfmtool.bench.grown_plane_normal` and `masked_plane_normal`
+  ([editable-track.md](core/bench/editable-track.md)),
   `sfmtool.fileio.read_sift`, `read_sift_partial`, `write_sift` and
   `verify_sift` ([sift-file-format.md](formats/sift-file-format.md#implementations)),
   which count the archive's `entry`s,

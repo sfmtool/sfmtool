@@ -184,6 +184,8 @@ Counted over 251 standing specs (every `.md` outside `drafts/` and `research/` e
   - borderline, 3: `formats/sfmr-file-format.md:3194` and `formats/colmap-interop.md:135` (each a second case of a format rule, worded as an exception), `cli/image-feature/match-command.md:148` (`--cluster` skips steps of the listed sequence).
   - `core/camera/mipmaps.md:394` still says a mip level file "is not a file format in the sense of" the I/O-shape standard, which STANDARDS does not say (carried, see below).
 
+> _Status (2026-12-25): **Partially done** — of the one-way links in (d), `core/bench/editable-track.md` no longer links `pairwise-flow-normal-amendment.md`, since the Pairwise Flow Normal and its draft are removed. The other four links are open, branch `remove-pairwise-flow-normal`._
+
 ### 6. Format-spec independence
 
 All 13 files of `specs/formats/*.md` at 6a5e60d1. Outbound links are Markdown links to `../core/`, `../gui/`, `../cli/`, `../../crates/` or `../../src/` outside fenced code; identifier hits are lines holding `::`, `fn `, `pub `, `_sfmr(`, `sfmtool._sfmtool`, `sfmtool.fileio`, "the kernel", "the solve", "this tool" or "the binding". Both are counted outside any section whose heading starts "Implementations". Every hit was read. The 2026-12-08 counts used a looser identifier match, so only the findings column compares across runs.
@@ -851,6 +853,8 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
 **Findings files:** **A normal step's own `check` refuses values its schema takes** — changed: the op's `check` now runs the step's check (`sfmtool-ops/src/normal.rs`, `normal_op!` `check`), the first half of its proposed fix; the inclusive-0 ranges still hold (`masked_plane.rs:161-203` against `check` at L359-371).
 
 > _Status (2026-12-23): **Partially done** — the binding takes every setting the op has as a keyword, and the settings with a missing unit are gone but for `read_half_extents` and `cell_side`. The other items are open, branch `fewer-normal-settings`._
+>
+> _Status (2026-12-25): **Partially done** — the `good_for` text and the implementation notes no longer compare the cost with the Pairwise Flow Normal, which is removed, and the spec lists the submodules it has (`crops`, `common_plane` and `texture` among them). The other items are open, branch `remove-pairwise-flow-normal`._
 
 ### specs/core/bench/refine-normals.md
 **Summary:** `bench::refine_normals` and `refine_normals_by`: one bench normal step run on every finite point (or a list), written back through the refit's writer, with the report, the stages, cancellation, the memory budget, the limits of every normal setting, run times and the Python binding that `sfm xform --refine-normals`, the strips commands and `sfm embed-patches` call.
@@ -874,6 +878,8 @@ Dropped for lack of evidence: the conic-degeneracy claim (L80-81); any measured 
 > _Status (2026-12-23): **Partially done** — "The limits of the settings" lists the limits that are left, `cell_shift_bound_px` of the bench's fit among them, and no settings of a normal step are refused together. The other items are open, branch `fewer-normal-settings`._
 >
 > _Status (2026-12-24): **Partially done** — § "Python binding" names `colour_test` among the values; the hand-written Python binding and its docstring are gone, branch `op-run-photographs`._
+>
+> _Status (2026-12-25): **Partially done** — `correlation_length_px` and `PairwiseFlowNormalOptions` went with the Pairwise Flow Normal, so no setting or joint limit of that step is missing from the limits. The other items are open, branch `remove-pairwise-flow-normal`._
 
 ### specs/formats/sfmr-file-format.md
 **Summary:** The `.sfmr` archive at version 21. This read covers what changed since a48df558 (1,447 changed lines): § Format versions and its five migration subsections (25–270), File Structure with the once-under-its-name rule (399–550), the unique image names rule (1124–1185), the tracks metadata flags (2906–2984), § "The self-similarity ellipse" and § "The score window" (3384–3501), all of § 11 Colour model (3763–4443), the colour lines of Integrity Verification (4721–4727), the new Implementations paragraphs (4754–4806, 5136–5257) and Version History (5452–5500). The rest of the spec was not re-read. The colour model section matches the format crate rule for rule; what is wrong is a set of entry counts that disagree with each other, a stale example version, one sentence about `sfm ws upgrade`, and an undefined statistic.

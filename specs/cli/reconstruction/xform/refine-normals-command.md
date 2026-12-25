@@ -84,8 +84,8 @@ measured 6% to 20% fewer surfaces and took 1.8 to 3 times as long. That was
 measured with a pixel at `0` clipped; without that it measures 3% to 19%
 fewer on four ground truths.
 
-On the seoul_bull ground truth the masked-plane normal takes about four
-times as long as `grown_plane_normal` (§ "Console output").
+On the seoul_bull ground truth the masked-plane normal takes about four times
+as long as `grown_plane_normal` (§ "Console output").
 
 The option is declared with an optional value (`is_flag=False,
 flag_value=""`), as the other `xform` options with `key=value` strings are, so
@@ -169,22 +169,22 @@ stored one, is rewritten:
   ([xform-command.md](xform-command.md#--to-patch-surfaces)). In a reconstruction that stores no bitmaps, such as a
   minimal file, the readings carry no scores, since there is no stored bitmap
   to score against;
-- with `grown_plane_normal`, which measures no surface, in a reconstruction that holds patch surfaces, a measured point's patch
-  surface is discarded: the point is written unmeasured with the default
-  rows, its patch the flat square of its turned frame, and its bitmap and
-  readings are rendered and read again on that square. An unmeasured point
-  stays unmeasured.
+- with `grown_plane_normal`, which measures no surface, in a reconstruction
+  that holds patch surfaces, a measured point's patch surface is discarded: the
+  point is written unmeasured with the default rows, its patch the flat square
+  of its turned frame, and its bitmap and readings are rendered and read again
+  on that square. An unmeasured point stays unmeasured.
 
 Every other point keeps every column it had: a point at infinity, which is
 skipped; a point whose normal the step leaves unchanged (for the grown plane,
 one no view joined or whose turn would be large on weak evidence; for the
-masked-plane normal, one for which neither of its stages found a plane); a point
-the step refused (fewer than two observations, for one); and a turned point
-whose record agrees with the stored one. Such a point's bitmap
-and readings are the ones it came with, and they describe its stored normal.
-The one exception is a measured point whose normal
-`grown_plane_normal` leaves unchanged: its surface is discarded as above,
-in the frame it had, since the step answered which way the patch faces.
+masked-plane normal, one for which neither of its stages found a plane); a
+point the step refused (fewer than two observations, for one); and a turned
+point whose record agrees with the stored one. Such a point's bitmap and
+readings are the ones it came with, and they describe its stored normal. The
+one exception is a measured point whose normal `grown_plane_normal` leaves
+unchanged: its surface is discarded as above, in the frame it had, since the
+step answered which way the patch faces.
 
 A run that rewrites no point hands the reconstruction it was given to the next
 step, and prints its line as any other run does.
@@ -217,16 +217,15 @@ for:
 
 In a reconstruction that holds patch surfaces, the line also counts the points
 that the masked-plane normal gave a measured patch surface, or the measured
-patch surfaces that the grown-plane normal discarded. The report behind the line, with the
-mean agreement of the turned points and which were read by colour, is the
-`values` of `sfmtool.ops.run`
+patch surfaces that the grown-plane normal discarded. The report behind the
+line, with the mean agreement of the turned points and which were read by
+colour, is the `values` of `sfmtool.ops.run`
 ([refine-normals.md](../../../core/bench/refine-normals.md#python-binding)).
 
-The two lines are the seoul_bull
-ground truth's. Through the binding on a 32-thread machine, the run on that
-file took 5.8 s with the masked-plane normal and 1.4 s with the grown plane,
-each the median of three runs, and on one thread, over every eighth point,
-0.17 s and 0.045 s per finite point
+The two lines are the seoul_bull ground truth's. Through the binding on a
+32-thread machine, the run on that file took 5.8 s with the masked-plane normal
+and 1.4 s with the grown plane, each the median of three runs, and on one
+thread, over every eighth point, 0.17 s and 0.045 s per finite point
 ([refine-normals.md](../../../core/bench/refine-normals.md) § "Run time").
 
 ## Progress and Ctrl-C
@@ -246,8 +245,8 @@ A run shorter than 5 s prints no such line. Ctrl-C stops the run: the binding
 runs Python's signal handlers every 50 ms while it waits for the points
 ([refine-normals.md](../../../core/bench/refine-normals.md) § "Python
 binding"), the `KeyboardInterrupt` cancels the run within a part of one
-point's step per worker, and `sfm xform` prints `Aborted!`, exits with status
-1 and writes nothing.
+point's step per worker, and `sfm xform` prints `Aborted!`, exits with status 1
+and writes nothing.
 
 ## Ordering and interactions
 
@@ -275,10 +274,10 @@ operation.
 [`tests/xform/test_refine_normals.py`](../../../../tests/xform/test_refine_normals.py)
 checks the option's value: bare is the masked plane, an op is named with and
 without settings, written separated or joined on the command line, a key with
-no op is the default op's, a setting reaches the step, and a name that is no op's, an
-unknown key, a value of the wrong type or range, a repeated key and a key with
-no value are usage errors that name the key, refused on the command line
-before the reconstruction is loaded; what `--op-help` prints; that the
+no op is the default op's, a setting reaches the step, and a name that is no
+op's, an unknown key, a value of the wrong type or range, a repeated key and a
+key with no value are usage errors that name the key, refused on the command
+line before the reconstruction is loaded; what `--op-help` prints; that the
 transform's progress counter reaches every point; that a SIGINT raised once a
 masked-plane run over points of the ground truth has counted a point aborts the command
 with nothing written; on every eighth point of the seoul_bull ground truth with
@@ -300,9 +299,9 @@ checks that only the rewritten points' observations are measured, and
 [`tests/xform/test_stored_references.py`](../../../../tests/xform/test_stored_references.py)
 that a stored reference observation is kept, that a point the run does not
 rewrite keeps its bitmap, and that dropping and adding the bitmaps gives the
-rewritten points the same bitmaps.
-The text form over every setting of an op is checked in Rust, against the
-JSON form, on a test op with settings of every field type
+rewritten points the same bitmaps. The text form over every setting of an op is
+checked in Rust, against the JSON form, on a test op with settings of every
+field type
 ([text_form_round_trip.rs](../../../../crates/sfmtool-params/tests/text_form_round_trip.rs)),
 and its reading to the two steps in
 [normal_text_form.rs](../../../../crates/sfmtool-ops/tests/normal_text_form.rs).

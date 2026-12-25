@@ -9,16 +9,16 @@ the `xform` step specs such as
 [cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
 Built so far: the `sfmtool-params` crate and its `Params` derive, with the
 field types from bool to tagged variant and the property sheet model,
-described in the standing spec [params.md](../params.md), and the derive on
-the normal steps' settings structs, on the bench's `FitOptions` and on
-the optical flow's `DisFlowParams` in core; the `Values` derive on the
-normal steps' reports and Refine All Normals' report, and the op choice
-field type, also in [params.md](../params.md); and the crate `sfmtool-ops`,
-described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
-and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
-family of the normal ops, Refine All Normals as an op whose params
-choose a member, and beside it Expand All Track Views, an op that adds to each
-point's track observations in the images that see its patch, on four surfaces,
+described in the standing spec [params.md](../params.md), and the derive on the
+normal steps' settings structs, on the bench's `FitOptions` and on the optical
+flow's `DisFlowParams` in core; the `Values` derive on the normal steps'
+reports and Refine All Normals' report, and the op choice field type, also in
+[params.md](../params.md); and the crate `sfmtool-ops`, described in the
+standing spec [ops.md](../ops.md), with `ObjectType`, ports and their roles,
+the `Op` trait and `DynOp`, the registry, the `TrackNormal` family of the
+normal ops, Refine All Normals as an op whose params choose a member, and
+beside it Expand All Track Views, an op that adds to each point's track
+observations in the images that see its patch, on four surfaces,
 `sfmtool.ops.run`, `sfm xform --expand-track-views`, the viewer's `Expand All
 Track Views...`, a background task behind a dialog that is the property sheet of
 the params, and the MCP tool `expand_all_track_views`, whose schema and parse
@@ -127,9 +127,9 @@ of each row still stands
 Each surface exposed a different part of the settings:
 
 - **Core** took the whole of each step's options struct and `point_indexes`.
-- **The Python binding** took `method`, `point_indexes`, `colour_reading`
-  and the Grown Plane options flattened into one keyword
-  list; the masked fit itself ran at its defaults.
+- **The Python binding** took `method`, `point_indexes`, `colour_reading` and
+  the Grown Plane options flattened into one keyword list; the masked fit
+  itself ran at its defaults.
 - **`sfm xform`** took `method` and `colour_reading` and nothing else.
 - **MCP** took `method` only.
 - **The viewer** offered each step at its defaults, one submenu entry per step.
@@ -159,8 +159,8 @@ same for settings, and an op layer above core that uses it.
 
 The crate and its derive are built, and [params.md](../params.md) describes
 them: the `ParamField` and `Params` traits, the schema, the field types from
-bool to tagged variant, the attributes, the errors, the JSON Schema output
-and the property sheet model below. The derive is on the normal steps'
+bool to tagged variant, the attributes, the errors, the JSON Schema output and
+the property sheet model below. The derive is on the normal steps'
 `*Options` structs, the bench's `FitOptions` and the optical flow's
 `DisFlowParams` in core, with every settings type inside them; the derive on
 core's other `*Options` structs and the other field types are not built yet.
@@ -506,8 +506,8 @@ the quantity it is, and it says which values are optional: a value that a
 run can leave null, such as a calibration's colour test where none was read
 ([The colour steps' values](#the-colour-steps-values)). A number a run can
 leave unmeasured is an `Option` in the report struct, `None` in Python and
-`null` on the wire, never `NaN`: the normal steps' reports already hold
-theirs that way (the grown plane's `agreement()`,
+`null` on the wire, never `NaN`: the normal steps' reports already hold theirs
+that way (the grown plane's `agreement()`,
 `RefineNormalsReport::mean_agreement`), so the derive placed on them in step
 2 writes no `"nan"`. A `NaN` stays only where it is a computed value, or a
 missing sample in a raster or per-cell array that numpy carries as a float
@@ -1538,10 +1538,10 @@ and help, the refusals that name a setting by its path, the MCP schema and
 parse, the Python dict, the text form and the property sheet.
 
 The best test was PR #1840, which cut the settings of Masked Plane from 227 to
-5 and of Grown Plane from 112 to 1. Outside
-tests, MCP changed only in descriptions and examples, `src/sfmtool` in help text
-and one caller, and the rest of the viewer by 10 lines added. The large change,
-68 lines added and 675 removed, was in the bindings of the single steps, such as
+5 and of Grown Plane from 112 to 1. Outside tests, MCP changed only in
+descriptions and examples, `src/sfmtool` in help text and one caller, and the
+rest of the viewer by 10 lines added. The large change, 68 lines added and 675
+removed, was in the bindings of the single steps, such as
 `sfmtool.bench.grown_plane_normal`, which do not use the schema.
 
 Exposing a setting costs nothing, so nobody chooses: 176 of Masked Plane's 227

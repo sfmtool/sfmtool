@@ -304,7 +304,8 @@ impl std::fmt::Display for NormalReport {
 /// ```
 pub trait TrackNormal: std::fmt::Debug + Send + Sync {
     /// Turn `track`'s patch to the step's normal, as the step's own function
-    /// does ([`grown_plane_normal`] or [`masked_plane_normal`]) with these settings.
+    /// does ([`grown_plane_normal`] or [`masked_plane_normal`]) with these
+    /// settings.
     fn run(
         &self,
         track: &EditableTrack,

@@ -268,8 +268,8 @@ other in it, so a read finds the photograph tiles the reads before it used.
 The order uses only the reconstruction, never how a photograph is cut into
 tiles. The parallel loop runs over the ordered list, which rayon splits into
 runs of consecutive entries, so the points in progress together are in
-about one reference image per worker; a worker that waits on a point's
-nested parallel work, such as the masked-plane normal's, may take up another
+about one reference image per worker; a worker that waits on a point's nested
+parallel work, such as the masked-plane normal's, may take up another
 point meanwhile. Each result is written at its point's
 index, so the order changes no answer, and the whole-cloud render's error is
 still the read of the first patch, in the cloud's order, that failed.
@@ -306,10 +306,9 @@ let next = render_source_tile(&mut view, &mut moved_map, Sampler::Anisotropic, p
   [gui/track-table.md](../../gui/track-table.md),
   [gui/measurement-view.md](../../gui/measurement-view.md)).
 - Every patch kernel reads a `TiledPhotograph` through its `ProjectedImage`.
-- The bench's own reads go through the entry points: the cluster stage's
-  member grids, the masked-plane
-  crops and the grown plane's value and Sobel reads, each bench step making
-  the region pool for its kernel call
+- The bench's own reads go through the entry points: the cluster stage's member
+  grids, the masked-plane crops and the grown plane's value and Sobel reads,
+  each bench step making the region pool for its kernel call
   ([core/bench/editable-track.md](../bench/editable-track.md) § "Each step
   reads through the region pool its caller made").
 - The patch kernels beneath them read the same way, with the pool their

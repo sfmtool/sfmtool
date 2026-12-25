@@ -11,11 +11,10 @@
 //! [`window_zncc_at`] on a [`WorkingPatch`]); a cell's information is the
 //! structure tensor of its texture ([`structure_tensors`]) kept where it is
 //! significant against the noise ([`significant`]) and floored ([`floored`]).
-//! This module adds the
-//! per-cell height along the views' parallax directions, the classes and the
-//! mask. [`read_views`] reads a point's views by ZNCC, as this module does,
-//! or by colour, as [`colour`] does; the heights, the classes
-//! and the mask are the same for either.
+//! This module adds the per-cell height along the views' parallax directions,
+//! the classes and the mask. [`read_views`] reads a point's views by ZNCC, as
+//! this module does, or by colour, as [`colour`] does; the heights, the
+//! classes and the mask are the same for either.
 //!
 //! Grid coordinates are `[x, y]` samples from the read square's centre, `x`
 //! along the grid's columns (the plane's `x_axis`) and `y` along its rows

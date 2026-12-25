@@ -813,8 +813,8 @@ positions, keypoints, poses and cameras unchanged; a point that already holds
 a measured patch surface skips the grown-plane normal and continues from its
 own frame, whatever produced that surface, and in a reconstruction that holds
 patch surfaces each turned point gets the patch surface it measures.
-`grown_plane_normal` runs the grown-plane normal alone, as *Refine All
-Normals ▸ Grown Plane* does, tens of milliseconds per point. `KEY=VALUE`
+`grown_plane_normal` runs the grown-plane normal alone, as *Refine All Normals
+▸ Grown Plane* does, tens of milliseconds per point. `KEY=VALUE`
 sets any setting of the op, in the text form of
 [params.md](../../../params.md#the-text-form), and `--op-help OP` prints them
 and exits.

@@ -1316,11 +1316,10 @@ Each step is one change on its own branch, with its tests.
    makes a node of a value of the scene and puts each decoded photograph in the
    photograph cache, so no test writes a file. Moved to the demo scene, in
    [bench/tests.rs](../../crates/sfm-explorer/src/bench/tests.rs):
-   - the Grown Plane Normal test: a
-     ground point four cameras see, its patch turned 15 degrees off the
-     ground, is turned back to within half a degree of the stored normal
-     (0.05 degrees measured), where on the pattern it could only
-     be seen to push a version;
+   - the Grown Plane Normal test: a ground point four cameras see, its patch
+     turned 15 degrees off the ground, is turned back to within half a degree
+     of the stored normal (0.05 degrees measured), where on the pattern it
+     could only be seen to push a version;
    - the fit's version label test: the point stored 5 cm off its place is
      placed back within 1 mm (0.16 mm measured), and the label says finite,
      where it could say either;

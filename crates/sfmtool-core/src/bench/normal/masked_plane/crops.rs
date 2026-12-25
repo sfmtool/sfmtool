@@ -12,8 +12,8 @@
 //! bilinearly.
 //!
 //! A crop's grey values are `f32`, as [`GrayImage`] holds them, with a
-//! rounding far below that of the 8-bit photographs. The grid's geometry is `f64`, as the
-//! camera models are.
+//! rounding far below that of the 8-bit photographs. The grid's geometry is
+//! `f64`, as the camera models are.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -117,8 +117,8 @@ impl CropGrid {
 }
 
 /// The unit normal, the crops' axes `(u, v)` and each view's angle to the
-/// plane of `normal` through `point`, as [`CropGrid::new`] gives it; `None` where the inputs are not finite
-/// or the patch's axes give no in-plane axis.
+/// plane of `normal` through `point`, as [`CropGrid::new`] gives it; `None`
+/// where the inputs are not finite or the patch's axes give no in-plane axis.
 #[allow(clippy::type_complexity)]
 fn angles_on(
     point: Point3<f64>,

@@ -378,8 +378,8 @@ See
 
 ### The views
 
-The views read are the track's `in` observations, the first of each image,
-any other row left unread. Up to `MAX_VIEWS` are chosen: first the
+The views read are the track's `in` observations, the first of each image, any
+other row left unread. Up to `MAX_VIEWS` are chosen: first the
 one nearest the mean viewing direction from the patch's centre, which is the
 **reference**, then repeatedly the one farthest in angle from those chosen,
 ties to the earlier observation. Spreading the views apart in angle spreads
@@ -450,16 +450,17 @@ bound and its ZNCC is at least `MIN_VIEW_ZNCC`.
 
 A measured cell's **information** about its shift is the reference's structure
 tensor over the cell (the sum of `∇I ∇Iᵀ` over its samples, `∇I` the grey's
-central differences) with the noise's share taken out, divided by the residual variance of the match,
-`max(2 (1 − ZNCC) · var, σ_ref² + σ_view²)`, where `var` is the reference's grey
-variance over the cell and each σ a render's noise by Immerkaer's estimator.
-The information is floored so that no direction claims a shift more precise
-than `SHIFT_FLOOR_SAMPLES`: each eigenvalue `λ` becomes `λ / (1 + f² λ)`, `f`
-the floor, which adds `f²` to the variance along every direction. The noise's
-share is a threshold taken from both eigenvalues of the tensor, and an
-eigenvalue below zero is set to zero. A texture of stripes informs the cell's shift
-across the stripes and not along them, so a cell over stripes constrains its
-height only through the views whose parallax crosses the stripes.
+central differences) with the noise's share taken out, divided by the residual
+variance of the match, `max(2 (1 − ZNCC) · var, σ_ref² + σ_view²)`, where `var`
+is the reference's grey variance over the cell and each σ a render's noise by
+Immerkaer's estimator. The information is floored so that no direction claims a
+shift more precise than `SHIFT_FLOOR_SAMPLES`: each eigenvalue `λ` becomes `λ /
+(1 + f² λ)`, `f` the floor, which adds `f²` to the variance along every
+direction. The noise's share is a threshold taken from both eigenvalues of the
+tensor, and an eigenvalue below zero is set to zero. A texture of stripes
+informs the cell's shift across the stripes and not along them, so a cell over
+stripes constrains its height only through the views whose parallax crosses the
+stripes.
 
 The **parallax** of a cell in a view is how far its content moves in that
 view's render, relative to the reference's, per scene unit of height above the
@@ -1263,8 +1264,9 @@ none has been varied one at a time.
   in its submodules: `crops` (each round's grid and the views' renders on it),
   `common_plane` (the round's plane and its axes), `texture` (the structure
   tensors, the noise threshold, the information floor and Immerkaer's noise
-  estimator), `cells` (the cells, each view's reading, the heights,
-  the classes and the mask), `fit` (the tilt fit) and `report`.
+  estimator), `cells` (the cells, each view's reading, the heights, the classes
+  and the mask), `fit` (the tilt fit) and `report`, beside `colour` and
+  `surface`.
 - **What reads the photographs, and how.** Every place the step compares
   views, from its entry to the rows it writes, with what the place decides
   and what it reads at a point read by colour (§ "The colour reading"):
@@ -1376,15 +1378,14 @@ none has been varied one at a time.
   16 unknowns (the tilt's two and two offsets for each of up to seven views
   besides the reference). On real points the step costs several times the grown-plane
   normal's time per point (a few tenths of a second of one thread at the
-  median). Over a
-  reconstruction that holds patch surfaces, the texels' membership renders
-  every `in` view once more, an `R × R` tile each, and the colour rule
-  renders each view of a calibrated image once more at the same size and
-  applies the colour test's rule to the point's views. On the `dino_dog_toy`
-  ground truth, whose points have 19 views each, the `visibility bits` stage
-  summed over the points is 52 s of processor time with the colour rule and
-  2.8 s without it, of about 1,130 s for the step, and the colour test is
-  read from the value once in 4 to 6 s
+  median). Over a reconstruction that holds patch surfaces, the texels'
+  membership renders every `in` view once more, an `R × R` tile each, and the
+  colour rule renders each view of a calibrated image once more at the same
+  size and applies the colour test's rule to the point's views. On the
+  `dino_dog_toy` ground truth, whose points have 19 views each, the `visibility
+  bits` stage summed over the points is 52 s of processor time with the colour
+  rule and 2.8 s without it, of about 1,130 s for the step, and the colour test
+  is read from the value once in 4 to 6 s
   ([masked-plane-colour-rule-measurements.md § Wall time](masked-plane-colour-rule-measurements.md#wall-time)).
   Those figures are of a point read by ZNCC. A point read by colour costs
   1.8 to 3 times as much, more with more views: each crop is taken into the
@@ -1497,28 +1498,27 @@ it and one texel more over it.
 
 The step is tested end to end in
 [bench/tests/masked_plane_normal.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_normal.rs)
-on synthetic scenes, four pinholes 25° around a
-textured plane with noise of 2 grey levels: the masked fit alone from 6° off
-settles within half a degree with the patch's square on the plane; from 40°
-off, Grown Plane brings the start within 10° and the fit finishes within half a
-degree, the track turned once; from starts 6° off on three sides it returns to
-one normal within 0.3°; a second surface beside the patch, stepped back and
-turned 40°, is left out of the mask and the fit stays within a degree; two
-views converge within a degree; a second call from the first's state uses it
-and stays put, and a state for another half-extent or a wider grid, or read
-with another value of any setting of `MaskedPlaneReading`, is ignored with its
-reason; at the default start a usable state skips the Grown Plane
-stage and the patch stays within 0.2°, while an unusable one leaves the stage
-to run; a start 89° off, which puts every view past the view-angle bar, ends
-`NoReference` with the start kept; and a bearing, bad options and a cancel
-are refused or stop the step.
+on synthetic scenes, four pinholes 25° around a textured plane with noise of 2
+grey levels: the masked fit alone from 6° off settles within half a degree with
+the patch's square on the plane; from 40° off, Grown Plane brings the start
+within 10° and the fit finishes within half a degree, the track turned once;
+from starts 6° off on three sides it returns to one normal within 0.3°; a
+second surface beside the patch, stepped back and turned 40°, is left out of
+the mask and the fit stays within a degree; two views converge within a degree;
+a second call from the first's state uses it and stays put, and a state for
+another half-extent or a wider grid, or read with another value of any setting
+of `MaskedPlaneReading`, is ignored with its reason; at the default start a
+usable state skips the Grown Plane stage and the patch stays within 0.2°, while
+an unusable one leaves the stage to run; a start 89° off, which puts every view
+past the view-angle bar, ends `NoReference` with the start kept; and a bearing,
+bad options and a cancel are refused or stop the step.
 
 The renders are tested in
 [masked_plane/crops/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/crops/tests.rs):
 a view too oblique to the plane or centred at the point is left out, the grid's
-axes come from the patch's, and the renders of a photographed plane line up. The
-structure tensor of a ramp, the noise threshold, the information floor and the
-Immerkaer estimate, on white noise over a slope, are tested in
+axes come from the patch's, and the renders of a photographed plane line up.
+The structure tensor of a ramp, the noise threshold, the information floor and
+the Immerkaer estimate, on white noise over a slope, are tested in
 [masked_plane/texture/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/texture/tests.rs).
 
 The measured surface's rules are tested on synthetic readings in

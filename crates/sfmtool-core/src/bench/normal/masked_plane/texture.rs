@@ -121,9 +121,9 @@ pub(super) fn significant(t: Sym2, threshold: f64) -> Sym2 {
 }
 
 /// `information` with each eigenvalue `λ` replaced by `λ / (1 + f² λ)`, so
-/// that the covariance it stands for grows by `f²` along every direction: `floor` is the least standard
-/// deviation a shift is given, in samples. A floor
-/// of zero changes nothing.
+/// that the covariance it stands for grows by `f²` along every direction:
+/// `floor` is the least standard deviation a shift is given, in samples. A
+/// floor of zero changes nothing.
 pub(super) fn floored(information: Sym2, floor: f64) -> Sym2 {
     let f2 = floor * floor;
     map_eigen(information, |l| {

@@ -1039,9 +1039,9 @@ grown plane's renders, the track-at-pixel cascade's members, the far-field
 sweep's refits, `refine_normals`' and `refit_points`' points -- the first read
 that failed is kept and returned in place of the result.
 
-**The settings derive `Params`.** `GrownPlaneNormalOptions`
-and `MaskedPlaneNormalOptions`, and the bench's
-`FitOptions` with every settings type inside it, have a schema, JSON conversion and range checks
+**The settings derive `Params`.** `GrownPlaneNormalOptions` and
+`MaskedPlaneNormalOptions`, and the bench's `FitOptions` with every settings
+type inside it, have a schema, JSON conversion and range checks
 ([params.md](../../params.md)).
 
 **The kernel parameters are not the track's thresholds.** `EvaluateOptions` and
@@ -3026,35 +3026,33 @@ proposed in
 
 ### Estimating the normal
 
-A fit moves the patch along the sightings' rays and keeps the way it faces.
-Two steps do the opposite: each estimates which way the surface under the patch
+A fit moves the patch along the sightings' rays and keeps the way it faces. Two
+steps do the opposite: each estimates which way the surface under the patch
 faces, turns the patch to that normal with `tilt_patch` (§ "Placing, sizing and
 turning by hand"), and ends as a fit does, by reading the track back, rendering
 its stored bitmap over the turned square and scoring every row against it. The
-centre does not move, the turn is the
-least rotation, and it stops where `tilt_patch`'s cap stops it, which the
-`NormalReport`'s `tilt` says. Both take the track stage only, refuse a track at
-infinity (whose patch faces along its own bearing) and need two `in`
-observations; `normal_preconditions` is that half of their validation. Each
-also refuses an observation naming an image `images` holds no view for, as
-`NormalError::Evaluate(EvaluateError::NoView { image })`, before it reads any
-view.
+centre does not move, the turn is the least rotation, and it stops where
+`tilt_patch`'s cap stops it, which the `NormalReport`'s `tilt` says. Both take
+the track stage only, refuse a track at infinity (whose patch faces along its
+own bearing) and need two `in` observations; `normal_preconditions` is that
+half of their validation. Each also refuses an observation naming an image
+`images` holds no view for, as `NormalError::Evaluate(EvaluateError::NoView {
+image })`, before it reads any view.
 
 **Only the masked-plane normal states a patch surface.** In a reconstruction
-that holds patch surfaces, the grown-plane normal measures none, and the heights a
-measured surface holds are stated against the plane the step replaces. So
-wherever it answers, it gives the track it returns the unmeasured
-surface of the frame it turned the patch to, the flat square of that frame
-with the default rows, before it reads the track back: the bitmap and the
-readings are the flat square's, and `NormalReport::surface_discarded` says
-that a measured surface was discarded, which the step's sentence ends with
-("measured patch surface discarded, the patch is its flat square"). This
-holds where the step leaves the normal as it was, as the grown plane normal
-does when no view
-joined or the turn is large on weak evidence, since the step still answered which way the
-patch faces. A track that carries an unmeasured surface, or none, keeps it
-as it was. A refused step returns no track, so the track keeps its surface
-with everything else. The masked-plane normal states the surface it
+that holds patch surfaces, the grown-plane normal measures none, and the
+heights a measured surface holds are stated against the plane the step
+replaces. So wherever it answers, it gives the track it returns the unmeasured
+surface of the frame it turned the patch to, the flat square of that frame with
+the default rows, before it reads the track back: the bitmap and the readings
+are the flat square's, and `NormalReport::surface_discarded` says that a
+measured surface was discarded, which the step's sentence ends with ("measured
+patch surface discarded, the patch is its flat square"). This holds where the
+step leaves the normal as it was, as the grown plane normal does when no view
+joined or the turn is large on weak evidence, since the step still answered
+which way the patch faces. A track that carries an unmeasured surface, or none,
+keeps it as it was. A refused step returns no track, so the track keeps its
+surface with everything else. The masked-plane normal states the surface it
 measured, and its Grown Plane stage keeps the surface the track carries,
 which the masked plane then replaces (§ "The patch surface").
 

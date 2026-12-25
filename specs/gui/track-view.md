@@ -1098,14 +1098,13 @@ reference; with the identity response, about 1.3 ms and 11 ms (measured on
 #### The toolbar
 
 In Edited mode, two rows. The first opens with where the focused item's evaluation stands, and
-then acts on the track: *Fit*, *Grown Plane Normal*,
-*Masked Plane Normal*, *Normal With Settings...*, the *Stage* toggle (which
-names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit*,
-*Discard*, *Save Patch...* and *Load Patch...*. The
-second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
-Mode") and *Rename*, which opens a field in place and commits on Enter. In a
-narrow panel each row wraps onto further lines, every button
-and each box moving to the next line whole and on its own, and every
+then acts on the track: *Fit*, *Grown Plane Normal*, *Masked Plane Normal*,
+*Normal With Settings...*, the *Stage* toggle (which names the stage it would
+move to), *Split off N rows*, *Duplicate*, *Commit*, *Discard*, *Save Patch...*
+and *Load Patch...*. The second is the *Lock* box, the *Surface Tiling Mode*
+box (§ "Surface Tiling Mode") and *Rename*, which opens a field in place and
+commits on Enter. In a narrow panel each row wraps onto further lines, every
+button and each box moving to the next line whole and on its own, and every
 line keeps one height. Below a panel width of about 270 px, where the longest
 button labels no longer fit on a line, those labels wrap inside their buttons.
 
@@ -1123,19 +1122,18 @@ still wrap the header onto another line.
 Each track step is enabled, or greyed with a hover text naming what is missing, and
 the refusal is the core step's own sentence asked of the very track the button
 would act on, so the button and the step cannot disagree. The patch-file
-entries are greyed by their own checks, described below.
-*Commit* asks the core commit; *Fit*, the two normal entries with *Normal
-With Settings...*, and the *Stage* toggle ask `fit_preconditions`, `normal_preconditions` and
+entries are greyed by their own checks, described below. *Commit* asks the core
+commit; *Fit*, the two normal entries with *Normal With Settings...*, and the
+*Stage* toggle ask `fit_preconditions`, `normal_preconditions` and
 `set_stage_preconditions`, the halves of those steps' validation that read no
-photograph. A track with no patch therefore greys both
-with *"this track has no patch yet; fit it first"* rather than offering buttons
-whose only act would be to decode a dozen images and fail. The commit refusal is
-cached against the track's `Arc` and the node's version, since asking it builds
-a point record. *Fit* followed by *Commit*, with every observation kept, has a
+photograph. A track with no patch therefore greys both with *"this track has no
+patch yet; fit it first"* rather than offering buttons whose only act would be
+to decode a dozen images and fail. The commit refusal is cached against the
+track's `Arc` and the node's version, since asking it builds a point record.
+*Fit* followed by *Commit*, with every observation kept, has a
 whole-reconstruction form: `Refit All Points` on the Scene Graph's
 reconstruction menu ([edits/refit-all-points.md](edits/refit-all-points.md)).
-So do *Grown Plane Normal* and *Masked Plane Normal*
-followed by *Commit*:
+So do *Grown Plane Normal* and *Masked Plane Normal* followed by *Commit*:
 `Refine All Normals ▸`, on the same menu
 ([edits/refine-all-normals.md](edits/refine-all-normals.md)).
 
@@ -1218,14 +1216,12 @@ what the person placed. *Fit* greys with `fit_preconditions`' sentence for a
 track stage with fewer than two `in` observations, while the evaluation still
 runs for it, because one sighting is something to report.
 
-**The two normal entries turn the patch and leave its centre.** *Fit* moves
-the patch along the sightings' rays and keeps the way it faces; *Grown Plane
-Normal* and *Masked Plane
-Normal* do the opposite, each
-estimating a normal and turning
-the patch to it by the same least rotation the 3D viewer's arrowhead drag makes,
-then reading the track back, rendering its stored bitmap and scoring every row
-against it, as a fit does
+**The two normal entries turn the patch and leave its centre.** *Fit* moves the
+patch along the sightings' rays and keeps the way it faces; *Grown Plane
+Normal* and *Masked Plane Normal* do the opposite, each estimating a normal and
+turning the patch to it by the same least rotation the 3D viewer's arrowhead
+drag makes, then reading the track back, rendering its stored bitmap and
+scoring every row against it, as a fit does
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
 "Estimating the normal").
 
@@ -1281,13 +1277,13 @@ patch surface"). The 3D view's Patches style then draws the committed point
 as that surface. The Action Log row's report ends with what it measured:
 `; with a measured patch surface of 512 texels`, or `; with no measured patch
 surface, as the masked fit found too few member cells` (or *no cells were
-read*, *no centre texel is included*, *no texel is included*). *Grown Plane Normal* measures no surface: wherever it answers on a
-track that carries a measured surface, turned or with the normal left as it
-was, it leaves the track the flat square of its frame, unmeasured, so the
-height-field slot reads `unmeasured`, every tile is the flat square's, and the
-3D view's Patches style draws the committed point as its square; its Action
-Log row's report ends `; measured patch surface discarded, the patch is its
-flat square`
+read*, *no centre texel is included*, *no texel is included*). *Grown Plane
+Normal* measures no surface: wherever it answers on a track that carries a
+measured surface, turned or with the normal left as it was, it leaves the track
+the flat square of its frame, unmeasured, so the height-field slot reads
+`unmeasured`, every tile is the flat square's, and the 3D view's Patches style
+draws the committed point as its square; its Action Log row's report ends `;
+measured patch surface discarded, the patch is its flat square`
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
 "Estimating the normal"). A refused step changes nothing. Every other step
 that moves the patch (*Fit*, a drag) keeps the surface, stated against the
@@ -1325,18 +1321,18 @@ colour reading off, its default, so both read every point by ZNCC
 § "The colour reading").
 
 **The *Normal With Settings...* entry runs either of the two with other
-settings.** The two entries run at the default settings and open nothing. This one opens a
-dialog in which the reviewer chooses the step, reads what each is good for,
-changes its settings and presses `Run`, which runs the step on the track the
-dialog was opened on through the function the two entries go to, with the
-version label, the Action Log row and the background task of that step's entry.
-Only the settings that were set are passed. It is the dialog of `Refine All
-Normals ▸ With Settings...` on one track, and the two share the settings they
-keep for the session
+settings.** The two entries run at the default settings and open nothing. This
+one opens a dialog in which the reviewer chooses the step, reads what each is
+good for, changes its settings and presses `Run`, which runs the step on the
+track the dialog was opened on through the function the two entries go to, with
+the version label, the Action Log row and the background task of that step's
+entry. Only the settings that were set are passed. It is the dialog of `Refine
+All Normals ▸ With Settings...` on one track, and the two share the settings
+they keep for the session
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
 dialog", which also says what happens when the track is edited, unfocused,
-renamed or discarded while the dialog is up). The entry is greyed where the
-two normal entries are, with the same sentence.
+renamed or discarded while the dialog is up). The entry is greyed where the two
+normal entries are, with the same sentence.
 
 **A second *Masked Plane Normal* starts from the cells the first left.** The
 step returns a per-cell state (each cell's class and height and the cells its
