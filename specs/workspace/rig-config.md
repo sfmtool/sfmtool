@@ -115,7 +115,7 @@ The rules enforced:
 | sensor | Every non-reference sensor carries `cam_from_rig_rotation` — four finite numbers whose length is within 0.1 of 1. |
 | sensor | `cam_from_rig_translation`, when present, is three finite numbers. |
 | sensor | `camera_model_name`, when present, is one of the COLMAP camera models in `CAMERA_MODEL_NAMES`. The error for one of the COLMAP models that sfmtool does not read says so and lists those it does ([colmap-interop.md § "Camera models"](../formats/colmap-interop.md#camera-models)); for any other name it suggests the nearest model, or lists them all. |
-| sensor | `camera_params`, when present, is an array of finite numbers, requires `camera_model_name`, and has exactly the positional length that model has in COLMAP. For `EQUIRECTANGULAR` that is two, `w` and `h`, which must be the size of the sensor's images. |
+| sensor | `camera_params`, when present, is an array of finite numbers, requires `camera_model_name`, and has exactly the positional length that model has in COLMAP. For `EQUIRECTANGULAR` that is two, `w` and `h`, which must be the size of the sensor's images. A focal length must be greater than 0; that and the panorama's size are checked when the sensor's camera is built, with an error that names the sensor by its `image_prefix`. |
 
 ## Relationship to the COLMAP Rig Format
 

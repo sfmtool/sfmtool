@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::error::{quoted_list, ParamPath, ParamsError, ParamsErrorKind};
 use crate::field::{integer_of, wrong_type, ParamField};
+use crate::per_point::as_list;
 use crate::schema::{FieldType, Schema};
 use crate::sheet::checked;
 
@@ -16,7 +17,9 @@ impl Schema {
     /// a tagged variant's variant present and no other key, each value of its
     /// field type (a number where a number is, `null` only in an optional
     /// value, a known variant name), and a float, which a values schema lets
-    /// be non-finite, a number or one of `"inf"`, `"-inf"` and `"nan"`. No
+    /// be non-finite, a number or one of `"inf"`, `"-inf"` and `"nan"`, and
+    /// the entries of a value per point in the order of their indexes, no
+    /// index twice. No
     /// range is checked, since a measured value is never refused for leaving
     /// one. This is the check a reader of an operation's values makes, and a
     /// test of each values struct makes of what it writes.
@@ -115,6 +118,19 @@ fn check_value(field_type: &FieldType, value: &Value, path: &ParamPath) -> Resul
             };
             for (i, element) in elements.iter().enumerate() {
                 check_value(item, element, &path.index(i))?;
+            }
+        }
+        FieldType::PerPoint(item) => {
+            check_value(&as_list(item), value, path)?;
+            // The list is checked, so each entry has an index.
+            let entries = value.as_array().map(Vec::as_slice).unwrap_or_default();
+            let indexes: Vec<Option<u64>> = entries.iter().map(|e| e["index"].as_u64()).collect();
+            if let Some(k) = indexes.windows(2).position(|pair| pair[0] >= pair[1]) {
+                return Err(wrong_type(
+                    &path.index(k + 1).key("index"),
+                    "an index above that of the entry before it",
+                    &entries[k + 1]["index"],
+                ));
             }
         }
         FieldType::TaggedVariant { variants } => {

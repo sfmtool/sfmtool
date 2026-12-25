@@ -346,6 +346,7 @@ fn a_flat_wall_turns_nothing_and_every_point_keeps_its_columns() {
     let (out, report) = refine_over(&scene, &recon);
     assert_eq!(report.turned, 0, "{report:?}");
     assert_eq!(report.none_joined, 3, "{report:?}");
+    assert!(!report.changed(), "{report:?}");
     assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
     assert_eq!(report.median_turn_deg, None);
     for p in 0..3u32 {
@@ -1536,7 +1537,6 @@ fn a_masked_fit_is_a_turn_when_it_stepped_whatever_ended_it() {
     }
     // The count of turns by Grown Plane alone reads the same rounds.
     let turned = |by| RefinedNormal {
-        index: 0,
         outcome: RefineNormalsOutcome::Turned {
             turn_deg: 1.0,
             unchanged: false,
@@ -2045,7 +2045,9 @@ fn a_turned_measured_point_is_left_unmeasured_on_its_flat_square() {
     );
     assert_eq!(report.turned, 2, "{report:?}");
     assert_eq!(report.discarded_surfaces, 1, "{report:?}");
-    let discarded: Vec<bool> = report.points.iter().map(|p| p.surface_discarded).collect();
+    let discarded: Vec<bool> = (report.points.iter())
+        .map(|(_, p)| p.surface_discarded)
+        .collect();
     assert_eq!(discarded, [false, true, false]);
 
     // The refused point keeps its measured rows and its record.
@@ -2092,6 +2094,8 @@ fn a_measured_point_whose_normal_is_left_unchanged_is_left_unmeasured() {
     assert_eq!(report.turned, 0, "{report:?}");
     assert_eq!(report.none_joined, 3, "{report:?}");
     assert_eq!(report.discarded_surfaces, 2, "{report:?}");
+    // No normal turned, and two points were written.
+    assert!(report.changed(), "{report:?}");
     assert_eq!(out.point_set.keypoints_xy(), recon.point_set.keypoints_xy());
     for p in 0..2 {
         assert_eq!(

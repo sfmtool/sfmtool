@@ -313,9 +313,8 @@ fn the_per_point_statuses_add_up_to_the_totals() {
 
     // One status per point, at the index the point has in both values.
     assert_eq!(report.points.len(), 3);
-    for (i, point) in report.points.iter().enumerate() {
-        assert_eq!(point.index as usize, i);
-    }
+    let indexes: Vec<u32> = report.points.iter().map(|(index, _)| index).collect();
+    assert_eq!(indexes, [0, 1, 2]);
     assert_eq!(searched(&report, 0), (1, 1, vec![2]));
     assert_eq!(searched(&report, 1), (0, 0, vec![]));
     assert_eq!(
@@ -327,7 +326,7 @@ fn the_per_point_statuses_add_up_to_the_totals() {
 
     // The totals are the sums of the statuses.
     let mut sums = (0, 0, 0, 0, 0);
-    for point in &report.points {
+    for (_, point) in report.points.iter() {
         match &point.outcome {
             ExpandTrackViewsOutcome::Searched {
                 candidates,

@@ -258,9 +258,12 @@ naming every image some live point observes; on the worker it
    reached their pixels ([../bench.md](../bench.md) § "The two steps that
    read photographs").
 
-The bar splits 1 : 9 between the decode and the rest. It answers with
-`Finished::Produced`, whose `map` is the fold's `PointMap::Rows` (where there
-was a fold) chained with the identity, since the refinement moves no index.
+The bar splits 1 : 9 between the decode and the rest. A run that wrote a point
+answers with `Finished::Produced`, whose `map` is the fold's `PointMap::Rows`
+(where there was a fold) chained with the identity, since the refinement moves no
+index. One that wrote none (`RefineNormalsReport::changed` is false, by which the
+op too says that its input is unchanged) answers with `Finished::NoChange` and
+the sentence.
 
 The cancel flag is read in front of the decode, between the photographs, after
 the decode, and by the core function in front of each stage and of each point's
@@ -367,8 +370,15 @@ the op Refine All Normals ([ops.md](../../ops.md)), written in
 A **cancelled** run pushes no version and writes one failed entry, `Refine all
 normals of seoul_bull cancelled`. A **refusal**, from the gate or on the
 worker, pushes no version and writes one failed entry beginning `Refine all
-normals of seoul_bull refused:`. A run in which no point was turned still
-pushes its version, whose entry says so.
+normals of seoul_bull refused:`.
+
+A run that **writes no point** pushes no version and writes the same sentence as
+an entry that is not a failure, with no serials at its end. The
+pending point edits stay pending and the selection stays on its point. That is a
+run that turned no normal, or turned each only to what its point stores (`3 of 8
+finite points turned, 3 of them as stored`), and discarded no measured patch
+surface. A run that turned no normal and discarded a surface wrote those points,
+so it pushes its version.
 
 ---
 
@@ -393,6 +403,10 @@ over Refit All Points' fixture, and beside the other entries' tests.
   masked-plane normal`, the entry the submenu runs being the masked-plane step
   with no per-cell state, and Undo returns the base.
 - **A pending point edit is folded in**, and the selection follows the fold.
+- **A run that turns nothing**, over the points with one observation that are left
+  when the others are deleted, pushes no version: the deletions stay pending, the
+  selection keeps its index, and the entry says that no point turned and is not a
+  failed one.
 - **A cancelled run**, of any step, pushes no version and writes the failed
   `cancelled` entry.
 - **A photograph that cannot be read** fails the run and names the image.
@@ -450,7 +464,8 @@ over Refit All Points' fixture, and beside the other entries' tests.
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)).
 - **The wire**: `refine_all_normals` with no `normal` defers to the worker
   under the operation's name and comes back with the version labelled `… with
-  the masked-plane normal`, and is refused at once on a node with
+  the masked-plane normal`; a run that turns nothing answers with the version the
+  node stands at and `changed: false`; it is refused at once on a node with
   no patch frames; its `normal` parses to the masked-plane step when absent and
   to each of the three steps by its op id, a setting reaches the step, and an
   old method name is refused at the parse with the three ops listed

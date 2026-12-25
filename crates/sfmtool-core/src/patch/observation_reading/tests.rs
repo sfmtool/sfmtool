@@ -421,7 +421,7 @@ fn refine_normals_stores_a_measured_point_it_turns_as_its_flat_square() {
     let (out, report) = run(&recon);
     let (unmeasured_out, _) = run(&unmeasured);
     assert_eq!(report.discarded_surfaces, 1, "{report:?}");
-    assert!(report.points[p].surface_discarded);
+    assert!(report.point(p as u32).unwrap().surface_discarded);
     let set = &out.point_set;
     let surface = set.patch_surface().unwrap();
     assert_eq!(surface.status_of(p), Some(PatchSurfaceStatus::Unmeasured));

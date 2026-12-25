@@ -14,18 +14,18 @@ use sfmtool_progress::Progress;
 use crate::context::{AllPhotographs, OpReads, PhotographScope, Photographs, SiftIndex};
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
-use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
+use crate::reconstruction::{of_the_input, ReconstructionInput, ReconstructionOutput};
 use crate::text::{counted, reasons, OpText, VersionLabel};
 
 /// Expand All Track Views: [`expand_track_views()`] on every point of a
 /// reconstruction.
 ///
 /// A reconstruction with point edits not yet merged is materialised first,
-/// and the output is a reconstruction with none. The report's
-/// [`index`](sfmtool_core::bench::ExpandedTrack::index) is a point's index
-/// in the materialised value, to which the output's map leads from the
-/// input's. A run that adds no observation leaves the input unchanged
-/// ([`ReconstructionOutput::Unchanged`]).
+/// and the output is a reconstruction with none. A run that adds no
+/// observation leaves the input unchanged
+/// ([`ReconstructionOutput::Unchanged`]). The report's
+/// [`points`](ExpandTrackViewsReport::points) go by the indexes of the output,
+/// or of the input as it was given where that is unchanged.
 ///
 /// Every run reads the photographs of every image, which the evaluation
 /// scores each candidate against whichever source proposed it. A run reads
@@ -50,9 +50,8 @@ impl Op for ExpandAllTrackViews {
             doc: "For each point, find the images that see its patch and that its track does \
                   not observe, and add an observation in each one that the track's thresholds \
                   take in. The images come from the geometry, from the workspace's SIFT index, \
-                  or from both. No observation a point has is removed or moved. The report's \
-                  `index` numbers the points of the input with its pending point edits merged, \
-                  which are the points of the output where the run added an observation.",
+                  or from both. No observation a point has is removed or moved. A run that adds \
+                  none leaves the reconstruction unchanged.",
             good_for: "",
         }
     }
@@ -90,10 +89,11 @@ impl Op for ExpandAllTrackViews {
             // The source is switched off, so the run does not read this.
             None => Err(SiftIndexAbsent::NoFile),
         };
-        let (next, report) =
+        let (next, mut report) =
             expand_track_views(&recon, images, pool, sift_index, params, progress)?;
         let output = if report.added == 0 {
-            ReconstructionOutput::Unchanged { map }
+            report.points = of_the_input(report.points, &map);
+            ReconstructionOutput::Unchanged
         } else {
             ReconstructionOutput::next(next, map)
         };

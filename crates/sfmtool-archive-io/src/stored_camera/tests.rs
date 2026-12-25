@@ -125,16 +125,23 @@ fn a_former_panorama_without_one_of_its_values_is_refused() {
 fn the_former_forms_are_refused_naming_their_camera() {
     let none = BTreeMap::new();
     let four = former_parameters(full(2000, 1000));
+    let mut one = four.clone();
+    one.remove("focal_length_y");
+    let focal = one.remove("focal_length_x").unwrap();
+    one.insert("focal_length".to_string(), focal);
     assert_eq!(
         validate_stored_cameras([
-            ("PINHOLE", &four),
-            ("SIMPLE_FISHEYE", &none),
-            ("EQUIRECTANGULAR", &none)
+            ("PINHOLE", 2000, 1000, &four),
+            ("SIMPLE_FISHEYE", 2000, 1000, &one),
+            ("EQUIRECTANGULAR", 2000, 1000, &none)
         ]),
         Ok(())
     );
     assert_eq!(
-        validate_stored_cameras([("PINHOLE", &four), ("EQUIDISTANT_FISHEYE", &none)]),
+        validate_stored_cameras([
+            ("PINHOLE", 2000, 1000, &four),
+            ("EQUIDISTANT_FISHEYE", 2000, 1000, &none)
+        ]),
         Err(
             "camera 1 has the model EQUIDISTANT_FISHEYE, a name only older format versions use; \
              this version names the same model SIMPLE_FISHEYE"
@@ -142,11 +149,34 @@ fn the_former_forms_are_refused_naming_their_camera() {
         )
     );
     assert_eq!(
-        validate_stored_cameras([("EQUIRECTANGULAR", &none), ("EQUIRECTANGULAR", &four)]),
+        validate_stored_cameras([
+            ("EQUIRECTANGULAR", 2000, 1000, &none),
+            ("EQUIRECTANGULAR", 2000, 1000, &four)
+        ]),
         Err(
             "camera 1 is EQUIRECTANGULAR and has the parameter focal_length_x; the model has no \
              parameters in this format version, since it is always the full 360° × 180° panorama \
              of its image size"
+                .to_string()
+        )
+    );
+}
+
+/// Any other fault of a camera's parameters is refused by the rule the camera
+/// type of `sfmtool-core` is built by, with the camera's index before it.
+#[test]
+fn a_camera_with_a_bad_parameter_is_refused_naming_it() {
+    let good = former_parameters(full(2000, 1000));
+    let mut mirrored = good.clone();
+    mirrored.insert("focal_length_y".to_string(), -97.0);
+    assert_eq!(
+        validate_stored_cameras([
+            ("PINHOLE", 2000, 1000, &good),
+            ("PINHOLE", 2000, 1000, &mirrored)
+        ]),
+        Err(
+            "camera 1: invalid parameter 'focal_length_y' for camera model 'PINHOLE': -97 is not \
+             positive and finite"
                 .to_string()
         )
     );

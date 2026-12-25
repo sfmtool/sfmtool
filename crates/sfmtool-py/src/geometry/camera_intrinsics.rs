@@ -84,8 +84,9 @@ impl PyCameraIntrinsics {
     ///         always the full 360° × 180° panorama of its image size.
     ///
     /// Raises:
-    ///     ValueError: When the model is unknown, or a parameter is missing or
-    ///         is not one of the model's.
+    ///     ValueError: When the model is unknown, a parameter is missing or is
+    ///         not one of the model's, a value is not finite, or a focal length
+    ///         is not positive.
     #[new]
     fn new(model: &str, width: u32, height: u32, params: BTreeMap<String, f64>) -> PyResult<Self> {
         let sfmr_camera = SfmrCamera {

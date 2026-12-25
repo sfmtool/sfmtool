@@ -44,7 +44,9 @@ fn check_schema(schema: &Schema, at: &ParamPath) -> Result<(), ParamsError> {
 fn check_type(field_type: &FieldType, at: &ParamPath) -> Result<(), ParamsError> {
     match field_type {
         FieldType::Struct(schema) => check_schema(schema, at),
-        FieldType::Optional(item) | FieldType::List(item) => check_type(item, at),
+        FieldType::Optional(item) | FieldType::List(item) | FieldType::PerPoint(item) => {
+            check_type(item, at)
+        }
         FieldType::TaggedVariant { variants } => variants
             .iter()
             .try_for_each(|variant| check_schema(&variant.fields, at)),

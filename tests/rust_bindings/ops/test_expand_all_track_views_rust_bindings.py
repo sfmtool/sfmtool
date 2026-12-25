@@ -175,6 +175,23 @@ def test_the_geometrys_bar_reaches_the_search(shortened, images, expanded):
         )
 
 
+def test_a_run_that_adds_nothing_leaves_its_input_and_its_indexes(shortened, images):
+    """On an input with pending edits, a deleted and a replaced point: every
+    live index, and every entry of ``values["points"]``, names the point it
+    named before the run."""
+    edited = EditedReconstruction(shortened[0])
+    edited.delete_point(0)
+    replacement = edited.replace_point(3, edited.point(3))
+    live = edited.live_indexes().tolist()
+    assert live == [1, 2, 4, 5, replacement]
+    params = {"geometry": {"min_relative_zncc": 1.0}}
+    done = run(OP, edited, params, images=images)
+    assert done.changed is False
+    assert done.reconstruction.live_indexes().tolist() == live
+    assert [done.map.forward(i) for i in live] == live
+    assert [p["index"] for p in done.values["points"]] == live
+
+
 @pytest.mark.parametrize(
     "params",
     [None, {}, {"geometry": {}}, {"geometry": {"enabled": True}}],

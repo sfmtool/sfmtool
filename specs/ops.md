@@ -218,11 +218,12 @@ pub struct TrackOutputs { pub track: Arc<EditableTrack> } // Replaces("track")
 // The ports of the ops that read one reconstruction and write its next version:
 pub struct ReconstructionInput { pub reconstruction: Arc<EditedReconstruction> }
 pub enum ReconstructionOutput { // Replaces("reconstruction")
-    Unchanged { map: PointMap }, // the input stands
+    Unchanged, // the input stands, its pending edits still pending
     Next { reconstruction: Arc<EditedReconstruction>, map: PointMap },
 }
 impl ReconstructionOutput {
-    // From an index of the input to the index the values use, in both cases.
+    // From an index of the input to the index of the same point in the
+    // reconstruction the run returned; the identity for Unchanged.
     pub fn map(&self) -> &PointMap;
 }
 // Whether an op's ports are those two.
@@ -375,19 +376,33 @@ pub struct SiftIndexViewSourceOptions {
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the caller
   decodes them and passes them with the run. The draft proposes an `ImageSet`
   port in their place.
-- **A reconstruction output always has a map.** It leads from the input's
-  points, by their indexes in the input as it was given, to the indexes by
-  which the run's values name them. A surface shows a per-point value on the
-  input's points by this one rule, without knowing the op or whether the run
-  changed anything. For a `Next` those are also the indexes of the next
-  reconstruction, so the map carries a selection to it. `Unchanged` says that
-  the run found nothing to change: there is no value to push as a version, and
-  the input stands with its edits pending, its selection where it was. A run
-  that merged the pending edits before it read the points numbers them in the
-  merged value also then, and the map says so. The values are not renumbered
-  to the input's indexes instead, since a report holds one entry per point in
-  the order of its indexes, which the live indexes of an edited input do not
-  run through without gaps, and a surface would then need a second rule.
+- **A run's values name points by their indexes in the reconstruction it
+  returned.** For a `Next` that is the next version, and for an `Unchanged` the
+  input as it was given. So an index in the values can be looked up in the
+  reconstruction beside them, whatever the op and whether or not the run changed
+  anything. `ReconstructionOutput::map` leads from an index of the input to the
+  index of the same point there, and carries a selection to it.
+- **`Unchanged` has no map of its own.** It says that the run found nothing to
+  change: there is no value to push as a version, and the input stands with its
+  edits pending and its indexes as they were, so an index the caller held before
+  the run names the same point after it, and `map()` gives the identity. A run
+  that merged the pending edits before it read the points measured them under
+  the merged numbering, and puts its per-point entries back under the input's
+  own indexes. A map to a merged numbering that no returned reconstruction has
+  would be a second rule for every surface to follow, and would tell a caller
+  nothing more. The identity also leads the index of a deleted or replaced point
+  to itself; it names no live point after the run as it named none before. For a
+  `Next`, such an index leads nowhere.
+- **A value per point is a `PerPoint`**
+  ([params.md](params.md#a-value-per-point)), the field type by which a surface
+  tells it from the values of the whole run. It holds one entry for each live
+  point of the returned reconstruction and no other, keyed by the point's index
+  there, in ascending order. The indexes run from 0 without gaps for a `Next`,
+  which has no pending edits; for an `Unchanged` input with pending edits there
+  are gaps at the deleted and replaced points, so an entry is found by its
+  `index` and not by its position. A run limited to some points, by
+  `point_indexes` of Refine All Normals, still has an entry for every live point,
+  and the entry of a point it was not asked about says so (`not_asked`).
 - **A cancel is one error.** Each op's own cancelled error converts to
   `OpError::Cancelled` in its `From` impl, so a caller of `DynOp` tells a
   cancel from a failure without knowing the op.
@@ -431,8 +446,10 @@ let run = refine.run(
     &Progress::none(),
 )?;
 if let OutputValue::Reconstruction(output) = &run.outputs[0] {
-    if let Some(k) = output.map().forward(5) {
-        println!("point 5: {}", run.values["points"][k as usize]["outcome"]["kind"]);
+    if let Some(index) = output.map().forward(5) {
+        let points = run.values["points"].as_array().expect("a list");
+        let entry = points.iter().find(|entry| entry["index"] == index);
+        println!("point 5: {}", entry.expect("a live point")["outcome"]["kind"]);
     }
 }
 println!("{}: {}", run.text.label.with_name("bull"), run.text.outcome);
@@ -470,12 +487,19 @@ reconstruction with no edits. Its values are core's `RefineNormalsReport`.
 The input's points and the output's are numbered separately. `point_indexes`
 are indexes into the input as it is given, pending edits included, and the
 run maps them to the materialised rows with the `RowMap` that
-`EditedReconstruction::materialize` returns. The report's per-point `index`
-is the index in the output. The two numberings agree for an input with no
+`EditedReconstruction::materialize` returns. The report's `points` go by the
+indexes of the output. The two numberings agree for an input with no
 pending edits; otherwise a deletion moves the later points down, a replacement
 takes the row of the point it replaced, and an added point follows the base's.
-The output's map leads from the first numbering to the second. The op always
-writes a next version, also where no normal turned.
+The output's map leads from the first numbering to the second.
+
+A run that wrote no point says that its input is unchanged, and its report goes
+by the input's own indexes. `RefineNormalsReport::changed` decides it: a point
+is written where the step turned its normal to another than the stored one, or
+where the step discarded the measured patch surface the point held, which the
+grown-plane and pairwise-flow normals do to every measured point they answer
+for. So a run that turned no normal and discarded a surface writes a next
+version, and one whose every turned point came back as stored does not.
 
 **Expand All Track Views.** It reads a reconstruction and writes the next
 version of it, in which each point's track also observes the images that see
@@ -524,10 +548,8 @@ the points that gained one, then the sources asked: "all from the geometry"
 or "all from the SIFT index" for one source, the counts from the geometry,
 from the SIFT index and from both with the count of disagreements for two,
 and for an index that is switched on and absent, that it was not asked and
-why. The report's `index` numbers
-the points of the materialised value, which are those of the output where the
-run added an observation. The output's map leads to them from the input's
-indexes, also where the run added nothing.
+why. The statuses go by the indexes of the output, or of the input as it was
+given where the run added nothing.
 
 **Prune Covered Observations.** It reads a reconstruction and writes the next
 version of it, without the observations that a finer observation of another
@@ -536,9 +558,9 @@ point covers in the same image, and without the points left with too few
 Its params are core's `PruneCoveredOptions`, its values core's
 `PruneCoveredReport`, and it reads no photograph. Its two checks are core's
 `PruneCoveredOptions::check` and `prune_covered_preconditions`. A prune that
-retires nothing says that its input is unchanged, with the identity as its
-map, since its values name no point. The map to a next version leads from
-the input's points to the kept ones, and from a dropped point to nothing.
+retires nothing says that its input is unchanged. Its values name no point. The
+map to a next version leads from the input's points to the kept ones, and from a
+dropped point to nothing.
 
 ## The surfaces
 
@@ -573,7 +595,9 @@ Settings...* open runs them at the settings a person sets in it
 settings dialog"), as `NormalStep`, an op id with its params
 ([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)). The label of
 the version that Refine All Normals pushes, and its Action Log sentence, are
-the op's (`Op::text`), though its job calls core. `NormalStep`
+the op's (`Op::text`), though its job calls core; the job pushes no version where
+the op would say that its input is unchanged, by the same
+`RefineNormalsReport::changed`. `NormalStep`
 also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
@@ -601,7 +625,10 @@ if done.changed:
   `label(name)`, the label of the version with the name of what the op ran on.
   Where the run changed nothing, `reconstruction` is the input's value with its
   edits pending, as an object of its own, since the class can be edited in
-  place.
+  place, and `map` leads every index to itself. A value per point, such as
+  `values["points"]` of the two ops that read photographs, is a list of dicts,
+  one per live point of `reconstruction` with the point's `index` there,
+  ascending.
 - **What the run reads** is `DynOp::run_reads` at the settings, so a
   resource the settings switch off is not prepared: Expand All Track Views
   with `sift_index.enabled` off opens no index file.
@@ -839,7 +866,11 @@ to the plane three pairs agree on, and left as given; for the masked plane,
 points turned by both of its stages); that on an input with deleted, replaced
 and added points it refines
 the points at the asked indexes of the input, found again in the output by
-position, and reports them by the output's indexes; that its check and its run
+position, and reports them by the output's indexes; that a run asked only about
+points at infinity, on an input with points deleted and replaced, says that its
+input is unchanged, with one entry per live point at the index the point has in
+the input and the two points asked about among them; which counts of a report
+say that a point was written; that its check and its run
 refuse a deleted, a replaced and an out-of-range index; and that the reports'
 schemas state no default and no range and write `null` for a measurement the run
 did not make.
@@ -861,8 +892,8 @@ gains back the observation taken out of it; that no point loses or moves
 an observation it had; and that an input with a point deletion not yet merged
 is materialised first, the output holding the other points with the same
 tracks and no edit. A run at a bar of 1, which no image reaches, says that
-its input is unchanged, and on an input with points deleted and replaced its
-map leads from each live index to the status of the same point. For the SIFT
+its input is unchanged, and on an input with points deleted and replaced it has
+one status per live point, at the index the point has in that input. For the SIFT
 index it checks that a run with the source off needs no index in its context
 and names none in its sentence; that an absent index, for each reason, gives
 the geometry's per-point statuses with the reason in the values and the

@@ -397,3 +397,98 @@ fn a_panorama_that_lists_a_per_image_focal_or_principal_point_is_refused() {
         assert!(!unwritten.exists());
     }
 }
+
+/// A camera whose model, parameter names or parameter values break the rule of
+/// "4. Cameras" is refused by the reader, the verifier and the writer, which
+/// writes nothing, all with one message, in a file of the oldest version read
+/// as in a current one.
+#[test]
+fn a_camera_that_is_not_its_models_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let current = tmp.path().join("current.sfmr");
+    write_sfmr(&current, &mut data_with_model("SIMPLE_PINHOLE")).unwrap();
+    let parameters = |f: f64| serde_json::json!({"focal_length": f, "principal_point_x": -20.0, "principal_point_y": 9e3});
+    let mut missing = parameters(500.0);
+    missing.as_object_mut().unwrap().remove("principal_point_y");
+    let mut foreign = parameters(500.0);
+    foreign["radial_distortion_k1"] = 0.1.into();
+    for (model, parameters, refusal) in [
+        ("SIMPLE_PINHOLE", parameters(500.0), None),
+        (
+            "SIMPLE_PINHOLE",
+            missing,
+            Some("missing parameter 'principal_point_y' for camera model 'SIMPLE_PINHOLE'"),
+        ),
+        (
+            "SIMPLE_PINHOLE",
+            foreign,
+            Some("unknown parameter 'radial_distortion_k1' for camera model 'SIMPLE_PINHOLE'"),
+        ),
+        (
+            "SIMPLE_PINHOLE",
+            parameters(-97.0),
+            Some(
+                "invalid parameter 'focal_length' for camera model 'SIMPLE_PINHOLE': -97 is not \
+                 positive and finite",
+            ),
+        ),
+        (
+            "NO_SUCH_MODEL",
+            parameters(500.0),
+            Some("unknown camera model: NO_SUCH_MODEL"),
+        ),
+    ] {
+        let refusal = refusal.map(|r| format!("camera 0: {r}"));
+        for version in [SFMR_OLDEST_READ_VERSION, SFMR_FORMAT_VERSION] {
+            let mut entries = decompressed_entries(&current);
+            if version != SFMR_FORMAT_VERSION {
+                entries = as_older_version(entries, version);
+            }
+            let path = tmp.path().join("edited.sfmr");
+            write_restamped(
+                &with_camera_key(with_model_name(entries, model), "parameters", &parameters),
+                &path,
+            );
+            let read = match read_sfmr(&path) {
+                Ok(_) => None,
+                Err(SfmrError::InvalidFormat(message)) => Some(message),
+                Err(other) => panic!("{other}"),
+            };
+            assert_eq!(read, refusal, "version {version}");
+            assert_eq!(
+                verify_sfmr(&path).unwrap(),
+                (refusal.is_none(), refusal.clone().into_iter().collect()),
+                "version {version}"
+            );
+        }
+        let mut data = data_with_model(model);
+        data.cameras[0].parameters = serde_json::from_value(parameters).unwrap();
+        let path = tmp.path().join("written.sfmr");
+        let written = match write_sfmr(&path, &mut data) {
+            Ok(_) => None,
+            Err(SfmrError::InvalidFormat(message)) => Some(message),
+            Err(other) => panic!("{other}"),
+        };
+        assert_eq!(written, refusal);
+        assert_eq!(path.exists(), refusal.is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// JSON has no NaN, so a camera that holds one used to be written as a file
+/// that did not read. The writer refuses it.
+#[test]
+fn a_parameter_that_is_not_finite_is_not_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("nan.sfmr");
+    let mut data = data_with_model("SIMPLE_PINHOLE");
+    data.cameras[0]
+        .parameters
+        .insert("principal_point_x".to_string(), f64::NAN);
+    assert_eq!(
+        write_sfmr(&path, &mut data).unwrap_err().to_string(),
+        "Invalid format: camera 0: invalid parameter 'principal_point_x' for camera model \
+         'SIMPLE_PINHOLE': NaN is not finite"
+    );
+    assert!(!path.exists());
+}

@@ -81,6 +81,17 @@ impl<F: OpFamily> OpChoice<F> {
     pub fn given(&self) -> &Value;  // those the value had
 }
 
+pub struct PerPoint<T> { /* (index of the point, entry), ascending */ }
+impl<T> PerPoint<T> { // Default: no entry
+    pub fn of_every_point(entries: Vec<T>) -> Self; // entries[i] is point i's
+    // Under the indexes `new_index` gives; an entry it gives none is left out.
+    pub fn renumbered(self, new_index: impl Fn(u32) -> Option<u32>) -> Self;
+    pub fn get(&self, index: u32) -> Option<&T>;
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (u32, &T)>;
+    pub fn len(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+}
+
 pub trait NumericField: ParamField {
     const FINITE_BOUNDS: (f64, f64);
     const INTEGER_BOUNDS: Option<(i128, i128)>;
@@ -136,6 +147,7 @@ pub enum FieldType {
     Struct(Schema),
     Optional(Box<FieldType>),
     List(Box<FieldType>),
+    PerPoint(Box<FieldType>), // in a values schema only
     TaggedVariant { variants: Vec<Variant> },
     OpChoice(OpChoiceType),
 }
@@ -203,9 +215,9 @@ of one name would make every call ambiguous.
 value. `ParamField` adds reading the value back, a default to read it onto,
 and the range check. A report's fields implement `ValueField` only, since a
 report is never read back from JSON and has no meaningful default; besides
-every `ParamField` type, `ValueField` is implemented by `&str`, `Box<T>` and
-`[T; N]` (a list), which reports hold, and by any type that derives
-`Values`. A type outside the crate whose JSON form is not its Rust form
+every `ParamField` type, `ValueField` is implemented by `&str`, `Box<T>`,
+`[T; N]` (a list) and `PerPoint<T>`, which reports hold, and by any type that
+derives `Values`. A type outside the crate whose JSON form is not its Rust form
 implements `ValueField` by hand: core's `NormalError` is a string, its
 sentence.
 
@@ -217,8 +229,9 @@ it, not refused for leaving a range; a number the run can leave unmeasured is
 an `Option`, `null` on the wire, and a list whose entries can be missing is a
 list of optional values. `Schema::check_values` checks a value against such a
 schema: every field present, with no key the schema lacks, each of its field
-type, an enum or variant name one of the schema's, and `null` only in an
-optional field. A test of a report calls it on what the report writes, as a
+type, an enum or variant name one of the schema's, `null` only in an
+optional field, and the indexes of a value per point ascending, none twice. A
+test of a report calls it on what the report writes, as a
 test of settings calls `check_defaults`.
 
 **An op choice carries its member's params.** `OpChoice<F>`'s value is `{
@@ -336,6 +349,7 @@ is stored as the Rust type holds it. The field types and their JSON form:
 | `Struct(schema)` | a struct deriving `Params` | an object, one key per field |
 | `Optional(item)` | `Option<T>` | `null`, or the item |
 | `List(item)` | `Vec<T>` | a list |
+| `PerPoint(item)` | `PerPoint<T>`, in a report only | a list with one object per point: `{ "index": <the point>, …the item's fields }`, or `{ "index": <the point>, "value": <the item> }` where the item is no struct |
 | `TaggedVariant { variants }` | an enum deriving `Params` with a variant that carries named fields, or deriving `Values` with a variant that carries data | `{ "kind": <variant wire name>, …fields }` |
 | `OpChoice(choice)` | `OpChoice<F>` | `{ "op": <member id>, "params": { …the member's params } }` |
 
@@ -375,6 +389,41 @@ that variant's field defaults, since such an enum need not implement
 
 An op choice's default is the family's default member with that member's
 defaults.
+
+### A value per point
+
+`PerPoint<T>` is a value with one entry per point of a reconstruction, such as
+what a step did to each point:
+
+```rust
+#[derive(Values)]
+struct Turned { turn_deg: f64 }
+#[derive(Values)]
+struct Report { points: PerPoint<Turned>, turned: usize }
+
+let points = PerPoint::of_every_point(vec![Turned { turn_deg: 1.5 }, Turned { turn_deg: 0.0 }]);
+let report = Report { points, turned: 1 };
+// { "points": [{ "index": 0, "turn_deg": 1.5 }, { "index": 1, "turn_deg": 0.0 }], "turned": 1 }
+```
+
+It is a field type of its own, and not a list of structs with a field `index`,
+so that a surface can tell from the schema alone which values are per point: a
+property sheet, a reply that leaves the long values out, or a table column need
+no name of an op's field. Which reconstruction the indexes name is the rule of
+the op that reports it: the one the run returned
+([ops.md](ops.md#why-it-is-shaped-this-way)).
+
+An entry carries its index because the indexes can have gaps, at the deleted and
+replaced points of a reconstruction with pending point edits, so an entry's
+position in the list is not its point. The entries ascend by index and no index
+is there twice, which `check_values` checks. A struct with a field whose wire
+name is `index` cannot be an entry, since it would overwrite the point's index;
+it does not compile, by a const assertion that reads a hidden const of
+`ValueField`, as for `kind` in a variant ([Attributes](#attributes)).
+
+`Schema::to_json` writes the type as `{ "type": "per_point", "item": … }`. The
+JSON Schema, a property sheet and the text form treat it as the list it is on
+the wire.
 
 `FieldType` is `#[non_exhaustive]`. The draft's other field types, an
 element reference, a path and the geometric types, are added with the first
@@ -970,7 +1019,12 @@ and checks the JSON it writes (`null` for a missing measurement, `"nan"` for
 a NaN), its schema (no default, no range, the `with` field's field type), and
 `check_values` on what it writes and on values that do not fit, each refused
 by path; it checks which structs have a field `kind`, and a `compile_fail`
-example in the derive's docs shows one refused in a variant. [`tests/op_choice.rs`](../crates/sfmtool-params/tests/op_choice.rs)
+example in the derive's docs shows one refused in a variant. For `PerPoint` it
+checks the JSON of struct entries and of plain ones, that the schema tells such
+a value from the rest, that renumbered entries go by their new indexes in order,
+and that `check_values` refuses an entry with no index, two of one index and
+entries out of order, by path; the type's docs show an entry struct with a field
+`index` refused by the compiler. [`tests/op_choice.rs`](../crates/sfmtool-params/tests/op_choice.rs)
 holds a family of two members in a settings struct and checks the schema,
 the default, the round trip, a param given at its default told apart from one
 left out, a missing `params`, each refusal by path,

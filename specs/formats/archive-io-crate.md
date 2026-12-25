@@ -22,7 +22,9 @@ the image-name rule in
 the sensor-pose rule in
 [sfmtool-archive-io/src/sensor_pose.rs](../../crates/sfmtool-archive-io/src/sensor_pose.rs),
 and the conversion of older files' cameras in
-[sfmtool-archive-io/src/stored_camera.rs](../../crates/sfmtool-archive-io/src/stored_camera.rs).
+[sfmtool-archive-io/src/stored_camera.rs](../../crates/sfmtool-archive-io/src/stored_camera.rs),
+and the camera models with the check of a camera's parameters in
+[sfmtool-archive-io/src/camera_model.rs](../../crates/sfmtool-archive-io/src/camera_model.rs).
 The five archive format crates
 ([sfmtool-sift-format](../../crates/sfmtool-sift-format/),
 [sfmtool-matches-format](../../crates/sfmtool-matches-format/),
@@ -391,10 +393,11 @@ pub fn convert_former_camera(
     parameters: &mut BTreeMap<String, f64>,
 ) -> Result<(), String>;
 
-/// The first of a file's cameras that has the former name, or is an
-/// `EQUIRECTANGULAR` one with a parameter, is an error naming the camera.
+/// The first of a file's cameras that has the former name, or that
+/// `check_camera_parameters` refuses, is an error naming the camera. Each item
+/// is a camera's model, width, height and parameters.
 pub fn validate_stored_cameras<'a>(
-    cameras: impl IntoIterator<Item = (&'a str, &'a BTreeMap<String, f64>)>,
+    cameras: impl IntoIterator<Item = (&'a str, u32, u32, &'a BTreeMap<String, f64>)>,
 ) -> Result<(), String>;
 ```
 
@@ -405,9 +408,40 @@ within about `0.0002` px, while a panorama that leaves out one row or column of
 the sphere moves some pixel by half a pixel or more.
 
 A reader calls the first on the cameras of a file below that version, and the
-reader, writer and verifier of a file at or above it call the second. Neither
-checks a name against the camera model registry, which this crate does not
-know.
+reader, writer and verifier call the second on the cameras of every file, those
+of an older one once they are converted.
+
+### Camera models and their parameters
+
+Both formats, the COLMAP binary reader and the camera type of `sfmtool-core`
+refuse a camera whose parameters are not its model's, so the table of models
+and the check are here, the lowest crate that all of them depend on, in
+[camera_model.rs](../../crates/sfmtool-archive-io/src/camera_model.rs):
+
+```rust
+/// Expand `$callback! { fixed_arity { … } custom { … } }` with the table of
+/// every camera model.
+macro_rules! with_camera_models { … }
+
+/// Check that `parameters` holds exactly the parameters of `model`, each with a
+/// value the model can use.
+pub fn check_camera_parameters(
+    model: &str,
+    width: u32,
+    height: u32,
+    parameters: &BTreeMap<String, f64>,
+) -> Result<(), CameraParameterError>;
+```
+
+The rules are those of [sfmr-file-format.md §
+Cameras](sfmr-file-format.md#4-cameras-camerasmetadatajsonzst).
+`CameraParameterError` says which one is broken and names the model and the
+parameter; a caller adds which camera it is. The crate also exports
+`FIXED_ARITY_CAMERA_MODELS`, the models whose parameters are a fixed list with
+their names, and `MIN_BSPLINE_COEFFS`. The table is a macro rather than a
+`const` because `sfmtool-core` expands it against its `CameraModel` enum, so
+that the compiler checks the two against each other
+([camera-model-registry.md](../core/camera/camera-model-registry.md#the-registry)).
 
 ### Sensor poses
 
@@ -709,7 +743,10 @@ as its standard-layout twin.
 [stored_camera/tests.rs](../../crates/sfmtool-archive-io/src/stored_camera/tests.rs)
 checks that only the exact former name is converted, that a panorama is
 converted within the tolerance and refused beyond it, and that a list holding a
-camera of the older form is refused with its index.
+camera of the older form, or one with a bad parameter, is refused with its index.
+
+[camera_model/tests.rs](../../crates/sfmtool-archive-io/src/camera_model/tests.rs)
+checks each rule on a camera's parameters, over every model in the table.
 
 ## Non-goals
 

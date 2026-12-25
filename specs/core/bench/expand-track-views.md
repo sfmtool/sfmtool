@@ -124,7 +124,7 @@ pub fn expand_track_views(
 
 #[derive(Values)]
 pub struct ExpandTrackViewsReport {
-    pub points: Vec<ExpandedTrack>, // one per point, in index order
+    pub points: PerPoint<ExpandedTrack>, // one per point, by its index
     pub searched: usize,            // points the sources were asked about
     pub expanded: usize,            // points that gained an observation
     pub candidates: usize,          // candidate images, over every point
@@ -147,7 +147,6 @@ impl ExpandTrackViewsReport {
 
 #[derive(Values)]
 pub struct ExpandedTrack {
-    pub index: u32, // in the value the run worked on and the returned one alike
     pub outcome: ExpandTrackViewsOutcome,
 }
 
@@ -526,8 +525,12 @@ if done.changed:
   `source_disagreements`, `sift_index_skipped` and `skipped`. A
   point's `outcome` is a dict with `kind` `"searched"` (and `candidates`,
   `added`, `added_images` and the four counts by source) or `"skipped"`
-  (and `why`, a dict whose `kind` is the reason).
-- **`changed`** is `False` where the run added no observation.
+  (and `why`, a dict whose `kind` is the reason). `points` has one dict per
+  live point of `done.reconstruction`, in the order of their indexes, with the
+  point's `index` there.
+- **`changed`** is `False` where the run added no observation. `reconstruction`
+  is then the input with its edits still pending, and the indexes in `points` are
+  the input's, with gaps where it has deleted or replaced points.
 
 ## Testing
 
@@ -591,7 +594,9 @@ the input, and that at least one shortened track gains back its image; that
 the report's totals are the sums of its statuses and the output's
 observation count is the input's plus `added`; that no observation the input
 had is gone or moved, no position moves and the input is unchanged; that
-`changed` says whether an observation was added; that the
+`changed` says whether an observation was added; that a run which adds none,
+on an input with a point deleted and one replaced, keeps those edits and has one
+status per live point at the index it has there; that the
 geometry's bar reaches the search, with fewer candidates at a bar of 1 and
 more at 0; that settings left out are the defaults; that a setting the op
 does not take and every source off are refused by path, and a value with no

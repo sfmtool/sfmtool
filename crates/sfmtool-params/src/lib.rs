@@ -55,6 +55,7 @@ mod error;
 mod field;
 mod json;
 mod op_choice;
+mod per_point;
 mod schema;
 mod sheet;
 #[cfg(test)]
@@ -67,6 +68,7 @@ pub use doc_text::{first_sentence, plain_text};
 pub use error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 pub use field::{FloatField, NumericField, ParamField, Params, ValueField, Values};
 pub use op_choice::{OpChoice, OpFamily};
+pub use per_point::PerPoint;
 pub use schema::{
     Constraints, Field, FieldType, FloatWidth, Limit, OpChoiceMember, OpChoiceType, Range, Schema,
     ShowIf, Variant,
@@ -148,7 +150,7 @@ pub mod __private {
 
     use crate::error::{describe, ParamPath, ParamsError, ParamsErrorKind};
     use crate::field::{FloatField, NumericField, ValueField};
-    use crate::schema::{Field, FieldType, Limit, Schema};
+    use crate::schema::{FieldType, Limit, Schema};
 
     /// The field type of the value `with` gives: a value field's
     /// `#[value(with = path)]`, whose function names the type it writes.
@@ -159,25 +161,7 @@ pub mod __private {
     /// The fields of a values variant with one unnamed field: that field's
     /// struct fields, or a single field `value` where it is not a struct.
     pub fn newtype_fields<T: ValueField + ?Sized>() -> Schema {
-        match T::field_type() {
-            FieldType::Struct(schema) => schema,
-            other => Schema {
-                fields: vec![Field {
-                    name: "value",
-                    label: "Value",
-                    doc: "",
-                    field_type: other,
-                    default: Value::Null,
-                    unit: None,
-                    quantity: None,
-                    range: None,
-                    allow_non_finite: true,
-                    log_scale: false,
-                    advanced: false,
-                    show_if: None,
-                }],
-            },
-        }
+        crate::per_point::struct_or_value(T::field_type())
     }
 
     /// Writes into `map` the value of a values variant with one unnamed

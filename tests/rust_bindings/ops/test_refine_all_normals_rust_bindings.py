@@ -25,7 +25,7 @@ from sfmtool.fileio import read_image_rgb, read_sfmr, verify_sfmr
 from sfmtool.patches import ImagePyramidSet
 from sfmtool.photographs import PhotographCache
 from sfmtool.progress import Event, Progress
-from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from tests.conftest import (
     SEOUL_BULL_DIR,
     SEOUL_BULL_GROUND_TRUTH,
@@ -231,6 +231,67 @@ def test_a_list_of_points_refines_those_and_leaves_the_rest(sample, images, refi
     _, none = refine_all_normals(sample, images, point_indexes=[])
     assert none["read"] == 0
     assert none["not_asked"] == sample.point_count
+
+
+def test_a_run_that_writes_nothing_leaves_its_input_and_its_indexes(sample, images):
+    """On an input with pending edits: every index the caller held, and every
+    entry of ``values["points"]``, names the point it named before the run. The
+    points asked for are at infinity, which the run skips, one of them behind a
+    pending replacement."""
+    far = np.flatnonzero(np.asarray(sample.point_is_at_infinity)).tolist()
+    edited = EditedReconstruction(sample)
+    edited.delete_points([0, 3])
+    replacement = edited.replace_point(far[0], edited.point(far[0]))
+    live = edited.live_indexes().tolist()
+    asked = [far[1], replacement]
+    done = ops.run(
+        OP,
+        edited,
+        {"normal": {"op": "grown_plane_normal"}, "point_indexes": asked},
+        images=images,
+    )
+    assert done.changed is False
+    assert done.outcome == "0 of 0 finite points turned, 2 points at infinity skipped"
+    out = done.reconstruction
+    assert out.is_deleted(0) and out.is_deleted(3)
+    assert out.live_indexes().tolist() == live
+    assert [done.map.forward(i) for i in live] == live
+    points = done.values["points"]
+    assert [p["index"] for p in points] == live
+    assert [p["index"] for p in points if _word(p) == "at_infinity"] == asked
+    assert {_word(p) for p in points if p["index"] not in asked} == {"not_asked"}
+
+
+def test_a_run_that_only_discards_a_surface_changes_the_reconstruction(sample, images):
+    """No view joins the plane of the ground truth's point 40, so the grown
+    plane turns nothing. Where the point holds a measured patch surface, the run
+    discards it and gives a next version; run again on that one, it writes
+    nothing."""
+    r = 24
+    point = 40 // SEOUL_BULL_POINT_STEP
+    texels = np.ones((sample.observation_count, r * r), dtype=np.uint8)
+    status = np.zeros(sample.point_count, dtype=np.uint8)
+    status[point] = 1
+    surfaced = sample.clone_with_changes(
+        patch_height_codes_y_x=np.zeros((len(status), r, r), dtype=np.int8),
+        patch_visibility_y_x_bits=np.packbits(texels, axis=1, bitorder="little"),
+        patch_surface_status=status,
+    )
+    params = {"normal": {"op": "grown_plane_normal"}, "point_indexes": [point]}
+    first = ops.run(OP, EditedReconstruction(surfaced), params, images=images)
+    assert first.values["turned"] == 0 and first.values["none_joined"] == 1
+    assert first.values["discarded_surfaces"] == 1
+    assert first.changed is True
+    flat = first.reconstruction.materialize()[0]
+    assert not np.asarray(flat.patch_surface_status).any()
+    # Its normal is written again from the patch frame, which agrees with the
+    # stored one to rounding.
+    np.testing.assert_allclose(flat.normals, surfaced.normals, rtol=0, atol=1e-6)
+
+    again = ops.run(OP, first.reconstruction, params, images=images)
+    assert again.values["none_joined"] == 1
+    assert again.values["discarded_surfaces"] == 0
+    assert again.changed is False
 
 
 def test_a_run_it_cannot_do_is_refused(ground_truth, images):

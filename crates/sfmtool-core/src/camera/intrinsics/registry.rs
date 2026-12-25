@@ -1,9 +1,11 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The camera model registry: every model declared once, in the
-//! `camera_models!` table below, and both conversions between the wire type
-//! [`SfmrCamera`] and the computation type [`CameraModel`] generated from it.
+//! The camera model registry: every model declared once, in the table of
+//! [`sfmtool_archive_io::with_camera_models!`], and both conversions between the
+//! wire type [`SfmrCamera`] and the computation type [`CameraModel`] generated
+//! from it by `camera_models!` below. The table is in `sfmtool-archive-io`, below
+//! the format crates, which check the cameras they read and write against it.
 //!
 //! For a fixed-arity model each serialized parameter name is the
 //! `CameraModel` field's identifier, so the compiler checks the table against
@@ -17,13 +19,15 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use sfmtool_archive_io::{
+    check_camera_parameters, CameraParameterError, FIXED_ARITY_CAMERA_MODELS,
+};
 use sfmtool_sfmr_format::SfmrCamera;
-
-use crate::camera::distortion::bspline::MIN_BSPLINE_COEFFS;
 
 use super::{CameraIntrinsics, CameraIntrinsicsError, CameraModel};
 
-/// Declare every camera model once and derive the `SfmrCamera` boundary.
+/// Derive the `SfmrCamera` boundary from the table of camera models that
+/// `sfmtool_archive_io::with_camera_models!` hands it.
 ///
 /// Two blocks:
 ///
@@ -32,7 +36,7 @@ use super::{CameraIntrinsics, CameraIntrinsicsError, CameraModel};
 ///   directions are generated, with each key coming from `stringify!` on the
 ///   field identifier.
 /// - `custom` — models whose parameter list is not a fixed set of `f64`
-///   fields. `Variant => "MODEL_NAME" as CONST_NAME`. Only the name is
+///   fields. `Variant => "MODEL_NAME" as CONST_NAME, "domain_end"`. Only the name is
 ///   registered; serialization is hand-written and intercepts the conversion
 ///   before the fixed-arity path is reached.
 ///
@@ -46,7 +50,7 @@ macro_rules! camera_models {
             $( $fx_variant:ident => $fx_name:literal { $( $field:ident ),* $(,)? } ),+ $(,)?
         }
         custom {
-            $( $cu_variant:ident => $cu_name:literal as $cu_const:ident ),+ $(,)?
+            $( $cu_variant:ident => $cu_name:literal as $cu_const:ident, $cu_end:literal ),+ $(,)?
         }
     ) => {
         $(
@@ -125,37 +129,9 @@ macro_rules! camera_models {
             }
         }
 
-        /// Every fixed-arity model, as its model-name string and its parameter
-        /// names in declaration order, in the order the registry declares the
-        /// models.
-        ///
-        /// The custom models are not in it: their parameter names depend on a
-        /// camera's coefficient count, so only
-        /// [`CameraModel::parameter_names`] on a camera of one can list them.
-        pub const FIXED_ARITY_CAMERA_MODELS: &[(&str, &[&str])] = &[
-            $( ($fx_name, &[$( stringify!($field) ),*]), )+
-        ];
-
-        /// A fixed-arity model looked up by its model-name string: the name as
-        /// the registry holds it and its parameter names in declaration order,
-        /// or `None` for a name that is not a fixed-arity model (a custom model
-        /// included).
-        ///
-        /// The one way to ask what a model would carry before there is a camera
-        /// of it, which a caller building a camera of a named model from another
-        /// camera's parameters needs.
-        pub(crate) fn fixed_arity_model_by_name(
-            model: &str,
-        ) -> Option<(&'static str, &'static [&'static str])> {
-            FIXED_ARITY_CAMERA_MODELS
-                .iter()
-                .find(|(name, _)| *name == model)
-                .copied()
-        }
-
         /// Deserialize a fixed-arity model, reading each field by its own name.
         ///
-        /// A name that is not registered is [`CameraIntrinsicsError::UnknownModel`];
+        /// A name that is not registered is [`CameraParameterError::UnknownModel`];
         /// custom model names reach here only if the caller failed to
         /// intercept them, and are reported the same way.
         fn fixed_arity_from_sfmr(
@@ -168,77 +144,28 @@ macro_rules! camera_models {
                         $( $field: get_param(params, model, stringify!($field))?, )*
                     }),
                 )+
-                other => Err(CameraIntrinsicsError::UnknownModel(other.to_string())),
+                other => Err(CameraParameterError::UnknownModel(other.to_string()).into()),
             }
         }
     };
 }
 
-camera_models! {
-    fixed_arity {
-        Pinhole => "PINHOLE" {
-            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
-        },
-        SimplePinhole => "SIMPLE_PINHOLE" {
-            focal_length, principal_point_x, principal_point_y,
-        },
-        SimpleRadial => "SIMPLE_RADIAL" {
-            focal_length, principal_point_x, principal_point_y, radial_distortion_k1,
-        },
-        Radial => "RADIAL" {
-            focal_length, principal_point_x, principal_point_y,
-            radial_distortion_k1, radial_distortion_k2,
-        },
-        OpenCV => "OPENCV" {
-            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
-            radial_distortion_k1, radial_distortion_k2,
-            tangential_distortion_p1, tangential_distortion_p2,
-        },
-        OpenCVFisheye => "OPENCV_FISHEYE" {
-            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
-            radial_distortion_k1, radial_distortion_k2,
-            radial_distortion_k3, radial_distortion_k4,
-        },
-        SimpleRadialFisheye => "SIMPLE_RADIAL_FISHEYE" {
-            focal_length, principal_point_x, principal_point_y, radial_distortion_k1,
-        },
-        RadialFisheye => "RADIAL_FISHEYE" {
-            focal_length, principal_point_x, principal_point_y,
-            radial_distortion_k1, radial_distortion_k2,
-        },
-        ThinPrismFisheye => "THIN_PRISM_FISHEYE" {
-            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
-            radial_distortion_k1, radial_distortion_k2,
-            tangential_distortion_p1, tangential_distortion_p2,
-            radial_distortion_k3, radial_distortion_k4,
-            thin_prism_sx1, thin_prism_sy1,
-        },
-        RadTanThinPrismFisheye => "RAD_TAN_THIN_PRISM_FISHEYE" {
-            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
-            radial_distortion_k0, radial_distortion_k1, radial_distortion_k2,
-            radial_distortion_k3, radial_distortion_k4, radial_distortion_k5,
-            tangential_distortion_p0, tangential_distortion_p1,
-            thin_prism_s0, thin_prism_s1, thin_prism_s2, thin_prism_s3,
-        },
-        FullOpenCV => "FULL_OPENCV" {
-            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
-            radial_distortion_k1, radial_distortion_k2,
-            tangential_distortion_p1, tangential_distortion_p2,
-            radial_distortion_k3, radial_distortion_k4,
-            radial_distortion_k5, radial_distortion_k6,
-        },
-        Equirectangular => "EQUIRECTANGULAR" {},
-        SimpleFisheye => "SIMPLE_FISHEYE" {
-            focal_length, principal_point_x, principal_point_y,
-        },
-        Fisheye => "FISHEYE" {
-            focal_length_x, focal_length_y, principal_point_x, principal_point_y,
-        },
-    }
-    custom {
-        SfmtoolFisheye => "SFMTOOL_FISHEYE" as SFMTOOL_FISHEYE,
-        SfmtoolPinhole => "SFMTOOL_PINHOLE" as SFMTOOL_PINHOLE,
-    }
+sfmtool_archive_io::with_camera_models!(camera_models);
+
+/// A fixed-arity model looked up by its model-name string: the name as the
+/// table holds it and its parameter names in declaration order, or `None` for a
+/// name that is not a fixed-arity model (a custom model included).
+///
+/// The one way to ask what a model would carry before there is a camera of it,
+/// which a caller building a camera of a named model from another camera's
+/// parameters needs.
+pub(crate) fn fixed_arity_model_by_name(
+    model: &str,
+) -> Option<(&'static str, &'static [&'static str])> {
+    FIXED_ARITY_CAMERA_MODELS
+        .iter()
+        .find(|(name, _)| *name == model)
+        .copied()
 }
 
 impl CameraModel {
@@ -361,83 +288,32 @@ fn get_param(
     model: &str,
     name: &str,
 ) -> Result<f64, CameraIntrinsicsError> {
-    params
-        .get(name)
-        .copied()
-        .ok_or_else(|| CameraIntrinsicsError::MissingParameter {
+    params.get(name).copied().ok_or_else(|| {
+        CameraParameterError::MissingParameter {
             model: model.to_string(),
             parameter: name.to_string(),
-        })
+        }
+        .into()
+    })
 }
 
-/// Read the variable-length radial spline both sfmtool spline models carry:
-/// the domain end under `domain_end_key` (`bspline_theta_max` for the fisheye,
-/// `bspline_rho_max` for the pinhole) and the coefficients
-/// `bspline_c0..bspline_c{N−1}`. Returns `(domain_end, coefficients)`.
+/// Read the radial spline of a spline model's parameters: the domain end under
+/// `domain_end_key` (`bspline_theta_max` for the fisheye, `bspline_rho_max` for
+/// the pinhole) and the coefficients `bspline_c0..bspline_c{N−1}`, where
+/// `bspline_coeff_count` is `N`. Returns `(domain_end, coefficients)`.
 ///
-/// `bspline_coeff_count` DECLARES the number of coefficients, and the map must
-/// carry exactly `bspline_c0..bspline_c{N−1}`. An index below the declared
-/// count that is absent is a hole; a `bspline_c*` key at or beyond it is a
-/// stray. Either way the parameter map is corrupt — counting the keys instead
-/// would silently accept both as a shorter or longer spline.
-///
-/// The count must also be a length the models define: zero (the empty spline,
-/// the identity) or at least [`MIN_BSPLINE_COEFFS`], since a clamped cubic
-/// basis needs them. Exactly one coefficient is no spline they can evaluate,
-/// so it is rejected rather than silently read as the identity.
-///
-/// The domain end must be a real interval: zero, negative or non-finite leaves
-/// the basis nothing to live on (`+∞` would put every knot at infinity), so it
-/// is corrupt rather than a camera with a degenerate spline.
+/// `check_camera_parameters` has already found the count, the coefficients and
+/// the domain end to be ones the models can use.
 fn get_bspline(
     params: &BTreeMap<String, f64>,
     model: &str,
     domain_end_key: &str,
 ) -> Result<(f64, Vec<f64>), CameraIntrinsicsError> {
-    let declared = get_param(params, model, "bspline_coeff_count")?;
-    if !declared.is_finite()
-        || declared < 0.0
-        || declared.fract() != 0.0
-        || (declared > 0.0 && declared < MIN_BSPLINE_COEFFS as f64)
-    {
-        return Err(CameraIntrinsicsError::InvalidParameter {
-            model: model.to_string(),
-            parameter: "bspline_coeff_count".to_string(),
-        });
-    }
-    let n = declared as usize;
-    // Cap the reservation by the map size: the declared count is untrusted,
-    // and any index it claims beyond what the map holds errors out as a
-    // missing coefficient below.
-    let mut bspline = Vec::with_capacity(n.min(params.len()));
-    for i in 0..n {
-        bspline.push(get_param(params, model, &format!("bspline_c{i}"))?);
-    }
-    let stray = params.keys().find(|k| {
-        // `bspline_coeff_count` shares the coefficient prefix but is the
-        // declaration itself, never a coefficient. An index is a coefficient
-        // only in the spelling the writer uses: `bspline_c01` or `bspline_c+1`
-        // parse to an in-range index but are not the key that index was read
-        // from, so they are strays too.
-        k.as_str() != "bspline_coeff_count"
-            && k.strip_prefix("bspline_c").is_some_and(
-                |i| !matches!(i.parse::<usize>(), Ok(j) if j < n && j.to_string() == i),
-            )
-    });
-    if let Some(stray) = stray {
-        return Err(CameraIntrinsicsError::InvalidParameter {
-            model: model.to_string(),
-            parameter: stray.clone(),
-        });
-    }
-    let domain_end = get_param(params, model, domain_end_key)?;
-    if !(domain_end > 0.0 && domain_end.is_finite()) {
-        return Err(CameraIntrinsicsError::InvalidParameter {
-            model: model.to_string(),
-            parameter: domain_end_key.to_string(),
-        });
-    }
-    Ok((domain_end, bspline))
+    let n = get_param(params, model, "bspline_coeff_count")? as usize;
+    let bspline = (0..n)
+        .map(|i| get_param(params, model, &format!("bspline_c{i}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((get_param(params, model, domain_end_key)?, bspline))
 }
 
 /// Write the declared coefficient count and one key per coefficient — the
@@ -457,6 +333,7 @@ impl TryFrom<&SfmrCamera> for CameraIntrinsics {
     fn try_from(cam: &SfmrCamera) -> Result<Self, Self::Error> {
         let p = &cam.parameters;
         let m = cam.model.as_str();
+        check_camera_parameters(m, cam.width, cam.height, p)?;
 
         // Custom models first: their parameter lists are not derivable from
         // field identifiers, so they never reach the fixed-arity table.
@@ -483,28 +360,6 @@ impl TryFrom<&SfmrCamera> for CameraIntrinsics {
             }
             other => fixed_arity_from_sfmr(other, p)?,
         };
-
-        // Every key must be one the model defines: a key it does not is
-        // refused rather than dropped, since the camera would otherwise be
-        // read as something other than what its writer meant.
-        let names = model.parameter_names();
-        if let Some(unknown) = p.keys().find(|k| !names.iter().any(|n| n == k.as_str())) {
-            if model.is_equirectangular() {
-                return Err(CameraIntrinsicsError::PanoramaParameter {
-                    parameter: unknown.clone(),
-                });
-            }
-            return Err(CameraIntrinsicsError::UnknownParameter {
-                model: m.to_string(),
-                parameter: unknown.clone(),
-            });
-        }
-        if model.is_equirectangular() && (cam.width == 0 || cam.height == 0) {
-            return Err(CameraIntrinsicsError::PanoramaSize {
-                width: cam.width,
-                height: cam.height,
-            });
-        }
 
         Ok(CameraIntrinsics {
             model,

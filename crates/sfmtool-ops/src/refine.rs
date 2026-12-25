@@ -15,7 +15,7 @@ use crate::error::OpError;
 use crate::normal::{noun, TrackNormalFamily};
 use crate::op::{Op, OpMeta};
 use crate::port::Inputs;
-use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
+use crate::reconstruction::{of_the_input, ReconstructionInput, ReconstructionOutput};
 use crate::text::{OpText, VersionLabel};
 
 mod outcome;
@@ -29,7 +29,8 @@ pub struct RefineAllNormalsOptions {
     /// pending point edits included. When unset, every finite point. An
     /// index that names no point of the input, one deleted or replaced or
     /// past the last, is refused. The report numbers the points of the
-    /// output, which differ where the input has pending edits.
+    /// reconstruction the run returns, whose indexes can differ where the
+    /// input has pending edits.
     #[param(advanced)]
     pub point_indexes: Option<Vec<u32>>,
 }
@@ -41,8 +42,15 @@ pub struct RefineAllNormalsOptions {
 /// and the output is a reconstruction with none. So there are two numberings
 /// of the points: [`RefineAllNormalsOptions::point_indexes`] are indexes into
 /// the input as it is given, and the report's
-/// [`index`](sfmtool_core::bench::RefinedNormal::index) is the point's index
-/// in the output. They are the same for an input with no pending edits.
+/// [`points`](RefineNormalsReport::points) go by the indexes of the output.
+/// They are the same for an input with no pending edits.
+///
+/// A run that wrote no point leaves the input unchanged
+/// ([`ReconstructionOutput::Unchanged`]), and its report goes by the indexes of
+/// the input as it was given. A point is written where its normal turned away
+/// from the stored one, and also where the step discarded the measured patch
+/// surface the point held, so a run that turned no normal and discarded a
+/// surface writes a next version.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RefineAllNormals;
 
@@ -57,10 +65,10 @@ impl Op for RefineAllNormals {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Refine All Normals",
-            doc: "Run a normal step on each finite point and commit the turned patch. \
-                  `point_indexes` number the input's points; the report's `index` \
-                  numbers the output's, which differ where the input has pending \
-                  point edits.",
+            doc: "Run a normal step on each finite point and commit the turned patch. A \
+                  run that turns no normal and discards no measured patch surface \
+                  leaves the reconstruction unchanged. \
+                  `point_indexes` number the points of the reconstruction the run is given.",
             good_for: "",
         }
     }
@@ -96,7 +104,7 @@ impl Op for RefineAllNormals {
                     .collect()
             })
             .transpose()?;
-        let (next, report) = refine_normals_by(
+        let (next, mut report) = refine_normals_by(
             &recon,
             images,
             pool,
@@ -104,7 +112,15 @@ impl Op for RefineAllNormals {
             point_indexes.as_deref(),
             progress,
         )?;
-        Ok((ReconstructionOutput::next(next, map), report))
+        // A run that wrote no point has no version to make: a normal that a
+        // step turned back to what the point stores counts as none.
+        let output = if report.changed() {
+            ReconstructionOutput::next(next, map)
+        } else {
+            report.points = of_the_input(report.points, &map);
+            ReconstructionOutput::Unchanged
+        };
+        Ok((output, report))
     }
 
     fn text(params: &RefineAllNormalsOptions, report: &RefineNormalsReport) -> OpText {

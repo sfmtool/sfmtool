@@ -35,7 +35,10 @@ pub(crate) const BSPLINE_SUPPORT: usize = 4;
 /// Minimum coefficient count for the spline to be defined: `N` coefficients
 /// span a clamped cubic basis of `N + 2` functions, and a cubic basis needs
 /// at least 4. Coefficient vectors shorter than this evaluate as `δ ≡ 0`.
-pub(crate) const MIN_BSPLINE_COEFFS: usize = 2;
+///
+/// The rule for a camera's parameters holds the number, since a camera with one
+/// coefficient is refused.
+pub(crate) use sfmtool_archive_io::MIN_BSPLINE_COEFFS;
 
 /// Weight of the second-difference penalty on a spline's coefficients, per
 /// data row and per coefficient. The camera refit and the bundle adjustment's

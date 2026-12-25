@@ -6,10 +6,13 @@
 //! the versions of both formats that sfmtool 0.4.1 and older releases wrote,
 //! and `EQUIRECTANGULAR`, which had four parameters in those versions and has
 //! none now. The formats differ only in the version at which the two changed,
-//! which each holds.
+//! which each holds. [`validate_stored_cameras`] checks a file's cameras in
+//! their current form.
 
 use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
+
+use crate::camera_model::{check_camera_parameters, EQUIRECTANGULAR};
 
 /// The stored name of the distortion-free equidistant fisheye camera model,
 /// `θ = r / f`.
@@ -17,10 +20,6 @@ const SIMPLE_FISHEYE: &str = "SIMPLE_FISHEYE";
 
 /// The name [`SIMPLE_FISHEYE`] has in a file of an older format version.
 const SIMPLE_FISHEYE_FORMER_NAME: &str = "EQUIDISTANT_FISHEYE";
-
-/// The stored name of the full 360° × 180° panorama, which its image width and
-/// height describe whole.
-const EQUIRECTANGULAR: &str = "EQUIRECTANGULAR";
 
 /// The parameters [`EQUIRECTANGULAR`] has in a file of an older format
 /// version: the pixel scales `fx`, `fy` in pixels per radian of longitude and
@@ -93,14 +92,18 @@ pub fn convert_former_camera(
     Ok(())
 }
 
-/// Check that none of `cameras`, the model names and parameters of a file's
-/// cameras in order, has a form that only an older format version uses: the
-/// name `EQUIDISTANT_FISHEYE`, or any parameter of an `EQUIRECTANGULAR` camera.
-/// The error names the camera and the current form.
+/// Check that every one of `cameras`, the model name, image width and height and
+/// parameters of each of a file's cameras in order, is one the current format
+/// versions store. The error names the camera by its index.
+///
+/// A camera in a form only an older version uses, the name
+/// `EQUIDISTANT_FISHEYE` or any parameter of an `EQUIRECTANGULAR` camera, is
+/// refused with the current form, and any other by the rule of
+/// [`check_camera_parameters`].
 pub fn validate_stored_cameras<'a>(
-    cameras: impl IntoIterator<Item = (&'a str, &'a BTreeMap<String, f64>)>,
+    cameras: impl IntoIterator<Item = (&'a str, u32, u32, &'a BTreeMap<String, f64>)>,
 ) -> Result<(), String> {
-    for (camera, (model, parameters)) in cameras.into_iter().enumerate() {
+    for (camera, (model, width, height, parameters)) in cameras.into_iter().enumerate() {
         if model == SIMPLE_FISHEYE_FORMER_NAME {
             return Err(format!(
                 "camera {camera} has the model {SIMPLE_FISHEYE_FORMER_NAME}, a name only older \
@@ -116,6 +119,8 @@ pub fn validate_stored_cameras<'a>(
                 ));
             }
         }
+        check_camera_parameters(model, width, height, parameters)
+            .map_err(|e| format!("camera {camera}: {e}"))?;
     }
     Ok(())
 }

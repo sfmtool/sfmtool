@@ -602,6 +602,40 @@ class TestBuildIntrinsicsFromCameraConfig:
             )
 
 
+@pytest.mark.parametrize(
+    ("parameters", "message"),
+    [
+        (
+            '{"focal_length": -97, "principal_point_x": 135, "principal_point_y": 240,'
+            ' "radial_distortion_k1": 0}',
+            "invalid parameter 'focal_length' for camera model 'SIMPLE_RADIAL': -97 is "
+            "not positive and finite",
+        ),
+        (
+            '{"radial_distortion_k1": NaN}',
+            "invalid parameter 'radial_distortion_k1' for camera model "
+            "'SIMPLE_RADIAL': NaN is not finite",
+        ),
+    ],
+)
+def test_a_value_the_camera_cannot_use_is_refused_naming_the_file(
+    isolated_test_image: Path, parameters: str, message: str
+):
+    """In a full block and in one with distortion alone, which take the rest
+    from EXIF. Python's JSON reader takes a NaN."""
+    from sfmtool.camera.setup import intrinsics_for_image
+
+    folder = isolated_test_image.parent
+    config = folder / "camera_config.json"
+    config.write_text(
+        '{"version": 1, "camera_intrinsics": {"model": "SIMPLE_RADIAL", '
+        f'"width": 270, "height": 480, "parameters": {parameters}}}}}'
+    )
+    with pytest.raises(CameraConfigError) as excinfo:
+        intrinsics_for_image(isolated_test_image, CameraConfigResolver(folder), None)
+    assert str(excinfo.value) == f"{config.resolve()}: {message}"
+
+
 # ---------------------------------------------------------------------------
 # intrinsics_for_image with --camera-model: the camera_config.json camera is
 # refit to the model

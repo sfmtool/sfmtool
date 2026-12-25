@@ -530,9 +530,13 @@ A value can be keyed by the index of an object's elements: per image, per
 camera or per point, for example `residual: PerPoint<f32>` or
 `turn_deg: PerPoint<f64>`. Reports hold such arrays today without saying what
 they are keyed by: `ColourCalibration::image_record_standard_errors_stops_rgb`
-is one entry per image, `ReprojectionNoise::per_camera_sigma_px`
+is one entry per image, and `ReprojectionNoise::per_camera_sigma_px`
 ([`analysis/reprojection_noise.rs`](../../crates/sfmtool-core/src/analysis/reprojection_noise.rs))
-one per camera, and `RefineNormalsReport::points` one record per point.
+one per camera. A value per point is built as `PerPoint<T>`
+([params.md § A value per point](../params.md#a-value-per-point)), whose entries
+carry the index of their point, and `RefineNormalsReport::points` and
+`ExpandTrackViewsReport::points` are such values. One per image or per camera
+has no field type yet.
 
 What each surface does with a keyed value:
 
@@ -1626,9 +1630,20 @@ Part 1 of step 4 built these, and [ops.md](../ops.md#why-it-is-shaped-this-way)
 gives the reasons:
 
 - **Where the index map lives, and how a run says it changed nothing**: both in
-  the output, whose variants are "unchanged" and the next value. Each has the
-  map, which leads to the indexes the values use, the fold of pending edits
-  included.
+  the output, whose variants are "unchanged" and the next value. The next value
+  has the map from the input's points to its own, the fold of pending edits
+  included. "Unchanged" needs none, since the input stands with its indexes as
+  they were.
+- **Which field type marks a value per point, and what its indexes name**,
+  decided by the maintainer: `PerPoint<T>` is a field type of the values schema,
+  which a surface treats by the schema and not by an op's field names. Its
+  indexes name the points of the reconstruction the run returned, which for a run
+  that says "unchanged" is the input itself. Built in step 5
+  ([params.md](../params.md#a-value-per-point)).
+- **Whether Refine All Normals says "unchanged"**, decided by the maintainer: it
+  does, on every surface, where the run wrote no point, and no version is pushed.
+  A run that turned no normal but discarded a measured patch surface wrote those
+  points, so it makes a next version ([ops.md](../ops.md#the-ops)).
 - **How an op declares what its run reads**: by the type of the resources its
   run takes. Photographs and the SIFT index are the resources built, and
   Expand All Track Views reads both. A run at given settings can read less
@@ -1667,17 +1682,13 @@ gives the reasons:
   speaks for the whole package. So the choice is for the package: no
   stubs, stubs for all of the extension's modules with `py.typed`, or one for
   `ops` alone, which some editors read without the marker.
-- **Whether Refine All Normals says "unchanged"** where no normal turned. It
-  always writes a next version, as it did, on every surface. To decide in part 2
-  of step 5, where it says whether the viewer pushes a version.
 - **What MCP returns**: the sentence and the values that are not per element, and
-  the others on request. The values schema has to mark which those are. The
-  recommended answer. Part 3 of step 4 left it open: the tool of an op returns
-  the sentence and no values, as before. To decide in step 5, whose two ops have
-  values per point. The `PerPoint` value waits for it: which field type marks a
-  value per point, what its indexes name in a run that says its input is
-  unchanged, and what a reply leaves out. Until then the per-point statuses are
-  the field `points` of the two ops' values, which Python returns whole.
+  the others on request. The recommended answer. The values schema marks a value
+  per point by its field type, `PerPoint`. Part 3 of step 4 left it open: the
+  tool of an op returns the sentence and no values, as before. It is built with
+  the move of the two ops' MCP tools onto the shared path, the rest of step 5.
+  Until then the per-point statuses are the field `points` of the two ops'
+  values, which Python returns whole.
 
 ## Migration plan
 
@@ -1722,8 +1733,8 @@ One op at a time, each step leaving every surface working:
    Refine All Normals and Track View's normal entries both open. Left of this
    step: the narrative and the index map, which step 4 builds and step 5 gives
    to Refine All Normals; the masked plane's `warm_start` as an optional input
-   port, in step 6 with the bench's tasks; the `PerPoint` value, in step 5,
-   whose MCP reply has to tell per-point values from the rest; the facts, which
+   port, in step 6 with the bench's tasks; the `PerPoint` value, which step 5
+   built; the facts, which
    wait for pipelines; and the `ImageSet` port, in place of the photographs
    `OpContext` passes today.
 3. Evaluate the schema, the sheet and the registration tests on that one
@@ -1797,13 +1808,15 @@ One op at a time, each step leaving every surface working:
    help functions and sentences that Python and `sfm xform` had for the two are
    gone.
 
-   Part 2 is left: `start_op` prepares the photographs of an op that declares
+   Part 2 is built in two changes. The first is built: the per-point statuses of
+   the two reports are `PerPoint` values, and Refine All Normals says "unchanged"
+   on every surface, the viewer pushing no version. The second is left:
+   `start_op` prepares the photographs of an op that declares
    them, decoding under the task's progress with the node's photograph cache; the
    viewer's start function, job, gate and sentence of each of the two, their two
    settings dialogs where the shared one can serve, and their `Command` variants
-   in MCP are removed; and the [open choices](#open-choices) that need these two
-   ops are settled: whether Refine All Normals says "unchanged", what MCP
-   returns, and with it the `PerPoint` value. Refine All Normals keeps its
+   in MCP are removed; and what MCP returns of an op's values
+   ([open choices](#open-choices)) is built. Refine All Normals keeps its
    submenu with an entry per member.
 
    The step is done when no surface calls `refine_normals_by`

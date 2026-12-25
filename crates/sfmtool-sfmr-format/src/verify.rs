@@ -272,11 +272,12 @@ fn verify_cameras_section<R: Read + Seek>(
             stored.cameras_xxh128
         ));
     }
-    // The models an older file stores another way are that version's own, which
-    // the reader converts, so one it cannot convert is reported. The hash above
+    // The models an older file stores another way are that version's own, so its
+    // cameras are converted and then checked, as the reader does. The hash above
     // is over the bytes the file stores.
     let checked = if metadata.version < COLMAP_CAMERA_MODELS_FORMAT_VERSION {
-        convert_former_cameras(&mut cameras.clone())
+        let mut converted = cameras.clone();
+        convert_former_cameras(&mut converted).and_then(|()| validate_stored_cameras(&converted))
     } else {
         validate_stored_cameras(&cameras)
     };

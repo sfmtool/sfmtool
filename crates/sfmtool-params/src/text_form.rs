@@ -17,6 +17,7 @@ use crate::doc_text::plain_paragraph;
 use crate::error::{ParamPath, ParamsError, ParamsErrorKind, PathSegment};
 use crate::field::wrong_type;
 use crate::json::integer_value;
+use crate::per_point::as_list;
 use crate::schema::{Field, FieldType, OpChoiceType, Schema};
 use crate::sheet::{apply_edit, lookup, resolve, Edit};
 
@@ -387,7 +388,7 @@ fn bare_edit(field_type: &FieldType, text: String, path: &ParamPath) -> Result<E
                 ),
             ));
         }
-        FieldType::List(_) => {
+        FieldType::List(_) | FieldType::PerPoint(_) => {
             return Err(bad_text(
                 path,
                 &format!("a list is written [A,B,…], got {text:?}"),
@@ -520,6 +521,7 @@ fn takes_text(field_type: &FieldType) -> String {
         FieldType::Struct(_) => "group".to_owned(),
         FieldType::Optional(item) => format!("{} or none", takes_text(item)),
         FieldType::List(item) => format!("list of {}, as [A,B]", takes_text(item)),
+        FieldType::PerPoint(item) => takes_text(&as_list(item)),
         FieldType::OpChoice(choice) => choice.ids().join("|"),
     }
 }
