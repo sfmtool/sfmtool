@@ -72,7 +72,9 @@ fn kdf_err_to_py(err: KdfError, direction: Direction) -> PyErr {
         KdfError::InvalidFormat(_) | KdfError::ShapeMismatch(_) | KdfError::Integrity(_) => {
             FormatFault::Content
         }
-        KdfError::InvalidQuery(_) | KdfError::ScalarType { .. } => FormatFault::Request,
+        KdfError::InvalidQuery(_) | KdfError::InvalidOptions(_) | KdfError::ScalarType { .. } => {
+            FormatFault::Request
+        }
     };
     fault_to_py(fault, message, direction)
 }

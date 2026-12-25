@@ -845,7 +845,12 @@ says, with or without a `Progress`:
   cache, `read_level`, `read_tile` or `read_region`, that the cache cannot
   answer from what it holds: one that may make a mipmap, decode the
   photograph whole, or wait while another thread does either in the same
-  cache. So do `DemoScene.render`,
+  cache. So do `constellation_query` and `constellation_at_pixel` of
+  `sfmtool.spatial.KdForest` and `LazyKdForest` and
+  `sfmtool.bench.search_descriptors`, whose index batch runs on the pool and
+  whose fits report nothing until each ends
+  ([kdf-constellation-query.md](core/features/kdf-constellation-query.md#python-bindings)),
+  `DemoScene.render`,
   `reconstruction` and `write_workspace`, which render on the rayon pool,
   and `SfmrReconstruction.read_texel_agreement`, `render_patch_surfaces`,
   `drop_patch_surfaces` and `save`, which read, render or gather image

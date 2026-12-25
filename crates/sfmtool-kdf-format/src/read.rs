@@ -346,12 +346,13 @@ impl<S: KdfScalar> KdfFile<S> {
     /// The image table of a file with SIFT sources is read here, so a file
     /// whose image names break the image name rule or repeat is refused at
     /// open, with [`KdfError::InvalidFormat`], and no query checks them again.
+    ///
+    /// The options are checked before the file is touched: a `query_workers`
+    /// that is 0 or above [`KdfOpenOptions::MAX_QUERY_WORKERS`] is
+    /// [`KdfError::InvalidOptions`], and a byte limit of 0 is
+    /// [`KdfError::ResourceLimit`].
     pub fn open(path: &Path, options: KdfOpenOptions) -> Result<Self, KdfError> {
-        if options.query_workers == 0 {
-            return Err(KdfError::ResourceLimit(
-                "query_workers must be positive".into(),
-            ));
-        }
+        options.check_query_workers()?;
         if options.cache_bytes == 0
             || options.max_in_flight_bytes == 0
             || options.max_compressed_bytes == 0

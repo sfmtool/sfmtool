@@ -483,6 +483,8 @@ The bindings that pass `Watch::Polled` are `refine_normals`,
 `refine_photometric_ransac`,
 `render_consensus_atlas`, `DemoScene.render`, `reconstruction` and
 `write_workspace`,
+the k-d forests' `constellation_query` and `constellation_at_pixel`,
+`sfmtool.bench.search_descriptors`,
 `SfmrReconstruction`'s `read_texel_agreement`, `render_patch_surfaces`,
 `drop_patch_surfaces`, `calibrate_colour_model`,
 `calibrate_uncalibrated_images` and `save`, and `SiftWriteQueue`'s waits

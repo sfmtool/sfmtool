@@ -226,7 +226,7 @@ pub(crate) fn query<'py>(
                 )));
             }
             let data: std::borrow::Cow<[u8]> = to_contiguous!(descriptors);
-            run(py, progress, Watch::AtEvents, |p| {
+            run(py, progress, Watch::Polled, |p| {
                 constellation_query(
                     index,
                     sources,
@@ -241,7 +241,7 @@ pub(crate) fn query<'py>(
                 )
             })?
         }
-        (None, Some(ids)) => run(py, progress, Watch::AtEvents, |p| {
+        (None, Some(ids)) => run(py, progress, Watch::Polled, |p| {
             constellation_query(
                 index,
                 sources,
@@ -279,7 +279,7 @@ pub(crate) fn at_pixel<'py>(
     progress: Option<&PyProgress>,
 ) -> PyResult<Py<PyDict>> {
     let params = ConstellationParams::try_from(options)?;
-    let found = run(py, progress, Watch::AtEvents, |p| {
+    let found = run(py, progress, Watch::Polled, |p| {
         constellation_at_pixel(
             index,
             sources,

@@ -403,6 +403,8 @@ impl<S> LazyKdForest<S>
 where
     S: ForestScalar + KdfScalar,
 {
+    /// Open a `.kdf` as [`KdfFile::open`] does, with its checks on `options`,
+    /// and start the `query_workers` threads the batch queries run on.
     pub fn open(path: &Path, options: KdfOpenOptions) -> Result<Self, KdfError> {
         let worker_count = options.query_workers;
         let file = KdfFile::open(path, options)?;
@@ -410,7 +412,11 @@ where
             .num_threads(worker_count)
             .thread_name(|i| format!("kdf-query-{i}"))
             .build()
-            .map_err(|e| KdfError::ResourceLimit(format!("could not create query pool: {e}")))?;
+            .map_err(|e| {
+                KdfError::ResourceLimit(format!(
+                    "could not start {worker_count} query_workers threads: {e}"
+                ))
+            })?;
         let mut tree_node_offsets = Vec::with_capacity(file.tree_count() + 1);
         let mut total = 0usize;
         for tree in 0..file.tree_count() {

@@ -58,6 +58,9 @@ pub enum KdfError {
     /// A query supplied an invalid feature ID, tree address, or output shape.
     #[error("invalid query: {0}")]
     InvalidQuery(String),
+    /// A field of [`KdfOpenOptions`] has a value no file can be opened with.
+    #[error("invalid open options: {0}")]
+    InvalidOptions(String),
     /// A SIFT file required by explicit source verification does not exist.
     #[error("source file is missing: {0}")]
     MissingSource(PathBuf),
@@ -216,8 +219,36 @@ pub struct KdfOpenOptions {
     pub max_chunk_bytes: usize,
     /// Number of independent archive readers, and the query worker count used by the core lazy forest.
     ///
-    /// Must be positive; defaults to one worker.
+    /// From 1 to [`MAX_QUERY_WORKERS`](Self::MAX_QUERY_WORKERS); defaults to
+    /// one worker.
     pub query_workers: usize,
+}
+
+impl KdfOpenOptions {
+    /// The most [`query_workers`](Self::query_workers) a file is opened with.
+    ///
+    /// On Windows an open reopens the file once per worker for each of its
+    /// corpora, and the core lazy forest starts one thread per worker, so a
+    /// count given by mistake would use up the machine's handles and threads.
+    /// More workers than the machine has logical processors do no more work at
+    /// once, and this is twice the 2,048 that Windows Server 2025 Datacenter:
+    /// Azure Edition allows.
+    pub const MAX_QUERY_WORKERS: usize = 4096;
+
+    /// Refuse a `query_workers` outside `1..=MAX_QUERY_WORKERS`, naming it.
+    pub(crate) fn check_query_workers(&self) -> Result<(), KdfError> {
+        let refuse = |what: String| {
+            Err(KdfError::InvalidOptions(format!(
+                "query_workers must be {what}, got {}",
+                self.query_workers
+            )))
+        };
+        match self.query_workers {
+            0 => refuse("at least 1".into()),
+            1..=Self::MAX_QUERY_WORKERS => Ok(()),
+            _ => refuse(format!("at most {}", Self::MAX_QUERY_WORKERS)),
+        }
+    }
 }
 
 impl Default for KdfOpenOptions {

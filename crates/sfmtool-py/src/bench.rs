@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use ndarray::{Array2, Array3, Array4};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2, PyReadonlyArray3};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyDictMethods, PyList};
 
@@ -38,8 +38,8 @@ use sfmtool_core::bench::{
     unpin_verdicts as core_unpin_verdicts, Bench, BenchItem, ClusterSeed, CreateTrackOptions, Edge,
     EditableTrack, EvaluateOptions, EvaluateReport, FitOptions, FitReport, Found,
     GeometrySearchOptions, GeometrySearchReport, Observation, ObservationSeed, Provenance,
-    ResizeReport, SearchOptions, SearchReport, StageKind, TiltReport, TrackClassification, Verdict,
-    Viewpoint, DEFAULT_RADIUS_PX,
+    ResizeReport, SearchError, SearchOptions, SearchReport, StageKind, TiltReport,
+    TrackClassification, Verdict, Viewpoint, DEFAULT_RADIUS_PX,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::{ConstellationParams, ImageKeypoints};
@@ -52,6 +52,7 @@ use sfmtool_core::progress::Progress;
 
 use crate::helpers::{kernel_err, value_err};
 use crate::patches::views::{resolve_pyramids, PosedViews};
+use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 use crate::spatial::constellation_query::DEFAULTS as QUERY_DEFAULTS;
 use crate::spatial::kdf::PyLazyKdForest;
@@ -2277,6 +2278,10 @@ fn commit(
 ///     min_inliers: Fewest agreeing correspondences an image needs.
 ///     Remaining arguments are the constellation query's, as
 ///     :meth:`LazyKdForest.constellation_query` takes them.
+///     progress: A :class:`sfmtool.progress.Progress` the search reports
+///         through, in the phase ``query index``, and is cancelled by. The
+///         search runs with the GIL released on a thread of its own, so Ctrl+C
+///         stops it too, with or without a ``progress``.
 ///
 /// Returns:
 ///     ``(EditableTrack, report)``. The report carries ``observation``,
@@ -2286,7 +2291,11 @@ fn commit(
 ///     ``image``, ``inliers``, ``correspondences``, ``affine``, ``pixel`` and
 ///     ``found`` -- ``"added"`` with the index it took, ``"already_in_track"``
 ///     with the observation that holds the image, or ``"own_image"``.
-///     Raises ``ValueError`` with the reason when the search is refused.
+///
+/// Raises:
+///     ValueError: the search is refused, with the reason, or ``k`` is above
+///         1024 or ``iterations`` above 100,000.
+///     InterruptedError: ``progress`` was cancelled.
 #[pyfunction]
 #[pyo3(signature = (track, observation, positions, affine_shapes, forest, *,
                     radius_px = DEFAULT_RADIUS_PX, min_inliers = QUERY_DEFAULTS.min_inliers,
@@ -2296,7 +2305,8 @@ fn commit(
                     min_correspondences = QUERY_DEFAULTS.min_correspondences,
                     one_hit_per_image = QUERY_DEFAULTS.one_hit_per_image,
                     same_image_ratio = QUERY_DEFAULTS.same_image_ratio,
-                    max_scale = QUERY_DEFAULTS.max_scale, seed = QUERY_DEFAULTS.seed))]
+                    max_scale = QUERY_DEFAULTS.max_scale, seed = QUERY_DEFAULTS.seed,
+                    progress = None))]
 #[allow(clippy::too_many_arguments)]
 fn search_descriptors(
     py: Python<'_>,
@@ -2316,6 +2326,7 @@ fn search_descriptors(
     same_image_ratio: f32,
     max_scale: f64,
     seed: u64,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let keypoints = read_keypoints(&positions, &affine_shapes)?;
     let options = SearchOptions {
@@ -2340,18 +2351,20 @@ fn search_descriptors(
         radius_px,
         min_inliers,
     };
-    let (next, report) = py
-        .detach(|| {
-            core_search_descriptors(
-                &track.inner,
-                observation,
-                &keypoints,
-                forest.inner(),
-                &options,
-                &Progress::none(),
-            )
-        })
-        .map_err(value_err)?;
+    let (next, report) = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        core_search_descriptors(
+            &track.inner,
+            observation,
+            &keypoints,
+            forest.inner(),
+            &options,
+            progress,
+        )
+    })?
+    .map_err(|e| match e {
+        SearchError::Cancelled => PyInterruptedError::new_err(e.to_string()),
+        other => value_err(other),
+    })?;
     let d = search_report_dict(py, &report)?;
     Ok((
         PyEditableTrack {
