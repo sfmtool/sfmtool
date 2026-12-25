@@ -33,7 +33,13 @@ used. Directories are expanded recursively, keeping only files ending in
 `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff` or `.bmp` (in any letter case), the
 photographs of
 [workspace.md § Which files are photographs](../../workspace/workspace.md#which-files-are-photographs);
-a file named directly is used whatever its extension. The command errors if no image remains after expansion
+a file named directly is used whatever its extension. An image that `PATHS`
+names more than once, such as by its directory and by its own path, is used
+once, at its first place and as the first path spells it, and the printed
+counts and `--range` count it once; nothing is printed about the repeat. Two
+paths name one image when they are equal once made absolute with `.` and `..`
+folded, without regard to letter case on Windows. An image reached through a
+link has another path, so it counts as another image. The command errors if no image remains after expansion
 and `--range` filtering.
 
 `-r/--range` also accepts the name of one of the workspace's named image lists:

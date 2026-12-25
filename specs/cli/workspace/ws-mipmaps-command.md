@@ -45,7 +45,8 @@ For a build and a check, each path that is a directory is expanded as
 `.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp` without regard to case,
 recursively, skipping every
 directory named `.sfm-mipmaps`), and a path that is a file is taken as it is,
-so the two commands read the same images under the same paths. A path with
+so the two commands read the same images under the same paths, each once
+however many of the paths name it. A path with
 no image under it is a usage error. Each photograph belongs to the workspace
 found by the upward search from it, so a path whose tree holds a nested
 workspace reaches that workspace's photographs, whose mipmaps are under the

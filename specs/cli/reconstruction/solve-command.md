@@ -48,7 +48,10 @@ sfm solve PATHS... --incremental | --global [OPTIONS...]
 ```
 
 `PATHS` is required. It can be image files/directories (matching is run internally) or a
-single `.matches` file (pre-computed matches are used directly).
+single `.matches` file (pre-computed matches are used directly). An image that `PATHS`
+names more than once, such as by its directory and by its own path, is solved once
+([sift-command.md § Command Syntax](../image-feature/sift-command.md#command-syntax) says
+when two paths name one image).
 
 ## Solver Selection
 
