@@ -138,7 +138,7 @@ def test_a_joint_calibration_is_saved_and_its_summary_states_the_file(workspace)
     # seoul_bull's camera has data for a response and its response is not
     # calibrated, so the summary lists it with a reason. Which reason is not
     # pinned: it is `not_better`, the camera's leftover in stored levels
-    # higher with the response by 0.012 (2.938 against 2.951), too close to
+    # higher with the response by 0.009 (2.888 against 2.897), too close to
     # pin; the reasons themselves are tested in Rust, on constructed cases
     # with wide margins.
     assert model["camera_response_status"].tolist() == [0]
