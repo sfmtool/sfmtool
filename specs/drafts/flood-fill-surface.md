@@ -2,11 +2,14 @@
 
 **Status:** Draft. Nothing here is built and nothing is decided. The draft
 takes as given how the work is done by hand in SfM Explorer today (§ "The hand
-process"), and proposes an operation that does the same from one patch. Not
-decided: the spacing of the patches, the test that says a surface has ended
-and its thresholds, what is done about thinly observed patches, whether the
-run deletes the points it supersedes, and the operation's names. See
-[Open questions](#open-questions).
+process"), read from one recorded session's edit history and from the sheets
+that session's saved files hold, and proposes an operation that does the same
+from one patch. Not decided: the spacing of the patches, though the saved
+sheets are spaced one patch width apart or slightly under; the test that
+says a surface has ended and its thresholds, given that a hand-laid sheet
+goes on across a roll where neighbouring patches turn up to 30° from each
+other; what is done about thinly observed patches; whether the run deletes
+the points it supersedes; and the operation's names. See [Open questions](#open-questions).
 
 Extends [surface-co-solve.md](surface-co-solve.md) §
 "[Use 2: flood filling a surface](surface-co-solve.md#use-2-flood-filling-a-surface)",
@@ -103,14 +106,161 @@ observations of one session, not measurements of the method.
   median track from 3 to 9 views.
 - Between stretches of laying, six rounds of bundle adjustment, a refit and
   *Refine All Normals* are run.
-- The result is a sheet over a floor, two long strips, and wall pictures
-  covered by a few large patches.
+- Read from the history, the result is a sheet over a floor, two long
+  strips, and wall pictures covered by a few large patches. That is not all
+  the saved files hold: § "[What the saved files
+  hold](#what-the-saved-files-hold)" lists a sheet over a curved surface, a
+  couch throw, that this description does not mention.
 
 Because the stops were chosen by eye before stepping, the history shows where
 each sheet ended and marks no step as one past the surface. Where a sheet
 ended is a lower bound on its surface, not the surface's boundary. The
 history gives examples of accepted neighbours and no labelled example of a
 step that should have been refused.
+
+### What the saved files hold
+
+The edit history says what was done. What the laying left behind is in the
+reconstruction files saved from the recorded session: six files, the saved
+versions 4 to 9 of the scene's reconstruction file, called file 4 to file 9
+here. They are not the versions the edit history counts. The scene is the
+session's, 143 photographs of a living room. A survey of the six files
+grouped their patches and measured each group. The figures in this
+subsection are the survey's.
+
+**The grouping rule is the survey's own**, not the person's account of which
+patches belong together. Two points are neighbours when their centres are 0.8
+to 1.25 of their mean patch width apart, their half-extents agree within 15%
+and their normals are within 30° of each other. A **group** is a connected
+set of 8 or more points under that rule.
+
+**A group is not yet a sheet.** The rule compares half-extents pair by pair,
+so along a chain of neighbours the patch width can drift without limit, and
+a group can hold patches of very different sizes. Measured per group, the
+widest patch is 10.5, 7.1 and 2.3 times the narrowest in three large groups
+of the earlier files, and 2.7, 3.3 and 5.1 times in three groups of the last
+file, which one photograph each shows on a round ornament, a picture on a
+wall and a flat ceramic ornament. Such a group is a set of neighbouring
+patches of mixed sizes. The hand process deletes patches of varying size and
+lays patches of one chosen size (§ "[The hand process](#the-hand-process)"),
+and a mixed group fits the first kind, so nothing about it is taken here to
+describe hand laying. A **saved sheet** is a group whose widest patch is at
+most 1.1 times its narrowest, and only saved sheets are used below.
+
+What follows from the rule and from that criterion, and is not a finding:
+
+- **One width per saved sheet** is the criterion that selects it.
+- **No two neighbours of a saved sheet turn more than 30°** from each
+  other. A hand-laid pair that turns more is not joined and is not counted.
+- **Patches closer than 0.8 widths or further than 1.25 are not joined**, so
+  the survey finds no sheet laid at half a width, if a file holds one.
+- **The survey cannot say who or what made a patch.** It says which groups
+  have one width. That a saved sheet was laid by hand rests on the person's
+  account of the hand process, which ends in patches of one size.
+
+The **turn** is the angle between the normals of two neighbouring patches.
+The **step** is the height of one neighbour's centre off the other's plane,
+in patch widths: it is how far along the normal a candidate placed in its
+parent's plane would be from where the saved patch is. The **spacing** is
+the distance between neighbouring centres over the sheet's median patch
+width. The **extent** is the span of the centres along the sheet's two
+longest principal directions, in patch widths. The **normal spread** is the
+largest angle between any one patch's normal and the sheet's mean normal. It
+is not the angle between two ends of the sheet. A surface was named from one
+photograph, and seven of the ten were not looked at.
+
+File 9, the last, holds 2,048 points, the count the session's history ends
+at. It has 25 groups, and 10 of them are saved sheets, holding 689 patches:
+
+| Surface | Patches | Patch width (scene units) | Widest / narrowest | Spacing, median (widths) | Turn, median / 90th percentile / largest | Views, median / least | Normal spread |
+|---|---|---|---|---|---|---|---|
+| Carpet | 247 | 0.273 | 1.06 | 0.94 | 0.7° / 1.7° / 3.6° | 5 / 2 | 2.3° |
+| A textured white surround, laid as a band that follows a rounded corner | 159 | 0.0445 | 1.00 | 0.94 | 0.3° / 0.7° / 1.1° | 3 / 2 | 1.0° |
+| A quilted throw on a couch seat, which rolls over the seat's front edge | 118 | 0.206 | 1.03 | 0.93 | 3.5° / 18.6° / 29.9° | 4 / 2 | 52.7° |
+| Not looked at | 54 | 0.271 | 1.01 | 0.94 | 0.1° / 0.7° / 1.2° | 5 / 2 | 1.4° |
+| Not looked at; curved | 30 | 0.0831 | 1.01 | 0.92 | 5.8° / 16.3° / 25.5° | 6 / 3 | 39.0° |
+| Not looked at; curved | 29 | 0.135 | 1.07 | 0.92 | 3.8° / 10.0° / 12.0° | 14 / 7 | 11.9° |
+| Not looked at | 18 | 0.324 | 1.00 | 0.92 | 0.1° / 0.1° / 0.1° | 8 / 5 | 0.1° |
+| Not looked at | 14 | 0.106 | 1.00 | 0.99 | 0.2° / 0.4° / 0.4° | 5 / 3 | 0.4° |
+| Not looked at | 11 | 0.0758 | 1.00 | 1.06 | 0.3° / 0.6° / 0.7° | 10 / 3 | 0.4° |
+| Not looked at | 9 | 0.432 | 1.03 | 1.01 | 0.2° / 1.0° / 1.1° | 4 / 3 | 0.9° |
+
+For the three named sheets the survey also has the extent, the step, and how
+far the centres are from a plane and from a quadratic fitted to them. It has
+none of these for the other seven.
+
+| Surface | Extent (widths) | Step, 90th percentile / largest (widths) | Centres off a fitted plane, rms (widths) | Centres off a fitted quadratic, rms (widths) |
+|---|---|---|---|---|
+| Carpet | 24 × 16 | 0.02 / 0.13 | 0.03 | 0.01 |
+| Surround | 31 × 13 | 0.01 / 0.02 | 0.01 | 0.01 |
+| Couch throw | 14 × 6 | 0.17 / 0.38 | 0.17 | 0.10 |
+
+What the survey saw:
+
+1. **A curved surface is laid across its curvature.** On the couch throw the
+   neighbours turn 3.5° at the median, 18.6° at the 90th percentile and
+   29.9° at most, and step up to 0.38 patch widths. The sheet's normal
+   spread is 52.7°: the normal of one of its patches is that far from the
+   sheet's mean normal. On the photograph, the large turns are a band along
+   the front edge, where the throw rolls over the seat, and the flat top of
+   the seat has small turns. All of it was kept as one sheet. 41 of the 118
+   patches, about a third, have a neighbour turned more than 15°. The
+   largest turn, 29.9°, is at the grouping rule's bound of 30°, so the file
+   may hold neighbours on the roll that turn more and were not joined. Two
+   more saved sheets are curved: one of 30 patches with turns up to 25.5°
+   and a normal spread of 39.0°, and one of 29 patches with turns up to
+   12.0°. What surfaces they are on was not looked at.
+2. **The couch throw's curvature is concentrated.** Its centres are 0.17
+   widths rms off a plane and still 0.10 off one quadratic: it is flat and
+   then rolls, and one low-order surface over the whole sheet does not
+   follow that.
+3. **Saved sheets are not filled rectangles.** The surround's is a band
+   three to five patches wide that follows a rounded corner and ends in a
+   single row one patch wide. The carpet is laid in strips with rows left
+   out, along two sides of a table that stands on it. The survey does not
+   say why rows were left out or why a band has the width it has.
+4. **The spacing is about one patch width, slightly under on the larger
+   sheets, and not half.** On the
+   seven saved sheets of 18 or more patches the median spacing is 0.92 to
+   0.94 widths. On the three smallest it is 0.99, 1.01 and 1.06. The rule
+   joins nothing closer than 0.8 widths, so this is a statement about the
+   689 patches in saved sheets and not about the other 1,359 points of the
+   file.
+5. **The patch width differs from surface to surface.** It runs from 0.0445
+   to 0.432 scene units across the ten saved sheets, a factor of about 10
+   within this one scene.
+6. **Sheets are kept with few views.** The median number of views is 3 to
+   14 across the ten. The least is 2 on four of them (the carpet, the
+   surround, the couch throw and the 54-patch sheet) and 3 or more on the
+   rest. These are the views a patch has in the file, which need not be the
+   views it had when it was laid or when a copy was made of it.
+7. **Across the files, saved sheets are added and mixed groups are absent
+   from the last.** The carpet's saved sheet is in every file, with 209
+   patches in file 4 and 247 from file 5. The couch throw's first appears
+   in file 7, with 118 patches, and is unchanged after. The surround's
+   appears in file 9. File 7 has 8 saved sheets holding 460 patches, and
+   file 9 has 10 holding 689.
+   Three large groups of mixed-width patches in the earlier files are
+   absent from the last: one of 790 patches in files 4 and 5, one of 444 in
+   files 4 to 7, and one of 296 in files 4 to 8 (294 in file 4). That fits
+   the hand process's deletion of the patches of varying size. What
+   surfaces those groups were on was not looked at.
+
+The limits of the survey: it is one scene; three of the ten saved sheets
+were named, each from one photograph; the grouping and the criterion for a
+saved sheet are the survey's, with the consequences listed above; and it
+does not say which saved sheets the recorded session's commits laid. It
+describes what was left in the files and says nothing about why a sheet
+stopped where it did. As with the history, a saved sheet gives neighbours
+that were kept, and no example of a step that was refused.
+
+What follows for the design is taken up where it applies: the size (§ "[The
+start patch and the size](#the-start-patch-and-the-size)"), the spacing and
+the shapes a sheet takes (§ "[The frontier](#the-frontier)"), the bend per
+step (§ "[Following a slope or a bend](#following-a-slope-or-a-bend)"), the
+continuity test (§ "[The continuity test](#the-continuity-test)"), the views
+(§ "[Views](#views)") and the mixed groups that are absent from the last
+file (§ "[Superseding existing points](#superseding-existing-points)").
 
 ## Where it sits
 
@@ -129,11 +279,11 @@ whole-reconstruction steps between runs as the hand process does.
 |---|---|
 | From one patch, grow a sheet until the surface ends | Kept. |
 | New patches are copies of edge patches, shifted in their plane and fitted | Kept. The copy and the shift are the bench's `duplicate` and `translate_patch`. |
-| The shift is half a diameter, so neighbours overlap by half | Changed to one patch width, edge to edge, as the hand process does. § "[Spacing](#spacing)" compares the two and leaves the choice open. |
+| The shift is half a diameter, so neighbours overlap by half | Changed to one patch width, edge to edge, as the hand process does and as the saved sheets are spaced. § "[Spacing](#spacing)" compares the two, and leaves open whether a finer step is used to search. |
 | Each new patch takes its first normal from the accepted patches beside it | Kept in a narrower form: from its parent alone, through the copy. |
 | The repeated step runs on a band a ring or two behind the frontier | Not kept. A sheet patch is measured once, by the tiling sequence's steps, and is not revisited by the run. Whole-reconstruction refinement between runs takes that place. |
 | Refuse a candidate whose fit fails or whose ZNCC is under a bar, or that too few views see | Kept (§ "[Stops the measurement reports](#stops-the-measurement-reports)"). |
-| Refuse a candidate whose normal turns more than a set angle from its neighbours' | Kept as one of four candidate tests, none chosen (§ "[The continuity test](#the-continuity-test)"). |
+| Refuse a candidate whose normal turns more than a set angle from its neighbours' | Changed. Neighbours of one hand-laid sheet turn up to 30° from each other where the surface rolls, so a set angle stops where the hand-laid sheet goes on. The turn is kept as a reading of one of four candidate tests, none chosen (§ "[The continuity test](#the-continuity-test)"). |
 | Refuse a candidate that lands on or beside an existing point | Changed. Only a patch of the run's own sheet closes a cell. An existing point is superseded and is no reason to refuse (§ "[Superseding existing points](#superseding-existing-points)"). |
 | A candidate that loses a view to an occluder is tried smaller or shifted | Not kept. A sheet has one patch size, and where patch surfaces are held the masked-plane normal already leaves out the part of a square an occluder hides. |
 | A context-menu entry on a patch, run as a background task with progress and cancel | Kept. |
@@ -155,6 +305,22 @@ floor of [patch-footprint-selection.md](patch-footprint-selection.md) is the
 smallest size at which a patch resolves a normal, and what sets the factor
 above it is open in surface-footprint-analysis.md.
 
+The saved sheets differ in size from surface to surface (§ "[What the saved
+files hold](#what-the-saved-files-hold)"). Their patch widths run from 0.0445
+to 0.432 scene units, a factor of about 10 within one scene, so no one size,
+and no one size relative to the scene, serves as a default for every run:
+the size comes from the start patch or from the setting, per surface. That
+each saved sheet has one width is not a finding. It is how the survey picks
+a saved sheet out of its groups, so the survey does not show that a person
+never changes the size within a surface.
+
+The size also sets how much the sheet bends per step. A surface with a
+radius of curvature `R` turns its normal by about `w / R` radians over a
+patch width `w`, which is geometry and not a measurement. A smaller patch on
+the same surface turns less from its neighbour, and that is one more thing
+the choice of size decides (§ "[Following a slope or a
+bend](#following-a-slope-or-a-bend)").
+
 The start patch is put through a candidate's steps at the sheet's size before
 any candidate is placed, so that the sheet does not start from a
 feature-derived normal.
@@ -174,12 +340,23 @@ report are stated in cells. The grid records which patch came from which; it
 does not say where the patches are. On a curved surface the patches around a
 ring of cells do not close exactly, so two patches in neighbouring cells can
 overlap or leave a gap. How much, on the surfaces the operation is meant
-for, is not measured.
+for, is not measured. The saved sheets say how curved such a surface can be:
+the couch throw's sheet is 14 by 6 patch widths, and the normal of one of its
+patches is 52.7° from the sheet's mean normal. They do not say how far a
+grid of cells drifts on it, since a person lays each patch where it fits and
+keeps no grid. The couch throw's median spacing of 0.93 widths is what the
+hand-laid sheet ended with there.
 
 ### Spacing
 
 In the hand process one step is one patch width, so neighbouring squares
-meet edge to edge and the surface is covered once.
+meet edge to edge and the surface is covered once. The saved files hold the
+same or slightly less: the median spacing is 0.92 to 0.94 patch widths on
+the seven saved sheets of 18 or more patches and 0.99 to 1.06 on the three
+smallest, and no saved sheet overlaps its neighbours by half (§ "[What the
+saved files hold](#what-the-saved-files-hold)"; the survey's rule joins
+nothing closer than 0.8 widths, so this says how the 689 patches in saved
+sheets are spaced and nothing about the file's other 1,359 points).
 [surface-co-solve.md](surface-co-solve.md) proposes half that, so each patch
 overlaps its neighbour by half. The two differ in cost and in what overlaps:
 
@@ -204,10 +381,25 @@ overlaps its neighbour by half. The two differ in cost and in what overlaps:
   passes its site tests, overlapping both patches by half, and report its
   agreement with each.
 
-The proposal is one patch width as the default, since it is what the hand
-process uses and the only spacing with a result to look at, with the step as
-a setting in patch widths. The choice stays open until the continuity test is
-chosen, since that test decides whether stored surfaces have to overlap.
+**What the run writes and how it searches are two questions.** The first is
+the spacing of the sheet patches in the version the run writes. The proposal
+is one patch width, since it is what the hand process uses and what the
+saved sheets hold, with the step as a setting in patch widths. A sheet
+written at half a width would hold four times the patches of any saved sheet
+of its surface, overlapped as none of them is. The second is whether the run
+measures candidates at a finer step than it writes: for example a candidate
+half a width out, measured so that its surface overlaps its parent's for the
+continuity test, and not written. That costs measurements and changes
+nothing in what the run leaves behind. Whether the run does it stays open
+until the continuity test is chosen, since that test decides whether
+surfaces have to overlap while the run decides.
+
+The saved medians of 0.92 to 0.94 on the larger sheets are under one width,
+on the flat carpet as on the couch throw. Why is not known. The figure is
+where the patches are in the file, after their fits and any moves by hand,
+and not the step a copy was placed at. Whether the run's default step is one
+width, or a shorter one so that its sheets end spaced as the saved ones are,
+is part of the spacing question.
 
 ### What a candidate inherits
 
@@ -259,6 +451,36 @@ sides is tried once, from the parent a stated rule picks (the most `in`
 observations, then the lower cell). The order a person chose in the recorded
 session is not taken as a model.
 
+### The shapes a sheet takes
+
+The saved sheets are bands, single rows and regions with rows left out, not
+filled rectangles (§ "[What the saved files
+hold](#what-the-saved-files-hold)"): the surround's is three to five patches
+wide, follows a rounded corner and ends in a row one patch wide, and the
+carpet's goes along two sides of a table. The frontier as written produces
+such shapes and assumes no filled or convex region. A cell is tried when one
+cell beside it is accepted, so a row one patch wide grows for as long as its
+one next cell is accepted, and a refused cell is a hole that the sheet grows
+around where it can. A ring is the set of cells one more step from the start
+patch through accepted cells; it need not close around the sheet.
+
+Two things do depend on the shape:
+
+- **In a row one patch wide every patch is a parent.** A rule that keeps
+  some accepted patches from being parents, such as the minimum of
+  § "[Views](#views)", ends such a row at the first patch it applies to,
+  where a wide sheet would grow around it.
+- **A cell is reached only through accepted cells.** A part of the surface
+  joined to the rest by cells that are all refused is not laid from this
+  start patch. It takes a run of its own.
+
+The files do not say why the carpet's rows were left out. If there was too
+little detail there, the stops of § "[Stopping](#stopping)" are expected to
+leave them out as well. If they were left out for another reason, a run
+lays patches where the person laid none, which the comparison of
+§ "[Evaluating it before building](#evaluating-it-before-building)" lists
+for a person to look at.
+
 ### Following a slope or a bend
 
 A candidate is placed in its parent's plane with its parent's normal. Where
@@ -267,6 +489,30 @@ agree and the normal step turns the patch, and the next candidate starts from
 the turned frame. The sheet follows a curve one step at a time. How large a
 bend per step the fit and the normal step correct, from a start one patch
 width away, is not measured.
+
+The saved sheets say how large a bend per step the hand process ended with
+(§ "[What the saved files hold](#what-the-saved-files-hold)"). On the couch
+throw the turn is 3.5° at the median, 18.6° at the 90th percentile and 29.9°
+at most, and the step is up to 0.38 patch widths. Two more saved sheets, on
+surfaces that were not looked at, turn up to 25.5° and up to 12.0° between
+neighbours; the survey has no step for them. The step is the distance along
+the normal between a candidate as placed and the patch the person kept, so
+on the throw's roll a candidate starts up to 0.38 widths and 30° from where
+it has to end. The run's steps are the tiling sequence's, which is what the
+person ran, so these are poses that sequence reached, with whatever moves by
+hand went with it: the files do not say how much of a turn the sequence made
+and how much the person did. Whether the run's steps alone get there from
+the parent's plane is the measurement this section lacks, and the couch
+throw is the case to make it on.
+
+The bend is not spread evenly. The couch throw is flat over the seat and
+turns in a band along its front edge, so its sheet is 0.10 widths rms off
+the best quadratic through its centres. Nothing in the run may assume that
+the sheet as a whole lies near a plane or near one low-order surface, and
+where a candidate's start is predicted from the patches behind it (the
+"Placement" and "A second parent" questions of § "[Open
+questions](#open-questions)"), the prediction is right on the flat part and
+wrong by the roll where the roll begins.
 
 ## Stopping
 
@@ -316,7 +562,81 @@ continues, flat, sloped or curved:
 - **a textureless region** the stops did not refuse, because a few views
   found something to localize on.
 
-Four tests are set out. None is chosen, and they can be combined.
+#### What a surface that continues reads as
+
+The saved sheets give two readings between neighbours that a person kept:
+the turn between their normals and the step of one centre off the other's
+plane (§ "[What the saved files hold](#what-the-saved-files-hold)"). On the
+carpet and the surround both are small: a turn of at most 3.6° and 1.1°, a
+step of at most 0.13 and 0.02 patch widths. On the couch throw, which rolls
+over the front edge of the seat, the turn is 18.6° at the 90th percentile
+and 29.9° at most, the step is 0.38 widths at most, and 41 of the 118
+patches have a neighbour turned more than 15°. All of it was kept as one
+sheet. Three things follow for the test:
+
+- **A bar on the turn or on the step between a candidate and one neighbour,
+  its parent or another, is not the test.** A bar under the couch throw's
+  values stops where the hand-laid sheet goes on. A bar over them rests on
+  nothing measured: the survey's largest turn is at its own rule's bound of
+  30°, and no file marks a crease with the turn across it.
+- **A reading taken on a flat sheet sets no bar for a curved one.** By
+  geometry the turn goes with the patch width against the surface's radius
+  of curvature, so one surface gives different turns at different patch
+  widths, and the carpet's 3.6° says nothing about the throw.
+- **A surface fitted over the sheet is not a reference to test a candidate
+  against.** The couch throw's centres are 0.10 widths rms off the best
+  quadratic through them, because its curvature is in a band. A candidate
+  on the roll is off any plane or low-order surface fitted to the patches
+  behind it.
+
+Two more saved sheets are curved, with largest turns of 25.5° and 12.0°, so
+the couch throw is not the only saved sheet with neighbours turned more than
+20° from each other. What surfaces those two are on was not looked at.
+
+#### A roll against a crease
+
+A roll of one surface, like the throw over the seat's edge, and a crease
+between two both turn the normal by tens of degrees within a patch width or
+two. What could tell them apart is set out here as reasoning. None of it is
+measured, and the survey holds no reading across a crease.
+
+- **Whether the surfaces meet.** Across a roll the surface is continuous,
+  and so it is across a crease. At a parallel surface at another depth, and
+  at an occluder, it is not. A reading of whether the candidate's surface
+  and its parent's meet where their squares meet therefore passes a roll
+  whatever its turn, and separates it from the first and third of the four
+  cases, but not from a crease.
+- **How sharply the surface turns, against the patch width.** A roll with a
+  radius of several patch widths spreads its turn over several steps, and
+  the surface is curved inside each patch's square. A crease puts the whole
+  turn on a line. Where the patches hold measured surfaces, the two
+  neighbours' surfaces can be extended to their shared edge as Fill Surface
+  Gaps extends two surfaces toward a site, each from the third of its
+  square nearest the other
+  ([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#sites)).
+  On a roll the two extended surfaces are expected to have nearly the same
+  slope at the edge, though the two frames' normals differ, and at a crease
+  to differ by the whole turn. Whether the couch throw reads that way is not
+  known: the survey read frames and centres, not measured surfaces. A roll
+  tighter than a patch width would read as a crease by this, and so would
+  any roll over a reconstruction that holds no patch surfaces.
+- **Whether the texture continues.** A throw's texture is expected to go on
+  over its roll, and what a wall and a floor show usually differs. Nothing
+  in the draft reads this yet; test C below reads the geometry across an
+  edge and not how the two sides look. It would be evidence in one
+  direction only: texture that continues supports one surface, and texture
+  that changes does not show two, as the border of a rug on a floor changes
+  texture on one plane.
+- **It may not be decidable from the patches.** The stops were chosen by
+  eye. Whether the person would lay a sheet across a shallow crease, and
+  whether the couch's roll was kept because it is one object, the survey
+  does not say. A crease that turns no more than the throw's roll, over the
+  same distance, gives the same turn and step.
+
+#### The four tests
+
+Four tests are set out. None is chosen, and they can be combined. Each is
+followed by how it reads the couch throw's roll, which it has to pass.
 
 **A. The candidate's plane against its parent's.** Two readings: the offset
 of the candidate's centre from the parent's surface along the parent's
@@ -332,6 +652,21 @@ frames and needs no patch surface. A depth step whose
 parallax is under the noise passes it, and between two views on a short
 baseline that can be a large step.
 
+*On the roll:* as a refusal on either reading, test A does not pass it. The
+offset from the parent's plane is the survey's step, up to 0.38 widths on
+the throw, and it grows with the surface's curvature as it does with a
+depth step, so it cannot tell the two apart. The survey does not state the
+step as parallax, so it does not say how many of the throw's neighbours are
+over the noise bar. The turn between two frames reaches 29.9°. Fill Surface
+Gaps' bar for a large bend is 21° at its default, between two extended
+surfaces and not between two frames, so the two numbers are not the same
+reading; a bar of that size on the frames' turn would refuse neighbours the
+person kept. Test A stands as two readings the report keeps, and in a form
+that needs patch surfaces: the gap and the bend between the two measured
+surfaces extended to the shared edge, as "How sharply the surface turns"
+above describes. In that form the gap reads whether the surfaces meet, and
+the bend reads a crease, if a roll's surfaces do join smoothly.
+
 **B. Agreement where the read squares overlap.** The candidate's normal step
 reads a square three patch widths across, which covers the parent's square,
 and gives a height above the candidate's plane to each cell it can measure,
@@ -343,6 +678,20 @@ parallax, the same in units of its noise, and the count compared. It needs a
 reconstruction that holds patch surfaces, a measured parent, and the
 per-cell heights, which the step reports and no file stores.
 
+*On the roll:* by reasoning, test B passes it. The cells of the parent's
+square that the candidate measures and the parent's measured surface are
+the same surface, read twice, so their offset is small however far the two
+frames turn from each other, provided each height is compared as a point in
+space, as Fill Surface Gaps compares them
+([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#agreement)).
+What is not known is how much of the parent's square a candidate turned 30°
+from it still measures. The parent's surface is steep to the candidate's
+read plane there, and a face steep to the read plane reads biased toward
+zero height when it is read against an oblique view
+([core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md#the-reading)).
+Test B may have few cells to compare on a roll, or none, and a test with no
+reading is not a pass.
+
 **C. Photometric continuity across the shared edge.** A square half on the
 parent and half on the candidate is rendered on the parent's plane in the
 views both have, and the renders are compared. On one surface they agree.
@@ -353,6 +702,16 @@ read at one size in one direction. It needs no patch surface. It does not
 compare how the two patches look: a change of material on one plane, such as
 the border of a rug, is not the end of a surface.
 
+*On the roll:* as written, test C does not pass it. On the throw's roll the
+far half is up to 0.38 widths off the parent's plane at the candidate's
+centre, so rendered on that plane it moves between views as a depth step
+does. Rendering each half on its own patch's plane would pass a roll, and
+would then also pass a candidate that sits correctly on a parallel surface
+at another depth, since each half is then rendered where it is. What is left
+for test C to read in that form is whether the two planes meet at the edge,
+which test A's gap reads without a render. Whether test C has a form that
+passes a roll and still reads a depth step is open.
+
 **D. The candidate moved off the place it was put.** The distance from where
 the candidate was placed to where its fits left it, in half-extents, split
 into the part along the parent's normal, which is test A's offset, and the
@@ -361,31 +720,53 @@ localizes better, such as the edge of a textureless region or the outline of
 an occluder. The last acceptance rule of Fill Surface Gaps is a test of
 this kind, on the centre alone. It costs nothing beyond the fit.
 
-What each test separates from a surface that continues:
+*On the roll:* the part along the normal is test A's offset and does not
+pass as a refusal: a candidate placed in its parent's plane has to move up
+to 0.38 widths, 0.76 half-extents, along the normal to be where the
+hand-laid patch is. The part across the normal is not in the survey, which
+has no record of where a copy was placed before it was fitted. Nothing says
+a roll moves a candidate across; nothing measured says it does not.
 
-| | Parallel surface at another depth | Crease | Occluder in front | Textureless region |
-|---|---|---|---|---|
-| **A. Planes** | yes, where the step's parallax is over the noise | yes, where the centre is past the crease and the normal step found the new plane; a candidate across the crease turns part of the way | as a depth step toward the cameras, where the candidate settled on the occluder | no |
-| **B. Read squares** | yes, with the sign of the step | yes, as a slope over the parent's square | yes, with a sign that says the candidate is in front | only where the candidate settled off the parent's surface; the cells of its own square have no height |
-| **C. Shared edge** | yes, in views with parallax | only where the bend moves the far half between the views by more than their noise | yes, in views with parallax | no reading from the far half, which has no texture to compare |
-| **D. Moved** | only by its part along the normal | no | where the sightings moved to the occluder's outline | where the sightings moved to the region's edge |
+What each test reads on a roll of one surface, which has to pass, and what
+it separates from a surface that continues. The roll's column and the
+crease's are reasoning against the couch throw's figures; none of the table
+is a measurement of the tests.
 
-No one test covers the four cases. A and D read values the run has anyway;
-in A, a normal step that found no plane reads as no turn. B is the most
-direct and needs the most. C is the only one that reads the photographs
-across the edge. **A test with no reading is not a pass**, and
-whether a candidate for which B or C has none is accepted is open.
+| | A roll of one surface (must pass) | Parallel surface at another depth | Crease | Occluder in front | Textureless region |
+|---|---|---|---|---|---|
+| **A. Planes** | refused, by a bar on the offset or on the frames' turn; passes only as the gap and bend between measured surfaces at the shared edge, if a roll's surfaces join smoothly | yes, where the step's parallax is over the noise | by the frames' turn, no more than a roll of the same turn; by the bend between measured surfaces at the shared edge, yes, where the centre is past the crease and the normal step found the new plane; a candidate across the crease turns part of the way | as a depth step toward the cameras, where the candidate settled on the occluder | no |
+| **B. Read squares** | passes where it has a reading; how many cells it has on a roll is not known | yes, with the sign of the step | no by the offset, since the two surfaces meet; the heights over the parent's square slope away from the candidate's plane, as they do on a roll | yes, with a sign that says the candidate is in front | only where the candidate settled off the parent's surface; the cells of its own square have no height |
+| **C. Shared edge** | refused as written, since the far half is off the parent's plane | yes, in views with parallax | only where the bend moves the far half between the views by more than their noise, which a roll does as well | yes, in views with parallax | no reading from the far half, which has no texture to compare |
+| **D. Moved** | refused by its part along the normal; its part across is not known | only by its part along the normal | no | where the sightings moved to the occluder's outline | where the sightings moved to the region's edge |
 
-**No threshold is chosen here.** Choosing them takes four measurements:
+No one test covers the four cases, and as written only B passes the roll,
+where it has a reading. A and D read values the run has anyway; in A, a
+normal step that found no plane reads as no turn. B is the most direct and
+needs the most. C is the only one that reads the photographs across the
+edge. On this reasoning a depth step and an occluder can be told from a roll
+by whether the surfaces meet, and a crease can be told from a roll only by
+the bend between measured surfaces at the shared edge, if at all. **A test
+with no reading is not a pass**, and whether a candidate for which B or C
+has none is accepted is open.
 
-- each test's reading over neighbouring pairs a person accepted, which a
-  hand-laid sheet supplies;
+**No threshold is chosen here.** Choosing them takes five measurements:
+
+- each test's reading over neighbouring pairs a person accepted. The survey
+  supplies two of them, the turn between frames for the ten saved sheets
+  and the step in patch widths for three, and those already rule out a bar
+  on either. The step as parallax, the gap and bend between measured
+  surfaces, and the readings of B, C and D on those pairs are not taken;
+- the same readings on the couch throw's roll in particular, with how many
+  cells test B has there;
 - each test's reading at edges of the four kinds, marked by a person, which
-  the recorded session does not supply;
+  neither the recorded session nor its saved files supply. A crease that a
+  person says is the end of a surface, beside a roll that a person kept, is
+  the pair of examples the roll-against-crease question needs;
 - the keypoint noise of the capture, which the noise bar is stated in
   ([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#the-keypoint-noise));
 - each reading on candidates with two views, which is what the last patches
-  laid in the recorded session have.
+  laid in the recorded session have and the least on four of the ten
+  saved sheets.
 
 ## Views
 
@@ -393,8 +774,18 @@ A candidate starts with its parent's views, less those the thresholds turn
 `out`, and gains only what its own geometry search admits. Far from a
 well-observed start patch a sheet patch is thinly observed, as the recorded
 session's last patches are. Two views fix a depth poorly, and every
-continuity reading stated as parallax is weakest there. What the run does
-about it is open. The options, which can be combined:
+continuity reading stated as parallax is weakest there.
+
+The saved files show that thin sheets were kept (§ "[What the saved files
+hold](#what-the-saved-files-hold)"). The median number of views is 3 on the
+surround, 4 on the couch throw and 5 on the carpet, and 3 to 14 across the
+ten saved sheets. The least is 2 on four of the ten and 3 or more on the
+other six. So at least half of the surround's 159 patches have three views
+or fewer. These are the views a patch has in the file. The files do not say
+how many it had when it was laid, or when a copy was made of it.
+
+What the run does about thin patches is open. The options, which can be
+combined:
 
 - **Search per candidate**, as the tiling sequence does and as proposed
   above. It finds views only from a candidate whose own views already agree.
@@ -410,9 +801,19 @@ about it is open. The options, which can be combined:
   stays where they put it until a refit.
 - **A minimum to accept.** A commit needs two `in` observations. Fill Surface
   Gaps asks for three, or for every image its site shares where there are
-  fewer.
+  fewer. Four of the ten saved sheets hold a patch with two views,
+  so a minimum of three refuses patches that a person kept, if those patches
+  had two views when they were laid. How many patches of each sheet have
+  two, the survey does not say.
 - **A minimum to be a parent**, above the minimum to accept, so that thin
-  patches are the sheet's edge and not its interior.
+  patches are the sheet's edge and not its interior. The saved sheets set
+  two things against it. A minimum of four would keep at least half of the
+  surround's patches from being parents, on the views they have in the
+  file. And the surround's sheet is a band three to five patches wide that
+  ends in a row one patch wide: in a row every patch is a parent, and in a
+  narrow band most patches are at an edge, so thin patches cannot be kept to
+  the edge of such a sheet (§ "[The shapes a sheet
+  takes](#the-shapes-a-sheet-takes)").
 
 ## Superseding existing points
 
@@ -440,6 +841,21 @@ own point is superseded by the start patch as laid.
   cannot tell its patches from feature-derived points and by the rule above
   would lay over them. Whether a point that already has the sheet's size
   stops the frontier is open.
+- **Mixed groups are absent from the last file, and saved sheets are
+  added.** Across the saved files the
+  saved sheets grow in number, from 8 holding 460 patches in file 7 to 10
+  holding 689 in file 9, and three large groups of neighbouring patches of
+  mixed widths, of 790, 444 and 296 patches, are in earlier files and not
+  in the last (§ "[What the saved files
+  hold](#what-the-saved-files-hold)"). That fits the hand process as the
+  person describes it: the patches of varying size are deleted and patches
+  of one size are laid. It is consistent with superseding points of mixed
+  sizes, which is what the rule above does. The survey did not look at what
+  surfaces the mixed groups were on, so it does not show that a saved sheet
+  now lies where a mixed group was. It is not evidence that one laid sheet
+  is replaced by another, and the survey cannot say who or what made a
+  patch. The survey shows no case of a sheet laid over an earlier one, so
+  the point above stays open as it was.
 - **Review.** The report lists each superseded point under the sheet patch
   that supersedes it, by its index in the input. The version before the run
   still holds every point. Where the run reports and does not delete, it
@@ -518,43 +934,100 @@ is short by at least that much. The comparison therefore gives the share of
 the hand-laid area the sheet covers, and a list of the sheet patches outside it
 for a person to look at. It gives no count of wrong acceptances.
 
+The saved sheets of the recorded scene are the first such sheets to use,
+each for what it has (§ "[What the saved files
+hold](#what-the-saved-files-hold)"):
+
+- **the couch throw**, for a roll: whether a run started on the flat of the
+  seat lays over the front edge as the person did, how far the fit and the
+  normal step move and turn each candidate there, and every continuity
+  test's reading on the hand-laid neighbours of the roll;
+- **the surround**, for a band that follows a corner and ends in a single
+  row, with a median of three views;
+- **the carpet**, for a large flat sheet with rows left out beside a table;
+- **the two unnamed curved sheets**, of 30 and 29 patches, once someone has
+  looked at what surfaces they are on.
+
+The groups of mixed widths in the same file, on the ornaments and the wall
+picture among others, are not hand-laid sheets by the survey's criterion and
+are not cases here.
+
+The run's sheet can be put through the survey's grouping rule and its turn,
+step and spacing set beside the hand-laid sheet's. A run that follows the
+surface as the person did gives similar figures; a different median spacing
+or a larger step says where it does not.
+
 **Cases to try**, each for a stop it exercises: a flat textured floor, where
 the sheet should run to the walls and the furniture and the views thin out
 with distance; a curved strip, for following a bend and for the drift of the
 cell grid; a wall with framed pictures, for a parallel surface at a small
 depth step; a facade with repeated windows, where a candidate one period
 along matches as well as the right one and the recesses are parallel
-surfaces behind the wall; and a small textured object, whose surface curves
-within a few patch widths and ends at an occlusion boundary. For each: where
+surfaces behind the wall; a small textured object, whose surface curves
+within a few patch widths and ends at an occlusion boundary; and a surface
+that is flat and then rolls over an edge, beside a crease that a person says
+ends a surface, for telling the two apart. For each: where
 the sheet ended against where a person says the surface ends, which stop
 ended it, and each continuity test's reading on both sides of that edge.
 
 ## Open questions
 
-- **The spacing**: one patch width or half of one. It follows from whether
-  the continuity test needs stored surfaces that overlap.
-- **The continuity test**: which of A to D, in what combination, at what
-  thresholds, and whether a candidate with no reading from B or C is
-  accepted.
+- **The spacing**: the saved sheets are spaced one patch width apart or
+  slightly under, and one width is the proposal for what the run writes.
+  Open: whether the default step is one width or a shorter one, given that
+  the larger saved sheets end spaced 0.92 to 0.94 widths apart; whether the
+  run measures candidates at a finer step than it writes, which follows from
+  whether the continuity test needs surfaces that overlap; and whether
+  sheets in other scenes are spaced the same.
+- **The continuity test**: which of A to D, in what form and combination, at
+  what thresholds, and whether a candidate with no reading from B or C is
+  accepted. A bar on the turn or the step against one neighbour is ruled
+  out by the couch throw's roll.
+- **A roll against a crease**: whether anything read from the patches tells
+  a roll of one surface from a crease between two; whether the two measured
+  surfaces of neighbours on a roll join smoothly at their shared edge, which
+  the reasoning of § "[A roll against a crease](#a-roll-against-a-crease)"
+  rests on; whether the hand-laid neighbours on the couch throw's roll turn
+  more than the 30° the survey's rule joins; and whether a person lays a
+  sheet across a shallow crease.
+- **Left-out rows**: why the carpet's sheet leaves rows out, and whether a
+  run should lay there.
+- **The mixed groups**: which surfaces the groups of mixed-width patches
+  that are not in the last file were on, and whether the saved sheets now
+  cover those surfaces. The survey shows no laid sheet replaced by another.
+- **The unnamed sheets**: what surfaces seven of the ten saved sheets are
+  on, two curved ones among them, and their step and fit figures.
+- **One scene**: the survey is of one scene's files, with its own grouping
+  rule and its own criterion for a saved sheet. Whether the figures hold
+  elsewhere, and whether the saved sheets are the sheets the person laid,
+  is not known.
 - **Patch surfaces**: whether the run requires a reconstruction that holds
   them, as Fill Surface Gaps does. Test B needs them.
 - **Thin patches**: which options of § "[Views](#views)" the run takes, and
-  the minimum number of views to accept and to be a parent.
+  the minimum number of views to accept and to be a parent, given saved
+  sheets with a median of three views and a least of two; and how many views
+  the hand-laid patches had when they were laid.
 - **Superseded points**: deleted or reported, the distance along the normal,
   the observations only a superseded point holds, and an earlier sheet.
 - **A second parent**: whether a cell refused from one parent is tried from
   another, since a refusal can be the parent's fault, and whether a
   candidate with several accepted neighbours starts from a frame fitted to
-  all of them.
+  all of them. Where a surface begins to roll, a frame fitted to the
+  patches behind the candidate is the flat part's and not the roll's.
 - **Placement**: whether a candidate is placed in its parent's plane or at
   the height its parent's measured surface predicts there, extended as Fill
-  Surface Gaps extends a surface toward a site.
+  Surface Gaps extends a surface toward a site. On the couch throw's roll
+  the parent's plane is up to 0.38 patch widths from where the hand-laid
+  neighbour is.
 - **Revisiting**: whether sheet patches are measured again once their
   neighbours exist, as the band behind the frontier of
   [surface-co-solve.md](surface-co-solve.md) would, or whether the refit and
   normal refinement between runs are enough.
-- **Curved surfaces**: how far the cell grid drifts, and what the run does
-  where two cells' patches overlap or leave a gap.
+- **Curved surfaces**: how far the cell grid drifts, what the run does
+  where two cells' patches overlap or leave a gap, and whether the fit and
+  the normal step, from a start in the parent's plane, reach a neighbour
+  turned up to 30° and stepped up to 0.38 patch widths, as the hand-laid
+  neighbours on the couch throw are.
 - **A cancelled run**: whether it should write the sheet laid so far.
 - **The start**: whether a run may start from a track on the bench.
 - **Size**: whether one length in scene units holds over a surface that
