@@ -669,4 +669,4 @@ fn subset_observations(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

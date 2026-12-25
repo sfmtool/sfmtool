@@ -63,6 +63,7 @@ _EXPECTED_FUNCTIONS = (
     "bundle_adjust_in_passes",
     "refine_image_poses",
     "bundle_adjust_image_subset",
+    "bundle_adjust_image_subset_consensus",
 )
 
 

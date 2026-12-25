@@ -20,7 +20,7 @@ use crate::reconstruction::SfmrReconstruction;
 use crate::CameraIntrinsics;
 
 /// Deterministic pseudo-random in [-1, 1] from an index.
-fn jitter(i: usize, salt: u64) -> f64 {
+pub(crate) fn jitter(i: usize, salt: u64) -> f64 {
     let mut z = (i as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ salt.wrapping_mul(0x2545f4914f6cdd1d);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     z ^= z >> 27;
@@ -31,28 +31,28 @@ fn jitter(i: usize, salt: u64) -> f64 {
 /// posed, with its rig frames where it has them and the extent of its camera
 /// centres.
 #[derive(Clone)]
-struct Scene {
-    cameras: Vec<CameraIntrinsics>,
-    image_camera: Vec<u32>,
-    adjustments: Vec<IntrinsicAdjustment>,
-    scanlines: Vec<Option<RollingShutterScanlines>>,
-    quats: Vec<UnitQuaternion<f64>>,
-    trans: Vec<Vector3<f64>>,
-    points: Vec<[f64; 3]>,
-    at_infinity: Vec<bool>,
-    uv: Vec<[f64; 2]>,
-    obs_img: Vec<u32>,
-    obs_pt: Vec<u32>,
-    frames: Option<Vec<u32>>,
-    extent: f64,
+pub(crate) struct Scene {
+    pub(crate) cameras: Vec<CameraIntrinsics>,
+    pub(crate) image_camera: Vec<u32>,
+    pub(crate) adjustments: Vec<IntrinsicAdjustment>,
+    pub(crate) scanlines: Vec<Option<RollingShutterScanlines>>,
+    pub(crate) quats: Vec<UnitQuaternion<f64>>,
+    pub(crate) trans: Vec<Vector3<f64>>,
+    pub(crate) points: Vec<[f64; 3]>,
+    pub(crate) at_infinity: Vec<bool>,
+    pub(crate) uv: Vec<[f64; 2]>,
+    pub(crate) obs_img: Vec<u32>,
+    pub(crate) obs_pt: Vec<u32>,
+    pub(crate) frames: Option<Vec<u32>>,
+    pub(crate) extent: f64,
 }
 
 /// The pose and point state one call writes.
 #[derive(Clone, Debug, PartialEq)]
-struct State {
-    quats: Vec<UnitQuaternion<f64>>,
-    trans: Vec<Vector3<f64>>,
-    points: Vec<[f64; 3]>,
+pub(crate) struct State {
+    pub(crate) quats: Vec<UnitQuaternion<f64>>,
+    pub(crate) trans: Vec<Vector3<f64>>,
+    pub(crate) points: Vec<[f64; 3]>,
 }
 
 impl Scene {
@@ -110,7 +110,7 @@ impl Scene {
         scene
     }
 
-    fn cameras(&self) -> BaCameras<'_> {
+    pub(crate) fn cameras(&self) -> BaCameras<'_> {
         BaCameras {
             cameras: &self.cameras,
             image_camera: self.image_camera.as_slice().into(),
@@ -125,14 +125,14 @@ impl Scene {
         -(self.quats[i].inverse() * self.trans[i])
     }
 
-    fn n_img(&self) -> usize {
+    pub(crate) fn n_img(&self) -> usize {
         self.quats.len()
     }
 
     /// The ground truth with every pose moved by a rotation of about
     /// `rot_deg` and a centre offset of about `centre_share` of the extent,
     /// from `seed`; the points as they are.
-    fn perturbed(&self, seed: u64, rot_deg: f64, centre_share: f64) -> State {
+    pub(crate) fn perturbed(&self, seed: u64, rot_deg: f64, centre_share: f64) -> State {
         let mut quats = self.quats.clone();
         let mut trans = self.trans.clone();
         for i in 0..quats.len() {
@@ -185,7 +185,7 @@ impl Scene {
     /// the scale and offset that best map their centres. The subset's
     /// adjustment fixes no gauge, and an image the run did not place would
     /// pull a frame fitted to every image.
-    fn errors(&self, state: &State, by: &[usize]) -> Vec<(f64, f64)> {
+    pub(crate) fn errors(&self, state: &State, by: &[usize]) -> Vec<(f64, f64)> {
         let n = state.quats.len();
         let rot = |q: &UnitQuaternion<f64>| q.to_rotation_matrix().into_inner();
         let sum: Matrix3<f64> = by
@@ -225,7 +225,7 @@ impl Scene {
 }
 
 /// The median and the largest of each column of `errors`.
-fn summary(errors: &[(f64, f64)]) -> [f64; 4] {
+pub(crate) fn summary(errors: &[(f64, f64)]) -> [f64; 4] {
     let mut rot: Vec<f64> = errors.iter().map(|e| e.0).collect();
     let mut ctr: Vec<f64> = errors.iter().map(|e| e.1).collect();
     let max = |v: &[f64]| v.iter().copied().fold(0.0, f64::max);
@@ -238,13 +238,14 @@ fn summary(errors: &[(f64, f64)]) -> [f64; 4] {
     ]
 }
 
-const SEOUL_BULL: &str = "seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v02.sfmr";
-const DINO: &str = "dino_dog_toy/dino_dog_toy_ground_truth_v01.sfmr";
-const SEATTLE: &str = "seattle_backyard/seattle_backyard_ground_truth_v01.sfmr";
-const KERRY: &str = "kerry_park/kerry_park_ground_truth_v02.sfmr";
+pub(crate) const SEOUL_BULL: &str =
+    "seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v02.sfmr";
+pub(crate) const DINO: &str = "dino_dog_toy/dino_dog_toy_ground_truth_v01.sfmr";
+pub(crate) const SEATTLE: &str = "seattle_backyard/seattle_backyard_ground_truth_v01.sfmr";
+pub(crate) const KERRY: &str = "kerry_park/kerry_park_ground_truth_v02.sfmr";
 
 /// Each ground truth is read once per test binary.
-fn scene(path: &'static str) -> &'static Scene {
+pub(crate) fn scene(path: &'static str) -> &'static Scene {
     static SCENES: OnceLock<Mutex<Vec<(&'static str, &'static Scene)>>> = OnceLock::new();
     let scenes = SCENES.get_or_init(Default::default);
     let mut scenes = scenes.lock().unwrap();
@@ -257,7 +258,7 @@ fn scene(path: &'static str) -> &'static Scene {
 }
 
 /// `v` with the entries `keep` marks.
-fn retain_by<T>(v: &mut Vec<T>, keep: &[bool]) {
+pub(crate) fn retain_by<T>(v: &mut Vec<T>, keep: &[bool]) {
     let mut it = keep.iter();
     v.retain(|_| *it.next().unwrap());
 }
@@ -402,12 +403,10 @@ fn a_rigs_frames_are_chosen_together_and_its_images_come_back() {
     assert_eq!(every.unwrap(), (0..s.n_img()).collect::<Vec<_>>());
 }
 
-#[test]
-fn points_at_infinity_are_read_as_directions() {
-    // Seattle with 20 directions added per image, each projected through its
-    // image's pose: the run keeps each a direction and places it within the
-    // capture's noise, where a direction read as a position would not fit.
-    let mut s = scene(SEATTLE).clone();
+/// `base` with 20 directions added per image, each seen by that image and
+/// the next, projected through their poses; and the index of the first.
+pub(crate) fn with_directions(base: &Scene) -> (Scene, usize) {
+    let mut s = base.clone();
     let first_dir = s.points.len();
     for i in 0..s.n_img() {
         let camera = s.cameras().image_intrinsics(i).into_owned();
@@ -442,6 +441,15 @@ fn points_at_infinity_are_read_as_directions() {
             added += 1;
         }
     }
+    (s, first_dir)
+}
+
+#[test]
+fn points_at_infinity_are_read_as_directions() {
+    // Seattle with 20 directions added per image, each projected through its
+    // image's pose: the run keeps each a direction and places it within the
+    // capture's noise, where a direction read as a position would not fit.
+    let (s, first_dir) = with_directions(scene(SEATTLE));
     let start = s.perturbed(11, 0.2, 0.005);
     let subset = ImageSubset::Random { size: 10, seed: 1 };
     // With crossing, a direction whose two rays meet ahead of both images,
