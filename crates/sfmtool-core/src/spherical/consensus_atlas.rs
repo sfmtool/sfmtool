@@ -169,7 +169,7 @@ impl From<Cancelled> for ConsensusAtlasBatchError {
 /// # Errors
 ///
 /// [`ConsensusAtlasBatchError::Cancelled`] when `progress` was cancelled
-/// before every batch was composited; [`ConsensusAtlasBatchError::BatchSizeZero`]
+/// before every batch was composited; [`ConsensusAtlasBatchError::BatchSizeZero`],
 /// [`ConsensusAtlasBatchError::PatchSizeNotPowerOfTwo`] and
 /// [`ConsensusAtlasBatchError::AtlasTooLarge`] before any batch;
 /// the other variants when a batch's build, RANSAC or consensus failed.

@@ -348,7 +348,7 @@ impl SphericalTileRig {
     /// `atlas_cols * patch_size`; height is
     /// `ceil(n / atlas_cols) * patch_size`. Each product of two `u32`s is
     /// exact in a `u64`. A call that makes the atlas refuses one that is too
-    /// large, and a rig with such an atlas serves every other call.
+    /// large. The rig's other methods work whatever the size of its atlas.
     pub fn atlas_size(&self) -> (u64, u64);
     pub fn atlas_cols(&self) -> u32;
     /// Top-left pixel `(x, y)` of tile `idx`'s sub-image inside the

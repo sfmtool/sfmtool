@@ -620,7 +620,7 @@ impl SphericalTileRig {
     /// Each is a product of two `u32`s, so a `u64` holds it exactly. No image
     /// or map is over [`MAX_IMAGE_SIDE`](crate::camera::image::MAX_IMAGE_SIDE)
     /// on a side, so a call that makes the atlas refuses one that is too
-    /// large, and a rig with such an atlas serves every other call.
+    /// large. The rig's other methods work whatever the size of its atlas.
     pub fn atlas_size(&self) -> (u64, u64) {
         let patch_size = u64::from(self.patch_size);
         (
