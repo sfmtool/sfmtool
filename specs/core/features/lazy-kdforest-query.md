@@ -148,11 +148,8 @@ Opening checks the options before it opens the file: a `query_workers` that is
 a byte limit of 0 is `KdfError::ResourceLimit`. `MAX_QUERY_WORKERS` exists
 because a worker costs a thread, and on Windows a file handle for each of the
 file's one or two corpora, whatever the size of the file. More workers than the
-machine has logical processors do no more work at once, and the limit is twice
-the 2,048 logical processors that Windows Server 2025 Datacenter: Azure Edition
-allows, the largest count in
-[Microsoft's table of limits](https://learn.microsoft.com/en-us/windows-server/get-started/locks-limits).
-Opening a small file with 4096 workers took 0.2 s and about 230 MB of resident
+machine has logical processors do no more work at once, and few machines have as
+many as 4096. Opening a small file with 4096 workers took 0.2 s and about 230 MB of resident
 memory on the Windows development machine.
 
 `KdForest::read_kdf` rebuilds a full in-memory forest from the file without

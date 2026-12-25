@@ -58,7 +58,8 @@ pub enum KdfError {
     /// A query supplied an invalid feature ID, tree address, or output shape.
     #[error("invalid query: {0}")]
     InvalidQuery(String),
-    /// A field of [`KdfOpenOptions`] has a value no file can be opened with.
+    /// A [`KdfOpenOptions`] count is out of range. A byte limit too small,
+    /// 0 included, is [`ResourceLimit`](Self::ResourceLimit).
     #[error("invalid open options: {0}")]
     InvalidOptions(String),
     /// A SIFT file required by explicit source verification does not exist.
@@ -231,8 +232,7 @@ impl KdfOpenOptions {
     /// corpora, and the core lazy forest starts one thread per worker, so a
     /// count given by mistake would use up the machine's handles and threads.
     /// More workers than the machine has logical processors do no more work at
-    /// once, and this is twice the 2,048 that Windows Server 2025 Datacenter:
-    /// Azure Edition allows.
+    /// once, and few machines have as many as this.
     pub const MAX_QUERY_WORKERS: usize = 4096;
 
     /// Refuse a `query_workers` outside `1..=MAX_QUERY_WORKERS`, naming it.
