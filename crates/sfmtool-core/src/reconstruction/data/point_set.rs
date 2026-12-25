@@ -852,15 +852,14 @@ impl PointSet {
         )
     }
 
-    /// Check that every track row names an image of the image set, that
-    /// `observation_counts` gives each point the rows that name it
-    /// ([`Self::validate_track_points`]), and that the
+    /// Check that every track row names an image of the image set, that the
     /// per-observation and observation-source columns are parallel to the
-    /// structures they annotate: per-observation columns (`feature_indexes`,
-    /// `keypoints_xy`) must match the track count, `keypoints_xy` with two
-    /// columns and present for `embedded_patches`, and per-image columns (the
-    /// hashes) must match `image_count`. Returns an error message describing
-    /// the first mismatch.
+    /// structures they annotate, and that `observation_counts` gives each point
+    /// the rows that name it ([`Self::validate_track_points`]). Per-observation
+    /// columns (`feature_indexes`, `keypoints_xy`) must match the track count,
+    /// `keypoints_xy` with two columns and present for `embedded_patches`, and
+    /// per-image columns (the hashes) must match `image_count`. Returns an
+    /// error message describing the first mismatch.
     ///
     /// `from_sfmr_data` builds these in lockstep, but the in-memory editors
     /// (notably `clone_with_changes`, which can replace tracks and columns
@@ -868,7 +867,6 @@ impl PointSet {
     /// run before handing back a reconstruction.
     pub fn validate_observation_columns(&self, image_count: usize) -> Result<(), String> {
         self.validate_track_image_indexes(image_count)?;
-        self.validate_track_points()?;
         let n_obs = self.tracks.len();
         let n_img = image_count;
         // Mode-independent: an observation's confidence rates the observation,
@@ -958,7 +956,9 @@ impl PointSet {
                 }
             }
         }
-        Ok(())
+        // Last, since rows out of point order are sorted on the way in only
+        // when every column beside them has a row for each.
+        self.validate_track_points()
     }
 }
 

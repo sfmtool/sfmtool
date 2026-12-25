@@ -1463,6 +1463,10 @@ fn verify_tracks_section<R: Read + Seek>(
                 }
             }
         }
+    } else if observation_count > 0 {
+        errors.push(format!(
+            "{observation_count} track rows for 0 points: every row must name a point"
+        ));
     }
 
     // === Validate feature_source vs tracks-metadata flags ===

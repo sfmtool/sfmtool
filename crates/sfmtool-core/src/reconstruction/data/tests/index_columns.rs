@@ -164,6 +164,22 @@ fn a_value_with_nothing_to_refuse_is_built() {
     SfmrReconstruction::from_sfmr_data(data).unwrap();
 }
 
+/// The rows are not sorted beside a column of another length, and the message
+/// names that column rather than the order.
+#[test]
+fn unsorted_track_rows_beside_a_short_column_are_refused_for_the_column() {
+    let mut data = SfmrReconstruction::demo(5).to_sfmr_data();
+    let last = data.point_indexes.len() - 1;
+    data.point_indexes.swap(0, last);
+    let keypoints = data.keypoints_xy.take().unwrap();
+    data.keypoints_xy = Some(keypoints.slice(s![..-1, ..]).to_owned());
+    let message = SfmrReconstruction::from_sfmr_data(data)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(message.contains("keypoints_xy row count"), "{message}");
+}
+
 /// A writer sorts rows that are out of point order, so a value built from them
 /// is the one built from the sorted rows.
 #[test]

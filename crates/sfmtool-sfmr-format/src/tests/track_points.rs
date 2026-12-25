@@ -124,6 +124,53 @@ fn a_camera_or_a_count_that_names_nothing_is_refused_by_the_writer_and_the_verif
     assert!(!refused.exists());
 }
 
+/// A file with track rows and no points, which no writer makes: the entries of
+/// a file with neither, given one row in each per-observation column.
+#[test]
+fn a_track_row_in_a_file_without_points_is_refused_by_the_verifier() {
+    let mut data = make_test_data();
+    data.metadata.point_count = 0;
+    data.metadata.infinity_point_count = 0;
+    data.metadata.observation_count = 0;
+    data.positions_xyzw = Array2::zeros((0, 4));
+    data.colors_rgb = Array2::zeros((0, 3));
+    data.reprojection_errors = Array1::zeros(0);
+    data.normals_xyz = None;
+    data.observation_counts = Array1::zeros(0);
+    data.point_indexes = Array1::zeros(0);
+    data.image_indexes = Array1::zeros(0);
+    data.feature_indexes = Some(Array1::zeros(0));
+    data.keypoints_xy = Some(Array2::zeros((0, 2)));
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("no_points.sfmr");
+    write_sfmr(&path, &mut data).unwrap();
+    assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
+
+    let mut entries = decompressed_entries(&path);
+    for (name, raw) in &mut entries {
+        if name.ends_with("metadata.json.zst") {
+            let text = String::from_utf8(raw.clone()).unwrap();
+            *raw = text
+                .replace("\"observation_count\": 0", "\"observation_count\": 1")
+                .replace("\"observation_count\":0", "\"observation_count\":1")
+                .into_bytes();
+        } else if name.starts_with("tracks/") && !name.contains("observation_counts") {
+            let width = if name.contains("keypoints_xy") { 8 } else { 4 };
+            *name = name.replacen(".0.", ".1.", 1);
+            *raw = vec![0; width];
+        }
+    }
+    let edited = tmp.path().join("edited.sfmr");
+    write_restamped(&entries, &edited);
+    assert_eq!(
+        verify_sfmr(&edited).unwrap(),
+        (
+            false,
+            vec!["1 track rows for 0 points: every row must name a point".to_string()]
+        )
+    );
+}
+
 /// Rows out of order are sorted with every column beside them, so one of
 /// another length has to be refused before the sort reads it.
 #[test]
