@@ -47,11 +47,14 @@ judgement is the main subject of this draft (§ "[Stopping](#stopping)").
   accepted or refused. Its **parent** is the sheet patch it was copied from.
 - The **frontier** is the set of places beside the sheet where no candidate
   has been tried.
+- A **patch width** is the side of a patch's square, two half-extents.
 
-The glossary keeps *tile* for one view's render of a patch and *seed* for
-where a new observation starts ([GLOSSARY.md](../GLOSSARY.md) § "The
-bench"), so a sheet patch is not called a tile and the start patch is not
-called a seed. *Surface tiling* stays the name of the hand workflow.
+The glossary keeps *tile* for one view's render of a patch
+([GLOSSARY.md](../GLOSSARY.md) § "Rendering a view's tile"), and the bench
+uses *seed* for the pixel an observation starts from
+([core/bench/editable-track.md](../core/bench/editable-track.md)), so a
+sheet patch is not called a tile and the start patch is not called a seed.
+*Surface tiling* stays the name of the hand workflow.
 
 ## The hand process
 
@@ -86,8 +89,10 @@ observations of one session, not measurements of the method.
 
 - The history holds 6,693 versions. Late in the session the tiling sequence
   completes in about 0.3 s, and a patch takes the person 3 to 4 s.
-- There are 696 commits: 510 create a point and 186 replace one. In the mode,
-  a commit replaces a point when a copy that was already committed is moved
+- There are 696 commits: 510 create a point and 186 replace one. A commit
+  replaces a point when its track has an origin: a point put back on the
+  bench, or in the mode a copy that was already committed and is moved
+  again. The figures do not say which the 186 were, or why a copy was moved
   again.
 - 2,532 points are deleted, in 32 bulk deletions. The point count goes from
   4,155 to 2,048 while sheet patches are added.
@@ -98,13 +103,14 @@ observations of one session, not measurements of the method.
   median track from 3 to 9 views.
 - Between stretches of laying, six rounds of bundle adjustment, a refit and
   *Refine All Normals* are run.
-- The result is a floor covered by a continuous sheet, two long strips
-  covered along their length, and wall pictures each covered by a few large
-  patches.
+- The result is a sheet over a floor, two long strips, and wall pictures
+  covered by a few large patches.
 
 Because the stops were chosen by eye before stepping, the history shows where
-each sheet ended and holds no failed attempt. It gives examples of accepted
-neighbours and none of a step that should have been refused.
+each sheet ended and marks no step as one past the surface. Where a sheet
+ended is a lower bound on its surface, not the surface's boundary. The
+history gives examples of accepted neighbours and no labelled example of a
+step that should have been refused.
 
 ## Where it sits
 
@@ -146,8 +152,8 @@ patch, as the hand process does and as
 patches in general. This draft does not choose it. A caller that wants the
 size set by a rule applies the rule to the start patch first; the anchor
 floor of [patch-footprint-selection.md](patch-footprint-selection.md) is the
-smallest size at which a patch resolves a normal, and the factor above it is
-open there.
+smallest size at which a patch resolves a normal, and what sets the factor
+above it is open in surface-footprint-analysis.md.
 
 The start patch is put through a candidate's steps at the sheet's size before
 any candidate is placed, so that the sheet does not start from a
@@ -172,8 +178,8 @@ for, is not measured.
 
 ### Spacing
 
-In the hand process one step is one patch width, two half-extents, so
-neighbouring squares meet edge to edge and the surface is covered once.
+In the hand process one step is one patch width, so neighbouring squares
+meet edge to edge and the surface is covered once.
 [surface-co-solve.md](surface-co-solve.md) proposes half that, so each patch
 overlaps its neighbour by half. The two differ in cost and in what overlaps:
 
@@ -182,17 +188,21 @@ overlaps its neighbour by half. The two differ in cost and in what overlaps:
   square
   ([core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md#which-cells-are-the-surface)).
   At one patch width two neighbours' stored surfaces share no texel, so the
-  agreement Fill Surface Gaps computes between two stored surfaces
+  agreement Fill Surface Gaps computes between a fill-in's stored surface
+  and a neighbour's
   ([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#agreement))
-  has nothing to compare. At half a width they share half their texels.
+  has nothing to compare between them. At half a width they share half
+  their texels.
 - **What stands in for the overlap at one width.** The masked-plane normal's
   read square is three patch widths across at its default, so a candidate's
   reading covers its parent's whole square while the step runs (test B
-  below). And two patches that touch are within the separations Fill Surface
-  Gaps takes as a site, 1.5 to 3 half-extents: a run of that operation over
-  a finished sheet would place a fill-in on the shared edge of each pair
-  that passes its site tests, overlapping both patches by half, and report
-  its agreement with each.
+  below). And two patches that touch are 2 half-extents apart, within the
+  1.5 to 3 that Fill Surface Gaps takes as a site at its defaults
+  ([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#sites)):
+  over a finished sheet whose patches hold measured surfaces, a run of that
+  operation would place a fill-in on the shared edge of each pair that
+  passes its site tests, overlapping both patches by half, and report its
+  agreement with each.
 
 The proposal is one patch width as the default, since it is what the hand
 process uses and the only spacing with a result to look at, with the step as
@@ -209,9 +219,15 @@ writing it creates a point. Before the move its verdicts are handed back to
 the thresholds and its `out` observations are dropped, as Surface Tiling Mode
 does, since an observation refused for the parent's ground is not a refusal
 about the candidate's. The move carries each kept observation's keypoint by
-the displacement and turns `out` any that leaves its photograph. The
-candidate does not keep its parent's measured patch surface, which is stated
-against the parent's square.
+the displacement and turns `out` any that leaves its photograph.
+
+The copy also carries its parent's patch surface, stated against the
+parent's frame, and a moved patch reads it from its own frame
+([core/bench/editable-track.md](../core/bench/editable-track.md#the-patch-surface)).
+One patch width away the two squares share no texel, so the candidate
+starts unmeasured and its normal step measures its own surface. At a shorter
+step part of the parent's surface lies in the candidate's square, and
+whether the candidate starts from it or from none is for the run to state.
 
 ### Measuring a candidate
 
@@ -254,11 +270,12 @@ width away, is not measured.
 
 ## Stopping
 
-The sheet ends where candidates are refused. A person sees the boundary of a
-surface and does not step past it. An algorithm steps past it, and then
+The sheet ends where candidates are refused, and the stop that is wanted is
+the boundary of the surface. A run finds it only by stepping past it. Then
 either the candidate's measurement reports that it failed, or it succeeds on
 something that does not continue the surface. The bench's existing tests
-handle the first. The second needs a test that does not exist yet.
+handle the first. The second needs a test that does not exist yet, the
+continuity test.
 
 A refused candidate writes nothing and is no parent. The sheet grows around
 a refused cell where other cells reach past it, so a small occluder leaves a
@@ -266,7 +283,8 @@ hole, and a line of refusals ends the sheet.
 
 ### Stops the measurement reports
 
-These are the drops of Fill Surface Gaps, tested in its order
+These are the drops of Fill Surface Gaps but its last, which is test D
+below, tested in its order
 ([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#acceptance)):
 
 | Stop | What happened |
@@ -281,8 +299,9 @@ These are the drops of Fill Surface Gaps, tested in its order
 A normal step that finds no plane is not a failed step: it leaves the normal
 as it was ([gui/track-view.md](../gui/track-view.md#surface-tiling-mode)), and
 the candidate keeps its parent's normal. Only the last row catches that, and
-only where patch surfaces are held. Most textureless regions end at these
-stops, as too few views or as not localizable.
+only where patch surfaces are held. A textureless region is expected to end
+at these stops, as too few views or as not localizable; how often it does
+is not measured.
 
 ### The continuity test
 
@@ -306,8 +325,10 @@ parallax in pixels, through the parallax rate of Fill Surface Gaps, and
 compared with its noise bar
 ([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#the-noise-bar)).
 The turn is judged as that operation judges a crease: refused only when it is
-both significant against its noise and large, so that a curve passes. The
-test reads two patch frames and needs no patch surface. A depth step whose
+both significant against its noise and large, so that a curve passes. That
+operation takes the noise from planes fitted to two measured surfaces; what
+stands for it between two patch frames is open. The test reads two patch
+frames and needs no patch surface. A depth step whose
 parallax is under the noise passes it, and between two views on a short
 baseline that can be a large step.
 
@@ -315,7 +336,7 @@ baseline that can be a large step.
 reads a square three patch widths across, which covers the parent's square,
 and gives a height above the candidate's plane to each cell it can measure,
 members of that plane or not
-([core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md#the-read-square-and-its-cells)).
+([core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md#one-height-per-cell)).
 The test compares those heights with the parent's measured surface as Fill
 Surface Gaps compares a fill-in with a neighbour: the median offset as
 parallax, the same in units of its noise, and the count compared. It needs a
@@ -323,7 +344,7 @@ reconstruction that holds patch surfaces, a measured parent, and the
 per-cell heights, which the step reports and no file stores.
 
 **C. Photometric continuity across the shared edge.** A square half on the
-parent and half on the candidate is rendered on their common plane in the
+parent and half on the candidate is rendered on the parent's plane in the
 views both have, and the renders are compared. On one surface they agree.
 Where the far half is at another depth or on an occluder, it moves
 differently between views and the agreement drops. This is the size curve of
@@ -337,52 +358,51 @@ the candidate was placed to where its fits left it, in half-extents, split
 into the part along the parent's normal, which is test A's offset, and the
 part across it. A move across says the sightings were drawn to content that
 localizes better, such as the edge of a textureless region or the outline of
-an occluder. Fill Surface Gaps has the test as its last acceptance rule. It
-costs nothing beyond the fit.
+an occluder. The last acceptance rule of Fill Surface Gaps is a test of
+this kind, on the centre alone. It costs nothing beyond the fit.
 
 What each test separates from a surface that continues:
 
 | | Parallel surface at another depth | Crease | Occluder in front | Textureless region |
 |---|---|---|---|---|
 | **A. Planes** | yes, where the step's parallax is over the noise | yes, where the centre is past the crease and the normal step found the new plane; a candidate across the crease turns part of the way | as a depth step toward the cameras, where the candidate settled on the occluder | no |
-| **B. Read squares** | yes, with the sign of the step | yes, as a slope over the parent's square | yes, with a sign that says the candidate is in front | no reading |
-| **C. Shared edge** | yes, in views with parallax | only where the bend changes the views | yes, in views with parallax | no reading |
+| **B. Read squares** | yes, with the sign of the step | yes, as a slope over the parent's square | yes, with a sign that says the candidate is in front | only where the candidate settled off the parent's surface; the cells of its own square have no height |
+| **C. Shared edge** | yes, in views with parallax | only where the bend moves the far half between the views by more than their noise | yes, in views with parallax | no reading from the far half, which has no texture to compare |
 | **D. Moved** | only by its part along the normal | no | where the sightings moved to the occluder's outline | where the sightings moved to the region's edge |
 
 No one test covers the four cases. A and D read values the run has anyway;
 in A, a normal step that found no plane reads as no turn. B is the most
 direct and needs the most. C is the only one that reads the photographs
 across the edge. **A test with no reading is not a pass**, and
-whether a candidate for which B and C have none is accepted is open.
+whether a candidate for which B or C has none is accepted is open.
 
 **No threshold is chosen here.** Choosing them takes four measurements:
 
 - each test's reading over neighbouring pairs a person accepted, which a
   hand-laid sheet supplies;
 - each test's reading at edges of the four kinds, marked by a person, which
-  no recorded session supplies, since it holds no refused step;
+  the recorded session does not supply;
 - the keypoint noise of the capture, which the noise bar is stated in
   ([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#the-keypoint-noise));
-- each reading on candidates with two views, which is what the outer patches
-  of the recorded session's sheets have.
+- each reading on candidates with two views, which is what the last patches
+  laid in the recorded session have.
 
 ## Views
 
 A candidate starts with its parent's views, less those the thresholds turn
 `out`, and gains only what its own geometry search admits. Far from a
-well-observed start patch a sheet patch is thinly observed: in the recorded
-session 314 of 667 searches found no new image, and the last patches laid
-have two views. Two views fix a depth poorly, and every continuity reading
-stated as parallax is weakest there. What the run does about it is open. The
-options, which can be combined:
+well-observed start patch a sheet patch is thinly observed, as the recorded
+session's last patches are. Two views fix a depth poorly, and every
+continuity reading stated as parallax is weakest there. What the run does
+about it is open. The options, which can be combined:
 
 - **Search per candidate**, as the tiling sequence does and as proposed
   above. It finds views only from a candidate whose own views already agree.
 - **Start a candidate from more than its parent's views**: a sighting, at the
   centre's projection, in every image that observes a sheet patch within a
   few cells, judged by the thresholds, as Fill Surface Gaps starts a fill-in
-  from the images of both neighbours. Views lost along one line of parents
-  come back from another.
+  from the images that observe both of its neighbours. Views lost along one
+  line of parents come back from another.
 - **Expand the sheet's views afterwards.** *Expand All Track Views* runs over
   every point and takes no list of points
   ([core/bench/expand-track-views.md](../core/bench/expand-track-views.md)).
@@ -490,12 +510,12 @@ before any Rust is. [surface-co-solve.md](surface-co-solve.md) lists such a
 script as its prototype 7.
 
 **Against a hand-laid sheet.** Remove the hand-laid patches of one region but
-one, start a fill from that one, and compare its extent with the person's.
-The hand extent is a lower bound on the surface, not its boundary: the person
-laid patches where there was enough detail and stopped by eye. A fill that
-goes further is not shown wrong by that, and one that stops short is short
-by at least that much. The comparison therefore gives the share of the
-hand-laid area the fill covers, and a list of the sheet patches outside it
+one, start a run from that one, and compare its sheet's extent with the
+person's. The hand extent is a lower bound on the surface, not its boundary:
+the person laid patches where there was enough detail and stopped by eye. A
+sheet that goes further is not shown wrong by that, and one that stops short
+is short by at least that much. The comparison therefore gives the share of
+the hand-laid area the sheet covers, and a list of the sheet patches outside it
 for a person to look at. It gives no count of wrong acceptances.
 
 **Cases to try**, each for a stop it exercises: a flat textured floor, where
@@ -540,5 +560,6 @@ ended it, and each continuity test's reading on both sides of that edge.
 - **Size**: whether one length in scene units holds over a surface that
   recedes from the cameras, the "Units" question of
   [surface-footprint-analysis.md](surface-footprint-analysis.md).
-- **Names**: the op's id and title, the report's fields, and whether *sheet
-  patch*, *candidate* and *parent* go into the glossary.
+- **Names**: the op's id and title, given that the glossary's *fill* is Fill
+  Surface Gaps' word; the report's fields; and whether *sheet patch*,
+  *candidate* and *parent* go into the glossary.
