@@ -317,8 +317,9 @@ impl SfmrReconstruction {
     /// have `observation_count == 0`).
     ///
     /// # Errors
-    /// Returns an error if any index is out of bounds or if `image_indices`
-    /// contains duplicates.
+    /// Returns an error if any index is out of bounds, if `image_indices`
+    /// contains duplicates, or if the rig frame data has no row for a kept
+    /// image or gives it a frame that is not there.
     pub fn subset_by_image_indices(
         &self,
         image_indices: &[u32],
@@ -604,7 +605,8 @@ impl SfmrReconstruction {
             .image_set
             .rig_frame_data
             .as_ref()
-            .map(|rf| subset_rig_frame_data(rf, image_indices));
+            .map(|rf| subset_rig_frame_data(rf, image_indices))
+            .transpose()?;
 
         // Filter and remap physical distance measurements: keep only rows whose
         // both observing images survive, remapping both image indexes.
@@ -905,10 +907,38 @@ impl SfmrReconstruction {
 /// Frames with no remaining images are dropped; surviving frame indices are
 /// remapped to be contiguous. Rig and sensor definitions are preserved
 /// unchanged.
-fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> RigFrameData {
+///
+/// # Errors
+///
+/// A message naming the column when `image_sensor_indexes` or
+/// `image_frame_indexes` has no row for an image of the subset, when a kept
+/// image's frame is past the frames, or when frames are dropped and
+/// `rig_indexes` has no row for one that is kept.
+fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> Result<RigFrameData, String> {
     use ndarray::Array1;
 
     let new_image_count = image_indices.len();
+    let old_frame_count = rf.frames_metadata.frame_count as usize;
+    for &image in image_indices {
+        for (name, column) in [
+            ("image_sensor_indexes", &rf.image_sensor_indexes),
+            ("image_frame_indexes", &rf.image_frame_indexes),
+        ] {
+            if image as usize >= column.len() {
+                return Err(format!(
+                    "{name} has {} rows and none for image {image}",
+                    column.len()
+                ));
+            }
+        }
+        let frame = rf.image_frame_indexes[image as usize];
+        if frame as usize >= old_frame_count {
+            return Err(format!(
+                "image_frame_indexes row {image}: frame index {frame} out of range for \
+                 {old_frame_count} rig frames"
+            ));
+        }
+    }
 
     // Per-image arrays: reindex using image_indices order.
     let mut new_image_sensor_indexes = Array1::<u32>::zeros(new_image_count);
@@ -919,7 +949,6 @@ fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> RigFrameDa
     }
 
     // Which frames still have an image? Keep their original order.
-    let old_frame_count = rf.frames_metadata.frame_count as usize;
     let mut frame_kept = vec![false; old_frame_count];
     for &f in new_image_frame_indexes.iter() {
         frame_kept[f as usize] = true;
@@ -929,7 +958,7 @@ fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> RigFrameDa
 
     if new_frame_count == old_frame_count {
         // All frames kept; leave rig_indexes and frame indexes alone.
-        return RigFrameData {
+        return Ok(RigFrameData {
             rigs_metadata: rf.rigs_metadata.clone(),
             sensor_camera_indexes: rf.sensor_camera_indexes.clone(),
             sensor_quaternions_wxyz: rf.sensor_quaternions_wxyz.clone(),
@@ -940,7 +969,7 @@ fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> RigFrameDa
             rig_indexes: rf.rig_indexes.clone(),
             image_sensor_indexes: new_image_sensor_indexes,
             image_frame_indexes: new_image_frame_indexes,
-        };
+        });
     }
 
     // Build old_frame → new_frame mapping and filter rig_indexes.
@@ -950,7 +979,13 @@ fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> RigFrameDa
     for (old_frame_idx, &keep) in frame_kept.iter().enumerate() {
         if keep {
             frame_remap[old_frame_idx] = next_frame_idx;
-            new_rig_indexes_vec.push(rf.rig_indexes[old_frame_idx]);
+            let rig = rf.rig_indexes.get(old_frame_idx).ok_or_else(|| {
+                format!(
+                    "rig_indexes has {} rows and none for rig frame {old_frame_idx}",
+                    rf.rig_indexes.len()
+                )
+            })?;
+            new_rig_indexes_vec.push(*rig);
             next_frame_idx += 1;
         }
     }
@@ -960,7 +995,7 @@ fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> RigFrameDa
         *v = frame_remap[*v as usize];
     }
 
-    RigFrameData {
+    Ok(RigFrameData {
         rigs_metadata: rf.rigs_metadata.clone(),
         sensor_camera_indexes: rf.sensor_camera_indexes.clone(),
         sensor_quaternions_wxyz: rf.sensor_quaternions_wxyz.clone(),
@@ -971,7 +1006,7 @@ fn subset_rig_frame_data(rf: &RigFrameData, image_indices: &[u32]) -> RigFrameDa
         rig_indexes: Array1::from_vec(new_rig_indexes_vec),
         image_sensor_indexes: new_image_sensor_indexes,
         image_frame_indexes: new_image_frame_indexes,
-    }
+    })
 }
 
 /// Filter and remap a `DistanceMeasurementsData` onto a subset of images.

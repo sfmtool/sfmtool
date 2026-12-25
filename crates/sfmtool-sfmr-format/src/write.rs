@@ -1710,10 +1710,37 @@ fn validate_patch_dimensions(data: &SfmrData, point_count: usize) -> Result<(), 
 }
 
 /// Check if tracks are sorted by `(point_indexes, image_indexes)` and sort
-/// them in-place if not. This is a no-op when tracks are already sorted.
-fn ensure_tracks_sorted(data: &mut SfmrData) {
+/// them in-place if not, with every other per-observation column, and move
+/// each reference observation with the row it names. This is a no-op when
+/// tracks are already sorted.
+///
+/// When a per-observation column has another number of rows than
+/// `point_indexes`, `data` is left as it is, for the validation that follows
+/// to refuse.
+///
+/// Every write runs this, and so does `sfmtool-core` when it builds its
+/// in-memory reconstruction from track rows that are not in point order.
+pub fn ensure_tracks_sorted(data: &mut SfmrData) {
     let n = data.point_indexes.len();
     if n <= 1 {
+        return;
+    }
+    let differs = |rows: Option<usize>| rows.is_some_and(|rows| rows != n);
+    if data.image_indexes.len() != n
+        || differs(data.feature_indexes.as_ref().map(|c| c.len()))
+        || differs(data.keypoints_xy.as_ref().map(|c| c.nrows()))
+        || differs(data.observation_confidence.as_ref().map(|c| c.len()))
+        || differs(
+            data.patch_surface
+                .as_ref()
+                .map(|s| s.visibility_y_x_bits.nrows()),
+        )
+        || data
+            .observation_readings
+            .as_ref()
+            .is_some_and(|r| r.validate(n).is_err())
+        || data.keypoints_xy.as_ref().is_some_and(|c| c.ncols() != 2)
+    {
         return;
     }
 
@@ -1762,13 +1789,8 @@ fn ensure_tracks_sorted(data: &mut SfmrData) {
     if let Some(readings) = data.observation_readings.as_mut() {
         *readings = readings.select(&perm);
     }
-    // The visibility bits are a row per observation. A column of another
-    // length is left as it is, for the validation that follows to refuse.
     if let Some(surface) = data.patch_surface.as_mut() {
-        if surface.visibility_y_x_bits.nrows() == n {
-            surface.visibility_y_x_bits =
-                surface.visibility_y_x_bits.select(ndarray::Axis(0), &perm);
-        }
+        surface.visibility_y_x_bits = surface.visibility_y_x_bits.select(ndarray::Axis(0), &perm);
     }
     // A reference observation counts within its point's run, so it moves with
     // the observation it names: the `k`-th of the point's observations in the
@@ -1915,6 +1937,11 @@ fn validate_dimensions_with(
             data.camera_indexes.len()
         )
     );
+    validate_camera_indexes(
+        &row_major_elements(&data.camera_indexes),
+        data.cameras.len(),
+    )
+    .map_err(SfmrError::InvalidFormat)?;
     check!(
         data.quaternions_wxyz.shape() == [image_count, 4],
         format!(
@@ -2104,6 +2131,11 @@ fn validate_dimensions_with(
             ));
         }
     }
+    validate_track_points(
+        row_major_elements(&data.point_indexes).iter().copied(),
+        &row_major_elements(&data.observation_counts),
+    )
+    .map_err(SfmrError::InvalidFormat)?;
 
     // Validate rig/frame data if present
     if let Some(rf) = &data.rig_frame_data {

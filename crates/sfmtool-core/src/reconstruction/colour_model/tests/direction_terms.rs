@@ -392,6 +392,7 @@ fn rendered_points(recon: &SfmrReconstruction) -> Vec<PointTiles> {
         &cloud,
         recon,
         &photographs.views(),
+        None,
         test_pool(),
         &ColourCalibrationOptions::default(),
         &Progress::none(),
@@ -585,7 +586,7 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
     let options = ColourCalibrationOptions::default();
     let run = || {
         recon
-            .calibrate_colour_model(&views, test_pool(), &options, &Progress::none())
+            .calibrate_colour_model(&views, None, test_pool(), &options, &Progress::none())
             .unwrap()
     };
     let (held, report) = run();
@@ -618,6 +619,10 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
         (30..recon.point_count() as u64).contains(&fitted),
         "{fitted}"
     );
+    // The colour test it stores is read through the terms it stores, as
+    // clearing inconsistent colour asks for it at its defaults.
+    let test = held.colour_model().colour_test().unwrap();
+    assert!(test.options.view_direction_term);
     // Run again it gives the same bits.
     let (again, report_again) = run();
     assert_eq!(format!("{report_again:?}"), format!("{report:?}"));

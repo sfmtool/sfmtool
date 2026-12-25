@@ -73,7 +73,8 @@ pub use view_direction_terms::{
     ViewDirectionTermContext,
 };
 pub use write::{
-    content_hash_of, is_missing_normal, write_sfmr, write_sfmr_with_options, WriteOptions,
+    content_hash_of, ensure_tracks_sorted, is_missing_normal, write_sfmr, write_sfmr_with_options,
+    WriteOptions,
 };
 
 #[cfg(test)]

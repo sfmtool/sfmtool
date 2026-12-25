@@ -311,37 +311,15 @@ impl SfmrReconstruction {
     /// Check what [`Self::inspect_point`] and the noise measurement behind its
     /// verdict index by: every observation names an image of the
     /// reconstruction and the point whose run of `observation_counts` it is
-    /// in, the pixel columns are parallel to the observations, and every image
-    /// can be read through its camera. The noise is measured over all
-    /// observations, so this covers more than the inspected point's.
+    /// in, the offsets are those counts summed, the pixel columns are parallel
+    /// to the observations, and every image can be read through its camera. The
+    /// noise is measured over all observations, so this covers more than the
+    /// inspected point's.
     fn check_inspectable(&self) -> Result<(), String> {
         self.validate_observation_columns()?;
         self.image_set.check_image_intrinsics()?;
         let set = &self.point_set;
         set.validate_observation_offsets()?;
-        let point_count = set.points.len();
-        if set.observation_counts.len() < point_count {
-            return Err(format!(
-                "observation_counts has {} entries for {point_count} points",
-                set.observation_counts.len()
-            ));
-        }
-        for (p, run) in set.observation_offsets.windows(2).enumerate() {
-            for row in run[0]..run[1] {
-                let named = set.tracks[row].point_index as usize;
-                if named >= point_count {
-                    return Err(format!(
-                        "track row {row}: point index {named} out of range for {point_count} points"
-                    ));
-                }
-                if named != p {
-                    return Err(format!(
-                        "track row {row} is an observation of point {named}, but \
-                         observation_counts gives it to point {p}"
-                    ));
-                }
-            }
-        }
         // Without inline keypoints, the `.sift` reads are sized by this column.
         let image_count = self.image_set.images.len();
         if set.keypoints_xy.is_none() && set.max_track_feature_index.len() != image_count {

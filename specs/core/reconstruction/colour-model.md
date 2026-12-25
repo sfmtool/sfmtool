@@ -324,6 +324,7 @@ pub enum ColourCalibrationError {
     NoInlineKeypoints,
     PatchFrames(String),
     ViewCount { views: usize, images: usize },
+    LeftOutViewCount { flags: usize, observations: usize },
     ModelSize { model_images: usize, model_cameras: usize, images: usize, cameras: usize },
     ConnectedSetCount { sets: usize, images: usize },
     HeldOutLeftover { part: ImageRecordPart, value: f32 },
@@ -335,6 +336,7 @@ pub enum ColourCalibrationError {
 pub fn calibrate_colour_model(
     recon: &SfmrReconstruction,
     photographs: &PhotographCache,
+    left_out_views: Option<&[bool]>,      // one flag per observation
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
@@ -343,6 +345,7 @@ pub fn calibrate_colour_model(
 pub fn calibrate_colour_model_at_views(
     recon: &SfmrReconstruction,
     views: &[Option<ProjectedImage<'_>>],
+    left_out_views: Option<&[bool]>,      // one flag per observation
     pool: &RegionPool,
     options: &ColourCalibrationOptions,
     progress: &Progress<'_>,
@@ -477,6 +480,7 @@ impl SfmrReconstruction {
     pub fn calibrate_colour_model(
         &self,
         views: &[Option<ProjectedImage<'_>>],
+        left_out_views: Option<&[bool]>,
         pool: &RegionPool,
         options: &ColourCalibrationOptions,
         progress: &Progress<'_>,
@@ -611,8 +615,9 @@ Why it is shaped this way:
   image, or with fewer than two usable points, gets the identity model in state
   `NotCalibrated`; an image the data do not constrain keeps
   `ImageColourRecord::IDENTITY`. An error is for input the calibration
-  cannot read (options out of range, a views slice of the wrong length, no
-  inline keypoints, patch frame columns that disagree with the points), for
+  cannot read (options out of range, a views slice or left-out views of the
+  wrong length, no inline keypoints, patch frame columns that disagree with
+  the points), for
   a failed read of a photograph, and for a cancel.
 - **Two entry points.** `calibrate_colour_model` reads the photographs
   through the photograph cache, as `render_patch_bitmap_column` does, and
@@ -621,6 +626,20 @@ Why it is shaped this way:
   `read_cloud_observations` does, for a caller that holds its photographs
   already. Both take the region pool the caller made for the call, as every
   whole-cloud render does.
+- **The left-out views are an argument, not an option.** `left_out_views`
+  holds one flag per observation, in the order of the reconstruction's
+  tracks, and an observation it marks is a **left-out view**: one the
+  calibration does not render, so that it takes no part in the records, the
+  vignetting, the responses, the view-direction terms or their figures, nor in
+  the per-texel medians the gains are read against, the held-out figures and
+  the counts. The result is the one the reconstruction without those
+  observations gives, to the bit: they count toward no `min_observations`, and
+  a point left with fewer views than a view-direction term needs has none.
+  `None` and flags that are all `false` leave nothing out. It is an argument
+  because its length is that of the reconstruction, while the options are
+  settings that can be stored and given to another one. Flags of another
+  length are `ColourCalibrationError::LeftOutViewCount`. The file does not
+  record which views were left out.
 - **A tile is not rendered in the common colour space.** `render_view_tile`
   and the renders built on it are unchanged and return the photograph's own
   values, so every existing reading computes what it did.
@@ -698,6 +717,7 @@ let photographs = PhotographCache::new(PhotographCacheOptions::default());
 let calibration = calibrate_colour_model(
     &recon,
     &photographs,
+    None, // No view left out.
     &RegionPool::for_kernel_call(),
     &ColourCalibrationOptions::default(),
     &Progress::none(),
@@ -1100,7 +1120,7 @@ joint calibration's result and `SfmrReconstruction::with_colour_model`
 returns the reconstruction with the model replaced:
 
 ```rust
-let calibration = calibrate_colour_model(&recon, &photographs, &pool, &options, &progress)?;
+let calibration = calibrate_colour_model(&recon, &photographs, None, &pool, &options, &progress)?;
 let calibrated = recon.with_colour_model(StoredColourModel::from_calibration(&calibration)?)?;
 calibrated.save("scene-calibrated.sfmr".as_ref(), &Progress::none())?;
 ```
@@ -1147,15 +1167,17 @@ the unit vectors of its patch frame's `u` and `v` and along its outward
 normal: its patch is `b · d` stops brighter from the unit direction `d` than
 the light the term leaves
 ([formats/sfmr-file-format.md § The view-direction term](../../formats/sfmr-file-format.md#the-view-direction-term)
-defines it for a reader of the file). The option of clearing inconsistent
-colour that fits such terms fits its own in each run and neither reads nor
-stores these
-([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
+defines it for a reader of the file).
 `calibrate_colour_model` fits the stored terms
 ([The view-direction terms in the fit](#the-view-direction-terms-in-the-fit)),
 and a caller can state its own.
 `calibrate_uncalibrated_images` reads them
-([The record of an image](#the-record-of-an-image)); no other operation does.
+([The record of an image](#the-record-of-an-image)). Clearing inconsistent
+colour, with its option `view_direction_term` on as by default, reads which points have one
+and the figures they were fitted under, and solves each point's coefficients
+again without the view it judges
+([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
+No other operation reads them.
 
 The file holds the terms in the colour model's section. In memory they are
 in two places:
@@ -1239,7 +1261,7 @@ else.
 ```rust
 let views: Vec<Option<ProjectedImage<'_>>> = /* one per image */;
 let (calibrated, report) =
-    recon.calibrate_colour_model(&views, &pool, &ColourCalibrationOptions::default(), &progress)?;
+    recon.calibrate_colour_model(&views, None, &pool, &ColourCalibrationOptions::default(), &progress)?;
 println!("{} rounds, leftover {:?} stops", report.rounds, report.held_out_leftover_stops_rgb);
 
 // Later, with images added or reset to not calibrated:
@@ -1253,8 +1275,8 @@ println!("{} images were calibrated", dropped.calibrated_images);
 - **`calibrate_colour_model`** runs `calibrate_colour_model_at_views` and
   stores its result with `StoredColourModel::from_calibration`, which
   replaces whatever model the reconstruction held, then reads the colour
-  test through that model from the same views and stores it in the
-  calibration record
+  test through that model from the same views, with the same views left out,
+  and stores it in the calibration record
   ([The colour test of a calibration](#the-colour-test-of-a-calibration)). It returns the
   `ColourCalibration` beside the reconstruction as the report of what was
   done: the images calibrated, the held-out leftover per channel with its
@@ -1354,21 +1376,24 @@ calibration record (`ColourCalibrationRecord::colour_test`, a
 [formats/sfmr-file-format.md § The colour test](../../formats/sfmr-file-format.md#the-colour-test)).
 
 ```rust
-let (calibrated, _) = recon.calibrate_colour_model(&views, &pool, &options, &progress)?;
+let (calibrated, _) = recon.calibrate_colour_model(&views, None, &pool, &options, &progress)?;
 let test = calibrated.colour_model().colour_test(); // Some(&StoredColourTest)
 // Clearing inconsistent colour at its defaults judges by it, with no test read:
 let (cleared, report) = clear_inconsistent_colour_at_views(
-    &calibrated, &views, &pool, &ClearInconsistentColourOptions::default(), &progress,
+    &calibrated, &views, None, &pool, &ClearInconsistentColourOptions::default(), &progress,
 )?;
 assert_eq!(report.bar, test.unwrap().bar.unwrap_or(f32::INFINITY));
 ```
 
 - **What is read.** The test clearing inconsistent colour reads at
   `ClearInconsistentColourOptions::default()`, from the reconstruction
-  holding the model just fitted, with the views the calibration was given:
+  holding the model just fitted, with the views and the left-out views the
+  calibration was given:
   the same function on the same inputs, so the stored figures are those a
   run of the step over the calibrated reconstruction with the same
-  photographs reads, to the bit. It holds the settings it was read at and
+  photographs and left-out views reads, to the bit. It holds the settings it
+  was read at (among them whether the views were compared through the points' view-direction
+  terms) and
   the patch resolution of its tiles, its null source and counts, and
   whether its floors were fitted.
 - **When none is read.** Where some calibrated image has no view, a test
@@ -1499,7 +1524,8 @@ records, the rounds and the time is measured in that section.
 ### What is used
 
 1. **Points.** Every point that has a patch frame and at least
-   `min_observations` observations in images whose photograph is to hand.
+   `min_observations` observations in images whose photograph is to hand. An
+   observation that is left out is not counted here or read below.
 2. **Tiles.** Each such observation is rendered at its stored keypoint, at
    the reconstruction's patch resolution, with `options.sampler`, through
    the point's measured surface with the observation's stored visibility
@@ -2061,10 +2087,9 @@ deviation in stops over the images (the range of four draws, measured on
 The views of a
 point at infinity share one direction, so its coefficients change nothing.
 
-**The figures** `η`, `η₀`, `τ` and `k` are read by the code that reads them for
-clearing inconsistent colour, `DirectionTermModel::fit`
-([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)),
-on the points that have a term. It reads each view's gain as that step does:
+**The figures** `η`, `η₀`, `τ` and `k` are read by `DirectionTermModel::fit`,
+as [clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)
+defines them, on the points that have a term. It reads each view's gain as that step does:
 the median over its texels of the base-2 logarithm of its light over the
 per-texel median light of its point's views. The gains are held-out ones: a
 point's views are read through the records of the half fit that did not see the
@@ -2143,18 +2168,18 @@ and calibrating with the photographs decoded (the better of two runs):
 - **A consumer that compares views through the records alone sees more
   disagreement at the points with a term**, until it reads the terms: the
   records no longer hold the part of the dependence they held. Clearing
-  inconsistent colour at its defaults, which reads no term, and with
-  `view_direction_term` on, which fits its own, gives (bar; views flagged /
+  inconsistent colour with `view_direction_term` off, and with it on, which
+  is its default and reads the terms, gives (bar; views flagged /
   kept whole / retired):
 
-| Ground truth | At the defaults, without → with the terms fitted | With its own term, without → with |
-|---|---|---|
-| `seoul_bull_sculpture`, second | 61.66; 47 / 47 / 0 → 61.79; 47 / 47 / 0 | 61.66; 47 / 47 / 0 → 61.79; 47 / 47 / 0 |
-| `seattle_backyard` | 11.25; 330 / 330 / 0 → 10.13; 463 / 457 / 6 | 12.02; 344 / 344 / 0 → 11.62; 371 / 370 / 1 |
-| `kerry_park`, first | 96.56; 96 / 89 / 7 → 97.27; 87 / 79 / 8 | 102.02; 100 / 93 / 7 → 102.75; 96 / 89 / 7 |
-| `dino_dog_toy` | 6.95; 1810 / 1414 / 396 → 6.93; 1974 / 1527 / 447 | 7.84; 1590 / 1245 / 345 → 7.99; 1650 / 1284 / 366 |
+| Ground truth | No term fitted | Terms fitted, option off | Terms fitted, option on |
+|---|---|---|---|
+| `seoul_bull_sculpture`, second | 61.66; 47 / 47 / 0 | 61.79; 47 / 47 / 0 | 61.79; 47 / 47 / 0 |
+| `seattle_backyard` | 11.25; 330 / 330 / 0 | 10.13; 463 / 457 / 6 | 11.60; 372 / 371 / 1 |
+| `kerry_park`, first | 96.56; 96 / 89 / 7 | 97.27; 87 / 79 / 8 | 102.58; 95 / 88 / 7 |
+| `dino_dog_toy` | 6.95; 1810 / 1414 / 396 | 6.93; 1974 / 1527 / 447 | 7.98; 1640 / 1276 / 364 |
 
-  On `seattle_backyard` the flagged texels at the defaults go from 12,117 to
+  On `seattle_backyard` the flagged texels with the option off go from 12,117 to
   22,592, and of the views that become flagged 134 of 147 are of points with a
   term.
 

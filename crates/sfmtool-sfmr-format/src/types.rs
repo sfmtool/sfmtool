@@ -623,6 +623,98 @@ pub(crate) fn validate_reference_observations(
     Ok(())
 }
 
+/// Check that every row of `images/camera_indexes` names one of
+/// `camera_count` cameras, or return a message naming the first that does not.
+///
+/// The writer, the verifier and the in-memory reconstruction of
+/// `sfmtool-core` all route through this.
+pub fn validate_camera_indexes(camera_indexes: &[u32], camera_count: usize) -> Result<(), String> {
+    match camera_indexes
+        .iter()
+        .position(|&c| c as usize >= camera_count)
+    {
+        Some(i) => Err(format!(
+            "camera_indexes row {i}: camera index {} out of range for {camera_count} cameras",
+            camera_indexes[i]
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Check that the track rows are in point order and that
+/// `observation_counts`, one entry per point, gives each point exactly the
+/// rows that name it: the first `observation_counts[0]` rows name point `0`,
+/// the next `observation_counts[1]` name point `1`, and so on to the last row.
+///
+/// `point_indexes` is `tracks/point_indexes`, one entry per observation. A
+/// count of zero passes, since a reconstruction in memory may hold a point
+/// that no image observes, and so does any order of the images within a
+/// point's rows; the writer and the verifier check the file's rules on both
+/// themselves.
+///
+/// The writer, the verifier and the in-memory reconstruction of
+/// `sfmtool-core` all route through this. Columns that pass are read once,
+/// with no allocation.
+///
+/// # Errors
+///
+/// A message naming the first row whose point is past the points; or else the
+/// first point whose count is not the number of rows that name it; or else
+/// the first row out of point order.
+pub fn validate_track_points(
+    point_indexes: impl ExactSizeIterator<Item = u32> + Clone,
+    observation_counts: &[u32],
+) -> Result<(), String> {
+    let mut rows = point_indexes.clone();
+    let in_step = observation_counts.iter().enumerate().all(|(p, &count)| {
+        (0..count).all(|_| rows.next().is_some_and(|named| named as usize == p))
+    });
+    if in_step && rows.len() == 0 {
+        return Ok(());
+    }
+    Err(track_points_error(point_indexes, observation_counts))
+}
+
+/// What [`validate_track_points`] says of columns it refuses.
+#[cold]
+fn track_points_error(
+    point_indexes: impl Iterator<Item = u32> + Clone,
+    observation_counts: &[u32],
+) -> String {
+    let point_count = observation_counts.len();
+    let mut naming = vec![0u64; point_count];
+    for (j, p) in point_indexes.clone().enumerate() {
+        match naming.get_mut(p as usize) {
+            Some(rows) => *rows += 1,
+            None => {
+                return format!(
+                    "track row {j}: point index {p} out of range for {point_count} points"
+                )
+            }
+        }
+    }
+    for (p, (&rows, &count)) in naming.iter().zip(observation_counts).enumerate() {
+        if rows != u64::from(count) {
+            return format!(
+                "observation_counts row {p} is {count}, but {rows} track rows name point {p}"
+            );
+        }
+    }
+    // Every count is right, so what is left is a row that names an earlier
+    // point than the row before it.
+    let mut before = 0;
+    for (j, p) in point_indexes.enumerate() {
+        if p < before {
+            return format!(
+                "track row {j} names point {p}, after a row that names point {before}: the track \
+                 rows must be in point order"
+            );
+        }
+        before = p;
+    }
+    "the track rows must be in point order".to_string()
+}
+
 /// The names a camera's `per_image_adjustments` may list, in the order it
 /// lists them: index `0` is the focal, `1` the principal point, `2` the radial
 /// B-spline correction and `3` the rolling shutter.

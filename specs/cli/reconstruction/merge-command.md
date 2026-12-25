@@ -89,9 +89,10 @@ name.
    percentile-based threshold.
 5. **Merge points and tracks** — Average corresponding point positions, combine observation
    lists. Points at infinity are kept: a merged point is finite when any
-   point merged into it is finite, and at infinity otherwise
+   point merged into it is finite, and at infinity otherwise. A merged point
+   takes the normal, and its confidence, of one of the points merged into it
    ([point-correspondence.md](../../core/reconstruction/point-correspondence.md#merging-points-and-tracks-merge_points_and_tracks)
-   gives the rule).
+   gives both rules).
 6. **Refine poses** — Run PnP+RANSAC on a pool of threads, one per CPU, to refine
    camera poses in the merged reconstruction, each image through its own intrinsics: its merged camera with
    its adjustment applied. The keypoints come from the `.sift` files in the
@@ -112,6 +113,22 @@ name.
    over its merged track at the refined poses (`recompute_point_errors`),
    replacing the average of the merged points' stored errors that step 5
    carries.
+
+The merged file has normals when any input has them, and the
+`normal_confidence` column when any input has that. A finite point left without
+a normal gets its mean viewing direction when the file is saved, as in any
+[save](../../formats/sfmr-file-format.md#points3dnormals_xyzn3float32zst-optional),
+and its confidence, where the column is present, is `0`.
+
+The merged file has none of these optional columns, whatever the inputs hold,
+since an input's columns are for that input's points and tracks:
+
+- the patch frames, and with them the patch bitmaps, the reference
+  observations and the patch surface: a merged point is at the mean position of
+  its points, and the merge renders nothing;
+- the point constraints: every merged point is free;
+- `observation_confidence`, which scores an observation against its point's
+  stored bitmap.
 
 The merged file keeps the
 [colour model](../../formats/sfmr-file-format.md#11-colour-model-version-19)

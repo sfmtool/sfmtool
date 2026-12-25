@@ -245,9 +245,18 @@ impl PySfmrReconstruction {
     /// view-direction terms (``point_view_direction_coefficients`` and
     /// ``point_view_direction_status``, given together or not at all).
     ///
+    /// Track rows that are not in point order are sorted by point and image, as
+    /// `write_sfmr` sorts them.
+    ///
     /// Args:
     ///     workspace_dir: Resolved workspace directory path.
     ///     data: Dict with the same keys as `write_sfmr` expects.
+    ///
+    /// Raises:
+    ///     ValueError: a column does not have the length its ``metadata`` count
+    ///         gives, or names a camera, image or point that is not there, or
+    ///         ``observation_counts`` is not each point's number of track rows.
+    ///         The message names the column and the row.
     #[staticmethod]
     fn from_data(
         py: Python<'_>,
@@ -1804,7 +1813,11 @@ impl PySfmrReconstruction {
     ///
     /// ``images`` is one decoded image per image of the reconstruction, or
     /// an :class:`ImagePyramidSet`, as :meth:`drop_patch_surfaces` takes
-    /// them. A keyword left ``None`` takes the Rust default:
+    /// them. ``left_out_views`` is a ``(M,)`` bool array, one entry per
+    /// observation of this reconstruction in its track order: an observation
+    /// it marks takes no part in the calibration, as if this reconstruction
+    /// did not hold it, nor in the colour test stored with it. ``None`` leaves
+    /// none out. Any other keyword left ``None`` takes the Rust default:
     /// ``min_observations`` 3 (at least 2), ``min_texels`` 20 (at least 1),
     /// ``trim_share`` 0.8 (in ``(0, 1]``), ``max_rounds`` 20 (at least 1),
     /// ``tolerance_stops`` 0.003 (finite, 0 or more) and ``sampler``
@@ -1915,15 +1928,18 @@ impl PySfmrReconstruction {
     ///
     /// Raises:
     ///     ValueError: An option is out of its range or ``sampler`` is not a
-    ///         sampler's name, the reconstruction stores no inline keypoints
+    ///         sampler's name, ``left_out_views`` does not have one entry per
+    ///         observation, the reconstruction stores no inline keypoints
     ///         (a ``sift_files`` one), or its patch frames do not agree with
     ///         its points.
+    ///     TypeError: ``left_out_views`` is not a 1-D bool array.
     ///     OverflowError: A count is negative.
     ///     RuntimeError: A photograph could not be read.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (
         images,
         *,
+        left_out_views = None,
         min_observations = None,
         min_texels = None,
         trim_share = None,
@@ -1937,6 +1953,7 @@ impl PySfmrReconstruction {
         &self,
         py: Python<'py>,
         images: &Bound<'py, PyAny>,
+        left_out_views: Option<numpy::PyReadonlyArray1<'py, bool>>,
         min_observations: Option<usize>,
         min_texels: Option<usize>,
         trim_share: Option<f32>,
@@ -1964,10 +1981,17 @@ impl PySfmrReconstruction {
             .into_iter()
             .map(Some)
             .collect();
+        let left_out_views = left_out_views.map(|flags| flags.as_array().to_vec());
         let recon = &self.inner;
         // The points are rendered on the rayon pool.
         let (inner, calibration) = run(py, progress.as_deref(), Watch::Polled, |p| {
-            recon.calibrate_colour_model(&views, &RegionPool::for_kernel_call(), &options, p)
+            recon.calibrate_colour_model(
+                &views,
+                left_out_views.as_deref(),
+                &RegionPool::for_kernel_call(),
+                &options,
+                p,
+            )
         })?
         .map_err(crate::helpers::kernel_err)?;
         let report = crate::colour_model::calibration_report_to_py(py, &calibration)?;
@@ -2149,7 +2173,12 @@ impl PySfmrReconstruction {
     /// ``images`` and ``progress`` are as :meth:`calibrate_colour_model`
     /// takes them; the phases are ``read noise floors`` and ``read null
     /// views`` where the test is read, and ``judge views``, each with a count
-    /// of ``points``, then ``choose references`` and ``write back``. A
+    /// of ``points``, then ``choose references`` and ``write back``.
+    /// ``left_out_views`` is as :meth:`calibrate_colour_model` takes it: a view
+    /// it marks is in no other view's consensus, view-direction term or
+    /// noise-floor fit, and is judged itself against its point's views that
+    /// are not left out. The colour model does not record which views its
+    /// calibration left out, so give both calls the same ones. Any other
     /// keyword left ``None`` takes the
     /// Rust default: ``texel_quantile`` 0.9973 and ``view_quantile`` 0.99
     /// (each in ``(0, 1)``), ``max_flagged_share_surface`` 0.33 and
@@ -2157,12 +2186,14 @@ impl PySfmrReconstruction {
     /// ``min_null_pairs`` 100, ``pair_max_angle_deg`` 5 (in ``(0, 180]``),
     /// ``pair_max_scale_ratio`` 1.15 (finite, at least 1) and ``sampler``
     /// ``"per_view"`` (or ``"bilinear"``, ``"bilinear_mip"``,
-    /// ``"anisotropic"``), and ``view_direction_term`` ``False``. With
-    /// ``view_direction_term=True`` a view of a point with at least six views
-    /// is compared with its other views through three coefficients, fitted
-    /// to those other views, that say how the patch's brightness varies with
-    /// the direction it is viewed from; the step then reads the test itself,
-    /// since the stored one is read without them.
+    /// ``"anisotropic"``), and ``view_direction_term`` ``True``. With
+    /// ``view_direction_term=True`` a view of a point the colour model stores
+    /// a view-direction term for (``point_view_direction_status`` 1) is
+    /// compared with its other views through three coefficients that say how
+    /// the patch's brightness varies with the direction it is viewed from,
+    /// fitted to those other views under the stored figures (the
+    /// ``view_direction_term`` of :attr:`colour_model`'s calibration). Where
+    /// no point stores a term the option changes nothing.
     ///
     /// Returns ``(SfmrReconstruction, report)``. The report is a dict:
     /// ``bar`` (the bar on ``q``, ``inf`` where no null view was read),
@@ -2174,8 +2205,8 @@ impl PySfmrReconstruction {
     /// stored levels), ``noise_floors_fitted``; ``view_direction_term``
     /// (``None`` where the option is off, and otherwise a dict of
     /// ``point_count``, the points compared through coefficients,
-    /// ``coefficient_spread_stops``, the standard deviation of a coefficient
-    /// between points, and ``leftover_common_stops``, the common leftover
+    /// ``coefficient_spread_stops``, the stored standard deviation of a
+    /// coefficient between points, and ``leftover_common_stops``, the common leftover
     /// their views were judged with: what the terms leave of the
     /// calibration's held-out view spread, without its records' errors); ``counts``, ``flat`` and
     /// ``surface``, the decisions over every view, the views of flat points
@@ -2224,14 +2255,17 @@ impl PySfmrReconstruction {
     ///         (calibrate it first with :meth:`calibrate_colour_model`) or
     ///         the reconstruction stores no inline keypoints, which are
     ///         refused before ``images`` is read; ``images`` is not one
-    ///         image per image; or the patch frames do not agree with the
+    ///         image per image; ``left_out_views`` does not have one entry per
+    ///         observation; or the patch frames do not agree with the
     ///         points.
+    ///     TypeError: ``left_out_views`` is not a 1-D bool array.
     ///     OverflowError: A count is negative.
     ///     RuntimeError: A photograph could not be read.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (
         images,
         *,
+        left_out_views = None,
         texel_quantile = None,
         view_quantile = None,
         max_flagged_share_surface = None,
@@ -2248,6 +2282,7 @@ impl PySfmrReconstruction {
         &self,
         py: Python<'py>,
         images: &Bound<'py, PyAny>,
+        left_out_views: Option<numpy::PyReadonlyArray1<'py, bool>>,
         texel_quantile: Option<f64>,
         view_quantile: Option<f64>,
         max_flagged_share_surface: Option<f32>,
@@ -2286,12 +2321,14 @@ impl PySfmrReconstruction {
             .into_iter()
             .map(Some)
             .collect();
+        let left_out_views = left_out_views.map(|flags| flags.as_array().to_vec());
         let recon = &self.inner;
         // The points are rendered on the rayon pool.
         let (inner, report) = run(py, progress.as_deref(), Watch::Polled, |p| {
             clear_inconsistent_colour_at_views(
                 recon,
                 &views,
+                left_out_views.as_deref(),
                 &RegionPool::for_kernel_call(),
                 &options,
                 p,
@@ -3097,11 +3134,18 @@ impl PySfmrReconstruction {
     /// on the result, so the stored errors are the RMS for what the value holds.
     ///
     /// When the track arrays are replaced, ``observation_counts`` is recomputed
-    /// from the new tracks (which must stay grouped by point), so an
-    /// ``observation_counts`` value passed in the same call is ignored.
-    /// Every track row must name an image of the result: a
-    /// ``track_image_indexes`` entry past the image set, or kept tracks that
-    /// name an image a shorter ``image_names`` drops, raise ``ValueError``.
+    /// from the new tracks (which must stay in point order, each point's rows
+    /// together), so an ``observation_counts`` value passed in the same call
+    /// is ignored. A point added by a longer ``positions`` has no observation.
+    /// Every track row must name an image of the result and be one of the rows
+    /// ``observation_counts`` gives its point: a ``track_image_indexes`` entry
+    /// past the image set, a ``track_point_indexes`` entry past the points or
+    /// out of point order, ``observation_counts`` that are not each point's
+    /// number of track rows, and kept tracks that name an image or a point a
+    /// shorter ``image_names`` or ``positions`` drops, raise ``ValueError``.
+    /// So does a call that changes the number of images or points and keeps
+    /// ``thumbnails_y_x_rgb`` or ``normal_confidence`` of the old length: pass
+    /// the column for the new images or points, or ``None``.
     ///
     /// ``keypoints_xy=None`` raises ``ValueError`` in either mode, since a
     /// ``.sfmr`` file stores every observation's pixel. On a ``sift_files``

@@ -262,10 +262,17 @@ pub fn find_point_correspondences_by_coordinate_py(
 /// merged into it is finite, at the mean of the finite points alone, and at
 /// infinity otherwise, along the normalised sum of the directions.
 ///
+/// A merged point's normal and confidence are copied from one finite point
+/// merged into it: the one with the highest confidence, then the most
+/// observations, then the first in input order. The normal is zero where none
+/// of them has one.
+///
 /// Returns:
 ///     Dict with keys: positions_xyzw (N, 4), with w = 1 for a finite point and
 ///     w = 0 for a point at infinity, whose x, y, z are a unit direction;
-///     colors, errors, image_indexes, feature_indexes, point_indexes.
+///     colors, errors, image_indexes, feature_indexes, point_indexes;
+///     normals_xyz (N, 3), None when no input has normals; normal_confidence
+///     (N,), None when no input has confidences.
 #[pyfunction]
 #[pyo3(name = "merge_points_and_tracks")]
 pub fn merge_points_and_tracks_py(
@@ -349,6 +356,20 @@ pub fn merge_points_and_tracks_py(
     dict.set_item("positions_xyzw", positions_xyzw)?;
     dict.set_item("colors", colors)?;
     dict.set_item("errors", numpy::PyArray1::from_vec(py, result.errors))?;
+    let normals_xyz = result
+        .normals_xyz
+        .map(|normals| {
+            let rows: Vec<_> = normals.iter().map(|n| n.to_vec()).collect();
+            numpy::PyArray2::from_vec2(py, &rows).map_err(value_err)
+        })
+        .transpose()?;
+    dict.set_item("normals_xyz", normals_xyz)?;
+    dict.set_item(
+        "normal_confidence",
+        result
+            .normal_confidence
+            .map(|c| numpy::PyArray1::from_vec(py, c)),
+    )?;
     dict.set_item(
         "image_indexes",
         numpy::PyArray1::from_vec(py, result.track_image_indexes),

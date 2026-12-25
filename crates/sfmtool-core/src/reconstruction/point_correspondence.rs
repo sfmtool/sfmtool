@@ -221,6 +221,14 @@ pub struct MergedPointsAndTracks {
     /// not the RMS reprojection error of the merged track; `sfm merge` scores
     /// every point again once the poses are refined.
     pub errors: Vec<f32>,
+    /// The normal of each merged point, copied from one of the points merged
+    /// into it, or zero where none of them has one. `None` when no input has
+    /// normals. See [`merge_points_and_tracks`] for which point it is.
+    pub normals_xyz: Option<Vec<[f32; 3]>>,
+    /// The confidence of each merged point's normal, from the point the normal
+    /// was copied from: `0` where that point's input has no confidences or
+    /// the merged point has no normal. `None` when no input has confidences.
+    pub normal_confidence: Option<Vec<u8>>,
     /// Image indexes for all track observations.
     pub track_image_indexes: Vec<u32>,
     /// Feature indexes for all track observations.
@@ -244,6 +252,15 @@ pub struct MergedPointsAndTracks {
 /// normalised sum of their directions as its direction, or the first point's
 /// direction when that sum is zero. Colors and errors are averaged over every
 /// merged point, finite or not.
+///
+/// A merged point's normal and its confidence are copied from one of the
+/// points merged into it, not averaged, so that the confidence still describes
+/// the normal beside it. Only a finite point with a nonzero normal is a
+/// candidate. Among the candidates the highest confidence is taken first, an
+/// input without confidences counting as `0`, which is what the format gives a
+/// normal of unknown provenance; then the most observations in the point's own
+/// input; then the earliest input, and the lowest point index in it. A merged
+/// point with no candidate, a point at infinity among them, has a zero normal.
 ///
 /// Uses `observations_for_point()` for O(1) per-point track lookup.
 ///
@@ -334,6 +351,7 @@ pub fn merge_points_and_tracks(
         position: [f64; 4],
         color: [f64; 3],
         error: f64,
+        normal_source: Option<NormalSource>,
         observations: HashSet<(u32, u32)>,
     }
 
@@ -372,6 +390,7 @@ pub fn merge_points_and_tracks(
         let mut sum_pos = PositionSum::default();
         let mut sum_color = [0.0f64; 3];
         let mut sum_error = 0.0f64;
+        let mut normal_source = None;
         let mut count = 0usize;
         let mut observations = HashSet::new();
 
@@ -387,6 +406,8 @@ pub fn merge_points_and_tracks(
             sum_color[1] += point.color[1] as f64;
             sum_color[2] += point.color[2] as f64;
             sum_error += point.rms_reprojection_error as f64;
+            normal_source =
+                normal_source.max(NormalSource::of_point(reconstructions, recon_idx, point_id));
             count += 1;
             in_group.insert((recon_idx, point_id));
             observations.extend(collect_observations(recon_idx, point_id));
@@ -398,6 +419,7 @@ pub fn merge_points_and_tracks(
             position: sum_pos.xyzw(),
             color: [sum_color[0] / c, sum_color[1] / c, sum_color[2] / c],
             error: sum_error / c,
+            normal_source,
             observations,
         };
         for &obs in &tp.observations {
@@ -432,6 +454,7 @@ pub fn merge_points_and_tracks(
                     point.color[2] as f64,
                 ],
                 error: point.rms_reprojection_error as f64,
+                normal_source: NormalSource::of_point(reconstructions, recon_idx, point_id as u32),
                 observations,
             });
         }
@@ -473,6 +496,14 @@ pub fn merge_points_and_tracks(
         positions_xyzw: Vec::with_capacity(point_groups.len()),
         colors: Vec::with_capacity(point_groups.len()),
         errors: Vec::with_capacity(point_groups.len()),
+        normals_xyz: reconstructions
+            .iter()
+            .any(|r| r.point_set.has_normals)
+            .then(|| Vec::with_capacity(point_groups.len())),
+        normal_confidence: reconstructions
+            .iter()
+            .any(|r| r.point_set.normal_confidence.is_some())
+            .then(|| Vec::with_capacity(point_groups.len())),
         track_image_indexes: Vec::new(),
         track_feature_indexes: Vec::new(),
         track_point_indexes: Vec::new(),
@@ -485,6 +516,7 @@ pub fn merge_points_and_tracks(
         let mut sum_pos = PositionSum::default();
         let mut avg_color = [0.0f64; 3];
         let mut avg_error = 0.0f64;
+        let mut normal_source = None;
         let mut all_observations: HashSet<(u32, u32)> = HashSet::new();
 
         for &tp_id in group_ids {
@@ -494,6 +526,7 @@ pub fn merge_points_and_tracks(
             avg_color[1] += tp.color[1];
             avg_color[2] += tp.color[2];
             avg_error += tp.error;
+            normal_source = normal_source.max(tp.normal_source);
             all_observations.extend(&tp.observations);
         }
 
@@ -504,6 +537,12 @@ pub fn merge_points_and_tracks(
             (avg_color[2] / gc).round() as u8,
         ]);
         result.errors.push((avg_error / gc) as f32);
+        if let Some(normals) = &mut result.normals_xyz {
+            normals.push(normal_source.map_or([0.0; 3], |s| s.normal(reconstructions)));
+        }
+        if let Some(confidences) = &mut result.normal_confidence {
+            confidences.push(normal_source.map_or(0, |s| s.confidence));
+        }
 
         for (merged_img_idx, feat_idx) in all_observations {
             result.track_image_indexes.push(merged_img_idx);
@@ -591,6 +630,53 @@ impl std::fmt::Display for MergePointsAndTracksError {
 }
 
 impl std::error::Error for MergePointsAndTracksError {}
+
+/// An input point whose normal a merged point can take. The derived order
+/// compares the fields in the order they are declared, so the greatest is the
+/// one [`merge_points_and_tracks`] copies: it is the same whatever order the
+/// merged points are visited in.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct NormalSource {
+    /// The normal's confidence, `0` in an input without confidences.
+    confidence: u8,
+    /// Number of observations of the point in its own input.
+    observation_count: usize,
+    /// The input's index, reversed so that the earliest is the greatest.
+    recon_idx: std::cmp::Reverse<usize>,
+    /// The point's index in it, reversed for the same reason.
+    point_id: std::cmp::Reverse<u32>,
+}
+
+impl NormalSource {
+    /// Point `point_id` of input `recon_idx`, or `None` when it has no normal:
+    /// it is at infinity, its input has no normals, or its normal is missing
+    /// by the format's rule ([`sfmtool_sfmr_format::is_missing_normal`]).
+    fn of_point(
+        reconstructions: &[&SfmrReconstruction],
+        recon_idx: usize,
+        point_id: u32,
+    ) -> Option<Self> {
+        let set = &reconstructions[recon_idx].point_set;
+        let p = point_id as usize;
+        let point = &set.points[p];
+        let [x, y, z]: [f32; 3] = point.normal.into();
+        let has_normal =
+            set.has_normals && point.w != 0.0 && !sfmtool_sfmr_format::is_missing_normal(x, y, z);
+        has_normal.then(|| Self {
+            confidence: set.normal_confidence.as_ref().map_or(0, |c| c[p]),
+            observation_count: set.observation_offsets[p + 1] - set.observation_offsets[p],
+            recon_idx: std::cmp::Reverse(recon_idx),
+            point_id: std::cmp::Reverse(point_id),
+        })
+    }
+
+    /// The normal it stands for.
+    fn normal(&self, reconstructions: &[&SfmrReconstruction]) -> [f32; 3] {
+        reconstructions[self.recon_idx.0].point_set.points[self.point_id.0 as usize]
+            .normal
+            .into()
+    }
+}
 
 /// The positions of the points merged into one, kept apart by kind so that
 /// [`merge_points_and_tracks`] can apply its rule for mixing finite points

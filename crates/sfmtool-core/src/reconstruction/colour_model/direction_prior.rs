@@ -58,6 +58,7 @@ pub(super) fn points_with_term(points: &[PointTiles], fitted: &[bool]) -> Vec<bo
                     (directions.of_views.iter().zip(&point.views))
                         .filter(|(_, view)| fitted[view.image as usize])
                         .map(|(direction, _)| *direction),
+                    MIN_TERM_VIEWS,
                 )
         });
     }

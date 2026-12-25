@@ -159,7 +159,7 @@ def _build(images, positions, focal, workspace_dir) -> SfmrReconstruction:
         "observation_counts": np.asarray(counts, np.uint32),
         "keypoints_xy": np.asarray(keypoints, np.float32).reshape(n_obs, 2),
         "image_file_hashes": [bytes(16)] * n_img,
-        "thumbnails_y_x_rgb": np.zeros((n_img, 1, 1, 3), np.uint8),
+        "thumbnails_y_x_rgb": np.zeros((n_img, 128, 128, 3), np.uint8),
     }
     return SfmrReconstruction.from_data(workspace_dir, data)
 

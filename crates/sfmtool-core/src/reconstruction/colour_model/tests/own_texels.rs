@@ -769,6 +769,7 @@ fn render(
         &cloud,
         recon,
         views,
+        None,
         test_pool(),
         options,
         &Progress::none(),
@@ -899,8 +900,15 @@ fn a_block_cleared_in_one_view_stays_in_the_point_s_other_views() {
         assert_eq!(a.views[1..], b.views[..]);
     }
     let calibrate = |recon: &SfmrReconstruction| {
-        calibrate_colour_model_at_views(recon, &views, test_pool(), &options, &Progress::none())
-            .unwrap()
+        calibrate_colour_model_at_views(
+            recon,
+            &views,
+            None,
+            test_pool(),
+            &options,
+            &Progress::none(),
+        )
+        .unwrap()
     };
     let (of_flat, of_cleared, of_blind) =
         (calibrate(&flat), calibrate(&cleared), calibrate(&blind));
@@ -979,7 +987,8 @@ fn an_added_image_keeps_a_texel_that_one_calibrated_view_of_its_point_does_not_s
     let flat = demo_with_cleared(|_, _, _| false);
     let cleared = demo_with_cleared(|image, _, k| image == 1 && in_block(k));
     let joint =
-        calibrate_colour_model_at_views(&flat, &without, test_pool(), &converged(), &none).unwrap();
+        calibrate_colour_model_at_views(&flat, &without, None, test_pool(), &converged(), &none)
+            .unwrap();
     assert!(joint.model.images()[1..]
         .iter()
         .all(|record| record.calibrated));
