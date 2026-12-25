@@ -5775,14 +5775,15 @@ negative:
 - **`sfm from-colmap-bin`**, from a COLMAP reconstruction whose `cameras.bin`
   holds such a focal length. Correct it in the COLMAP reconstruction and import
   it again.
-- **`sfm xform --bundle-adjust`**, **`sfm densify`** and **`sfm solve
-  --global`**, when COLMAP's bundle adjustment, which does not keep a focal
-  length positive, ended with such a value. That can happen when the
-  adjustment starts far from the right cameras and points, and the poses and
-  points of the file are then wrong too. The input of `sfm xform` and `sfm
-  densify` is unchanged: use it, or run the command again after removing its
-  bad points or images. For `sfm solve --global`, solve again with other images
-  or matches, or with `--incremental`.
+- **`sfm xform --bundle-adjust`**, **`sfm densify`** and **`sfm solve`**, when
+  COLMAP's bundle adjustment, which does not keep a focal length positive, ended
+  with such a value. With `sfm solve --incremental` that needs a model of fewer
+  than 20 frames, since COLMAP removes the images of such a camera from a larger
+  one. It can happen when the adjustment starts far from the right cameras and
+  points, and the poses and points of the file are then wrong too. The input of
+  `sfm xform` and `sfm densify` is unchanged: use it, or run the command again
+  after removing its bad points or images. For `sfm solve`, solve again with
+  other images or matches, or with the other mapper.
 
 A file that a command or the viewer of those releases made from such a file
 has the same fault and the same remedy.
