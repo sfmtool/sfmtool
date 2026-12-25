@@ -604,6 +604,14 @@ fn verify_images_section<R: Read + Seek>(
         ));
     }
 
+    // === Validate the camera of every image ===
+    if let Err(e) = validate_camera_indexes(
+        raw_to_u32(&camera_indexes_raw).as_ref(),
+        metadata.camera_count as usize,
+    ) {
+        errors.push(e);
+    }
+
     // === Validate the per-image adjustments ===
     // The rules are the reader's and the writer's.
     if names_ok {
@@ -1399,6 +1407,7 @@ fn verify_tracks_section<R: Read + Seek>(
     }
 
     // === Validate track sorting ===
+    let mut in_order = true;
     if observation_count > 1 {
         let p3d_idxs = raw_to_u32(&track_point_indexes_raw);
         let img_idxs = raw_to_u32(&track_image_indexes_raw);
@@ -1409,6 +1418,7 @@ fn verify_tracks_section<R: Read + Seek>(
                 errors.push(format!(
                     "Tracks not sorted lexicographically by (point_indexes, image_indexes) at index {i}"
                 ));
+                in_order = false;
                 break;
             }
         }
@@ -1425,6 +1435,15 @@ fn verify_tracks_section<R: Read + Seek>(
         }
         if obs_counts.iter().any(|&c| c < 1) {
             errors.push("observation_counts contains values < 1".into());
+        }
+        // Rows out of order and a sum that is off are reported above.
+        if in_order && obs_sum == observation_count as u64 {
+            if let Err(e) = validate_track_points(
+                raw_to_u32(&track_point_indexes_raw).iter().copied(),
+                &obs_counts,
+            ) {
+                errors.push(e);
+            }
         }
         if let Some(raw) = &reference_raw {
             let size = std::mem::size_of::<i32>();

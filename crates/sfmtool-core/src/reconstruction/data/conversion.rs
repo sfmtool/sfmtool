@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 
+use sfmtool_archive_io::row_major_elements;
 use sfmtool_sfmr_format::{
     resolve_workspace_dir, SfmrCamera, SfmrData, SfmrError, FEATURE_SOURCE_EMBEDDED_PATCHES,
     NO_REFERENCE_OBSERVATION,
@@ -61,6 +62,54 @@ pub fn unit_quaternion_preserving(qw: f64, qx: f64, qy: f64, qz: f64) -> UnitQua
     } else {
         normalized
     }
+}
+
+/// Check that every column [`SfmrReconstruction::from_sfmr_data`] reads by the
+/// metadata's counts has the rows and the width they call for. The other
+/// columns are checked on the value it builds.
+fn check_column_shapes(data: &SfmrData) -> Result<(), SfmrError> {
+    let n = data.metadata.image_count as usize;
+    let p = data.metadata.point_count as usize;
+    let m = data.metadata.observation_count as usize;
+    let buckets = data.depth_statistics.num_histogram_buckets as usize;
+    let columns: [(&str, &[usize], &[usize]); 11] = [
+        ("camera_indexes", data.camera_indexes.shape(), &[n]),
+        ("quaternions_wxyz", data.quaternions_wxyz.shape(), &[n, 4]),
+        ("translations_xyz", data.translations_xyz.shape(), &[n, 3]),
+        (
+            "observed_depth_histogram_counts",
+            data.observed_depth_histogram_counts.shape(),
+            &[n, buckets],
+        ),
+        ("positions_xyzw", data.positions_xyzw.shape(), &[p, 4]),
+        ("colors_rgb", data.colors_rgb.shape(), &[p, 3]),
+        (
+            "reprojection_errors",
+            data.reprojection_errors.shape(),
+            &[p],
+        ),
+        ("observation_counts", data.observation_counts.shape(), &[p]),
+        ("image_indexes", data.image_indexes.shape(), &[m]),
+        ("point_indexes", data.point_indexes.shape(), &[m]),
+        (
+            "normals_xyz",
+            data.normals_xyz.as_ref().map_or(&[], |c| c.shape()),
+            if data.normals_xyz.is_some() {
+                &[p, 3]
+            } else {
+                &[]
+            },
+        ),
+    ];
+    for (name, shape, expected) in columns {
+        if shape != expected {
+            return Err(SfmrError::ShapeMismatch(format!(
+                "{name} has shape {shape:?}, not {expected:?}, for {n} images, {p} points and \
+                 {m} observations"
+            )));
+        }
+    }
+    Ok(())
 }
 
 impl SfmrReconstruction {
@@ -322,8 +371,22 @@ impl SfmrReconstruction {
     /// checked against the format's rules, since the raw PyO3 `from_data`
     /// builder reaches here without the reader's checks.
     ///
+    /// Track rows that are not in point order are sorted, as a write sorts them
+    /// ([`sfmtool_sfmr_format::ensure_tracks_sorted`]). Rows that are in point
+    /// order keep the order they have within each point.
+    ///
+    /// # Errors
+    ///
+    /// [`SfmrError::ShapeMismatch`] when a column does not have the rows and
+    /// width that the metadata's counts call for, and
+    /// [`SfmrError::InvalidFormat`] when a value breaks a rule: among them a
+    /// camera index past the cameras, a track row that names an image or a
+    /// point that is not there, and an observation count that is not the number
+    /// of track rows that name its point. The message names the column and the
+    /// row.
+    ///
     /// [`PointSet::patch_surface`]: super::PointSet::patch_surface
-    pub fn from_sfmr_data(data: SfmrData) -> Result<Self, SfmrError> {
+    pub fn from_sfmr_data(mut data: SfmrData) -> Result<Self, SfmrError> {
         // Both observation sources load; the mode picks which columns the
         // `ObservationSource` enum carries (built at the end).
         let is_embedded = data.metadata.feature_source == FEATURE_SOURCE_EMBEDDED_PATCHES;
@@ -345,6 +408,17 @@ impl SfmrReconstruction {
         }
         sfmtool_archive_io::validate_unique_image_names(&data.image_names)
             .map_err(SfmrError::InvalidFormat)?;
+        // Every loop below reads these columns by the metadata's counts, and
+        // each image's camera by its index.
+        check_column_shapes(&data)?;
+        sfmtool_sfmr_format::validate_camera_indexes(
+            &row_major_elements(&data.camera_indexes),
+            data.cameras.len(),
+        )
+        .map_err(SfmrError::InvalidFormat)?;
+        if !data.point_indexes.iter().is_sorted() {
+            sfmtool_sfmr_format::ensure_tracks_sorted(&mut data);
+        }
 
         // The per-image intrinsic adjustments, checked against the cameras that
         // list them before any row is read: the format reader has done so for
@@ -545,13 +619,10 @@ impl SfmrReconstruction {
         // keeps a projection from panicking should the two ever disagree.
         for (i, image) in images.iter().enumerate() {
             let c = image.camera_index as usize;
-            let (Some(camera), Some(sfmr_camera)) = (cameras.get(c), data.cameras.get(c)) else {
-                continue;
-            };
-            camera
+            cameras[c]
                 .check_adjustment(
                     &image.intrinsic_adjustment,
-                    sfmr_camera.rolling_shutter_scanlines,
+                    data.cameras[c].rolling_shutter_scanlines,
                 )
                 .map_err(|e| {
                     SfmrError::InvalidFormat(format!("image {i} ({}): {e}", image.name))
@@ -674,15 +745,21 @@ impl SfmrReconstruction {
         };
 
         // The format reader checks a track row's image only where it reads a
-        // keypoint column, and `from_sfmr_data` is also reached from the raw
-        // PyO3 `from_data` builder, so confirm that every row names an image
-        // of the image set and that the observation columns are parallel before
-        // the per-image maps are built from the rows.
+        // keypoint column and does not compare the rows with the observation
+        // counts, and `from_sfmr_data` is also reached from the raw PyO3
+        // `from_data` builder, so confirm that every row names an image of the
+        // image set and is one of its point's rows, and that the observation
+        // columns are parallel, before the per-image maps are built from the
+        // rows.
         recon
             .validate_observation_columns()
             .map_err(SfmrError::InvalidFormat)?;
         recon
             .validate_point_columns()
+            .map_err(SfmrError::InvalidFormat)?;
+        recon
+            .image_set
+            .validate_thumbnail_column()
             .map_err(SfmrError::InvalidFormat)?;
         recon
             .point_set

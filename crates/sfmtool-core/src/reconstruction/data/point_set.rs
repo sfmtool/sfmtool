@@ -126,7 +126,8 @@ pub fn patch_bitmap_is_stored(bitmap: ndarray::ArrayView3<'_, u8>) -> bool {
 ///
 /// The tracks are one CSR structure: `tracks` sorted by point index then image
 /// index, `observation_counts` giving each point's run length, and
-/// `observation_offsets` their prefix sum. The edits in this crate keep each
+/// `observation_offsets` their prefix sum. [`Self::validate_track_points`]
+/// checks the point order and the counts. The edits in this crate keep each
 /// point's rows in image order; the validation does not require it, so tracks
 /// a caller supplies whole (`from_data` or `clone_with_changes` from Python, as
 /// the COLMAP import does) may hold a point's rows in another order, and the
@@ -773,10 +774,8 @@ impl PointSet {
     /// `tracks` and the per-observation columns parallel to it. Returns a
     /// message naming the column, its length or entry, and what it must be.
     ///
-    /// It does not compare the counts with `points`: a value
-    /// `clone_with_changes` gives a shorter point list keeps its longer
-    /// counts, and a caller that reads points by their counts checks that
-    /// itself.
+    /// It compares nothing with `points`; [`Self::validate_track_points`]
+    /// does.
     pub fn validate_observation_offsets(&self) -> Result<(), String> {
         let counts = &self.observation_counts;
         let offsets = &self.observation_offsets;
@@ -827,7 +826,35 @@ impl PointSet {
         }
     }
 
-    /// Check that every track row names an image of the image set and that the
+    /// Check that `observation_counts` has one entry per point and gives each
+    /// point exactly the track rows that name it, with the rows in point
+    /// order. Returns a message naming the column and the row at fault.
+    ///
+    /// This is what makes [`Self::observations_for_point`] return a point's own
+    /// observations, once [`Self::rebuild_derived_fields`] has summed the
+    /// counts. A point with no observation passes, and so does any order of the
+    /// images within a point's rows. The rule on the rows is the format's
+    /// ([`sfmtool_sfmr_format::validate_track_points`]).
+    ///
+    /// [`Self::validate_observation_columns`] runs this. It is separate so that
+    /// a builder can run it before it reads any point's rows.
+    pub fn validate_track_points(&self) -> Result<(), String> {
+        if self.observation_counts.len() != self.points.len() {
+            return Err(format!(
+                "observation_counts has {} entries for {} points",
+                self.observation_counts.len(),
+                self.points.len()
+            ));
+        }
+        sfmtool_sfmr_format::validate_track_points(
+            self.tracks.iter().map(|t| t.point_index),
+            &self.observation_counts,
+        )
+    }
+
+    /// Check that every track row names an image of the image set, that
+    /// `observation_counts` gives each point the rows that name it
+    /// ([`Self::validate_track_points`]), and that the
     /// per-observation and observation-source columns are parallel to the
     /// structures they annotate: per-observation columns (`feature_indexes`,
     /// `keypoints_xy`) must match the track count, `keypoints_xy` with two
@@ -841,6 +868,7 @@ impl PointSet {
     /// run before handing back a reconstruction.
     pub fn validate_observation_columns(&self, image_count: usize) -> Result<(), String> {
         self.validate_track_image_indexes(image_count)?;
+        self.validate_track_points()?;
         let n_obs = self.tracks.len();
         let n_img = image_count;
         // Mode-independent: an observation's confidence rates the observation,

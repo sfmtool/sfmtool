@@ -1,0 +1,28 @@
+# Findings: fix-1220-54-reconstruction-columns
+
+Findings made while making a reconstruction refuse camera indexes, observation
+counts and track point indexes that name nothing, on the branch
+`fix-1220-54-reconstruction-columns`, outside that change.
+
+## Hygiene
+
+**A reconstruction's rig and frame indexes are not checked when it is built or saved**
+
+- **Location:** `SfmrReconstruction::from_sfmr_data` in
+  [`crates/sfmtool-core/src/reconstruction/data/conversion.rs`](../crates/sfmtool-core/src/reconstruction/data/conversion.rs),
+  the `rig_frame_data` keyword of `clone_with_changes` in
+  [`crates/sfmtool-py/src/reconstruction/clone.rs`](../crates/sfmtool-py/src/reconstruction/clone.rs),
+  and the writer's validation in
+  [`crates/sfmtool-sfmr-format/src/write.rs`](../crates/sfmtool-sfmr-format/src/write.rs).
+- **Problem:** On kerry_park, `clone_with_changes(rig_frame_data=...)` accepts
+  an `image_frame_indexes` entry of 999, and likewise an
+  `image_sensor_indexes`, `rig_indexes` or `sensor_camera_indexes` entry that
+  names nothing. `subset_by_image_indices` refuses the frame index
+  and columns that are too short, and no other method tried panicked, but the
+  value is only found to be wrong when an operation reads it.
+- **Proposed fix:** Check the rig and frame columns where the value is built
+  and in the writer. First settle which states are valid: the COLMAP binary
+  import was read as able to give rigs with no frames and frame index 0 for
+  every image, and a check must not refuse a model that loads today.
+- **Effort:** Small to medium.
+- **Risk:** Medium: a rule that is too strict refuses a valid model.

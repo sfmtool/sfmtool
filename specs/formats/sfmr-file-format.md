@@ -5008,9 +5008,11 @@ For the structure, a file fails verification when:
   legend, or the constraint triple has a column that is not `point_count` rows
   long or breaks a rule of
   [Per-point constraints](#per-point-constraints-optional);
+- a `camera_indexes` entry is not below `camera_count`;
 - the tracks are not sorted by `(point_indexes, image_indexes)`, an
-  `observation_counts` entry is below `1`, or the counts do not sum to
-  `observation_count`;
+  `observation_counts` entry is below `1`, the counts do not sum to
+  `observation_count`, or an entry is not the number of track rows that name
+  its point;
 - with `has_uv_frames` set, `reference_observations` is
   not `point_count` rows of 4 bytes, or a row is neither `-1` nor an index from
   `0` to `observation_counts[i] − 1` into its point's observations, the

@@ -9,6 +9,7 @@ use crate::progress::{Event, Progress};
 
 use super::*;
 
+mod index_columns;
 mod per_image_adjustments;
 mod readings;
 
@@ -406,6 +407,34 @@ fn test_subset_filters_rig_frame_data() {
     // Sensor definitions are unchanged.
     assert_eq!(rf.rigs_metadata.rig_count, 1);
     assert_eq!(rf.sensor_camera_indexes.to_vec(), vec![0]);
+
+    // Rig columns that do not fit the images or the frames are refused.
+    type RigEdit = fn(&mut RigFrameData);
+    let edits: [(&str, RigEdit); 4] = [
+        (
+            "image_frame_indexes row 5: frame index 8 out of range for 8 rig frames",
+            |rf| rf.image_frame_indexes[5] = 8,
+        ),
+        (
+            "image_frame_indexes has 2 rows and none for image 3",
+            |rf| rf.image_frame_indexes = Array1::zeros(2),
+        ),
+        (
+            "image_sensor_indexes has 2 rows and none for image 3",
+            |rf| rf.image_sensor_indexes = Array1::zeros(2),
+        ),
+        ("rig_indexes has 7 rows for 8 rig frames", |rf| {
+            rf.rig_indexes = Array1::zeros(7)
+        }),
+    ];
+    for (message, edit) in edits {
+        let mut edited = recon.clone();
+        edit(edited.image_set.rig_frame_data.as_mut().unwrap());
+        assert_eq!(
+            edited.subset_by_image_indices(&[0, 3, 5], false).err(),
+            Some(message.to_string())
+        );
+    }
 }
 
 /// Build an `embedded_patches` reconstruction from the sift_files `demo`, by

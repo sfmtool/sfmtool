@@ -19,6 +19,7 @@ mod patch_surface;
 mod per_image_adjustments;
 mod sift_files_keypoints;
 mod stored_json;
+mod track_points;
 mod view_direction_terms;
 
 /// Image readings for `image_count` images: image `i` has sharpness
