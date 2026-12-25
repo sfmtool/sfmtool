@@ -480,7 +480,8 @@ bench together to be reviewed, trimmed and committed.
 - **Occlusion.** A candidate that loses a view to something in front is tried
   smaller or shifted before it is refused.
 
-It would get its own draft once the prototype shows how it behaves.
+Its own draft is [flood-fill-surface.md](flood-fill-surface.md), which says
+which of these proposals it keeps and which it changes.
 
 ## The cases
 
