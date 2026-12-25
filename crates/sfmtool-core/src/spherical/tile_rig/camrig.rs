@@ -295,11 +295,6 @@ fn tile_params_from_camera(cam: &CamRigCamera) -> Result<(u32, f64), CamRigConve
     }
     let half = patch_size as f64 / 2.0;
 
-    if !focal_length_x.is_finite() || focal_length_x <= 0.0 {
-        return Err(CamRigConversionError::Invalid(
-            "shared camera focal length must be finite and > 0".into(),
-        ));
-    }
     if (focal_length_x - focal_length_y).abs() > 1e-6 * focal_length_x {
         return Err(CamRigConversionError::Invalid(format!(
             "shared camera must have equal fx/fy; got {focal_length_x} and {focal_length_y}"

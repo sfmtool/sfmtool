@@ -292,6 +292,13 @@ fn read_cameras_bin(path: &Path) -> Result<(Vec<SfmrCamera>, HashMap<u32, u32>),
                 }
                 other => other,
             })?;
+        sfmtool_archive_io::check_camera_parameters(
+            model_name,
+            width as u32,
+            height as u32,
+            &parameters,
+        )
+        .map_err(|error| ColmapIoError::InvalidData(format!("camera {camera_id}: {error}")))?;
         cameras.push(SfmrCamera {
             model: model_name.to_string(),
             width: width as u32,

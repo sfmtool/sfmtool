@@ -25,7 +25,7 @@ pub use sfmtool_sfmr_format::RollingShutterScanlines;
 mod registry;
 
 pub(crate) use registry::fixed_arity_model_by_name;
-pub use registry::FIXED_ARITY_CAMERA_MODELS;
+pub use sfmtool_archive_io::{CameraParameterError, FIXED_ARITY_CAMERA_MODELS};
 
 /// Re-exported so a test corpus outside this module — `camera::report`'s, in
 /// particular — can assert its own completeness against the registry without
@@ -583,22 +583,10 @@ impl RollingShutter {
 /// Error type for camera intrinsics conversion failures.
 #[derive(Debug, Clone)]
 pub enum CameraIntrinsicsError {
-    /// The camera model name is not recognized.
-    UnknownModel(String),
-    /// A required parameter is missing from the parameter map.
-    MissingParameter { model: String, parameter: String },
-    /// A parameter is present but carries a value the model cannot accept,
-    /// or is a `bspline_c*` key that is not one of the spline's declared
-    /// coefficients.
-    InvalidParameter { model: String, parameter: String },
-    /// The parameter map holds a key the model does not define.
-    UnknownParameter { model: String, parameter: String },
-    /// The parameter map of an `EQUIRECTANGULAR` camera holds a key. The model
-    /// takes no parameters: it is always a full 360° × 180° panorama.
-    PanoramaParameter { parameter: String },
-    /// An `EQUIRECTANGULAR` camera has a zero width or height, from which its
-    /// projection is defined.
-    PanoramaSize { width: u32, height: u32 },
+    /// The model name, or the parameters given for it, are not a camera's: see
+    /// [`sfmtool_archive_io::check_camera_parameters`], which the `.sfmr` and
+    /// `.camrig` formats check a stored camera by as well.
+    Parameters(CameraParameterError),
     /// The camera model is not a perspective projection (fisheye or
     /// equirectangular) and cannot be converted to a pinhole.
     UnsupportedModel(String),
@@ -607,44 +595,7 @@ pub enum CameraIntrinsicsError {
 impl fmt::Display for CameraIntrinsicsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CameraIntrinsicsError::UnknownModel(name) => {
-                write!(f, "unknown camera model: {name}")
-            }
-            CameraIntrinsicsError::MissingParameter { model, parameter } => {
-                write!(
-                    f,
-                    "missing parameter '{parameter}' for camera model '{model}'"
-                )
-            }
-            CameraIntrinsicsError::InvalidParameter { model, parameter } => {
-                write!(
-                    f,
-                    "invalid parameter '{parameter}' for camera model '{model}'"
-                )
-            }
-            CameraIntrinsicsError::UnknownParameter { model, parameter } => {
-                write!(
-                    f,
-                    "unknown parameter '{parameter}' for camera model '{model}'"
-                )
-            }
-            CameraIntrinsicsError::PanoramaParameter { parameter } => {
-                write!(
-                    f,
-                    "camera model 'EQUIRECTANGULAR' takes no parameters, but \
-                     '{parameter}' was given: it is always a full 360° × 180° \
-                     panorama, set by the image width and height, so give it an \
-                     empty parameter map. A panorama of part of the sphere is not \
-                     supported"
-                )
-            }
-            CameraIntrinsicsError::PanoramaSize { width, height } => {
-                write!(
-                    f,
-                    "camera model 'EQUIRECTANGULAR' needs a positive image width and \
-                     height, not {width}x{height}"
-                )
-            }
+            CameraIntrinsicsError::Parameters(error) => error.fmt(f),
             CameraIntrinsicsError::UnsupportedModel(name) => {
                 write!(
                     f,
@@ -656,6 +607,12 @@ impl fmt::Display for CameraIntrinsicsError {
 }
 
 impl std::error::Error for CameraIntrinsicsError {}
+
+impl From<CameraParameterError> for CameraIntrinsicsError {
+    fn from(error: CameraParameterError) -> Self {
+        Self::Parameters(error)
+    }
+}
 
 impl CameraIntrinsics {
     /// Construct the 3x3 intrinsic matrix K.

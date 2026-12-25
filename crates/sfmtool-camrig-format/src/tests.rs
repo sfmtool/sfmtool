@@ -1111,6 +1111,69 @@ fn a_version_3_file_with_a_panorama_that_has_parameters_is_refused() {
     assert!(!unwritten.exists());
 }
 
+/// A camera whose model, parameter names or parameter values break the rule
+/// `.sfmr` cameras obey is refused by the reader, the verifier and the writer,
+/// which writes nothing, in a file of either version.
+#[test]
+fn a_camera_that_is_not_its_models_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = four_parameters([130.0, 131.0, -20.0, 9e3]);
+    let mut missing = good.clone();
+    missing.remove("focal_length_y");
+    let mut foreign = good.clone();
+    foreign.insert("radial_distortion_k1".to_string(), 0.1);
+    for (model, parameters, refusal) in [
+        ("PINHOLE", good.clone(), None),
+        (
+            "PINHOLE",
+            missing,
+            Some("missing parameter 'focal_length_y' for camera model 'PINHOLE'"),
+        ),
+        (
+            "PINHOLE",
+            foreign,
+            Some("unknown parameter 'radial_distortion_k1' for camera model 'PINHOLE'"),
+        ),
+        (
+            "PINHOLE",
+            four_parameters([130.0, -97.0, 240.0, 236.0]),
+            Some(
+                "invalid parameter 'focal_length_y' for camera model 'PINHOLE': -97 is not \
+                 positive and finite",
+            ),
+        ),
+        (
+            "NO_SUCH_MODEL",
+            good,
+            Some("unknown camera model: NO_SUCH_MODEL"),
+        ),
+    ] {
+        let mut rig = panorama_rig(parameters);
+        rig.cameras[1].model = model.to_string();
+        let refusal = refusal.map(|r| format!("Invalid format: camera 1: {r}"));
+        for version in [CAMRIG_OLDEST_READ_VERSION, CAMRIG_FORMAT_VERSION] {
+            let path = tmp.path().join("labelled.camrig");
+            write_labelled(&path, &rig, version);
+            assert_eq!(read_camrig(&path).err().map(|e| e.to_string()), refusal);
+            assert_eq!(
+                verify_camrig(&path).unwrap(),
+                (
+                    refusal.is_none(),
+                    refusal
+                        .iter()
+                        .map(|r| format!("Structural validation failed: {r}"))
+                        .collect()
+                )
+            );
+        }
+        let path = tmp.path().join("written.camrig");
+        let written = write_camrig(&path, &rig, 3);
+        assert_eq!(written.err().map(|e| e.to_string()), refusal);
+        assert_eq!(path.exists(), refusal.is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
 #[test]
 fn read_nonexistent_file_reports_path() {
     let err = read_camrig(std::path::Path::new("does_not_exist.camrig")).unwrap_err();

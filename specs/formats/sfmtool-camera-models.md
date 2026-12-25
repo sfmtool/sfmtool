@@ -286,10 +286,9 @@ for the camera's own spline.
 A camera stores the parameters in its `parameters` map under the names listed
 in [Parameters](#parameters).
 
-The `.sfmr` container is pass-through for camera parameters
-(the format stores whatever `parameters` map the model writes), so
-the variable-length spline needs no format-side registration. See
-[sfmr-file-format.md](sfmr-file-format.md).
+The `.sfmr` and `.camrig` formats store that map and check it by the rules of
+[sfmr-file-format.md § Cameras](sfmr-file-format.md#4-cameras-camerasmetadatajsonzst),
+which for these two models are the ones [below](#reading-back).
 
 Three cameras as they appear in the `cameras/metadata.json.zst` array of a
 `.sfmr` file: an `SFMTOOL_FISHEYE` with an eight-coefficient spline, an
@@ -354,7 +353,9 @@ camera whose spline is still empty.
 The third camera carries no `bspline_c*` keys and, by the zero-spline
 identity, is exactly the `SIMPLE_FISHEYE` camera with focal `130.0`.
 
-Reading back, `bspline_coeff_count` declares the spline's length: it must be
+### Reading back
+
+`bspline_coeff_count` declares the spline's length: it must be
 `0` or at least `2` (a defined spline needs at least two coefficients), every
 coefficient index below it must be present (`bspline_c0..bspline_c{N−1}`), and
 the domain end must be positive and finite. A coefficient key is `bspline_c`
@@ -378,10 +379,12 @@ and
 [sfmtool_pinhole.rs](../../crates/sfmtool-core/src/camera/distortion/kernels/sfmtool_pinhole.rs).
 
 Reading and writing the parameter map is in
-[registry.rs](../../crates/sfmtool-core/src/camera/intrinsics/registry.rs):
-`get_bspline` applies the rules in [Serialization](#serialization) and reports
-a missing key as `CameraIntrinsicsError::MissingParameter` and any other
-violation as `CameraIntrinsicsError::InvalidParameter`. Because the parameter
+[registry.rs](../../crates/sfmtool-core/src/camera/intrinsics/registry.rs). The
+rules in [Reading back](#reading-back) are applied by `check_camera_parameters`
+in [camera_model.rs](../../crates/sfmtool-archive-io/src/camera_model.rs), which
+reports a missing key as `CameraParameterError::MissingParameter`, a key that is
+not allowed as `UnknownParameter`, and a bad value as `InvalidParameter`.
+Because the parameter
 list has variable length, both models are registered as `custom` in the camera
 model registry, so their conversion is written by hand instead of generated
 from the fixed-arity table; see

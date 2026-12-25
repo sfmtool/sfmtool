@@ -362,12 +362,12 @@ def copy_from_rig_config(
 
         try:
             camera = _camera_from_sensor_entry(sensor, paths[0])
+            camera_dict = pycolmap_camera_to_intrinsics(camera).to_dict()
         except Exception as e:
             raise CamrigCpError(
                 f"could not build the camera of the sensor {prefix!r} from "
                 f"{rel_images[0]}: {e}"
             ) from None
-        camera_dict = pycolmap_camera_to_intrinsics(camera).to_dict()
         try:
             _check_image_resolution(paths, camera_dict, source, f" (sensor {prefix!r})")
         except CamrigSolveError as e:

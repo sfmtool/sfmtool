@@ -110,6 +110,11 @@ changes. Useful tiers, from least to most specific:
   { "version": 1, "camera_intrinsics": { "model": "EQUIRECTANGULAR" } }
   ```
 
+Every value in `parameters` must be finite, and a focal length greater than 0.
+A command that uses a file which breaks this, or whose full calibration has a
+parameter missing or one that is not its model's, stops with an error that names
+the file and the parameter.
+
 When any focal length or principal point value is supplied in `parameters`,
 `width` and `height` are required — those quantities are in pixels and only
 make sense relative to a known image size.

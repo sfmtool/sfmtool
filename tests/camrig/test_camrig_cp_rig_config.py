@@ -435,3 +435,32 @@ def test_an_output_that_cannot_be_written_is_a_command_error(tmp_path: Path):
     assert result.exit_code == 1
     assert isinstance(result.exception, SystemExit), result.exception
     assert "could not write" in result.output
+
+
+def test_a_focal_length_that_is_not_positive_is_a_command_error(tmp_path: Path):
+    _images(tmp_path, "a/f_1.jpg")
+    source = _rig_config(
+        tmp_path,
+        [
+            {
+                "cameras": [
+                    {
+                        "image_prefix": "a/",
+                        "ref_sensor": True,
+                        "camera_model_name": "PINHOLE",
+                        "camera_params": [500, -97, 135, 240],
+                    }
+                ]
+            }
+        ],
+    )
+    out = tmp_path / "rig.camrig"
+    result = _cp(str(source), str(out))
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert (
+        "could not build the camera of the sensor 'a/' from a/f_1.jpg: invalid "
+        "parameter 'focal_length_y' for camera model 'PINHOLE': -97 is not positive "
+        "and finite"
+    ) in result.output
+    assert not out.exists()

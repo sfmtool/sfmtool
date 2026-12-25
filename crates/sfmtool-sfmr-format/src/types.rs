@@ -76,13 +76,14 @@ pub enum SfmrError {
 
 sfmtool_archive_io::impl_from_archive_io_error!(SfmrError);
 
-/// Check that no camera of a current file has a form only an older format
-/// version uses. The reader, the writer and the verifier share it.
+/// Check that every camera has exactly its model's parameters, each with a value
+/// the model can use, in the form current files store. The reader, the writer
+/// and the verifier share it.
 pub(crate) fn validate_stored_cameras(cameras: &[SfmrCamera]) -> Result<(), String> {
     sfmtool_archive_io::validate_stored_cameras(
         cameras
             .iter()
-            .map(|camera| (camera.model.as_str(), &camera.parameters)),
+            .map(|c| (c.model.as_str(), c.width, c.height, &c.parameters)),
     )
 }
 

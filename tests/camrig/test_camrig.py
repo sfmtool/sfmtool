@@ -453,6 +453,28 @@ def test_camrig_create_params_wrong_count(tmp_path: Path):
     assert "needs 4 values" in result.output
 
 
+@pytest.mark.parametrize("option", ["--params", "--focal-length"])
+def test_camrig_create_refuses_a_focal_length_that_is_not_positive(
+    tmp_path: Path, option: str
+):
+    _copy_images(tmp_path / "imgs", "seoul_bull_sculpture", 1)
+    out = tmp_path / "rig.camrig"
+    value = "130,-97,240,236" if option == "--params" else "-97"
+    result = CliRunner().invoke(
+        main,
+        ["camrig", "create", "imgs/*.jpg", str(out)]
+        + ["--camera-model", "PINHOLE", option, value],
+    )
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit), result.exception
+    focal = "focal_length_y" if option == "--params" else "focal_length_x"
+    assert result.output.splitlines()[-1] == (
+        f"Error: invalid camera parameters: invalid parameter '{focal}' for camera "
+        "model 'PINHOLE': -97 is not positive and finite"
+    )
+    assert not out.exists()
+
+
 def test_camrig_create_params_conflicts_with_focal(tmp_path: Path):
     _copy_images(tmp_path / "imgs", "seoul_bull_sculpture", 2)
     out = tmp_path / "rig.camrig"

@@ -74,7 +74,9 @@ Intrinsics are derived heuristically with pycolmap's EXIF inference
 forces the model. `--params` skips inference entirely and takes the camera
 parameters directly (focal length, principal point, distortion) in COLMAP
 order. The named `--focal-length*` / `--principal-point*` options override
-individual inferred values; `--resolution` overrides the resolution.
+individual inferred values; `--resolution` overrides the resolution. A focal
+length that is not positive, or any value that is not finite, is an error that
+names the parameter, and no file is written.
 
 The written rig is a `generic` rig: one camera, one sensor at the identity
 `sensor_from_rig` pose, and the pattern stored as the sensor's image pattern.
