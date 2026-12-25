@@ -511,7 +511,7 @@ fn parse_op_text(
 }
 
 /// Where the SIFT index of the reconstruction file ``sfmr_path`` is, as a
-/// ``str``: the ``.sfmr``'s sibling named after its stem,
+/// ``pathlib.Path``: the ``.sfmr``'s sibling named after its stem,
 /// ``<dir>/<stem>-sift-index.kdf``, which is where SfM Explorer's *Build
 /// Index Files* writes it. The file need not exist. It is what :func:`run`
 /// takes as ``sift_index_file``.
