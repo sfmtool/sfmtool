@@ -5686,9 +5686,17 @@ rule](format-versions.md#refusing-a-file-that-breaks-a-rule)). These commands
 of sfmtool 0.4 and 0.4.1 could write one:
 
 - **`sfm from-colmap-bin`**, from a COLMAP reconstruction whose `rigs.bin`
-  holds a sensor pose with NaN or an infinite number, or a sensor rotation whose
-  length is 0 or too large for a double. Correct the pose in the COLMAP reconstruction and import it again.
-- **`sfm xform --scale inf`** on a reconstruction with a rig. Run it again on
+  holds a sensor pose with NaN or an infinite number, or a sensor rotation
+  whose squared length is 0, or too small or too large for a double to hold
+  accurately. Correct the pose in the COLMAP reconstruction and import it
+  again.
+- **`sfm solve`**, with a `.camrig` file that holds a sensor pose that is not
+  finite
+  ([camrig-file-format.md § Files with a refused sensor pose](camrig-file-format.md#files-with-a-refused-sensor-pose)).
+  Make the `.camrig` file again as that section says, then solve again.
+- **`sfm xform --scale`** and **`sfm xform --scale-by-measurements`** on a
+  reconstruction with a rig, with a scale factor that is infinite, or so large
+  that a scaled sensor translation becomes infinite. Run `sfm xform` again on
   its input with the scale that was meant.
 
 A file that a command or the viewer of those releases made from such a file
