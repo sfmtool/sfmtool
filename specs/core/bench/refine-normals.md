@@ -974,7 +974,6 @@ print(done.values["turned"], done.values["median_turn_deg"])
   `"none_joined"`, `"weak_turn"` (with `turn_deg` and `agreement`),
   `"undetermined"`, `"unstable"` or `"no_masked_fit"`. A refused point's holds
   `error`, `NormalError::name`, and `reason`, its sentence.
-
 - **`changed`** is `False` where the run wrote no point: it turned no normal, or
   only to what the points store, and discarded no measured patch surface.
   `reconstruction` is then the input with its edits still pending, and the
@@ -1119,10 +1118,10 @@ and keeps its normal; a list of points gets the statuses a run over every point
 gives them, and the other points keep their normals and are `"not_asked"`; a run
 asked only about points at infinity, on an input with points deleted and
 replaced, has `changed` false, the pending edits still there, a map that leads
-each live index to itself and one status per live point at that index. On
-all of its points: that the grown plane on point 40, which no view joins, gives
-a next version where the point holds a measured patch surface, and none when run
-again; the refusals; a refused point's `error` and `reason`; the
+each live index to itself and one status per live point at that index; and a run
+on point 40, whose plane no view joins, gives a next version where the point
+holds a measured patch surface, and none when run again. On all of its points:
+the refusals; a refused point's `error` and `reason`; the
 progress counter; that a detailed masked-plane run over twenty points of the
 value with patch surfaces, its photographs read through a cache, collects
 `refine normals`, `write back`, `photograph reads` and `photograph cache` at the

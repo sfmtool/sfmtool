@@ -303,10 +303,11 @@ pairwise-flow run over the ground truth has counted a point aborts the command
 with nothing written; on every eighth point of the seoul_bull ground truth with
 `grown_plane_normal`, that the finite points' normals turn while no position,
 keypoint or track moves, that the points at infinity keep their normals and
-colours, and that the run prints the op's outcome; on two points at infinity,
-that the step returns the reconstruction it was given and prints its line; on the same points with the
+colours, and that the run prints the op's outcome; on the same points with the
 colour model calibrated, that the masked-plane normal reads them by colour with
-`colour_reading=on` alone, which finds other normals; on an embedded-patches
+`colour_reading=on` alone, which finds other normals; on two points at infinity,
+that the step returns the reconstruction it was given and prints its line; on an
+embedded-patches
 conversion of the seoul_bull workspace, that a reconstruction without bitmaps
 gets none and one with bitmaps has the rewritten points' bitmaps rendered again
 and the others kept; a missing image; the `--to-embedded-patches
