@@ -3974,11 +3974,17 @@ holds the response, from the curve to the calibration that decides it:
   not calibrated, for a reason the test does not name, its covered level
   207, the fit on every point converged, and the model, the figures in
   stops and the rounds those of the calibration that fits no response, to
-  the bit, with the leftover in stops within 0.002 of 0.088, 0.079 and
-  0.117 and in stored levels within 0.05 of 3.11, 2.56 and 3.15. The reason
+  the bit, with the leftover in stops within 0.003 of 0.089 in red and
+  within 0.002 of 0.079 in green and 0.117 in blue, and in stored levels
+  within 0.05 of 3.09, 2.56 and 3.15. The leftovers differ between
+  platforms, red the most (0.0882 on Windows and 0.0905 on macOS on arm64):
+  the last steps of `λ` are close to the 2% that ends them, so the last bits
+  of the arithmetic decide how many are taken. The red level falls as the
+  red stops rise, from 3.105 on Windows to an expected 3.08 at 0.0905
+  stops, and 3.09 is between the two. The reason
   is not pinned because on real photographs the figures each condition
   compares can sit near their bars (here `NotBetter`, the pooled leftover
-  in stored levels higher with the response by 0.013); each reason is
+  in stored levels higher with the response by 0.009); each reason is
   tested on its own below, with a wide margin.
 - **The keep rule** in its two parts. On the half fits
   (`response_reason_on_half_fits`): a pooled leftover in stored levels 30%

@@ -802,15 +802,29 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
     };
     assert_eq!(stops(&with), stops(&without));
     assert_eq!(with.rounds, without.rounds);
-    // 0.088, 0.079 and 0.117 stops, and 3.11, 2.56 and 3.15 stored levels.
-    for (got, want) in (with.held_out_leftover_stops_rgb.iter()).zip([0.088, 0.079, 0.117]) {
+    // The leftovers are measured figures of real photographs, and they move
+    // with the last bits of the arithmetic, which differ between platforms:
+    // the shrinkage of the view-direction terms is settled in steps that end
+    // at a step of 2% or less, and near the end the steps are about 2%, so the
+    // last bits decide how many are taken. Red moves the most: 0.0882 stops
+    // on Windows and 0.0905 on macOS on arm64, and 0.0882 to 0.0900 on Windows
+    // with the gains changed in their last bit and a few bytes of the tiles by
+    // one level. Green was then 0.0780 to 0.0789 and blue 0.1162 to 0.1179,
+    // and the levels 3.08 to 3.11, 2.55 to 2.56 and 3.13 to 3.16. The red
+    // level falls as the red stops rise, to an expected 3.08 at 0.0905, so
+    // its 3.09 is between that and the 3.105 of Windows.
+    for (got, (want, within)) in (with.held_out_leftover_stops_rgb.iter()).zip([
+        (0.089, 0.003),
+        (0.079, 0.002),
+        (0.117, 0.002),
+    ]) {
         assert!(
-            (got - want).abs() < 0.002,
+            (got - want).abs() < within,
             "{:?}",
             with.held_out_leftover_stops_rgb
         );
     }
-    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([3.11, 2.56, 3.15]) {
+    for (got, want) in (with.held_out_leftover_levels_rgb.iter()).zip([3.09, 2.56, 3.15]) {
         assert!(
             (got - want).abs() < 0.05,
             "{:?}",
