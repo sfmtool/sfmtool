@@ -29,12 +29,12 @@ re-exported from `sfmtool_core::geometry`, and is bound as
 [image_subset_consensus.rs](../../../crates/sfmtool-py/src/geometry/image_subset_consensus.rs).
 
 ```rust
-pub const DEFAULT_FLAG_SPREAD_SIGMAS: f64 = 40.0;
+pub const DEFAULT_FLAG_SPREAD_SIGMAS: f64 = 30.0;
 
 pub struct ImageSubsetConsensusOptions {
     pub run: ImageSubsetAdjustmentOptions, // every run's (the run's defaults)
     pub seeds: Vec<u64>,                   // one run each, at least 2 ([0, 1, 2])
-    pub flag_spread_sigmas: f64,           // the flag's bound, in the runs' σ (40)
+    pub flag_spread_sigmas: f64,           // the flag's bound, in the runs' σ (30)
 }
 
 pub enum ConsensusFlag {
@@ -158,19 +158,26 @@ frames differ by a similarity. Of the runs that ended `Placed`, the one that
 placed the most images, the smallest seed on a tie, is the **reference**, and
 its frame is the consensus's; choosing it by those two rather than by the
 order the runs ran keeps the result the same in any order. Each other run is
-brought into its frame by
-[`estimate_alignment`](../analysis/reconstruction-alignment.md#least-squares-fit-least_squaresrs)
-with three rounds keeping the best 80%, as the camera mode of
-`align_reconstructions` fits two reconstructions' cameras, over the images
-both runs placed. Each such image gives two corresponded places: its centre,
-and a point on its optical axis, behind the camera, at the run's own
-root-mean-square spread of those centres from their mean. The centres alone
-leave the rotation about their line free where they lie near one, as a walking
-video's or a rig's path does; the points on the axes carry each camera's
-orientation into the fit, and placing them at each run's own spread keeps the
-two sets in proportion whatever the runs' scales. A run that shares fewer than
-three placed images with the reference, or did not end `Placed`, is not
-aligned (`to_consensus` is `None`) and takes no part in what follows.
+brought into its frame by a similarity fitted from the images both runs
+placed, in two parts. The **rotation** comes from the cameras' orientations
+alone: each image gives the rotation from the run's world to the reference's
+that takes its one orientation to the other, and their chordal mean is taken
+three times, the second and third over the 80% of the images nearest the mean
+before it. The **scale and offset** then come from the centres at that
+rotation, by the trimmed least-squares fit with the rotation given
+([reconstruction-alignment.md](../analysis/reconstruction-alignment.md#the-fit-at-a-given-rotation)),
+again three rounds keeping the best 80%, the rounds and share the camera mode
+of `align_reconstructions` fits two reconstructions' cameras with.
+
+The centres take no part in the rotation, because a run's centres can err by
+more than its orientations do: a similarity fitted to the centres, or to the
+centres with a point on each camera's axis, turns the whole run to fit the
+centres' errors, and every image of the run is then misplaced by that turn
+([the alignment measured](#the-alignment)). The orientations also fix the
+rotation where the centres lie near one line, as a walking video's or a rig's
+path does. A run that shares fewer than three placed images with the
+reference, whose centres give no positive scale, or that did not end `Placed`,
+is not aligned (`to_consensus` is `None`) and takes no part in what follows.
 
 **3. The consensus pose** of an image some aligned run placed is, over those
 runs, in the consensus frame:
@@ -214,8 +221,8 @@ does not move the consensus pose. The flag is then, in this order:
 
 The bound is in pixels per noise level, the same on an image of any size: an
 image is flagged where its runs place its observations a median of more than
-40 noise levels apart, the widest loss scale of the passes. The units and the
-multiple were chosen by measurement ([the threshold's units](#the-threshold)).
+30 noise levels from the consensus. The units and the multiple were chosen by
+measurement ([the threshold's units](#the-threshold)).
 
 **5. The points.** Every point is triangulated from its observations in the
 images a majority of the aligned runs placed (agreed, or flagged `Spread`), at
@@ -248,24 +255,55 @@ video, an early solve of a 143-image capture and two two-fisheye rig captures,
 are in
 [image-subset-consensus-measurements.md](image-subset-consensus-measurements.md).
 
+A **badly placed** image is one whose consensus pose, in a frame that maps the
+consensus onto the full adjustment's reference, displaces its observations by
+more than 40 of the reference's noise levels, by the same `f · (θ + ‖Δc‖ /
+d)`. Which images those are depends on the frame, so each count is given in
+two: the **rotation frame**, fitted to the images' orientations and then their
+centres, and the **centre frame**, the similarity fitted to their centres
+([the setup](image-subset-consensus-measurements.md#the-setup)).
+
+### The alignment
+
+Four ways to bring a run into the reference's frame were compared. One
+similarity fitted to each centre and a point on each camera's axis left 230
+images badly placed in the rotation frame and 301 in the centre frame; the
+rotation from the orientations first, and then the scale and offset from the
+centres, leaves 172 and 199, and at the same bound flags 597 images where the
+other flags 697. On the 80-image rig capture at 4 frames one run's centres
+differ from the reference's by 3.1% to 3.7% of the extent at the median, which
+turned that run by about 2° under the one similarity and put the consensus's
+worst image 2.0° to 2.4° off; with the rotation first the worst is 0.89° to
+0.91° off and no image is badly placed. A trim of rotations and centres
+together, and an L1 fit in place of the trim, were no better
+([measurements](image-subset-consensus-measurements.md#the-alignment-of-the-runs)).
+
+The alignment does not help where the runs themselves place an image badly. On
+the 62-image rig capture at 6 frames the same images stay 6.4° to 10° off at
+the worst, placed by pairs of runs 1.6° to 14° apart or by one run, and are
+flagged; and an early solve still has no agreed image.
+
 ### The threshold
 
-A **badly placed** image is one whose consensus pose, in the frame that best
-maps the consensus onto the full adjustment's reference, displaces its
-observations by more than 40 of the reference's noise levels, by the same `f ·
-(θ + ‖Δc‖ / d)`. Three units for the flag were compared at several multiples:
-the spread in units of the runs' σ (the angle one noise level subtends at the
-focal length, the unit chosen); the same in units of the reference's σ, which
-the call does not have; and the spread over the median spread of the capture's
-images, a unit with no noise level in it. The spread over its median found at
-most three quarters of the badly placed images, since on a capture whose runs
-all disagree the median spread rises with them. At 40 of the runs' σ the flag
-found all but one of the badly placed images over every capture and size, and
-a third of the images it flagged were badly placed; at 80 it missed a sixth.
-The median of the runs' displacements in place of the largest kept the recall
-and flagged a third fewer images. No pixel, degree or share of the extent is
-fixed: σ is measured by the runs, and the displacement is in pixels of each
-image through its own focal length.
+Three units for the flag were compared at several multiples: the spread in
+units of the runs' σ (the angle one noise level subtends at the focal length,
+the unit chosen); the same in units of the reference's σ, which the call does
+not have; and the spread over the median spread of the capture's images, a
+unit with no noise level in it. The spread over its median found 70% of the
+badly placed images at a multiple that flagged nearly as many images as the
+bound built, since on a capture whose runs all disagree the median spread
+rises with them. At 30 of the runs' σ the flag finds 168 of the 172 badly
+placed images of the rotation frame and 187 of the 199 of the centre frame,
+and about a quarter of the images it flags are badly placed; at 40 it misses 4
+and 7 more, and at 60 19 and 26 more. The median of the runs' displacements
+finds 1 and 5 fewer than the largest does and flags a fifth fewer images. No
+pixel, degree or share of the extent is fixed: σ is measured by the runs, and
+the displacement is in pixels of each image through its own focal length.
+
+The flag does not find every badly placed image. The ones it misses are at the
+smallest sizes: on the dino at 3 images, Kerry Park at 2 frames, the seoul
+bull at 6 images and the walking video at 6
+([measurements](image-subset-consensus-measurements.md#the-consensus)).
 
 ### The σ the runs refine at
 
@@ -277,10 +315,10 @@ other images' residuals at the poses they reached. The second places more
 images, but that σ measures the other images' own errors against points the
 subset placed loosely: up to 31 times the reference's σ at the small subsets
 of the test data, and thousands of times from some subsets of the early solve,
-at which the stuck test passes nearly any pose. With it, the images with a
-consensus pose that are badly placed rose by half.
-`bundle_adjust_image_subset` is unchanged: it refines at the subset's σ, and a
-stuck image is a run that did not place it.
+at which the stuck test passes nearly any pose. With it, 1.8 times as many
+images with a consensus pose are badly placed. `bundle_adjust_image_subset` is
+unchanged: it refines at the subset's σ, and a stuck image is a run that did
+not place it.
 
 ### Images few runs placed, and the seed count
 
@@ -290,9 +328,10 @@ is flagged `TooFewRuns` with that run's pose. Adding seeds until the flagged
 set stops changing was measured against a fixed count with five and seven
 seeds: more seeds place more images, but the flagged set does not settle at
 the sizes where images are flagged, since a new subset places images the
-others did not, and the flag found 89% to 91% of the badly placed images where
-three seeds found all but one. The count is fixed, three by default, as the
-draft measured; a caller can pass more.
+others did not, and the flag found 87% to 91% of the badly placed images where
+at three seeds it found 98% in the rotation frame and 94% in the centre frame.
+The count is fixed, three by default, as the draft measured; a caller can pass
+more.
 
 ## Determinism
 
@@ -309,14 +348,14 @@ for the same seeds in any order. Other seeds give another consensus.
 
 The defaults are `ImageSubsetConsensusOptions::default` in
 [image_subset_consensus.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset_consensus.rs):
-the run's defaults, seeds 0, 1 and 2, and `DEFAULT_FLAG_SPREAD_SIGMAS`, 40.
+the run's defaults, seeds 0, 1 and 2, and `DEFAULT_FLAG_SPREAD_SIGMAS`, 30.
 The subset's size has no default, as for one run.
 
 ## Python bindings
 
 `sfmtool.geometry.bundle_adjust_image_subset_consensus(cameras, image_camera,
 quaternions_wxyz, translations, points, uv, obs_image, obs_point, *,
-subset_size, seeds=None, flag_spread_sigmas=40, image_frame=None,
+subset_size, seeds=None, flag_spread_sigmas=30, image_frame=None,
 point_at_infinity=None, image_adjustments=None,
 image_radial_bspline_adjustments=None, image_rolling_shutter_rates=None,
 rolling_shutter_scanlines=None, free_points_cross=True, max_iters=60,
@@ -349,18 +388,30 @@ disputed = [i for i, f in enumerate(out["flags"]) if f is not None]
 holds the four test-data ground truths, perturbed as the single run's tests
 perturb them:
 
-- **The poses come back, and what the runs dispute is flagged.** Three runs
-  of 10 images on the dino and seattle and of 16 on the seoul bull place
-  every image, agree on at least 75, 18 and 15, with the median image under
-  0.02°, 0.04° and 0.05° and the worst under 0.12°, 0.15° and 0.2°, and leave
-  more than 70% of the observations within the inlier bound. On the seoul
-  bull at 6 images, where one run places an image over 1° off, every
-  image over 1° off is flagged and every agreed image is within 0.2°; a
-  `Spread` flag reads a spread over the bound and an agreed image one under
-  it from two runs or more.
+- **The poses come back, and what the runs dispute is flagged.** Three runs of
+  10 images on the dino and seattle and of 16 on the seoul bull place every
+  image, agree on at least 75, 18 and 15, with the median image under 0.02°,
+  0.04° and 0.07° and the worst under 0.12°, and leave more than 70% of the
+  observations within the inlier bound. On the seoul bull at 6 images, where
+  one run places an image over 1° off, every image over 1° off is flagged and
+  every agreed image is within 0.2°; a `Spread` flag reads a spread over the
+  bound and an agreed image one under it from two runs or more.
 - **A rig.** Kerry Park at 6 frames: each run's subset is six whole frames, and
   at least 45 of the 48 images are agreed,
   the median under 0.08° and the worst under 0.6°.
+- **The consensus pose** of hand-made poses, given in every order of their
+  seeds and with every choice of sign of their quaternions: the middle
+  rotation, with the sign of the smallest seed's, the per-axis median centre
+  and the median displacement.
+- **The alignment** of a run whose frame is turned, moved and seven times the
+  size of the reference's: the scale, the rotation, the poses and the
+  distances to the points come back in the reference's frame. Centres moved by
+  a tenth of the extent and four images turned by 20° do not change the
+  rotation; two common images, and centres mirrored through a point, give no
+  alignment.
+- **The points** of the seoul bull at 6 images: a point with fewer than two
+  observations in images a majority placed is kept as given, and more than 80
+  of the 275 points have two only with the images flagged `TooFewRuns`.
 - **Order and threads.** The seeds 0, 1, 2 on one thread and 2, 0, 1 on four
   give the same poses, points, residuals and report bit for bit; other seeds
   another consensus.
@@ -369,8 +420,8 @@ perturb them:
   `TooFewRuns`.
 - **No subset that can be adjusted**: every observation of its own point,
   every run degenerate, the call ends `NoRun` with nothing written.
-- **Points at infinity** stay directions of unit norm with crossing off,
-  fitted within 5 σ.
+- **Points at infinity** stay directions of unit norm with crossing off, with
+  a median residual within 1.7 σ.
 - **Cancellation and phases**: cancelled before the call no run runs;
   cancelled after the runs nothing is written; uncancelled, a phase per run
   and one for the points, in order.

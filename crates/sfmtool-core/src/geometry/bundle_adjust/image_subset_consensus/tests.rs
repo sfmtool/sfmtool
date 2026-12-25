@@ -4,8 +4,11 @@
 //! The consensus of several image subset adjustments on the four test-data
 //! ground truths: perturbed poses come back and the images the runs disagree
 //! on are flagged, a rig's runs agree, the result does not depend on the
-//! order of the seeds or the thread count, an image no run placed keeps its
-//! pose, subsets that cannot be adjusted end with nothing written, points at
+//! order of the seeds or the thread count, an image's consensus pose does not
+//! depend on the signs or the order of its quaternions, a run in a frame of
+//! another scale is brought into the reference's by its cameras' orientations,
+//! points come only from images a majority placed, an image no run placed keeps
+//! its pose, subsets that cannot be adjusted end with nothing written, points at
 //! infinity stay directions, cancellation and the phases, and refusals.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -81,12 +84,15 @@ fn the_consensus_brings_perturbed_poses_back_and_flags_what_the_runs_dispute() {
     // fewest images agreed, median and worst rotation of every placed image,
     // worst of the agreed, in degrees.)
     let cases = [
-        // Measured: 79 agreed, 0.011°, 0.067°, the worst single run 0.75°.
-        (DINO, 12, 10, 75, 0.02, 0.12, 0.12),
-        // Measured: 24 agreed, 0.026°, 0.056°, the worst single run 0.48°.
-        (SEATTLE, 11, 10, 18, 0.04, 0.15, 0.15),
-        // Measured: 17 agreed, 0.036°, 0.064°.
-        (SEOUL_BULL, 10, 16, 15, 0.05, 0.2, 0.2),
+        // Measured: 79 agreed, 0.011°, 0.067°, 0.051°, the worst single run
+        // 0.75°.
+        (DINO, 12, 10, 75, 0.02, 0.12, 0.1),
+        // Measured: 24 agreed, 0.023°, 0.056°, 0.041°, the worst single run
+        // 0.48°.
+        (SEATTLE, 11, 10, 18, 0.04, 0.12, 0.08),
+        // Measured: 17 agreed, 0.035°, 0.057°, 0.057°, the worst single run
+        // 0.086°.
+        (SEOUL_BULL, 10, 16, 15, 0.07, 0.12, 0.12),
     ];
     for (path, start_seed, size, min_agreed, rot_med, rot_max, agreed_max) in cases {
         let s = scene(path);
@@ -126,8 +132,8 @@ fn the_consensus_brings_perturbed_poses_back_and_flags_what_the_runs_dispute() {
     // Below the size where one run works, the seoul bull's runs at 6 images
     // place images degrees off: the consensus flags each image over 1° off,
     // and agrees only on images within 0.2°.
-    // Measured: 3 images 1.6° to 3.1° off, all flagged; the 4 agreed within
-    // 0.16°; the worst single run 2.1° off.
+    // Measured: 3 images 1.05° to 3.2° off, all flagged; the 4 agreed within
+    // 0.11°; the worst single run 2.1° off.
     let s = scene(SEOUL_BULL);
     let mut state = s.perturbed(10, 0.2, 0.005);
     let out = run(s, &mut state, 6, &Default::default(), &Progress::none()).unwrap();
@@ -173,7 +179,7 @@ fn the_consensus_brings_perturbed_poses_back_and_flags_what_the_runs_dispute() {
 #[test]
 fn a_rigs_runs_agree_on_every_image() {
     // Kerry Park's 24 frames of two fisheyes, three runs of 6 frames.
-    // Measured: all 48 agreed, the median 0.040° and the worst 0.38° off.
+    // Measured: all 48 agreed, the median 0.045° and the worst 0.37° off.
     let s = scene(KERRY);
     let mut state = s.perturbed(12, 0.2, 0.005);
     let out = run(s, &mut state, 6, &Default::default(), &Progress::none()).unwrap();
@@ -230,6 +236,204 @@ fn the_result_does_not_depend_on_the_order_of_the_seeds_or_the_thread_count() {
     // Another set of seeds is another consensus.
     let (c_state, _) = on(4, vec![3, 4, 5]);
     assert_ne!(a_state, c_state);
+}
+
+/// `q` as `-q`: the same rotation, every component negated.
+fn negated(q: UnitQuaternion<f64>) -> UnitQuaternion<f64> {
+    UnitQuaternion::new_unchecked(-q.into_inner())
+}
+
+#[test]
+fn a_consensus_pose_does_not_depend_on_the_quaternions_signs_or_order() {
+    // Three poses turned about one axis, whose per-component median rotation
+    // is the one of the middle angle, and whose centres' per-axis median is
+    // none of them.
+    let base = UnitQuaternion::from_euler_angles(0.3, -0.5, 0.8);
+    let turned = |angle: f64| base * UnitQuaternion::from_scaled_axis(Vector3::z() * angle);
+    let poses = [
+        (7, turned(0.01), Vector3::new(0.0, 0.3, 0.0), 2.0),
+        (2, turned(0.02), Vector3::new(0.1, 0.0, 0.0), 4.0),
+        (5, turned(0.05), Vector3::new(0.3, 0.1, 0.0), 9.0),
+    ];
+    let centre = Vector3::new(0.1, 0.1, 0.0);
+    // The displacements are 0.01 + √0.05/4, 0.1/4 and 0.03 + 0.2/4.
+    let spread = 0.01 + 0.05f64.sqrt() / 4.0;
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        for signs in 0..8 {
+            let flipped = |k: usize| signs >> k & 1 == 1;
+            let by: Vec<PlacedPose> = order
+                .iter()
+                .map(|&k| {
+                    let (seed, q, centre, distance) = poses[k];
+                    PlacedPose {
+                        seed,
+                        rotation: if flipped(k) { negated(q) } else { q },
+                        centre,
+                        distance,
+                    }
+                })
+                .collect();
+            let case = format!("order {order:?}, signs {signs:03b}");
+            let pose = consensus_pose(&by).unwrap();
+            // The sign is the smallest seed's, pose 1's, wherever it comes.
+            let expected = if flipped(1) {
+                -poses[1].1.coords
+            } else {
+                poses[1].1.coords
+            };
+            let off = (pose.rotation.coords - expected).norm();
+            assert!(off < 1e-12, "{case}: {off} from the middle rotation");
+            assert!((pose.centre - centre).norm() < 1e-12, "{case}");
+            assert!((pose.spread.unwrap() - spread).abs() < 1e-9, "{case}");
+        }
+    }
+
+    // One pose is its own consensus, with nothing to spread from; no pose has
+    // none.
+    let one = [PlacedPose {
+        seed: 0,
+        rotation: turned(0.05),
+        centre,
+        distance: 3.0,
+    }];
+    let pose = consensus_pose(&one).unwrap();
+    assert!(pose.rotation.angle_to(&turned(0.05)) < 1e-9 && pose.spread.is_none());
+    assert!(consensus_pose(&[]).is_none());
+}
+
+/// A run that placed every image and point of `s` at the poses and points
+/// given.
+fn whole_run(
+    s: &Scene,
+    quats: Vec<UnitQuaternion<f64>>,
+    centres: &[Vector3<f64>],
+    points: Vec<[f64; 3]>,
+) -> RunState {
+    let trans = quats.iter().zip(centres).map(|(q, c)| -(q * c)).collect();
+    RunState {
+        seed: 0,
+        adjustment: ImageSubsetAdjustment {
+            subset: (0..s.n_img()).collect(),
+            subset_classes: vec![ImageClass::Fitting; s.n_img()],
+            subset_observations: Vec::new(),
+            passes: None,
+            sigma_px: Some(1.0),
+            refined: Vec::new(),
+            points: vec![ImageSubsetPoint::Adjusted; points.len()],
+            point_at_infinity: s.at_infinity.clone(),
+            residual_norms: Vec::new(),
+            inliers: 0,
+            end: ImageSubsetAdjustmentEnd::Placed,
+        },
+        quats,
+        trans,
+        points,
+    }
+}
+
+#[test]
+fn a_run_in_a_frame_seven_times_the_size_is_aligned_by_its_orientations() {
+    // The reference is Seattle's ground truth; the run is the same state in a
+    // frame turned, moved and seven times the size.
+    let s = scene(SEATTLE);
+    let n = s.n_img();
+    let centres: Vec<Vector3<f64>> = (0..n)
+        .map(|i| centre_of(&s.quats[i], &s.trans[i]))
+        .collect();
+    let reference = whole_run(s, s.quats.clone(), &centres, s.points.clone());
+    let turn = UnitQuaternion::from_euler_angles(0.4, 1.1, -0.7);
+    let shift = Vector3::new(3.0, -20.0, 11.0);
+    let moved = |x: &Vector3<f64>| 7.0 * (turn * x) + shift;
+    let quats: Vec<_> = s.quats.iter().map(|q| q * turn.inverse()).collect();
+    let run_centres: Vec<_> = centres.iter().map(moved).collect();
+    let points: Vec<[f64; 3]> = s
+        .points
+        .iter()
+        .map(|&x| moved(&Vector3::from(x)).into())
+        .collect();
+    let all = vec![true; n];
+    let turned_off = |fit: &Se3Transform| {
+        rotation_angle(&(turn.to_rotation_matrix().matrix() * fit.rotation.to_rotation_matrix()))
+    };
+
+    let run = whole_run(s, quats.clone(), &run_centres, points.clone());
+    let fit = align_runs(&run, &reference, &all, &all).unwrap();
+    assert!((7.0 * fit.scale - 1.0).abs() < 1e-9, "scale {}", fit.scale);
+    assert!(turned_off(&fit) < 1e-7);
+    // In the reference's frame the run's poses, and its distances from each
+    // image to what it observes, are the reference's.
+    let there = Member::new(0, &run, &fit, &all, &s.obs_img, &s.obs_pt);
+    let here = Member::new(
+        1,
+        &reference,
+        &Se3Transform::identity(),
+        &all,
+        &s.obs_img,
+        &s.obs_pt,
+    );
+    for i in 0..n {
+        assert!(there.rotation[i].angle_to(&here.rotation[i]) < 1e-7);
+        assert!((there.centre[i] - here.centre[i]).norm() < 1e-8 * s.extent);
+        let ratio = there.distance[i] / here.distance[i];
+        assert!((ratio - 1.0).abs() < 1e-8, "image {i}: {ratio}");
+    }
+
+    // Centres off by a tenth of the extent do not turn the run, and four
+    // images turned by 20° are trimmed from its rotation.
+    let noisy = s.perturbed(3, 0.0, 0.1);
+    let noisy_centres: Vec<_> = (0..n)
+        .map(|i| moved(&centre_of(&noisy.quats[i], &noisy.trans[i])))
+        .collect();
+    let mut some_turned = quats;
+    for q in &mut some_turned[..4] {
+        *q = UnitQuaternion::from_scaled_axis(Vector3::x() * 20f64.to_radians()) * *q;
+    }
+    let run = whole_run(s, some_turned, &noisy_centres, points);
+    let fit = align_runs(&run, &reference, &all, &all).unwrap();
+    assert!(turned_off(&fit) < 1e-7, "{} rad", turned_off(&fit));
+
+    // Two common images are too few, and centres mirrored through a point
+    // have no positive scale.
+    let mut two = vec![false; n];
+    two[..2].fill(true);
+    assert!(align_runs(&run, &reference, &two, &all).is_none());
+    let mirrored: Vec<_> = centres.iter().map(|c| -c).collect();
+    let run = whole_run(s, s.quats.clone(), &mirrored, s.points.clone());
+    assert!(align_runs(&run, &reference, &all, &all).is_none());
+}
+
+#[test]
+fn points_are_triangulated_only_from_images_a_majority_placed() {
+    // The seoul bull at 6 images, where one run alone places some images.
+    let s = scene(SEOUL_BULL);
+    let start = s.perturbed(10, 0.2, 0.005);
+    let mut state = start.clone();
+    let out = run(s, &mut state, 6, &Default::default(), &Progress::none()).unwrap();
+    let mut by_majority = vec![0; s.points.len()];
+    let mut by_any = vec![0; s.points.len()];
+    for (&i, &p) in s.obs_img.iter().zip(&s.obs_pt) {
+        let image = &out.images[i as usize];
+        by_majority[p as usize] += usize::from(image.by_majority());
+        by_any[p as usize] += usize::from(image.placed());
+    }
+    let mut only_with_too_few = 0;
+    for p in 0..s.points.len() {
+        if by_majority[p] < 2 {
+            assert_eq!(out.points[p], ImageSubsetPoint::Kept, "point {p}");
+            assert_eq!(state.points[p], start.points[p], "point {p}");
+            only_with_too_few += usize::from(by_any[p] >= 2);
+        }
+    }
+    // Measured: 162 of the 275 points, which the images one run placed would
+    // give two observations.
+    assert!(only_with_too_few > 80, "{only_with_too_few} points");
 }
 
 #[test]
@@ -317,8 +521,9 @@ fn points_at_infinity_stay_directions() {
         }
     }
     assert!(norms.len() > s.n_img() * 20, "{} observations", norms.len());
+    // Measured: 0.84 σ.
     let median = median_in_place(&mut norms);
-    assert!(median < 5.0 * sigma, "{median} px at σ {sigma}");
+    assert!(median < 1.7 * sigma, "{median} px at σ {sigma}");
 }
 
 #[test]

@@ -10,32 +10,34 @@
 //! `specs/core/geometry/image-subset-consensus.md`.
 //!
 //! Nothing here is a second implementation of a step: each run is
-//! [`bundle_adjust_image_subset`], the similarity between runs
-//! [`estimate_alignment`], the triangulation [`retriangulate_points_at`] and
+//! [`bundle_adjust_image_subset`], the scale and offset between runs
+//! [`estimate_alignment_at_rotation`], the triangulation [`retriangulate_points_at`] and
 //! the final residuals [`residual_norms_at`]. What this module adds is the
-//! choice of the reference run, the correspondences the similarity is fitted
-//! from, the consensus pose, the spread and its flag, and the report.
+//! choice of the reference run, the mean rotation between two runs, the
+//! consensus pose, the spread and its flag, and the report.
 
-use nalgebra::{Rotation3, UnitQuaternion, Vector3};
+use nalgebra::{Matrix3, Rotation3, UnitQuaternion, Vector3};
 
 use super::{
     bundle_adjust_image_subset, check_inputs, residual_norms_at, retriangulate_points_at,
     BaCameras, ImageClass, ImageSubset, ImageSubsetAdjustment, ImageSubsetAdjustmentEnd,
     ImageSubsetAdjustmentError, ImageSubsetAdjustmentOptions, ImageSubsetPoint, Inclusion,
 };
-use crate::analysis::alignment::{estimate_alignment, AlignmentParams};
+use crate::analysis::alignment::{estimate_alignment_at_rotation, AlignmentParams};
+use crate::geometry::rotation::{orthonormalized, rotation_angle};
 use crate::geometry::Se3Transform;
 use crate::numeric::median_in_place;
 use crate::progress::Progress;
 
 /// The flag's default bound, in units of the runs' σ: an image whose runs
-/// place its observations a median of more than 40 σ apart is flagged. The
+/// place its observations a median of more than 30 σ apart is flagged. The
 /// measurements in `specs/core/geometry/image-subset-consensus-measurements.md`
 /// chose it.
-pub const DEFAULT_FLAG_SPREAD_SIGMAS: f64 = 40.0;
+pub const DEFAULT_FLAG_SPREAD_SIGMAS: f64 = 30.0;
 
-/// The similarity between two runs is fitted as the camera mode of
-/// `align_reconstructions` fits one: three rounds, the best 80% kept.
+/// The rotation between two runs, and then the scale and offset, are each
+/// fitted in as many rounds, over as large a share of the images after the
+/// first, as the camera mode of `align_reconstructions` fits a similarity in.
 const ALIGN_PARAMS: AlignmentParams = AlignmentParams {
     rounds: 3,
     keep_fraction: 0.8,
@@ -140,8 +142,9 @@ pub struct ImageSubsetConsensusRun {
     pub trans: Vec<Vector3<f64>>,
     /// The similarity taking its frame onto the consensus frame, the
     /// reference run's: the identity for the reference run itself, `None`
-    /// where the run was not aligned (it did not end placed, or it and the
-    /// reference run both placed fewer than three images).
+    /// where the run was not aligned (it did not end placed, it and the
+    /// reference run both placed fewer than three images, or their centres
+    /// give no positive scale).
     pub to_consensus: Option<Se3Transform>,
 }
 
@@ -273,13 +276,13 @@ impl From<ImageSubsetAdjustmentError> for ImageSubsetConsensusError {
 ///    parallel inside.
 /// 2. **One frame.** Of the runs that ended placed, the one that placed the
 ///    most images, the smallest seed on a tie, is the reference. Each other
-///    run is brought into its frame by the similarity [`estimate_alignment`]
-///    fits, trimmed as the camera mode of `align_reconstructions` trims, from
-///    the images both runs placed: each one's centre and a point on its
-///    optical axis, behind it, at the run's own spread of those centres,
-///    so that the orientations fix the rotation where the centres lie near a
-///    line. A run that shares fewer than three placed images with the
-///    reference is not aligned and takes no part.
+///    run is brought into its frame by a similarity fitted from the images
+///    both runs placed: the rotation from the cameras' orientations alone,
+///    the chordal mean of their rotation differences, and then the scale and
+///    offset from their centres, each trimmed as the camera mode of
+///    `align_reconstructions` trims. A run that shares fewer than three
+///    placed images with the reference, or whose centres give no positive
+///    scale, is not aligned and takes no part.
 /// 3. **The consensus pose** of an image some aligned run placed is the
 ///    per-axis median of those runs' centres and the per-component median of
 ///    their rotations as unit quaternions, each on the hemisphere of the
@@ -486,50 +489,23 @@ pub fn bundle_adjust_image_subset_consensus(
     let mut t_out = trans.to_vec();
     let mut images = Vec::with_capacity(n_img);
     for i in 0..n_img {
-        let by: Vec<&Member> = members.iter().filter(|m| m.placed[i]).collect();
-        if by.is_empty() {
+        let by: Vec<PlacedPose> = members
+            .iter()
+            .filter(|m| m.placed[i])
+            .map(|m| PlacedPose {
+                seed: runs[m.run].seed,
+                rotation: m.rotation[i],
+                centre: m.centre[i],
+                distance: m.distance[i],
+            })
+            .collect();
+        let Some(pose) = consensus_pose(&by) else {
             images.push(unplaced[i]);
             continue;
-        }
-        // The smallest seed's sign, so that the order of the seeds does not
-        // choose between q and -q.
-        let first = by
-            .iter()
-            .min_by_key(|m| runs[m.run].seed)
-            .map_or_else(Default::default, |m| m.rotation[i].quaternion().coords);
-        let mut parts: [Vec<f64>; 7] = Default::default();
-        for m in &by {
-            let mut c = m.rotation[i].quaternion().coords;
-            if c.dot(&first) < 0.0 {
-                c = -c;
-            }
-            // nalgebra stores (i, j, k, w).
-            for a in 0..4 {
-                parts[a].push(c[a]);
-            }
-            for a in 0..3 {
-                parts[4 + a].push(m.centre[i][a]);
-            }
-        }
-        let med: Vec<f64> = parts.iter_mut().map(|v| median_in_place(v)).collect();
-        let rotation = UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(
-            med[3], med[0], med[1], med[2],
-        ));
-        let centre = Vector3::new(med[4], med[5], med[6]);
-        q_out[i] = rotation;
-        t_out[i] = -(rotation * centre);
-        let spread_px = (by.len() >= 2).then(|| {
-            let mut distances: Vec<f64> = by.iter().map(|m| m.distance[i]).collect();
-            let d = median_in_place(&mut distances);
-            let mut moved: Vec<f64> = by
-                .iter()
-                .map(|m| {
-                    let along = (m.centre[i] - centre).norm() / d;
-                    m.rotation[i].angle_to(&rotation) + if along.is_finite() { along } else { 0.0 }
-                })
-                .collect();
-            focal_px(cameras, i) * median_in_place(&mut moved)
-        });
+        };
+        q_out[i] = pose.rotation;
+        t_out[i] = -(pose.rotation * pose.centre);
+        let spread_px = pose.spread.map(|s| focal_px(cameras, i) * s);
         let flag = if by.len() < 2 || 2 * by.len() <= n_aligned {
             Some(ConsensusFlag::TooFewRuns)
         } else if spread_px.is_some_and(|s| s > options.flag_spread_sigmas * sigma) {
@@ -701,9 +677,12 @@ fn centre_of(q: &UnitQuaternion<f64>, t: &Vector3<f64>) -> Vector3<f64> {
 }
 
 /// The similarity taking `run`'s frame onto `reference`'s, fitted from the
-/// images both placed: each one's centre and a point on its optical axis, behind
-/// the camera, at each run's own root-mean-square spread of those centres.
-/// `None` where they share fewer than [`MIN_COMMON_IMAGES`].
+/// images both placed: the rotation is the trimmed chordal mean of the
+/// differences between each camera's rotations in the two runs, and the scale
+/// and offset then map the centres at that rotation. The centres take no part
+/// in the rotation, since an error in a centre is not an error in where its
+/// camera looks and would turn the whole run. `None` where they share fewer
+/// than [`MIN_COMMON_IMAGES`], or no positive scale maps the centres.
 fn align_runs(
     run: &RunState,
     reference: &RunState,
@@ -713,41 +692,110 @@ fn align_runs(
     let common: Vec<usize> = (0..placed.len())
         .filter(|&i| placed[i] && placed_reference[i])
         .collect();
-    if common.len() < MIN_COMMON_IMAGES {
+    let n = common.len();
+    if n < MIN_COMMON_IMAGES {
         return None;
     }
-    let places = |r: &RunState| -> Vec<f64> {
-        let centres: Vec<Vector3<f64>> = common
+    let keep = ((ALIGN_PARAMS.keep_fraction * n as f64).round() as usize).max(MIN_COMMON_IMAGES);
+    // Per image, the rotation from the run's world to the reference's.
+    let between: Vec<Matrix3<f64>> = common
+        .iter()
+        .map(|&i| {
+            (reference.quats[i].inverse() * run.quats[i])
+                .to_rotation_matrix()
+                .into_inner()
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..n).collect();
+    let mut kept = n;
+    let mut rotation = Matrix3::identity();
+    for _ in 0..ALIGN_PARAMS.rounds {
+        rotation = orthonormalized(&order[..kept].iter().map(|&k| between[k]).sum());
+        let off: Vec<f64> = between
             .iter()
-            .map(|&i| centre_of(&r.quats[i], &r.trans[i]))
+            .map(|r| rotation_angle(&(rotation.transpose() * r)))
             .collect();
-        let mean = centres.iter().sum::<Vector3<f64>>() / centres.len() as f64;
-        let spread = (centres
+        order.sort_unstable_by(|&a, &b| off[a].total_cmp(&off[b]).then(a.cmp(&b)));
+        kept = keep;
+    }
+    let centres = |r: &RunState| -> Vec<f64> {
+        common
             .iter()
-            .map(|c| (c - mean).norm_squared())
-            .sum::<f64>()
-            / centres.len() as f64)
-            .sqrt();
-        let reach = if spread > 0.0 { spread } else { 1.0 };
-        let mut flat = Vec::with_capacity(6 * common.len());
-        for c in &centres {
-            flat.extend_from_slice(c.as_slice());
-        }
-        for (&i, c) in common.iter().zip(&centres) {
-            // The camera's +z axis in the world: it looks along -z, so the
-            // point is behind it.
-            let axis = r.quats[i].inverse() * Vector3::z();
-            flat.extend_from_slice((c + reach * axis).as_slice());
-        }
-        flat
+            .flat_map(|&i| <[f64; 3]>::from(centre_of(&r.quats[i], &r.trans[i])))
+            .collect()
     };
-    estimate_alignment(
-        &places(run),
-        &places(reference),
-        2 * common.len(),
-        ALIGN_PARAMS,
+    let fit = estimate_alignment_at_rotation(
+        &centres(run),
+        &centres(reference),
+        n,
+        &rotation,
+        AlignmentParams {
+            keep_fraction: keep as f64 / n as f64,
+            ..ALIGN_PARAMS
+        },
     )
-    .ok()
+    .ok()?;
+    (fit.scale.is_finite() && fit.scale > 0.0).then_some(fit)
+}
+
+/// One aligned run's pose of one image, in the consensus frame.
+struct PlacedPose {
+    seed: u64,
+    rotation: UnitQuaternion<f64>,
+    centre: Vector3<f64>,
+    /// The median distance to the points it observes, `+∞` for none.
+    distance: f64,
+}
+
+/// An image's consensus pose.
+struct ConsensusPose {
+    rotation: UnitQuaternion<f64>,
+    centre: Vector3<f64>,
+    /// The median over the runs of `θ + ‖Δc‖ / d`, in radians: `None` for one
+    /// run.
+    spread: Option<f64>,
+}
+
+/// The per-axis median centre and per-component median rotation of `by`, and
+/// how far its poses spread from them; `None` where `by` is empty. The result
+/// does not depend on the order of `by`, nor on which of `q` and `-q` each
+/// rotation is given as, but for the sign the smallest seed's has.
+fn consensus_pose(by: &[PlacedPose]) -> Option<ConsensusPose> {
+    let first = by.iter().min_by_key(|p| p.seed)?.rotation.coords;
+    let mut parts: [Vec<f64>; 7] = Default::default();
+    for p in by {
+        let mut c = p.rotation.coords;
+        if c.dot(&first) < 0.0 {
+            c = -c;
+        }
+        // nalgebra stores (i, j, k, w).
+        for a in 0..4 {
+            parts[a].push(c[a]);
+        }
+        for a in 0..3 {
+            parts[4 + a].push(p.centre[a]);
+        }
+    }
+    let [i, j, k, w, x, y, z] = parts.map(|mut v| median_in_place(&mut v));
+    let rotation = UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(w, i, j, k));
+    let centre = Vector3::new(x, y, z);
+    let spread = (by.len() >= 2).then(|| {
+        let mut distances: Vec<f64> = by.iter().map(|p| p.distance).collect();
+        let d = median_in_place(&mut distances);
+        let mut moved: Vec<f64> = by
+            .iter()
+            .map(|p| {
+                let along = (p.centre - centre).norm() / d;
+                p.rotation.angle_to(&rotation) + if along.is_finite() { along } else { 0.0 }
+            })
+            .collect();
+        median_in_place(&mut moved)
+    });
+    Some(ConsensusPose {
+        rotation,
+        centre,
+        spread,
+    })
 }
 
 /// An aligned run, its poses in the consensus frame.

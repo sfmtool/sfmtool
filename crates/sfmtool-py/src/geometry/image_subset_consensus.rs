@@ -67,7 +67,7 @@ fn end_name(end: ImageSubsetConsensusEnd) -> &'static str {
 ///     seeds: The seeds, one run each (default ``[0, 1, 2]``); at least two,
 ///         each once.
 ///     flag_spread_sigmas: The flag's bound in units of the runs' σ
-///         (default 40); positive, ``inf`` flags no spread.
+///         (default 30); positive, ``inf`` flags no spread.
 ///     image_frame, point_at_infinity, image_adjustments,
 ///         image_radial_bspline_adjustments, image_rolling_shutter_rates,
 ///         rolling_shutter_scanlines, free_points_cross, max_iters, min_obs,

@@ -135,9 +135,10 @@ pub(crate) fn polar_rotation(m: &Matrix3<f64>) -> Option<Matrix3<f64>> {
 ///   `R` only up to scale *including sign*, so `M ≈ −R` must come back as `R`.
 /// - this one folds the sign into the last singular direction
 ///   (`U · diag(1, 1, det) · Vᵀ`), which is the *proper* projection of `m`
-///   itself. Its caller has a matrix that is already the right rotation to
-///   within accumulated rounding — a Kabsch fit — and wants the nearest
-///   rotation to that, not to its negation.
+///   itself. Its callers have a matrix whose sign is known — a Kabsch fit that
+///   is already the right rotation to within accumulated rounding, or a sum
+///   of rotations, whose projection is their chordal mean — and want the
+///   nearest rotation to that, not to its negation.
 ///
 /// Returns `m` unchanged when the SVD does not produce both factors.
 pub(crate) fn orthonormalized(m: &Matrix3<f64>) -> Matrix3<f64> {

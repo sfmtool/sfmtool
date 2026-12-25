@@ -576,6 +576,20 @@ the source is exactly the inverse of this one. The scale is never negative.
 The robust fit ([The robust fit](#the-robust-fit-robust_similarityrs)) fits
 through it.
 
+### The fit at a given rotation
+
+`estimate_alignment_at_rotation(source_points, target_points, n_points,
+rotation, params) -> Result<Se3Transform, AlignmentError>` is the fit of
+`estimate_alignment` with `R` given rather than fitted, for a caller that has
+the rotation from elsewhere: steps 2 to 4 are left out, and the centroids,
+Umeyama's scale, the translation, the trimming and the errors are the same. It
+is internal to `sfmtool-core`. The scale is the least-squares one at that
+rotation, so it is zero or negative where the points do not correspond under
+it, which the caller checks. The [image subset
+consensus](../geometry/image-subset-consensus.md#the-consensus) brings one
+run's cameras into another's frame with it, at the mean rotation between their
+orientations.
+
 ### Rank-deficient input
 
 For degenerate configurations the SVD's nullspace columns are arbitrary
