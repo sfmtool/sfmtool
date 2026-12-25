@@ -1057,7 +1057,7 @@ def test_a_merge_leaves_no_point_with_an_input_points_term(
     assert not merged.point_view_direction_status.any()
     assert not merged.point_view_direction_coefficients.any()
     assert merged.colour_model["calibration"]["view_direction_term"] is None
-    assert not merged.patch_surface_status.any()
+    assert merged.patch_surface_status is None
 
 
 def test_a_command_that_removes_images_carries_the_model(calibrated):

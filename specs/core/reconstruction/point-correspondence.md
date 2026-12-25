@@ -180,6 +180,27 @@ merge. Steps 1 and 4 average positions by one rule:
 
 Colors and errors are averaged over every point, finite or not.
 
+The merged points' normals are returned as `normals_xyz` and their confidences
+as `normal_confidence`, each `None` when no input has the column. A normal is
+copied from one of the points merged, with the confidence stored beside it,
+and needs no rotation, since the inputs are aligned to one frame. It is not
+averaged: a normal an input stores may be a placeholder, such as a mean viewing
+direction, which an average would mix into a fitted normal, and no input's
+confidence describes an average. The point is chosen from those that are
+finite and have a normal (not the zero row that marks a missing one) by, in
+order:
+
+1. the highest confidence. An input without the column counts as `0`, the
+   value the format gives a normal of
+   [unknown provenance](../../formats/sfmr-file-format.md#points3dnormal_confidencenuint8zst-optional);
+2. the most observations in the point's own input, since more views
+   constrain a normal better;
+3. the earliest input, then the lowest point index in it, so that the choice
+   does not depend on the order in which points are merged.
+
+A merged point with no such point, every one at infinity included, has a zero
+normal and a confidence of `0`.
+
 Errors are a `MergePointsAndTracksError`, raised as `ValueError` by the
 binding. `ReconstructionIndexOutOfRange`, `ImageIndexOutOfRange` and
 `PointIndexOutOfRange` name an entry of `image_mapping` or
@@ -212,8 +233,8 @@ for the CLI surface.
 Sibling `tests.rs` under `reconstruction/point_correspondence/` covers the
 nested-map construction, first-occurrence semantics, the rule for merging
 points at infinity (with a finite point, with each other, with cancelling
-directions, and inside a correspondence group), and the `embedded_patches`
-rejection.
+directions, and inside a correspondence group), the choice of a merged point's
+normal and confidence, and the `embedded_patches` rejection.
 `point_correspondence/by_coordinate/tests.rs` covers the keypoint-position
 matcher: the threshold, mutual nearest keypoints, vote counting, the
 one-to-one resolution and its tie orders, non-finite positions, and agreement

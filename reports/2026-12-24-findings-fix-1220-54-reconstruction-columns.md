@@ -43,3 +43,8 @@ counts and track point indexes that name nothing, on the branch
   with it.
 - **Effort:** Small to medium.
 - **Risk:** Low.
+
+> _Status (2026-12-24): **Done** — `merge_points_and_tracks` copies each merged
+> point's normal and its confidence from one of the points merged into it, and
+> the merge drops the first input's patch frames, point constraints and
+> observation confidences, branch `fix-1220-63-merge-normals`._
