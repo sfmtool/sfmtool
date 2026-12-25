@@ -62,9 +62,11 @@ def expand_paths(
     its mip level files.
 
     A file that several of `paths` name, such as a directory and a file in it,
-    is listed once, at its first place and as the first of them spells it. Two
-    paths name one file when they are equal once made absolute, with `.` and
-    `..` folded, and, on Windows, without regard to letter case. No file is
+    is listed once, at its first place. It is spelled as the listing of the
+    first directory that holds it gives it, which has the file's own letter
+    case, and as the first path spells it when no directory in `paths` holds
+    it. Two paths name one file when they are equal once made absolute, with
+    `.` and `..` folded, and, on Windows, without regard to letter case. No file is
     opened or looked up to decide it, so a file reached through a link is
     listed under each of its paths, which are different image names in a
     workspace.
@@ -72,7 +74,12 @@ def expand_paths(
     if numbers and not isinstance(numbers, set):
         numbers = set(numbers)
 
-    filenames: list[Path] = []
+    def key(path: Path) -> str:
+        return os.path.normcase(os.path.abspath(path))
+
+    # Each file at its first place, and those a directory's listing gave.
+    files: dict[str, Path] = {}
+    listed: set[str] = set()
 
     for path_item in paths:
         path = Path(path_item)
@@ -98,7 +105,12 @@ def expand_paths(
                         p for p in dir_contents if number_from_filename(p) in numbers
                     ]
 
-                filenames.extend(dir_contents)
+                for p in dir_contents:
+                    k = key(p)
+                    if k not in listed:
+                        listed.add(k)
+                        # A key already there keeps its place in the dict.
+                        files[k] = p
             except OSError:
                 # Handle permission errors or other OS errors gracefully
                 continue
@@ -106,12 +118,9 @@ def expand_paths(
             # It's a file (or doesn't exist, but we treat as file path)
             if numbers and number_from_filename(path) not in numbers:
                 continue
-            filenames.append(path)
+            files.setdefault(key(path), path)
 
-    first: dict[str, Path] = {}
-    for path in filenames:
-        first.setdefault(os.path.normcase(os.path.abspath(path)), path)
-    return list(first.values())
+    return list(files.values())
 
 
 def group_by_directory(

@@ -103,8 +103,8 @@ def test_expand_paths_recursive(tmp_path: Path):
 
 
 def test_expand_paths_lists_a_file_once(tmp_path: Path, monkeypatch):
-    """A file that several paths name is listed once, at its first place and
-    in its first spelling, whatever way the later paths name it."""
+    """A file that several paths name is listed once, at its first place,
+    spelled as a directory lists it or else as the first path spells it."""
     images = tmp_path / "images"
     (images / "sub").mkdir(parents=True)
     (images / "a_1.jpg").touch()
@@ -126,6 +126,11 @@ def test_expand_paths_lists_a_file_once(tmp_path: Path, monkeypatch):
     other = "images/../images/a_1.jpg"
     assert expand_paths([a, other, tmp_path / a]) == [a]
     assert expand_paths([other, a]) == [Path(other)]
+    # A directory's listing gives the spelling, whether it comes before or after.
+    assert expand_paths([other, b, "images"]) == [a, b]
+    assert expand_paths(["images/sub", tmp_path / b]) == [b]
+    # Of two directories, the first one's listing does.
+    assert sorted(expand_paths(["images", tmp_path / "images"])) == sorted([a, b])
     # `numbers` counts the file once too.
     assert expand_paths(["images", b], numbers={2}) == [b]
 
@@ -139,6 +144,17 @@ def test_expand_paths_compares_letter_case_as_the_system_does(tmp_path: Path):
         assert result == ["a_1.jpg"]
     else:
         assert result == ["a_1.jpg", "A_1.JPG"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="paths differ by letter case elsewhere")
+def test_expand_paths_gives_a_listed_file_its_own_letter_case(tmp_path: Path):
+    """A path typed in another letter case than the file's does not rename it
+    when a directory in the paths lists it, so its sequence stays whole."""
+    for i in (1, 2, 3):
+        (tmp_path / f"a_{i}.jpg").touch()
+    result = expand_paths([tmp_path / "A_1.JPG", tmp_path])
+    assert result[0].name == "a_1.jpg"
+    assert sorted(p.name for p in result) == ["a_1.jpg", "a_2.jpg", "a_3.jpg"]
 
 
 class TestNormalizeWorkspacePath:
