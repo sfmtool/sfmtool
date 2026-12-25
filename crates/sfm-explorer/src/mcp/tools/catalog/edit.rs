@@ -690,16 +690,27 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           camera image that sees the point's patch and that its track's \
                           thresholds take in, as the Scene panel's Expand All Track Views... \
                           does, whose dialog holds these settings. For each point it does what \
-                          Track View's Geometry Search followed by Commit does for one track \
-                          with every observation kept: the geometry admits each camera image \
+                          Track View's Geometry Search and descriptor search followed by Commit \
+                          do for one track with every observation kept. Two sources propose \
+                          camera images, both on by default. The geometry admits each camera image \
                           that sees the patch from its front and whose ZNCC to the track's \
                           reference appearance reaches geometry.min_relative_zncc times the \
                           track's self-agreement, each admitted camera image the track does not \
                           observe is a candidate observation at the projection of the patch \
-                          centre, and the evaluation adds the candidates that clear the default \
-                          thresholds of a track. Removes and moves no observation, and moves no \
-                          point, no patch and no camera. An added keypoint is the projection, \
-                          not localized, so refit_all_points afterwards relocalizes it. Points \
+                          centre. The node's SIFT index finds each camera image in which at \
+                          least sift_index.min_inliers of the keypoints around the track's \
+                          reference observation match under one affine warp, and each such \
+                          camera image is a candidate observation at the pixel the warp gives; \
+                          a camera image both propose has a candidate at each place. On a node \
+                          with no SIFT index or a stale one the index is not asked, the \
+                          geometry alone is, and the report says why; no index is built or \
+                          opened here (build_index_files and open_index_files do that). The \
+                          evaluation adds the candidates that clear the default thresholds of a \
+                          track, at most one per camera image, so a descriptor match alone adds \
+                          nothing. Removes and moves no observation, and moves no point, no \
+                          patch and no camera. An added keypoint is the projection or the \
+                          warp's pixel, not localized, so refit_all_points afterwards \
+                          relocalizes it. Points \
                           at infinity are searched too. A point that is skipped keeps every \
                           column it had. Reads the photograph of every camera image; one that \
                           cannot be read refuses the run. A bulk edit giving the node a whole \
@@ -707,8 +718,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           still means what it meant unless a point edit is pending, in which \
                           case the deleted slots close up first, as delete_point describes. \
                           The report counts the observations added, the points that gained one \
-                          out of those searched, the candidates, and the points skipped and \
-                          why. A run that adds no observation \
+                          out of those searched, the candidates, what each source added, and \
+                          the points skipped and why. A run that adds no observation \
                           pushes no version and says so. One version, and it runs on a worker \
                           thread, so a run still going after 200 ms replies with running: true \
                           and an operation_id instead of the version; cancel_background_tasks \
@@ -722,7 +733,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
             examples: vec![
                 example(
-                    "Add to every point the observations the geometry finds, at the defaults",
+                    "Add to every point the observations the geometry and the SIFT index find, at the \
+                     defaults",
                     json!({ "reconstruction_label": DINO }),
                 ),
                 example(

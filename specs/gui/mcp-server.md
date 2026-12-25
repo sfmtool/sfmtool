@@ -6103,7 +6103,8 @@ The Scene tree's `Expand All Track Views...`
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md)): every
 point of the reconstruction gains an observation in each image that sees its
 patch and that its track's thresholds take in, as Track View's *Geometry
-Search* and *Commit* do for one track with every observation kept. No
+Search*, descriptor search and *Commit* do for one track with every
+observation kept. No
 observation is removed or moved, and no point and no camera moves. The tool
 runs what the dialog's `Run` runs, the op Expand All Track Views
 ([../ops.md](../ops.md)).
@@ -6111,6 +6112,7 @@ runs what the dialog's `Run` runs, the op Expand All Track Views
 ```json
 { "reconstruction_label": "seoul_bull" }
 { "reconstruction_label": "seoul_bull", "geometry": { "min_relative_zncc": 0.9 } }
+{ "reconstruction_label": "seoul_bull", "sift_index": { "enabled": false } }
 ```
 
 **The arguments beside `reconstruction_label` are the op's params**, under
@@ -6126,9 +6128,17 @@ the op is an argument of the tool with no change here.
 | `reconstruction_label` | string | required | the node to expand |
 | `geometry.enabled` | boolean | `true` | whether the geometry is asked for views: the images whose camera sees the point's patch and whose render of it matches the track |
 | `geometry.min_relative_zncc` | number, 0 to 1 | `0.7` | the bar an image's match score has to clear, relative to the track's own |
+| `sift_index.enabled` | boolean | `true` | whether the node's SIFT index is asked for views: the images in which the keypoints around the track's reference observation are found again under one affine warp |
+| `sift_index.constellation_target` | integer, from 1 | `50` | how many of the image's keypoints around the reference observation the index is queried with |
+| `sift_index.min_inliers` | integer, from 3 | `8` | the fewest of those keypoints whose matches in an image have to agree on one affine warp |
 
-The geometry is the only source, so `"geometry": { "enabled": false }` leaves
-no source on and is refused.
+Both sources are on by default, so a call that names neither asks the node's
+SIFT index as well as the geometry. The index is the one the node holds open
+([sift-index.md](sift-index.md)); the tool builds none and opens none. On a
+node with no index, or with a stale one, the run asks the geometry alone and
+its sentence says the index was not asked and why. A call with both
+`"geometry": { "enabled": false }` and `"sift_index": { "enabled": false }`
+leaves no source on and is refused.
 
 **A refusal of a setting names it by its path**, at the parse, so `sfm
 explorer-call` refuses it without a viewer:
@@ -6145,7 +6155,8 @@ version reply, whose `label` is `Expanded the track views of <label>` and
 whose `report` is the Action Log's sentence, both written by the op
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
 version"). The sentence carries the op's values: the observations added, the
-points that gained one out of the points searched, the candidates, and the
+points that gained one out of the points searched, the candidates, what each
+source added or why the SIFT index was not asked, and the
 points skipped by reason. A run that adds no observation pushes no version: the reply names the
 version the node stands at, with `changed: false` and the same sentence.
 

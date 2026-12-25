@@ -130,6 +130,7 @@ pub struct ExpandTrackViewsOptions {
     /// The geometry as a source of views, on by default.
     pub geometry: GeometryViewSourceOptions,
     /// The workspace's SIFT index as a source of views, on by default.
+    #[param(label = "SIFT index")]
     pub sift_index: SiftIndexViewSourceOptions,
 }
 
@@ -214,7 +215,9 @@ pub enum ExpandTrackViewsOutcome {
     /// The sources were asked about the point.
     Searched {
         /// How many images the sources admitted that the track did not
-        /// observe: the candidate observations the evaluation judged.
+        /// observe: the candidate images the evaluation judged. An image
+        /// both sources proposed is one of them, with a candidate
+        /// observation at each source's place.
         candidates: usize,
         /// How many of them the evaluation turned in, which the run wrote
         /// as observations of the point.
@@ -318,7 +321,7 @@ pub struct ExpandTrackViewsReport {
     pub searched: usize,
     /// Points that gained an observation.
     pub expanded: usize,
-    /// Candidate observations the sources admitted, over every point.
+    /// Candidate images the sources admitted, over every point.
     pub candidates: usize,
     /// Observations added, over every point.
     pub added: usize,

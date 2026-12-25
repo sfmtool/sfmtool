@@ -18,7 +18,7 @@ use crate::test_support::FormDriver;
 /// The section of the geometry's settings, closed until it is opened, and
 /// its switch and its bar, as the form names them.
 const GEOMETRY: &str = "Geometry";
-const SIFT_INDEX: &str = "Sift index";
+const SIFT_INDEX: &str = "SIFT index";
 const ENABLED: &str = "Enabled";
 const BAR: &str = "Min relative zncc";
 
@@ -132,8 +132,8 @@ const LARGE: egui::Vec2 = egui::vec2(1200.0, 1000.0);
 
 /// The form is the op's params: a section for the geometry and one for the
 /// SIFT index, each closed until it is opened, with its switch and its
-/// settings, each a control the property sheet draws. `Run` with nothing changed asks for the op's defaults, and closes
-/// the dialog.
+/// settings, each a control the property sheet draws. `Run` with nothing
+/// changed asks for the op's defaults, and closes the dialog.
 #[test]
 fn run_at_the_defaults_gives_the_default_params() {
     let mut open = Open::new(LARGE);

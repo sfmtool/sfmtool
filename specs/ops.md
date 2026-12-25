@@ -239,6 +239,7 @@ pub struct RefineAllNormalsOptions {
 #[derive(Params)]
 pub struct ExpandTrackViewsOptions {
     pub geometry: GeometryViewSourceOptions,
+    #[param(label = "SIFT index")] // the sheet's sentence case would give "Sift index"
     pub sift_index: SiftIndexViewSourceOptions,
 }
 #[derive(Params)]
@@ -514,7 +515,7 @@ materialises a reconstruction with pending point edits, runs
 `expand_track_views`, and writes a reconstruction with no edits. A run that
 adds no observation says that its input is unchanged. Its values
 are core's `ExpandTrackViewsReport`: one status per point, with
-how many candidate observations the sources admitted, how many were added and
+how many candidate images the sources admitted, how many were added and
 in which images, how many of them each source or both proposed and on how
 many images the sources disagreed, or why the point was skipped; the totals
 over the points, with the count of points skipped for each reason; and
@@ -684,7 +685,8 @@ setting at its default in the schema's order. `reads` is what a run at some
 settings reads, `DynOp::reads`: `photographs` is `"observed"` or `"all"` for
 an op that reads photographs, `sift_index` is `True` for one that reads the
 SIFT index, and the dict is empty for an op that reads nothing.
-`sift_index_path(sfmr_path)` is the path of a `.sfmr` file's SIFT index. `op_help(op_id)` is the text that `sfm xform --op-help`
+`sift_index_path(sfmr_path)` is the path of a `.sfmr` file's SIFT index.
+`op_help(op_id)` is the text that `sfm xform --op-help`
 prints. `parse_op_text(op_id, text)` reads the text form into the `params` of
 `run`, with only the settings the text gives, and checks them. Where one setting
 of an op is itself an op, as `normal` of Refine All Normals is, both take its
@@ -876,8 +878,8 @@ them, and the resources that each registered op declares.
 [`src/context/tests.rs`](../crates/sfmtool-ops/src/context/tests.rs) checks
 what one run reads and the SIFT index resource on three ops defined in the
 test, which have no port and report what their run was handed. It checks that
-every registered op's run at its default settings reads its declaration; that an op with both
-resources in an `Option` reads what its params switch on, runs without the
+every registered op's run at its default settings reads its declaration;
+that an op with both resources in an `Option` reads what its params switch on, runs without the
 resource they switch off, is handed only what it reads, and is refused by
 name for a switched-on resource its context lacks; that a context keeps a
 resource when another is added; that the op receives an open index of three

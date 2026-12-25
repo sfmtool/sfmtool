@@ -94,6 +94,7 @@ pub struct SiftIndexViewSourceOptions {
 #[derive(Debug, Clone, PartialEq, Default, Params)]
 pub struct ExpandTrackViewsOptions {
     pub geometry: GeometryViewSourceOptions,
+    #[param(label = "SIFT index")]
     pub sift_index: SiftIndexViewSourceOptions,
 }
 
@@ -126,7 +127,7 @@ pub struct ExpandTrackViewsReport {
     pub points: Vec<ExpandedTrack>, // one per point, in index order
     pub searched: usize,            // points the sources were asked about
     pub expanded: usize,            // points that gained an observation
-    pub candidates: usize,          // candidate observations, over every point
+    pub candidates: usize,          // candidate images, over every point
     pub added: usize,               // observations added, over every point
     pub added_by_geometry: usize,   // of them, in images only the geometry proposed
     pub added_by_sift_index: usize, // of them, in images only the index proposed
@@ -343,11 +344,15 @@ println!(
    (`Thresholds::max_projection_error_px`) of the patch centre's projection,
    and disagree where it is further. A disagreement is counted in
    `source_disagreements` whether or not the evaluation takes a candidate
-   in. An added observation counts under `added_by_both` where the sources
+   in. That bar is also the one the evaluation judges an observation's
+   reprojection error by, so the index's place in an image the two disagree
+   on fails it: such an image is added at the geometry's place or not at
+   all. An added observation counts under `added_by_both` where the sources
    agreed on its image, whichever place was taken in; otherwise under
    `added_by_sift_index` where it is at the index's place and under
-   `added_by_geometry` where it is at the geometry's. An image the point already observes is no candidate of either
-   source and enters none of these counts.
+   `added_by_geometry` where it is at the geometry's. An image the point
+   already observes is no candidate of either source and enters none of
+   these counts.
 
    A point whose searches propose no new image is done: its status is
    `Searched` with no candidates, and nothing is written for it.
@@ -482,8 +487,8 @@ measured.
 
 Python runs the op Expand All Track Views, `expand_all_track_views`, through
 [`sfmtool.ops.run`](../../ops.md#the-surfaces), which reads the photographs,
-opens the SIFT index file the caller names, reports to a `Progress`, runs Python's signal handlers and raises the refusals
-as it does for any op:
+opens the SIFT index file the caller names, reports to a `Progress`, runs
+Python's signal handlers and raises the refusals as it does for any op:
 
 ```python
 from sfmtool import ops
@@ -514,8 +519,8 @@ if done.changed:
   `added_by_geometry`, `added_by_sift_index`, `added_by_both`,
   `source_disagreements`, `sift_index_skipped` and `skipped`. A
   point's `outcome` is a dict with `kind` `"searched"` (and `candidates`,
-  `added`, `added_images` and the four counts by source) or `"skipped"` (and `why`, a dict whose `kind` is
-  the reason).
+  `added`, `added_images` and the four counts by source) or `"skipped"`
+  (and `why`, a dict whose `kind` is the reason).
 - **`changed`** is `False` where the run added no observation.
 
 ## Testing
@@ -552,7 +557,10 @@ it does not observe, each counted as the index's, at the pixel the warp gives,
 and that the image the evaluation leaves out is a candidate and is not added;
 that with both sources the same images are added once, counted as found by
 both, with no disagreement, and written as a run of the geometry alone
-writes them; that with one image's keypoints planted 50 px off, that
+writes them; that an image the geometry admits at a projection the
+evaluation leaves out, 16 px from where the photograph shows the patch, is
+added at the index's place and counted as found by both; that with one
+image's keypoints planted 50 px off, that
 image is a disagreement and its observation is at the geometry's place and
 counted as the geometry's, and that at 30 px off the two agree and the
 image is still added; that with no index, for each reason, a run with

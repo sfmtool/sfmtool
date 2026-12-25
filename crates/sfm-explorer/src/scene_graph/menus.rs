@@ -539,8 +539,9 @@ pub(crate) const EXPAND_ALL_TRACK_VIEWS: &str = "Expand All Track Views...";
 
 /// `Expand All Track Views...`: every point of the node given an observation
 /// in each image that sees its patch and that its track's thresholds take
-/// in, as Track View's *Geometry Search* does with every observation kept,
-/// and committed. The entry opens the dialog of the run's settings.
+/// in, as Track View's *Geometry Search* and descriptor search do with every
+/// observation kept, and committed. The entry opens the dialog of the run's
+/// settings.
 ///
 /// Directly under [`show_fill_surface_gaps_entry`], since it is a run over
 /// the bench's steps as that one is: that one adds points, this one adds
@@ -554,10 +555,11 @@ fn show_expand_track_views_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut 
         .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(
             "Add to every point an observation in each image that sees its patch and that \
-             its track's thresholds take in, as Track View's Geometry Search does with every \
-             observation kept, as one version. Opens the run's settings first. Removes and \
-             moves no observation, and moves no point and no camera. Reads the photograph of \
-             every image. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) removes \
+             its track's thresholds take in, as Track View's Geometry Search and descriptor \
+             search do with every observation kept, as one version. Opens the run's settings \
+             first. Removes and moves no observation, and moves no point and no camera. Reads \
+             the photograph of every image, and asks the node's SIFT index where it has a \
+             current one. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) removes \
              the added observations.",
         );
     if out

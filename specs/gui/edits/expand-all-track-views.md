@@ -56,11 +56,12 @@ node the menu was opened on, not on the selection, so the panel reports it as
 `AppState::open_expand_all_track_views`. Its hover text:
 
 > Add to every point an observation in each image that sees its patch and
-> that its track's thresholds take in, as Track View's Geometry Search does
-> with every observation kept, as one version. Opens the run's settings first.
-> Removes and moves no observation, and moves no point and no camera. Reads
-> the photograph of every image. Runs on a worker thread and can be cancelled;
-> Undo (Ctrl+Z) removes the added observations.
+> that its track's thresholds take in, as Track View's Geometry Search and
+> descriptor search do with every observation kept, as one version. Opens the
+> run's settings first. Removes and moves no observation, and moves no point
+> and no camera. Reads the photograph of every image, and asks the node's SIFT
+> index where it has a current one. Runs on a worker thread and can be
+> cancelled; Undo (Ctrl+Z) removes the added observations.
 
 When the run cannot start, the entry is greyed, with the reason as hover
 text, by one function, `state::edits::expand_refusal`
@@ -114,7 +115,7 @@ The params are one group of settings per source of views, and the sheet
 draws a group as a section that is closed until it is opened. There are two
 sources, so the sheet holds two sections: *Geometry*, with the source's
 switch, *Enabled*, and, while the switch is on, its bar, *Min relative zncc*;
-and *Sift index*, with its switch, *Enabled*, and, while the switch is on,
+and *SIFT index*, with its switch, *Enabled*, and, while the switch is on,
 *Constellation target* and *Min inliers*, the descriptor search's settings.
 The dialog is as high as its settings need, by the rule of every settings
 dialog: 620 points wide, with room for the node's line, the section's label,
@@ -246,15 +247,15 @@ frame, 1 search refused, 1 evaluation refused, 1 observation turned out,
 
 In order: the observations added (`added`); the points that gained one
 (`expanded`) out of the points the sources were asked about (`searched`); the
-candidate observations the sources admitted (`candidates`), of which the
+candidate images the sources admitted (`candidates`), of which the
 evaluation took in the ones added; the sources asked, which with both is the
 observations added in images only the geometry proposed, only the index
 proposed and both proposed, and the images the two placed apart, with one is
 `, all from the geometry` or `, all from the SIFT index`, and for an index
 that is switched on and absent ends `; the SIFT index was not asked: there
-is no index file` or `the index file is stale`; and the points skipped (`skipped`), by
-reason, a reason with no point left out, and the whole clause left out where
-no point was skipped. The reasons are those of
+is no index file` or `the index file is stale`; and the points skipped
+(`skipped`), by reason, a reason with no point left out, and the whole
+clause left out where no point was skipped. The reasons are those of
 [../../core/bench/expand-track-views.md](../../core/bench/expand-track-views.md)
 § "Points that are skipped". The sentence does not name the settings of the
 run.
@@ -305,9 +306,13 @@ photographs and never written.
 - **Every source switched off** is refused before anything starts, by the
   path of the first switch, as a failed entry.
 - **A node with no SIFT index** runs on the geometry, and its entry says the
-  index was not asked because there is no index file. A run on a node with a
-  current or a stale index is not tested in the viewer; the op's tests cover
-  what the run does with each ([../../ops.md](../../ops.md) § "Testing").
+  index was not asked because there is no index file.
+- **A node with a current SIFT index**, the SIFT index's own fixture in a
+  temporary directory, gives the run its index: with the index the one
+  source on, the run has candidates. After a `.sift` file is extracted again
+  the node's index is stale, and the run says so, asks no source and pushes
+  no version. What the op does with each is tested with the op
+  ([../../ops.md](../../ops.md) § "Testing").
 - **The label and the sentence** are tested with the op, in
   [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs)
   ([../../ops.md](../../ops.md) § "Testing").
