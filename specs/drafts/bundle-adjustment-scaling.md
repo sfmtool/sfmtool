@@ -617,7 +617,7 @@ steps, and the parallel pose-only refinement of step 7 below.
 | 2 | The kernel `bundle_adjust`, or the inclusion draft's `bundle_adjust_solve`, over the subset's observations; `bundle_adjust_in_passes`, which `bundle_adjust_image_subset` runs. | Nothing. |
 | 3, resection | `refine_image_poses` ([image-pose-refinement.md](../core/geometry/image-pose-refinement.md)) refines many images' poses in parallel from their start poses against fixed points, each through its own intrinsics with its rolling shutter, under the bundle adjuster's loss at scales in units of σ, and reports the images it could not place. `resect_pose` resects one image from no pose by RANSAC, and `resect_stuck_images` ([bundle-adjustment.md](../core/geometry/bundle-adjustment.md#the-resection-of-stuck-images)) many, each through its own intrinsics. | Nothing. |
 | 3, triangulation | `triangulate_unplaced_points` ([growth-steps.md](../core/geometry/growth-steps.md)), through one camera; `retriangulate_points` ([triangulation-rules.md](../core/reconstruction/triangulation-rules.md#retriangulating-a-reconstruction)), on a reconstruction; and the re-triangulation the passes and the reconstruction-level adjustment place set-aside points with, on the adjuster's arrays through each image's own intrinsics, which `bundle_adjust_image_subset` runs. | Nothing. |
-| 4 | `estimate_alignment` and `fit_robust_similarity` ([reconstruction-alignment.md](../core/analysis/reconstruction-alignment.md)) fit a similarity between corresponded points, such as two runs' camera centres; medians come from `sfmtool_core::numeric`. | The median pose, the spread flag and the forced subset. |
+| 4 | `bundle_adjust_image_subset_consensus` ([image-subset-consensus.md](../core/geometry/image-subset-consensus.md)), built in step 8, runs step 4's first part: a run of `bundle_adjust_image_subset` per seed from the same start, the runs brought into one frame by a similarity over the images both placed, its rotation from the cameras' orientations and then its scale and offset from their centres, each image's median pose and its spread in pixels, a flag where the spread is over 30 of the runs' σ or too few runs placed the image, and every point triangulated once from the consensus poses. | The forced subset of the flagged images and their covisible neighbours. |
 | 5 | `bundle_adjust_in_passes` ([bundle-adjustment.md § The passes](../core/geometry/bundle-adjustment.md#the-passes)), from the inclusion draft's step 2, with its Python binding and its measured defaults (that draft's steps 2c-ii and 2c-iii). | Nothing. |
 | 6 | The reconstruction-level adjustment. | Nothing. |
 
@@ -782,22 +782,27 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   the capture is covered, that every image outside the subset can be resected
   against the subset's points, or a covisibility thinning such as
   `ClusterCovisibility::thin_to`, which is built only up to 4096 images.
-- **The consensus threshold's units.** The flag was measured at a fixed 0.3°
-  and 0.3% of the extent. A threshold in units of the noise, such as each
-  pose's standard deviation predicted from its information block and σ, or in
-  angular units of σ over the focal length, would mean the same thing on
-  every capture; which one, and at what multiple, is not measured.
+- **The consensus threshold's units.** Answered in step 8: the spread is in
+  pixels, each run's displacement of an image's observations from its
+  consensus pose through its own focal length, and the bound is 30 of the
+  runs' σ, which found 168 of 172 badly placed images and flagged 682, where a
+  bound relative to the median spread that flagged 620 found 120
+  ([image-subset-consensus-measurements.md](../core/geometry/image-subset-consensus-measurements.md#the-thresholds-units)).
+  A bound from each pose's information block was not measured.
 - **When to choose the pipeline over a full adjustment.** It broke on an
   early-stage capture where a full adjustment did not. What tells a caller,
   before running it, that a solve is too early for it is not known.
-- **The σ the other images are refined at.** A subset's σ is smaller than
-  the capture's, by up to a factor of six at the smallest subsets, since its
+- **The σ the other images are refined at.** A subset's σ is smaller than the
+  capture's, by up to a factor of six at the smallest subsets, since its
   points are fitted to few observations each, and at that σ the refinement
   calls stuck some images whose poses are near
   ([image-subset-adjustment-measurements.md](../core/geometry/image-subset-adjustment-measurements.md#one-run)).
-  Whether the consensus should read the stuck images as placed badly, or the
-  run should refine at a σ measured over the other images' residuals, is not
-  measured.
+  Answered in step 8: the consensus reads a stuck image as not placed by that
+  run, and the run keeps the subset's σ; refining the stuck images again at
+  the other images' σ, which is not a noise level where the runs are loose,
+  agreed on 5% more of the images and gave 1.8 times as many a badly placed
+  consensus pose
+  ([image-subset-consensus-measurements.md](../core/geometry/image-subset-consensus-measurements.md#the-σ-the-runs-refine-at)).
 - **How the subset's size scales to 10,000 images.** The smallest useful
   subset ranged from 2 to 35 images, or rig frames, on captures of 26 to 349
   images, and did not follow the image count.
@@ -856,7 +861,20 @@ and the passes, and on none of the steps above. Its own steps:
    adjustment on the four test-data ground truths, the walking video and an
    early solve of the early-stage capture
    ([image-subset-adjustment-measurements.md](../core/geometry/image-subset-adjustment-measurements.md)).
-   The several seeds, the consensus and its flag, the forced subset and the
-   polish are still to build.
+   Then the several seeds, the consensus and its flag,
+   `bundle_adjust_image_subset_consensus` and its Python binding: a run per
+   seed from the same start, in turn, brought into the frame of the run that
+   placed the most images by the cameras' orientations and then their centres,
+   each image's per-axis median centre and per-component median rotation over
+   the runs that placed it, its spread in pixels, a flag where that spread is
+   over 30 of the runs' σ or no majority of the runs placed it, each run's
+   report, and every point triangulated once from the consensus poses
+   ([image-subset-consensus.md](../core/geometry/image-subset-consensus.md)),
+   measured from the same starts on the same captures and two rig captures,
+   with the alignment of the runs, the threshold's units, the reading of a
+   stuck image and the seed count chosen by measurement
+   ([image-subset-consensus-measurements.md](../core/geometry/image-subset-consensus-measurements.md)).
+   On the early solve it places no image the runs agree on, and its report
+   says so. The forced subset and the polish are still to build.
 9. **A caller**, once the measurements say when the pipeline is the right
    choice over a full adjustment.

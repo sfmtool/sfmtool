@@ -367,3 +367,33 @@ fn weights_that_cannot_weight_are_refused() {
         AlignmentError::NoPoints
     );
 }
+
+#[test]
+fn a_fit_at_a_given_rotation_fits_only_the_scale_and_translation() {
+    let (source, _) = noisy_pairs(12, 5);
+    let rotation = *nalgebra::Rotation3::from_euler_angles(0.4, -0.9, 1.3).matrix();
+    let shift = Vector3::new(4.0, -1.0, 2.5);
+    let mut target: Vec<f64> = (0..12)
+        .flat_map(|i| <[f64; 3]>::from(7.0 * (rotation * point_at(&source, i)) + shift))
+        .collect();
+    // Two correspondences of the twelve are far off, and trimmed.
+    target[0] += 300.0;
+    target[4] -= 200.0;
+    let params = AlignmentParams {
+        rounds: 3,
+        keep_fraction: 0.8,
+        estimate_scale: true,
+    };
+    let fit = estimate_alignment_at_rotation(&source, &target, 12, &rotation, params).unwrap();
+    assert_relative_eq!(fit.scale, 7.0, epsilon = 1e-9);
+    assert_relative_eq!(fit.translation, shift, epsilon = 1e-8);
+    assert_relative_eq!(fit.rotation.to_rotation_matrix(), rotation, epsilon = 1e-9);
+
+    // The rotation given is kept where the points ask for another.
+    let given = Matrix3::identity();
+    let fit = estimate_alignment_at_rotation(&source, &target, 12, &given, params).unwrap();
+    assert_relative_eq!(fit.rotation.to_rotation_matrix(), given, epsilon = 1e-12);
+
+    let err = estimate_alignment_at_rotation(&source, &target, 13, &rotation, params).unwrap_err();
+    assert!(matches!(err, AlignmentError::PointsLength { .. }));
+}

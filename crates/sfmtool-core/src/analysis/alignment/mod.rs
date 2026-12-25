@@ -12,6 +12,7 @@ pub use cross_triangulation::{
     CrossTriangulationError, TrackSide,
 };
 pub use image_pairing::{pair_images, pair_reconstruction_images, ImageIdentity, ImagePairing};
+pub(crate) use least_squares::estimate_alignment_at_rotation;
 pub use least_squares::{
     estimate_alignment, estimate_weighted_alignment, AlignmentError, AlignmentParams,
 };

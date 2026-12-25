@@ -13,6 +13,9 @@
 //! correspondence and a scale that is symmetric in the two sets, so that the
 //! fit of the target onto the source is exactly the inverse of the fit of the
 //! source onto the target.
+//!
+//! `estimate_alignment_at_rotation` is the same construction with the
+//! rotation given, so that only the scale and the translation are fitted.
 
 use nalgebra::{Matrix3, Vector3};
 
@@ -66,6 +69,46 @@ pub fn estimate_alignment(
     n_points: usize,
     params: AlignmentParams,
 ) -> Result<Se3Transform, AlignmentError> {
+    fit_trimmed(source_points, target_points, n_points, None, params)
+}
+
+/// Estimate the scale and translation aligning `source_points` to
+/// `target_points` for a given `rotation`, which the fit does not change:
+/// [`estimate_alignment`] with the rotation known from elsewhere, such as from
+/// the orientations of the cameras whose centres the points are, which fix it
+/// better than the centres do. The points, `params` and the trimming are
+/// [`estimate_alignment`]'s.
+///
+/// The scale is the least-squares one for that rotation, so it is zero or
+/// negative where the points do not correspond under it; a caller checks.
+///
+/// # Errors
+/// As [`estimate_alignment`].
+pub(crate) fn estimate_alignment_at_rotation(
+    source_points: &[f64],
+    target_points: &[f64],
+    n_points: usize,
+    rotation: &Matrix3<f64>,
+    params: AlignmentParams,
+) -> Result<Se3Transform, AlignmentError> {
+    fit_trimmed(
+        source_points,
+        target_points,
+        n_points,
+        Some(rotation),
+        params,
+    )
+}
+
+/// The trimmed fit of [`estimate_alignment`], with the rotation fitted or, for
+/// [`estimate_alignment_at_rotation`], given.
+fn fit_trimmed(
+    source_points: &[f64],
+    target_points: &[f64],
+    n_points: usize,
+    rotation: Option<&Matrix3<f64>>,
+    params: AlignmentParams,
+) -> Result<Se3Transform, AlignmentError> {
     if n_points < 1 {
         return Err(AlignmentError::NoPoints);
     }
@@ -76,7 +119,7 @@ pub fn estimate_alignment(
 
     let mut indices: Vec<usize> = (0..n_points).collect();
     let rule = umeyama_or_fixed(params.estimate_scale);
-    let mut transform = fit_indexed(source_points, target_points, &indices, None, rule);
+    let mut transform = fit_indexed(source_points, target_points, &indices, None, rotation, rule);
     for _ in 0..params.rounds.saturating_sub(1) {
         // Residual of every correspondence under the current transform.
         let mut resid: Vec<(f64, usize)> = (0..n_points)
@@ -91,7 +134,7 @@ pub fn estimate_alignment(
         resid.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         indices = resid[..keep].iter().map(|&(_, i)| i).collect();
         indices.sort_unstable();
-        transform = fit_indexed(source_points, target_points, &indices, None, rule);
+        transform = fit_indexed(source_points, target_points, &indices, None, rotation, rule);
     }
     Ok(transform)
 }
@@ -142,6 +185,7 @@ pub fn estimate_weighted_alignment(
         target_points,
         &indices,
         Some(weights),
+        None,
         rule,
     ))
 }
@@ -175,16 +219,17 @@ fn point_at(points: &[f64], i: usize) -> Vector3<f64> {
 
 /// SVD similarity/rigid fit over the observations in `indices` (a subset of the
 /// points), each weighted by its entry of `weights` (uniform when `None`), with
-/// the scale set by `rule`.
+/// the scale set by `rule` and the rotation the one given, or the SVD's.
 ///
-/// This is the single SVD implementation underlying [`estimate_alignment`] and
-/// [`estimate_weighted_alignment`], which pass it at least one index and
-/// weights with a positive sum.
+/// This is the single fit underlying [`estimate_alignment`],
+/// [`estimate_alignment_at_rotation`] and [`estimate_weighted_alignment`],
+/// which pass it at least one index and weights with a positive sum.
 fn fit_indexed(
     source_points: &[f64],
     target_points: &[f64],
     indices: &[usize],
     weights: Option<&[f64]>,
+    rotation: Option<&Matrix3<f64>>,
     rule: ScaleRule,
 ) -> Se3Transform {
     let weight = |i: usize| weights.map_or(1.0, |w| w[i]);
@@ -200,14 +245,54 @@ fn fit_indexed(
     src_c /= total;
     tgt_c /= total;
 
-    // Cross-covariance H = Σ w (src - src_c) (tgt - tgt_c)ᵀ / Σ w
-    let mut h = Matrix3::zeros();
-    for &i in indices {
-        let s = point_at(source_points, i) - src_c;
-        let t = point_at(target_points, i) - tgt_c;
-        h += (weight(i) / total) * s * t.transpose();
-    }
+    let rot = rotation.copied().unwrap_or_else(|| {
+        // Cross-covariance H = Σ w (src - src_c) (tgt - tgt_c)ᵀ / Σ w
+        let mut h = Matrix3::zeros();
+        for &i in indices {
+            let s = point_at(source_points, i) - src_c;
+            let t = point_at(target_points, i) - tgt_c;
+            h += (weight(i) / total) * s * t.transpose();
+        }
+        kabsch_rotation(h)
+    });
 
+    // Scale (fixed at 1.0 for a rigid fit)
+    let scale = if rule == ScaleRule::Fixed {
+        1.0
+    } else {
+        let mut numerator = 0.0;
+        let mut denominator = 0.0;
+        for &i in indices {
+            let s = point_at(source_points, i) - src_c;
+            let t = point_at(target_points, i) - tgt_c;
+            numerator += weight(i)
+                * match rule {
+                    ScaleRule::Symmetric => t.dot(&t),
+                    _ => t.dot(&(rot * s)),
+                };
+            denominator += weight(i) * s.dot(&s);
+        }
+        // When source points have zero variance (single point or all
+        // coincident), scale is undetermined — default to 1.0.
+        if denominator <= 0.0 {
+            1.0
+        } else if rule == ScaleRule::Symmetric {
+            (numerator / denominator).sqrt()
+        } else {
+            numerator / denominator
+        }
+    };
+
+    // translation = tgt_centroid - scale * R * src_centroid
+    let translation = tgt_c - scale * (rot * src_c);
+
+    let rotation = RotQuaternion::from_rotation_matrix(rot);
+    Se3Transform::new(rotation, translation, scale)
+}
+
+/// The rotation taking centred source points onto centred target points with
+/// the least squared error, from the SVD of their cross-covariance `h`.
+fn kabsch_rotation(h: Matrix3<f64>) -> Matrix3<f64> {
     // SVD
     let svd = h.svd(true, true);
     let u = svd.u.expect("the SVD was asked for U");
@@ -250,39 +335,7 @@ fn fit_indexed(
         vt_fixed.row_mut(2).scale_mut(-1.0);
         rot = vt_fixed.transpose() * u.transpose();
     }
-
-    // Scale (fixed at 1.0 for a rigid fit)
-    let scale = if rule == ScaleRule::Fixed {
-        1.0
-    } else {
-        let mut numerator = 0.0;
-        let mut denominator = 0.0;
-        for &i in indices {
-            let s = point_at(source_points, i) - src_c;
-            let t = point_at(target_points, i) - tgt_c;
-            numerator += weight(i)
-                * match rule {
-                    ScaleRule::Symmetric => t.dot(&t),
-                    _ => t.dot(&(rot * s)),
-                };
-            denominator += weight(i) * s.dot(&s);
-        }
-        // When source points have zero variance (single point or all
-        // coincident), scale is undetermined — default to 1.0.
-        if denominator <= 0.0 {
-            1.0
-        } else if rule == ScaleRule::Symmetric {
-            (numerator / denominator).sqrt()
-        } else {
-            numerator / denominator
-        }
-    };
-
-    // translation = tgt_centroid - scale * R * src_centroid
-    let translation = tgt_c - scale * (rot * src_c);
-
-    let rotation = RotQuaternion::from_rotation_matrix(rot);
-    Se3Transform::new(rotation, translation, scale)
+    rot
 }
 
 /// Why [`estimate_alignment`] or [`estimate_weighted_alignment`] refused its

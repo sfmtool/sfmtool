@@ -822,6 +822,9 @@ says, with or without a `Progress`:
   `sfmtool.geometry.bundle_adjust_image_subset`, whose passes resect stuck
   images and whose other images are refined on the pool
   ([image-subset-adjustment.md](core/geometry/image-subset-adjustment.md#python-bindings)),
+  `sfmtool.geometry.bundle_adjust_image_subset_consensus`, which runs those
+  runs in turn and triangulates on the pool
+  ([image-subset-consensus.md](core/geometry/image-subset-consensus.md#python-bindings)),
   `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
   `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
   the patch kernels `sfmtool.matching.refine_cluster_patches`
@@ -985,6 +988,7 @@ Paths in the *Source* column are relative to
 | [geometry/reconstruction_growth.rs](../crates/sfmtool-py/src/geometry/reconstruction_growth.rs), [point_subset_adjustment.rs](../crates/sfmtool-py/src/geometry/point_subset_adjustment.rs), [point_subset_adjustment_at_focals.rs](../crates/sfmtool-py/src/geometry/point_subset_adjustment_at_focals.rs), [most_correspondences_first.rs](../crates/sfmtool-py/src/geometry/most_correspondences_first.rs), [resect_images.rs](../crates/sfmtool-py/src/geometry/resect_images.rs) | `grow_reconstruction`, `count_observations_of_finite_points`, `gather_image_correspondences`, `pose_inlier_fraction`, `triangulate_unplaced_points`, `resect_images_most_correspondences_first`, `bundle_adjust_point_subset`, `bundle_adjust_point_subset_at_focals`, `resect_images_batch`, `resect_images` | [reconstruction-growth.md](core/geometry/reconstruction-growth.md), [growth-steps.md](core/geometry/growth-steps.md), [most-correspondences-first-resection.md](core/geometry/most-correspondences-first-resection.md), [point-subset-adjustment.md](core/geometry/point-subset-adjustment.md), [batch-resection.md](core/geometry/batch-resection.md), [grow-reconstruction.md](core/geometry/grow-reconstruction.md) |
 | [geometry/image_pose_refinement.rs](../crates/sfmtool-py/src/geometry/image_pose_refinement.rs) | `refine_image_poses`, with `progress` | [image-pose-refinement.md](core/geometry/image-pose-refinement.md) |
 | [geometry/image_subset_adjustment.rs](../crates/sfmtool-py/src/geometry/image_subset_adjustment.rs) | `bundle_adjust_image_subset`, with `progress` | [image-subset-adjustment.md](core/geometry/image-subset-adjustment.md) |
+| [geometry/image_subset_consensus.rs](../crates/sfmtool-py/src/geometry/image_subset_consensus.rs) | `bundle_adjust_image_subset_consensus`, with `progress` | [image-subset-consensus.md](core/geometry/image-subset-consensus.md) |
 | [geometry/pose_verification.rs](../crates/sfmtool-py/src/geometry/pose_verification.rs) | `verify_poses`, `repair_poses` | [pose-verification.md](core/geometry/pose-verification.md) |
 | [geometry/relative_pose.rs](../crates/sfmtool-py/src/geometry/relative_pose.rs) | `estimate_essential_rays`, `fit_ray_rotation` | [relative-pose.md](core/geometry/relative-pose.md) |
 | [geometry/translation_averaging.rs](../crates/sfmtool-py/src/geometry/translation_averaging.rs) | `average_translations`, `relative_lengths`, `direction_reading`, `orientation_reading` and their solver constants | [translation-averaging.md](core/geometry/translation-averaging.md) |

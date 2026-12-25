@@ -69,6 +69,12 @@ pub use image_subset::{
     bundle_adjust_image_subset, ImageSubset, ImageSubsetAdjustment, ImageSubsetAdjustmentEnd,
     ImageSubsetAdjustmentError, ImageSubsetAdjustmentOptions, ImageSubsetPoint,
 };
+mod image_subset_consensus;
+pub use image_subset_consensus::{
+    bundle_adjust_image_subset_consensus, ConsensusFlag, ConsensusImage, ImageSubsetConsensus,
+    ImageSubsetConsensusEnd, ImageSubsetConsensusError, ImageSubsetConsensusOptions,
+    ImageSubsetConsensusRun, DEFAULT_FLAG_SPREAD_SIGMAS,
+};
 mod pose_refinement;
 pub use pose_refinement::{
     refine_image_poses, ImagePoseRefinement, ImagePoseRefinementEnd, ImagePoseRefinementError,

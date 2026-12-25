@@ -11,8 +11,8 @@ use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::geometry::{
     bundle_adjust_image_subset as core_bundle_adjust_image_subset, AdjustmentPassesOptions,
-    FreePointPolicy, ImageClass, ImagePoseRefinementOptions, ImageSubset, ImageSubsetAdjustmentEnd,
-    ImageSubsetAdjustmentOptions, ImageSubsetPoint,
+    FreePointPolicy, ImageClass, ImagePoseRefinementOptions, ImageSubset, ImageSubsetAdjustment,
+    ImageSubsetAdjustmentEnd, ImageSubsetAdjustmentOptions, ImageSubsetPoint,
 };
 use sfmtool_core::progress::Cancelled;
 
@@ -48,7 +48,7 @@ fn class_name(class: ImageClass) -> &'static str {
 /// The refinement's settings from a dict of `refine_image_poses`' keyword
 /// arguments: a missing key at its default, an unknown key or a value of the
 /// wrong type a `ValueError`.
-fn refinement_options_from_py(
+pub(crate) fn refinement_options_from_py(
     dict: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<ImagePoseRefinementOptions> {
     let mut o = ImagePoseRefinementOptions::default();
@@ -294,6 +294,18 @@ pub fn bundle_adjust_image_subset<'py>(
         "point_at_infinity",
         PyArray1::from_slice(py, &out.point_at_infinity),
     )?;
+    report_into(py, &d, &out)?;
+    Ok(d)
+}
+
+/// The report of one run, every key of the binding's result but the state:
+/// `subset` to `end`. The consensus binding gives each of its runs the same
+/// keys.
+pub(crate) fn report_into<'py>(
+    py: Python<'py>,
+    d: &Bound<'py, PyDict>,
+    out: &ImageSubsetAdjustment,
+) -> PyResult<()> {
     d.set_item("subset", indexes_to_py(py, &out.subset))?;
     d.set_item(
         "subset_classes",
@@ -306,7 +318,7 @@ pub fn bundle_adjust_image_subset<'py>(
         "subset_observations",
         indexes_to_py(py, &out.subset_observations),
     )?;
-    let passes_out = match out.passes {
+    let passes_out = match &out.passes {
         Some(p) => {
             let pd = PyDict::new(py);
             pd.set_item("end", passes_end_name(p.end))?;
@@ -322,7 +334,12 @@ pub fn bundle_adjust_image_subset<'py>(
                     .map(|c| consensus_start_to_py(py, c))
                     .transpose()?,
             )?;
-            pd.set_item("inclusion", PyInclusion { inner: p.inclusion })?;
+            pd.set_item(
+                "inclusion",
+                PyInclusion {
+                    inner: p.inclusion.clone(),
+                },
+            )?;
             Some(pd)
         }
         None => None,
@@ -350,7 +367,7 @@ pub fn bundle_adjust_image_subset<'py>(
     )?;
     d.set_item("inliers", out.inliers)?;
     d.set_item("end", end_name(out.end))?;
-    Ok(d)
+    Ok(())
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

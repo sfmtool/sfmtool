@@ -368,10 +368,11 @@ measured in
 
 ## Non-goals
 
-It runs one subset. Running several seeds, taking their consensus, flagging
-the images whose poses spread between the seeds and adjusting a subset made
-to include them are proposed in step 8 of
-([drafts/bundle-adjustment-scaling.md § Steps](../../drafts/bundle-adjustment-scaling.md#steps)).
+It runs one subset. Running several seeds, taking their consensus and
+flagging the images whose poses spread between the seeds is
+[image-subset-consensus.md](image-subset-consensus.md); adjusting a subset
+made to include the flagged images is proposed in step 8 of
+[drafts/bundle-adjustment-scaling.md § Steps](../../drafts/bundle-adjustment-scaling.md#steps).
 It does not release an intrinsic, resect an image from no pose, or reach the
 minimum of a full adjustment; the passes over every image from its result
 do.
