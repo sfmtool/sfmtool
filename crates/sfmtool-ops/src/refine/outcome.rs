@@ -101,7 +101,7 @@ pub(super) fn outcome(report: &RefineNormalsReport) -> String {
     if kept > 0 {
         let mut groups = [0usize; LEFT_REASONS];
         let mut words = [""; LEFT_REASONS];
-        for point in &report.points {
+        for (_, point) in report.points.iter() {
             let reason = match &point.outcome {
                 RefineNormalsOutcome::NotRefined(error) => Some(error),
                 RefineNormalsOutcome::NoBitmap => None,

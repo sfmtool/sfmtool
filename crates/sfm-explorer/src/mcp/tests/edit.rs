@@ -513,6 +513,32 @@ fn refit_all_points_is_refused_without_patch_frames() {
     assert_eq!(version_count(&state), 1);
 }
 
+/// Calls `refine_all_normals` on the node `demo` with `normal`, the default step
+/// where it is `None`, runs the task it starts, and gives the reply.
+fn refined(state: &mut AppState, normal: Option<Value>) -> Value {
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1280, 720];
+    state.window = Some(FakeWindow::default().info());
+    let mut arguments = json!({ "reconstruction_label": "demo" });
+    if let Some(normal) = normal {
+        arguments["normal"] = normal;
+    }
+    let command =
+        tools::parse("refine_all_normals", arguments.as_object()).expect("a well-formed call");
+    let pending = match agent(state, &mut viewer, command) {
+        Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
+        Outcome::Done(Err(e)) => panic!("expected a deferral, got refusal: {e}"),
+        _ => panic!("the refinement must defer"),
+    };
+    assert_eq!(pending.operation_name, "Refine all normals");
+    state.finish_background_tasks();
+    match super::super::edit::background_reply(state, &pending).expect("it finished") {
+        Ok(ToolOutput::Json(value)) => value,
+        Ok(ToolOutput::Png { .. }) => panic!("expected JSON, got an image"),
+        Err(e) => panic!("expected success, got refusal: {e}"),
+    }
+}
+
 /// The refinement of every normal goes to a worker under the operation name
 /// the Background Tasks panel shows, and the version it comes back with is the
 /// node's next one, its report the Action Log's sentence. Over the bench's
@@ -520,28 +546,9 @@ fn refit_all_points_is_refused_without_patch_frames() {
 #[test]
 fn refine_all_normals_defers_and_comes_back_with_a_version() {
     let (mut state, _) = crate::bench::tests::state();
-    let mut viewer = Viewer3D::new();
-    viewer.panel_size = [1280, 720];
-    state.window = Some(FakeWindow::default().info());
-    let map = json!({ "reconstruction_label": "demo" })
-        .as_object()
-        .cloned()
-        .expect("an object");
-    let command = tools::parse("refine_all_normals", Some(&map)).expect("a well-formed call");
-    let pending = match agent(&mut state, &mut viewer, command) {
-        Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
-        Outcome::Done(Err(e)) => panic!("expected a deferral, got refusal: {e}"),
-        _ => panic!("the refinement must defer"),
-    };
-    assert_eq!(pending.operation_name, "Refine all normals");
-    state.finish_background_tasks();
-
-    let reply = match super::super::edit::background_reply(&state, &pending).expect("it finished") {
-        Ok(ToolOutput::Json(value)) => value,
-        Ok(ToolOutput::Png { .. }) => panic!("expected JSON, got an image"),
-        Err(e) => panic!("expected success, got refusal: {e}"),
-    };
+    let reply = refined(&mut state, None);
     assert_eq!(version_count(&state), 2);
+    assert_eq!(reply["changed"], json!(true), "{reply}");
     assert_eq!(
         reply["label"],
         json!("Refined the normals of demo with the masked-plane normal"),
@@ -549,6 +556,23 @@ fn refine_all_normals_defers_and_comes_back_with_a_version() {
     );
     let report = reply["report"].as_str().expect("a report");
     assert!(report.contains("finite points turned"), "{report}");
+}
+
+/// A refinement that turns no normal answers `changed: false` at the version
+/// the node still stands at, a version of pending point deletions.
+#[test]
+fn refine_all_normals_that_turns_nothing_answers_changed_false() {
+    let (mut state, _, _) = crate::state::edits::unturnable_state();
+    let standing = state.scene[0].history.current_version().label.clone();
+    let reply = refined(&mut state, Some(json!({ "op": "grown_plane_normal" })));
+    assert_eq!(version_count(&state), 2);
+    assert_eq!(reply["changed"], json!(false), "{reply}");
+    assert_eq!(reply["label"], json!(standing), "{reply}");
+    let report = reply["report"].as_str().expect("a report");
+    assert!(
+        report.starts_with("Refined the normals of demo with the grown-plane normal: 0 of "),
+        "{report}"
+    );
 }
 
 /// `normal` chooses the step, as for `fit_bench_track_normal`; with none it

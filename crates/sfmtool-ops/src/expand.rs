@@ -13,18 +13,18 @@ use sfmtool_progress::Progress;
 use crate::context::{AllPhotographs, Photographs};
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
-use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
+use crate::reconstruction::{of_the_input, ReconstructionInput, ReconstructionOutput};
 use crate::text::{counted, reasons, OpText, VersionLabel};
 
 /// Expand All Track Views: [`expand_track_views()`] on every point of a
 /// reconstruction.
 ///
 /// A reconstruction with point edits not yet merged is materialised first,
-/// and the output is a reconstruction with none. The report's
-/// [`index`](sfmtool_core::bench::ExpandedTrack::index) is a point's index
-/// in the materialised value, to which the output's map leads from the
-/// input's. A run that adds no observation leaves the input unchanged
-/// ([`ReconstructionOutput::Unchanged`]).
+/// and the output is a reconstruction with none. A run that adds no
+/// observation leaves the input unchanged
+/// ([`ReconstructionOutput::Unchanged`]). The report's
+/// [`points`](ExpandTrackViewsReport::points) go by the indexes of the output,
+/// or of the input as it was given where that is unchanged.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandAllTrackViews;
 
@@ -41,9 +41,8 @@ impl Op for ExpandAllTrackViews {
             title: "Expand All Track Views",
             doc: "For each point, find the images that see its patch and that its track does \
                   not observe, and add an observation in each one that the track's thresholds \
-                  take in. No observation a point has is removed or moved. The report's \
-                  `index` numbers the points of the input with its pending point edits merged, \
-                  which are the points of the output where the run added an observation.",
+                  take in. No observation a point has is removed or moved. A run that adds \
+                  none leaves the reconstruction unchanged.",
             good_for: "",
         }
     }
@@ -68,9 +67,10 @@ impl Op for ExpandAllTrackViews {
         Self::check_params(params)?;
         progress.check_cancel()?;
         let (recon, map) = inputs.merged(progress);
-        let (next, report) = expand_track_views(&recon, images, pool, params, progress)?;
+        let (next, mut report) = expand_track_views(&recon, images, pool, params, progress)?;
         let output = if report.added == 0 {
-            ReconstructionOutput::Unchanged { map }
+            report.points = of_the_input(report.points, &map);
+            ReconstructionOutput::Unchanged
         } else {
             ReconstructionOutput::next(next, map)
         };

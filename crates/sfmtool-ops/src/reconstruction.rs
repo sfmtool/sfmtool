@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
+use sfmtool_params::PerPoint;
 use sfmtool_progress::Progress;
 
 use crate::dyn_op::DynOp;
@@ -52,6 +53,13 @@ impl ReconstructionInput {
     }
 }
 
+/// `values`, which a run that changed nothing measured on its input with the
+/// pending point edits merged, under the indexes of the input as it was given.
+/// `map` is the one [`ReconstructionInput::merged`] gave.
+pub(crate) fn of_the_input<T>(values: PerPoint<T>, map: &PointMap) -> PerPoint<T> {
+    values.renumbered(|merged| map.inverse(merged))
+}
+
 /// Whether `op` reads one reconstruction and writes its next version, which is
 /// what a caller that holds one reconstruction can run. The op may read
 /// photographs besides ([`DynOp::reads`]).
@@ -70,33 +78,32 @@ pub fn edits_one_reconstruction(op: &dyn DynOp) -> bool {
 #[derive(Debug, Clone)]
 pub enum ReconstructionOutput {
     /// The run changed nothing, and the input stands as it was given, its
-    /// pending point edits still pending. There is no next version to keep.
-    Unchanged {
-        /// From an index of the input to the index by which the run's values
-        /// name the point. The two differ where the run merged the pending
-        /// edits before it read the points. It is the identity for an op
-        /// whose values name no point. The input is not renumbered, so a
-        /// selection of its points stands.
-        map: PointMap,
-    },
+    /// pending point edits still pending. There is no next version to keep,
+    /// and nothing is renumbered: an index the caller holds, and an index in
+    /// the run's values, both name the points of the input.
+    Unchanged,
     /// The next version of the input.
     Next {
         /// The reconstruction, with no pending point edits.
         reconstruction: Arc<EditedReconstruction>,
         /// Where each point of the input is in it: an index of the input as
         /// it was given, pending point edits included, to an index of
-        /// `reconstruction`, which is also the index by which the run's
-        /// values name the point.
+        /// `reconstruction`.
         map: PointMap,
     },
 }
 
 impl ReconstructionOutput {
-    /// From an index of the input as it was given to the index by which the
-    /// run's values name the point, whether or not the run changed anything.
+    /// From an index of the input as it was given to the index of the same
+    /// point in the reconstruction the run returned, which is also the index
+    /// by which the run's values name it. It leads every index to itself where
+    /// the run changed nothing, since the input stands; that of a deleted point
+    /// too, which names no point there as before.
     pub fn map(&self) -> &PointMap {
+        static IDENTITY: PointMap = PointMap::Chain(Vec::new());
         match self {
-            ReconstructionOutput::Unchanged { map } | ReconstructionOutput::Next { map, .. } => map,
+            ReconstructionOutput::Unchanged => &IDENTITY,
+            ReconstructionOutput::Next { map, .. } => map,
         }
     }
 

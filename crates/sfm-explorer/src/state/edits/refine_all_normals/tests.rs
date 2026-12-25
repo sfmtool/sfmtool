@@ -1,10 +1,11 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Refine All Normals in the viewer: one version per run of each step, Undo
-//! back out of it, the overlay folded in with the selection following it, the
-//! failed entries of a cancel and of an unreadable photograph, and the refusal
-//! in the menu's words. The Action Log's sentence is the op's, and is tested
+//! Refine All Normals in the viewer: one version per run of each step and none
+//! for a run that turns nothing, Undo back out of it, the overlay folded in with
+//! the selection following it, the failed entries of a cancel and of an
+//! unreadable photograph, and the refusal in the menu's words. The Action Log's
+//! sentence is the op's, and is tested
 //! with it (`crates/sfmtool-ops/tests/run_contract.rs`).
 //!
 //! The step on each point is core's, and is tested there
@@ -20,7 +21,7 @@ use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::Entry;
 use crate::normal_step::NormalStep;
-use crate::scene::{PointRef, SceneNode};
+use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::state::edits::refit_all_points::tests::refit_state;
 use crate::state::AppState;
 
@@ -153,6 +154,58 @@ fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
     assert_eq!(node.edited().base.point_count(), count - 1);
     assert_eq!(state.selected_point, Some(PointRef::new(id, 4)));
     assert!(!newest(&state).failed, "{}", newest(&state).text);
+}
+
+/// [`refit_state`] with the points that two or more images observe deleted, as
+/// one version whose deletions stay pending, and the points left. Every normal
+/// step refuses a point with fewer observations, so a refinement of what is
+/// left writes nothing.
+pub(crate) fn unturnable_state() -> (AppState, ReconId, Vec<u32>) {
+    let (mut state, id) = refit_state(None);
+    let edited = state.scene[0].edited();
+    let (turnable, left): (Vec<u32>, Vec<u32>) = (edited.live_indexes())
+        .partition(|&i| edited.point(i).expect("a live point").observations().len() >= 2);
+    assert!(!turnable.is_empty() && !left.is_empty());
+    state
+        .delete_points(id, &turnable)
+        .expect("live points of an editable node");
+    (state, id, left)
+}
+
+/// A refinement that turns no normal pushes no version: the deletions made
+/// before it stay pending, the selected point keeps its index, and the row in
+/// the Action Log says what the run found and is not a failed one.
+#[test]
+fn a_refinement_that_turns_nothing_pushes_no_version_and_keeps_pending_edits() {
+    let (mut state, id, left) = unturnable_state();
+    // Folded in, the deletions would give this point another index.
+    let selected = PointRef::new(id, *left.last().expect("a point left") as usize);
+    assert!(selected.point as usize >= left.len());
+    state.selected_point = Some(selected);
+    let before = state.scene[0].edited().clone();
+    assert_eq!(versions(&state), 2);
+
+    state
+        .start_refine_all_normals(id, NormalStep::grown_plane())
+        .expect("the fixture carries keypoints, frames and poses");
+    state.finish_background_tasks();
+
+    assert_eq!(versions(&state), 2, "a run that turned nothing pushed");
+    let after = state.scene[0].edited();
+    assert!(Arc::ptr_eq(&before.base, &after.base));
+    assert_eq!(after.deleted_points, before.deleted_points);
+    assert_eq!(after.live_indexes().collect::<Vec<_>>(), left);
+    assert_eq!(state.selected_point, Some(selected));
+    let entry = newest(&state);
+    assert!(!entry.failed, "{}", entry.text);
+    let count = left.len();
+    assert_eq!(
+        entry.text,
+        format!(
+            "Refined the normals of demo with the grown-plane normal: 0 of {count} finite \
+             points turned, {count} points left as they were ({count} with too few observations)"
+        )
+    );
 }
 
 /// Of every step.

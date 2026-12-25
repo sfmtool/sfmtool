@@ -2578,7 +2578,7 @@ fn assert_converting_and_refining_give_the_xform_steps_values(dir: &std::path::P
     )
     .unwrap();
     assert!(
-        report.points.iter().any(|point| matches!(
+        report.points.iter().any(|(_, point)| matches!(
             point.outcome,
             sfmtool_core::bench::RefineNormalsOutcome::Turned { .. }
         )),

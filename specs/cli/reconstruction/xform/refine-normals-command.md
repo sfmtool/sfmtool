@@ -192,6 +192,9 @@ The one exception is a measured point whose normal another op than
 `masked_plane_normal` leaves unchanged: its surface is discarded as above,
 in the frame it had, since the step answered which way the patch faces.
 
+A run that rewrites no point hands the reconstruction it was given to the next
+step, and prints its line as any other run does.
+
 The normals the run writes survive the save: `.sfmr` write keeps every stored
 normal and computes only the missing ones, the zero vector
 (`merge_preserving_normals` in
@@ -302,7 +305,9 @@ with nothing written; on every eighth point of the seoul_bull ground truth with
 keypoint or track moves, that the points at infinity keep their normals and
 colours, and that the run prints the op's outcome; on the same points with the
 colour model calibrated, that the masked-plane normal reads them by colour with
-`colour_reading=on` alone, which finds other normals; on an embedded-patches
+`colour_reading=on` alone, which finds other normals; on two points at infinity,
+that the step returns the reconstruction it was given and prints its line; on an
+embedded-patches
 conversion of the seoul_bull workspace, that a reconstruction without bitmaps
 gets none and one with bitmaps has the rewritten points' bitmaps rendered again
 and the others kept; a missing image; the `--to-embedded-patches

@@ -165,12 +165,13 @@ fn next_of(output: ReconstructionOutput) -> (Arc<EditedReconstruction>, PointMap
             reconstruction,
             map,
         } => (reconstruction, map),
-        ReconstructionOutput::Unchanged { .. } => panic!("the run changed something"),
+        ReconstructionOutput::Unchanged => panic!("the run changed something"),
     }
 }
 
 /// A run that adds nothing says that its input stands, pending edits and all,
-/// and its map leads from each live index of the input to the point's status.
+/// its map leads each live index to itself, and the statuses go by those
+/// indexes, one per live point.
 /// No image of a real track agrees with it perfectly, so a bar of 1 admits
 /// none.
 #[test]
@@ -196,23 +197,19 @@ fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
             &Progress::none(),
         )
         .expect("the op runs");
-    let [OutputValue::Reconstruction(ReconstructionOutput::Unchanged { map })] = &run.outputs[..]
+    let [OutputValue::Reconstruction(output @ ReconstructionOutput::Unchanged)] = &run.outputs[..]
     else {
         panic!("an unchanged reconstruction, not {:?}", run.outputs);
     };
-    // The values number the points of the merged input. The same position at
-    // both ends of the map says it is the same point.
-    let merged = pending.materialize().0;
-    let reported: Vec<u32> = live.iter().map(|&i| map.forward(i).unwrap()).collect();
-    assert_eq!(reported, [0, 2, 3, 1]);
-    for (&i, &k) in live.iter().zip(&reported) {
-        assert_eq!(
-            merged.point_set.points[k as usize].position,
-            pending.point(i).unwrap().point().position
-        );
-        assert_eq!(run.values["points"][k as usize]["index"], json!(k));
-    }
-    assert_eq!((map.forward(0), map.forward(3)), (None, None));
+    assert!(live.iter().all(|&i| output.map().forward(i) == Some(i)));
+    // The run numbered the replaced point second, as the merged input does,
+    // and its status goes by the index the point has in the input.
+    let points = run.values["points"].as_array().unwrap();
+    let reported: Vec<&Value> = points.iter().map(|p| &p["index"]).collect();
+    assert_eq!(reported, [2, 4, 5, 6]);
+    ExpandTrackViewsReport::schema()
+        .check_values(&run.values)
+        .unwrap();
     assert_eq!(run.values["searched"], json!(4));
     assert_eq!(run.values["added"], json!(0));
 }

@@ -484,7 +484,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           Grown Plane alone, the \
                           points whose normal was left unchanged and why, the points left as \
                           they were and why, the points at infinity skipped, and the median \
-                          turn. One version, and it runs on a worker thread, so a refinement \
+                          turn. A run that turns no normal and discards no measured patch \
+                          surface pushes no version and replies changed: false. \
+                          One version, and it runs on a worker thread, so a refinement \
                           still going after 200 ms replies with running: true and an \
                           operation_id instead of the version; cancel_background_tasks stops \
                           it. Needs inline keypoints, a patch frame per point and at least one \

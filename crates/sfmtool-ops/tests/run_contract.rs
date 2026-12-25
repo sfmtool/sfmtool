@@ -522,13 +522,15 @@ fn a_prune_that_retires_nothing_leaves_its_input_unchanged() {
     edited.delete_points(&[0]).unwrap();
     for input in [solve(), edited] {
         let run = prune(&input, json!({}));
-        let [OutputValue::Reconstruction(ReconstructionOutput::Unchanged { map })] =
+        let [OutputValue::Reconstruction(output @ ReconstructionOutput::Unchanged)] =
             &run.outputs[..]
         else {
             panic!("an unchanged reconstruction, not {:?}", run.outputs);
         };
         // The input is not renumbered, and the values name no point.
-        assert!(input.live_indexes().all(|i| map.forward(i) == Some(i)));
+        assert!(input
+            .live_indexes()
+            .all(|i| output.map().forward(i) == Some(i)));
         assert_eq!(run.values["changed"], json!(false));
         assert_eq!(
             run.text.outcome,
@@ -630,7 +632,6 @@ fn refined(outcomes: Vec<RefineNormalsOutcome>, discarded: &[usize]) -> String {
     let report = RefineNormalsReport::of_points(
         points
             .map(|(k, outcome)| RefinedNormal {
-                index: k as u32,
                 outcome,
                 surface_discarded: discarded.contains(&k),
             })

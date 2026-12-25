@@ -72,7 +72,7 @@ impl Op for PruneCoveredObservations {
                 map,
             }
         } else {
-            ReconstructionOutput::Unchanged { map }
+            ReconstructionOutput::Unchanged
         };
         Ok((output, report))
     }

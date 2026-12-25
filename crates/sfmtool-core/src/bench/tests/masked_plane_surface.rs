@@ -135,7 +135,7 @@ fn measure(scene: &Scene, facing: Vector3<f64>, reference: Option<i32>, bitmaps:
 }
 
 fn surface_of(report: &crate::bench::RefineNormalsReport) -> MaskedPlaneSurface {
-    match report.points[0].outcome {
+    match report.point(0).expect("a status").outcome {
         RefineNormalsOutcome::Turned {
             by: NormalTurned::MaskedPlane { surface, .. },
             ..

@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
-use sfmtool_params::Params;
+use sfmtool_params::{Params, PerPoint};
 
 use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
@@ -156,14 +156,9 @@ pub enum ExpandTrackViewsOutcome {
     },
 }
 
-/// One point's status: its index, which the input and the returned value
-/// share, and what the expansion did to it.
+/// One point's status: what the expansion did to it.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct ExpandedTrack {
-    /// The point's index in the reconstruction the run worked on, which is the
-    /// input with its pending point edits merged, and in the next version
-    /// where the run made one.
-    pub index: u32,
     /// What happened to it.
     pub outcome: ExpandTrackViewsOutcome,
 }
@@ -220,8 +215,8 @@ impl ExpandTrackViewsSkipCounts {
 /// [`Self::of_points`] reads them.
 #[derive(Debug, Clone, PartialEq, Default, sfmtool_params::Values)]
 pub struct ExpandTrackViewsReport {
-    /// One status per point of the value, in index order.
-    pub points: Vec<ExpandedTrack>,
+    /// One status per point of the reconstruction the run returned.
+    pub points: PerPoint<ExpandedTrack>,
     /// Points the sources were asked about: every point not skipped.
     pub searched: usize,
     /// Points that gained an observation.
@@ -252,13 +247,13 @@ impl ExpandTrackViewsReport {
                 ExpandTrackViewsOutcome::Skipped { why } => report.skipped.add(why),
             }
         }
-        report.points = points;
+        report.points = PerPoint::of_every_point(points);
         report
     }
 
-    /// The status of the point at `index`, or `None` past the last point.
+    /// The status of the point at `index`, or `None` where no point is.
     pub fn point(&self, index: u32) -> Option<&ExpandedTrack> {
-        self.points.get(index as usize)
+        self.points.get(index)
     }
 }
 
@@ -555,10 +550,11 @@ pub fn expand_track_views(
         let _phase = p_write.phase("write back");
         let mut next = edited;
         let mut written = Vec::new();
-        for (mut status, record) in expanded {
+        // In the order of the points' indexes, one per point.
+        for (index, (mut status, record)) in expanded.into_iter().enumerate() {
             if let Some(record) = record {
-                match next.replace_point(status.index, record) {
-                    Ok(_) => written.push(status.index as usize),
+                match next.replace_point(index as u32, record) {
+                    Ok(_) => written.push(index),
                     Err(e) => {
                         status.outcome = ExpandTrackViewsOutcome::Skipped {
                             why: ExpandTrackViewsSkip::CommitRefused(e.to_string()),
@@ -642,7 +638,7 @@ fn expand_one(
     fit: &FitOptions,
     progress: &Progress<'_>,
 ) -> Option<(ExpandedTrack, Option<PointRecord>)> {
-    let status = |outcome| ExpandedTrack { index, outcome };
+    let status = |outcome| ExpandedTrack { outcome };
     let skipped = |why| Some((status(ExpandTrackViewsOutcome::Skipped { why }), None));
     let stored = stored_in_record_order(
         edited

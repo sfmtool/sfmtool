@@ -13,7 +13,7 @@ use crate::schema::{Constraints, FieldType, FloatWidth, Limit, Range, Schema};
 /// field that a settings field and a value field share.
 ///
 /// Implemented here for `bool`, the integer types, `f32`, `f64`, `String`,
-/// `&str`, `Option<T>`, `Vec<T>`, `Box<T>` and `[T; N]`, by
+/// `&str`, `Option<T>`, `Vec<T>`, `Box<T>`, `[T; N]` and `PerPoint<T>`, by
 /// `#[derive(Params)]` for a settings struct or enum, and by
 /// `#[derive(Values)]` for a type a run reports. A settings field's Rust type
 /// also implements [`ParamField`], which reads and checks a value; a value
@@ -31,6 +31,13 @@ pub trait ValueField {
     /// variant's `"kind"` tag.
     #[doc(hidden)]
     const HAS_KIND_FIELD: bool = false;
+
+    /// Whether this type is a struct with a field whose wire name is `index`,
+    /// which the derives set. [`PerPoint`](crate::PerPoint) refuses such a
+    /// struct as its entry, where that field would overwrite the index of the
+    /// point.
+    #[doc(hidden)]
+    const HAS_INDEX_FIELD: bool = false;
 
     /// What the schema says a field of this type holds.
     fn field_type() -> FieldType;
@@ -518,6 +525,7 @@ impl ValueField for &str {
 impl<T: ValueField> ValueField for Box<T> {
     const IS_STRUCT: bool = T::IS_STRUCT;
     const HAS_KIND_FIELD: bool = T::HAS_KIND_FIELD;
+    const HAS_INDEX_FIELD: bool = T::HAS_INDEX_FIELD;
 
     fn field_type() -> FieldType {
         T::field_type()

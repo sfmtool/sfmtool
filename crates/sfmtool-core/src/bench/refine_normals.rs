@@ -22,6 +22,8 @@
 
 use std::sync::Arc;
 
+use sfmtool_params::PerPoint;
+
 use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
 use crate::numeric::median_in_place;
@@ -262,13 +264,9 @@ pub enum RefineNormalsOutcome {
     NotAsked,
 }
 
-/// One point's status: its index, which the input and the returned value
-/// share, and what the refinement did to it.
+/// One point's status: what the refinement did to it.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub struct RefinedNormal {
-    /// The point's index in the reconstruction the run worked on, which is the
-    /// input with its pending point edits merged, and in the one it returned.
-    pub index: u32,
     /// What happened to it.
     pub outcome: RefineNormalsOutcome,
     /// Whether the run discarded a measured patch surface the point held: a
@@ -287,8 +285,8 @@ pub struct RefinedNormal {
 /// [`Self::of_points`].
 #[derive(Debug, Clone, PartialEq, Default, sfmtool_params::Values)]
 pub struct RefineNormalsReport {
-    /// One status per point of the value, in index order.
-    pub points: Vec<RefinedNormal>,
+    /// One status per point of the reconstruction the run returned.
+    pub points: PerPoint<RefinedNormal>,
     /// Points the step ran on or tried to: every point but the ones at
     /// infinity and the ones not asked for.
     pub read: usize,
@@ -428,21 +426,28 @@ impl RefineNormalsReport {
         report.median_turn_deg = (!turns.is_empty()).then(|| median_in_place(&mut turns));
         report.mean_agreement = (!agreements.is_empty())
             .then(|| agreements.iter().sum::<f64>() / agreements.len() as f64);
-        report.points = points;
+        report.points = PerPoint::of_every_point(points);
         report
     }
 
-    /// The status of the point at `index`, or `None` past the last point.
+    /// Whether the run wrote any point: turned one to another normal than its
+    /// stored record has, or discarded a measured patch surface. Without
+    /// either, the reconstruction it returned is the one it was given.
+    pub fn changed(&self) -> bool {
+        self.turned > self.unchanged || self.discarded_surfaces > 0
+    }
+
+    /// The status of the point at `index`, or `None` where no point is.
     pub fn point(&self, index: u32) -> Option<&RefinedNormal> {
-        self.points.get(index as usize)
+        self.points.get(index)
     }
 
     /// Points the step refused with an error `is` accepts, such as
     /// `|e| matches!(e, NormalError::TooFewObservations(_))`.
     pub fn with_error(&self, is: impl Fn(&NormalError) -> bool) -> usize {
         let refused =
-            |p: &&RefinedNormal| matches!(&p.outcome, RefineNormalsOutcome::NotRefined(e) if is(e));
-        self.points.iter().filter(refused).count()
+            |p: &RefinedNormal| matches!(&p.outcome, RefineNormalsOutcome::NotRefined(e) if is(e));
+        self.points.iter().filter(|(_, p)| refused(p)).count()
     }
 }
 
@@ -913,7 +918,6 @@ fn run_in(
         let refined: Option<Vec<_>> = map_at_most(at_once, order.positions(), |&p| {
             if asked.as_ref().is_some_and(|a| !a[p]) {
                 let status = RefinedNormal {
-                    index: p as u32,
                     outcome: RefineNormalsOutcome::NotAsked,
                     surface_discarded: false,
                 };
@@ -986,14 +990,15 @@ fn run_in(
         let mut writes = Vec::new();
         let mut surfaces = Vec::new();
         let mut flattened = Vec::new();
-        for (status, write) in refined {
+        // In the order of the points' indexes, one per point.
+        for (index, (status, write)) in refined.into_iter().enumerate() {
             if let Some(Write { record, surface }) = write {
-                writes.push((status.index as usize, record));
+                writes.push((index, record));
                 if let Some(surface) = surface {
-                    surfaces.push((status.index as usize, surface));
+                    surfaces.push((index, surface));
                 }
                 if status.surface_discarded {
-                    flattened.push(status.index);
+                    flattened.push(index as u32);
                 }
             }
             points.push(status);
@@ -1236,7 +1241,6 @@ fn refine_one(
     progress: &Progress<'_>,
 ) -> Option<(RefinedNormal, Option<Write>)> {
     let status = |outcome| RefinedNormal {
-        index,
         outcome,
         surface_discarded: false,
     };
