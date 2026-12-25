@@ -346,12 +346,14 @@ impl SphericalTileRig {
     // -- Tile-to-image (atlas) mapping --
     /// Atlas image size `(width, height)` in pixels. Width is
     /// `atlas_cols * patch_size`; height is
-    /// `ceil(n / atlas_cols) * patch_size`.
-    pub fn atlas_size(&self) -> (u32, u32);
+    /// `ceil(n / atlas_cols) * patch_size`. Each product of two `u32`s is
+    /// exact in a `u64`. A call that makes the atlas refuses one that is too
+    /// large, and a rig with such an atlas serves every other call.
+    pub fn atlas_size(&self) -> (u64, u64);
     pub fn atlas_cols(&self) -> u32;
     /// Top-left pixel `(x, y)` of tile `idx`'s sub-image inside the
     /// atlas. Panics if `idx >= n`.
-    pub fn tile_atlas_origin(&self, idx: usize) -> (u32, u32);
+    pub fn tile_atlas_origin(&self, idx: usize) -> (u64, u64);
 
     // -- Atlas warp maps (whole-rig variants of `from_cameras_with_rotation`) --
     //
@@ -574,6 +576,11 @@ The assembly kernel is analogous to `WarpMap::remap_aniso` but sourcing from
   atlas_rows * new_size)`; tile directions, bases, half-FOV, and the
   KD-tree are unchanged; rebuilding the equirectangular ↔ atlas
   round-trip at the new size still passes the seam tolerance.
+- **An atlas too large.** With `n = 4`, patch sizes whose atlas is over
+  `u32::MAX` on a side, and one whose map would not fit in one
+  allocation, give the exact `atlas_size()` and
+  `tile_atlas_origin(3)`, and `warp_to_atlas_with_rotation` refuses
+  each with `WarpMapError::Size` naming that size.
 - **Equirectangular ↔ atlas round-trip.** Build a smooth synthetic
   equirectangular image — a band-limited pattern such as
   `f(lon, lat) = 0.5 + 0.25·sin(3·lon)·cos(2·lat)`, sampled at a

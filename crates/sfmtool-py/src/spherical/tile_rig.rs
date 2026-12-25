@@ -187,12 +187,12 @@ impl PySphericalTileRig {
 
     /// Atlas image size as ``(width, height)`` in pixels.
     #[getter]
-    fn atlas_size(&self) -> (u32, u32) {
+    fn atlas_size(&self) -> (u64, u64) {
         self.inner.atlas_size()
     }
 
     /// Top-left pixel ``(x, y)`` of tile ``idx`` in the atlas.
-    fn tile_atlas_origin(&self, idx: usize) -> PyResult<(u32, u32)> {
+    fn tile_atlas_origin(&self, idx: usize) -> PyResult<(u64, u64)> {
         if idx >= self.inner.len() {
             return Err(pyo3::exceptions::PyIndexError::new_err(format!(
                 "tile index {idx} out of range (n = {})",
@@ -342,7 +342,7 @@ impl PySphericalTileRig {
 
         let (data, atlas_w, atlas_h, channels) = extract_atlas_f32(atlas)?;
         let (rig_w, rig_h) = self.inner.atlas_size();
-        if atlas_w != rig_w || atlas_h != rig_h {
+        if (atlas_w, atlas_h) != (rig_w, rig_h) {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "atlas shape (H, W) = ({atlas_h}, {atlas_w}) does not match \
                  rig atlas_size (H, W) = ({rig_h}, {rig_w})"
@@ -406,16 +406,16 @@ impl PySphericalTileRig {
 
 /// Extract an atlas numpy array (HxW or HxWxC, float32) into a flat
 /// row-major `Vec<f32>` plus its `(width, height, channels)` shape.
-fn extract_atlas_f32(obj: &Bound<'_, pyo3::types::PyAny>) -> PyResult<(Vec<f32>, u32, u32, usize)> {
+fn extract_atlas_f32(obj: &Bound<'_, pyo3::types::PyAny>) -> PyResult<(Vec<f32>, u64, u64, usize)> {
     if let Ok(arr) = obj.extract::<numpy::PyReadonlyArray3<'_, f32>>() {
         let shape = arr.shape();
-        let (h, w, c) = (shape[0] as u32, shape[1] as u32, shape[2]);
+        let (h, w, c) = (shape[0] as u64, shape[1] as u64, shape[2]);
         let data: Vec<f32> = to_contiguous!(arr).into_owned();
         return Ok((data, w, h, c));
     }
     if let Ok(arr) = obj.extract::<numpy::PyReadonlyArray2<'_, f32>>() {
         let shape = arr.shape();
-        let (h, w) = (shape[0] as u32, shape[1] as u32);
+        let (h, w) = (shape[0] as u64, shape[1] as u64);
         let data: Vec<f32> = to_contiguous!(arr).into_owned();
         return Ok((data, w, h, 1));
     }

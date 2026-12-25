@@ -1300,7 +1300,11 @@ fn no_map_has_a_side_of_0_or_past_the_largest() {
     // Refused before the map's data is allocated.
     let side = MAX_IMAGE_SIDE + 1;
     for (width, height) in [(side, 1), (1, side), (MAX_IMAGE_SIDE, MAX_IMAGE_SIDE)] {
-        refused(width, height, ImageSizeError::TooLarge { width, height });
+        let too_large = ImageSizeError::TooLarge {
+            width: width.into(),
+            height: height.into(),
+        };
+        refused(width, height, too_large);
     }
     // A source camera with no pixels has nothing to sample.
     let map = WarpMap::from_cameras(&camera(0, 4), &source).unwrap();

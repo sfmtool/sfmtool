@@ -1726,9 +1726,6 @@ fn level_sizes_of(width: u32, height: u32) -> Vec<(u32, u32)> {
     let mut sizes = vec![(width, height)];
     while sizes.len() < ImageU8Pyramid::full_levels(width, height) {
         let (w, h) = *sizes.last().unwrap();
-        if w < 2 || h < 2 {
-            break;
-        }
         sizes.push((w / 2, h / 2));
     }
     sizes
@@ -2020,6 +2017,35 @@ fn a_photograph_is_read_off_the_calling_thread_and_drawn_once_it_lands() {
         bg_frame_from_cache(&mut r, gpu, &recon, 0, (&cache, &requests));
         assert_eq!(queue_of_tasks.len(), 0);
         drop(dir);
+    }
+}
+
+/// A photograph 1 px wide or high whose longer side covers the viewport more
+/// than twice over is drawn from level 0, its only level, and decoded once
+/// however many frames are drawn, with a cache budget and with one of 0.
+#[test]
+fn a_background_one_pixel_wide_or_high_is_drawn_and_decoded_once() {
+    for (size, budget) in [
+        ((1, 5), 1 << 30),
+        ((1, 5), 0),
+        ((5, 1), 1 << 30),
+        ((5, 1), 0),
+    ] {
+        let (device, queue) = device();
+        let (recon, dir) = recon_with_real_bg_image("narrow");
+        image::RgbImage::new(size.0, size.1)
+            .save(dir.path().join(BG_NAME))
+            .unwrap();
+        let cache = bg_cache(budget);
+        let (requests, tasks) = PhotographRequests::queued();
+        let mut r = renderer_at(2, 2);
+        for _ in 0..6 {
+            bg_frame_from_cache(&mut r, (&device, &queue), &recon, 0, (&cache, &requests));
+            tasks.run_off_this_thread();
+        }
+        assert_eq!(bg_texture_size(&r), Some(size), "budget {budget}");
+        assert_eq!(cache.stats().decodes, 1, "{size:?}, budget {budget}");
+        assert_eq!(tasks.len(), 0, "{size:?}, budget {budget}");
     }
 }
 

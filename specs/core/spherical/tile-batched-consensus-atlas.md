@@ -496,8 +496,9 @@ pub struct ConsensusAtlasReport {
 
 /// Errors from `render_consensus_atlas`. The three `From`-style variants
 /// just forward the inner call's error untouched (with the batch index
-/// that produced it, for diagnostics); the first two are raised before
-/// any batch work.
+/// that produced it, for diagnostics); `BatchSizeZero`,
+/// `PatchSizeNotPowerOfTwo` and `AtlasTooLarge` are raised before any
+/// batch work.
 pub enum ConsensusAtlasBatchError {
     /// The caller asked the render to stop, and it did.
     Cancelled,
@@ -508,6 +509,8 @@ pub enum ConsensusAtlasBatchError {
     /// separately here because the orchestrator can check it up front
     /// without constructing a sub-rig.)
     PatchSizeNotPowerOfTwo(u32),
+    /// The rig's atlas, `width` x `height` px, does not fit in memory.
+    AtlasTooLarge { width: u64, height: u64 },
     /// `PerSphericalTileSourceStack::build_rotation_only` failed for batch `batch`.
     Build { batch: usize, source: BuildError },
     /// `refine_photometric_ransac` failed for batch `batch`.
@@ -648,8 +651,8 @@ which need the full materialised stack, use the monolithic
    corresponding count entries 0, the MAD entries NaN, and the run does
    not panic at any `batch_size` (including `batch_size = 1`).
 7. **Rejections.** `batch_size = 0`, a non-power-of-two `rig.patch_size()`,
-   and (via the PyO3 wrapper) `dtype="uint8"` each error out before any
-   batch work.
+   an atlas no memory holds, and (via the PyO3 wrapper) `dtype="uint8"`
+   each error out before any batch work.
 8. **Wall-clock parity.** On the bundled `dino_dog_toy` set (85 imgs,
    2040×1536), assert the batched path's total time is within ~15 % of
    the monolithic path's (the reorder adds per-batch fixed overhead but

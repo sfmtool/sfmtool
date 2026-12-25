@@ -763,8 +763,9 @@ the mean light of four pixels of the level below, channel by channel (§
 is no Gaussian blur. This is a separate implementation from the optical flow
 `ImagePyramid` (which operates on `GrayImage`, f32 single-channel). A
 photograph's pyramid has `ImageU8Pyramid::full_levels(width, height)` levels,
-`floor(log2(min(width, height))) + 1` and at least two, down to one or two
-pixels on the short side: 12 for 3840×2160, 9 for 270×480. Every pyramid built
+`floor(log2(min(width, height))) + 1`, every level with both sides at least one
+pixel, down to one pixel on the short side: 12 for 3840×2160, 9 for 270×480,
+and 1 for a photograph one pixel wide or high. Every pyramid built
 from a photograph for the kernels has that depth, whether the photograph cache
 built it (SfM Explorer, `sfm web-export`) or a command or binding did, so a
 kernel clamps its level at the top only where a view shrinks the whole
@@ -1401,8 +1402,10 @@ between paths.
 ### Python
 
 `tests/patch/test_warp_map_from_numpy.py` checks `from_numpy` against
-`to_numpy` and `ImagePyramid.remap_aniso` against `WarpMap.remap_aniso`, and
-that every function here refuses an image, map or `dst` with a side of 0;
+`to_numpy` and `ImagePyramid.remap_aniso` against `WarpMap.remap_aniso`;
+`tests/rust_bindings/flow/test_warp_map_empty_sizes.py` checks that every
+function here that takes an image, a map's arrays or a `dst` refuses one with a
+side of 0;
 `tests/patch/test_warp_map_pose.py` checks the pose constructors, against real
 seoul_bull geometry among others;
 `tests/rust_bindings/flow/test_warp_map_remap_bilinear_rust_bindings.py` checks
@@ -1480,10 +1483,10 @@ impl WarpMap {
 }
 ```
 
-Both refuse the destination sizes `from_cameras` refuses. Both constructors
-share one implementation, parallel over rows as `from_cameras` is (§ "Parallelization"). It uses the collapsed
-`p_src = R_sd * p_dst + T_sd` form, with no small-angle approximation, so it
-is exact at every baseline.
+Both constructors refuse the destination sizes `from_cameras` refuses, and
+share one implementation, parallel over rows as `from_cameras` is (§
+"Parallelization"). It uses the collapsed `p_src = R_sd * p_dst + T_sd` form,
+with no small-angle approximation, so it is exact at every baseline.
 
 ### Why depth is radial, not Z
 

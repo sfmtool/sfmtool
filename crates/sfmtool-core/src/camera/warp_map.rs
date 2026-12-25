@@ -28,7 +28,9 @@ use crate::reconstruction::PatchSurfaceHeights;
 ///
 /// A map is at least 1 pixel and at most
 /// [`MAX_IMAGE_SIDE`](crate::camera::image::MAX_IMAGE_SIDE) on each side, as
-/// the image a remap makes with it is: the constructors refuse any other size.
+/// the image a remap makes with it is: the constructors that take a width and a
+/// height refuse any other size, and the patch constructors read a resolution
+/// of 0 as 1.
 pub struct WarpMap {
     width: u32,
     height: u32,

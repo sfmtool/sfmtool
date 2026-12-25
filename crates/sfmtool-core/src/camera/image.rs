@@ -98,10 +98,11 @@ pub enum ImageSizeError {
     /// A side is over [`MAX_IMAGE_SIDE`], or the pixels take more bytes than
     /// one allocation can hold.
     TooLarge {
-        /// The width, in px.
-        width: u32,
+        /// The width, in px. A tile rig's atlas, whose sides are products,
+        /// can be wider or higher than a `u32` holds.
+        width: u64,
         /// The height, in px.
-        height: u32,
+        height: u64,
     },
 }
 
@@ -125,8 +126,10 @@ impl std::error::Error for ImageSizeError {}
 
 /// The bytes of a `width` x `height` image or warp map of `bytes_per_pixel`
 /// bytes a pixel, or why there is none: the one check of a size that every
-/// constructor of [`ImageU8`] and [`WarpMap`](crate::camera::WarpMap) makes,
-/// so the remaps and samplers read neither with a side of 0.
+/// constructor of [`ImageU8`] and [`WarpMap`](crate::camera::WarpMap) that
+/// takes a width and a height makes. The patch constructors of a map take one
+/// resolution and read 0 as 1, so the remaps and samplers read neither type
+/// with a side of 0.
 pub(crate) fn check_image_size(
     width: u32,
     height: u32,
@@ -135,7 +138,10 @@ pub(crate) fn check_image_size(
     if width == 0 || height == 0 {
         return Err(ImageSizeError::Empty { width, height });
     }
-    let too_large = ImageSizeError::TooLarge { width, height };
+    let too_large = ImageSizeError::TooLarge {
+        width: width.into(),
+        height: height.into(),
+    };
     if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE {
         return Err(too_large);
     }
@@ -1012,16 +1018,17 @@ impl std::fmt::Display for ImageU8PyramidError {
 impl std::error::Error for ImageU8PyramidError {}
 
 impl ImageU8Pyramid {
-    /// The full pyramid depth for an image of `width x height`: levels down to
-    /// about one pixel on the short side, and never fewer than two.
+    /// The full pyramid depth for an image of `width x height`: every level
+    /// with both sides at least 1 px, so the last is 1 px on the short side,
+    /// and an image 1 px wide or high has level 0 alone. A side of 0, which no
+    /// image has, counts as 1.
     ///
     /// What a kernel that picks its own level per sample is given, so a
     /// footprint of any size finds a level to read. Every caller that builds a
     /// pyramid for the patch kernels from a list of photographs uses this, so
     /// two of them handed the same image build the same levels.
     pub fn full_levels(width: u32, height: u32) -> usize {
-        let min_dim = width.min(height).max(1);
-        ((min_dim as f32).log2().floor() as usize).max(1) + 1
+        width.min(height).max(1).ilog2() as usize + 1
     }
 
     /// Build a pyramid from a full-resolution image.

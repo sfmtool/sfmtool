@@ -174,8 +174,8 @@ fn test_pyramid_from_image_matches_build() {
     }
 }
 
-/// The full depth reaches one or two pixels on the short side, whichever way
-/// round the photograph is, and is never under two levels.
+/// The full depth reaches one pixel on the short side, whichever way
+/// round the photograph is, and stops before a level with a side of 0.
 #[test]
 fn full_levels_is_set_by_the_short_side() {
     assert_eq!(ImageU8Pyramid::full_levels(16320, 12240), 14);
@@ -186,9 +186,15 @@ fn full_levels_is_set_by_the_short_side() {
     assert_eq!(ImageU8Pyramid::full_levels(64, 64), 7);
     assert_eq!(ImageU8Pyramid::full_levels(63, 64), 6);
     assert_eq!(ImageU8Pyramid::full_levels(4, 3), 2);
-    assert_eq!(ImageU8Pyramid::full_levels(1, 1), 2);
-    assert_eq!(ImageU8Pyramid::full_levels(0, 0), 2);
-    // A pyramid built at that depth ends at one or two pixels.
+    assert_eq!(ImageU8Pyramid::full_levels(1, 1), 1);
+    assert_eq!(ImageU8Pyramid::full_levels(4000, 1), 1);
+    // A power of two and the sides about it, as far as a side goes.
+    for l in 1..31 {
+        let side = 1u32 << l;
+        assert_eq!(ImageU8Pyramid::full_levels(side - 1, u32::MAX), l);
+        assert_eq!(ImageU8Pyramid::full_levels(side, u32::MAX), l + 1);
+    }
+    // A pyramid built at that depth ends at one pixel on the short side.
     let pyr = ImageU8Pyramid::build(
         &ImageU8::from_channels(270, 480, 1).unwrap(),
         ImageU8Pyramid::full_levels(270, 480),
@@ -1473,7 +1479,10 @@ fn no_image_has_a_side_of_0_or_past_the_largest_or_no_channels() {
     }
     let side = MAX_IMAGE_SIDE + 1;
     for (width, height) in [(side, 1), (1, side), (MAX_IMAGE_SIDE, MAX_IMAGE_SIDE)] {
-        let too_large = ImageU8Error::Size(ImageSizeError::TooLarge { width, height });
+        let too_large = ImageU8Error::Size(ImageSizeError::TooLarge {
+            width: width.into(),
+            height: height.into(),
+        });
         // The largest size is refused for its bytes, at 4 channels a pixel.
         assert_eq!(
             ImageU8::new(width, height, 4, Vec::new()).err(),
@@ -1494,10 +1503,9 @@ fn an_image_one_pixel_on_a_side_has_no_reduced_level() {
     for (width, height) in [(1, 1), (1, 9), (9, 1)] {
         let image = gradient(width, height, 3);
         assert!(image.downsample_2x(Gamma::SRGB).is_none());
-        // `full_levels` asks for two levels, and the pyramid stops at one.
-        let levels = ImageU8Pyramid::full_levels(width, height);
-        assert_eq!(levels, 2);
-        let pyramid = ImageU8Pyramid::from_image(image, levels, Gamma::SRGB).unwrap();
+        assert_eq!(ImageU8Pyramid::full_levels(width, height), 1);
+        // Asked for two levels, the pyramid stops at one.
+        let pyramid = ImageU8Pyramid::from_image(image, 2, Gamma::SRGB).unwrap();
         assert_eq!(pyramid.num_levels(), 1, "{width} x {height}");
     }
     let half = gradient(3, 2, 3).downsample_2x(Gamma::SRGB).unwrap();

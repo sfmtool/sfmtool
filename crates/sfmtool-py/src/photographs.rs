@@ -111,7 +111,7 @@ impl PyPhotographLayout {
         self.inner.layout.is_out_of_core()
     }
 
-    /// The number of levels, down to one or two pixels on the short side.
+    /// The number of levels, down to one pixel on the short side.
     #[getter]
     fn levels(&self) -> usize {
         self.inner.layout.levels()

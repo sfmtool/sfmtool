@@ -20,10 +20,10 @@ pub(crate) fn is_out_of_core_size(width: u32, height: u32) -> bool {
 ///
 /// Level `l` is `floor(width / 2^l)` by `floor(height / 2^l)`, as repeated
 /// [`ImageU8::downsample_2x`](crate::camera::image::ImageU8::downsample_2x)
-/// makes it, and there are [`ImageU8Pyramid::full_levels`] levels. An
-/// out-of-core photograph's mipmap stores levels 1 to `K`, where `K` is the
-/// first level whose longer side is at most one tile, or the last level whose
-/// sides are both at least 1 px if that comes first; the levels below `K` are
+/// makes it, and there are [`ImageU8Pyramid::full_levels`] levels, so every
+/// level has both sides at least 1 px. An out-of-core photograph's mipmap
+/// stores levels 1 to `K`, where `K` is the first level whose longer side is
+/// at most one tile, or the last level if none is; the levels below `K` are
 /// box-filtered from it in memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PyramidLayout {
@@ -43,29 +43,27 @@ impl PyramidLayout {
     /// as 1). A photograph in a workspace is out of core when a side is over
     /// [`OUT_OF_CORE_LONG_SIDE`] and both sides are at least 2 px.
     ///
-    /// `None` when a side is over [`MAX_JPEG_SIDE`]: such a photograph has no
-    /// layout, since every pyramid reader refuses it.
+    /// `None` when a side is over [`MAX_JPEG_SIDE`], since every pyramid
+    /// reader refuses such a photograph, and when a side is 0, which no
+    /// readable photograph has.
     pub fn for_size(
         width: u32,
         height: u32,
         options: Option<&MipmapOptions>,
         tile_size: u32,
     ) -> Option<Self> {
-        if width > MAX_JPEG_SIDE || height > MAX_JPEG_SIDE {
+        let sides = 1..=MAX_JPEG_SIDE;
+        if !sides.contains(&width) || !sides.contains(&height) {
             return None;
         }
         let tile_size = tile_size.max(1);
         let levels = ImageU8Pyramid::full_levels(width, height);
         let out_of_core = options.is_some() && is_out_of_core_size(width, height);
         let stored_levels = if out_of_core {
-            // The last level with both sides at least 1 px, at least level 1.
-            let last = (0..levels)
-                .take_while(|&l| (width >> l) >= 1 && (height >> l) >= 1)
-                .last()
-                .unwrap_or(0);
-            (1..=last)
+            // Both sides are at least 2 px, so there is a level 1.
+            (1..levels)
                 .find(|&l| (width >> l).max(height >> l) <= tile_size)
-                .unwrap_or(last)
+                .unwrap_or(levels - 1)
         } else {
             0
         };
@@ -192,6 +190,31 @@ mod tests {
     }
 
     #[test]
+    fn every_level_has_a_pixel_on_each_side_and_the_next_would_not() {
+        let sides = || (1..=70).chain([127, 128, 1023, 1537, 4000, 32768, 65535]);
+        for (w, h) in sides().flat_map(|w| sides().map(move |h| (w, h))) {
+            for options in [None, Some(&OPTIONS)] {
+                let l = PyramidLayout::for_size(w, h, options, 512).unwrap();
+                let last = l.levels() - 1;
+                for level in 0..=last {
+                    let size = l.level_size(level);
+                    assert_eq!(size, (w >> level, h >> level), "{w} x {h}");
+                    assert!(size.0 >= 1 && size.1 >= 1, "{w} x {h}, level {level}");
+                }
+                let (lw, lh) = l.level_size(last);
+                assert_eq!(lw.min(lh), 1, "{w} x {h} stops early");
+                assert!(l.stored_levels() <= last, "{w} x {h}");
+            }
+        }
+        for (w, h, levels) in [(1, 5, 1), (5, 1, 1), (4000, 3, 2), (4000, 2, 2)] {
+            assert_eq!(layout(w, h).levels(), levels, "{w} x {h}");
+        }
+        for (w, h) in [(0, 5), (5, 0), (0, 0)] {
+            assert!(PyramidLayout::for_size(w, h, None, 512).is_none());
+        }
+    }
+
+    #[test]
     fn the_threshold_and_the_workspace_decide_the_tier() {
         assert_eq!(OUT_OF_CORE_LONG_SIDE, 1536);
         for (w, h) in [(1536, 1536), (1536, 10), (10, 1536)] {
@@ -227,12 +250,13 @@ mod tests {
 
     #[test]
     fn a_photograph_one_pixel_high_or_wide_is_in_core() {
-        // Level 1 of a 1600 x 1 photograph is 0 px high, so it has no level
-        // for a mipmap to store, and is in core; one 2 px high has a level 1.
+        // Level 1 of a 1600 x 1 photograph would be 0 px high, so it has no
+        // level for a mipmap to store, and is in core; one 2 px high has a
+        // level 1.
         for (w, h) in [(1600, 1), (1, 1600)] {
             let l = PyramidLayout::for_size(w, h, Some(&OPTIONS), 32).unwrap();
             assert!(!l.is_out_of_core(), "{w} x {h}");
-            assert_eq!(l.stored_levels(), 0, "{w} x {h}");
+            assert_eq!((l.levels(), l.stored_levels()), (1, 0), "{w} x {h}");
         }
         for (w, h) in [(1600, 2), (2, 1600)] {
             let l = PyramidLayout::for_size(w, h, Some(&OPTIONS), 32).unwrap();

@@ -307,8 +307,8 @@ fn coverage_every_direction_within_half_fov() {
 fn atlas_packing_round_trip() {
     let rig = make_rig(80, 256);
     let (aw, ah) = rig.atlas_size();
-    assert_eq!(aw, rig.atlas_cols() * rig.patch_size());
-    assert_eq!(ah, rig.atlas_rows() * rig.patch_size());
+    assert_eq!(aw, u64::from(rig.atlas_cols() * rig.patch_size()));
+    assert_eq!(ah, u64::from(rig.atlas_rows() * rig.patch_size()));
 
     // Write a unique constant per tile, read back through tile_atlas_origin.
     let mut atlas = vec![0.0_f32; (aw * ah) as usize];
@@ -375,8 +375,8 @@ fn set_patch_size_round_trip() {
 
         // Atlas size scales with the new patch size.
         let (aw, ah) = rig.atlas_size();
-        assert_eq!(aw, atlas_cols * new_size);
-        assert_eq!(ah, atlas_rows * new_size);
+        assert_eq!(aw, u64::from(atlas_cols * new_size));
+        assert_eq!(ah, u64::from(atlas_rows * new_size));
 
         // Tile directions, bases, half-FOV, and the diagnostic measurements
         // are unaffected.
@@ -407,7 +407,7 @@ fn set_patch_size_round_trip() {
         .warp_from_atlas_with_rotation(&equirect, &RotQuaternion::identity())
         .unwrap();
     let (aw, ah) = rig.atlas_size();
-    let recovered = remap_bilinear(aw, ah, &atlas_img, &from_atlas, false);
+    let recovered = remap_bilinear(aw as u32, ah as u32, &atlas_img, &from_atlas, false);
     let mae: f64 = img
         .iter()
         .zip(recovered.iter())
@@ -628,7 +628,7 @@ fn equirect_atlas_round_trip() {
         .unwrap();
     let (aw, ah) = rig.atlas_size();
     // Sampling INTO the atlas: rectangular, no wrap.
-    let recovered = remap_bilinear(aw, ah, &atlas_img, &from_atlas, false);
+    let recovered = remap_bilinear(aw as u32, ah as u32, &atlas_img, &from_atlas, false);
 
     // Compute mean and max abs error over the full image.
     let total: f64 = img
@@ -1102,7 +1102,7 @@ fn tiles_subset_atlas_sized_for_subset() {
     let ps = sub.patch_size();
     assert_eq!(sub.atlas_cols(), 4);
     assert_eq!(sub.atlas_rows(), 4);
-    assert_eq!(sub.atlas_size(), (4 * ps, 4 * ps));
+    assert_eq!(sub.atlas_size(), (u64::from(4 * ps), u64::from(4 * ps)));
     // The parent (40 tiles) has a wider atlas, so the two differ.
     assert_ne!(sub.atlas_size(), rig.atlas_size());
 }
@@ -1129,6 +1129,31 @@ fn a_warp_from_the_atlas_refuses_a_destination_with_no_pixels() {
             rig.warp_from_atlas_with_rotation(&dst, &RotQuaternion::identity())
                 .err(),
             Some(WarpMapError::Size(ImageSizeError::Empty { width, height }))
+        );
+    }
+}
+
+/// Patch sizes whose atlas, 2 x 2 tiles, is over a `u32` on a side. In `u32`s
+/// the first wraps to an atlas of 0 x 0 and the second to one of 16 x 16.
+#[test]
+fn an_atlas_too_large_for_a_map_is_refused_with_its_own_size() {
+    use crate::camera::{image::ImageSizeError, WarpMapError};
+    let mut rig = make_rig(4, 64);
+    // The last atlas is within a map's sides, but its pixels are not within
+    // one allocation.
+    for patch_size in [1 << 31, (1 << 31) + 8, u32::MAX, (1 << 30) - 1] {
+        rig.set_patch_size(patch_size);
+        let side = 2 * u64::from(patch_size);
+        assert_eq!(rig.atlas_size(), (side, side));
+        assert_eq!(rig.tile_atlas_origin(3), (side / 2, side / 2));
+        let map =
+            rig.warp_to_atlas_with_rotation(&equirect_camera(8, 4), &RotQuaternion::identity());
+        assert_eq!(
+            map.err(),
+            Some(WarpMapError::Size(ImageSizeError::TooLarge {
+                width: side,
+                height: side,
+            }))
         );
     }
 }

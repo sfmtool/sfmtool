@@ -1230,8 +1230,8 @@ fn level_from_tiles(
             data[to..to + span].copy_from_slice(&tile.pixels.data()[from..from + span]);
         }
     }
-    // A photograph 1 px wide or high has a level 1 with no pixels in its
-    // layout, which is no image.
+    // Every level of a layout has a pixel, so this refuses only a level too
+    // large for an image.
     ImageU8::new(width, height, channels, data)
         .map(Arc::new)
         .map_err(|e| out_of_range(format!("level {level}: {e}")))

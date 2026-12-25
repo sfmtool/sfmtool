@@ -11,7 +11,7 @@ import pytest
 
 from sfmtool.flow import ImagePyramid, WarpMap
 from sfmtool.geometry import CameraIntrinsics, RigidTransform, RotQuaternion
-from sfmtool.patches import CameraViews, ImagePyramidSet
+from sfmtool.patches import CameraViews, ImagePyramidSet, render_consensus_atlas
 from sfmtool.spherical import PerSphericalTileSourceStack, SphericalTileRig
 
 EMPTY = [(0, 4), (4, 0), (0, 0)]
@@ -99,6 +99,29 @@ def test_a_side_past_32_bits_is_refused_rather_than_wrapped():
     coords = np.zeros((side, 0), np.float32)
     with pytest.raises(ValueError, match="^map_x .*4294967300"):
         WarpMap.from_numpy(coords, coords)
+
+
+@pytest.mark.parametrize("patch_size", [2**31, 2**31 + 8])
+def test_an_atlas_past_32_bits_is_refused_rather_than_wrapped(patch_size):
+    # 2 x 2 tiles: in 32 bits the atlas would wrap to 0 x 0 and to 16 x 16.
+    rig = _rig()
+    rig.set_patch_size(patch_size)
+    side = 2 * patch_size
+    assert rig.atlas_size == (side, side)
+    assert rig.tile_atlas_origin(3) == (patch_size, patch_size)
+    still = RotQuaternion(1.0, 0.0, 0.0, 0.0)
+    with pytest.raises(ValueError, match=f"^the rig's atlas: .*not {side} x {side}"):
+        rig.warp_to_atlas_with_rotation(_camera(4, 4), still)
+    with pytest.raises(ValueError, match="does not match rig atlas_size"):
+        rig.resample_atlas(np.zeros((16, 16), np.float32), _camera(4, 4), still, 1)
+
+
+def test_a_consensus_atlas_too_large_for_memory_is_refused():
+    # Refused before anything is allocated: more values than 64 bits count.
+    rig = _rig()
+    rig.set_patch_size(2**31)
+    with pytest.raises(ValueError, match="4294967296 x 4294967296 pixels"):
+        render_consensus_atlas(rig, [])
 
 
 @pytest.mark.parametrize("shape", [(1, 1), (1, 9), (9, 1)])
