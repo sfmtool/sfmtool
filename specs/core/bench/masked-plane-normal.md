@@ -1730,7 +1730,7 @@ the colour limit as observation indexes.
   self-similarity are ZNCC readings at every point, as the file's columns
   say.
 - **Moving the centre or the keypoints.** It turns the patch about its centre
-  and moves neither, like the other normal steps.
+  and moves neither, like the grown-plane normal.
 - **A curved surface model.** It fits one plane to the cells on it and leaves
   out the rest; it does not fit curvature.
 - **Storing the per-cell state.** The state lives in memory, in the caller's

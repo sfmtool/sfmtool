@@ -885,7 +885,7 @@ pub(in crate::bench) fn grown_plane_turning(
         .unwrap_or(resolution)
         .max(MIN_WORKING_RESOLUTION);
 
-    // One row per image, as the other normal steps read them.
+    // One row per image, as the masked-plane normal reads them.
     let mut seen = BTreeSet::new();
     let rows: Vec<usize> = track
         .in_observations()

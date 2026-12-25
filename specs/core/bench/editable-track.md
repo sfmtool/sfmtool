@@ -3197,7 +3197,7 @@ point's rows and status, and the bits of the first observation of each image,
 stated against its stored frame; `masked_plane_normal` puts the surface it
 measures there, measured, or unmeasured where it measured none, in the frame
 it turned the patch to ([masked-plane-normal.md](masked-plane-normal.md)
-§ "The measured patch surface"); and each other normal step that answers
+§ "The measured patch surface"); and `grown_plane_normal`, where it answers,
 puts there the unmeasured surface of the frame it turned the patch to, in
 place of a measured one (§ "Estimating the normal"). A track built any other way (a cluster
 upgraded, Track at Pixel, a split's second half) carries none, and a track

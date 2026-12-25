@@ -720,14 +720,14 @@ pub fn refine_normals(
 }
 
 /// [`refine_normals`] with any configured normal step: `step` is the step
-/// each point gets, with its settings, one of the three bench normal steps,
+/// each point gets, with its settings, one of the two bench normal steps,
 /// and `point_indexes` the points to refine, as
 /// [`RefineNormalsOptions::point_indexes`] lists them (`None` for every
 /// finite point). [`refine_normals`] is this call with its options' step.
 ///
 /// A step that measures patch surfaces
 /// ([`TrackNormal::measures_patch_surfaces`], the masked-plane normal)
-/// measures them as [`refine_normals`] says; every other step leaves a
+/// measures them as [`refine_normals`] says; one that measures none leaves a
 /// measured point unmeasured wherever it answers.
 ///
 /// # Example
@@ -1234,10 +1234,10 @@ fn refine_one(
         },
         NormalEstimate::MaskedPlane(fit) => masked_plane_turned(fit, fit.surface),
     };
-    // The grown-plane normal, which measures no surface, answered, so a measured surface the
-    // point held is discarded even where the normal stays as it was: the
-    // point is written unmeasured, with its flat square's bitmap and
-    // readings. Otherwise a normal left unchanged leaves the point as it was.
+    // Where the grown-plane normal, which measures no surface, answered, a
+    // measured surface the point held is discarded even where the normal stays
+    // as it was: the point is written unmeasured, with its flat square's bitmap
+    // and readings. Otherwise a normal left unchanged leaves the point as it was.
     let surface_discarded = report.surface_discarded;
     if let Err(why) = by {
         if !surface_discarded {

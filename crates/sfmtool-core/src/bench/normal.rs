@@ -54,6 +54,7 @@ pub use masked_plane::{
     MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
     MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
 };
+
 /// The default patch resolution of the normal steps, samples a side: that of
 /// the bench's fit and of the reading it ends with.
 const DEFAULT_RESOLUTION: u32 = 24;
@@ -489,8 +490,7 @@ fn patch_frame_of(track: &EditableTrack) -> OrientedPatch {
 }
 
 /// The track's `in` observations, the first of each image: `(observation,
-/// image)`, in the track's order. The views the
-/// masked-plane normal reads.
+/// image)`, in the track's order. The views the masked-plane normal reads.
 fn in_views_once(track: &EditableTrack) -> Vec<(usize, u32)> {
     let mut images_seen = std::collections::HashSet::new();
     track

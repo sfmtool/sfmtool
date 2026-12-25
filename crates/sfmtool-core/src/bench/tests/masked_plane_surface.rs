@@ -1488,7 +1488,7 @@ fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() 
     );
 }
 
-// ---- The step that measures no surface -------------------------------------------
+// ---- The step that measures no surface ---------------------------------------
 
 /// The roof's measured track turned by the grown plane normal, the step that
 /// measures no surface. It answers with the point's patch the flat square of
