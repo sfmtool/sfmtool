@@ -723,6 +723,19 @@ fn expand_all_track_views_parses_its_op_s_params_and_refuses_by_path() {
     assert_eq!(set.geometry.min_relative_zncc, 0.5);
     assert!(set.geometry.enabled);
 
+    let off = parse(json!({
+        "reconstruction_label": "demo",
+        "geometry": { "enabled": false },
+        "sift_index": { "enabled": false },
+    }))
+    .expect_err("no source is on")
+    .to_string();
+    assert!(
+        off.starts_with(
+            "expand_all_track_views refuses `geometry.enabled`: no source of views is switched on"
+        ),
+        "{off}"
+    );
     for (geometry, says) in [
         (
             json!({ "min_relative_zncc": 1.5 }),
@@ -732,10 +745,6 @@ fn expand_all_track_views_parses_its_op_s_params_and_refuses_by_path() {
         (
             json!({ "min_relative_zncc": "high" }),
             "expand_all_track_views refuses `geometry.min_relative_zncc`: ",
-        ),
-        (
-            json!({ "enabled": false }),
-            "expand_all_track_views refuses `geometry.enabled`: no source of views is switched on",
         ),
         (
             json!({ "bar": 0.5 }),

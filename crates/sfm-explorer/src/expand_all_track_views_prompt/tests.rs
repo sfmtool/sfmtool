@@ -18,6 +18,7 @@ use crate::test_support::FormDriver;
 /// The section of the geometry's settings, closed until it is opened, and
 /// its switch and its bar, as the form names them.
 const GEOMETRY: &str = "Geometry";
+const SIFT_INDEX: &str = "Sift index";
 const ENABLED: &str = "Enabled";
 const BAR: &str = "Min relative zncc";
 
@@ -100,6 +101,18 @@ impl Open {
         self.settle();
     }
 
+    /// Switches the SIFT index off: opens its section, clears its switch and
+    /// closes the section again, so that the geometry's switch is the one
+    /// `Enabled` on the form.
+    #[track_caller]
+    fn switch_sift_index_off(&mut self) {
+        self.click(Role::Label, SIFT_INDEX);
+        self.settle();
+        self.click(Role::CheckBox, ENABLED);
+        self.click(Role::Label, SIFT_INDEX);
+        self.settle();
+    }
+
     fn up(&self) -> bool {
         self.prompt.target().is_some()
     }
@@ -111,14 +124,15 @@ fn bar(min_relative_zncc: f64) -> ExpandTrackViewsOptions {
             min_relative_zncc,
             ..Default::default()
         },
+        ..Default::default()
     }
 }
 
 const LARGE: egui::Vec2 = egui::vec2(1200.0, 1000.0);
 
-/// The form is the op's params: a section for the geometry, closed until it
-/// is opened, with its switch and its bar, each a control the property sheet
-/// draws. `Run` with nothing changed asks for the op's defaults, and closes
+/// The form is the op's params: a section for the geometry and one for the
+/// SIFT index, each closed until it is opened, with its switch and its
+/// settings, each a control the property sheet draws. `Run` with nothing changed asks for the op's defaults, and closes
 /// the dialog.
 #[test]
 fn run_at_the_defaults_gives_the_default_params() {
@@ -129,6 +143,14 @@ fn run_at_the_defaults_gives_the_default_params() {
     assert!(open.driver.the(Role::CheckBox, ENABLED).enabled);
     assert!(open.driver.the(Role::SpinButton, BAR).enabled);
     assert!(open.driver.paints("Add to every point of run_a"));
+    // The SIFT index's section holds its switch and the descriptor search's
+    // two settings.
+    open.click(Role::Label, SIFT_INDEX);
+    open.settle();
+    assert_eq!(open.driver.all(Role::CheckBox, ENABLED).len(), 2);
+    for setting in ["Constellation target", "Min inliers"] {
+        assert!(open.driver.the(Role::SpinButton, setting).enabled);
+    }
     open.click(Role::Button, "Run");
     assert_eq!(open.answer, Some((id, ExpandTrackViewsOptions::default())));
     assert!(!open.up());
@@ -152,14 +174,18 @@ fn run_gives_the_settings_made_and_they_are_kept() {
     assert!(!open.up());
 }
 
-/// With the one source of views switched off the op refuses its params, so
+/// With both sources of views switched off the op refuses its params, so
 /// `Run` is refused, by its button and by Enter, and the dialog names the
-/// switch. The bar, which is the geometry's, is not on the form meanwhile.
-/// Switching the geometry on again makes it run.
+/// first switch. The bar, which is the geometry's, is not on the form
+/// meanwhile. With one source off the dialog runs, and switching the
+/// geometry on again makes it run.
 #[test]
 fn run_is_refused_while_every_source_is_off() {
     let mut open = Open::new(LARGE);
     let id = open.node.id;
+    open.switch_sift_index_off();
+    assert!(!open.driver.paints("Cannot run."));
+    assert!(open.driver.the(Role::Button, "Run").enabled);
     open.open_geometry();
     open.click(Role::CheckBox, ENABLED);
     assert!(
@@ -178,7 +204,9 @@ fn run_is_refused_while_every_source_is_off() {
     open.click(Role::CheckBox, ENABLED);
     assert!(!open.driver.paints("Cannot run."));
     open.click(Role::Button, "Run");
-    assert_eq!(open.answer, Some((id, ExpandTrackViewsOptions::default())));
+    let mut geometry_alone = ExpandTrackViewsOptions::default();
+    geometry_alone.sift_index.enabled = false;
+    assert_eq!(open.answer, Some((id, geometry_alone)));
 }
 
 /// `Run` is refused in the menu gate's words while the node takes no edit,
@@ -281,6 +309,7 @@ fn the_buttons_stay_in_sight_in_a_small_window() {
         })
     };
     places(&open);
+    open.switch_sift_index_off();
     open.open_geometry();
     open.click(Role::CheckBox, ENABLED);
     open.settle();

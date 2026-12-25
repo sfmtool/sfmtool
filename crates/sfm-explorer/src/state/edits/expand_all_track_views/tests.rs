@@ -19,7 +19,9 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use sfmtool_core::bench::{ExpandTrackViewsOptions, GeometryViewSourceOptions};
+use sfmtool_core::bench::{
+    ExpandTrackViewsOptions, GeometryViewSourceOptions, SiftIndexViewSourceOptions,
+};
 use sfmtool_core::progress::Progress;
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 
@@ -132,6 +134,7 @@ fn bar(min_relative_zncc: f64) -> ExpandTrackViewsOptions {
             min_relative_zncc,
             ..Default::default()
         },
+        ..Default::default()
     }
 }
 
@@ -174,6 +177,15 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_pushes_none() {
     assert!(!entry.failed, "{}", entry.text);
     assert!(
         entry.text.starts_with("Expanded the track views of demo: "),
+        "{}",
+        entry.text
+    );
+    // The node holds no SIFT index, so the run was given that reason and
+    // asked the geometry alone.
+    assert!(
+        entry.text.contains(
+            ", all from the geometry; the SIFT index was not asked: there is no index file"
+        ),
         "{}",
         entry.text
     );
@@ -358,6 +370,10 @@ fn every_source_off_is_refused_by_the_switch_s_path() {
     let (mut state, id, _) = expand_state();
     let off = ExpandTrackViewsOptions {
         geometry: GeometryViewSourceOptions {
+            enabled: false,
+            ..Default::default()
+        },
+        sift_index: SiftIndexViewSourceOptions {
             enabled: false,
             ..Default::default()
         },

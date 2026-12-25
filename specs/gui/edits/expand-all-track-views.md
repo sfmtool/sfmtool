@@ -6,8 +6,11 @@ Each point of a reconstruction that stores patches has a track, the list of
 images that observe the point, and a solve often leaves out images that see
 the same piece of surface. The action adds to every point an observation in
 each image that sees the point's patch and that the track's thresholds take
-in, as Track View's *Geometry Search* followed by *Commit* does for one track
-with every observation kept. No observation a point has is removed or moved,
+in, as Track View's *Geometry Search* and descriptor search followed by
+*Commit* do for one track with every observation kept. The images come from
+two sources, each with a switch: the reconstruction's geometry, and its SIFT
+index ([../sift-index.md](../sift-index.md)) where the node has a current
+one. No observation a point has is removed or moved,
 and no point, patch or camera moves. It opens a dialog of the run's settings,
 runs on a worker thread, can be cancelled, and installs the answer as the
 node's next **version**, which an undo steps back out of.
@@ -108,9 +111,11 @@ with. From the top it holds a line that names the node, the
 the dialog's code: the sheet draws each from the params' schema.
 
 The params are one group of settings per source of views, and the sheet
-draws a group as a section that is closed until it is opened. The geometry is
-the one source, so the sheet holds one section, *Geometry*, with the source's
-switch, *Enabled*, and, while the switch is on, its bar, *Min relative zncc*.
+draws a group as a section that is closed until it is opened. There are two
+sources, so the sheet holds two sections: *Geometry*, with the source's
+switch, *Enabled*, and, while the switch is on, its bar, *Min relative zncc*;
+and *Sift index*, with its switch, *Enabled*, and, while the switch is on,
+*Constellation target* and *Min inliers*, the descriptor search's settings.
 The dialog is as high as its settings need, by the rule of every settings
 dialog: 620 points wide, with room for the node's line, the section's label,
 three spare lines and the buttons while the section is closed, and higher by
@@ -127,7 +132,7 @@ says what, first the gate's sentence, the one that greys the menu entry, and
 then the first setting at fault. The settings are checked against their
 schema and by the op's own check (`ExpandAllTrackViews::check_params`), which
 reads nothing of the reconstruction, so what the worker would refuse is
-refused here. With the geometry switched off no source of views is on, and
+refused here. With both sources switched off no source of views is on, and
 the line reads *"Cannot run. geometry.enabled: No source of views is switched
 on, so there is nothing to ask for views. Switch one on."*. A typed value
 that a setting cannot hold is not taken, as in every settings dialog.
@@ -167,13 +172,26 @@ on the worker it
    pushing no version;
 2. runs the op, `ExpandAllTrackViews::run`
    ([../../ops.md](../../ops.md)), on the value at the cursor with the params
-   and with every photograph as the op's resources (`AllPhotographs`). The op
+   and with the op's resources: every photograph (`AllPhotographs`) and,
+   where the params switch the SIFT index on, the index. The op
    folds the overlay in where it is not empty, in a `materialise` phase, and
    its stages (`expand track views`, which counts the points, and `write
    back`) nest under the operation's. The job runs the op with a region pool
    it makes for the call; a `read regions` phase after it notes how the run's
    reads reached their pixels ([../bench.md](../bench.md) § "The two steps
    that read photographs").
+
+**The SIFT index is the one the node holds open**
+([../sift-index.md](../sift-index.md)), as it stands when the job is made.
+A node with a current index gives the run its forest, and the worker reads
+every image's `.sift` keypoints for it (`read_sift_index_keypoints`), where
+a file that cannot be read fails the run. A node with no index, or with a
+stale one, gives the run the reason (`SiftIndex::Absent`, `NoFile` or
+`Stale`): this is not a refusal, the run asks the geometry alone, and the
+sentence says the index was not asked and why. With the geometry switched
+off as well, such a run asks no source and pushes no version. The job builds
+no index and opens no file; with the index's source switched off it does not
+look at the node's index.
 
 The bar splits 1 : 9 between the decode and the rest. What the job answers
 with follows the op's output (`ReconstructionOutput`), and the job has no
@@ -220,15 +238,21 @@ each count one of the op's values (`ExpandTrackViewsReport`):
 
 ```text
 Expanded the track views of seoul_bull: added 3 observations to 2 of 4 points
-(6 candidates); skipped: 1 no observations, 2 no patch frame, 1 search
-refused, 1 evaluation refused, 1 observation turned out, 1 no bitmap,
-1 commit refused (v3 → v4)
+(6 candidates): 1 from the geometry, 1 from the SIFT index and 1 from both,
+which disagreed on 0 candidates; skipped: 1 no observations, 2 no patch
+frame, 1 search refused, 1 evaluation refused, 1 observation turned out,
+1 no bitmap, 1 commit refused (v3 → v4)
 ```
 
 In order: the observations added (`added`); the points that gained one
 (`expanded`) out of the points the sources were asked about (`searched`); the
 candidate observations the sources admitted (`candidates`), of which the
-evaluation took in the ones added; and the points skipped (`skipped`), by
+evaluation took in the ones added; the sources asked, which with both is the
+observations added in images only the geometry proposed, only the index
+proposed and both proposed, and the images the two placed apart, with one is
+`, all from the geometry` or `, all from the SIFT index`, and for an index
+that is switched on and absent ends `; the SIFT index was not asked: there
+is no index file` or `the index file is stale`; and the points skipped (`skipped`), by
 reason, a reason with no point left out, and the whole clause left out where
 no point was skipped. The reasons are those of
 [../../core/bench/expand-track-views.md](../../core/bench/expand-track-views.md)
@@ -279,7 +303,11 @@ photographs and never written.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
 - **Every source switched off** is refused before anything starts, by the
-  path of the switch, as a failed entry.
+  path of the first switch, as a failed entry.
+- **A node with no SIFT index** runs on the geometry, and its entry says the
+  index was not asked because there is no index file. A run on a node with a
+  current or a stale index is not tested in the viewer; the op's tests cover
+  what the run does with each ([../../ops.md](../../ops.md) § "Testing").
 - **The label and the sentence** are tested with the op, in
   [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs)
   ([../../ops.md](../../ops.md) § "Testing").
@@ -293,10 +321,12 @@ photographs and never written.
 - **The dialog**
   ([`expand_all_track_views_prompt/tests.rs`](../../../crates/sfm-explorer/src/expand_all_track_views_prompt/tests.rs)):
   the geometry's section is closed until it is opened, and the dialog is
-  higher while it is open; `Run` with nothing set
+  higher while it is open; the SIFT index's section holds its switch and its
+  two settings; `Run` with nothing set
   gives the op's default params; after an edit it gives the setting made,
-  also after `Cancel`, and Enter runs; it is refused, by its button and by
-  Enter, with the geometry switched off, with the switch's path in the line
+  also after `Cancel`, and Enter runs; it runs with one source switched off
+  and is refused, by its button and by
+  Enter, with both switched off, with the first switch's path in the line
   above the buttons and the bar off the form, and in the gate's sentence
   while the node is busy and on a node with no inline keypoints; Enter and
   Escape in a box leave the dialog up; it closes with its node; the entry of
@@ -320,9 +350,9 @@ photographs and never written.
 
 ## Non-goals
 
-- **A second source of views.** The geometry is the only source. One that
-  asks the reconstruction's SIFT index, as Track View's *Search Descriptors*
-  does for one track, is not built.
+- **Building or opening an index for the run.** The run asks the index the
+  node holds, and says so where there is none or it is stale. *Build Index
+  Files* builds one ([../index-files.md](../index-files.md)).
 - **Fitting the added keypoints.** An added observation's keypoint is the
   projection of the patch centre, and the point is not triangulated again. A
   reviewer who wants the added keypoints localized and the points solved with
