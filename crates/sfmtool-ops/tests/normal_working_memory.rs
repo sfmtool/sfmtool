@@ -82,9 +82,9 @@ const SMALL_CELL_POINT: usize = 4;
 const SMALL_CELL_WIDE: f64 = 9.0;
 
 /// The least first step of a masked fit, degrees: three times the 0.09° (0.6 of
-/// a fitted tilt of 0.15°) under which the first round ends the fit. The first
-/// step comes from the given patch alone, so it differs between platforms only
-/// by their rounding, and a fit held to this one runs a second round on all.
+/// a fitted tilt of 0.15°) under which the first round ends the fit. No masked
+/// round comes before the first step, so what differs between platforms in it
+/// is small, and a fit held to this one runs a second round on all.
 const LEAST_FIRST_STEP_DEG: f64 = 0.27;
 
 /// How many times its size a patch is made for the largest buffers: large
