@@ -17,7 +17,7 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `sfmtool.analysis.pick_images`
 ([core/analysis/pick-images.md § Python bindings](core/analysis/pick-images.md#python-bindings)),
 `sfmtool.ops.run` ([ops.md](ops.md#the-surfaces)),
-`sfmtool.bench.refine_normals`, `expand_track_views`, `find_nearby_tracks`,
+`sfmtool.bench.find_nearby_tracks`,
 `nearby_points`,
 `nearby_cluster_tracks`, `guided_matches` and `constellation_seeds`
 ([core/bench/nearby-sources.md](core/bench/nearby-sources.md)),

@@ -21,15 +21,12 @@ the `track_normal` family, Refine All Normals, whose params choose one of
 them, Expand All Track Views, which adds to each point's track
 observations in the images that see its patch, and Prune Covered
 Observations, which retires the observations that finer ones cover. The
-normal ops are what the MCP tools `refine_all_normals` and
-`fit_bench_track_normal`, Python's `sfmtool.bench.refine_normals` and `sfm
-xform --refine-normals` run, and Expand All Track Views is what the viewer's
-`Expand All Track Views...`, the MCP tool `expand_all_track_views`, Python's
-`sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views` run
-([The surfaces](#the-surfaces)). Prune Covered Observations is on every surface
-through code that names no op: Python's `sfmtool.ops.run` and `sfm xform
---prune-covered-observations`, the viewer's two menu entries and settings
-dialog, and the MCP tool `prune_covered_observations`. The design in
+three that edit a whole reconstruction (Refine All Normals, Expand All Track
+Views and Prune Covered Observations) run from Python and from `sfm xform`
+through code that names no op: `sfmtool.ops.run` and `OpTransform`. In the
+viewer and its MCP endpoint, Prune Covered Observations runs through such code
+too, `start_op`, and the normal steps, Refine All Normals and Expand All Track
+Views through code of their own ([The surfaces](#the-surfaces)). The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
 
@@ -100,6 +97,10 @@ impl<'a> OpContext<'a> {
     pub fn with_sift_index(self, sift_index: SiftIndex<'a>) -> Self;
 }
 pub enum PhotographScope { Observed, All }
+impl PhotographScope {
+    // The images whose photographs a run on this input reads, in order.
+    pub fn images(self, input: &EditedReconstruction) -> Vec<usize>;
+}
 #[non_exhaustive]
 pub struct OpReads { pub photographs: Option<PhotographScope>, pub sift_index: bool }
 impl OpReads { pub const NONE: OpReads; }
@@ -180,6 +181,8 @@ impl OpError {
     pub fn under(self, at: &ParamPath) -> Self;
     // The setting a refusal names, and the reason without the setting's path.
     pub fn setting(&self) -> Option<(ParamPath, String)>;
+    // Whether the op refused the request, rather than failed while it ran.
+    pub fn is_refusal(&self) -> bool;
 }
 
 pub mod registry {
@@ -288,13 +291,30 @@ pub struct GeometryViewSourceOptions {
   check judges it at one channel, and the run by the photographs it is given,
   so a run whose check passed can still be refused for memory, before it works
   on any point.
+- **An error says whether it is a refusal by its kind.** `OpError::is_refusal`
+  is true for what the op refuses in the request, which it refuses again until
+  the request changes, and false for a run that failed or was cancelled. A
+  surface that treats the two differently asks it, and not when the error came,
+  since the memory refusal above comes from the check for some settings and from
+  the run for others:
+
+  | `OpError` | A refusal | Not a refusal |
+  |---|---|---|
+  | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
+  | `MissingResource`, `Cancelled` | | all: the first is a surface that prepared too little |
+  | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Flow`, `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
+  | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
+  | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
+  | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
 - **What a run reads besides its ports is a type.** `Op::Resources` names the
   context resources the op reads, and `run` receives that type and not the
   context, so an op cannot read a resource it has not declared. `DynOp::reads`
   gives the same declaration as an `OpReads`, from which a caller knows what to
   prepare: no photographs, those of the images that the replaced object
-  observes, or every image's; and whether to prepare the SIFT index. The
-  caller puts them in an `OpContext`, which
+  observes, or every image's; and whether to prepare the SIFT index. For a
+  reconstruction `PhotographScope::images` lists the images whose photographs
+  a run reads, its pending edits included. The caller puts the resources in an
+  `OpContext`, which
   starts empty. A run whose context lacks a resource the run reads is refused
   with `OpError::MissingResource`, naming it, before any work. `OpReads` and
   `Resource` are `#[non_exhaustive]` and the fields of `OpContext` are private,
@@ -484,8 +504,8 @@ the input's points to the kept ones, and from a dropped point to nothing.
 
 ## The surfaces
 
-Three surfaces take a value of the `track_normal` op choice from their caller,
-build the configured step with `TrackNormalFamily::build` and run it through
+Four surfaces take a value of the `track_normal` op choice from their caller,
+build the configured step from the family and run it through
 `TrackNormal`. The names, types, defaults and ranges of its settings, and the
 refusals, come from the family, so a setting added to a step's options struct
 is a setting on each of them:
@@ -493,14 +513,14 @@ is a setting on each of them:
 | Surface | How the choice is given | An example |
 |---|---|---|
 | MCP: `refine_all_normals`, `fit_bench_track_normal` | the argument `normal`, a JSON object ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "op": "grown_plane_normal", "params": { "resolution": 32 } }` |
-| Python: `sfmtool.bench.refine_normals` | the argument `normal`, a dict or an op id ([core/bench/refine-normals.md](core/bench/refine-normals.md)) | `normal="grown_plane_normal"` |
+| Python: `sfmtool.ops.run("refine_all_normals", …)` | the setting `normal` in `params`, a dict ([core/bench/refine-normals.md](core/bench/refine-normals.md#python-binding)) | `{"normal": {"op": "grown_plane_normal"}}` |
 | `sfm xform --refine-normals` | the text form ([params.md](params.md#the-text-form)) | `grown_plane_normal,resolution=32` |
 
-None of the three lists every setting up front: each lists the ops with what
+None of them lists every setting up front: each lists the ops with what
 they are good for, and gives one op's settings on request, through
-`get_choice_settings`, `normal_op_help` and `--op-help`. MCP's reply gives one
+`get_choice_settings`, `op_help` and `--op-help`. MCP's reply gives one
 level of an op's settings and lists the groups in it, which further calls open;
-the other two print every setting
+the others print every setting
 ([params.md](params.md#alternatives-are-listed-and-their-settings-given-on-request)).
 
 The op id is the one name of a step a caller writes on these surfaces. The
@@ -521,7 +541,8 @@ three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
 
 **Any op by its id** runs from Python with
-`sfmtool.ops.run(op_id, reconstruction, params=None, *, progress=None)`
+`sfmtool.ops.run(op_id, reconstruction, params=None, *, images=None,
+cache=None, progress=None)`
 ([ops.rs](../crates/sfmtool-py/src/ops.rs)), which goes through `DynOp` and
 names no op:
 
@@ -543,32 +564,66 @@ if done.changed:
   Where the run changed nothing, `reconstruction` is the input's value with its
   edits pending, as an object of its own, since the class can be edited in
   place.
+- **The photographs** are prepared from what the op declares it reads
+  ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)). The run
+  reads the files `workspace_dir / image_name` of the images in the op's
+  `PhotographScope`, in colour, through a `PhotographCache`: the caller's, given
+  as `cache`, so that calls share the photographs' tiles and mipmaps, or one of
+  the run's own at the default budgets. The file of an image outside the scope
+  need not exist. A caller that holds the photographs gives them as `images`
+  instead, one decoded image per image or an `ImagePyramidSet`. An op that
+  reads none uses neither.
+- **The progress** has the phase `decode images`, with its count of `images`,
+  where the run reads files, and then the op's own phases. Cancelling it, or a
+  signal handler that raises, stops the read as it stops the op.
 - **What it refuses**: an id that names no op, listing the ids, and an op whose
-  ports and reads ask for more than one reconstruction, before it reads the
+  ports ask for more than one reconstruction, before it reads the
   settings; then settings the op refuses, named by their path
-  (`params.ratio`); then a reconstruction the op refuses. Each is a
-  `ValueError`. A cancelled run is an `InterruptedError`, and a photograph that
-  could not be read a `RuntimeError`.
-- **What it can run** is an op that takes one reconstruction, writes its next
-  version and reads no photograph: Prune Covered Observations, of the ops there
-  are. The refusal of another says what it takes and points to `sfmtool.bench`,
-  which has a function that does the same.
+  (`params.ratio`); then a reconstruction the op refuses, before it reads a
+  photograph; then `images` and `cache` together, and a photograph that is not
+  its camera's size. Each is a `ValueError`, and one that `OpError::is_refusal`
+  calls a refusal is an `sfmtool.ops.OpRefusedError`, a subclass of it, so a
+  caller can tell what the op refused from a photograph of the wrong size.
+  `parse_op_text` raises the same type for settings the op does not take. A
+  cancelled run is an `InterruptedError`, and a photograph that does not exist a
+  `FileNotFoundError`.
+- **What it can run** is an op that takes one reconstruction and writes its next
+  version. The refusal of another, a normal step, says what it takes and points
+  to `sfmtool.bench`, which has a function that does the same.
 
 Beside `run`, `OPS` is the ids in the registry's order. `op_info(op_id)` is a
 dict of an op's `id`, `title`, `doc`, `inputs`, `reads` (`{"photographs":
 "observed"}` or `"all"`, or empty) and `defaults`, every setting at its default
 in the schema's order. `op_help(op_id)` is the text that `sfm xform --op-help`
 prints. `parse_op_text(op_id, text)` reads the text form into the `params` of
-`run`, with only the settings the text gives, and checks them.
+`run`, with only the settings the text gives, and checks them. Where one setting
+of an op is itself an op, as `normal` of Refine All Normals is, both take its
+name: `op_help(op_id, "normal")` gives a paragraph for each op it chooses from,
+the default first, with what it is good for, and `parse_op_text(op_id, text,
+setting="normal")` reads `[OP][,KEY=VALUE]...`, an op and its settings, into
+`{"normal": …}`.
 
 **`sfm xform`** runs such an op as an `OpTransform`
 ([_op.py](../src/sfmtool/xform/_op.py)), which holds the op's id and its
 checked settings. An option that runs one is a row of `_TRANSFORM_OPTIONS` with
-the op's id and a Click option for its help. The step prints the op's outcome,
+the op's id, and the name of the setting that the option's value gives where
+that is an op, and a Click option for its help:
+
+| Option | The op | Its value | Spec |
+|---|---|---|---|
+| `--refine-normals` | `refine_all_normals` | the setting `normal`: a normal op and its settings, `grown_plane_normal,resolution=32` | [refine-normals-command.md](cli/reconstruction/xform/refine-normals-command.md) |
+| `--expand-track-views` | `expand_all_track_views` | the op's settings, `geometry.min_relative_zncc=0.5` | [expand-track-views-command.md](cli/reconstruction/xform/expand-track-views-command.md) |
+| `--prune-covered-observations` | `prune_covered_observations` | the op's settings, `ratio=3` | [prune-covered-observations-command.md](cli/reconstruction/xform/prune-covered-observations-command.md) |
+
+A step whose op reads photographs says so from `op_info`, and gets the run's
+photograph cache. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in
-sentence case with the settings the option gives. The one such option is
-`--prune-covered-observations`
-([prune-covered-observations-command.md](cli/reconstruction/xform/prune-covered-observations-command.md)).
+sentence case with the settings the option gives, as in `Expand all track views
+(geometry.min_relative_zncc=0.5)`. While the run goes, it prints every 5 s how
+many images it has read or points it has counted. An `OpRefusedError` from
+the run is a usage error, `click.UsageError`, exit status 2, which adds for a
+`sift_files` reconstruction that `sfm xform --to-embedded-patches` converts it.
+Any other exception is a failure of the step, exit status 1.
 `--op-help` takes the id of any op in the registry.
 
 **The viewer** runs such an op with `AppState::start_op(id, &ConfiguredOp)`
@@ -621,16 +676,10 @@ refusals, are the op's, so a second source of views added to
 
 | Surface | How the params are given | An example |
 |---|---|---|
-| Python: `sfmtool.bench.expand_track_views` | the argument `params`, a dict ([core/bench/expand-track-views.md](core/bench/expand-track-views.md#python-binding)) | `params={"geometry": {"min_relative_zncc": 0.5}}` |
+| Python: `sfmtool.ops.run("expand_all_track_views", …)` | the argument `params`, a dict ([core/bench/expand-track-views.md](core/bench/expand-track-views.md#python-binding)) | `{"geometry": {"min_relative_zncc": 0.5}}` |
 | `sfm xform --expand-track-views` | the text form ([cli/reconstruction/xform/expand-track-views-command.md](cli/reconstruction/xform/expand-track-views-command.md)) | `geometry.min_relative_zncc=0.5` |
 | The viewer: `Expand All Track Views...` on a reconstruction row's menu | a dialog, the property sheet of the params ([gui/edits/expand-all-track-views.md](gui/edits/expand-all-track-views.md) § "The settings dialog") | the *Geometry* section's *Min relative zncc* set to 0.5 |
 | MCP: `expand_all_track_views` | the params' keys as arguments beside `reconstruction_label`, each with the params' own JSON Schema ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "reconstruction_label": "seoul_bull", "geometry": { "min_relative_zncc": 0.5 } }` |
-
-Python's report is the op's values as `Values::to_value` writes them, read
-into a dict, and a refused setting is a `ValueError` that names it by its
-path, under `params` in Python and as the key on the command line.
-`op_help("expand_all_track_views")` and `sfm xform --op-help
-expand_all_track_views` print the op's title and doc and every setting.
 
 The viewer runs the op as a background task, `Operation::EXPAND_ALL_TRACK_VIEWS`,
 whose job decodes the photographs and calls `ExpandAllTrackViews::run` with
@@ -704,9 +753,10 @@ point) is refused by the check with the same error as the run's; that for
 memory a run is refused by the channels of the photographs it is given, and
 not by those of an image that no point observes; that a run
 without the photographs its op reads is refused, naming them, before it
-reports any progress; that a run cancelled before it starts, and one cancelled
-at its first stage, are both `OpError::Cancelled`; that the map of a prune
-takes every point of an input with pending edits to the point at the same
+reports any progress; the images whose photographs each scope names, for an
+input with deleted points too; that a run cancelled before it starts, and one
+cancelled at its first stage, are both `OpError::Cancelled`; that the map of a
+prune takes every point of an input with pending edits to the point at the same
 position, and the dropped and deleted ones nowhere; that the prune's output,
 map and values are the core step's; that a prune which retires nothing gives
 `Unchanged`, whose map keeps every index; and the labels and sentences of
@@ -730,8 +780,14 @@ none its type holds in every run.
 [`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the
 registry and checks that each op runs from Python, through `sfmtool.ops.run` or
 a named function of `sfmtool.bench`, and from `sfm xform`, or that a reason is
-stated why it does not. Two Rust tests of the viewer go through it for the other
-surfaces: `every_op_is_on_the_menu_or_says_why_not`
+stated why it does not; and that each op an option runs gives the same
+reconstruction and sentence from `sfm xform` as from Python. It also checks the
+exit status: 2 for a reconstruction the op refuses, and for a run refused for
+memory on each side of what the check knows, by the check at one channel and by
+the run at the photographs' three; 1 for a photograph that is missing or of
+another size. Two Rust tests of
+the viewer go through it for the other surfaces:
+`every_op_is_on_the_menu_or_says_why_not`
 ([scene_graph/tests.rs](../crates/sfm-explorer/src/scene_graph/tests.rs)), which
 opens the menu, and `every_op_has_a_tool`
 ([mcp/tests/catalog.rs](../crates/sfm-explorer/src/mcp/tests/catalog.rs)), which
@@ -753,4 +809,15 @@ that changes nothing, and that a refused setting is named by its path, and that 
 tool too commits a held camera first.
 [`test_ops_rust_bindings.py`](../tests/rust_bindings/ops/test_ops_rust_bindings.py)
 checks what `run` gives and refuses, on Prune Covered Observations, and
-`op_info`, `op_help` and `parse_op_text`.
+`op_info`, `op_help` and `parse_op_text`. On six points of the seoul_bull
+ground truth and the two ops that read photographs, it checks that a run gives
+one answer whether it reads the files itself, through the caller's cache, or is
+given the photographs; that an `OpRefusedError` is raised for each refusal and
+for no failure; that it decodes the photographs of the op's scope and no
+others, a deleted point's left out; that a missing file, one of another size, and
+`images` with `cache` are refused, and the settings and the reconstruction before
+any file is read; and the phase and count of the read, and a cancel in it. The
+two ops' own tests from Python are
+[`test_refine_all_normals_rust_bindings.py`](../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)
+and
+[`test_expand_all_track_views_rust_bindings.py`](../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py).

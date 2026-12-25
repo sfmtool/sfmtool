@@ -25,13 +25,17 @@ from sfmtool.bench import (
     grown_plane_normal,
     masked_plane_normal,
     pairwise_flow_normal,
-    refine_normals,
 )
 from sfmtool.fileio import read_image_rgb
 from sfmtool.patches import ImagePyramidSet
 from sfmtool.progress import Progress
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
-from tests.conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH, TEST_DATA_DIR
+from tests.conftest import (
+    SEOUL_BULL_DIR,
+    SEOUL_BULL_GROUND_TRUTH,
+    TEST_DATA_DIR,
+    refine_all_normals,
+)
 
 
 @pytest.fixture(scope="module")
@@ -916,10 +920,12 @@ class TestMaskedPlaneNormal:
         assert not set(e["left_out"]) & set(e["over_colour_limit"])
         assert e["reference"] not in e["left_out"]
 
-    def test_the_bench_commits_the_surface_refine_normals_stores(self, ground_truth):
+    def test_the_bench_commits_the_surface_refine_all_normals_stores(
+        self, ground_truth
+    ):
         """Over the ground truth converted to patch surfaces, the track
         carries the point's unmeasured surface, the step measures one, and
-        its commit stores exactly the rows ``refine_normals`` stores for the
+        its commit stores exactly the rows the op ``refine_all_normals`` stores for the
         same point. Run again on the track it turned, which carries that
         measured surface, the step skips its Grown Plane stage for it."""
         _, images = ground_truth
@@ -954,7 +960,7 @@ class TestMaskedPlaneNormal:
         committed, done = commit(edited, turned)
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
-        run, run_report = refine_normals(
+        run, run_report = refine_all_normals(
             recon, images, point_indexes=[PAIRWISE_POINT], normal="masked_plane_normal"
         )
         # The run reports the same answer for its colour test as the step.
@@ -977,12 +983,12 @@ class TestMaskedPlaneNormal:
             observed(bench, row), observed(run, PAIRWISE_POINT)
         )
 
-    def test_the_bench_commits_the_bitmap_and_readings_refine_normals_stores(
+    def test_the_bench_commits_the_bitmap_and_readings_refine_all_normals_stores(
         self, ground_truth
     ):
         """With patch bitmaps, the commit stores the bitmap and readings its
         evaluation took through the measured surface: the bitmap and colour
-        ``refine_normals`` stores for the same point byte for byte, and the
+        the op ``refine_all_normals`` stores for the same point byte for byte, and the
         readings to within float rounding (the bench adds the nine cells'
         sums for a tile's ellipse where a writer with the photographs reads
         the whole tile's). Its alpha is 0 exactly at the texels that are
@@ -1006,7 +1012,7 @@ class TestMaskedPlaneNormal:
         committed, done = commit(edited, turned)
         bench, forward, _ = committed.materialize()
         row = int(forward[done["point"]])
-        run, _ = refine_normals(
+        run, _ = refine_all_normals(
             recon, images, point_indexes=[point], normal="masked_plane_normal"
         )
         bitmap = bench.patch_bitmaps[row]

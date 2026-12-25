@@ -2567,7 +2567,7 @@ fn assert_converting_and_refining_give_the_xform_steps_values(dir: &std::path::P
         Some(&column.reference_observations)
     );
 
-    // `--refine-normals`: `sfmtool.bench.refine_normals` at its defaults, the
+    // `--refine-normals`: the op Refine All Normals at its defaults, the
     // masked-plane normal, over the value the two steps above wrote.
     let (expected, report) = refine_normals(
         &converted,

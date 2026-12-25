@@ -19,13 +19,12 @@ and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
 family of the three normal ops, Refine All Normals as an op whose params
 choose a member, and beside it Expand All Track Views, an op that adds to each
 point's track observations in the images that see its patch, on four surfaces,
-`sfmtool.bench.expand_track_views`, which takes the op's params as a dict and
-returns its values, `sfm xform --expand-track-views`, which reads the
-params in the text form, the viewer's `Expand All Track Views...`, a
-background task behind a dialog that is the property sheet of the params, and
-the MCP tool `expand_all_track_views`, whose schema and parse are the
-params'; and Prune Covered Observations, on every surface through code that
-names no op: `sfmtool.ops.run`, which runs an op by its id, `sfm xform
+`sfmtool.ops.run`, `sfm xform --expand-track-views`, the viewer's `Expand All
+Track Views...`, a background task behind a dialog that is the property sheet of
+the params, and the MCP tool `expand_all_track_views`, whose schema and parse
+are the params'; and Prune Covered Observations, on every surface through code
+that names no op: `sfmtool.ops.run`, which runs an op by its id and reads the
+photographs the op declares, `sfm xform
 --prune-covered-observations`, the viewer's `AppState::start_op` with its menu
 entry and settings dialog, and the MCP tool `prune_covered_observations`; and
 what one run path needs of any op: checks that
@@ -33,7 +32,7 @@ refuse all that a run refuses without reading a file, the resources a run
 reads, the point map and "unchanged" in the output, one cancelled error, and
 the texts; and the normal family on three surfaces, whose settings and
 refusals come from the family's schema: the MCP tools `refine_all_normals`
-and `fit_bench_track_normal`, `sfmtool.bench.refine_normals` and `sfm xform
+and `fit_bench_track_normal`, `sfmtool.ops.run` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
 standing spec [gui/property-sheet.md](../gui/property-sheet.md), in the dialog
 of the normal steps' settings that the viewer opens over a reconstruction, from
@@ -113,8 +112,8 @@ of each row still stands
 | Layer | Where | What it restates |
 |-------|-------|------------------|
 | Core | [`bench/refine_normals.rs`](../../crates/sfmtool-core/src/bench/refine_normals.rs) | `RefineNormalsOptions { step, point_indexes }`, the closed enum `RefineNormalsStep { GrownPlane, PairwiseFlow, MaskedPlane }` with its `fit()` and `check()`, `refine_normals(recon, images, pool, options, progress)`, and the summary sentence it reports as progress |
-| Python binding | [`sfmtool-py/src/bench/refine_normals.rs`](../../crates/sfmtool-py/src/bench/refine_normals.rs) | `method` as a string (`"masked_plane"`, `"grown_plane"`, `"pairwise_flow"`, exported as `REFINE_NORMALS_METHODS`), about sixty keyword settings flattened from the steps' options structs, and the refusal of a keyword the chosen step does not take |
-| `sfm xform` step | [`xform/_refine_normals.py`](../../src/sfmtool/xform/_refine_normals.py) | `RefineNormalsTransform(method, colour_reading)`, its `required_feature_source = "embedded_patches"` and `reads_photographs = True` attributes, its own patch-frame refusal, and `_summary`, a third summary sentence |
+| Python binding | `sfmtool-py/src/bench/refine_normals.rs`, since removed | `method` as a string (`"masked_plane"`, `"grown_plane"`, `"pairwise_flow"`, exported as `REFINE_NORMALS_METHODS`), about sixty keyword settings flattened from the steps' options structs, and the refusal of a keyword the chosen step does not take |
+| `sfm xform` step | `xform/_refine_normals.py`, since removed | `RefineNormalsTransform(method, colour_reading)`, its `required_feature_source = "embedded_patches"` and `reads_photographs = True` attributes, its own patch-frame refusal, and `_summary`, a third summary sentence |
 | `sfm xform` flags | [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py) | `--refine-normals method=NAME,colour_reading=on`, the keys `_REFINE_NORMALS_KEYS` lists, and their refusals |
 | `sfm xform` runner | [`xform/_apply.py`](../../src/sfmtool/xform/_apply.py) | `apply_transforms` reads the two attributes above: it checks `required_feature_source` against the current value before each step, and passes one shared photograph cache to every step with `reads_photographs` |
 | Viewer operation | [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) | `Operation::REFINE_ALL_NORMALS`: its name, cancellable, kind, queue and lock |
@@ -479,14 +478,15 @@ op's outputs are of three sorts:
     median, `ScaleFactorStatistics` (`median_absolute_deviation`,
     `max_abs_deviation_percent`, `disagrees`) in
     [`measurement_scale.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_scale.rs);
-  - Refine All Normals' median turn, `RefineNormalsReport::median_turn_deg()`,
-    which the report computes from its per-point records rather than
-    storing, so as a value it becomes a field the run fills.
+  - Refine All Normals' median turn, `RefineNormalsReport::median_turn_deg`,
+    in degrees.
 - **The narrative**: the sentence a person reads in the Action Log, built
   from the values. It is built (`Op::text`, [ops.md](../ops.md)), and the
-  viewer writes it for Refine All Normals, Expand All Track Views and Prune
-  Covered Observations. It is to replace the other summary sentences Refine
-  All Normals has, core's `progress_info!` and Python's `_summary`
+  viewer writes it for Refine All Normals, Expand All Track Views and Prune Covered
+  Observations, and
+  `sfm xform` prints it for every op an option runs. It
+  is to replace the other summary sentence Refine All Normals has, core's
+  `progress_info!`
   ([What one operation costs today](#what-one-operation-costs-today)).
 
 Values are described in the same schema language as params: field types
@@ -1145,7 +1145,7 @@ at, so every op of a family and every variant with settings carries a
 maintainer extended the rule to the groups of settings inside an alternative: a
 reply gives the alternative's own settings and lists each group by name, with
 the first sentence of its doc, how many settings it holds and what opens it.
-`sfm xform --op-help` and Python's `normal_op_help` print every setting, since a
+`sfm xform --op-help` and Python's `op_help` print every setting, since a
 person can scroll and the command line has no second call.
 
 A new member then appears on every surface with no other change.
@@ -1595,10 +1595,10 @@ as it was evaluated.
 `the_registry_lists_every_op_and_the_family_s_members` and two tests of the
 texts, in `sfmtool-ops`, check every registered op. The tests of the surfaces
 check only that each member of the family is in the two MCP tools, has a
-background operation and is in Python's `NORMAL_OPS`: PR #1849 registered an op
-that was on no surface, and no test objected. Missing are the test the draft
-proposes ([The `Op` trait](#the-op-trait)), that each op is on each surface or
-states why not, and one that each surface offers every setting.
+background operation and was in Python's `NORMAL_OPS`, since removed: PR #1849
+registered an op that was on no surface, and no test objected. Missing are the
+test the draft proposes ([The `Op` trait](#the-op-trait)), that each op is on
+each surface or states why not, and one that each surface offers every setting.
 
 ### The next op: Prune Covered Observations
 
@@ -1658,12 +1658,16 @@ gives the reasons:
 ### Open choices
 
 - **Whether Refine All Normals says "unchanged"** where no normal turned. It
-  always writes a next version, as it did. To decide in step 5.
+  always writes a next version, as it did, on every surface. To decide in part 2
+  of step 5, where it says whether the viewer pushes a version.
 - **What MCP returns**: the sentence and the values that are not per element, and
   the others on request. The values schema has to mark which those are. The
   recommended answer. Part 3 of step 4 left it open: the tool of an op returns
   the sentence and no values, as before. To decide in step 5, whose two ops have
-  values per point.
+  values per point. The `PerPoint` value waits for it: which field type marks a
+  value per point, what its indexes name in a run that says its input is
+  unchanged, and what a reply leaves out. Until then the per-point statuses are
+  the field `points` of the two ops' values, which Python returns whole.
 
 ## Migration plan
 
@@ -1722,7 +1726,7 @@ One op at a time, each step leaving every surface working:
    `bench::expand_track_views`
    ([core/bench/expand-track-views.md](../core/bench/expand-track-views.md)),
    with its params and values derived. It is on four surfaces, Python's
-   `sfmtool.bench.expand_track_views`, `sfm xform --expand-track-views`
+   `sfmtool.ops.run`, `sfm xform --expand-track-views`
    ([cli/reconstruction/xform/expand-track-views-command.md](../cli/reconstruction/xform/expand-track-views-command.md)),
    the viewer's `Expand All Track Views...` and the MCP tool
    `expand_all_track_views`
@@ -1770,8 +1774,29 @@ One op at a time, each step leaving every surface working:
      the [settled](#settled-choices) and [open choices](#open-choices) change,
      which the PR lists.
 5. Refine All Normals and Expand All Track Views moved onto the same path, which
-   adds the photographs. The surfaces written by hand for Expand All Track Views
-   stay as they are until then. Done when no surface calls `refine_normals_by`
+   adds the photographs, in two parts: the crate, Python and `sfm xform`, then
+   the viewer and MCP.
+
+   Part 1 is built. The counts of `RefineNormalsReport` are values;
+   `PhotographScope::images` lists the images whose photographs an op reads;
+   `sfmtool.ops.run` reads those, through the caller's photograph cache or one of
+   its own, under the run's `Progress`; and `--refine-normals` and
+   `--expand-track-views` are `OpTransform` rows, as
+   `--prune-covered-observations` is
+   ([ops.md](../ops.md#the-surfaces)). The bindings, transform classes, parsers,
+   help functions and sentences that Python and `sfm xform` had for the two are
+   gone.
+
+   Part 2 is left: `start_op` prepares the photographs of an op that declares
+   them, decoding under the task's progress with the node's photograph cache; the
+   viewer's start function, job, gate and sentence of each of the two, their two
+   settings dialogs where the shared one can serve, and their `Command` variants
+   in MCP are removed; and the [open choices](#open-choices) that need these two
+   ops are settled: whether Refine All Normals says "unchanged", what MCP
+   returns, and with it the `PerPoint` value. Refine All Normals keeps its
+   submenu with an entry per member.
+
+   The step is done when no surface calls `refine_normals_by`
    for a whole reconstruction, the counts of `RefineNormalsReport` are values,
    and the binding, start function, job and sentences written by hand for each
    of the two are gone.

@@ -665,10 +665,10 @@ bitmaps are attached separately via
 `recon.clone_with_changes(patch_bitmaps=<(N, R, R, 4) uint8>)` (the frame must be
 present, so pass `patches=` in the same call unless one is already attached);
 `PatchCloud.render_bitmaps` and `PatchCloud.refine_keypoints(render_bitmaps=True)`
-render them. The commands that turn patch normals run
-`sfmtool.bench.refine_normals`, `sfm xform --refine-normals` with the
-masked-plane normal by default and `sfm embed-patches`, `inspect --strips` and
-`compare --strips` with the grown-plane normal; it returns a new
+render them. The commands that turn patch normals run the op
+`refine_all_normals` through `sfmtool.ops.run`, `sfm xform --refine-normals`
+with the masked-plane normal by default and `sfm embed-patches`, `inspect
+--strips` and `compare --strips` with the grown-plane normal; it returns a new
 reconstruction carrying the turned frames
 ([refine-normals.md](../bench/refine-normals.md)).
 

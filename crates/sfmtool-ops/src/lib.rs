@@ -13,16 +13,12 @@
 //! The ops so far are the bench's three normal steps, members of the
 //! [`TrackNormal`] family, Refine All Normals, whose params choose one of
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
-//! Views and Prune Covered Observations. The viewer's MCP tools,
-//! the Python binding `sfmtool.bench.refine_normals` and `sfm xform
-//! --refine-normals` run a member of the family with its params as JSON.
-//! The viewer's `Expand All Track Views...`, its MCP tool
-//! `expand_all_track_views`, the Python binding
-//! `sfmtool.bench.expand_track_views` and `sfm xform --expand-track-views`
-//! run Expand All Track Views. Prune Covered Observations is on every surface
-//! through code that names no op: the Python binding `sfmtool.ops.run` and
-//! `sfm xform --prune-covered-observations`, and the viewer's
-//! `AppState::start_op` with its menu entries, settings dialog and MCP tool.
+//! Views and Prune Covered Observations. `sfmtool.ops.run` in Python and the
+//! options of `sfm xform` that run an op take each of the last three through
+//! code that names no op, which reads the photographs the op declares. In the
+//! viewer, `AppState::start_op` with its menu entries, settings dialog and MCP
+//! tool does so for Prune Covered Observations, and the other two and the
+//! normal steps have code of their own.
 //!
 //! What a run reads besides its ports is a resource, which the caller
 //! prepares and passes in an [`OpContext`]: the decoded [`Photographs`], and

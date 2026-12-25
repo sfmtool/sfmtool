@@ -7,29 +7,39 @@ registry fails here until it is on both surfaces or has a reason. The viewer's
 menu and its MCP tools are gone through by two Rust tests of ``sfm-explorer``,
 ``every_op_is_on_the_menu_or_says_why_not`` and ``every_op_has_a_tool``."""
 
+import shutil
+from pathlib import Path
+
+import click
+import numpy as np
 import pytest
+from click.testing import CliRunner
 
 from sfmtool import bench, ops
+from sfmtool.cli import main
+from sfmtool.fileio import write_image_rgb
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
-from sfmtool.xform import ExpandTrackViewsTransform, OpTransform, RefineNormalsTransform
+from sfmtool.xform import OpTransform
 from sfmtool.xform._arg_parser import parse_transform_args
 
-from .conftest import SEOUL_BULL_GROUND_TRUTH
+from .conftest import (
+    SEOUL_BULL_DIR,
+    SEOUL_BULL_GROUND_TRUTH,
+    with_shortened_tracks,
+)
 
 # The ops that `sfmtool.ops.run` refuses, and the function that does the same.
 PYTHON_FUNCTIONS = {
     "grown_plane_normal": bench.grown_plane_normal,
     "pairwise_flow_normal": bench.pairwise_flow_normal,
     "masked_plane_normal": bench.masked_plane_normal,
-    "refine_all_normals": bench.refine_normals,
-    "expand_all_track_views": bench.expand_track_views,
 }
 
-# The option that runs each op, and the step it is parsed to.
+# The option that runs each op.
 XFORM_OPTIONS = {
-    "refine_all_normals": ("--refine-normals", RefineNormalsTransform),
-    "expand_all_track_views": ("--expand-track-views", ExpandTrackViewsTransform),
-    "prune_covered_observations": ("--prune-covered-observations", OpTransform),
+    "refine_all_normals": "--refine-normals",
+    "expand_all_track_views": "--expand-track-views",
+    "prune_covered_observations": "--prune-covered-observations",
 }
 
 ONE_TRACK = (
@@ -62,11 +72,107 @@ def test_every_op_runs_from_python():
 def test_every_op_runs_from_xform_or_says_why_not():
     assert set(XFORM_OPTIONS) | set(NOT_IN_XFORM) == set(ops.OPS)
     assert not set(XFORM_OPTIONS) & set(NOT_IN_XFORM)
-    for op_id, (option, transform) in XFORM_OPTIONS.items():
+    for op_id, option in XFORM_OPTIONS.items():
         (step,) = parse_transform_args([option])
-        assert type(step) is transform
-        assert not isinstance(step, OpTransform) or step.op_id == op_id
+        assert type(step) is OpTransform
+        assert step.op_id == op_id
     # The reason given for a normal op is that `--refine-normals` takes it.
     for op_id in NOT_IN_XFORM:
         (step,) = parse_transform_args(["--refine-normals", op_id])
-        assert step.normal["op"] == op_id
+        assert step.params["normal"]["op"] == op_id
+
+
+@pytest.mark.parametrize("op_id", XFORM_OPTIONS)
+def test_an_op_does_the_same_from_xform_as_from_python(op_id, capsys):
+    """Read in place from the checked-in ground truth, never written. The two
+    surfaces read the photographs themselves, where the op reads any."""
+    recon = SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
+    if ops.op_info(op_id)["reads"]:
+        # A few points, since a run on them costs more than a prune of them all.
+        recon, _ = with_shortened_tracks(recon)
+    (step,) = parse_transform_args([XFORM_OPTIONS[op_id]])
+    out = step.apply(recon)
+    done = ops.run(op_id, EditedReconstruction(recon), step.params)
+    assert done.changed, "test setup: the run changes nothing"
+    # A run that takes longer than 5 s prints how far it is on lines before.
+    assert capsys.readouterr().out.splitlines()[-1] == f"  {done.outcome}"
+    expected = done.reconstruction.materialize()[0]
+    for column in (
+        "positions_xyzw",
+        "normals",
+        "colors",
+        "track_image_indexes",
+        "track_point_indexes",
+        "keypoints_xy",
+    ):
+        np.testing.assert_array_equal(getattr(out, column), getattr(expected, column))
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    """A workspace in ``tmp_path`` with six points of the ground truth in it and
+    no photographs: the reconstruction and its file."""
+    for name in (".sfm-workspace.json", SEOUL_BULL_GROUND_TRUTH.name):
+        shutil.copy(SEOUL_BULL_DIR / name, tmp_path / name)
+    whole = SfmrReconstruction.load(str(tmp_path / SEOUL_BULL_GROUND_TRUTH.name))
+    assert Path(whole.workspace_dir).samefile(tmp_path)
+    recon, _ = with_shortened_tracks(whole)
+    path = tmp_path / "few.sfmr"
+    recon.save(str(path), operation="test subset")
+    return recon, path
+
+
+def _xform(path, *option):
+    out = path.with_name("out.sfmr")
+    result = CliRunner().invoke(main, ["xform", str(path), str(out), *option])
+    assert not out.exists()
+    return result
+
+
+@pytest.mark.parametrize("option", XFORM_OPTIONS.values())
+def test_a_reconstruction_the_op_refuses_is_a_usage_error(workspace, option):
+    """An embedded_patches value with no patch frames, which no file holds,
+    refused before a photograph is read, since the workspace holds none."""
+    recon, _ = workspace
+    (step,) = parse_transform_args([option])
+    with pytest.raises(click.UsageError, match="patch frame") as raised:
+        step.apply(recon.clone_with_changes(patches=None))
+    # It is no sift_files reconstruction, so the conversion is no remedy.
+    assert "--to-embedded-patches" not in str(raised.value)
+
+
+@pytest.mark.parametrize("option", ["--refine-normals", "--expand-track-views"])
+def test_a_photograph_of_another_size_is_a_failure_of_the_step(workspace, option):
+    recon, path = workspace
+    for name in recon.image_names:
+        write_image_rgb(path.parent / name, np.zeros((8, 6, 3), np.uint8))
+    result = _xform(path, option)
+    assert result.exit_code == 1, result.output
+    assert "is 6x8 but its camera is" in result.output
+
+
+@pytest.mark.parametrize("option", ["--refine-normals", "--expand-track-views"])
+def test_a_missing_photograph_is_a_failure_of_the_step(workspace, option):
+    recon, path = workspace
+    result = _xform(path, option)
+    assert result.exit_code == 1, result.output
+    assert any(name in result.output for name in recon.image_names)
+
+
+@pytest.mark.parametrize("resolution, photographs", [(1000, False), (900, True)])
+def test_a_run_too_large_for_memory_is_a_usage_error(
+    workspace, resolution, photographs
+):
+    """Refused at 1000 before a photograph is read, so none is there, and at 900
+    only once the photographs are read and known to be in colour."""
+    recon, path = workspace
+    settings = f"resolution={resolution},read_half_extents=8"
+    if photographs:
+        # Without them, the check passes and the read fails.
+        result = _xform(path, "--refine-normals", settings)
+        assert result.exit_code == 1, result.output
+        for name in recon.image_names:
+            shutil.copy(SEOUL_BULL_DIR / name, path.parent / name)
+    result = _xform(path, "--refine-normals", settings)
+    assert result.exit_code == 2, result.output
+    assert "`resolution` is too large" in result.output

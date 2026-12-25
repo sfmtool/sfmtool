@@ -31,8 +31,8 @@ use sfmtool_core::reconstruction::ObservationSource;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::{
     registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
-    OutputValue, Photographs, PruneCoveredObservations, ReconstructionInput, ReconstructionOutput,
-    RefineAllNormals, RefineAllNormalsOptions, Resource, Resources,
+    OutputValue, PhotographScope, Photographs, PruneCoveredObservations, ReconstructionInput,
+    ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, Resource, Resources,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -365,6 +365,30 @@ fn a_run_without_a_resource_the_op_reads_is_refused() {
 /// A cancel is [`OpError::Cancelled`] from every op, whether it comes before
 /// the run or during it.
 #[test]
+fn a_scope_names_the_images_of_the_input_as_it_stands() {
+    let mut edited = solve();
+    let every: Vec<usize> = (0..IMAGES).collect();
+    assert_eq!(PhotographScope::All.images(&edited), every);
+    assert_eq!(PhotographScope::Observed.images(&edited), every);
+
+    // With every point but one deleted, the images that point observes.
+    let kept = 1;
+    let deleted: Vec<u32> = edited.live_indexes().filter(|&i| i != kept).collect();
+    edited.delete_points(&deleted).unwrap();
+    let mut observed: Vec<usize> = SOLVE
+        .point_set
+        .tracks
+        .iter()
+        .filter(|t| t.point_index == kept)
+        .map(|t| t.image_index as usize)
+        .collect();
+    observed.sort_unstable();
+    assert!((2..IMAGES).contains(&observed.len()), "{observed:?}");
+    assert_eq!(PhotographScope::Observed.images(&edited), observed);
+    assert_eq!(PhotographScope::All.images(&edited), every);
+}
+
+#[test]
 fn a_cancelled_run_is_told_from_a_failed_one() {
     let mut pending = solve();
     pending.delete_points(&[0]).unwrap();
@@ -603,16 +627,16 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
 /// those at `discarded` with their measured surface discarded.
 fn refined(outcomes: Vec<RefineNormalsOutcome>, discarded: &[usize]) -> String {
     let points = outcomes.into_iter().enumerate();
-    let report = RefineNormalsReport {
-        points: points
+    let report = RefineNormalsReport::of_points(
+        points
             .map(|(k, outcome)| RefinedNormal {
                 index: k as u32,
                 outcome,
                 surface_discarded: discarded.contains(&k),
             })
             .collect(),
-        colour_test: None,
-    };
+        None,
+    );
     RefineAllNormals::text(&Default::default(), &report).outcome
 }
 
@@ -752,10 +776,7 @@ fn a_refinement_s_text_counts_what_happened_to_each_point() {
 #[test]
 fn a_refinement_s_text_says_that_its_colour_test_was_not_read() {
     let said = |colour_test| {
-        let report = RefineNormalsReport {
-            points: Vec::new(),
-            colour_test,
-        };
+        let report = RefineNormalsReport::of_points(Vec::new(), colour_test);
         RefineAllNormals::text(&Default::default(), &report).outcome
     };
     let plain = said(None);

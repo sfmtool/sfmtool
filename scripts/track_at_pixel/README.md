@@ -1066,7 +1066,7 @@ are good references, not exact truth: a built track can beat the GT ZNCC.
 | Hand moves | `bench.tilt_patch`, `translate_patch`, `translate_patch_to_pixel`, `resize_patch`, `spin_patch`, `sight_observation` |
 | Aligning a subset of views to the reference render | `PatchCloud.localize_keypoints(patch_views=…, reference_images=…)` |
 | Sub-pixel refinement against the reference render | `PatchCloud.refine_keypoints(reference_images=…)` |
-| Normal refinement (the grown-plane normal) | `bench.grown_plane_normal` (one point), `bench.refine_normals` (every point of a reconstruction) |
+| Normal refinement (the grown-plane normal) | `bench.grown_plane_normal` (one point), the op `refine_all_normals` through `sfmtool.ops.run` (every point of a reconstruction) |
 | Member coherence (a pairwise ZNCC matrix, and a split proposal) | `PatchCloud.validate_member_coherence` |
 | ZNCC self-similarity radius | `sfmtool.patches.zncc_self_similarity_parts` (one bitmap), `zncc_self_similarity_parts_stack` (a stack) |
 | Adjacency-surfel normals | `analysis.estimate_adjacency_surfel_normals` |

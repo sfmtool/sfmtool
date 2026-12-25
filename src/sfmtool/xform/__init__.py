@@ -33,7 +33,6 @@ from ._find_points_at_infinity import (
     ClassifyPointsAtInfinityTransform,
     FindPointsAtInfinityTransform,
 )
-from ._expand_track_views import ExpandTrackViewsTransform
 from ._fill_surface_gaps import FillSurfaceGapsTransform
 from ._interface import Transform
 from ._localize_keypoints import LocalizeKeypointsTransform
@@ -46,7 +45,6 @@ from ._point_filters import (
     RemoveShortTracksFilter,
 )
 from ._refine_keypoints import RefineKeypointsTransform
-from ._refine_normals import RefineNormalsTransform
 from ._rotate import RotateTransform
 from ._scale import ScaleTransform
 from ._scale_to_median_measurement import ScaleToMedianMeasurementTransform
@@ -80,13 +78,11 @@ __all__ = [
     "SelectByDistributionFilter",
     "SelectPointsFilter",
     "OpTransform",
-    "ExpandTrackViewsTransform",
     "FillSurfaceGapsTransform",
     "BundleAdjustTransform",
     "DropImageAdjustmentsTransform",
     "LocalizeKeypointsTransform",
     "RefineKeypointsTransform",
-    "RefineNormalsTransform",
     "AlignToTransform",
     "AlignToInputTransform",
     "SimilarityTransform",

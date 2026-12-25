@@ -56,7 +56,6 @@ use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 use crate::spatial::constellation_query::DEFAULTS as QUERY_DEFAULTS;
 use crate::spatial::kdf::PyLazyKdForest;
 
-mod expand_track_views;
 mod far_field;
 mod fill_surface_gaps;
 mod layers;
@@ -69,7 +68,6 @@ mod pairwise_flow_normal;
 mod patch_file;
 mod patch_read;
 mod range;
-mod refine_normals;
 mod refit_points;
 mod track_at_pixel;
 
@@ -1721,17 +1719,7 @@ pub(crate) fn views_of<'a>(
     posed: &'a PosedViews,
     pyramids: &'a crate::patches::views::PyramidSet,
 ) -> Vec<ProjectedImage<'a>> {
-    posed
-        .cameras
-        .iter()
-        .zip(&posed.poses)
-        .zip(pyramids.as_slice())
-        .map(|((camera, cam_from_world), source)| ProjectedImage {
-            camera,
-            cam_from_world,
-            source,
-        })
-        .collect()
+    posed.views(pyramids.as_slice())
 }
 
 /// The dict form of one evaluation's report.
@@ -2591,7 +2579,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(search_descriptors, m)?)?;
     m.add_function(wrap_pyfunction!(search_geometry, m)?)?;
     m.add_function(wrap_pyfunction!(commit, m)?)?;
-    expand_track_views::register(m)?;
     far_field::register(m)?;
     fill_surface_gaps::register(m)?;
     layers::register(m)?;
@@ -2604,7 +2591,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     patch_file::register(m)?;
     patch_read::register(m)?;
     range::register(m)?;
-    refine_normals::register(m)?;
     refit_points::register(m)?;
     track_at_pixel::register(m)?;
     Ok(())

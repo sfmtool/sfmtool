@@ -17,6 +17,7 @@ use rayon::prelude::*;
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::{Gamma, PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use sfmtool_core::geometry::RigidTransform;
+use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::PatchCloud;
 use sfmtool_core::CameraIntrinsics;
 
@@ -26,7 +27,7 @@ use crate::progress::PyProgress;
 use crate::PySfmrReconstruction;
 
 /// Validate that image `i` (dimensions `w × h`) matches its camera's resolution.
-pub(super) fn check_image_matches_camera(
+pub(crate) fn check_image_matches_camera(
     cam: &CameraIntrinsics,
     i: usize,
     w: u32,
@@ -151,6 +152,24 @@ impl PosedViews {
             })
             .collect();
         Self { cameras, poses }
+    }
+
+    /// The view of each image, its photograph from `photographs`, one per
+    /// image in order.
+    pub(crate) fn views<'a>(
+        &'a self,
+        photographs: &'a [TiledPhotograph],
+    ) -> Vec<ProjectedImage<'a>> {
+        self.cameras
+            .iter()
+            .zip(&self.poses)
+            .zip(photographs)
+            .map(|((camera, cam_from_world), source)| ProjectedImage {
+                camera,
+                cam_from_world,
+                source,
+            })
+            .collect()
     }
 }
 

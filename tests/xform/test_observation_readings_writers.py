@@ -231,7 +231,7 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
     reference does not see its centre, instead of storing black."""
     from sfmtool.bench import refit_points
     from sfmtool.patches import ImagePyramidSet
-    from sfmtool.xform import RefineNormalsTransform
+    from sfmtool.xform import OpTransform
 
     recon = AddPatchBitmapsTransform().apply(
         SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
@@ -276,7 +276,9 @@ def test_a_measured_points_readings_follow_its_surface_and_its_bits(
     # ``--refine-normals`` with the grown plane measures no surface, so each
     # measured point it answers for comes back unmeasured, its bitmap the flat
     # square's, whose centre carries colour.
-    turned = RefineNormalsTransform("grown_plane_normal").apply(surfaced)
+    turned = OpTransform("refine_all_normals", "grown_plane_normal", "normal").apply(
+        surfaced
+    )
     status = np.asarray(turned.patch_surface_status)
     for q in centre_unseen:
         assert status[q] == 0

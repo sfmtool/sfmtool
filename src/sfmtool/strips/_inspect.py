@@ -23,7 +23,7 @@ import click
 import numpy as np
 
 from .._sfmtool.patches import ImagePyramidSet
-from .._sfmtool.reconstruction import SfmrReconstruction
+from .._sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from ._solve import _SolveStrips
 from ._montage import PointRow, assemble_point_strips
 
@@ -100,7 +100,7 @@ def _prepare_from_sift(
     finite points' patches to their grown-plane normals and render the turned
     points' patch bitmaps. Returns the prepared recon and its photographs, read
     through ``cache`` (so the renderer reads them through the same set)."""
-    from ..bench import refine_normals
+    from .. import ops
     from ..xform import ToEmbeddedPatchesTransform
 
     # At the strips' own size (a full edge of twice the half-extent factor),
@@ -116,12 +116,19 @@ def _prepare_from_sift(
 
     print(f"  --strips: refining normals for {len(finite_listed)} listed point(s)...")
     try:
-        refined, report = refine_normals(
-            emb, images, normal="grown_plane_normal", point_indexes=finite_listed
+        done = ops.run(
+            "refine_all_normals",
+            EditedReconstruction(emb),
+            {
+                "normal": {"op": "grown_plane_normal"},
+                "point_indexes": finite_listed,
+            },
+            images=images,
         )
     except ValueError as e:
         print(f"  --strips: kept the stored normals ({e})")
         return emb, images
+    refined, report = done.reconstruction.materialize()[0], done.values
     agreement = report["mean_agreement"]
     agreement_text = "n/a" if agreement is None else f"{agreement:.2f}"
     print(

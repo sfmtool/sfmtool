@@ -314,7 +314,7 @@ runs the step as `grown_plane_normal` runs its own
 the one keyword that sets it; left out, or `None`, it takes
 `PairwiseFlowNormalOptions::default()`'s value, and a value
 `PairwiseFlowNormalOptions::check` refuses raises `ValueError` before a
-photograph is decoded. `sfmtool.bench.refine_normals` takes the same setting as
+photograph is decoded. The op `refine_all_normals` takes the same setting in
 the params of its `normal`, the op `pairwise_flow_normal`
 ([refine-normals.md](refine-normals.md) § "Python binding"). The step runs with the
 GIL released, under the `sfmtool.progress.Progress` given as `progress`, or

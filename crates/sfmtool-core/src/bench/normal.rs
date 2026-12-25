@@ -167,15 +167,50 @@ impl std::fmt::Display for NormalError {
 
 impl std::error::Error for NormalError {}
 
-/// As a value, a refusal is its sentence: the reason a point was not
-/// refined, as a report of many points carries it.
+impl NormalError {
+    /// The refusal's name, the same for every point refused for one reason, so
+    /// a caller can count the refusals of one kind.
+    pub fn name(&self) -> &'static str {
+        match self {
+            NormalError::ClusterStage => "cluster_stage",
+            NormalError::NoPatchFrame => "no_patch_frame",
+            NormalError::AtInfinity => "at_infinity",
+            NormalError::TooFewObservations(_) => "too_few_observations",
+            NormalError::BadGrownPlaneOption(_) => "bad_grown_plane_option",
+            NormalError::BadPairwiseFlowOption(_) => "bad_pairwise_flow_option",
+            NormalError::BadMaskedPlaneOption(_) => "bad_masked_plane_option",
+            NormalError::Flow(_) => "flow",
+            NormalError::Tilt(_) => "tilt",
+            NormalError::Evaluate(_) => "evaluate",
+            NormalError::Photograph(_) => "photograph",
+            NormalError::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// A [`NormalError`] as a value: why a point was not refined, as a report of
+/// many points carries it.
+#[derive(sfmtool_params::Values)]
+struct NormalErrorValue {
+    /// The refusal's name.
+    error: String,
+    /// The refusal's sentence.
+    reason: String,
+}
+
 impl sfmtool_params::ValueField for NormalError {
+    const IS_STRUCT: bool = <NormalErrorValue as sfmtool_params::ValueField>::IS_STRUCT;
+
     fn field_type() -> sfmtool_params::FieldType {
-        sfmtool_params::FieldType::String
+        <NormalErrorValue as sfmtool_params::ValueField>::field_type()
     }
 
     fn to_field_value(&self) -> sfmtool_params::serde_json::Value {
-        sfmtool_params::serde_json::Value::String(self.to_string())
+        let value = NormalErrorValue {
+            error: self.name().to_owned(),
+            reason: self.to_string(),
+        };
+        sfmtool_params::ValueField::to_field_value(&value)
     }
 }
 

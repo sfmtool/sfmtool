@@ -10,7 +10,7 @@ Amends: [cli/reconstruction/embed-patches-command.md](../cli/reconstruction/embe
 
 `sfm embed-patches` builds a reconstruction of oriented patches from SIFT
 tracks in rounds of "refine normals, select views, refine keypoints". Each
-round's normal step runs `sfmtool.bench.refine_normals`, the grown-plane normal
+round's normal step runs the op `refine_all_normals`, the grown-plane normal
 ([core/bench/grown-plane-normal.md](../core/bench/grown-plane-normal.md)) on
 every finite point. With it the command gives better normals than with the
 photometric search it replaced, and takes three to five times as long, most of

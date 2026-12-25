@@ -173,7 +173,7 @@ thereafter (the per-round obliquity drop).
    directions (`to_embedded_patches`'s `normal="mean_viewing"`).
 2. **Turn the patch to its grown-plane normal.** Each finite point's patch is
    turned about its centre to the normal of the one plane its views agree on —
-   `sfmtool.bench.refine_normals` at the pipeline's `resolution`, its other
+   the op `refine_all_normals` at the pipeline's `resolution`, its other
    settings at their defaults, the bench's *Grown Plane Normal* with every
    observation of the point's track `in`
    ([refine-normals.md](../bench/refine-normals.md)). The value it reads
@@ -246,7 +246,7 @@ over Rust kernels reached through the PyO3 bindings:
 - The patch frame is built once by `SfmrReconstruction.to_embedded_patches`
   (mean-viewing seed, feature-size extent) and read back as the cloud via
   `recon.patches`; its normal is then turned by the grown-plane normal
-  (`sfmtool.bench.refine_normals`, [refine-normals.md](../bench/refine-normals.md))
+  (the op `refine_all_normals`, [refine-normals.md](../bench/refine-normals.md))
   at the carried-in SIFT keypoints, and the cloud the later kernels run on is
   the `.patches` of the value it returns (steps 0–2). The stored bitmaps come
   from the sub-pixel keypoint refinement (step 5), rendered at the final

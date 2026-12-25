@@ -40,7 +40,9 @@ The steps that read photographs through pyramids (`--refine-normals`,
 `--clear-inconsistent-colour`) read
 them with
 `ImagePyramidSet.read(recon, cache=…)`
-([patch-cloud.md](../../../core/patch/patch-cloud.md#cameraviews)), the
+([patch-cloud.md](../../../core/patch/patch-cloud.md#cameraviews)), or, for the
+steps that run an op, with `sfmtool.ops.run(…, cache=…)`
+([ops.md](../../../ops.md#the-surfaces)), the
 photographs `workspace_dir / image_name` of the reconstruction as it stands at
 that step, through one `PhotographCache` that `apply_transforms`
 ([_apply.py](../../../../src/sfmtool/xform/_apply.py)) makes with the default
@@ -944,7 +946,7 @@ keys, the output and the report file.
 
 Adds to each point's track an observation in every image that sees the
 point's patch and that the track's thresholds take in, the op Expand All
-Track Views through `sfmtool.bench.expand_track_views`
+Track Views through `sfmtool.ops.run`
 ([expand-track-views.md](../../../core/bench/expand-track-views.md)). The
 value sets the op's settings in the text form
 ([params.md](../../../params.md#the-text-form)), a key being a source of

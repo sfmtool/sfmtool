@@ -25,8 +25,8 @@ from sfmtool.xform import (
     BundleAdjustTransform,
     DropPatchBitmapsTransform,
     LocalizeKeypointsTransform,
+    OpTransform,
     RefineKeypointsTransform,
-    RefineNormalsTransform,
 )
 from sfmtool.patches import ImagePyramidSet
 
@@ -232,7 +232,7 @@ def test_refine_normals_keeps_stored_references():
     moved = (stored >= 0) & (stored != picked)
     recon = with_bitmaps.clone_with_changes(reference_observations=stored)
 
-    out = RefineNormalsTransform("grown_plane_normal").apply(recon)
+    out = OpTransform("refine_all_normals", "grown_plane_normal", "normal").apply(recon)
     refs = np.asarray(out.reference_observations)
     np.testing.assert_array_equal(refs[stored >= 0], stored[stored >= 0])
     # A point the run did not rewrite keeps its normal and every other column

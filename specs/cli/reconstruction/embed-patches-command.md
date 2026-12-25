@@ -26,7 +26,7 @@ The conversion:
 1. **Build a patch frame.** A keypoint anchors the point's surfel, so each point
    needs a `(u, v)` frame. The command initializes each frame (normal from the
    mean viewing direction, via `to_embedded_patches`) and turns it to its
-   grown-plane normal (`sfmtool.bench.refine_normals`; see Behaviour Notes).
+   grown-plane normal (the op `refine_all_normals`; see Behaviour Notes).
 2. **Derive the keypoints over expanded, vetted patch views.** For each point,
    expand the track with the other views that geometrically see the surfel,
    photometrically vet them against a track-seeded template, and align each
@@ -104,7 +104,7 @@ input track reshaped (expanded by vetting, trimmed by drops), not copied through
   prints them (`Photographs: 17 whole decodes, 0 mipmaps made, cache budget
   15.9 GiB`).
 - **Normal step.** Each round turns every finite point's patch to its
-  grown-plane normal: `sfmtool.bench.refine_normals` with
+  grown-plane normal: the op `refine_all_normals`, through `sfmtool.ops.run`, with
   `normal` the op `grown_plane_normal` at the patch resolution
   `R` the other kernels run at (24 from this command, which has no option for
   it; the Python function `embed_patches` takes it as `resolution`), its other
@@ -324,7 +324,7 @@ which drives the Rust patch kernels through the `sfmtool._sfmtool` bindings.
   `sfm compare` and `sfm inspect`.
 - `src/sfmtool/_embed_patches.py::embed_patches` — the orchestration: a single
   `SfmrReconstruction.to_embedded_patches` bridge (the only `.sift` read) followed
-  by each round's normal step (`sfmtool.bench.refine_normals`), the Rust patch
+  by each round's normal step (the op `refine_all_normals`), the Rust patch
   kernels exposed on `PatchCloud`, run over the embedded recon
   (`select_views` → `localize_keypoints` → `refine_keypoints`), and the
   `compact_to_embedded_patches` write tail. The kernels' cloud is the patch

@@ -9,7 +9,7 @@ track's thresholds take in: the reconstruction's geometry says which images
 see the patch from its front and show what the track's own views show, and
 each is scored against the point's stored bitmap. It is the op Expand All
 Track Views ([ops.md](../../../ops.md)) run from the command line, through
-`sfmtool.bench.expand_track_views`
+`sfmtool.ops.run`
 ([expand-track-views.md](../../../core/bench/expand-track-views.md)). It
 removes and moves no observation, moves no point, no patch and no camera, and
 reads the workspace's photographs.
@@ -21,16 +21,15 @@ sfm xform <input.sfmr> [<output.sfmr>] --expand-track-views [KEY=VALUE][,KEY=VAL
 sfm xform --op-help expand_all_track_views
 ```
 
-The operation is `ExpandTrackViewsTransform` in
-[_expand_track_views.py](../../../../src/sfmtool/xform/_expand_track_views.py),
-parsed by `parse_expand_track_views_params` in
+The operation is an `OpTransform` in
+[_op.py](../../../../src/sfmtool/xform/_op.py), which holds the id
+`expand_all_track_views` and the settings,
+parsed from a row of `_TRANSFORM_OPTIONS` in
 [_arg_parser.py](../../../../src/sfmtool/xform/_arg_parser.py) and declared as
 the `--expand-track-views` Click option in
 [xform.py](../../../../src/sfmtool/_commands/xform.py). The op is
 `ExpandAllTrackViews` in
-[sfmtool-ops expand.rs](../../../../crates/sfmtool-ops/src/expand.rs), reached
-through its binding in
-[sfmtool-py bench/expand_track_views.rs](../../../../crates/sfmtool-py/src/bench/expand_track_views.rs).
+[sfmtool-ops expand.rs](../../../../crates/sfmtool-ops/src/expand.rs).
 
 **The value is the op's settings**, in the text form of a settings value
 ([params.md § "The text form"](../../../params.md#the-text-form)). The op's
@@ -58,9 +57,8 @@ schema, so neither the parser nor the help holds a list of keys in Python.
 
 The option is declared with an optional value (`is_flag=False,
 flag_value=""`), as the other `xform` options with `key=value` strings are.
-`parse_expand_track_views_params` hands the value to the binding's
-`parse_expand_track_views_text`, and raises each refusal as a
-`click.UsageError`, before the reconstruction is loaded. The message names
+`sfmtool.ops.parse_op_text` reads the value, and the parser raises each refusal
+as a `click.UsageError`, before the reconstruction is loaded. The message names
 the key and points to `--op-help expand_all_track_views`:
 
 - a key the op does not have, with the keys at its level
@@ -76,23 +74,21 @@ another option leaves that option alone.
 
 ## What it requires
 
-- **An `embedded_patches` reconstruction.** `ExpandTrackViewsTransform` sets
-  `required_feature_source = "embedded_patches"`, so `xform/_apply.py` checks
-  the reconstruction as it stands at that step and refuses `sift_files` with
-  a `click.UsageError` naming `sfm xform --to-embedded-patches`. An added
+- **An `embedded_patches` reconstruction with patch frames.** The op refuses
+  one with no inline keypoints or no patch frames before any image is read, and
+  for a `sift_files` reconstruction the message adds that `sfm xform
+  --to-embedded-patches` converts it. An added
   observation is a keypoint and not a feature of a `.sift` file, and only an
   embedded-patches reconstruction stores keypoints.
-- **Patch frames.** A reconstruction with no patch frames is refused with a
-  `ValueError` naming `--to-embedded-patches` before any image is read.
-- **The photographs**, one per image, `workspace_dir / image_name`, read by
-  `ImagePyramidSet.read(recon, cache=…)` through the run's photograph cache
-  ([xform-command.md § "Photographs"](xform-command.md#photographs)). A
-  missing image or an unresolvable workspace is a `FileNotFoundError`.
+- **The photographs**, `workspace_dir / image_name`, read by the run through
+  the run's photograph cache
+  ([xform-command.md § "Photographs"](xform-command.md#photographs)), one
+  per image. A missing image is a `FileNotFoundError`.
 
-Any refusal `sfmtool.bench.expand_track_views` makes of the run as a whole
-(no posed image, for one) is raised as a `ValueError` whose message starts
-with `--expand-track-views:` and gives the refusal's sentence; `sfm xform`
-reports it as an error and writes nothing.
+A reconstruction the op refuses, as one with no posed image is too, is a usage
+error with the refusal's sentence: `sfm xform` exits with status 2 and writes
+nothing. A photograph that is missing or not its camera's size is a failure of
+the step, status 1.
 
 ## What it writes
 
@@ -123,38 +119,35 @@ already had that the evaluation turned out). A point at infinity is searched
 like any other.
 
 The output's metadata lists the step among `tool_options.transforms`, as
-`Expand track views`, or with the settings the value gave, `Expand track
+`Expand all track views`, or with the settings the value gave, `Expand all track
 views (geometry.min_relative_zncc=0.5)`.
 
 ## Console output
 
-Before the run it prints the point and image counts, and after it one line
-built from the report:
+The step prints the op's outcome, one line:
 
 ```
-  Expanding the track views of 6 points across 17 images...
-  Added 3 observations to 3 of 6 points (7 candidates)
+  added 3 observations to 3 of 6 points (7 candidates)
 ```
 
-`Added N observations to E of S points` is the report's `added`, `expanded`
+`added N observations to E of S points` is the report's `added`, `expanded`
 (the points that gained an observation) and `searched` (the points the
 sources were asked about), and `candidates` counts the images the sources
 admitted that the tracks did not observe, over every point. Where points were
 skipped, the line goes on with the count for each reason that has one, as `;
-skipped: 2 no patch frame, 1 observation turned out`. The example is the six
+skipped: 2 no patch frame, 1 observation turned out`. A run that adds no
+observation writes the reconstruction as it came. The example is the six
 points of the seoul_bull ground truth that the tests run on, with one
 observation taken out of three of the tracks.
 
 ## Progress and Ctrl-C
 
-While the run goes, `_poll_count` (in
-[_progress.py](../../../../src/sfmtool/_progress.py)) reads the newest count
-of `points` the `sfmtool.progress.Progress` the transform hands the binding
-has collected every 5 s and prints how many of the points it has counted, as
-`--refine-normals` does. A run shorter than 5 s prints no such line. Ctrl-C
-stops the run: the binding runs Python's signal handlers every 50 ms while it
-waits for the points, the `KeyboardInterrupt` cancels the run, and `sfm
-xform` prints `Aborted!`, exits with status 1 and writes nothing.
+While the run goes, it prints every 5 s how many of the photographs it has read
+and then how many of the points it has counted, as `--refine-normals` does. A
+run shorter than 5 s prints no such line. Ctrl-C stops the run: the binding runs
+Python's signal handlers every 50 ms while it waits for the points, the
+`KeyboardInterrupt` cancels the run, and `sfm xform` prints `Aborted!`, exits
+with status 1 and writes nothing.
 
 ## Ordering and interactions
 
@@ -184,22 +177,21 @@ on the command line, and every source switched off, an unknown key, a value
 of the wrong type or range, a repeated key and a key with no value are usage
 errors that name the key, refused on the command line before the
 reconstruction is loaded; what `--op-help expand_all_track_views` prints and
-what the command's help says; the summary line, with and without skipped
-points; on six points of the seoul_bull ground truth with one observation
-taken out of three of the tracks, that the transform adds observations and
-prints their count, that the output's observation count is the input's plus
-the count printed, and that every observation the input had is in the output
-at its keypoint; that a setting given to the transform reaches the run, which
-adds nothing at a bar of 1; that the command writes that output with the step in its
-metadata; a bare option before another; and the refusal of a `sift_files`
-input. The binding's tests are in
-[`tests/rust_bindings/bench/test_expand_track_views_rust_bindings.py`](../../../../tests/rust_bindings/bench/test_expand_track_views_rust_bindings.py)
+what the command's help says; on six points of the seoul_bull ground truth with
+one observation taken out of three of the tracks, that the transform adds
+observations and prints their count, that the output's observation count is the
+input's plus the count printed, and that every observation the input had is in
+the output at its keypoint; that a setting given to the transform reaches the
+run, which adds nothing at a bar of 1; that the command writes that output with
+the step in its metadata; a bare option before another; and the refusal of a
+`sift_files` input. The op's tests from Python are in
+[`tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py`](../../../../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py)
 ([expand-track-views.md](../../../core/bench/expand-track-views.md#testing)).
 
 ## Non-goals
 
 - **A subset of points.** The run takes every point.
-- **A report file.** The per-point statuses are the binding's report; the
-  command prints only the totals.
+- **A report file.** `sfmtool.ops.run` gives the per-point statuses as the
+  run's values; the command prints only the totals.
 - **Moving a keypoint or a point.** Localizing the added keypoints is
   `--refine-keypoints`.
