@@ -5856,7 +5856,8 @@ was stored, how many were turned to a plane found with low confidence, how many 
 turned by Grown Plane alone and how many were given a measured patch surface,
 the points whose normal the step kept with why (no view joined, a large turn on
 weak evidence or no plane found), the points left as they were with the reason
-for each, the points at infinity skipped, and the median turn. A run
+for each, the points at infinity skipped, and the median turn.
+ A run
 that turns no normal away from the stored one and discards no measured patch
 surface pushes no version: the reply names the version the node stands at, with
 `changed: false` and the same sentence.
@@ -6671,8 +6672,8 @@ its `report` gives the plane's σ along its weakest and strongest directions and
 says *low confidence* when that precision is low, as Track View's Action Log row
 does ([track-view.md](track-view.md) § "The toolbar"). `masked_plane_normal` runs Grown
 Plane Normal, then the plane fitted to the member cells of a square three patch
-widths across around the point, round by round. It reads no keypoint and moves
-none. A later call on the same track in the session starts from the per-cell
+widths across around the point, round by round. It reads each view at its
+keypoint and moves no keypoint. A later call on the same track in the session starts from the per-cell
 state the last one left, and skips the Grown Plane stage, while the track still
 has the patch frame that call left it at ([track-view.md](track-view.md) § "The toolbar"). Its `report` gives
 the Grown Plane stage's turn, how the masked fit ended and after how many

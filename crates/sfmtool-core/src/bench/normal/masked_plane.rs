@@ -9,7 +9,13 @@
 //! Plane Normal has run, each round of the masked fit renders every chosen
 //! view onto the current plane over a square of three half-extents a side-half, at
 //! about one photograph pixel of the finest view per sample up to twice the
-//! patch resolution, and cuts it into overlapping cells. In each view each
+//! patch resolution, and cuts it into overlapping cells. Each view is read
+//! at its keypoint, where its photograph sees the patch's centre: its render
+//! is of the read square slid onto that keypoint
+//! (`OrientedPatch::seen_at_keypoint`), as the Grown Plane stage and the
+//! surface's texel renders read it, so a view is read where its photograph
+//! shows the point whatever its pose projects, and its parallax is taken at
+//! that place. In each view each
 //! cell's shift from the reference is
 //! searched for, with its information from the reference's texture along the
 //! directions the texture locks; one height per cell is fitted across the
@@ -208,7 +214,8 @@ pub struct MaskedPlaneNormalOptions {
     /// A state the step can use also skips the Grown Plane stage under
     /// [`MaskedPlaneStart::GrownPlaneFirst`]: the state belongs to the
     /// placement it was left at, which is a masked fit's answer. The caller
-    /// passes a state only for the placement it was left at. `None`.
+    /// passes a state only for the placement it was left at, with the
+    /// keypoints its cells were read at. `None`.
     ///
     /// A state read with other settings than these is not used: one whose
     /// [`MaskedPlaneState::reading`] is not [`Self::reading`].
@@ -361,7 +368,10 @@ impl MaskedPlaneNormalOptions {
 /// reads up to eight `in` views, one per
 /// image: the one nearest the mean viewing direction is the reference, and
 /// each next the farthest in angle from those chosen. Each round renders them on the
-/// current plane over the read square, finds each view's own offset, and
+/// current plane over the read square, each view through the square slid
+/// onto its keypoint (`OrientedPatch::seen_at_keypoint`: the place its
+/// photograph sees the patch's centre, and the centre's projection for a view
+/// with no keypoint), finds the offset each view's keypoint leaves, and
 /// cuts the square into cells; per cell and view, the shift beyond the
 /// offset is searched for, by colour under
 /// [`MaskedPlaneNormalOptions::colour_reading`] where the value's colour
@@ -390,7 +400,8 @@ impl MaskedPlaneNormalOptions {
 ///
 /// The patch is turned from the normal it was given to the answer with
 /// [`tilt_patch`] and read back, its bitmap
-/// rendered. No keypoint is read or written and the centre does not move.
+/// rendered. The keypoints are read, as where each view is rendered; none is
+/// written and the centre does not move.
 ///
 /// **In a value that holds patch surfaces it also measures the patch's
 /// surface** (`specs/core/bench/masked-plane-normal.md` § "The measured patch
@@ -804,17 +815,20 @@ fn masked_pass(
     let colour_fit = fit_colour.zip(policy).filter(|(test, _)| {
         attempted.len() >= 2 && attempted.iter().all(|&(_, image)| test.judges_image(image))
     });
+    // Where each view's photograph sees the patch's centre: the place the
+    // view is read at. The turn before this pass moved no keypoint.
+    let keypoint_of = |k: usize| seed_of(&from.observations[attempted[k].0]);
     let reader = Reader {
         up,
         point,
         axes: [patch.u_axis, patch.v_axis],
         half_extent: patch.half_extent[0],
-        finest_half_px: attempted
-            .iter()
-            .zip(&directions)
-            .filter_map(|(&(_, image), d)| half_px(&patch, d.as_ref()?, &images[image as usize]))
+        finest_half_px: (0..attempted.len())
+            .filter(|&k| directions[k].is_some())
+            .filter_map(|k| half_px(&patch, &images[attempted[k].1 as usize], keypoint_of(k)))
             .fold(f64::NAN, f64::max),
         views: &views,
+        keypoints: chosen.iter().map(|&k| keypoint_of(k)).collect(),
         regions: views
             .iter()
             .map(|view| Mutex::new(ViewRegions::new(view.source, pool)))
@@ -858,6 +872,7 @@ fn masked_pass(
                 .collect();
             let all = Reader {
                 views: &all_views,
+                keypoints: order.iter().map(|&k| keypoint_of(k)).collect(),
                 regions: all_views
                     .iter()
                     .map(|view| Mutex::new(ViewRegions::new(view.source, pool)))
@@ -1162,16 +1177,22 @@ fn warm_start_fits(
     }
 }
 
-/// The patch's half-size in `view`'s photograph px, on a square of its
-/// half-extent through its centre facing the view along the unit
-/// `direction` (from the centre to the camera): the square root of the area
-/// its half-vectors span there. `None` where the camera model does not see it.
+/// The patch's half-size in `view`'s photograph px where that view reads
+/// it, on a square of its half-extent facing the view through the centre of
+/// the patch slid onto `keypoint` ([`OrientedPatch::seen_at_keypoint`], the
+/// patch's own centre with no keypoint): the square root of the area its
+/// half-vectors span there. `None` where the camera's centre is at that
+/// place or the camera model does not see it.
 fn half_px(
     patch: &OrientedPatch,
-    direction: &Vector3<f64>,
     view: &ProjectedImage<'_>,
+    keypoint: Option<[f64; 2]>,
 ) -> Option<f64> {
     const PROBE: usize = 200;
+    let center = patch
+        .seen_at_keypoint(view.camera, view.cam_from_world, keypoint)
+        .center;
+    let direction = &view_directions(center, std::slice::from_ref(view))[0]?;
     let hint = if direction.z.abs() < 0.9 {
         Vector3::z()
     } else {
@@ -1180,7 +1201,7 @@ fn half_px(
     let v = (hint - direction * direction.dot(&hint)).try_normalize(1e-12)?;
     let u = v.cross(direction);
     let h = patch.half_extent[0];
-    let facing = OrientedPatch::new(patch.center, u, v, [h, h]);
+    let facing = OrientedPatch::new(center, u, v, [h, h]);
     let j = patch_grid_jacobian(&facing, view.camera, view.cam_from_world, PROBE)?;
     let area = (j[0][0] * j[1][1] - j[0][1] * j[1][0]).abs();
     let step = 2.0 * h / PROBE as f64;
@@ -1257,10 +1278,15 @@ struct Reader<'a, 'v> {
     axes: [Vector3<f64>; 2],
     half_extent: f64,
     /// The largest half-size of the patch in photograph px over every `in`
-    /// view, each measured on a square facing that view; `NaN` with none.
+    /// view, each measured on a square facing that view where the view
+    /// reads the patch, at its keypoint; `NaN` with none.
     finest_half_px: f64,
     /// The chosen views, the reference first.
     views: &'a [ProjectedImage<'v>],
+    /// Each view's keypoint, where its photograph sees the patch's centre,
+    /// in the views' order; `None` for a view with none. A view is read at
+    /// the patch slid onto it.
+    keypoints: Vec<Option<[f64; 2]>>,
     regions: Vec<Mutex<ViewRegions<'a>>>,
     /// The colour test and each view's image, where the point is read by
     /// colour; `None` where it is read by ZNCC.
@@ -1443,6 +1469,7 @@ impl Reader<'_, '_> {
             grid.spacing,
             (grid.side / 2 + grid.margin) as u32,
             self.views,
+            &self.keypoints,
             MAX_VIEW_ANGLE_DEG,
         );
         let Some(crop_grid) = crop_grid else {
@@ -1451,6 +1478,7 @@ impl Reader<'_, '_> {
         let crops = render_crops(
             &crop_grid,
             self.views,
+            &self.keypoints,
             &self.regions,
             &angles,
             self.colour.is_some(),

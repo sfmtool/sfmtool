@@ -200,7 +200,12 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// current plane over a square of ``read_half_extents`` (default 3, 1 or more)
 /// half-extents a side-half, at about one photograph pixel of the finest view
 /// per sample and at most twice ``resolution`` samples a patch width: 48 to
-/// 144 samples a side at the defaults. It cuts the square into cells of
+/// 144 samples a side at the defaults. Each view is read at its keypoint,
+/// where its photograph sees the patch's centre: its render is of the square
+/// slid onto that keypoint, as :func:`grown_plane_normal` reads a view, so a
+/// view is read where its photograph shows the point whatever its pose
+/// projects. A view with no keypoint is read at the centre's projection. No
+/// keypoint is written. It cuts the square into cells of
 /// ``cell_side`` samples (default 8, an even number from 2 to 24) half a cell
 /// apart. ``resolution`` (default 24, 2 to 1024) is the patch resolution where
 /// the reconstruction stores no patch bitmaps; one that stores them has the

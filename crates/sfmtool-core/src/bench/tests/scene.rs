@@ -318,6 +318,18 @@ impl Scene {
         };
     }
 
+    /// Move camera `i`'s centre by `by`, in world space, keeping its
+    /// rotation and without rendering it again: the reconstruction then holds
+    /// a pose the photograph was not taken from, and the photograph's content
+    /// at a distance `d` sits about `f · |by| / d` px from where the pose
+    /// projects it, for a `by` across the line of sight.
+    pub(in crate::bench) fn displace_camera(&mut self, i: usize, by: Vector3<f64>) {
+        let centre = Vector3::from(self.centers[i]) + by;
+        self.centers[i] = [centre.x, centre.y, centre.z];
+        let rotation = self.poses[i].rotation.to_rotation_matrix();
+        self.poses[i].translation = -(rotation * centre);
+    }
+
     /// The same scene with its photographs cut into tiles of `tile_size` px,
     /// so that a render crosses many of them and one through a small region
     /// pool reads through them.

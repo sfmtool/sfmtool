@@ -11,6 +11,18 @@
 //! is read through its photograph's pyramid and one coarser is upsampled
 //! bilinearly.
 //!
+//! **Each view is read at its keypoint.** A keypoint marks where its
+//! photograph sees the patch's centre, so a view's crop is rendered through
+//! the read square slid onto that view's keypoint
+//! ([`OrientedPatch::seen_at_keypoint`]), the square the bench's slid patch
+//! is for the read square, and the view's angle to the plane is measured at
+//! that slid square. The slid square is a parallel copy of the read square,
+//! so every view still reads the round's plane direction on the one grid,
+//! each about the place its own keypoint names. A view with no keypoint, or
+//! whose keypoint's ray gives no slid patch, is read on the square as it
+//! stands, at the centre's projection, which is the same fallback
+//! `seen_at_keypoint` gives a view's tile everywhere else.
+//!
 //! A crop's grey values are `f32`, as [`GrayImage`] holds them, with a
 //! rounding far below that of the 8-bit photographs. The grid's geometry is
 //! `f64`, as the camera models are.
@@ -58,9 +70,12 @@ impl CropGrid {
     /// `half_extent` whose in-plane axis `u` (and `v` where `u` is within a
     /// few degrees of `normal`) sets the crops' axes; with, for each of
     /// `views`, the degrees between its line of sight and the plane's normal,
-    /// or `None` where it does not see the plane at the point: it is more
-    /// than `max_view_angle_deg` from the normal, its centre is at the point,
-    /// or the point does not project into its camera's model. No grid where
+    /// or `None` where it does not see the plane where it reads it: it is
+    /// more than `max_view_angle_deg` from the normal, its centre is at that
+    /// place, or the place does not project into its camera's model. A view
+    /// reads the plane at the patch slid onto its keypoint, the one of
+    /// `keypoints` at its index, and at the point with none
+    /// ([`OrientedPatch::seen_at_keypoint`]). No grid where
     /// the inputs are not finite or the patch's axes give no in-plane axis.
     ///
     /// The crops' first axis is `u` projected onto the plane and normalised,
@@ -76,10 +91,19 @@ impl CropGrid {
         spacing: f64,
         half_width: u32,
         views: &[ProjectedImage<'_>],
+        keypoints: &[Option<[f64; 2]>],
         max_view_angle_deg: f64,
     ) -> (Option<CropGrid>, Vec<Option<f64>>) {
         let sized = spacing.is_finite() && spacing > 0.0 && half_width > 0;
-        let found = angles_on(point, normal, axes, half_extent, views, max_view_angle_deg);
+        let found = angles_on(
+            point,
+            normal,
+            axes,
+            half_extent,
+            views,
+            keypoints,
+            max_view_angle_deg,
+        );
         let (Some((normal, x_axis, v_axis, angles)), true) = (found, sized) else {
             return (None, vec![None; views.len()]);
         };
@@ -103,7 +127,8 @@ impl CropGrid {
     }
 
     /// The crop as an oriented patch: centred on the point, on the round's
-    /// plane, half `half_width` samples a side.
+    /// plane, half `half_width` samples a side. A view reads it slid onto
+    /// its keypoint ([`render_crops`]).
     fn crop_patch(&self) -> OrientedPatch {
         let plane = &self.plane;
         let half = f64::from(self.half_width) * plane.spacing;
@@ -126,6 +151,7 @@ fn angles_on(
     axes: [Vector3<f64>; 2],
     half_extent: f64,
     views: &[ProjectedImage<'_>],
+    keypoints: &[Option<[f64; 2]>],
     max_view_angle_deg: f64,
 ) -> Option<(Vector3<f64>, Vector3<f64>, Vector3<f64>, Vec<Option<f64>>)> {
     let finite = point
@@ -143,7 +169,11 @@ fn angles_on(
     let probe = OrientedPatch::new(point, x_axis, v_axis, [half_extent, half_extent]);
     let angles = views
         .iter()
-        .map(|view| view_angle_deg(&probe, normal, view, max_view_angle_deg))
+        .zip(keypoints)
+        .map(|(view, &keypoint)| {
+            let seen = probe.seen_at_keypoint(view.camera, view.cam_from_world, keypoint);
+            view_angle_deg(&seen, normal, view, max_view_angle_deg)
+        })
         .collect();
     Some((normal, x_axis, v_axis, angles))
 }
@@ -168,9 +198,9 @@ fn crop_axes(
     }
 }
 
-/// The degrees between `view`'s line of sight to the centre of `probe` and
-/// `normal`, `probe`'s own; `None` where the view does not see it, as
-/// [`CropGrid::new`] says.
+/// The degrees between `view`'s line of sight to the centre of `probe`, the
+/// patch as that view sees it, and `normal`, `probe`'s own; `None` where the
+/// view does not see it, as [`CropGrid::new`] says.
 fn view_angle_deg(
     probe: &OrientedPatch,
     normal: Vector3<f64>,
@@ -211,7 +241,12 @@ pub(super) struct Crop {
     pub(super) image: GrayImage,
     /// Whether each sample fell on the photograph.
     pub(super) valid: Vec<bool>,
-    /// The camera's centre, in world space.
+    /// Where the camera's centre stands against the crop's grid, in world
+    /// space: the camera's centre less the move of the view's slid square
+    /// from the plane's point, which is zero for a view read at the point.
+    /// The sample at grid coordinates `q` is read along the ray from
+    /// `plane.world(q)` to this, so a cell's parallax is taken at the place
+    /// the view reads the cell.
     pub(super) centre: Vector3<f64>,
     /// Degrees between the view's line of sight and the plane's normal.
     pub(super) angle_deg: f64,
@@ -237,10 +272,12 @@ pub(super) struct StoredCrop {
     pub(super) scale: f32,
 }
 
-/// Render the crop of every view `angles` has an angle for, on `grid`,
-/// through its camera model, with its stored samples ([`Crop::stored`]) where
-/// `keep_stored`; `None` for the others. `angles` is the second half of
-/// [`CropGrid::new`]'s answer for the same `views`.
+/// Render the crop of every view `angles` has an angle for, on `grid` slid
+/// onto the view's keypoint ([`OrientedPatch::seen_at_keypoint`], the grid as
+/// it stands for a view with none), through its camera model, with its stored
+/// samples ([`Crop::stored`]) where `keep_stored`; `None` for the others.
+/// `angles` is the second half of [`CropGrid::new`]'s answer for the same
+/// `views` and `keypoints`.
 ///
 /// The views are rendered in parallel, each through its own kept regions in
 /// `regions`, one per view; each crop depends on its own view alone, and they
@@ -248,6 +285,7 @@ pub(super) struct StoredCrop {
 pub(super) fn render_crops(
     grid: &CropGrid,
     views: &[ProjectedImage<'_>],
+    keypoints: &[Option<[f64; 2]>],
     regions: &[Mutex<ViewRegions<'_>>],
     angles: &[Option<f64>],
     keep_stored: bool,
@@ -255,14 +293,24 @@ pub(super) fn render_crops(
 ) -> Result<Vec<Option<Crop>>, PhotographReadError> {
     views
         .par_iter()
+        .zip(keypoints)
         .zip(regions)
         .zip(angles)
-        .map(|((view, regions), angle)| {
+        .map(|(((view, &keypoint), regions), angle)| {
             let Some(angle_deg) = *angle else {
                 return Ok(None);
             };
             let mut regions = regions.lock().unwrap_or_else(PoisonError::into_inner);
-            render_crop(grid, view, &mut regions, angle_deg, keep_stored, progress).map(Some)
+            render_crop(
+                grid,
+                view,
+                keypoint,
+                &mut regions,
+                angle_deg,
+                keep_stored,
+                progress,
+            )
+            .map(Some)
         })
         .collect()
 }
@@ -270,13 +318,20 @@ pub(super) fn render_crops(
 fn render_crop(
     grid: &CropGrid,
     view: &ProjectedImage<'_>,
+    keypoint: Option<[f64; 2]>,
     regions: &mut ViewRegions<'_>,
     angle_deg: f64,
     keep_stored: bool,
     progress: &Progress<'_>,
 ) -> Result<Crop, PhotographReadError> {
     let side = grid.side();
-    let patch = grid.crop_patch();
+    // The read square as this view sees it: slid onto its keypoint. The
+    // slide moves the centre alone, so the crop keeps the grid's axes,
+    // spacing and size.
+    let patch = grid
+        .crop_patch()
+        .seen_at_keypoint(view.camera, view.cam_from_world, keypoint);
+    let slide = patch.center.coords - grid.plane.point;
     let sampler =
         SamplerChoice::per_view().for_patch_frame(&patch, view.camera, view.cam_from_world, side);
     let mut map = WarpMap::from_patch(&patch, view.camera, view.cam_from_world, side);
@@ -359,7 +414,7 @@ fn render_crop(
     Ok(Crop {
         image,
         valid,
-        centre: view.cam_from_world.inverse_translation_origin().coords,
+        centre: view.cam_from_world.inverse_translation_origin().coords - slide,
         angle_deg,
         stored,
     })

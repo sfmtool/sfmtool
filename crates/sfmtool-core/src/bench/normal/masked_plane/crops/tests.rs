@@ -86,6 +86,7 @@ fn grid_on(
         SPACING,
         half_width,
         views,
+        &vec![None; views.len()],
         MAX_ANGLE_DEG,
     )
 }
@@ -153,17 +154,18 @@ fn texture(a: f64, b: f64) -> f64 {
     128.0 + 30.0 * (2.0 / f64::from(waves)).sqrt() * sum
 }
 
-/// Two views 90° apart, rendered on the plane they photograph, show the same
-/// texture at the same samples: the crops differ far less than one crop
-/// differs from itself shifted by two samples.
-#[test]
-fn crops_on_the_photographed_plane_line_up() {
+/// The plane the two captures photograph, and its texture's axes.
+fn photographed_plane() -> (Vector3<f64>, Vector3<f64>, Vector3<f64>) {
     let normal = Vector3::new(0.3, -0.2, 1.0).normalize();
     let e1 = (Vector3::x() - normal * normal.x).normalize();
-    let e2 = normal.cross(&e1);
-    let camera = pinhole();
-    // Two cameras 45° off the normal on opposite sides.
-    let captures: Vec<(RigidTransform, TiledPhotograph)> = [e1, -e1]
+    (normal, e1, normal.cross(&e1))
+}
+
+/// Two cameras 45° off the plane's normal on opposite sides, looking at the
+/// origin: each one's centre, pose and photograph of the textured plane.
+fn two_captures(camera: &CameraIntrinsics) -> Vec<(Vector3<f64>, RigidTransform, TiledPhotograph)> {
+    let (normal, e1, e2) = photographed_plane();
+    [e1, -e1]
         .into_iter()
         .map(|side| {
             let centre = (normal + side).normalize() * DISTANCE;
@@ -179,54 +181,152 @@ fn crops_on_the_photographed_plane_line_up() {
                 let p = centre - ray * (normal.dot(&centre) / normal.dot(&ray));
                 texture(p.dot(&e1), p.dot(&e2))
             });
-            (pose, source)
+            (centre, pose, source)
         })
-        .collect();
-    let views: Vec<ProjectedImage<'_>> = captures
-        .iter()
-        .map(|(pose, source)| ProjectedImage {
-            camera: &camera,
-            cam_from_world: pose,
-            source,
-        })
-        .collect();
-    let (grid, angles) = grid_on(normal, [Vector3::x(), Vector3::y()], 48, &views);
+        .collect()
+}
+
+/// The crops of `views`, each read at its entry of `keypoints`, on the
+/// photographed plane's grid of 96 samples a side.
+fn crops_of(views: &[ProjectedImage<'_>], keypoints: &[Option<[f64; 2]>]) -> Vec<Crop> {
+    let (normal, ..) = photographed_plane();
+    let (grid, angles) = CropGrid::new(
+        Point3::origin(),
+        normal,
+        [Vector3::x(), Vector3::y()],
+        HALF_EXTENT,
+        SPACING,
+        48,
+        views,
+        keypoints,
+        MAX_ANGLE_DEG,
+    );
     let grid = grid.unwrap();
     let pool = RegionPool::for_kernel_call();
     let regions: Vec<Mutex<ViewRegions<'_>>> = views
         .iter()
         .map(|v| Mutex::new(ViewRegions::new(v.source, &pool)))
         .collect();
-    let crops: Vec<Crop> = render_crops(&grid, &views, &regions, &angles, false, &Progress::none())
-        .unwrap()
-        .into_iter()
-        .map(Option::unwrap)
+    render_crops(
+        &grid,
+        views,
+        keypoints,
+        &regions,
+        &angles,
+        false,
+        &Progress::none(),
+    )
+    .unwrap()
+    .into_iter()
+    .map(Option::unwrap)
+    .collect()
+}
+
+/// The mean absolute difference, grey levels, between the first crop and
+/// the second moved `shift` samples along the rows, over the samples both
+/// hold, a margin of 8 samples left out.
+fn difference(crops: &[Crop], shift: usize) -> f64 {
+    let side = crops[0].image.width() as usize;
+    let (a, b) = (crops[0].image.data(), crops[1].image.data());
+    let (mut sum, mut count) = (0.0f64, 0usize);
+    for r in 8..side - 8 {
+        for c in 8..side - 8 - shift {
+            let (i, j) = (r * side + c, r * side + c + shift);
+            if crops[0].valid[i] && crops[1].valid[j] {
+                sum += f64::from((a[i] - b[j]).abs());
+                count += 1;
+            }
+        }
+    }
+    sum / count as f64 * 255.0
+}
+
+/// Two views 90° apart, rendered on the plane they photograph, show the same
+/// texture at the same samples: the crops differ far less than one crop
+/// differs from itself shifted by two samples.
+#[test]
+fn crops_on_the_photographed_plane_line_up() {
+    let camera = pinhole();
+    let captures = two_captures(&camera);
+    let views: Vec<ProjectedImage<'_>> = captures
+        .iter()
+        .map(|(_, pose, source)| ProjectedImage {
+            camera: &camera,
+            cam_from_world: pose,
+            source,
+        })
         .collect();
-    let side = grid.side() as usize;
+    let crops = crops_of(&views, &[None, None]);
+    let side = crops[0].image.width() as usize;
+    assert_eq!(side, 96);
     for crop in &crops {
         let on = crop.valid.iter().filter(|&&v| v).count();
         assert!(on * 10 > 9 * side * side, "{on} of {side} squared");
         assert!((crop.angle_deg - 45.0).abs() < 1e-6);
         assert!(crop.stored.is_none());
     }
-    let difference = |shift: usize| {
-        let (a, b) = (crops[0].image.data(), crops[1].image.data());
-        let (mut sum, mut count) = (0.0f64, 0usize);
-        for r in 8..side - 8 {
-            for c in 8..side - 8 - shift {
-                let (i, j) = (r * side + c, r * side + c + shift);
-                if crops[0].valid[i] && crops[1].valid[j] {
-                    sum += f64::from((a[i] - b[j]).abs());
-                    count += 1;
-                }
-            }
-        }
-        sum / count as f64 * 255.0
-    };
-    let aligned = difference(0);
-    let shifted = difference(2);
+    let aligned = difference(&crops, 0);
+    let shifted = difference(&crops, 2);
     assert!(
         aligned < 0.25 * shifted,
         "aligned {aligned}, shifted {shifted}"
     );
+}
+
+/// The second view's pose holds its camera 0.2 scene units across its line
+/// of sight from where the photograph was taken, so the pose projects the
+/// point 10 px from where the photograph shows it. Read at its keypoint,
+/// where the photograph shows the point, its crop lines up with the first
+/// view's as it does through the right pose, and its camera stands against
+/// the grid where the photograph was taken from, to the slide's second
+/// order. Read with no keypoint it is read at the projection: its crop
+/// lines up no better than a crop moved two samples, and its camera stands
+/// where the pose puts it.
+#[test]
+fn a_view_is_read_at_its_keypoint() {
+    let camera = pinhole();
+    let captures = two_captures(&camera);
+    let (taken_from, pose, _) = &captures[1];
+    let across = Vector3::y().cross(taken_from).normalize();
+    let moved = RigidTransform {
+        rotation: pose.rotation.clone(),
+        translation: -(pose.to_rotation_matrix() * (taken_from + across * 0.2)),
+    };
+    let views = [
+        ProjectedImage {
+            camera: &camera,
+            cam_from_world: &captures[0].1,
+            source: &captures[0].2,
+        },
+        ProjectedImage {
+            camera: &camera,
+            cam_from_world: &moved,
+            source: &captures[1].2,
+        },
+    ];
+    // Each photograph shows the point at its principal point.
+    let shown = Some([f64::from(IMAGE_SIDE) / 2.0; 2]);
+    let at = moved.transform_point_homogeneous(Vector3::zeros(), 1.0);
+    let (x, y) = camera.ray_to_pixel([at.x, at.y, at.z]).unwrap();
+    let off = (x - 80.0).hypot(y - 80.0);
+    assert!((off - 10.0).abs() < 0.1, "{off} px");
+
+    let anchored = crops_of(&views, &[shown, shown]);
+    let aligned = difference(&anchored, 0);
+    let shifted = difference(&anchored, 2);
+    assert!(
+        aligned < 0.25 * shifted,
+        "aligned {aligned}, shifted {shifted}"
+    );
+    // The slid square stands `0.2² / 4` further along the keypoint's ray
+    // than the photographed point.
+    let apart = (anchored[1].centre - taken_from).norm();
+    assert!(apart < 0.011, "{apart}");
+    assert!((anchored[0].centre - captures[0].0).norm() < 1e-9);
+    assert!((anchored[1].angle_deg - 45.0).abs() < 0.5);
+
+    let projected = crops_of(&views, &[shown, None]);
+    assert!(difference(&projected, 0) > 0.75 * shifted);
+    let stands = (projected[1].centre - (taken_from + across * 0.2)).norm();
+    assert!(stands < 1e-9, "{stands}");
 }
