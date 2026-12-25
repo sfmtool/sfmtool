@@ -332,6 +332,32 @@ def test_the_options_reach_the_calibration_and_are_checked(recon, images):
         recon.calibrate_uncalibrated_images(object(), min_texels=0)
 
 
+def test_the_left_out_views_reach_the_calibration_and_are_checked(
+    recon, images, calibrated
+):
+    whole, report, _ = calibrated
+    none = np.zeros(recon.observation_count, dtype=bool)
+    # With every flag False the result is the one of the call without them.
+    _, unset = recon.calibrate_colour_model(images, left_out_views=none)
+    for key in ("observation_count", "held_out_leftover_common_stops"):
+        assert unset[key] == report[key], key
+    # Leaving out every view in one image leaves it not calibrated, and uses
+    # exactly its observations fewer.
+    flags = recon.track_image_indexes == 2
+    out, left = recon.calibrate_colour_model(images, left_out_views=flags)
+    assert left["image_observation_counts"][2] == 0
+    assert report["image_observation_counts"][2] > 0
+    assert left["image_calibrated"].tolist() == [True, True, False, True, True]
+    # The reconstruction keeps the observations.
+    assert out.observation_count == whole.observation_count
+    with pytest.raises(ValueError, match="left-out"):
+        recon.calibrate_colour_model(images, left_out_views=none[:-1])
+    with pytest.raises(TypeError):
+        recon.calibrate_colour_model(images, left_out_views=none.astype(np.uint8))
+    with pytest.raises(TypeError):
+        recon.calibrate_colour_model(images, left_out_views=none[None])
+
+
 def test_a_cancelled_progress_raises_interrupted_error(recon, images, calibrated):
     progress = Progress()
     progress.cancel()
