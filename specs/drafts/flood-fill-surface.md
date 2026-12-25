@@ -109,8 +109,8 @@ observations of one session, not measurements of the method.
 - Read from the history, the result is a sheet over a floor, two long
   strips, and wall pictures covered by a few large patches. That is not all
   the saved files hold: § "[What the saved files
-  hold](#what-the-saved-files-hold)" lists sheets on curved and small
-  surfaces that this description leaves out.
+  hold](#what-the-saved-files-hold)" lists a sheet over a curved surface, a
+  couch throw, that this description does not mention.
 
 Because the stops were chosen by eye before stepping, the history shows where
 each sheet ended and marks no step as one past the surface. Where a sheet
@@ -125,104 +125,136 @@ reconstruction files saved during the recorded session and after it: six
 files, versions 4 to 9 of the scene's reconstruction file, called file 4 to
 file 9 here. They are not the versions the edit history counts. The scene is
 the session's, 143 photographs of a living room with a Christmas tree. A
-survey of the six files grouped their patches into sheets and measured each
-group. The figures in this subsection are the survey's.
+survey of the six files grouped their patches and measured each group. The
+figures in this subsection are the survey's.
 
 **The grouping rule is the survey's own**, not the person's account of which
 patches belong together. Two points are neighbours when their centres are 0.8
 to 1.25 of their mean patch width apart, their half-extents agree within 15%
-and their normals are within 30° of each other. A **saved sheet** is a
-connected group of 8 or more points under that rule. Three things follow from
-the rule and are not findings: the patch width is nearly constant within a
-saved sheet; no two neighbours of a saved sheet turn more than 30° from each
-other, so a hand-laid pair that turns more is not joined and is not counted;
-and patches laid closer than 0.8 widths or further than 1.25 are not joined
-into a saved sheet at all.
+and their normals are within 30° of each other. A **group** is a connected
+set of 8 or more points under that rule.
+
+**A group is not yet a sheet.** The rule compares half-extents pair by pair,
+so along a chain of neighbours the patch width can drift without limit, and
+a group can hold patches of very different sizes. Measured per group, the
+widest patch is 10.5, 7.1 and 2.3 times the narrowest in three large groups
+of the earlier files, and 2.7, 3.3 and 5.1 times in three groups of the last
+file, which one photograph each shows on a round ornament, a framed picture
+on a wall and a flat ceramic ornament. Such a group is a set of neighbouring
+patches of mixed sizes. The hand process deletes patches of varying size and
+lays patches of one chosen size (§ "[The hand process](#the-hand-process)"),
+and a mixed group fits the first kind, so nothing about it is taken here to
+describe hand laying. A **saved sheet** is a group whose widest patch is at
+most 1.1 times its narrowest, and only saved sheets are used below.
+
+What follows from the rule and from that criterion, and is not a finding:
+
+- **One width per saved sheet** is the criterion that selects it.
+- **No two neighbours of a saved sheet turn more than 30°** from each
+  other. A hand-laid pair that turns more is not joined and is not counted.
+- **Patches closer than 0.8 widths or further than 1.25 are not joined**, so
+  the survey finds no sheet laid at half a width, if a file holds one.
+- **The survey cannot say who or what made a patch.** It says which groups
+  have one width. That a saved sheet was laid by hand rests on the person's
+  account of the hand process, which ends in patches of one size.
 
 The **turn** is the angle between the normals of two neighbouring patches.
 The **step** is the height of one neighbour's centre off the other's plane,
 in patch widths: it is how far along the normal a candidate placed in its
-parent's plane would be from where the hand-laid patch is. The **spacing** is
-the survey's distance between neighbouring centres, in patch widths. Each
-surface was named by drawing its saved sheet on one photograph and looking.
+parent's plane would be from where the saved patch is. The **spacing** is
+the distance between neighbouring centres, in patch widths. The **normal
+spread** is the survey's figure for how far the sheet's normals spread from
+end to end. A surface was named by drawing its saved sheet on one photograph
+and looking, and seven of the ten were not looked at.
 
 File 9, the last, holds 2,048 points, the count the session's history ends
-at. Its 25 saved sheets hold 1,321 of them. The six largest:
+at. It has 25 groups, and 10 of them are saved sheets, holding 689 patches:
 
-| Surface | Patches | Patch width (scene units) | Extent (widths) | Views, median / least | Spacing, median (widths) | Turn, median / 90th percentile / largest | Step, 90th percentile / largest (widths) | Centres off a fitted plane, rms (widths) | Centres off a fitted quadratic, rms (widths) |
-|---|---|---|---|---|---|---|---|---|---|
-| Carpet | 247 | 0.273 | 24 × 16 | 5 / 2 | 0.94 | 0.7° / 1.7° / 3.6° | 0.02 / 0.13 | 0.03 | 0.01 |
-| A round ornament with a painted picture, slightly domed | 200 | 0.0205 | 9 × 5 | 7 / 5 | 1.07 | 3.5° / 5.3° / 8.4° | 0.06 / 0.17 | 0.17 | 0.01 |
-| A textured white surround, laid as a band that follows a rounded corner | 159 | 0.0445 | 31 × 13 | 3 / 2 | 0.94 | 0.3° / 0.7° / 1.1° | 0.01 / 0.02 | 0.01 | 0.01 |
-| A quilted throw on a couch seat, which rolls over the seat's front edge | 118 | 0.206 | 14 × 6 | 4 / 2 | 0.93 | 3.5° / 18.6° / 29.9° | 0.17 / 0.38 | 0.17 | 0.10 |
-| A framed picture on a wall | 106 | 0.172 | 7 × 7 | 9 / 2 | 1.14 | 0.1° / 0.2° / 17.0° | 0.01 / 0.62 | 0.04 | 0.04 |
-| A flat ceramic ornament | 88 | 0.0402 | 4 × 3 | 15 / 4 | 0.99 | 2.3° / 5.1° / 8.5° | 0.06 / 0.12 | 0.03 | 0.02 |
+| Surface | Patches | Patch width (scene units) | Widest / narrowest | Spacing, median (widths) | Turn, median / 90th percentile / largest | Views, median / least | Normal spread |
+|---|---|---|---|---|---|---|---|
+| Carpet | 247 | 0.273 | 1.06 | 0.94 | 0.7° / 1.7° / 3.6° | 5 / 2 | 2.3° |
+| A textured white surround, laid as a band that follows a rounded corner | 159 | 0.0445 | 1.00 | 0.94 | 0.3° / 0.7° / 1.1° | 3 / 2 | 1.0° |
+| A quilted throw on a couch seat, which rolls over the seat's front edge | 118 | 0.206 | 1.03 | 0.93 | 3.5° / 18.6° / 29.9° | 4 / 2 | 52.7° |
+| Not looked at | 54 | 0.271 | 1.01 | 0.94 | 0.1° / 0.7° / 1.2° | 5 / 2 | 1.4° |
+| Not looked at; curved | 30 | 0.0831 | 1.01 | 0.92 | 5.8° / 16.3° / 25.5° | 6 / 3 | 39.0° |
+| Not looked at; curved | 29 | 0.135 | 1.07 | 0.92 | 3.8° / 10.0° / 12.0° | 14 / 7 | 11.9° |
+| Not looked at | 18 | 0.324 | 1.00 | 0.92 | 0.1° / 0.1° / 0.1° | 8 / 5 | 0.1° |
+| Not looked at | 14 | 0.106 | 1.00 | 0.99 | 0.2° / 0.4° / 0.4° | 5 / 3 | 0.4° |
+| Not looked at | 11 | 0.0758 | 1.00 | 1.06 | 0.3° / 0.6° / 0.7° | 10 / 3 | 0.4° |
+| Not looked at | 9 | 0.432 | 1.03 | 1.01 | 0.2° / 1.0° / 1.1° | 4 / 3 | 0.9° |
+
+For the three named sheets the survey also has the extent, the step, and how
+far the centres are from a plane and from a quadratic fitted to them. It has
+none of these for the other seven.
+
+| Surface | Extent (widths) | Step, 90th percentile / largest (widths) | Centres off a fitted plane, rms (widths) | Centres off a fitted quadratic, rms (widths) |
+|---|---|---|---|---|
+| Carpet | 24 × 16 | 0.02 / 0.13 | 0.03 | 0.01 |
+| Surround | 31 × 13 | 0.01 / 0.02 | 0.01 | 0.01 |
+| Couch throw | 14 × 6 | 0.17 / 0.38 | 0.17 | 0.10 |
 
 What the survey saw:
 
 1. **A curved surface is laid across its curvature.** On the couch throw the
-   hand-laid neighbours turn 3.5° at the median, 18.6° at the 90th
-   percentile and 29.9° at most, and step up to 0.38 patch widths. The
-   sheet's normals spread 52.7° from end to end. Drawn on the photograph,
-   the large turns are a band along the front edge, where the throw rolls
-   over the seat, and the flat top of the seat has small turns. All of it
-   was kept as one sheet. 41 of the 118 patches, about a third, have a
-   neighbour turned more than 15°. The largest, 29.9°, is at the grouping
-   rule's bound of 30°, so the files may hold neighbours on the roll that
-   turn more and were not joined. The wall picture's largest (17.0°, and a step
-   of 0.62 widths) is not curvature: it comes from two stray patches on the
-   picture's frame that the rule joined to the sheet.
-2. **How much a neighbour turns goes with the patch width against the
-   surface's radius of curvature, not with whether it is one surface.** The
-   domed ornament turns 3.5° per patch evenly over its sheet, and its
-   centres are 0.17 widths off a plane and 0.01 off one quadratic. The couch
-   throw is 0.17 off a plane and still 0.10 off one quadratic: it is flat
-   and then rolls. Its curvature is concentrated in a band, which one
-   low-order surface over the whole sheet does not follow.
+   neighbours turn 3.5° at the median, 18.6° at the 90th percentile and
+   29.9° at most, and step up to 0.38 patch widths. The sheet's normals
+   spread 52.7°. Drawn on the photograph, the large turns are a band along
+   the front edge, where the throw rolls over the seat, and the flat top of
+   the seat has small turns. All of it was kept as one sheet. 41 of the 118
+   patches, about a third, have a neighbour turned more than 15°. The
+   largest turn, 29.9°, is at the grouping rule's bound of 30°, so the file
+   may hold neighbours on the roll that turn more and were not joined. Two
+   more saved sheets are curved: one of 30 patches with turns up to 25.5°
+   and a normal spread of 39.0°, and one of 29 patches with turns up to
+   12.0°. What surfaces they are on was not looked at.
+2. **The couch throw's curvature is concentrated.** Its centres are 0.17
+   widths rms off a plane and still 0.10 off one quadratic: it is flat and
+   then rolls, and one low-order surface over the whole sheet does not
+   follow that.
 3. **Saved sheets are not filled rectangles.** The surround's is a band
    three to five patches wide that follows a rounded corner and ends in a
    single row one patch wide. The carpet is laid in strips with rows left
    out, along two sides of a table that stands on it. The region a sheet
    covers is whatever part of the surface is visible and textured.
-4. **The spacing is one patch width, edge to edge.** The median spacing is
-   0.92 to 1.00 widths on most saved sheets, and up to 1.14 on the wall
-   picture. No saved sheet overlaps its neighbours by half a width. The rule
+4. **The spacing is one patch width or slightly under, never half.** On the
+   seven saved sheets of 18 or more patches the median spacing is 0.92 to
+   0.94 widths. On the three smallest it is 0.99, 1.01 and 1.06. The rule
    joins nothing closer than 0.8 widths, so this is a statement about the
-   1,321 points in saved sheets and not about the 727 outside them.
-5. **The patch width is chosen per surface.** It spans a factor of 22 within
-   this one scene: from 0.0205 on the round ornament to 0.457 on a flat
-   saved sheet that is not among the six above.
-6. **Sheets are kept with few views.** The median is 3 on the surround, 4 on
-   the couch throw and 5 on the carpet, and the least is 2 on four of the
-   six. These are the views a patch has in the file, which need not be the
+   689 patches in saved sheets and not about the other 1,359 points of the
+   file.
+5. **The patch width differs from surface to surface.** It runs from 0.0445
+   to 0.432 scene units across the ten saved sheets, a factor of about 10
+   within this one scene.
+6. **Sheets are kept with few views.** The median number of views is 3 to
+   14 across the ten. The least is 2 on four of them (the carpet, the
+   surround, the couch throw and the 54-patch sheet) and 3 or more on the
+   rest. These are the views a patch has in the file, which need not be the
    views it had when it was laid or when a copy was made of it.
-7. **Across the files sheets are replaced, not only added.** Files 4 and 5
-   hold a saved sheet of 790 patches of width 0.075 at a median spacing of
-   1.20 widths, and files 4 to 7 one of 444 patches of width 0.047 at a
-   median spacing of 1.49; neither is in file 9. The survey gives the second
-   spacing, which is over its rule's bound of 1.25, without saying how it
-   was taken, and it is repeated here as given. The carpet's sheet of width
-   0.273 is in every file, with 209 patches in file 4 and 247 from file 5.
-   The couch throw's first appears in file 7, with 118 patches, and is
-   unchanged after. The surround's 159-patch sheet appears in file 9, and a
-   flat saved sheet of 296 patches of width 0.031, present in files 4 to 8,
-   is gone in file 9. Which surfaces the removed sheets were on was not
-   looked at, so the survey does not say that a removed sheet was laid again
-   at another width.
+7. **Across the files, saved sheets are added and mixed groups go.** The
+   carpet's saved sheet is in every file, with 209 patches in file 4 and
+   247 from file 5. The couch throw's first appears in file 7, with 118
+   patches, and is unchanged after. The surround's appears in file 9. File
+   7 has 8 saved sheets holding 460 patches, and file 9 has 10 holding 689.
+   Three large groups of mixed-width patches in the earlier files are
+   absent from the last: one of 790 patches in files 4 and 5, one of 444 in
+   files 4 to 7, and one of 296 in files 4 to 8 (294 in file 4). That fits
+   the hand process's deletion of the patches of varying size. What
+   surfaces those groups were on was not looked at.
 
-The limits of the survey: it is one scene; each surface was named from one
-photograph; the grouping is the survey's rule, with the three consequences
-above; and it does not say which saved sheets the recorded session's commits
-laid. It describes what was left in the files and says nothing about why a
-sheet stopped where it did. As with the history, a saved sheet gives
-neighbours a person kept, and no example of a step that was refused.
+The limits of the survey: it is one scene; three of the ten saved sheets
+were named, each from one photograph; the grouping and the criterion for a
+saved sheet are the survey's, with the consequences listed above; and it
+does not say which saved sheets the recorded session's commits laid. It
+describes what was left in the files and says nothing about why a sheet
+stopped where it did. As with the history, a saved sheet gives neighbours
+that were kept, and no example of a step that was refused.
 
 What follows for the design is taken up where it applies: the size (§ "[The
 start patch and the size](#the-start-patch-and-the-size)"), the spacing and
 the shapes a sheet takes (§ "[The frontier](#the-frontier)"), the bend per
 step (§ "[Following a slope or a bend](#following-a-slope-or-a-bend)"), the
 continuity test (§ "[The continuity test](#the-continuity-test)"), the views
-(§ "[Views](#views)") and the replaced sheets (§ "[Superseding existing
+(§ "[Views](#views)") and the mixed groups that go (§ "[Superseding existing
 points](#superseding-existing-points)").
 
 ## Where it sits
@@ -268,14 +300,13 @@ floor of [patch-footprint-selection.md](patch-footprint-selection.md) is the
 smallest size at which a patch resolves a normal, and what sets the factor
 above it is open in surface-footprint-analysis.md.
 
-The saved sheets agree that the size belongs to the surface (§ "[What the
-saved files hold](#what-the-saved-files-hold)"). Their patch widths span a
-factor of 22 within one scene, from 0.0205 scene units on an ornament to
-0.457 on a flat surface, so no one size, and no one size relative to the
-scene, serves as a default for every run: the size comes from the start patch
-or from the setting, per surface. That each saved sheet has one width is
-partly the survey's grouping rule, which joins only patches whose
-half-extents agree within 15%, so the survey does not show that a person
+The saved sheets differ in size from surface to surface (§ "[What the saved
+files hold](#what-the-saved-files-hold)"). Their patch widths run from 0.0445
+to 0.432 scene units, a factor of about 10 within one scene, so no one size,
+and no one size relative to the scene, serves as a default for every run:
+the size comes from the start patch or from the setting, per surface. That
+each saved sheet has one width is not a finding. It is how the survey picks
+a saved sheet out of its groups, so the survey does not show that a person
 never changes the size within a surface.
 
 The size also sets how much the sheet bends per step. A surface with a
@@ -314,11 +345,12 @@ median spacing of 0.93 widths is what the hand-laid sheet ended with there.
 
 In the hand process one step is one patch width, so neighbouring squares
 meet edge to edge and the surface is covered once. The saved files hold the
-same: the median spacing of the six largest saved sheets is 0.93 to 1.14
-patch widths, and no saved sheet overlaps its neighbours by half (§ "[What
-the saved files hold](#what-the-saved-files-hold)"; the survey's rule joins
-nothing closer than 0.8 widths, so this says how the 1,321 points in saved
-sheets are spaced and nothing about the other 727).
+same or slightly less: the median spacing is 0.92 to 0.94 patch widths on
+the seven saved sheets of 18 or more patches and 0.99 to 1.06 on the three
+smallest, and no saved sheet overlaps its neighbours by half (§ "[What the
+saved files hold](#what-the-saved-files-hold)"; the survey's rule joins
+nothing closer than 0.8 widths, so this says how the 689 patches in saved
+sheets are spaced and nothing about the file's other 1,359 points).
 [surface-co-solve.md](surface-co-solve.md) proposes half that, so each patch
 overlaps its neighbour by half. The two differ in cost and in what overlaps:
 
@@ -356,9 +388,10 @@ nothing in what the run leaves behind. Whether the run does it stays open
 until the continuity test is chosen, since that test decides whether
 surfaces have to overlap while the run decides.
 
-Two saved sheets that are not in the last file were spaced wider than one
-width, at medians of 1.20 and 1.49. Why they were removed is not known, so
-they are no evidence about a step over one width.
+The saved medians of 0.92 to 0.94 on the larger sheets are under one width,
+on the flat carpet as on the couch throw. Why is not known. Whether the
+run's default step is one width or the saved 0.93 or so is part of the
+spacing question.
 
 ### What a candidate inherits
 
@@ -450,10 +483,11 @@ bend per step the fit and the normal step correct, from a start one patch
 width away, is not measured.
 
 The saved sheets say how large a bend per step the hand process ended with
-(§ "[What the saved files hold](#what-the-saved-files-hold)"). On the domed
-ornament a patch turns 3.5° from its neighbour at the median, evenly over
-the sheet. On the couch throw the turn is 3.5° at the median, 18.6° at the
-90th percentile and 29.9° at most, and the step is up to 0.38 patch widths.
+(§ "[What the saved files hold](#what-the-saved-files-hold)"). On the couch
+throw the turn is 3.5° at the median, 18.6° at the 90th percentile and 29.9°
+at most, and the step is up to 0.38 patch widths. Two more saved sheets,
+on surfaces that were not looked at, turn up to 25.5° and up to 12.0°
+between neighbours; the survey has no step for them.
 The step is the distance along the normal between a candidate as placed and
 the patch the person kept, so on the throw's roll a candidate starts up to
 0.38 widths and 30° from where it has to end. The run's steps are the tiling
@@ -537,23 +571,19 @@ sheet. Three things follow for the test:
   values stops where the hand-laid sheet goes on. A bar over them rests on
   nothing measured: the survey's largest turn is at its own rule's bound of
   30°, and no file marks a crease with the turn across it.
-- **A reading taken on a flat sheet sets no bar for a curved one.** The turn
-  goes with the patch width against the surface's radius of curvature, so
-  one surface gives different turns at different patch widths, and the
-  carpet's 3.6° says nothing about the throw.
+- **A reading taken on a flat sheet sets no bar for a curved one.** By
+  geometry the turn goes with the patch width against the surface's radius
+  of curvature, so one surface gives different turns at different patch
+  widths, and the carpet's 3.6° says nothing about the throw.
 - **A surface fitted over the sheet is not a reference to test a candidate
   against.** The couch throw's centres are 0.10 widths rms off the best
   quadratic through them, because its curvature is in a band. A candidate
   on the roll is off any plane or low-order surface fitted to the patches
   behind it.
 
-The only neighbours in the survey known to lie on two surfaces are on the
-wall picture, where two patches on the picture's frame were joined to the
-picture's sheet: that sheet's largest turn, 17.0°, and its largest step,
-0.62 widths, come from them. The turn is under the couch throw's largest and
-the step is over it. That is one place in one scene and sets no bar, but it
-agrees with the first point above: the turn alone does not put a roll on one
-side and an edge between two surfaces on the other.
+Two more saved sheets are curved, with largest turns of 25.5° and 12.0°, so
+the couch throw is not the only saved sheet with neighbours turned more than
+20° from each other. What surfaces those two are on was not looked at.
 
 #### A roll against a crease
 
@@ -714,8 +744,9 @@ has none is accepted is open.
 **No threshold is chosen here.** Choosing them takes five measurements:
 
 - each test's reading over neighbouring pairs a person accepted. The survey
-  supplies two of them for the saved sheets, the turn between frames and
-  the step in patch widths, and those already rule out a bar on either. The
+  supplies two of them, the turn between frames for the ten saved sheets
+  and the step in patch widths for three, and those already rule out a bar
+  on either. The
   step as parallax, the gap and bend between measured surfaces, and the
   readings of B, C and D on those pairs are not taken;
 - the same readings on the couch throw's roll in particular, with how many
@@ -727,8 +758,8 @@ has none is accepted is open.
 - the keypoint noise of the capture, which the noise bar is stated in
   ([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#the-keypoint-noise));
 - each reading on candidates with two views, which is what the last patches
-  laid in the recorded session have and the least on four of the six
-  largest saved sheets.
+  laid in the recorded session have and the least on four of the ten
+  saved sheets.
 
 ## Views
 
@@ -740,12 +771,11 @@ continuity reading stated as parallax is weakest there.
 
 The saved files show that thin sheets were kept (§ "[What the saved files
 hold](#what-the-saved-files-hold)"). The median number of views is 3 on the
-surround, 4 on the couch throw and 5 on the carpet, against 7 and 15 on the
-two ornaments and 9 on the wall picture, and the least is 2 on four of the
-six largest saved sheets. So at least half of the surround's 159 patches
-have three views or fewer. These are the views a patch has in the file. The
-files do not say how many it had when it was laid, or when a copy was made
-of it.
+surround, 4 on the couch throw and 5 on the carpet, and 3 to 14 across the
+ten saved sheets. The least is 2 on four of the ten and 3 or more on the
+other six. So at least half of the surround's 159 patches have three views
+or fewer. These are the views a patch has in the file. The files do not say
+how many it had when it was laid, or when a copy was made of it.
 
 What the run does about thin patches is open. The options, which can be
 combined:
@@ -764,7 +794,7 @@ combined:
   stays where they put it until a refit.
 - **A minimum to accept.** A commit needs two `in` observations. Fill Surface
   Gaps asks for three, or for every image its site shares where there are
-  fewer. Four of the six largest saved sheets hold a patch with two views,
+  fewer. Four of the ten saved sheets hold a patch with two views,
   so a minimum of three refuses patches that a person kept, if those patches
   had two views when they were laid. How many patches of each sheet have
   two, the survey does not say.
@@ -804,20 +834,19 @@ own point is superseded by the start patch as laid.
   cannot tell its patches from feature-derived points and by the rule above
   would lay over them. Whether a point that already has the sheet's size
   stops the frontier is open.
-- **Whole sheets are removed by hand.** Across the saved files sheets are
-  replaced, not only added (§ "[What the saved files
-  hold](#what-the-saved-files-hold)"): saved sheets of 790 patches of width
-  0.075, of 444 of width 0.047 and of 296 of width 0.031 are in earlier
-  files and not in the last, while the carpet's sheet stays in every file
-  and the couch throw's and the surround's appear later. So the points a
-  person deletes include sheet patches, and where a removal fell within
-  the recorded session its deletions are among that session's 2,532. The
-  survey did not look at which surfaces the removed sheets
-  were on, so it does not show a sheet laid again at another size. If that
-  is what happened, a new sheet has to supersede an earlier one of another
-  size, which the rule above does and a rule that stops the frontier at a
-  point of the sheet's own size does not prevent. A run that reaches an
-  earlier sheet of its own size is the case still open.
+- **Mixed groups go where sheets are laid.** Across the saved files the
+  saved sheets grow in number, from 8 holding 460 patches in file 7 to 10
+  holding 689 in file 9, and three large groups of neighbouring patches of
+  mixed widths, of 790, 444 and 296 patches, are in earlier files and not
+  in the last (§ "[What the saved files
+  hold](#what-the-saved-files-hold)"). That fits the hand process as the
+  person describes it: the patches of varying size are deleted and patches
+  of one size are laid. It is evidence for superseding points of mixed
+  sizes, which is what the rule above does. It is not evidence that one
+  laid sheet is replaced by another: the survey did not look at what
+  surfaces the mixed groups were on, and it cannot say who or what made a
+  patch. The files hold no case of a run reaching an earlier sheet, so the
+  point above stays open as it was.
 - **Review.** The report lists each superseded point under the sheet patch
   that supersedes it, by its index in the input. The version before the run
   still holds every point. Where the run reports and does not delete, it
@@ -904,13 +933,15 @@ hold](#what-the-saved-files-hold)"):
   seat lays over the front edge as the person did, how far the fit and the
   normal step move and turn each candidate there, and every continuity
   test's reading on the hand-laid neighbours of the roll;
-- **the domed ornament**, for curvature spread evenly, at a patch width a
-  tenth of the couch throw's;
 - **the surround**, for a band that follows a corner and ends in a single
   row, with a median of three views;
 - **the carpet**, for a large flat sheet with rows left out beside a table;
-- **the wall picture**, for the two patches on its frame, which are
-  hand-laid neighbours on another surface than the sheet's.
+- **the two unnamed curved sheets**, of 30 and 29 patches, once someone has
+  looked at what surfaces they are on.
+
+The groups of mixed widths in the same file, on the ornaments and the wall
+picture among others, are not hand-laid sheets by the survey's criterion and
+are not cases here.
 
 The run's sheet can be put through the survey's grouping rule and its turn,
 step and spacing set beside the hand-laid sheet's. A run that follows the
@@ -932,11 +963,12 @@ ended it, and each continuity test's reading on both sides of that edge.
 
 ## Open questions
 
-- **The spacing**: the saved sheets are spaced one patch width apart, which
-  is the proposal for what the run writes. Open: whether the run measures
-  candidates at a finer step than it writes, which follows from whether the
-  continuity test needs surfaces that overlap; and whether sheets in other
-  scenes are spaced the same.
+- **The spacing**: the saved sheets are spaced one patch width apart or
+  slightly under, and one width is the proposal for what the run writes.
+  Open: whether the default step is one width or the saved sheets' 0.93 or
+  so; whether the run measures candidates at a finer step than it writes,
+  which follows from whether the continuity test needs surfaces that
+  overlap; and whether sheets in other scenes are spaced the same.
 - **The continuity test**: which of A to D, in what form and combination, at
   what thresholds, and whether a candidate with no reading from B or C is
   accepted. A bar on the turn or the step against one neighbour is ruled
@@ -950,12 +982,15 @@ ended it, and each continuity test's reading on both sides of that edge.
   sheet across a shallow crease.
 - **Left-out rows**: why the carpet's sheet leaves rows out, and whether a
   run should lay there.
-- **The removed sheets**: which surfaces the saved sheets that are not in
-  the last file were on, why they were removed, and whether any was laid
-  again at another size.
+- **The mixed groups**: which surfaces the groups of mixed-width patches
+  that are not in the last file were on, and whether the saved sheets now
+  cover those surfaces. The survey shows no laid sheet replaced by another.
+- **The unnamed sheets**: what surfaces seven of the ten saved sheets are
+  on, two curved ones among them, and their step and fit figures.
 - **One scene**: the survey is of one scene's files, with its own grouping
-  rule. Whether the figures hold elsewhere, and whether the rule's sheets
-  are the person's, is not known.
+  rule and its own criterion for a saved sheet. Whether the figures hold
+  elsewhere, and whether the saved sheets are the sheets the person laid,
+  is not known.
 - **Patch surfaces**: whether the run requires a reconstruction that holds
   them, as Fill Surface Gaps does. Test B needs them.
 - **Thin patches**: which options of § "[Views](#views)" the run takes, and
@@ -963,8 +998,7 @@ ended it, and each continuity test's reading on both sides of that edge.
   sheets with a median of three views and a least of two; and how many views
   the hand-laid patches had when they were laid.
 - **Superseded points**: deleted or reported, the distance along the normal,
-  the observations only a superseded point holds, and an earlier sheet, of
-  the run's size or of another.
+  the observations only a superseded point holds, and an earlier sheet.
 - **A second parent**: whether a cell refused from one parent is tried from
   another, since a refusal can be the parent's fault, and whether a
   candidate with several accepted neighbours starts from a frame fitted to
