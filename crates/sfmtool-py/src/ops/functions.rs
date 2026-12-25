@@ -98,7 +98,7 @@ fn call(
         )));
     }
     let mut reconstruction = args.iter().next();
-    let (mut images, mut cache, mut progress) = (None, None, None);
+    let (mut images, mut cache, mut sift_index_file, mut progress) = (None, None, None, None);
     let mut params = Map::new();
     // A copy, since reading a setting can run Python code that changes the dict,
     // which a caller of `_thread.start_new_thread` holds, and PyO3's iterator
@@ -115,6 +115,7 @@ fn call(
             "reconstruction" => reconstruction = Some(value),
             "images" => images = Some(value).filter(|value| !value.is_none()),
             "cache" => cache = argument(&value, "cache")?,
+            "sift_index_file" => sift_index_file = argument(&value, "sift_index_file")?,
             "progress" => progress = argument(&value, "progress")?,
             _ => {
                 let value = py_to_json(&value, &key)?;
@@ -137,6 +138,7 @@ fn call(
         RunArguments {
             images: images.as_ref(),
             cache,
+            sift_index_file,
             progress,
         },
     )
@@ -167,7 +169,7 @@ fn signature(py: Python<'_>, op: &dyn DynOp) -> PyResult<String> {
         let default = python_text(py, &field.default)?;
         out.push_str(&format!(", {}={default}", field.name));
     }
-    out.push_str(", images=None, cache=None, progress=None)");
+    out.push_str(", images=None, cache=None, sift_index_file=None, progress=None)");
     Ok(out)
 }
 
@@ -217,6 +219,18 @@ fn doc(py: Python<'_>, op: &dyn DynOp) -> PyResult<String> {
     };
     write_wrapped(&mut out, 0, &format!("- ``images``: {images}"));
     write_wrapped(&mut out, 0, &format!("- ``cache``: {cache}"));
+    let sift_index_file = if op.reads().sift_index {
+        "the path of the reconstruction's SIFT index file, which :func:`sift_index_path` \
+         names for a ``.sfmr`` file, for a run that reads the index; when ``None``, the run \
+         has no index file."
+    } else {
+        "not used, since the op does not read the SIFT index."
+    };
+    write_wrapped(
+        &mut out,
+        0,
+        &format!("- ``sift_index_file``: {sift_index_file}"),
+    );
     write_wrapped(
         &mut out,
         0,

@@ -1058,7 +1058,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs), [ops/functions.rs](../crates/sfmtool-py/src/ops/functions.rs) | `run`, which runs a registered op by its id, reading the photographs the op declares, and returns an `OpRun`, `OpRefusedError`, the `ValueError` it raises for what the op refuses, `OPS`, `op_info`, `op_help`, `parse_op_text`, and a function per op that `run` runs, made from the registry and named by the op's id, such as `prune_covered_observations`, which takes the op's settings as keywords | [ops.md](ops.md) § "The surfaces" |
+| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs), [ops/sift_index.rs](../crates/sfmtool-py/src/ops/sift_index.rs), [ops/functions.rs](../crates/sfmtool-py/src/ops/functions.rs) | `run`, which runs a registered op by its id, reading the photographs and opening the SIFT index file that the run at its settings reads, and returns an `OpRun`, `OpRefusedError`, the `ValueError` it raises for what the op refuses, `OPS`, `op_info`, `op_help`, `parse_op_text`, `sift_index_path`, the path of a `.sfmr` file's SIFT index, and a function per op that `run` runs, made from the registry and named by the op's id, such as `prune_covered_observations`, which takes the op's settings as keywords | [ops.md](ops.md) § "The surfaces" |
 
 ### `matching`
 

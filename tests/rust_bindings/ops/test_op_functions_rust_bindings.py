@@ -144,8 +144,12 @@ def test_the_docstring_describes_the_op_and_each_argument(op_id):
     assert text.startswith(f"{info['title']}.\n\n")
     assert _squeezed(info["doc"]) in _squeezed(text)
     items = [line.strip() for line in text.splitlines()]
-    for name in [*_names(info["defaults"]), *RUN_ARGUMENTS]:
-        assert sum(item.startswith(f"- ``{name}``") for item in items) == 1, name
+    # A setting's name can be in two groups, as `enabled` is, with an item in
+    # each.
+    names = [*_names(info["defaults"]), *RUN_ARGUMENTS]
+    for name in set(names):
+        described = sum(item.startswith(f"- ``{name}``") for item in items)
+        assert described == names.count(name), name
     assert max(len(line) for line in text.splitlines()) <= 79
 
 

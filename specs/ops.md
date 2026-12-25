@@ -579,7 +579,7 @@ and take each setting as a keyword.
 
 **Any op by its id** runs from Python with
 `sfmtool.ops.run(op_id, reconstruction, params=None, *, images=None,
-cache=None, progress=None)`
+cache=None, sift_index_file=None, progress=None)`
 ([ops.rs](../crates/sfmtool-py/src/ops.rs)), which goes through `DynOp` and
 names no op:
 
@@ -601,7 +601,10 @@ if done.changed:
   Where the run changed nothing, `reconstruction` is the input's value with its
   edits pending, as an object of its own, since the class can be edited in
   place.
-- **The photographs** are prepared from what the op declares it reads
+- **What the run reads** is `DynOp::run_reads` at the settings, so a
+  resource the settings switch off is not prepared: Expand All Track Views
+  with `sift_index.enabled` off opens no index file.
+- **The photographs** are prepared where the run reads them
   ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)). The run
   reads the files `workspace_dir / image_name` of the images in the op's
   `PhotographScope`, in colour, through a `PhotographCache`: the caller's, given
@@ -610,6 +613,22 @@ if done.changed:
   need not exist. A caller that holds the photographs gives them as `images`
   instead, one decoded image per image or an `ImagePyramidSet`. An op that
   reads none uses neither.
+- **The SIFT index** is prepared where the run reads it
+  ([ops/sift_index.rs](../crates/sfmtool-py/src/ops/sift_index.rs)) from
+  `sift_index_file`, the path of the reconstruction's index file. A
+  reconstruction in Python does not know the file it was read from, so the
+  caller names the index; `sift_index_path(sfmr_path)` gives the path beside
+  a `.sfmr`, `<dir>/<stem>-sift-index.kdf`, where the viewer's Build Index
+  Files writes it. With no path, or no file at it, the op is given
+  `SiftIndex::Absent(NoFile)`. A file is opened and checked by
+  `sift_index_staleness`, the rule the viewer checks its own index by
+  ([gui/sift-index.md](gui/sift-index.md); both call
+  [bench/sift_index.rs](../crates/sfmtool-core/src/bench/sift_index.rs)):
+  an index that is not over the reconstruction's images, in its order, from
+  the `.sift` files on disk now is `Absent(Stale)`, and the progress receives
+  a warning with the rule's sentence. A current index is `Present`, with
+  every image's `.sift` keypoints read by `read_sift_index_keypoints`. A file
+  that is no `.kdf` is an `OSError`.
 - **The progress** has the phase `decode images`, with its count of `images`,
   where the run reads files, and then the op's own phases. Cancelling it, or a
   signal handler that raises, stops the read as it stops the op.
@@ -644,7 +663,8 @@ code names one, so an op added to the registry has its function.
   track, so it has no function here.
 - **The arguments** are `reconstruction` and then, by keyword only, the op's
   settings in the schema's order at the schema's defaults, and `images`,
-  `cache` and `progress`, which are those of `run`, on every function. A group
+  `cache`, `sift_index_file` and `progress`, which are those of `run`, on
+  every function. A group
   of settings or an op choice is a dict, as in `params`. A setting could not be
   given if it had the name of one of the other arguments, so a test refuses such
   a name.
@@ -659,9 +679,12 @@ code names one, so an op added to the registry has its function.
   choice its ops with what each is good for, whose settings `op_help` gives.
 
 Beside these, `OPS` is the ids in the registry's order. `op_info(op_id)` is a
-dict of an op's `id`, `title`, `doc`, `inputs`, `reads` (`{"photographs":
-"observed"}` or `"all"`, or empty) and `defaults`, every setting at its default
-in the schema's order. `op_help(op_id)` is the text that `sfm xform --op-help`
+dict of an op's `id`, `title`, `doc`, `inputs`, `reads` and `defaults`, every
+setting at its default in the schema's order. `reads` is what a run at some
+settings reads, `DynOp::reads`: `photographs` is `"observed"` or `"all"` for
+an op that reads photographs, `sift_index` is `True` for one that reads the
+SIFT index, and the dict is empty for an op that reads nothing.
+`sift_index_path(sfmr_path)` is the path of a `.sfmr` file's SIFT index. `op_help(op_id)` is the text that `sfm xform --op-help`
 prints. `parse_op_text(op_id, text)` reads the text form into the `params` of
 `run`, with only the settings the text gives, and checks them. Where one setting
 of an op is itself an op, as `normal` of Refine All Normals is, both take its
@@ -683,7 +706,12 @@ that is an op, and a Click option for its help:
 | `--prune-covered-observations` | `prune_covered_observations` | the op's settings, `ratio=3` | [prune-covered-observations-command.md](cli/reconstruction/xform/prune-covered-observations-command.md) |
 
 A step whose op reads photographs says so from `op_info`, and gets the run's
-photograph cache. The step prints the op's outcome,
+photograph cache. A step whose op reads the SIFT index says so the same way,
+and gets the path of the index file of the command's input,
+`sift_index_path(input)`, which `apply_transforms` takes as
+`sift_index_file`. The file is checked against the reconstruction as the
+steps before left it, so after a step that removes images the index is
+stale. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in
 sentence case with the settings the option gives, as in `Expand all track views
 (geometry.min_relative_zncc=0.5)`. While the run goes, it prints every 5 s how
@@ -750,7 +778,9 @@ refusals, are the op's, so each source of views in
 
 The viewer runs the op as a background task, `Operation::EXPAND_ALL_TRACK_VIEWS`,
 whose job decodes the photographs and calls `ExpandAllTrackViews::run` with
-every one of them as the op's resources. The job pushes a version for a
+every one of them and, where the params switch the SIFT index on, the index
+the node holds open with every image's keypoints, or the reason it holds no
+current one, as the op's resources. The job pushes a version for a
 `ReconstructionOutput::Next`, with the output's map, and none for an
 `Unchanged`, and reports `OpError::Cancelled` as a cancel.
 The dialog and the tool hold no name of a setting: the dialog draws the sheet

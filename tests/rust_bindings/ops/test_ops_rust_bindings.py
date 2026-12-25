@@ -410,7 +410,10 @@ def test_op_info_says_what_an_op_takes_and_reads():
         "min_observations": 2,
     }
     assert ops.op_info("refine_all_normals")["reads"] == {"photographs": "observed"}
-    assert ops.op_info("expand_all_track_views")["reads"] == {"photographs": "all"}
+    assert ops.op_info("expand_all_track_views")["reads"] == {
+        "photographs": "all",
+        "sift_index": True,
+    }
     assert [i["type"] for i in ops.op_info("grown_plane_normal")["inputs"]] == [
         "track",
         "reconstruction",

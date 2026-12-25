@@ -6,7 +6,7 @@
 import click
 
 from .._cli_utils import timed_command
-from .._sfmtool.ops import op_help
+from .._sfmtool.ops import op_help, sift_index_path
 from ._sfmr_path import check_sfmr_path
 from ..xform import apply_transforms
 from ..xform._arg_parser import (
@@ -801,6 +801,9 @@ def xform(ctx, input_path, output_path, **kwargs):
         recon = apply_transforms(
             recon=recon,
             transforms=transforms,
+            # Beside the input, where SfM Explorer's Build Index Files
+            # writes it; a step that reads the index is given the path.
+            sift_index_file=sift_index_path(input_path),
         )
 
         transform_descriptions = [t.description() for t in transforms]

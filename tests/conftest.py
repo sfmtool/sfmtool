@@ -1551,10 +1551,13 @@ def refine_all_normals(
 
 
 def with_shortened_tracks(
-    recon: "SfmrReconstruction", points: int = 6, shortened: int = 3
+    recon: "SfmrReconstruction",
+    points: int = 6,
+    shortened: int = 3,
+    min_observations: int = 8,
 ) -> tuple["SfmrReconstruction", list[int]]:
-    """The first ``points`` points of ``recon`` that have at least eight
-    observations, with all of its images, and the last observation taken out
+    """The first ``points`` points of ``recon`` that have at least
+    ``min_observations`` observations, with all of its images, and the last observation taken out
     of the tracks of the first ``shortened`` of them; and the image each of
     those observations was in, per shortened point.
 
@@ -1565,7 +1568,7 @@ def with_shortened_tracks(
     """
     counts = np.asarray(recon.observation_counts)
     keep = np.zeros(recon.point_count, dtype=bool)
-    keep[np.flatnonzero(counts >= 8)[:points]] = True
+    keep[np.flatnonzero(counts >= min_observations)[:points]] = True
     assert keep.sum() == points
     few = recon.filter_points_by_mask(keep)
     track_points = np.asarray(few.track_point_indexes)

@@ -46,8 +46,10 @@ def test_parse_without_keys_is_the_defaults(param):
     transform = _expand(param)
     assert transform.params == {}
     assert transform.reads_photographs
+    assert transform.reads_sift_index
     assert op_info(transform.op_id)["defaults"] == {
-        "geometry": {"enabled": True, "min_relative_zncc": 0.7}
+        "geometry": {"enabled": True, "min_relative_zncc": 0.7},
+        "sift_index": {"enabled": True, "constellation_target": 50, "min_inliers": 8},
     }
     assert transform.description() == "Expand all track views"
 
@@ -88,7 +90,10 @@ def test_the_option_is_read_bare_separated_and_joined():
 @pytest.mark.parametrize(
     "param, says",
     [
-        ("geometry.enabled=off", "`geometry.enabled`: no source of views"),
+        (
+            "geometry.enabled=off,sift_index.enabled=off",
+            "`geometry.enabled`: no source of views",
+        ),
         ("geometry.min_relative_zncc=1.5", "`geometry.min_relative_zncc`: 1.5 is"),
         ("geometry.min_relative_zncc=high", "`geometry.min_relative_zncc`: "),
         ("geometry.radius=2", "`geometry.radius`: unknown key; the keys here are"),
@@ -147,7 +152,8 @@ def test_the_transform_adds_observations_and_prints_the_ops_outcome():
         out = _expand().apply(recon)
     text = printed.getvalue()
     found = re.search(
-        r"  added (\d+) observations? to (\d+) of 6 points \((\d+) candidates?\)\n",
+        r"  added (\d+) observations? to (\d+) of 6 points \((\d+) candidates?\), all from "
+        r"the geometry; the SIFT index was not asked: there is no index file\n",
         text,
     )
     assert found, text
@@ -202,6 +208,8 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
     assert found, result.output
     added = int(found.group(1))
     assert added >= 1
+    # No index file is beside the input, and the line says so.
+    assert "the SIFT index was not asked: there is no index file" in result.output
 
     before = SfmrReconstruction.load(input_sfmr)
     after = SfmrReconstruction.load(output_sfmr)
@@ -218,10 +226,37 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
     ]
 
 
+def test_cli_reads_the_index_file_beside_the_input(seoul_bull_ground_truth_sfmr):
+    """The step is given `<stem>-sift-index.kdf` beside the input: a file there
+    that is no index fails the step, and is not opened with the index's source
+    switched off."""
+    recon, _ = with_shortened_tracks(
+        SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    )
+    input_sfmr = seoul_bull_ground_truth_sfmr.with_name("shortened.sfmr")
+    recon.save(str(input_sfmr), operation="test subset")
+    input_sfmr.with_name("shortened-sift-index.kdf").write_bytes(b"not an index")
+    output_sfmr = input_sfmr.with_name("expanded.sfmr")
+
+    def run(*value):
+        args = ["xform", str(input_sfmr), str(output_sfmr), "--expand-track-views"]
+        return CliRunner().invoke(main, [*args, *value])
+
+    failed = run()
+    assert failed.exit_code == 1, failed.output
+    assert not output_sfmr.exists()
+    without = run("sift_index.enabled=off")
+    assert without.exit_code == 0, without.output
+    assert re.search(r"\(\d+ candidates?\), all from the geometry\n", without.output)
+
+
 def test_cli_a_bad_setting_is_rejected_before_loading(seoul_bull_ground_truth_sfmr):
     output_sfmr = seoul_bull_ground_truth_sfmr.with_name("rejected.sfmr")
     for value, says in [
-        ("geometry.enabled=off", "`geometry.enabled`: no source of views"),
+        (
+            "geometry.enabled=off,sift_index.enabled=off",
+            "`geometry.enabled`: no source of views",
+        ),
         ("geometry.min_relative_zncc=7", "`geometry.min_relative_zncc`: 7"),
     ]:
         result = CliRunner().invoke(
@@ -248,7 +283,7 @@ def test_cli_bare_before_another_option_reaches_the_transform(
     output_sfmr = seoul_bull_ground_truth_sfmr.with_name("bare.sfmr")
     captured: list[OpTransform] = []
 
-    def _stub_apply(self, recon, cache=None):
+    def _stub_apply(self, recon, cache=None, sift_index_file=None):
         captured.append(self)
         return recon
 

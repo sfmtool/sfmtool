@@ -58,6 +58,13 @@ that change adds only those two pieces.
   decide whether these paths ask `run_reads` at the params.
 - **Effort:** S. **Risk:** low.
 
+> _Status (2026-12-24): **Partially done** — `run_op` goes by
+> `DynOp::run_reads` at the params and prepares the SIFT index from the
+> index file the caller names (`sift_index_file`), before any photograph is
+> read, and `op_info`'s `reads` has `sift_index`; `specs/ops.md` says so.
+> `operation_of` in the viewer's `run_op.rs` is unchanged, branch
+> `expand-track-views-sift-index`._
+
 ### Rustdoc links into `sfmtool_core` have no page as their target
 
 - **Location:** the pages `pixi run doc` writes under `target/doc/`. In

@@ -53,7 +53,13 @@ function is the form for a reconstruction that already stores its patches.
 
 The function, its options, its report and its error are in
 [`bench/expand_track_views.rs`](../../../crates/sfmtool-core/src/bench/expand_track_views.rs)
-and re-exported from `sfmtool_core::bench`.
+and re-exported from `sfmtool_core::bench`. Where a reconstruction's index
+file is, the rule that says whether it is still an index of the
+reconstruction, and the read of every image's keypoints are in
+[`bench/sift_index.rs`](../../../crates/sfmtool-core/src/bench/sift_index.rs)
+(`sift_index_path`, `sift_index_staleness`, `read_sift_index_keypoints`),
+which the viewer and the Python binding both call
+([`../../gui/sift-index.md`](../../gui/sift-index.md)).
 
 ```rust
 /// The geometry as a source of views.
@@ -469,7 +475,7 @@ measured.
 
 Python runs the op Expand All Track Views, `expand_all_track_views`, through
 [`sfmtool.ops.run`](../../ops.md#the-surfaces), which reads the photographs,
-reports to a `Progress`, runs Python's signal handlers and raises the refusals
+opens the SIFT index file the caller names, reports to a `Progress`, runs Python's signal handlers and raises the refusals
 as it does for any op:
 
 ```python
@@ -480,6 +486,7 @@ done = ops.run(
     "expand_all_track_views",
     EditedReconstruction(recon),
     {"geometry": {"min_relative_zncc": 0.5}},
+    sift_index_file=ops.sift_index_path(sfmr_path),
 )
 if done.changed:
     expanded, _ = done.reconstruction.materialize()
@@ -490,10 +497,17 @@ if done.changed:
   `params.geometry.enabled`.
 - **The photographs** the op reads are those of every image, since any image
   may see a patch.
+- **The SIFT index** is the file at `sift_index_file`, opened where
+  `sift_index.enabled` is on and checked against the reconstruction by
+  `bench::sift_index_staleness`. With no path, no file or a stale index, the
+  run asks the geometry alone and `values["sift_index_skipped"]` is
+  `"no_file"` or `"stale"`.
 - **`values`** is `ExpandTrackViewsReport` as `Values::to_value` writes it:
-  `points`, `searched`, `expanded`, `candidates`, `added` and `skipped`. A
+  `points`, `searched`, `expanded`, `candidates`, `added`,
+  `added_by_geometry`, `added_by_sift_index`, `added_by_both`,
+  `source_disagreements`, `sift_index_skipped` and `skipped`. A
   point's `outcome` is a dict with `kind` `"searched"` (and `candidates`,
-  `added`, `added_images`) or `"skipped"` (and `why`, a dict whose `kind` is
+  `added`, `added_images` and the four counts by source) or `"skipped"` (and `why`, a dict whose `kind` is
   the reason).
 - **`changed`** is `False` where the run added no observation.
 
@@ -558,7 +572,16 @@ does not take and every source off are refused by path, and a value with no
 JSON form is a `TypeError`; that the settings are refused before the
 photographs are read; that the progress receives the two phases and the
 count of points, and a cancelled one stops the run; and the text form and
-the help.
+the help. For the SIFT index it runs on six points of the 17-image fixture
+workspace that has `.sift` files, with two index files built in a temporary
+directory, and checks that a run given the current one asks it, that the
+counts by source sum to `added` and the points' counts to the totals, and
+that the index proposed an added observation; that the index alone adds
+only its own; that no path, a path with no file and an index that records
+no `.sift` hash, which is stale, each give the geometry's statuses with the
+reason, and `changed` false with the geometry off; that a file that is no
+`.kdf` is an `OSError` for a run that reads the index and is not opened by
+one that does not; and `op_info`'s `reads` and `sift_index_path`.
 
 ## Non-goals
 
