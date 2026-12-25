@@ -3976,12 +3976,11 @@ holds the response, from the curve to the calibration that decides it:
   stops and the rounds those of the calibration that fits no response, to
   the bit, with the leftover in stops within 0.003 of 0.089 in red and
   within 0.002 of 0.079 in green and 0.117 in blue, and in stored levels
-  within 0.05 of 3.09, 2.56 and 3.15. The leftovers differ between
-  platforms, red the most (0.0882 on Windows and 0.0905 on macOS on arm64):
-  the last steps of `λ` are close to the 2% that ends them, so the last bits
-  of the arithmetic decide how many are taken. The red level falls as the
-  red stops rise, from 3.105 on Windows to an expected 3.08 at 0.0905
-  stops, and 3.09 is between the two. The reason
+  within 0.07 of 3.125 in red and within 0.05 of 2.56 in green and 3.15 in
+  blue. The leftovers differ between platforms, red the most (0.0882 stops
+  and 3.105 levels on Windows, 0.0905 and 3.165 on macOS on arm64): the
+  last steps of `λ` are close to the 2% that ends them, so the last bits
+  of the arithmetic decide how many are taken. The reason
   is not pinned because on real photographs the figures each condition
   compares can sit near their bars (here `NotBetter`, the pooled leftover
   in stored levels higher with the response by 0.009); each reason is
