@@ -13,9 +13,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
-    create_track, resize_patch, tilt_patch, Bench, CreateTrackOptions, EditableTrack,
-    MaskedPlaneColourTest, MaskedPlaneSurface, NormalEstimate, TrackNormal, WorkingCause,
-    WorkingMemory, WorkingSizes,
+    create_track, resize_patch, Bench, CreateTrackOptions, EditableTrack, MaskedPlaneColourTest,
+    MaskedPlaneSurface, NormalEstimate, TrackNormal, WorkingCause, WorkingMemory, WorkingSizes,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
@@ -76,6 +75,18 @@ const THREADS: usize = 4;
 /// each of its three rounds.
 const FLOW_POINT: usize = 3;
 
+/// A point of the ground truth that eight images see, on a surface with enough
+/// texture that cells two samples wide find it tilted from its patch, and how
+/// many times its size its patch is made to read them at the most samples.
+const SMALL_CELL_POINT: usize = 4;
+const SMALL_CELL_WIDE: f64 = 9.0;
+
+/// The least first step of a masked fit, degrees: three times the 0.09° (0.6 of
+/// a fitted tilt of 0.15°) under which the first round ends the fit. The first
+/// step comes from the given patch alone, so it differs between platforms only
+/// by their rounding, and a fit held to this one runs a second round on all.
+const LEAST_FIRST_STEP_DEG: f64 = 0.27;
+
 /// How many times its size a patch is made for the largest buffers: large
 /// enough that every read square below is read at the most samples its
 /// settings allow.
@@ -111,9 +122,10 @@ struct Input {
 }
 
 impl Input {
-    /// The point `point` of `recon`, its patch `scale` times its size.
-    fn new(recon: &SfmrReconstruction, point: usize, scale: f64) -> Self {
-        let edited = EditedReconstruction::new(Arc::new(recon.clone()));
+    /// The point `point` of `edited`, its patch `scale` times its size. Inputs
+    /// of one value share the readings it keeps, such as its colour test.
+    fn new(edited: &EditedReconstruction, point: usize, scale: f64) -> Self {
+        let edited = edited.clone();
         let (bench, report) = create_track(
             &Bench::new(),
             &edited,
@@ -125,7 +137,7 @@ impl Input {
         let half = track.track().expect("a track").patch_frame.as_ref();
         let half = half.expect("a framed track").squared().half_extent[0];
         let (track, _) = resize_patch(track, &edited, scale * half, None).expect("a finite half");
-        let set = &recon.point_set;
+        let set = &edited.base.point_set;
         let sizes = WorkingSizes {
             surface_resolution: set.patch_surface().map(|s| s.resolution as u32),
             views: track.observations.len(),
@@ -135,16 +147,6 @@ impl Input {
             track,
             edited,
             sizes,
-        }
-    }
-
-    /// The same patch turned to `normal`.
-    fn turned_to(&self, normal: [f64; 3]) -> Self {
-        let (track, _) = tilt_patch(&self.track, &self.edited, normal.into()).expect("a normal");
-        Self {
-            track,
-            edited: self.edited.clone(),
-            sizes: self.sizes,
         }
     }
 }
@@ -168,6 +170,7 @@ fn a_point_holds_no_more_than_its_step_says() {
     let point = (0..recon.point_count())
         .max_by_key(|&p| offsets[p + 1] - offsets[p])
         .expect("the ground truth has points");
+    let edited = |recon| EditedReconstruction::new(Arc::new(recon));
     // The copy that stores no patch bitmap runs at the settings' resolutions.
     let without_bitmaps = |recon: &SfmrReconstruction| {
         let mut bare = recon.clone();
@@ -177,15 +180,17 @@ fn a_point_holds_no_more_than_its_step_says() {
     };
     // Of the whole reconstruction, so that which point it is has no part in
     // the colours calibrated below.
-    let flow_wide = Input::new(&without_bitmaps(&recon), FLOW_POINT, WIDE);
-    // The point most images see and one point in four, which are enough to
-    // calibrate every image's colours and to read the colour test from: both
-    // render every view of every point. One in twelve leaves some images with
-    // too few views to calibrate.
+    let flow_wide = Input::new(&edited(without_bitmaps(&recon)), FLOW_POINT, WIDE);
+    // The point most images see and one point in four, `SMALL_CELL_POINT` among
+    // them, which are enough to calibrate every image's colours and to read the
+    // colour test from: both render every view of every point. One in twelve
+    // leaves some images with too few views to calibrate.
     let kept: Vec<bool> = (0..recon.point_count())
         .map(|p| p % 4 == 0 || p == point)
         .collect();
     let point = kept[..point].iter().filter(|&&k| k).count();
+    let small_cell_point = kept[..SMALL_CELL_POINT].iter().filter(|&&k| k).count();
+    assert!(kept[SMALL_CELL_POINT]);
     let recon = recon.filter_points_by_mask(&kept);
     let images = &recon.image_set.images;
     let paths: Vec<PathBuf> = images.iter().map(|i| dir.join(&i.name)).collect();
@@ -238,8 +243,11 @@ fn a_point_holds_no_more_than_its_step_says() {
         PatchSurfaceColumns::default_rows(SURFACE_RESOLUTION as usize, &has_patch, &point_indexes)
             .expect("a small resolution"),
     ));
+    let (bare, surfaced) = (edited(bare), edited(surfaced));
     let wide = Input::new(&bare, point, WIDE);
     let wide_surfaced = Input::new(&surfaced, point, WIDE);
+    let [small_cells, small_cells_surfaced] =
+        [&bare, &surfaced].map(|r| Input::new(r, small_cell_point, SMALL_CELL_WIDE));
     // Within the photographs, so that the grown plane's views join.
     let own_size = Input::new(&bare, point, 1.0);
     let flow_small = Input::new(&bare, point, 0.5);
@@ -264,31 +272,21 @@ fn a_point_holds_no_more_than_its_step_says() {
         let step = configured(id, &params);
         let (track, edited) = (&input.track, &input.edited);
         few.install(|| step.run(track, edited, &views, &pool, &Progress::none()))
-            .unwrap_or_else(|e| panic!("{id} {params}: {e}"))
-            .1
-            .estimate
+            .unwrap_or_else(|e| panic!("{id} {params}: {e}"));
     };
     let by_colour = given(json!({ "colour_reading": true }));
     warm("grown_plane_normal", json!({}), &own_size);
-    let NormalEstimate::MaskedPlane(first) = warm("masked_plane_normal", json!({}), &wide) else {
-        panic!("a masked plane");
-    };
+    warm("masked_plane_normal", json!({}), &wide);
     warm("masked_plane_normal", by_colour.clone(), &wide);
     warm("masked_plane_normal", by_colour, &wide_surfaced);
-    // The runs with no Grown Plane stage start from the plane that one found,
-    // near their own, so that they take few rounds.
-    let near = wide.turned_to(first.normal);
-    let near_surfaced = wide_surfaced.turned_to(first.normal);
 
     // 256 samples a side over cells of 8, 128 over cells of 4 and 96 over
     // cells of 2: what a cell holds is then most of a point's.
-    let read_from_near = [
+    let large_cells = [
         given(json!({ "resolution": 128 })),
         given(json!({ "resolution": 64, "cell_side": 4 })),
         given(json!({ "resolution": 64, "cell_side": 4, "colour_reading": true })),
     ];
-    // From the patch as it was given: from near the plane this fit ends in
-    // one round, and a fit's later rounds hold the cells of two.
     let cells_of_two = given(json!({ "resolution": 48, "cell_side": 2 }));
     let mut runs: Vec<(&str, Value, &Input)> = vec![
         ("grown_plane_normal", json!({}), &own_size),
@@ -312,10 +310,13 @@ fn a_point_holds_no_more_than_its_step_says() {
             &flow_wide,
         ),
     ];
-    for (start, near) in [(&wide, &near), (&wide_surfaced, &near_surfaced)] {
-        runs.push(("masked_plane_normal", json!({}), start));
-        runs.push(("masked_plane_normal", cells_of_two.clone(), start));
-        runs.extend((read_from_near.iter()).map(|p| ("masked_plane_normal", p.clone(), near)));
+    for (wide, small_cells) in [
+        (&wide, &small_cells),
+        (&wide_surfaced, &small_cells_surfaced),
+    ] {
+        runs.push(("masked_plane_normal", json!({}), wide));
+        runs.push(("masked_plane_normal", cells_of_two.clone(), small_cells));
+        runs.extend((large_cells.iter()).map(|p| ("masked_plane_normal", p.clone(), wide)));
     }
     for (id, params, input) in runs {
         let sizes = input.sizes;
@@ -362,6 +363,8 @@ fn a_point_holds_no_more_than_its_step_says() {
                 assert_eq!(fit.side, read_samples(&params), "{id} {params}: {fit}");
                 // From its second round a fit holds the cells of two.
                 assert!(fit.rounds >= 2, "{id} {params}: {fit}");
+                let first = fit.steps_deg[0];
+                assert!(first > LEAST_FIRST_STEP_DEG, "{id} {params}: {first}");
             }
         }
         let memory = step.working_memory(sizes);

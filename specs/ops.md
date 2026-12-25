@@ -686,13 +686,15 @@ largest value on a short track.
 counts what each step holds and checks it against the bound a run over many
 points keeps to ([refine-normals.md](core/bench/refine-normals.md#memory)), on
 a track of 11 observations and, for the pairwise flow on its largest crops, on
-one of three. It asserts that each run does what it is measured for: a view
-joins the grown plane; one run of the pairwise flow reads 10 pairs in each of
+one of three, and for the masked plane on its smallest cells, on one of
+eight. It asserts that each run does what it is measured for: a view joins the
+grown plane; one run of the pairwise flow reads 10 pairs in each of
 three rounds on small crops, and the other three pairs in each of three rounds
 on crops of 384 samples a side; every image's colours are calibrated; and the
 masked plane reads its square at the most samples its settings allow, runs at
-least two rounds, reads by colour where asked, and measures a surface where the
-value holds surfaces. The second run of the pairwise flow is on one thread,
+least two rounds, its first step at least three times the one that would end the
+fit, reads by colour where asked, and measures a surface where the value holds
+surfaces. The second run of the pairwise flow is on one thread,
 where the bound is less than the step would hold if it kept what each pair
 works on after that pair is read.
 [`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on the

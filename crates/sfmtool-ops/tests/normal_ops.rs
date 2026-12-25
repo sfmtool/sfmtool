@@ -48,11 +48,15 @@ struct GroundTruth {
 }
 
 /// Points of the ground truth seen by two, three and two images, whose patches
-/// are small in the photographs. The pairwise flow costs most of what these
-/// tests do, its time follows the pairs of views it reads and the area of
-/// their crops, and on these points it still ends in three ways: turned by a
-/// single pair, turned to the plane three pairs agree on, and left as given.
+/// are small in the photographs, so that a step on them is cheap.
 const SHORT_TRACKS: [u32; 3] = [99, 100, 167];
+
+/// Such points for the pairwise flow, which costs most of what these tests do:
+/// its time follows the pairs of views it reads and the area of their crops.
+/// On these it ends in three ways, each far from its bar: turned by a single
+/// pair, turned to the plane three pairs agree on, and left as given, its one
+/// pair showing too little texture to fix a plane at any radius.
+const FLOW_TRACKS: [u32; 3] = [99, 100, 271];
 
 impl GroundTruth {
     fn get() -> &'static GroundTruth {
@@ -728,7 +732,7 @@ fn refine_all_normals_by_pairwise_flow_is_refine_normals() {
         json!({}),
         "pairwise_flow",
         RefineNormalsStep::PairwiseFlow(PairwiseFlowNormalOptions::default()),
-        SHORT_TRACKS.to_vec(),
+        FLOW_TRACKS.to_vec(),
     );
     let by_single_pair = |outcome: &RefineNormalsOutcome| match outcome {
         RefineNormalsOutcome::Turned {
