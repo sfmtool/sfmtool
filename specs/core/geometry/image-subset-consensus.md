@@ -163,14 +163,14 @@ brought into its frame by
 with three rounds keeping the best 80%, as the camera mode of
 `align_reconstructions` fits two reconstructions' cameras, over the images
 both runs placed. Each such image gives two corresponded places: its centre,
-and a point on its viewing axis at the run's own root-mean-square spread of
-those centres from their mean. The centres alone leave the rotation about
-their line free where they lie near one, as a walking video's or a rig's path
-does; the points on the axes carry each camera's orientation into the fit, and
-placing them at each run's own spread keeps the two sets in proportion
-whatever the runs' scales. A run that shares fewer than three placed images
-with the reference, or did not end `Placed`, is not aligned (`to_consensus` is
-`None`) and takes no part in what follows.
+and a point on its optical axis, behind the camera, at the run's own
+root-mean-square spread of those centres from their mean. The centres alone
+leave the rotation about their line free where they lie near one, as a walking
+video's or a rig's path does; the points on the axes carry each camera's
+orientation into the fit, and placing them at each run's own spread keeps the
+two sets in proportion whatever the runs' scales. A run that shares fewer than
+three placed images with the reference, or did not end `Placed`, is not
+aligned (`to_consensus` is `None`) and takes no part in what follows.
 
 **3. The consensus pose** of an image some aligned run placed is, over those
 runs, in the consensus frame:
@@ -354,7 +354,7 @@ perturb them:
   every image, agree on at least 75, 18 and 15, with the median image under
   0.02°, 0.04° and 0.05° and the worst under 0.12°, 0.15° and 0.2°, and leave
   more than 70% of the observations within the inlier bound. On the seoul
-  bull at 6 images, where one run places images several degrees off, every
+  bull at 6 images, where one run places an image over 1° off, every
   image over 1° off is flagged and every agreed image is within 0.2°; a
   `Spread` flag reads a spread over the bound and an agreed image one under
   it from two runs or more.

@@ -276,7 +276,7 @@ impl From<ImageSubsetAdjustmentError> for ImageSubsetConsensusError {
 ///    run is brought into its frame by the similarity [`estimate_alignment`]
 ///    fits, trimmed as the camera mode of `align_reconstructions` trims, from
 ///    the images both runs placed: each one's centre and a point on its
-///    viewing axis at the distance of the run's own spread of those centres,
+///    optical axis, behind it, at the run's own spread of those centres,
 ///    so that the orientations fix the rotation where the centres lie near a
 ///    line. A run that shares fewer than three placed images with the
 ///    reference is not aligned and takes no part.
@@ -701,8 +701,8 @@ fn centre_of(q: &UnitQuaternion<f64>, t: &Vector3<f64>) -> Vector3<f64> {
 }
 
 /// The similarity taking `run`'s frame onto `reference`'s, fitted from the
-/// images both placed: each one's centre and a point on its viewing axis at
-/// the distance of each run's own root-mean-square spread of those centres.
+/// images both placed: each one's centre and a point on its optical axis, behind
+/// the camera, at each run's own root-mean-square spread of those centres.
 /// `None` where they share fewer than [`MIN_COMMON_IMAGES`].
 fn align_runs(
     run: &RunState,
@@ -734,7 +734,8 @@ fn align_runs(
             flat.extend_from_slice(c.as_slice());
         }
         for (&i, c) in common.iter().zip(&centres) {
-            // The camera looks along its +z in the world.
+            // The camera's +z axis in the world: it looks along -z, so the
+            // point is behind it.
             let axis = r.quats[i].inverse() * Vector3::z();
             flat.extend_from_slice((c + reach * axis).as_slice());
         }

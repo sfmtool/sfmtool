@@ -46,8 +46,8 @@ fn end_name(end: ImageSubsetConsensusEnd) -> &'static str {
 
 /// Run ``bundle_adjust_image_subset`` from the same start for each of several
 /// seeds, take each image's consensus pose over the runs, flag the images
-/// they disagree on, and triangulate every point once from the images they
-/// agree on (``specs/core/geometry/image-subset-consensus.md``).
+/// they disagree on, and triangulate every point once from the images a
+/// majority of them placed (``specs/core/geometry/image-subset-consensus.md``).
 ///
 /// Each other run is brought into the frame of the run that placed the most
 /// images by a similarity fitted from the images both placed. An image's
@@ -93,7 +93,7 @@ fn end_name(end: ImageSubsetConsensusEnd) -> &'static str {
 ///     ``spread_px`` (float64, NaN where fewer than two did) and ``flags``,
 ///     None or ``"unplaced"``, ``"too_few_runs"`` or ``"spread"``;
 ///     ``triangulated`` and ``kept`` (int64), the points; ``residual_norms``
-///     (n_obs,), empty where ``end`` is ``"no_run"``) and ``inliers`` at
+///     (n_obs,), empty where ``end`` is ``"no_run"``, and ``inliers`` at
 ///     the state returned; and ``end``,
 ///     ``"placed"`` or ``"no_run"``. No argument is changed.
 ///

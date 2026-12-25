@@ -20,7 +20,7 @@ use crate::reconstruction::SfmrReconstruction;
 use crate::CameraIntrinsics;
 
 /// Deterministic pseudo-random in [-1, 1] from an index.
-pub(crate) fn jitter(i: usize, salt: u64) -> f64 {
+fn jitter(i: usize, salt: u64) -> f64 {
     let mut z = (i as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ salt.wrapping_mul(0x2545f4914f6cdd1d);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     z ^= z >> 27;
