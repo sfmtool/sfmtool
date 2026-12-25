@@ -849,6 +849,36 @@ fn the_index_alone_adds_the_views_the_evaluation_takes_in() {
 }
 
 #[test]
+fn an_image_both_sources_propose_is_added_at_the_index_s_place_where_only_that_place_holds() {
+    // The fifth camera's pose is wrong by 16 px. At a bar of zero the
+    // geometry admits the fifth image at the patch centre's projection,
+    // where the photograph does not show the patch, and a run of the
+    // geometry alone leaves it out.
+    let scene = misplaced_scene();
+    let recon = point_value(scene);
+    let index = five_view_index(None);
+    let mut options = sources(true, false);
+    options.geometry.min_relative_zncc = 0.0;
+    let (alone, alone_report) = expand_with(scene, &recon, Ok(&index), &options);
+    assert_eq!(searched(&alone_report, 0), (2, 1, vec![2]));
+    assert_eq!(images_of(&alone, 0), [0, 1, 2]);
+
+    // The index proposes the same image where the photograph shows the
+    // patch. The two places are within the 40 px that the sources may be
+    // apart and agree, so the image is one candidate that both proposed. It
+    // has a candidate observation at each place, and the evaluation takes in
+    // the one at the index's.
+    options.sift_index.enabled = true;
+    let (out, report) = expand_with(scene, &recon, Ok(&index), &options);
+    assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
+    assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
+    assert_eq!(images_of(&out, 0), [0, 1, 2, FIFTH]);
+    let off = off_projection(scene, &out, 0, FIFTH);
+    assert!((15.0..17.0).contains(&off), "the fifth is {off} px off");
+    assert_eq!(off_projection(scene, &out, 0, 2), 0.0);
+}
+
+#[test]
 fn both_sources_add_what_either_finds_and_count_what_they_agree_on() {
     // With every pose right the two sources propose the same two images in
     // front at the same places.

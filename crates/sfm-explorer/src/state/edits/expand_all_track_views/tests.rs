@@ -14,7 +14,9 @@
 //! (`crates/sfmtool-core/src/bench/tests/expand_track_views.rs`). The fixture
 //! is the op's tests' (`crates/sfmtool-ops/tests/expand_ops.rs`): six points
 //! of the seoul_bull ground truth with one observation taken out of three of
-//! the tracks, read in place with its photographs and never written.
+//! the tracks, read in place with its photographs and never written. The
+//! test of a node with a SIFT index uses the SIFT index's fixture
+//! (`crate::sift_index::tests`), which is written in a temporary directory.
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -252,6 +254,76 @@ fn the_setting_reaches_the_run() {
     };
     let (strict, loose) = (candidates(1.0), candidates(0.0));
     assert!(strict < loose, "{strict} at a bar of 1, {loose} at 0");
+}
+
+/// A node with a current SIFT index gives the run that index. The fixture is
+/// the SIFT index's own: a node in a temporary directory with a `.sift` file
+/// per image, one patch planted in three of them, and built, open index
+/// files. With the index the one source switched on, the run has candidates,
+/// which it can have only from the node's forest and the `.sift` keypoints
+/// the worker reads. Once a `.sift` file is extracted again the index the
+/// node holds is stale: the run is given that reason, asks no source and
+/// pushes no version.
+#[test]
+fn the_node_s_sift_index_reaches_the_run_and_a_stale_one_is_reported() {
+    use crate::sift_index::tests::{searchable, write_sift};
+
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut state, id, _) = searchable(dir.path());
+    let index_alone = ExpandTrackViewsOptions {
+        geometry: GeometryViewSourceOptions {
+            enabled: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    state
+        .start_expand_all_track_views(id, &index_alone)
+        .expect("the fixture carries keypoints, frames and poses");
+    state.finish_background_tasks();
+    let entry = newest(&state);
+    assert!(!entry.failed, "{}", entry.text);
+    assert!(
+        entry.text.contains(", all from the SIFT index"),
+        "{}",
+        entry.text
+    );
+    assert!(
+        count_before(&entry.text, " candidate") > 0,
+        "{}",
+        entry.text
+    );
+
+    // Image 2's features extracted again, and the index file opened again,
+    // as the node holds it after a check.
+    let path = state.sift_index(id).expect("built above").path.clone();
+    {
+        let recon = state.node(id).expect("loaded").recon();
+        write_sift(
+            &recon.sift_path_for_image(2),
+            &recon.image_set.images[2].name,
+            &vec![vec![7u8; 128]; 4],
+            &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
+        );
+    }
+    state.open_sift_index(id, path).expect("it opens");
+    assert!(state.sift_index(id).expect("open").stale_reason().is_some());
+    let before = versions(&state);
+    state
+        .start_expand_all_track_views(id, &index_alone)
+        .expect("a stale index is not a refusal");
+    state.finish_background_tasks();
+    let entry = newest(&state);
+    assert!(!entry.failed, "{}", entry.text);
+    assert!(
+        entry.text.contains(
+            "(0 candidates); no source was asked: the geometry is switched off, and the SIFT \
+             index was not asked: the index file is stale"
+        ),
+        "{}",
+        entry.text
+    );
+    assert_eq!(versions(&state), before, "a run that asked nothing pushed");
 }
 
 #[test]
