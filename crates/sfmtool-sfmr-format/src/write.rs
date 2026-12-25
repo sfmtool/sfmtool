@@ -2157,6 +2157,12 @@ fn validate_dimensions_with(
                 rf.sensor_translations_xyz.shape()
             )
         );
+        rf.rigs_metadata
+            .validate_sensor_quaternions(rf.sensor_quaternions_wxyz.view())
+            .map_err(SfmrError::InvalidFormat)?;
+        rf.rigs_metadata
+            .validate_sensor_translations(rf.sensor_translations_xyz.view())
+            .map_err(SfmrError::InvalidFormat)?;
         check!(
             rf.rig_indexes.len() == frame_count,
             format!(

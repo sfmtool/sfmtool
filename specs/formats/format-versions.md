@@ -234,9 +234,10 @@ sfmtool 0.4 could write an image name that does not name a file inside the
 workspace on every platform. The format specs give the commands and the
 remedies: [`.sfmr`](sfmr-file-format.md#files-with-refused-image-names),
 [`.matches`](matches-file-format.md#files-with-refused-image-names),
-[`.kdf`](kdf-file-format.md#files-with-refused-image-names), and, for a sensor
-rotation that is not a number,
-[`.camrig`](camrig-file-format.md#files-with-a-refused-rotation).
+[`.kdf`](kdf-file-format.md#files-with-refused-image-names), and, for a rig's
+sensor pose that is not finite,
+[`.sfmr`](sfmr-file-format.md#files-with-a-refused-sensor-pose) and
+[`.camrig`](camrig-file-format.md#files-with-a-refused-sensor-pose).
 
 `sfm ws upgrade` does not repair a wrong file. It leaves one that it finds as
 it is and lists it with the reader's message, but it does not read every file

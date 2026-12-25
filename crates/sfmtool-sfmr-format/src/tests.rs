@@ -2950,7 +2950,7 @@ fn make_rig_test_data() -> SfmrData {
             (2, 4),
             vec![
                 1.0, 0.0, 0.0, 0.0, // identity for ref sensor
-                0.9239, 0.0, 0.3827, 0.0, // rotation for second sensor
+                0.8, 0.0, 0.6, 0.0, // rotation for second sensor
             ],
         )
         .unwrap(),
@@ -2969,6 +2969,115 @@ fn make_rig_test_data() -> SfmrData {
         image_frame_indexes: Array1::from_vec(vec![0, 0, 1]),
     });
     data
+}
+
+/// A sensor pose that is not finite, or a sensor rotation that is not a unit
+/// quaternion, is refused by the writer, the reader and the verifier, each
+/// naming the entry and the sensor.
+#[test]
+fn a_bad_sensor_pose_is_refused_by_writer_reader_and_verifier() {
+    const QUATERNIONS: &str = "rigs/sensor_quaternions_wxyz.2.4.float64.zst";
+    const TRANSLATIONS: &str = "rigs/sensor_translations_xyz.2.3.float64.zst";
+    let options = WriteOptions {
+        skip_recompute_depth_stats: true,
+        ..Default::default()
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let good = tmp.path().join("good.sfmr");
+    write_sfmr_with_options(&good, &mut make_rig_test_data(), &options).unwrap();
+    assert_eq!(verify_sfmr(&good).unwrap(), (true, vec![]));
+
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    let not_finite = "'right' of rig 'stereo') quaternion is not finite";
+    let not_unit = "'right' of rig 'stereo') quaternion is not unit length";
+    let translation = "'right' of rig 'stereo') translation is not finite";
+    let cases: [(&str, Vec<f64>, &str); 6] = [
+        (QUATERNIONS, vec![nan, 0.0, 0.0, 0.0], not_finite),
+        (QUATERNIONS, vec![1.0, 0.0, inf, 0.0], not_finite),
+        (QUATERNIONS, vec![0.0, 0.0, 0.0, 0.0], not_unit),
+        (QUATERNIONS, vec![0.9239, 0.0, 0.3827, 0.0], not_unit),
+        (TRANSLATIONS, vec![0.0, nan, 0.0], translation),
+        (TRANSLATIONS, vec![0.0, 0.0, -inf], translation),
+    ];
+    for (i, (entry, row, needle)) in cases.into_iter().enumerate() {
+        let mut data = make_rig_test_data();
+        let rig = data.rig_frame_data.as_mut().unwrap();
+        let column = if entry == QUATERNIONS {
+            &mut rig.sensor_quaternions_wxyz
+        } else {
+            &mut rig.sensor_translations_xyz
+        };
+        column.row_mut(1).assign(&Array1::from_vec(row));
+        let values = column.as_slice().unwrap().to_vec();
+
+        let refused = tmp.path().join(format!("refused_{i}.sfmr"));
+        let err = write_sfmr_with_options(&refused, &mut data, &options)
+            .unwrap_err()
+            .to_string();
+        let stem = entry.split('.').next().unwrap();
+        for part in [stem, "sensor 1 (", needle] {
+            assert!(err.contains(part), "writer, case {i}: {err}");
+        }
+        assert!(!refused.exists());
+
+        // The file an earlier writer made of the same value.
+        let bad = tmp.path().join(format!("bad_{i}.sfmr"));
+        rewrite_entries(&good, &bad, |name, _| {
+            (name == entry).then(|| bytemuck::cast_slice(&values).to_vec())
+        });
+        let Err(read) = read_sfmr(&bad) else {
+            panic!("the reader accepted case {i}");
+        };
+        assert_eq!(read.to_string(), err);
+        let (valid, errors) = verify_sfmr(&bad).unwrap();
+        assert!(!valid);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains(stem) && e.contains(needle)),
+            "verifier, case {i}: {errors:?}"
+        );
+    }
+
+    // A column that is not one row per sensor is reported, not a panic.
+    let short = tmp.path().join("short.sfmr");
+    rewrite_entries(&good, &short, |name, raw| {
+        (name == TRANSLATIONS).then(|| raw[..24].to_vec())
+    });
+    assert!(read_sfmr(&short).is_err());
+    let (_, errors) = verify_sfmr(&short).unwrap();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("64 and 24 bytes, not 64 and 48")),
+        "{errors:?}"
+    );
+}
+
+/// A sensor pose names its sensor by index alone where the rigs metadata gives
+/// it no name, and an image without a pose, whose row is not finite, is stored.
+#[test]
+fn an_unnamed_sensor_is_named_by_index_and_an_unposed_image_is_stored() {
+    let options = WriteOptions {
+        skip_recompute_depth_stats: true,
+        ..Default::default()
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("unposed.sfmr");
+    let mut data = make_rig_test_data();
+    data.quaternions_wxyz.row_mut(1).fill(f64::NAN);
+    data.translations_xyz.row_mut(1).fill(f64::NAN);
+    write_sfmr_with_options(&path, &mut data, &options).unwrap();
+    assert!(read_sfmr(&path).unwrap().quaternions_wxyz[[1, 0]].is_nan());
+    assert_eq!(verify_sfmr(&path).unwrap(), (true, vec![]));
+
+    let rig = data.rig_frame_data.as_mut().unwrap();
+    rig.rigs_metadata.rigs[0].sensor_offset = 5;
+    rig.sensor_translations_xyz[[1, 0]] = f64::NAN;
+    let err = write_sfmr_with_options(&path, &mut data, &options)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("sensor 1 translation is not finite"), "{err}");
 }
 
 #[test]

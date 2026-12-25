@@ -350,3 +350,49 @@ def test_error_messages_name_the_offending_location() -> None:
 def test_validate_rig_config_returns_the_document() -> None:
     data = _valid_rig()
     assert validate_rig_config(data, "<memory>") is data
+
+
+# --------------------------------------------------------------------------- #
+# Numbers a pose or a camera cannot have.
+# --------------------------------------------------------------------------- #
+
+_NAN, _INF = float("nan"), float("inf")
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("cam_from_rig_rotation", [_NAN, 0, 0, 0]),
+        ("cam_from_rig_rotation", [1, 0, 0, -_INF]),
+        ("cam_from_rig_rotation", [10**400, 0, 0, 0]),
+        ("cam_from_rig_translation", [0, _NAN, 0]),
+        ("cam_from_rig_translation", [0, 0, -(10**400)]),
+        ("camera_params", [_NAN, 100.0, 240.0, 240.0]),
+    ],
+)
+def test_a_number_that_is_not_finite_is_refused(key: str, value: list) -> None:
+    data = _valid_rig()
+    data[0]["cameras"][1][key] = value
+    with pytest.raises(
+        RigConfigError, match=f"rig 0, camera 1: '{key}' must be finite numbers"
+    ):
+        validate_rig_config(data, SOURCE)
+
+
+@pytest.mark.parametrize(
+    "rotation", [[2, 0, 0, 0], [1, 1, 1, 1], [0.8, 0, 0, 0], [1e200, 0, 0, 0]]
+)
+def test_a_rotation_far_from_unit_length_is_refused(rotation: list) -> None:
+    data = _valid_rig()
+    data[0]["cameras"][1]["cam_from_rig_rotation"] = rotation
+    with pytest.raises(
+        RigConfigError, match="camera 1: 'cam_from_rig_rotation' .* has length"
+    ):
+        validate_rig_config(data, SOURCE)
+
+
+@pytest.mark.parametrize("rotation", [[0.7071, 0, 0.7071, 0], [0.7, 0, 0.7, 0]])
+def test_a_rounded_rotation_is_valid(rotation: list) -> None:
+    data = _valid_rig()
+    data[0]["cameras"][1]["cam_from_rig_rotation"] = rotation
+    assert validate_rig_config(copy.deepcopy(data), SOURCE) == data

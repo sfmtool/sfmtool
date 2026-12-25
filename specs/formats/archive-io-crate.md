@@ -19,6 +19,8 @@ the workspace lookup in
 [sfmtool-archive-io/src/workspace.rs](../../crates/sfmtool-archive-io/src/workspace.rs),
 the image-name rule in
 [sfmtool-archive-io/src/image_name.rs](../../crates/sfmtool-archive-io/src/image_name.rs),
+the sensor-pose rule in
+[sfmtool-archive-io/src/sensor_pose.rs](../../crates/sfmtool-archive-io/src/sensor_pose.rs),
 and the conversion of older files' cameras in
 [sfmtool-archive-io/src/stored_camera.rs](../../crates/sfmtool-archive-io/src/stored_camera.rs).
 The five archive format crates
@@ -406,6 +408,33 @@ A reader calls the first on the cameras of a file below that version, and the
 reader, writer and verifier of a file at or above it call the second. Neither
 checks a name against the camera model registry, which this crate does not
 know.
+
+### Sensor poses
+
+`.sfmr` and `.camrig` each store a rig's `sensor_from_rig` poses as a column of
+WXYZ quaternions and one of translations, under one rule: every component is
+finite, and each quaternion's norm is within `1e-6` of 1. The reader, writer
+and verifier of both formats check it through two functions, one per column:
+
+```rust
+/// The first row that is not finite, or not of unit length, is an error naming
+/// it as `sensor` does.
+pub fn validate_sensor_quaternions(
+    quaternions_wxyz: ArrayView2<'_, f64>,
+    sensor: impl Fn(usize) -> String,
+) -> Result<(), String>;
+
+/// The first row that is not finite is an error naming it as `sensor` does.
+pub fn validate_sensor_translations(
+    translations_xyz: ArrayView2<'_, f64>,
+    sensor: impl Fn(usize) -> String,
+) -> Result<(), String>;
+```
+
+The caller names the sensor because the formats know different things of it:
+a `.camrig` sensor has an index, and a `.sfmr` one a name and a rig as well.
+The rule does not cover the image poses of a `.sfmr`: an image whose pose is
+not finite is one that has no pose.
 
 ### Reading a whole archive
 

@@ -23,6 +23,12 @@ reads, on branch `fix-1220-46-refusal-rule`, outside that change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-24): **Done** — `validate_rig_config` refuses a rotation,
+> translation or `camera_params` that is not finite, and a rotation whose
+> length is more than 0.1 from 1, naming the sensor and the key, and `sfm
+> camrig cp` reports any refusal of the `.camrig` writer as its error, branch
+> `fix-1220-47-rig-pose-finite`._
+
 **`verify_sfmr` passes a camera whose parameters are not its model's**
 
 - **Location:** `crates/sfmtool-sfmr-format/src/verify.rs` and `write.rs`;
@@ -55,3 +61,9 @@ reads, on branch `fix-1220-46-refusal-rule`, outside that change.
   released command could write.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-24): **Done** — the writers, readers and verifiers of both
+> formats refuse a sensor pose that is not finite or a sensor quaternion that
+> is not of unit length, and both specs state the rule and which released
+> commands could break it, branch
+> `fix-1220-47-rig-pose-finite`._
