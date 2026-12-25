@@ -450,11 +450,11 @@ class _Interrupted(Exception):
     """What the test's SIGINT handler raises in place of KeyboardInterrupt."""
 
 
-# A wide read square cut into small cells, which makes a run over every point
-# long beside the time a signal takes to stop it.
+# A wide read square of many samples cut into small cells, which makes a run
+# over every point long beside the time a signal takes to stop it.
 _LONG_RUN = {
     "op": "masked_plane_normal",
-    "params": {"read_half_extents": 8, "cell_side": 2},
+    "params": {"read_half_extents": 8, "cell_side": 2, "resolution": 48},
 }
 
 
@@ -463,8 +463,8 @@ def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
     ground_truth, images, given
 ):
     """A SIGINT raised from another thread a moment into a masked-plane run
-    over every point, which takes 18 s on a 32-thread machine, stops it, with a
-    ``Progress`` or without one: the binding runs Python's signal handlers
+    over every point, which takes 15 s on a 32-thread machine, stops it within 0.1 s
+    there, with a ``Progress`` or without one: the binding runs Python's signal handlers
     every 50 ms while it waits, and raises what the handler raised. The
     handler is the test's own, so a late signal cannot stop the test
     session."""
@@ -489,7 +489,7 @@ def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
         signal.signal(signal.SIGINT, previous)
     # Stopped within a part of one point's step per worker, long before the
     # whole run's end, and before every point was refined.
-    assert elapsed < 10.0
+    assert elapsed < 5.0
     if progress is not None:
         assert progress.is_cancelled
         count = progress.collected().count()
