@@ -398,7 +398,7 @@ def test_resolve_camrig_refuses_a_camera_the_reader_refuses(tmp_path: Path):
         for name, raw in entries.items():
             archive.writestr(name, raw)
     with pytest.raises(CamrigSolveError) as excinfo:
-        resolve_camrig_for_solve(imgs, tmp_path)
+        resolve_camrig_for_solve(imgs, tmp_path, None)
     message = str(excinfo.value)
     assert message.startswith(f"could not read {camrig_file}: ")
     assert message.endswith(

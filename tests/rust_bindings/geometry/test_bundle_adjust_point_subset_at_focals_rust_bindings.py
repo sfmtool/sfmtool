@@ -426,7 +426,8 @@ def test_stops_when_its_progress_is_cancelled(scene):
 def test_refused_input_raises_value_error(scene):
     sc, caps = scene, CAPS[0]
     for bad in (0.0, -sc.f_probe, float("nan"), float("inf")):
-        with pytest.raises(ValueError, match=r"cameras\[1\] has focal"):
+        # No camera can be built with one, so none reaches the adjustment.
+        with pytest.raises(ValueError, match="invalid parameter 'focal_length'"):
             _call(sc, caps, [sc.f_probe, bad])
     # The adjustment takes no schedule, and the track test's setting is the
     # passes'.
