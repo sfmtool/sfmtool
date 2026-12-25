@@ -823,8 +823,31 @@ def test_a_cache_budget_too_small_for_a_chunk_is_a_memory_error(tmp_path):
     path = _export(tmp_path, forest, "corpus", {})
     with pytest.raises(MemoryError):
         LazyKdForest(str(path), cache_bytes=0)
-    with pytest.raises(MemoryError):
-        LazyKdForest(str(path), query_workers=0)
+
+
+def test_a_query_worker_count_out_of_range_is_a_value_error(tmp_path):
+    """Both callers that take `query_workers` refuse a count outside 1 to 4096
+    by name, before the file is opened. The file does not exist, so a count
+    that passes the check starts no thread and is a missing file."""
+    from sfmtool.matching import background_floor_clusters_kdf
+
+    missing = str(tmp_path / "missing.kdf")
+    starts = np.array([0, 16], dtype=np.uint32)
+    for opener in (
+        lambda n: LazyKdForest(missing, query_workers=n),
+        lambda n: background_floor_clusters_kdf(missing, starts, query_workers=n),
+    ):
+        for workers, limit in [
+            (0, "at least 1"),
+            (4097, "at most 4096"),
+            (2**62, "at most 4096"),
+        ]:
+            with pytest.raises(
+                ValueError, match=f"query_workers must be {limit}, got {workers}$"
+            ):
+                opener(workers)
+        with pytest.raises(FileNotFoundError):
+            opener(4096)
 
 
 def test_opening_a_file_that_is_not_a_kdf_is_an_os_error(tmp_path):

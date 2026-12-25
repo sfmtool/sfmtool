@@ -355,6 +355,34 @@ def test_bad_arguments_and_a_sourceless_file_are_value_errors(
         )
 
 
+def test_too_many_iterations_are_a_value_error(duplicated_capture, tmp_path):
+    """Both queries of both forests refuse an `iterations` above 100,000 by
+    name, `constellation_at_pixel` before it opens the `.sift` file."""
+    lazy = duplicated_capture["lazy"]
+    forest = duplicated_capture["forest"]
+    sources = duplicated_capture["sources"]
+    positions = duplicated_capture["positions"][:1]
+    missing = str(tmp_path / "missing.sift")
+    at = (0.0, 0.0)
+    calls = [
+        lambda n: lazy.constellation_query(positions, feature_ids=[0], iterations=n),
+        lambda n: forest.constellation_query(
+            positions, sources, feature_ids=[0], iterations=n
+        ),
+        lambda n: lazy.constellation_at_pixel(missing, at, 1.0, iterations=n),
+        lambda n: forest.constellation_at_pixel(
+            missing, at, 1.0, sources, iterations=n
+        ),
+    ]
+    for call in calls:
+        for iterations in (100_001, 2**62):
+            with pytest.raises(
+                ValueError,
+                match=f"iterations must be at most 100000, got {iterations}$",
+            ):
+                call(iterations)
+
+
 def test_a_wrong_dtype_and_a_missing_source_key_follow_python_conventions(
     duplicated_capture,
 ):
@@ -398,8 +426,8 @@ def test_the_radius_rule_sizes_a_constellation(duplicated_capture):
 def test_progress_reaches_the_sift_read_of_an_unindexed_image(duplicated_capture):
     """For an image the corpus does not index, the descriptors are read from
     its `.sift` file under `progress`: the read counts its `entry`s and gives
-    the answer a call with no `progress` gives, and a cancel that lands at its
-    first entry stops the query on either forest with `InterruptedError`."""
+    the answer a call with no `progress` gives, and a cancel set as the call
+    starts stops it on either forest with `InterruptedError`."""
     centre, radius, _ = _patch(duplicated_capture)
     at = (float(centre[0]), float(centre[1]))
     sift_path = str(duplicated_capture["sift_path"])
@@ -440,8 +468,8 @@ def test_progress_reaches_the_sift_read_of_an_unindexed_image(duplicated_capture
 def test_the_query_counts_its_fits_and_stops_at_a_cancel(duplicated_capture):
     """`constellation_query` reports the count of `descriptor` queries its
     index batch answers and then of the candidate `image`s it fits, gives the
-    answer a call with no `progress` gives, and a cancel that lands while it
-    runs stops it on either forest with `InterruptedError`."""
+    answer a call with no `progress` gives, and a cancel set as the call
+    starts stops it on either forest with `InterruptedError`."""
     centre, _, inside = _patch(duplicated_capture)
     positions = duplicated_capture["positions"][inside]
     ids = inside.astype(np.uint32).tolist()

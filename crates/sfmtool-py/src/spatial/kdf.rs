@@ -77,10 +77,14 @@ impl PyLazyKdForest {
     ///     max_address_map_bytes: Ceiling on the storage row map, read at open
     ///         (default 768 MiB, five bytes a feature).
     ///     max_leaf_features: Ceiling on the rows one leaf may own.
-    ///     query_workers: Threads used by batch queries (default 1).
+    ///     query_workers: Threads used by batch queries, from 1 to 4096
+    ///         (default 1).
     ///
     /// Raises:
-    ///     MemoryError: A limit is zero, or cannot hold what the file needs.
+    ///     ValueError: `query_workers` is not from 1 to 4096, or the file's
+    ///         descriptors are not uint8.
+    ///     MemoryError: Another limit is zero, or cannot hold what the file
+    ///         needs, or the threads could not be started.
     ///     OSError: The file is malformed, two of its images have one name, or
     ///         a hash does not match.
     #[new]
@@ -396,7 +400,8 @@ impl PyLazyKdForest {
     ///         be among the candidates.
     ///     max_leaf_checks: Per-query leaf budget.
     ///     threshold_px: RANSAC inlier distance in the candidate's pixels.
-    ///     iterations: Three-point samples drawn per candidate image.
+    ///     iterations: Three-point samples drawn per candidate image, at most
+    ///         100,000.
     ///     min_correspondences: Fewest correspondences to fit an image at all.
     ///     one_hit_per_image: Keep only the nearest hit of each constellation
     ///         feature in each candidate image, since only one feature of an
@@ -422,7 +427,10 @@ impl PyLazyKdForest {
     ///     progress: A `sfmtool.progress.Progress`. The index batch reports
     ///         its `descriptor` count to the first half of it and the fits
     ///         their `image` count to the second, and the query stops at a
-    ///         cancel, in the batch or before the next candidate image's fit.
+    ///         cancel, in the batch, before the next candidate image's fit or
+    ///         within 256 iterations of one. The query runs with the GIL
+    ///         released on a thread of its own, so Ctrl+C stops it in the
+    ///         same places, with or without a `progress`.
     ///
     /// Returns:
     ///     A list of dicts, most inliers first, with keys `image_index`,
@@ -433,9 +441,9 @@ impl PyLazyKdForest {
     ///
     /// Raises:
     ///     TypeError: `positions` is not a float32 array.
-    ///     ValueError: The arrays disagree, `k` is above 1024, or the file
-    ///         carries no SIFT sources, so its features have no image or
-    ///         geometry.
+    ///     ValueError: The arrays disagree, `k` is above 1024, `iterations` is
+    ///         above 100,000, or the file carries no SIFT sources, so its
+    ///         features have no image or geometry.
     ///     InterruptedError: `progress` was cancelled.
     #[pyo3(signature = (positions, *, descriptors=None, feature_ids=None, image_index=None,
                         center=None, k=DEFAULTS.k, max_leaf_checks=DEFAULTS.max_leaf_checks,
@@ -527,7 +535,7 @@ impl PyLazyKdForest {
     ///     returns.
     ///
     /// Raises:
-    ///     ValueError: `k` is above 1024.
+    ///     ValueError: `k` is above 1024 or `iterations` above 100,000.
     ///     InterruptedError: `progress` was cancelled.
     #[pyo3(signature = (sift_path, center, radius, *, image_index=None,
                         k=DEFAULTS.k, max_leaf_checks=DEFAULTS.max_leaf_checks,

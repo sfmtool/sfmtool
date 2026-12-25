@@ -41,8 +41,9 @@ from sfmtool.bench import (
     unpin_verdict,
 )
 from sfmtool.fileio import read_image_rgb
+from sfmtool.progress import Progress
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
-from tests.conftest import SEOUL_BULL_DIR
+from tests.conftest import SEOUL_BULL_DIR, cancel_as_called, ctrl_c_as_called
 
 
 @pytest.fixture(scope="module")
@@ -1453,6 +1454,46 @@ class TestTheDescriptorSearch:
         xy, affine = keypoints[track.observations[0]["image"]]
         with pytest.raises(ValueError, match="past the"):
             bench_module.search_descriptors(track, 999, xy, affine, forest)
+
+    def test_too_many_iterations_are_refused_by_name(
+        self, edited, sift_index, long_track_point
+    ):
+        forest, keypoints = sift_index
+        _, track = create_track(Bench(), edited, long_track_point)
+        xy, affine = keypoints[track.observations[0]["image"]]
+        with pytest.raises(
+            ValueError, match="iterations must be at most 100000, got 100001$"
+        ):
+            bench_module.search_descriptors(
+                track, 0, xy, affine, forest, iterations=100_001
+            )
+
+    def test_the_search_reports_and_stops_at_a_cancel_and_at_ctrl_c(
+        self, edited, sift_index, long_track_point
+    ):
+        """The search names its phase in `progress`, answers as a call with
+        none does, and stops at a cancel and, given no `progress`, at Ctrl+C."""
+        forest, keypoints = sift_index
+        _, track = create_track(Bench(), edited, long_track_point)
+        xy, affine = keypoints[track.observations[0]["image"]]
+
+        def search(progress=None):
+            return bench_module.search_descriptors(
+                track, 0, xy, affine, forest, radius_px=40.0, progress=progress
+            )
+
+        progress = Progress()
+        _, reported = search(progress)
+        _, plain = search()
+        assert reported["sentence"] == plain["sentence"]
+        assert [p.name for p in progress.collected().phases()] == ["query index"]
+
+        progress = Progress()
+        ended = cancel_as_called(
+            "search_descriptors", progress, lambda: search(progress)
+        )
+        assert ended == ["c_exception"]
+        assert ctrl_c_as_called("search_descriptors", search) == ["c_exception"]
 
     def test_a_search_provenance_needs_its_inlier_count(self, edited, long_track_point):
         _, track = create_track(Bench(), edited, long_track_point)

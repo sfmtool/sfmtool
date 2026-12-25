@@ -50,6 +50,9 @@ pub struct KdfOpenOptions {
     pub max_chunk_bytes: usize,       // default: 64 MiB decoded
     pub query_workers: usize,         // default: 1; the caller can raise it
 }
+impl KdfOpenOptions {
+    pub const MAX_QUERY_WORKERS: usize = 4096; // the largest `query_workers`
+}
 pub struct LazyKdForest<S: ForestScalar + KdfScalar> { /* file handle, cache, workers */ }
 pub type LazyKdForestU8 = LazyKdForest<u8>;
 pub type LazyKdForestF32 = LazyKdForest<f32>;
@@ -139,6 +142,15 @@ negative or NaN, and a batch's `k` that is more than `MAX_NEIGHBORS` (1024) or
 whose `n_queries * k` results cannot be allocated are
 `KdfError::InvalidQuery`, from the checks the in-memory forest makes
 ([randomized-kdtree-forest.md](randomized-kdtree-forest.md#rust-api)).
+
+Opening checks the options before it opens the file: a `query_workers` that is
+0 or more than `MAX_QUERY_WORKERS` is `KdfError::InvalidOptions`, naming it, and
+a byte limit of 0 is `KdfError::ResourceLimit`. `MAX_QUERY_WORKERS` exists
+because a worker costs a thread, and on Windows a file handle for each of the
+file's one or two corpora, whatever the size of the file. More workers than the
+machine has logical processors do no more work at once, and few machines have as
+many as 4096. Opening a small file with 4096 workers took 0.2 s and about 230 MB of resident
+memory on the Windows development machine.
 
 `KdForest::read_kdf` rebuilds a full in-memory forest from the file without
 running a build: the file stores the exact topology, leaf membership and feature
@@ -497,7 +509,7 @@ error for premature EOF. The handle's cursor is never used to choose a frame, so
 no lock is held around a seek. Each executing thread reuses a zstd decompressor
 context; its workspace is additional to decoded-cache residency and lasts with
 that thread. On Windows, positioned reads on a single synchronous handle still
-serialize, so the corpus opens a bounded pool of independent handles, sized by
+serialize, so the corpus opens a pool of independent handles, one for each of
 `query_workers`, and assigns executing threads to stable slots. It uses
 [ReOpenFile](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-reopenfile)
 on the existing handle, which keeps the original file-system object if the path
@@ -707,8 +719,8 @@ same on a 5 GB file as on a 5 KB one. It attributes `descriptors`,
 
 Errors are split by what a sweep must do about them: a budget that cannot hold
 what was asked for raises `MemoryError` (try another cell), a malformed or
-damaged file raises `OSError` (stop), and a bad argument or a file of the
-wrong scalar type raises `ValueError`.
+damaged file raises `OSError` (stop), and a bad argument, a `query_workers` out
+of range among them, or a file of the wrong scalar type raises `ValueError`.
 
 ## Out of scope
 
