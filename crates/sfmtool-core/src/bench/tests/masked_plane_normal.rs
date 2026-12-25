@@ -10,11 +10,11 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::pairwise_flow_normal::{
+use super::scene::{Scene, WORLD};
+use super::textured_scene::{
     basis, camera, centres, degrees, edited_of, four_views, grain, meet, plane, texture, tilted,
     track_facing, truth, DISTANCE,
 };
-use super::scene::{Scene, WORLD};
 use super::*;
 use crate::bench::{
     masked_plane_normal, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome,

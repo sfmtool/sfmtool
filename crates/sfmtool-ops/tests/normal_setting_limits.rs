@@ -107,7 +107,6 @@ fn a_number_past_a_limit_is_refused_at_its_key() {
         keys,
         [
             "grown_plane_normal.resolution",
-            "pairwise_flow_normal.resolution",
             "masked_plane_normal.read_half_extents",
             "masked_plane_normal.cell_side",
             "masked_plane_normal.resolution",
@@ -210,5 +209,5 @@ fn a_size_at_its_largest_value_runs() {
         }
     });
     let ran = ran.into_inner();
-    assert_eq!(ran, 5);
+    assert_eq!(ran, 4);
 }

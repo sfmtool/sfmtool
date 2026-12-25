@@ -201,8 +201,7 @@ pub(crate) struct TrackBodyResponse {
     pub(crate) rename: Option<(String, String)>,
     /// *Fit*.
     pub(crate) fit: bool,
-    /// *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane Normal*,
-    /// carrying which.
+    /// *Grown Plane Normal* or *Masked Plane Normal*, carrying which.
     pub(crate) normal: Option<NormalStep>,
     /// *Normal With Settings...*: open the dialog of the normal steps' settings
     /// on the focused item.
@@ -999,20 +998,6 @@ impl TrackBody {
             }
             if entry(
                 ui,
-                PAIRWISE_FLOW_NORMAL_LABEL,
-                refusals.normal.clone(),
-                "Render the photographs on one plane through the point, fit a plane \
-                 to the optical flow between pairs of them over discs of growing \
-                 size, and turn the patch to the plane of the largest disc on which \
-                 the pairs agree, keeping its centre and every keypoint. It leaves \
-                 the normal as it was when the photographs do not determine it or \
-                 the pairs do not agree. It costs a dense flow per pair per round, \
-                 so it is slower than Grown Plane Normal",
-            ) {
-                response.normal = Some(NormalStep::pairwise_flow());
-            }
-            if entry(
-                ui,
                 MASKED_PLANE_NORMAL_LABEL,
                 refusals.normal.clone(),
                 "Run Grown Plane Normal, then fit a plane to only the cells of a square \
@@ -1027,7 +1012,7 @@ impl TrackBody {
                 ui,
                 NORMAL_WITH_SETTINGS_LABEL,
                 refusals.normal.clone(),
-                "Choose one of the three normal steps, with what each is good for, change \
+                "Choose one of the two normal steps, with what each is good for, change \
                  its settings and run it on this track",
             ) {
                 response.normal_with_settings = true;
@@ -2880,15 +2865,11 @@ const SET_REFERENCE_LABEL: &str = "Set as reference";
 /// on, fitted to the photographs view by view.
 const GROWN_PLANE_NORMAL_LABEL: &str = "Grown Plane Normal";
 
-/// The toolbar entry that turns the patch to the plane fitted to the optical
-/// flow between pairs of its views.
-const PAIRWISE_FLOW_NORMAL_LABEL: &str = "Pairwise Flow Normal";
-
 /// The toolbar entry that runs Grown Plane Normal and then turns the patch to
 /// the plane fitted to only the cells around the point that lie on it.
 const MASKED_PLANE_NORMAL_LABEL: &str = sfmtool_core::bench::MASKED_PLANE_NORMAL;
 
-/// The toolbar entry that opens the dialog of the three normal steps' settings.
+/// The toolbar entry that opens the dialog of the two normal steps' settings.
 const NORMAL_WITH_SETTINGS_LABEL: &str = "Normal With Settings...";
 
 /// The Edited-mode checkbox that says whether Image Detail's dot drag moves the
@@ -3591,7 +3572,7 @@ pub(super) struct PhotometricRefusals {
     pub(super) fit: Option<String>,
     /// The *Stage* toggle, for the stage it would move to.
     pub(super) stage: Option<String>,
-    /// The three normal steps and their settings dialog, which share their
+    /// The two normal steps and their settings dialog, which share their
     /// refusals.
     pub(super) normal: Option<String>,
 }

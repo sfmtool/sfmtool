@@ -4332,9 +4332,9 @@ fn the_refit_entry_is_greyed_while_the_node_is_busy() {
 
 /// `Refine All Normals ▸` is live on an embedded_patches node with a patch
 /// frame per point, is drawn directly under `Refit All Points` and above
-/// `Fill Surface Gaps`, opens on `Grown Plane`, `Pairwise Flow`
-/// and `Masked Plane` in that order, and each entry reports the node the menu was opened on
-/// rather than the selection, with its own step.
+/// `Fill Surface Gaps`, opens on `Grown Plane` and
+/// `Masked Plane` in that order, and each entry reports the node the menu was
+/// opened on rather than the selection, with its own step.
 #[test]
 fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
     use crate::normal_step::NormalStep;
@@ -4386,18 +4386,6 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
                 super::menus::REFINE_BY_GROWN_PLANE
             )
         });
-    let pairwise = panel
-        .hit_rect(row_id(id, "refine_all_normals_pairwise_flow"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the submenu offered no {}",
-                super::menus::REFINE_BY_PAIRWISE_FLOW
-            )
-        });
-    assert!(
-        pairwise.top() >= grown.bottom() - 1.0,
-        "Pairwise Flow is not under Grown Plane"
-    );
     let masked = panel
         .hit_rect(row_id(id, "refine_all_normals_masked_plane"))
         .unwrap_or_else(|| {
@@ -4407,16 +4395,12 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
             )
         });
     assert!(
-        masked.top() >= pairwise.bottom() - 1.0,
-        "Masked Plane is not under Pairwise Flow"
+        masked.top() >= grown.bottom() - 1.0 && masked.top() - grown.bottom() < grown.height(),
+        "Masked Plane is not directly under Grown Plane"
     );
 
     for (name, step) in [
         ("refine_all_normals_grown_plane", NormalStep::grown_plane()),
-        (
-            "refine_all_normals_pairwise_flow",
-            NormalStep::pairwise_flow(),
-        ),
         (
             "refine_all_normals_masked_plane",
             NormalStep::masked_plane(),
@@ -4440,7 +4424,7 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
     }
 }
 
-/// `With Settings...` is the submenu's last entry, below the three steps. It
+/// `With Settings...` is the submenu's last entry, below the two steps. It
 /// opens the dialog on the node the menu was opened on and runs nothing.
 #[test]
 fn the_refine_submenus_settings_entry_asks_for_the_dialog() {
@@ -4837,7 +4821,6 @@ fn every_op_is_on_the_menu_or_says_why_not() {
     const ONE_TRACK: &str = "it turns one track on the bench, from Track View's toolbar";
     let own_path = [
         ("grown_plane_normal", Err(ONE_TRACK)),
-        ("pairwise_flow_normal", Err(ONE_TRACK)),
         ("masked_plane_normal", Err(ONE_TRACK)),
         ("refine_all_normals", Ok("refine_all_normals")),
         ("expand_all_track_views", Ok("expand_all_track_views")),

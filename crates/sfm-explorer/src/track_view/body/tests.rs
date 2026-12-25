@@ -1517,10 +1517,9 @@ fn the_toolbar_does_not_move_when_an_evaluation_lands() {
 }
 
 /// The toolbar's entries whose names do not change, over both rows.
-const TOOLBAR_ENTRIES: [&str; 13] = [
+const TOOLBAR_ENTRIES: [&str; 12] = [
     "Fit",
     "Grown Plane Normal",
-    "Pairwise Flow Normal",
     "Masked Plane Normal",
     "Normal With Settings...",
     "Duplicate",
@@ -1593,11 +1592,11 @@ fn the_toolbar_saves_the_focused_track_and_loads_into_this_bench() {
     assert_eq!(response.load_patch, Some(id));
 }
 
-/// The toolbar's normal entries are *Grown Plane Normal*, *Pairwise Flow
-/// Normal* and *Masked Plane Normal*, and no other. A click on one asks the
-/// dock for that step and pushes no version itself.
+/// The toolbar's normal entries are *Grown Plane Normal* and *Masked Plane
+/// Normal*, and no other. A click on one asks the dock for that step and
+/// pushes no version itself.
 #[test]
-fn the_toolbar_offers_three_normal_steps_and_each_asks_for_its_own() {
+fn the_toolbar_offers_two_normal_steps_and_each_asks_for_its_own() {
     use crate::normal_step::NormalStep;
     let (state, id, _, mut panel, ctx) = on_the_bench();
     let texts = painted(&mut panel, &ctx, &state, Vec::new());
@@ -1606,7 +1605,6 @@ fn the_toolbar_offers_three_normal_steps_and_each_asks_for_its_own() {
         offered,
         [
             super::GROWN_PLANE_NORMAL_LABEL,
-            super::PAIRWISE_FLOW_NORMAL_LABEL,
             super::MASKED_PLANE_NORMAL_LABEL,
         ]
     );
@@ -1614,10 +1612,6 @@ fn the_toolbar_offers_three_normal_steps_and_each_asks_for_its_own() {
     let versions = state.node(id).expect("loaded").history.versions().len();
     for (label, step) in [
         (super::GROWN_PLANE_NORMAL_LABEL, NormalStep::grown_plane()),
-        (
-            super::PAIRWISE_FLOW_NORMAL_LABEL,
-            NormalStep::pairwise_flow(),
-        ),
         (super::MASKED_PLANE_NORMAL_LABEL, NormalStep::masked_plane()),
     ] {
         let at = menu_entry_pos(&mut panel, &ctx, &state, label);
@@ -1704,7 +1698,7 @@ fn the_toolbar_wraps_whole_entries_in_a_narrow_panel() {
     );
 }
 
-/// *Normal With Settings...* is drawn after the three steps' own entries. A
+/// *Normal With Settings...* is drawn after the two steps' own entries. A
 /// click on it asks for the settings dialog and runs no step.
 #[test]
 fn the_toolbar_asks_for_the_normal_settings_dialog() {
@@ -1721,7 +1715,7 @@ fn the_toolbar_asks_for_the_normal_settings_dialog() {
     assert_eq!(response.normal, None);
 }
 
-/// The three normal steps and their settings dialog are enabled at the track
+/// The two normal steps and their settings dialog are enabled at the track
 /// stage and greyed at the cluster stage, which has no patch to turn.
 #[test]
 fn the_normal_steps_are_greyed_at_the_cluster_stage() {
@@ -1739,7 +1733,6 @@ fn the_normal_steps_are_greyed_at_the_cluster_stage() {
             .nodes;
         [
             super::GROWN_PLANE_NORMAL_LABEL,
-            super::PAIRWISE_FLOW_NORMAL_LABEL,
             super::MASKED_PLANE_NORMAL_LABEL,
             super::NORMAL_WITH_SETTINGS_LABEL,
         ]
@@ -1749,12 +1742,12 @@ fn the_normal_steps_are_greyed_at_the_cluster_stage() {
             !node.is_disabled()
         })
     };
-    assert_eq!(enabled(&state), [true; 4]);
+    assert_eq!(enabled(&state), [true; 3]);
     state
         .start_bench_stage(id, &label, StageKind::Cluster)
         .expect("a track with a patch frame downgrades");
     state.finish_background_tasks();
-    assert_eq!(enabled(&state), [false; 4]);
+    assert_eq!(enabled(&state), [false; 3]);
 }
 
 /// While an evaluation of the track's current inputs is on its way the rows do

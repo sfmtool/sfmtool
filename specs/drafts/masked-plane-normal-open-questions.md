@@ -58,9 +58,8 @@ folded into the spec.
   and the next call starts at the middle of the last swing, its hysteresis
   carried over, and swings again; others end with too few member cells.
   Whether a call that ends at a reversal should report the normal as not
-  settled (as the pairwise-flow normal says unstable), take the mean of the
-  calls' answers, or stop turning once the step falls under the reported σ, is
-  open.
+  settled, take the mean of the calls' answers, or stop turning once the step
+  falls under the reported σ, is open.
 - **Drift of a continued masked fit.** A point holding a measured patch
   surface continues from its own frame, with no Grown Plane stage, so run
   after run the masked fit refines its last answer. Most runs move little,

@@ -110,7 +110,7 @@ pub struct TrackBodyResponse {
     pub discard: Option<String>,
     pub rename: Option<(String, String)>,
     pub fit: bool,
-    pub(crate) normal: Option<NormalStep>,    // one of the three normal buttons
+    pub(crate) normal: Option<NormalStep>,    // one of the two normal buttons
     pub(crate) normal_with_settings: bool,    // Normal With Settings...
     pub set_stage: Option<StageKind>,
     pub apply_thresholds: Option<Thresholds>, // Edited: a threshold box released
@@ -1098,14 +1098,13 @@ reference; with the identity response, about 1.3 ms and 11 ms (measured on
 #### The toolbar
 
 In Edited mode, two rows. The first opens with where the focused item's evaluation stands, and
-then acts on the track: *Fit*, *Grown Plane Normal*, *Pairwise Flow
-Normal*, *Masked Plane Normal*, *Normal With Settings...*, the *Stage* toggle (which
-names the stage it would move to), *Split off N rows*, *Duplicate*, *Commit*,
-*Discard*, *Save Patch...* and *Load Patch...*. The
-second is the *Lock* box, the *Surface Tiling Mode* box (§ "Surface Tiling
-Mode") and *Rename*, which opens a field in place and commits on Enter. In a
-narrow panel each row wraps onto further lines, every button
-and each box moving to the next line whole and on its own, and every
+then acts on the track: *Fit*, *Grown Plane Normal*, *Masked Plane Normal*,
+*Normal With Settings...*, the *Stage* toggle (which names the stage it would
+move to), *Split off N rows*, *Duplicate*, *Commit*, *Discard*, *Save Patch...*
+and *Load Patch...*. The second is the *Lock* box, the *Surface Tiling Mode*
+box (§ "Surface Tiling Mode") and *Rename*, which opens a field in place and
+commits on Enter. In a narrow panel each row wraps onto further lines, every
+button and each box moving to the next line whole and on its own, and every
 line keeps one height. Below a panel width of about 270 px, where the longest
 button labels no longer fit on a line, those labels wrap inside their buttons.
 
@@ -1123,19 +1122,18 @@ still wrap the header onto another line.
 Each track step is enabled, or greyed with a hover text naming what is missing, and
 the refusal is the core step's own sentence asked of the very track the button
 would act on, so the button and the step cannot disagree. The patch-file
-entries are greyed by their own checks, described below.
-*Commit* asks the core commit; *Fit*, the three normal entries with *Normal
-With Settings...*, and the *Stage* toggle ask `fit_preconditions`, `normal_preconditions` and
+entries are greyed by their own checks, described below. *Commit* asks the core
+commit; *Fit*, the two normal entries with *Normal With Settings...*, and the
+*Stage* toggle ask `fit_preconditions`, `normal_preconditions` and
 `set_stage_preconditions`, the halves of those steps' validation that read no
-photograph. A track with no patch therefore greys both
-with *"this track has no patch yet; fit it first"* rather than offering buttons
-whose only act would be to decode a dozen images and fail. The commit refusal is
-cached against the track's `Arc` and the node's version, since asking it builds
-a point record. *Fit* followed by *Commit*, with every observation kept, has a
+photograph. A track with no patch therefore greys both with *"this track has no
+patch yet; fit it first"* rather than offering buttons whose only act would be
+to decode a dozen images and fail. The commit refusal is cached against the
+track's `Arc` and the node's version, since asking it builds a point record.
+*Fit* followed by *Commit*, with every observation kept, has a
 whole-reconstruction form: `Refit All Points` on the Scene Graph's
 reconstruction menu ([edits/refit-all-points.md](edits/refit-all-points.md)).
-So do *Grown Plane Normal*, *Pairwise Flow Normal* and *Masked Plane Normal*
-followed by *Commit*:
+So do *Grown Plane Normal* and *Masked Plane Normal* followed by *Commit*:
 `Refine All Normals ▸`, on the same menu
 ([edits/refine-all-normals.md](edits/refine-all-normals.md)).
 
@@ -1218,14 +1216,12 @@ what the person placed. *Fit* greys with `fit_preconditions`' sentence for a
 track stage with fewer than two `in` observations, while the evaluation still
 runs for it, because one sighting is something to report.
 
-**The three normal entries turn the patch and leave its centre.** *Fit* moves
-the patch along the sightings' rays and keeps the way it faces; *Grown Plane
-Normal*, *Pairwise Flow Normal* and *Masked Plane
-Normal* do the opposite, each
-estimating a normal and turning
-the patch to it by the same least rotation the 3D viewer's arrowhead drag makes,
-then reading the track back, rendering its stored bitmap and scoring every row
-against it, as a fit does
+**The two normal entries turn the patch and leave its centre.** *Fit* moves the
+patch along the sightings' rays and keeps the way it faces; *Grown Plane
+Normal* and *Masked Plane Normal* do the opposite, each estimating a normal and
+turning the patch to it by the same least rotation the 3D viewer's arrowhead
+drag makes, then reading the track back, rendering its stored bitmap and
+scoring every row against it, as a fit does
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
 "Estimating the normal").
 
@@ -1250,24 +1246,6 @@ unchanged* with the reason where it kept the normal, then the turn and the
 reading, as in `Grown-plane normal of bull-nose: 2 of 3 views joined, 1 left
 out, 7 shift only; σ 4.20° weakest, 1.10° strongest, low confidence, turned
 8.4°, …`.
-
-*Pairwise Flow Normal* runs `pairwise_flow_normal`
-([`../core/bench/pairwise-flow-normal.md`](../core/bench/pairwise-flow-normal.md))
-at its default options. In a few
-rounds it renders every `in` view on one plane through the point, computes the
-optical flow between pairs of the renders, fits the plane to each pair's flow
-over discs of several radii, and turns the patch to the combined plane of the
-largest disc on which the pairs agree. It reads no keypoint and, like the
-others, turns the patch about its centre and moves no sighting. It costs a
-dense optical flow per pair per round, so it is slower than *Grown Plane
-Normal*. Its version is `Pairwise-flow normal of <label>`, and its Action Log
-row adds the step's own report: how many rounds ran; when it turned the patch,
-how many pairs agree at which radius, in patch half-extents, with their mean
-χ², or that one pair was read, and the normal's σ; and otherwise *normal left
-unchanged: undetermined* when the photographs do not determine the normal or
-*normal left unchanged: unstable* when the pairs do not agree; then the turn
-and the reading, as in `Pairwise-flow normal of bull-nose: 3 rounds; 10 of 10
-pairs agree at 1.5 half-extents (χ² 1.4), σ 1.83°, turned 12.3°, …`.
 
 *Masked Plane Normal* runs `masked_plane_normal`
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md))
@@ -1299,15 +1277,13 @@ patch surface"). The 3D view's Patches style then draws the committed point
 as that surface. The Action Log row's report ends with what it measured:
 `; with a measured patch surface of 512 texels`, or `; with no measured patch
 surface, as the masked fit found too few member cells` (or *no cells were
-read*, *no centre texel is included*, *no texel is included*). The other
-normal entries (*Grown Plane Normal*, *Pairwise Flow
-Normal*) measure no surface: wherever one answers on a
-track that carries a measured surface, turned or with the normal left as it
-was, it leaves the track the flat square of its frame, unmeasured, so the
-height-field slot reads `unmeasured`, every tile is the flat square's, and the
-3D view's Patches style draws the committed point as its square; its Action
-Log row's report ends `; measured patch surface discarded, the patch is its
-flat square`
+read*, *no centre texel is included*, *no texel is included*). *Grown Plane
+Normal* measures no surface: wherever it answers on a track that carries a
+measured surface, turned or with the normal left as it was, it leaves the track
+the flat square of its frame, unmeasured, so the height-field slot reads
+`unmeasured`, every tile is the flat square's, and the 3D view's Patches style
+draws the committed point as its square; its Action Log row's report ends `;
+measured patch surface discarded, the patch is its flat square`
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
 "Estimating the normal"). A refused step changes nothing. Every other step
 that moves the patch (*Fit*, a drag) keeps the surface, stated against the
@@ -1344,19 +1320,19 @@ colour reading off, its default, so both read every point by ZNCC
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "The colour reading").
 
-**The *Normal With Settings...* entry runs any of the three with other
-settings.** The three entries run at the default settings and open nothing. This one opens a
-dialog in which the reviewer chooses the step, reads what each is good for,
-changes its settings and presses `Run`, which runs the step on the track the
-dialog was opened on through the function the three entries go to, with the
-version label, the Action Log row and the background task of that step's entry.
-Only the settings that were set are passed. It is the dialog of `Refine All
-Normals ▸ With Settings...` on one track, and the two share the settings they
-keep for the session
+**The *Normal With Settings...* entry runs either of the two with other
+settings.** The two entries run at the default settings and open nothing. This
+one opens a dialog in which the reviewer chooses the step, reads what each is
+good for, changes its settings and presses `Run`, which runs the step on the
+track the dialog was opened on through the function the two entries go to, with
+the version label, the Action Log row and the background task of that step's
+entry. Only the settings that were set are passed. It is the dialog of `Refine
+All Normals ▸ With Settings...` on one track, and the two share the settings
+they keep for the session
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
 dialog", which also says what happens when the track is edited, unfocused,
-renamed or discarded while the dialog is up). The entry is greyed where the
-three normal entries are, with the same sentence.
+renamed or discarded while the dialog is up). The entry is greyed where the two
+normal entries are, with the same sentence.
 
 **A second *Masked Plane Normal* starts from the cells the first left.** The
 step returns a per-cell state (each cell's class and height and the cells its
@@ -1373,7 +1349,7 @@ from the entry: it reads the cells afresh, and its Action Log row says `the
 per-cell state given not used as its cells were read with other settings`. The
 state is passed
 only while the track still carries that patch frame: any other change that
-places the patch, such as another normal entry, *Fit*, a drag of the outline
+places the patch, such as *Grown Plane Normal*, *Fit*, a drag of the outline
 or the normal, or an Undo or Redo to a version where the patch stands elsewhere, leaves the state
 unused, and the press starts afresh. A Redo back onto the step's own version
 finds the frame again and uses the state. Closing or replacing the
@@ -1389,7 +1365,7 @@ before it, and the press runs the Grown Plane stage
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "Why it is shaped this way").
 
-The three normal steps run on a worker like *Fit*, push one version, and grey
+The two normal steps run on a worker like *Fit*, push one version, and grey
 with `normal_preconditions`' sentence at the cluster stage, at infinity, and
 with fewer than two `in` observations; the boxes grey with them. The boxes are
 tool settings, as *Lock* is: changing one is no step, and they keep their values

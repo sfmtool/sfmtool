@@ -26,12 +26,12 @@ use crate::reconstruction::inconsistent_colour::{
     ColourCrop, ColourPair, ColourTest, MAX_FLAGGED_SHARE_FLAT, MAX_FLAGGED_SHARE_SURFACE,
 };
 
-use super::super::pairwise_flow::crops::Crop;
-use super::super::pairwise_flow::model::CommonPlane;
-use super::super::pairwise_flow::texture::{eigen, floored, significant, Sym2};
 use super::cells::{
     parabola, parallax_of, quad, rank, CellGrid, ViewCells, GRADIENT_NOISE_GAIN, RANK_EPS,
 };
+use super::common_plane::CommonPlane;
+use super::crops::Crop;
+use super::texture::{eigen, floored, significant, Sym2};
 use super::SHIFT_FLOOR_SAMPLES;
 
 /// What the step does with what the colour test flags: the bar a sample or a
@@ -720,7 +720,7 @@ pub(super) fn read_view_at(
         let left = (best - (1.0 - texture.noise_floor)).max(texture.noise_floor);
         let w = texture.tensor.map(|v| v / left);
         let information = with_shared_error(
-            floored(w, SHIFT_FLOOR_SAMPLES, 1.0),
+            floored(w, SHIFT_FLOOR_SAMPLES),
             texture.whole,
             texture.shared,
         );

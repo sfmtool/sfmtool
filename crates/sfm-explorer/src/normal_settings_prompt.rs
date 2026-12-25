@@ -122,9 +122,7 @@ fn step_problem(error: OpError, params: &ParamPath) -> Problem {
     match error {
         OpError::Params(error) => Problem::from(&error.under(params)),
         OpError::Normal(
-            NormalError::BadGrownPlaneOption(name)
-            | NormalError::BadPairwiseFlowOption(name)
-            | NormalError::BadMaskedPlaneOption(name),
+            NormalError::BadGrownPlaneOption(name) | NormalError::BadMaskedPlaneOption(name),
         ) => Problem {
             path: params.key(&name),
             // The step says which setting and not what it takes, which the

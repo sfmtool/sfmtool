@@ -649,8 +649,8 @@ fn a_refinement_s_text_counts_what_happened_to_each_point() {
             "Refined the normals of bull with the masked-plane normal",
         ),
         (
-            json!({ "normal": { "op": "pairwise_flow_normal" } }),
-            "Refined the normals of bull with the pairwise-flow normal",
+            json!({ "normal": { "op": "grown_plane_normal" } }),
+            "Refined the normals of bull with the grown-plane normal",
         ),
     ] {
         let options = RefineAllNormalsOptions::from_value(&normal).unwrap();
@@ -695,25 +695,17 @@ fn a_refinement_s_text_counts_what_happened_to_each_point() {
          turn 4.0\u{b0}"
     );
 
-    let flow = |single_pair| NormalTurned::PairwiseFlow {
-        single_pair,
-        chosen_radius: Some(1.0),
-        sigma_deg: Some(2.0),
-    };
     assert_eq!(
         refined(
             vec![
-                turned(6.0, false, flow(false)),
-                turned(6.0, false, flow(true)),
-                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Undetermined),
-                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Undetermined),
-                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Unstable),
+                turned(6.0, false, grown(false)),
+                turned(6.0, false, grown(false)),
+                RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::NoneJoined),
             ],
             &[0, 2]
         ),
-        "2 of 5 finite points turned, 1 of them from a single pair, 2 measured patch \
-         surfaces discarded, 3 points left their normal unchanged (2 undetermined, \
-         1 unstable), median turn 6.0\u{b0}"
+        "2 of 3 finite points turned, 2 measured patch surfaces discarded, 1 point left its \
+         normal unchanged (1 with no view joined), median turn 6.0\u{b0}"
     );
 
     let masked = |outcome, masked_rounds, surface| NormalTurned::MaskedPlane {

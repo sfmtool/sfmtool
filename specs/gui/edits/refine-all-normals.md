@@ -2,8 +2,8 @@
 
 An action on a reconstruction's row in the Scene Graph that turns the patch of
 every finite point of the reconstruction to face along the surface the
-photographs show, as Track View's *Grown Plane Normal*, *Pairwise Flow
-Normal* or *Masked Plane Normal* followed by *Commit* does for one track with every observation kept: a
+photographs show, as Track View's *Grown Plane Normal* or *Masked Plane Normal*
+followed by *Commit* does for one track with every observation kept: a
 plane is fitted to the photographs each point is seen in, by the step the
 reviewer chose, the patch is turned to it about its centre, its stored bitmap
 is rendered again, and each observation's readings are taken again. No point's
@@ -18,8 +18,8 @@ for held and ranged points, the write and its measured run time),
 [refit-all-points.md](refit-all-points.md) (the entry above it, which this one
 is built as), [../scene-graph.md](../scene-graph.md) (the reconstruction row's
 menu), [../background-tasks.md](../background-tasks.md) (the worker),
-[../track-view.md](../track-view.md) (the bench's *Grown Plane Normal*,
-*Pairwise Flow Normal*, *Masked Plane Normal* and *Commit*, for one track),
+[../track-view.md](../track-view.md) (the bench's *Grown Plane Normal*, *Masked
+Plane Normal* and *Commit*, for one track),
 [../mcp-server.md](../mcp-server.md) § "`refine_all_normals`" (the wire), [../property-sheet.md](../property-sheet.md) (the form the settings dialog
 draws), [README.md](README.md) (the other edit families).
 
@@ -30,23 +30,22 @@ draws), [README.md](README.md) (the other edit families).
 A reconstruction's patches can face the wrong way: a solve may store each patch
 facing its cameras rather than along the surface it lies on, and a patch that
 faces the wrong way renders tiles that do not line up across the photographs.
-Track View's *Grown Plane Normal*, *Pairwise Flow Normal* and *Masked Plane
-Normal* each turn one patch to the plane its views agree on, but cost one
-gesture per point. This entry does any of them for every point at once.
+Track View's *Grown Plane Normal* and *Masked Plane Normal* each turn one patch
+to the plane its views agree on, but cost one gesture per point. This entry
+does either of them for every point at once.
 
 ---
 
 ## Invocation
 
 Right-click a reconstruction's row in the Scene Graph and open `Refine All
-Normals ▸`, a submenu of three entries, one per normal step, and below a
-separator a fourth, `With Settings...`, which opens
-[the settings dialog](#the-settings-dialog):
+Normals ▸`, a submenu of two entries, one per normal step, and below a
+separator a third, `With Settings...`, which opens [the settings
+dialog](#the-settings-dialog):
 
 | Entry | Step | Op |
 |---|---|---|
 | `Grown Plane` | the grown-plane normal, as Track View's *Grown Plane Normal* runs it | `grown_plane_normal` |
-| `Pairwise Flow` | the pairwise-flow normal, as Track View's *Pairwise Flow Normal* runs it | `pairwise_flow_normal` |
 | `Masked Plane` | the masked-plane normal, as Track View's *Masked Plane Normal* runs it, each point with no per-cell state | `masked_plane_normal` (the wire's default) |
 
 Each step's entry is named as Track View names its step, less the *Normal* the
@@ -71,12 +70,6 @@ hover text of `Grown Plane`:
 > observe. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) puts the
 > points back.
 
-That of `Pairwise Flow` names the pairwise-flow normal and Track View's
-Pairwise Flow Normal in the same sentences, and ends:
-
-> It reads the optical flow between pairs of each point's views, so it takes
-> far longer than Grown Plane.
-
 That of `Masked Plane` names the masked-plane normal and Track View's Masked
 Plane Normal, and ends:
 
@@ -100,11 +93,11 @@ does not see, and a point it measured none of is unmeasured
 adds none, turning each patch as Track View's entry does; the reconstruction
 row's `Convert to Patch Surfaces` converts it ([../scene-graph.md](../scene-graph.md)).
 
-`Grown Plane` and `Pairwise Flow` measure no surface. In a reconstruction
-that holds patch surfaces, each measured point their step answers for, turned
-or with its normal left unchanged, is written unmeasured, its patch the flat
-square of its frame, with its bitmap and readings rendered and read again on
-that square, as Track View's entries leave a measured track
+`Grown Plane` measures no surface. In a reconstruction that holds patch
+surfaces, each measured point its step answers for, turned or with its normal
+left unchanged, is written unmeasured, its patch the flat square of its frame,
+with its bitmap and readings rendered and read again on that square, as Track
+View's entry leaves a measured track
 ([../../core/bench/refine-normals.md](../../core/bench/refine-normals.md)
 § "Writing the answers"). Undo brings the measured surfaces back with the
 rest of the version.
@@ -226,8 +219,7 @@ clear, or an undo past its put, and when the node is closed.
 
 The operation is `Operation::REFINE_ALL_NORMALS` (`Refine all normals`,
 cancellable, `Kind::Edit`, on the slow queue, locking the node), one operation
-for every step, started by
-`AppState::start_refine_all_normals` with the job
+for both steps, started by `AppState::start_refine_all_normals` with the job
 `AppState::refine_all_normals_job`, both in
 [`refine_all_normals.rs`](../../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs).
 The job is Refit All Points' with the core call swapped
@@ -241,12 +233,11 @@ naming every image some live point observes; on the worker it
 2. **folds the overlay in** where it is not empty, in a `materialise` phase;
 3. calls [`bench::refine_normals_by`](../../core/bench/refine-normals.md) on that
    value with the configured step of the `NormalStep`, which for a step's menu
-   entry is the chosen step at its default options, the
-   options Track View's *Grown Plane Normal*, *Pairwise Flow Normal* and
-   *Masked Plane Normal* run, and whose stages (`refine normals` and
-   `write back`, with `colour test` before them where the masked-plane
-   normal runs over a value that holds patch surfaces and whose colour
-   model calibrates an image and stores no colour test) nest under the
+   entry is the chosen step at its default options, the options Track View's
+   *Grown Plane Normal* and *Masked Plane Normal* run, and whose stages
+   (`refine normals` and `write back`, with `colour test` before them where the
+   masked-plane normal runs over a value that holds patch surfaces and whose
+   colour model calibrates an image and stores no colour test) nest under the
    operation's. The images the job decodes are those some point observes,
    which is what reading the colour test takes; where the model stores no
    test and one of them lacks its photograph, the run would decide
@@ -287,16 +278,11 @@ measurement and its conditions are in
 [../../core/bench/refine-normals.md](../../core/bench/refine-normals.md) §
 "Run time".
 
-The pairwise-flow refinement costs far more per point
+The masked-plane refinement costs several times the grown plane's per point
 ([../../core/bench/refine-normals.md](../../core/bench/refine-normals.md) §
-"Choosing the step"). Through the Python binding in a release build on the
-same machine, it takes 90 s for seoul_bull's v01 ground truth (266 finite
-points), where the grown plane took 0.6 s in the same run, and 106 s for its v02
-ground truth (274 finite points). The masked-plane refinement costs several
-times the grown plane's per point and about a tenth of the pairwise flow's.
-The bar counts the points as they finish, and
-the cancel flag is read inside each point's step, so a cancel is answered
-within a point's step rather than at the end of the run.
+"Run time"). The bar counts the points as they finish, and the cancel flag is
+read inside each point's step, so a cancel is answered within a point's step
+rather than at the end of the run.
 
 ---
 
@@ -304,12 +290,12 @@ within a point's step rather than at the end of the run.
 
 | | Every point |
 |---|---|
-| Version label | `Refined the normals of seoul_bull with the grown-plane normal`, `… with the pairwise-flow normal` or `… with the masked-plane normal` |
+| Version label | `Refined the normals of seoul_bull with the grown-plane normal` or `… with the masked-plane normal` |
 | Entry | that label, then the counts, then the serials |
 
 The label names the step that ran, in the glossary's words for it, so the
 history and the Action Log tell the runs apart; the operation, `Refine all
-normals`, is one for every step.
+normals`, is one for both steps.
 
 One version, a bulk edit with a new base and an empty overlay, pushed by the
 frame that polls the finished task, as for Refit All Points: the refinement
@@ -332,13 +318,6 @@ bitmap to render), 2 points at infinity skipped, median turn 4.0° (v3 → v4)
 ```
 
 ```text
-Refined the normals of seoul_bull with the pairwise-flow normal: 2 of 5 finite
-points turned, 1 of them from a single pair, 2 measured patch surfaces
-discarded, 3 points left their normal unchanged (2 undetermined, 1 unstable),
-median turn 6.0° (v3 → v4)
-```
-
-```text
 Refined the normals of seoul_bull with the masked-plane normal: 3 of 4 finite
 points turned, 1 of them by Grown Plane alone, 2 of them with a measured patch
 surface, 1 point left its normal unchanged (1 with no plane found), median
@@ -348,17 +327,14 @@ turn 4.0° (v3 → v4)
 In order: the points turned out of the finite points; how many of them agree
 with what was stored and were not rewritten (`as stored`); how many of them
 were turned to a plane the grown-plane normal found with low confidence, which
-the step turns to rather than rejecting; how many the pairwise-flow normal
-read from a single pair, a point with two observations whose one pair had no
-agreement to check; how many the masked-plane normal turned by its Grown
-Plane stage alone, its masked fit having taken no step; how many it gave a
-measured patch surface, which only a reconstruction that holds patch surfaces
-has; how many measured patch surfaces the grown-plane or pairwise-flow normal
+the step turns to rather than rejecting; how many the masked-plane normal
+turned by its Grown Plane stage alone, its masked fit having taken no step; how
+many it gave a measured patch surface, which only a reconstruction that holds
+patch surfaces has; how many measured patch surfaces the grown-plane normal
 discarded, turned points and points whose normal it kept alike, which only a
-reconstruction that holds patch surfaces with measured points has; the points whose
-normal the step kept, with why (for the grown-plane normal, no view joined or
-a large turn on weak evidence; for the pairwise-flow normal, undetermined or
-unstable, in the glossary's words for those outcomes; for the masked-plane
+reconstruction that holds patch surfaces with measured points has; the points
+whose normal the step kept, with why (for the grown-plane normal, no view
+joined or a large turn on weak evidence; for the masked-plane
 normal, no plane found by either stage); the points the step refused or rendered no bitmap for, with
 the reason for each group; the points at infinity skipped; and the median turn. The
 words for each reason a point is left as it was come from one exhaustive match
@@ -395,10 +371,6 @@ over Refit All Points' fixture, and beside the other entries' tests.
   normal`, a selection that did not have to move, and an entry naming the
   counts and the points left for too few observations; **Undo** returns the
   base the node had.
-- **A pairwise-flow run** pushes one version labelled `… with the
-  pairwise-flow normal`, whose entry names the points left for too few
-  observations and one of the outcomes only that step has (single pair,
-  undetermined or unstable), and Undo returns the base.
 - **A masked-plane run** pushes one version labelled `… with the
   masked-plane normal`, the entry the submenu runs being the masked-plane step
   with no per-cell state, and Undo returns the base.
@@ -407,25 +379,22 @@ over Refit All Points' fixture, and beside the other entries' tests.
   when the others are deleted, pushes no version: the deletions stay pending, the
   selection keeps its index, and the entry says that no point turned and is not a
   failed one.
-- **A cancelled run**, of any step, pushes no version and writes the failed
+- **A cancelled run**, of either step, pushes no version and writes the failed
   `cancelled` entry.
 - **A photograph that cannot be read** fails the run and names the image.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
 - **The entry's counts**, tested with the op in
   [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs):
-  over a report holding one point of each kind, the sentence names every
-  count; over one holding the pairwise-flow normal's outcomes, it names the
-  single pair, undetermined and unstable counts and the measured patch
-  surfaces discarded; over one holding the masked-plane normal's, the Grown
-  Plane alone, measured patch surface and no plane found counts; a run that
-  turned nothing says so.
+  over a report holding one point of each kind, the sentence names every count;
+  over one with measured patch surfaces discarded, it names how many; over one
+  holding the masked-plane normal's, the Grown Plane alone, measured patch
+  surface and no plane found counts; a run that turned nothing says so.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is a live submenu on an embedded_patches node with frames, drawn directly
-  under `Refit All Points` and above `Fill Surface Gaps`; opening it
-  reports nothing, it holds `Grown Plane`, `Pairwise Flow` and `Masked
-  Plane` in that order, and each
+  under `Refit All Points` and above `Fill Surface Gaps`; opening it reports
+  nothing, it holds `Grown Plane` and `Masked Plane` in that order, and each
   reports the node the menu was opened on while another is selected, with its
   own step. It is drawn and dead, with the gate's sentence, on a `sift_files`
   node, a node with no frames and a busy node.
@@ -467,8 +436,8 @@ over Refit All Points' fixture, and beside the other entries' tests.
   the masked-plane normal`; a run that turns nothing answers with the version the
   node stands at and `changed: false`; it is refused at once on a node with
   no patch frames; its `normal` parses to the masked-plane step when absent and
-  to each of the three steps by its op id, a setting reaches the step, and an
-  old method name is refused at the parse with the three ops listed
+  to each of the two steps by its op id, a setting reaches the step, and a name
+  that is no op's is refused at the parse with the two ops listed
   ([`mcp/tests/edit.rs`](../../../crates/sfm-explorer/src/mcp/tests/edit.rs)).
 
 ---
@@ -483,8 +452,7 @@ over Refit All Points' fixture, and beside the other entries' tests.
   who wants them relocalized on the turned patches runs it after.
 - **Changing which observations a point has.** Every observation is kept `in`.
 - **Refining the selection or a list of points.** The run is over every point;
-  one point is *Grown Plane Normal*, *Pairwise Flow Normal* or *Masked Plane
-  Normal* and *Commit* on
+  one point is *Grown Plane Normal* or *Masked Plane Normal* and *Commit* on
   the bench.
 - **Going ahead without a photograph.** A photograph that cannot be read fails
   the run.

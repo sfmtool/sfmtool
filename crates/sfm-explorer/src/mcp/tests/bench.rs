@@ -2750,11 +2750,11 @@ fn fit_bench_track_normal_runs_the_grown_plane() {
     assert_eq!(task["operation"], json!("Grown plane normal"), "{task}");
 }
 
-/// `normal` names one of the three normal ops, with its params at their
+/// `normal` names one of the two normal ops, with its params at their
 /// defaults or as `params` sets them. The buttons' steps are the same steps,
 /// a setting reaches the step's options, and a call that does not fit
-/// is refused at its setting's path, an old method name with the ops there
-/// are.
+/// is refused at its setting's path, a name that is no op's with the ops
+/// there are.
 #[test]
 fn fit_bench_track_normal_reads_its_op_and_its_params() {
     use crate::normal_step::NormalStep;
@@ -2769,7 +2769,6 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
     let step = |normal| parse(normal).unwrap_or_else(|e| panic!("{e}"));
     for (op, button) in [
         ("grown_plane_normal", NormalStep::grown_plane()),
-        ("pairwise_flow_normal", NormalStep::pairwise_flow()),
         ("masked_plane_normal", NormalStep::masked_plane()),
     ] {
         assert_eq!(step(json!({ "op": op })), button);
@@ -2787,7 +2786,7 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
         })
     );
 
-    let ops = "\"grown_plane_normal\", \"pairwise_flow_normal\" or \"masked_plane_normal\"";
+    let ops = "\"grown_plane_normal\" or \"masked_plane_normal\"";
     let mut refusals = vec![
         (
             json!({ "op": "grown_plane_normal", "params": { "rounds": 3 } }),
@@ -2821,10 +2820,10 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
         ),
         (json!("masked_plane_normal"), "`normal`: expected an object".to_string()),
     ];
-    for old in ["masked_plane", "grown_plane", "pairwise_flow"] {
+    for name in ["masked_plane", "grown_plane", "pairwise_flow_normal"] {
         refusals.push((
-            json!({ "op": old }),
-            format!("`normal.op`: unknown op {old:?}; expected {ops}"),
+            json!({ "op": name }),
+            format!("`normal.op`: unknown op {name:?}; expected {ops}"),
         ));
     }
     for (normal, says) in refusals {
@@ -2839,7 +2838,7 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
         (
             json!({ "reconstruction_label": "run_a" }),
             "needs normal, an object {\"op\": ..., \"params\": {...}} whose op is one of \
-             grown_plane_normal, pairwise_flow_normal, masked_plane_normal.",
+             grown_plane_normal, masked_plane_normal.",
         ),
         (
             json!({ "reconstruction_label": "run_a", "method": "grown_plane" }),
@@ -2851,32 +2850,6 @@ fn fit_bench_track_normal_reads_its_op_and_its_params() {
             .unwrap_or_else(|| panic!("{call} was accepted"));
         assert!(refused.to_string().contains(says), "{refused}");
     }
-}
-
-/// `fit_bench_track_normal` with `pairwise_flow_normal` is Track View's
-/// *Pairwise Flow Normal*: it runs on a worker under the operation name the
-/// panel shows, and its report names the step and says how many rounds ran.
-#[test]
-fn fit_bench_track_normal_runs_the_pairwise_flow() {
-    let (mut state, mut viewer) = benchable();
-    let item = on_the_bench(&mut state, &mut viewer);
-
-    let turned = worked(
-        &mut state,
-        &mut viewer,
-        "fit_bench_track_normal",
-        json!({ "reconstruction_label": "run_a", "normal": { "op": "pairwise_flow_normal" } }),
-    );
-    let report = turned["report"].as_str().expect("a report");
-    assert!(
-        report.starts_with(&format!("Pairwise-flow normal of {item}: ")),
-        "{turned}"
-    );
-    assert!(report.contains(" round"), "{turned}");
-    let task = call(&mut state, &mut viewer, "get_background_tasks", json!({}))["fast"]
-        ["last_finished"]
-        .clone();
-    assert_eq!(task["operation"], json!("Pairwise flow normal"), "{task}");
 }
 
 /// `fit_bench_track_normal` with `masked_plane_normal` is Track View's

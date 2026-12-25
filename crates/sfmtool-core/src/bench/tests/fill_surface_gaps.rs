@@ -18,8 +18,8 @@ use std::sync::{Mutex, OnceLock};
 
 use sfmtool_sfmr_format::{default_visibility_row, PatchSurfaceStatus, PATCH_HEIGHT_EXCLUDED};
 
-use super::pairwise_flow_normal::{camera, centres, plane, DISTANCE};
 use super::scene::{fixture_of, with_unmeasured_surfaces, Scene, WORLD};
+use super::textured_scene::{camera, centres, plane, DISTANCE};
 use super::*;
 use crate::bench::fill_surface_gaps::fill_surface_gaps_in;
 use crate::bench::{
@@ -687,14 +687,13 @@ fn a_fill_in_that_fails_acceptance_is_dropped_with_its_reason() {
         camera(),
         move |c, d| {
             let (cv, dv) = (Vector3::from(c), Vector3::from(d));
-            let hit = super::pairwise_flow_normal::meet(cv, dv, n)
+            let hit = super::textured_scene::meet(cv, dv, n)
                 .map(|t| cv + dv * t - WORLD.coords)
                 .filter(|p| p.x > 0.0 && p.x < HALF && p.y > 0.0 && p.y < HALF);
             match hit {
                 Some(p) => {
                     let shift = 0.2 * (c[0] + 2.0 * c[1]);
-                    128.0
-                        + super::pairwise_flow_normal::texture(p.x + shift, p.y - shift, 30.0, 1.0)
+                    128.0 + super::textured_scene::texture(p.x + shift, p.y - shift, 30.0, 1.0)
                 }
                 None => plane(n, 30.0, 2.0)(c, d),
             }
@@ -749,8 +748,8 @@ fn a_fill_in_that_settles_in_its_fourth_fit_is_written() {
             }
             let p = at(far);
             128.0
-                + super::pairwise_flow_normal::texture(p.x, p.y, 30.0, 2.75)
-                + super::pairwise_flow_normal::grain(c, d, 2.0)
+                + super::textured_scene::texture(p.x, p.y, 30.0, 2.75)
+                + super::textured_scene::grain(c, d, 2.0)
         },
     );
     let behind = |x: f64| {

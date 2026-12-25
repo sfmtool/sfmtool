@@ -70,11 +70,6 @@ const SIZES: WorkingSizes = WorkingSizes {
 /// is a small part of what a run is allowed and hides none of the rest.
 const THREADS: usize = 4;
 
-/// A point of the ground truth that three images see and whose patch, made
-/// [`WIDE`] times its size, the pairwise flow reads on the largest crops in
-/// each of its three rounds.
-const FLOW_POINT: usize = 3;
-
 /// A point of the ground truth that eight images see, on a surface with enough
 /// texture that cells two samples wide find it tilted from its patch, and how
 /// many times its size its patch is made to read them at the most samples.
@@ -178,9 +173,6 @@ fn a_point_holds_no_more_than_its_step_says() {
         bare.point_set.reference_observations = None;
         bare
     };
-    // Of the whole reconstruction, so that which point it is has no part in
-    // the colours calibrated below.
-    let flow_wide = Input::new(&edited(without_bitmaps(&recon)), FLOW_POINT, WIDE);
     // The point most images see and one point in four, `SMALL_CELL_POINT` among
     // them, which are enough to calibrate every image's colours and to read the
     // colour test from: both render every view of every point. One in twelve
@@ -251,16 +243,12 @@ fn a_point_holds_no_more_than_its_step_says() {
         [&bare, &surfaced].map(|r| Input::new(r, small_cell_point, SMALL_CELL_WIDE));
     // Within the photographs, so that the grown plane's views join.
     let own_size = Input::new(&bare, point, 1.0);
-    let flow_small = Input::new(&bare, point, 0.5);
     assert_eq!(wide.sizes, SIZES);
     let pool = RegionPool::for_kernel_call();
-    let pool_of = |threads| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .expect("a small pool")
-    };
-    let (few, one) = (pool_of(THREADS), pool_of(1));
+    let few = rayon::ThreadPoolBuilder::new()
+        .num_threads(THREADS)
+        .build()
+        .expect("a small pool");
 
     let given = |mut params: Value| {
         params["start"] = json!("given");
@@ -292,24 +280,6 @@ fn a_point_holds_no_more_than_its_step_says() {
     let mut runs: Vec<(&str, Value, &Input)> = vec![
         ("grown_plane_normal", json!({}), &own_size),
         ("grown_plane_normal", json!({ "resolution": 64 }), &own_size),
-        // The flow of many pairs on several threads, on the smallest crops,
-        // since a flow over the largest takes seconds. What it holds is a few
-        // hundredths of its bound, so the next run is the one that checks the
-        // bound.
-        (
-            "pairwise_flow_normal",
-            json!({ "resolution": 64 }),
-            &flow_small,
-        ),
-        // Nine pairs on the largest crops, three in each of three rounds. The
-        // bound has room for the pairs being read and none for those already
-        // read, so on one thread it is less than this run would hold if each
-        // pair's samples were kept until the step ends.
-        (
-            "pairwise_flow_normal",
-            json!({ "resolution": 64 }),
-            &flow_wide,
-        ),
     ];
     for (wide, small_cells) in [
         (&wide, &small_cells),
@@ -321,10 +291,6 @@ fn a_point_holds_no_more_than_its_step_says() {
     }
     for (id, params, input) in runs {
         let sizes = input.sizes;
-        let threads = match id {
-            "pairwise_flow_normal" if sizes.views < SIZES.views => &one,
-            _ => &few,
-        };
         let step = configured(id, &params);
         let pool = RegionPool::for_kernel_call();
         let before = HELD.load(Ordering::Relaxed);
@@ -332,26 +298,13 @@ fn a_point_holds_no_more_than_its_step_says() {
         // A detailed run keeps every view's offset search until the last is done.
         let progress = Progress::none().detailed(true);
         let answer =
-            threads.install(|| step.run(&input.track, &input.edited, &views, &pool, &progress));
+            few.install(|| step.run(&input.track, &input.edited, &views, &pool, &progress));
         let held = (MOST.load(Ordering::Relaxed) - before) as u64;
         let (_, report) = answer.unwrap_or_else(|e| panic!("{id} {params}: {e}"));
         // Each run does what it is measured for.
         match report.estimate {
             NormalEstimate::GrownPlane(fit) => {
                 assert!(fit.joined() > 0, "{id} {params}: no view joined");
-            }
-            NormalEstimate::PairwiseFlow(fit) => {
-                let many = sizes.views == SIZES.views;
-                assert_eq!(fit.rounds.len(), 3);
-                for round in &fit.rounds {
-                    // As many pairs as a round reads, or every pair of three.
-                    assert_eq!(round.pairs.len(), if many { 10 } else { 3 });
-                    // The largest crops, 128 samples a patch and a half-width
-                    // of three half-extents, each read at its full side.
-                    let half_width = round.crop_half_width;
-                    assert!(many || half_width == 192, "{half_width}");
-                    assert!(many || round.pairs.iter().all(|pair| pair.level == 0));
-                }
             }
             NormalEstimate::MaskedPlane(fit) => {
                 let surfaced = sizes.surface_resolution.is_some();
@@ -370,7 +323,7 @@ fn a_point_holds_no_more_than_its_step_says() {
         }
         let memory = step.working_memory(sizes);
         // The pool bounds the regions itself.
-        let said = memory.held(1, threads.current_num_threads());
+        let said = memory.held(1, THREADS);
         let regions = pool.stats().peak_bytes;
         let held = held.saturating_sub(regions);
         assert!(
@@ -383,11 +336,7 @@ fn a_point_holds_no_more_than_its_step_says() {
     // machine; a run at a limit holds no more than its budget, or is refused
     // naming the setting.
     let gib = 1u64 << 30;
-    for id in [
-        "grown_plane_normal",
-        "pairwise_flow_normal",
-        "masked_plane_normal",
-    ] {
+    for id in ["grown_plane_normal", "masked_plane_normal"] {
         let memory = configured(id, &json!({})).working_memory(SIZES);
         for threads in [1, 16, 64, 512] {
             assert_eq!(memory.points_at_once(threads), threads, "{id} on {threads}");
@@ -400,7 +349,6 @@ fn a_point_holds_no_more_than_its_step_says() {
             json!({ "resolution": 1024 }),
             Some("resolution"),
         ),
-        ("pairwise_flow_normal", json!({ "resolution": 1024 }), None),
         ("masked_plane_normal", json!({ "resolution": 170 }), None),
         (
             "masked_plane_normal",
@@ -425,11 +373,7 @@ fn a_point_holds_no_more_than_its_step_says() {
     }
     // Stored patch bitmaps set the resolution in place of the setting, and
     // are the cause, named as no setting.
-    for (id, resolution) in [
-        ("grown_plane_normal", 2048),
-        ("masked_plane_normal", 2048),
-        ("pairwise_flow_normal", 8192),
-    ] {
+    for (id, resolution) in [("grown_plane_normal", 2048), ("masked_plane_normal", 2048)] {
         let memory = configured(id, &json!({})).working_memory(WorkingSizes {
             stored_resolution: Some(resolution),
             ..SIZES

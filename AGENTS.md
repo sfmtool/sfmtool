@@ -204,7 +204,7 @@ empty-handed". Name the thing and say what it does.
   - `sfmtool-core` — algorithms: camera, alignment, distortion, epipolar, matching, frustum, optical flow, transforms, spatial indexing
   - `sfmtool-ops` — operations defined once: each op's params, ports and
     values, the type-erased `DynOp` a surface calls, and the registry of ops
-    and op families; so far the three bench normal steps, Refine All
+    and op families; so far the two bench normal steps, Refine All
     Normals, Expand All Track Views and Prune Covered Observations. Above
     core. Refine All Normals, Expand All Track Views and Prune Covered
     Observations run from Python and `sfm xform` through code that names no

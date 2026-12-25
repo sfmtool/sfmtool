@@ -15,8 +15,7 @@ use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{
-    registry, GrownPlaneNormal, MaskedPlaneNormal, Op, OpError, PairwiseFlowNormal,
-    RefineAllNormalsOptions,
+    registry, GrownPlaneNormal, MaskedPlaneNormal, Op, OpError, RefineAllNormalsOptions,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::Params;
@@ -51,11 +50,6 @@ impl NormalStep {
     /// *Grown Plane Normal*, at its defaults.
     pub(crate) fn grown_plane() -> Self {
         Self::of::<GrownPlaneNormal>(&Default::default())
-    }
-
-    /// *Pairwise Flow Normal*, at its defaults.
-    pub(crate) fn pairwise_flow() -> Self {
-        Self::of::<PairwiseFlowNormal>(&Default::default())
     }
 
     /// *Masked Plane Normal*, at its defaults.
@@ -103,7 +97,6 @@ impl NormalStep {
     pub(crate) fn operation(&self) -> Operation {
         match self.op {
             "grown_plane_normal" => Operation::BENCH_GROWN_PLANE_NORMAL,
-            "pairwise_flow_normal" => Operation::BENCH_PAIRWISE_FLOW_NORMAL,
             "masked_plane_normal" => Operation::BENCH_MASKED_PLANE_NORMAL,
             // A test names every member of the family, so one with no
             // operation of its own fails there.

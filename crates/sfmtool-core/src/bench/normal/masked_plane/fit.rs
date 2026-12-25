@@ -121,7 +121,7 @@ pub(super) fn fit_tilt(
         let (a, w, e) = row_of(slot, k);
         let res = residual_of(&a, &x, slot, e);
         chi2 += huber[r] * quad(res, w, res);
-        let ([l1, l2], _) = super::super::pairwise_flow::texture::eigen(w);
+        let ([l1, l2], _) = super::texture::eigen(w);
         rank += usize::from(l1 > 1e-9) + usize::from(l2 > 1e-9);
     }
     let dof = rank.saturating_sub(params).max(1) as f64;

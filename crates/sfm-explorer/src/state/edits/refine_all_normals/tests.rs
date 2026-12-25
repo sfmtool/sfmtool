@@ -12,8 +12,7 @@
 //! (`crates/sfmtool-core/src/bench/tests/refine_normals.rs`). The fixture is
 //! Refit All Points', whose photographs are a pattern in screen space rather
 //! than views of one surface, so which outcome each point gets is not
-//! asserted here, only that a pairwise-flow run reports outcomes that only
-//! that step has.
+//! asserted here.
 
 use std::sync::Arc;
 
@@ -86,49 +85,6 @@ fn a_refinement_pushes_one_version_with_a_new_base_and_undo_restores_the_old_one
         Arc::ptr_eq(&before, &state.scene[0].edited().base),
         "Undo did not return to the value before the refinement"
     );
-}
-
-/// The submenu's *Pairwise Flow* runs the pairwise-flow normal on every
-/// point: one version, labelled with that step, whose entry counts the points.
-#[test]
-fn a_pairwise_flow_refinement_pushes_one_version_named_for_its_step() {
-    let (mut state, id) = refit_state(None);
-    let before = Arc::clone(&state.scene[0].edited().base);
-    state
-        .start_refine_all_normals(id, NormalStep::pairwise_flow())
-        .expect("the fixture carries keypoints, frames and poses");
-    state.finish_background_tasks();
-
-    assert_eq!(versions(&state), 2);
-    assert_eq!(
-        state.scene[0].history.current_version().label,
-        "Refined the normals of demo with the pairwise-flow normal"
-    );
-    let entry = newest(&state);
-    assert!(!entry.failed, "{}", entry.text);
-    assert!(
-        entry
-            .text
-            .starts_with("Refined the normals of demo with the pairwise-flow normal: "),
-        "{}",
-        entry.text
-    );
-    assert!(
-        entry.text.contains("with too few observations"),
-        "{}",
-        entry.text
-    );
-    // Words only the pairwise-flow normal's outcomes bring, so the run was
-    // that step's and not the grown plane's under another label.
-    assert!(
-        ["from a single pair", "undetermined", "unstable"]
-            .iter()
-            .any(|words| entry.text.contains(words)),
-        "{}",
-        entry.text
-    );
-    state.undo(id).expect("one version to take back");
-    assert!(Arc::ptr_eq(&before, &state.scene[0].edited().base));
 }
 
 #[test]
@@ -208,14 +164,10 @@ fn a_refinement_that_turns_nothing_pushes_no_version_and_keeps_pending_edits() {
     );
 }
 
-/// Of every step.
+/// Of each step.
 #[test]
 fn a_cancelled_refinement_pushes_no_version_and_writes_a_failed_entry() {
-    for step in [
-        NormalStep::grown_plane(),
-        NormalStep::pairwise_flow(),
-        NormalStep::masked_plane(),
-    ] {
+    for step in [NormalStep::grown_plane(), NormalStep::masked_plane()] {
         let (mut state, id) = refit_state(None);
         let before = Arc::clone(&state.scene[0].edited().base);
         state

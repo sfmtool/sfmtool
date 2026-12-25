@@ -24,12 +24,13 @@ the stored bitmap is rendered again from the reference observation and each
 observation's readings are taken again. The returned reconstruction holds the
 answers, with every point at the index it had, and the report has one status
 per point and, for each point turned, what the step found. Points at infinity
-and points not on the list are left as they are. An option runs another of
-the bench's normal steps as the per-point step instead
-(§ "Choosing the step"); in a reconstruction that holds patch surfaces, the
-masked-plane normal also measures each turned point's patch surface, which
-the point then holds, while the others measure none and leave a measured
-point they answer for unmeasured, its patch the flat square of its frame.
+and points not on the list are left as they are. An option runs the bench's
+other normal step, the grown-plane normal, as the per-point step instead (§
+"Choosing the step"); in a reconstruction that holds patch surfaces, the
+masked-plane normal also measures each turned point's patch surface, which the
+point then holds, while the grown-plane normal measures none and leaves a
+measured point it answers for unmeasured, its patch the flat square of its
+frame.
 
 It is what a reviewer wants when the patches of a reconstruction face the wrong
 way, for instance after a solve that stored each patch facing its cameras
@@ -46,11 +47,10 @@ The commands that turn patch normals call that function: `sfm xform
 The per-point step is the bench's `masked_plane_normal`
 ([`masked-plane-normal.md`](masked-plane-normal.md)), or, where the options
 ask for it, `grown_plane_normal`
-([`editable-track.md`](editable-track.md) § "Estimating the normal",
-specified in [`grown-plane-normal.md`](grown-plane-normal.md)) or
-`pairwise_flow_normal` ([`pairwise-flow-normal.md`](pairwise-flow-normal.md)),
-and the run is built as [`refit-points.md`](refit-points.md)'s refit of every
-point is, sharing its preconditions and its writer.
+([`editable-track.md`](editable-track.md) § "Estimating the normal", specified
+in [`grown-plane-normal.md`](grown-plane-normal.md)), and the run is built as
+[`refit-points.md`](refit-points.md)'s refit of every point is, sharing its
+preconditions and its writer.
 
 ## Rust API
 
@@ -70,7 +70,6 @@ pub struct RefineNormalsOptions {
 
 pub enum RefineNormalsStep {
     GrownPlane(GrownPlaneNormalOptions),
-    PairwiseFlow(PairwiseFlowNormalOptions),
     // The default, at its defaults.
     MaskedPlane(MaskedPlaneNormalOptions),
 }
@@ -88,7 +87,7 @@ pub fn refine_normals(
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, RefineNormalsReport), RefineNormalsError>;
 
-// Any of the three normal steps, configured; `refine_normals` is this call
+// Either of the two normal steps, configured; `refine_normals` is this call
 // with its options' step.
 pub fn refine_normals_by(
     recon: &SfmrReconstruction,
@@ -125,14 +124,11 @@ pub struct RefineNormalsReport {
     pub turned: usize,
     pub unchanged: usize, // of the turned, those whose record is as stored
     pub low_confidence: usize,
-    pub single_pair: usize,
     pub grown_plane_only: usize,
     pub measured_surfaces: usize,
     pub discarded_surfaces: usize,
     pub none_joined: usize,
     pub weak_turn: usize,
-    pub undetermined: usize,
-    pub unstable: usize,
     pub no_masked_fit: usize,
     pub kept: usize,    // refused, or turned with no bitmap to render
     pub at_infinity: usize,
@@ -170,7 +166,6 @@ pub enum RefineNormalsOutcome {
 
 pub enum NormalTurned {
     GrownPlane { joined: usize, low_confidence: bool, agreement: Option<f64> },
-    PairwiseFlow { single_pair: bool, chosen_radius: Option<f64>, sigma_deg: Option<f64> },
     MaskedPlane {
         grown_plane_turned: bool,
         outcome: MaskedPlaneOutcome,
@@ -199,8 +194,6 @@ impl MaskedPlaneSurface {
 pub enum NormalLeftUnchanged {
     NoneJoined,                                 // the grown plane's
     WeakTurn { turn_deg: Option<f64>, agreement: Option<f64> }, // the grown plane's
-    Undetermined,                               // the pairwise-flow normal's
-    Unstable,                                   // the pairwise-flow normal's
     NoMaskedFit,                                // the masked-plane normal's
 }
 
@@ -237,13 +230,13 @@ refit, it takes a list of the points to refine (below).
   (`RefineNormalsStep::check`, the step's own check), so a setting the step
   does not take refuses the run as `BadOption`, carrying the step's
   `NormalError`, rather than every point.
-- **Any normal step runs through `refine_normals_by`.** The three bench
-  normal steps share one signature, and each one's options struct implements
+- **Either normal step runs through `refine_normals_by`.** The two bench normal
+  steps share one signature, and each one's options struct implements
   `TrackNormal`, an object-safe trait that runs the step with those options,
   checks them, and says how much memory a point holds, whether it measures
   patch surfaces and whether it reads by colour. The run reads the step only
-  through that trait, and Refine All
-  Normals as an op ([`../../ops.md`](../../ops.md)) chooses any of the three.
+  through that trait, and Refine All Normals as an op
+  ([`../../ops.md`](../../ops.md)) chooses either of the two.
   The Python binding, `sfm xform` and the viewer all call `refine_normals_by`
   with a member of that op's family; `RefineNormalsStep` is the choice a
   typed Rust caller of `refine_normals` makes.
@@ -266,13 +259,12 @@ refit, it takes a list of the points to refine (below).
   whole-run refusals and the write, and differ in what runs on each point and
   in the rules for constrained points and points at infinity. One function with
   a switch would carry a report whose fields half apply to each mode.
-- **`NormalLeftUnchanged` is its own enum** because each step reports two ways
-  of running to its end and keeping the normal, and a reviewer reads them
-  differently: for the grown plane, no view joined says the photographs gave
-  no plane, a large turn on weak evidence says they gave one the step would
-  not trust; for the pairwise-flow normal, undetermined says the photographs
-  carry too little evidence about the tilt, unstable that the evidence does
-  not settle (the glossary's **turned** / **undetermined** / **unstable**).
+- **`NormalLeftUnchanged` is its own enum** because a step has more than one
+  way of running to its end and keeping the normal, and a reviewer reads them
+  differently: for the grown plane, no view joined says the photographs gave no
+  plane, a large turn on weak evidence says they gave one the step would not
+  trust; for the masked plane, no masked fit says neither of its stages found a
+  plane.
 - **`surface_discarded` is a field of the status, not an outcome.** Whether
   a step that measures no surface discarded a measured patch surface is a
   question about the point's data, which a `Turned` point and a
@@ -282,11 +274,9 @@ refit, it takes a list of the points to refine (below).
   The turn and whether the record was rewritten mean the same for either
   step, so they are `Turned`'s own fields; the views that joined, the low
   confidence flag and the agreement are the grown plane's numbers, and the
-  single pair, the chosen radius and the `σ` the pairwise-flow normal's, so
-  each sits under its step rather than being filled with a placeholder for
-  the other. A single pair is a turn, not an outcome of its own here: it
-  moves the normal and writes the record as a turn does, so it is counted
-  among the turned points, with `single_pair` saying which.
+  masked fit's outcome, rounds, member cells and `σ` the masked plane's, so
+  each sits under its step rather than being filled with a placeholder for the
+  other.
 - **The report derives `Values`** ([`../../params.md`](../../params.md)), so
   its schema and its JSON come from the struct: an outcome is a tagged
   variant on `kind`, a number the step left unmeasured is `null`, and a
@@ -323,8 +313,7 @@ turn, or a carry through another edit)
 ([`masked-plane-normal.md`](masked-plane-normal.md) § "Why it is shaped this
 way"): a second run over the value, after `refit_points` or none, continues
 from the first one's answers rather than starting each point afresh. Its cost per
-point is several times the grown plane's and about a tenth of the
-pairwise-flow normal's
+point is several times the grown plane's
 ([`masked-plane-normal.md`](masked-plane-normal.md) § "Implementation
 notes"). The viewer's submenu offers it as *Masked Plane*, at its default options. The
 wire's `refine_all_normals`, the Python binding and `sfm xform` run it as the
@@ -346,29 +335,22 @@ point is turned to the masked fit's answer and written as the bench's Masked
 Plane Normal and Commit write it.
 
 `RefineNormalsStep::GrownPlane` runs `grown_plane_normal` on each point
-instead, and `RefineNormalsStep::PairwiseFlow` runs `pairwise_flow_normal`,
-each with the options it carries; the rest of the run is the same: the
-track, the record, the skip of points at infinity, the constraints, the
-write, the stages and the cancellation. The grown plane is the cheapest, 6 to
-8 ms of one thread per observation (§ "Run time"). The pairwise-flow normal
-costs far more per point, a dense optical flow per pair of views per round: a
-median of 1.3 s of one thread per point on kerry_park and 4.4 s on
-dino_dog_toy ([`pairwise-flow-normal.md`](pairwise-flow-normal.md) §
-"Implementation notes"). The viewer's *Refine All Normals* submenu offers
-these two steps at their default options, as its *Grown Plane* and *Pairwise
-Flow* entries
+instead, with the options it carries; the rest of the run is the same: the
+track, the record, the skip of points at infinity, the constraints, the write,
+the stages and the cancellation. It is the cheaper of the two, 6 to 8 ms of one
+thread per observation (§ "Run time"). The viewer's *Refine All Normals*
+submenu offers it at its default options, as its *Grown Plane* entry
 ([`../../gui/edits/refine-all-normals.md`](../../gui/edits/refine-all-normals.md)).
-The wire, the Python binding and `sfm xform --refine-normals` run any of the
-three normal ops with any of its settings: `grown_plane_normal`,
-`pairwise_flow_normal` and `masked_plane_normal`
+The wire, the Python binding and `sfm xform --refine-normals` run either normal
+op with any of its settings: `grown_plane_normal` and `masked_plane_normal`
 ([`../../cli/reconstruction/xform/refine-normals-command.md`](../../cli/reconstruction/xform/refine-normals-command.md)).
 
-Every step but the masked-plane normal measures no patch surface. In a
-value that holds patch surfaces, a measured point such a step answers for,
-turned or left unchanged, is written unmeasured, its patch the flat square of
-the frame the step answered with (§ "Writing the answers"), as the bench's
-step leaves it ([editable-track.md](editable-track.md) § "Estimating the
-normal"). An unmeasured point stays unmeasured, and a point the step refuses
+The grown-plane normal measures no patch surface. In a value that holds patch
+surfaces, a measured point it answers for, turned or left unchanged, is written
+unmeasured, its patch the flat square of the frame the step answered with (§
+"Writing the answers"), as the bench's step leaves it
+([editable-track.md](editable-track.md) § "Estimating the normal"). An
+unmeasured point stays unmeasured, and a point the step refuses
 keeps its surface with every other column.
 
 ### The report
@@ -385,11 +367,6 @@ keeps its surface with every other column.
     `low_confidence` the step's flag that the plane's weakest `σ`, with each
     view counted once, is over its bar, and `agreement` how well the views
     agree at the plane (below).
-  - `NormalTurned::PairwiseFlow`: `single_pair` says the point has one pair,
-    read with no agreement to test (`PairwiseFlowOutcome::SinglePair`; a
-    `Turned` outcome otherwise), `chosen_radius` the radius the answer was
-    read at, in patch half-extents, and `sigma_deg` its `σ` along its largest
-    axis.
   - `NormalTurned::MaskedPlane`: `grown_plane_turned` says the Grown Plane
     stage turned the patch, `outcome` is how the masked fit ended,
     `masked_rounds` how many of its rounds fitted a tilt and stepped (with
@@ -416,13 +393,6 @@ keeps its surface with every other column.
   says how well they agree on that plane, not on the normal the point keeps.
   The point keeps every column it had, unless its measured patch surface was
   discarded.
-- `LeftUnchanged(Undetermined)`: the pairwise-flow normal found too little
-  evidence about the tilt (`PairwiseFlowOutcome::Undetermined`). The point
-  keeps every column it had, unless its measured patch surface was discarded.
-- `LeftUnchanged(Unstable)`: the pairwise-flow normal's pairs are precise but
-  disagree at every radius, or its answer is too far from the mean viewing
-  direction (`PairwiseFlowOutcome::Unstable`). The point keeps every column
-  it had, unless its measured patch surface was discarded.
 - `LeftUnchanged(NoMaskedFit)`: the masked-plane normal found no plane: its
   Grown Plane stage left the normal as it was and its masked fit stopped
   before its first step, with too few member cells or no reference view. The
@@ -439,20 +409,19 @@ keeps its surface with every other column.
   not on the list is `NotAsked`.
 
 `RefinedNormal::surface_discarded` says the run discarded a measured patch
-surface the point held: the grown-plane or pairwise-flow normal answered for
-it, `Turned` or `LeftUnchanged`, and the point was written unmeasured. It is
+surface the point held: the grown-plane normal answered for it, `Turned` or
+`LeftUnchanged`, and the point was written unmeasured. It is
 `false` for every other status and for the masked-plane normal, whose
 `surface` says what it measured.
 
 The counts are read off the statuses: `read` (every status but `AtInfinity`
 and `NotAsked`), `turned`, `unchanged`, `low_confidence` (of the points the
-grown plane turned), `single_pair` (of the points the pairwise-flow normal
-turned), `grown_plane_only` (of the points the masked-plane normal turned,
+grown plane turned), `grown_plane_only` (of the points the masked-plane normal turned,
 those whose masked fit took no step), `measured_surfaces` (of the points the
 masked-plane normal turned, those it gave a measured patch surface; 0 in a
 value that holds no patch surface), `discarded_surfaces` (the points whose
 `surface_discarded` is set), `none_joined`, `weak_turn`,
-`undetermined`, `unstable`, `no_masked_fit`, `kept`
+`no_masked_fit`, `kept`
 (`NotRefined` and `NoBitmap`), `at_infinity`, `not_asked`, `with_error(is)`,
 `changed()` (whether the run wrote a point: `turned` is more than `unchanged`,
 or `discarded_surfaces` is above 0),
@@ -476,7 +445,7 @@ so the agreement is the joined views' alone.
 `mean_agreement` is the mean of the turned points' agreements, a point with
 none left out, and `None` where no turned point has one. A `WeakTurn` point does
 not count: its agreement is at a plane the run did not write, and the mean is
-meant to describe the normals the run wrote. The pairwise-flow normal scores
+meant to describe the normals the run wrote. The masked-plane normal reports
 no agreement, so a run of it has no mean (`None`).
 
 `RefineNormalsError` refuses the run as a whole, before anything is copied:
@@ -484,9 +453,9 @@ no agreement, so a run of it has no mean (`None`).
 `ImageOutOfRange` are the refit's own checks, run by the same function
 ([`refit-points.md`](refit-points.md) § "The report"); `BadOption` carries the
 step's check's `NormalError`, which names the setting the step does not take
-(`BadGrownPlaneOption`, `BadPairwiseFlowOption`, `BadMaskedPlaneOption`, or
-`Flow` for the pairwise-flow normal's flow settings); `PointOutOfRange` names an index of
-the list past the last point; `Cancelled` says the run was asked to stop.
+(`BadGrownPlaneOption` or `BadMaskedPlaneOption`); `PointOutOfRange` names an
+index of the list past the last point; `Cancelled` says the run was asked to
+stop.
 
 ## What one point's refinement is
 
@@ -501,9 +470,7 @@ writing no keypoint ([`masked-plane-normal.md`](masked-plane-normal.md)), or,
 in a value that holds patch surfaces, it measures the point's patch surface,
 does the same at the normal of that surface at the centre and hands back the
 surface's rows ([`masked-plane-normal.md`](masked-plane-normal.md) § "The
-measured patch surface"). With the pairwise-flow normal it is
-`pairwise_flow_normal`, which also ends that way
-([`pairwise-flow-normal.md`](pairwise-flow-normal.md)):
+measured patch surface"):
 
 1. **The track.** `bench::track_of_point` builds the point's track-stage
    `EditableTrack` as for the refit: its own patch frame, bitmap, colour,
@@ -536,12 +503,10 @@ measured patch surface"). With the pairwise-flow normal it is
    the point's own (§ "Constraints").
 
 Where the step ran and kept the normal (`LeftUnchanged`), the run writes
-nothing for the point, although the step read its track back (the
-pairwise-flow normal reads it back at the normal it was given under
-`Undetermined` and `Unstable`): the readings it took at the stored normal
-are not what was asked for, and a point the run did not turn keeps its
-columns as a point the refit cannot place keeps its own. The one exception is
-a measured point the grown-plane or pairwise-flow normal answered for: the
+nothing for the point, although the step read its track back: the readings it
+took at the stored normal are not what was asked for, and a point the run did
+not turn keeps its columns as a point the refit cannot place keeps its own. The
+one exception is a measured point the grown-plane normal answered for: the
 step left its track the flat square of its frame, so the run writes the
 record step 3 builds from it, the frame and keypoints as stored and the point
 unmeasured (§ "Writing the answers").
@@ -587,16 +552,15 @@ and readings rendered and read again through its surface, as there; the
 default sampler, `per_view`, renders the bitmap where the value has no
 readings column, and the column's own sampler where it has one.
 
-**The surfaces the other steps discard.** In a value that holds patch
-surfaces, each point whose measured surface the grown-plane or pairwise-flow
-normal discarded (`surface_discarded`) holds the unmeasured surface its turned
-track carries: the default rows, every code 0 and every bit 1, and the status
-unmeasured. Its bitmap and readings are then rendered and read again on its
-flat square, with the same samplers, so they are what every writer with the
-photographs gives an unmeasured point; the step's evaluation had already read
-the track on that square. Every other point those steps write keeps the rows
-the carry gives it, which for an unmeasured point are the default rows of its
-new frame.
+**The surfaces the grown-plane normal discards.** In a value that holds patch
+surfaces, each point whose measured surface the grown-plane normal discarded
+(`surface_discarded`) holds the unmeasured surface its turned track carries:
+the default rows, every code 0 and every bit 1, and the status unmeasured. Its
+bitmap and readings are then rendered and read again on its flat square, with
+the same samplers, so they are what every writer with the photographs gives an
+unmeasured point; the step's evaluation had already read the track on that
+square. Every other point that step writes keeps the rows the carry gives it,
+which for an unmeasured point are the default rows of its new frame.
 
 **The masked-plane normal's surfaces.** In a value that holds patch
 surfaces, after the carry, each point the masked-plane normal turned holds
@@ -708,12 +672,10 @@ point not on it is not counted.
 ### Cancellation
 
 The flag is read in front of every stage and in front of every point's step,
-and the step reads it too, at points inside its work (the pairwise-flow
-normal before each pair's flow and each radius of a pair's fits). A step that
-stops returns `NormalError::Cancelled`, which the run takes
-as its own cancellation, not as a refusal of the point. A cancel therefore
-lands within a part of one point's step per worker thread rather than after
-a whole step, which for the pairwise-flow normal takes seconds. A cancelled run
+and the step reads it too, at points inside its work. A step that stops returns
+`NormalError::Cancelled`, which the run takes as its own cancellation, not as a
+refusal of the point. A cancel therefore lands within a part of one point's
+step per worker thread rather than after a whole step. A cancelled run
 returns `RefineNormalsError::Cancelled` and writes nothing, the refit's
 rule.
 
@@ -723,13 +685,12 @@ The points are refined in parallel over the rayon pool, one point per task,
 taken in the bulk kernels' point order, by reference image and then by the
 reference keypoint's row and column
 ([camera/view-region-pyramids.md](../camera/view-region-pyramids.md#rust-api)),
-with the results collected by point index, for every step. The
-pairwise-flow normal's own parallel work, its crops over views and its pairs,
-runs on the same pool inside the point's task, and its answer does not depend
-on the thread count either. Every point's step reads only the
-value the run was handed and the photographs, never another point's answer, so
-the same value and photographs give the same output bit for bit for any thread
-count.
+with the results collected by point index, for either step. The masked-plane
+normal's own parallel work, over its views, runs on the same pool inside the
+point's task, and its answer does not depend on the thread count either. Every
+point's step reads only the value the run was handed and the photographs, never
+another point's answer, so the same value and photographs give the same output
+bit for bit for any thread count.
 
 A refinement is not idempotent: a second run starts each step from the normal
 the first wrote. It starts from the same keypoints, since no run moves one.
@@ -767,26 +728,24 @@ impl WorkingMemory {
 }
 ```
 
-`per_part` is what a thread holds while it reads a part of a point, and
-`parts` the most parts one point has in progress: the pairwise flow's pairs and
-the masked plane's views. `points` points hold together `points · per_point`
-and `per_part` for each part in progress, of which there are no more than
-threads and no more than the points have. The budget is 4 GiB, or 128 MiB a
-thread where that is more, and a run works on as many points at once as it
-holds, at least one and at most a point per thread. A pair being read holds up
-to 70 MiB, on a crop of 512 samples a side, and a round of the pairwise flow
-reads at most 10 pairs.
+`per_part` is what a thread holds while it reads a part of a point, and `parts`
+the most parts one point has in progress: the masked plane's views. `points`
+points hold together `points · per_point` and `per_part` for each part in
+progress, of which there are no more than threads and no more than the points
+have. The budget is 4 GiB, or 128 MiB a thread where that is more, and a run
+works on as many points at once as it holds, at least one and at most a point
+per thread.
 
 At its default settings, a point of 11 observations takes a point per thread at
-every step on any number of threads. A point of many more can take fewer: the
-pairwise flow holds a crop of every view its pairs read, and the masked plane,
-where the value holds patch surfaces, reads every view of the point once more.
+either step on any number of threads. A point of many more can take fewer: the
+masked plane, where the value holds patch surfaces, reads every view of the
+point once more.
 
-The bound follows every setting and size that a buffer of the grown plane, the
-pairwise flow or the masked plane grows with. For the masked plane those are
-the samples of each view's crop, with its search margin and more for the colour
-reading, and the cells, of which a small `cell_side` lays many: at a
-`cell_side` of 2 the cells hold more than the crops.
+The bound follows every setting and size that a buffer of the grown plane or
+the masked plane grows with. For the masked plane those are the samples of each
+view's crop, with its search margin and more for the colour reading, and the
+cells, of which a small `cell_side` lays many: at a `cell_side` of 2 the cells
+hold more than the crops.
 
 A run whose single point could hold more than 4 GiB is refused before it
 starts any (`RefineNormalsError::TooLarge`), naming what most of the bytes
@@ -812,10 +771,7 @@ counts what each step allocates for a point of 11 observations, at its
 defaults and at larger sizes, by colour and with patch surfaces, and checks
 that it is within the bound. The masked plane's smallest cells are read on a
 point of eight observations, whose patch the fit turns by much more in its first
-round than the turn that ends it. The pairwise flow's largest crops are read on
-a point of three observations, since a flow over one takes seconds: three rounds
-of three pairs, on one thread, where the bound is less than the run would hold
-if each pair's samples were kept until the step ends.
+round than the turn that ends it.
 
 ### The limits of the settings
 
@@ -829,7 +785,7 @@ a step does at it:
 
 | Setting | Limit | Default | Why this limit |
 |---|---|---|---|
-| `resolution`, the patch grid's side, of every step | 1024 | 24 | a view's tile is then about 20 MB; stored bitmaps are tens of samples a side |
+| `resolution`, the patch grid's side, of both steps | 1024 | 24 | a view's tile is then about 20 MB; stored bitmaps are tens of samples a side |
 | `cell_side`, of the masked plane | 24 | 8 | three times the default; the smallest read square, 48 samples, is then two cells' sides |
 | `read_half_extents`, of the masked plane | none | 3 | the read square's side is capped whatever it is |
 
@@ -840,12 +796,12 @@ times the default's 144, since every view's render is held at once, and at most
 ([masked-plane-normal.md](masked-plane-normal.md#the-read-square-and-its-cells)),
 so no two settings in range are too large together.
 [`normal_setting_limits.rs`](../../../crates/sfmtool-ops/tests/normal_setting_limits.rs)
-goes through every numeric setting of the three ops' schemas: each integer has a
+goes through every numeric setting of the two ops' schemas: each integer has a
 limit, a value past a limit is refused at its key, and each setting runs at its
 largest value.
 
-The bench's fit and evaluation and the optical flow, whose options structs the
-steps fill themselves, state limits on the same grounds, which every other
+The bench's fit and evaluation, whose options structs the steps fill
+themselves, and the optical flow state limits on the same grounds, which every
 caller of them meets:
 
 | Setting | Limit | Default | Why this limit |
@@ -855,7 +811,7 @@ caller of them meets:
 | `evaluate.max_cache_bytes` | 4 GiB | 256 MiB | the budget one evaluation may reserve |
 | the flow's `patch_size` | 4096 | 12 | the flow's own limit, which holds for whole photographs too |
 | the flow's `grad_descent_iterations`, `variational_jacobi_iterations` | 256 | 16, 7 | the loops settle in tens of passes |
-| the flow's `variational_outer_iterations_base` | 64 | 1 | each pass warps the whole crop |
+| the flow's `variational_outer_iterations_base` | 64 | 1 | each pass warps the whole image |
 | `max_gn_steps` | 1000 | 10 | the loop has a stop of its own, and 1000 passes is far past where it stops |
 | `evaluate.cluster.piecewise.cell_shift_bound_px` | 32 | 2 | a margin rendered around the patch |
 | `evaluate.cluster.max_iters`, `rotation_starts` | 10000, 360 | 120, 12 | far past where the loop stops; one start a degree |
@@ -868,18 +824,16 @@ The steps look for a cancel inside each of their loops whose time grows with a
 setting or with the track: at every view whose tile is rendered or read for the
 reference view, at every step of the grown plane's plane fits, at every 16,384
 samples of its renders and at every step of the sub-pixel refinement, at every
-iteration of the masked plane's tilt fit, at every cell it reads and every row
-of a cell's shift search, at every normal and step a pair's fit tries, and in
-the optical flow at every patch and every iteration
-([optical-flow.md](../features/optical-flow.md)). On the point of seoul_bull's
-v01 ground truth that most photographs show, 11 of them, in an optimised build
-on a machine of 32 threads, the longest time between one look and the next was
-0.4 s over whole runs of the masked plane at a read side of 1024, by ZNCC and by
-`colour_reading`, each with and without patch surfaces, and 0.3 s for the
-pairwise flow. With a cancel sent 0.5, 1.5 or 4 s into the run, the call
-returned within 0.3 s for the read side of 1024, where it had not already
-ended. A run over all 280 points, cancelled after 6 s, returned within 0.1 s
-for the masked plane at a read side of 256 with a `cell_side` of 2.
+iteration of the masked plane's tilt fit, and at every cell it reads and every
+row of a cell's shift search. On the point of seoul_bull's v01 ground truth
+that most photographs show, 11 of them, in an optimised build on a machine of
+32 threads, the longest time between one look and the next was 0.4 s over whole
+runs of the masked plane at a read side of 1024, by ZNCC and by
+`colour_reading`, each with and without patch surfaces. With a cancel sent 0.5,
+1.5 or 4 s into the run, the call returned within 0.3 s for the read side of
+1024, where it had not already ended. A run over all 280 points, cancelled
+after 6 s, returned within 0.1 s for the masked plane at a read side of 256
+with a `cell_side` of 2.
 
 ### Run time
 
@@ -966,13 +920,12 @@ print(done.values["turned"], done.values["median_turn_deg"])
   `outcome` is a dict whose `kind` is `"turned"`, `"left_unchanged"`,
   `"not_refined"`, `"no_bitmap"`, `"at_infinity"` or `"not_asked"`. A turned
   point's holds `turn_deg`, `unchanged` and `by`, a dict of the step's own
-  figures whose `kind` is `"grown_plane"`, `"pairwise_flow"` or
-  `"masked_plane"`; the masked plane's holds the masked fit's `outcome` and
-  `surface`, whose `kind` is `MaskedPlaneSurface::name` with `included_texels`
-  beside `"measured"`, or `None` in a value that holds no patch surface. A
-  point left unchanged holds why as `value`, a dict whose `kind` is
-  `"none_joined"`, `"weak_turn"` (with `turn_deg` and `agreement`),
-  `"undetermined"`, `"unstable"` or `"no_masked_fit"`. A refused point's holds
+  figures whose `kind` is `"grown_plane"` or `"masked_plane"`; the masked
+  plane's holds the masked fit's `outcome` and `surface`, whose `kind` is
+  `MaskedPlaneSurface::name` with `included_texels` beside `"measured"`, or
+  `None` in a value that holds no patch surface. A point left unchanged holds
+  why as `value`, a dict whose `kind` is `"none_joined"`, `"weak_turn"` (with
+  `turn_deg` and `agreement`) or `"no_masked_fit"`. A refused point's holds
   `error`, `NormalError::name`, and `reason`, its sentence.
 - **`changed`** is `False` where the run wrote no point: it turned no normal, or
   only to what the points store, and discarded no measured patch surface.
@@ -1047,18 +1000,8 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   point 2 once, to the record and status a run over every point gives it,
   reports point 1 `AtInfinity` and point 0 `NotAsked`, and point 0 keeps its
   record bit for bit, its patch frame unturned, apart from the readings column
-  the write added, which holds no reading for it. An empty list refines
-  nothing and returns the value unchanged.
-- **The pairwise-flow normal as the step** turns a point listed alone onto
-  the textured plane to within 2 degrees, its record the one the bench's
-  `pairwise_flow_normal` and `commit` write for that point alone, with no
-  single pair, a chosen radius among the step's radii and a `σ` under its
-  bar, no low confidence count and no mean agreement; a setting the step
-  does not take refuses the run with the step's `NormalError`.
-- **Undetermined and unstable points**: with the pairwise-flow normal on the
-  flat wall every point asked for is `Undetermined`, and on a textured plane
-  seen by four views 35° to 75° off its normal, whose mean viewing direction
-  sixteen views too oblique to read carry past the bar, `Unstable`; each keeps its record and no readings column is added.
+  the write added, which holds no reading for it. An empty list refines nothing
+  and returns the value unchanged.
 - **The masked-plane normal as the step** turns a point listed alone onto the
   textured plane to within 2 degrees by both stages, its masked fit
   converged; in a value with no patch surface its record is the one the
@@ -1083,19 +1026,18 @@ on the grown plane normal's synthetic textured plane seen from six views out to
   reference is the masked fit's turn without the Grown Plane stage, one that
   stopped before its first step is `NoMaskedFit` without it and a turn by
   Grown Plane alone with it, and `grown_plane_only` counts only the last.
-- **The surfaces the other steps discard**: in a value with test surfaces
-  (two points measured, one unmeasured) whose first point keeps one
-  observation, the grown plane refuses point 0, which keeps its measured rows
-  and its record, turns point 1, which comes back unmeasured with the default
-  rows and the bitmap and readings `render_patch_cloud_bitmaps` and
+- **The surfaces the grown plane discards**: in a value with test surfaces (two
+  points measured, one unmeasured) whose first point keeps one observation, the
+  grown plane refuses point 0, which keeps its measured rows and its record,
+  turns point 1, which comes back unmeasured with the default rows and the
+  bitmap and readings `render_patch_cloud_bitmaps` and
   `read_cloud_observations` give its flat square, and leaves point 2
-  unmeasured; the pairwise-flow normal does the same to point 1. On the flat
-  wall the grown plane turns nothing and each measured point still comes back
-  unmeasured on its flat square in the frame it had, with its keypoints, while
-  the unmeasured point keeps its record; the bench's step there reports
-  `NoneJoined` with the surface discarded. A value whose every point is
-  unmeasured is refined as one with no patch surface: the same report, frames,
-  bitmaps, colours, keypoints and readings.
+  unmeasured. On the flat wall the grown plane turns nothing and each measured
+  point still comes back unmeasured on its flat square in the frame it had,
+  with its keypoints, while the unmeasured point keeps its record; the bench's
+  step there reports `NoneJoined` with the surface discarded. A value whose
+  every point is unmeasured is refined as one with no patch surface: the same
+  report, frames, bitmaps, colours, keypoints and readings.
 - **The agreement**: each of the three points turned on the textured plane has
   an agreement over 0.5 and at most 1, and `mean_agreement` is their mean; on
   the flat wall no point is turned and `mean_agreement` is `None`.
@@ -1131,25 +1073,23 @@ adding up to the row above them, every tile read answered from the tiles the
 read of the photographs kept (which reported the whole decodes, one for each
 image) and one message saying what the sums are, while a run without detail
 collects its two stages alone and saves a value with the same content hash; that
-a SIGINT raised from another thread 0.3 s into a pairwise-flow run over every
+a SIGINT raised from another thread 0.3 s into a masked-plane run over every
 point stops it within seconds, before every point is counted, and raises what
-the test's own handler raised; and `"pairwise_flow_normal"` on seoul_bull v02,
-where point 2 is turned with the step's numbers, and point 255 is `"unstable"`
-and point 84 `"undetermined"`, each keeping its normal; no op, the default
-masked-plane normal, on the same point, turned with the masked fit's numbers, no
-surface measured or added, and no other point touched, and on the same file
-given patch surfaces, with a measured patch surface from
-`"masked_plane_normal"`, which the returned value holds and a saved file of it
-verifies, and which the grown plane run on that value then discards, leaving the
-point unmeasured with every code 0; on that file calibrated, point 2 read by
-ZNCC by default and by colour with its setting `colour_reading` on, its
-`read_by_colour` saying so and its normal another; that an op alone, with no
-params and with every param written out give one normal, and another resolution
-another; the old method names refused with the three ops listed, and an unknown
-key, a wrong type, a value out of range, a value with no JSON form and the
-step's own refusals raised with the setting's path; that the lines of an op's
-help list its settings and read back through the text form; and that the help of
-the setting `normal` has a paragraph for each op, the default first.
+the test's own handler raised; no op, the default masked-plane normal, on point
+2 of seoul_bull v02, turned with the masked fit's numbers, no surface measured
+or added, and no other point touched, and on the same file given patch
+surfaces, with a measured patch surface from `"masked_plane_normal"`, which the
+returned value holds and a saved file of it verifies, and which the grown plane
+run on that value then discards, leaving the point unmeasured with every code
+0; on that file calibrated, point 2 read by ZNCC by default and by colour with
+its setting `colour_reading` on, its `read_by_colour` saying so and its normal
+another; that an op alone, with no params and with every param written out give
+one normal, and another resolution another; names that are no op's refused with
+the two ops listed, and an unknown key, a wrong type, a value out of range, a
+value with no JSON form and the step's own refusals raised with the setting's
+path; that the lines of an op's help list its settings and read back through
+the text form; and that the help of the setting `normal` has a paragraph for
+each op, the default first.
 
 ## Non-goals
 

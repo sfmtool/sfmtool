@@ -9,16 +9,16 @@ the `xform` step specs such as
 [cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
 Built so far: the `sfmtool-params` crate and its `Params` derive, with the
 field types from bool to tagged variant and the property sheet model,
-described in the standing spec [params.md](../params.md), and the derive on
-the three normal steps' settings structs, on the bench's `FitOptions` and on
-the optical flow's `DisFlowParams` in core; the `Values` derive on the
-normal steps' reports and Refine All Normals' report, and the op choice
-field type, also in [params.md](../params.md); and the crate `sfmtool-ops`,
-described in the standing spec [ops.md](../ops.md), with `ObjectType`, ports
-and their roles, the `Op` trait and `DynOp`, the registry, the `TrackNormal`
-family of the three normal ops, Refine All Normals as an op whose params
-choose a member, and beside it Expand All Track Views, an op that adds to each
-point's track observations in the images that see its patch, on four surfaces,
+described in the standing spec [params.md](../params.md), and the derive on the
+normal steps' settings structs, on the bench's `FitOptions` and on the optical
+flow's `DisFlowParams` in core; the `Values` derive on the normal steps'
+reports and Refine All Normals' report, and the op choice field type, also in
+[params.md](../params.md); and the crate `sfmtool-ops`, described in the
+standing spec [ops.md](../ops.md), with `ObjectType`, ports and their roles,
+the `Op` trait and `DynOp`, the registry, the `TrackNormal` family of the
+normal ops, Refine All Normals as an op whose params choose a member, and
+beside it Expand All Track Views, an op that adds to each point's track
+observations in the images that see its patch, on four surfaces,
 `sfmtool.ops.run`, `sfm xform --expand-track-views`, the viewer's `Expand All
 Track Views...`, a background task behind a dialog that is the property sheet of
 the params, and the MCP tool `expand_all_track_views`, whose schema and parse
@@ -111,8 +111,8 @@ of each row still stands
 
 | Layer | Where | What it restates |
 |-------|-------|------------------|
-| Core | [`bench/refine_normals.rs`](../../crates/sfmtool-core/src/bench/refine_normals.rs) | `RefineNormalsOptions { step, point_indexes }`, the closed enum `RefineNormalsStep { GrownPlane, PairwiseFlow, MaskedPlane }` with its `fit()` and `check()`, `refine_normals(recon, images, pool, options, progress)`, and the summary sentence it reports as progress |
-| Python binding | `sfmtool-py/src/bench/refine_normals.rs`, since removed | `method` as a string (`"masked_plane"`, `"grown_plane"`, `"pairwise_flow"`, exported as `REFINE_NORMALS_METHODS`), about sixty keyword settings flattened from the steps' options structs, and the refusal of a keyword the chosen step does not take |
+| Core | [`bench/refine_normals.rs`](../../crates/sfmtool-core/src/bench/refine_normals.rs) | `RefineNormalsOptions { step, point_indexes }`, the closed enum `RefineNormalsStep { GrownPlane, MaskedPlane }` with its `fit()` and `check()`, `refine_normals(recon, images, pool, options, progress)`, and the summary sentence it reports as progress |
+| Python binding | `sfmtool-py/src/bench/refine_normals.rs`, since removed | `method` as a string (`"masked_plane"`, `"grown_plane"`, exported as `REFINE_NORMALS_METHODS`), about sixty keyword settings flattened from the steps' options structs, and the refusal of a keyword the chosen step does not take |
 | `sfm xform` step | `xform/_refine_normals.py`, since removed | `RefineNormalsTransform(method, colour_reading)`, its `required_feature_source = "embedded_patches"` and `reads_photographs = True` attributes, its own patch-frame refusal, and `_summary`, a third summary sentence |
 | `sfm xform` flags | [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py) | `--refine-normals method=NAME,colour_reading=on`, the keys `_REFINE_NORMALS_KEYS` lists, and their refusals |
 | `sfm xform` runner | [`xform/_apply.py`](../../src/sfmtool/xform/_apply.py) | `apply_transforms` reads the two attributes above: it checks `required_feature_source` against the current value before each step, and passes one shared photograph cache to every step with `reads_photographs` |
@@ -122,19 +122,19 @@ of each row still stands
 | MCP parse | [`mcp/tools.rs`](../../crates/sfm-explorer/src/mcp/tools.rs) | `"refine_all_normals" => Command::RefineAllNormals { .. }` and `refine_all_normals_step`, which maps `method` onto the viewer enum |
 | MCP dispatch | [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs), [`mcp/edit.rs`](../../crates/sfm-explorer/src/mcp/edit.rs) | the `Command::RefineAllNormals` variant, its dispatch arm, and `edit::refine_all_normals`, which resolves the label and answers with a version or a background handle |
 | MCP log | [`mcp/logged.rs`](../../crates/sfm-explorer/src/mcp/logged.rs) | three `match` arms: the wire name, the label the call targets, and the Action Log kind |
-| Scene tree | [`scene_graph/menus.rs`](../../crates/sfm-explorer/src/scene_graph/menus.rs) | `show_refine_normals_entry`: the greyed entry with the refusal as its hover text, or a submenu of the three steps with a hover sentence for each |
+| Scene tree | [`scene_graph/menus.rs`](../../crates/sfm-explorer/src/scene_graph/menus.rs) | `show_refine_normals_entry`: the greyed entry with the refusal as its hover text, or a submenu of the steps with a hover sentence for each |
 
 Each surface exposed a different part of the settings:
 
 - **Core** took the whole of each step's options struct and `point_indexes`.
-- **The Python binding** took `method`, `point_indexes`, `colour_reading`
-  and the Grown Plane and Pairwise Flow options flattened into one keyword
-  list; the masked fit itself ran at its defaults.
+- **The Python binding** took `method`, `point_indexes`, `colour_reading` and
+  the Grown Plane options flattened into one keyword list; the masked fit
+  itself ran at its defaults.
 - **`sfm xform`** took `method` and `colour_reading` and nothing else.
 - **MCP** took `method` only.
 - **The viewer** offered each step at its defaults, one submenu entry per step.
 
-Core, Python, `sfm xform` and MCP now take every setting of each of the three
+Core, Python, `sfm xform` and MCP now take every setting of each of the
 normal ops.
 
 So does the viewer, in one dialog that Refine All Normals and Track View both
@@ -159,8 +159,8 @@ same for settings, and an op layer above core that uses it.
 
 The crate and its derive are built, and [params.md](../params.md) describes
 them: the `ParamField` and `Params` traits, the schema, the field types from
-bool to tagged variant, the attributes, the errors, the JSON Schema output
-and the property sheet model below. The derive is on the three normal steps'
+bool to tagged variant, the attributes, the errors, the JSON Schema output and
+the property sheet model below. The derive is on the normal steps'
 `*Options` structs, the bench's `FitOptions` and the optical flow's
 `DisFlowParams` in core, with every settings type inside them; the derive on
 core's other `*Options` structs and the other field types are not built yet.
@@ -506,9 +506,8 @@ the quantity it is, and it says which values are optional: a value that a
 run can leave null, such as a calibration's colour test where none was read
 ([The colour steps' values](#the-colour-steps-values)). A number a run can
 leave unmeasured is an `Option` in the report struct, `None` in Python and
-`null` on the wire, never `NaN`: the normal steps' reports already hold
-theirs that way (the grown plane's `agreement()`, the
-pairwise-flow normal's `sigma_deg` and `mean_chi2` with no combined normal,
+`null` on the wire, never `NaN`: the normal steps' reports already hold theirs
+that way (the grown plane's `agreement()`,
 `RefineNormalsReport::mean_agreement`), so the derive placed on them in step
 2 writes no `"nan"`. A `NaN` stays only where it is a computed value, or a
 missing sample in a raster or per-cell array that numpy carries as a float
@@ -1096,9 +1095,9 @@ binding submodules today.
 
 ## Op families and op choice
 
-The bench has three normal steps with one signature, in the submodules of
+The bench has two normal steps with one signature, in the submodules of
 [`bench/normal.rs`](../../crates/sfmtool-core/src/bench/normal.rs):
-`grown_plane_normal`, `pairwise_flow_normal` and `masked_plane_normal`. Each is
+`grown_plane_normal` and `masked_plane_normal`. Each is
 
 ```rust
 fn …_normal(
@@ -1258,13 +1257,13 @@ share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
-`Operation` has 37 constants, all listed in `Operation::ALL`:
+`Operation` has 36 constants, all listed in `Operation::ALL`:
 
 | Constants | As ops |
 |-----------|--------|
 | Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Retriangulate All Points (consensus), Refit All Points, Refine All Normals, Fill Surface Gaps, Expand All Track Views, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (18) | ops whose output `Replaces` the reconstruction; slow cost class |
 | Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
-| Grown Plane Normal, Pairwise Flow Normal, Masked Plane Normal (3) | the same, and the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
+| Grown Plane Normal, Masked Plane Normal (2) | the same, and the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
 | Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
@@ -1539,10 +1538,10 @@ and help, the refusals that name a setting by its path, the MCP schema and
 parse, the Python dict, the text form and the property sheet.
 
 The best test was PR #1840, which cut the settings of Masked Plane from 227 to
-5, of Grown Plane from 112 to 1 and of Pairwise Flow from 124 to 1. Outside
-tests, MCP changed only in descriptions and examples, `src/sfmtool` in help text
-and one caller, and the rest of the viewer by 10 lines added. The large change,
-68 lines added and 675 removed, was in the bindings of the single steps, such as
+5 and of Grown Plane from 112 to 1. Outside tests, MCP changed only in
+descriptions and examples, `src/sfmtool` in help text and one caller, and the
+rest of the viewer by 10 lines added. The large change, 68 lines added and 675
+removed, was in the bindings of the single steps, such as
 `sfmtool.bench.grown_plane_normal`, which do not use the schema.
 
 Exposing a setting costs nothing, so nobody chooses: 176 of Masked Plane's 227
@@ -1710,7 +1709,7 @@ One op at a time, each step leaving every surface working:
    to use for it either, came with step 2, since nothing had that type
    before then.
 2. The normal family and Refine All Normals end to end through every surface:
-   the three normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
+   the normal ops, `TrackNormal`, the op choice, `sfmtool-ops` with its
    registry, the generic MCP schema and parse for these ops, the Python
    binding, the `xform` step, and the viewer's first egui property sheet, in
    Track View for the normal buttons and in a Refine All Normals dialog.

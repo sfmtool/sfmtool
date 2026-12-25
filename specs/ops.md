@@ -15,10 +15,9 @@ JSON params and returns its objects and JSON values. A registry lists every
 op, and an op **family** lets a param choose any member of the family with
 that member's own params.
 
-The ops are the bench's three normal steps (Grown Plane, Pairwise
-Flow and Masked Plane Normal), which make up
-the `track_normal` family, Refine All Normals, whose params choose one of
-them, Expand All Track Views, which adds to each point's track
+The ops are the bench's two normal steps (Grown Plane and Masked Plane Normal),
+which make up the `track_normal` family, Refine All Normals, whose params
+choose one of them, Expand All Track Views, which adds to each point's track
 observations in the images that see its patch, and Prune Covered
 Observations, which retires the observations that finer ones cover. The
 three that edit a whole reconstruction (Refine All Normals, Expand All Track
@@ -206,7 +205,6 @@ impl TrackNormalMember {
 
 // The ops: unit structs.
 pub struct GrownPlaneNormal;      // grown_plane_normal
-pub struct PairwiseFlowNormal;    // pairwise_flow_normal
 pub struct MaskedPlaneNormal;     // masked_plane_normal
 pub struct RefineAllNormals;      // refine_all_normals
 pub struct ExpandAllTrackViews;   // expand_all_track_views
@@ -304,7 +302,7 @@ pub struct GeometryViewSourceOptions {
   |---|---|---|
   | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
   | `MissingResource`, `Cancelled` | | all: the first is a surface that prepared too little |
-  | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Flow`, `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
+  | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
@@ -444,17 +442,17 @@ println!("{}: {}", run.text.label.with_name("bull"), run.text.outcome);
 
 ## The ops
 
-**The normal steps.** Each of the three reads a track and the reconstruction
-the track was put on the bench from, and writes the turned track, which
-replaces its input track. Its params are the step's own options struct
-(`GrownPlaneNormalOptions` and the others, which derive `Params` in core), and
-its values are the step's `NormalReport`, which derives `Values`. Its check is
-the step's own check of its options and `track_normal_preconditions`: a track
-at the track stage with a finite patch frame and two `in` observations, each
-of whose observations names an image of the reconstruction. Its run calls the
-core step function.
-The masked-plane normal's `warm_start` is no param, so through `DynOp` it is
-always `None`; a typed caller that sets it gives the step its state.
+**The normal steps.** Each of the two reads a track and the reconstruction the
+track was put on the bench from, and writes the turned track, which replaces
+its input track. Its params are the step's own options struct
+(`GrownPlaneNormalOptions` and `MaskedPlaneNormalOptions`, which derive
+`Params` in core), and its values are the step's `NormalReport`, which derives
+`Values`. Its check is the step's own check of its options and
+`track_normal_preconditions`: a track at the track stage with a finite patch
+frame and two `in` observations, each of whose observations names an image of
+the reconstruction. Its run calls the core step function. The masked-plane
+normal's `warm_start` is no param, so through `DynOp` it is always `None`; a
+typed caller that sets it gives the step its state.
 
 **Refine All Normals.** It reads a reconstruction and writes the next version
 of it. Its params are `normal`, an op choice of the `track_normal` family
@@ -484,8 +482,7 @@ A run that wrote no point says that its input is unchanged, and its report goes
 by the input's own indexes. `RefineNormalsReport::changed` decides it: a point
 is written where the step turned its normal to another than the stored one, or
 where the step discarded the measured patch surface the point held, which the
-grown-plane and pairwise-flow normals do to every measured point they answer
-for. So a run that turned no normal and discarded a surface writes a next
+grown-plane normal does to every measured point it answers for. So a run that turned no normal and discarded a surface writes a next
 version, and one whose every turned point came back as stored does not.
 
 **Expand All Track Views.** It reads a reconstruction and writes the next
@@ -754,34 +751,26 @@ tool's reply does not carry the values as an object.
 [`tests/normal_text_form.rs`](../crates/sfmtool-ops/tests/normal_text_form.rs)
 reads the text form to the configured steps: an op with no settings is its
 options struct's default, a setting reaches the step, and an unknown key is
-refused; and the old method names are refused with the members listed. The text
-form itself, over every field type, is tested in `sfmtool-params`
+refused; and names that are no op's are refused with the members listed. The
+text form itself, over every field type, is tested in `sfmtool-params`
 ([params.md](params.md#testing)).
 [`tests/normal_setting_limits.rs`](../crates/sfmtool-ops/tests/normal_setting_limits.rs)
-goes through every numeric setting the three schemas list: each integer has a
+goes through every numeric setting the two schemas list: each integer has a
 limit, a value past a limit is refused at its key, and each setting runs at its
 largest value on a short track.
 [`tests/normal_working_memory.rs`](../crates/sfmtool-ops/tests/normal_working_memory.rs)
 counts what each step holds and checks it against the bound a run over many
 points keeps to ([refine-normals.md](core/bench/refine-normals.md#memory)), on
-a track of 11 observations and, for the pairwise flow on its largest crops, on
-one of three, and for the masked plane on its smallest cells, on one of
-eight. It asserts that each run does what it is measured for: a view joins the
-grown plane; one run of the pairwise flow reads 10 pairs in each of
-three rounds on small crops, and the other three pairs in each of three rounds
-on crops of 384 samples a side; every image's colours are calibrated; and the
+a track of 11 observations and, for the masked plane on its smallest cells, on
+one of eight. It asserts that each run does what it is measured for: a view joins the
+grown plane; every image's colours are calibrated; and the
 masked plane reads its square at the most samples its settings allow, runs at
 least two rounds, its first step at least three times the one that would end the
 fit, reads by colour where asked, and measures a surface where the value holds
-surfaces. The second run of the pairwise flow is on one thread,
-where the bound is less than the step would hold if it kept what each pair
-works on after that pair is read.
+surfaces.
 [`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on the
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
-first point that has eight observations evaluated on the bench. The pairwise
-flow takes most of the time these tests take, so its op runs on a point of
-three observations with a small patch, on which three rounds of three pairs
-turn the normal. It checks that the registry lists every op and the family's
+first point that has eight observations evaluated on the bench. It checks that the registry lists every op and the family's
 members in order, with consistent ports and params schemas; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
 is good for; that each normal op through `DynOp` gives the same track, its
@@ -789,11 +778,10 @@ normal turned, and the same values as its core step called directly, the
 estimate of the expected kind, and values that fit its values schema; that a
 swapped or missing object and a bad, unknown or out-of-range param are refused
 by port or by path, on a normal op and on Refine All Normals; that Refine All
-Normals' op choice lists the three members with their schemas and defaults to
+Normals' op choice lists the two members with their schemas and defaults to
 the masked plane; that Refine All Normals through the typed op and through
 `DynOp` gives, for three points, the report and normals of `refine_normals`
-with each step (for the pairwise flow, points turned by a single pair, turned
-to the plane three pairs agree on, and left as given; for the masked plane,
+with each step (for the masked plane,
 points turned by both of its stages); that on an input with deleted, replaced
 and added points it refines
 the points at the asked indexes of the input, found again in the output by

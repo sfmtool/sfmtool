@@ -227,12 +227,11 @@ The callers are the RANSAC samplers in `geometry` (absolute pose, the finite
 resection in `resect_images`, epipolar and homography estimation, the focal
 vote's column scan, and the per-image seeds of reconstruction growth), the
 covisibility sampler in `features::cluster_match`, the cluster-consistency
-draws in `patch::cluster_refine`, the random point keys in
-`reconstruction::point_subset`, and the pairwise-flow normal's pair shuffle
-and texture simulation in `bench::normal::pairwise_flow`. Each derives its own
-seed (from a fixed constant, a user seed, an image or point index) and turns
-the 64-bit output into a draw itself. Several tests draw their random inputs
-from it too. Changing the step changes every sampled result in these callers.
+draws in `patch::cluster_refine`, and the random point keys in
+`reconstruction::point_subset`. Each derives its own seed (from a fixed
+constant, a user seed, an image or point index) and turns the 64-bit output
+into a draw itself. Several tests draw their random inputs from it too.
+Changing the step changes every sampled result in these callers.
 
 ## Implementation notes
 

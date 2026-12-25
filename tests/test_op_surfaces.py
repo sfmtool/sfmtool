@@ -32,7 +32,6 @@ from .conftest import (
 # function that does the same.
 PYTHON_FUNCTIONS = {
     "grown_plane_normal": bench.grown_plane_normal,
-    "pairwise_flow_normal": bench.pairwise_flow_normal,
     "masked_plane_normal": bench.masked_plane_normal,
 }
 
@@ -49,7 +48,6 @@ ONE_TRACK = (
 )
 NOT_IN_XFORM = {
     "grown_plane_normal": ONE_TRACK,
-    "pairwise_flow_normal": ONE_TRACK,
     "masked_plane_normal": ONE_TRACK,
 }
 

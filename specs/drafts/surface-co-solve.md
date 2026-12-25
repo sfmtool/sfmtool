@@ -111,9 +111,8 @@ sightings.
   no neighbour's normal is copied in.
 
 The bench's normal steps can be tried by hand on one track in SfM Explorer's
-Track View. None is one of the estimators above: *Grown Plane
-Normal* fits one plane to the photographs view by view, *Pairwise Flow Normal*
-fits it to the optical flow between pairs of views, and *Masked Plane Normal*
+Track View. Neither is one of the estimators above: *Grown Plane Normal* fits
+one plane to the photographs view by view, and *Masked Plane Normal*
 fits it to the parts of a wider square that lie on it
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
 "Estimating the normal"). Each is one step: estimate and tilt, with no refit.

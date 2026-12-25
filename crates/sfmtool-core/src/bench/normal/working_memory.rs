@@ -38,8 +38,8 @@ pub struct WorkingMemory {
     /// The bytes held for each point a run is working on.
     pub per_point: u64,
     /// The bytes held for each part of a point that a thread is working on,
-    /// for a step that works on parts of one point in parallel: the pairwise
-    /// flow's pairs and the masked plane's views.
+    /// for a step that works on parts of one point in parallel: the masked
+    /// plane's views.
     pub per_part: u64,
     /// The most parts of one point worked on at a time.
     pub parts: usize,

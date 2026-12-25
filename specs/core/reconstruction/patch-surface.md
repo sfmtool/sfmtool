@@ -142,14 +142,13 @@ out of the surface
 after this carry, and a bench track it measured carries the surface to its
 commit, which states it in the record
 ([../bench/editable-track.md § The patch surface](../bench/editable-track.md#the-patch-surface)).
-Every other normal step (the grown plane normal and the pairwise-flow normal)
-measures no surface, and the heights a measured surface holds are stated
-against the plane such a step replaces. So wherever one of them answers, on
-the bench or in `bench::refine_normals`, it leaves a measured point
-unmeasured, the flat square of the frame it answered with, also where it
-leaves the normal as it was, and the bitmap and readings are rendered and
-read on that square
-([../bench/editable-track.md § Estimating the normal](../bench/editable-track.md#estimating-the-normal),
+The other normal step, the grown plane normal, measures no surface, and the
+heights a measured surface holds are stated against the plane it replaces. So
+wherever it answers, on the bench or in `bench::refine_normals`, it leaves a
+measured point unmeasured, the flat square of the frame it answered with, also
+where it leaves the normal as it was, and the bitmap and readings are rendered
+and read on that square ([../bench/editable-track.md § Estimating the
+normal](../bench/editable-track.md#estimating-the-normal),
 [../bench/refine-normals.md § Writing the answers](../bench/refine-normals.md#writing-the-answers)).
 A step that refuses leaves the point as it was.
 Where every row and status comes out as it was, the new value shares the old
@@ -578,7 +577,7 @@ surface adds no case of its own:
   leaves measured again through its surface in its new frame, which gives
   that bitmap again ([The stored readings](#the-stored-readings)), and
   `--refine-normals` and Refine All Normals render each point whose measured
-  surface the grown-plane or pairwise-flow normal discarded again on its flat
+  surface the grown-plane normal discarded again on its flat
   square.
 - **Kept**: every edit in the table above that moves patch frames without
   rendering keeps the bitmaps (`apply_se3_transform`, `bundle_adjust`,

@@ -273,9 +273,6 @@ pub(super) fn sequence_dict<'py>(
 fn estimate_dict<'py>(py: Python<'py>, estimate: &NormalEstimate) -> PyResult<Bound<'py, PyDict>> {
     let d = match estimate {
         NormalEstimate::GrownPlane(sequence) => sequence_dict(py, sequence)?,
-        NormalEstimate::PairwiseFlow(rounds) => {
-            super::pairwise_flow_normal::rounds_dict(py, rounds)?
-        }
         NormalEstimate::MaskedPlane(fit) => super::masked_plane_normal::fit_dict(py, fit)?,
     };
     Ok(d)

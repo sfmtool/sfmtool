@@ -4,13 +4,12 @@
 //! Refine every finite point's normal, or those of a list of points: for each
 //! point, what Track View's *Masked Plane Normal* and *Commit* do to a track
 //! put on the bench from it, with every verdict `in` and pinned, written back
-//! as one new value. The grown-plane normal or the pairwise-flow normal can
-//! be chosen as the step instead.
+//! as one new value. The grown-plane normal can be chosen as the step instead.
 //!
 //! `specs/core/bench/refine-normals.md` is the design. A point's refinement is
 //! three bench steps: [`track_of_point`] builds its track, the normal step
 //! ([`masked_plane_normal`](super::masked_plane_normal()), or
-//! [`grown_plane_normal`] or [`pairwise_flow_normal`] where
+//! [`grown_plane_normal`] where
 //! [`RefineNormalsOptions::step`] asks for it) turns its patch about its
 //! centre, keeping every keypoint, and renders the bitmap again, and
 //! `point_record` builds the record a commit would write. What this module adds
@@ -18,7 +17,7 @@
 //! leaves unchanged or refuses, the write, which is
 //! [`refit_points`](super::refit_points())'s, and, in a value that holds
 //! patch surfaces, the surface the masked-plane normal measures, or the flat
-//! square the other steps leave in place of a measured surface.
+//! square the grown-plane normal leaves in place of a measured surface.
 
 use std::sync::Arc;
 
@@ -38,13 +37,13 @@ use crate::{progress_info, progress_note};
 use super::commit::{point_record, CommitError};
 use super::evaluate::stored_patch_resolution;
 use super::fit::FitOptions;
-use super::normal::working_memory::map_at_most;
 #[cfg(doc)]
-use super::normal::{grown_plane_normal, pairwise_flow_normal};
+use super::normal::grown_plane_normal;
+use super::normal::working_memory::map_at_most;
 use super::normal::{
     GrownPlaneNormalOptions, GrownPlaneOutcome, MaskedPlaneColourTest, MaskedPlaneFit,
     MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneSurface, NormalError, NormalEstimate,
-    NormalReport, PairwiseFlowNormalOptions, PairwiseFlowOutcome, TrackNormal,
+    NormalReport, TrackNormal,
 };
 use super::normal::{WorkingCause, WorkingMemory, WorkingSizes, MAX_POINT_WORKING_BYTES};
 use super::patch_surface::TrackPatchSurface;
@@ -80,11 +79,6 @@ pub enum RefineNormalsStep {
     /// The grown plane normal ([`grown_plane_normal`]): the one plane the
     /// views agree on, fitted to the photographs view by view.
     GrownPlane(GrownPlaneNormalOptions),
-    /// The pairwise-flow normal ([`pairwise_flow_normal`]): the plane on
-    /// which the optical flow between pairs of the views agrees, at the
-    /// largest support where it agrees. It computes a dense flow per pair
-    /// per round, so it costs far more per point than the grown plane.
-    PairwiseFlow(PairwiseFlowNormalOptions),
     /// The masked-plane normal
     /// ([`masked_plane_normal`](super::masked_plane_normal())): the grown
     /// plane normal, then the plane fitted to only the cells of a square three
@@ -116,7 +110,6 @@ impl RefineNormalsStep {
     pub fn as_track_normal(&self) -> &dyn TrackNormal {
         match self {
             RefineNormalsStep::GrownPlane(options) => options,
-            RefineNormalsStep::PairwiseFlow(options) => options,
             RefineNormalsStep::MaskedPlane(options) => options,
         }
     }
@@ -148,19 +141,6 @@ pub enum NormalTurned {
         /// shift fitted at it, the reference not counted; `None` when none has
         /// a score.
         agreement: Option<f64>,
-    },
-    /// The pairwise-flow normal turned the patch
-    /// ([`PairwiseFlowOutcome::Turned`] or [`PairwiseFlowOutcome::SinglePair`]).
-    PairwiseFlow {
-        /// The point has one pair, read with no agreement to test
-        /// ([`PairwiseFlowOutcome::SinglePair`]).
-        single_pair: bool,
-        /// The radius the answer was read at, in patch half-extents; `None`
-        /// where the step reported none.
-        chosen_radius: Option<f64>,
-        /// The answer's `σ` along its largest axis, degrees; `None` where the
-        /// step reported none.
-        sigma_deg: Option<f64>,
     },
     /// The masked-plane normal turned the patch: by its Grown Plane stage, its
     /// masked fit, or both.
@@ -211,13 +191,6 @@ pub enum NormalLeftUnchanged {
         /// keeps; `None` when no view has a score.
         agreement: Option<f64>,
     },
-    /// The pairwise-flow normal found too little evidence about the tilt
-    /// ([`PairwiseFlowOutcome::Undetermined`]).
-    Undetermined,
-    /// The pairwise-flow normal's pairs are precise but disagree at every
-    /// radius, or its answer is too far from the mean viewing direction
-    /// ([`PairwiseFlowOutcome::Unstable`]).
-    Unstable,
     /// The masked-plane normal found no plane: its Grown Plane stage left the
     /// normal as it was, and its masked fit stopped before its first step,
     /// with too few member cells or no reference view
@@ -247,8 +220,7 @@ pub enum RefineNormalsOutcome {
     /// unmeasured, in the patch frame it had, with the bitmap and readings of
     /// its flat square. Where no view joined there is no plane and no
     /// agreement; a large turn on weak evidence carries the agreement at the
-    /// plane it found; the pairwise-flow normal's undetermined and unstable
-    /// outcomes carry nothing.
+    /// plane it found.
     LeftUnchanged(NormalLeftUnchanged),
     /// The step refused the point, and it keeps every column it had.
     NotRefined(NormalError),
@@ -269,8 +241,8 @@ pub enum RefineNormalsOutcome {
 pub struct RefinedNormal {
     /// What happened to it.
     pub outcome: RefineNormalsOutcome,
-    /// Whether the run discarded a measured patch surface the point held: a
-    /// step other than the masked-plane normal answered for it, turning its
+    /// Whether the run discarded a measured patch surface the point held: the
+    /// grown-plane normal answered for it, turning its
     /// normal or leaving it as it was
     /// ([`NormalReport::surface_discarded`]), and the point was written
     /// unmeasured, its patch the flat square of its frame. `false` for every
@@ -298,9 +270,6 @@ pub struct RefineNormalsReport {
     /// Of the turned points, the ones whose plane the grown plane normal
     /// found with low confidence.
     pub low_confidence: usize,
-    /// Of the turned points, the ones the pairwise-flow normal read as a
-    /// single pair.
-    pub single_pair: usize,
     /// Of the turned points, the ones the masked-plane normal's masked fit
     /// took no step on, so that the answer is its Grown Plane stage's.
     pub grown_plane_only: usize,
@@ -315,13 +284,6 @@ pub struct RefineNormalsReport {
     /// Points the step left as they were because the turn was a large one on
     /// weak evidence.
     pub weak_turn: usize,
-    /// Points the pairwise-flow normal left as they were because the
-    /// photographs carry too little evidence about the tilt.
-    pub undetermined: usize,
-    /// Points the pairwise-flow normal left as they were because its pairs
-    /// disagree at every radius or its answer is too far from the mean
-    /// viewing direction.
-    pub unstable: usize,
     /// Points the masked-plane normal left as they were because neither its
     /// Grown Plane stage nor its masked fit found a plane.
     pub no_masked_fit: usize,
@@ -339,12 +301,12 @@ pub struct RefineNormalsReport {
     /// The mean agreement of the points the grown plane normal turned, a
     /// point with no agreement left out; `None` where no turned point has one.
     /// A point left unchanged on a large turn on weak evidence does not count:
-    /// its agreement is at a plane the run did not write. The pairwise-flow
+    /// its agreement is at a plane the run did not write. The masked-plane
     /// normal scores no agreement, so a run of it has none.
     pub mean_agreement: Option<f64>,
     /// Whether the value's colour test decided the visibility bits of the
     /// surfaces the run measured: `None` for a run that measures none (a
-    /// step other than the masked-plane normal, or a value that holds no
+    /// run of the grown-plane normal, or a value that holds no
     /// patch surface). [`MaskedPlaneColourTest::PhotographsMissing`] says
     /// every point's bits were decided by cell shift because the views
     /// lacked the photograph of an image some point observes.
@@ -382,8 +344,6 @@ impl RefineNormalsReport {
                     *match why {
                         NormalLeftUnchanged::NoneJoined => &mut report.none_joined,
                         NormalLeftUnchanged::WeakTurn { .. } => &mut report.weak_turn,
-                        NormalLeftUnchanged::Undetermined => &mut report.undetermined,
-                        NormalLeftUnchanged::Unstable => &mut report.unstable,
                         NormalLeftUnchanged::NoMaskedFit => &mut report.no_masked_fit,
                     } += 1;
                 }
@@ -403,9 +363,6 @@ impl RefineNormalsReport {
                         } => {
                             report.low_confidence += usize::from(*low_confidence);
                             agreements.extend(*agreement);
-                        }
-                        NormalTurned::PairwiseFlow { single_pair, .. } => {
-                            report.single_pair += usize::from(*single_pair);
                         }
                         NormalTurned::MaskedPlane {
                             masked_rounds,
@@ -628,8 +585,8 @@ impl From<RefitPointsError> for RefineNormalsError {
 
 /// Turn every finite point of `recon`, or every finite point of
 /// [`RefineNormalsOptions::point_indexes`], to its masked-plane normal, or to
-/// its grown-plane or pairwise-flow normal where
-/// [`RefineNormalsOptions::step`] asks for it, and hand back a copy of `recon` that holds the answers.
+/// its grown-plane normal where [`RefineNormalsOptions::step`] asks for it, and
+/// hand back a copy of `recon` that holds the answers.
 ///
 /// For each point this runs the steps the bench runs when a person puts the
 /// point on the bench, presses *Masked Plane Normal* and presses *Commit*, with
@@ -638,8 +595,7 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// ([`masked_plane_normal`](super::masked_plane_normal()) by default, which
 /// runs the grown-plane normal, then fits the plane to only the cells of a
 /// wider square that lie on it, turns the patch to it, renders the bitmap
-/// again and reads the track back, or [`grown_plane_normal`] or
-/// [`pairwise_flow_normal`]), and the
+/// again and reads the track back, or [`grown_plane_normal`]), and the
 /// record a commit would build from the turned track. The point's centre
 /// does not move. No index moves: the returned value has the input's points
 /// at the input's indexes, each track keeps its images and its length, and
@@ -677,22 +633,21 @@ impl From<RefitPointsError> for RefineNormalsError {
 /// where it measured none ([`MaskedPlaneSurface`]), is unmeasured with the
 /// default rows, whatever it held before. In a value that holds no patch
 /// surface it measures none and gives the value none: the patch is turned to
-/// the masked-plane normal's answer, as the bench's step turns it. The other
-/// steps measure no surface, so wherever they answer, a measured point is
-/// written unmeasured, its patch the flat square of the frame they answer
-/// with, and its bitmap and readings are rendered and read again on that
+/// the masked-plane normal's answer, as the bench's step turns it. The
+/// grown-plane normal measures no surface, so wherever it answers, a measured
+/// point is written unmeasured, its patch the flat square of the frame it
+/// answers with, and its bitmap and readings are rendered and read again on that
 /// square ([`RefinedNormal::surface_discarded`]). This holds also where the
 /// answer leaves the normal as it was. An unmeasured point stays unmeasured.
 ///
 /// **A point the step leaves unchanged or refuses keeps every column it had**
 /// ([`RefineNormalsOutcome::LeftUnchanged`], [`RefineNormalsOutcome::NotRefined`]),
 /// the grown plane normal leaving it where no view joined or the turn is
-/// large on weak evidence, the pairwise-flow normal where the normal is
-/// undetermined or unstable, and the masked-plane normal where neither of its
+/// large on weak evidence, and the masked-plane normal where neither of its
 /// stages found a plane, and so does a point the step renders no bitmap
 /// for in a value that stores one per point
 /// ([`RefineNormalsOutcome::NoBitmap`]). The one exception is a measured
-/// point the grown-plane or pairwise-flow normal leaves unchanged, whose
+/// point the grown-plane normal leaves unchanged, whose
 /// surface is discarded as above. A point whose record
 /// agrees with the stored one is not rewritten, unless its stored reference
 /// is a pick only the display render made.
@@ -765,14 +720,14 @@ pub fn refine_normals(
 }
 
 /// [`refine_normals`] with any configured normal step: `step` is the step
-/// each point gets, with its settings, one of the three bench normal steps,
+/// each point gets, with its settings, one of the two bench normal steps,
 /// and `point_indexes` the points to refine, as
 /// [`RefineNormalsOptions::point_indexes`] lists them (`None` for every
 /// finite point). [`refine_normals`] is this call with its options' step.
 ///
 /// A step that measures patch surfaces
 /// ([`TrackNormal::measures_patch_surfaces`], the masked-plane normal)
-/// measures them as [`refine_normals`] says; every other step leaves a
+/// measures them as [`refine_normals`] says; one that measures none leaves a
 /// measured point unmeasured wherever it answers.
 ///
 /// # Example
@@ -1061,11 +1016,7 @@ fn run_in(
          were, {} at infinity",
         report.turned,
         report.read,
-        report.none_joined
-            + report.weak_turn
-            + report.undetermined
-            + report.unstable
-            + report.no_masked_fit,
+        report.none_joined + report.weak_turn + report.no_masked_fit,
         report.kept,
         report.at_infinity
     );
@@ -1281,23 +1232,12 @@ fn refine_one(
                 agreement: sequence.agreement(),
             }),
         },
-        NormalEstimate::PairwiseFlow(rounds) => match rounds.outcome {
-            PairwiseFlowOutcome::Undetermined => Err(NormalLeftUnchanged::Undetermined),
-            PairwiseFlowOutcome::Unstable => Err(NormalLeftUnchanged::Unstable),
-            PairwiseFlowOutcome::Turned | PairwiseFlowOutcome::SinglePair => {
-                Ok(NormalTurned::PairwiseFlow {
-                    single_pair: rounds.outcome == PairwiseFlowOutcome::SinglePair,
-                    chosen_radius: rounds.chosen_radius,
-                    sigma_deg: rounds.sigma_deg,
-                })
-            }
-        },
         NormalEstimate::MaskedPlane(fit) => masked_plane_turned(fit, fit.surface),
     };
-    // A step that measures no surface answered, so a measured surface the
-    // point held is discarded even where the normal stays as it was: the
-    // point is written unmeasured, with its flat square's bitmap and
-    // readings. Otherwise a normal left unchanged leaves the point as it was.
+    // Where the grown-plane normal, which measures no surface, answered, a
+    // measured surface the point held is discarded even where the normal stays
+    // as it was: the point is written unmeasured, with its flat square's bitmap
+    // and readings. Otherwise a normal left unchanged leaves the point as it was.
     let surface_discarded = report.surface_discarded;
     if let Err(why) = by {
         if !surface_discarded {
@@ -1319,7 +1259,7 @@ fn refine_one(
     // point's own constraint still describes it.
     record.constraint = stored.constraint;
     // The surface the masked-plane normal measured, or left unmeasured, or
-    // the flat square another step left in place of a measured one, on the
+    // the flat square the grown-plane normal left in place of a measured one, on the
     // turned track, which the record states (`point_record`), so that
     // whether the point changed is decided with it.
     let surface = match &report.estimate {

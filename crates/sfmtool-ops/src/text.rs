@@ -51,7 +51,8 @@ pub(crate) fn counted(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// The non-zero `counts` with their words, "2 undetermined, 1 unstable".
+/// The non-zero `counts` with their words, "2 with no view joined, 1 with
+/// no plane found".
 pub(crate) fn reasons<W: std::fmt::Display>(
     counts: impl IntoIterator<Item = (usize, W)>,
 ) -> String {
