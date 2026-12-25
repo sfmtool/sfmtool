@@ -19,6 +19,14 @@
 //! viewer, `AppState::start_op` with its menu entries, settings dialog and MCP
 //! tool does so for Prune Covered Observations, and the other two and the
 //! normal steps have code of their own.
+//!
+//! What a run reads besides its ports is a resource, which the caller
+//! prepares and passes in an [`OpContext`]: the decoded [`Photographs`], and
+//! a workspace's [`SiftIndex`]. An op's type declares the resources it reads
+//! ([`Op::Resources`], [`DynOp::reads`]), and [`DynOp::run_reads`] gives
+//! those that a run at particular params reads. No op reads the SIFT index
+//! yet, and no op's run reads less than its type declares.
+//!
 //! `specs/ops.md` describes the crate.
 //!
 //! # Example
@@ -60,7 +68,7 @@ mod text;
 
 pub use context::{
     AllPhotographs, ObservedPhotographs, OpContext, OpReads, PhotographScope, Photographs,
-    Resource, Resources,
+    Resource, Resources, SiftIndex, SiftIndexAbsent,
 };
 pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;

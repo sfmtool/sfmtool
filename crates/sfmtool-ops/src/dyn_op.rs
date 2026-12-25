@@ -47,9 +47,18 @@ pub trait DynOp: Send + Sync {
     fn inputs(&self) -> &'static [Port];
     /// The output ports, in the order [`DynRun::outputs`] holds them.
     fn outputs(&self) -> &'static [Port];
-    /// What the run reads besides its ports, which its [`OpContext`] has to
-    /// hold.
+    /// What a run reads besides its ports at any settings: the op's
+    /// declaration. An [`OpContext`] that holds all of it serves every run.
     fn reads(&self) -> OpReads;
+    /// What a run at `params` reads besides its ports, which its
+    /// [`OpContext`] has to hold: [`Op::run_reads`] on `params`, after
+    /// reading and checking them, as [`Resources::narrow`] gives it. It
+    /// names no resource that [`DynOp::reads`] does not.
+    ///
+    /// # Errors
+    ///
+    /// As [`DynOp::check_params`].
+    fn run_reads(&self, params: &Value) -> Result<OpReads, OpError>;
     /// [`Op::check_params`] on `params`, after reading them.
     ///
     /// # Errors
@@ -71,8 +80,9 @@ pub trait DynOp: Send + Sync {
     /// # Errors
     ///
     /// As [`DynOp::check`], then [`OpError::MissingResource`] where `ctx`
-    /// lacks a resource the op needs, then [`OpError::Cancelled`] for a run
-    /// that was asked to stop, and what the run fails on.
+    /// lacks a resource that [`DynOp::run_reads`] names at `params`, then
+    /// [`OpError::Cancelled`] for a run that was asked to stop, and what the
+    /// run fails on.
     fn run(
         &self,
         inputs: &[ObjectValue],
@@ -132,6 +142,13 @@ impl<T: Op> DynOp for T {
         <T::Resources<'static> as Resources<'static>>::READS
     }
 
+    fn run_reads(&self, params: &Value) -> Result<OpReads, OpError> {
+        let params = T::Params::from_value(params)?;
+        T::check_params(&params)?;
+        let reads = T::run_reads(&params);
+        Ok(<T::Resources<'static> as Resources<'static>>::narrow(reads))
+    }
+
     fn check_params(&self, params: &Value) -> Result<(), OpError> {
         T::check_params(&T::Params::from_value(params)?)
     }
@@ -150,7 +167,7 @@ impl<T: Op> DynOp for T {
     ) -> Result<DynRun, OpError> {
         let (inputs, params) = read::<T>(inputs, params)?;
         T::check(&inputs, &params)?;
-        let resources = T::Resources::from_context(ctx)?;
+        let resources = T::Resources::for_run(ctx, T::run_reads(&params))?;
         let (outputs, values) = T::run(inputs, &params, resources, progress)?;
         Ok(DynRun {
             text: T::text(&params, &values),

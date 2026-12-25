@@ -5075,6 +5075,7 @@ dependencies = [
  "sfmtool-core",
  "sfmtool-params",
  "sfmtool-progress",
+ "tempfile",
 ]
 
 [[package]]

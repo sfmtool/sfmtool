@@ -7,11 +7,15 @@
 
 use std::fmt;
 
+use sfmtool_core::bench::SiftIndexSource;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::EditedReconstruction;
 
 use crate::error::OpError;
+
+#[cfg(test)]
+mod tests;
 
 /// The photographs of the reconstruction on an op's port, decoded, and the
 /// pool their region reads reserve from.
@@ -24,12 +28,48 @@ pub struct Photographs<'a> {
     pub pool: &'a RegionPool,
 }
 
+/// The SIFT index of the workspace of the reconstruction on an op's port, or
+/// why the run has none. The surface decides which: it looks for the index
+/// file beside the reconstruction and checks that the index is one of this
+/// reconstruction's images. An op that reads the index receives this value
+/// and decides what an absent index means for its run.
+#[derive(Clone, Copy)]
+pub enum SiftIndex<'a> {
+    /// The index, open, with every image's keypoints: the core type that
+    /// the bench's track-at-pixel and nearby-tracks queries take, which a
+    /// surface that runs them already builds.
+    ///
+    /// The index has the reconstruction's images in the reconstruction's
+    /// order, so the image index of a hit is the reconstruction's, and the
+    /// keypoints have one entry per image in the same order, empty for an
+    /// image with no `.sift` file.
+    /// [`search_descriptors`](sfmtool_core::bench::search_descriptors) takes
+    /// the index and the keypoints of the one image it searches from. Both
+    /// are borrowed, so a surface keeps the index open and the keypoints
+    /// read for as many runs as it likes.
+    Present(SiftIndexSource<'a>),
+    /// There is no index to read.
+    Absent(SiftIndexAbsent),
+}
+
+/// Why a run has no SIFT index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SiftIndexAbsent {
+    /// There is no index file beside the reconstruction.
+    NoFile,
+    /// There is an index file, and it is not an index of this
+    /// reconstruction's images as they stand.
+    Stale,
+}
+
 /// The resources a caller prepared for a run. It starts with none, and each
-/// `with_` method adds one, so a caller names only what the op reads
-/// ([`DynOp::reads`](crate::DynOp::reads)).
+/// `with_` method adds one, so a caller names only what the run reads
+/// ([`DynOp::run_reads`](crate::DynOp::run_reads), or
+/// [`DynOp::reads`](crate::DynOp::reads) for a run at any settings).
 #[derive(Clone, Copy, Default)]
 pub struct OpContext<'a> {
     photographs: Option<Photographs<'a>>,
+    sift_index: Option<SiftIndex<'a>>,
 }
 
 impl<'a> OpContext<'a> {
@@ -42,6 +82,17 @@ impl<'a> OpContext<'a> {
     pub fn with_photographs(self, photographs: Photographs<'a>) -> Self {
         Self {
             photographs: Some(photographs),
+            ..self
+        }
+    }
+
+    /// The context with `sift_index`: the index, or why there is none. A
+    /// surface calls this for every run that reads the index, also where it
+    /// found no index.
+    pub fn with_sift_index(self, sift_index: SiftIndex<'a>) -> Self {
+        Self {
+            sift_index: Some(sift_index),
+            ..self
         }
     }
 }
@@ -80,19 +131,52 @@ impl PhotographScope {
     }
 }
 
-/// What an op's run reads besides its ports, declared statically so that a
-/// caller can prepare it. More resources can join it.
+/// What an op's run reads besides its ports, so that a caller can prepare it:
+/// what the op's type declares ([`Resources::READS`]), or what one run reads
+/// of that ([`Op::run_reads`](crate::Op::run_reads)). More resources can join
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct OpReads {
     /// The photographs the run needs, or `None` for a run that reads none. A
     /// run is refused without the photographs it needs.
     pub photographs: Option<PhotographScope>,
+    /// Whether the run reads the SIFT index. A run that does is refused
+    /// without a [`SiftIndex`] in its context, and takes one that is
+    /// [`SiftIndex::Absent`].
+    pub sift_index: bool,
 }
 
 impl OpReads {
     /// Nothing besides the ports.
-    pub const NONE: OpReads = OpReads { photographs: None };
+    pub const NONE: OpReads = OpReads {
+        photographs: None,
+        sift_index: false,
+    };
+
+    /// Every resource that `self` or `other` names, with the wider of two
+    /// scopes of photographs.
+    const fn union(self, other: OpReads) -> OpReads {
+        let photographs = match (self.photographs, other.photographs) {
+            (Some(PhotographScope::All), _) | (_, Some(PhotographScope::All)) => {
+                Some(PhotographScope::All)
+            }
+            (Some(PhotographScope::Observed), _) | (_, Some(PhotographScope::Observed)) => {
+                Some(PhotographScope::Observed)
+            }
+            (None, None) => None,
+        };
+        OpReads {
+            photographs,
+            sift_index: self.sift_index || other.sift_index,
+        }
+    }
+
+    /// Whether `self` names a resource that `other` names.
+    fn shares(self, other: OpReads) -> bool {
+        (self.photographs.is_some() && other.photographs.is_some())
+            || (self.sift_index && other.sift_index)
+    }
 }
 
 /// A resource, as [`OpError::MissingResource`] names it.
@@ -101,12 +185,15 @@ impl OpReads {
 pub enum Resource {
     /// [`OpContext::with_photographs`].
     Photographs,
+    /// [`OpContext::with_sift_index`].
+    SiftIndex,
 }
 
 impl fmt::Display for Resource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Resource::Photographs => "photographs",
+            Resource::SiftIndex => "SIFT index",
         })
     }
 }
@@ -115,17 +202,46 @@ impl fmt::Display for Resource {
 /// declaration. A run can read only what this type holds, so an op cannot
 /// read a resource it does not declare. `()` is the resources of an op that
 /// reads only its ports.
+///
+/// A pair `(A, B)` of resources types holds both and declares what either
+/// declares. `Option<R>` declares what `R` declares and holds it only in a
+/// run that reads it ([`Op::run_reads`](crate::Op::run_reads)), so it is how
+/// an op's type says that a run at some settings does without a resource.
 pub trait Resources<'a>: Sized {
-    /// The declaration.
+    /// The declaration: all that a run at any settings reads.
     const READS: OpReads;
 
-    /// The resources out of what the caller prepared.
+    /// What a run that takes this type reads, where the op says that the run
+    /// reads `reads`: every resource the type holds whatever the run, and of
+    /// those in an `Option` the ones `reads` names. The answer names nothing
+    /// that [`Resources::READS`] does not, whatever `reads` is, and it is
+    /// what [`Resources::for_run`] takes from the context.
+    fn narrow(reads: OpReads) -> OpReads {
+        let _ = reads;
+        Self::READS
+    }
+
+    /// The resources of a run that reads all the type declares, out of what
+    /// the caller prepared.
     ///
     /// # Errors
     ///
     /// [`OpError::MissingResource`] naming a resource the run needs and
     /// `ctx` does not hold.
     fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError>;
+
+    /// The resources of a run that reads `reads`, out of what the caller
+    /// prepared: `ctx` has to hold what [`Resources::narrow`] of `reads`
+    /// names, and no more.
+    ///
+    /// # Errors
+    ///
+    /// [`OpError::MissingResource`] naming a resource the run reads and
+    /// `ctx` does not hold.
+    fn for_run(ctx: &OpContext<'a>, reads: OpReads) -> Result<Self, OpError> {
+        let _ = reads;
+        Self::from_context(ctx)
+    }
 }
 
 impl<'a> Resources<'a> for () {
@@ -155,6 +271,7 @@ fn photographs<'a>(ctx: &OpContext<'a>) -> Result<Photographs<'a>, OpError> {
 impl<'a> Resources<'a> for ObservedPhotographs<'a> {
     const READS: OpReads = OpReads {
         photographs: Some(PhotographScope::Observed),
+        sift_index: false,
     };
 
     fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError> {
@@ -165,9 +282,70 @@ impl<'a> Resources<'a> for ObservedPhotographs<'a> {
 impl<'a> Resources<'a> for AllPhotographs<'a> {
     const READS: OpReads = OpReads {
         photographs: Some(PhotographScope::All),
+        sift_index: false,
     };
 
     fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError> {
         photographs(ctx).map(Self)
+    }
+}
+
+/// The SIFT index, or why the run has none. An absent index is not a
+/// refusal here: the op decides. A context that was told nothing about the
+/// index is refused.
+impl<'a> Resources<'a> for SiftIndex<'a> {
+    const READS: OpReads = OpReads {
+        photographs: None,
+        sift_index: true,
+    };
+
+    fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError> {
+        ctx.sift_index.ok_or(OpError::MissingResource {
+            resource: Resource::SiftIndex,
+        })
+    }
+}
+
+/// `R` in a run that reads a resource `R` declares, and `None` in a run that
+/// reads none of them, which then needs none of them in its context.
+impl<'a, R: Resources<'a>> Resources<'a> for Option<R> {
+    const READS: OpReads = R::READS;
+
+    fn narrow(reads: OpReads) -> OpReads {
+        if reads.shares(R::READS) {
+            R::narrow(reads)
+        } else {
+            OpReads::NONE
+        }
+    }
+
+    fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError> {
+        Self::for_run(ctx, Self::READS)
+    }
+
+    fn for_run(ctx: &OpContext<'a>, reads: OpReads) -> Result<Self, OpError> {
+        if reads.shares(R::READS) {
+            R::for_run(ctx, reads).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+/// Both resources types. Where both declare photographs, the declaration has
+/// the wider scope, and both hold the photographs the caller prepared.
+impl<'a, A: Resources<'a>, B: Resources<'a>> Resources<'a> for (A, B) {
+    const READS: OpReads = A::READS.union(B::READS);
+
+    fn narrow(reads: OpReads) -> OpReads {
+        A::narrow(reads).union(B::narrow(reads))
+    }
+
+    fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError> {
+        Ok((A::from_context(ctx)?, B::from_context(ctx)?))
+    }
+
+    fn for_run(ctx: &OpContext<'a>, reads: OpReads) -> Result<Self, OpError> {
+        Ok((A::for_run(ctx, reads)?, B::for_run(ctx, reads)?))
     }
 }

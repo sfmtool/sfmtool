@@ -87,10 +87,15 @@ pub struct Photographs<'a> {
     pub images: &'a [ProjectedImage<'a>], // one per image of the reconstruction
     pub pool: &'a RegionPool,
 }
+// sfmtool_core::bench::SiftIndexSource: the open index, whose images are the
+// reconstruction's in its order, and the keypoints of each of them.
+pub enum SiftIndex<'a> { Present(SiftIndexSource<'a>), Absent(SiftIndexAbsent) }
+pub enum SiftIndexAbsent { NoFile, Stale }
 pub struct OpContext<'a> { /* one optional field per resource */ }
 impl<'a> OpContext<'a> {
     pub fn new() -> Self; // no resource
     pub fn with_photographs(self, photographs: Photographs<'a>) -> Self;
+    pub fn with_sift_index(self, sift_index: SiftIndex<'a>) -> Self;
 }
 pub enum PhotographScope { Observed, All }
 impl PhotographScope {
@@ -98,17 +103,23 @@ impl PhotographScope {
     pub fn images(self, input: &EditedReconstruction) -> Vec<usize>;
 }
 #[non_exhaustive]
-pub struct OpReads { pub photographs: Option<PhotographScope> }
+pub struct OpReads { pub photographs: Option<PhotographScope>, pub sift_index: bool }
 impl OpReads { pub const NONE: OpReads; }
 #[non_exhaustive]
-pub enum Resource { Photographs }
+pub enum Resource { Photographs, SiftIndex } // Display: "photographs", "SIFT index"
 pub trait Resources<'a>: Sized {
-    const READS: OpReads;
+    const READS: OpReads; // all that a run at any settings reads
+    // Provided: READS. What a run reads, where its op says it reads `reads`.
+    fn narrow(reads: OpReads) -> OpReads;
     fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError>;
+    // Provided: from_context. The resources of a run that reads `reads`.
+    fn for_run(ctx: &OpContext<'a>, reads: OpReads) -> Result<Self, OpError>;
 }
-// Implemented by (), which reads nothing, and by:
+// Implemented by (), which reads nothing, by SiftIndex<'a>, and by:
 pub struct ObservedPhotographs<'a>(pub Photographs<'a>);
 pub struct AllPhotographs<'a>(pub Photographs<'a>);
+// and, for resources types A, B and R, by (A, B), which holds both, and by
+// Option<R>, which holds R only in a run that reads it.
 
 pub struct OpText { pub label: VersionLabel, pub outcome: String }
 pub struct VersionLabel { /* the words before and after the name */ }
@@ -126,6 +137,8 @@ pub trait Op: Send + Sync + 'static {
     fn check_inputs(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
     // Provided: check_params, then check_inputs.
     fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
+    // Provided: all that Resources declares.
+    fn run_reads(params: &Self::Params) -> OpReads;
     fn run(inputs: Self::Inputs, params: &Self::Params, resources: Self::Resources<'_>,
         progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
     fn text(params: &Self::Params, values: &Self::Values) -> OpText;
@@ -139,6 +152,7 @@ pub trait DynOp: Send + Sync { // implemented for every Op
     fn inputs(&self) -> &'static [Port];
     fn outputs(&self) -> &'static [Port];
     fn reads(&self) -> OpReads;
+    fn run_reads(&self, params: &Value) -> Result<OpReads, OpError>;
     fn check_params(&self, params: &Value) -> Result<(), OpError>;
     fn check(&self, inputs: &[ObjectValue], params: &Value) -> Result<(), OpError>;
     fn run(&self, inputs: &[ObjectValue], params: &Value, ctx: &OpContext<'_>,
@@ -298,13 +312,51 @@ pub struct GeometryViewSourceOptions {
   context, so an op cannot read a resource it has not declared. `DynOp::reads`
   gives the same declaration as an `OpReads`, from which a caller knows what to
   prepare: no photographs, those of the images that the replaced object
-  observes, or every image's. For a reconstruction `PhotographScope::images`
-  lists them, its pending edits included. The caller puts them in an
-  `OpContext`, which starts empty. A run whose context lacks a resource the op
-  needs is refused with `OpError::MissingResource`, naming it, before any work.
+  observes, or every image's; and whether to prepare the SIFT index. For a
+  reconstruction `PhotographScope::images` lists the images whose photographs
+  a run reads, its pending edits included. The caller puts the resources in an
+  `OpContext`, which starts empty. A run whose context lacks a resource the run
+  reads is refused with `OpError::MissingResource`, naming it, before any work.
   `OpReads` and `Resource` are `#[non_exhaustive]` and the fields of `OpContext`
   are private, so a new resource changes no op and no caller that does not read
-  it.
+  it. An op that reads two resources names a pair, `(A, B)`, which declares what
+  either member declares, so no type is written for a combination.
+- **One run can read less than the type declares.** A run at some settings
+  does without a resource: an op with two sources of views, one switched
+  off, reads nothing for that source. The op's type says which resources a
+  run can do without by holding them in an `Option`, and `Op::run_reads`,
+  which the op overrides, says which resources a run at given params reads.
+  `DynOp::run_reads` reads and checks the params and gives the answer, so a
+  surface that holds a `DynOp` and params prepares only that; `DynOp::reads`
+  stays the answer for a run at any settings, and a surface that prepares all
+  of it serves every run. A run's context has to hold what `run_reads`
+  names and no more: a resource in an `Option` that the run does not read is
+  `None` in the run, whether or not the context holds it. The op's answer is
+  not taken as given. `Resources::narrow` reads it through the type: a
+  resource the type holds outside an `Option` is read in every run, one in an
+  `Option` is read where the answer names it, at the scope the type declares,
+  and a resource the type does not hold is not read whatever the answer says.
+  So an answer cannot add to the declaration, and `run` takes from the context
+  exactly what `DynOp::run_reads` reports. The default answer is the whole
+  declaration. No op overrides it: every op's run reads what its type
+  declares.
+- **The SIFT index is a resource whose absence the op judges.** A
+  workspace's SIFT index is `SiftIndex`: the open index with the keypoints of
+  each image, from which `search_descriptors` takes the index and the
+  keypoints of the image it searches from
+  ([core/bench/editable-track.md](core/bench/editable-track.md)), or why
+  there is none, `NoFile` for no index file beside the reconstruction and
+  `Stale` for a file that is not an index of the reconstruction's images as
+  they stand. The surface finds out which, as the viewer does for its own
+  searches ([gui/sift-index.md](gui/sift-index.md)); the crate opens no file
+  and checks no index. An op that reads the index receives the value in both
+  cases, because an op with another source switched on can run without the
+  index, and reports or refuses as its own contract says. What is refused,
+  with `OpError::MissingResource`, is a run that reads the index on a context
+  in which `with_sift_index` was never called: the surface did not prepare
+  what the run reads. The index and the keypoints are borrowed, as the
+  photographs are, so a surface keeps the index open across runs in whatever
+  it holds it in, and `OpContext` stays `Copy`. No op reads the SIFT index.
 - **The photographs and the region pool are a resource, not a port.** The
   normal steps borrow each image's camera, pose and decoded photograph as a
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the caller
@@ -742,6 +794,19 @@ each op, which are also the ones the viewer writes for Refine All Normals,
 Expand All Track Views and Prune Covered Observations.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them, and the resources that each registered op declares.
+[`src/context/tests.rs`](../crates/sfmtool-ops/src/context/tests.rs) checks
+what one run reads and the SIFT index resource on three ops defined in the
+test, which have no port and report what their run was handed, since no
+registered op reads the index or less than its type declares. It checks that
+every registered op's run reads its declaration; that an op with both
+resources in an `Option` reads what its params switch on, runs without the
+resource they switch off, is handed only what it reads, and is refused by
+name for a switched-on resource its context lacks; that a context keeps a
+resource when another is added; that the op receives an open index of three
+descriptors, written to a temporary directory, with the keypoints, and each
+of the two reasons for an absent index, none of which is a refusal; and that
+an op's answer names no resource its type does not declare and leaves out
+none its type holds in every run.
 [`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the
 registry and checks that each op runs from Python, through `sfmtool.ops.run` or
 a named function of `sfmtool.bench`, that exactly the ops `run` takes have a
