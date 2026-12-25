@@ -460,9 +460,9 @@ wide, follows a rounded corner and ends in a row one patch wide, and the
 carpet's goes along two sides of a table. The frontier as written produces
 such shapes and assumes no filled or convex region. A cell is tried when one
 cell beside it is accepted, so a row one patch wide grows for as long as its
-one next cell is accepted, and a refused cell is a hole that the sheet grows around where it can. A ring is
-the set of cells one more step from the start patch through accepted cells;
-it need not close around the sheet.
+one next cell is accepted, and a refused cell is a hole that the sheet grows
+around where it can. A ring is the set of cells one more step from the start
+patch through accepted cells; it need not close around the sheet.
 
 Two things do depend on the shape:
 
@@ -498,11 +498,12 @@ surfaces that were not looked at, turn up to 25.5° and up to 12.0° between
 neighbours; the survey has no step for them. The step is the distance along
 the normal between a candidate as placed and the patch the person kept, so
 on the throw's roll a candidate starts up to 0.38 widths and 30° from where
-it has to end. The run's steps are the tiling sequence's, which is what the person ran, so these are poses that sequence
-reached, with whatever moves by hand went with it: the files do not say how
-much of a turn the sequence made and how much the person did. Whether the
-run's steps alone get there from the parent's plane is the measurement this
-section lacks, and the couch throw is the case to make it on.
+it has to end. The run's steps are the tiling sequence's, which is what the
+person ran, so these are poses that sequence reached, with whatever moves by
+hand went with it: the files do not say how much of a turn the sequence made
+and how much the person did. Whether the run's steps alone get there from
+the parent's plane is the measurement this section lacks, and the couch
+throw is the case to make it on.
 
 The bend is not spread evenly. The couch throw is flat over the seat and
 turns in a band along its front edge, so its sheet is 0.10 widths rms off
@@ -976,7 +977,8 @@ ended it, and each continuity test's reading on both sides of that edge.
   Open: whether the default step is one width or a shorter one, given that
   the larger saved sheets end spaced 0.92 to 0.94 widths apart; whether the
   run measures candidates at a finer step than it writes, which follows from
-  whether the continuity test needs surfaces that overlap; and whether sheets in other scenes are spaced the same.
+  whether the continuity test needs surfaces that overlap; and whether
+  sheets in other scenes are spaced the same.
 - **The continuity test**: which of A to D, in what form and combination, at
   what thresholds, and whether a candidate with no reading from B or C is
   accepted. A bar on the turn or the step against one neighbour is ruled
