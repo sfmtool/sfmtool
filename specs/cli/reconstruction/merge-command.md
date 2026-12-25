@@ -113,6 +113,9 @@ name.
    replacing the average of the merged points' stored errors that step 5
    carries.
 
+The merged file has no `normal_confidence` column, whatever the inputs hold,
+since an input's column is for that input's points.
+
 The merged file keeps the
 [colour model](../../formats/sfmr-file-format.md#11-colour-model-version-19)
 of the first input only, and does not combine it with another input's:
