@@ -62,11 +62,12 @@ def expand_paths(
     its mip level files.
 
     A file that several of `paths` name, such as a directory and a file in it,
-    is listed once, at its first place. It is spelled as the listing of the
-    first directory that holds it gives it, which has the file's own letter
-    case, and as the first path spells it when no directory in `paths` holds
-    it. Two paths name one file when they are equal once made absolute, with
-    `.` and `..` folded, and, on Windows, without regard to letter case. No file is
+    is listed once, at its first place. It is spelled as the first directory in
+    `paths` whose expansion lists it gives it: that directory as `paths` spells
+    it, then the names below it in their own letter case. When no directory's
+    expansion lists it, it is spelled as the first path spells it. Two paths
+    name one file when they are equal once made absolute, with `.` and `..`
+    folded, and, on Windows, without regard to letter case. No file is
     opened or looked up to decide it, so a file reached through a link is
     listed under each of its paths, which are different image names in a
     workspace.

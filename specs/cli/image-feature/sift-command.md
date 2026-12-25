@@ -37,7 +37,9 @@ a file named directly is used whatever its extension. An image that `PATHS`
 names more than once, such as by its directory and by its own path, is used
 once, at its first place, and the printed counts and `--range` count it once;
 nothing is printed about the repeat. It is spelled as the first directory in
-`PATHS` that holds it lists it, and as the first path spells it when none does. Two
+`PATHS` whose expansion lists it gives it, which is that directory as typed and
+then the names below it in their own letter case, and as the first path spells
+it when none lists it. Two
 paths name one image when they are equal once made absolute with `.` and `..`
 folded, without regard to letter case on Windows. An image reached through a
 link has another path, so it counts as another image. The command errors if no image remains after expansion
