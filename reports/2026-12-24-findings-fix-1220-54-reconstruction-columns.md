@@ -26,3 +26,19 @@ counts and track point indexes that name nothing, on the branch
   every image, and a check must not refuse a model that loads today.
 - **Effort:** Small to medium.
 - **Risk:** Medium: a rule that is too strict refuses a valid model.
+
+**`sfm merge` keeps the first input's normals on points they do not belong to**
+
+- **Location:** `_create_merged_reconstruction` in
+  [`src/sfmtool/merge/reconstructions.py`](../src/sfmtool/merge/reconstructions.py).
+- **Problem:** The merge renumbers the points and passes `clone_with_changes`
+  no `normals`, so where the inputs have normals, each merged point gets the
+  normal the first input stores at the same index. Confirmed by merging two
+  image subsets of the seoul_bull ground truth, made into `sift_files` values:
+  the median cosine between a merged point's normal and the true one is 0.15.
+- **Proposed fix:** Give each merged point the normal of one of the input
+  points it is made from, turned by that input's alignment, as its colour
+  comes from its input points. `normal_confidence`, which the merge drops,
+  could then be carried with it.
+- **Effort:** Small to medium.
+- **Risk:** Low.
