@@ -15,8 +15,10 @@ use std::sync::{Arc, OnceLock};
 use sfmtool_core::bench::{
     create_track, evaluate, grown_plane_normal, masked_plane_normal, pairwise_flow_normal,
     refine_normals, Bench, CreateTrackOptions, EditableTrack, EvaluateError, EvaluateOptions,
-    FitOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalReport,
-    PairwiseFlowNormalOptions, RefineNormalsOptions, RefineNormalsReport, RefineNormalsStep,
+    FitOptions, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalEstimate,
+    NormalLeftUnchanged, NormalReport, NormalTurned, PairwiseFlowNormalOptions,
+    PairwiseFlowOutcome, RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport,
+    RefineNormalsStep,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
@@ -40,8 +42,21 @@ struct GroundTruth {
     sources: Vec<Arc<TiledPhotograph>>,
     poses: Vec<RigidTransform>,
     track: EditableTrack,
+    /// The second of [`SHORT_TRACKS`], evaluated too.
+    short_track: EditableTrack,
     edited: EditedReconstruction,
 }
+
+/// Points of the ground truth seen by two, three and two images, whose patches
+/// are small in the photographs, so that a step on them is cheap.
+const SHORT_TRACKS: [u32; 3] = [99, 100, 167];
+
+/// Such points for the pairwise flow, which costs most of what these tests do:
+/// its time follows the pairs of views it reads and the area of their crops.
+/// On these it ends in three ways, each far from its bar: turned by a single
+/// pair, turned to the plane three pairs agree on, and left as given, its one
+/// pair showing too little texture to fix a plane at any radius.
+const FLOW_TRACKS: [u32; 3] = [99, 100, 271];
 
 impl GroundTruth {
     fn get() -> &'static GroundTruth {
@@ -84,27 +99,16 @@ impl GroundTruth {
         let point = (0..recon.point_count())
             .find(|&p| offsets[p + 1] - offsets[p] >= 8)
             .expect("the ground truth has a long track") as u32;
-        let (bench, report) = create_track(
-            &Bench::new(),
-            &edited,
-            point,
-            &CreateTrackOptions::default(),
-        )
-        .expect("the point is live");
-        let (track, _) = evaluate(
-            bench.track(&report.label).expect("just put on"),
-            &edited,
-            &views_of(&recon, &poses, &sources),
-            &RegionPool::for_kernel_call(),
-            &EvaluateOptions::default(),
-            &Progress::none(),
-        )
-        .expect("the track reads");
+        let views = views_of(&recon, &poses, &sources);
+        let [track, short_track] =
+            [point, SHORT_TRACKS[1]].map(|point| evaluated(&edited, point, &views));
+        drop(views);
         Self {
             recon,
             sources,
             poses,
             track,
+            short_track,
             edited,
         }
     }
@@ -130,6 +134,27 @@ impl GroundTruth {
             .map(|p| p as u32)
             .collect()
     }
+}
+
+/// Point `point` of `edited`, put on the bench and evaluated.
+fn evaluated(
+    edited: &EditedReconstruction,
+    point: u32,
+    views: &[ProjectedImage<'_>],
+) -> EditableTrack {
+    let (bench, report) =
+        create_track(&Bench::new(), edited, point, &CreateTrackOptions::default())
+            .expect("the point is live");
+    let (track, _) = evaluate(
+        bench.track(&report.label).expect("just put on"),
+        edited,
+        views,
+        &RegionPool::for_kernel_call(),
+        &EvaluateOptions::default(),
+        &Progress::none(),
+    )
+    .expect("the track reads");
+    track
 }
 
 /// One view per image of `recon`.
@@ -196,11 +221,12 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
     assert_eq!(normal.outputs()[0].object_type, ObjectType::Track);
 }
 
-/// Runs op `id` through `DynOp` at `params` and the core step directly, and
-/// checks that both give the same track and the same report, whose estimate
-/// is of `kind`.
+/// Runs op `id` through `DynOp` on `track` at `params` and the core step
+/// directly, and checks that both give the same track, its patch turned, and
+/// the same report, whose estimate is of `kind`. Returns the report.
 fn assert_op_is_the_step(
     id: &str,
+    track: &EditableTrack,
     params: Value,
     kind: &str,
     direct: impl FnOnce(
@@ -209,7 +235,7 @@ fn assert_op_is_the_step(
         &[ProjectedImage<'_>],
         &RegionPool,
     ) -> Result<(EditableTrack, NormalReport), NormalError>,
-) {
+) -> NormalReport {
     let truth = GroundTruth::get();
     let views = truth.views();
     let pool = RegionPool::for_kernel_call();
@@ -218,15 +244,19 @@ fn assert_op_is_the_step(
         pool: &pool,
     });
     let op = registry::op(id).unwrap();
-    let run = op
-        .run(&truth.track_inputs(), &params, &ctx, &Progress::none())
-        .unwrap();
-    let (track, report) = direct(&truth.track, &truth.edited, &views, &pool).unwrap();
+    let inputs = [
+        ObjectValue::new(track.clone()),
+        ObjectValue::new(truth.edited.clone()),
+    ];
+    let run = op.run(&inputs, &params, &ctx, &Progress::none()).unwrap();
+    let given = patch_normal(track);
+    let (track, report) = direct(track, &truth.edited, &views, &pool).unwrap();
     assert_eq!(run.outputs.len(), 1);
     let OutputValue::Track(turned) = &run.outputs[0] else {
         panic!("a next track, not {:?}", run.outputs[0]);
     };
     assert_eq!(**turned, track);
+    assert_ne!(patch_normal(&track), given);
     // The text: the op's title in the words of a sentence, and the report's.
     let label = run.text.label.with_name("a");
     let title = op.meta().title.to_lowercase();
@@ -240,12 +270,20 @@ fn assert_op_is_the_step(
     assert_eq!(run.values["estimate"]["kind"], kind);
     NormalReport::schema().check_values(&run.values).unwrap();
     assert_eq!(op.values_schema(), NormalReport::schema());
+    report
+}
+
+/// The normal of `track`'s patch.
+fn patch_normal(track: &EditableTrack) -> [f64; 3] {
+    let patch = track.track().unwrap().patch_frame.as_ref().unwrap();
+    patch.normal().into()
 }
 
 #[test]
 fn grown_plane_normal_through_its_op_is_the_step() {
     assert_op_is_the_step(
         "grown_plane_normal",
+        &GroundTruth::get().track,
         json!({}),
         "grown_plane",
         |t, e, v, p| {
@@ -257,8 +295,9 @@ fn grown_plane_normal_through_its_op_is_the_step() {
 
 #[test]
 fn pairwise_flow_normal_through_its_op_is_the_step() {
-    assert_op_is_the_step(
+    let report = assert_op_is_the_step(
         "pairwise_flow_normal",
+        &GroundTruth::get().short_track,
         json!({}),
         "pairwise_flow",
         |t, e, v, p| {
@@ -266,12 +305,20 @@ fn pairwise_flow_normal_through_its_op_is_the_step() {
             pairwise_flow_normal(t, e, v, p, &options, &Progress::none())
         },
     );
+    // Three rounds of three pairs, which agree on the plane turned to.
+    let NormalEstimate::PairwiseFlow(fit) = report.estimate else {
+        panic!("a pairwise flow, not {:?}", report.estimate);
+    };
+    assert_eq!(fit.outcome, PairwiseFlowOutcome::Turned);
+    let pairs: Vec<usize> = fit.rounds.iter().map(|r| r.pairs.len()).collect();
+    assert_eq!(pairs, [3, 3, 3]);
 }
 
 #[test]
 fn masked_plane_normal_through_its_op_is_the_step() {
     assert_op_is_the_step(
         "masked_plane_normal",
+        &GroundTruth::get().track,
         json!({}),
         "masked_plane",
         |t, e, v, p| {
@@ -627,13 +674,19 @@ fn assert_refined_alike(
     assert_eq!(report.read, 3);
 }
 
-/// Refine All Normals through the op, for each member that the existing
-/// `RefineNormalsStep` names, is `refine_normals` with that step, the
-/// member's params `params`. The values hold a row for each point of the
-/// reconstruction, and a turned one says that a step of `kind` turned it.
-fn assert_refine_matches_step(id: &str, params: Value, kind: &str, step: RefineNormalsStep) {
+/// Refine All Normals through the op on the three `points`, for each member
+/// that the existing `RefineNormalsStep` names, is `refine_normals` with that
+/// step, the member's params `params`. The values hold a row for each point of
+/// the reconstruction, and a turned one says that a step of `kind` turned it.
+/// Returns what the refinement did to each of `points`.
+fn assert_refine_matches_step(
+    id: &str,
+    params: Value,
+    kind: &str,
+    step: RefineNormalsStep,
+    points: Vec<u32>,
+) -> Vec<RefineNormalsOutcome> {
     let truth = GroundTruth::get();
-    let points = truth.some_points(3);
     let (by_op, report, values) = refine_through_op(json!({ "op": id, "params": params }), &points);
     let direct = refine_normals(
         &truth.recon,
@@ -641,7 +694,7 @@ fn assert_refine_matches_step(id: &str, params: Value, kind: &str, step: RefineN
         &RegionPool::for_kernel_call(),
         &RefineNormalsOptions {
             step,
-            point_indexes: Some(points),
+            point_indexes: Some(points.clone()),
         },
         &Progress::none(),
     )
@@ -656,6 +709,9 @@ fn assert_refine_matches_step(id: &str, params: Value, kind: &str, step: RefineN
     assert_ne!(normals(&by_op.base), normals(&truth.recon));
     let measured_colour = report.colour_test.is_some();
     assert_eq!(values["colour_test"].is_null(), !measured_colour);
+    (points.iter())
+        .map(|&p| report.points[p as usize].outcome.clone())
+        .collect()
 }
 
 #[test]
@@ -665,27 +721,59 @@ fn refine_all_normals_by_grown_plane_is_refine_normals() {
         json!({}),
         "grown_plane",
         RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions::default()),
+        GroundTruth::get().some_points(3),
     );
 }
 
 #[test]
 fn refine_all_normals_by_pairwise_flow_is_refine_normals() {
-    assert_refine_matches_step(
+    let outcomes = assert_refine_matches_step(
         "pairwise_flow_normal",
         json!({}),
         "pairwise_flow",
         RefineNormalsStep::PairwiseFlow(PairwiseFlowNormalOptions::default()),
+        FLOW_TRACKS.to_vec(),
+    );
+    let by_single_pair = |outcome: &RefineNormalsOutcome| match outcome {
+        RefineNormalsOutcome::Turned {
+            by: NormalTurned::PairwiseFlow { single_pair, .. },
+            ..
+        } => Some(*single_pair),
+        _ => None,
+    };
+    assert_eq!(by_single_pair(&outcomes[0]), Some(true));
+    assert_eq!(by_single_pair(&outcomes[1]), Some(false));
+    assert_eq!(
+        outcomes[2],
+        RefineNormalsOutcome::LeftUnchanged(NormalLeftUnchanged::Undetermined)
     );
 }
 
 #[test]
 fn refine_all_normals_by_masked_plane_is_refine_normals() {
-    assert_refine_matches_step(
+    let outcomes = assert_refine_matches_step(
         "masked_plane_normal",
         json!({}),
         "masked_plane",
         RefineNormalsStep::MaskedPlane(Default::default()),
+        SHORT_TRACKS.to_vec(),
     );
+    // Both stages turned each point: the grown plane, then the masked fit.
+    for outcome in outcomes {
+        let RefineNormalsOutcome::Turned {
+            by:
+                NormalTurned::MaskedPlane {
+                    grown_plane_turned,
+                    masked_rounds,
+                    ..
+                },
+            ..
+        } = outcome
+        else {
+            panic!("a masked plane's turn, not {outcome:?}");
+        };
+        assert!(grown_plane_turned && masked_rounds > 0);
+    }
 }
 
 #[test]

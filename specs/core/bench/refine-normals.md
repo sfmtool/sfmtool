@@ -802,8 +802,13 @@ The copied photograph regions are bounded separately, by the call's
 
 [`normal_working_memory.rs`](../../../crates/sfmtool-ops/tests/normal_working_memory.rs)
 counts what each step allocates for a point of 11 observations, at its
-defaults and at larger sizes, with small cells, by colour and with patch
-surfaces, and checks that it is within the bound.
+defaults and at larger sizes, by colour and with patch surfaces, and checks
+that it is within the bound. The masked plane's smallest cells are read on a
+point of eight observations, whose patch the fit turns by much more in its first
+round than the turn that ends it. The pairwise flow's largest crops are read on
+a point of three observations, since a flow over one takes seconds: three rounds
+of three pairs, on one thread, where the bound is less than the run would hold
+if each pair's samples were kept until the step ends.
 
 ### The limits of the settings
 
