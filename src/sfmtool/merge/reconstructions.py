@@ -738,6 +738,8 @@ def _create_merged_reconstruction(
         # The merge renumbers the points, so none of them is the first input's
         # point of the same index, even where the two counts are equal.
         source_point_indexes=np.full(len(points["positions_xyzw"]), -1, dtype=np.int64),
+        # The first input's column is for its own points, for the same reason.
+        normal_confidence=None,
         colors=np.ascontiguousarray(points["colors"], dtype=np.uint8),
         rms_reprojection_errors=np.ascontiguousarray(
             points["errors"], dtype=np.float32

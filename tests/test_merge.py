@@ -252,6 +252,23 @@ class TestMergeQuality:
         assert merged.point_count >= original.point_count
         assert merged.point_count <= int(original.point_count * 1.05)
 
+    def test_merge_drops_the_normal_confidence_of_its_inputs(
+        self, seoul_bull_workspace
+    ):
+        """The column of the first input is for that input's points, not for the
+        merged ones."""
+        original = SfmrReconstruction.load(seoul_bull_workspace)
+        inputs = []
+        for images in ("1-6", "4-9"):
+            part = apply_transforms(original, [IncludeRangeFilter(RangeExpr(images))])
+            confidence = np.full(part.point_count, 200, dtype=np.uint8)
+            inputs.append(part.clone_with_changes(normal_confidence=confidence))
+
+        merged = merge_reconstructions(reconstructions=inputs)
+
+        assert merged.point_count > inputs[0].point_count
+        assert merged.normal_confidence is None
+
     def test_merge_preserves_point_positions(self, seoul_bull_workspace, tmp_path):
         """After merge, point positions should match original via feature mapping."""
         original_path = seoul_bull_workspace
