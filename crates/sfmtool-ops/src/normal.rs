@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The bench's three normal steps as ops, and their family, [`TrackNormal`].
+//! The bench's two normal steps as ops, and their family, [`TrackNormal`].
 //!
 //! Each op reads a track and the reconstruction it was put on the bench
 //! from, writes the turned track as the next version of its input track, and
@@ -11,9 +11,8 @@
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
-    grown_plane_normal, masked_plane_normal, pairwise_flow_normal, track_normal_preconditions,
-    EditableTrack, GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalReport,
-    PairwiseFlowNormalOptions, TrackNormal,
+    grown_plane_normal, masked_plane_normal, track_normal_preconditions, EditableTrack,
+    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalReport, TrackNormal,
 };
 use sfmtool_core::EditedReconstruction;
 use sfmtool_params::serde_json::Value;
@@ -191,22 +190,6 @@ normal_op!(
 );
 
 normal_op!(
-    /// The bench's Pairwise Flow Normal, [`pairwise_flow_normal`].
-    PairwiseFlowNormal,
-    "pairwise_flow_normal",
-    "Pairwise Flow Normal",
-    "Turn the track's patch to the plane on which dense optical flow between pairs of its observations agrees, at the largest support where it agrees.",
-    "Working on one point, checking another op's answer, and finding out whether the \
-     photographs determine the normal at all. It uses no reference view and chooses for \
-     itself how much of the surface around the point to read, so it also suits a patch only \
-     a few photograph pixels across. It leaves the normal as it was where the photographs \
-     say too little about the tilt (undetermined) or its pairs of views disagree \
-     (unstable). Cost: by far the highest, one to several seconds of one thread per point.",
-    PairwiseFlowNormalOptions,
-    pairwise_flow_normal
-);
-
-normal_op!(
     /// The bench's Masked Plane Normal, [`masked_plane_normal`]. Its
     /// `warm_start` is no param: through [`DynOp`] it is always `None`, and a
     /// typed caller that sets it gives the step its state.
@@ -222,8 +205,7 @@ normal_op!(
      first. It fits one plane and no curvature, and weakly textured background such as sky \
      can pass as part of the plane. It leaves the normal as it was only where Grown Plane \
      Normal turns nothing and its own fit stops before its first step. Cost: about four \
-     times Grown Plane Normal and a tenth of Pairwise Flow Normal, a few tenths of a second \
-     of one thread per point.",
+     times Grown Plane Normal, a few tenths of a second of one thread per point.",
     MaskedPlaneNormalOptions,
     masked_plane_normal
 );

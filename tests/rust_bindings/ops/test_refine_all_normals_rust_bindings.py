@@ -3,8 +3,8 @@
 
 """Tests for the op Refine All Normals run by ``sfmtool.ops.run``: every finite
 point of a reconstruction, or the points of a list, turned to its masked-plane
-normal, the default, or its grown-plane or pairwise-flow normal, and written back
-as one new value. Most of the tests run the grown-plane normal, the cheapest.
+normal, the default, or its grown-plane normal, and written back as one new
+value. Most of the tests run the grown-plane normal, the cheapest.
 
 They run on the seoul_bull ground truths and their photographs. The ground
 truths are read in place and never written, so one load serves the module.
@@ -35,16 +35,12 @@ from tests.conftest import (
     refine_all_normals,
 )
 from tests.rust_bindings.bench.test_bench_normal_rust_bindings import (
-    PAIRWISE_MAX_SIGMA_DEG,
-    PAIRWISE_RADII,
-    UNDETERMINED_POINT,
-    UNSTABLE_POINT,
     WEAK_TURN_POINT,
 )
 
 OP = "refine_all_normals"
 
-NORMAL_OPS = ("masked_plane_normal", "grown_plane_normal", "pairwise_flow_normal")
+NORMAL_OPS = ("masked_plane_normal", "grown_plane_normal")
 
 OUTCOMES = {
     "turned",
@@ -454,12 +450,20 @@ class _Interrupted(Exception):
     """What the test's SIGINT handler raises in place of KeyboardInterrupt."""
 
 
+# A wide read square cut into small cells, which makes a run over every point
+# long beside the time a signal takes to stop it.
+_LONG_RUN = {
+    "op": "masked_plane_normal",
+    "params": {"read_half_extents": 8, "cell_side": 2},
+}
+
+
 @pytest.mark.parametrize("given", [True, False], ids=["progress", "no_progress"])
 def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
     ground_truth, images, given
 ):
-    """A SIGINT raised from another thread a moment into a pairwise-flow run
-    over every point, which takes about a minute, stops it, with a
+    """A SIGINT raised from another thread a moment into a masked-plane run
+    over every point, which takes 18 s on a 32-thread machine, stops it, with a
     ``Progress`` or without one: the binding runs Python's signal handlers
     every 50 ms while it waits, and raises what the handler raised. The
     handler is the test's own, so a late signal cannot stop the test
@@ -476,7 +480,7 @@ def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
         timer.start()
         with pytest.raises(_Interrupted):
             refine_all_normals(
-                ground_truth, images, normal="pairwise_flow_normal", progress=progress
+                ground_truth, images, normal=_LONG_RUN, progress=progress
             )
         elapsed = time.perf_counter() - started
     finally:
@@ -484,69 +488,12 @@ def test_a_signal_stops_the_run_and_its_handlers_exception_is_raised(
         timer.join()
         signal.signal(signal.SIGINT, previous)
     # Stopped within a part of one point's step per worker, long before the
-    # whole run's minute, and before every point was refined.
+    # whole run's end, and before every point was refined.
     assert elapsed < 10.0
     if progress is not None:
         assert progress.is_cancelled
         count = progress.collected().count()
         assert count is None or count.done < ground_truth.point_count
-
-
-def test_the_pairwise_flow_normal_runs_that_step_and_reports_its_outcomes():
-    """On seoul_bull v02 the pairwise-flow normal turns point 2, whose normal
-    every round reads about 41 degrees from its mean viewing direction, and
-    with the bar on that direction lowered to 20 degrees leaves it unstable."""
-    recon = SfmrReconstruction.load(
-        str(SEOUL_BULL_DIR / "seoul_bull_sculpture_ground_truth_v02.sfmr")
-    )
-    images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
-
-    out, report = refine_all_normals(
-        recon, images, normal="pairwise_flow_normal", point_indexes=[2]
-    )
-    turned = report["points"][2]
-    outcome = turned["outcome"]
-    assert set(outcome) == {"kind", "turn_deg", "unchanged", "by"}
-    assert outcome["kind"] == "turned"
-    by = outcome["by"]
-    assert set(by) == {"kind", "single_pair", "chosen_radius", "sigma_deg"}
-    assert by["kind"] == "pairwise_flow"
-    assert not by["single_pair"] and not outcome["unchanged"]
-    assert by["chosen_radius"] in PAIRWISE_RADII
-    assert 0.0 < by["sigma_deg"] <= PAIRWISE_MAX_SIGMA_DEG
-    assert outcome["turn_deg"] > 0.0
-    assert report["read"] == 1
-    assert report["turned"] == 1 and report["unstable"] == 0
-    assert report["undetermined"] == report["single_pair"] == 0
-    assert report["none_joined"] == report["weak_turn"] == 0
-    assert report["low_confidence"] == 0
-    assert report["mean_agreement"] is None
-    before = np.asarray(recon.normals)
-    after = np.asarray(out.normals)
-    assert not np.allclose(after[2], before[2])
-    unturned = np.ones(recon.point_count, dtype=bool)
-    unturned[2] = False
-    np.testing.assert_array_equal(after[unturned], before[unturned])
-
-    # Two points the step leaves with the normal they had, one for each reason.
-    out, report = refine_all_normals(
-        recon,
-        images,
-        normal="pairwise_flow_normal",
-        point_indexes=[UNSTABLE_POINT, UNDETERMINED_POINT],
-    )
-    for index, outcome in [
-        (UNSTABLE_POINT, "unstable"),
-        (UNDETERMINED_POINT, "undetermined"),
-    ]:
-        assert report["points"][index] == {
-            "index": index,
-            "outcome": {"kind": "left_unchanged", "value": {"kind": outcome}},
-            "surface_discarded": False,
-        }
-        assert report[outcome] == 1
-    assert report["read"] == 2 and report["turned"] == 0
-    np.testing.assert_array_equal(np.asarray(out.normals), before)
 
 
 def test_the_masked_plane_normal_runs_that_step_and_reports_its_outcomes(tmp_path):
@@ -733,7 +680,7 @@ def test_a_numpy_value_is_taken_as_the_plain_one(
     assert not np.array_equal(normals, defaults)
 
 
-_OPS_LISTED = '"grown_plane_normal", "pairwise_flow_normal" or "masked_plane_normal"'
+_OPS_LISTED = '"grown_plane_normal" or "masked_plane_normal"'
 
 
 def _nested_too_deep():
@@ -747,14 +694,14 @@ def _nested_too_deep():
     [
         *(
             (
-                old,
+                name,
                 ValueError,
-                f'`params.normal.op`: unknown op "{old}"; expected {_OPS_LISTED}',
+                f'`params.normal.op`: unknown op "{name}"; expected {_OPS_LISTED}',
             )
-            for old in (
+            for name in (
                 "masked_plane",
                 "grown_plane",
-                "pairwise_flow",
+                "pairwise_flow_normal",
             )
         ),
         ({"params": {}}, ValueError, '`params.normal`: missing "op"'),
@@ -770,7 +717,7 @@ def _nested_too_deep():
             "`params.normal.params.grown_plane`: unknown key; the keys here are",
         ),
         (
-            {"op": "pairwise_flow_normal", "params": {"resolution": 10**6}},
+            {"op": "grown_plane_normal", "params": {"resolution": 10**6}},
             ValueError,
             "`params.normal.params.resolution`: 1000000 is outside the range 2..=1024",
         ),
@@ -807,7 +754,7 @@ def _nested_too_deep():
         ({1: 2}, TypeError, "`params.normal` has the key 1"),
         (
             {
-                "op": "pairwise_flow_normal",
+                "op": "grown_plane_normal",
                 "params": {"resolution": _nested_too_deep()},
             },
             ValueError,
@@ -833,7 +780,6 @@ SETTINGS = {
         "resolution",
     ],
     "grown_plane_normal": ["resolution"],
-    "pairwise_flow_normal": ["resolution"],
 }
 
 

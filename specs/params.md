@@ -25,7 +25,7 @@ draft the rest.
 The crate depends on `std` and `serde_json` and on no sfmtool crate, as
 [`sfmtool-progress`](../crates/sfmtool-progress/src/lib.rs) does not, so that
 the format crates, `sfmtool-core` and everything above can describe their
-settings with it. `sfmtool-core` derives `Params` on the three normal steps'
+settings with it. `sfmtool-core` derives `Params` on the two normal steps'
 settings structs, on the bench's `FitOptions` and every settings type inside
 it, and on the optical flow's `DisFlowParams`, and `Values` on the steps'
 report, `NormalReport`, and Refine All Normals' report, with every type
@@ -674,7 +674,7 @@ of a settings struct with a field of each type:
 | optional | `none` clears it, and any other value is the item's; `"none"` in quotes is the text | `count=none` |
 | list, and a value inside one | JSON | `radii=[1,1.5,2]` |
 | tagged variant | the variant's name; its fields are keys under it | `part.window=gaussian,part.window.sigma=0.6` |
-| op choice, inside a value | the member's id; its params are keys under `params` | `normal=pairwise_flow_normal,normal.params.resolution=32` |
+| op choice, inside a value | the member's id; its params are keys under `params` | `normal=grown_plane_normal,normal.params.resolution=32` |
 | struct | no value of its own, only its keys; a JSON object gives the fields it holds together, and no other | `part.side=32` |
 
 A value that starts with `[`, `{` or `"` is JSON, read to its end, so the

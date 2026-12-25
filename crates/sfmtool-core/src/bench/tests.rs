@@ -23,7 +23,6 @@ mod measurement;
 mod normal;
 mod normal_params;
 mod observation_readings;
-mod pairwise_flow_normal;
 mod panorama;
 mod reference_view;
 mod refine_normals;
@@ -31,6 +30,7 @@ mod refit_points;
 mod region_reads;
 pub(super) mod scene;
 mod stored_bitmap;
+mod textured_scene;
 
 use std::sync::Arc;
 

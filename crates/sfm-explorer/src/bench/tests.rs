@@ -1860,64 +1860,6 @@ fn a_normal_step_runs_on_the_worker_and_is_named_for_what_it_did() {
     assert_eq!(versions(&state, id), before);
 }
 
-/// *Pairwise Flow Normal* runs on the worker under its own operation and comes
-/// home as one version named for the step, with an Action Log row that carries
-/// the step's report: how many rounds ran and the turn.
-///
-/// On the demo scene, a ground point that four cameras see, its patch turned
-/// 15 degrees off the ground: the step turns it back onto the ground, to
-/// within half a degree. How close it comes over other surfaces is core's to
-/// test.
-#[test]
-fn the_pairwise_flow_normal_runs_on_the_worker_and_is_named_for_its_step() {
-    use super::NormalStep;
-    let (mut state, id, label, truth) = scene_bench_with_turned_normal(scene_ground_point(), 15.0);
-    let start = degrees_between(bench_normal(&state, id, &label), truth);
-    assert!(
-        (start - 15.0).abs() < 1e-3,
-        "test setup: {start} degrees off"
-    );
-
-    state.action_log.clear();
-    let before = versions(&state, id);
-    state
-        .start_bench_normal(id, &label, NormalStep::pairwise_flow())
-        .expect("a framed finite track with four sightings");
-    assert_eq!(
-        state.running_tasks().next().map(|task| task.operation.name),
-        Some("Pairwise flow normal"),
-        "it runs on the worker under its own name"
-    );
-    state.finish_background_tasks();
-    let logged = rows(&state);
-    assert_eq!(versions(&state, id), before + 1, "{logged:?}");
-    let named = format!("Pairwise-flow normal of {label}");
-    assert_eq!(
-        state
-            .node(id)
-            .expect("loaded")
-            .history
-            .versions()
-            .last()
-            .expect("a version")
-            .label,
-        named
-    );
-    assert!(
-        logged
-            .iter()
-            .any(|(_, text)| text.starts_with(&format!("{named}: "))
-                && text.contains(" round")
-                && text.contains("turned")),
-        "{logged:?}"
-    );
-    let off = degrees_between(bench_normal(&state, id, &label), truth);
-    assert!(
-        off < 0.5,
-        "the step left the normal {off} degrees off the ground"
-    );
-}
-
 /// *Masked Plane Normal* runs on the worker under its own operation and comes
 /// home as one version named for the step, with an Action Log row that carries
 /// the step's report: its Grown Plane stage, its masked fit and the turn. It

@@ -42,8 +42,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 ([core/geometry/rotation-only-start.md](core/geometry/rotation-only-start.md)),
 `rotation_init`
 ([core/geometry/rotation-init.md](core/geometry/rotation-init.md)),
-`NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal`,
-`pairwise_flow_normal` and `masked_plane_normal`,
+`NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal` and
+`masked_plane_normal`,
 `sfmtool.matching.refine_cluster_patches`, `PatchCloud`'s
 `from_reconstruction`, `from_tracks`, `select_views`, `localize_keypoints`,
 `refine_keypoints`, `validate_member_coherence`, `render_bitmaps` and

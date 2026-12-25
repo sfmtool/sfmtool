@@ -538,18 +538,16 @@ impl Operation {
         quiet: false,
     };
 
-    /// Every finite point of one node turned to its grown-plane,
-    /// pairwise-flow or masked-plane normal, as Track View's *Grown Plane
-    /// Normal*, *Pairwise Flow Normal* or *Masked Plane Normal* and *Commit*
-    /// do for one track
+    /// Every finite point of one node turned to its grown-plane or
+    /// masked-plane normal, as Track View's *Grown Plane Normal* or *Masked
+    /// Plane Normal* and *Commit* do for one track
     /// (`specs/gui/edits/refine-all-normals.md`).
     ///
     /// Cancellable because the photographs are decoded with the flag polled
     /// between them, and `sfmtool_core::bench::refine_normals` polls it in
     /// front of each stage and of each point's step and inside the step,
-    /// which for the pairwise-flow normal takes seconds, and hands back
-    /// `RefineNormalsError::Cancelled` rather than a value some of whose
-    /// points were turned.
+    /// and hands back `RefineNormalsError::Cancelled` rather than a value
+    /// some of whose points were turned.
     pub(crate) const REFINE_ALL_NORMALS: Operation = Operation {
         name: "Refine all normals",
         cancellable: true,
@@ -713,22 +711,6 @@ impl Operation {
     /// leaves the track as it was.
     pub(crate) const BENCH_GROWN_PLANE_NORMAL: Operation = Operation {
         name: "Grown plane normal",
-        cancellable: true,
-        kind: Kind::Bench,
-        queue: Queue::Fast,
-        locks: true,
-        quiet: false,
-    };
-
-    /// One bench track's patch turned to the plane fitted to the optical flow
-    /// between pairs of its views (`sfmtool_core::bench::pairwise_flow_normal`).
-    ///
-    /// Cancellable on either side of the decode and inside the step, which
-    /// polls the flag between pairs and between the radii of a pair. A pair's
-    /// flow, once started, runs to its end. A cancel leaves the track as it
-    /// was.
-    pub(crate) const BENCH_PAIRWISE_FLOW_NORMAL: Operation = Operation {
-        name: "Pairwise flow normal",
         cancellable: true,
         kind: Kind::Bench,
         queue: Queue::Fast,
@@ -1035,7 +1017,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 37] = [
+    pub(crate) const ALL: [Operation; 36] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -1059,7 +1041,6 @@ impl Operation {
         Operation::BENCH_FIT,
         Operation::BENCH_SET_STAGE,
         Operation::BENCH_GROWN_PLANE_NORMAL,
-        Operation::BENCH_PAIRWISE_FLOW_NORMAL,
         Operation::BENCH_MASKED_PLANE_NORMAL,
         Operation::BENCH_SEARCH,
         Operation::BENCH_GEOMETRY_SEARCH,

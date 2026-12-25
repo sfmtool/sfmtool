@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The settings schemas of the three normal steps (`#[derive(Params)]`,
+//! The settings schemas of the two normal steps (`#[derive(Params)]`,
 //! `specs/params.md`): each default fits its own fields and comes back from
 //! JSON unchanged, each range agrees with the step's own `check`, and the
 //! wire names are the names the Python binding takes. The schemas of the fit
@@ -13,9 +13,7 @@ use sfmtool_params::{
 };
 
 use crate::bench::fit::FitOptions;
-use crate::bench::normal::{
-    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart, PairwiseFlowNormalOptions,
-};
+use crate::bench::normal::{GrownPlaneNormalOptions, MaskedPlaneNormalOptions, MaskedPlaneStart};
 use crate::camera::sampler::{Sampler, SamplerChoice};
 use crate::features::optical_flow::DisFlowParams;
 
@@ -40,7 +38,6 @@ fn assert_schema_round_trips<T: Params + PartialEq + std::fmt::Debug>(name: &str
 fn every_schema_round_trips_its_default() {
     assert_schema_round_trips::<GrownPlaneNormalOptions>("GrownPlaneNormalOptions");
     assert_schema_round_trips::<MaskedPlaneNormalOptions>("MaskedPlaneNormalOptions");
-    assert_schema_round_trips::<PairwiseFlowNormalOptions>("PairwiseFlowNormalOptions");
     assert_schema_round_trips::<FitOptions>("FitOptions");
     assert_schema_round_trips::<DisFlowParams>("DisFlowParams");
 }
@@ -193,7 +190,6 @@ where
 fn each_range_agrees_with_the_steps_own_check() {
     assert_ranges_agree::<GrownPlaneNormalOptions, _>("GrownPlaneNormalOptions", |o| o.check());
     assert_ranges_agree::<MaskedPlaneNormalOptions, _>("MaskedPlaneNormalOptions", |o| o.check());
-    assert_ranges_agree::<PairwiseFlowNormalOptions, _>("PairwiseFlowNormalOptions", |o| o.check());
     // The fit and the flow have no check of their own but their schemas'.
     assert_ranges_agree::<FitOptions, _>("FitOptions", Params::check);
     assert_ranges_agree::<DisFlowParams, _>("DisFlowParams", Params::check);
@@ -201,8 +197,7 @@ fn each_range_agrees_with_the_steps_own_check() {
 
 /// The settings keywords of `sfmtool._sfmtool.bench`'s normal steps, from
 /// their `#[pyo3(signature = …)]`s in `crates/sfmtool-py/src/bench/`
-/// (`normal.rs`, `pairwise_flow_normal.rs` and `masked_plane_normal.rs`),
-/// without the arguments that are not settings (`track`, `edited`, `images`,
+/// (`normal.rs` and `masked_plane_normal.rs`), without the arguments that are not settings (`track`, `edited`, `images`,
 /// `progress`, and `masked_plane_normal`'s `warm_start`, which is per-track
 /// state). A Rust test cannot read a pyo3 signature, so the lists are written
 /// here.
@@ -212,7 +207,6 @@ fn the_wire_names_are_the_python_bindings_keywords() {
         T::schema().fields.iter().map(|field| field.name).collect()
     }
     assert_eq!(names::<GrownPlaneNormalOptions>(), ["resolution"]);
-    assert_eq!(names::<PairwiseFlowNormalOptions>(), ["resolution"]);
     assert_eq!(
         names::<MaskedPlaneNormalOptions>(),
         [

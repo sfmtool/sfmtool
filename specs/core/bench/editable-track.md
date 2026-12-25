@@ -1020,7 +1020,7 @@ and a step that runs another passes its pool down
 ([view-region-pyramids.md](../camera/view-region-pyramids.md) § "Rust API").
 Their own reads go through the render entry points with one `ViewRegions` per
 view of the patch in hand: the cluster stage's member grids (the template and
-the self-similarity tiles, `sample_source_member_grid`), the pairwise-flow
+the self-similarity tiles, `sample_source_member_grid`), the masked-plane
 crops (`render_source_tile`), and
 the grown plane's value and Sobel reads (`read_source_samples`). So do the
 patch kernels below them, with the pool passed down: the cluster refinement
@@ -1039,8 +1039,8 @@ grown plane's renders, the track-at-pixel cascade's members, the far-field
 sweep's refits, `refine_normals`' and `refit_points`' points -- the first read
 that failed is kept and returned in place of the result.
 
-**The settings derive `Params`.** `GrownPlaneNormalOptions`,
-`PairwiseFlowNormalOptions` and `MaskedPlaneNormalOptions`, and the bench's
+**The settings derive `Params`.** `GrownPlaneNormalOptions`
+and `MaskedPlaneNormalOptions`, and the bench's
 `FitOptions` with every settings type inside it, have a schema, JSON conversion and range checks
 ([params.md](../../params.md)).
 
@@ -3027,13 +3027,13 @@ proposed in
 ### Estimating the normal
 
 A fit moves the patch along the sightings' rays and keeps the way it faces.
-Three steps do the opposite: each estimates which way the surface under the patch
+Two steps do the opposite: each estimates which way the surface under the patch
 faces, turns the patch to that normal with `tilt_patch` (§ "Placing, sizing and
 turning by hand"), and ends as a fit does, by reading the track back, rendering
 its stored bitmap over the turned square and scoring every row against it. The
 centre does not move, the turn is the
 least rotation, and it stops where `tilt_patch`'s cap stops it, which the
-`NormalReport`'s `tilt` says. All three take the track stage only, refuse a track at
+`NormalReport`'s `tilt` says. Both take the track stage only, refuse a track at
 infinity (whose patch faces along its own bearing) and need two `in`
 observations; `normal_preconditions` is that half of their validation. Each
 also refuses an observation naming an image `images` holds no view for, as
@@ -3041,9 +3041,9 @@ also refuses an observation naming an image `images` holds no view for, as
 view.
 
 **Only the masked-plane normal states a patch surface.** In a reconstruction
-that holds patch surfaces, the other two measure none, and the heights a
+that holds patch surfaces, the grown-plane normal measures none, and the heights a
 measured surface holds are stated against the plane the step replaces. So
-wherever one of them answers, it gives the track it returns the unmeasured
+wherever it answers, it gives the track it returns the unmeasured
 surface of the frame it turned the patch to, the flat square of that frame
 with the default rows, before it reads the track back: the bitmap and the
 readings are the flat square's, and `NormalReport::surface_discarded` says
@@ -3051,8 +3051,7 @@ that a measured surface was discarded, which the step's sentence ends with
 ("measured patch surface discarded, the patch is its flat square"). This
 holds where the step leaves the normal as it was, as the grown plane normal
 does when no view
-joined or the turn is large on weak evidence, and the pairwise-flow normal
-when undetermined or unstable, since the step still answered which way the
+joined or the turn is large on weak evidence, since the step still answered which way the
 patch faces. A track that carries an unmeasured surface, or none, keeps it
 as it was. A refused step returns no track, so the track keeps its surface
 with everything else. The masked-plane normal states the surface it
@@ -3093,25 +3092,6 @@ keypoints and reports the plane it found; and it reports the precision in
 its centre with `tilt_patch` and writes no keypoint: the image shifts it
 solves for are the tilt fit's own unknowns, reported per view, and every
 keypoint stays where it was given.
-
-**`pairwise_flow_normal` fits the plane to the optical flow between pairs of
-views.** [pairwise-flow-normal.md](pairwise-flow-normal.md) specifies it, with
-its options, its report and its theory. In a few rounds it renders every `in`
-view on one plane through the point, reads the flow between pairs of the
-renders, fits the plane to each pair's flow over discs of several radii, and
-turns the patch to the combined normal at the largest disc on which the pairs
-agree within their σ; with too little evidence or pairs that disagree at every
-disc it reads the track back at the normal it was given, and reports
-`NormalEstimate::PairwiseFlow` as undetermined or unstable. It reads no
-reference view and no keypoint. It is deliberately expensive. It has a Python
-binding (`sfmtool.bench.pairwise_flow_normal`); it is Track View's *Pairwise
-Flow Normal* and the wire's `fit_bench_track_normal` with the op
-`pairwise_flow_normal`, both at its default options where the call gives no
-params; and `bench::refine_normals` runs it on every finite point when its
-options choose it as the step ([refine-normals.md](refine-normals.md) §
-"Choosing the step"). The tests it does not have yet and the questions still
-open about it are in
-[pairwise-flow-normal-amendment.md](../../drafts/pairwise-flow-normal-amendment.md).
 
 **`masked_plane_normal` fits the plane to the cells of a wider square that lie
 on it.** [masked-plane-normal.md](masked-plane-normal.md) specifies it, with
@@ -3998,12 +3978,6 @@ with its name, depth, note, start, duration and messages. Cancelling the
 `Progress` stops the step with `InterruptedError`, and Ctrl+C stops it at the
 next event from the calling thread. The result is the same with or without
 a `Progress`.
-
-`pairwise_flow_normal` takes `resolution` and `progress` as
-`grown_plane_normal` does. Its `estimate` has
-`kind` `"pairwise_flow"` and carries every round;
-[pairwise-flow-normal.md](pairwise-flow-normal.md) § "Python binding" lists
-its keywords and fields.
 
 `masked_plane_normal`, in
 [bench/masked_plane_normal.rs](../../../crates/sfmtool-py/src/bench/masked_plane_normal.rs),

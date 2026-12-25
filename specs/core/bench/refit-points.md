@@ -618,9 +618,9 @@ From Python a track naming an image past the image set cannot reach the run:
   no observation is turned out, added or searched for. Deciding which sightings
   a track should have is the bench's work.
 - **Turning the patch.** The fit keeps the way the patch faces. The normal
-  steps, *Grown Plane Normal*, *Pairwise Flow Normal*
-  and *Masked Plane Normal*, are per-track bench steps, and the grown-plane one has a run over every
-  finite point of its own, [`refine-normals.md`](refine-normals.md), which
+  steps, *Grown Plane Normal*
+  and *Masked Plane Normal*, are per-track bench steps, and they have a run over every
+  finite point of their own, [`refine-normals.md`](refine-normals.md), which
   shares this run's preconditions and writer.
 - **Refitting a list of points.** The run is over every point; one point is
   *Fit* and *Commit* on the bench.

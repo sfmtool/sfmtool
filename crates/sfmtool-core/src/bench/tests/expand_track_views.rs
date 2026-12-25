@@ -20,8 +20,8 @@ use std::sync::{Mutex, OnceLock};
 use sfmtool_params::Values;
 use sfmtool_sfmr_format::{NO_REFERENCE_IMAGE, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_RANGED};
 
-use super::pairwise_flow_normal::{camera, centres, plane, texture, DISTANCE};
 use super::scene::{fixture_with_columns, with_rendered_columns};
+use super::textured_scene::{camera, centres, plane, texture, DISTANCE};
 use super::*;
 use crate::progress::Event;
 use crate::reconstruction::data::PointConstraintColumns;

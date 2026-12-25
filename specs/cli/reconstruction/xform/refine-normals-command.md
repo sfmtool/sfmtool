@@ -43,7 +43,6 @@ member of the `track_normal` family ([ops.md](../../../ops.md)):
 |---|---|---|
 | `masked_plane_normal` (the default) | the grown-plane normal, then the plane of the parts of a wider square that lie on it ([masked-plane-normal.md](../../../core/bench/masked-plane-normal.md)) | a few tenths of a second |
 | `grown_plane_normal` | one plane, straight to the photographs ([grown-plane-normal.md](../../../core/bench/grown-plane-normal.md)) | tens of milliseconds |
-| `pairwise_flow_normal` | the optical flow between pairs of the point's views ([pairwise-flow-normal.md](../../../core/bench/pairwise-flow-normal.md)) | seconds |
 
 With no `OP`, the settings are the default op's, so `--refine-normals
 colour_reading=on` and `--refine-normals
@@ -55,12 +54,11 @@ its default, which is what the viewer's entries run at.
 ```
 --refine-normals grown_plane_normal,resolution=32
 --refine-normals start=given,read_half_extents=2,cell_side=6
---refine-normals pairwise_flow_normal,resolution=32
 ```
 
 | `KEY` | Ops | What it sets |
 |---|---|---|
-| `resolution` | all three | samples along one side of the patch where the reconstruction stores no patch bitmaps, 24 by default; the masked-plane normal also reads its square at no more than twice this many samples a patch width, whatever bitmaps are stored |
+| `resolution` | both | samples along one side of the patch where the reconstruction stores no patch bitmaps, 24 by default; the masked-plane normal also reads its square at no more than twice this many samples a patch width, whatever bitmaps are stored |
 | `start` | `masked_plane_normal` | `grown_plane`, the default, runs the grown-plane normal first, and `given` starts from the patch as it is |
 | `read_half_extents` | `masked_plane_normal` | half the side of the square it reads, in patch half-extents, 3 by default |
 | `cell_side` | `masked_plane_normal` | the side of a cell of that square, in samples, 8 by default |
@@ -87,10 +85,7 @@ measured with a pixel at `0` clipped; without that it measures 3% to 19%
 fewer on four ground truths.
 
 On the seoul_bull ground truth the masked-plane normal takes about four
-times as long as `grown_plane_normal` (§ "Console output"), and
-`pairwise_flow_normal` about a minute
-([refine-normals.md](../../../core/bench/refine-normals.md) § "Choosing the
-step").
+times as long as `grown_plane_normal` (§ "Console output").
 
 The option is declared with an optional value (`is_flag=False,
 flag_value=""`), as the other `xform` options with `key=value` strings are, so
@@ -100,8 +95,8 @@ refusal as a `click.UsageError`, before
 the reconstruction is loaded. The message names the key and points to
 `--op-help`:
 
-- an op that is not a member, with the ops there are. The names of the
-  option's old `method` key, `grown_plane` among them, are no ops;
+- an op that is not a member, with the ops there are. A step's name without its
+  `_normal`, `grown_plane`, is no op;
 - a key the op does not have, with the keys at its level
   (`` `size`: unknown key; the keys here are `resolution` ``);
 - a value of another type or outside the setting's range;
@@ -174,7 +169,7 @@ stored one, is rewritten:
   ([xform-command.md](xform-command.md#--to-patch-surfaces)). In a reconstruction that stores no bitmaps, such as a
   minimal file, the readings carry no scores, since there is no stored bitmap
   to score against;
-- with any other op, which measures no surface, in a reconstruction that holds patch surfaces, a measured point's patch
+- with `grown_plane_normal`, which measures no surface, in a reconstruction that holds patch surfaces, a measured point's patch
   surface is discarded: the point is written unmeasured with the default
   rows, its patch the flat square of its turned frame, and its bitmap and
   readings are rendered and read again on that square. An unmeasured point
@@ -183,13 +178,12 @@ stored one, is rewritten:
 Every other point keeps every column it had: a point at infinity, which is
 skipped; a point whose normal the step leaves unchanged (for the grown plane,
 one no view joined or whose turn would be large on weak evidence; for the
-pairwise-flow normal, one whose normal is undetermined or unstable; for the
 masked-plane normal, one for which neither of its stages found a plane); a point
 the step refused (fewer than two observations, for one); and a turned point
 whose record agrees with the stored one. Such a point's bitmap
 and readings are the ones it came with, and they describe its stored normal.
-The one exception is a measured point whose normal another op than
-`masked_plane_normal` leaves unchanged: its surface is discarded as above,
+The one exception is a measured point whose normal
+`grown_plane_normal` leaves unchanged: its surface is discarded as above,
 in the frame it had, since the step answered which way the patch faces.
 
 A run that rewrites no point hands the reconstruction it was given to the next
@@ -221,28 +215,19 @@ for:
   264 of 266 finite points turned, 172 of them with low confidence, 2 points left their normal unchanged (1 with no view joined, 1 with a large turn on weak evidence), 14 points at infinity skipped, median turn 16.9°
 ```
 
-`pairwise_flow_normal` says how many it turned from a **single pair**, and which
-normals are **undetermined** or **unstable** (the glossary's words):
-
-```
-  180 of 266 finite points turned, 10 of them from a single pair, 86 points left their normal unchanged (79 undetermined, 7 unstable), 14 points at infinity skipped, median turn 12.9°
-```
-
 In a reconstruction that holds patch surfaces, the line also counts the points
 that the masked-plane normal gave a measured patch surface, or the measured
-patch surfaces that another op discarded. The report behind the line, with the
+patch surfaces that the grown-plane normal discarded. The report behind the line, with the
 mean agreement of the turned points and which were read by colour, is the
 `values` of `sfmtool.ops.run`
 ([refine-normals.md](../../../core/bench/refine-normals.md#python-binding)).
 
-The three lines are the seoul_bull
+The two lines are the seoul_bull
 ground truth's. Through the binding on a 32-thread machine, the run on that
 file took 5.8 s with the masked-plane normal and 1.4 s with the grown plane,
 each the median of three runs, and on one thread, over every eighth point,
 0.17 s and 0.045 s per finite point
-([refine-normals.md](../../../core/bench/refine-normals.md) § "Run time");
-with the pairwise-flow normal it takes about 57 s on that file on the same
-machine.
+([refine-normals.md](../../../core/bench/refine-normals.md) § "Run time").
 
 ## Progress and Ctrl-C
 
@@ -262,8 +247,7 @@ runs Python's signal handlers every 50 ms while it waits for the points
 ([refine-normals.md](../../../core/bench/refine-normals.md) § "Python
 binding"), the `KeyboardInterrupt` cancels the run within a part of one
 point's step per worker, and `sfm xform` prints `Aborted!`, exits with status
-1 and writes nothing. On the seoul_bull ground truth with the pairwise-flow
-normal, a SIGINT raised 12 s into the run ended the process 0.2 s later.
+1 and writes nothing.
 
 ## Ordering and interactions
 
@@ -291,15 +275,12 @@ operation.
 [`tests/xform/test_refine_normals.py`](../../../../tests/xform/test_refine_normals.py)
 checks the option's value: bare is the masked plane, an op is named with and
 without settings, written separated or joined on the command line, a key with
-no op is the default op's, a setting reaches the step, and an old method name, an
+no op is the default op's, a setting reaches the step, and a name that is no op's, an
 unknown key, a value of the wrong type or range, a repeated key and a key with
 no value are usage errors that name the key, refused on the command line
-before the reconstruction is loaded; what `--op-help` prints; on two points of
-the seoul_bull ground truth, one of them at infinity, that the pairwise-flow
-normal turns the finite normal to a normal other than the grown plane's, moves
-no point, skips the point at infinity and prints the op's outcome; that the
+before the reconstruction is loaded; what `--op-help` prints; that the
 transform's progress counter reaches every point; that a SIGINT raised once a
-pairwise-flow run over the ground truth has counted a point aborts the command
+masked-plane run over points of the ground truth has counted a point aborts the command
 with nothing written; on every eighth point of the seoul_bull ground truth with
 `grown_plane_normal`, that the finite points' normals turn while no position,
 keypoint or track moves, that the points at infinity keep their normals and
@@ -323,7 +304,7 @@ rewritten points the same bitmaps.
 The text form over every setting of an op is checked in Rust, against the
 JSON form, on a test op with settings of every field type
 ([text_form_round_trip.rs](../../../../crates/sfmtool-params/tests/text_form_round_trip.rs)),
-and its reading to the three steps in
+and its reading to the two steps in
 [normal_text_form.rs](../../../../crates/sfmtool-ops/tests/normal_text_form.rs).
 
 ## Non-goals

@@ -18,7 +18,7 @@ centre nor any of the point's image positions, it turns the patch to the plane
 it ends on.
 
 It is a bench step, `sfmtool_core::bench::masked_plane_normal`: it takes an
-editable track at the track stage, as the bench's other normal steps do
+editable track at the track stage, as the bench's other normal step does
 ([editable-track.md](editable-track.md) § "Estimating the normal"), and gives
 the track back turned, with a report of both stages. Python runs it through
 `sfmtool.bench.masked_plane_normal`; Track View's *Masked Plane Normal* and the
@@ -50,8 +50,6 @@ that are still open are collected in
 [masked-plane-normal-open-questions.md](../../drafts/masked-plane-normal-open-questions.md).
 
 Builds on: [grown-plane-normal.md](grown-plane-normal.md), its first stage;
-[pairwise-flow-normal.md](pairwise-flow-normal.md) § "Crops on a common plane",
-whose renders, structure tensors and noise significance it reads;
 [../camera/image-warping.md](../camera/image-warping.md) § "Choosing the
 sampler per view", the sampler its renders are drawn with.
 
@@ -381,7 +379,7 @@ See
 ### The views
 
 The views read are the track's `in` observations, the first of each image,
-as the pairwise-flow normal reads them. Up to `MAX_VIEWS` are chosen: first the
+any other row left unread. Up to `MAX_VIEWS` are chosen: first the
 one nearest the mean viewing direction from the patch's centre, which is the
 **reference**, then repeatedly the one farthest in angle from those chosen,
 ties to the earlier observation. Spreading the views apart in angle spreads
@@ -421,6 +419,15 @@ camera's up direction projected onto the plane and that direction crossed with
 the normal, so that every round reads the same cells of the plane's own frame
 whatever the start's in-plane turn.
 
+Each view is rendered onto the round's plane as an oriented patch with the
+square's frame, through the view's camera model
+([camera/warp_map.rs](../../../crates/sfmtool-core/src/camera/warp_map.rs)), so
+lens distortion, a fisheye's included, is taken out and each render shows the
+photograph as it would look on that plane. All the views share one grid, so a
+shift is in one unit across them. Where the plane is right, the views' renders
+of the surface on it line up, and what displacement is left measures a height
+off the plane.
+
 The square is cut into cells of `cell_side` samples, half a cell apart, so
 each cell shares half its samples with each neighbour. Each view is rendered
 over the square and a margin wide enough for its own offset search and the
@@ -442,12 +449,15 @@ cell is measured in a view where the best whole shift is inside the search
 bound and its ZNCC is at least `MIN_VIEW_ZNCC`.
 
 A measured cell's **information** about its shift is the reference's structure
-tensor over the cell with the noise's share taken out (the pairwise-flow
-normal's significance test), divided by the residual variance of the match,
+tensor over the cell (the sum of `∇I ∇Iᵀ` over its samples, `∇I` the grey's
+central differences) with the noise's share taken out, divided by the residual variance of the match,
 `max(2 (1 − ZNCC) · var, σ_ref² + σ_view²)`, where `var` is the reference's grey
 variance over the cell and each σ a render's noise by Immerkaer's estimator.
 The information is floored so that no direction claims a shift more precise
-than `SHIFT_FLOOR_SAMPLES`. A texture of stripes informs the cell's shift
+than `SHIFT_FLOOR_SAMPLES`: each eigenvalue `λ` becomes `λ / (1 + f² λ)`, `f`
+the floor, which adds `f²` to the variance along every direction. The noise's
+share is a threshold taken from both eigenvalues of the tensor, and an
+eigenvalue below zero is set to zero. A texture of stripes informs the cell's shift
 across the stripes and not along them, so a cell over stripes constrains its
 height only through the views whose parallax crosses the stripes.
 
@@ -1244,17 +1254,16 @@ none has been varied one at a time.
 
 ## Implementation notes
 
-- **What is shared.** The renders are the pairwise-flow normal's crops
-  (`CropGrid::fixed` lays a grid of a given spacing, half-width and axes, the
-  pairwise-flow step's `CropGrid::new` sharing the sights check with it) and
-  its structure tensors, significance test, information floor and Immerkaer
-  noise estimator; the cell search is the cell registration's
+- **What is shared.** The cell search is the cell registration's
   (`search_window`, the `score_shifts` it searches and `window_zncc_at`, for a
   window the caller places, of which the nine-cell layout's `read_cell` is one
   case; `CellTemplate::from_window`); the tilt's covariance is the grown-plane
   normal's `schur_tilt`; the `in` views and the mean viewing direction are the
   normal steps' shared helpers in `bench/normal.rs`. What is the step's own is
-  in its three pieces: `cells` (the cells, each view's reading, the heights,
+  in its submodules: `crops` (each round's grid and the views' renders on it),
+  `common_plane` (the round's plane and its axes), `texture` (the structure
+  tensors, the noise threshold, the information floor and Immerkaer's noise
+  estimator), `cells` (the cells, each view's reading, the heights,
   the classes and the mask), `fit` (the tilt fit) and `report`.
 - **What reads the photographs, and how.** Every place the step compares
   views, from its entry to the rows it writes, with what the place decides
@@ -1367,8 +1376,7 @@ none has been varied one at a time.
   16 unknowns (the tilt's two and two offsets for each of up to seven views
   besides the reference). On real points the step costs several times the grown-plane
   normal's time per point (a few tenths of a second of one thread at the
-  median) and about a tenth of the pairwise-flow normal's; its masked fit reads
-  about as many render samples as the pairwise-flow normal. Over a
+  median). Over a
   reconstruction that holds patch surfaces, the texels' membership renders
   every `in` view once more, an `R × R` tile each, and the colour rule
   renders each view of a calibrated image once more at the same size and
@@ -1489,7 +1497,7 @@ it and one texel more over it.
 
 The step is tested end to end in
 [bench/tests/masked_plane_normal.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_normal.rs)
-on the pairwise-flow normal's synthetic scenes, four pinholes 25° around a
+on synthetic scenes, four pinholes 25° around a
 textured plane with noise of 2 grey levels: the masked fit alone from 6° off
 settles within half a degree with the patch's square on the plane; from 40°
 off, Grown Plane brings the start within 10° and the fit finishes within half a
@@ -1503,8 +1511,15 @@ reason; at the default start a usable state skips the Grown Plane
 stage and the patch stays within 0.2°, while an unusable one leaves the stage
 to run; a start 89° off, which puts every view past the view-angle bar, ends
 `NoReference` with the start kept; and a bearing, bad options and a cancel
-are refused or stop the step. The Immerkaer estimate is tested in the
-pairwise-flow normal's texture tests on white noise over a slope.
+are refused or stop the step.
+
+The renders are tested in
+[masked_plane/crops/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/crops/tests.rs):
+a view too oblique to the plane or centred at the point is left out, the grid's
+axes come from the patch's, and the renders of a photographed plane line up. The
+structure tensor of a ramp, the noise threshold, the information floor and the
+Immerkaer estimate, on white noise over a slope, are tested in
+[masked_plane/texture/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/texture/tests.rs).
 
 The measured surface's rules are tested on synthetic readings in
 [masked_plane/surface/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/surface/tests.rs):

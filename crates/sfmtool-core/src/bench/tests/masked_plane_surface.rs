@@ -7,8 +7,8 @@
 //! ridge through the point, which checks the sign and size of the heights
 //! whichever observation the stored bitmap is rendered from.
 
-use super::pairwise_flow_normal::{basis, camera, degrees, edited_of, four_views, texture, truth};
 use super::scene::{Scene, WORLD};
+use super::textured_scene::{basis, camera, degrees, edited_of, four_views, texture, truth};
 use super::*;
 use crate::bench::{
     refine_normals, MaskedPlaneSurface, NormalTurned, RefineNormalsOptions, RefineNormalsOutcome,
@@ -157,9 +157,9 @@ fn a_plane_is_measured_flat_and_seen_whole_by_every_view() {
         &four_views(),
         WORLD,
         camera(),
-        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+        super::textured_scene::plane(truth(), 30.0, 2.0),
     );
-    let start = super::pairwise_flow_normal::tilted(truth(), 5.0, 30.0);
+    let start = super::textured_scene::tilted(truth(), 5.0, 30.0);
     let measured = measure(&scene, start, Some(3), false);
     let normal = measured.u.cross(&measured.v);
     assert!(
@@ -238,7 +238,7 @@ fn a_plane_is_measured_flat_and_seen_whole_by_every_view() {
 fn plane_coordinates(n: Vector3<f64>, c: [f64; 3], d: [f64; 3]) -> Option<[f64; 2]> {
     let (e1, e2) = basis(n);
     let (cv, dv) = (Vector3::from(c), Vector3::from(d));
-    super::pairwise_flow_normal::meet(cv, dv, n).map(|t| {
+    super::textured_scene::meet(cv, dv, n).map(|t| {
         let p = cv + dv * t - WORLD.coords;
         [p.dot(&e1), p.dot(&e2)]
     })
@@ -259,9 +259,9 @@ fn with_regions(
             let shift = 0.2 * (c[0] + 2.0 * c[1]);
             128.0
                 + texture(q[0] + shift, q[1] - shift, 30.0, 1.0)
-                + super::pairwise_flow_normal::grain(c, d, 2.0)
+                + super::textured_scene::grain(c, d, 2.0)
         }
-        Some(q) if flat(q) => 128.0 + super::pairwise_flow_normal::grain(c, d, 2.0),
+        Some(q) if flat(q) => 128.0 + super::textured_scene::grain(c, d, 2.0),
         _ => surface(c, d),
     }
 }
@@ -290,7 +290,7 @@ fn a_region_the_views_disagree_over_is_left_out_and_one_with_no_texture_kept() {
         WORLD,
         camera(),
         with_regions(
-            super::pairwise_flow_normal::plane(n, 30.0, 2.0),
+            super::textured_scene::plane(n, 30.0, 2.0),
             n,
             far_corner,
             near_band,
@@ -357,7 +357,7 @@ fn roof(n: Vector3<f64>, slope: f64) -> impl Fn([f64; 3], [f64; 3]) -> f64 {
             }
             None => 128.0,
         };
-        value + super::pairwise_flow_normal::grain(c, d, 2.0)
+        value + super::textured_scene::grain(c, d, 2.0)
     }
 }
 
@@ -681,7 +681,7 @@ fn a_bitmap_centre_without_colour_leaves_the_point_its_colour() {
         &four_views(),
         WORLD,
         camera(),
-        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+        super::textured_scene::plane(truth(), 30.0, 2.0),
     );
     let edited = EditedReconstruction::new(Arc::new(surface_value_with_bitmaps(&scene, truth())));
     let (turned, _) = masked(&bench_track(&edited), &edited, &scene);
@@ -772,9 +772,9 @@ fn a_value_without_patch_surfaces_gets_none_from_the_bench() {
         &four_views(),
         WORLD,
         camera(),
-        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+        super::textured_scene::plane(truth(), 30.0, 2.0),
     );
-    let start = super::pairwise_flow_normal::tilted(truth(), 5.0, 30.0);
+    let start = super::textured_scene::tilted(truth(), 5.0, 30.0);
     let edited = edited_of(&scene, start);
     assert!(!edited.has_patch_surface());
     let track = bench_track(&edited);
@@ -845,7 +845,7 @@ fn a_moved_track_commits_its_surface_carried_by_the_reconstruction_rule() {
     let (tilted, _) = crate::bench::tilt_patch(
         &turned,
         &next,
-        super::pairwise_flow_normal::tilted(frame.normal(), 6.0, 40.0),
+        super::textured_scene::tilted(frame.normal(), 6.0, 40.0),
     )
     .expect("a tilt");
     let (slid, _) =
@@ -904,7 +904,7 @@ fn a_measured_patch_a_fit_moved_starts_the_masked_fit_from_its_own_frame() {
     let (tilted, _) = crate::bench::tilt_patch(
         &turned,
         &edited,
-        super::pairwise_flow_normal::tilted(frame.normal(), 2.0, 40.0),
+        super::textured_scene::tilted(frame.normal(), 2.0, 40.0),
     )
     .expect("a tilt");
     for (track, skipped, what) in [
@@ -944,7 +944,7 @@ fn a_measured_patch_a_fit_moved_starts_the_masked_fit_from_its_own_frame() {
     let (turned_far, _) = crate::bench::tilt_patch(
         &turned,
         &edited,
-        super::pairwise_flow_normal::tilted(frame.normal(), 20.0, 40.0),
+        super::textured_scene::tilted(frame.normal(), 20.0, 40.0),
     )
     .expect("a tilt");
     // The turn drops the bitmap, which this value stores: a fit renders it.
@@ -1004,7 +1004,7 @@ fn the_visibility_bits_follow_the_observations() {
         &four_views(),
         WORLD,
         camera(),
-        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+        super::textured_scene::plane(truth(), 30.0, 2.0),
     );
     let edited = EditedReconstruction::new(Arc::new(surface_value(&scene, truth())));
     let track = bench_track(&edited);
@@ -1488,11 +1488,11 @@ fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() 
     );
 }
 
-// ---- Steps that measure no surface -------------------------------------------
+// ---- The step that measures no surface -------------------------------------------
 
-/// The roof's measured track turned by each normal step that measures no
-/// surface: the grown plane normal and the pairwise-flow normal. Each answers
-/// with the point's patch the flat square of the frame it turned to: the
+/// The roof's measured track turned by the grown plane normal, the step that
+/// measures no surface. It answers with the point's patch the flat square of
+/// the frame it turned to: the
 /// track carries the unmeasured surface of that frame, the report says the
 /// measured one was discarded, the bitmap carries colour at every texel
 /// where the surface's render left some without, and a commit stores the
@@ -1500,11 +1500,8 @@ fn the_evaluation_the_bench_and_the_writers_pick_through_the_measured_surface() 
 /// gives. The masked-plane normal on the same track keeps a measured
 /// surface.
 #[test]
-fn a_step_that_measures_no_surface_leaves_the_flat_square() {
-    use crate::bench::{
-        grown_plane_normal, pairwise_flow_normal, GrownPlaneNormalOptions,
-        PairwiseFlowNormalOptions,
-    };
+fn the_grown_plane_normal_leaves_the_flat_square_of_a_measured_surface() {
+    use crate::bench::{grown_plane_normal, GrownPlaneNormalOptions};
     let scene = roof_scene();
     let (edited, measured) = measured_track(&scene);
     assert!(
@@ -1514,89 +1511,65 @@ fn a_step_that_measures_no_surface_leaves_the_flat_square() {
     let views = scene.views();
     let pool = RegionPool::for_kernel_call();
     let none = Progress::none();
-    type Step<'a> =
-        Box<dyn Fn(&EditableTrack) -> Result<(EditableTrack, NormalReport), NormalError> + 'a>;
-    let steps: Vec<(&str, Step<'_>)> = vec![
-        (
-            "grown plane",
-            Box::new(|t| {
-                grown_plane_normal(
-                    t,
-                    &edited,
-                    &views,
-                    &pool,
-                    &GrownPlaneNormalOptions::default(),
-                    &none,
-                )
-            }),
-        ),
-        (
-            "pairwise flow",
-            Box::new(|t| {
-                pairwise_flow_normal(
-                    t,
-                    &edited,
-                    &views,
-                    &pool,
-                    &PairwiseFlowNormalOptions::default(),
-                    &none,
-                )
-            }),
-        ),
-    ];
-    for (name, step) in &steps {
-        let (turned, report) = step(&measured).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(report.surface_discarded, "{name}: {report}");
-        assert!(
-            report
-                .to_string()
-                .ends_with("; measured patch surface discarded, the patch is its flat square"),
-            "{name}: {report}"
-        );
-        let carried = turned
-            .track()
-            .and_then(|p| p.patch_surface_in_frame())
-            .expect("a surface");
-        assert_eq!(carried.status, PatchSurfaceStatus::Unmeasured, "{name}");
-        assert!(carried.height_codes_y_x.iter().all(|&c| c == 0), "{name}");
-        assert!(
-            held_bitmap(&turned).chunks(4).all(|t| t[3] > 0),
-            "{name}: the flat square's render has colour everywhere"
-        );
+    let (turned, report) = grown_plane_normal(
+        &measured,
+        &edited,
+        &views,
+        &pool,
+        &GrownPlaneNormalOptions::default(),
+        &none,
+    )
+    .expect("the step turns the measured track");
+    assert!(report.surface_discarded, "{report}");
+    assert!(
+        report
+            .to_string()
+            .ends_with("; measured patch surface discarded, the patch is its flat square"),
+        "{report}"
+    );
+    let carried = turned
+        .track()
+        .and_then(|p| p.patch_surface_in_frame())
+        .expect("a surface");
+    assert_eq!(carried.status, PatchSurfaceStatus::Unmeasured);
+    assert!(carried.height_codes_y_x.iter().all(|&c| c == 0));
+    assert!(
+        held_bitmap(&turned).chunks(4).all(|t| t[3] > 0),
+        "the flat square's render has colour everywhere"
+    );
 
-        let (recon, row) = committed(&edited, &turned);
-        let (status, codes, bits, _) = rows_of(&recon, row);
-        assert_eq!(status, PatchSurfaceStatus::Unmeasured, "{name}");
-        assert!(codes.iter().all(|&c| c == 0), "{name}");
-        let default = sfmtool_sfmr_format::default_visibility_row(&codes);
-        assert!(bits.iter().all(|b| *b == default), "{name}");
-        let frames = crate::patch::PatchCloud::from_stored_patch_frames(&recon)
-            .unwrap()
-            .expect("framed");
-        let wrapped: Vec<_> = views.iter().copied().map(Some).collect();
-        let flat = crate::patch::stored_bitmap::render_patch_cloud_bitmaps(
-            &frames,
-            &recon,
-            &wrapped,
-            &pool,
-            &crate::patch::keypoint_subpixel::KeypointSubpixelParams {
-                resolution: super::BITMAP_R as u32,
-                ..Default::default()
-            },
-            crate::patch::stored_bitmap::UnreferencedPoints::Skip,
-            &none,
-        )
-        .expect("rendered");
-        assert_eq!(
-            rendered_of(&recon, row).0,
-            flat.bitmaps
-                .index_axis(ndarray::Axis(0), row)
-                .iter()
-                .copied()
-                .collect::<Vec<u8>>(),
-            "{name}: the committed bitmap is the flat square's"
-        );
-    }
+    let (recon, row) = committed(&edited, &turned);
+    let (status, codes, bits, _) = rows_of(&recon, row);
+    assert_eq!(status, PatchSurfaceStatus::Unmeasured);
+    assert!(codes.iter().all(|&c| c == 0));
+    let default = sfmtool_sfmr_format::default_visibility_row(&codes);
+    assert!(bits.iter().all(|b| *b == default));
+    let frames = crate::patch::PatchCloud::from_stored_patch_frames(&recon)
+        .unwrap()
+        .expect("framed");
+    let wrapped: Vec<_> = views.iter().copied().map(Some).collect();
+    let flat = crate::patch::stored_bitmap::render_patch_cloud_bitmaps(
+        &frames,
+        &recon,
+        &wrapped,
+        &pool,
+        &crate::patch::keypoint_subpixel::KeypointSubpixelParams {
+            resolution: super::BITMAP_R as u32,
+            ..Default::default()
+        },
+        crate::patch::stored_bitmap::UnreferencedPoints::Skip,
+        &none,
+    )
+    .expect("rendered");
+    assert_eq!(
+        rendered_of(&recon, row).0,
+        flat.bitmaps
+            .index_axis(ndarray::Axis(0), row)
+            .iter()
+            .copied()
+            .collect::<Vec<u8>>(),
+        "the committed bitmap is the flat square's"
+    );
 
     let (again, report) = masked(&measured, &edited, &scene);
     assert!(!report.surface_discarded, "{report}");
@@ -2071,9 +2044,9 @@ fn a_detailed_masked_plane_normal_reports_each_stage() {
         &four_views(),
         WORLD,
         camera(),
-        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+        super::textured_scene::plane(truth(), 30.0, 2.0),
     );
-    let facing = super::pairwise_flow_normal::tilted(truth(), 5.0, 30.0);
+    let facing = super::textured_scene::tilted(truth(), 5.0, 30.0);
     let edited = EditedReconstruction::new(Arc::new(surface_value(&scene, facing)));
     let track = bench_track(&edited);
     let run = |progress: &Progress<'_>| {
@@ -2160,12 +2133,9 @@ fn a_detailed_refine_normals_reports_the_steps_stages_summed() {
         &four_views(),
         WORLD,
         camera(),
-        super::pairwise_flow_normal::plane(truth(), 30.0, 2.0),
+        super::textured_scene::plane(truth(), 30.0, 2.0),
     );
-    let recon = surface_value(
-        &scene,
-        super::pairwise_flow_normal::tilted(truth(), 5.0, 30.0),
-    );
+    let recon = surface_value(&scene, super::textured_scene::tilted(truth(), 5.0, 30.0));
     let run = |progress: &Progress<'_>| {
         refine_normals(
             &recon,
