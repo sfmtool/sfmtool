@@ -725,17 +725,13 @@ fn planted_index(
 /// `scene` gives a camera.
 fn five_view_index(shifted: Option<(usize, f64)>) -> PlantedIndex {
     let taken_at = scene();
-    planted_index(
-        taken_at.len(),
-        &surface_points(WORLD, 0.4),
-        |image, p| {
-            let [x, y] = taken_at.project(image, p);
-            match shifted {
-                Some((moved, by)) if moved == image => [x + by, y],
-                _ => [x, y],
-            }
-        },
-    )
+    planted_index(taken_at.len(), &surface_points(WORLD, 0.4), |image, p| {
+        let [x, y] = taken_at.project(image, p);
+        match shifted {
+            Some((moved, by)) if moved == image => [x + by, y],
+            _ => [x, y],
+        }
+    })
 }
 
 /// The options with the named sources switched on, at their defaults.
@@ -944,7 +940,10 @@ fn a_run_with_no_index_asks_the_geometry_alone_and_says_why() {
         // and have no candidate.
         let (out, report) = expand_with(scene, &recon, Err(why), &sources(false, true));
         assert_eq!(report.sift_index_skipped, Some(why));
-        assert_eq!((report.searched, report.candidates, report.added), (2, 0, 0));
+        assert_eq!(
+            (report.searched, report.candidates, report.added),
+            (2, 0, 0)
+        );
         assert_eq!(report.skipped.no_patch_frame, 1);
         assert_eq!(
             out.content_xxh128().expect("hashes").content_xxh128,

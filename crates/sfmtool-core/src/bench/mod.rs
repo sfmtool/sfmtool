@@ -77,6 +77,7 @@ mod read_failure;
 pub mod refine_normals;
 pub mod refit_points;
 pub mod search;
+pub mod sift_index;
 pub mod stage;
 pub mod steps;
 pub mod track;
@@ -166,6 +167,9 @@ pub use refit_points::{
 pub use search::{
     search_descriptors, Found, SearchError, SearchMatch, SearchOptions, SearchReport,
     DEFAULT_RADIUS_PX,
+};
+pub use sift_index::{
+    read_sift_index_keypoints, sift_index_path, sift_index_staleness, SIFT_INDEX_FILE_SUFFIX,
 };
 pub use stage::{set_stage, set_stage_preconditions, StageError, StageReport};
 pub use steps::{

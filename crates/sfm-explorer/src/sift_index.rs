@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rayon::prelude::*;
 use sfmtool_archive_io::parse_hash_bytes;
+use sfmtool_core::bench::{sift_index_path, sift_index_staleness as staleness};
 use sfmtool_core::features::kdforest::{
     FeatureGeometry, FeatureOrigin, KdForestError, KdForestParams, KdForestU8, KdfError,
     KdfOpenOptions, KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions,
@@ -40,7 +41,8 @@ use crate::state::AppState;
 pub(crate) mod tests;
 
 /// What a reconstruction's index file is called, after the `.sfmr`'s own stem.
-pub(crate) const INDEX_FILE_SUFFIX: &str = "-sift-index.kdf";
+#[cfg(test)]
+pub(crate) use sfmtool_core::bench::SIFT_INDEX_FILE_SUFFIX as INDEX_FILE_SUFFIX;
 
 /// One node's open SIFT index, and what the node makes of it.
 #[derive(Clone)]
@@ -81,12 +83,9 @@ impl SiftIndex {
     }
 }
 
-/// Where `node`'s index goes: the `.sfmr`'s sibling, named after its stem.
-///
-/// Beside the reconstruction rather than beside the features, because the
-/// forest is a fact about a reconstruction: two reconstructions saved in one
-/// directory have two indexes, and a reconstruction whose images span several
-/// image directories has one index in one obvious place.
+/// Where `node`'s index goes: the `.sfmr`'s sibling, named after its stem,
+/// by core's `sift_index_path`, the rule a run of an op from Python and
+/// `sfm xform` finds it by too.
 ///
 /// `None` for a node with no path on disk -- the demo scene, a value never
 /// saved -- which has nowhere to put one.
@@ -98,11 +97,7 @@ impl SiftIndex {
 /// `Path::components` splits on both separators and `PathBuf` re-joins with the
 /// platform's own.
 pub(crate) fn index_path(node: &SceneNode) -> Option<PathBuf> {
-    let path = node.path.as_ref()?;
-    let stem = path.file_stem()?;
-    let mut name = stem.to_os_string();
-    name.push(INDEX_FILE_SUFFIX);
-    Some(normalized(&path.with_file_name(name)))
+    Some(normalized(&sift_index_path(node.path.as_ref()?)?))
 }
 
 /// `path` spelled with this platform's separator throughout.
@@ -835,91 +830,4 @@ pub(crate) fn image_fingerprint(recon: &SfmrReconstruction) -> u64 {
         image.name.hash(&mut hasher);
     }
     hasher.finish()
-}
-
-/// Why `forest` is not an index of `recon` as it stands, or `None` when it is.
-///
-/// **Every discrepancy is stale, an index over a superset of the node's images
-/// included.** A forest query returns its nearest descriptors across the whole
-/// corpus: hits from images the node no longer has would be dropped after the
-/// fact, and they would already have taken the places of hits from images it
-/// does have, so the answer differs from the one an index over the node's own
-/// images gives.
-///
-/// The three tests are in cost order, and the sentence names the first that
-/// fails. The third reads the content hash out of each `.sift` file's metadata
-/// and decodes no feature; it compares against the file **on disk** rather than
-/// against hashes held in the reconstruction, because an `embedded_patches`
-/// reconstruction carries image hashes and no `.sift` hashes, and because the
-/// search reads its query keypoints from the `.sift` on disk, so the file on
-/// disk is the thing the index has to agree with.
-fn staleness(forest: &LazyKdForestU8, recon: &SfmrReconstruction, path: &Path) -> Option<String> {
-    let Some(table) = forest.image_table() else {
-        return Some(format!(
-            "{} carries no image table, so nothing says which photograph a hit came from.",
-            path.display()
-        ));
-    };
-    let images = &recon.image_set.images;
-    if table.names.len() != images.len() {
-        return Some(format!(
-            "{} indexes {} images and this reconstruction has {}.",
-            path.display(),
-            table.names.len(),
-            images.len()
-        ));
-    }
-    for (index, (indexed, image)) in table.names.iter().zip(images.iter()).enumerate() {
-        if indexed != &image.name {
-            return Some(format!(
-                "{} has {indexed:?} as image {index} and this reconstruction has {:?}; an \
-                 index has to be over this reconstruction's own images, in its own order.",
-                path.display(),
-                image.name
-            ));
-        }
-    }
-    for (index, image) in images.iter().enumerate() {
-        let recorded = table
-            .sift_content_hashes
-            .get(index)
-            .copied()
-            .unwrap_or([0u8; 16]);
-        let sift = recon.sift_path_for_image(index);
-        if !sift.is_file() {
-            if recorded != [0u8; 16] {
-                return Some(format!(
-                    "{} has no .sift file now, and this index was built from one.",
-                    image.name
-                ));
-            }
-            continue;
-        }
-        let hash = match sfmtool_sift_format::read_sift_metadata(&sift) {
-            Ok((_, _, hashes)) => parse_hash_bytes(&hashes.content_xxh128).ok(),
-            Err(e) => {
-                return Some(format!("Cannot read {}: {e}", sift.display()));
-            }
-        };
-        let Some(hash) = hash else {
-            return Some(format!(
-                "{} records no readable content hash, so nothing says whether this index is \
-                 over the features it holds now.",
-                sift.display()
-            ));
-        };
-        if recorded == [0u8; 16] {
-            return Some(format!(
-                "{} has a .sift file now, and this index was built without one.",
-                image.name
-            ));
-        }
-        if hash != recorded {
-            return Some(format!(
-                "The features of {} were extracted again after this index was built.",
-                image.name
-            ));
-        }
-    }
-    None
 }
