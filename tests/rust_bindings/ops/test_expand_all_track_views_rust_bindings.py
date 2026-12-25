@@ -442,9 +442,11 @@ def test_the_index_file_is_a_second_source_of_views(indexed):
         )
         assert per_point == values[key], key
 
-    # The index alone: every added observation is the index's.
+    # The index alone: every added observation is the index's, and the run of
+    # both adds no fewer.
     alone = run(OP, edited, {"geometry": {"enabled": False}}, sift_index_file=current)
-    assert alone.values["added"] == alone.values["added_by_sift_index"]
+    assert 0 < alone.values["added"] == alone.values["added_by_sift_index"]
+    assert values["added"] >= alone.values["added"]
     assert alone.outcome.endswith("all from the SIFT index")
 
 

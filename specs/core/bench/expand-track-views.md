@@ -329,17 +329,24 @@ println!(
    keypoint of its own, gives no candidate and is not a skip. An index that
    cannot be read skips the point (`SearchRefused`).
 
-   **An image both sources propose** is one candidate, at the geometry's
-   place, and is judged there. The two sources agree on it where the index's
+   **An image both sources propose** gets a second candidate observation,
+   at the index's pixel, beside the geometry's at the patch centre's
+   projection. `search_descriptors` adds nothing in an image the track
+   names, so the function adds this one itself, as `add_observation` adds a
+   search's hit. The evaluation judges both and takes in at most one, the
+   better scored of those that clear the bars. Neither place is trusted over
+   the other: the projection is as good as the image's pose and the index's
+   pixel as good as its warp, and on the fixture workspace of the Python
+   test each alone leaves out images the other adds. The image counts once
+   in `candidates`. The two sources agree on it where the index's
    pixel is within the track's largest reprojection error
    (`Thresholds::max_projection_error_px`) of the patch centre's projection,
    and disagree where it is further. A disagreement is counted in
-   `source_disagreements` whether or not the evaluation takes the candidate
+   `source_disagreements` whether or not the evaluation takes a candidate
    in. An added observation counts under `added_by_both` where the sources
-   agreed on its image, under `added_by_sift_index` where only the index
-   proposed it, and under `added_by_geometry` otherwise, which includes an
-   image the sources disagreed on, since the geometry's place is the one
-   judged. An image the point already observes is no candidate of either
+   agreed on its image, whichever place was taken in; otherwise under
+   `added_by_sift_index` where it is at the index's place and under
+   `added_by_geometry` where it is at the geometry's. An image the point already observes is no candidate of either
    source and enters none of these counts.
 
    A point whose searches propose no new image is done: its status is
@@ -544,9 +551,11 @@ It checks that with the index alone the point gains the images in front that
 it does not observe, each counted as the index's, at the pixel the warp gives,
 and that the image the evaluation leaves out is a candidate and is not added;
 that with both sources the same images are added once, counted as found by
-both, with no disagreement; that with one image's keypoints shifted, that
+both, with no disagreement, and written as a run of the geometry alone
+writes them; that with one image's keypoints planted 50 px off, that
 image is a disagreement and its observation is at the geometry's place and
-counted as the geometry's; that with no index, for each reason, a run with
+counted as the geometry's, and that at 30 px off the two agree and the
+image is still added; that with no index, for each reason, a run with
 both sources on gives the geometry's answer and the reason, and a run with
 the index alone adds nothing, returns the input's content and gives the
 reason; that the counts by source of the points sum to the report's; that
@@ -576,8 +585,9 @@ the help. For the SIFT index it runs on six points of the 17-image fixture
 workspace that has `.sift` files, with two index files built in a temporary
 directory, and checks that a run given the current one asks it, that the
 counts by source sum to `added` and the points' counts to the totals, and
-that the index proposed an added observation; that the index alone adds
-only its own; that no path, a path with no file and an index that records
+that the index proposed an added observation, and that a run of both
+sources adds no fewer observations than either alone; that the index alone
+adds only its own; that no path, a path with no file and an index that records
 no `.sift` hash, which is stale, each give the geometry's statuses with the
 reason, and `changed` false with the geometry off; that a file that is no
 `.kdf` is an `OSError` for a run that reads the index and is not opened by

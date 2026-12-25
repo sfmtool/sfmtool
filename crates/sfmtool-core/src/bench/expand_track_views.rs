@@ -44,8 +44,8 @@ use super::refit_points::{
     check_edited_value, check_preconditions, stored_in_record_order, RefitPointsError,
 };
 use super::search::{search_descriptors, Found, SearchError, SearchOptions};
-use super::steps::track_of_point;
-use super::track::{EditableTrack, Stage, Verdict};
+use super::steps::{add_observation, track_of_point, ObservationSeed};
+use super::track::{EditableTrack, Provenance, Stage, Verdict};
 use super::track_at_pixel::SiftIndexSource;
 
 /// How many times a point's track is evaluated again while an evaluation's
@@ -222,12 +222,13 @@ pub enum ExpandTrackViewsOutcome {
         /// The images of the added observations, ascending.
         added_images: Vec<u32>,
         /// How many of the added observations are in an image that the
-        /// geometry proposed and the SIFT index did not, or that both
-        /// proposed at places they disagree on, where the geometry's is the
-        /// one judged.
+        /// geometry proposed and the SIFT index did not, or at the
+        /// geometry's place in an image that both proposed at places they
+        /// disagree on.
         added_by_geometry: usize,
         /// How many are in an image that the SIFT index proposed and the
-        /// geometry did not.
+        /// geometry did not, or at the index's place in an image that both
+        /// proposed at places they disagree on.
         added_by_sift_index: usize,
         /// How many are in an image that both proposed, at places they agree
         /// on.
@@ -588,12 +589,18 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 /// within that radius, as in an image with no `.sift` file, gives no
 /// candidate. The index has to be one of the value's images, in its order.
 ///
-/// **An image both sources propose** is judged once, at the geometry's
-/// place, the patch centre's projection. The two agree on it where the
-/// index's pixel is within the track's largest reprojection error
-/// (`Thresholds::max_projection_error_px`) of that projection, and disagree
+/// **An image both sources propose** has two candidate observations, one
+/// at the geometry's place, the patch centre's projection, and one at the
+/// index's pixel. The evaluation judges both and takes in at most one, the
+/// better scored of those that clear the bars, so an image is added where
+/// either place holds: the projection is as good as the image's pose, and
+/// the index's pixel as good as its warp. The two sources agree on the image
+/// where the index's pixel is within the track's largest reprojection error
+/// (`Thresholds::max_projection_error_px`) of the projection, and disagree
 /// where it is further, which
 /// [`ExpandTrackViewsReport::source_disagreements`] counts.
+/// [`ExpandTrackViewsOutcome::Searched`]'s `candidates` counts such an image
+/// once.
 ///
 /// **No observation is removed or moved.** Every observation the point has
 /// is pinned, so the evaluation leaves its verdict alone, and nothing here
@@ -927,6 +934,7 @@ fn expand_one(
         ) {
             Ok((with_index, report)) => {
                 let bar = grown.thresholds.max_projection_error_px;
+                grown = with_index;
                 for found in &report.matches {
                     let Found::AlreadyInTrack { observation } = found.found else {
                         continue;
@@ -945,8 +953,23 @@ fn expand_one(
                     } else {
                         source_disagreements += 1;
                     }
+                    // The descriptor search adds nothing in an image the
+                    // track names, so the index's place in an image the
+                    // geometry proposed is added here, as a second candidate
+                    // of that image. The evaluation judges both and takes in
+                    // at most one.
+                    let seed = ObservationSeed {
+                        image: found.image,
+                        pixel: found.pixel,
+                        shape: grown.observations[observation].shape(),
+                        provenance: Provenance::Search {
+                            inliers: found.inliers as u32,
+                        },
+                    };
+                    if let Ok((with_place, _)) = add_observation(&grown, &seed) {
+                        grown = with_place;
+                    }
                 }
-                grown = with_index;
             }
             Err(SearchError::Cancelled) => return None,
             // No keypoint the index knows around the observation, or no
@@ -960,7 +983,13 @@ fn expand_one(
             }
         }
     }
-    let candidates = grown.observations.len() - held;
+    // An image both sources proposed has two candidate observations and is
+    // one candidate image.
+    let candidates = grown.observations[held..]
+        .iter()
+        .map(|row| row.image)
+        .collect::<std::collections::BTreeSet<u32>>()
+        .len();
     let searched = |evaluated: Option<&EditableTrack>| {
         let mut added_images = Vec::new();
         let (mut added_by_geometry, mut added_by_sift_index, mut added_by_both) = (0, 0, 0);
@@ -970,10 +999,10 @@ fn expand_one(
                     continue;
                 }
                 added_images.push(row.image);
-                if k >= geometry_end {
-                    added_by_sift_index += 1;
-                } else if agreed.contains(&row.image) {
+                if agreed.contains(&row.image) {
                     added_by_both += 1;
+                } else if k >= geometry_end {
+                    added_by_sift_index += 1;
                 } else {
                     added_by_geometry += 1;
                 }

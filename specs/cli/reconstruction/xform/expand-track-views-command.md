@@ -123,7 +123,9 @@ one point's expansion is"):
 - its track, with an observation in each image taken in, in image order,
   whose keypoint is the patch centre's projection into that image for an
   image the geometry proposed, and the pixel the index's affine warp carries
-  the reference observation to for an image only the index proposed;
+  the reference observation to for an image the index proposed; for an
+  image both proposed, whichever of the two places the evaluation scored
+  better;
 - the readings of each of its observations, the added ones and the ones it
   had, as the evaluation read them. A reconstruction with no readings column
   gains one, in which only the rewritten points' observations are measured;

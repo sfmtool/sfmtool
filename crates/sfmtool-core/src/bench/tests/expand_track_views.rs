@@ -858,8 +858,10 @@ fn both_sources_add_what_either_finds_and_count_what_they_agree_on() {
     let (out, report) = expand_with(scene, &recon, Ok(&index), &sources(true, true));
     assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
-    // An image both propose is judged at the geometry's place, the patch
-    // centre's projection, as a run of the geometry alone writes it.
+    // An image both propose has a candidate at each source's place. Here
+    // the two places are the same pixel to rounding and score alike, and the
+    // one taken in is the geometry's, the earlier row: the record is the one
+    // a run of the geometry alone writes.
     let (alone, alone_report) = expand_with(scene, &recon, Ok(&index), &sources(true, false));
     assert_eq!(searched(&alone_report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&alone_report, 0), (2, 0, 0, 0));
@@ -892,11 +894,12 @@ fn both_sources_add_what_either_finds_and_count_what_they_agree_on() {
 }
 
 #[test]
-fn an_image_the_sources_place_apart_is_a_disagreement_judged_at_the_geometry_s_place() {
+fn an_image_the_sources_place_apart_is_a_disagreement_added_where_the_evaluation_takes_it() {
     // The index's keypoints of image 2 are 50 px from where the image shows
     // them, further than the 40 px of reprojection error a track takes in,
-    // so the two sources propose image 2 at places they disagree on. The
-    // geometry's is judged and added, and counts as the geometry's.
+    // so the two sources propose image 2 at places they disagree on. Both
+    // places are judged: the index's is left out, the geometry's is added,
+    // and the observation counts as the geometry's.
     let scene = scene();
     let recon = point_value(scene);
     let index = five_view_index(Some((2, 50.0)));
@@ -906,11 +909,15 @@ fn an_image_the_sources_place_apart_is_a_disagreement_judged_at_the_geometry_s_p
     assert_eq!(report.source_disagreements, 1);
     assert_eq!(off_projection(scene, &out, 0, 2), 0.0);
 
-    // 30 px apart is inside the bar: the two agree.
+    // 30 px apart is inside the bar: the two agree, and the image is added
+    // at the geometry's place, the one of the two the evaluation takes in.
     let index = five_view_index(Some((2, 30.0)));
-    let (_, report) = expand_with(scene, &recon, Ok(&index), &sources(true, true));
+    let (out, report) = expand_with(scene, &recon, Ok(&index), &sources(true, true));
     assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
     assert_eq!(report.source_disagreements, 0);
+    assert_eq!(off_projection(scene, &out, 0, 2), 0.0);
+    // Image 2 is one candidate image, with a candidate at each place.
+    assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
 }
 
 #[test]
