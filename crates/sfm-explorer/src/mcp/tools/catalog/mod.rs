@@ -110,9 +110,11 @@ fn op_tool(op: &dyn sfmtool_ops::DynOp, examples: Vec<ToolExample>) -> ToolSpec 
     let description = format!(
         "{} Does what the Scene panel's {} does, at the settings given. The next version is a \
          whole new base, so a point index read before the call may no longer mean what it meant. A \
-         run that changes nothing pushes no version and says so. Runs on a worker thread, so one \
-         still going after 200 ms replies with running: true and an operation_id instead of the \
-         version; cancel_background_tasks stops it.",
+         run that changes nothing makes a version that holds the same reconstruction and replies \
+         changed: false. values holds what the run measured, with only the count of entries of a \
+         value that has one per point, whose entries get_op_values gives. Runs on a worker \
+         thread, so one still going after 200 ms replies with running: true and an operation_id \
+         instead of the version; cancel_background_tasks stops it.",
         meta.doc, meta.title,
     );
     ToolSpec {

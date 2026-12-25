@@ -31,7 +31,7 @@
 
 use sfmtool_core::EditedReconstruction;
 
-use crate::document::VersionSerial;
+use crate::document::{Version, VersionSerial};
 use crate::scene::SceneNode;
 
 #[cfg(test)]
@@ -203,18 +203,28 @@ fn value_at(node: &SceneNode, serial: VersionSerial) -> Option<&EditedReconstruc
 /// the point it named is not in the value at the cursor -- in which case it
 /// names the version the walk stopped at, since that is where the point went.
 pub(crate) fn resolve(node: &SceneNode, hash: &str, index: u32) -> Result<u32, String> {
-    let cursor = node.history.current_version().serial;
+    resolve_in(node, node.history.current_version(), hash, index)
+}
+
+/// [`resolve`] in `version`, one of `node`'s, in place of the version at the
+/// cursor.
+pub(crate) fn resolve_in(
+    node: &SceneNode,
+    version: &Version,
+    hash: &str,
+    index: u32,
+) -> Result<u32, String> {
     let Some((from, index)) = locate(node, hash, index)? else {
         return Err(format!(
             "{} has never held content with hash {hash}.",
             node.label
         ));
     };
-    node.history.follow(from, cursor, index).map_err(|stopped| {
+    let found = node.history.follow(from, version.serial, index);
+    found.map_err(|stopped| {
         format!(
             "{}: the point pt3d_{hash}_{index} names is not in {}; it was last there at {stopped}.",
-            node.label,
-            node.history.current_version().label,
+            node.label, version.label,
         )
     })
 }

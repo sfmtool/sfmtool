@@ -1615,8 +1615,8 @@ impl TabContext<'_> {
         if let Some(id) = response.refit_all_points {
             let _ = self.state.start_refit_all_points(id);
         }
-        if let Some((id, step)) = response.refine_all_normals {
-            let _ = self.state.start_refine_all_normals(id, step);
+        if let Some((id, op)) = response.run_op {
+            let _ = self.state.start_op(id, &op);
         }
         if let Some(id) = response.refine_all_normals_with_settings {
             self.state.open_refine_all_normals(id);
@@ -1626,9 +1626,6 @@ impl TabContext<'_> {
                 id,
                 &sfmtool_core::bench::FillSurfaceGapsOptions::default(),
             );
-        }
-        if let Some(id) = response.expand_all_track_views {
-            self.state.open_expand_all_track_views(id);
         }
         if let Some((id, op)) = response.open_op_settings {
             self.state.open_op_settings(id, op);

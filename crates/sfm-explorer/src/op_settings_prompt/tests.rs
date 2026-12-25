@@ -7,6 +7,8 @@
 //! [`crate::property_sheet`], and what every settings dialog does
 //! ([`crate::settings_prompt`]) in the tests of the normal steps' dialog.
 
+mod expand_all_track_views;
+
 use egui::accesskit::Role;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::reconstruction::prune_covered::{
@@ -25,26 +27,37 @@ const PRUNE: &dyn DynOp = &PruneCoveredObservations;
 const FOOTPRINT: &str = "Footprint fraction";
 const RATIO: &str = "Scale ratio";
 
+const LARGE: egui::Vec2 = egui::vec2(1200.0, 1000.0);
+
 /// The dialog open on the one node of a state.
 struct Open {
     driver: FormDriver,
     state: AppState,
     viewer: Viewer3D,
     moved: Option<ReconId>,
+    op: &'static dyn DynOp,
     id: ReconId,
 }
 
 impl Open {
     fn on(node: SceneNode) -> Self {
+        Self::of(PRUNE, node, LARGE)
+    }
+
+    fn of(op: &'static dyn DynOp, node: SceneNode, size: egui::Vec2) -> Self {
         let mut state = AppState::new();
         state.append_node(node);
         let id = state.scene[0].id;
-        let driver = FormDriver::new(egui::vec2(1200.0, 1000.0));
+        Self::in_state(op, state, id, size)
+    }
+
+    fn in_state(op: &'static dyn DynOp, state: AppState, id: ReconId, size: egui::Vec2) -> Self {
         let mut open = Self {
-            driver,
+            driver: FormDriver::new(size),
             state,
             viewer: Viewer3D::new(),
             moved: None,
+            op,
             id,
         };
         open.ask();
@@ -52,7 +65,11 @@ impl Open {
     }
 
     fn ask(&mut self) {
-        self.state.open_op_settings(self.id, PRUNE);
+        self.state.open_op_settings(self.id, self.op);
+        self.settle();
+    }
+
+    fn settle(&mut self) {
         self.with(|driver, draw| {
             for _ in 0..3 {
                 driver.frame(Vec::new(), draw);
@@ -84,7 +101,7 @@ impl Open {
     }
 
     fn up(&self) -> bool {
-        self.state.op_settings_prompts[PRUNE.id()]
+        self.state.op_settings_prompts[self.op.id()]
             .target()
             .is_some()
     }

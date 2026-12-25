@@ -66,7 +66,7 @@ schema comes from, and the op choice field type. It is a built part of
 
 [ops.md](ops.md) describes `sfmtool-ops`: an operation defined once, with
 its params, its ports and their object types, and its values; the
-type-erased `DynOp` every surface would call; the registry of ops and of op
+type-erased `DynOp` a surface calls; the registry of ops and of op
 families; and the ops built so far, the two bench normal steps, Refine
 All Normals, which chooses one of them, Expand All Track Views and Prune
 Covered Observations. It is a built part of

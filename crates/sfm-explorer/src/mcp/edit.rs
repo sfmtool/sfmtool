@@ -332,70 +332,15 @@ pub(super) fn refit_all_points(state: &mut AppState, label: &str) -> super::Outc
     }
 }
 
-/// `refine_all_normals`: start the refinement of every finite point's normal
-/// by `step`, and answer with its version or with a handle, whichever the
-/// clock reaches first.
-///
-/// It replies the way [`refit_all_points`] does: every point is a bench
-/// normal step, so any node of real size outlives [`REPLY_DIRECTLY_WITHIN`]
-/// and answers with a [`BackgroundReply`] the frame resolves. A refusal to
-/// begin is immediate and in `AppState`'s own words, which are the greyed menu
-/// entry's.
-pub(super) fn refine_all_normals(
-    state: &mut AppState,
-    label: &str,
-    step: crate::normal_step::NormalStep,
-) -> super::Outcome {
-    let id = match resolve_reconstruction(state, Some(label)) {
-        Ok(id) => id,
-        Err(error) => return super::Outcome::Done(Err(error)),
-    };
-    let since = state.action_log.revision();
-    match state.start_refine_all_normals(id, step) {
-        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
-        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
-            unchanged_reply(state, id, since)
-        }),
-    }
-}
-
-/// `expand_all_track_views`: start the expansion of every point's track views
-/// at `params`, and answer with its version or with a handle, whichever the
-/// clock reaches first.
-///
-/// It replies the way [`refine_all_normals`] does: every point is a bench
-/// geometry search and an evaluation, so any node of real size outlives
-/// [`REPLY_DIRECTLY_WITHIN`] and answers with a [`BackgroundReply`] the frame
-/// resolves. A run that adds no observation pushes no version, and answers
-/// with the version the node stands at and the Action Log row's sentence. A
-/// refusal to begin is immediate and in `AppState`'s own words, which are the
-/// greyed menu entry's.
-pub(super) fn expand_all_track_views(
-    state: &mut AppState,
-    label: &str,
-    params: &sfmtool_core::bench::ExpandTrackViewsOptions,
-) -> super::Outcome {
-    let id = match resolve_reconstruction(state, Some(label)) {
-        Ok(id) => id,
-        Err(error) => return super::Outcome::Done(Err(error)),
-    };
-    let since = state.action_log.revision();
-    match state.start_expand_all_track_views(id, params) {
-        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
-        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
-            unchanged_reply(state, id, since)
-        }),
-    }
-}
-
 /// The tool of an op: start the op at its settings, and answer with its version
 /// or with a handle, whichever the clock reaches first.
 ///
 /// It replies the way the other background operations do: a run still going
 /// after [`REPLY_DIRECTLY_WITHIN`] answers with a [`BackgroundReply`] the frame
-/// resolves. A run that changes nothing pushes no version, and answers with the
-/// version the node stands at and the Action Log row's sentence. A refusal to
-/// begin is immediate and in the greyed menu entry's words.
+/// resolves. Every run that finishes makes a version, and the reply carries
+/// what the run reported as `values`, with the count of entries of each value
+/// per point, whose records [`super::op_values::get_op_values`] reads. A
+/// refusal to begin is immediate and in the greyed menu entry's words.
 pub(super) fn run_op(
     state: &mut AppState,
     label: &str,
@@ -1183,10 +1128,11 @@ pub(super) fn background_reply(
             ),
             // An operation that finished with a report either pushed a
             // version or ended in `Finished::NoChange`, which pushes none and
-            // answers with the version the node still stands at; a run that
-            // was cancelled or refused is the `Err` arm. So the field is here
-            // for the reason it is on every other edit reply -- one question,
-            // one answer, whichever family the caller is in.
+            // answers with the version the node still stands at. An op's run
+            // that changed nothing pushed a version and has `changed: false`.
+            // A run that was cancelled or refused is the `Err` arm. So the
+            // field is here for the reason it is on every other edit reply --
+            // one question, one answer, whichever family the caller is in.
             // A proposal's Apply answers as a version, with the switch's
             // report beside it as `fit`, as the direct switch answers.
             (&super::Answer::SwitchedCamera(node), Ok(report)) => {
@@ -1205,6 +1151,10 @@ pub(super) fn background_reply(
                 version_reply(state, node, Some(report.clone())).map(|mut reply| {
                     let object = reply.as_object_mut().expect("a version reply is an object");
                     object.insert("changed".into(), json!(outcome.changed));
+                    // An op's run says what it measured.
+                    if let Some(values) = &outcome.op_values {
+                        object.insert("values".into(), values.clone());
+                    }
                     // A bundle adjustment that released something per image
                     // says, per such camera, how its images' adjustments ended
                     // and under what prior.
@@ -1448,7 +1398,7 @@ fn recorded_text(state: &AppState, since: u64) -> Option<String> {
 /// off a row and off `Go to: … (v11 → v12)`, and the surface should take back
 /// what it hands out. Looked up in the node's own list, so a serial from
 /// another node is refused here rather than jumped to.
-fn resolve_serial(node: &SceneNode, serial: &str) -> Result<VersionSerial, ToolError> {
+pub(super) fn resolve_serial(node: &SceneNode, serial: &str) -> Result<VersionSerial, ToolError> {
     node.history
         .versions()
         .iter()

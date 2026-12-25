@@ -832,10 +832,6 @@ pub(crate) struct AppState {
     /// The dialog that `Refine All Normals ▸ With Settings...` and Track View's
     /// `Normal With Settings...` open; see [`crate::normal_settings_prompt`].
     pub(crate) normal_settings_prompt: crate::normal_settings_prompt::NormalSettingsPrompt,
-    /// The dialog `Expand All Track Views...` opens; see
-    /// [`crate::expand_all_track_views_prompt`].
-    pub(crate) expand_all_track_views_prompt:
-        crate::expand_all_track_views_prompt::ExpandAllTrackViewsPrompt,
     /// The settings dialogs of the ops [`AppState::start_op`] runs; see
     /// [`crate::op_settings_prompt`].
     pub(crate) op_settings_prompts: crate::op_settings_prompt::OpSettingsPrompts,
@@ -1200,7 +1196,6 @@ impl AppState {
             close_prompt: crate::close_prompt::ClosePrompt::default(),
             bundle_adjust_prompt: crate::bundle_adjust_prompt::BundleAdjustPrompt::default(),
             normal_settings_prompt: Default::default(),
-            expand_all_track_views_prompt: Default::default(),
             op_settings_prompts: Default::default(),
             measurement_scale_prompt:
                 crate::measurement_scale_prompt::MeasurementScalePrompt::default(),

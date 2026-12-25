@@ -1,8 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Expand All Track Views in the viewer: one version per run that adds an
-//! observation and none for a run that adds nothing, Undo back out of it,
+//! Expand All Track Views through [`AppState::start_op`]: one version per run,
+//! that of a run that adds nothing holding the reconstruction it was given,
+//! Undo back out of it,
 //! the overlay folded in with the selection following it, a cancel inside
 //! the op, the failed entry of an unreadable photograph, and the refusals in
 //! the menu's words and by the setting's path. The version's label and the
@@ -14,20 +15,17 @@
 //! (`crates/sfmtool-core/src/bench/tests/expand_track_views.rs`). The fixture
 //! is the op's tests' (`crates/sfmtool-ops/tests/expand_ops.rs`): six points
 //! of the seoul_bull ground truth with one observation taken out of three of
-//! the tracks, read in place with its photographs and never written. The
-//! test of a node with a SIFT index uses the SIFT index's fixture
-//! (`crate::sift_index::tests`), which is written in a temporary directory.
+//! the tracks, read in place with its photographs and never written.
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use sfmtool_core::bench::{
-    ExpandTrackViewsOptions, GeometryViewSourceOptions, SiftIndexViewSourceOptions,
-};
 use sfmtool_core::progress::Progress;
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
+use sfmtool_ops::ExpandAllTrackViews;
+use sfmtool_params::serde_json::{json, Value};
 
-use crate::action_log::Entry;
+use super::{newest, versions, ConfiguredOp};
 use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::state::AppState;
 
@@ -101,15 +99,6 @@ fn state_of(recon: SfmrReconstruction) -> (AppState, ReconId) {
     (state, id)
 }
 
-/// The newest Action Log entry.
-fn newest(state: &AppState) -> &Entry {
-    state.action_log.entries().next_back().expect("an entry")
-}
-
-fn versions(state: &AppState) -> usize {
-    state.scene[0].history.versions().len()
-}
-
 /// The images point `p` of `recon` is observed in.
 fn images_of(recon: &SfmrReconstruction, p: usize) -> Vec<u32> {
     let set = &recon.point_set;
@@ -130,29 +119,24 @@ fn count_before(text: &str, words: &str) -> usize {
         .unwrap_or_else(|_| panic!("no count before {words:?} in {text:?}"))
 }
 
-fn bar(min_relative_zncc: f64) -> ExpandTrackViewsOptions {
-    ExpandTrackViewsOptions {
-        geometry: GeometryViewSourceOptions {
-            min_relative_zncc,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
+/// The op at the settings `params` gives.
+fn expand(params: Value) -> ConfiguredOp {
+    ConfiguredOp::new(&ExpandAllTrackViews, params).expect("the op takes the settings")
 }
 
 /// A run that adds observations pushes one version with a new base, whose
 /// tracks hold every observation they had and the ones the entry counts,
 /// among them an image taken out of a shortened track; a second run, which
-/// finds nothing to add, pushes none and says so; and Undo restores the
-/// value from before.
+/// finds nothing to add, pushes a version of the same reconstruction and says
+/// so; and an Undo of each restores the value from before.
 #[test]
-fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_pushes_none() {
+fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_one_of_the_same_value() {
     let (mut state, id, removed) = expand_state();
     let before = Arc::clone(&state.scene[0].edited().base);
     state.selected_point = Some(PointRef::new(id, 5));
 
     state
-        .start_expand_all_track_views(id, &ExpandTrackViewsOptions::default())
+        .start_op(id, &expand(json!({})))
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
@@ -216,10 +200,10 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_pushes_none() {
     // A second run finds no image the tracks do not observe already that
     // their thresholds take in.
     state
-        .start_expand_all_track_views(id, &ExpandTrackViewsOptions::default())
+        .start_op(id, &expand(json!({})))
         .expect("the expanded value can be expanded again");
     state.finish_background_tasks();
-    assert_eq!(versions(&state), 2, "a run that added nothing pushed");
+    assert_eq!(versions(&state), 3);
     assert!(Arc::ptr_eq(&after, &state.scene[0].edited().base));
     let entry = newest(&state);
     assert!(!entry.failed, "{}", entry.text);
@@ -231,7 +215,9 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_pushes_none() {
         entry.text
     );
 
-    state.undo(id).expect("one version to take back");
+    state.undo(id).expect("the second run to take back");
+    assert!(Arc::ptr_eq(&after, &state.scene[0].edited().base));
+    state.undo(id).expect("the first run to take back");
     assert!(
         Arc::ptr_eq(&before, &state.scene[0].edited().base),
         "Undo did not return to the value before the expansion"
@@ -245,7 +231,10 @@ fn the_setting_reaches_the_run() {
     let candidates = |min_relative_zncc: f64| {
         let (mut state, id, _) = expand_state();
         state
-            .start_expand_all_track_views(id, &bar(min_relative_zncc))
+            .start_op(
+                id,
+                &expand(json!({ "geometry": { "min_relative_zncc": min_relative_zncc } })),
+            )
             .expect("a bar in range is taken");
         state.finish_background_tasks();
         let entry = newest(&state);
@@ -254,76 +243,6 @@ fn the_setting_reaches_the_run() {
     };
     let (strict, loose) = (candidates(1.0), candidates(0.0));
     assert!(strict < loose, "{strict} at a bar of 1, {loose} at 0");
-}
-
-/// A node with a current SIFT index gives the run that index. The fixture is
-/// the SIFT index's own: a node in a temporary directory with a `.sift` file
-/// per image, one patch planted in three of them, and built, open index
-/// files. With the index the one source switched on, the run has candidates,
-/// which it can have only from the node's forest and the `.sift` keypoints
-/// the worker reads. Once a `.sift` file is extracted again the index the
-/// node holds is stale: the run is given that reason, asks no source and
-/// pushes no version.
-#[test]
-fn the_node_s_sift_index_reaches_the_run_and_a_stale_one_is_reported() {
-    use crate::sift_index::tests::{searchable, write_sift};
-
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let (mut state, id, _) = searchable(dir.path());
-    let index_alone = ExpandTrackViewsOptions {
-        geometry: GeometryViewSourceOptions {
-            enabled: false,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    state
-        .start_expand_all_track_views(id, &index_alone)
-        .expect("the fixture carries keypoints, frames and poses");
-    state.finish_background_tasks();
-    let entry = newest(&state);
-    assert!(!entry.failed, "{}", entry.text);
-    assert!(
-        entry.text.contains(", all from the SIFT index"),
-        "{}",
-        entry.text
-    );
-    assert!(
-        count_before(&entry.text, " candidate") > 0,
-        "{}",
-        entry.text
-    );
-
-    // Image 2's features extracted again, and the index file opened again,
-    // as the node holds it after a check.
-    let path = state.sift_index(id).expect("built above").path.clone();
-    {
-        let recon = state.node(id).expect("loaded").recon();
-        write_sift(
-            &recon.sift_path_for_image(2),
-            &recon.image_set.images[2].name,
-            &vec![vec![7u8; 128]; 4],
-            &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
-        );
-    }
-    state.open_sift_index(id, path).expect("it opens");
-    assert!(state.sift_index(id).expect("open").stale_reason().is_some());
-    let before = versions(&state);
-    state
-        .start_expand_all_track_views(id, &index_alone)
-        .expect("a stale index is not a refusal");
-    state.finish_background_tasks();
-    let entry = newest(&state);
-    assert!(!entry.failed, "{}", entry.text);
-    assert!(
-        entry.text.contains(
-            "(0 candidates); no source was asked: the geometry is switched off, and the SIFT \
-             index was not asked: the index file is stale"
-        ),
-        "{}",
-        entry.text
-    );
-    assert_eq!(versions(&state), before, "a run that asked nothing pushed");
 }
 
 #[test]
@@ -337,7 +256,7 @@ fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
     state.selected_point = Some(PointRef::new(id, 5));
 
     state
-        .start_expand_all_track_views(id, &ExpandTrackViewsOptions::default())
+        .start_op(id, &expand(json!({})))
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
@@ -365,8 +284,8 @@ fn a_cancel_inside_the_op_ends_the_job_as_cancelled() {
     use crate::background::Finished;
 
     let (state, id, _) = expand_state();
-    let job = state
-        .expand_all_track_views_job(id, &ExpandTrackViewsOptions::default())
+    let (_, job) = state
+        .op_job(id, &expand(json!({})))
         .expect("the fixture carries keypoints, frames and poses");
     let flag = AtomicBool::new(false);
     let cancel = |event: Event<'_>| {
@@ -392,7 +311,7 @@ fn a_photograph_that_cannot_be_read_fails_the_run_and_names_the_image() {
     recon.image_set.images[1].name = name.clone();
     let (mut state, id) = state_of(recon);
     state
-        .start_expand_all_track_views(id, &ExpandTrackViewsOptions::default())
+        .start_op(id, &expand(json!({})))
         .expect("the gate reads no photograph");
     state.finish_background_tasks();
 
@@ -418,13 +337,12 @@ fn a_reconstruction_with_no_keypoints_is_refused_in_the_menu_s_own_words() {
     let (mut state, id) = state_of(crate::test_support::without_inline_keypoints(
         SfmrReconstruction::demo(16),
     ));
-    let why = state
-        .expand_refusal(id)
+    let why = super::op_refusal(&state.scene[0], None, &expand(json!({})))
         .expect("the value carries no keypoints");
-    assert!(why.contains("Convert to Embedded Patches"), "{why}");
-    assert!(why.contains("an added observation"), "{why}");
+    assert!(why.contains("convert it to embedded patches"), "{why}");
+    assert!(why.starts_with("Expanding the track views"), "{why}");
     let refused = state
-        .start_expand_all_track_views(id, &ExpandTrackViewsOptions::default())
+        .start_op(id, &expand(json!({})))
         .expect_err("with no keypoints there is no observation to add");
     assert!(
         refused.starts_with("Expand all track views of demo refused: "),
@@ -435,30 +353,43 @@ fn a_reconstruction_with_no_keypoints_is_refused_in_the_menu_s_own_words() {
     assert!(newest(&state).failed);
 }
 
-/// Settings the op refuses are refused before anything starts, by the
-/// setting's path, as a failed entry.
+/// The version keeps what the run reported: the totals in the summary, the
+/// count in the place of the statuses, and the status of each point, which for
+/// the shortened ones names the image given back. A point the run has no
+/// status for has a null.
 #[test]
-fn every_source_off_is_refused_by_the_switch_s_path() {
-    let (mut state, id, _) = expand_state();
-    let off = ExpandTrackViewsOptions {
-        geometry: GeometryViewSourceOptions {
-            enabled: false,
-            ..Default::default()
-        },
-        sift_index: SiftIndexViewSourceOptions {
-            enabled: false,
-            ..Default::default()
-        },
+fn a_run_s_values_are_kept_with_the_version_it_made() {
+    let (mut state, id, removed) = expand_state();
+    state.start_op(id, &expand(json!({}))).expect("it can run");
+    state.finish_background_tasks();
+
+    let versions = state.scene[0].history.versions();
+    assert!(versions[0].op_run.is_none());
+    let run = versions[1].op_run.as_ref().expect("an op run made it");
+    assert_eq!(run.op.id(), "expand_all_track_views");
+    let summary = run.summary();
+    assert_eq!(summary["points"], json!({ "count": POINTS }));
+    let outcome = |p: usize| {
+        let records = run.records_of(p as u32).expect("held");
+        assert_eq!(records.keys().collect::<Vec<_>>(), ["points"]);
+        records["points"]["outcome"].clone()
     };
-    let refused = state
-        .start_expand_all_track_views(id, &off)
-        .expect_err("there is no source to ask");
-    assert!(
-        refused.starts_with("Expand all track views of demo refused: `geometry.enabled`: "),
-        "{refused}"
+    let added: u64 = (0..POINTS)
+        .filter_map(|p| outcome(p)["added"].as_u64())
+        .sum();
+    assert!(added > 0);
+    assert_eq!(summary["added"], added);
+    let given_back = (removed.iter().enumerate())
+        .filter(|&(p, image)| {
+            let images = outcome(p)["added_images"].clone();
+            images
+                .as_array()
+                .is_some_and(|images| images.contains(&json!(image)))
+        })
+        .count();
+    assert!(given_back > 0, "no status names the image given back");
+    assert_eq!(
+        run.records_of(POINTS as u32).expect("held")["points"],
+        Value::Null
     );
-    assert!(state.running_tasks().next().is_none());
-    assert_eq!(versions(&state), 1);
-    let entry = newest(&state);
-    assert!(entry.failed && entry.text == refused, "{}", entry.text);
 }

@@ -282,13 +282,11 @@ pub(crate) struct SceneGraphResponse {
     /// points observe, so `AppState::start_refit_all_points` sends it to a
     /// worker after the frame.
     pub(crate) refit_all_points: Option<ReconId>,
-    /// An entry of `Refine All Normals ▸` chosen from a reconstruction's
-    /// context menu: turn every finite point's patch to the normal the entry
-    /// names and commit it, as the node's next version. A bulk edit that reads
-    /// every photograph the points observe, so
-    /// `AppState::start_refine_all_normals` sends it to a worker after the
+    /// An entry that runs an op at the settings the entry stands for, chosen
+    /// from a reconstruction's context menu, as a step of `Refine All
+    /// Normals ▸` is: `AppState::start_op` sends the run to a worker after the
     /// frame.
-    pub(crate) refine_all_normals: Option<(ReconId, crate::normal_step::NormalStep)>,
+    pub(crate) run_op: Option<(ReconId, crate::state::edits::ConfiguredOp)>,
     /// `Refine All Normals ▸ With Settings...` chosen from a reconstruction's
     /// context menu: ask which step to run and with what settings, through
     /// `AppState::open_refine_all_normals`.
@@ -300,12 +298,6 @@ pub(crate) struct SceneGraphResponse {
     /// `AppState::start_fill_surface_gaps` sends it to a worker after the
     /// frame.
     pub(crate) fill_surface_gaps: Option<ReconId>,
-    /// `Expand All Track Views...` chosen from a reconstruction's context
-    /// menu: ask for the run's settings, through
-    /// `AppState::open_expand_all_track_views`, whose `Run` adds to every
-    /// point an observation in each image that sees its patch and that its
-    /// track's thresholds take in, as the node's next version.
-    pub(crate) expand_all_track_views: Option<ReconId>,
     /// An op's entry chosen from a reconstruction's context menu: ask for the
     /// run's settings, through `AppState::open_op_settings`, whose `Run`
     /// starts the op.

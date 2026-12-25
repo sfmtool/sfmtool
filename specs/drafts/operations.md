@@ -22,11 +22,12 @@ observations in the images that see its patch, on four surfaces,
 `sfmtool.ops.run`, `sfm xform --expand-track-views`, the viewer's `Expand All
 Track Views...`, a background task behind a dialog that is the property sheet of
 the params, and the MCP tool `expand_all_track_views`, whose schema and parse
-are the params'; and Prune Covered Observations, on every surface through code
+are the params'; and Prune Covered Observations; the three that edit a
+reconstruction, Refine All Normals with them, on every surface through code
 that names no op: `sfmtool.ops.run`, which runs an op by its id and reads the
-photographs the op declares, `sfm xform
---prune-covered-observations`, the viewer's `AppState::start_op` with its menu
-entry and settings dialog, and the MCP tool `prune_covered_observations`; and
+photographs the op declares, `sfm xform`'s `OpTransform`, the viewer's
+`AppState::start_op`, and MCP's one command for an op, with a tool that reads what
+a run reported of each point; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the resources a run
 reads, the point map and "unchanged" in the output, one cancelled error, and
@@ -36,9 +37,8 @@ and `fit_bench_track_normal`, `sfmtool.ops.run` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
 standing spec [gui/property-sheet.md](../gui/property-sheet.md), in the dialog
 of the normal steps' settings that the viewer opens over a reconstruction, from
-Refine All Normals, and over one bench track, from Track View, in the
-settings dialog of the viewer's Expand All Track Views, and in the one settings
-dialog that any op `start_op` runs has. Nothing else in it
+Refine All Normals, and over one bench track, from Track View, and in the one
+settings dialog that any op `start_op` runs has. Nothing else in it
 is built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
@@ -105,7 +105,9 @@ stated in the places below, as they stood before any surface was derived. The
 rows of the Python binding, the `sfm xform` step and flags, the MCP catalog
 and the MCP parse no longer restate the settings: they take them from the
 `track_normal` family's schema ([ops.md](../ops.md#the-surfaces)), and the
-viewer's enum is replaced by `NormalStep`, an op's id with its params. The rest
+viewer's enum is replaced by `NormalStep`, an op's id with its params. The
+viewer's edit, the MCP command with its dispatch, and their log arms are replaced
+by the run path of every op ([ops.md](../ops.md#the-surfaces)). The rest
 of each row still stands
 ([Evaluation of the first op family](#evaluation-of-the-first-op-family)).
 
@@ -117,7 +119,7 @@ of each row still stands
 | `sfm xform` flags | [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py) | `--refine-normals method=NAME,colour_reading=on`, the keys `_REFINE_NORMALS_KEYS` lists, and their refusals |
 | `sfm xform` runner | [`xform/_apply.py`](../../src/sfmtool/xform/_apply.py) | `apply_transforms` reads the two attributes above: it checks `required_feature_source` against the current value before each step, and passes one shared photograph cache to every step with `reads_photographs` |
 | Viewer operation | [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) | `Operation::REFINE_ALL_NORMALS`: its name, cancellable, kind, queue and lock |
-| Viewer edit | [`state/edits/refine_all_normals.rs`](../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs) | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain); the version label and the Action Log's sentence are the op's (`Op::text`) |
+| Viewer edit | `state/edits/refine_all_normals.rs`, since removed | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain); the version label and the Action Log's sentence are the op's (`Op::text`) |
 | MCP catalog | [`mcp/tools/catalog/edit.rs`](../../crates/sfm-explorer/src/mcp/tools/catalog/edit.rs) | the `refine_all_normals` entry: a hand-written description and JSON schema with `reconstruction_label` and `method`, and its examples |
 | MCP parse | [`mcp/tools.rs`](../../crates/sfm-explorer/src/mcp/tools.rs) | `"refine_all_normals" => Command::RefineAllNormals { .. }` and `refine_all_normals_step`, which maps `method` onto the viewer enum |
 | MCP dispatch | [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs), [`mcp/edit.rs`](../../crates/sfm-explorer/src/mcp/edit.rs) | the `Command::RefineAllNormals` variant, its dispatch arm, and `edit::refine_all_normals`, which resolves the label and answers with a version or a background handle |
@@ -987,9 +989,9 @@ every object type follows the same pattern. To join it an object type provides:
 
 The `Reconstruction` object type carries `EditedReconstruction`. When an op asks for
 the base value, the runner materialises once and hands the same base to every
-op that asks. Today each viewer job does that itself:
-`refine_all_normals_job` calls `edited.materialize()` and chains the row map
-in front of its own, as do the other bulk edits, and core's `refine_normals`
+op that asks. Today each op does that itself: Refine All Normals merges the
+pending edits and puts the row map in its output, as the viewer's other bulk edits
+do in their jobs, and core's `refine_normals`
 then wraps the value in a new `EditedReconstruction` of its own.
 
 Open: what an index map means for an object type other than a
@@ -1066,7 +1068,7 @@ pipeline runner go through `DynOp`; a typed Rust caller calls the `Op`
 directly.
 
 The facts replace two hand-written checks: Python's `required_feature_source`
-in `apply_transforms`, and the viewer's refusal gates such as `refine_refusal`
+in `apply_transforms`, and the viewer's refusal gates such as `refit_refusal`
 for the parts that are facts rather than state (a node being busy stays the
 viewer's). They also let a pipeline be checked before it runs: a step whose
 required fact no earlier step produces, and the input does not hold, is
@@ -1640,9 +1642,21 @@ gives the reasons:
   that says "unchanged" is the input itself. Built in step 5
   ([params.md](../params.md#a-value-per-point)).
 - **Whether Refine All Normals says "unchanged"**, decided by the maintainer: it
-  does, on every surface, where the run wrote no point, and no version is pushed.
+  does, on every surface, where the run wrote no point.
   A run that turned no normal but discarded a measured patch surface wrote those
   points, so it makes a next version ([ops.md](../ops.md#the-ops)).
+- **Whether a run that changes nothing makes a version in the viewer**, decided by
+  the maintainer: it does, for every op, so that applying an op and undoing it is
+  predictable. The version shares the reconstruction of the one before it and is
+  labelled with the run's sentence; a cancelled, failed or refused run makes none
+  ([ops.md](../ops.md#the-surfaces)). The viewer's older edits, which do not go
+  through `start_op`, push no version where they change nothing until step 7 makes
+  them ops.
+- **What MCP returns**: the sentence and the values that are not per point, with
+  the count of entries of each that is, by the field type `PerPoint`; and on request
+  the entries of the points a call names, for the run that made a version, by the
+  one tool `get_op_values` ([gui/mcp-server.md](../gui/mcp-server.md)). Built in
+  step 5.
 - **How an op declares what its run reads**: by the type of the resources its
   run takes. Photographs and the SIFT index are the resources built, and
   Expand All Track Views reads both. A run at given settings can read less
@@ -1681,13 +1695,6 @@ gives the reasons:
   speaks for the whole package. So the choice is for the package: no
   stubs, stubs for all of the extension's modules with `py.typed`, or one for
   `ops` alone, which some editors read without the marker.
-- **What MCP returns**: the sentence and the values that are not per element, and
-  the others on request. The recommended answer. The values schema marks a value
-  per point by its field type, `PerPoint`. Part 3 of step 4 left it open: the
-  tool of an op returns the sentence and no values, as before. It is built with
-  the move of the two ops' MCP tools onto the shared path, the rest of step 5.
-  Until then the per-point statuses are the field `points` of the two ops'
-  values, which Python returns whole.
 
 ## Migration plan
 
@@ -1770,10 +1777,8 @@ One op at a time, each step leaving every surface working:
    holds, once, the gate, the map, the version, the cancel and the
    Action Log row (the fold of pending edits is the op's); MCP's one `Command`
    variant, `RunOp`, that every such op's tool parses to, with its schema and
-   parse from the registry; and one settings dialog for any op, beside the two
-   of the normal steps and of Expand All Track Views, whose ops step 5 moves.
-   `start_op` refuses an op that reads photographs, and has the place where
-   step 5 prepares them.
+   parse from the registry; and one settings dialog for any op, beside the one
+   of the normal steps.
    The step is done, since each of these holds:
    - `PruneCoveredOptions` is the only place that states the four settings and
      their defaults, and MCP takes `min_observations`;
@@ -1788,7 +1793,7 @@ One op at a time, each step leaving every surface working:
    - a test walks `registry::OPS` and finds each op on each surface, or a stated
      reason why it is not there;
    - a test runs the op through each surface and finds the same reconstruction, a
-     run that changes nothing pushing no version, and a cancelled one reported as
+     run that changes nothing leaving it as it was, and a cancelled one reported as
      cancelled;
    - what each surface returns, prints and refuses is as before, apart from what
      the [settled](#settled-choices) and [open choices](#open-choices) change,
@@ -1807,18 +1812,19 @@ One op at a time, each step leaving every surface working:
    help functions and sentences that Python and `sfm xform` had for the two are
    gone.
 
-   Part 2 is built in two changes. The first is built: the per-point statuses of
+   Part 2 is built. The per-point statuses of
    the two reports are `PerPoint` values, and Refine All Normals says "unchanged"
-   on every surface, the viewer pushing no version. The second is left:
-   `start_op` prepares the photographs of an op that declares
+   on every surface. `start_op` prepares the photographs of an op that declares
    them, decoding under the task's progress with the node's photograph cache; the
-   viewer's start function, job, gate and sentence of each of the two, their two
-   settings dialogs where the shared one can serve, and their `Command` variants
-   in MCP are removed; and what MCP returns of an op's values
-   ([open choices](#open-choices)) is built. Refine All Normals keeps its
-   submenu with an entry per member.
+   viewer's start function, job, gate and sentence of each of the two, the
+   settings dialog of Expand All Track Views, for which the shared one serves, and
+   their `Command` variants in MCP are gone; every run that finishes pushes a
+   version; and what MCP returns of an op's values
+   ([settled choices](#settled-choices)) is built. Refine All Normals keeps its
+   submenu with an entry per member, and the dialog of the normal steps. The two
+   MCP tools keep the descriptions written for them.
 
-   The step is done when no surface calls `refine_normals_by`
+   The step is done, since no surface calls `refine_normals_by`
    for a whole reconstruction, the counts of `RefineNormalsReport` are values,
    and the binding, start function, job and sentences written by hand for each
    of the two are gone.

@@ -97,7 +97,7 @@ impl ReportPage {
 /// `fill_surface_gaps`: start the run at the call's settings, and answer with its
 /// version and report or with a handle, whichever the clock reaches first.
 ///
-/// It replies the way [`super::edit::refine_all_normals`] does: every site is
+/// It replies the way [`super::edit::refit_all_points`] does: every site is
 /// a track measured on the bench, so any node of real size outlives
 /// [`super::REPLY_DIRECTLY_WITHIN`] and answers with a
 /// [`super::BackgroundReply`] the frame resolves. A refusal to begin, a

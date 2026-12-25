@@ -20,8 +20,8 @@ Related specs:
 (the run underneath: what one point's expansion is, the points that are
 skipped, the write), [../../ops.md](../../ops.md) (the op Expand All Track
 Views, whose params the dialog and the wire's tool read),
-[refine-all-normals.md](refine-all-normals.md) (the entry this one is built
-as), [../scene-graph.md](../scene-graph.md) (the reconstruction row's menu),
+[refine-all-normals.md](refine-all-normals.md) (the other entry whose op reads
+photographs), [../scene-graph.md](../scene-graph.md) (the reconstruction row's menu),
 [../background-tasks.md](../background-tasks.md) (the worker),
 [../track-view.md](../track-view.md) (the bench's *Geometry Search* and
 *Commit*, for one track), [../mcp-server.md](../mcp-server.md) §
@@ -51,27 +51,24 @@ Observations...`. It sits directly under `Fill Surface Gaps` and above `Prune
 Covered Observations...`: the first adds points, this adds observations to the
 points there are, and the prune retires observations. The right-click is G3
 of [../interaction-rules.md](../interaction-rules.md): the entry acts on the
-node the menu was opened on, not on the selection, so the panel reports it as
-`SceneGraphResponse::expand_all_track_views`, and `dock.rs` answers with
-`AppState::open_expand_all_track_views`. Its hover text:
+node the menu was opened on, not on the selection, so the panel reports it, as
+the entry of any op, as `SceneGraphResponse::open_op_settings`, the node with the
+op, and `dock.rs` answers with `AppState::open_op_settings`. Its hover text is the
+op's doc and how every op runs:
 
-> Add to every point an observation in each image that sees its patch and
-> that its track's thresholds take in, as Track View's Geometry Search and
-> descriptor search do with every observation kept, as one version. Opens the
-> run's settings first. Removes and moves no observation, and moves no point
-> and no camera. Reads the photograph of every image, and asks the node's SIFT
-> index where it has a current one. Runs on a worker thread and can be
-> cancelled; Undo (Ctrl+Z) removes the added observations.
+> For each point, find the images that see its patch and that its track does
+> not observe, and add an observation in each one that the track's thresholds
+> take in. The images come from the geometry, from the workspace's SIFT index,
+> or from both. No observation a point has is removed or moved. A run that adds
+> none leaves the reconstruction unchanged. Opens its settings first. Runs on a
+> worker thread, as one version, and can be cancelled; Undo (Ctrl+Z) takes the
+> version back.
 
 When the run cannot start, the entry is greyed, with the reason as hover
-text, by one function, `state::edits::expand_refusal`
-([`expand_all_track_views.rs`](../../../crates/sfm-explorer/src/state/edits/expand_all_track_views.rs)),
-which the menu entry, the dialog, the wire's tool and the operation itself
-all ask. Its reasons and their order are Refit All Points'
-([refit-all-points.md](refit-all-points.md) § "Invocation"), asked through
-the gate the two share (`whole_value_bench_refusal` in
-[`refit_all_points.rs`](../../../crates/sfm-explorer/src/state/edits/refit_all_points.rs)),
-with sentences that name this entry's work. They are the run's own refusals
+text, by the function that every op's entry asks, `state::edits::op_refusal`
+([`run_op.rs`](../../../crates/sfm-explorer/src/state/edits/run_op.rs)),
+which the dialog, the wire's tool and the start of the run ask too. The reasons
+after the first two are the op's own (`DynOp::check`), the run's refusals
 of a reconstruction
 ([../../core/bench/expand-track-views.md](../../core/bench/expand-track-views.md)
 § "The run"):
@@ -80,11 +77,11 @@ of a reconstruction
 2. a camera model proposal is open on the node (*"Apply or cancel the camera
    model proposal first."*), which the menu passes in with the busy one;
 3. the observations carry no inline keypoint (a `sift_files` reconstruction):
-   *"This reconstruction's observations are .sift feature indexes with no
-   inline keypoints, and an added observation is a keypoint at the projection
-   of its point's patch. Convert to Embedded Patches first."*;
-4. the points carry no patch frame: *"This reconstruction's points carry no
-   patch frame to project into the images."*;
+   *"Expanding the track views needs an embedded_patches reconstruction; this
+   one's observations are .sift features, so convert it to embedded patches
+   first."*;
+4. the points carry no patch frame: *"The points carry no patch frame to project
+   into the images."*;
 5. no image carries a pose.
 
 Whether every photograph can be read is not asked by the gate, which runs
@@ -100,16 +97,13 @@ with the version.
 The entry opens a dialog, *Expand All Track Views*, in which the reviewer
 changes any setting of the run before it starts. It is a settings dialog
 ([../property-sheet.md](../property-sheet.md#the-settings-dialog)), whose
-window, height, buttons and keys are the same in every such dialog; its own
-part, its words and the check of the params, is
-[`expand_all_track_views_prompt.rs`](../../../crates/sfm-explorer/src/expand_all_track_views_prompt.rs).
-It is opened by `AppState::open_expand_all_track_views` on the node the menu
-was opened on, and drawn each frame by
-`AppState::show_expand_all_track_views`, which also starts the run it answers
-with. From the top it holds a line that names the node, the
+window, height, buttons and keys are the same in every such dialog, and it is
+the one that every op has
+([../property-sheet.md](../property-sheet.md#the-dialog-of-an-op)), so its words
+and the check of its settings are the op's. From the top it holds the first
+sentence of the op's doc and a line that names the node, the
 [property sheet](../property-sheet.md) of the op's params
-(`ExpandTrackViewsOptions`), and `Run` and `Cancel`. No setting is named in
-the dialog's code: the sheet draws each from the params' schema.
+(`ExpandTrackViewsOptions`), and `Run` and `Cancel`.
 
 The params are one group of settings per source of views, and the sheet
 draws a group as a section that is closed until it is opened. There are two
@@ -118,15 +112,16 @@ switch, *Enabled*, and, while the switch is on, its bar, *Min relative zncc*;
 and *SIFT index*, with its switch, *Enabled*, and, while the switch is on,
 *Constellation target* and *Min inliers*, the descriptor search's settings.
 The dialog is as high as its settings need, by the rule of every settings
-dialog: 620 points wide, with room for the node's line, the section's label,
+dialog: 620 points wide, with room for the text at the top, the section's label,
 three spare lines and the buttons while the section is closed, and higher by
 the two settings once it is opened. Where the window is too small for them the
 settings scroll, and the buttons stay in sight below them.
 
-**`Run` sends the params the sheet holds.** Its answer is an
-`ExpandTrackViewsOptions`, and it goes to
-`AppState::start_expand_all_track_views`, which the wire's tool also calls,
-so what follows, the job, the version and the Action Log entry, is the same.
+**`Run` sends the params the sheet holds.** Its answer is the op with those
+settings, and it goes to `AppState::start_op`, which the wire's tool also calls,
+so what follows, the job, the version and the Action Log entry, is the same. A
+Move Camera lock held on the node is ended first
+([move-camera.md](move-camera.md)), so the run reads the pose the hand left.
 
 **`Run` is greyed while something is wrong**, and the line above the buttons
 says what, first the gate's sentence, the one that greys the menu entry, and
@@ -134,8 +129,8 @@ then the first setting at fault. The settings are checked against their
 schema and by the op's own check (`ExpandAllTrackViews::check_params`), which
 reads nothing of the reconstruction, so what the worker would refuse is
 refused here. With both sources switched off no source of views is on, and
-the line reads *"Cannot run. geometry.enabled: No source of views is switched
-on, so there is nothing to ask for views. Switch one on."*. A typed value
+the line reads *"Cannot run. geometry.enabled: no source of views is switched
+on, so there is nothing to ask for views; switch one on"*. A typed value
 that a setting cannot hold is not taken, as in every settings dialog.
 
 **The settings are kept for the session**, after `Run` or `Cancel`, one set
@@ -154,16 +149,13 @@ up, moves it to that node. No MCP tool opens it, as none opens the Bundle Adjust
 
 The operation is `Operation::EXPAND_ALL_TRACK_VIEWS` (`Expand all track
 views`, cancellable, `Kind::Edit`, on the slow queue, locking the node),
-started by `AppState::start_expand_all_track_views` with the job
-`AppState::expand_all_track_views_job`, both in
-[`expand_all_track_views.rs`](../../../crates/sfm-explorer/src/state/edits/expand_all_track_views.rs).
+started by `AppState::start_op`, as every op that edits a reconstruction is
+([../../ops.md](../../ops.md) § "The surfaces").
 It is on the slow queue for the reason Refit All Points and Refine All
 Normals are: a run renders every point's patch in every image that could see
 it, which on a reconstruction of real size takes far longer than a person
-waits for a bench step. The job is Refine All Normals' with the core call
-swapped for the op ([refine-all-normals.md](refine-all-normals.md) §
-"Mechanism"): on the GUI thread it asks the gate, checks the params with the
-op's own check, clones the value at the cursor and builds a `ViewSources`
+waits for a bench step. On the GUI thread the job asks the gate, clones the value
+at the cursor and builds a `ViewSources`
 naming **every image** of the node, since a point's search renders its patch
 in each image that could see it, not only in the images its track observes;
 on the worker it
@@ -190,18 +182,15 @@ a file that cannot be read fails the run. A node with no index, or with a
 stale one, gives the run the reason (`SiftIndex::Absent`, `NoFile` or
 `Stale`): this is not a refusal, the run asks the geometry alone, and the
 sentence says the index was not asked and why. With the geometry switched
-off as well, such a run asks no source and pushes no version. The job builds
-no index and opens no file; with the index's source switched off it does not
-look at the node's index.
+off as well, such a run asks no source and changes nothing. The job builds
+no index and opens no index file; with the index's source switched off it does
+not look at the node's index and reads no keypoints.
 
-The bar splits 1 : 9 between the decode and the rest. What the job answers
-with follows the op's output (`ReconstructionOutput`), and the job has no
-rule of its own for it. `Next` is answered with `Finished::Produced`, whose
-value is the output's reconstruction and whose `map` is the output's: the
-fold's, since the run itself moves no index. `Unchanged`, which the op gives
-for a run that added no observation, is answered with `Finished::NoChange`
-and the sentence. The op's `OpError::Cancelled` is answered with
-`Finished::Cancelled`.
+The bar splits 1 : 9 between the decode and the rest. The job answers with
+`Finished::RanOp`, which holds the op's output (`ReconstructionOutput`): `Next`,
+with the value and the fold's map, since the run itself moves no index, or
+`Unchanged`, which the op gives for a run that added no observation. The op's
+`OpError::Cancelled` is answered with `Finished::Cancelled`.
 
 The cancel flag is read in front of the decode, between the photographs,
 after the decode, and by the core function in front of each stage and of each
@@ -261,17 +250,22 @@ clause left out where no point was skipped. The reasons are those of
 § "Points that are skipped". The sentence does not name the settings of the
 run.
 
-A run that **adds no observation** pushes no version and writes the same
-sentence, which then begins `added 0 observations to 0 of …`, as an entry
-that is not a failure; a version for it could not be told from one that
-changed the value. Whether a run added none is the op's to say: the job
-pushes no version where the op's output is `Unchanged`. A **cancelled** run pushes no version and writes one
+A run that **adds no observation** pushes a version too, so that one Undo takes
+back one run whatever it found. The version shares the reconstruction of the
+version before it, and its label is the whole sentence, which then begins `added 0
+observations to 0 of …`, so the Edit History panel says that nothing was added.
+Pending point edits stay pending, the selection stays, and a node that was clean
+stays clean. Whether a run added none is the op's to say, by an `Unchanged`
+output. A **cancelled** run pushes no version and writes one
 failed entry, `Expand all track views of seoul_bull cancelled`. A
-**refusal**, from the gate, of the settings or on the worker, pushes no
+**refusal**, from the gate or on the worker, pushes no
 version and writes one failed entry beginning `Expand all track views of
-seoul_bull refused:`; a refusal of the settings names the setting by its
-path, as *"`geometry.enabled`: no source of views is switched on, so there is
-nothing to ask for views; switch one on"*.
+seoul_bull refused:`. Settings the op does not take never reach a run: the dialog
+greys `Run`, and the wire's tool refuses them in its parse.
+
+What became of each point is kept with the version, and the wire's
+`get_op_values` reads it ([../mcp-server.md](../mcp-server.md) §
+"`get_op_values`").
 
 ---
 
@@ -281,7 +275,7 @@ The core function's tests are
 [../../core/bench/expand-track-views.md](../../core/bench/expand-track-views.md)
 § "Testing" and the op's are [../../ops.md](../../ops.md) § "Testing"; what is
 tested here is the wrapping, in
-[`expand_all_track_views/tests.rs`](../../../crates/sfm-explorer/src/state/edits/expand_all_track_views/tests.rs),
+[`run_op/tests/expand_all_track_views.rs`](../../../crates/sfm-explorer/src/state/edits/run_op/tests/expand_all_track_views.rs),
 over the op's tests' input: six points of the seoul_bull ground truth with
 one observation taken out of three of the tracks, read in place with its
 photographs and never written.
@@ -291,9 +285,12 @@ photographs and never written.
   that did not have to move, and an entry whose counts are the value's: every
   observation the input had is in the output, the output holds as many more
   as the entry says were added, to as many points as it says, and a shortened
-  track gained back its image. **A second run adds nothing**, pushes no
-  version and says so in an entry that is not a failure. **Undo** returns the
-  base the node had.
+  track gained back its image. **A second run adds nothing**, pushes a version
+  with the same base and says so in an entry that is not a failure. **Undo** of
+  each returns the base the node had.
+- **The values are kept with the version**: the totals, the count of the points'
+  statuses, and each point's status, which for a shortened track names the image
+  given back.
 - **The setting reaches the run**: at a bar of 1 the entry counts fewer
   candidates than at a bar of 0.
 - **A pending point edit is folded in**, and the selection follows the fold,
@@ -304,16 +301,16 @@ photographs and never written.
   also one no track observes.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
-- **Every source switched off** is refused before anything starts, by the
-  path of the first switch, as a failed entry.
 - **A node with no SIFT index** runs on the geometry, and its entry says the
   index was not asked because there is no index file.
 - **A node with a current SIFT index**, the SIFT index's own fixture in a
   temporary directory, gives the run its index: with the index the one
   source on, the run has candidates. After a `.sift` file is extracted again
-  the node's index is stale, and the run says so, asks no source and pushes
-  no version. What the op does with each is tested with the op
-  ([../../ops.md](../../ops.md) § "Testing").
+  the node's index is stale, and the run says so, asks no source and makes a
+  version that holds the same reconstruction. With a `.sift` file that cannot be
+  read, a run that asks the index fails and names the file, and a run with that
+  source switched off reads no keypoints and is not affected. What the op does
+  with each is tested with the op ([../../ops.md](../../ops.md) § "Testing").
 - **The label and the sentence** are tested with the op, in
   [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs)
   ([../../ops.md](../../ops.md) § "Testing").
@@ -325,26 +322,25 @@ photographs and never written.
   node, and nothing starts. It is drawn and dead, with the gate's sentence,
   on a `sift_files` node, a node with no frames and a busy node.
 - **The dialog**
-  ([`expand_all_track_views_prompt/tests.rs`](../../../crates/sfm-explorer/src/expand_all_track_views_prompt/tests.rs)):
-  the geometry's section is closed until it is opened, and the dialog is
-  higher while it is open; the SIFT index's section holds its switch and its
-  two settings; `Run` with nothing set
-  gives the op's default params; after an edit it gives the setting made,
-  also after `Cancel`, and Enter runs; it runs with one source switched off
-  and is refused, by its button and by
-  Enter, with both switched off, with the first switch's path in the line
-  above the buttons and the bar off the form, and in the gate's sentence
-  while the node is busy and on a node with no inline keypoints; Enter and
-  Escape in a box leave the dialog up; it closes with its node; the entry of
-  another node moves it there with the settings made; and in a small window
-  the buttons keep their place inside the window.
+  ([`op_settings_prompt/tests/expand_all_track_views.rs`](../../../crates/sfm-explorer/src/op_settings_prompt/tests/expand_all_track_views.rs)):
+  it starts at the op's defaults with the geometry's section closed until it is
+  opened, and is higher while it is open; the SIFT index's section holds its
+  switch and its two settings; a setting made is kept after `Cancel`;
+  `Run` starts the op on a node with its photographs, which lands as a version;
+  it runs with one source switched off, and `Run` is refused with both switched
+  off, with the first switch's path in the line above the buttons and the bar off
+  the form; and in a small window
+  the buttons keep their place inside the window. What the dialog of every op
+  does is tested on Prune Covered Observations ([../../ops.md](../../ops.md) §
+  "Testing").
 - **The operation is cancellable**, held to its claim by the test that
   cancels every operation declaring so
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)).
 - **The wire**: `expand_all_track_views` defers to the worker under the
   operation's name and comes back with the version, whose report gives the
-  observations the value gained, and a second call answers with the version
-  the node stands at and `changed: false`; its settings parse to the op's
+  observations the value gained and whose values count them and the points'
+  statuses, and a second call answers with a version of the same reconstruction
+  and `changed: false`; its settings parse to the op's
   params, with a setting left out at its default, and a setting the op does
   not take, a key it does not have and every source switched off are refused
   at the parse by the setting's path; it is refused at once on a node with no

@@ -124,7 +124,7 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and thirty-five tools. Twenty-nine read -- twenty-eight that answer with JSON, and
+One hundred and thirty-six tools. Thirty read -- twenty-nine that answer with JSON, and
 `screenshot`, which closes the loop by handing back a picture -- ninety-six
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
@@ -249,6 +249,7 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
+| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views` or `prune_covered_observations` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
 | `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -4403,16 +4404,23 @@ human's. Neither is special-cased anywhere.
   "label": "Deleted point 1207 in seoul_bull",
   "dirty": true,                        // the cursor is off the version on disk
   "report": "Deleted point 1207 in seoul_bull (v6 → v7)",
-  "changed": true }                     // whether the cursor moved
+  "changed": true }                     // whether the reconstruction changed
 ```
 
-**`changed` is whether the call moved the history.** It is read off the cursor
+**`changed` is whether the call moved the history**, except for a run of
+`refine_all_normals`, `expand_all_track_views` or `prune_covered_observations`. It is read off the cursor
 before and after the call, or, for an edit that runs on a worker, off whether
 the run pushed a version. An edit that was allowed to run and found nothing to
 do pushes no version and answers `changed: false`, with `serial` and `cursor`
 the version the node still stands at and `report` the edit's own no-effect
 sentence, so an agent tells the two cases apart without comparing serials
-across calls ([bench.md](bench.md) § "The wire"). The cursor moves below
+across calls ([bench.md](bench.md) § "The wire"). Those three tools run an op
+([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
+that one `undo` takes back one call. For them `changed` is whether that version has
+another reconstruction than the one before it: a run that found nothing to do
+answers `changed: false`, with `serial` and `cursor` the version it made. Their
+reply also has `values`, what the run measured
+(§ "`prune_covered_observations`"). The cursor moves below
 (`undo`, `redo`, `jump_to_version`) answer without it.
 
 **`report` is the sentence the edit recorded**, and it is where each family's own
@@ -5856,16 +5864,23 @@ was stored, how many were turned to a plane found with low confidence, how many 
 turned by Grown Plane alone and how many were given a measured patch surface,
 the points whose normal the step kept with why (no view joined, a large turn on
 weak evidence or no plane found), the points left as they were with the reason
-for each, the points at infinity skipped, and the median turn. A run
+for each, the points at infinity skipped, and the median turn. The
+reply's `values` has the same counts by name, and `get_op_values` gives what
+became of each point. A run
 that turns no normal away from the stored one and discards no measured patch
-surface pushes no version: the reply names the version the node stands at, with
-`changed: false` and the same sentence.
+surface makes a version that holds the same reconstruction, and answers
+`changed: false` with the same sentence.
 
-It refuses in `AppState`'s own words, which are the words the greyed `Refine
+It is the tool of the op Refine All Normals, and what §
+"`prune_covered_observations`" says of an op's command, version and reply holds for
+it. Its description is written for the tool, and its one setting is the step: the
+op's `point_indexes` is no argument.
+
+It refuses in the op's words, which are the words the greyed `Refine
 All Normals` entry in the Scene tree carries for either step, for the reasons `refit_all_points`
 refuses for and in its order: a reconstruction whose observations are `.sift`
-feature indexes with no inline keypoint (the sentence names `Convert to
-Embedded Patches`), one whose points carry no patch frame, and one with no
+feature indexes with no inline keypoint (the sentence says to convert it to
+embedded patches), one whose points carry no patch frame, and one with no
 posed image.
 
 #### The `normal` argument
@@ -5888,7 +5903,7 @@ An op id that names no member, such as `grown_plane`, is refused with the three
 ids. A value that is in range and that the step refuses, an odd `cell_side`, is
 refused in the call as well, in the step's words.
 
-The catalog of every tool is about 298 KB of JSON written without spaces, of
+The catalog of every tool is about 300 KB of JSON written without spaces, of
 which the input schemas of the two tools are about 6 KB together.
 
 ### `get_choice_settings`
@@ -6151,11 +6166,15 @@ It runs on a worker thread and comes back with the version, as
 version reply, whose `label` is `Expanded the track views of <label>` and
 whose `report` is the Action Log's sentence, both written by the op
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
-version"). The sentence carries the op's values: the observations added, the
-points that gained one out of the points searched, the candidates, what each
-source added or why the SIFT index was not asked, and the
-points skipped by reason. A run that adds no observation pushes no version: the reply names the
-version the node stands at, with `changed: false` and the same sentence.
+version"). The sentence carries the counts of the op's values: the observations
+added, the points that gained one out of the points searched, the candidates,
+what each source added or why the SIFT index was not asked, and
+the points skipped by reason. The reply's `values` has them by name, and
+`get_op_values` gives what became of each point. A run that adds no observation
+makes a version that holds the same reconstruction, and answers `changed: false`
+with the same sentence. What § "`prune_covered_observations`" says of an op's
+parse, command, version and reply holds for this tool; its description is written
+for it.
 
 It is refused at once, starting nothing, for the reasons that grey the menu
 entry. For a busy node, observations with no inline keypoints, points with no
@@ -6214,15 +6233,82 @@ an agent read before the call no longer means what it meant. It answers the two
 ways `bundle_adjust` does, with `"operation": "Prune covered observations"`, and
 polls the cancel flag between its stages.
 
-A prune that retires nothing **pushes no version** and reports that it had no
-effect, answering `changed: false` at the version the node still stands at,
-which is the difference between an operation that ran and found nothing and one
-that was refused. A refusal begins `Prune covered observations of <label>
+**The reply is an edit's with `values`**, what the run measured, under the names
+of the op's values schema:
+
+```jsonc
+// expand_all_track_views { "reconstruction_label": "seoul_bull" }
+{ /* the version reply */
+  "changed": true,
+  "values": { "points": { "count": 280 },   // one entry per point: its count alone
+              "searched": 280, "expanded": 31, "candidates": 74, "added": 40,
+              "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
+```
+
+A value of the whole run is given as it is. A value with an entry per point
+(`PerPoint`, [../params.md](../params.md#a-value-per-point)) is given as `{
+"count": n }`, since a reconstruction can have hundreds of thousands of points;
+[`get_op_values`](#get_op_values) gives the entries of the points a call names. Which
+is which comes from the schema, so no op is named in the code. The prune has no
+value per point.
+
+A prune that retires nothing reports that it had no effect and answers
+`changed: false`, with the version it made, which holds the same reconstruction as
+the one before it. An operation that was refused makes no version and answers with
+an error. A refusal begins `Prune covered observations of <label>
 refused:` and goes on with the words the greyed `Prune Covered Observations...`
 entry in the Scene tree carries, which are the op's: a reconstruction whose
 points carry no patch frame has no footprint to read, one whose observations
 carry no pixel has nowhere for a footprint to sit, and one no image of which
 carries a pose projects nothing.
+
+### `get_op_values`
+
+What the run of an op that made one version of a reconstruction reported, with
+its record of each point the call names. It reads the runs of every op that goes
+through `AppState::start_op`, from its tool or from the Scene panel, and is
+implemented in
+[mcp/op_values.rs](../../crates/sfm-explorer/src/mcp/op_values.rs), which names no
+op. The run's values are kept with the version it made
+([../ops.md](../ops.md) § "The surfaces").
+
+```jsonc
+// get_op_values { "reconstruction_label": "seoul_bull", "serial": "v2",
+//                 "points": [12, "pt3d_6e010380_40"] }
+{ "reconstruction_label": "seoul_bull",
+  "serial": "v2",                 // the version the run made
+  "cursor": "v3",                 // the version a bare index of `points` is in
+  "label": "Expanded the track views of seoul_bull",
+  "op": "expand_all_track_views",
+  "values": { "points": { "count": 280 }, "added": 40, /* … as the run's reply */ },
+  "points": [
+    { "point": 12, "index": 13,   // its index in v2
+      "records": { "points": { "outcome": { "kind": "searched", "candidates": 1,
+                                            "added": 1, "added_images": [4] } } } },
+    { "point": "pt3d_6e010380_40", "index": null, "records": null,
+      "refused": "seoul_bull: the point pt3d_6e010380_40 names is not in …" } ] }
+```
+
+- **`serial`** is the version, as `jump_to_version` takes it. Without it the
+  version is the newest one in the history that a run of an op made, also where
+  the cursor has been moved before it.
+- **`points`** is at most 500 points, each an index or a `pt3d_` id. Without it
+  `points` is empty, and the call reads the values of the run, which is how to get
+  them after a tool answered with a `running: true` handle.
+- **A bare index is one of the version at the cursor**, and is followed from there
+  to the run's version through the maps of the history. An id is found in the run's
+  version, so the id of a point deleted since still reads its record.
+- **`records`** has one key per value per point of the op, the value's name, or its
+  dotted path where it is inside a group, with the point's record there without its
+  index, or null where the run reported nothing for the point.
+- **A point that the run's version does not have** has `index` and `records` null
+  and the reason in `refused`; the other points of the call are answered.
+- **A version the history released** to keep within its memory budget
+  ([document-model.md](document-model.md) § "The history budget") has lost its
+  records. Its `values` are still given, and a call that names points is refused.
+- **It is refused where no op's run made the version**, naming the versions that
+  one did, or saying that there is none. The values last for the session: they are
+  not saved with the file.
 
 ### The bench family
 
@@ -8265,11 +8351,18 @@ where a test hands no host over.
   no item on its bench focused and names the focused item in its label once
   there is one; a bake is one `Edit` row, leaves the transform at the identity and
   the node dirty, and its undo restores the transform the bake consumed.
+- **A run's records are read back** by `get_op_values`, in `mcp::tests::op_values`:
+  without a `serial` it reads the newest run's version; with one, a bare index of
+  the version at the cursor is followed back to the run's version past a deletion
+  and a renumbering, and the id of the point deleted since still reads its record,
+  which the later run's version refuses for that point alone; a version no op's run
+  made is refused with the versions one did; and of a released version the values
+  are given and a call that names points is refused.
 - **The spec's own counts are read back**: the tool count, the number of reads
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and thirty-five tools**, twenty-nine of them reads, six of the
+- **The catalog is one hundred and thirty-six tools**, thirty of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

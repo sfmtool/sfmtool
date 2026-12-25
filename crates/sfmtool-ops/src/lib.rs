@@ -16,9 +16,9 @@
 //! Views and Prune Covered Observations. `sfmtool.ops.run` in Python and the
 //! options of `sfm xform` that run an op take each of the last three through
 //! code that names no op, which reads the photographs the op declares. In the
-//! viewer, `AppState::start_op` with its menu entries, settings dialog and MCP
-//! tool does so for Prune Covered Observations, and the other two and the
-//! normal steps have code of their own.
+//! viewer `AppState::start_op` does so, for the menu entries, the settings
+//! dialogs and the MCP tools of the three, and the normal steps, which turn one
+//! track, have code of their own.
 //!
 //! What a run reads besides its ports is a resource, which the caller
 //! prepares and passes in an [`OpContext`]: the decoded [`Photographs`], and

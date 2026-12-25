@@ -57,10 +57,12 @@ Observations...`. It sits directly under `Refit All
 Points` because it is the same kind of run over the bench's steps: the refit
 moves each point and keeps the way it faces, this turns each patch and keeps
 its centre. It acts on the node the menu was opened on, not on the selection,
-so the panel reports the step chosen as
-`SceneGraphResponse::refine_all_normals`, the node with the
-`NormalStep` (an op id with its params, [`normal_step.rs`](../../../crates/sfm-explorer/src/normal_step.rs)) the entry names, and `dock.rs` answers with
-`AppState::start_refine_all_normals`. Opening the submenu runs nothing. The
+so the panel reports the entry chosen as `SceneGraphResponse::run_op`, the node
+with the op Refine All Normals ([../../ops.md](../../ops.md)) set to the step the
+entry names, and `dock.rs` answers with `AppState::start_op`. The entry's step is a
+`NormalStep` (a normal op's id with its params,
+[`normal_step.rs`](../../../crates/sfm-explorer/src/normal_step.rs)), whose
+`refine_all` gives the op with the step as its `normal`. Opening the submenu runs nothing. The
 hover text of `Grown Plane`:
 
 > Turn every finite point's patch to its grown-plane normal, as Track View's
@@ -104,25 +106,20 @@ rest of the version.
 
 When the refinement cannot run, `Refine All Normals` is drawn as a greyed entry
 rather than a submenu, as `Align to` is, since a submenu that does not open
-cannot say why. It is greyed, with the reason as hover text, by one function,
-`state::edits::refine_refusal`
-([`refine_all_normals.rs`](../../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs)),
-which the menu entry, the wire's tool and the operation itself all ask. Its
-reasons and their order are Refit All Points'
-([refit-all-points.md](refit-all-points.md) § "Invocation"), asked through the
-gate the two share (`whole_value_bench_refusal` in
-[`refit_all_points.rs`](../../../crates/sfm-explorer/src/state/edits/refit_all_points.rs)),
-with sentences that name this entry's work:
+cannot say why. It is greyed, with the reason as hover text, by the function that
+every op's entry asks, `state::edits::op_refusal`
+([`run_op.rs`](../../../crates/sfm-explorer/src/state/edits/run_op.rs)), which
+the dialog, the wire's tool and the start of the run ask too. The reasons after
+the first two are the op's own (`DynOp::check`), as is their order:
 
 1. an operation is already running on the node (the busy sentence);
 2. a camera model proposal is open on the node (*"Apply or cancel the camera
    model proposal first."*), which the menu passes in with the busy one;
 3. the observations carry no inline keypoint (a `sift_files` reconstruction):
-   *"This reconstruction's observations are .sift feature indexes with no
-   inline keypoints, and refining a normal writes each point's record,
-   keypoints included, as a commit does. Convert to Embedded Patches first."*;
-4. the points carry no patch frame: *"This reconstruction's points carry no
-   patch frame for a normal step to turn."*;
+   *"Refining the normals needs an embedded_patches reconstruction; this one's
+   observations are .sift features, so convert it to embedded patches first."*;
+4. the points carry no patch frame: *"The points carry no patch frame for the
+   step to turn."*;
 5. no image carries a pose.
 
 Whether every photograph can be read is not asked by the gate, which runs every
@@ -166,9 +163,11 @@ their place when such text comes or goes. The height changes when another step
 is chosen, or when a section of the form is opened or closed.
 
 **`Run` sends only the settings that were set.** Its answer is a `NormalStep`
-with the params the sheet's value holds, and it goes to
-`AppState::start_refine_all_normals` as an entry's step does, so what follows,
-the job, the version and the Action Log entry, is the same. With nothing set it
+with the params the sheet's value holds, and it goes to `AppState::start_op` as
+an entry's step does, so what follows,
+the job, the version and the Action Log entry, is the same. A Move Camera lock
+held on the node is ended first ([move-camera.md](move-camera.md)), as `Run` of
+every op's dialog does, so the run reads the pose the hand left. With nothing set it
 is the same step as the submenu's entry for that op. A setting set to its
 default is sent too, and is one run with the setting left out.
 
@@ -219,42 +218,40 @@ clear, or an undo past its put, and when the node is closed.
 
 The operation is `Operation::REFINE_ALL_NORMALS` (`Refine all normals`,
 cancellable, `Kind::Edit`, on the slow queue, locking the node), one operation
-for both steps, started by `AppState::start_refine_all_normals` with the job
-`AppState::refine_all_normals_job`, both in
-[`refine_all_normals.rs`](../../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs).
-The job is Refit All Points' with the core call swapped
-([refit-all-points.md](refit-all-points.md) § "Mechanism"): on the GUI thread
-it asks the gate, clones the value at the cursor and builds a `ViewSources`
-naming every image some live point observes; on the worker it
+for both steps, started by `AppState::start_op` with the op Refine All Normals,
+as every op that edits a reconstruction is ([../../ops.md](../../ops.md) §
+"The surfaces"). The job prepares what the op says it reads, here the photographs
+of the images some live point observes: on the GUI thread it asks the gate, clones
+the value at the cursor and builds a `ViewSources` naming those images; on the
+worker it
 
 1. **decodes the photographs** in a `decode images` phase, and a photograph
    that cannot be read **fails the run** with *"Cannot read <image>."*, pushing
    no version;
-2. **folds the overlay in** where it is not empty, in a `materialise` phase;
-3. calls [`bench::refine_normals_by`](../../core/bench/refine-normals.md) on that
-   value with the configured step of the `NormalStep`, which for a step's menu
-   entry is the chosen step at its default options, the options Track View's
-   *Grown Plane Normal* and *Masked Plane Normal* run, and whose stages
-   (`refine normals` and `write back`, with `colour test` before them where the
-   masked-plane normal runs over a value that holds patch surfaces and whose
-   colour model calibrates an image and stores no colour test) nest under the
+2. runs the op, which folds the overlay in where it is not empty, in a
+   `materialise` phase, and calls
+   [`bench::refine_normals_by`](../../core/bench/refine-normals.md) on that value
+   with the chosen step, which for a menu entry is at the options Track View's
+   *Grown Plane Normal* and *Masked Plane Normal* run. Its stages (`refine normals` and
+   `write back`, with `colour test` before them where the masked-plane
+   normal runs over a value that holds patch surfaces and whose colour
+   model calibrates an image and stores no colour test) nest under the
    operation's. The images the job decodes are those some point observes,
    which is what reading the colour test takes; where the model stores no
    test and one of them lacks its photograph, the run would decide
    every visibility bit by cell shift and its Action Log sentence would end
    `, visibility bits decided by cell shift, as the colour test was not
-   read and needs the photograph of every image a point observes`. It calls
-   the run with a region pool it makes for
+   read and needs the photograph of every image a point observes`. The job runs
+   the op with a region pool it makes for
    the call; a `read regions` phase after it notes how the run's reads
    reached their pixels ([../bench.md](../bench.md) § "The two steps that
    read photographs").
 
-The bar splits 1 : 9 between the decode and the rest. A run that wrote a point
-answers with `Finished::Produced`, whose `map` is the fold's `PointMap::Rows`
-(where there was a fold) chained with the identity, since the refinement moves no
-index. One that wrote none (`RefineNormalsReport::changed` is false, by which the
-op too says that its input is unchanged) answers with `Finished::NoChange` and
-the sentence.
+The bar splits 1 : 9 between the decode and the rest. The job answers with
+`Finished::RanOp`, which holds the op's output: for a run that wrote a point the
+next value with the fold's map, since the refinement moves no index, and for one
+that wrote none (`RefineNormalsReport::changed` is false) that the input is
+unchanged.
 
 The cancel flag is read in front of the decode, between the photographs, after
 the decode, and by the core function in front of each stage and of each point's
@@ -348,13 +345,20 @@ normals of seoul_bull cancelled`. A **refusal**, from the gate or on the
 worker, pushes no version and writes one failed entry beginning `Refine all
 normals of seoul_bull refused:`.
 
-A run that **writes no point** pushes no version and writes the same sentence as
-an entry that is not a failure, with no serials at its end. The
-pending point edits stay pending and the selection stays on its point. That is a
+A run that **writes no point** pushes a version too, so that one Undo takes back
+one run whatever it found. The version shares the reconstruction of the version
+before it, and its label is the whole sentence, so the Edit History panel says
+that no point turned. The
+pending point edits stay pending, the selection stays on its point, and a node
+that was clean stays clean. That is a
 run that turned no normal, or turned each only to what its point stores (`3 of 8
 finite points turned, 3 of them as stored`), and discarded no measured patch
 surface. A run that turned no normal and discarded a surface wrote those points,
-so it pushes its version.
+so its version has another reconstruction.
+
+What became of each point is kept with the version, and the wire's
+`get_op_values` reads it ([../mcp-server.md](../mcp-server.md) §
+"`get_op_values`").
 
 ---
 
@@ -363,7 +367,7 @@ so it pushes its version.
 The core function's tests are
 [../../core/bench/refine-normals.md](../../core/bench/refine-normals.md) §
 "Testing"; what is tested here is the wrapping, in
-[`refine_all_normals/tests.rs`](../../../crates/sfm-explorer/src/state/edits/refine_all_normals/tests.rs),
+[`run_op/tests/refine_all_normals.rs`](../../../crates/sfm-explorer/src/state/edits/run_op/tests/refine_all_normals.rs),
 over Refit All Points' fixture, and beside the other entries' tests.
 
 - **The run pushes one version with a new base**, an empty overlay, the same
@@ -376,9 +380,10 @@ over Refit All Points' fixture, and beside the other entries' tests.
   with no per-cell state, and Undo returns the base.
 - **A pending point edit is folded in**, and the selection follows the fold.
 - **A run that turns nothing**, over the points with one observation that are left
-  when the others are deleted, pushes no version: the deletions stay pending, the
-  selection keeps its index, and the entry says that no point turned and is not a
-  failed one.
+  when the others are deleted, pushes a version that shares the document of the one
+  before it: the deletions stay pending, the selection keeps its index, the
+  version's label and the entry say that no point turned, the entry is not a failed
+  one, and Undo leaves the deletions.
 - **A cancelled run**, of either step, pushes no version and writes the failed
   `cancelled` entry.
 - **A photograph that cannot be read** fails the run and names the image.
@@ -416,8 +421,9 @@ over Refit All Points' fixture, and beside the other entries' tests.
   refused value's or the gate's comes or goes, also when the step was chosen
   while that text was there or it wraps onto more lines than are spare, in the
   first frame with the changed text as in the later ones, so that a press right
-  after the node becomes free runs the step; and the
-  height does not change while a pointer button is down.
+  after the node becomes free runs the step; the
+  height does not change while a pointer button is down; and `Run` commits a camera
+  held in hand on the node before the run starts.
 - **The dialog on a bench track** (the same file): `Run` runs the step on the
   worker with the settings set, under the version label and the Action Log row
   of the toolbar's button; a masked-plane run continues from the cells of the
@@ -433,8 +439,8 @@ over Refit All Points' fixture, and beside the other entries' tests.
   ([`background/tests.rs`](../../../crates/sfm-explorer/src/background/tests.rs)).
 - **The wire**: `refine_all_normals` with no `normal` defers to the worker
   under the operation's name and comes back with the version labelled `… with
-  the masked-plane normal`; a run that turns nothing answers with the version the
-  node stands at and `changed: false`; it is refused at once on a node with
+  the masked-plane normal`; a run that turns nothing answers with the version it
+  made and `changed: false`; it is refused at once on a node with
   no patch frames; its `normal` parses to the masked-plane step when absent and
   to each of the two steps by its op id, a setting reaches the step, and a name
   that is no op's is refused at the parse with the two ops listed

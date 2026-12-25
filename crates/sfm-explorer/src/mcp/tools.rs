@@ -690,9 +690,14 @@ pub(crate) fn parse(
         "refit_all_points" => Command::RefitAllPoints {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
-        "refine_all_normals" => Command::RefineAllNormals {
+        // An op's tool with an arm of its own: its argument is a normal step,
+        // read as `fit_bench_track_normal` reads one.
+        "refine_all_normals" => Command::RunOp {
             reconstruction_label: args.required_string("reconstruction_label")?,
-            step: args.normal_step(Some(crate::normal_step::NormalStep::masked_plane()))?,
+            op: args
+                .normal_step(Some(crate::normal_step::NormalStep::masked_plane()))?
+                .refine_all()
+                .map_err(|e| args.error(format!("refuses its settings: {e}")))?,
         },
         "fill_surface_gaps" => Command::FillSurfaceGaps {
             request: args.fill_surface_gaps_request()?,
@@ -708,9 +713,10 @@ pub(crate) fn parse(
                 include_dropped: args.optional_bool("include_dropped")?.unwrap_or(false),
             },
         },
-        "expand_all_track_views" => Command::ExpandAllTrackViews {
+        "get_op_values" => Command::GetOpValues {
             reconstruction_label: args.required_string("reconstruction_label")?,
-            params: args.expand_track_views_params()?,
+            serial: args.optional_string("serial")?,
+            points: args.optional_points("points", super::read::MAX_LIMIT)?,
         },
         "get_bench" => Command::GetBench {
             reconstruction_label: args.required_string("reconstruction_label")?,
@@ -2271,6 +2277,35 @@ impl Args<'_> {
             .collect()
     }
 
+    /// At most `most` points, each read as [`Self::point`] reads one; none
+    /// where the call gives no `key`.
+    fn optional_points(&self, key: &str, most: usize) -> Result<Vec<PointQuery>, ToolError> {
+        let expected = "an array of point indexes and point ids";
+        let value = match self.map.get(key) {
+            None | Some(Value::Null) => return Ok(Vec::new()),
+            Some(value) => value,
+        };
+        let array = value
+            .as_array()
+            .ok_or_else(|| self.wrong_type(key, expected, value))?;
+        if array.len() > most {
+            return Err(self.error(format!(
+                "takes at most {most} {key} in one call, and was given {}.",
+                array.len()
+            )));
+        }
+        array
+            .iter()
+            .map(|element| match element {
+                Value::String(text) => parse_point_query(text).map_err(ToolError),
+                other => other
+                    .as_u64()
+                    .map(|index| PointQuery::Index(index as usize))
+                    .ok_or_else(|| self.wrong_type(key, expected, value)),
+            })
+            .collect()
+    }
+
     /// The entries of `create_bench_tracks`: each a point, read as
     /// [`Self::point`] reads one, and the label its item goes on under, read as
     /// [`Self::new_item_label`] reads one.
@@ -2439,30 +2474,6 @@ impl Args<'_> {
                 None => format!("refuses its settings: {error}"),
             })
         })
-    }
-
-    /// `expand_all_track_views`' settings: the params of the op Expand All
-    /// Track Views, read by their schema from every argument but the node's
-    /// label, so a refusal names the setting's path, and then checked by the
-    /// op's own check, which refuses every source of views switched off by
-    /// the path of the switch.
-    fn expand_track_views_params(
-        &self,
-    ) -> Result<sfmtool_core::bench::ExpandTrackViewsOptions, ToolError> {
-        use sfmtool_params::Params;
-        let mut given = self.map.clone();
-        given.remove("reconstruction_label");
-        let refused = |e: &dyn std::fmt::Display| self.error(format!("refuses {e}"));
-        let params =
-            sfmtool_core::bench::ExpandTrackViewsOptions::from_value(&Value::Object(given))
-                .map_err(|e| refused(&e))?;
-        <sfmtool_ops::ExpandAllTrackViews as sfmtool_ops::Op>::check_params(&params).map_err(
-            |e| match e {
-                sfmtool_ops::OpError::Params(e) => refused(&e),
-                e => refused(&e),
-            },
-        )?;
-        Ok(params)
     }
 
     /// The normal step `normal` names, `{ "op": <id>, "params": {…} }`, read as

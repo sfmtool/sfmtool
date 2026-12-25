@@ -25,9 +25,9 @@ three that edit a whole reconstruction (Refine All Normals, Expand All Track
 Views and Prune Covered Observations) run from Python and from `sfm xform`
 through code that names no op: `sfmtool.ops.run`, with a Python function per op
 that calls the same code, and `OpTransform`. In the
-viewer and its MCP endpoint, Prune Covered Observations runs through such code
-too, `start_op`, and the normal steps, Refine All Normals and Expand All Track
-Views through code of their own ([The surfaces](#the-surfaces)). The design in
+viewer and its MCP endpoint they run through such code too, `start_op`, and the
+normal steps, which turn one track, through code of their own
+([The surfaces](#the-surfaces)). The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
 
@@ -280,7 +280,7 @@ pub struct SiftIndexViewSourceOptions {
 - **Ports are declared statically.** `Ports::PORTS` is a constant slice, so a
   surface lists an op's ports without running it, and `PortRole` says what an
   output is: `Replaces(input)` for the next version of that input, which the
-  viewer would push as a version of the input's node, and `New` for a new
+  viewer pushes as a version of the input's node, and `New` for a new
   object. A report is not a port; it is the op's values.
 - **`ObjectType` is closed.** Every object type lives in this workspace, so
   a surface matches on it exhaustively and a new type shows every place that
@@ -381,7 +381,7 @@ pub struct SiftIndexViewSourceOptions {
   anything. `ReconstructionOutput::map` leads from an index of the input to the
   index of the same point there, and carries a selection to it.
 - **`Unchanged` has no map of its own.** It says that the run found nothing to
-  change: there is no value to push as a version, and the input stands with its
+  change: there is no next value, and the input stands with its
   edits pending and its indexes as they were, so an index the caller held before
   the run names the same point after it, and `map()` gives the identity. A run
   that merged the pending edits before it read the points measured them under
@@ -592,9 +592,8 @@ Settings...* open runs them at the settings a person sets in it
 settings dialog"), as `NormalStep`, an op id with its params
 ([`normal_step.rs`](../crates/sfm-explorer/src/normal_step.rs)). The label of
 the version that Refine All Normals pushes, and its Action Log sentence, are
-the op's (`Op::text`), though its job calls core; the job pushes no version where
-the op would say that its input is unchanged, by the same
-`RefineNormalsReport::changed`. `NormalStep`
+the op's (`Op::text`): `NormalStep::refine_all` gives the op with the step as
+its `normal` param, which the viewer's `start_op` runs. For one track `NormalStep`
 also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
@@ -753,19 +752,48 @@ op. A `ConfiguredOp` is an op with settings that `DynOp::check_params` has
 taken. Every surface of the viewer goes through it:
 
 - **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
-  this path does not take, by its ports and by what it reads, then the op's own
-  `check` on the value at the cursor, as a sentence. The menu entry, the
-  dialog, MCP and the start itself ask it. The path does not prepare
-  photographs, so an op that reads them is refused.
+  this path does not take, by its ports, then the op's own `check` on the value
+  at the cursor, as a sentence, then a resource the run reads at its settings that
+  the viewer does not prepare. The menu entry, the dialog, MCP and the start
+  itself ask it.
+- **What the run reads** is prepared once for every op, from `DynOp::run_reads` at
+  the run's settings. For the photographs the start lists the images
+  `PhotographScope::images` gives and where each one's photograph is, and the job
+  decodes them on the worker, through the photograph cache and in a `decode
+  images` phase that has a tenth of the progress bar. A photograph that cannot be
+  read refuses the run and names the image. The job runs the op with a region pool
+  it makes for the call, and a `read regions` phase after the run notes how its
+  reads reached their pixels ([gui/bench.md](gui/bench.md) § "The two steps that
+  read photographs"). The viewer does not prepare the SIFT index: a run that reads
+  it at its settings is refused before it starts, with *"The operation reads the
+  SIFT index, which the viewer does not give it yet."* No op reads the index.
 - **The run** is a background task of the `background::Operation` that
   `Operation::of_op` gives for the op's id
   ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value
   at the cursor. `OpError::Cancelled` lands as a cancel and any other error as a
-  failure, `<operation> of <label> refused: ` and the reason. An `Unchanged`
-  output pushes no version, and a `Next` one is the node's next version, with the
+  failure, `<operation> of <label> refused: ` and the reason; neither pushes a
+  version.
+- **Every run that finishes pushes a version**, so one Undo takes back one run
+  whatever the run found. A `Next` output is the node's next version, with the
   op's map carrying the selection, the bench's origins and the point ids. The
-  version's label and the Action Log's row are the op's texts with the node's
-  name.
+  version of an `Unchanged` one shares the reconstruction of the version before
+  it, as a bench step's version does
+  ([gui/document-model.md](gui/document-model.md)): nothing is copied, the pending
+  point edits stay pending, the selection stays, and a node that was clean stays
+  clean. Like any version it discards the versions that were undone. The Action
+  Log's row is the op's label with the node's name, a colon and the op's
+  sentence. The version's label is the op's label for a `Next` output, and the
+  whole sentence for an `Unchanged` one, so that the Edit History panel says that
+  the run changed nothing.
+- **The values are kept with the version** the run made, as an `OpRun`
+  ([values.rs](../crates/sfm-explorer/src/state/edits/run_op/values.rs)): the
+  values of the whole run, with the count of entries in the place of each value
+  per point, and the entries themselves apart from them. The values schema says
+  which value is per point (`FieldType::PerPoint`), at any depth of it. The entries
+  are held as JSON text, which takes a fraction of the memory of a tree of JSON
+  values, and their bytes count toward the history's budget. When the budget
+  releases the version, its entries go with its reconstruction and the values of
+  the whole run stay. They last for the session and are not saved with the file.
 - **The menu** has one entry per op, drawn by `show_op_entry`
   ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)). The rule for an
   op with settings that is not a member of an op family: it gets one entry, named
@@ -777,13 +805,19 @@ taken. Every surface of the viewer goes through it:
   run at the defaults. The entry's hover text is the
   op's doc and how it runs. The dialog
   ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)) ends a
-  camera held in hand on the node before `Run` starts the op, as MCP does before
-  the tool of an op.
+  camera held in hand on the node before `Run` starts the op, as the family's
+  dialog does and as MCP does before the tool of an op.
 
-**MCP** has a tool per such op, named by the op's id, with the op's doc and the
-JSON Schema of its params. It parses to `Command::RunOp`, a node's label and a
-`ConfiguredOp`, and runs through `start_op`
-([gui/mcp-server.md](gui/mcp-server.md) § "`prune_covered_observations`").
+**MCP** has a tool per such op, named by the op's id, with the JSON Schema of its
+params and the op's doc or a description written for the tool. It parses to
+`Command::RunOp`, a node's label and a `ConfiguredOp`, and runs through `start_op`
+([gui/mcp-server.md](gui/mcp-server.md) § "`prune_covered_observations`"). The
+tool of Refine All Normals takes the normal step alone, as the bench's tool does,
+and `point_indexes` is not among its arguments. The reply has the version, whether
+the reconstruction changed, the sentence, and the values of the whole run, with
+only the count of entries of a value per point. `get_op_values` reads the entries
+of the points a call names, for the run that made a version
+([gui/mcp-server.md](gui/mcp-server.md) § "`get_op_values`").
 
 For the viewer and MCP, one more op of this sort is its `background::Operation`
 constant and its arm of `Operation::of_op`, one `show_op_entry` call at its
@@ -802,18 +836,10 @@ refusals, are the op's, so each source of views in
 | The viewer: `Expand All Track Views...` on a reconstruction row's menu | a dialog, the property sheet of the params ([gui/edits/expand-all-track-views.md](gui/edits/expand-all-track-views.md) § "The settings dialog") | the *Geometry* section's *Min relative zncc* set to 0.5 |
 | MCP: `expand_all_track_views` | the params' keys as arguments beside `reconstruction_label`, each with the params' own JSON Schema ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "reconstruction_label": "seoul_bull", "geometry": { "min_relative_zncc": 0.5 } }` |
 
-The viewer runs the op as a background task, `Operation::EXPAND_ALL_TRACK_VIEWS`,
-whose job decodes the photographs and calls `ExpandAllTrackViews::run` with
-every one of them and, where the params switch the SIFT index on, the index
-the node holds open with every image's keypoints, or the reason it holds no
-current one, as the op's resources. The job pushes a version for a
-`ReconstructionOutput::Next`, with the output's map, and none for an
-`Unchanged`, and reports `OpError::Cancelled` as a cancel.
-The dialog and the tool hold no name of a setting: the dialog draws the sheet
-of `ExpandTrackViewsOptions::schema()` and the tool advertises and parses by
-the same schema. The label of the version and the viewer's Action Log
-sentence, which is also the tool's `report`, are the op's (`Op::text`); the
-tool's reply does not carry the values as an object.
+The viewer runs the op as the background task `Operation::EXPAND_ALL_TRACK_VIEWS`,
+through `start_op`. The dialog and the tool hold no name of a setting: the dialog
+draws the sheet of the op's params schema, and the tool advertises and parses by
+the same schema.
 
 ## Testing
 
@@ -938,22 +964,35 @@ the viewer go through it for the other surfaces:
 ([scene_graph/tests.rs](../crates/sfm-explorer/src/scene_graph/tests.rs)), which
 opens the menu, and `every_op_has_a_tool`
 ([mcp/tests/catalog.rs](../crates/sfm-explorer/src/mcp/tests/catalog.rs)), which
-also compares the tool of each op that `start_op` runs with the op's doc and
-schema.
+also compares the tool of each op that `start_op` runs with the op's schema, and
+with its doc where the tool has no description of its own.
 [`run_op/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests.rs)
 checks `start_op` on Prune Covered Observations: the version holds what core
-gives at settings that are not the defaults; a run that changes nothing or is
-cancelled pushes no version, and the Action Log says which; the selection
+gives at settings that are not the defaults; the version of a run that changes
+nothing shares the reconstruction of the one before it, is labelled with the
+sentence, leaves a clean node clean and the selection where it was, and is taken
+back by one Undo; a cancelled run pushes no version; the selection
 follows the op's map from an input with a deleted point; a refusal is the op's
-reason; and an op that takes a track or reads photographs is refused by what it
-declares.
+reason; an op that takes a track is refused by what it declares; and a run that
+reads the SIFT index is refused, and one that reads photographs is not. The tests
+of the two ops that read photographs are beside it, in
+[`tests/refine_all_normals.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/refine_all_normals.rs)
+and
+[`tests/expand_all_track_views.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/expand_all_track_views.rs),
+the second also checking what is kept with the version.
+[`values/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/values/tests.rs)
+finds the values per point of a report that holds them at the top, in an option,
+in a list and in a variant, and checks that a release drops their entries alone.
 [`op_settings_prompt/tests.rs`](../crates/sfm-explorer/src/op_settings_prompt/tests.rs)
 checks what the op's dialog says, runs and refuses, and that `Run` commits a
 camera held in hand before the op starts; and
 [`mcp/tests/edit.rs`](../crates/sfm-explorer/src/mcp/tests/edit.rs) that the
 tool's version holds what core gives, that it answers `changed: false` for a run
-that changes nothing, and that a refused setting is named by its path, and that the
+that changes nothing, that the reply has the values of the run with a count for a
+value per point, that a refused setting is named by its path, and that the
 tool too commits a held camera first.
+[`mcp/tests/op_values.rs`](../crates/sfm-explorer/src/mcp/tests/op_values.rs)
+checks `get_op_values`.
 [`test_ops_rust_bindings.py`](../tests/rust_bindings/ops/test_ops_rust_bindings.py)
 checks what `run` gives and refuses, on Prune Covered Observations, and
 `op_info`, `op_help` and `parse_op_text`. On six points of the seoul_bull

@@ -483,8 +483,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           turned, unchanged, with low confidence, by Grown Plane \
                           alone, the points whose normal was left unchanged and why, the points left as \
                           they were and why, the points at infinity skipped, and the median \
-                          turn. A run that turns no normal and discards no measured patch \
-                          surface pushes no version and replies changed: false. \
+                          turn, and values has the same counts by name; get_op_values gives \
+                          what became of each point. A run that turns no normal and discards \
+                          no measured patch surface makes a version that holds the same \
+                          reconstruction and replies changed: false. \
                           One version, and it runs on a worker thread, so a refinement \
                           still going after 200 ms replies with running: true and an \
                           operation_id instead of the version; cancel_background_tasks stops \
@@ -720,8 +722,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           case the deleted slots close up first, as delete_point describes. \
                           The report counts the observations added, the points that gained one \
                           out of those searched, the candidates, what each source added, and \
-                          the points skipped and why. A run that adds no observation \
-                          pushes no version and says so. One version, and it runs on a worker \
+                          the points skipped and why, and values has the same counts by name; \
+                          get_op_values gives what became of each point. A run that adds no \
+                          observation makes a version that holds the same reconstruction and \
+                          replies changed: false. One version, and it runs on a worker \
                           thread, so a run still going after 200 ms replies with running: true \
                           and an operation_id instead of the version; cancel_background_tasks \
                           stops it. Needs inline keypoints, a patch frame per point, at least \

@@ -830,11 +830,9 @@ impl DecodedViews {
 
 mod bundle_adjust_passes;
 mod colour_model;
-mod expand_all_track_views;
 mod fill_surface_gaps;
 mod inconsistent_colour;
 mod patch_surfaces;
-mod refine_all_normals;
 mod refit_all_points;
 mod retriangulate_fit;
 mod run_op;
@@ -848,9 +846,6 @@ pub(crate) use colour_model::{
     calibrate_colour_model_refusal, calibrate_images_not_calibrated_refusal, colour_model_state,
     drop_colour_model_refusal, ColourCalibrationKind,
 };
-pub(crate) use expand_all_track_views::expand_refusal;
-#[cfg(test)]
-pub(crate) use expand_all_track_views::tests::expand_state;
 #[cfg(test)]
 pub(crate) use fill_surface_gaps::tests::{filled_state, gap_state, mixed_report};
 pub(crate) use fill_surface_gaps::{fill_surface_gaps_refusal, FillSurfaceGapsRun};
@@ -861,16 +856,17 @@ pub(crate) use inconsistent_colour::{
     CLEAR_INCONSISTENT_COLOUR_OPERATION,
 };
 pub(crate) use patch_surfaces::{drop_patch_surfaces_refusal, to_patch_surfaces_refusal};
-pub(crate) use refine_all_normals::refine_refusal;
-#[cfg(all(test, feature = "mcp"))]
-pub(crate) use refine_all_normals::tests::unturnable_state;
 pub(crate) use refit_all_points::refit_refusal;
 pub(crate) use retriangulate_fit::{
     ConsensusFound, RetriangulateFit, ALL_OBSERVATIONS_LABEL, CONSENSUS_LABEL,
 };
 #[cfg(any(test, feature = "mcp"))]
 pub(crate) use run_op::operation_of;
-pub(crate) use run_op::{op_refusal, ConfiguredOp};
+#[cfg(test)]
+pub(crate) use run_op::tests::expand_state;
+#[cfg(all(test, feature = "mcp"))]
+pub(crate) use run_op::tests::unturnable_state;
+pub(crate) use run_op::{op_refusal, ConfiguredOp, OpRun, RanOp};
 pub(crate) use sort_images::{sort_images_refusal, SORT_IMAGES_BY_NAME};
 
 #[cfg(feature = "mcp")]

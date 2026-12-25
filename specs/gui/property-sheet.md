@@ -17,10 +17,9 @@ The forms in the viewer are in its settings dialogs
 settings, which `Refine All Normals ▸ With Settings...` opens over a
 reconstruction and Track View's *Normal With Settings...* over one bench track
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
-dialog"), the Expand All Track Views dialog
+dialog"), and the dialog of an op, such as Expand All Track Views
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
-settings dialog"), and the dialog of an op that the viewer runs through its one
-run path, such as Prune Covered Observations
+settings dialog") and Prune Covered Observations
 ([edits/prune-covered-observations.md](edits/prune-covered-observations.md)).
 
 ## Interface
@@ -94,9 +93,7 @@ A settings dialog is a window with, from the top, a line that says what `Run`
 does and to what, the property sheet of an operation's params, and `Run` and
 `Cancel`. The viewer has the dialog of the normal steps' settings
 ([edits/refine-all-normals.md](edits/refine-all-normals.md) § "The settings
-dialog"), the Expand All Track Views dialog
-([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
-settings dialog"), and [one for each op](#the-dialog-of-an-op) that
+dialog") and [one for each other op](#the-dialog-of-an-op) that
 `AppState::start_op` runs. All are one piece of code,
 [`settings_prompt.rs`](../../crates/sfm-explorer/src/settings_prompt.rs), which
 names no operation, so what this section says holds for each, and a fix to
@@ -147,22 +144,19 @@ bench track.
 each frame and passes it as a `TargetNow`, its label and the sentence of the
 gate that greys the entry opening the dialog, or `None` once the target is
 gone. So a new dialog is a `Settings` type, a field of `AppState`, and two
-functions:
+functions. For the dialog of the normal steps:
 
 ```rust
-pub(crate) type ExpandAllTrackViewsPrompt = SettingsPrompt<ExpandAllTrackViewsSettings>;
+pub(crate) type NormalSettingsPrompt = SettingsPrompt<NormalSettings>;
 
 // The menu entry's answer:
-self.expand_all_track_views_prompt.ask(id);
+self.normal_settings_prompt.ask(NormalTarget::Recon(id));
 
 // Each frame, with the other dialogs:
-let Some(id) = self.expand_all_track_views_prompt.target() else { return };
-let now = self.node(id).map(|node| TargetNow {
-    label: node.label.clone(),
-    refusal: expand_refusal(node, self.edit_refusal(id).as_deref()),
-});
-if let Some(params) = self.expand_all_track_views_prompt.show(ctx, now.as_ref()) {
-    let _ = self.start_expand_all_track_views(id, &params);
+let target = self.normal_settings_prompt.target()?;
+let now = self.normal_target_now(target); // the label and the gate's sentence
+if let Some(step) = self.normal_settings_prompt.show(ctx, now.as_ref()) {
+    // end a held camera, and start the step on the target
 }
 ```
 
@@ -182,7 +176,8 @@ title, and the first line, which is the first sentence of the op's doc and then
 `DynOp::check_params`, whose refusal is shown at the setting
 `OpError::setting` names. `Run` answers with a `ConfiguredOp`, the op with its
 settings, which `start_op` takes; a Move Camera lock held on the node is ended
-first ([edits/move-camera.md](edits/move-camera.md)). `AppState` holds one prompt per op id, made
+first ([edits/move-camera.md](edits/move-camera.md)), as the dialog of the normal
+steps ends it when it is open on a reconstruction. `AppState` holds one prompt per op id, made
 when `open_op_settings(id, op)` first opens it, so an op needs no dialog code
 of its own, and each op keeps its settings for the session.
 
@@ -353,12 +348,13 @@ alternatives are explained before one is chosen; an op choice holds only the
 params set and keeps them per op; and a tooltip holds the text, the range, the
 default and the key.
 
-The settings dialog has no tests of its own: it is tested through the two
+The settings dialog has no tests of its own: it is tested through the
 dialogs made of it, in
 [`normal_settings_prompt/tests.rs`](../../crates/sfm-explorer/src/normal_settings_prompt/tests.rs),
 which holds the tests of the height, of the buttons' place in every frame and
 of a refused value, and in
-[`expand_all_track_views_prompt/tests.rs`](../../crates/sfm-explorer/src/expand_all_track_views_prompt/tests.rs).
+[`op_settings_prompt/tests.rs`](../../crates/sfm-explorer/src/op_settings_prompt/tests.rs)
+and the module beside it, on two ops.
 
 ## Non-goals
 

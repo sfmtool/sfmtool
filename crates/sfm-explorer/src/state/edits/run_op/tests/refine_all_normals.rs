@@ -1,12 +1,13 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Refine All Normals in the viewer: one version per run of each step and none
-//! for a run that turns nothing, Undo back out of it, the overlay folded in with
-//! the selection following it, the failed entries of a cancel and of an
-//! unreadable photograph, and the refusal in the menu's words. The Action Log's
-//! sentence is the op's, and is tested
-//! with it (`crates/sfmtool-ops/tests/run_contract.rs`).
+//! Refine All Normals through [`AppState::start_op`]: one version per run of
+//! each step, that of a run that turns nothing holding the reconstruction it
+//! was given, Undo back out of it, the overlay folded in with the selection
+//! following it, the failed entries of a cancel and of an unreadable
+//! photograph, and the refusal in the menu's words. The Action Log's sentence
+//! is the op's, and is tested with it
+//! (`crates/sfmtool-ops/tests/run_contract.rs`).
 //!
 //! The step on each point is core's, and is tested there
 //! (`crates/sfmtool-core/src/bench/tests/refine_normals.rs`). The fixture is
@@ -18,19 +19,15 @@ use std::sync::Arc;
 
 use sfmtool_core::SfmrReconstruction;
 
-use crate::action_log::Entry;
+use super::{newest, versions};
 use crate::normal_step::NormalStep;
 use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::state::edits::refit_all_points::tests::refit_state;
 use crate::state::AppState;
 
-/// The newest Action Log entry.
-fn newest(state: &AppState) -> &Entry {
-    state.action_log.entries().next_back().expect("an entry")
-}
-
-fn versions(state: &AppState) -> usize {
-    state.scene[0].history.versions().len()
+/// Starts Refine All Normals of `id` by `step`.
+fn start(state: &mut AppState, id: ReconId, step: NormalStep) -> Result<u64, String> {
+    state.start_op(id, &step.refine_all().expect("the defaults are taken"))
 }
 
 #[test]
@@ -40,8 +37,7 @@ fn a_refinement_pushes_one_version_with_a_new_base_and_undo_restores_the_old_one
     let count = state.scene[0].point_count();
     state.selected_point = Some(PointRef::new(id, 5));
 
-    state
-        .start_refine_all_normals(id, NormalStep::grown_plane())
+    start(&mut state, id, NormalStep::grown_plane())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
@@ -96,8 +92,7 @@ fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
         .expect("a live point");
     state.selected_point = Some(PointRef::new(id, 5));
 
-    state
-        .start_refine_all_normals(id, NormalStep::grown_plane())
+    start(&mut state, id, NormalStep::grown_plane())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
@@ -128,11 +123,13 @@ pub(crate) fn unturnable_state() -> (AppState, ReconId, Vec<u32>) {
     (state, id, left)
 }
 
-/// A refinement that turns no normal pushes no version: the deletions made
-/// before it stay pending, the selected point keeps its index, and the row in
-/// the Action Log says what the run found and is not a failed one.
+/// A refinement that turns no normal pushes a version that holds the
+/// reconstruction it was given: the deletions made before it stay pending, the
+/// selected point keeps its index, the row in the Action Log says what the run
+/// found and is not a failed one, and one Undo takes back the run and leaves
+/// the deletions.
 #[test]
-fn a_refinement_that_turns_nothing_pushes_no_version_and_keeps_pending_edits() {
+fn a_refinement_that_turns_nothing_pushes_a_version_that_keeps_pending_edits() {
     let (mut state, id, left) = unturnable_state();
     // Folded in, the deletions would give this point another index.
     let selected = PointRef::new(id, *left.last().expect("a point left") as usize);
@@ -141,12 +138,11 @@ fn a_refinement_that_turns_nothing_pushes_no_version_and_keeps_pending_edits() {
     let before = state.scene[0].edited().clone();
     assert_eq!(versions(&state), 2);
 
-    state
-        .start_refine_all_normals(id, NormalStep::grown_plane())
+    start(&mut state, id, NormalStep::grown_plane())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 
-    assert_eq!(versions(&state), 2, "a run that turned nothing pushed");
+    assert_eq!(versions(&state), 3);
     let after = state.scene[0].edited();
     assert!(Arc::ptr_eq(&before.base, &after.base));
     assert_eq!(after.deleted_points, before.deleted_points);
@@ -155,13 +151,20 @@ fn a_refinement_that_turns_nothing_pushes_no_version_and_keeps_pending_edits() {
     let entry = newest(&state);
     assert!(!entry.failed, "{}", entry.text);
     let count = left.len();
-    assert_eq!(
-        entry.text,
-        format!(
-            "Refined the normals of demo with the grown-plane normal: 0 of {count} finite \
-             points turned, {count} points left as they were ({count} with too few observations)"
-        )
+    let said = format!(
+        "Refined the normals of demo with the grown-plane normal: 0 of {count} finite \
+         points turned, {count} points left as they were ({count} with too few observations)"
     );
+    let history = &state.scene[0].history;
+    let [from, to] = [1, 2].map(|at| history.versions()[at].serial);
+    assert_eq!(entry.text, format!("{said} ({from} \u{2192} {to})"));
+    let version = history.current_version();
+    assert_eq!(version.label, said);
+    assert_eq!(version.document_serial, history.versions()[1].serial);
+
+    state.undo(id).expect("the run to take back");
+    let after = state.scene[0].edited();
+    assert_eq!(after.deleted_points, before.deleted_points);
 }
 
 /// Of each step.
@@ -170,8 +173,7 @@ fn a_cancelled_refinement_pushes_no_version_and_writes_a_failed_entry() {
     for step in [NormalStep::grown_plane(), NormalStep::masked_plane()] {
         let (mut state, id) = refit_state(None);
         let before = Arc::clone(&state.scene[0].edited().base);
-        state
-            .start_refine_all_normals(id, step.clone())
+        start(&mut state, id, step.clone())
             .expect("the fixture carries keypoints, frames and poses");
         state.cancel_background_tasks();
         state.finish_background_tasks();
@@ -192,9 +194,7 @@ fn a_cancelled_refinement_pushes_no_version_and_writes_a_failed_entry() {
 fn a_photograph_that_cannot_be_read_fails_the_run_and_names_the_image() {
     let (mut state, id) = refit_state(Some(1));
     let name = state.scene[0].recon().image_set.images[1].name.clone();
-    state
-        .start_refine_all_normals(id, NormalStep::grown_plane())
-        .expect("the gate reads no photograph");
+    start(&mut state, id, NormalStep::grown_plane()).expect("the gate reads no photograph");
     state.finish_background_tasks();
 
     assert_eq!(versions(&state), 1);
@@ -214,13 +214,12 @@ fn a_reconstruction_with_no_keypoints_is_refused_in_the_menu_s_own_words() {
         crate::test_support::without_inline_keypoints(SfmrReconstruction::demo(16)),
     ));
     let id = state.selected_recon.expect("a selected reconstruction");
-    let why = state
-        .refine_refusal(id)
-        .expect("the value carries no keypoints");
-    assert!(why.contains("Convert to Embedded Patches"), "{why}");
-    assert!(why.contains("refining a normal"), "{why}");
-    let refused = state
-        .start_refine_all_normals(id, NormalStep::grown_plane())
+    let refine = (NormalStep::grown_plane().refine_all()).expect("the defaults are taken");
+    let why =
+        super::op_refusal(&state.scene[0], None, &refine).expect("the value carries no keypoints");
+    assert!(why.contains("convert it to embedded patches"), "{why}");
+    assert!(why.starts_with("Refining the normals"), "{why}");
+    let refused = start(&mut state, id, NormalStep::grown_plane())
         .expect_err("with no keypoints there is nothing to refine");
     assert!(
         refused.starts_with("Refine all normals of demo refused: "),
@@ -249,8 +248,7 @@ fn a_masked_plane_refinement_pushes_one_version_named_for_its_step() {
     );
     let (mut state, id) = refit_state(None);
     let before = Arc::clone(&state.scene[0].edited().base);
-    state
-        .start_refine_all_normals(id, NormalStep::masked_plane())
+    start(&mut state, id, NormalStep::masked_plane())
         .expect("the fixture carries keypoints, frames and poses");
     state.finish_background_tasks();
 

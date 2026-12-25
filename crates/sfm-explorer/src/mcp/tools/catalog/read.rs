@@ -781,6 +781,74 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "get_op_values",
+            description: "What the run of an operation that made one version of one \
+                          reconstruction reported, with its record of each point asked about: \
+                          for a version made by refine_all_normals, expand_all_track_views or \
+                          prune_covered_observations, or by the Scene panel's entry for one of \
+                          them. serial is the version the run made, op the operation, label the \
+                          version's label and cursor the version the viewer shows. values is \
+                          what the run's own reply carried: the values of the whole run, with \
+                          only the count of entries of each value that has one per point. points \
+                          has one entry per point asked about, in the order asked: point as it \
+                          was given, index, the point's index in the run's version, and records, \
+                          its record in each value per point, by the value's name, null where \
+                          the run reported nothing for the point. A bare index is one of the \
+                          version at the cursor and is followed from there to the run's version; \
+                          a pt3d_<hash>_<index> id is found in the run's version. A point that \
+                          is not in the run's version has index and records null, and refused \
+                          says why. Refused where no operation that reports values made the \
+                          version, and, with points, where the history has released the version \
+                          to keep within its memory budget. The values are session state, not \
+                          saved with the reconstruction.",
+            kind: Read,
+            category: ToolCategory::Editing,
+            schema: object(
+                &[
+                    (
+                        "serial",
+                        json!({
+                            "type": "string",
+                            "description":
+                                "Which version, spelled as get_reconstruction_history spells \
+                                 it: \"v12\". Defaults to the newest version that an operation \
+                                 which reports values made.",
+                        }),
+                    ),
+                    (
+                        "points",
+                        json!({
+                            "type": "array",
+                            "maxItems": crate::mcp::read::MAX_LIMIT,
+                            "description":
+                                "The 3D points whose records to give. With none, only the \
+                                 values of the whole run.",
+                            "items": {
+                                "description":
+                                    "A bare index in the version at the cursor of \
+                                     reconstruction_label, or a full pt3d_<hash>_<index> id.",
+                                "anyOf": [
+                                    { "type": "integer", "minimum": 0 },
+                                    { "type": "string" },
+                                ],
+                            },
+                        }),
+                    ),
+                ],
+                &[("reconstruction_label", edited_label_schema())],
+            ),
+            examples: vec![
+                example(
+                    "Read what the newest run reported for two points",
+                    json!({ "reconstruction_label": DINO, "points": [12, 40] }),
+                ),
+                example(
+                    "Read the values of the run that made version v3",
+                    json!({ "reconstruction_label": DINO, "serial": "v3" }),
+                ),
+            ],
+        },
+        ToolSpec {
             name: "get_fill_surface_gaps_report",
             description: "The report of the latest fill_surface_gaps run (or Scene panel Fill \
                           Surface Gaps) that made the version one reconstruction is at or a \

@@ -84,11 +84,10 @@ impl Command {
             Command::RetriangulatePoint { .. } => "retriangulate_point",
             Command::RetriangulateAllPoints { .. } => "retriangulate_all_points",
             Command::RefitAllPoints { .. } => "refit_all_points",
-            Command::RefineAllNormals { .. } => "refine_all_normals",
             Command::FillSurfaceGaps { .. } => "fill_surface_gaps",
             Command::GetFillSurfaceGapsReport { .. } => "get_fill_surface_gaps_report",
-            Command::ExpandAllTrackViews { .. } => "expand_all_track_views",
             Command::RunOp { op, .. } => op.id(),
+            Command::GetOpValues { .. } => "get_op_values",
             Command::DeleteCameraImage { .. } => "delete_camera_image",
             Command::MoveCameraImage { .. } => "move_camera_image",
             Command::ResectCameraImage { .. } => "resect_camera_image",
@@ -195,14 +194,6 @@ impl Command {
             }
             | Command::RefitAllPoints {
                 reconstruction_label,
-            }
-            | Command::RefineAllNormals {
-                reconstruction_label,
-                ..
-            }
-            | Command::ExpandAllTrackViews {
-                reconstruction_label,
-                ..
             }
             | Command::RunOp {
                 reconstruction_label,
@@ -477,6 +468,7 @@ impl Command {
             | Command::GetMeasurementAutoCommit
             | Command::GetReconstructionHistory { .. }
             | Command::GetFillSurfaceGapsReport { .. }
+            | Command::GetOpValues { .. }
             | Command::GetChoiceSettings { .. }
             | Command::GetBackgroundTasks { .. }
             | Command::GetBench { .. }
@@ -497,9 +489,7 @@ impl Command {
             | Command::RetriangulatePoint { .. }
             | Command::RetriangulateAllPoints { .. }
             | Command::RefitAllPoints { .. }
-            | Command::RefineAllNormals { .. }
             | Command::FillSurfaceGaps { .. }
-            | Command::ExpandAllTrackViews { .. }
             | Command::RunOp { .. }
             | Command::DeleteCameraImage { .. }
             | Command::MoveCameraImage { .. }
@@ -756,6 +746,15 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
             "get_fill_surface_gaps_report {reconstruction_label} {}..{}",
             page.offset,
             page.offset + page.limit
+        ),
+        Command::GetOpValues {
+            reconstruction_label,
+            serial,
+            points,
+        } => format!(
+            "get_op_values {reconstruction_label} {} for {} points",
+            serial.as_deref().unwrap_or("(the newest run)"),
+            points.len()
         ),
         Command::GetBench {
             reconstruction_label,
