@@ -5,10 +5,11 @@
 //! a caller asks about one: the registry's ids, an op's description, its help
 //! and its settings in the text form. Everything goes through
 //! [`DynOp`], so no op is named here and an op added to the registry needs no
-//! code in this file. The photographs an op declares it reads are prepared in
-//! [`photographs`], and [`functions`] makes a Python function of each op that
+//! code in this file. What a run reads ([`DynOp::run_reads`]) is prepared in
+//! [`photographs`] and [`sift_index`], and [`functions`] makes a Python function of each op that
 //! [`run_op`] runs. See `specs/ops.md`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use pyo3::create_exception;
@@ -33,6 +34,7 @@ use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 
 mod functions;
 mod photographs;
+mod sift_index;
 
 create_exception!(
     sfmtool.ops,
@@ -163,6 +165,15 @@ impl PyOpRun {
 /// reconstruction, or an :class:`~sfmtool.patches.ImagePyramidSet`. An op that
 /// reads no photograph uses neither.
 ///
+/// Where the op reads the SIFT index and the settings do not switch that off,
+/// ``sift_index_file`` is the path of the reconstruction's index file, the
+/// ``.kdf`` that :func:`sift_index_path` names for a ``.sfmr`` file. The run
+/// opens it and checks that it is an index of the reconstruction's images as
+/// they stand, from the ``.sift`` files on disk now. With no path, no file
+/// there, or an index that is stale, the op is told so and decides: Expand
+/// All Track Views runs on its other source and its ``values`` and
+/// ``outcome`` say why. A run that does not read the index opens no file.
+///
 /// ``progress``, a :class:`sfmtool.progress.Progress`,
 /// receives what the run reports, the phase ``decode images`` with its count of
 /// ``images`` where it reads files and then the op's own, and cancelling it
@@ -180,7 +191,8 @@ impl PyOpRun {
 /// read. Raises a plain ``ValueError`` for an id that names no op, listing the
 /// ids; for an op that needs a track, saying so; for ``images`` and ``cache``
 /// together; and for a photograph that is not its camera's size, or ``images``
-/// that are not one per image. Raises ``TypeError`` for a value in ``params``
+/// that are not one per image; and ``OSError`` for a ``sift_index_file`` that is
+/// no ``.kdf``. Raises ``TypeError`` for a value in ``params``
 /// that has no JSON form, ``FileNotFoundError`` for a photograph that does not
 /// exist, ``OSError`` for one that cannot be read, ``RuntimeError`` for a
 /// workspace file with an invalid ``mipmap_options`` and for a photograph that
@@ -188,8 +200,10 @@ impl PyOpRun {
 /// cancelled, and the exception a signal handler or ``on_event`` raised.
 #[pyfunction(name = "run")]
 #[pyo3(signature = (
-    op_id, reconstruction, params = None, *, images = None, cache = None, progress = None
+    op_id, reconstruction, params = None, *, images = None, cache = None, sift_index_file = None,
+    progress = None
 ))]
+#[allow(clippy::too_many_arguments)]
 fn run_op(
     py: Python<'_>,
     op_id: &str,
@@ -197,6 +211,7 @@ fn run_op(
     params: Option<&Bound<'_, PyAny>>,
     images: Option<&Bound<'_, PyAny>>,
     cache: Option<PyRef<'_, PyPhotographCache>>,
+    sift_index_file: Option<PathBuf>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<PyOpRun> {
     let op = find(op_id)?;
@@ -208,6 +223,7 @@ fn run_op(
     let arguments = RunArguments {
         images,
         cache,
+        sift_index_file,
         progress,
     };
     let at = ParamPath::root().key("params");
@@ -219,6 +235,7 @@ fn run_op(
 struct RunArguments<'a, 'py> {
     images: Option<&'a Bound<'py, PyAny>>,
     cache: Option<PyRef<'py, PyPhotographCache>>,
+    sift_index_file: Option<PathBuf>,
     progress: Option<PyRef<'py, PyProgress>>,
 }
 
@@ -235,6 +252,7 @@ fn run_checked<'py>(
     let RunArguments {
         images,
         cache,
+        sift_index_file,
         progress,
     } = arguments;
     op.check_params(params).map_err(|e| op_err(e.under(at)))?;
@@ -243,17 +261,39 @@ fn run_checked<'py>(
     let input = Arc::new(reconstruction.try_borrow()?.inner.clone());
     let inputs = [ObjectValue::from_arc(Arc::clone(&input))];
     let op_failed = |e: OpError| op_err(e.under(at));
-    let done = match op.reads().photographs {
-        None => run(py, progress.as_deref(), Watch::Polled, |progress| {
+    // What this run reads, which is no more than the op declares and can be
+    // less: a resource the settings switch off is not prepared.
+    let reads = op.run_reads(params).map_err(op_failed)?;
+    let prepare_sift_index = |progress: &sfmtool_core::progress::Progress<'_>| {
+        reads
+            .sift_index
+            .then(|| sift_index::prepare(&input.base, sift_index_file.as_deref(), progress))
+            .transpose()
+    };
+    let done = match reads.photographs {
+        None if !reads.sift_index => run(py, progress.as_deref(), Watch::Polled, |progress| {
             op.run(&inputs, params, &OpContext::new(), progress)
                 .map_err(op_failed)
         })?,
+        None => {
+            // Refuse the reconstruction before a file is read.
+            op.check(&inputs, params).map_err(op_failed)?;
+            run(py, progress.as_deref(), Watch::Polled, |progress| {
+                let index = prepare_sift_index(progress)?;
+                let mut ctx = OpContext::new();
+                if let Some(index) = &index {
+                    ctx = ctx.with_sift_index(index.resource());
+                }
+                op.run(&inputs, params, &ctx, progress).map_err(op_failed)
+            })?
+        }
         Some(scope) => {
             // Refuse the reconstruction before a photograph is read.
             op.check(&inputs, params).map_err(op_failed)?;
             let posed = PosedViews::from_reconstruction(&input.base);
             let source = photographs::source(&posed, images, cache.as_deref())?;
             run(py, progress.as_deref(), Watch::Polled, |progress| {
+                let index = prepare_sift_index(progress)?;
                 let read;
                 let (sources, progress) = match &source {
                     photographs::Source::Given(given) => (given.as_slice(), *progress),
@@ -265,10 +305,13 @@ fn run_checked<'py>(
                 };
                 let views = posed.views(sources);
                 let pool = RegionPool::for_kernel_call();
-                let ctx = OpContext::new().with_photographs(Photographs {
+                let mut ctx = OpContext::new().with_photographs(Photographs {
                     images: &views,
                     pool: &pool,
                 });
+                if let Some(index) = &index {
+                    ctx = ctx.with_sift_index(index.resource());
+                }
                 op.run(&inputs, params, &ctx, &progress).map_err(op_failed)
             })?
         }
@@ -303,9 +346,11 @@ fn run_checked<'py>(
 /// - ``id``, ``title`` and ``doc``, what it does;
 /// - ``inputs``: the objects it takes, a list of dicts with ``name``,
 ///   ``type`` (``"reconstruction"`` or ``"track"``) and ``doc``;
-/// - ``reads``: what a run reads besides them, a dict that is empty for an op
-///   that reads nothing. ``photographs`` is ``"observed"``, those of the
-///   images the input observes, or ``"all"``;
+/// - ``reads``: what a run at some settings reads besides them, a dict that
+///   is empty for an op that reads nothing. ``photographs`` is
+///   ``"observed"``, those of the images the input observes, or ``"all"``,
+///   and ``sift_index`` is ``True`` for an op that reads the reconstruction's
+///   SIFT index. A run whose settings switch a resource off does not read it;
 /// - ``defaults``: every setting at its default, as :func:`run` takes
 ///   ``params``, in the order :func:`op_help` lists them.
 ///
@@ -315,7 +360,8 @@ fn op_info(py: Python<'_>, op_id: &str) -> PyResult<Py<PyAny>> {
     let op = find(op_id)?;
     let meta = op.meta();
     let reads = PyDict::new(py);
-    if let Some(scope) = op.reads().photographs {
+    let declared = op.reads();
+    if let Some(scope) = declared.photographs {
         reads.set_item(
             "photographs",
             match scope {
@@ -323,6 +369,9 @@ fn op_info(py: Python<'_>, op_id: &str) -> PyResult<Py<PyAny>> {
                 PhotographScope::All => "all",
             },
         )?;
+    }
+    if declared.sift_index {
+        reads.set_item("sift_index", true)?;
     }
     let inputs = op
         .inputs()
@@ -462,6 +511,23 @@ fn parse_op_text(
     serde_to_py(py, &params)
 }
 
+/// Where the SIFT index of the reconstruction file ``sfmr_path`` is, as a
+/// ``pathlib.Path``: the ``.sfmr``'s sibling named after its stem,
+/// ``<dir>/<stem>-sift-index.kdf``, which is where SfM Explorer's *Build
+/// Index Files* writes it. The file need not exist. It is what :func:`run`
+/// takes as ``sift_index_file``.
+///
+/// Raises ``ValueError`` for a path with no file name.
+#[pyfunction]
+fn sift_index_path(sfmr_path: PathBuf) -> PyResult<PathBuf> {
+    sfmtool_core::bench::sift_index_path(&sfmr_path).ok_or_else(|| {
+        value_err(format!(
+            "{} has no file name to name an index after",
+            sfmr_path.display()
+        ))
+    })
+}
+
 /// Register `OPS`, `OpRun`, `OpRefusedError`, the functions that take an op's
 /// id and the function of each op on the `sfmtool.ops` submodule.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -470,6 +536,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(op_info, m)?)?;
     m.add_function(wrap_pyfunction!(op_help, m)?)?;
     m.add_function(wrap_pyfunction!(parse_op_text, m)?)?;
+    m.add_function(wrap_pyfunction!(sift_index_path, m)?)?;
     let ids = registry::OPS.iter().map(|op| op.id());
     m.add("OpRefusedError", m.py().get_type::<OpRefusedError>())?;
     m.add("OPS", PyTuple::new(m.py(), ids)?)?;

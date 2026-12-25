@@ -400,7 +400,13 @@ def test_a_setting_of_expand_all_track_views_is_checked_and_sent():
             "refuses `geometry.min_relative_zncc`: ",
         ),
         (
-            _expand_call(enabled=False),
+            json.dumps(
+                {
+                    "reconstruction_label": "a",
+                    "geometry": {"enabled": False},
+                    "sift_index": {"enabled": False},
+                }
+            ),
             "refuses `geometry.enabled`: no source of views is switched on",
         ),
         (

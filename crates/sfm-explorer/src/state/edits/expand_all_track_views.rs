@@ -9,19 +9,22 @@
 //! See `specs/gui/edits/expand-all-track-views.md`. The mechanism is the op
 //! [`ExpandAllTrackViews`]; what the viewer adds is the gate the menu entry,
 //! the dialog, the wire and the job share ([`expand_refusal`]), the
-//! photographs read through the photograph cache on the worker, and the name
-//! of the node in the version's label. The label and the Action Log's
+//! photographs read through the photograph cache on the worker, the node's
+//! SIFT index or why it has none to ask, and the name of the node in the
+//! version's label. The label and the Action Log's
 //! sentence are the op's ([`Op::text`]), and the op folds the overlay in and
 //! says whether the run changed anything. It shares Refine All Normals' gate
 //! order ([`super::refit_all_points`]).
 
 use std::sync::Arc;
 
-use sfmtool_core::bench::ExpandTrackViewsOptions;
+use sfmtool_core::bench::{
+    read_sift_index_keypoints, ExpandTrackViewsOptions, SiftIndexAbsent, SiftIndexSource,
+};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_ops::{
     AllPhotographs, ExpandAllTrackViews, Op, OpError, Photographs, ReconstructionInput,
-    ReconstructionOutput,
+    ReconstructionOutput, SiftIndex,
 };
 
 use super::refit_all_points::whole_value_bench_refusal;
@@ -114,6 +117,11 @@ impl AppState {
     /// it is not empty (`materialise`) and whose stages nest under the
     /// operation's. A run whose output the op says is unchanged, one that
     /// added no observation, pushes no version.
+    ///
+    /// Where the SIFT index's source is switched on, the run is given the
+    /// index the node holds open, with every image's `.sift` keypoints read
+    /// on the worker, or the reason it has none to ask: no index, or a stale
+    /// one. The op runs without it and says so.
     pub(crate) fn expand_all_track_views_job(
         &self,
         id: ReconId,
@@ -139,6 +147,15 @@ impl AppState {
             .clone();
         let every: Vec<usize> = (0..edited.image_count()).collect();
         let sources = self.view_sources_for(id, &every)?;
+        // The index as the node holds it now, for a run that reads it.
+        let sift_index = params
+            .sift_index
+            .enabled
+            .then(|| match self.sift_index(id) {
+                None => Err(SiftIndexAbsent::NoFile),
+                Some(index) if index.stale_reason().is_some() => Err(SiftIndexAbsent::Stale),
+                Some(index) => Ok(Arc::clone(&index.forest)),
+            });
         Ok(Box::new(move |progress| {
             let refuse = |why: String| format!("Expand all track views of {label} refused: {why}");
             if progress.is_cancelled() {
@@ -157,6 +174,20 @@ impl AppState {
                 return Finished::Cancelled;
             }
 
+            let keypoints = match &sift_index {
+                Some(Ok(_)) => match read_sift_index_keypoints(&edited.base) {
+                    Ok(keypoints) => keypoints,
+                    Err(e) => return Finished::Failed(refuse(e.to_string())),
+                },
+                _ => Vec::new(),
+            };
+            let sift_index = sift_index.as_ref().map(|index| match index {
+                Ok(forest) => SiftIndex::Present(SiftIndexSource {
+                    forest,
+                    keypoints: &keypoints,
+                }),
+                Err(why) => SiftIndex::Absent(*why),
+            });
             let views = decoded.views();
             let pool = RegionPool::for_kernel_call();
             let photographs = AllPhotographs(Photographs {
@@ -166,7 +197,8 @@ impl AppState {
             let inputs = ReconstructionInput {
                 reconstruction: Arc::new(edited),
             };
-            let expanded = ExpandAllTrackViews::run(inputs, &params, photographs, &p_expand);
+            let expanded =
+                ExpandAllTrackViews::run(inputs, &params, (photographs, sift_index), &p_expand);
             super::note_region_reads(&p_expand, &pool);
             let (output, report) = match expanded {
                 Ok(expanded) => expanded,

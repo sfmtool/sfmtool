@@ -63,7 +63,8 @@ pub enum OpError {
     /// Expand All Track Views has every source of views switched off, so
     /// there is nothing to ask for views.
     NoViewSource {
-        /// The path of a source's switch in the params, `geometry.enabled`.
+        /// The path of a source's switch in the params: `geometry.enabled`,
+        /// the first of them.
         path: ParamPath,
     },
     /// Expand All Track Views refused the reconstruction or its settings, or
@@ -143,11 +144,14 @@ impl OpError {
             OpError::ExpandTrackViews(e) => match e {
                 ExpandTrackViewsError::NoSource
                 | ExpandTrackViewsError::BadMinRelativeZncc(_)
+                | ExpandTrackViewsError::BadConstellationTarget(_)
+                | ExpandTrackViewsError::BadMinInliers(_)
                 | ExpandTrackViewsError::NoKeypoints
                 | ExpandTrackViewsError::NoPatchFrames
                 | ExpandTrackViewsError::NoPosedImage
                 | ExpandTrackViewsError::ImageOutOfRange { .. } => true,
                 ExpandTrackViewsError::ViewsMissing { .. }
+                | ExpandTrackViewsError::SiftIndexImages { .. }
                 | ExpandTrackViewsError::Photograph(_)
                 | ExpandTrackViewsError::Cancelled => false,
             },
@@ -330,7 +334,7 @@ mod tests {
             ),
             (
                 expand,
-                json!({ "geometry": { "enabled": false } }),
+                json!({ "geometry": { "enabled": false }, "sift_index": { "enabled": false } }),
                 "geometry.enabled",
                 "no source of views is switched on",
             ),

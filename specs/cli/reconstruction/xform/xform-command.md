@@ -949,7 +949,9 @@ value sets the op's settings in the text form
 views, a dot and a setting, as in `geometry.min_relative_zncc=0.5`; `sfm
 xform --op-help expand_all_track_views` lists them. It removes and moves no
 observation and moves no point. It reads the workspace's photographs
-(§ "Photographs") and requires an `embedded_patches` reconstruction. A key
+(§ "Photographs") and, unless `sift_index.enabled=off`, the SIFT index file
+beside the input, `<stem>-sift-index.kdf`, where there is one. It requires an
+`embedded_patches` reconstruction. A key
 that does not exist, a value a setting does not take, or every source
 switched off is a usage error.
 

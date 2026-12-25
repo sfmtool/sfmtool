@@ -18,7 +18,8 @@ that member's own params.
 The ops are the bench's two normal steps (Grown Plane and Masked Plane Normal),
 which make up the `track_normal` family, Refine All Normals, whose params
 choose one of them, Expand All Track Views, which adds to each point's track
-observations in the images that see its patch, and Prune Covered
+observations in the images that see its patch, found by the geometry and by
+the workspace's SIFT index, and Prune Covered
 Observations, which retires the observations that finer ones cover. The
 three that edit a whole reconstruction (Refine All Normals, Expand All Track
 Views and Prune Covered Observations) run from Python and from `sfm xform`
@@ -89,7 +90,7 @@ pub struct Photographs<'a> {
 // sfmtool_core::bench::SiftIndexSource: the open index, whose images are the
 // reconstruction's in its order, and the keypoints of each of them.
 pub enum SiftIndex<'a> { Present(SiftIndexSource<'a>), Absent(SiftIndexAbsent) }
-pub enum SiftIndexAbsent { NoFile, Stale }
+pub enum SiftIndexAbsent { NoFile, Stale } // core's, re-exported
 pub struct OpContext<'a> { /* one optional field per resource */ }
 impl<'a> OpContext<'a> {
     pub fn new() -> Self; // no resource
@@ -237,12 +238,22 @@ pub struct RefineAllNormalsOptions {
 #[derive(Params)]
 pub struct ExpandTrackViewsOptions {
     pub geometry: GeometryViewSourceOptions,
+    #[param(label = "SIFT index")] // the sheet's sentence case would give "Sift index"
+    pub sift_index: SiftIndexViewSourceOptions,
 }
 #[derive(Params)]
 pub struct GeometryViewSourceOptions {
     pub enabled: bool, // true by default
     #[param(show_if = "enabled", range = 0.0..=1.0)]
     pub min_relative_zncc: f64, // 0.7 by default
+}
+#[derive(Params)]
+pub struct SiftIndexViewSourceOptions {
+    pub enabled: bool, // true by default
+    #[param(show_if = "enabled", range = 1..=100000)]
+    pub constellation_target: usize, // 50 by default
+    #[param(show_if = "enabled", range = 3..=100000)]
+    pub min_inliers: usize, // the descriptor search's default
 }
 
 // Prune Covered Observations' params are core's PruneCoveredOptions, described
@@ -304,7 +315,7 @@ pub struct GeometryViewSourceOptions {
   | `MissingResource`, `Cancelled` | | all: the first is a surface that prepared too little |
   | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
-  | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
+  | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `BadConstellationTarget`, `BadMinInliers`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `SiftIndexImages`, `Photograph`, `Cancelled` |
   | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
 - **What a run reads besides its ports is a type.** `Op::Resources` names the
   context resources the op reads, and `run` receives that type and not the
@@ -337,8 +348,9 @@ pub struct GeometryViewSourceOptions {
   and a resource the type does not hold is not read whatever the answer says.
   So an answer cannot add to the declaration, and `run` takes from the context
   exactly what `DynOp::run_reads` reports. The default answer is the whole
-  declaration. No op overrides it: every op's run reads what its type
-  declares.
+  declaration. Expand All Track Views overrides it, reading the SIFT index
+  only where that source is switched on; every other op's run reads what its
+  type declares.
 - **The SIFT index is a resource whose absence the op judges.** A
   workspace's SIFT index is `SiftIndex`: the open index with the keypoints of
   each image, from which `search_descriptors` takes the index and the
@@ -355,7 +367,8 @@ pub struct GeometryViewSourceOptions {
   in which `with_sift_index` was never called: the surface did not prepare
   what the run reads. The index and the keypoints are borrowed, as the
   photographs are, so a surface keeps the index open across runs in whatever
-  it holds it in, and `OpContext` stays `Copy`. No op reads the SIFT index.
+  it holds it in, and `OpContext` stays `Copy`. Expand All Track Views is the
+  op that reads the SIFT index.
 - **The photographs and the region pool are a resource, not a port.** The
   normal steps borrow each image's camera, pose and decoded photograph as a
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the caller
@@ -488,27 +501,52 @@ version, and one whose every turned point came back as stored does not.
 **Expand All Track Views.** It reads a reconstruction and writes the next
 version of it, in which each point's track also observes the images that see
 the point's patch and that the track's thresholds take in: for every point,
-the bench's Geometry Search, the evaluation that follows it and Commit, with
-every observation the point has kept
+the bench's Geometry Search and descriptor search, the evaluation that
+follows them and Commit, with every observation the point has kept
 ([core/bench/expand-track-views.md](core/bench/expand-track-views.md)). No
 observation is removed or moved, and every point keeps its index. Its params
 are core's `ExpandTrackViewsOptions`, one group of settings per source of
 views, each with a switch `enabled` and the source's own settings beside it.
-The one source is `geometry`, on by default, with `min_relative_zncc`,
-Geometry Search's bar at its default of 0.7. Its check refuses params whose
+The sources are `geometry`, with `min_relative_zncc`, Geometry Search's bar
+at its default of 0.7, and `sift_index`, the workspace's SIFT index, with
+the descriptor search's `constellation_target` and `min_inliers`. Both are on
+by default. Its check refuses params whose
 every source is off with `OpError::NoViewSource`, which names
-`geometry.enabled`; a bar outside `0 ..= 1` is refused by the params schema
+`geometry.enabled`, the first switch; a setting outside its range is refused
+by the params schema
 when the params are read from JSON, and by the check as
 `OpError::ExpandTrackViews` for a typed caller. Its check of
-the input is `expand_track_views_preconditions`. Its run makes the same check,
+the input is `expand_track_views_preconditions`.
+
+Its resources are `(AllPhotographs, Option<SiftIndex>)`: the photographs of
+every image in every run, since the evaluation scores each candidate against
+them whichever source proposed it, and the SIFT index in a run whose
+`sift_index.enabled` is set, which is what its `run_reads` answers. A run
+with that source off reads no index, so a surface that goes by `run_reads`
+opens none for it. An index that is `SiftIndex::Absent` is not a refusal: the
+run asks the geometry alone where that is on, and asks no source and returns
+its input unchanged where it is not, and the values' `sift_index_skipped`
+gives the reason (`no_file` or `stale`). An index that is present and is not
+of the reconstruction's images fails the run
+(`ExpandTrackViewsError::SiftIndexImages`), which is the surface's mistake
+and not a refusal of the request.
+
+Its run makes the same check,
 materialises a reconstruction with pending point edits, runs
 `expand_track_views`, and writes a reconstruction with no edits. A run that
 adds no observation says that its input is unchanged. Its values
 are core's `ExpandTrackViewsReport`: one status per point, with
-how many candidate observations the sources admitted, how many were added and
-in which images, or why the point was skipped; and the totals over the points,
-with the count of points skipped for each reason. The statuses go by the indexes
-of the output, or of the input as it was given where the run added nothing.
+how many candidate images the sources admitted, how many were added and
+in which images, how many of them each source or both proposed and on how
+many images the sources disagreed, or why the point was skipped; the totals
+over the points, with the count of points skipped for each reason; and
+`sift_index_skipped`. Its outcome sentence gives the observations added and
+the points that gained one, then the sources asked: "all from the geometry"
+or "all from the SIFT index" for one source, the counts from the geometry,
+from the SIFT index and from both with the count of disagreements for two,
+and for an index that is switched on and absent, that it was not asked and
+why. The statuses go by the indexes of the output, or of the input as it was
+given where the run added nothing.
 
 **Prune Covered Observations.** It reads a reconstruction and writes the next
 version of it, without the observations that a finer observation of another
@@ -563,7 +601,7 @@ and take each setting as a keyword.
 
 **Any op by its id** runs from Python with
 `sfmtool.ops.run(op_id, reconstruction, params=None, *, images=None,
-cache=None, progress=None)`
+cache=None, sift_index_file=None, progress=None)`
 ([ops.rs](../crates/sfmtool-py/src/ops.rs)), which goes through `DynOp` and
 names no op:
 
@@ -588,7 +626,10 @@ if done.changed:
   `values["points"]` of the two ops that read photographs, is a list of dicts,
   one per live point of `reconstruction` with the point's `index` there,
   ascending.
-- **The photographs** are prepared from what the op declares it reads
+- **What the run reads** is `DynOp::run_reads` at the settings, so a
+  resource the settings switch off is not prepared: Expand All Track Views
+  with `sift_index.enabled` off opens no index file.
+- **The photographs** are prepared where the run reads them
   ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)). The run
   reads the files `workspace_dir / image_name` of the images in the op's
   `PhotographScope`, in colour, through a `PhotographCache`: the caller's, given
@@ -597,6 +638,22 @@ if done.changed:
   need not exist. A caller that holds the photographs gives them as `images`
   instead, one decoded image per image or an `ImagePyramidSet`. An op that
   reads none uses neither.
+- **The SIFT index** is prepared where the run reads it
+  ([ops/sift_index.rs](../crates/sfmtool-py/src/ops/sift_index.rs)) from
+  `sift_index_file`, the path of the reconstruction's index file. A
+  reconstruction in Python does not know the file it was read from, so the
+  caller names the index; `sift_index_path(sfmr_path)` gives the path beside
+  a `.sfmr`, `<dir>/<stem>-sift-index.kdf`, where the viewer's Build Index
+  Files writes it. With no path, or no file at it, the op is given
+  `SiftIndex::Absent(NoFile)`. A file is opened and checked by
+  `sift_index_staleness`, the rule the viewer checks its own index by
+  ([gui/sift-index.md](gui/sift-index.md); both call
+  [bench/sift_index.rs](../crates/sfmtool-core/src/bench/sift_index.rs)):
+  an index that is not over the reconstruction's images, in its order, from
+  the `.sift` files on disk now is `Absent(Stale)`, and the progress receives
+  a warning with the rule's sentence. A current index is `Present`, with
+  every image's `.sift` keypoints read by `read_sift_index_keypoints`. A file
+  that is no `.kdf` is an `OSError`.
 - **The progress** has the phase `decode images`, with its count of `images`,
   where the run reads files, and then the op's own phases. Cancelling it, or a
   signal handler that raises, stops the read as it stops the op.
@@ -631,7 +688,8 @@ code names one, so an op added to the registry has its function.
   track, so it has no function here.
 - **The arguments** are `reconstruction` and then, by keyword only, the op's
   settings in the schema's order at the schema's defaults, and `images`,
-  `cache` and `progress`, which are those of `run`, on every function. A group
+  `cache`, `sift_index_file` and `progress`, which are those of `run`, on
+  every function. A group
   of settings or an op choice is a dict, as in `params`. A setting could not be
   given if it had the name of one of the other arguments, so a test refuses such
   a name.
@@ -646,9 +704,13 @@ code names one, so an op added to the registry has its function.
   choice its ops with what each is good for, whose settings `op_help` gives.
 
 Beside these, `OPS` is the ids in the registry's order. `op_info(op_id)` is a
-dict of an op's `id`, `title`, `doc`, `inputs`, `reads` (`{"photographs":
-"observed"}` or `"all"`, or empty) and `defaults`, every setting at its default
-in the schema's order. `op_help(op_id)` is the text that `sfm xform --op-help`
+dict of an op's `id`, `title`, `doc`, `inputs`, `reads` and `defaults`, every
+setting at its default in the schema's order. `reads` is what a run at some
+settings reads, `DynOp::reads`: `photographs` is `"observed"` or `"all"` for
+an op that reads photographs, `sift_index` is `True` for one that reads the
+SIFT index, and the dict is empty for an op that reads nothing.
+`sift_index_path(sfmr_path)` is the path of a `.sfmr` file's SIFT index.
+`op_help(op_id)` is the text that `sfm xform --op-help`
 prints. `parse_op_text(op_id, text)` reads the text form into the `params` of
 `run`, with only the settings the text gives, and checks them. Where one setting
 of an op is itself an op, as `normal` of Refine All Normals is, both take its
@@ -670,7 +732,12 @@ that is an op, and a Click option for its help:
 | `--prune-covered-observations` | `prune_covered_observations` | the op's settings, `ratio=3` | [prune-covered-observations-command.md](cli/reconstruction/xform/prune-covered-observations-command.md) |
 
 A step whose op reads photographs says so from `op_info`, and gets the run's
-photograph cache. The step prints the op's outcome,
+photograph cache. A step whose op reads the SIFT index says so the same way,
+and gets the path of the index file of the command's input,
+`sift_index_path(input)`, which `apply_transforms` takes as
+`sift_index_file`. The file is checked against the reconstruction as the
+steps before left it, so after a step that removes images the index is
+stale. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in
 sentence case with the settings the option gives, as in `Expand all track views
 (geometry.min_relative_zncc=0.5)`. While the run goes, it prints every 5 s how
@@ -725,7 +792,7 @@ place in the menu, and one `op_tool` call with its example calls in the catalog.
 **Expand All Track Views** is on four surfaces, each of which reads the op's
 params, checks them with `ExpandAllTrackViews::check_params` and runs the op
 through `Op`. The names, types, defaults and ranges of the settings, and the
-refusals, are the op's, so a second source of views added to
+refusals, are the op's, so each source of views in
 `ExpandTrackViewsOptions` is a group of settings on each:
 
 | Surface | How the params are given | An example |
@@ -737,7 +804,9 @@ refusals, are the op's, so a second source of views added to
 
 The viewer runs the op as a background task, `Operation::EXPAND_ALL_TRACK_VIEWS`,
 whose job decodes the photographs and calls `ExpandAllTrackViews::run` with
-every one of them as the op's resources. The job pushes a version for a
+every one of them and, where the params switch the SIFT index on, the index
+the node holds open with every image's keypoints, or the reason it holds no
+current one, as the op's resources. The job pushes a version for a
 `ReconstructionOutput::Next`, with the output's map, and none for an
 `Unchanged`, and reports `OpError::Cancelled` as a cancel.
 The dialog and the tool hold no name of a setting: the dialog draws the sheet
@@ -796,9 +865,13 @@ did not make.
 [`tests/expand_ops.rs`](../crates/sfmtool-ops/tests/expand_ops.rs) runs Expand
 All Track Views on the seoul_bull ground truth with one observation taken out
 of each of three points' tracks. It checks that the op's params schema has the
-`geometry` group with its switch on and its bar at Geometry Search's default;
-that the check, the check of the params alone and the run refuse the switch
-turned off, naming `geometry.enabled`, and a bar out of range by its path; that the typed op and
+`geometry` group with its switch on and its bar at Geometry Search's default
+and the `sift_index` group with its switch on and the descriptor search's
+settings; that the op declares the photographs of every image and the SIFT
+index, and that a run with the index's source off reads the photographs
+alone; that the check, the check of the params alone and the run refuse
+every switch turned off, naming `geometry.enabled`, and a bar out of range by
+its path; that the typed op and
 `DynOp` give the reconstruction and the report of `expand_track_views`, with
 values that fit the values schema and totals that are the sums of the
 per-point statuses; that each observation the report says was added is in
@@ -808,7 +881,15 @@ an observation it had; and that an input with a point deletion not yet merged
 is materialised first, the output holding the other points with the same
 tracks and no edit. A run at a bar of 1, which no image reaches, says that
 its input is unchanged, and on an input with points deleted and replaced it has
-one status per live point, at the index the point has in that input.
+one status per live point, at the index the point has in that input. For the SIFT
+index it checks that a run with the source off needs no index in its context
+and names none in its sentence; that an absent index, for each reason, gives
+the geometry's per-point statuses with the reason in the values and the
+sentence, and with the geometry off gives `Unchanged`; that a run that reads
+the index on a context that says nothing of it is refused as
+`MissingResource`; that an open index, built in a temporary directory with
+one feature per image, is asked and adds nothing; and that an index of
+another count of images fails the run and is not a refusal.
 [`tests/run_contract.rs`](../crates/sfmtool-ops/tests/run_contract.rs) checks
 what a surface relies on for any op, on every op whose one input is a
 reconstruction, over seoul_bull's solve file and with no photograph read. It
@@ -832,10 +913,9 @@ Expand All Track Views and Prune Covered Observations.
 them, and the resources that each registered op declares.
 [`src/context/tests.rs`](../crates/sfmtool-ops/src/context/tests.rs) checks
 what one run reads and the SIFT index resource on three ops defined in the
-test, which have no port and report what their run was handed, since no
-registered op reads the index or less than its type declares. It checks that
-every registered op's run reads its declaration; that an op with both
-resources in an `Option` reads what its params switch on, runs without the
+test, which have no port and report what their run was handed. It checks that
+every registered op's run at its default settings reads its declaration;
+that an op with both resources in an `Option` reads what its params switch on, runs without the
 resource they switch off, is handed only what it reads, and is refused by
 name for a switched-on resource its context lacks; that a context keeps a
 resource when another is added; that the op receives an open index of three

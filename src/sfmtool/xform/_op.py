@@ -33,9 +33,14 @@ class OpTransform:
         # The settings the text gives; the op's defaults stand for the others.
         self.params = parse_op_text(op_id, settings, setting=setting)
         # `apply_transforms` passes such a step the run's photograph cache.
-        self.reads_photographs = "photographs" in op_info(op_id)["reads"]
+        reads = op_info(op_id)["reads"]
+        self.reads_photographs = "photographs" in reads
+        # ... and such a step the path of the input's SIFT index file.
+        self.reads_sift_index = "sift_index" in reads
 
-    def apply(self, recon: SfmrReconstruction, cache=None) -> SfmrReconstruction:
+    def apply(
+        self, recon: SfmrReconstruction, cache=None, sift_index_file=None
+    ) -> SfmrReconstruction:
         # The run echoes what it counts every few seconds, and Ctrl-C stops it:
         # the binding runs Python's signal handlers while it waits, and raises
         # their KeyboardInterrupt.
@@ -46,6 +51,7 @@ class OpTransform:
                     EditedReconstruction(recon),
                     self.params,
                     cache=cache,
+                    sift_index_file=sift_index_file,
                     progress=progress,
                 )
         except OpRefusedError as e:

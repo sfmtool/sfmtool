@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Expand the views of every track of a reconstruction: for each point, what
-//! Track View's *Geometry Search*, the evaluation that follows it and
-//! *Commit* do to a track put on the bench from it, with every observation
-//! it has kept, written back as one new value.
+//! Track View's *Geometry Search* and its descriptor search, the evaluation
+//! that follows them and *Commit* do to a track put on the bench from it,
+//! with every observation it has kept, written back as one new value.
 //!
 //! `specs/core/bench/expand-track-views.md` is the design. A point's
-//! expansion is four bench steps: [`track_of_point`] builds its track,
+//! expansion is five bench steps: [`track_of_point`] builds its track,
 //! [`search_geometry`] adds each image the geometry admits as an
-//! observation, [`evaluate_rendering_bitmap`] scores the added observations
+//! observation, [`search_descriptors`] adds each image the SIFT index finds
+//! the patch in, [`evaluate_rendering_bitmap`] scores the added observations
 //! and turns in the ones that clear the track's thresholds, and
 //! `point_record` builds the record a commit would write. What this module
-//! adds is the loop, the rule for a point a step refuses, and the write,
-//! which replaces each grown point at its own index.
+//! adds is the loop, the rule for a point a step refuses, the count of what
+//! each source of views added, and the write, which replaces each grown
+//! point at its own index.
 
 use std::sync::Arc;
 
@@ -23,6 +25,7 @@ use sfmtool_params::{Params, PerPoint};
 
 use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
+use crate::features::kdforest::radius_for_feature_count;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::view_selection::ViewSelectParams;
 use crate::patch::PatchCounter;
@@ -40,8 +43,10 @@ use super::read_failure::ReadFailure;
 use super::refit_points::{
     check_edited_value, check_preconditions, stored_in_record_order, RefitPointsError,
 };
-use super::steps::track_of_point;
-use super::track::{EditableTrack, Verdict};
+use super::search::{search_descriptors, Found, SearchError, SearchOptions};
+use super::steps::{add_observation, track_of_point, ObservationSeed};
+use super::track::{EditableTrack, Provenance, Stage, Verdict};
+use super::track_at_pixel::SiftIndexSource;
 
 /// How many times a point's track is evaluated again while an evaluation's
 /// repaint has moved a verdict
@@ -79,12 +84,64 @@ impl Default for GeometryViewSourceOptions {
     }
 }
 
+/// The workspace's SIFT index as a source of views: for each track, the
+/// images in which the index finds the keypoints around the track's reference
+/// observation under one affine warp. What [`search_descriptors`] asks for
+/// one track.
+#[derive(Debug, Clone, PartialEq, Params)]
+pub struct SiftIndexViewSourceOptions {
+    /// Ask the SIFT index for views: query it with the keypoints around
+    /// each track's reference observation, and take each image whose matches
+    /// agree on one affine warp, at the pixel the warp carries the
+    /// observation to. A run with no index to read skips this source and
+    /// says so.
+    pub enabled: bool,
+    /// How many of the image's keypoints the query is made with: the
+    /// constellation is taken from the radius around the observation that
+    /// holds about this many of them.
+    #[param(show_if = "enabled", range = 1..=100000)]
+    pub constellation_target: usize,
+    /// The fewest of those keypoints whose matches in an image have to agree
+    /// on one affine warp for the index to propose the image.
+    #[param(show_if = "enabled", range = 3..=100000)]
+    pub min_inliers: usize,
+}
+
+/// The default [`SiftIndexViewSourceOptions::constellation_target`], the
+/// constellation size the descriptor search's radius rule is stated at
+/// ([`radius_for_feature_count`]).
+const DEFAULT_CONSTELLATION_TARGET: usize = 50;
+
+impl Default for SiftIndexViewSourceOptions {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            constellation_target: DEFAULT_CONSTELLATION_TARGET,
+            // The descriptor search's own default.
+            min_inliers: SearchOptions::default().min_inliers,
+        }
+    }
+}
+
 /// How a whole-reconstruction view expansion runs: one group of settings per
 /// source of views, each with its own switch.
 #[derive(Debug, Clone, PartialEq, Default, Params)]
 pub struct ExpandTrackViewsOptions {
     /// The geometry as a source of views, on by default.
     pub geometry: GeometryViewSourceOptions,
+    /// The workspace's SIFT index as a source of views, on by default.
+    #[param(label = "SIFT index")]
+    pub sift_index: SiftIndexViewSourceOptions,
+}
+
+/// Why a run has no SIFT index to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
+pub enum SiftIndexAbsent {
+    /// There is no index file beside the reconstruction.
+    NoFile,
+    /// There is an index file, and it is not an index of this
+    /// reconstruction's images as they stand.
+    Stale,
 }
 
 impl ExpandTrackViewsOptions {
@@ -93,20 +150,36 @@ impl ExpandTrackViewsOptions {
     ///
     /// # Errors
     ///
-    /// [`ExpandTrackViewsError::NoSource`] where every source is off, and
+    /// [`ExpandTrackViewsError::NoSource`] where every source is off,
     /// [`ExpandTrackViewsError::BadMinRelativeZncc`] where the geometry's bar
-    /// is not a number in `0 ..= 1`.
+    /// is not a number in `0 ..= 1`,
+    /// [`ExpandTrackViewsError::BadConstellationTarget`] where the SIFT
+    /// index's constellation target is zero, and
+    /// [`ExpandTrackViewsError::BadMinInliers`] where its fewest inliers are
+    /// under the three matches an affine warp is fitted to.
     pub fn check(&self) -> Result<(), ExpandTrackViewsError> {
-        if !self.geometry.enabled {
+        if !self.geometry.enabled && !self.sift_index.enabled {
             return Err(ExpandTrackViewsError::NoSource);
         }
         let bar = self.geometry.min_relative_zncc;
         if !(0.0..=1.0).contains(&bar) {
             return Err(ExpandTrackViewsError::BadMinRelativeZncc(bar));
         }
+        if self.sift_index.constellation_target == 0 {
+            return Err(ExpandTrackViewsError::BadConstellationTarget(0));
+        }
+        if self.sift_index.min_inliers < MIN_INLIERS_FLOOR {
+            return Err(ExpandTrackViewsError::BadMinInliers(
+                self.sift_index.min_inliers,
+            ));
+        }
         Ok(())
     }
 }
+
+/// The fewest [`SiftIndexViewSourceOptions::min_inliers`] a run takes: the
+/// three matches an affine warp is fitted to.
+const MIN_INLIERS_FLOOR: usize = 3;
 
 /// Why a point was left as it was.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
@@ -116,8 +189,9 @@ pub enum ExpandTrackViewsSkip {
     NoObservations,
     /// The point carries no patch frame to project into the images.
     NoPatchFrame,
-    /// The geometry search refused the point for another reason, such as an
-    /// observation with no keypoint; the sentence is the search's.
+    /// A source's search refused the point for another reason, such as an
+    /// observation with no keypoint for the geometry, or a SIFT index that
+    /// cannot be read; the sentence is the search's.
     SearchRefused(String),
     /// The evaluation refused the grown track, such as one whose views would
     /// take more memory than an evaluation may hold; the sentence is the
@@ -141,13 +215,38 @@ pub enum ExpandTrackViewsOutcome {
     /// The sources were asked about the point.
     Searched {
         /// How many images the sources admitted that the track did not
-        /// observe: the candidate observations the evaluation judged.
+        /// observe: the candidate images the evaluation judged. An image
+        /// both sources proposed is one of them, with a candidate
+        /// observation at each source's place.
         candidates: usize,
         /// How many of them the evaluation turned in, which the run wrote
         /// as observations of the point.
         added: usize,
         /// The images of the added observations, ascending.
         added_images: Vec<u32>,
+        /// How many of the added observations are in an image that the
+        /// geometry proposed and the SIFT index did not, or in an image
+        /// that both proposed at places they disagree on, where the one
+        /// place an observation is added at is the geometry's.
+        added_by_geometry: usize,
+        /// How many are in an image that the SIFT index proposed and the
+        /// geometry did not. An image that both proposed at places they
+        /// disagree on adds none: the index's place in it is further from
+        /// the patch centre's projection than the largest reprojection
+        /// error the evaluation takes in, so the evaluation leaves it out.
+        added_by_sift_index: usize,
+        /// How many are in an image that both proposed, at places they agree
+        /// on.
+        added_by_both: usize,
+        /// How many images both sources proposed at places they disagree on:
+        /// the pixel the index's warp carries the observation to is further
+        /// from the patch centre's projection, where the geometry puts it,
+        /// than the largest reprojection error the track's thresholds take
+        /// in, by the distance a reprojection error is, which on an
+        /// `EQUIRECTANGULAR` camera goes the shorter way round the
+        /// panorama. They are counted whether or not the evaluation took the
+        /// candidate in.
+        source_disagreements: usize,
     },
     /// The point was left as it was, and keeps every column it had.
     Skipped {
@@ -221,28 +320,52 @@ pub struct ExpandTrackViewsReport {
     pub searched: usize,
     /// Points that gained an observation.
     pub expanded: usize,
-    /// Candidate observations the sources admitted, over every point.
+    /// Candidate images the sources admitted, over every point.
     pub candidates: usize,
     /// Observations added, over every point.
     pub added: usize,
+    /// Of them, those in images only the geometry proposed or the two
+    /// sources proposed at places they disagree on, over every point.
+    pub added_by_geometry: usize,
+    /// Of them, those only the SIFT index proposed, over every point.
+    pub added_by_sift_index: usize,
+    /// Of them, those both sources proposed at places they agree on, over
+    /// every point.
+    pub added_by_both: usize,
+    /// Images both sources proposed at places they disagree on, over every
+    /// point.
+    pub source_disagreements: usize,
+    /// Why the SIFT index was not asked although its source is switched on;
+    /// `None` where it was asked, and where its source is switched off.
+    pub sift_index_skipped: Option<SiftIndexAbsent>,
     /// Points skipped, by why.
     pub skipped: ExpandTrackViewsSkipCounts,
 }
 
 impl ExpandTrackViewsReport {
     /// The report of `points`, one status per point in index order, with its
-    /// totals read off them.
+    /// totals read off them and no SIFT index skipped.
     pub fn of_points(points: Vec<ExpandedTrack>) -> Self {
         let mut report = ExpandTrackViewsReport::default();
         for point in &points {
             match &point.outcome {
                 ExpandTrackViewsOutcome::Searched {
-                    candidates, added, ..
+                    candidates,
+                    added,
+                    added_images: _,
+                    added_by_geometry,
+                    added_by_sift_index,
+                    added_by_both,
+                    source_disagreements,
                 } => {
                     report.searched += 1;
                     report.expanded += usize::from(*added > 0);
                     report.candidates += candidates;
                     report.added += added;
+                    report.added_by_geometry += added_by_geometry;
+                    report.added_by_sift_index += added_by_sift_index;
+                    report.added_by_both += added_by_both;
+                    report.source_disagreements += source_disagreements;
                 }
                 ExpandTrackViewsOutcome::Skipped { why } => report.skipped.add(why),
             }
@@ -262,11 +385,28 @@ impl ExpandTrackViewsReport {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExpandTrackViewsError {
     /// Every source of views is switched off
-    /// ([`GeometryViewSourceOptions::enabled`]), so there is nothing to ask.
+    /// ([`GeometryViewSourceOptions::enabled`],
+    /// [`SiftIndexViewSourceOptions::enabled`]), so there is nothing to ask.
     NoSource,
     /// [`GeometryViewSourceOptions::min_relative_zncc`] is not a number in
     /// `0 ..= 1`.
     BadMinRelativeZncc(f64),
+    /// [`SiftIndexViewSourceOptions::constellation_target`] is zero.
+    BadConstellationTarget(usize),
+    /// [`SiftIndexViewSourceOptions::min_inliers`] is under three.
+    BadMinInliers(usize),
+    /// The SIFT index handed in is not one of the value's images: it holds
+    /// keypoints for another count of images, or its forest indexes another
+    /// count.
+    SiftIndexImages {
+        /// How many images the index's keypoints are of.
+        keypoints: usize,
+        /// How many images the index's forest records, `0` for one that
+        /// records none.
+        forest: usize,
+        /// How many the value holds.
+        expected: usize,
+    },
     /// The value's observations are `.sift` feature indexes (a `sift_files`
     /// value), and an added observation is a keypoint and not a feature, so
     /// an expansion, like a commit ([`CommitError::NotEmbeddedPatches`]),
@@ -311,6 +451,25 @@ impl std::fmt::Display for ExpandTrackViewsError {
                 f,
                 "the geometry's minimum relative ZNCC is {bar}, and it takes a number from 0 \
                  to 1"
+            ),
+            ExpandTrackViewsError::BadConstellationTarget(target) => write!(
+                f,
+                "the SIFT index's constellation target is {target}, and it takes a count of \
+                 keypoints from 1"
+            ),
+            ExpandTrackViewsError::BadMinInliers(count) => write!(
+                f,
+                "the SIFT index's minimum inliers is {count}, and it takes a count from \
+                 {MIN_INLIERS_FLOOR}, the matches an affine warp is fitted to"
+            ),
+            ExpandTrackViewsError::SiftIndexImages {
+                keypoints,
+                forest,
+                expected,
+            } => write!(
+                f,
+                "the SIFT index has keypoints for {keypoints} images and indexes {forest}, and \
+                 the reconstruction has {expected} images"
             ),
             ExpandTrackViewsError::NoKeypoints => write!(
                 f,
@@ -402,20 +561,55 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 /// `recon` that holds the grown tracks.
 ///
 /// For each point this runs the steps the bench runs when a person puts the
-/// point on the bench, runs *Geometry Search* from its reference
-/// observation, lets the evaluation judge what the search added and presses
-/// *Commit*, with every observation the point has `in` and pinned:
-/// [`track_of_point`]; [`search_geometry`] at
-/// [`GeometryViewSourceOptions::min_relative_zncc`], which adds each image
-/// the geometry admits and the track does not observe as a candidate
-/// observation at the patch centre's projection;
+/// point on the bench, runs *Geometry Search* and the descriptor search from
+/// its reference observation, lets the evaluation judge what the searches
+/// added and presses *Commit*, with every observation the point has `in` and
+/// pinned: [`track_of_point`]; where the geometry is switched on,
+/// [`search_geometry`] at [`GeometryViewSourceOptions::min_relative_zncc`],
+/// which adds each image the geometry admits and the track does not observe
+/// as a candidate observation at the patch centre's projection; where the
+/// SIFT index is switched on and there is one, [`search_descriptors`], which
+/// adds each image the index finds the patch in and the track does not yet
+/// name, at the pixel the image's warp carries the reference observation to;
 /// [`evaluate_rendering_bitmap`], which scores every observation against the
 /// point's stored bitmap and turns a candidate in where it clears the
 /// track's thresholds ([`Thresholds::default`](super::track::Thresholds),
 /// the bars a track put on the bench starts with); and the record a commit
-/// would build from the grown track. The search starts from the point's
+/// would build from the grown track. Each search starts from the point's
 /// reference observation, or from its first observation with a keypoint
-/// where it names none.
+/// where it names none. A candidate of either source is judged by the same
+/// evaluation, so no observation is added on a descriptor match alone.
+///
+/// **The SIFT index** is `sift_index`: the open index with every image's
+/// keypoints, or why the run has none, which is read only where
+/// [`SiftIndexViewSourceOptions::enabled`] is set. With no index, the run
+/// asks the geometry alone where that is switched on and asks nothing where
+/// it is not, and [`ExpandTrackViewsReport::sift_index_skipped`] says why.
+/// The query from an observation takes the keypoints of its image within
+/// the radius that holds about
+/// [`SiftIndexViewSourceOptions::constellation_target`] of them
+/// ([`radius_for_feature_count`]). An observation with no indexed keypoint
+/// within that radius, as in an image with no `.sift` file, gives no
+/// candidate. The index has to be one of the value's images, in its order.
+///
+/// **An image both sources propose** has two candidate observations, one
+/// at the geometry's place, the patch centre's projection, and one at the
+/// index's pixel. The evaluation judges both and takes in at most one, the
+/// better scored of those that clear the bars, so an image is added where
+/// either place holds: the projection is as good as the image's pose, and
+/// the index's pixel as good as its warp. The two sources agree on the image
+/// where the index's pixel is within the track's largest reprojection error
+/// (`Thresholds::max_projection_error_px`) of the projection, and disagree
+/// where it is further, which
+/// [`ExpandTrackViewsReport::source_disagreements`] counts. The distance is
+/// measured as the evaluation measures a reprojection error, by the image's
+/// camera
+/// ([`CameraIntrinsics::pixel_offset`](crate::camera::CameraIntrinsics::pixel_offset)):
+/// the pixel distance, taken the shorter way round the panorama on an
+/// `EQUIRECTANGULAR` camera, so two places a few pixels apart across the
+/// seam agree.
+/// [`ExpandTrackViewsOutcome::Searched`]'s `candidates` counts such an image
+/// once.
 ///
 /// **No observation is removed or moved.** Every observation the point has
 /// is pinned, so the evaluation leaves its verdict alone, and nothing here
@@ -430,8 +624,10 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 ///
 /// **A point at infinity is searched like any other**, as *Geometry Search*
 /// searches a direction patch (`w = 0`): its patch is projected as a
-/// direction, and its record is written as the bearing it is. Nothing here
-/// divides by `w`.
+/// direction, and its record is written as the bearing it is. The descriptor
+/// search reads the observation's pixel and the index, and nothing of the
+/// point, so it asks the same of a bearing as of a finite point. Nothing
+/// here divides by `w`.
 ///
 /// **A point a step refuses keeps every column it had**, and its status
 /// says why ([`ExpandTrackViewsSkip`]): a point with no observation or no
@@ -470,6 +666,8 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 ///     recon,
 ///     views,
 ///     &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
+///     // No index file: the geometry alone is asked.
+///     Err(sfmtool_core::bench::SiftIndexAbsent::NoFile),
 ///     &ExpandTrackViewsOptions::default(),
 ///     &Progress::none(),
 /// )?;
@@ -493,12 +691,29 @@ pub fn expand_track_views(
     recon: &SfmrReconstruction,
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
+    sift_index: Result<SiftIndexSource<'_>, SiftIndexAbsent>,
     options: &ExpandTrackViewsOptions,
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, ExpandTrackViewsReport), ExpandTrackViewsError> {
     progress.check_cancel()?;
     options.check()?;
     check_preconditions(recon, images)?;
+    // The index the run asks, and why it asks none although the source is on.
+    let (sift_index, sift_index_skipped) = match (options.sift_index.enabled, sift_index) {
+        (false, _) => (None, None),
+        (true, Ok(index)) => (Some(index), None),
+        (true, Err(why)) => (None, Some(why)),
+    };
+    if let Some(index) = &sift_index {
+        let forest = index.forest.image_count().unwrap_or(0);
+        if index.keypoints.len() != images.len() || forest != images.len() {
+            return Err(ExpandTrackViewsError::SiftIndexImages {
+                keypoints: index.keypoints.len(),
+                forest,
+                expected: images.len(),
+            });
+        }
+    }
     let [p_expand, p_write] = progress.split([0.95, 0.05]);
 
     // The evaluation each grown track gets, at the value's patch resolution.
@@ -526,6 +741,7 @@ pub fn expand_track_views(
                     images,
                     pool,
                     &failure,
+                    sift_index.as_ref(),
                     p as u32,
                     options,
                     &fit,
@@ -585,7 +801,10 @@ pub fn expand_track_views(
             out
         }
     };
-    let report = ExpandTrackViewsReport::of_points(points);
+    let report = ExpandTrackViewsReport {
+        sift_index_skipped,
+        ..ExpandTrackViewsReport::of_points(points)
+    };
     progress_info!(
         progress,
         "{} observations added to {} of {} points searched, {} points skipped",
@@ -633,6 +852,7 @@ fn expand_one(
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     failure: &ReadFailure,
+    sift_index: Option<&SiftIndexSource<'_>>,
     index: u32,
     options: &ExpandTrackViewsOptions,
     fit: &FitOptions,
@@ -651,44 +871,173 @@ fn expand_one(
     track.thresholds.geometry_search_min_relative_zncc = options.geometry.min_relative_zncc;
     let held = track.observations.len();
 
-    // ---- The geometry search, from the reference observation ----
+    // What every source needs: an observation to search from and a patch
+    // for the evaluation to read.
+    if track.observations.is_empty() {
+        return skipped(ExpandTrackViewsSkip::NoObservations);
+    }
+    if !matches!(&track.stage, Stage::Track(payload) if payload.patch_frame.is_some()) {
+        return skipped(ExpandTrackViewsSkip::NoPatchFrame);
+    }
     let from = track
         .held_reference()
         .or_else(|| track.observations.iter().position(|o| o.site().is_some()))
         .unwrap_or(0);
-    let (grown, search) = match search_geometry(
-        &track,
-        from,
-        edited,
-        images,
-        pool,
-        &GeometrySearchOptions::default(),
-        progress,
-    ) {
-        Ok(answer) => answer,
-        Err(GeometrySearchError::Cancelled) => return None,
-        Err(GeometrySearchError::Photograph(e)) => {
-            failure.keep(e);
-            return None;
+
+    // ---- The geometry search, from the reference observation ----
+    let mut grown = track;
+    if options.geometry.enabled {
+        grown = match search_geometry(
+            &grown,
+            from,
+            edited,
+            images,
+            pool,
+            &GeometrySearchOptions::default(),
+            progress,
+        ) {
+            Ok((grown, _)) => grown,
+            Err(GeometrySearchError::Cancelled) => return None,
+            Err(GeometrySearchError::Photograph(e)) => {
+                failure.keep(e);
+                return None;
+            }
+            Err(GeometrySearchError::NoSuchObservation { .. }) => {
+                return skipped(ExpandTrackViewsSkip::NoObservations)
+            }
+            Err(GeometrySearchError::NoPatchFrame) => {
+                return skipped(ExpandTrackViewsSkip::NoPatchFrame)
+            }
+            Err(e) => return skipped(ExpandTrackViewsSkip::SearchRefused(e.to_string())),
+        };
+    }
+    // The observations past `held` and before this are the geometry's
+    // candidates, and the ones from here on the index's alone.
+    let geometry_end = grown.observations.len();
+
+    // ---- The descriptor search, from the same observation ----
+    // The images both sources proposed at places they agree on, and how many
+    // they proposed at places they disagree on.
+    let mut agreed: Vec<u32> = Vec::new();
+    let mut source_disagreements = 0;
+    if let Some(sift_index) = sift_index {
+        let image = grown.observations[from].image as usize;
+        let keypoints = &sift_index.keypoints[image];
+        let camera = images[image].camera;
+        let search = SearchOptions {
+            radius_px: radius_for_feature_count(
+                camera.width,
+                camera.height,
+                keypoints.len(),
+                options.sift_index.constellation_target,
+            ),
+            min_inliers: options.sift_index.min_inliers,
+            ..SearchOptions::default()
+        };
+        match search_descriptors(
+            &grown,
+            from,
+            keypoints,
+            sift_index.forest,
+            &search,
+            progress,
+        ) {
+            Ok((with_index, report)) => {
+                let bar = grown.thresholds.max_projection_error_px;
+                grown = with_index;
+                for found in &report.matches {
+                    let Found::AlreadyInTrack { observation } = found.found else {
+                        continue;
+                    };
+                    // An image the point observes is no candidate of either
+                    // source.
+                    if observation < held {
+                        continue;
+                    }
+                    let Some(at) = grown.observations[observation].site() else {
+                        continue;
+                    };
+                    // The distance the evaluation's reprojection error is:
+                    // the camera's offset from the index's pixel to the
+                    // projection, which on a panorama goes the shorter way
+                    // round. The geometry proposed the image, so it is one
+                    // of `images`.
+                    let [du, dv] = images[found.image as usize]
+                        .camera
+                        .pixel_offset(found.pixel, at);
+                    if du.hypot(dv) <= bar {
+                        agreed.push(found.image);
+                    } else {
+                        source_disagreements += 1;
+                    }
+                    // The descriptor search adds nothing in an image the
+                    // track names, so the index's place in an image the
+                    // geometry proposed is added here, as a second candidate
+                    // of that image. The evaluation judges both and takes in
+                    // at most one.
+                    let seed = ObservationSeed {
+                        image: found.image,
+                        pixel: found.pixel,
+                        shape: grown.observations[observation].shape(),
+                        provenance: Provenance::Search {
+                            inliers: found.inliers as u32,
+                        },
+                    };
+                    if let Ok((with_place, _)) = add_observation(&grown, &seed) {
+                        grown = with_place;
+                    }
+                }
+            }
+            Err(SearchError::Cancelled) => return None,
+            // No keypoint the index knows around the observation, or no
+            // pixel to take them around: the index proposes nothing.
+            Err(SearchError::NoConstellation { .. } | SearchError::NoPlace { .. }) => {}
+            Err(SearchError::NoSuchObservation { .. }) => {
+                return skipped(ExpandTrackViewsSkip::NoObservations)
+            }
+            Err(e @ SearchError::Index(_)) => {
+                return skipped(ExpandTrackViewsSkip::SearchRefused(e.to_string()))
+            }
         }
-        Err(GeometrySearchError::NoSuchObservation { .. }) => {
-            return skipped(ExpandTrackViewsSkip::NoObservations)
+    }
+    // An image both sources proposed has two candidate observations and is
+    // one candidate image.
+    let candidates = grown.observations[held..]
+        .iter()
+        .map(|row| row.image)
+        .collect::<std::collections::BTreeSet<u32>>()
+        .len();
+    let searched = |evaluated: Option<&EditableTrack>| {
+        let mut added_images = Vec::new();
+        let (mut added_by_geometry, mut added_by_sift_index, mut added_by_both) = (0, 0, 0);
+        if let Some(evaluated) = evaluated {
+            for (k, row) in evaluated.observations.iter().enumerate().skip(held) {
+                if row.verdict != Verdict::In {
+                    continue;
+                }
+                added_images.push(row.image);
+                if agreed.contains(&row.image) {
+                    added_by_both += 1;
+                } else if k >= geometry_end {
+                    added_by_sift_index += 1;
+                } else {
+                    added_by_geometry += 1;
+                }
+            }
+            added_images.sort_unstable();
         }
-        Err(GeometrySearchError::NoPatchFrame) => {
-            return skipped(ExpandTrackViewsSkip::NoPatchFrame)
-        }
-        Err(e) => return skipped(ExpandTrackViewsSkip::SearchRefused(e.to_string())),
-    };
-    let candidates = search.added();
-    let searched = |added_images: Vec<u32>| {
         status(ExpandTrackViewsOutcome::Searched {
             candidates,
             added: added_images.len(),
             added_images,
+            added_by_geometry,
+            added_by_sift_index,
+            added_by_both,
+            source_disagreements,
         })
     };
     if candidates == 0 {
-        return Some((searched(Vec::new()), None));
+        return Some((searched(None), None));
     }
 
     // ---- The evaluation, which turns in the candidates that clear the bars ----
@@ -721,9 +1070,12 @@ fn expand_one(
     {
         return skipped(ExpandTrackViewsSkip::ObservationTurnedOut);
     }
-    let added_images = added_images(&evaluated, held);
-    if added_images.is_empty() {
-        return Some((searched(added_images), None));
+    let grown_status = searched(Some(&evaluated));
+    if !evaluated.observations[held..]
+        .iter()
+        .any(|o| o.verdict == Verdict::In)
+    {
+        return Some((grown_status, None));
     }
 
     // ---- The record a commit would write ----
@@ -735,17 +1087,5 @@ fn expand_one(
     // The commit writes every point free; the centre has not moved, so the
     // point's own constraint still describes it.
     record.constraint = stored.constraint;
-    Some((searched(added_images), Some(record)))
-}
-
-/// The images of the observations of `track` past its first `held` that are
-/// `in`, ascending: the ones an expansion adds.
-fn added_images(track: &EditableTrack, held: usize) -> Vec<u32> {
-    let mut images: Vec<u32> = track.observations[held..]
-        .iter()
-        .filter(|o| o.verdict == Verdict::In)
-        .map(|o| o.image)
-        .collect();
-    images.sort_unstable();
-    images
+    Some((grown_status, Some(record)))
 }

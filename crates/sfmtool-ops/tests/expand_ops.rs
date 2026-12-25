@@ -8,25 +8,31 @@
 //! point gains back the observation taken from it, no point loses or
 //! moves one; the values fit the op's values schema and their totals are
 //! the sums of the per-point statuses; an input with a pending point edit
-//! is materialised first; and the params with every source off are refused
-//! by the path of the switch.
+//! is materialised first; the params with every source off are refused by
+//! the path of the switch; and a run reads the SIFT index where its source is
+//! switched on, takes an open one, and reports one that is not there.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use sfmtool_core::bench::{
     expand_track_views, ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
-    GeometryViewSourceOptions,
+    GeometryViewSourceOptions, SiftIndexSource, SiftIndexViewSourceOptions,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
+use sfmtool_core::features::kdforest::{
+    FeatureOrigin, ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions, KdfSiftSources,
+    KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions, LazyKdForestU8,
+};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry;
 use sfmtool_ops::{
-    AllPhotographs, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
-    OutputValue, Photographs, PortRole, ReconstructionInput, ReconstructionOutput,
+    AllPhotographs, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, OpReads,
+    OutputValue, PhotographScope, Photographs, PortRole, ReconstructionInput, ReconstructionOutput,
+    Resource, SiftIndex, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{ParamPath, Params, ParamsErrorKind, Values};
@@ -144,6 +150,13 @@ impl Shortened {
     }
 }
 
+/// A run's context with `photographs` and no SIFT index file.
+fn without_index<'a>(photographs: Photographs<'a>) -> OpContext<'a> {
+    OpContext::new()
+        .with_photographs(photographs)
+        .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NoFile))
+}
+
 /// Each observation of point `p` of `recon`: its image and its keypoint.
 fn observations(recon: &SfmrReconstruction, p: usize) -> Vec<(u32, [f32; 2])> {
     let set = &recon.point_set;
@@ -190,7 +203,7 @@ fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
         .run(
             &[ObjectValue::new(pending.clone())],
             &json!({ "geometry": { "min_relative_zncc": 1.0 } }),
-            &OpContext::new().with_photographs(Photographs {
+            &without_index(Photographs {
                 images: &views,
                 pool: &pool,
             }),
@@ -215,7 +228,7 @@ fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
 }
 
 #[test]
-fn the_op_is_registered_with_a_geometry_source_that_is_on() {
+fn the_op_is_registered_with_both_sources_on() {
     let op = registry::op("expand_all_track_views").expect("registered");
     assert_eq!(op.meta().title, "Expand All Track Views");
     assert_eq!(op.inputs().len(), 1);
@@ -224,18 +237,41 @@ fn the_op_is_registered_with_a_geometry_source_that_is_on() {
         op.outputs()[0].role,
         Some(PortRole::Replaces(op.inputs()[0].name))
     );
-    // The defaults: the geometry on, at Geometry Search's bar.
+    // The defaults: the geometry on, at Geometry Search's bar, and the SIFT
+    // index on, at the descriptor search's constellation size and bar.
     let defaults = ExpandTrackViewsOptions::default();
     assert_eq!(
         defaults.to_value(),
-        json!({ "geometry": { "enabled": true, "min_relative_zncc": 0.7 } })
+        json!({
+            "geometry": { "enabled": true, "min_relative_zncc": 0.7 },
+            "sift_index": { "enabled": true, "constellation_target": 50, "min_inliers": 8 },
+        })
     );
     assert_eq!(
         ExpandTrackViewsOptions::from_value(&json!({})).unwrap(),
         defaults
     );
     let fields: Vec<&str> = op.params_schema().fields.iter().map(|f| f.name).collect();
-    assert_eq!(fields, ["geometry"]);
+    assert_eq!(fields, ["geometry", "sift_index"]);
+
+    // The type declares every photograph and the SIFT index, and a run with
+    // the index's source switched off reads the photographs alone.
+    let all = Some(PhotographScope::All);
+    let mut both = OpReads::NONE;
+    both.photographs = all;
+    both.sift_index = true;
+    let mut photographs_only = OpReads::NONE;
+    photographs_only.photographs = all;
+    assert_eq!(op.reads(), both);
+    assert_eq!(op.run_reads(&json!({})), Ok(both));
+    assert_eq!(
+        op.run_reads(&json!({ "geometry": { "enabled": false } })),
+        Ok(both)
+    );
+    assert_eq!(
+        op.run_reads(&json!({ "sift_index": { "enabled": false } })),
+        Ok(photographs_only)
+    );
 }
 
 #[test]
@@ -249,8 +285,8 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
         images: &views,
         pool: &pool,
     };
-    let ctx = OpContext::new().with_photographs(photographs);
-    let off = json!({ "geometry": { "enabled": false } });
+    let ctx = without_index(photographs);
+    let off = json!({ "geometry": { "enabled": false }, "sift_index": { "enabled": false } });
     let expected = OpError::NoViewSource {
         path: ParamPath::root().key("geometry").key("enabled"),
     };
@@ -267,6 +303,10 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
     // the same and passes the defaults.
     let all_off = ExpandTrackViewsOptions {
         geometry: GeometryViewSourceOptions {
+            enabled: false,
+            ..Default::default()
+        },
+        sift_index: SiftIndexViewSourceOptions {
             enabled: false,
             ..Default::default()
         },
@@ -296,6 +336,7 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
             min_relative_zncc: 1.5,
             ..Default::default()
         },
+        ..Default::default()
     };
     let typed_inputs = ReconstructionInput {
         reconstruction: Arc::new(shortened.edited()),
@@ -323,17 +364,26 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
         images: &views,
         pool: &pool,
     };
-    let ctx = OpContext::new().with_photographs(photographs);
+    let ctx = without_index(photographs);
     let options = ExpandTrackViewsOptions::default();
-    let (direct, direct_report) =
-        expand_track_views(&shortened.recon, &views, &pool, &options, &Progress::none())
-            .expect("the run expands");
+    let (direct, direct_report) = expand_track_views(
+        &shortened.recon,
+        &views,
+        &pool,
+        Err(SiftIndexAbsent::NoFile),
+        &options,
+        &Progress::none(),
+    )
+    .expect("the run expands");
     let (typed, typed_report) = ExpandAllTrackViews::run(
         ReconstructionInput {
             reconstruction: Arc::new(shortened.edited()),
         },
         &options,
-        AllPhotographs(photographs),
+        (
+            AllPhotographs(photographs),
+            Some(SiftIndex::Absent(SiftIndexAbsent::NoFile)),
+        ),
         &Progress::none(),
     )
     .expect("the op runs");
@@ -442,7 +492,10 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
             reconstruction: Arc::new(pending),
         },
         &options,
-        AllPhotographs(photographs),
+        (
+            AllPhotographs(photographs),
+            Some(SiftIndex::Absent(SiftIndexAbsent::NoFile)),
+        ),
         &Progress::none(),
     )
     .expect("the op runs on pending edits");
@@ -454,4 +507,172 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     for p in 0..POINTS - 1 {
         assert_eq!(observations(&merged.base, p), observations(&direct, p));
     }
+}
+
+/// A SIFT index over `images` images with one feature in each, written under
+/// `dir` and opened: an index a run can ask, whose answer to every query is
+/// that no image matches.
+fn sparse_index(dir: &Path, images: usize) -> LazyKdForestU8 {
+    let descriptors: Vec<u8> = (0..images).flat_map(|i| [i as u8; 128]).collect();
+    let forest = KdForestU8::build(
+        &descriptors,
+        images,
+        128,
+        KdForestParams::balanced(),
+        &Progress::none(),
+    )
+    .expect("one descriptor per image");
+    let sources = KdfSiftSources {
+        workspace: KdfWorkspaceMetadata {
+            absolute_path: "/ws".into(),
+            relative_path: ".".into(),
+            contents: KdfWorkspaceContents {
+                feature_tool: "test".into(),
+                feature_type: "sift".into(),
+                feature_options: json!({}),
+                feature_prefix_dir: "features/sift".into(),
+            },
+        },
+        image_names: (0..images).map(|i| format!("image_{i}.jpg")).collect(),
+        feature_tool_hashes: vec![[0; 16]; images],
+        sift_content_hashes: (0..images).map(|i| [1 + i as u8; 16]).collect(),
+        origins: (0..images)
+            .map(|i| FeatureOrigin {
+                image_index: i as u32,
+                image_feature_index: 0,
+            })
+            .collect(),
+        geometry: vec![[[1.0, 1.0], [1.0, 0.0], [0.0, 1.0]]; images],
+    };
+    let path = dir.join("sparse-sift-index.kdf");
+    forest
+        .write_kdf(
+            &path,
+            Some(&sources),
+            &KdfWriteOptions::default(),
+            &Progress::none(),
+        )
+        .expect("the index is written");
+    LazyKdForestU8::open(&path, KdfOpenOptions::default()).expect("the index opens")
+}
+
+/// The SIFT index a context holds reaches the run: an open one is asked, an
+/// absent one is reported with its reason, one of other images is refused,
+/// and a run with the index's source off reads none of them.
+#[test]
+fn the_sift_index_of_the_context_reaches_the_run() {
+    let shortened = Shortened::get();
+    let views = shortened.views();
+    let pool = RegionPool::for_kernel_call();
+    let photographs = Photographs {
+        images: &views,
+        pool: &pool,
+    };
+    let op = registry::op("expand_all_track_views").unwrap();
+    let inputs = [ObjectValue::new(shortened.edited())];
+    let run = |ctx: &OpContext<'_>, params: &Value| op.run(&inputs, params, ctx, &Progress::none());
+    let with_photographs = OpContext::new().with_photographs(photographs);
+
+    // Each reason for an absent index is in the values and the sentence, and
+    // the run is the geometry's.
+    let geometry_only = run(
+        &with_photographs,
+        &json!({ "sift_index": { "enabled": false } }),
+    )
+    .expect("a run that does not read the index needs none");
+    assert_eq!(geometry_only.values["sift_index_skipped"], Value::Null);
+    assert!(geometry_only.values["added"].as_u64().unwrap() > 0);
+    assert!(
+        !geometry_only.text.outcome.contains("SIFT index"),
+        "{}",
+        geometry_only.text.outcome
+    );
+    for (why, wire, said) in [
+        (SiftIndexAbsent::NoFile, "no_file", "there is no index file"),
+        (SiftIndexAbsent::Stale, "stale", "the index file is stale"),
+    ] {
+        let absent = run(
+            &with_photographs.with_sift_index(SiftIndex::Absent(why)),
+            &json!({}),
+        )
+        .expect("an absent index is not a refusal");
+        assert_eq!(absent.values["sift_index_skipped"], json!(wire));
+        assert_eq!(absent.values["points"], geometry_only.values["points"]);
+        assert!(
+            absent
+                .text
+                .outcome
+                .contains(&format!("the SIFT index was not asked: {said}")),
+            "{}",
+            absent.text.outcome
+        );
+        // With the index the one source on, the run changes nothing.
+        let alone = run(
+            &with_photographs.with_sift_index(SiftIndex::Absent(why)),
+            &json!({ "geometry": { "enabled": false } }),
+        )
+        .expect("an absent index is not a refusal");
+        assert!(matches!(
+            &alone.outputs[..],
+            [OutputValue::Reconstruction(ReconstructionOutput::Unchanged)]
+        ));
+        assert_eq!(alone.values["sift_index_skipped"], json!(wire));
+        assert_eq!(alone.values["candidates"], json!(0));
+        assert!(
+            alone.text.outcome.contains("no source was asked"),
+            "{}",
+            alone.text.outcome
+        );
+    }
+
+    // With no word on the index, a run that reads it is refused by name.
+    assert_eq!(
+        run(&with_photographs, &json!({})).unwrap_err(),
+        OpError::MissingResource {
+            resource: Resource::SiftIndex
+        }
+    );
+
+    // An open index is asked. This one holds one feature per image, so it
+    // finds no image for any point, and the run is the geometry's with no
+    // index skipped.
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let forest = sparse_index(dir.path(), views.len());
+    let keypoints = vec![
+        ImageKeypoints {
+            positions: vec![[1.0, 1.0]],
+            affine_shapes: vec![[[1.0, 0.0], [0.0, 1.0]]],
+        };
+        views.len()
+    ];
+    let present = SiftIndex::Present(SiftIndexSource {
+        forest: &forest,
+        keypoints: &keypoints,
+    });
+    let asked = run(&with_photographs.with_sift_index(present), &json!({}))
+        .expect("the run asks the index");
+    assert_eq!(asked.values["sift_index_skipped"], Value::Null);
+    assert_eq!(asked.values["points"], geometry_only.values["points"]);
+    assert!(
+        asked.text.outcome.contains("0 from the SIFT index"),
+        "{}",
+        asked.text.outcome
+    );
+
+    // An index of another count of images is not this reconstruction's: the
+    // run fails, and that is not a refusal of the request.
+    let short = SiftIndex::Present(SiftIndexSource {
+        forest: &forest,
+        keypoints: &keypoints[1..],
+    });
+    let failed = run(&with_photographs.with_sift_index(short), &json!({})).unwrap_err();
+    assert_eq!(
+        failed,
+        OpError::ExpandTrackViews(ExpandTrackViewsError::SiftIndexImages {
+            keypoints: views.len() - 1,
+            forest: views.len(),
+            expected: views.len(),
+        })
+    );
+    assert!(!failed.is_refusal());
 }

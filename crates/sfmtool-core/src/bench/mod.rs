@@ -51,8 +51,9 @@
 //! with a normal step (the masked-plane normal by default) in place of the
 //! fit, for every finite point; and
 //! [`expand_track_views`](expand_track_views::expand_track_views()), which
-//! runs the geometry search and the evaluation on every point's track and
-//! writes each grown track as a commit would, at the point's own index.
+//! runs the geometry search, the descriptor search and the evaluation on
+//! every point's track and writes each grown track as a commit would, at the
+//! point's own index.
 //!
 //! One function adds points with bench steps:
 //! [`fill_surface_gaps`](fill_surface_gaps::fill_surface_gaps()), which finds
@@ -76,6 +77,7 @@ mod read_failure;
 pub mod refine_normals;
 pub mod refit_points;
 pub mod search;
+pub mod sift_index;
 pub mod stage;
 pub mod steps;
 pub mod track;
@@ -98,7 +100,8 @@ pub use evaluate::{
 pub use expand_track_views::{
     expand_track_views, expand_track_views_preconditions, ExpandTrackViewsError,
     ExpandTrackViewsOptions, ExpandTrackViewsOutcome, ExpandTrackViewsReport, ExpandTrackViewsSkip,
-    ExpandTrackViewsSkipCounts, ExpandedTrack, GeometryViewSourceOptions,
+    ExpandTrackViewsSkipCounts, ExpandedTrack, GeometryViewSourceOptions, SiftIndexAbsent,
+    SiftIndexViewSourceOptions,
 };
 pub use fill_surface_gaps::{
     fill_surface_gaps, FillIn, FillInDrop, FillOutcome, FillSite, FillSurfaceGapsError,
@@ -162,6 +165,9 @@ pub use refit_points::{
 pub use search::{
     search_descriptors, Found, SearchError, SearchMatch, SearchOptions, SearchReport,
     DEFAULT_RADIUS_PX,
+};
+pub use sift_index::{
+    read_sift_index_keypoints, sift_index_path, sift_index_staleness, SIFT_INDEX_FILE_SUFFIX,
 };
 pub use stage::{set_stage, set_stage_preconditions, StageError, StageReport};
 pub use steps::{

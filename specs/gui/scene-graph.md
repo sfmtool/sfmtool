@@ -524,12 +524,14 @@ fixed-height for virtualization.
   names the fill-ins that agree worst with their neighbours.
 - **`Expand All Track Views...`** adds to every point of the node an
   observation in each image that sees its patch and that its track's
-  thresholds take in, as Track View's *Geometry Search* and *Commit* do for
-  one track with every observation kept, as the node's next version and on a
+  thresholds take in, as Track View's *Geometry Search*, descriptor search
+  and *Commit* do for one track with every observation kept, as the node's
+  next version and on a
   worker thread ([background-tasks.md](background-tasks.md),
   [edits/expand-all-track-views.md](edits/expand-all-track-views.md)). It
   removes and moves no observation and moves no point and no camera, and
-  reads the photograph of every image. The entry opens a dialog of the run's
+  reads the photograph of every image and, where that source is switched on,
+  the SIFT index the node holds. The entry opens a dialog of the run's
   settings, the property sheet of the params of the op Expand All Track Views
   ([../ops.md](../ops.md)), whose `Run` starts the run. It sits directly
   under `Fill Surface Gaps`, which adds points where this adds observations.

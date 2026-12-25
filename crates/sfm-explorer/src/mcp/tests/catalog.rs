@@ -904,6 +904,11 @@ fn nested_argument_names_agree_with_the_catalog() {
             "normal",
             json!({ "reconstruction_label": "alpha", "normal": { "op": "grown_plane_normal" } }),
         ),
+        (
+            "expand_all_track_views",
+            "sift_index",
+            json!({ "reconstruction_label": "alpha", "sift_index": { "min_inliers": 6 } }),
+        ),
     ];
     let calls = representative_tool_calls();
     let walked = closed_nested_objects();

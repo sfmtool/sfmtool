@@ -119,6 +119,11 @@ def test_the_reports_totals_are_the_sums_of_its_statuses(expanded):
         "expanded",
         "candidates",
         "added",
+        "added_by_geometry",
+        "added_by_sift_index",
+        "added_by_both",
+        "source_disagreements",
+        "sift_index_skipped",
         "skipped",
     }
     outcomes = [p["outcome"] for p in report["points"]]
@@ -202,7 +207,7 @@ def test_settings_left_out_are_the_defaults(shortened, images, expanded, params)
     "params, error, says",
     [
         (
-            {"geometry": {"enabled": False}},
+            {"geometry": {"enabled": False}, "sift_index": {"enabled": False}},
             ValueError,
             "`params.geometry.enabled`: no source of views is switched on",
         ),
@@ -230,7 +235,7 @@ def test_settings_left_out_are_the_defaults(shortened, images, expanded, params)
         (
             {"sift": {"enabled": True}},
             ValueError,
-            "`params.sift`: unknown key; the keys here are `geometry`",
+            "`params.sift`: unknown key; the keys here are `geometry`, `sift_index`",
         ),
         (3, ValueError, "`params`: expected"),
         ({"geometry": {"enabled": object()}}, TypeError, "`params.geometry.enabled`"),
@@ -251,7 +256,11 @@ def test_a_run_it_cannot_do_is_refused(shortened, images):
         expand_track_views(recon, images[:3])
     # The settings are refused before the photographs are read.
     with pytest.raises(ValueError, match="geometry.enabled"):
-        expand_track_views(recon, [], params={"geometry": {"enabled": False}})
+        expand_track_views(
+            recon,
+            [],
+            params={"geometry": {"enabled": False}, "sift_index": {"enabled": False}},
+        )
 
 
 def test_the_progress_receives_the_stages_and_the_points(shortened, images):
@@ -281,10 +290,17 @@ def test_the_text_form_reads_the_settings_it_is_given():
     assert parse_op_text(OP, "geometry.min_relative_zncc=0.5") == {
         "geometry": {"min_relative_zncc": 0.5}
     }
-    defaults = {"geometry": {"enabled": True, "min_relative_zncc": 0.7}}
+    defaults = {
+        "geometry": {"enabled": True, "min_relative_zncc": 0.7},
+        "sift_index": {"enabled": True, "constellation_target": 50, "min_inliers": 8},
+    }
     assert op_info(OP)["defaults"] == defaults
     assert (
-        parse_op_text(OP, "geometry.enabled=on, geometry.min_relative_zncc=0.7")
+        parse_op_text(
+            OP,
+            "geometry.enabled=on, geometry.min_relative_zncc=0.7, sift_index.enabled=on, "
+            "sift_index.constellation_target=50, sift_index.min_inliers=8",
+        )
         == defaults
     )
 
@@ -292,7 +308,11 @@ def test_the_text_form_reads_the_settings_it_is_given():
 @pytest.mark.parametrize(
     "text, says",
     [
-        ("geometry.enabled=off", "`geometry.enabled`: no source of views"),
+        (
+            "geometry.enabled=off,sift_index.enabled=off",
+            "`geometry.enabled`: no source of views",
+        ),
+        ("sift_index.min_inliers=2", "`sift_index.min_inliers`: 2"),
         ("geometry.min_relative_zncc=2", "`geometry.min_relative_zncc`: 2"),
         ("geometry.min_relative_zncc=high", "`geometry.min_relative_zncc`: "),
         ("geometry.radius=2", "`geometry.radius`: unknown key"),
@@ -316,9 +336,179 @@ def test_the_help_lists_every_setting_as_the_text_form_reads_it():
     keys = [
         line.split("  ")[0]
         for line in text.splitlines()
-        if line.startswith("geometry.")
+        if line.startswith(("geometry.", "sift_index."))
     ]
-    assert keys == ["geometry.enabled=on", "geometry.min_relative_zncc=0.7"]
+    assert keys == [
+        "geometry.enabled=on",
+        "geometry.min_relative_zncc=0.7",
+        "sift_index.enabled=on",
+        "sift_index.constellation_target=50",
+        "sift_index.min_inliers=8",
+    ]
     # Each line is a pair the text form reads, and together they are the
     # defaults.
     assert parse_op_text(OP, ",".join(keys)) == op_info(OP)["defaults"]
+
+
+# ---- The SIFT index as a source of views ------------------------------------
+
+
+@pytest.fixture(scope="module")
+def indexed(seoul_bull_workspace_once, tmp_path_factory):
+    """Six points of the 17-image workspace with ``.sift`` files, as embedded
+    patches with three tracks shortened, and two index files over its images
+    in a temporary directory: one that records each ``.sift`` file's content
+    hash, and one that records none, which is stale."""
+    import json
+    from pathlib import Path
+
+    from sfmtool.fileio import SiftFile, read_sift_metadata, write_kdf
+    from sfmtool.sift.file import get_sift_path_for_image
+    from sfmtool.spatial import KdForest
+
+    solved = SfmrReconstruction.load(seoul_bull_workspace_once)
+    embedded = solved.to_embedded_patches(normal="mean_viewing", extent_value=5.0)
+    recon, removed = with_shortened_tracks(embedded, POINTS, min_observations=4)
+    workspace = Path(recon.workspace_dir)
+    names = list(recon.image_names)
+    descriptors, positions, shapes, image_of, feature_of, hashes = (
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
+    for index, name in enumerate(names):
+        path = get_sift_path_for_image(workspace / name)
+        reader = SiftFile(path)
+        rows = np.asarray(reader.read_descriptors())
+        xy, affine = reader.read_positions_and_shapes()
+        reader.close()
+        descriptors.append(rows)
+        positions.append(np.asarray(xy, dtype=np.float32))
+        shapes.append(np.asarray(affine, dtype=np.float32))
+        image_of.append(np.full(len(rows), index, dtype=np.uint32))
+        feature_of.append(np.arange(len(rows), dtype=np.uint32))
+        content = read_sift_metadata(path)["content_hash"]["content_xxh128"]
+        hashes.append(bytes.fromhex(content))
+    config = json.loads((workspace / ".sfm-workspace.json").read_text())
+    sources = {
+        "workspace": {
+            "absolute_path": str(workspace),
+            "relative_path": ".",
+            "contents": {
+                "feature_tool": config["feature_tool"],
+                "feature_type": config["feature_type"],
+                "feature_options": json.dumps(config["feature_options"]),
+                "feature_prefix_dir": config["feature_prefix_dir"],
+            },
+        },
+        "image_names": names,
+        "feature_tool_hashes": [bytes(16)] * len(names),
+        "sift_content_hashes": hashes,
+        "image_indexes": np.concatenate(image_of).tolist(),
+        "image_feature_indexes": np.concatenate(feature_of).tolist(),
+        "positions": np.vstack(positions),
+        "affine_shapes": np.vstack(shapes),
+    }
+    forest = KdForest(np.vstack(descriptors), num_trees=4, leaf_size=16, seed=5)
+    directory = tmp_path_factory.mktemp("expand_index")
+    current = directory / "current-sift-index.kdf"
+    write_kdf(forest, str(current), sources=sources)
+    stale = directory / "stale-sift-index.kdf"
+    write_kdf(
+        forest,
+        str(stale),
+        sources={**sources, "sift_content_hashes": [bytes(16)] * len(names)},
+    )
+    return recon, removed, current, stale
+
+
+def test_the_index_file_is_a_second_source_of_views(indexed):
+    """A run given a current index file asks it, counts what each source
+    added, and adds no fewer observations than the geometry alone."""
+    recon, _, current, _ = indexed
+    edited = EditedReconstruction(recon)
+    geometry = run(OP, edited, {"sift_index": {"enabled": False}})
+    assert geometry.values["sift_index_skipped"] is None
+    assert geometry.outcome.endswith("all from the geometry")
+
+    both = run(OP, edited, sift_index_file=current)
+    values = both.values
+    assert values["sift_index_skipped"] is None
+    assert "from the SIFT index" in both.outcome
+    by_source = (
+        values["added_by_geometry"]
+        + values["added_by_sift_index"]
+        + values["added_by_both"]
+    )
+    assert by_source == values["added"] >= geometry.values["added"] > 0
+    # The index finds views here: some added observation is one it proposed.
+    assert values["added_by_sift_index"] + values["added_by_both"] > 0
+    for key in (
+        "added_by_geometry",
+        "added_by_sift_index",
+        "added_by_both",
+        "source_disagreements",
+    ):
+        per_point = sum(
+            p["outcome"][key]
+            for p in values["points"]
+            if p["outcome"]["kind"] == "searched"
+        )
+        assert per_point == values[key], key
+
+    # The index alone: every added observation is the index's, and the run of
+    # both adds no fewer.
+    alone = run(OP, edited, {"geometry": {"enabled": False}}, sift_index_file=current)
+    assert 0 < alone.values["added"] == alone.values["added_by_sift_index"]
+    assert values["added"] >= alone.values["added"]
+    assert alone.outcome.endswith("all from the SIFT index")
+
+
+def test_a_run_without_a_current_index_asks_the_geometry_and_says_why(
+    indexed, tmp_path
+):
+    """No path, a path with no file and a stale index are each reported, and
+    the run is the geometry's; with the geometry off it changes nothing."""
+    recon, _, _, stale = indexed
+    edited = EditedReconstruction(recon)
+    geometry = run(OP, edited, {"sift_index": {"enabled": False}})
+    for given, why, says in [
+        (None, "no_file", "there is no index file"),
+        (tmp_path / "absent-sift-index.kdf", "no_file", "there is no index file"),
+        (stale, "stale", "the index file is stale"),
+    ]:
+        done = run(OP, edited, sift_index_file=given)
+        assert done.values["sift_index_skipped"] == why
+        assert done.values["points"] == geometry.values["points"]
+        assert done.outcome.endswith(f"the SIFT index was not asked: {says}")
+        alone = run(OP, edited, {"geometry": {"enabled": False}}, sift_index_file=given)
+        assert not alone.changed
+        assert alone.values["candidates"] == 0
+        assert "no source was asked" in alone.outcome
+
+
+def test_a_run_with_the_index_off_opens_no_index_file(indexed, tmp_path):
+    """A file that is no ``.kdf`` fails a run that reads the index, and is not
+    opened by a run whose settings switch the index off."""
+    recon, _, _, _ = indexed
+    edited = EditedReconstruction(recon)
+    junk = tmp_path / "junk-sift-index.kdf"
+    junk.write_bytes(b"not an index")
+    with pytest.raises(OSError):
+        run(OP, edited, sift_index_file=junk)
+    done = run(OP, edited, {"sift_index": {"enabled": False}}, sift_index_file=junk)
+    assert done.values["sift_index_skipped"] is None
+
+
+def test_the_op_says_it_reads_the_index_and_where_one_is(tmp_path):
+    from pathlib import Path
+
+    from sfmtool.ops import sift_index_path
+
+    assert op_info(OP)["reads"] == {"photographs": "all", "sift_index": True}
+    assert op_info("prune_covered_observations")["reads"] == {}
+    sfmr = tmp_path / "bull.sfmr"
+    assert Path(sift_index_path(sfmr)) == tmp_path / "bull-sift-index.kdf"

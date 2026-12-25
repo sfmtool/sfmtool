@@ -290,7 +290,12 @@ The index lives in
 [sift_index.rs](../../crates/sfm-explorer/src/sift_index.rs), one open forest
 per loaded node on `AppState`; what it shares with the cluster patches -- the
 state word, the build, the open and the close of the pair -- is in
-[index_files.rs](../../crates/sfm-explorer/src/index_files.rs). The Scene
+[index_files.rs](../../crates/sfm-explorer/src/index_files.rs). Where the
+index of a `.sfmr` is and the three tests that say whether it is current are
+`sift_index_path` and `sift_index_staleness` in core's
+[bench/sift_index.rs](../../crates/sfmtool-core/src/bench/sift_index.rs),
+which `sfmtool.ops.run` and `sfm xform` also go by when a run of an op reads
+the index ([../ops.md](../ops.md#the-surfaces)). The Scene
 tree's rows and their menus are in
 [scene_graph/](../../crates/sfm-explorer/src/scene_graph/), the search entry in
 [track_view/body/table.rs](../../crates/sfm-explorer/src/track_view/body/table.rs), and
