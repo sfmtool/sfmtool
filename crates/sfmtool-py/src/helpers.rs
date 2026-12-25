@@ -84,7 +84,9 @@ pub(crate) fn py_to_json(value: &Bound<'_, PyAny>, name: &str) -> PyResult<serde
         }
         if let Ok(dict) = value.cast::<PyDict>() {
             let mut object = serde_json::Map::new();
-            for (key, item) in dict.iter() {
+            // A copy, since `tolist` below is Python code that can change the
+            // dict, and PyO3's iterator panics on a dict that changed.
+            for (key, item) in dict.copy()?.iter() {
                 if !key.is_instance_of::<PyString>() {
                     return Err(PyTypeError::new_err(format!(
                         "`{path}` has the key {}, and a key is a str",
@@ -98,9 +100,11 @@ pub(crate) fn py_to_json(value: &Bound<'_, PyAny>, name: &str) -> PyResult<serde
             return Ok(Value::Object(object));
         }
         if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
+            // The elements as they are before `tolist` can add to the list.
+            let elements = value.try_iter()?.collect::<PyResult<Vec<_>>>()?;
             let mut items = Vec::new();
-            for (i, item) in value.try_iter()?.enumerate() {
-                items.push(convert(&item?, &format!("{path}[{i}]"), depth + 1)?);
+            for (i, item) in elements.iter().enumerate() {
+                items.push(convert(item, &format!("{path}[{i}]"), depth + 1)?);
             }
             return Ok(Value::Array(items));
         }

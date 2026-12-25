@@ -211,7 +211,9 @@ empty-handed". Name the thing and say what it does.
     op: `sfmtool.ops.run`, which reads the photographs an op declares, and
     `sfm xform`'s `OpTransform`. In the viewer and MCP, Prune Covered
     Observations runs through `start_op`, which names no op either, and the
-    normal steps and Expand All Track Views through code of their own
+    normal steps and Expand All Track Views through code of their own. Each
+    op that `sfmtool.ops.run` runs is also a function of `sfmtool.ops` named
+    by its id, made from the registry when the extension loads
     (`specs/ops.md`)
   - `sfm-explorer` — native GUI viewer (winit + wgpu + egui); window title
     "SfM Explorer", or "SfM Explorer - <file>.sfmr" once a file is loaded

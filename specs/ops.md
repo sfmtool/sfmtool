@@ -23,7 +23,8 @@ observations in the images that see its patch, and Prune Covered
 Observations, which retires the observations that finer ones cover. The
 three that edit a whole reconstruction (Refine All Normals, Expand All Track
 Views and Prune Covered Observations) run from Python and from `sfm xform`
-through code that names no op: `sfmtool.ops.run` and `OpTransform`. In the
+through code that names no op: `sfmtool.ops.run`, with a Python function per op
+that calls the same code, and `OpTransform`. In the
 viewer and its MCP endpoint, Prune Covered Observations runs through such code
 too, `start_op`, and the normal steps, Refine All Normals and Expand All Track
 Views through code of their own ([The surfaces](#the-surfaces)). The design in
@@ -590,7 +591,37 @@ if done.changed:
   version. The refusal of another, a normal step, says what it takes and points
   to `sfmtool.bench`, which has a function that does the same.
 
-Beside `run`, `OPS` is the ids in the registry's order. `op_info(op_id)` is a
+**Each op that `run` can run is also a function** of `sfmtool.ops`, named by the
+op's id ([ops/functions.rs](../crates/sfmtool-py/src/ops/functions.rs)):
+
+```python
+done = ops.prune_covered_observations(edited, ratio=3)
+done = ops.refine_all_normals(edited, normal={"op": "grown_plane_normal"})
+```
+
+The functions are made from the registry when the extension is loaded, and no
+code names one, so an op added to the registry has its function.
+
+- **Which ops**: those `run` takes, by their ports: one reconstruction in, its
+  next version out (`edits_one_reconstruction`). A normal step also takes a
+  track, so it has no function here.
+- **The arguments** are `reconstruction` and then, by keyword only, the op's
+  settings in the schema's order at the schema's defaults, and `images`,
+  `cache` and `progress`, which are those of `run`, on every function. A group
+  of settings or an op choice is a dict, as in `params`. A setting could not be
+  given if it had the name of one of the other arguments, so a test refuses such
+  a name.
+- **The run** is the code `run` calls, so the `OpRun` and the exceptions are the
+  same. A keyword that is no setting of the op is refused as an unknown key in
+  `params` is, an `OpRefusedError` that names it and lists the settings, and not
+  a `TypeError`. A refusal names a setting by its keyword, `ratio` and
+  `geometry.min_relative_zncc`, where `run` says `params.ratio`.
+- **`help()` and `inspect.signature`** show the arguments with their defaults.
+  The docstring is the op's title and doc, then each argument with its type,
+  range, unit, default and doc: a group's settings under it, and for an op
+  choice its ops with what each is good for, whose settings `op_help` gives.
+
+Beside these, `OPS` is the ids in the registry's order. `op_info(op_id)` is a
 dict of an op's `id`, `title`, `doc`, `inputs`, `reads` (`{"photographs":
 "observed"}` or `"all"`, or empty) and `defaults`, every setting at its default
 in the schema's order. `op_help(op_id)` is the text that `sfm xform --op-help`
@@ -778,8 +809,9 @@ an op's answer names no resource its type does not declare and leaves out
 none its type holds in every run.
 [`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the
 registry and checks that each op runs from Python, through `sfmtool.ops.run` or
-a named function of `sfmtool.bench`, and from `sfm xform`, or that a reason is
-stated why it does not; and that each op an option runs gives the same
+a named function of `sfmtool.bench`, that exactly the ops `run` takes have a
+function of their own in `sfmtool.ops`, and that each op runs from `sfm xform`,
+or that a reason is stated why it does not; and that each op an option runs gives the same
 reconstruction and sentence from `sfm xform` as from Python. It also checks the
 exit status: 2 for a reconstruction the op refuses, and for a run refused for
 memory on each side of what the check knows, by the check at one channel and by
@@ -815,7 +847,12 @@ given the photographs; that an `OpRefusedError` is raised for each refusal and
 for no failure; that it decodes the photographs of the op's scope and no
 others, a deleted point's left out; that a missing file, one of another size, and
 `images` with `cache` are refused, and the settings and the reconstruction before
-any file is read; and the phase and count of the read, and a cancel in it. The
+any file is read; and the phase and count of the read, and a cancel in it.
+[`test_op_functions_rust_bindings.py`](../tests/rust_bindings/ops/test_op_functions_rust_bindings.py)
+checks, for the function of every op, that it gives what `run` gives at the same
+settings and at the defaults, that its signature has the schema's settings and
+defaults and no name twice, that its docstring describes each argument, and that
+a refusal names the keyword. The
 two ops' own tests from Python are
 [`test_refine_all_normals_rust_bindings.py`](../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)
 and
