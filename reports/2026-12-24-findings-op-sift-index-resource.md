@@ -64,6 +64,11 @@ that change adds only those two pieces.
 > read, and `op_info`'s `reads` has `sift_index`; `specs/ops.md` says so.
 > `operation_of` in the viewer's `run_op.rs` is unchanged, branch
 > `expand-track-views-sift-index`._
+>
+> _Status (2026-12-25): **Done** — the viewer's `op_job` goes by
+> `DynOp::run_reads` at the params and prepares the photographs and the SIFT
+> index the node holds open, and `operation_of` refuses an op only by its
+> ports, branch `op-run-viewer-photographs-b`._
 
 ### Rustdoc links into `sfmtool_core` have no page as their target
 

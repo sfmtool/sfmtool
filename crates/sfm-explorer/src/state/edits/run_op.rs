@@ -11,10 +11,12 @@
 
 use std::sync::Arc;
 
+use sfmtool_core::bench::{read_sift_index_keypoints, SiftIndexAbsent, SiftIndexSource};
 use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::features::kdforest::LazyKdForestU8;
 use sfmtool_ops::{
-    edits_one_reconstruction, DynOp, DynRun, ObjectValue, OpContext, OpError, OpReads, OutputValue,
-    Photographs, ReconstructionOutput,
+    edits_one_reconstruction, DynOp, DynRun, ObjectValue, OpContext, OpError, OutputValue,
+    Photographs, ReconstructionOutput, SiftIndex,
 };
 use sfmtool_params::serde_json::{json, Value};
 
@@ -86,24 +88,15 @@ pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
     Operation::of_op(op.id()).ok_or("The viewer has no queue for the operation.")
 }
 
-/// Why the viewer cannot prepare what a run reads besides its reconstruction,
-/// or `None` when [`AppState::op_job`] prepares all of it: the photographs, so
-/// far. A resource that the job learns to prepare comes off this list.
-fn unprepared(reads: OpReads) -> Option<&'static str> {
-    reads
-        .sift_index
-        .then_some("The operation reads the SIFT index, which the viewer does not give it yet.")
-}
-
 /// Why `op` cannot run on `node`, or `None` when it can.
 ///
 /// `busy` comes first, since an operation already running on the node is the
 /// reason that is still true a moment later. The rest are the op's own
-/// refusals ([`DynOp::check`]) asked before the gesture, then a resource the
-/// run reads at its settings ([`DynOp::run_reads`]) that the viewer does not
-/// prepare. Whether each photograph can be read is not asked here, since it
-/// reads files and the menu asks this every frame it is open; the job refuses
-/// it on the worker.
+/// refusals ([`DynOp::check`]) asked before the gesture. Whether each
+/// photograph can be read is not asked here, since it reads files and the menu
+/// asks this every frame it is open; the job refuses it on the worker. A node
+/// with no current SIFT index is no refusal either: the op is told, and decides
+/// what a run without one does.
 pub(crate) fn op_refusal(
     node: &SceneNode,
     busy: Option<&str>,
@@ -116,10 +109,7 @@ pub(crate) fn op_refusal(
         return Some(why.to_string());
     }
     let checked = op.op.check(&[input_of(node)], &op.params);
-    match checked.and_then(|()| op.op.run_reads(&op.params)) {
-        Ok(reads) => unprepared(reads).map(str::to_string),
-        Err(error) => Some(sentence(&error)),
-    }
+    checked.err().map(|error| sentence(&error))
 }
 
 /// The value at `node`'s cursor, as the op's input.
@@ -186,10 +176,12 @@ impl AppState {
     /// The run of `op` on `id`, and the operation it runs as.
     ///
     /// The job owns what it reads: a clone of the value at the cursor, whose
-    /// `base` is the `Arc` the node goes on drawing, the settings, and where
-    /// the photographs the run reads are to come from
-    /// ([`ViewSources`](super::ViewSources)). It prepares on the worker what
-    /// the op says a run at these settings reads ([`DynOp::run_reads`]).
+    /// `base` is the `Arc` the node goes on drawing, the settings, where the
+    /// photographs the run reads are to come from
+    /// ([`ViewSources`](super::ViewSources)), and the SIFT index the node holds
+    /// open or why it has none to ask. It prepares on the worker what the op
+    /// says a run at these settings reads ([`DynOp::run_reads`]): the decoded
+    /// photographs, and every image's `.sift` keypoints for a current index.
     pub(crate) fn op_job(
         &self,
         id: ReconId,
@@ -212,6 +204,8 @@ impl AppState {
         let photographs = photographs
             .transpose()
             .map_err(|why| refused(&label, why))?;
+        let sift_index = reads.sift_index.then(|| self.current_sift_index(id));
+        let base = Arc::clone(&node.history.current().base);
         let input = input_of(node);
         let op = op.clone();
         let job: Job = Box::new(move |progress| {
@@ -226,14 +220,30 @@ impl AppState {
                 Some(Ok(decoded)) => Some(decoded),
                 None => None,
             };
+            if progress.is_cancelled() {
+                return Finished::Cancelled;
+            }
+            let keypoints = match &sift_index {
+                Some(Ok(_)) => match read_sift_index_keypoints(&base) {
+                    Ok(keypoints) => keypoints,
+                    Err(error) => return Finished::Failed(refused(&label, error.to_string())),
+                },
+                _ => Vec::new(),
+            };
             let images = decoded.as_ref().map(|decoded| decoded.views());
             let pool = RegionPool::for_kernel_call();
-            // Each resource the job prepares goes into the context here, and a
-            // run that reads another one was refused by `unprepared`.
+            // Each resource the job prepares goes into the context here.
             let mut context = OpContext::new();
             if let Some(images) = &images {
                 let pool = &pool;
                 context = context.with_photographs(Photographs { images, pool });
+            }
+            if let Some(sift_index) = &sift_index {
+                let keypoints = &keypoints;
+                context = context.with_sift_index(match sift_index {
+                    Ok(forest) => SiftIndex::Present(SiftIndexSource { forest, keypoints }),
+                    Err(why) => SiftIndex::Absent(*why),
+                });
             }
             let ran = op.op.run(&[input], &op.params, &context, &p_run);
             if images.is_some() {
@@ -246,5 +256,15 @@ impl AppState {
             }
         });
         Ok((operation, job))
+    }
+
+    /// The SIFT index `id` holds open, for a run that reads it, or why it has
+    /// none to ask: no index, or a stale one. It opens no file.
+    fn current_sift_index(&self, id: ReconId) -> Result<Arc<LazyKdForestU8>, SiftIndexAbsent> {
+        let index = self.sift_index(id).ok_or(SiftIndexAbsent::NoFile)?;
+        match index.stale_reason() {
+            Some(_) => Err(SiftIndexAbsent::Stale),
+            None => Ok(Arc::clone(&index.forest)),
+        }
     }
 }

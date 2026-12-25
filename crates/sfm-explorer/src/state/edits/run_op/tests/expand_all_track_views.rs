@@ -15,7 +15,9 @@
 //! (`crates/sfmtool-core/src/bench/tests/expand_track_views.rs`). The fixture
 //! is the op's tests' (`crates/sfmtool-ops/tests/expand_ops.rs`): six points
 //! of the seoul_bull ground truth with one observation taken out of three of
-//! the tracks, read in place with its photographs and never written.
+//! the tracks, read in place with its photographs and never written. The
+//! tests of a node with a SIFT index use the SIFT index's fixture
+//! (`crate::sift_index::tests`), which is written in a temporary directory.
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -26,7 +28,9 @@ use sfmtool_ops::ExpandAllTrackViews;
 use sfmtool_params::serde_json::{json, Value};
 
 use super::{newest, versions, ConfiguredOp};
+use crate::background::Finished;
 use crate::scene::{PointRef, ReconId, SceneNode};
+use crate::sift_index::tests::{searchable, write_sift};
 use crate::state::AppState;
 
 /// How many points the fixture keeps.
@@ -251,6 +255,132 @@ fn the_setting_reaches_the_run() {
     assert!(strict < loose, "{strict} at a bar of 1, {loose} at 0");
 }
 
+/// A node with a current SIFT index gives the run that index. The fixture is
+/// the SIFT index's own: a node in a temporary directory with a `.sift` file
+/// per image, one patch planted in three of them, and built, open index
+/// files. With the index the one source switched on, the run has candidates,
+/// which it can have only from the node's forest and the `.sift` keypoints
+/// the worker reads. Once a `.sift` file is extracted again the index the
+/// node holds is stale: the run is given that reason, asks no source and
+/// changes nothing.
+#[test]
+fn the_node_s_sift_index_reaches_the_run_and_a_stale_one_is_reported() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut state, id, _) = searchable(dir.path());
+    let index_alone = expand(json!({ "geometry": { "enabled": false } }));
+    state
+        .start_op(id, &index_alone)
+        .expect("the fixture carries keypoints, frames and poses");
+    state.finish_background_tasks();
+    let entry = newest(&state);
+    assert!(!entry.failed, "{}", entry.text);
+    assert!(
+        entry.text.contains(", all from the SIFT index"),
+        "{}",
+        entry.text
+    );
+    assert!(
+        count_before(&entry.text, " candidate") > 0,
+        "{}",
+        entry.text
+    );
+
+    // Image 2's features extracted again, and the index file opened again,
+    // as the node holds it after a check.
+    let path = state.sift_index(id).expect("built above").path.clone();
+    {
+        let recon = state.node(id).expect("loaded").recon();
+        write_sift(
+            &recon.sift_path_for_image(2),
+            &recon.image_set.images[2].name,
+            &vec![vec![7u8; 128]; 4],
+            &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
+        );
+    }
+    state.open_sift_index(id, path).expect("it opens");
+    assert!(state.sift_index(id).expect("open").stale_reason().is_some());
+    let before = versions(&state);
+    let base = Arc::clone(&state.scene[0].edited().base);
+    state
+        .start_op(id, &index_alone)
+        .expect("a stale index is not a refusal");
+    state.finish_background_tasks();
+    let entry = newest(&state);
+    assert!(!entry.failed, "{}", entry.text);
+    assert!(
+        entry.text.contains(
+            "(0 candidates); no source was asked: the geometry is switched off, and the SIFT \
+             index was not asked: the index file is stale"
+        ),
+        "{}",
+        entry.text
+    );
+    assert_eq!(versions(&state), before + 1);
+    assert!(
+        Arc::ptr_eq(&base, &state.scene[0].edited().base),
+        "a run that asked nothing made another reconstruction"
+    );
+}
+
+/// Only a run whose settings switch the SIFT index on reads anything of it.
+/// With a `.sift` file that cannot be read, under an index the node still
+/// holds as current, such a run fails and names the file, and a run with the
+/// source switched off finishes on the geometry. A cancel that arrives as the
+/// photographs' decode ends is answered before any keypoints are read.
+#[test]
+fn only_a_run_that_asks_the_sift_index_reads_the_keypoints() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use sfmtool_core::progress::Event;
+
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (state, id, _) = searchable(dir.path());
+    let broken = state.scene[0].recon().sift_path_for_image(2);
+    std::fs::write(&broken, b"not a .sift file").expect("written");
+    let index = state.sift_index(id).expect("built above");
+    assert_eq!(index.stale_reason(), None);
+    let job = |params: Value| {
+        let (_, job) = state
+            .op_job(id, &expand(params))
+            .expect("the fixture carries keypoints, frames and poses");
+        job
+    };
+
+    let Finished::Failed(why) = job(json!({}))(&Progress::none()) else {
+        panic!("a .sift file that cannot be read did not fail the run");
+    };
+    assert!(
+        why.starts_with("Expand all track views of demo refused: "),
+        "{why}"
+    );
+    let name = broken.file_name().expect("a file name").to_string_lossy();
+    assert!(why.contains(&*name), "{why}");
+
+    let Finished::RanOp(ran) =
+        job(json!({ "sift_index": { "enabled": false } }))(&Progress::none())
+    else {
+        panic!("a run that does not ask the index read it");
+    };
+    assert!(
+        ran.text.contains(", all from the geometry") && !ran.text.contains("SIFT index"),
+        "{}",
+        ran.text
+    );
+
+    let flag = AtomicBool::new(false);
+    let cancel = |event: Event<'_>| {
+        if matches!(event, Event::Leave { phase, .. } if phase == "decode images") {
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let finished = job(json!({}))(&Progress::to(&cancel).cancelled_by(&flag));
+    assert!(flag.load(Ordering::Relaxed), "no photograph was decoded");
+    assert!(
+        matches!(finished, Finished::Cancelled),
+        "the keypoints were read after the cancel"
+    );
+}
+
 #[test]
 fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
     let (mut state, id, _) = expand_state();
@@ -286,8 +416,6 @@ fn a_cancel_inside_the_op_ends_the_job_as_cancelled() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use sfmtool_core::progress::Event;
-
-    use crate::background::Finished;
 
     let (state, id, _) = expand_state();
     let (_, job) = state

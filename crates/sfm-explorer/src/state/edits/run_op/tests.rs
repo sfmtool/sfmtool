@@ -215,18 +215,3 @@ fn an_op_is_refused_by_what_it_declares() {
     assert!(state.start_op(id, &op).is_err());
     assert!(state.running_tasks().next().is_none());
 }
-
-/// A run that reads the SIFT index is refused, since the job does not prepare
-/// it; one that reads photographs, which the job does prepare, is not, and
-/// neither is one that reads nothing.
-#[test]
-fn a_run_is_refused_for_a_resource_the_job_does_not_prepare() {
-    use sfmtool_ops::{AllPhotographs, Resources, SiftIndex};
-
-    let why = unprepared(<SiftIndex<'static> as Resources<'static>>::READS);
-    assert!(why.is_some_and(|why| why.contains("SIFT index")), "{why:?}");
-    let photographs = <AllPhotographs<'static> as Resources<'static>>::READS;
-    assert!(photographs.photographs.is_some());
-    assert_eq!(unprepared(photographs), None);
-    assert_eq!(unprepared(OpReads::NONE), None);
-}

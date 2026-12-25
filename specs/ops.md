@@ -753,9 +753,9 @@ taken. Every surface of the viewer goes through it:
 
 - **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
   this path does not take, by its ports, then the op's own `check` on the value
-  at the cursor, as a sentence, then a resource the run reads at its settings that
-  the viewer does not prepare. The menu entry, the dialog, MCP and the start
-  itself ask it.
+  at the cursor, as a sentence. The menu entry, the dialog, MCP and the start
+  itself ask it. That the node has no current SIFT index is not among the reasons,
+  since the op decides what a run without one does.
 - **What the run reads** is prepared once for every op, from `DynOp::run_reads` at
   the run's settings. For the photographs the start lists the images
   `PhotographScope::images` gives and where each one's photograph is, and the job
@@ -764,9 +764,13 @@ taken. Every surface of the viewer goes through it:
   read refuses the run and names the image. The job runs the op with a region pool
   it makes for the call, and a `read regions` phase after the run notes how its
   reads reached their pixels ([gui/bench.md](gui/bench.md) § "The two steps that
-  read photographs"). The viewer does not prepare the SIFT index: a run that reads
-  it at its settings is refused before it starts, with *"The operation reads the
-  SIFT index, which the viewer does not give it yet."* No op reads the index.
+  read photographs"). The SIFT index is the one the node holds open
+  ([gui/sift-index.md](gui/sift-index.md)) as the run starts: a current one is
+  `Present`, with every image's `.sift` keypoints read on the worker after the
+  photographs by `read_sift_index_keypoints`; no index is `Absent(NoFile)`, and a
+  stale one `Absent(Stale)`. A `.sift` file that cannot be read fails the run. The
+  start builds no index and opens no index file, and for a run that does not read
+  the index it neither looks at the node's nor reads a keypoint.
 - **The run** is a background task of the `background::Operation` that
   `Operation::of_op` gives for the op's id
   ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value
@@ -973,13 +977,14 @@ nothing shares the reconstruction of the one before it, is labelled with the
 sentence, leaves a clean node clean and the selection where it was, and is taken
 back by one Undo; a cancelled run pushes no version; the selection
 follows the op's map from an input with a deleted point; a refusal is the op's
-reason; an op that takes a track is refused by what it declares; and a run that
-reads the SIFT index is refused, and one that reads photographs is not. The tests
+reason; and an op that takes a track is refused by what it declares. The tests
 of the two ops that read photographs are beside it, in
 [`tests/refine_all_normals.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/refine_all_normals.rs)
 and
 [`tests/expand_all_track_views.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/expand_all_track_views.rs),
-the second also checking what is kept with the version.
+the second also checking what is kept with the version, and the SIFT index: a run
+that reads it is given the node's, or that the node has none or a stale one, and
+one that does not reads no keypoints.
 [`values/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/values/tests.rs)
 finds the values per point of a report that holds them at the top, in an option,
 in a list and in a variant, and checks that a release drops their entries alone.

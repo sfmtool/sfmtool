@@ -1,8 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The dialog on an op whose settings are in a section and which reads
-//! photographs, Expand All Track Views: the form's section, the settings it
+//! The dialog on an op whose settings are in sections and which reads
+//! photographs, Expand All Track Views: the form's sections, the settings it
 //! makes and keeps, a refusal by the path of a setting in the section, how high
 //! the dialog is, and that its buttons stay in sight in a small window.
 
@@ -14,8 +14,10 @@ use super::*;
 const EXPAND: &dyn DynOp = &ExpandAllTrackViews;
 
 /// The section of the geometry's settings, closed until it is opened, and
-/// its switch and its bar, as the form names them.
+/// its switch and its bar, as the form names them. The section of the SIFT
+/// index has a switch of the same name.
 const GEOMETRY: &str = "Geometry";
+const SIFT_INDEX: &str = "SIFT index";
 const ENABLED: &str = "Enabled";
 const BAR: &str = "Min relative zncc";
 
@@ -33,26 +35,44 @@ impl Open {
         self.click_on(Role::Label, GEOMETRY);
     }
 
+    /// Switches the SIFT index off: opens its section, clears its switch and
+    /// closes the section again, so that the geometry's switch is the one
+    /// `Enabled` on the form.
+    fn switch_sift_index_off(&mut self) {
+        self.click_on(Role::Label, SIFT_INDEX);
+        self.click_on(Role::CheckBox, ENABLED);
+        self.click_on(Role::Label, SIFT_INDEX);
+    }
+
     fn made(&self) -> Option<&ConfiguredOp> {
         self.state.op_settings_prompts[EXPAND.id()].made()
     }
 }
 
-/// The settings start at the op's defaults and in a closed section, `Run` asks
-/// for the ones made, and they are kept through a cancel.
+/// The settings start at the op's defaults and in closed sections, one per
+/// source of views with its switch and its settings, and the ones made are kept
+/// through a cancel.
 #[test]
 fn the_section_s_settings_are_the_op_s_and_are_kept() {
     let mut open = open(LARGE);
     assert!(open.driver.paints("Expand All Track Views"));
     assert!(open.driver.paints("Runs on run_a, as one version."));
     let with_bar = |bar: f64| {
-        let geometry = json!({ "enabled": true, "min_relative_zncc": bar });
-        ConfiguredOp::new(EXPAND, json!({ "geometry": geometry })).expect("taken")
+        let mut params = EXPAND.params_schema().default_value();
+        params["geometry"] = json!({ "enabled": true, "min_relative_zncc": bar });
+        ConfiguredOp::new(EXPAND, params).expect("taken")
     };
     assert_eq!(open.made(), Some(&with_bar(0.7)));
     assert!(open.driver.all(Role::CheckBox, ENABLED).is_empty());
     open.open_geometry();
     assert!(open.driver.the(Role::CheckBox, ENABLED).enabled);
+    // The SIFT index's section holds its switch and the descriptor search's
+    // two settings.
+    open.click_on(Role::Label, SIFT_INDEX);
+    assert_eq!(open.driver.all(Role::CheckBox, ENABLED).len(), 2);
+    for setting in ["Constellation target", "Min inliers"] {
+        assert!(open.driver.the(Role::SpinButton, setting).enabled);
+    }
     open.type_number(BAR, "0.5");
     open.click("Cancel");
     assert!(!open.up());
@@ -75,13 +95,17 @@ fn run_starts_an_op_that_reads_photographs() {
     assert_eq!(open.versions(), 2);
 }
 
-/// With the one source of views switched off the op refuses its params, so
-/// `Run` is refused and the dialog names the switch. The bar, which is the
-/// geometry's, is not on the form meanwhile. Switching the geometry on again
-/// makes it run.
+/// With both sources of views switched off the op refuses its params, so `Run`
+/// is refused and the dialog names the first switch. The bar, which is the
+/// geometry's, is not on the form meanwhile. With one source off the dialog
+/// runs: switching the geometry on again starts the run of the geometry alone.
 #[test]
 fn run_is_refused_while_every_source_is_off() {
-    let mut open = open(LARGE);
+    let (state, id, _) = crate::state::edits::expand_state();
+    let mut open = Open::in_state(EXPAND, state, id, LARGE);
+    open.switch_sift_index_off();
+    assert!(!open.driver.paints("Cannot run."));
+    assert!(open.driver.the(Role::Button, "Run").enabled);
     open.open_geometry();
     open.click_on(Role::CheckBox, ENABLED);
     assert!(
@@ -95,7 +119,15 @@ fn run_is_refused_while_every_source_is_off() {
 
     open.click_on(Role::CheckBox, ENABLED);
     assert!(!open.driver.paints("Cannot run."));
-    assert!(open.driver.the(Role::Button, "Run").enabled);
+    open.click("Run");
+    open.state.finish_background_tasks();
+    assert_eq!(open.versions(), 2);
+    let entry = open.state.action_log.entries().next_back().expect("a row");
+    assert!(
+        entry.text.contains(", all from the geometry") && !entry.text.contains("SIFT index"),
+        "{}",
+        entry.text
+    );
 }
 
 /// The dialog is as high as its settings need: the buttons are lower while the
@@ -126,6 +158,7 @@ fn the_buttons_stay_in_sight_in_a_small_window() {
         }
     };
     in_sight(&open);
+    open.switch_sift_index_off();
     open.open_geometry();
     open.click_on(Role::CheckBox, ENABLED);
     assert!(open.driver.paints("Cannot run."));

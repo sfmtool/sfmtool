@@ -1814,10 +1814,11 @@ One op at a time, each step leaving every surface working:
    Part 2 is built. The per-point statuses of
    the two reports are `PerPoint` values, and Refine All Normals says "unchanged"
    on every surface. `start_op` prepares the photographs of an op that declares
-   them, decoding under the task's progress with the node's photograph cache; the
-   viewer's start function, job, gate and sentence of each of the two, the
-   settings dialog of Expand All Track Views, for which the shared one serves, and
-   their `Command` variants in MCP are gone; every run that finishes pushes a
+   them, decoding under the task's progress with the node's photograph cache, and
+   gives an op that reads the SIFT index the one the node holds open, or why there
+   is none; the viewer's start function, job, gate and sentence of each of the two,
+   the settings dialog of Expand All Track Views, for which the shared one serves,
+   and their `Command` variants in MCP are gone; every run that finishes pushes a
    version; and what MCP returns of an op's values
    ([settled choices](#settled-choices)) is built. Refine All Normals keeps its
    submenu with an entry per member, and the dialog of the normal steps. The two

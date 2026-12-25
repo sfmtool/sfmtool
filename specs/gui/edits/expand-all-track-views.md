@@ -308,8 +308,9 @@ photographs and never written.
   source on, the run has candidates. After a `.sift` file is extracted again
   the node's index is stale, and the run says so, asks no source and makes a
   version that holds the same reconstruction. With a `.sift` file that cannot be
-  read, a run that asks the index fails and names the file, and a run with that
-  source switched off reads no keypoints and is not affected. What the op does
+  read, a run that asks the index fails and names the file, a run with that
+  source switched off reads no keypoints and finishes, and a cancel at the end of
+  the photographs' decode ends the run before a keypoint is read. What the op does
   with each is tested with the op ([../../ops.md](../../ops.md) § "Testing").
 - **The label and the sentence** are tested with the op, in
   [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs)
@@ -356,7 +357,8 @@ photographs and never written.
   node holds, and says so where there is none or it is stale. *Build Index
   Files* builds one ([../index-files.md](../index-files.md)).
 - **Fitting the added keypoints.** An added observation's keypoint is the
-  projection of the patch centre, and the point is not triangulated again. A
+  projection of the patch centre or the pixel the index's match gives, and the
+  point is not triangulated again. A
   reviewer who wants the added keypoints localized and the points solved with
   them runs `Refit All Points` afterwards.
 - **Removing an observation.** An observation the track's thresholds would

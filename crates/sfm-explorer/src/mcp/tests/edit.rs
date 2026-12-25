@@ -725,6 +725,9 @@ fn expand_all_track_views_adds_observations_and_comes_back_with_a_version() {
     assert_eq!(reply["serial"], json!(newest_serial(&state)), "{reply}");
     assert_eq!(reply["values"]["added"], json!(added), "{reply}");
     assert_eq!(reply["values"]["points"], json!({ "count": 6 }), "{reply}");
+    // The node holds no SIFT index, and the run says so.
+    let skipped = &reply["values"]["sift_index_skipped"];
+    assert_eq!(*skipped, json!("no_file"), "{reply}");
 
     let again = call(&mut state);
     assert_eq!(version_count(&state), 3, "{again}");
