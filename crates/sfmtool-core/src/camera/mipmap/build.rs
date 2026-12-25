@@ -276,7 +276,8 @@ pub fn build_mipmaps(
         let next = reduced
             .last()
             .unwrap_or(level0)
-            .downsample_2x(options.gamma);
+            .downsample_2x(options.gamma)
+            .expect("every level the layout stores is at least 1 px on each side");
         reduced.push(next);
         phase.count(level as u64, Some(k as u64), "levels");
         progress.check_cancel()?;

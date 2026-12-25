@@ -290,7 +290,7 @@ fn test_remap_aniso_isotropic_matches_bilinear() {
 
 #[test]
 fn every_remap_that_reads_the_svd_refuses_a_map_without_it() {
-    let src = ImageU8::from_channels(4, 4, 1);
+    let src = ImageU8::from_channels(4, 4, 1).unwrap();
     let pyr = ImageU8Pyramid::build(&src, 2, Gamma::SRGB).unwrap();
     let map = identity_warp_map(4, 4);
     let mut out = ImageF32WithGrad::empty();
@@ -328,7 +328,7 @@ fn every_remap_that_reads_the_svd_refuses_a_map_without_it() {
 fn an_anisotropy_cap_of_zero_is_refused() {
     // A compressive map, whose pixels would take more than one sample along
     // the major axis, so a cap of 0 has samples to cap.
-    let src = ImageU8::from_channels(32, 32, 1);
+    let src = ImageU8::from_channels(32, 32, 1).unwrap();
     let pyr = ImageU8Pyramid::build(&src, 3, Gamma::SRGB).unwrap();
     let mut map = scaled_warp_map(8, 8, 4.0, 1.0);
     map.compute_svd();

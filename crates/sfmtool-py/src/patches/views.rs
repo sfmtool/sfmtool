@@ -62,7 +62,7 @@ pub(crate) fn build_photographs_from_image_list(
         .iter()
         .enumerate()
         .map(|(i, im)| {
-            let src = extract_image_u8(im)?;
+            let src = extract_image_u8(&format!("images[{i}]"), im)?;
             check(i, &src)?;
             Ok(src)
         })

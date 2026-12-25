@@ -224,7 +224,19 @@ fn bad_input_is_an_error() {
             samples: 5
         })
     );
-    assert!(hdr_ycbcr_to_srgb(&[], u32::MAX, u32::MAX, &opts).is_err());
+    for (width, height) in [(0, 2), (2, 0), (0, 0)] {
+        assert_eq!(
+            hdr_ycbcr_to_srgb(&[], width, height, &opts).err(),
+            Some(HdrToSrgbError::Size(ImageSizeError::Empty {
+                width,
+                height
+            }))
+        );
+    }
+    assert!(matches!(
+        hdr_ycbcr_to_srgb(&[], u32::MAX, u32::MAX, &opts),
+        Err(HdrToSrgbError::Size(ImageSizeError::TooLarge { .. }))
+    ));
     for stops in [f32::NAN, f32::INFINITY, 16.5, -17.0] {
         assert!(matches!(
             hdr_ycbcr_to_srgb(

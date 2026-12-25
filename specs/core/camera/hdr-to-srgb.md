@@ -25,7 +25,11 @@ pub const HDR_EXPOSURE_STOPS_LIMIT: f32 = 16.0;
 
 pub enum HdrTransfer { Hlg, Pq }
 pub struct HdrToSrgbOptions { pub transfer: HdrTransfer, pub exposure_stops: f32 }
-pub enum HdrToSrgbError { SampleCount { width: u32, height: u32, samples: usize }, Exposure(f32) }
+pub enum HdrToSrgbError {
+    Size(ImageSizeError), // a side of 0, or a size too large for an `ImageU8`
+    SampleCount { width: u32, height: u32, samples: usize },
+    Exposure(f32),
+}
 
 pub fn hdr_ycbcr_to_srgb(
     planes: &[u16], width: u32, height: u32, options: &HdrToSrgbOptions,

@@ -47,7 +47,9 @@ impl ImageU8 {
     pub fn encode(&self, format: image::ImageFormat, options: &ImageEncodeOptions)
         -> Result<Vec<u8>, image::ImageError>;
     /// Pixels the caller made, row-major with channels interleaved;
-    /// `ImageU8Error::DataLength` unless there are `width * height * channels`.
+    /// `ImageU8Error::Size` for a side of 0 or over `MAX_IMAGE_SIDE`,
+    /// `NoChannels` for 0 channels, and `DataLength` unless there are
+    /// `width * height * channels` bytes.
     pub fn new(width: u32, height: u32, channels: u32, data: Vec<u8>)
         -> Result<ImageU8, ImageU8Error>;
     /// `None` past the width, height or channels.
@@ -105,7 +107,8 @@ its width and height the same way; both raise the reader's errors (core's
 [image.rs](../../../crates/sfmtool-core/src/camera/image.rs)). Both read a
 JPEG's markers up to its frame header with the decoder that reads its pixels,
 so they refuse the frame headers the reader refuses. `image_dimensions`
-refuses a header that gives a side of 0, and the reader refuses such a file
+refuses a header that gives a side of 0 or over `MAX_IMAGE_SIDE`
+(`2^31 − 1`, the largest side an `ImageU8` has), and the reader refuses such a file
 with the same `OSError` (in Rust the same `ImageError::Decoding`), checked on
 the decoded image: the JPEG decoders refuse a frame header with a side of 0
 themselves, while the `image` crate's PNM, farbfeld and Radiance HDR

@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 
 use rayon::prelude::*;
 
-use super::ImageU8;
+use super::{check_image_size, ImageSizeError, ImageU8};
 
 /// The name of the recipe [`hdr_ycbcr_to_srgb`] applies, recorded beside the
 /// frames it writes, with [`HDR_TO_SRGB_RECIPE_VERSION`].
@@ -57,8 +57,9 @@ pub struct HdrToSrgbOptions {
 /// Why [`hdr_ycbcr_to_srgb`] refused its input.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HdrToSrgbError {
-    /// The sample count is not `width * height * 3`, or that product does
-    /// not fit in memory.
+    /// No image has the size: a side is 0, or it is too large.
+    Size(ImageSizeError),
+    /// The sample count is not `width * height * 3`.
     SampleCount {
         width: u32,
         height: u32,
@@ -71,6 +72,7 @@ pub enum HdrToSrgbError {
 impl std::fmt::Display for HdrToSrgbError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            HdrToSrgbError::Size(e) => e.fmt(f),
             HdrToSrgbError::SampleCount {
                 width,
                 height,
@@ -314,7 +316,8 @@ impl Recipe {
 /// the output does not depend on the thread count, since each pixel is
 /// converted alone.
 ///
-/// Returns [`HdrToSrgbError::SampleCount`] when `planes` does not hold
+/// Returns [`HdrToSrgbError::Size`] for a side of 0 or a size too large,
+/// [`HdrToSrgbError::SampleCount`] when `planes` does not hold
 /// `width * height * 3` samples and [`HdrToSrgbError::Exposure`] for an
 /// exposure outside `±HDR_EXPOSURE_STOPS_LIMIT` or not finite.
 pub fn hdr_ycbcr_to_srgb(
@@ -327,10 +330,7 @@ pub fn hdr_ycbcr_to_srgb(
     if !stops.is_finite() || stops.abs() > HDR_EXPOSURE_STOPS_LIMIT {
         return Err(HdrToSrgbError::Exposure(stops));
     }
-    let samples = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|n| n.checked_mul(3));
-    if samples != Some(planes.len()) {
+    if check_image_size(width, height, 3).map_err(HdrToSrgbError::Size)? != planes.len() {
         return Err(HdrToSrgbError::SampleCount {
             width,
             height,
@@ -348,7 +348,7 @@ pub fn hdr_ycbcr_to_srgb(
     let plane_len = planes.len() / 3;
     let (y_plane, chroma) = planes.split_at(plane_len);
     let (cb_plane, cr_plane) = chroma.split_at(plane_len);
-    data.par_chunks_mut((width * 3).max(1))
+    data.par_chunks_mut(width * 3)
         .enumerate()
         .for_each(|(row, out)| {
             let start = row * width;

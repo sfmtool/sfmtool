@@ -1799,3 +1799,66 @@ fn a_workspace_file_broken_before_a_queued_build_is_a_workspace_file_error() {
         assert_eq!(cache.stats().mipmaps_made, 1, "{budget}");
     }
 }
+
+/// A photograph 1 px wide has level 0 alone. It reads, and level 1 is out of
+/// range, as any level the layout does not have is.
+#[test]
+fn a_photograph_one_pixel_wide_has_one_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("narrow.png");
+    image::RgbImage::from_pixel(1, 5, image::Rgb([9, 8, 7]))
+        .save(&path)
+        .unwrap();
+    let cache = tile_cache(1 << 20, 1 << 20);
+    let layout = cache
+        .read_layout(&path, &Progress::none())
+        .expect("a layout")
+        .layout;
+    assert_eq!(layout.levels(), 1);
+    let level0 = read_level(&cache, &path, &layout, 0).unwrap().unwrap();
+    assert_eq!((level0.width(), level0.height()), (1, 5));
+    assert!(matches!(
+        level_from_tiles(&path, &layout, 1, &[]),
+        Err(TileError::OutOfRange { .. })
+    ));
+}
+
+/// The panels read a photograph 1 px wide or high from its one level: they
+/// are answered once its tile is decoded, and it is decoded once.
+#[test]
+fn a_photograph_one_pixel_wide_or_high_is_read_by_the_panels() {
+    for (width, height) in [(1, 5), (5, 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("narrow.png");
+        image::RgbImage::from_pixel(width, height, image::Rgb([9, 8, 7]))
+            .save(&path)
+            .unwrap();
+        let cache = tile_cache(1 << 20, 1 << 20);
+        let (requests, tasks) = PhotographRequests::queued();
+        let source = PhotographSource {
+            cache: &cache,
+            requests: &requests,
+            path: &path,
+        };
+        let ctx = egui::Context::default();
+        let mut needs = Vec::new();
+        let mut read = || {
+            read_peeked(source, &mut needs, &ctx, |photograph| {
+                Ok(photograph.layout().level_size(0))
+            })
+        };
+        // The header, then the tile.
+        for _ in 0..2 {
+            assert!(matches!(read(), PeekedRead::Loading));
+            assert_eq!(tasks.run_off_this_thread(), 1);
+        }
+        for _ in 0..3 {
+            match read() {
+                PeekedRead::Read(Ok(size)) => assert_eq!(size, (width, height)),
+                _ => panic!("{width} x {height}: not read"),
+            }
+            assert_eq!(tasks.len(), 0, "{width} x {height}");
+        }
+        assert_eq!(cache.stats().decodes, 1, "{width} x {height}");
+    }
+}

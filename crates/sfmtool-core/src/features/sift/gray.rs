@@ -21,7 +21,7 @@
 //! `{"formula": …, "quantize_bits": …}` that a version 2 `.sift` file and a
 //! version 2 workspace record.
 //!
-//! [`ImageToGray::gray_row`] is sfmtool's one conversion of 8-bit RGB pixels
+//! `ImageToGray::gray_row` is sfmtool's one conversion of 8-bit RGB pixels
 //! to grey. The detector's input ([`gray_from_rgb`]) and the per-image
 //! readings ([`image_readings_from_rgb`](super::image_readings_from_rgb)) both
 //! make their grey samples with it, row by row, so the two see the same
@@ -64,7 +64,7 @@ impl std::error::Error for ParseError {}
 /// A parsed image-to-gray formula, ready to evaluate per pixel.
 ///
 /// The expression tree is small. [`GrayFormula::eval`] walks it for one pixel;
-/// a whole row is evaluated a node at a time by [`ImageToGray::gray_row`],
+/// a whole row is evaluated a node at a time by `ImageToGray::gray_row`,
 /// which gives the same `f32` at each pixel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GrayFormula {
@@ -420,10 +420,9 @@ impl ImageToGray {
     /// buffers, kept between calls so a caller converting row after row
     /// allocates them once.
     ///
-    /// # Panics
-    ///
-    /// Panics if `rgb` does not hold `3 * out.len()` bytes.
-    pub fn gray_row(&self, rgb: &[u8], out: &mut [f32], scratch: &mut GrayRowScratch) {
+    /// `rgb` holds `3 * out.len()` bytes: the callers cut both rows out of
+    /// buffers of one image, whose lengths they have checked.
+    pub(crate) fn gray_row(&self, rgb: &[u8], out: &mut [f32], scratch: &mut GrayRowScratch) {
         assert_eq!(rgb.len(), 3 * out.len(), "a row of n pixels is 3 n bytes");
         let n = out.len();
         let [r, g, b] = &mut scratch.channels;
@@ -456,9 +455,9 @@ static UNIT_SAMPLES: [f32; 256] = {
     table
 };
 
-/// The row buffers [`ImageToGray::gray_row`] works in, kept between rows.
+/// The row buffers `ImageToGray::gray_row` works in, kept between rows.
 #[derive(Debug, Default)]
-pub struct GrayRowScratch {
+pub(crate) struct GrayRowScratch {
     channels: [Vec<f32>; 3],
     formula: Vec<Vec<f32>>,
 }
@@ -707,7 +706,7 @@ impl Parser {
 /// `image_to_gray`.
 ///
 /// `rgb` is `3 * width * height` bytes in row-major `[R, G, B, R, G, B, ...]`
-/// order. Each row is made grey by [`ImageToGray::gray_row`]: each channel
+/// order. Each row is made grey by `ImageToGray::gray_row`: each channel
 /// divided by 255, the formula evaluated in single precision, and the value
 /// rounded to `quantize_bits` bits when the conversion has them; without them
 /// it is used as-is and is **not** clamped. Bands of rows are converted in

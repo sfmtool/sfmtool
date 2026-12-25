@@ -386,8 +386,8 @@ Why it is shaped this way:
   rather than as a count, since `get_many` already counts `images` and a
   stage shows its newest count.
 - **Each photograph's depth set by its size.** Every entry has
-  `ImageU8Pyramid::full_levels(width, height)` levels, down to one or two
-  pixels on the short side: 14 for 16320×12240, 12 for 3840×2160, 9 for
+  `ImageU8Pyramid::full_levels(width, height)` levels, down to one pixel on
+  the short side: 14 for 16320×12240, 12 for 3840×2160, 9 for
   270×480. That is the depth every other builder of a photograph pyramid for
   the patch kernels uses (`sfm cluster-patches` and the Python patch
   bindings), so a kernel reads the same
@@ -1448,7 +1448,7 @@ reopening the same file reuses the pixels, and the budget bounds the memory
 | build budget | `default_build_budget_bytes()`: physical memory / 4, clamped to 1-16 GiB; 4 GiB when unknown | estimated bytes of the whole decodes in progress on one cache at once (`PhotographCacheOptions::build_budget_bytes`) |
 | `SFM_EXPLORER_BUILD_BUDGET_MB` | unset | overrides the build budget, in megabytes of 10^6 bytes (`BUILD_BUDGET_ENV_VAR`) |
 | bytes per decode | 5 per pixel of the photograph | what a whole decode reserves on the build count (`WHOLE_DECODE_BYTES_PER_PIXEL`) |
-| levels | `ImageU8Pyramid::full_levels(width, height)` = `floor(log2(min(width, height))) + 1`, at least 2 | depth of each photograph's tiles, from its size; [image.rs](../../../crates/sfmtool-core/src/camera/image.rs) |
+| levels | `ImageU8Pyramid::full_levels(width, height)` = `floor(log2(min(width, height))) + 1`, at least 1 | depth of each photograph's tiles, from its size; [image.rs](../../../crates/sfmtool-core/src/camera/image.rs) |
 | footprint samples | 9 × 9 | grid `view_could_see_patch` projects over the patch (`FOOTPRINT_SAMPLES` in [view_selection.rs](../../../crates/sfmtool-core/src/patch/view_selection.rs)) |
 
 ## Testing

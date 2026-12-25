@@ -11,12 +11,12 @@ use sfmtool_core::camera::image::{Gamma, ImageU8, ImageU8Pyramid};
 
 use sfmtool_core::camera::remap::{remap_aniso, remap_aniso_with_pyramid, remap_bilinear};
 use sfmtool_core::camera::sampler::{render_source_tile, RegionPool, Sampler, ViewRegions};
-use sfmtool_core::camera::WarpMap;
+use sfmtool_core::camera::{WarpMap, WarpMapError};
 use sfmtool_core::progress::Progress;
 
 use crate::geometry::rigid_transform::PyRigidTransform;
 use crate::geometry::rot_quaternion::PyRotQuaternion;
-use crate::helpers::{py_to_serde, value_err};
+use crate::helpers::{py_to_serde, u32_size, value_err};
 use crate::patches::bitmap_surface::PyBitmapSurface;
 use crate::patches::views::PyImagePyramidSet;
 use crate::patches::PyOrientedPatch;
@@ -82,11 +82,14 @@ impl PyWarpMap {
     ///
     /// Returns:
     ///     A WarpMap for use with remap_bilinear or remap_aniso.
+    ///
+    /// Raises:
+    ///     ValueError: ``dst`` has a width or height of 0, or is too large.
     #[staticmethod]
     #[pyo3(signature = (src, dst))]
-    fn from_cameras(src: &PyCameraIntrinsics, dst: &PyCameraIntrinsics) -> Self {
-        let inner = WarpMap::from_cameras(&src.inner, &dst.inner);
-        Self { inner }
+    fn from_cameras(src: &PyCameraIntrinsics, dst: &PyCameraIntrinsics) -> PyResult<Self> {
+        let inner = WarpMap::from_cameras(&src.inner, &dst.inner).map_err(dst_err)?;
+        Ok(Self { inner })
     }
 
     /// Build a warp map that assumes the scene is infinitely far away.
@@ -103,16 +106,20 @@ impl PyWarpMap {
     ///     dst: Destination (output) camera intrinsics.
     ///     rot_src_from_dst: Rotation that takes a ray from the dst-camera
     ///         frame into the src-camera frame.
+    ///
+    /// Raises:
+    ///     ValueError: ``dst`` has a width or height of 0, or is too large.
     #[staticmethod]
     #[pyo3(signature = (src, dst, rot_src_from_dst))]
     fn from_cameras_with_rotation(
         src: &PyCameraIntrinsics,
         dst: &PyCameraIntrinsics,
         rot_src_from_dst: &PyRotQuaternion,
-    ) -> Self {
+    ) -> PyResult<Self> {
         let inner =
-            WarpMap::from_cameras_with_rotation(&src.inner, &dst.inner, &rot_src_from_dst.inner);
-        Self { inner }
+            WarpMap::from_cameras_with_rotation(&src.inner, &dst.inner, &rot_src_from_dst.inner)
+                .map_err(dst_err)?;
+        Ok(Self { inner })
     }
 
     /// Build a warp map under the assumption that every dst ray hits a
@@ -135,6 +142,9 @@ impl PyWarpMap {
     ///     src_from_world: World-to-src-camera pose.
     ///     dst_from_world: World-to-dst-camera pose.
     ///     depth: Scene radius in scene units (may be ``float('inf')``).
+    ///
+    /// Raises:
+    ///     ValueError: ``dst`` has a width or height of 0, or is too large.
     #[staticmethod]
     #[pyo3(signature = (src, dst, src_from_world, dst_from_world, depth))]
     fn from_cameras_with_pose(
@@ -143,15 +153,16 @@ impl PyWarpMap {
         src_from_world: &PyRigidTransform,
         dst_from_world: &PyRigidTransform,
         depth: f64,
-    ) -> Self {
+    ) -> PyResult<Self> {
         let inner = WarpMap::from_cameras_with_pose(
             &src.inner,
             &dst.inner,
             &src_from_world.inner,
             &dst_from_world.inner,
             depth,
-        );
-        Self { inner }
+        )
+        .map_err(dst_err)?;
+        Ok(Self { inner })
     }
 
     /// Build a warp map sampling a camera's image over an oriented 3D patch.
@@ -213,6 +224,10 @@ impl PyWarpMap {
     ///
     /// Returns:
     ///     A WarpMap for use with remap_bilinear or remap_aniso.
+    ///
+    /// Raises:
+    ///     ValueError: the arrays differ in shape, or have no rows or no
+    ///         columns, or are too large.
     #[staticmethod]
     #[pyo3(signature = (map_x, map_y))]
     fn from_numpy(
@@ -226,6 +241,7 @@ impl PyWarpMap {
             ));
         }
         let (h, w) = (shape_x[0], shape_x[1]);
+        let (width, height) = u32_size("map_x", w, h)?;
         let ax = map_x.as_array();
         let ay = map_y.as_array();
         let mut data = Vec::with_capacity(2 * w * h);
@@ -236,7 +252,8 @@ impl PyWarpMap {
             }
         }
         Ok(Self {
-            inner: WarpMap::new(w as u32, h as u32, data).map_err(value_err)?,
+            inner: WarpMap::new(width, height, data)
+                .map_err(|e| value_err(format!("map_x and map_y: {e}")))?,
         })
     }
 
@@ -307,8 +324,9 @@ impl PyWarpMap {
     ///     Warped image as numpy uint8 array with the same number of channels.
     ///
     /// Raises:
-    ///     ValueError: ``image_index`` is missing for an
-    ///         :class:`ImagePyramidSet` or given for an array.
+    ///     ValueError: ``image`` has no rows or no columns, or
+    ///         ``image_index`` is missing for an :class:`ImagePyramidSet` or
+    ///         given for an array.
     ///     IndexError: ``image_index`` is past the set's photographs.
     ///     RuntimeError: a read of the photograph failed, such as a file that
     ///         changed after the set was read, naming the file.
@@ -353,7 +371,7 @@ impl PyWarpMap {
                  an array; pass the set, or leave image_index out"
             )));
         }
-        let src = extract_image_u8(image)?;
+        let src = extract_image_u8("image", image)?;
         let result = remap_bilinear(&src, &self.inner);
         image_u8_to_pyobject(py, &result)
     }
@@ -379,7 +397,8 @@ impl PyWarpMap {
     ///     Warped image as numpy uint8 array.
     ///
     /// Raises:
-    ///     ValueError: ``max_anisotropy`` is 0, or ``gamma`` is neither.
+    ///     ValueError: ``image`` has no rows or no columns, ``max_anisotropy``
+    ///         is 0, or ``gamma`` is neither.
     #[pyo3(
         signature = (image, max_anisotropy = 16, *, gamma = GammaArg(Gamma::SRGB)),
         text_signature = "(self, image, max_anisotropy=16, *, gamma='sRGB')"
@@ -391,7 +410,7 @@ impl PyWarpMap {
         max_anisotropy: u32,
         gamma: GammaArg,
     ) -> PyResult<Py<PyAny>> {
-        let src = extract_image_u8(image)?;
+        let src = extract_image_u8("image", image)?;
         if !self.inner.has_svd() {
             self.inner.compute_svd();
         }
@@ -425,10 +444,13 @@ impl PyImagePyramid {
     ///
     /// Args:
     ///     image: Input image as HxWxC or HxW numpy uint8 array.
+    ///
+    /// Raises:
+    ///     ValueError: ``image`` has no rows or no columns.
     #[new]
     #[pyo3(signature = (image))]
     fn new(image: &Bound<'_, pyo3::types::PyAny>) -> PyResult<Self> {
-        let src = extract_image_u8(image)?;
+        let src = extract_image_u8("image", image)?;
         let num_levels = ImageU8Pyramid::full_levels(src.width(), src.height());
         Ok(Self {
             inner: ImageU8Pyramid::build(&src, num_levels, Gamma::SRGB).map_err(value_err)?,
@@ -473,29 +495,45 @@ impl PyImagePyramid {
     }
 }
 
-/// Extract a numpy uint8 array (HxW or HxWxC) into an ImageU8.
-pub(crate) fn extract_image_u8(obj: &Bound<'_, pyo3::types::PyAny>) -> PyResult<ImageU8> {
+/// The `ValueError` for a destination camera, the argument `dst`, whose image
+/// is the size of no warp map.
+pub(crate) fn dst_err(e: WarpMapError) -> PyErr {
+    value_err(format!("dst: {e}"))
+}
+
+/// Extract a numpy uint8 array (HxW or HxWxC), given for the argument `name`,
+/// into an ImageU8; a `ValueError` for an array with no rows or no columns.
+pub(crate) fn extract_image_u8(
+    name: &str,
+    obj: &Bound<'_, pyo3::types::PyAny>,
+) -> PyResult<ImageU8> {
+    let image_err = |e| value_err(format!("{name}: {e}"));
     // Try 3D first (HxWxC), then 2D (HxW)
     if let Ok(arr) = obj.extract::<numpy::PyReadonlyArray3<'_, u8>>() {
         let shape = arr.shape();
-        let (h, w, c) = (shape[0] as u32, shape[1] as u32, shape[2] as u32);
-        if !matches!(c, 1 | 3 | 4) {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "image must have 1, 3, or 4 channels (got {c})"
-            )));
-        }
+        let (w, h) = u32_size(name, shape[1], shape[0])?;
+        let c: u32 = match shape[2] {
+            1 => 1,
+            3 => 3,
+            4 => 4,
+            c => {
+                return Err(value_err(format!(
+                    "{name} must have 1, 3, or 4 channels (got {c})"
+                )))
+            }
+        };
         let data: Vec<u8> = to_contiguous!(arr).into_owned();
-        return ImageU8::new(w, h, c, data).map_err(value_err);
+        return ImageU8::new(w, h, c, data).map_err(image_err);
     }
     if let Ok(arr) = obj.extract::<numpy::PyReadonlyArray2<'_, u8>>() {
         let shape = arr.shape();
-        let (h, w) = (shape[0] as u32, shape[1] as u32);
+        let (w, h) = u32_size(name, shape[1], shape[0])?;
         let data: Vec<u8> = to_contiguous!(arr).into_owned();
-        return ImageU8::new(w, h, 1, data).map_err(value_err);
+        return ImageU8::new(w, h, 1, data).map_err(image_err);
     }
-    Err(pyo3::exceptions::PyTypeError::new_err(
-        "image must be a 2D (HxW) or 3D (HxWxC) numpy uint8 array",
-    ))
+    Err(pyo3::exceptions::PyTypeError::new_err(format!(
+        "{name} must be a 2D (HxW) or 3D (HxWxC) numpy uint8 array"
+    )))
 }
 
 /// Convert an `ImageU8` to a numpy `Py<PyAny>` (HxWxC or HxW for single channel).

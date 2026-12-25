@@ -80,7 +80,82 @@ pub enum JpegChroma {
     Full444,
 }
 
+/// The most pixels an [`ImageU8`] or a
+/// [`WarpMap`](crate::camera::WarpMap) has on a side: the samplers address
+/// an image's pixels with `i32`s.
+pub const MAX_IMAGE_SIDE: u32 = i32::MAX as u32;
+
+/// Why no [`ImageU8`] and no [`WarpMap`](crate::camera::WarpMap) has a size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageSizeError {
+    /// The width or the height is 0.
+    Empty {
+        /// The width, in px.
+        width: u32,
+        /// The height, in px.
+        height: u32,
+    },
+    /// A side is over [`MAX_IMAGE_SIDE`], or the pixels take more bytes than
+    /// one allocation can hold.
+    TooLarge {
+        /// The width, in px. A tile rig's atlas, whose sides are products,
+        /// can be wider or higher than a `u32` holds.
+        width: u64,
+        /// The height, in px.
+        height: u64,
+    },
+}
+
+impl std::fmt::Display for ImageSizeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty { width, height } => write!(
+                f,
+                "an image or a warp map must be at least 1 pixel on each side, not {width} x {height}"
+            ),
+            Self::TooLarge { width, height } => write!(
+                f,
+                "an image or a warp map must be at most {MAX_IMAGE_SIDE} pixels on each side \
+                 and fit in memory, not {width} x {height}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ImageSizeError {}
+
+/// The bytes of a `width` x `height` image or warp map of `bytes_per_pixel`
+/// bytes a pixel, or why there is none: the one check of a size that every
+/// constructor of [`ImageU8`] and [`WarpMap`](crate::camera::WarpMap) that
+/// takes a width and a height makes. The patch constructors of a map take one
+/// resolution and read 0 as 1, so the remaps and samplers read neither type
+/// with a side of 0.
+pub(crate) fn check_image_size(
+    width: u32,
+    height: u32,
+    bytes_per_pixel: usize,
+) -> Result<usize, ImageSizeError> {
+    if width == 0 || height == 0 {
+        return Err(ImageSizeError::Empty { width, height });
+    }
+    let too_large = ImageSizeError::TooLarge {
+        width: width.into(),
+        height: height.into(),
+    };
+    if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE {
+        return Err(too_large);
+    }
+    (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(bytes_per_pixel))
+        .filter(|&bytes| bytes <= isize::MAX as usize)
+        .ok_or(too_large)
+}
+
 /// A multi-channel image stored as packed u8 values.
+///
+/// An image is at least 1 pixel and at most [`MAX_IMAGE_SIDE`] on each side
+/// and has at least one channel: the constructors refuse any other.
 ///
 /// Supports 1 (gray), 3 (RGB), or 4 (RGBA) channels.
 /// Data is stored row-major with channels interleaved:
@@ -92,9 +167,13 @@ pub struct ImageU8 {
     pub(super) data: Vec<u8>,
 }
 
-/// Why [`ImageU8::new`] refused its pixels.
+/// Why [`ImageU8::new`] or [`ImageU8::from_channels`] refused its arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageU8Error {
+    /// No image has the size.
+    Size(ImageSizeError),
+    /// `channels` is 0.
+    NoChannels,
     /// `data` does not hold one byte per channel of every pixel.
     DataLength {
         /// The image's width, in px.
@@ -111,6 +190,8 @@ pub enum ImageU8Error {
 impl std::fmt::Display for ImageU8Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Size(e) => e.fmt(f),
+            Self::NoChannels => write!(f, "an image must have at least 1 channel, not 0"),
             Self::DataLength {
                 width,
                 height,
@@ -126,9 +207,21 @@ impl std::fmt::Display for ImageU8Error {
 
 impl std::error::Error for ImageU8Error {}
 
+impl From<ImageSizeError> for ImageU8Error {
+    fn from(e: ImageSizeError) -> Self {
+        Self::Size(e)
+    }
+}
+
 impl ImageU8 {
     /// Create a new image from existing data, row-major with channels
-    /// interleaved. [`ImageU8Error::DataLength`] unless `data` holds
+    /// interleaved.
+    ///
+    /// # Errors
+    ///
+    /// [`ImageU8Error::Size`] for a side of 0 or a size too large,
+    /// [`ImageU8Error::NoChannels`] for 0 channels, and
+    /// [`ImageU8Error::DataLength`] unless `data` holds
     /// `width * height * channels` bytes.
     pub fn new(
         width: u32,
@@ -136,10 +229,7 @@ impl ImageU8 {
         channels: u32,
         data: Vec<u8>,
     ) -> Result<Self, ImageU8Error> {
-        let expected = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|n| n.checked_mul(channels as usize));
-        if expected != Some(data.len()) {
+        if Self::byte_count(width, height, channels)? != data.len() {
             return Err(ImageU8Error::DataLength {
                 width,
                 height,
@@ -162,8 +252,8 @@ impl ImageU8 {
     /// height. A grey image has its value repeated in the three channels, an
     /// alpha channel is dropped, and a 16-bit image is scaled to 8 bits. The
     /// file's contents, not its extension, choose the decoder. An image with
-    /// a side of 0 is refused with the error [`image_dimensions`] gives for
-    /// its header.
+    /// a side of 0 or over [`MAX_IMAGE_SIDE`] is refused with the error
+    /// [`image_dimensions`] gives for its header.
     pub fn read_rgb(path: &std::path::Path) -> Result<Self, ::image::ImageError> {
         let rgb = Self::decode(path)?.into_rgb8();
         Ok(Self::new(rgb.width(), rgb.height(), 3, rgb.into_raw())
@@ -202,8 +292,9 @@ impl ImageU8 {
     /// reads a JPEG".
     ///
     /// Every decoder refuses an image whose decoded buffer would exceed
-    /// [`MAX_DECODED_BYTES`], and an image with a side of 0 is refused with
-    /// the error [`image_dimensions`] gives for its header.
+    /// [`MAX_DECODED_BYTES`], and an image with a side of 0 or over
+    /// [`MAX_IMAGE_SIDE`] is refused with the error [`image_dimensions`]
+    /// gives for its header.
     fn decode(path: &std::path::Path) -> Result<::image::DynamicImage, ::image::ImageError> {
         decode_with_guessed_format(::image::ImageReader::open(path)?.with_guessed_format()?)
     }
@@ -266,7 +357,7 @@ impl ImageU8 {
     /// than dropped;
     /// [`ImageError::Parameter`](::image::ImageError::Parameter) for a
     /// `jpeg_quality` outside 1 to 100, a channel count other than 1, 3 or 4,
-    /// a side of 0, a side over 65535 in a JPEG, or a JPEG APP segment whose
+    /// a side over 65535 in a JPEG, or a JPEG APP segment whose
     /// number is not 1 to 15 or whose body is over 65533 bytes; and
     /// [`ImageError::Encoding`](::image::ImageError::Encoding) when the
     /// format's encoder refuses the image, such as a WebP side over 16384.
@@ -290,12 +381,6 @@ impl ImageU8 {
         if !(1..=100).contains(&jpeg_quality) {
             return Err(parameter_error(format!(
                 "JPEG quality {jpeg_quality} is outside 1 to 100"
-            )));
-        }
-        if self.width == 0 || self.height == 0 {
-            return Err(parameter_error(format!(
-                "a {} x {} image has no pixels to write",
-                self.width, self.height
             )));
         }
         let color = match self.channels {
@@ -389,14 +474,28 @@ impl ImageU8 {
     }
 
     /// Create a zeroed image with the given dimensions and channel count.
-    pub fn from_channels(width: u32, height: u32, channels: u32) -> Self {
-        let len = (width as usize) * (height as usize) * (channels as usize);
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// [`ImageU8Error::Size`] and [`ImageU8Error::NoChannels`], as
+    /// [`new`](Self::new) returns them.
+    pub fn from_channels(width: u32, height: u32, channels: u32) -> Result<Self, ImageU8Error> {
+        let len = Self::byte_count(width, height, channels)?;
+        Ok(Self {
             width,
             height,
             channels,
             data: vec![0u8; len],
+        })
+    }
+
+    /// The bytes an image of this size and channel count holds, or why there
+    /// is no such image.
+    fn byte_count(width: u32, height: u32, channels: u32) -> Result<usize, ImageU8Error> {
+        if channels == 0 {
+            return Err(ImageU8Error::NoChannels);
         }
+        Ok(check_image_size(width, height, channels as usize)?)
     }
 
     /// Image width in pixels.
@@ -445,20 +544,18 @@ impl ImageU8 {
     /// Downsample by 2x using a box filter: each output pixel is the mean
     /// light of the four input pixels under it, their stored values read and
     /// the mean stored through `gamma`, rounded to the nearest value. An odd
-    /// last row or column is dropped.
+    /// last row or column is dropped. `None` for an image 1 pixel wide or
+    /// high, which has no four pixels to average.
     ///
     /// Each channel is averaged on its own. The fourth of 4 channels is
     /// alpha, which is not light, so its stored values are averaged whatever
     /// the gamma; every other channel is light, a one-channel image's
     /// included. An area of one value keeps it at every gamma.
-    pub fn downsample_2x(&self, gamma: Gamma) -> Self {
-        let mut out = Self::from_channels(self.width / 2, self.height / 2, self.channels);
+    pub fn downsample_2x(&self, gamma: Gamma) -> Option<Self> {
+        let mut out = Self::from_channels(self.width / 2, self.height / 2, self.channels).ok()?;
         let c = self.channels as usize;
         let in_stride = self.width as usize * c;
         let out_stride = out.width as usize * c;
-        if out.data.is_empty() {
-            return out;
-        }
         let filter = gamma.box_filter();
         for (out_row, rows) in out
             .data
@@ -468,7 +565,7 @@ impl ImageU8 {
             let (row0, row1) = rows.split_at(in_stride);
             filter.reduce_row(row0, row1, c, out_row);
         }
-        out
+        Some(out)
     }
 }
 
@@ -535,7 +632,7 @@ pub fn image_has_alpha(path: &std::path::Path) -> Result<bool, ::image::ImageErr
 /// [`ImageU8::read_rgb`], and a JPEG's header is read by the decoder that
 /// reads its pixels. The EXIF orientation is not applied.
 ///
-/// A header that gives a side of 0 is refused with
+/// A header that gives a side of 0 or over [`MAX_IMAGE_SIDE`] is refused with
 /// [`ImageError::Decoding`](::image::ImageError::Decoding), and the readers
 /// ([`ImageU8::read_rgb`], [`ImageU8::read_rgba`] and
 /// [`ImageU8::decode_rgb`]) refuse such a file with the same error.
@@ -547,7 +644,7 @@ pub fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), ::image::I
     }
     let format = reader.format();
     let (width, height) = reader.into_dimensions()?;
-    refuse_no_pixels(format, width, height)?;
+    refuse_size(format, width, height)?;
     Ok((width, height))
 }
 
@@ -555,7 +652,7 @@ pub fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), ::image::I
 /// guessed format names: [`decode_jpeg`] for a JPEG and the `image` crate for
 /// every other format.
 ///
-/// An image with a side of 0 is refused by [`refuse_no_pixels`]. The JPEG
+/// An image with a side of 0 is refused by [`refuse_size`]. The JPEG
 /// decoders refuse a frame header with one themselves, but some of the
 /// `image` crate's (PNM, farbfeld and Radiance HDR among them) decode it to
 /// an empty buffer.
@@ -569,27 +666,31 @@ fn decode_with_guessed_format<R: std::io::BufRead + std::io::Seek>(
     } else {
         reader.decode()?
     };
-    refuse_no_pixels(format, image.width(), image.height())?;
+    refuse_size(format, image.width(), image.height())?;
     Ok(image)
 }
 
-/// Refuse an image `width` by `height` with a side of 0, which has no pixels,
-/// with [`ImageError::Decoding`](::image::ImageError::Decoding) naming
-/// `format`: the error [`image_dimensions`] gives for such a header and the
-/// readers give for such a file.
-fn refuse_no_pixels(
+/// Refuse an image `width` by `height` of a size no [`ImageU8`] has, with a
+/// side of 0 or too large, with
+/// [`ImageError::Decoding`](::image::ImageError::Decoding) naming `format`:
+/// the error [`image_dimensions`] gives for such a header and the readers
+/// give for such a file.
+fn refuse_size(
     format: Option<::image::ImageFormat>,
     width: u32,
     height: u32,
 ) -> Result<(), ::image::ImageError> {
-    if width == 0 || height == 0 {
-        use ::image::error::{DecodingError, ImageFormatHint};
-        return Err(::image::ImageError::Decoding(DecodingError::new(
-            format.map_or(ImageFormatHint::Unknown, ImageFormatHint::Exact),
-            format!("the header gives a {width} x {height} image, which has no pixels"),
-        )));
-    }
-    Ok(())
+    use ::image::error::{DecodingError, ImageFormatHint};
+    // The most channels a reader gives an image is the 4 of RGBA.
+    let why = match check_image_size(width, height, 4) {
+        Ok(_) => return Ok(()),
+        Err(ImageSizeError::Empty { .. }) => "has no pixels",
+        Err(ImageSizeError::TooLarge { .. }) => "is too large to read",
+    };
+    Err(::image::ImageError::Decoding(DecodingError::new(
+        format.map_or(ImageFormatHint::Unknown, ImageFormatHint::Exact),
+        format!("the header gives a {width} x {height} image, which {why}"),
+    )))
 }
 
 /// Read a JPEG's header with the `jpeg-decoder` crate, up to its frame header.
@@ -917,16 +1018,17 @@ impl std::fmt::Display for ImageU8PyramidError {
 impl std::error::Error for ImageU8PyramidError {}
 
 impl ImageU8Pyramid {
-    /// The full pyramid depth for an image of `width x height`: levels down to
-    /// about one pixel on the short side, and never fewer than two.
+    /// The full pyramid depth for an image of `width x height`: every level
+    /// with both sides at least 1 px, so the last is 1 px on the short side,
+    /// and an image 1 px wide or high has level 0 alone. A side of 0, which no
+    /// image has, counts as 1.
     ///
     /// What a kernel that picks its own level per sample is given, so a
     /// footprint of any size finds a level to read. Every caller that builds a
     /// pyramid for the patch kernels from a list of photographs uses this, so
     /// two of them handed the same image build the same levels.
     pub fn full_levels(width: u32, height: u32) -> usize {
-        let min_dim = width.min(height).max(1);
-        ((min_dim as f32).log2().floor() as usize).max(1) + 1
+        width.min(height).max(1).ilog2() as usize + 1
     }
 
     /// Build a pyramid from a full-resolution image.
@@ -972,16 +1074,13 @@ impl ImageU8Pyramid {
         if num_levels == 0 {
             return Err(ImageU8PyramidError::NoLevels);
         }
-        let mut levels = Vec::with_capacity(num_levels);
-        levels.push(image);
-
-        for _ in 1..num_levels {
-            let prev = levels.last().unwrap();
-            // Stop if either dimension would become 0.
-            if prev.width < 2 || prev.height < 2 {
+        let mut levels = vec![image];
+        while levels.len() < num_levels {
+            // Stop at a level 1 pixel wide or high.
+            let Some(next) = levels.last().and_then(|prev| prev.downsample_2x(gamma)) else {
                 break;
-            }
-            levels.push(prev.downsample_2x(gamma));
+            };
+            levels.push(next);
         }
 
         Ok(Self::whole(levels))

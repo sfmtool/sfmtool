@@ -191,7 +191,7 @@ pub(super) fn files_levels(photograph: &Path) -> Vec<ImageU8> {
         levels.push(open(level).decode_region(0, 0, w, h).unwrap());
     }
     for _ in k + 1..layout.levels() {
-        let next = levels.last().unwrap().downsample_2x(Gamma::SRGB);
+        let next = levels.last().unwrap().downsample_2x(Gamma::SRGB).unwrap();
         levels.push(next);
     }
     levels
@@ -250,7 +250,10 @@ fn a_current_mipmap_is_read_from_its_files() {
         assert_eq!(expected.len(), 43, "every tile of the 8 levels");
         // The in-core pixels of level 1 are not the file's, so the test
         // tells the two apart.
-        let in_core = ImageU8::read_rgb(&path).unwrap().downsample_2x(Gamma::SRGB);
+        let in_core = ImageU8::read_rgb(&path)
+            .unwrap()
+            .downsample_2x(Gamma::SRGB)
+            .unwrap();
         assert_ne!(in_core.data(), levels[1].data(), "{name}");
         for budget in [GIB, 0] {
             let cache = cache_of(budget);
@@ -319,7 +322,9 @@ fn the_coarse_tiles_decode_on_the_calling_thread_to_the_whole_decode_s_pixels() 
     let mut level = file.decode().unwrap();
     for l in k..layout.levels() {
         cut_level(&layout, l, &level, &mut reference);
-        level = level.downsample_2x(Gamma::SRGB);
+        if l + 1 < layout.levels() {
+            level = level.downsample_2x(Gamma::SRGB).unwrap();
+        }
     }
     let mut cut = None;
     let widths = frame_widths(|| cut = super::files::cut_coarse(&layout, &file, None));

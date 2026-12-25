@@ -301,6 +301,27 @@ fn rejects_non_power_of_two_patch_size() {
     ));
 }
 
+/// A rig whose atlas no memory holds is refused with the atlas's size, before
+/// anything is allocated: 2^31 px patches make more values than a `usize`
+/// counts, and 2^29 px ones more bytes than one allocation can have.
+#[test]
+fn rejects_an_atlas_too_large_for_memory() {
+    for patch_size in [1u32 << 31, 1 << 29] {
+        let rig = make_pow2_rig(20, 256, patch_size);
+        let err =
+            render_consensus_atlas::<f32>(&rig, &[], &params(7), &Progress::none()).unwrap_err();
+        let side = u64::from(patch_size);
+        assert!(
+            matches!(
+                err,
+                ConsensusAtlasBatchError::AtlasTooLarge { width, height }
+                    if (width, height) == (5 * side, 4 * side)
+            ),
+            "{err:?}"
+        );
+    }
+}
+
 /// A cancelled `Progress` stops the render with its cancel error.
 #[test]
 fn a_cancelled_progress_stops_the_render() {

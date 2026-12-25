@@ -91,6 +91,8 @@ pub enum ConsensusAtlasBatchError {
     BatchSizeZero,
     /// `rig.patch_size()` is not a power of two.
     PatchSizeNotPowerOfTwo(u32),
+    /// The rig's atlas, `width` x `height` px, does not fit in memory.
+    AtlasTooLarge { width: u64, height: u64 },
     /// [`PerSphericalTileSourceStack::build_rotation_only`] failed for `batch`.
     Build { batch: usize, source: BuildError },
     /// [`refine_photometric_ransac`] failed for `batch`.
@@ -115,6 +117,10 @@ impl std::fmt::Display for ConsensusAtlasBatchError {
                 f,
                 "rig.patch_size = {p} is not a power of two; \
                  call set_patch_size on the rig first"
+            ),
+            Self::AtlasTooLarge { width, height } => write!(
+                f,
+                "the rig's atlas, {width} x {height} pixels, does not fit in memory"
             ),
             Self::Build { batch, source } => {
                 write!(
@@ -163,8 +169,9 @@ impl From<Cancelled> for ConsensusAtlasBatchError {
 /// # Errors
 ///
 /// [`ConsensusAtlasBatchError::Cancelled`] when `progress` was cancelled
-/// before every batch was composited; [`ConsensusAtlasBatchError::BatchSizeZero`]
-/// and [`ConsensusAtlasBatchError::PatchSizeNotPowerOfTwo`] before any batch;
+/// before every batch was composited; [`ConsensusAtlasBatchError::BatchSizeZero`],
+/// [`ConsensusAtlasBatchError::PatchSizeNotPowerOfTwo`] and
+/// [`ConsensusAtlasBatchError::AtlasTooLarge`] before any batch;
 /// the other variants when a batch's build, RANSAC or consensus failed.
 pub fn render_consensus_atlas<T: PatchPixel>(
     rig: &SphericalTileRig,
@@ -186,11 +193,11 @@ pub fn render_consensus_atlas<T: PatchPixel>(
     let channels = sources.first().map_or(1, |(_, _, img)| img.channels()) as usize;
     let ps = patch_size as usize;
 
-    let (atlas_w, atlas_h) = rig.atlas_size();
-    let atlas_w = atlas_w as usize;
-    let atlas_h = atlas_h as usize;
-    let row_stride = atlas_w * channels;
-    let mut atlas = vec![f32::NAN; atlas_w * atlas_h * channels];
+    let (width, height) = rig.atlas_size();
+    let mut atlas = rig
+        .nan_atlas(channels)
+        .ok_or(ConsensusAtlasBatchError::AtlasTooLarge { width, height })?;
+    let row_stride = width as usize * channels;
 
     let mut tile_primary_count = vec![0i32; n_tiles];
     let mut tile_secondary_count = vec![0i32; n_tiles];

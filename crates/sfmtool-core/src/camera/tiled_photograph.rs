@@ -238,13 +238,7 @@ pub(crate) struct CutImage {
 /// level 0 (the image and its tiles), less than the pyramid and its tiles
 /// together.
 pub(crate) fn cut_image(image: ImageU8, tile_size: u32, gamma: Gamma) -> CutImage {
-    let full = ImageU8Pyramid::full_levels(image.width(), image.height());
-    // The levels `ImageU8Pyramid::from_image` builds: it stops before a
-    // level that would have a side of 0.
-    let (mut w, mut h, mut levels) = (image.width(), image.height(), 1);
-    while levels < full && w >= 2 && h >= 2 {
-        (w, h, levels) = (w / 2, h / 2, levels + 1);
-    }
+    let levels = ImageU8Pyramid::full_levels(image.width(), image.height());
     let layout = PyramidLayout::in_memory(image.width(), image.height(), levels, tile_size, gamma);
     // One level at a time: cut it and drop it, then make the next from its
     // tiles, so no more than one level is held beside the tiles.

@@ -114,7 +114,8 @@ fn width(photograph: &Option<Arc<TiledPhotograph>>) -> u32 {
 #[test]
 fn byte_len_sums_every_level() {
     let pyramid =
-        ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3), 3, Gamma::SRGB).unwrap();
+        ImageU8Pyramid::from_image(ImageU8::from_channels(8, 4, 3).unwrap(), 3, Gamma::SRGB)
+            .unwrap();
     assert_eq!(pyramid.byte_len(), 8 * 4 * 3 + 4 * 2 * 3 + 2 * 3);
 }
 
@@ -159,9 +160,9 @@ fn default_budgets_are_in_range_or_overridden() {
     assert_ne!(BUDGET_ENV_VAR, BUILD_BUDGET_ENV_VAR);
 }
 
-/// Each photograph's depth is `full_levels` of its own size, down to one or
-/// two pixels on the short side, so two photographs in one cache can have
-/// different depths. `Debug` shows the stats.
+/// Each photograph's depth is `full_levels` of its own size, down to one
+/// pixel on the short side, so two photographs in one cache can have different
+/// depths. `Debug` shows the stats.
 #[test]
 fn each_entry_has_the_depth_of_its_own_size() {
     let dir = tempfile::tempdir().unwrap();
@@ -172,7 +173,7 @@ fn each_entry_has_the_depth_of_its_own_size() {
     let tall = cache.get(&tall, &Progress::none()).unwrap();
     assert_eq!(small.layout().levels(), 6);
     assert_eq!(tall.layout().levels(), 9);
-    // The top level of each is one or two pixels on the short side.
+    // The top level of each is one pixel on the short side.
     assert_eq!(small.layout().level_size(5), (2, 1));
     assert_eq!(small.whole_level(5).unwrap().width(), 2);
     assert_eq!(tall.layout().level_size(8), (1, 1));

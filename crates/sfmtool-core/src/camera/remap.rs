@@ -438,7 +438,7 @@ pub fn remap_aniso(
         ImageU8Pyramid::full_levels(src.width, src.height),
         gamma,
     )
-    .expect("full_levels is at least 2");
+    .expect("full_levels is at least 1");
     remap_aniso_with_pyramid(&pyramid, map, max_anisotropy)
 }
 

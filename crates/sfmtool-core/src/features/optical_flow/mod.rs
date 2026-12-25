@@ -212,8 +212,8 @@ pub fn compute_optical_flow_timed(
     #[cfg(not(feature = "gpu"))]
     let gpu_start_scale: Option<u32> = None;
 
-    // Track whether the GPU path handled the final upsample to full resolution.
-    let mut gpu_did_final_upsample = false;
+    // The GPU path does the final upsample to full resolution itself.
+    let gpu_did_final_upsample = gpu_start_scale.is_some() && finest > 0;
 
     let mut flow = if let Some(gpu_start) = gpu_start_scale {
         #[cfg(feature = "gpu")]
@@ -302,10 +302,6 @@ pub fn compute_optical_flow_timed(
                 gpu_ctx.run_gpu_levels_prebuilt(&gpu_pyr_pool, &gpu_scales, flow, params, finest);
             let gpu_elapsed = t_gpu.elapsed().as_secs_f64();
 
-            if finest > 0 {
-                gpu_did_final_upsample = true;
-            }
-
             // Attribute total GPU time to dis_total (can't separate DIS/variational/upsample).
             timing.dis_total += gpu_elapsed;
             for &(s, w, h) in &gpu_scales {
@@ -316,7 +312,7 @@ pub fn compute_optical_flow_timed(
         }
         #[cfg(not(feature = "gpu"))]
         {
-            unreachable!("gpu_start_scale is always None without gpu feature");
+            unreachable!("a GPU start level of {gpu_start} without the gpu feature");
         }
     } else {
         // All-CPU path (original loop, also used when GPU is unavailable).

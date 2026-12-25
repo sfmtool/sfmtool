@@ -66,7 +66,7 @@ fn equirectangular(width: u32, height: u32) -> CameraIntrinsics {
 #[test]
 fn identity_map_produces_pixel_centers() {
     let cam = pinhole(64, 48, 100.0);
-    let warp = WarpMap::from_cameras(&cam, &cam);
+    let warp = WarpMap::from_cameras(&cam, &cam).unwrap();
 
     assert_eq!(warp.width(), 64);
     assert_eq!(warp.height(), 48);
@@ -102,9 +102,9 @@ fn round_trip_undistort_redistort() {
     let undistorted = pinhole(64, 48, 100.0);
 
     // Forward: distorted → undistorted (undistort map)
-    let undistort_map = WarpMap::from_cameras(&distorted, &undistorted);
+    let undistort_map = WarpMap::from_cameras(&distorted, &undistorted).unwrap();
     // Reverse: undistorted → distorted (redistort map)
-    let redistort_map = WarpMap::from_cameras(&undistorted, &distorted);
+    let redistort_map = WarpMap::from_cameras(&undistorted, &distorted).unwrap();
 
     // For pixels near the center (avoid boundary issues), composing the
     // two maps should recover roughly the pixel center.
@@ -150,7 +150,7 @@ fn equirectangular_target_center_valid() {
     let fisheye = simple_radial_fisheye(200, 200, 100.0, 0.0);
     let equirect = equirectangular(400, 200);
 
-    let warp = WarpMap::from_cameras(&fisheye, &equirect);
+    let warp = WarpMap::from_cameras(&fisheye, &equirect).unwrap();
 
     // The centre of the equirectangular image corresponds to the forward
     // direction, which should definitely map into the fisheye image.
@@ -187,7 +187,7 @@ fn equirectangular_target_center_valid() {
 #[test]
 fn compute_svd_runs_without_panic() {
     let cam = pinhole(32, 24, 50.0);
-    let mut warp = WarpMap::from_cameras(&cam, &cam);
+    let mut warp = WarpMap::from_cameras(&cam, &cam).unwrap();
     assert!(!warp.has_svd());
 
     warp.compute_svd();
@@ -203,7 +203,7 @@ fn compute_svd_runs_without_panic() {
 #[test]
 fn identity_svd_values_near_one() {
     let cam = pinhole(32, 24, 50.0);
-    let mut warp = WarpMap::from_cameras(&cam, &cam);
+    let mut warp = WarpMap::from_cameras(&cam, &cam).unwrap();
     warp.compute_svd();
     let svd = warp.svd().unwrap();
 
@@ -238,7 +238,7 @@ fn is_valid_returns_correct_values() {
     let src = pinhole(32, 24, 50.0);
     let dst = pinhole(64, 48, 50.0);
 
-    let warp = WarpMap::from_cameras(&src, &dst);
+    let warp = WarpMap::from_cameras(&src, &dst).unwrap();
 
     // Centre of dst should map to centre of src and be valid.
     assert!(warp.is_valid(32, 24));
@@ -268,7 +268,7 @@ fn svd_of_scaled_map() {
     let src = pinhole(128, 96, 100.0);
     let dst = pinhole(64, 48, 50.0); // half the focal length → 2x zoom out
 
-    let mut warp = WarpMap::from_cameras(&src, &dst);
+    let mut warp = WarpMap::from_cameras(&src, &dst).unwrap();
     warp.compute_svd();
     let svd = warp.svd().unwrap();
 
@@ -429,8 +429,9 @@ fn from_cameras_with_rotation_identity_matches_from_cameras() {
     let src = pinhole(64, 48, 100.0);
     let dst = pinhole(64, 48, 100.0);
 
-    let baseline = WarpMap::from_cameras(&src, &dst);
-    let rotated = WarpMap::from_cameras_with_rotation(&src, &dst, &RotQuaternion::identity());
+    let baseline = WarpMap::from_cameras(&src, &dst).unwrap();
+    let rotated =
+        WarpMap::from_cameras_with_rotation(&src, &dst, &RotQuaternion::identity()).unwrap();
 
     assert_maps_equal(&baseline, &rotated, 1e-4);
 }
@@ -442,8 +443,9 @@ fn from_cameras_with_rotation_identity_matches_from_cameras_equirect() {
     let src = simple_radial_fisheye(200, 200, 100.0, 0.0);
     let dst = equirectangular(400, 200);
 
-    let baseline = WarpMap::from_cameras(&src, &dst);
-    let rotated = WarpMap::from_cameras_with_rotation(&src, &dst, &RotQuaternion::identity());
+    let baseline = WarpMap::from_cameras(&src, &dst).unwrap();
+    let rotated =
+        WarpMap::from_cameras_with_rotation(&src, &dst, &RotQuaternion::identity()).unwrap();
 
     assert_maps_equal(&baseline, &rotated, 1e-3);
 }
@@ -469,8 +471,9 @@ fn from_cameras_with_pose_infinity_matches_rotation_only() {
         &src_from_world,
         &dst_from_world,
         f64::INFINITY,
-    );
-    let rot_only = WarpMap::from_cameras_with_rotation(&src, &dst, &r_sd);
+    )
+    .unwrap();
+    let rot_only = WarpMap::from_cameras_with_rotation(&src, &dst, &r_sd).unwrap();
     assert_maps_equal(&pose_inf, &rot_only, 1e-3);
 }
 
@@ -487,8 +490,8 @@ fn from_cameras_with_pose_coincident_pose_matches_from_cameras() {
         Vector3::new(2.0, -1.0, 0.5),
     );
 
-    let baseline = WarpMap::from_cameras(&src, &dst);
-    let posed = WarpMap::from_cameras_with_pose(&src, &dst, &pose, &pose, 5.0);
+    let baseline = WarpMap::from_cameras(&src, &dst).unwrap();
+    let posed = WarpMap::from_cameras_with_pose(&src, &dst, &pose, &pose, 5.0).unwrap();
     assert_maps_equal(&baseline, &posed, 1e-2);
 }
 
@@ -512,7 +515,8 @@ fn from_cameras_with_pose_known_depth_synthetic_sphere() {
     let radius = 10.0_f64;
 
     let warp =
-        WarpMap::from_cameras_with_pose(&src, &dst, &src_from_world, &dst_from_world, radius);
+        WarpMap::from_cameras_with_pose(&src, &dst, &src_from_world, &dst_from_world, radius)
+            .unwrap();
 
     // Precompute R_sd and T_sd just like the implementation does.
     let r_sw = src_from_world.to_rotation_matrix();
@@ -571,10 +575,12 @@ fn from_cameras_with_pose_baseline_comparable_to_depth() {
     let radius = 1.0_f64;
 
     let exact =
-        WarpMap::from_cameras_with_pose(&cam, &cam, &src_from_world, &dst_from_world, radius);
+        WarpMap::from_cameras_with_pose(&cam, &cam, &src_from_world, &dst_from_world, radius)
+            .unwrap();
     // The rotation-only (infinite-depth) approximation ignores the
     // translation entirely — it should be obviously wrong here.
-    let approx = WarpMap::from_cameras_with_rotation(&cam, &cam, &RotQuaternion::identity());
+    let approx =
+        WarpMap::from_cameras_with_rotation(&cam, &cam, &RotQuaternion::identity()).unwrap();
 
     // Find the maximum error between the two maps across valid pixels.
     let mut max_err_sq = 0.0_f32;
@@ -648,7 +654,8 @@ fn from_cameras_with_pose_svd_still_works() {
     );
     let dst_from_world = RigidTransform::identity();
     let mut warp =
-        WarpMap::from_cameras_with_pose(&src, &dst, &src_from_world, &dst_from_world, 100.0);
+        WarpMap::from_cameras_with_pose(&src, &dst, &src_from_world, &dst_from_world, 100.0)
+            .unwrap();
     assert!(!warp.has_svd());
     warp.compute_svd();
     assert!(warp.has_svd());
@@ -669,7 +676,7 @@ fn from_cameras_with_pose_equirect_dst() {
     let dst = equirectangular(400, 200);
     let pose = RigidTransform::identity();
 
-    let warp = WarpMap::from_cameras_with_pose(&src, &dst, &pose, &pose, 1e6);
+    let warp = WarpMap::from_cameras_with_pose(&src, &dst, &pose, &pose, 1e6).unwrap();
 
     // Centre of equirect (forward) must be valid in src.
     let cx = warp.width() / 2;
@@ -710,7 +717,7 @@ fn get_jacobian_matches_central_difference_on_pose_warp() {
     // identity, exercising the non-trivial central-difference path.
     let src = pinhole(200, 150, 200.0);
     let dst = pinhole(200, 150, 220.0);
-    let mut warp = WarpMap::from_cameras(&src, &dst);
+    let mut warp = WarpMap::from_cameras(&src, &dst).unwrap();
     warp.compute_jacobians();
 
     for row in [10, 50, 100u32] {
@@ -742,12 +749,12 @@ fn compute_svd_populates_jacobians_matching_compute_jacobians() {
     let src = pinhole(200, 150, 200.0);
     let dst = pinhole(200, 150, 220.0);
 
-    let mut warp_svd = WarpMap::from_cameras(&src, &dst);
+    let mut warp_svd = WarpMap::from_cameras(&src, &dst).unwrap();
     assert!(!warp_svd.has_jacobians());
     warp_svd.compute_svd();
     assert!(warp_svd.has_jacobians());
 
-    let mut warp_jac = WarpMap::from_cameras(&src, &dst);
+    let mut warp_jac = WarpMap::from_cameras(&src, &dst).unwrap();
     warp_jac.compute_jacobians();
 
     for row in [10, 50, 100u32] {
@@ -762,7 +769,7 @@ fn compute_svd_populates_jacobians_matching_compute_jacobians() {
 #[test]
 fn compute_jacobians_and_compute_svd_are_idempotent() {
     let cam = pinhole(64, 48, 100.0);
-    let mut warp = WarpMap::from_cameras(&cam, &cam);
+    let mut warp = WarpMap::from_cameras(&cam, &cam).unwrap();
     warp.compute_jacobians();
     let j_before = warp.get_jacobian(30, 20).unwrap();
     warp.compute_jacobians(); // second call is a no-op (jacobians already set)
@@ -770,7 +777,7 @@ fn compute_jacobians_and_compute_svd_are_idempotent() {
 
     // compute_svd() is symmetrically idempotent (was a regression risk: the
     // previous compute_svd had no early-exit guard while compute_jacobians did).
-    let mut warp_svd = WarpMap::from_cameras(&cam, &cam);
+    let mut warp_svd = WarpMap::from_cameras(&cam, &cam).unwrap();
     warp_svd.compute_svd();
     let (smaj, smin, dx, dy) = warp_svd.get_svd(30, 20).unwrap();
     warp_svd.compute_svd(); // no-op
@@ -787,7 +794,7 @@ fn get_jacobian_boundary_uses_one_sided_differences() {
     // hand-rolled one-sided central reference at the four image corners.
     let src = pinhole(200, 150, 200.0);
     let dst = pinhole(200, 150, 220.0);
-    let mut warp = WarpMap::from_cameras(&src, &dst);
+    let mut warp = WarpMap::from_cameras(&src, &dst).unwrap();
     warp.compute_jacobians();
 
     let w = warp.width();
@@ -830,7 +837,7 @@ fn get_jacobian_boundary_uses_one_sided_differences() {
     // Identity warp's boundary one-sided FD is still identity (1.0 on diagonals,
     // 0 off), so a benign caller doesn't regress.
     let cam = pinhole(16, 16, 100.0);
-    let mut idw = WarpMap::from_cameras(&cam, &cam);
+    let mut idw = WarpMap::from_cameras(&cam, &cam).unwrap();
     idw.compute_jacobians();
     assert_eq!(idw.get_jacobian(0, 0).unwrap(), [[1.0, 0.0], [0.0, 1.0]]);
     assert_eq!(idw.get_jacobian(15, 15).unwrap(), [[1.0, 0.0], [0.0, 1.0]]);
@@ -922,9 +929,9 @@ fn serial_and_parallel_paths_are_bit_identical() {
     }
 
     let build = || {
-        let mut m = WarpMap::from_cameras(&src, &dst);
+        let mut m = WarpMap::from_cameras(&src, &dst).unwrap();
         m.compute_svd();
-        let mut j = WarpMap::from_cameras(&src, &dst);
+        let mut j = WarpMap::from_cameras(&src, &dst).unwrap();
         j.compute_jacobians();
         let svd = m.svd().expect("computed");
         (
@@ -1183,9 +1190,9 @@ fn only_an_equirectangular_source_wraps_x_differences() {
     let (camera, pose, _, behind) = seam_fixture();
     let map = WarpMap::from_patch(&behind, &camera, &pose, 24);
     assert!(map.x_period.is_some());
-    let map = WarpMap::from_cameras(&camera, &pinhole(64, 48, 50.0));
+    let map = WarpMap::from_cameras(&camera, &pinhole(64, 48, 50.0)).unwrap();
     assert!(map.x_period.is_some());
-    let map = WarpMap::from_cameras(&pinhole(64, 48, 50.0), &camera);
+    let map = WarpMap::from_cameras(&pinhole(64, 48, 50.0), &camera).unwrap();
     assert!(map.x_period.is_none());
 }
 
@@ -1247,4 +1254,59 @@ fn accessors_answer_none_past_the_map_or_without_their_data() {
     let (sigma_major, sigma_minor, _, _) = map.get_svd(1, 1).unwrap();
     assert!((sigma_major - 100.0).abs() < 1e-3 && (sigma_minor - 10.0).abs() < 1e-3);
     assert_eq!(map.get_svd(0, 2), None);
+}
+
+#[test]
+fn no_map_has_a_side_of_0_or_past_the_largest() {
+    use crate::camera::image::{ImageSizeError, MAX_IMAGE_SIDE};
+    let camera = |width, height| CameraIntrinsics {
+        model: CameraModel::Pinhole {
+            focal_length_x: 4.0,
+            focal_length_y: 4.0,
+            principal_point_x: 2.0,
+            principal_point_y: 2.0,
+        },
+        width,
+        height,
+        rolling_shutter: None,
+    };
+    let source = camera(4, 4);
+    let still = RotQuaternion::identity();
+    let pose = RigidTransform::from_wxyz_translation([1.0, 0.0, 0.0, 0.0], [0.0; 3]);
+    let refused = |width, height, size: ImageSizeError| {
+        let dst = camera(width, height);
+        for (constructor, map) in [
+            ("new", WarpMap::new(width, height, Vec::new())),
+            ("from_cameras", WarpMap::from_cameras(&source, &dst)),
+            (
+                "from_cameras_with_rotation",
+                WarpMap::from_cameras_with_rotation(&source, &dst, &still),
+            ),
+            (
+                "from_cameras_with_pose",
+                WarpMap::from_cameras_with_pose(&source, &dst, &pose, &pose, 1.0),
+            ),
+        ] {
+            assert_eq!(
+                map.err(),
+                Some(WarpMapError::Size(size)),
+                "{constructor} {width} x {height}"
+            );
+        }
+    };
+    for (width, height) in [(0, 4), (4, 0), (0, 0)] {
+        refused(width, height, ImageSizeError::Empty { width, height });
+    }
+    // Refused before the map's data is allocated.
+    let side = MAX_IMAGE_SIDE + 1;
+    for (width, height) in [(side, 1), (1, side), (MAX_IMAGE_SIDE, MAX_IMAGE_SIDE)] {
+        let too_large = ImageSizeError::TooLarge {
+            width: width.into(),
+            height: height.into(),
+        };
+        refused(width, height, too_large);
+    }
+    // A source camera with no pixels has nothing to sample.
+    let map = WarpMap::from_cameras(&camera(0, 4), &source).unwrap();
+    assert!((0..4).all(|i| !map.is_valid(i, i)));
 }

@@ -23,8 +23,9 @@
 use nalgebra::{Matrix3, Vector3};
 use rayon::prelude::*;
 
-use crate::camera::WarpMap;
-use crate::camera::{CameraIntrinsics, CameraModel};
+use crate::camera::image::ImageSizeError;
+use crate::camera::warp_map::check_map_size;
+use crate::camera::{CameraIntrinsics, CameraModel, WarpMap, WarpMapError};
 use crate::geometry::RotQuaternion;
 use crate::geometry::Se3Transform;
 use crate::spatial::PointCloud3;
@@ -615,23 +616,50 @@ impl SphericalTileRig {
     }
 
     /// Atlas image `(width, height)` in pixels.
-    pub fn atlas_size(&self) -> (u32, u32) {
+    ///
+    /// Each is a product of two `u32`s, so a `u64` holds it exactly. No image
+    /// or map is over [`MAX_IMAGE_SIDE`](crate::camera::image::MAX_IMAGE_SIDE)
+    /// on a side, so a call that makes the atlas refuses one that is too
+    /// large. The rig's other methods work whatever the size of its atlas.
+    pub fn atlas_size(&self) -> (u64, u64) {
+        let patch_size = u64::from(self.patch_size);
         (
-            self.atlas_cols * self.patch_size,
-            self.atlas_rows() * self.patch_size,
+            u64::from(self.atlas_cols) * patch_size,
+            u64::from(self.atlas_rows()) * patch_size,
         )
+    }
+
+    /// The number of values of an atlas of `channels` channels, or `None` for
+    /// more than a `usize` holds.
+    fn atlas_len(&self, channels: usize) -> Option<usize> {
+        let (width, height) = self.atlas_size();
+        usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?
+            .checked_mul(channels)
+    }
+
+    /// An atlas of `channels` channels with every value `NaN`, or `None` when
+    /// it does not fit in memory.
+    pub(crate) fn nan_atlas(&self, channels: usize) -> Option<Vec<f32>> {
+        let len = self.atlas_len(channels)?;
+        let mut atlas = Vec::new();
+        atlas.try_reserve_exact(len).ok()?;
+        atlas.resize(len, f32::NAN);
+        Some(atlas)
     }
 
     /// Top-left pixel `(x, y)` of tile `idx`'s sub-image inside the atlas.
     ///
     /// # Panics
     /// Panics if `idx >= len()`.
-    pub fn tile_atlas_origin(&self, idx: usize) -> (u32, u32) {
+    pub fn tile_atlas_origin(&self, idx: usize) -> (u64, u64) {
         assert!(idx < self.len(), "tile index {idx} out of range");
         let idx_u32 = idx as u32;
         let col = idx_u32 % self.atlas_cols;
         let row = idx_u32 / self.atlas_cols;
-        (col * self.patch_size, row * self.patch_size)
+        let patch_size = u64::from(self.patch_size);
+        (u64::from(col) * patch_size, u64::from(row) * patch_size)
     }
 
     // ── Atlas warp maps ───────────────────────────────────────────────────
@@ -646,12 +674,20 @@ impl SphericalTileRig {
     /// frame via `rot_src_from_world`, and finally projected through `src`.
     /// Atlas slots that do not belong to any tile (the trailing slots when
     /// `atlas_cols` does not divide `n` evenly) are filled with `NaN`.
+    ///
+    /// # Errors
+    ///
+    /// [`WarpMapError::Size`] when the atlas is too large for a warp map.
     pub fn warp_to_atlas_with_rotation(
         &self,
         src: &CameraIntrinsics,
         rot_src_from_world: &RotQuaternion,
-    ) -> WarpMap {
-        let (atlas_w, atlas_h) = self.atlas_size();
+    ) -> Result<WarpMap, WarpMapError> {
+        let (width, height) = self.atlas_size();
+        let side =
+            |n: u64| u32::try_from(n).map_err(|_| ImageSizeError::TooLarge { width, height });
+        let (atlas_w, atlas_h) = (side(width)?, side(height)?);
+        check_map_size(atlas_w, atlas_h)?;
         let src_w = src.width as f64;
         let src_h = src.height as f64;
         let r_sw = rot_src_from_world.to_rotation_matrix();
@@ -707,7 +743,7 @@ impl SphericalTileRig {
             })
             .collect();
 
-        WarpMap::new(atlas_w, atlas_h, data).expect("one (x, y) pair per pixel")
+        WarpMap::new(atlas_w, atlas_h, data)
     }
 
     /// Resample an atlas image into a destination camera, blending the `k`
@@ -766,10 +802,9 @@ impl SphericalTileRig {
         assert!(k >= 1, "k must be >= 1");
         assert!(channels >= 1, "channels must be >= 1");
         let (atlas_w, atlas_h) = self.atlas_size();
-        let expected_len = atlas_w as usize * atlas_h as usize * channels;
         assert_eq!(
-            atlas.len(),
-            expected_len,
+            Some(atlas.len()),
+            self.atlas_len(channels),
             "atlas length {} does not match atlas_size {:?} * channels {}",
             atlas.len(),
             (atlas_w, atlas_h),
@@ -937,13 +972,19 @@ impl SphericalTileRig {
     /// ([`tile_rotation`](Self::tile_rotation)), project through
     /// `tile_camera()` to an in-tile pixel, and offset by
     /// `tile_atlas_origin(tile_idx)` to get the atlas pixel.
+    ///
+    /// # Errors
+    ///
+    /// [`WarpMapError::Size`] when `dst`'s image has a side of 0 or is too
+    /// large.
     pub fn warp_from_atlas_with_rotation(
         &self,
         dst: &CameraIntrinsics,
         rot_world_from_dst: &RotQuaternion,
-    ) -> WarpMap {
+    ) -> Result<WarpMap, WarpMapError> {
         let dst_w = dst.width;
         let dst_h = dst.height;
+        check_map_size(dst_w, dst_h)?;
         let (atlas_w, atlas_h) = self.atlas_size();
         let r_wd = rot_world_from_dst.to_rotation_matrix();
         let tile_cam = self.tile_camera();
@@ -993,7 +1034,7 @@ impl SphericalTileRig {
             })
             .collect();
 
-        WarpMap::new(dst_w, dst_h, data).expect("one (x, y) pair per pixel")
+        WarpMap::new(dst_w, dst_h, data)
     }
 }
 
@@ -1011,8 +1052,8 @@ impl SphericalTileRig {
 /// Returns `false` and leaves `out` unspecified when every corner is NaN.
 fn sample_bilinear_f32_nan_aware(
     img: &[f32],
-    width: u32,
-    height: u32,
+    width: u64,
+    height: u64,
     channels: usize,
     x: f32,
     y: f32,
@@ -1020,10 +1061,11 @@ fn sample_bilinear_f32_nan_aware(
 ) -> bool {
     let gx = x - 0.5;
     let gy = y - 0.5;
-    let w = width as i32;
-    let h = height as i32;
-    let x0 = gx.floor() as i32;
-    let y0 = gy.floor() as i32;
+    // The atlas is held in memory, so its sides fit an `i64`.
+    let w = width as i64;
+    let h = height as i64;
+    let x0 = gx.floor() as i64;
+    let y0 = gy.floor() as i64;
     let x1 = x0.saturating_add(1);
     let y1 = y0.saturating_add(1);
     let fx = gx - x0 as f32;

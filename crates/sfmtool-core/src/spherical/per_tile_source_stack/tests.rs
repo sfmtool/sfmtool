@@ -154,8 +154,8 @@ fn build_succeeds_after_set_patch_size() {
 fn build_rejects_mixed_channels() {
     let rig = make_pow2_rig(20, 256, 32);
     let cam = pinhole_camera(64, 64, 60.0);
-    let img_rgb = ImageU8::from_channels(64, 64, 3);
-    let img_gray = ImageU8::from_channels(64, 64, 1);
+    let img_rgb = ImageU8::from_channels(64, 64, 3).unwrap();
+    let img_gray = ImageU8::from_channels(64, 64, 1).unwrap();
     let sources = vec![
         (cam.clone(), RotQuaternion::identity(), img_rgb),
         (cam.clone(), RotQuaternion::identity(), img_gray),
@@ -488,7 +488,8 @@ fn level_zero_byte_equal_to_hand_warp() {
             let r_sw = r_sw_q.to_rotation_matrix();
             let r_st = r_sw * r_wt;
             let r_st_q = RotQuaternion::from_rotation_matrix(r_st);
-            let warp = WarpMap::from_cameras_with_rotation(src_intrinsics, &tile_camera, &r_st_q);
+            let warp =
+                WarpMap::from_cameras_with_rotation(src_intrinsics, &tile_camera, &r_st_q).unwrap();
             let patch = remap_bilinear(image, &warp);
             let p_off = pos * pixel_count * c_us;
             assert_eq!(
@@ -652,7 +653,8 @@ fn visibility_matches_base_warp_centre_pixel() {
             let r_sw = r_sw_q.to_rotation_matrix();
             let r_st = r_sw * r_wt;
             let r_st_q = RotQuaternion::from_rotation_matrix(r_st);
-            let warp = WarpMap::from_cameras_with_rotation(src_intrinsics, &tile_camera, &r_st_q);
+            let warp =
+                WarpMap::from_cameras_with_rotation(src_intrinsics, &tile_camera, &r_st_q).unwrap();
             let in_view = warp.is_valid(centre_u, centre_v);
             let listed = stack.src_indices_for_tile(t).contains(&(i as u32));
             assert_eq!(

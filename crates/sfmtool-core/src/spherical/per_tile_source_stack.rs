@@ -246,6 +246,8 @@ pub enum ConsensusAtlasError {
     PatchSizeMismatch { stack: u32, rig: u32 },
     /// `primary_mask.len()` is not exactly `total_contrib_rows`.
     PrimaryMaskLength { expected: usize, got: usize },
+    /// The rig's atlas, `width` x `height` px, does not fit in memory.
+    AtlasTooLarge { width: u64, height: u64 },
 }
 
 impl std::fmt::Display for ConsensusAtlasError {
@@ -262,6 +264,10 @@ impl std::fmt::Display for ConsensusAtlasError {
             Self::PrimaryMaskLength { expected, got } => write!(
                 f,
                 "primary_mask length {got} does not match total_contrib_rows {expected}"
+            ),
+            Self::AtlasTooLarge { width, height } => write!(
+                f,
+                "the rig's atlas, {width} x {height} pixels, does not fit in memory"
             ),
         }
     }
@@ -622,11 +628,11 @@ impl<T: PatchPixel> PerSphericalTileSourceStack<T> {
         let patch_floats = ps * ps * c_us;
 
         // ── Lay out into atlas (NaN-filled) ───────────────────────────────
-        let (atlas_w, atlas_h) = rig.atlas_size();
-        let atlas_w_us = atlas_w as usize;
-        let atlas_h_us = atlas_h as usize;
-        let mut atlas = vec![f32::NAN; atlas_w_us * atlas_h_us * c_us];
-        let row_stride = atlas_w_us * c_us;
+        let (width, height) = rig.atlas_size();
+        let mut atlas = rig
+            .nan_atlas(c_us)
+            .ok_or(ConsensusAtlasError::AtlasTooLarge { width, height })?;
+        let row_stride = width as usize * c_us;
         for (t, src) in tile_patches.iter().enumerate() {
             let (ox, oy) = rig.tile_atlas_origin(t);
             let ox_us = ox as usize;
@@ -813,7 +819,8 @@ unsafe fn warp_and_downsample_into<T: PatchPixel>(
     // (the canonical tile camera rotation from `tile_rotation`).
     let r_st = r_sw * r_world_from_tile;
     let r_st_quat = RotQuaternion::from_rotation_matrix(r_st);
-    let warp = WarpMap::from_cameras_with_rotation(src_intrinsics, tile_camera, &r_st_quat);
+    let warp = WarpMap::from_cameras_with_rotation(src_intrinsics, tile_camera, &r_st_quat)
+        .expect("a tile's side is a power of two, and the stack holds its pixels");
     let patch_img = remap_bilinear(image, &warp);
     debug_assert_eq!(patch_img.width(), b);
     debug_assert_eq!(patch_img.height(), b);

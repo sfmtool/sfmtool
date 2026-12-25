@@ -19,7 +19,7 @@ pub const MATCHER_GRAY_FORMULA: &str = "0.299*R + 0.587*G + 0.114*B";
 ///
 /// It is the 8-bit grey image those matchers were built and tuned on, made by
 /// sfmtool's one RGB-to-grey conversion
-/// ([`ImageToGray::gray_row`]). It is within one level of OpenCV's
+/// (`ImageToGray::gray_row`). It is within one level of OpenCV's
 /// `cvtColor(..., COLOR_RGB2GRAY)` on every 8-bit colour and equal to it on
 /// all but 0.12% of them. The flow kernels and Find nearby tracks' patch reads
 /// take their grey from it, and Python reaches it as

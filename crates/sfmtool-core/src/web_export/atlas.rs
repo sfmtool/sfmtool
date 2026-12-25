@@ -238,7 +238,7 @@ fn page_image(
         )));
     };
     ImageU8::new(w, h, channels, pixels.to_vec())
-        .map_err(|e| parameter_error(format!("an atlas page's pixels do not fit it: {e}")))
+        .map_err(|e| parameter_error(format!("an atlas page is not an image: {e}")))
 }
 
 /// Copy a `size` x `size` tile of `channels` bytes a texel into `pixels`, a

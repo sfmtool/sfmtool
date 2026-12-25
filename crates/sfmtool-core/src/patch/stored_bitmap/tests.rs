@@ -678,7 +678,7 @@ fn a_cloud_render_refuses_a_point_to_pick_for_whose_views_differ_in_channel_coun
         .map(|image| pose_at(image as f64))
         .collect();
     let tiled = |channels: u32| {
-        TiledPhotograph::from_image(ImageU8::from_channels(8, 8, channels), Gamma::SRGB)
+        TiledPhotograph::from_image(ImageU8::from_channels(8, 8, channels).unwrap(), Gamma::SRGB)
     };
     let (colour, grey) = (tiled(3), tiled(1));
     // Image 2 is grey, the rest colour. Point `i` is seen in images `i` and

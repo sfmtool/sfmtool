@@ -5,7 +5,7 @@
 //! Laplacian and the gradient structure tensor of its reading image.
 //!
 //! The **reading image** is the image made grey by an [`ImageToGray`]
-//! conversion ([`ImageToGray::gray_row`]) and reduced by an area average
+//! conversion (`ImageToGray::gray_row`) and reduced by an area average
 //! ([`area_resize`]) to a long side of [`READING_IMAGE_LONG_SIDE`] pixels (an
 //! image no larger is used at its own size). On its interior pixels, those
 //! whose 3 x 3 neighbourhood lies inside it:
@@ -26,7 +26,7 @@
 //! **Precision.** Everything is single precision, `f32`. The readings are
 //! compared within a capture, as ranks, ratios to the median and z-scores,
 //! which need about three significant digits. The grey samples and the
-//! resize are `f32` for the reasons [`ImageToGray::gray_row`] and
+//! resize are `f32` for the reasons `ImageToGray::gray_row` and
 //! [`area_resize`] give. The Laplacian and the Sobel derivatives combine
 //! neighbouring samples in `f32`, each rounding about `2^-24` of a grey unit,
 //! against differences between neighbours of `10^-3` grey units and more
@@ -232,7 +232,7 @@ pub fn reading_image_size(width: usize, height: usize) -> (usize, usize) {
 ///
 /// `rgb` is `height` rows of `width` pixels, `[R, G, B]` per pixel, in stored
 /// order (no EXIF orientation applied). Each row is made grey by
-/// [`ImageToGray::gray_row`], and the grey image is area averaged by
+/// `ImageToGray::gray_row`, and the grey image is area averaged by
 /// [`area_resize`] to [`reading_image_size`]: treating it as constant over
 /// each unit pixel square, output pixel `(i, j)` is its mean over
 /// `[i · W / W', (i + 1) · W / W') × [j · H / H', (j + 1) · H / H')`. The
@@ -296,7 +296,7 @@ pub fn image_readings_from_rgb(
 /// [`image_readings_from_rgb`] of an image already made grey by
 /// [`gray_from_rgb`](super::gray_from_rgb) through `image_to_gray`, with the
 /// same result: the reading image is resized from `gray`'s rows, which are
-/// the samples [`ImageToGray::gray_row`] gives. `.sift` writing uses it so
+/// the samples `ImageToGray::gray_row` gives. `.sift` writing uses it so
 /// that the image is made grey once, for the detector and the readings both.
 pub(crate) fn image_readings_from_gray(
     gray: &GrayImage,
@@ -339,7 +339,7 @@ fn finite_readings(
 
 /// The reading image, `out_h` rows of `out_w` samples, of a `w` x `h` RGB
 /// image whose size is at least `out_w` x `out_h`: each source row made grey
-/// by [`ImageToGray::gray_row`] and the grey image resized by
+/// by `ImageToGray::gray_row` and the grey image resized by
 /// [`area_resize`].
 pub(crate) fn reading_image(
     w: usize,

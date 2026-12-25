@@ -346,12 +346,14 @@ impl SphericalTileRig {
     // -- Tile-to-image (atlas) mapping --
     /// Atlas image size `(width, height)` in pixels. Width is
     /// `atlas_cols * patch_size`; height is
-    /// `ceil(n / atlas_cols) * patch_size`.
-    pub fn atlas_size(&self) -> (u32, u32);
+    /// `ceil(n / atlas_cols) * patch_size`. Each product of two `u32`s is
+    /// exact in a `u64`. A call that makes the atlas refuses one that is too
+    /// large. The rig's other methods work whatever the size of its atlas.
+    pub fn atlas_size(&self) -> (u64, u64);
     pub fn atlas_cols(&self) -> u32;
     /// Top-left pixel `(x, y)` of tile `idx`'s sub-image inside the
     /// atlas. Panics if `idx >= n`.
-    pub fn tile_atlas_origin(&self, idx: usize) -> (u32, u32);
+    pub fn tile_atlas_origin(&self, idx: usize) -> (u64, u64);
 
     // -- Atlas warp maps (whole-rig variants of `from_cameras_with_rotation`) --
     //
@@ -379,7 +381,8 @@ impl SphericalTileRig {
     ///
     /// The returned map has dimensions `atlas_size()`. Atlas slots that do
     /// not belong to any tile (the trailing slots when `atlas_cols` does
-    /// not divide `n` evenly) are filled with `NaN`.
+    /// not divide `n` evenly) are filled with `NaN`. An atlas too large for
+    /// a `WarpMap` is `WarpMapError::Size`.
     ///
     /// This is the whole-rig analogue of
     /// `WarpMap::from_cameras_with_rotation(src, tile_camera(), R_st)`
@@ -389,7 +392,7 @@ impl SphericalTileRig {
         &self,
         src: &CameraIntrinsics,
         rot_src_from_world: &RotQuaternion,
-    ) -> WarpMap;
+    ) -> Result<WarpMap, WarpMapError>;
 
     /// Build a `WarpMap` with the atlas as the **source** image. For each
     /// `dst` pixel `(u, v)`:
@@ -404,7 +407,8 @@ impl SphericalTileRig {
     ///    in-tile pixel, which is offset by `tile_atlas_origin(tile_idx)`
     ///    to obtain atlas pixel coordinates.
     ///
-    /// The returned map has dimensions `dst.size()`.
+    /// The returned map has dimensions `dst.size()`; a `dst` with a side of
+    /// 0 is `WarpMapError::Size`.
     ///
     /// **Why closest-tile is sufficient.** With
     /// `half_fov_rad = measured_max_coverage_angle · overlap_factor`,
@@ -424,7 +428,7 @@ impl SphericalTileRig {
         &self,
         dst: &CameraIntrinsics,
         rot_world_from_dst: &RotQuaternion,
-    ) -> WarpMap;
+    ) -> Result<WarpMap, WarpMapError>;
 
     /// Resample an atlas image into the destination camera, blending the
     /// `k` angularly-nearest tiles per dst pixel by inverse-angular-distance
@@ -572,6 +576,11 @@ The assembly kernel is analogous to `WarpMap::remap_aniso` but sourcing from
   atlas_rows * new_size)`; tile directions, bases, half-FOV, and the
   KD-tree are unchanged; rebuilding the equirectangular ↔ atlas
   round-trip at the new size still passes the seam tolerance.
+- **An atlas too large.** With `n = 4`, patch sizes whose atlas is over
+  `u32::MAX` on a side, and one whose map would not fit in one
+  allocation, give the exact `atlas_size()` and
+  `tile_atlas_origin(3)`, and `warp_to_atlas_with_rotation` refuses
+  each with `WarpMapError::Size` naming that size.
 - **Equirectangular ↔ atlas round-trip.** Build a smooth synthetic
   equirectangular image — a band-limited pattern such as
   `f(lon, lat) = 0.5 + 0.25·sin(3·lon)·cos(2·lat)`, sampled at a
