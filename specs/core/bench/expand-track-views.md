@@ -336,7 +336,10 @@ println!(
    each whose ZNCC to the reference appearance at the place found reaches the
    bar times the track's self-agreement, the stricter bar for a long move. An
    image whose best match is on the edge of the search is refused and counted
-   in `refused_at_edge`. A track whose own views do not agree with one
+   in `refused_at_edge`. A track that gives the search nothing to align to, as
+   where fewer than two of its images hold the whole patch in frame, has each
+   image scored at the projection instead, and counts none as moved or refused
+   at the edge. A track whose own views do not agree with one
    another (a self-agreement under view selection's trust gate) admits none.
    An admitted image the track does not observe becomes a candidate
    observation, `out` and not pinned, with the place found as its keypoint.

@@ -2671,12 +2671,17 @@ rule's pick where the basis does not hold it. Three outcomes follow:
   and has to clear `geometry_search_min_relative_zncc_long_move` as well;
 - any other has the one bar to clear, at the place it was found.
 
+A track that gives the search nothing to align to, as where fewer than two of
+the basis hold the whole patch in frame, has each image scored at its
+projection against the one bar and added there. Such an image counts as
+neither moved nor refused at the edge.
+
 **The row names the appearance being searched from.** Its observation is first
 in the reference basis even when its verdict is `out`; the
 track's other `in` observations follow in observation order. Duplicate images
 are removed first-seen, so the selected row wins. Each basis render is anchored
 at that observation's own `site()`, while an image the search considers has no
-sighting yet and is scored where the search found the patch. This is
+sighting yet and is scored at its place. This is
 patch-view selection's anchored reference mode: the row gesture chooses real
 source appearance without giving up the robust consensus of the observations
 already accepted.
@@ -4450,6 +4455,10 @@ photograph was taken.
   photograph shows the patch. The three observations are unchanged, the added
   one keeps the projected shape and carries no reading, and the sentence says
   that it moved and how far.
+- With every photograph cutting the patch off, so that the track gives
+  nothing to align to, it is added at its projection with the score a selection
+  without placement gives it, whatever the bar on a long move, and counts as
+  neither moved nor refused at the edge; turned by 4 px it is not admitted.
 - Turned by 6.8 px, further than the default reach, it is refused at the edge
   of the search with both bars at zero, and counted; at a `max_shift_px` of 9
   it is found.

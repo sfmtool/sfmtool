@@ -189,15 +189,23 @@ pub struct CandidatePlace {
   candidate found further than half the reach has to clear
   `min_relative_zncc_long_move` as well as `min_relative_zncc`.
 - A candidate no shift of which can be scored, or whose projection is off its
-  photograph, is not admitted. Where the track
-  views give nothing to align to, as where fewer than two hold the whole patch
-  in frame, no candidate is admitted.
+  photograph, is not admitted.
+- **A track that gives nothing to align to is not searched.** The search's
+  references have to hold the whole patch in frame, where the consensus
+  reference needs only the part its views share (§ "The shared render and score
+  helpers"), so a track can have the second and not the first. Where
+  `TrackReferences` settles no template, because fewer than two track views
+  hold the whole patch, the reference's render is flat or the reference-view
+  rule has no view to pick, each candidate is scored at its projection against
+  `min_relative_zncc` alone, as without a placement. Its place is the
+  projection, moved by `0`, and none is refused at the edge. A photograph that
+  cannot be read and a cancelled run are errors, as anywhere in the selection.
 - The reach is held to `0 ..= MAX_PLACEMENT_REACH_PX` (64), since the cost of a
   search grows as the square of its reach. One that is not a number is `0`,
   inside which only a match exactly at the projection is.
 
 `ViewSelection::places` gives the place of each candidate admitted. With no
-placement both lists are empty and every candidate is scored at its projection.
+`CandidatePlacement` both lists are empty and every candidate is scored at its projection.
 The bench's geometry search is the caller that places candidates.
 `select_patch_cloud_views`, and with it `PatchCloud.select_views` and `sfm
 embed-patches`, places none: `sfm embed-patches` localizes the keypoints of

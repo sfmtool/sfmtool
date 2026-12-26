@@ -299,7 +299,10 @@ impl std::fmt::Display for GeometrySearchReport {
 /// where it shows the patch. One whose best match is on the edge of the search
 /// is refused and counted ([`GeometrySearchReport::refused_at_edge`]), and one
 /// found further than half the reach from the projection has to clear
-/// `geometry_search_min_relative_zncc_long_move` as well.
+/// `geometry_search_min_relative_zncc_long_move` as well. Where the track gives
+/// the search nothing to align to, as where fewer than two of the basis hold
+/// the whole patch in frame, each image is scored at its projection and added
+/// there, and counts as neither moved nor refused at the edge.
 ///
 /// A track that carries a measured patch surface, in an `edited` whose
 /// reconstruction holds patch surfaces at the selection's resolution, is

@@ -4,7 +4,9 @@
 //! Where a geometry search puts a candidate: an image whose pose is a few
 //! texels wrong is found where its photograph shows the patch, one whose pose
 //! is wrong by more than the search looks is refused at the edge, a long move
-//! has the stricter bar to clear, and the same holds of a bearing. The search
+//! has the stricter bar to clear, and the same holds of a bearing. A track
+//! whose photographs each cut the patch off gives nothing to align to, and its
+//! candidates are scored at their projections. The search
 //! through a measured patch surface is with the other tests of that surface
 //! (`masked_plane_surface`), and the whole-reconstruction run that inherits
 //! the placement with its own (`expand_track_views`).
@@ -18,6 +20,7 @@ use std::f64::consts::SQRT_2;
 
 use super::textured_scene::{camera, centres, plane, texture, DISTANCE};
 use super::*;
+use crate::camera::CameraModel;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::view_selection::{select_patch_views, CandidatePlacement, ViewSelectParams};
 use crate::patch::{PatchInputError, PatchKernelError};
@@ -318,6 +321,58 @@ fn a_bearing_s_view_is_placed_as_a_finite_point_s_is() {
     assert!(off < 0.5, "found {off} px from where the image shows it");
     assert!(found.moved_px > 3.0);
     assert_eq!(grown.observations[..3], track.observations[..]);
+}
+
+#[test]
+fn a_track_that_gives_nothing_to_align_to_has_its_candidates_at_their_projections() {
+    // Every camera's principal point is 7 px from the right edge, so each
+    // photograph cuts about 5 px off the 25 px of the patch.
+    let mut cut = camera();
+    let CameraModel::Pinhole {
+        principal_point_x, ..
+    } = &mut cut.model
+    else {
+        panic!("a pinhole");
+    };
+    *principal_point_x = f64::from(cut.width) - 7.0;
+    let centers = centres(normal(), 25.0, &[0.0, 90.0, 180.0, 270.0], DISTANCE);
+    let mut scene = Scene::looking_at(&centers, WORLD, cut, plane(normal(), 30.0, 2.0));
+    let (edited, mut track) = observed(&scene);
+    // The bar on a long move is not asked of a view that was not searched.
+    track.thresholds.geometry_search_min_relative_zncc_long_move = 1.0;
+
+    let (admitted, scores, agreement) = scores_at_projection(&scene, &track);
+    assert_eq!(admitted, [0, 1, 2, CANDIDATE as u32]);
+    let (grown, report) = search(&scene, &edited, &track);
+    assert_eq!(report.added(), 1, "{report}");
+    let found = &report.matches[0];
+    assert_eq!(found.image, CANDIDATE as u32);
+    assert_eq!(found.zncc.to_bits(), scores[CANDIDATE].to_bits());
+    assert_eq!(report.self_agreement.to_bits(), agreement.to_bits());
+    assert!(
+        found.zncc < agreement,
+        "test setup: the long move bar bites"
+    );
+    assert_eq!(found.pixel, scene.project(CANDIDATE, WORLD));
+    assert_eq!((found.projection, found.moved_px), (found.pixel, 0.0));
+    assert_eq!((report.moved(), report.refused_at_edge), (0, 0));
+    let sentence = report.to_string();
+    assert!(
+        sentence.ends_with(": 1 image matched, 1 candidate added"),
+        "{sentence}"
+    );
+    assert_eq!(grown.observations[..3], track.observations[..]);
+    assert_eq!(
+        grown.observations[3].track.as_ref().unwrap().keypoint,
+        Some(found.pixel.map(|x| x as f32))
+    );
+
+    // One whose pose is off scores as it does there, under the bar, and is
+    // not counted at an edge.
+    scene.misplace_camera(CANDIDATE, 4.0 / FOCAL, 0.0);
+    let (grown, report) = search(&scene, &edited, &track);
+    assert_eq!(grown, track, "{report}");
+    assert_eq!(report.refused_at_edge, 0);
 }
 
 #[test]

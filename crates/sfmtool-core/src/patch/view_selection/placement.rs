@@ -77,11 +77,26 @@ impl CandidatePlacement {
 pub struct CandidatePlace {
     /// The patch centre's projection into the view, source px.
     pub projection: [f64; 2],
-    /// Where the search found the patch, source px: the view's keypoint.
+    /// Where the search found the patch, source px: the view's keypoint. The
+    /// projection where the track gave the search nothing to align to.
     pub keypoint: [f64; 2],
     /// The distance between the two, in patch-grid px
     /// ([`keypoint_grid_offset`]).
     pub moved_px: f64,
+}
+
+impl CandidatePlace {
+    /// The place of a candidate that was scored at its projection because its
+    /// track gives the search nothing to align to: the projection itself.
+    /// `None` where the patch centre does not project into the view's camera.
+    pub(super) fn at_projection(patch: &OrientedPatch, view: &ProjectedImage<'_>) -> Option<Self> {
+        let (x, y) = project_unclipped(view, &patch.center, patch.w)?;
+        Some(Self {
+            projection: [x, y],
+            keypoint: [x, y],
+            moved_px: 0.0,
+        })
+    }
 }
 
 /// What the search of one candidate came to.
@@ -105,8 +120,11 @@ pub(super) struct Placer {
 impl Placer {
     /// Render the track views once, each at its keypoint (at its projection
     /// where it has none), and settle the template the candidates are aligned
-    /// to. `Ok(None)` where none can be settled, as where fewer than two
-    /// track views hold the whole patch in frame.
+    /// to. `Ok(None)` where none can be settled, for either reason of
+    /// [`NoTemplate`](crate::patch::keypoint_localize::NoTemplate): fewer than
+    /// two track views hold the whole patch in frame or the reference's render
+    /// is flat, or the reference-view rule has no view to pick. A photograph
+    /// that cannot be read, or a cancelled run, is the error.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn build(
         placement: &CandidatePlacement,

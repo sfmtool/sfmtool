@@ -151,8 +151,9 @@ pub struct ViewSelection {
     /// the patch's views by provenance without re-deriving the track.
     pub track_view_count: usize,
     /// Where each admitted candidate was found, parallel to the entries of
-    /// [`admitted`](Self::admitted) past the track views. Empty for a
-    /// selection that places no candidate.
+    /// [`admitted`](Self::admitted) past the track views: its projection,
+    /// moved by `0`, where the track views gave the search nothing to align
+    /// to. Empty for a selection given no [`CandidatePlacement`].
     pub places: Vec<CandidatePlace>,
     /// The candidate images whose best match was on the edge of the search
     /// or past its reach, ascending: the true place may be outside the search,
@@ -966,9 +967,12 @@ fn score_raw_against_reference(
 /// further than half the reach from its projection has the stricter bar of
 /// [`CandidatePlacement::min_relative_zncc_long_move`] to clear as well, and one
 /// no shift of which can be scored, or whose projection is off its photograph,
-/// is not admitted. Where the track views give
-/// the search nothing to align to, as where fewer than two of them hold the
-/// whole patch in frame, no candidate is admitted.
+/// is not admitted.
+///
+/// Where the track views give the search nothing to align to, as where fewer
+/// than two of them hold the whole patch in frame, no candidate is searched.
+/// Each is scored at its projection against the one bar, exactly as with
+/// `placement` at `None`, and an admitted one's place is its projection.
 ///
 /// # Through a patch surface
 ///
@@ -1286,35 +1290,25 @@ fn select_patch_views_impl(
         });
     }
 
-    // The references every candidate is placed against, rendered once. With
-    // none to be had no candidate has a place, so none is admitted.
+    // The references every candidate is placed against, rendered once. `None`
+    // with a placement asked for is a track that gives nothing to align to:
+    // the consensus reference above needs only part of the patch in frame,
+    // and the search's references the whole of it.
     let placer = match &placement {
         None => None,
-        Some(p) => {
-            let built = prof::PLACE_REFERENCE.time(|| {
-                Placer::build(
-                    p,
-                    patch,
-                    views,
-                    &track_views,
-                    &mut track_regions,
-                    track_kps.as_deref(),
-                    &track_surface_refs,
-                    &params,
-                    renders,
-                )
-            })?;
-            let Some(placer) = built else {
-                return Ok(ViewSelection {
-                    admitted,
-                    scores,
-                    self_agreement,
-                    track_view_count: track_views.len(),
-                    ..Default::default()
-                });
-            };
-            Some((p, placer))
-        }
+        Some(p) => prof::PLACE_REFERENCE.time(|| {
+            Placer::build(
+                p,
+                patch,
+                views,
+                &track_views,
+                &mut track_regions,
+                track_kps.as_deref(),
+                &track_surface_refs,
+                &params,
+                renders,
+            )
+        })?,
     };
 
     // Candidates: every non-track view that geometrically sees the surfel
@@ -1347,11 +1341,11 @@ fn select_patch_views_impl(
         // whose render misses the reference support is unscoreable -> rejected).
         prof::count(&prof::N_CANDIDATES, 1);
         let mut regions = ViewRegions::new(view.source, pool);
-        // Where the view is scored: the place the search finds, or, with no
-        // placement, the patch's projection.
-        let place = match &placer {
+        // Where the view is scored: the keypoint the search finds, or, with
+        // no search, the patch's projection (`None`).
+        let found = match &placer {
             None => None,
-            Some((_, placer)) => {
+            Some(placer) => {
                 let placed = prof::PLACE
                     .time(|| placer.place(patch, view, &mut regions, surface.as_ref(), renders))?;
                 match placed {
@@ -1367,7 +1361,7 @@ fn select_patch_views_impl(
                 }
             }
         };
-        let keypoint = place.map(|p| p.keypoint);
+        let keypoint = found.map(|p| p.keypoint);
         let rpatch = view_render_patch(patch, view, keypoint);
         let sampler = params.sampler.for_observation_on_surface(
             patch,
@@ -1395,11 +1389,20 @@ fn select_patch_views_impl(
         scored_views += 1;
         score_progress.count(scored_views, Some(total_views), "view");
         let Some(zncc) = zncc else { continue };
-        let relative_bar = match (&placer, place) {
-            (Some((p, _)), Some(place)) => p.relative_bar(place.moved_px, params.min_relative_zncc),
+        let relative_bar = match (&placement, found) {
+            (Some(p), Some(place)) => p.relative_bar(place.moved_px, params.min_relative_zncc),
             _ => params.min_relative_zncc,
         };
         if zncc >= relative_bar * self_agreement {
+            let place = match (&placement, found) {
+                (Some(_), None) => {
+                    let Some(place) = CandidatePlace::at_projection(patch, view) else {
+                        continue;
+                    };
+                    Some(place)
+                }
+                _ => found,
+            };
             prof::count(&prof::N_ADMITTED, 1);
             extra.push((i, zncc, place));
         }
