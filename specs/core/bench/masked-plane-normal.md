@@ -747,8 +747,11 @@ in the convention of the track's keypoints.
 - **Which round.** The positions are read in the last round that fitted a
   tilt, which is the round the report's `state` takes its classes and heights
   from, on that round's plane. After `ConvergedReadBack` that plane is the
-  answer's; after every other ending the answer is one step from it. A fit
-  that fitted no round reports no positions, as it reports no state.
+  answer's; after every other ending the answer is that plane moved by the
+  ending's last step, which is at most that round's fitted tilt (a damped or
+  halved step, the whole tilt after `Converged`, half the damped step after
+  `ConvergedReversal`). A fit that fitted no round reports no positions, as
+  it reports no state.
 - **Which views.** The views the masked fit chose (§ [The views](#the-views)),
   in the last pass where a pass left a view out
   (§ [The colour reading](#the-colour-reading)). The surface's reading of
@@ -1816,7 +1819,11 @@ away from the cameras 1.2 half-extents from the centre, every matched cell
 is within 0.6 px of where the photograph shows the folded surface (0.42,
 the median 0.07), more than a hundred of them cells past the fold that the
 view shows over 1.2 px, and up to 3 px, from where it would show the plane
-on the reference's ray. The Python test, on a point of seoul_bull, checks
+on the reference's ray. There the rows' cells are also checked to be the
+state's: the height the state gives each cell is within 0.1 half-extents of
+the folded surface's height where the reference's photograph shows it at
+that cell's position (0.05), which positions in another cell order would
+miss by over 0.2. The Python test, on a point of seoul_bull, checks
 that the binding returns the array only when asked, of the stated shape and
 type, the reference's row about its keypoint and each other view's matched
 cells within the read square's reach of its own.

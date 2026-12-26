@@ -812,7 +812,12 @@ fn cells_are_reported_where_the_photographs_show_them_through_wrong_poses() {
 /// shows the folded surface (0.42 where this was written, the median 0.07),
 /// and more than a hundred of them are cells that place is more than 1.2 px,
 /// twice that, from where the view would show the plane, so each of those
-/// is nearer the surface than the plane.
+/// is nearer the surface than the plane. A row holds the cells in the
+/// state's order: the height the state gives each cell is within 0.1
+/// half-extents of the surface's height where the reference's photograph
+/// shows it at that cell's position (0.05 where this was written), over
+/// every cell with a height, more than thirty of them over 0.12 half-extents
+/// behind the plane.
 #[test]
 fn cells_off_the_plane_are_reported_on_the_surface() {
     let n = truth();
@@ -852,4 +857,23 @@ fn cells_off_the_plane_are_reported_on_the_surface() {
     assert!(far > 2.0, "{far} px");
     assert!(worst < 0.6, "{worst} px");
     assert!(median < 0.15, "{median} px");
+
+    // A row's cells are the state's: each cell's measured height is that of
+    // the surface where the reference's photograph shows it at the cell's
+    // reported position.
+    let state = fit.state.as_ref().expect("a round was fitted");
+    let rows = fit.cell_positions.as_ref().expect("the positions");
+    let reference = track.observations[fit.reference.expect("a reference")].image as usize;
+    let (mut past_the_fold, mut worst_height) = (0, 0f64);
+    for (&at, &height) in rows[0].iter().zip(&state.heights) {
+        let (c, d) = scene.ray(reference, at.map(f64::from));
+        let facing = if n.dot(&d) < 0.0 { n } else { -n };
+        let surface = (meets(c, d).0 - WORLD.coords).dot(&facing) / 0.25;
+        if height.is_finite() {
+            past_the_fold += usize::from(surface < -0.12);
+            worst_height = worst_height.max((height - surface).abs());
+        }
+    }
+    assert!(past_the_fold > 30, "{past_the_fold} cells past the fold");
+    assert!(worst_height < 0.1, "{worst_height} half-extents");
 }
