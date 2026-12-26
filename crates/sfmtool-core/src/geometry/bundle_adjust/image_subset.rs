@@ -617,7 +617,7 @@ pub fn bundle_adjust_image_subset(
 /// ([`ImageSubsetAdjustment::placement_sigma_px`]): the median, over the
 /// observations the subset's last solve ran over in images left fitting, of
 /// each residual norm over the median norm expected of it per unit σ
-/// ([`median_norm_per_sigma`]), never under `sigma_px`. `sub_img` and `sub_pt`
+/// ([`norm_per_sigma`]), never under `sigma_px`. `sub_img` and `sub_pt`
 /// are the arrays the passes were given.
 fn placement_noise(
     sigma_px: f64,
@@ -646,7 +646,7 @@ fn placement_noise(
         })
         .filter_map(|&o| {
             let p = sub_pt[o] as usize;
-            let per_sigma = median_norm_per_sigma(seen[p], solve.point_at_infinity[p])?;
+            let per_sigma = norm_per_sigma(seen[p], solve.point_at_infinity[p])?;
             Some(solve.residual_norms[o] / per_sigma)
         })
         .collect();
@@ -667,7 +667,7 @@ fn placement_noise(
 /// as an isotropic one of that size. With `d = 1`, a position seen twice, each
 /// residual lies along one line, across the epipolar line, and its norm is the
 /// size of a one-dimensional Gaussian.
-fn median_norm_per_sigma(observations: usize, at_infinity: bool) -> Option<f64> {
+fn norm_per_sigma(observations: usize, at_infinity: bool) -> Option<f64> {
     /// The upper quartile of the standard normal distribution: the median size
     /// of a one-dimensional Gaussian of unit spread.
     const NORMAL_UPPER_QUARTILE: f64 = 0.674_489_750_196_081_7;

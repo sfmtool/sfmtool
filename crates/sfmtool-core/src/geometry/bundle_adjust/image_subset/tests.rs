@@ -489,17 +489,17 @@ fn the_placement_noise_level_recovers_the_noise_short_tracks_absorb() {
 fn a_track_that_fits_its_point_exactly_says_nothing_of_the_noise() {
     // A position seen once and a direction seen once leave no freedom.
     for k in 0..2 {
-        assert_eq!(median_norm_per_sigma(k, false), None, "position seen {k}");
-        assert_eq!(median_norm_per_sigma(k, true), None, "direction seen {k}");
+        assert_eq!(norm_per_sigma(k, false), None, "position seen {k}");
+        assert_eq!(norm_per_sigma(k, true), None, "direction seen {k}");
     }
     // A position two images see: 0.6745/√2, against 1.1774 for a residual
     // whose point took up none of the noise, which a long track's nears.
-    let two = median_norm_per_sigma(2, false).unwrap();
+    let two = norm_per_sigma(2, false).unwrap();
     assert!((two - 0.476_936).abs() < 1e-6, "{two}");
     let mut last = two;
     for k in 3..200 {
-        let next = median_norm_per_sigma(k, false).unwrap();
-        let direction = median_norm_per_sigma(k, true).unwrap();
+        let next = norm_per_sigma(k, false).unwrap();
+        let direction = norm_per_sigma(k, true).unwrap();
         assert!(last < next && next < direction && direction < MEDIAN_NORM_PER_SIGMA);
         last = next;
     }
