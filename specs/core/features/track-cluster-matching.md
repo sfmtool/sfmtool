@@ -522,10 +522,11 @@ rest with `pycolmap.verify_matches`. The Python functions `run_global_sfm` and
   followed by a sort on `(img_lo, img_hi, feat_lo, feat_hi)`: the matches are
   divided into at most 256 blocks of consecutive lower images, and the blocks
   are sorted in parallel.
-- **Cancellation.** The clustering and the pair expansion look at the cancel
-  flag between pieces of a few milliseconds of work, and neither sorts the
-  whole corpus or all the matches in one call, since a parallel sort cannot be
-  stopped. Seeds are put in order by a counting sort on their candidate count,
+- **Cancellation.** The clustering and the pair expansion each check their
+  input in one pass before they first look at the cancel flag; over a table of
+  9.8 million rows that took the clustering about 0.3 s. After it they look at
+  the flag between short pieces of work, and neither sorts the whole corpus or
+  all the matches in one call, since a parallel sort cannot be stopped. Seeds are put in order by a counting sort on their candidate count,
   which is at most `d + 1`. The candidate buffers are allocated zeroed, not
   filled, because a serial fill of `2 × N × (d + 1)` values takes longer than
   the radius pass and could not be stopped either; only the first
