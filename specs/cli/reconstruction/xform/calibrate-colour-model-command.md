@@ -174,7 +174,7 @@ On `dino_dog_toy`'s ground truth, whose camera keeps its response, the
 response line reads:
 
 ```
-  Response calibrated: camera 0 to stored level 236, -1.29 stops there
+  Response calibrated: camera 0 to stored level 236, -0.81 stops there
 ```
 
 - **The stage lines and their notes** are the calibration's own, reported

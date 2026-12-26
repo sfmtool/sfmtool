@@ -2132,8 +2132,8 @@ photographs and the options, so two runs give the same bits.
 **Where no point has a term.** Where the first pair's figures give none (fewer
 than twenty points have the views they are read from, `τ²` comes out zero, or
 `η²` is not below `η₀²`), no fit holds a term and the calibration is, to the
-bit, the one that knows no direction. `view_direction_term` is then `None`, as it is where no
-image is calibrated.
+bit, the one that knows no direction. `view_direction_term` is then `None`, as
+it is where no image is calibrated.
 
 **What the data do not determine.** Move one vector `a` from every point's
 coefficients to the images, adding to each image's exposure offset what
@@ -3485,9 +3485,9 @@ others is `b_p` and what the settled model leaves, and their median is
 - **The point's term stays, and is not an unknown of the fit.** It is read
   from the calibrated views alone, which takes two of them. Without it the
   records of three images withheld from `seoul_bull_sculpture`'s
-  calibration and added come out 0.047, 0.074 and 0.074 stops from their
+  calibration and added come out 0.058, 0.074 and 0.070 stops from their
   joint records, each brighter than the images around it; with it they are
-  0.036, 0.008 and 0.037 ([below](#what-it-reports)). `b_p` for a view
+  0.028, 0.008 and 0.026 ([below](#what-it-reports)). `b_p` for a view
   against the median of `R` views and for one of those against the median
   of the `R − 1` others is not the same amount exactly; the difference is
   not modelled. `s_p,ch` is also what the calibrated views read low by, not

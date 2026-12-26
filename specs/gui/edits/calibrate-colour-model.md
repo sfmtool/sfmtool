@@ -225,7 +225,7 @@ reasons are the report's `camera_vignetting_reasons`
 
 With images left not calibrated the entry ends `…; 2 images left not
 calibrated (v3 → v4)`, and on a camera that keeps its response the clause
-reads `response calibrated: camera 0 to stored level 236, -1.29 stops
+reads `response calibrated: camera 0 to stored level 236, -0.81 stops
 there`, with the cameras that keep theirs joined by commas, as the
 summary's line joins them. `response not calibrated: …` is written only
 where some camera with data for a response is left not calibrated, as the

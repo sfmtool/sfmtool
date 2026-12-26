@@ -939,10 +939,10 @@ report and result are the same for every thread count.
   too, which is flagged in 15% of the points of four views, 21% of those of
   five, 37% of those of six and 85% of those of ten. With two views 0.5
   stops off, the other views are flagged more often with the option on than
-  off where a point has six to nine views: 3.4% against 2.3% at six and 1.8% against 1.6% at nine; points of four and
-  five views were not measured with two. The step solves each
-  term once, with the other views it goes on to flag still among them;
-  removing those views and running the step again on the result removes their
+  off where a point has six to nine views: 3.4% against 2.3% at six and 1.8%
+  against 1.6% at nine; points of four and five views were not measured with
+  two. The step solves each term once, with the other views it goes on to flag
+  still among them; removing those views and running the step again on the result removes their
   effect on the solves, and calibrating again removes their effect on the
   stored figures.
 - **A view has a part in its own prediction where the views read different
