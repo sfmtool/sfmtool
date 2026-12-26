@@ -509,8 +509,8 @@ each staleness cause with its own sentence -- features extracted again, another
 index open, no index open, a version that removes an image, a file over other
 images, a clusters file with no patches section; the look at an absent file being
 silent and remembered, and a later session opening both files on sight with rows
-of the viewer's own. The build: its label reading *Build* then *Rebuild*; one
-build making both files current; an open index kept, byte for byte, while the
+of the viewer's own. The build: its label reading *Build* then *Rebuild*, and the
+rebuild writing both in place; one build making both files current; an open index kept, byte for byte, while the
 missing cluster patches are made; both made after the features changed, the index
 beside the first one; fractions in both halves under all eight phases, ending at
 the end; a cancel in the cluster half handing back the index it wrote and writing

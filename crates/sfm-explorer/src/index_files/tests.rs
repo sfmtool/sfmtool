@@ -7,7 +7,7 @@
 //! Over the SIFT index's workspace fixture ([`crate::sift_index::tests`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 use sfmtool_core::progress::{Event, Progress};
@@ -24,7 +24,8 @@ fn unbuilt(dir: &std::path::Path) -> (crate::state::AppState, crate::scene::Reco
 }
 
 /// The entry reads *Build* on a node with neither file and *Rebuild* once
-/// either is there.
+/// either is there. The rebuild of two current files writes both again, each in
+/// its place, over the index that is open.
 #[test]
 fn the_build_entry_reads_build_then_rebuild() {
     let dir = tempfile::tempdir().unwrap();
@@ -34,6 +35,19 @@ fn the_build_entry_reads_build_then_rebuild() {
     state.start_build_index_files(id).expect("it starts");
     state.finish_background_tasks();
     assert_eq!(state.index_files_build_label(id), REBUILD_INDEX_FILES);
+
+    let first = state.sift_index(id).expect("built").clone();
+    state.start_build_index_files(id).expect("it starts");
+    state.finish_background_tasks();
+    let again = state.sift_index(id).expect("rebuilt");
+    assert!(
+        !Arc::ptr_eq(&again.forest, &first.forest),
+        "the open index was kept"
+    );
+    assert_eq!(again.path, first.path);
+    assert_eq!(index_of(dir.path()), first.path);
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
 }
 
 /// One build makes both files, opens both, and both read current.
