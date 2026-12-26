@@ -243,7 +243,11 @@ fn the_op_is_registered_with_both_sources_on() {
     assert_eq!(
         defaults.to_value(),
         json!({
-            "geometry": { "enabled": true, "min_relative_zncc": 0.7 },
+            "geometry": {
+                "enabled": true,
+                "min_relative_zncc": 0.7,
+                "min_relative_zncc_long_move": 0.85,
+            },
             "sift_index": { "enabled": true, "constellation_target": 50, "min_inliers": 8 },
         })
     );
@@ -331,19 +335,27 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
     );
     assert!(matches!(e.kind(), ParamsErrorKind::OutOfRange { .. }));
     // A typed caller's is refused by the op's own check.
-    let typed = ExpandTrackViewsOptions {
+    let typed = |min_relative_zncc, min_relative_zncc_long_move| ExpandTrackViewsOptions {
         geometry: GeometryViewSourceOptions {
-            min_relative_zncc: 1.5,
-            ..Default::default()
+            enabled: true,
+            min_relative_zncc,
+            min_relative_zncc_long_move,
         },
         ..Default::default()
     };
     let typed_inputs = ReconstructionInput {
         reconstruction: Arc::new(shortened.edited()),
     };
+    let refused = OpError::ExpandTrackViews(ExpandTrackViewsError::BadMinRelativeZncc(1.5));
     assert_eq!(
-        ExpandAllTrackViews::check(&typed_inputs, &typed).unwrap_err(),
-        OpError::ExpandTrackViews(ExpandTrackViewsError::BadMinRelativeZncc(1.5))
+        ExpandAllTrackViews::check(&typed_inputs, &typed(1.5, 0.85)).unwrap_err(),
+        refused
+    );
+    let refused = OpError::ExpandTrackViews(ExpandTrackViewsError::BadMinRelativeZnccLongMove(1.5));
+    assert!(refused.is_refusal());
+    assert_eq!(
+        ExpandAllTrackViews::check(&typed_inputs, &typed(0.7, 1.5)).unwrap_err(),
+        refused
     );
     // An object of another count is refused before the params are run.
     assert!(matches!(

@@ -83,7 +83,8 @@ patch cloud carries no surface.
 On the four checked-in ground truths converted with `sfm xform
 --add-patch-bitmaps --to-patch-surfaces --refine-normals`,
 the geometry search through the surface, against the same search on the flat
-square, gives:
+square, both scoring each candidate at its projection without placing it
+(§ "Placing a candidate before scoring it"), gives:
 
 | dataset | measured points | self-agreement higher through the surface | held-out observation found, flat → surface | images admitted outside the track, flat → surface | time per search, flat → surface |
 |---|---|---|---|---|---|
@@ -130,12 +131,13 @@ caller might evict it on. See
 for why charging a geometric residual to a photometric measure is the wrong
 reading.
 
-**Candidates are always scored at their projections.** A candidate is by
-definition a view with no observation, so it has no keypoint; its score is
-therefore "candidate at its projection against a reference fused at keypoints".
-Track views with no stored keypoint (a `sift_files` reconstruction, an overridden
-base list naming an image the point does not observe) fall back to projection
-anchoring individually.
+**A candidate has no keypoint**, since it is by definition a view with no
+observation. Its score is therefore "candidate at its projection against a
+reference fused at keypoints", unless the caller asks for each candidate to be
+placed first (§ "Placing a candidate before scoring it"). Track views with no
+stored keypoint (a `sift_files` reconstruction, an overridden base list naming
+an image the point does not observe) fall back to projection anchoring
+individually.
 
 Anchoring is **off by default** at both the kernel and the binding
 (`keypoint_anchor=False`), because it changes the reference every score is taken
@@ -143,6 +145,63 @@ against: callers that were selecting views keep their behaviour, and a caller th
 wants the anchored reading asks for it. Keypoints handed in *at* the reprojections
 reproduce the unanchored selection exactly, so the parameter is a strict
 generalization rather than a second render path.
+
+### Placing a candidate before scoring it
+
+An image's pose can be a few texels wrong. The patch's projection is then
+beside the place where the photograph shows the patch, and a score taken there
+refuses a view that shows it. A caller that passes a `CandidatePlacement` has
+each candidate **placed** before it is scored:
+
+```rust
+pub struct CandidatePlacement {
+    pub reference: Option<usize>, // the track view every candidate is aligned to
+    pub reach: f64,               // how far from the projection to look, patch-grid px
+    pub min_relative_zncc_long_move: f64,
+}
+
+pub struct CandidatePlace {
+    pub projection: [f64; 2], // where the patch's centre projects, source px
+    pub keypoint: [f64; 2],   // where the search found the patch, source px
+    pub moved_px: f64,        // the distance between them, patch-grid px
+}
+```
+
+- **The search is the one Add Image to Tracks places a new view by**,
+  `TrackReferences`
+  ([add-image-to-tracks.md](../reconstruction/add-image-to-tracks.md)). Its
+  references, the track views rendered at their keypoints with margin, are
+  built once per patch, after the trust gate. Each candidate that passes the
+  geometric cull is searched from its projection: every whole-texel shift
+  within the reach, then a sub-texel step, through the patch's measured
+  surface where the caller passes one. `reference` names the track view the
+  template is aligned to, a position in `track_views`; with `None`, or where
+  that view repeats an image, the reference-view rule picks it.
+- **It is scored where it was found**, by the same score against the same
+  consensus reference, its render anchored at the found keypoint as a track
+  view's is at its own. The bar keeps its meaning: a fraction of the track's
+  self-agreement.
+- **A best match on the edge of the search is refused**, and so is one past the
+  reach, in a corner of the square searched: the true place may be outside.
+  `ViewSelection::refused_at_edge` lists these images.
+- **A long move has a stricter bar.** The further from the projection the best
+  match is, the more likely it is another piece of surface that looks alike. A
+  candidate found further than half the reach has to clear
+  `min_relative_zncc_long_move` as well as `min_relative_zncc`.
+- A candidate no shift of which can be scored, or whose projection is off its
+  photograph, is not admitted. Where the track
+  views give nothing to align to, as where fewer than two hold the whole patch
+  in frame, no candidate is admitted.
+- The reach is held to `0 ..= MAX_PLACEMENT_REACH_PX` (64), since the cost of a
+  search grows as the square of its reach. One that is not a number is `0`,
+  inside which only a match exactly at the projection is.
+
+`ViewSelection::places` gives the place of each candidate admitted. With no
+placement both lists are empty and every candidate is scored at its projection.
+The bench's geometry search is the caller that places candidates.
+`select_patch_cloud_views`, and with it `PatchCloud.select_views` and `sfm
+embed-patches`, places none: `sfm embed-patches` localizes the keypoints of
+every admitted view in a pass of its own.
 
 ## Output
 
@@ -152,7 +211,8 @@ their per-view ZNCC to the reference, the track's self-agreement, and the
 **track-view count**: how many leading admitted entries are track views, so a
 consumer can split `G` by provenance without re-deriving the track. The
 bench's geometry search reads that count to tell the views it added from the
-track's own.
+track's own. A selection that places its candidates also returns where each
+admitted one was found and which images were refused at the edge of the search.
 
 ## Parameters (defaults)
 
@@ -186,6 +246,7 @@ pub fn select_patch_views(
     track_views: &[u32],
     track_keypoints: Option<&[Option<[f64; 2]>]>,
     view_surface: impl Fn(u32) -> Option<BitmapSurface>, // by image index; `|_| None` for the flat square
+    placement: Option<&CandidatePlacement>, // `None` scores candidates at their projections
     params: &ViewSelectParams,
     progress: &Progress<'_>,
 ) -> Result<ViewSelection, PatchKernelError>;
@@ -203,10 +264,11 @@ pub fn select_patch_cloud_views(
 
 Before reading anything, both refuse input that does not fit the views with
 `PatchKernelError::Input`, whose `PatchInputError` names the argument: an
-image of `track_views` past `views`, and `track_keypoints` not parallel to
-`track_views`; the batch also refuses `track_views` or `track_keypoints` not
-parallel to the cloud, and names a patch's lists `track_views[i]` and
-`track_keypoints[i]`. Every other error is `PatchKernelError::Photograph`.
+image of `track_views` past `views`, `track_keypoints` not parallel to
+`track_views`, and a placement's `reference` past `track_views`; the batch
+also refuses `track_views` or `track_keypoints` not parallel to the cloud, and
+names a patch's lists `track_views[i]` and `track_keypoints[i]`. Every other
+error is `PatchKernelError::Photograph`.
 
 `select_patch_views` takes a `Progress` and reports `build reference` and
 `score views`, counts the views scored, and checks cancellation before and
@@ -257,14 +319,16 @@ polls for cancellation before each patch.
 
 Each view is rendered with the sampler the sampler rule picks for it
 ([image-warping.md](../camera/image-warping.md) § "Choosing the sampler per
-view"): a track view at its keypoint, a candidate at its projection, as every
+view"): a track view at its keypoint, a candidate at its projection or at the
+place it was found, as every
 other kernel picks it for the same observation, from the map through the
 view's surface where it has one.
 
 `projected_patch_frame` is the selector consumer's projection companion: it
 returns an admitted view's centre pixel and projected `u`/`v` half-frame under
 the same homogeneous finite/infinity convention. The bench geometry search
-uses it to seed a candidate without carrying a second projection convention.
+takes a candidate's shape from it, without carrying a second projection
+convention.
 
 ### The geometric cull
 

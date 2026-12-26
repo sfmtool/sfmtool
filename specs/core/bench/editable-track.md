@@ -205,6 +205,9 @@ pub struct Thresholds {
     pub max_zncc_self_similarity_radius: f64, // patch-grid px; 3 or more turns nothing out
     pub max_projection_error_px: f64,       // source-image px; track stage only; 0 turns it off
     pub geometry_search_min_relative_zncc: f64, // judges no row: the bar a geometry search admits by
+    // The bar it asks as well of a view found further than half of
+    // `max_shift_px` from its projection.
+    pub geometry_search_min_relative_zncc_long_move: f64,
 }
 impl Thresholds {
     // (min_zncc, min_zncc_middle) at the track stage,
@@ -222,6 +225,7 @@ pub const BENCH_MIN_ZNCC_MIDDLE: f64 = 0.50;         // chosen from the same mea
 pub const BENCH_CLUSTER_MIN_ZNCC: f64 = 0.7;         // not measured
 pub const BENCH_CLUSTER_MIN_ZNCC_MIDDLE: f64 = 0.7;  // not measured
 pub const BENCH_MAX_ZNCC_SELF_SIMILARITY_RADIUS: f64 = 2.5;
+pub const BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE: f64 = 0.85;
 
 // Putting one on the bench.
 pub struct CreateTrackOptions {
@@ -622,12 +626,22 @@ pub struct GeometrySearchReport {
     pub reference_views: usize,
     pub self_agreement: f64,
     pub matches: Vec<GeometryMatch>,      // ascending image order
+    pub refused_at_edge: usize,           // new images whose best match was at the search's edge
+}
+
+impl GeometrySearchReport {
+    pub fn added(&self) -> usize;
+    pub fn already_in_track(&self) -> usize;
+    pub fn moved(&self) -> usize;         // added half a texel or more from the projection
+    pub fn largest_move_px(&self) -> f64; // over the added, patch-grid px
 }
 
 pub struct GeometryMatch {
     pub image: u32,
-    pub zncc: f64,
-    pub pixel: [f64; 2],                  // the patch centre's projection
+    pub zncc: f64,                        // read at `pixel`
+    pub pixel: [f64; 2],                  // where the search found the patch's centre
+    pub projection: [f64; 2],             // where the patch's centre projects
+    pub moved_px: f64,                    // the distance between the two, patch-grid px
     pub found: Found,
 }
 
@@ -2632,24 +2646,45 @@ the query's own params so an image the search would discard is never fitted.
 asks which other cameras see the patch the track already carries, using the
 same patch-view selection that `sfm embed-patches` runs per point. It projects
 the finite patch or direction patch (`w = 0`) into every supplied camera,
-requires the existing front-facing, cheirality and image-support gates, and
-admits a view only when its rendered patch clears the relative-ZNCC bar against
-a trustworthy reference appearance. The bar is the editable track's own
+requires the existing front-facing, cheirality and image-support gates, finds
+the patch in each photograph that passes them, and
+admits a view only when its rendered patch there clears the relative-ZNCC bar
+against a trustworthy reference appearance. The bar is the editable track's own
 `thresholds.geometry_search_min_relative_zncc`; changing the panel box therefore changes the
 next geometry search by the same rule it changes a batch view selection.
+
+**Each photograph is searched from the projection.** An image's pose can be a
+few texels wrong, and the patch's projection is then beside the place that
+shows the patch. The search asks view selection to place each candidate before
+it scores it
+([patch-view-selection.md § Placing a candidate before scoring it](../patch/patch-view-selection.md#placing-a-candidate-before-scoring-it)),
+with the keypoint search that Add Image to Tracks places a new view by. It
+looks as far as the track's own `max_shift_px`, the radius an evaluation looks
+for a peak within, up to the 64 texels a placement searches, and aligns every
+candidate to the track's reference observation, or to the reference-view
+rule's pick where the basis does not hold it. Three outcomes follow:
+
+- a candidate whose best match is **on the edge of the search**, or past the
+  reach, is refused, since the true place may be outside, and
+  `refused_at_edge` counts the images the track does not name;
+- one found further than half the reach from its projection is a **long move**
+  and has to clear `geometry_search_min_relative_zncc_long_move` as well;
+- any other has the one bar to clear, at the place it was found.
 
 **The row names the appearance being searched from.** Its observation is first
 in the reference basis even when its verdict is `out`; the
 track's other `in` observations follow in observation order. Duplicate images
 are removed first-seen, so the selected row wins. Each basis render is anchored
 at that observation's own `site()`, while an image the search considers has no
-sighting yet and is scored at the patch's projection. This is patch-view selection's anchored
-reference mode: the row gesture chooses real source appearance without giving
-up the robust consensus of the observations already accepted.
+sighting yet and is scored where the search found the patch. This is
+patch-view selection's anchored reference mode: the row gesture chooses real
+source appearance without giving up the robust consensus of the observations
+already accepted.
 
 **An admitted image arrives as a seed and no decision.** Its pixel is the
-patch centre's projection, which is also its keypoint, as for any observation
-added at the track stage. Its shape is the projected `u`/`v` half-frame,
+place found, which is also its keypoint, as for any observation
+added at the track stage. Its shape is the `u`/`v` half-frame projected at the
+patch's centre,
 converted from the negative-determinant patch-frame convention into the
 positive-determinant cluster/SIFT convention and divided by the cluster radius,
 exactly as a track-to-cluster stage change seeds an observation. The row is an
@@ -2672,16 +2707,22 @@ and culls with its heights
 ([patch-view-selection.md § Through a measured patch surface](../patch/patch-view-selection.md#through-a-measured-patch-surface),
 which gives its measurements on the four ground truths). Any other track is
 searched on the flat square, exactly as one in a value without patch
-surfaces. The search places an admitted image at the patch centre's
-projection and runs no keypoint search, so it has no sub-pixel step of its
-own; the evaluation or fit that follows places the keypoint, through the
-surface where those steps read it.
+surfaces. The candidates are placed through the same surface they are
+scored through.
+
+**The report says what moved.** Its sentence gives the images matched and the
+candidates added, then how many of the added were found half a texel or more
+from the projection and how far, then how many images were refused at the edge:
+`3 images matched, 2 candidates added, 1 moved 3.0 texels, 1 refused at the edge
+of the search`, or `2 moved up to 4.2 texels` for several. A part that counts
+none is left out. Under half a texel is the search's sub-texel step, which
+nearly every candidate takes, so it is not counted as a move.
 
 The operation accepts finite and infinity patches because patch-view selection
-already renders and projects both homogeneous forms. It refuses a cluster-stage
-track, a track with no frame, a source observation with no site, or a reference
-image beyond the supplied view table rather than inferring geometry the track
-does not carry.
+already searches, renders and projects both homogeneous forms. It refuses a
+cluster-stage track, a track with no frame, a source observation with no site,
+or a reference image beyond the supplied view table rather than inferring
+geometry the track does not carry.
 
 The work reports `build reference`, `score views`, and `add candidates` through
 `Progress`. It polls before and after reference construction and between views
@@ -3482,7 +3523,11 @@ refitted, since no photograph or pose changed.
 `geometry_search_min_relative_zncc` defaults to view selection's own bar, read from its
 parameter type rather than written out again, so the bench and the batch pass
 start from the same bar and moving it is the person choosing to differ. The
-other seven are the bench's own. `max_shift_px` is
+other eight are the bench's own. `geometry_search_min_relative_zncc_long_move`
+is `BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE`: the search takes the
+best match within its reach, and one far from the projection is more likely
+another piece of surface that looks alike, so it has to match better, while a
+short move keeps the lower bar. `max_shift_px` is
 `BENCH_MAX_SHIFT_PX`, the localizer's own search radius, because on the bench
 it is also the radius a reading searches and the bound on a fit's walk
 (§ "The fit's walk is bounded by the person's bar"). The two stages judge
@@ -3672,10 +3717,11 @@ solve embedded for the measurement, whose making the file describes. The
 | `min_zncc_middle` | `0.50` | The `blur_matched_zncc_middle` an observation has to reach at the track stage. `BENCH_MIN_ZNCC_MIDDLE`, chosen from the same measurement; `0` turns the bar off, and a row with no middle reading clears it (§ "The middle ZNCC"). |
 | `cluster_min_zncc` | `0.7` | The achieved template ZNCC an observation has to reach at the cluster stage. `BENCH_CLUSTER_MIN_ZNCC`, not measured. |
 | `cluster_min_zncc_middle` | `0.7` | The `zncc_middle` an observation has to reach at the cluster stage. `BENCH_CLUSTER_MIN_ZNCC_MIDDLE`, not measured; `0` turns it off, and a row with no middle reading clears it. |
-| `max_shift_px` | `6.0` | How far the correlation peak may sit from where the observation sits, in patch-grid px: the drift from its seed at the cluster stage (the refined position's offset in the seed's keypoint frame, `resolution` grid px across `2 · radius` units), `seed_shift_px` at the track stage; and at the track stage the radius the reading looks for each peak within and how far a fit may move a sighting from where it sat. `BENCH_MAX_SHIFT_PX`, the localizer's own search radius; the batch pass keeps its own bar, `ClusterRefineParams::default`'s two times the member's refined scale. The other track-stage distance, to the point's projection, is judged by `max_projection_error_px`. |
+| `max_shift_px` | `6.0` | How far the correlation peak may sit from where the observation sits, in patch-grid px: the drift from its seed at the cluster stage (the refined position's offset in the seed's keypoint frame, `resolution` grid px across `2 · radius` units), `seed_shift_px` at the track stage; and at the track stage the radius the reading looks for each peak within and how far a fit may move a sighting from where it sat; and how far from the patch's projection a geometry search looks for it. `BENCH_MAX_SHIFT_PX`, the localizer's own search radius; the batch pass keeps its own bar, `ClusterRefineParams::default`'s two times the member's refined scale. The other track-stage distance, to the point's projection, is judged by `max_projection_error_px`. |
 | `max_zncc_self_similarity_radius` | `2.5` | The largest ZNCC self-similarity radius an observation's own tile may have, in patch-grid px: `zncc_self_similarity_radius` of the cluster measurement at the cluster stage and of the track measurement at the track stage. `BENCH_MAX_ZNCC_SELF_SIMILARITY_RADIUS`. The radius reads at most `3`, meaning "3 or more", so a bar of `3` or more turns nothing out; a row with no reading clears it and a `NaN` fails it (§ "The ZNCC self-similarity radius"). |
 | `max_projection_error_px` | `40.0` | The largest reprojection error an observation may have, in source-image px: `reprojection_error` where the track is triangulated and `projection_offset_px` before it is. Track stage only. It judges the point as much as the sighting: a mis-triangulated point fails it on every row, the observations that would move the point back among them. `BENCH_MAX_PROJECTION_ERROR_PX`; `0` turns it off, a row with no reading clears it and a `NaN` fails it. The track-at-pixel cascade builds its tracks with it off. |
 | `geometry_search_min_relative_zncc` | `0.7` | The fraction of the track's own self-agreement a candidate has to reach for a geometry search to admit it. It judges no observation, so the evaluation, the painting and `apply_thresholds` do not read it. From `ViewSelectParams::default`. |
+| `geometry_search_min_relative_zncc_long_move` | `0.85` | The fraction a candidate has to reach as well where the geometry search found it further than half of `max_shift_px` from the patch's projection. It judges no observation either. `BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE`; at or under `geometry_search_min_relative_zncc` it asks nothing more. |
 
 The reading's two memory bounds are not thresholds either: nothing about them is
 a verdict on a sighting, and what they decide is what may be asked of the
@@ -4023,12 +4069,15 @@ cancel raises `InterruptedError`, and runs on a thread of its own
 reconstruction and `images` the way `evaluate` does, plus the view selector's
 `resolution`, `min_valid_fraction`, `min_track_views`, `robust_iters` and
 `min_self_agreement` as keywords, each defaulting to the selector's own; the
-admission bar stays the track's `geometry_search_min_relative_zncc`. It
+admission bars stay the track's `geometry_search_min_relative_zncc` and
+`geometry_search_min_relative_zncc_long_move`, and the reach its
+`max_shift_px`. It
 searches a measured track through its surface where the reconstruction holds
 patch surfaces at `resolution`. Its report is a dict
 carrying `observation`, `observation_count`, `image`, `reference_views`,
-`self_agreement`, `added`, `already_in_track`, `sentence` and `matches`, one
-dict per admitted image with its `image`, `zncc`, `pixel` and `found`.
+`self_agreement`, `added`, `already_in_track`, `moved`, `largest_move_px`,
+`refused_at_edge`, `sentence` and `matches`, one dict per admitted image with
+its `image`, `zncc`, `pixel`, `projection`, `moved_px` and `found`.
 
 ```python
 from sfmtool import bench as bench_module
@@ -4063,9 +4112,10 @@ The module's sections, in file order. Labels, item IDs and the sharing between
 bench versions are listed in [`bench.md`](bench.md) § "Testing".
 
 **Geometry search.**
-- A matching third view is added at the exact patch projection, with
-  positive-chirality seed geometry, and the existing observations are
-  unchanged.
+- A matching third view whose pose is right is found within a tenth of a pixel
+  of the patch's projection and added there, with positive-chirality seed
+  geometry, the existing observations are unchanged, and the sentence counts
+  no move.
 - Repeating the search leaves an `out`, pinned row untouched.
 - An explicitly selected `out` row is still part of the reference basis.
 - The cluster stage is refused.
@@ -4388,6 +4438,28 @@ side gives real baseline. These fits classify at a stated 0.5 px
   count, and with the distance only for a place; extreme numbers print in
   exponent notation.
 - Two sightings of which one gives a ray are `TooFewRays`.
+
+### [bench/tests/geometry_search_placement.rs](../../../crates/sfmtool-core/src/bench/tests/geometry_search_placement.rs)
+
+Where a geometry search puts a candidate, on a textured plane seen by four
+cameras of which three observe the point, the fourth turned after its
+photograph was taken.
+
+- Turned by 4 px, the view scores under half the track's self-agreement at its
+  projection, and is found and added within half a pixel of where its
+  photograph shows the patch. The three observations are unchanged, the added
+  one keeps the projected shape and carries no reading, and the sentence says
+  that it moved and how far.
+- Turned by 6.8 px, further than the default reach, it is refused at the edge
+  of the search with both bars at zero, and counted; at a `max_shift_px` of 9
+  it is found.
+- A grainy photograph whose match is between the two bars is admitted where the
+  camera is turned by 2 px and refused where it is turned by 4 px, and admitted
+  there too with the bar for a long move at zero.
+- The view of a bearing (`w = 0`) is found as a finite point's is.
+- A placement's reference past the track views is refused, one that names a
+  dropped repeat of an image leaves the choice to the rule, and a reach that is
+  negative, not a number or infinite does not panic.
 
 ### [bench/tests/normal.rs](../../../crates/sfmtool-core/src/bench/tests/normal.rs)
 

@@ -36,6 +36,9 @@ against it, score one view at a keypoint) and `refine_view_against_reference` in
 [keypoint_subpixel.rs](../../../crates/sfmtool-core/src/patch/keypoint_subpixel.rs),
 each given the surface each view's render follows
 ([Through a measured patch surface](#through-a-measured-patch-surface)).
+The bench's geometry search places its candidates with the same
+`TrackReferences`
+([patch-view-selection.md § Placing a candidate before scoring it](../patch/patch-view-selection.md#placing-a-candidate-before-scoring-it)).
 The viewer's image menu entry is
 [../../gui/edits/add-image-to-tracks.md](../../gui/edits/add-image-to-tracks.md).
 

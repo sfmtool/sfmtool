@@ -20,8 +20,9 @@ search, lets the evaluation that follows judge what the searches added, and
 presses *Commit*, with every observation the point has kept. The two searches
 are the run's two sources of views, each with a switch of its own. The
 geometry search asks the reconstruction's geometry which other images see the
-patch from its front and show what the track's own views show, and adds each
-as a candidate observation at the patch centre's projection. The descriptor
+patch from its front, looks for the patch in each photograph around the place it
+projects to, and adds each image that shows what the track's own views show as
+a candidate observation at the place found. The descriptor
 search asks the workspace's SIFT index, a search structure over the SIFT
 descriptors of every image, for the images in which the keypoints around the
 track's reference observation are found under one affine warp, and adds each
@@ -73,6 +74,12 @@ pub struct GeometryViewSourceOptions {
     /// `Thresholds::geometry_search_min_relative_zncc`.
     #[param(show_if = "enabled", range = 0.0..=1.0)]
     pub min_relative_zncc: f64,
+    /// The fraction it has to reach as well where the patch was found further
+    /// from its projection than half the distance the search looks. 0.85 by
+    /// default, the default of
+    /// `Thresholds::geometry_search_min_relative_zncc_long_move`.
+    #[param(show_if = "enabled", range = 0.0..=1.0)]
+    pub min_relative_zncc_long_move: f64,
 }
 
 /// The workspace's SIFT index as a source of views.
@@ -100,7 +107,9 @@ pub struct ExpandTrackViewsOptions {
 
 impl ExpandTrackViewsOptions {
     /// `NoSource` where every source is off, `BadMinRelativeZncc` where the
-    /// geometry's bar is not a number in `0 ..= 1`, `BadConstellationTarget`
+    /// geometry's bar is not a number in `0 ..= 1`,
+    /// `BadMinRelativeZnccLongMove` where its bar for a long move is not,
+    /// `BadConstellationTarget`
     /// for a target of zero and `BadMinInliers` for fewer than three.
     pub fn check(&self) -> Result<(), ExpandTrackViewsError>;
 }
@@ -134,6 +143,9 @@ pub struct ExpandTrackViewsReport {
     pub added_by_sift_index: usize, // of them, in images only the index proposed
     pub added_by_both: usize,       // of them, in images both proposed at one place
     pub source_disagreements: usize, // images both proposed at places that disagree
+    pub added_moved: usize,     // of the added, found half a texel or more from the projection
+    pub largest_move_px: f64,   // the furthest of the geometry's added, patch-grid px
+    pub refused_at_edge: usize, // images the geometry refused at the edge of its search
     // Why the index was not asked although its source is on; `None` where it
     // was asked and where its source is off.
     pub sift_index_skipped: Option<SiftIndexAbsent>,
@@ -143,6 +155,8 @@ pub struct ExpandTrackViewsReport {
 impl ExpandTrackViewsReport {
     pub fn of_points(points: Vec<ExpandedTrack>) -> Self; // the totals read off the statuses
     pub fn point(&self, index: u32) -> Option<&ExpandedTrack>;
+    // "2 moved up to 3.0 texels, 1 refused at the edge of the search"
+    pub fn placement_text(&self) -> Option<String>;
 }
 
 #[derive(Values)]
@@ -160,6 +174,9 @@ pub enum ExpandTrackViewsOutcome {
         added_by_sift_index: usize,  // report's four counts by source
         added_by_both: usize,
         source_disagreements: usize,
+        added_moved: usize,     // the point's part of the report's three
+        largest_move_px: f64,   // readings of the same names
+        refused_at_edge: usize,
     },
     Skipped { why: ExpandTrackViewsSkip },
 }
@@ -190,6 +207,7 @@ impl ExpandTrackViewsSkipCounts { pub fn total(&self) -> usize; }
 pub enum ExpandTrackViewsError {
     NoSource,
     BadMinRelativeZncc(f64),
+    BadMinRelativeZnccLongMove(f64),
     BadConstellationTarget(usize),
     BadMinInliers(usize),
     // The index handed in is not one of the value's images.
@@ -252,20 +270,23 @@ pub fn expand_track_views_preconditions(
   index proposed, and in images the two agreed on, with the images on whose
   place the two disagree counted as well. The per-point counts are plain fields of the `Searched`
   status beside `added`, and the report's are their sums.
-- **The geometry's one setting is the bar the per-track search takes.**
-  `min_relative_zncc` is written into each point's track as
-  `Thresholds::geometry_search_min_relative_zncc`, the bar
-  `search_geometry` reads, and has that bar's default. The search's other
-  settings are `GeometrySearchOptions::default()`, which is what Track View's
-  *Geometry Search* runs with.
+- **The geometry's two settings are the bars the per-track search takes.**
+  `min_relative_zncc` and `min_relative_zncc_long_move` are written into each
+  point's track as `Thresholds::geometry_search_min_relative_zncc` and
+  `Thresholds::geometry_search_min_relative_zncc_long_move`, the bars
+  `search_geometry` reads, and have those bars' defaults. How far it looks is
+  the track's `max_shift_px`, at its default. The search's other settings are
+  `GeometrySearchOptions::default()`, which is what Track View's *Geometry
+  Search* runs with.
 - **The thresholds that judge a candidate are the bench's defaults.** A point
   that was never on the bench has no thresholds of its own, so its track gets
   the ones every track put on the bench starts with (`Thresholds::default()`),
   as the refit and the normal refinement give it. They are not options here.
 - **The report carries its totals.** The per-point statuses are the record and
-  the totals are sums over them, built by `of_points`. They are fields, not
-  methods, because the report is the values of the op, and a surface that
-  reads the values as JSON has no method to call.
+  the totals are sums over them, or the maximum for `largest_move_px`, built
+  by `of_points`. They are fields, not methods, because the report is the
+  values of the op, and a surface that reads the values as JSON has no method
+  to call.
 - **A skip reason that wraps another step's refusal is that step's
   sentence.** The search, the evaluation and the commit each have an error
   type of their own with many variants; a status says which step refused the
@@ -302,7 +323,7 @@ println!(
 1. **The track.** `track_of_point` builds the point's track as the bench
    holds a point put on it: its patch frame, bitmap, keypoints and stored
    readings, every observation `in` and pinned, and the default thresholds.
-   The geometry's bar is written into the thresholds. A point with no
+   The geometry's two bars are written into the thresholds. A point with no
    observation or no patch frame is skipped here, whichever sources are on.
 2. **The geometry search**, where the geometry is switched on.
    `search_geometry` runs from the point's reference
@@ -310,13 +331,15 @@ println!(
    names no reference. Every observation is `in`, so the reference appearance
    is fused from all of the track's images, each rendered at its own
    keypoint. The search projects the patch into every image, keeps the images
-   that see it from its front with enough of it on the photograph, and admits
-   each whose ZNCC to the reference appearance reaches the bar times the
-   track's self-agreement. A track whose own views do not agree with one
+   that see it from its front with enough of it on the photograph, finds the
+   patch in each by a keypoint search from its projection, and admits
+   each whose ZNCC to the reference appearance at the place found reaches the
+   bar times the track's self-agreement, the stricter bar for a long move. An
+   image whose best match is on the edge of the search is refused and counted
+   in `refused_at_edge`. A track whose own views do not agree with one
    another (a self-agreement under view selection's trust gate) admits none.
    An admitted image the track does not observe becomes a candidate
-   observation, `out` and not pinned, with the patch centre's projection as
-   its keypoint.
+   observation, `out` and not pinned, with the place found as its keypoint.
 3. **The descriptor search**, where the SIFT index is switched on and there
    is one. `search_descriptors` runs from the same observation, on the track
    as the geometry search left it. Its query is the keypoints of that
@@ -331,18 +354,20 @@ println!(
    cannot be read skips the point (`SearchRefused`).
 
    **An image both sources propose** gets a second candidate observation,
-   at the index's pixel, beside the geometry's at the patch centre's
-   projection. `search_descriptors` adds nothing in an image the track
+   at the index's pixel, beside the geometry's at the place its search found.
+   `search_descriptors` adds nothing in an image the track
    names, so the function adds this one itself, as `add_observation` adds a
    search's hit. The evaluation judges both and takes in at most one, the
    better scored of those that clear the bars. Neither place is trusted over
-   the other: the projection is as good as the image's pose and the index's
-   pixel as good as its warp, and on the fixture workspace of the Python
-   test each alone leaves out images the other adds. The image counts once
+   the other: the geometry's search reaches a few texels from where the
+   image's pose puts the patch, and the index's pixel is as good as its warp,
+   so each alone can leave out images the other adds. The image counts once
    in `candidates`. The two sources agree on it where the index's
    pixel is within the track's largest reprojection error
    (`Thresholds::max_projection_error_px`) of the patch centre's projection,
-   and disagree where it is further. The distance is the one a reprojection
+   and disagree where it is further. The projection stands for the geometry
+   here, and not the place it found, because it is what the evaluation judges a
+   reprojection error from. The distance is the one a reprojection
    error is, the length of the image's camera's
    `CameraIntrinsics::pixel_offset` from the index's pixel to the
    projection: the pixel distance, which on an `EQUIRECTANGULAR` camera is
@@ -459,8 +484,8 @@ the file the input was read from.
 ## The run
 
 **Refusals.** Read before anything is copied: the options' check (`NoSource`,
-`BadMinRelativeZncc`, `BadConstellationTarget`, `BadMinInliers`), then the
-refit's preconditions, in this function's own
+`BadMinRelativeZncc`, `BadMinRelativeZnccLongMove`, `BadConstellationTarget`,
+`BadMinInliers`), then the refit's preconditions, in this function's own
 error type: a reconstruction whose observations are `.sift` feature indexes
 (`NoKeypoints`), one with no patch frames (`NoPatchFrames`), one with no posed
 image, fewer views than images, and an observation that names an image the
@@ -481,12 +506,12 @@ the run was handed. The records are applied after the loop, in index order,
 so no point's search reads an observation the run added to another point,
 and the answer is the same for any thread count.
 
-**Cost.** A point's geometry search renders its patch in every image that
-could see it, so a run reads far more of the photographs than a refit does,
-which renders each patch only in the images its track observes. A point's
-descriptor search is one query of the index per keypoint of its
-constellation. The run time on the checked-in reconstructions is not
-measured.
+**Cost.** A point's geometry search searches every image that could see its
+patch over the square its reach covers, so a run reads far more of the
+photographs than a refit does, which renders each patch only in the images its
+track observes. A point's descriptor search is one query of the index per
+keypoint of its constellation. The run time on the checked-in reconstructions
+is not measured.
 
 ## Python binding
 
@@ -522,9 +547,11 @@ if done.changed:
 - **`values`** is `ExpandTrackViewsReport` as `Values::to_value` writes it:
   `points`, `searched`, `expanded`, `candidates`, `added`,
   `added_by_geometry`, `added_by_sift_index`, `added_by_both`,
-  `source_disagreements`, `sift_index_skipped` and `skipped`. A
+  `source_disagreements`, `added_moved`, `largest_move_px`, `refused_at_edge`,
+  `sift_index_skipped` and `skipped`. A
   point's `outcome` is a dict with `kind` `"searched"` (and `candidates`,
-  `added`, `added_images` and the four counts by source) or `"skipped"`
+  `added`, `added_images`, the four counts by source and the three readings of
+  the placement) or `"skipped"`
   (and `why`, a dict whose `kind` is the reason). `points` has one dict per
   live point of `done.reconstruction`, in the order of their indexes, with the
   point's `index` there.
@@ -538,20 +565,23 @@ if done.changed:
 runs on a synthetic textured plane seen by five pinholes, three in front of
 which two observe the point, one behind the plane and a fifth in front. It
 checks that the point gains an observation in each image in front that it
-does not observe, at the patch centre's projection, and none in the image
-behind; that its own keypoints, its position, its patch frame and its bitmap
-are unchanged; that with the fifth camera's pose turned away from where its
-photograph was taken, that image is not added, and that a second run adds
-nothing; that at a bar of zero the geometry admits that image and the
-evaluation leaves it out, so `candidates` is 2 and `added` is 1; that a
-point with an observation whose keypoint is off its photograph, which the
-evaluation turns out, is skipped as `ObservationTurnedOut` and keeps that
-observation and every column it had; that in a
-reconstruction of three points (one that grows, one that already observes the
-third image, one with no patch frame) each status is at its point's index,
-the totals are the sums of the statuses, the skip is counted under its
-reason, the points that gained nothing are unchanged, the point that grew
-keeps its ranged constraint, and the values fit the values schema; that a
+does not observe, within 0.3 px of the patch centre's projection, and none in
+the image behind; that its own keypoints, its position, its patch frame and
+its bitmap are unchanged; that with the fifth camera turned by 16 px after its
+photograph was taken, further than the search looks, that image is not added,
+and that a second run adds nothing; that turned by 4 px it is added within
+half a pixel of where the photograph shows the patch and counted as moved,
+that the option for a long move's bar reaches it, and that turned by 6.8 px it
+is refused at the edge of the search and counted; that at bars of zero the
+geometry admits the image turned by 16 px and the evaluation leaves it out, so
+`candidates` is 2 and `added` is 1; that a point with an observation whose
+keypoint is off its photograph, which the evaluation turns out, is skipped as
+`ObservationTurnedOut` and keeps that observation and every column it had;
+that in a reconstruction of three points (one that grows, one that already
+observes the third image, one with no patch frame) each status is at its
+point's index, the totals are the sums of the statuses, the skip is counted
+under its reason, the points that gained nothing are unchanged, the point that
+grew keeps its ranged constraint, and the values fit the values schema; that a
 bearing observed by three of four far cameras gains the fourth and is written
 with `w = 0`; that every source off, a bar outside `0 ..= 1`, too few views
 and a reconstruction without patch frames are refused; and that the run
@@ -572,7 +602,9 @@ added at the index's place and counted as found by both; that with one
 image's keypoints planted 50 px off, that
 image is a disagreement and its observation is at the geometry's place and
 counted as the geometry's, and that at 30 px off the two agree and the
-image is still added; that on a panorama whose seam is between the two
+image is still added; that with the fifth camera turned by 4 px and its
+keypoints planted 38 px from the place the geometry finds and 42 px from the
+projection, the two disagree; that on a panorama whose seam is between the two
 places, the projection 2 px inside the photograph's right edge and the
 index's pixel about 2.5 px inside its left, the two agree and the image is counted
 as found by both; that with no index, for each reason, a run with
@@ -617,9 +649,9 @@ one that does not; and `op_info`'s `reads` and `sift_index_path`.
 
 ## Non-goals
 
-- **No fit.** An added observation's keypoint is the patch centre's
-  projection, and the point is not triangulated again. A caller that wants the
-  added keypoints localized and the points solved with them runs
+- **No fit.** An added observation's keypoint is where its source found the
+  patch, and the point is not triangulated again. A caller that wants the
+  keypoints refined together and the points solved with them runs
   [`refit_points`](refit-points.md) afterwards.
 - **No subset of points.** The run takes every point; it has no list of
   point indexes.

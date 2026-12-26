@@ -230,6 +230,11 @@ says so (a build with `OUT_OF_CORE_LONG_SIDE` raised past their size):
   measures 1,237 surfaces, not 1,239, and the site search's counts change
   with them.
 
+Every run on this page scored each image the geometry search tried at the
+patch's projection. The search now finds the patch in each image first
+([`editable-track.md`](editable-track.md)), which these figures do not show;
+it can change which images a fill-in gains.
+
 The changes between #1621 and #1794 moved the run read in core by one
 fill-in and one drop, which was not traced further.
 

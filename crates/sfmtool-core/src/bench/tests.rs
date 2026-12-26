@@ -15,6 +15,7 @@ mod bulk_budget;
 mod delete_image;
 mod expand_track_views;
 mod fill_surface_gaps;
+mod geometry_search_placement;
 mod grown_plane_normal;
 mod masked_plane_colour;
 mod masked_plane_normal;
@@ -156,24 +157,26 @@ fn geometry_search_adds_projected_candidate_without_moving_existing_rows() {
         .track
         .as_ref()
         .expect("the track stage writes a keypoint");
+    let found = &report.matches[0];
     assert_eq!(
         measured.keypoint,
-        Some([expected[0] as f32, expected[1] as f32]),
-        "the projection is the candidate's keypoint"
+        Some([found.pixel[0] as f32, found.pixel[1] as f32]),
+        "the place found is the candidate's keypoint"
     );
     assert!(
         measured.plain_zncc.is_none(),
         "the candidate has not been evaluated"
     );
-    // The keypoint is stored in `f32`, so the site agrees to its rounding.
-    let site = added.site().expect("the projection seeds the candidate");
+    // The pose is right, so the patch is found at its projection, to a
+    // fraction of a pixel, and the report counts no move.
+    assert_eq!(found.projection, expected);
+    let site = added.site().expect("the place found seeds the candidate");
+    let off = (site[0] - expected[0]).hypot(site[1] - expected[1]);
+    assert!(off < 0.1, "{site:?} vs {expected:?}");
+    assert_eq!(report.moved(), 0);
     assert!(
-        (site[0] - expected[0]).abs() < 1e-4,
-        "{site:?} vs {expected:?}"
-    );
-    assert!(
-        (site[1] - expected[1]).abs() < 1e-4,
-        "{site:?} vs {expected:?}"
+        report.to_string().ends_with("1 candidate added"),
+        "{report}"
     );
     let shape = added
         .shape()

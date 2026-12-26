@@ -246,6 +246,8 @@ pub struct GeometryViewSourceOptions {
     pub enabled: bool, // true by default
     #[param(show_if = "enabled", range = 0.0..=1.0)]
     pub min_relative_zncc: f64, // 0.7 by default
+    #[param(show_if = "enabled", range = 0.0..=1.0)]
+    pub min_relative_zncc_long_move: f64, // 0.85 by default
 }
 #[derive(Params)]
 pub struct SiftIndexViewSourceOptions {
@@ -317,7 +319,7 @@ pub struct SiftIndexViewSourceOptions {
   | `MissingResource`, `Cancelled` | | all: the first is a surface that prepared too little |
   | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
-  | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `BadConstellationTarget`, `BadMinInliers`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `SiftIndexImages`, `Photograph`, `Cancelled` |
+  | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `BadMinRelativeZnccLongMove`, `BadConstellationTarget`, `BadMinInliers`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `SiftIndexImages`, `Photograph`, `Cancelled` |
   | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
 - **What a run reads besides its ports is a type.** `Op::Resources` names the
   context resources the op reads, and `run` receives that type and not the
@@ -510,15 +512,15 @@ observation is removed or moved, and every point keeps its index. Its params
 are core's `ExpandTrackViewsOptions`, one group of settings per source of
 views, each with a switch `enabled` and the source's own settings beside it.
 The sources are `geometry`, with `min_relative_zncc`, Geometry Search's bar
-at its default of 0.7, and `sift_index`, the workspace's SIFT index, with
-the descriptor search's `constellation_target` and `min_inliers`. Both are on
-by default. Its check refuses params whose
-every source is off with `OpError::NoViewSource`, which names
-`geometry.enabled`, the first switch; a setting outside its range is refused
-by the params schema
-when the params are read from JSON, and by the check as
-`OpError::ExpandTrackViews` for a typed caller. Its check of
-the input is `expand_track_views_preconditions`.
+at its default of 0.7, and `min_relative_zncc_long_move`, its bar for a view
+found further than half its reach from the projection, at 0.85, and
+`sift_index`, the workspace's SIFT index, with the descriptor search's
+`constellation_target` and `min_inliers`. Both are on by default. Its check
+refuses params whose every source is off with `OpError::NoViewSource`, which
+names `geometry.enabled`, the first switch; a setting outside its range is
+refused by the params schema when the params are read from JSON, and by the
+check as `OpError::ExpandTrackViews` for a typed caller. Its check of the
+input is `expand_track_views_preconditions`.
 
 Its resources are `(AllPhotographs, Option<SiftIndex>)`: the photographs of
 every image in every run, since the evaluation scores each candidate against
@@ -540,14 +542,17 @@ adds no observation says that its input is unchanged. Its values
 are core's `ExpandTrackViewsReport`: one status per point, with
 how many candidate images the sources admitted, how many were added and
 in which images, how many of them each source or both proposed and on how
-many images the sources disagreed, or why the point was skipped; the totals
+many images the sources disagreed, how many the geometry found away from the
+projection, how far at most, and how many images it refused at the edge of its
+search, or why the point was skipped; the totals
 over the points, with the count of points skipped for each reason; and
 `sift_index_skipped`. Its outcome sentence gives the observations added and
 the points that gained one, then the sources asked: "all from the geometry"
 or "all from the SIFT index" for one source, the counts from the geometry,
 from the SIFT index and from both with the count of disagreements for two,
 and for an index that is switched on and absent, that it was not asked and
-why. The statuses go by the indexes of the output, or of the input as it was
+why; then what the geometry moved and refused at its edge, where there is any.
+The statuses go by the indexes of the output, or of the input as it was
 given where the run added nothing.
 
 **Prune Covered Observations.** It reads a reconstruction and writes the next

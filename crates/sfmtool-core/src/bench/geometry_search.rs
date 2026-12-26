@@ -5,9 +5,10 @@
 //!
 //! This is the single-point form of the view expansion used by
 //! `sfm embed-patches`: project the track's patch into every camera that can
-//! see it, vet each projected appearance against a reference fused from the
-//! selected observation and the track's accepted observations, and append the
-//! admitted new images as candidates. Existing observations are reports, never
+//! see it, find the patch in each photograph with the keypoint search from
+//! that projection, vet what the photograph shows at the place found against a
+//! reference fused from the selected observation and the track's accepted
+//! observations, and append the admitted new images as candidates. Existing observations are reports, never
 //! mutation targets.
 
 use std::collections::BTreeSet;
@@ -15,7 +16,9 @@ use std::collections::BTreeSet;
 use crate::camera::sampler::RegionPool;
 use crate::camera::PhotographReadError;
 use crate::patch::normal_refine::ProjectedImage;
-use crate::patch::view_selection::{projected_patch_frame, select_patch_views, ViewSelectParams};
+use crate::patch::view_selection::{
+    projected_patch_frame, select_patch_views, CandidatePlacement, ViewSelectParams,
+};
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::edited::EditedReconstruction;
 
@@ -30,8 +33,11 @@ pub struct GeometrySearchOptions {
     /// The patch-view selector's photometric and rendering tunables.
     ///
     /// `min_relative_zncc` is replaced by the editable track's
-    /// `geometry_search_min_relative_zncc` when the search runs. That bar belongs to the track, where the panel and
-    /// threshold step expose it, rather than to one invocation.
+    /// `geometry_search_min_relative_zncc` when the search runs. That bar
+    /// belongs to the track, where the panel and threshold step expose it,
+    /// rather than to one invocation, as do the bar on a long move and the
+    /// reach of the search (`geometry_search_min_relative_zncc_long_move`,
+    /// `max_shift_px`).
     pub selection: ViewSelectParams,
 }
 
@@ -146,10 +152,15 @@ impl From<PhotographReadError> for GeometrySearchError {
 pub struct GeometryMatch {
     /// The image, as an index into the caller's view table.
     pub image: u32,
-    /// Windowed ZNCC to the reference appearance.
+    /// Windowed ZNCC to the reference appearance, at [`Self::pixel`].
     pub zncc: f64,
-    /// Where the patch's centre projects in the image.
+    /// Where the search found the patch's centre in the image.
     pub pixel: [f64; 2],
+    /// Where the patch's centre projects in the image, which the search
+    /// started from.
+    pub projection: [f64; 2],
+    /// How far [`Self::pixel`] is from [`Self::projection`], in patch-grid px.
+    pub moved_px: f64,
     /// What the search did about it.
     pub found: Found,
 }
@@ -169,6 +180,38 @@ pub struct GeometrySearchReport {
     pub self_agreement: f64,
     /// Admitted non-reference images, in ascending image order.
     pub matches: Vec<GeometryMatch>,
+    /// How many images the track does not name were refused because their best
+    /// match was on the edge of the search or past its reach, where the true
+    /// place may be outside it.
+    pub refused_at_edge: usize,
+}
+
+/// The move, in patch-grid px, from which a candidate counts as moved: the
+/// patch is then nearer another texel than the one it projects to. A smaller
+/// one is the search's sub-texel step, which nearly every candidate takes.
+pub(super) const MOVED_PX: f64 = 0.5;
+
+/// What the placement of candidates did, for a report's sentence: how many
+/// moved ([`MOVED_PX`]) and the furthest move, then how many images were
+/// refused at the edge of the search, each left out where it is none. `None`
+/// where both are.
+pub(super) fn placement_text(
+    moved: usize,
+    largest_move_px: f64,
+    refused_at_edge: usize,
+) -> Option<String> {
+    let mut parts = Vec::new();
+    match moved {
+        0 => {}
+        1 => parts.push(format!("1 moved {largest_move_px:.1} texels")),
+        _ => parts.push(format!("{moved} moved up to {largest_move_px:.1} texels")),
+    }
+    if refused_at_edge > 0 {
+        parts.push(format!(
+            "{refused_at_edge} refused at the edge of the search"
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 impl GeometrySearchReport {
@@ -187,6 +230,25 @@ impl GeometrySearchReport {
             .filter(|m| matches!(m.found, Found::AlreadyInTrack { .. }))
             .count()
     }
+
+    /// How many of the added candidates were found half a texel or more from
+    /// the patch's projection.
+    pub fn moved(&self) -> usize {
+        self.added_moves().filter(|&m| m >= MOVED_PX).count()
+    }
+
+    /// The furthest an added candidate was found from the patch's projection,
+    /// in patch-grid px; `0` with none added.
+    pub fn largest_move_px(&self) -> f64 {
+        self.added_moves().fold(0.0, f64::max)
+    }
+
+    fn added_moves(&self) -> impl Iterator<Item = f64> + '_ {
+        self.matches
+            .iter()
+            .filter(|m| matches!(m.found, Found::Added { .. }))
+            .map(|m| m.moved_px)
+    }
 }
 
 impl std::fmt::Display for GeometrySearchReport {
@@ -197,14 +259,24 @@ impl std::fmt::Display for GeometrySearchReport {
             self.observation, self.observation_count
         )?;
         if self.matches.is_empty() {
-            return write!(f, "no new image passed the geometric and photometric gates");
+            write!(f, "no new image passed the geometric and photometric gates")?;
+        } else {
+            super::search::write_found(
+                f,
+                self.matches.len(),
+                self.added(),
+                self.already_in_track(),
+            )?;
         }
-        super::search::write_found(f, self.matches.len(), self.added(), self.already_in_track())
+        match placement_text(self.moved(), self.largest_move_px(), self.refused_at_edge) {
+            Some(text) => write!(f, ", {text}"),
+            None => Ok(()),
+        }
     }
 }
 
-/// Project a track-stage patch through all supplied views and append admitted
-/// images as candidate observations.
+/// Project a track-stage patch through all supplied views, find it in each
+/// photograph, and append admitted images as candidate observations.
 ///
 /// `observation` chooses the source appearance: its image is first in the
 /// reference basis even when its verdict is `candidate` or `out`. The other
@@ -218,6 +290,17 @@ impl std::fmt::Display for GeometrySearchReport {
 /// [`select_patch_views`]'s existing projection, front-facing,
 /// cheirality, support, self-agreement and relative-ZNCC gates.
 ///
+/// **Each image is placed before it is scored**
+/// ([`CandidatePlacement`]). The keypoint search that places a new view for Add
+/// Image to Tracks looks for the patch in the photograph from the projection of
+/// its centre, as far as the track's `max_shift_px`, aligned to the track's
+/// reference observation (the reference-view rule's pick where it names none
+/// among the basis). An image whose pose is a few texels wrong is so scored
+/// where it shows the patch. One whose best match is on the edge of the search
+/// is refused and counted ([`GeometrySearchReport::refused_at_edge`]), and one
+/// found further than half the reach from the projection has to clear
+/// `geometry_search_min_relative_zncc_long_move` as well.
+///
 /// A track that carries a measured patch surface, in an `edited` whose
 /// reconstruction holds patch surfaces at the selection's resolution, is
 /// searched through its surface: the surface the bench renders its tiles
@@ -225,13 +308,11 @@ impl std::fmt::Display for GeometrySearchReport {
 /// rendered with the visibility bits the track holds for it, and an image it
 /// holds none for, such as one the track does not name, with the default
 /// row, every included texel seen ([`RenderSurface::of_image`]). Any other
-/// track is searched on the flat square. An admitted image arrives at the
-/// patch centre's projection, with no keypoint search, so the search has no
-/// sub-pixel step of its own; the next evaluation or fit places it.
+/// track is searched on the flat square.
 ///
 /// Every admitted view not already named by the track is appended at the
-/// patch centre's projection, which is its keypoint, with the projected patch
-/// frame converted to the cluster seed convention. Existing observations,
+/// place found, which is its keypoint, with the patch frame projected at the
+/// patch's centre, converted to the cluster seed convention. Existing observations,
 /// verdicts and measurements are never moved or overwritten.
 ///
 /// Progress reports `build reference`, `score views`, and `add candidates`,
@@ -308,6 +389,15 @@ pub fn search_geometry(
         min_relative_zncc: track.thresholds.geometry_search_min_relative_zncc,
         ..options.selection.clone()
     };
+    // The candidates are aligned to the observation the track's bitmap is
+    // rendered from, where the basis holds it.
+    let placement = CandidatePlacement {
+        reference: payload
+            .reference
+            .and_then(|r| reference_rows.iter().position(|&row| row == r)),
+        reach: track.thresholds.max_shift_px,
+        min_relative_zncc_long_move: track.thresholds.geometry_search_min_relative_zncc_long_move,
+    };
     let surface = options.render_surface(track, edited);
     let selection = select_patch_views(
         patch,
@@ -316,6 +406,7 @@ pub fn search_geometry(
         &reference_views,
         Some(&reference_pixels),
         |image| surface.as_ref().map(|s| s.of_image(image)),
+        Some(&placement),
         &params,
         &select_progress,
     )
@@ -334,13 +425,14 @@ pub fn search_geometry(
     {
         let candidate_progress = add_progress.phase("add candidates");
         let extras = selection.admitted.len() - selection.track_view_count;
-        for (done, (&image, &zncc)) in selection.admitted[selection.track_view_count..]
+        for (done, ((&image, &zncc), place)) in selection.admitted[selection.track_view_count..]
             .iter()
             .zip(&selection.scores[selection.track_view_count..])
+            .zip(&selection.places)
             .enumerate()
         {
             candidate_progress.check_cancel()?;
-            let Some((pixel, patch_shape)) = projected_patch_frame(patch, &views[image as usize])
+            let Some((_, patch_shape)) = projected_patch_frame(patch, &views[image as usize])
             else {
                 continue;
             };
@@ -364,11 +456,11 @@ pub fn search_geometry(
                 ];
                 let seed = ObservationSeed {
                     image,
-                    pixel,
+                    pixel: place.keypoint,
                     shape: Some(shape),
                     provenance: Provenance::Sweep,
                 };
-                // The pixel came back from `ray_to_pixel`, so the only refusal
+                // The pixel came back from a projection, so the only refusal
                 // `add_observation` has left is one this cannot reach; an
                 // image that somehow projected to a non-finite pixel is
                 // skipped with the rest of its row rather than failing the
@@ -386,7 +478,9 @@ pub fn search_geometry(
             matches.push(GeometryMatch {
                 image,
                 zncc,
-                pixel,
+                pixel: place.keypoint,
+                projection: place.projection,
+                moved_px: place.moved_px,
                 found,
             });
             candidate_progress.count((done + 1) as u64, Some(extras as u64), "candidate");
@@ -402,6 +496,11 @@ pub fn search_geometry(
             reference_views: reference_views.len(),
             self_agreement: selection.self_agreement,
             matches,
+            refused_at_edge: selection
+                .refused_at_edge
+                .iter()
+                .filter(|image| !held.contains(image))
+                .count(),
         },
     ))
 }

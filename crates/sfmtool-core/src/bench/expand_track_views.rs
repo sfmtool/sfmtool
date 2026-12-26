@@ -38,14 +38,19 @@ use crate::{progress_info, progress_note};
 use super::commit::{point_record, CommitError};
 use super::evaluate::{evaluate_rendering_bitmap, EvaluateError};
 use super::fit::FitOptions;
-use super::geometry_search::{search_geometry, GeometrySearchError, GeometrySearchOptions};
+use super::geometry_search::{
+    placement_text, search_geometry, GeometryMatch, GeometrySearchError, GeometrySearchOptions,
+    MOVED_PX,
+};
 use super::read_failure::ReadFailure;
 use super::refit_points::{
     check_edited_value, check_preconditions, stored_in_record_order, RefitPointsError,
 };
 use super::search::{search_descriptors, Found, SearchError, SearchOptions};
 use super::steps::{add_observation, track_of_point, ObservationSeed};
-use super::track::{EditableTrack, Provenance, Stage, Verdict};
+use super::track::{
+    EditableTrack, Provenance, Stage, Verdict, BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE,
+};
 use super::track_at_pixel::SiftIndexSource;
 
 /// How many times a point's track is evaluated again while an evaluation's
@@ -61,15 +66,22 @@ const MAX_EVALUATIONS: usize = 4;
 /// with it. What [`search_geometry`] asks for one track.
 #[derive(Debug, Clone, PartialEq, Params)]
 pub struct GeometryViewSourceOptions {
-    /// Ask the geometry for views: project each patch into every image, and
-    /// take each image that sees the patch from its front and whose
-    /// photograph agrees with the track's own views.
+    /// Ask the geometry for views: project each patch into every image, look
+    /// for it in the photograph around that place, and take each image that
+    /// sees the patch from its front and whose photograph agrees with the
+    /// track's own views.
     pub enabled: bool,
     /// The fraction of a track's own self-agreement that an image's ZNCC to
     /// the track's reference appearance has to reach for the geometry to
     /// admit it. Geometry Search's bar, at its default.
     #[param(show_if = "enabled", range = 0.0..=1.0)]
     pub min_relative_zncc: f64,
+    /// The fraction of a track's own self-agreement an image has to reach as
+    /// well where the patch was found further from its projection than half
+    /// the distance the search looks. Geometry Search's bar for a long move,
+    /// at its default.
+    #[param(show_if = "enabled", range = 0.0..=1.0)]
+    pub min_relative_zncc_long_move: f64,
 }
 
 impl Default for GeometryViewSourceOptions {
@@ -80,6 +92,7 @@ impl Default for GeometryViewSourceOptions {
             // (`Thresholds::geometry_search_min_relative_zncc`), read from
             // the same place.
             min_relative_zncc: ViewSelectParams::default().min_relative_zncc,
+            min_relative_zncc_long_move: BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE,
         }
     }
 }
@@ -153,6 +166,8 @@ impl ExpandTrackViewsOptions {
     /// [`ExpandTrackViewsError::NoSource`] where every source is off,
     /// [`ExpandTrackViewsError::BadMinRelativeZncc`] where the geometry's bar
     /// is not a number in `0 ..= 1`,
+    /// [`ExpandTrackViewsError::BadMinRelativeZnccLongMove`] where its bar for
+    /// a long move is not,
     /// [`ExpandTrackViewsError::BadConstellationTarget`] where the SIFT
     /// index's constellation target is zero, and
     /// [`ExpandTrackViewsError::BadMinInliers`] where its fewest inliers are
@@ -164,6 +179,10 @@ impl ExpandTrackViewsOptions {
         let bar = self.geometry.min_relative_zncc;
         if !(0.0..=1.0).contains(&bar) {
             return Err(ExpandTrackViewsError::BadMinRelativeZncc(bar));
+        }
+        let bar = self.geometry.min_relative_zncc_long_move;
+        if !(0.0..=1.0).contains(&bar) {
+            return Err(ExpandTrackViewsError::BadMinRelativeZnccLongMove(bar));
         }
         if self.sift_index.constellation_target == 0 {
             return Err(ExpandTrackViewsError::BadConstellationTarget(0));
@@ -240,13 +259,23 @@ pub enum ExpandTrackViewsOutcome {
         added_by_both: usize,
         /// How many images both sources proposed at places they disagree on:
         /// the pixel the index's warp carries the observation to is further
-        /// from the patch centre's projection, where the geometry puts it,
-        /// than the largest reprojection error the track's thresholds take
+        /// from the patch centre's projection, where the geometry looks, than the largest reprojection error the track's thresholds take
         /// in, by the distance a reprojection error is, which on an
         /// `EQUIRECTANGULAR` camera goes the shorter way round the
         /// panorama. They are counted whether or not the evaluation took the
         /// candidate in.
         source_disagreements: usize,
+        /// How many of the added observations stand where the geometry found
+        /// the patch half a texel or more from the patch centre's projection.
+        added_moved: usize,
+        /// The furthest an added observation of the geometry's stands from
+        /// the patch centre's projection, in patch-grid px; `0` with none.
+        largest_move_px: f64,
+        /// How many images the geometry refused because the best match was on
+        /// the edge of the distance it looks, where the true place may be
+        /// outside it. None of them is one of `candidates` unless the SIFT
+        /// index proposed it.
+        refused_at_edge: usize,
     },
     /// The point was left as it was, and keeps every column it had.
     Skipped {
@@ -310,8 +339,8 @@ impl ExpandTrackViewsSkipCounts {
 
 /// What one expansion did, point by point, with the totals over the points.
 ///
-/// [`Self::points`] is the record. Every other field is a sum over it, as
-/// [`Self::of_points`] reads them.
+/// [`Self::points`] is the record. Every other field is a sum over it, or a
+/// maximum for [`Self::largest_move_px`], as [`Self::of_points`] reads them.
 #[derive(Debug, Clone, PartialEq, Default, sfmtool_params::Values)]
 pub struct ExpandTrackViewsReport {
     /// One status per point of the reconstruction the run returned.
@@ -335,6 +364,15 @@ pub struct ExpandTrackViewsReport {
     /// Images both sources proposed at places they disagree on, over every
     /// point.
     pub source_disagreements: usize,
+    /// Of the observations added, those that stand where the geometry found
+    /// the patch half a texel or more from its projection, over every point.
+    pub added_moved: usize,
+    /// The furthest any of the geometry's stands from the projection, in
+    /// patch-grid px.
+    pub largest_move_px: f64,
+    /// Images the geometry refused at the edge of its search, over every
+    /// point.
+    pub refused_at_edge: usize,
     /// Why the SIFT index was not asked although its source is switched on;
     /// `None` where it was asked, and where its source is switched off.
     pub sift_index_skipped: Option<SiftIndexAbsent>,
@@ -357,6 +395,9 @@ impl ExpandTrackViewsReport {
                     added_by_sift_index,
                     added_by_both,
                     source_disagreements,
+                    added_moved,
+                    largest_move_px,
+                    refused_at_edge,
                 } => {
                     report.searched += 1;
                     report.expanded += usize::from(*added > 0);
@@ -366,12 +407,23 @@ impl ExpandTrackViewsReport {
                     report.added_by_sift_index += added_by_sift_index;
                     report.added_by_both += added_by_both;
                     report.source_disagreements += source_disagreements;
+                    report.added_moved += added_moved;
+                    report.largest_move_px = report.largest_move_px.max(*largest_move_px);
+                    report.refused_at_edge += refused_at_edge;
                 }
                 ExpandTrackViewsOutcome::Skipped { why } => report.skipped.add(why),
             }
         }
         report.points = PerPoint::of_every_point(points);
         report
+    }
+
+    /// What the geometry's placement of the candidates did, in the words of a
+    /// geometry search's own sentence, as `2 moved up to 3.0 texels, 1 refused
+    /// at the edge of the search`. `None` where no added observation moved and
+    /// no image was refused.
+    pub fn placement_text(&self) -> Option<String> {
+        placement_text(self.added_moved, self.largest_move_px, self.refused_at_edge)
     }
 
     /// The status of the point at `index`, or `None` where no point is.
@@ -391,6 +443,9 @@ pub enum ExpandTrackViewsError {
     /// [`GeometryViewSourceOptions::min_relative_zncc`] is not a number in
     /// `0 ..= 1`.
     BadMinRelativeZncc(f64),
+    /// [`GeometryViewSourceOptions::min_relative_zncc_long_move`] is not a
+    /// number in `0 ..= 1`.
+    BadMinRelativeZnccLongMove(f64),
     /// [`SiftIndexViewSourceOptions::constellation_target`] is zero.
     BadConstellationTarget(usize),
     /// [`SiftIndexViewSourceOptions::min_inliers`] is under three.
@@ -451,6 +506,11 @@ impl std::fmt::Display for ExpandTrackViewsError {
                 f,
                 "the geometry's minimum relative ZNCC is {bar}, and it takes a number from 0 \
                  to 1"
+            ),
+            ExpandTrackViewsError::BadMinRelativeZnccLongMove(bar) => write!(
+                f,
+                "the geometry's minimum relative ZNCC for a long move is {bar}, and it takes a \
+                 number from 0 to 1"
             ),
             ExpandTrackViewsError::BadConstellationTarget(target) => write!(
                 f,
@@ -565,9 +625,10 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 /// its reference observation, lets the evaluation judge what the searches
 /// added and presses *Commit*, with every observation the point has `in` and
 /// pinned: [`track_of_point`]; where the geometry is switched on,
-/// [`search_geometry`] at [`GeometryViewSourceOptions::min_relative_zncc`],
-/// which adds each image the geometry admits and the track does not observe
-/// as a candidate observation at the patch centre's projection; where the
+/// [`search_geometry`] at [`GeometryViewSourceOptions::min_relative_zncc`]
+/// and [`GeometryViewSourceOptions::min_relative_zncc_long_move`], which adds
+/// each image the geometry admits and the track does not observe as a
+/// candidate observation at the place it found the patch; where the
 /// SIFT index is switched on and there is one, [`search_descriptors`], which
 /// adds each image the index finds the patch in and the track does not yet
 /// name, at the pixel the image's warp carries the reference observation to;
@@ -593,11 +654,10 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 /// candidate. The index has to be one of the value's images, in its order.
 ///
 /// **An image both sources propose** has two candidate observations, one
-/// at the geometry's place, the patch centre's projection, and one at the
+/// at the geometry's place, where its search found the patch, and one at the
 /// index's pixel. The evaluation judges both and takes in at most one, the
 /// better scored of those that clear the bars, so an image is added where
-/// either place holds: the projection is as good as the image's pose, and
-/// the index's pixel as good as its warp. The two sources agree on the image
+/// either place holds. The two sources agree on the image
 /// where the index's pixel is within the track's largest reprojection error
 /// (`Thresholds::max_projection_error_px`) of the projection, and disagree
 /// where it is further, which
@@ -869,6 +929,8 @@ fn expand_one(
     let mut track =
         track_of_point(edited, index, None).expect("every row of the value is a live point");
     track.thresholds.geometry_search_min_relative_zncc = options.geometry.min_relative_zncc;
+    track.thresholds.geometry_search_min_relative_zncc_long_move =
+        options.geometry.min_relative_zncc_long_move;
     let held = track.observations.len();
 
     // What every source needs: an observation to search from and a patch
@@ -886,6 +948,12 @@ fn expand_one(
 
     // ---- The geometry search, from the reference observation ----
     let mut grown = track;
+    // The images it admitted, with where each was found, and how many it
+    // refused at the edge of its search. Both are of images the track does not
+    // observe but for the matches already in the track, which no lookup below
+    // asks for.
+    let mut placed: Vec<GeometryMatch> = Vec::new();
+    let mut refused_at_edge = 0;
     if options.geometry.enabled {
         grown = match search_geometry(
             &grown,
@@ -896,7 +964,11 @@ fn expand_one(
             &GeometrySearchOptions::default(),
             progress,
         ) {
-            Ok((grown, _)) => grown,
+            Ok((grown, report)) => {
+                placed = report.matches;
+                refused_at_edge = report.refused_at_edge;
+                grown
+            }
             Err(GeometrySearchError::Cancelled) => return None,
             Err(GeometrySearchError::Photograph(e)) => {
                 failure.keep(e);
@@ -954,17 +1026,18 @@ fn expand_one(
                     if observation < held {
                         continue;
                     }
-                    let Some(at) = grown.observations[observation].site() else {
+                    let Some(geometry) = placed.iter().find(|m| m.image == found.image) else {
                         continue;
                     };
                     // The distance the evaluation's reprojection error is:
                     // the camera's offset from the index's pixel to the
                     // projection, which on a panorama goes the shorter way
-                    // round. The geometry proposed the image, so it is one
+                    // round. It is not the distance to the place the geometry
+                    // found, which the evaluation does not judge. The geometry proposed the image, so it is one
                     // of `images`.
                     let [du, dv] = images[found.image as usize]
                         .camera
-                        .pixel_offset(found.pixel, at);
+                        .pixel_offset(found.pixel, geometry.projection);
                     if du.hypot(dv) <= bar {
                         agreed.push(found.image);
                     } else {
@@ -1010,12 +1083,19 @@ fn expand_one(
     let searched = |evaluated: Option<&EditableTrack>| {
         let mut added_images = Vec::new();
         let (mut added_by_geometry, mut added_by_sift_index, mut added_by_both) = (0, 0, 0);
+        let (mut added_moved, mut largest_move_px) = (0, 0.0_f64);
         if let Some(evaluated) = evaluated {
             for (k, row) in evaluated.observations.iter().enumerate().skip(held) {
                 if row.verdict != Verdict::In {
                     continue;
                 }
                 added_images.push(row.image);
+                if k < geometry_end {
+                    if let Some(at) = placed.iter().find(|m| m.image == row.image) {
+                        added_moved += usize::from(at.moved_px >= MOVED_PX);
+                        largest_move_px = largest_move_px.max(at.moved_px);
+                    }
+                }
                 if agreed.contains(&row.image) {
                     added_by_both += 1;
                 } else if k >= geometry_end {
@@ -1034,6 +1114,9 @@ fn expand_one(
             added_by_sift_index,
             added_by_both,
             source_disagreements,
+            added_moved,
+            largest_move_px,
+            refused_at_edge,
         })
     };
     if candidates == 0 {

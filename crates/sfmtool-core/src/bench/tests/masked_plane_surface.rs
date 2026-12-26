@@ -1864,14 +1864,20 @@ fn without_row(track: &EditableTrack, row: usize) -> EditableTrack {
 /// image 1's marked unseen over the top third of the square, and an image
 /// the track has no sighting in, here the roof's fourth view with its
 /// observation removed, with the default row, every included texel seen. The
-/// candidate's score is, bit for bit, the view selection's through exactly
-/// those surfaces; with every view given the default row, or on the flat
-/// square, which the same track gets in a value that holds no patch
-/// surfaces, it differs.
+/// candidate's place and score are, bit for bit, the view selection's through
+/// exactly those surfaces; with every view given the default row, or on the
+/// flat square, which the same track gets in a value that holds no patch
+/// surfaces, the score differs. The place is also the keypoint search's own
+/// through the default row, and the one it finds on the flat square differs.
+/// The fourth camera is turned by 2 px after its
+/// photograph was taken, and the view is found where the photograph shows the
+/// patch.
 #[test]
 fn a_geometry_search_scores_a_measured_track_through_its_surface() {
-    let scene = roof_scene();
+    let mut scene = roof_scene();
     let (edited, turned) = measured_track(&scene);
+    let shown_at = scene.project(3, WORLD);
+    scene.misplace_camera(3, 0.01, 0.0);
     let mut track = without_row(&turned, 3);
     if let crate::bench::Stage::Track(payload) = &mut track.stage {
         let rows = payload.patch_surface.as_mut().expect("a surface");
@@ -1907,6 +1913,13 @@ fn a_geometry_search_scores_a_measured_track_through_its_surface() {
         .iter()
         .find(|m| m.image == 3)
         .expect("the fourth view is scored and admitted");
+    assert!(
+        (1.0..3.0).contains(&found.moved_px),
+        "moved {}",
+        found.moved_px
+    );
+    let off = (found.pixel[0] - shown_at[0]).hypot(found.pixel[1] - shown_at[1]);
+    assert!(off < 1.0, "found {off} px from where the image shows it");
 
     let payload = track.track().expect("a track");
     let rows = payload.patch_surface_in_frame().expect("a surface");
@@ -1926,6 +1939,11 @@ fn a_geometry_search_scores_a_measured_track_through_its_surface() {
     let reference_views: Vec<u32> = track.observations.iter().map(|o| o.image).collect();
     let reference_pixels: Vec<Option<[f64; 2]>> =
         track.observations.iter().map(|o| o.site()).collect();
+    let placement = crate::patch::view_selection::CandidatePlacement {
+        reference: payload.reference,
+        reach: track.thresholds.max_shift_px,
+        min_relative_zncc_long_move: 0.0,
+    };
     let select = |visible: &dyn Fn(u32) -> Vec<bool>| {
         let selection = crate::patch::view_selection::select_patch_views(
             payload.patch_frame.as_ref().expect("framed"),
@@ -1939,6 +1957,7 @@ fn a_geometry_search_scores_a_measured_track_through_its_surface() {
                     visible: visible(image),
                 })
             },
+            Some(&placement),
             &crate::patch::view_selection::ViewSelectParams {
                 min_relative_zncc: 0.0,
                 ..Default::default()
@@ -1951,12 +1970,72 @@ fn a_geometry_search_scores_a_measured_track_through_its_surface() {
             .iter()
             .position(|&i| i == 3)
             .expect("admitted");
-        (selection.scores[k], selection.self_agreement)
+        let place = selection.places[k - selection.track_view_count];
+        (
+            selection.scores[k],
+            selection.self_agreement,
+            place.keypoint,
+        )
     };
-    let (zncc, agreement) = select(&|image| rows.visible_texels(image));
+    let (zncc, agreement, keypoint) = select(&|image| rows.visible_texels(image));
+    assert_eq!(found.pixel, keypoint);
     assert_eq!(found.zncc.to_bits(), zncc.to_bits());
     assert_eq!(report.self_agreement.to_bits(), agreement.to_bits());
-    let (default_zncc, _) = select(&|_| included.clone());
+    let place_through = |surface: Option<&crate::patch::stored_bitmap::BitmapSurface>| {
+        use crate::camera::sampler::ViewRegions;
+        let pool = RegionPool::for_kernel_call();
+        let patch = payload.patch_frame.as_ref().expect("framed");
+        let params = KeypointLocalizeParams {
+            search: track.thresholds.max_shift_px,
+            ..Default::default()
+        };
+        let own: Vec<_> = (0..3)
+            .map(|i| crate::patch::stored_bitmap::BitmapSurface {
+                heights: heights.clone(),
+                visible: rows.visible_texels(i),
+            })
+            .collect();
+        let mut references: Vec<_> = reference_views
+            .iter()
+            .map(|&i| (i, ViewRegions::new(views[i as usize].source, &pool)))
+            .collect();
+        let keypoints: Vec<_> = reference_pixels.iter().map(|k| k.expect("sited")).collect();
+        let built = crate::patch::keypoint_localize::TrackReferences::build(
+            patch,
+            &views,
+            &mut references,
+            &keypoints,
+            payload.reference,
+            None,
+            |k| Some(&own[k]),
+            &params,
+            &Progress::none(),
+        )
+        .expect("the references read")
+        .expect("a template");
+        let mut regions = ViewRegions::new(views[3].source, &pool);
+        built
+            .search(
+                patch,
+                &views[3],
+                &mut regions,
+                surface,
+                None,
+                false,
+                &params,
+                &Progress::none(),
+            )
+            .expect("the search reads")
+            .keypoint
+            .expect("found")
+    };
+    let default_row = crate::patch::stored_bitmap::BitmapSurface {
+        heights: heights.clone(),
+        visible: included.clone(),
+    };
+    assert_eq!(found.pixel, place_through(Some(&default_row)));
+    assert_ne!(found.pixel, place_through(None));
+    let (default_zncc, _, _) = select(&|_| included.clone());
     assert_ne!(found.zncc.to_bits(), default_zncc.to_bits());
 
     let mut flat = (*edited.base).clone();

@@ -217,6 +217,7 @@ fn select(
         track_views,
         track_keypoints,
         |_| None,
+        None,
         params,
         &Progress::none(),
     )
@@ -544,6 +545,7 @@ fn the_selectors_refuse_input_that_does_not_fit_the_views_before_reading() {
             track,
             keypoints,
             |_| None,
+            None,
             &params(),
             &Progress::to(&sink),
         )
@@ -1751,6 +1753,7 @@ fn the_selector_reports_its_phases_and_cancels_instead_of_returning_a_partial_se
         &track,
         None,
         |_| None,
+        None,
         &params(),
         &Progress::to(&sink),
     )
@@ -1784,6 +1787,7 @@ fn the_selector_reports_its_phases_and_cancels_instead_of_returning_a_partial_se
         &track,
         None,
         |_| None,
+        None,
         &params(),
         &cancelled,
     )
@@ -2038,6 +2042,7 @@ fn a_candidate_through_a_surface_is_scored_by_the_exact_warp_through_it() {
         &[0, 1],
         None,
         |_| Some(surface.clone()),
+        None,
         &p,
         &Progress::none(),
     )
@@ -2165,6 +2170,7 @@ fn a_flat_surface_selects_as_the_flat_square() {
         &[0, 1],
         None,
         |_| Some(flat_surface.clone()),
+        None,
         &p,
         &Progress::none(),
     )
