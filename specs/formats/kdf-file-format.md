@@ -463,11 +463,13 @@ buys is that a block read is a seek, a decode and a bounds check, at a cost that
 does not depend on how large the file is.
 
 Full verification is the one place a file's integrity is established. It
-recomputes every section digest from the bytes on disk, folds them, and compares
-both the sections and the whole-file digest against the directory; it also checks
-reachability, ID permutations and split constraints. Every tree describes the
-same vectors, since the vectors are stored once. It necessarily reads the whole
-file. The digest check runs first, then the structural checks.
+opens the file, which compares the digests of the sections it reads in full and
+the fold of the recorded section digests with the directory, then recomputes
+every other section digest from the bytes on disk and compares each with the
+recorded one; it also checks reachability, ID permutations and split
+constraints. Every tree describes the same vectors, since the vectors are stored
+once. It necessarily reads the whole file. The digest check runs first, then the
+structural checks.
 
 All size arithmetic is checked before allocation, and readers may reject files
 exceeding explicit resource limits. The counts in the metadata are only
@@ -662,6 +664,18 @@ one frame can still decode, but it breaks the container's one-frame rule, so
 it is an `InvalidFormat` failure, which `verify_kdf` returns as a verdict.
 Reading such a corpus block refuses it in the same way, naming the corpus and
 block (`descriptor block 0`); opening the file reads no block, so it does not.
+A frame that decodes to more or fewer bytes than its entry's name or its block's
+row count gives is a `ShapeMismatch`, so it is a verdict too. A JSON entry's name
+gives no length, and one that decodes to more bytes than its limit is a
+`ResourceLimit` error, from the summary as from an open. A frame that is too
+long and needs a window over 128 MiB is an `Io` error instead, since the decoder
+that tells the two apart does not accept it.
+
+The block, chunk, node and vector accessors of `KdfFile` return `InvalidQuery`
+for a feature ID, a block, a tree chunk or a node the file does not have, and for
+a split's address where they take a leaf's, since the caller is at fault and not
+the file. The geometry and origin accessors do too in a file with SIFT sources;
+in one without, they answer `None` whatever they are asked for.
 
 The writer streams descriptor and geometry frames into their ZIP entries and
 retains the offsets and hashes; it does not buffer the complete compressed corpus.
