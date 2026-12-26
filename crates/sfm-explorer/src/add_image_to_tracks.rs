@@ -140,8 +140,9 @@ impl AppState {
     /// sources, which the worker asks for every image, reading those the
     /// viewer's photograph cache does not hold. A photograph that cannot be
     /// read, or is not the size its camera says, leaves that image out of
-    /// every point's references rather than refusing the step; the target's
-    /// own was checked for before the step began.
+    /// every point's references, and refuses the step where it is the
+    /// target's own. Before the step begins, the target's photograph is only
+    /// known to be a file or in the cache.
     pub(crate) fn add_image_to_tracks_job(&self, image: ImageRef) -> Result<Job, String> {
         let id = image.recon;
         let node = self
@@ -165,7 +166,7 @@ impl AppState {
         Ok(Box::new(move |progress| {
             let refuse = |why: String| format!("Add {name} to tracks in {label} refused: {why}");
             let [decode, work] = progress.split(crate::state::edits::DECODE_AND_STEP);
-            let views = match sources.decode_available(&decode) {
+            let views = match sources.decode_available(index, &decode) {
                 Ok(views) => views,
                 Err(_) if progress.is_cancelled() => return Finished::Cancelled,
                 Err(why) => return Finished::Failed(refuse(why)),

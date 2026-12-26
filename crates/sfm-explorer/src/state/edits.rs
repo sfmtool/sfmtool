@@ -667,18 +667,28 @@ impl ViewSources {
         Ok(read)
     }
 
-    /// [`Self::decode`] for a step that can do without some of its
-    /// photographs: one that cannot be read, or is not the size its camera
-    /// says, is left out, as an image the step does not use is, rather than
-    /// refusing the step. The note counts those too.
+    /// [`Self::decode`] for a step that can do without its photographs but
+    /// that of image `required`: another that cannot be read, or is not the
+    /// size its camera says, is left out, as an image the step does not use
+    /// is, rather than refusing the step. The note counts those too. The
+    /// photograph of `required` refuses the step in [`Self::decode`]'s
+    /// sentence.
     pub(crate) fn decode_available(
         self,
+        required: usize,
         progress: &sfmtool_core::progress::Progress<'_>,
     ) -> Result<ReadViews, String> {
         let mut phase = progress.phase("decode images");
         let read = (self.cache)
             .read_available_views(&self.recon, &self.images, &phase)
             .map_err(refusal_sentence)?;
+        if read.photographs().get(required).is_none_or(Option::is_none) {
+            // Asked for alone, the photograph left out is an error that says
+            // why, from what the read above left in the photograph cache.
+            (self.cache)
+                .read_views(&self.recon, &[required], &phase.silenced())
+                .map_err(refusal_sentence)?;
+        }
         let mut left_out = format!("{} unreadable", read.tally().unreadable);
         if read.wrong_size_count() > 0 {
             left_out += &format!(", {} not their camera's size", read.wrong_size_count());

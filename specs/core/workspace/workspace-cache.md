@@ -162,7 +162,7 @@ never wrong.
 | Reader | Read | Phase |
 |--------|------|-------|
 | The viewer's photometric steps and op runs, `ViewSources::decode` in [edits.rs](../../../crates/sfm-explorer/src/state/edits.rs) | `read_views` | `decode images` |
-| *Add Image to Tracks*, `ViewSources::decode_available` | `read_available_views` | `decode images` |
+| *Add Image to Tracks*, `ViewSources::decode_available` | `read_available_views`, then, where the added image was left out, `read_views` of it for the reason | `decode images` |
 | The Track Table's reference picks, `pick_reference` in [picks.rs](../../../crates/sfm-explorer/src/track_table_panel/picks.rs) | `read_available_views` of one point's images | none |
 | `sfmtool.ops.run` and the op functions, [ops/photographs.rs](../../../crates/sfmtool-py/src/ops/photographs.rs) | `read_views` | `decode images` |
 | `ImagePyramidSet.read` of a reconstruction, [patches/views.rs](../../../crates/sfmtool-py/src/patches/views.rs) | `read_views` | none |

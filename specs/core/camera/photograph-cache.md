@@ -1204,7 +1204,8 @@ reconstruction's photographs goes through it except the ones under
   reference observation of each visible point that stores none, read the
   photographs of the point's track with one `read_available_views` of a
   workspace cache over a clone of the cache the task carries, and leave out a
-  photograph that cannot be read or is not its camera's size
+  photograph that cannot be read or is not its camera's size. A pick's
+  progress counts `images`, as every `get_many` does
   ([picks.rs](../../../crates/sfm-explorer/src/track_table_panel/picks.rs);
   [track-table.md](../../gui/track-table.md) § "The reference photograph").
 - **Image Detail** never reads or decodes on the GUI thread, at any budget.

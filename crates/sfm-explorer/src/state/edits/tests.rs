@@ -3111,7 +3111,7 @@ fn a_step_refuses_on_an_unreadable_photograph() {
     let available = state
         .view_sources_for(id, &[0, 1])
         .expect("a loaded node")
-        .decode_available(&collector.progress())
+        .decode_available(0, &collector.progress())
         .expect("not cancelled");
     assert_eq!(available.photographs().iter().flatten().count(), 1);
     let note = crate::test_support::phase_note(&collector.take(), "decode images")
@@ -3147,7 +3147,7 @@ fn a_step_refuses_or_leaves_out_a_photograph_of_another_size_than_its_camera() {
     collector.take();
 
     let available = sources()
-        .decode_available(&collector.progress())
+        .decode_available(0, &collector.progress())
         .expect("not cancelled");
     let present: Vec<bool> = (available.photographs().iter().take(3))
         .map(|photograph| photograph.is_some())

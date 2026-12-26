@@ -629,14 +629,18 @@ picks* (`Operation::TRACK_TABLE_REFERENCE_PICKS`;
 - **One task, one pick at a time.** The task takes the next point from a list
   it shares with the GUI thread, reads the photographs of the point's track in
   one request through the photograph cache, runs the rule, sends the pick back
-  with a wake
-  of the window, and takes the next. Each frame the driver replaces the list
-  with the points named that have no pick, leaving out the one in hand, so a
-  row that leaves the view is taken off it, and the task ends once the list is
-  empty. Each pick gives the decode the first half of the task's range and the
-  rule the second (`DECODE_AND_STEP`, as the bench steps do), and spans the
-  whole range, since the list changes as the rows scroll; nothing draws a
-  quiet task's fraction.
+  with a wake of the window, and takes the next. Each frame the driver replaces
+  the list with the points named that have no pick, leaving out the one in hand,
+  so a row that leaves the view is taken off it, and the task ends once the list
+  is empty. Each pick counts the photographs it has read as `images`. It gives
+  the decode the first half of the task's range and the rule the second
+  (`DECODE_AND_STEP`, as the bench steps do), and spans the whole range, since
+  the list changes as the rows scroll; nothing draws a quiet task's fraction.
+- **Every camera has to be valid.** The request copies the camera and pose of
+  every image of the reconstruction, so where one image cannot be read through
+  its camera (`ImageSet::check_image_intrinsics`), no point gets a pick, whether
+  or not that image is in its track. An image that names a camera the file does
+  not hold is refused earlier, when the file is opened.
 - **An edit cancels it.** When the document serial at its node's cursor moves
   while it runs, or the node is closed, it is asked to stop through its
   `Progress`, and a pick that comes back for a serial the node has left is
