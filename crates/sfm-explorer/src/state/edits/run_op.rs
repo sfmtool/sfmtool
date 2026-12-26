@@ -26,10 +26,12 @@ use crate::document::PointMap;
 use crate::scene::{ReconId, SceneNode};
 use crate::state::{AppState, NOT_LOADED};
 
+mod refusals;
 #[cfg(test)]
 pub(crate) mod tests;
 mod values;
 
+pub(crate) use refusals::OpRefusals;
 pub(crate) use values::OpRun;
 
 /// What a finished run gives the frame that installs it as a version.
@@ -97,6 +99,10 @@ pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
 /// asks this every frame it is open; the job refuses it on the worker. A node
 /// with no current SIFT index is no refusal either: the op is told, and decides
 /// what a run without one does.
+///
+/// The op checks once for a reconstruction and settings, and the node keeps
+/// the answer ([`OpRefusals`]). The reasons before it are asked every time,
+/// since `busy` changes while the reconstruction does not.
 pub(crate) fn op_refusal(
     node: &SceneNode,
     busy: Option<&str>,
@@ -108,8 +114,7 @@ pub(crate) fn op_refusal(
     if let Err(why) = operation_of(op.op) {
         return Some(why.to_string());
     }
-    let checked = op.op.check(&[input_of(node)], &op.params);
-    checked.err().map(|error| sentence(&error))
+    node.op_refusals.ask(node, op)
 }
 
 /// The value at `node`'s cursor, as the op's input.

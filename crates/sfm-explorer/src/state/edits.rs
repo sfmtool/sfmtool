@@ -866,7 +866,7 @@ pub(crate) use run_op::operation_of;
 pub(crate) use run_op::tests::expand_state;
 #[cfg(all(test, feature = "mcp"))]
 pub(crate) use run_op::tests::unturnable_state;
-pub(crate) use run_op::{op_refusal, ConfiguredOp, OpRun, RanOp};
+pub(crate) use run_op::{op_refusal, ConfiguredOp, OpRefusals, OpRun, RanOp};
 pub(crate) use sort_images::{sort_images_refusal, SORT_IMAGES_BY_NAME};
 
 #[cfg(feature = "mcp")]
