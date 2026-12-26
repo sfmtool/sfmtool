@@ -881,6 +881,8 @@ says, with or without a `Progress`:
   `covisible_image_pairs`, `homography_rotation_edges`, `ray_rotation_edges`,
   `average_rotations` and `fit_rotation_only`
   ([rotation-only-start.md](core/geometry/rotation-only-start.md)),
+  `average_translations` and `direction_reading`
+  ([translation-averaging.md](core/geometry/translation-averaging.md)),
   `rotation_init`
   ([rotation-init.md](core/geometry/rotation-init.md)),
   `NamedImageLists.resolve`
@@ -993,7 +995,7 @@ Paths in the *Source* column are relative to
 | [geometry/image_subset_consensus.rs](../crates/sfmtool-py/src/geometry/image_subset_consensus.rs) | `bundle_adjust_image_subset_consensus`, with `progress` | [image-subset-consensus.md](core/geometry/image-subset-consensus.md) |
 | [geometry/pose_verification.rs](../crates/sfmtool-py/src/geometry/pose_verification.rs) | `verify_poses`, `repair_poses` | [pose-verification.md](core/geometry/pose-verification.md) |
 | [geometry/relative_pose.rs](../crates/sfmtool-py/src/geometry/relative_pose.rs) | `estimate_essential_rays`, `fit_ray_rotation` | [relative-pose.md](core/geometry/relative-pose.md) |
-| [geometry/translation_averaging.rs](../crates/sfmtool-py/src/geometry/translation_averaging.rs) | `average_translations`, `relative_lengths`, `direction_reading`, `orientation_reading` and their solver constants | [translation-averaging.md](core/geometry/translation-averaging.md) |
+| [geometry/translation_averaging.rs](../crates/sfmtool-py/src/geometry/translation_averaging.rs) | `average_translations` and `direction_reading` (each with `progress`), `relative_lengths`, `orientation_reading` and their solver constants | [translation-averaging.md](core/geometry/translation-averaging.md) |
 
 ### `fileio`
 
