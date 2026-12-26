@@ -39,8 +39,7 @@ use sfmtool_core::bench::{
     EditableTrack, EvaluateOptions, EvaluateReport, FitOptions, FitReport, Found,
     GeometrySearchOptions, GeometrySearchReport, Observation, ObservationSeed, Provenance,
     ResizeReport, SearchError, SearchOptions, SearchPlacement, SearchReport, SiftIndexRows,
-    StageKind, TiltReport,
-    TrackClassification, Verdict, Viewpoint, DEFAULT_RADIUS_PX,
+    StageKind, TiltReport, TrackClassification, Verdict, Viewpoint, DEFAULT_RADIUS_PX,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::{ConstellationParams, ImageKeypoints};
