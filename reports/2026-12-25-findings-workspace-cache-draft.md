@@ -1,0 +1,14 @@
+# Findings: workspace-cache-draft
+
+Findings made while writing the draft
+[workspace-cache.md](../specs/drafts/workspace-cache.md) on branch
+`workspace-cache-draft`, and outside that change.
+
+## Spec
+
+**Specs, doc comments and one op's text call the SIFT index the workspace's, and it is one reconstruction's**
+- Location: `specs/ops.md` (three places), `specs/core/bench/expand-track-views.md` (two), `specs/gui/edits/expand-all-track-views.md` (one, quoting the op's doc), the **resource** row of `specs/GLOSSARY.md`, two doc comments in `crates/sfmtool-core/src/bench/expand_track_views.rs`, and the doc text of the op in `crates/sfmtool-ops/src/expand.rs`, which the viewer's dialog, MCP and Python show.
+- Problem: each says "the workspace's SIFT index". The index is the file `<stem>-sift-index.kdf` beside one `.sfmr` (`sift_index_path` in `crates/sfmtool-core/src/bench/sift_index.rs`) and is current only for a reconstruction with exactly its images in its order. [`specs/gui/sift-index.md`](../specs/gui/sift-index.md) gives the reason that "a node carries one index rather than a workspace carrying one". A reader of the op's text can take one index to serve every reconstruction of the workspace. This breaks no standard in [`specs/STANDARDS.md`](../specs/STANDARDS.md); the specs contradict each other.
+- Proposed fix: say "the reconstruction's SIFT index" in each place, unless the index moves to the workspace first, as [`specs/drafts/hand-driven-reconstruction.md`](../specs/drafts/hand-driven-reconstruction.md) § "The workspace's index files" proposes.
+- Effort: small.
+- Risk: low: text only, though a test that compares the op's doc text would change with it.
