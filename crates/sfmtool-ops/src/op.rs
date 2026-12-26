@@ -77,7 +77,8 @@ pub trait Op: Send + Sync + 'static {
     /// Whether the op can run on `inputs` with `params`: [`Op::check_params`],
     /// then [`Op::check_inputs`]. It refuses all that the run refuses without
     /// reading a photograph or a file, at a cost of at most a pass over the
-    /// input's observations.
+    /// input's observations. The answer depends on `inputs` and `params`
+    /// alone, so a caller may keep it for as long as neither changes.
     ///
     /// # Errors
     ///

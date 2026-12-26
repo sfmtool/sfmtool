@@ -13,6 +13,8 @@ Normals and Expand All Track Views in the viewer and over MCP through
 - Effort: small.
 - Risk: low.
 
+> _Status (2026-12-25): **Done** — each node keeps the answers of `DynOp::check` for the document serial it shows, for the last two settings of each op, and `op_refusal` checks again only when the serial or the settings change, branch `op-refusal-cache`._
+
 ## Hygiene
 
 **Two doc comments of the MCP module give an old count of the tools**
@@ -21,3 +23,5 @@ Normals and Expand All Track Views in the viewer and over MCP through
 - Proposed fix: say "every other tool" in both, so there is no count to keep.
 - Effort: trivial.
 - Risk: none.
+
+> _Status (2026-12-25): **Done** — both comments say what `screenshot` and every other tool answer with, and give no count, branch `op-refusal-cache`._

@@ -296,8 +296,9 @@ pub struct SiftIndexViewSourceOptions {
   `prune_covered_preconditions`, `track_normal_preconditions`), so a surface
   needs no gate of its own: a reconstruction with no inline keypoints, patch
   frames or posed image is refused before any photograph is decoded. `check`
-  costs at most a pass over the observations. A check never refuses what a run
-  could do. The one refusal that depends on the photographs is Refine All
+  costs at most a pass over the observations, and its answer depends on its inputs
+  and its settings alone, so a caller may keep it. A check never refuses what a
+  run could do. The one refusal that depends on the photographs is Refine All
   Normals' for the memory of a point, which grows with their channels: the
   check judges it at one channel, and the run by the photographs it is given,
   so a run whose check passed can still be refused for memory, before it works
@@ -756,6 +757,17 @@ taken. Every surface of the viewer goes through it:
   at the cursor, as a sentence. The menu entry, the dialog, MCP and the start
   itself ask it. That the node has no current SIFT index is not among the reasons,
   since the op decides what a run without one does.
+  The menu and the dialogs ask it in every frame they are drawn, and a check can
+  cost a pass over the observations, so the node keeps the check's answers
+  (`OpRefusals`,
+  [refusals.rs](../crates/sfm-explorer/src/state/edits/run_op/refusals.rs)). They
+  are kept by the op and its settings, for one `document_serial`
+  ([gui/document-model.md](gui/document-model.md)), which moves with every edit,
+  undo and redo that changes the reconstruction, a pending point edit's included;
+  when it moves, all of them are dropped. The node keeps the answers for the last two
+  settings each op was checked at, which are as many as a frame asks about, the
+  menu entry's defaults and the open dialog's settings, and they go with the node
+  when it closes. The busy sentence and the refusal by the ports are not kept.
 - **What the run reads** is prepared once for every op, from `DynOp::run_reads` at
   the run's settings. For the photographs the start lists the images
   `PhotographScope::images` gives and where each one's photograph is, and the job
@@ -977,8 +989,12 @@ nothing shares the reconstruction of the one before it, is labelled with the
 sentence, leaves a clean node clean and the selection where it was, and is taken
 back by one Undo; a cancelled run pushes no version; the selection
 follows the op's map from an input with a deleted point; a refusal is the op's
-reason; and an op that takes a track is refused by what it declares. The tests
-of the two ops that read photographs are beside it, in
+reason; and an op that takes a track is refused by what it declares.
+[`refusals/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/refusals/tests.rs)
+counts the checks behind the refusal: one for the same reconstruction and
+settings however often it is asked, and one more, with the answer it gives, after
+an edit, its undo and redo or a new base, for other settings or another op, and on
+another node. The tests of the two ops that read photographs are beside it, in
 [`tests/refine_all_normals.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/refine_all_normals.rs)
 and
 [`tests/expand_all_track_views.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/expand_all_track_views.rs),
