@@ -26,8 +26,9 @@ a candidate observation at the place found. The descriptor
 search asks the workspace's SIFT index, a search structure over the SIFT
 descriptors of every image, for the images in which the keypoints around the
 track's reference observation are found under one affine warp, and adds each
-image the track does not yet name as a candidate observation at the pixel the
-warp carries the observation to. The evaluation scores each candidate against
+image the track does not yet name as a candidate observation where the
+photograph shows the patch near the pixel the warp carries the observation to.
+The evaluation scores each candidate against
 the point's stored bitmap and takes in the ones that clear the track's
 thresholds, whichever source proposed it. The commit's record holds the
 point's observations and the ones taken in.
@@ -146,6 +147,10 @@ pub struct ExpandTrackViewsReport {
     pub added_moved: usize,     // of the added, found half a texel or more from the projection
     pub largest_move_px: f64,   // the furthest of the geometry's added, patch-grid px
     pub refused_at_edge: usize, // images the geometry refused at the edge of its search
+    // Of the added at the index's places, those half a texel or more from the
+    // pixel the warp gives, and the furthest of them, patch-grid px.
+    pub added_sift_index_moved: usize,
+    pub largest_sift_index_move_px: f64,
     // Why the index was not asked although its source is on; `None` where it
     // was asked and where its source is off.
     pub sift_index_skipped: Option<SiftIndexAbsent>,
@@ -157,6 +162,8 @@ impl ExpandTrackViewsReport {
     pub fn point(&self, index: u32) -> Option<&ExpandedTrack>;
     // "2 moved up to 3.0 texels, 1 refused at the edge of the search"
     pub fn placement_text(&self) -> Option<String>;
+    // "2 moved up to 4.1 texels", of the index's
+    pub fn sift_index_placement_text(&self) -> Option<String>;
 }
 
 #[derive(Values)]
@@ -177,6 +184,8 @@ pub enum ExpandTrackViewsOutcome {
         added_moved: usize,     // the point's part of the report's three
         largest_move_px: f64,   // readings of the same names
         refused_at_edge: usize,
+        added_sift_index_moved: usize,   // and of its two of the index's moves
+        largest_sift_index_move_px: f64,
     },
     Skipped { why: ExpandTrackViewsSkip },
 }
@@ -283,7 +292,7 @@ pub fn expand_track_views_preconditions(
   the ones every track put on the bench starts with (`Thresholds::default()`),
   as the refit and the normal refinement give it. They are not options here.
 - **The report carries its totals.** The per-point statuses are the record and
-  the totals are sums over them, or the maximum for `largest_move_px`, built
+  the totals are sums over them, or the maximum for the two largest moves, built
   by `of_points`. They are fields, not methods, because the report is the
   values of the op, and a surface that reads the values as JSON has no method
   to call.
@@ -350,32 +359,38 @@ println!(
    finds each image in which at least `min_inliers` of their matches agree on
    one affine warp. An image the track does not name, neither among the
    point's observations nor among the geometry's candidates, becomes a
-   candidate observation, `out` and not pinned, at the pixel the warp carries
-   the reference observation to. The index's rows are matched to the value's
-   images by name ([gui/sift-index.md](../../gui/sift-index.md) § "Rows and
-   images"), and a hit in a row that is no image of the value is left out. An
-   observation with no indexed keypoint within the radius, as in an image with
-   no `.sift` file or no row in the index, or with no keypoint of its own,
-   gives no candidate and is not a skip. An index that
+   candidate observation, `out` and not pinned. It stands where a search of its
+   photograph around the pixel the warp carries the reference observation to
+   finds the patch, or at that pixel where the search finds nothing
+   ([`editable-track.md`](editable-track.md#placing-a-searched-candidate)).
+   The index's rows are matched to the value's images by name
+   ([gui/sift-index.md](../../gui/sift-index.md) § "Rows and images"), and a
+   hit in a row that is no image of the value is left out. An observation
+   with no indexed keypoint within the radius, as in an image with no `.sift`
+   file or no row in the index, or with no keypoint of its own, gives no
+   candidate and is not a skip. An index that
    cannot be read skips the point (`SearchRefused`).
 
    **An image both sources propose** gets a second candidate observation,
-   at the index's pixel, beside the geometry's at the place its search found.
+   at the index's place, beside the geometry's at the place its search found.
+   Where the index's search found the patch from the projection, it is the
+   geometry's own search with the geometry's own result, and the image keeps the
+   geometry's candidate alone.
    `search_descriptors` adds nothing in an image the track
    names, so the function adds this one itself, as `add_observation` adds a
    search's hit. The evaluation judges both and takes in at most one, the
    better scored of those that clear the bars. Neither place is trusted over
    the other: the geometry's search reaches a few texels from where the
-   image's pose puts the patch, and the index's pixel is as good as its warp,
-   so each alone can leave out images the other adds. The image counts once
+   image's pose puts the patch, and the index's a few texels from where its warp
+   does, so each alone can leave out images the other adds. The image counts once
    in `candidates`. The two sources agree on it where the index's
-   pixel is within the track's largest reprojection error
+   place is within the track's largest reprojection error
    (`Thresholds::max_projection_error_px`) of the patch centre's projection,
    and disagree where it is further. The projection stands for the geometry
    here, and not the place it found, because it is what the evaluation judges a
    reprojection error from. The distance is the one a reprojection
    error is, the length of the image's camera's
-   `CameraIntrinsics::pixel_offset` from the index's pixel to the
+   `CameraIntrinsics::pixel_offset` from the index's place to the
    projection: the pixel distance, which on an `EQUIRECTANGULAR` camera is
    taken the shorter way round the panorama, so two places a few pixels
    apart across the seam agree. A disagreement is counted in
@@ -441,9 +456,10 @@ A point at infinity (`w = 0`) is searched like any other, because the
 per-track *Geometry Search* searches a direction patch: view selection
 projects the patch as a direction, the evaluation reads it as a bearing, and
 the record is written with `w = 0` and a zero normal, as a commit writes a
-bearing. The descriptor search reads the observation's pixel and the index
-and nothing of the point, so it asks the same of a bearing as of a finite
-point. Nothing in the function divides by `w`.
+bearing. The descriptor search's query reads the observation's pixel and the
+index and nothing of the point, so it asks the same of a bearing as of a finite
+point, and its candidates are placed as the geometry's are. Nothing in the
+function divides by `w`.
 
 ### Points that are skipped
 
@@ -554,6 +570,7 @@ if done.changed:
   `points`, `searched`, `expanded`, `candidates`, `added`,
   `added_by_geometry`, `added_by_sift_index`, `added_by_both`,
   `source_disagreements`, `added_moved`, `largest_move_px`, `refused_at_edge`,
+  `added_sift_index_moved`, `largest_sift_index_move_px`,
   `sift_index_skipped` and `skipped`. A
   point's `outcome` is a dict with `kind` `"searched"` (and `candidates`,
   `added`, `added_images`, the four counts by source and the three readings of
@@ -598,8 +615,10 @@ The same file tests the SIFT index as a source on an index it builds in a
 temporary directory: thirty keypoints of the plane around the point, the same
 thirty in every image with one descriptor each, placed at their projections.
 It checks that with the index alone the point gains the images in front that
-it does not observe, each counted as the index's, at the pixel the warp gives,
-and that the image the evaluation leaves out is a candidate and is not added;
+it does not observe, each counted as the index's, where the photograph shows
+the patch, that with one image's keypoints planted 4 px off its observation is
+still added on the patch and counted as moved, and that the image the
+evaluation leaves out is a candidate and is not added;
 that taking each row for the image of its number gives the same report and
 reconstruction, and an index with its rows in another order, one of them of no
 image of the value, adds the same images at the same places;
@@ -613,9 +632,13 @@ image is a disagreement and its observation is at the geometry's place and
 counted as the geometry's, and that at 30 px off the two agree and the
 image is still added; that with the fifth camera turned by 4 px and its
 keypoints planted 38 px from the place the geometry finds and 42 px from the
-projection, the two disagree; that on a panorama whose seam is between the two
-places, the projection 2 px inside the photograph's right edge and the
-index's pixel about 2.5 px inside its left, the two agree and the image is counted
+projection, the two disagree; that with that camera turned by 38 px and its
+keypoints planted 4 px past the patch, the warp's pixel is 42 px from the
+projection and the place the index's search finds is 38 px from it, and the two
+agree; that on a panorama whose seam is between the two
+places, the projection 2 px inside the photograph's right edge and the place the
+index's search finds, from a warp's pixel about 17.5 px inside its left, about
+13 px inside its left, the two agree and the image is counted
 as found by both; that with no index, for each reason, a run with
 both sources on gives the geometry's answer and the reason, and a run with
 the index alone adds nothing, returns the input's content and gives the

@@ -154,6 +154,9 @@ fn outcome(params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) ->
     if let Some(placement) = report.placement_text() {
         text.push_str(&format!("; geometry search: {placement}"));
     }
+    if let Some(placement) = report.sift_index_placement_text() {
+        text.push_str(&format!("; descriptor search: {placement}"));
+    }
     let ExpandTrackViewsSkipCounts {
         no_observations,
         no_patch_frame,

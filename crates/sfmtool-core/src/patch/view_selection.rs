@@ -66,7 +66,7 @@ mod placement;
 pub mod prof;
 
 pub use placement::{CandidatePlace, CandidatePlacement, MAX_PLACEMENT_REACH_PX};
-use placement::{Placed, Placer};
+pub(crate) use placement::{Placed, Placer};
 
 /// Tunables for [`select_patch_views`].
 ///
@@ -1346,10 +1346,16 @@ fn select_patch_views_impl(
         let found = match &placer {
             None => None,
             Some(placer) => {
-                let placed = prof::PLACE
-                    .time(|| placer.place(patch, view, &mut regions, surface.as_ref(), renders))?;
+                let placed = prof::PLACE.time(|| {
+                    placer.place(patch, view, &mut regions, surface.as_ref(), None, renders)
+                })?;
                 match placed {
-                    Placed::At(place) => Some(place),
+                    Placed::At { keypoint, moved_px } => CandidatePlace::at_projection(patch, view)
+                        .map(|at| CandidatePlace {
+                            keypoint,
+                            moved_px,
+                            ..at
+                        }),
                     refused @ (Placed::AtEdge | Placed::Nowhere) => {
                         if matches!(refused, Placed::AtEdge) {
                             refused_at_edge.push(i);

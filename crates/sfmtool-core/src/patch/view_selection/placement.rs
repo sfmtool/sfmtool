@@ -7,7 +7,8 @@
 //! is then beside the place that shows the patch. Placement finds that place
 //! with the keypoint search that Add Image to Tracks places a new view by
 //! ([`TrackReferences`]): one set of references per patch, one search per
-//! candidate from its projection. Nothing about the search is written here;
+//! candidate from its projection, or from a place the caller has for it.
+//! Nothing about the search is written here;
 //! this module holds the settings, the refusal at the edge of the search and
 //! the distance moved. See `specs/core/patch/patch-view-selection.md` §
 //! "Placing a candidate before scoring it".
@@ -100,9 +101,14 @@ impl CandidatePlace {
 }
 
 /// What the search of one candidate came to.
-pub(super) enum Placed {
+pub(crate) enum Placed {
     /// Found inside the reach.
-    At(CandidatePlace),
+    At {
+        /// Where, source px.
+        keypoint: [f64; 2],
+        /// Its distance from the start of the search, in patch-grid px.
+        moved_px: f64,
+    },
     /// The best match is on the edge of the search or past its reach, so the
     /// true place may be outside it.
     AtEdge,
@@ -111,7 +117,7 @@ pub(super) enum Placed {
 }
 
 /// The references of one patch, and the search each candidate is placed by.
-pub(super) struct Placer {
+pub(crate) struct Placer {
     references: TrackReferences,
     params: KeypointLocalizeParams,
     reach: f64,
@@ -126,7 +132,7 @@ impl Placer {
     /// is flat, or the reference-view rule has no view to pick. A photograph
     /// that cannot be read, or a cancelled run, is the error.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn build(
+    pub(crate) fn build(
         placement: &CandidatePlacement,
         patch: &OrientedPatch,
         views: &[ProjectedImage<'_>],
@@ -181,21 +187,46 @@ impl Placer {
         }))
     }
 
-    /// Search `view` for the patch, from the patch's projection.
-    pub(super) fn place<'r>(
+    /// How far from its start a search looks, in patch-grid px.
+    pub(crate) fn reach(&self) -> f64 {
+        self.reach
+    }
+
+    /// Where `keypoint` is from the patch's projection into `view`, on the
+    /// grid the reach is stated in ([`keypoint_grid_offset`]).
+    pub(crate) fn offset(
+        &self,
+        patch: &OrientedPatch,
+        view: &ProjectedImage<'_>,
+        keypoint: [f64; 2],
+    ) -> Option<[f64; 2]> {
+        keypoint_grid_offset(patch, view, keypoint, &self.params)
+    }
+
+    /// Search `view` for the patch, from `start` (source px), or with `None`
+    /// from the patch's projection.
+    pub(crate) fn place<'r>(
         &self,
         patch: &OrientedPatch,
         view: &ProjectedImage<'r>,
         regions: &mut ViewRegions<'r>,
         surface: Option<&BitmapSurface>,
+        start: Option<[f64; 2]>,
         progress: &Progress<'_>,
     ) -> Result<Placed, PhotographReadError> {
+        let started_at = match start {
+            None => [0.0; 2],
+            Some(start) => match self.offset(patch, view, start) {
+                Some(offset) => offset,
+                None => return Ok(Placed::Nowhere),
+            },
+        };
         let found = match self.references.search(
             patch,
             view,
             regions,
             surface,
-            None,
+            start,
             false,
             &self.params,
             progress,
@@ -213,19 +244,15 @@ impl Placer {
         let Some(keypoint) = found.keypoint else {
             return Ok(Placed::Nowhere);
         };
-        let Some([u, v]) = keypoint_grid_offset(patch, view, keypoint, &self.params) else {
+        let Some([u, v]) = self.offset(patch, view, keypoint) else {
             return Ok(Placed::Nowhere);
         };
-        let moved_px = u.hypot(v);
+        let moved_px = (u - started_at[0]).hypot(v - started_at[1]);
         // The search covers a square and the reach is a distance, so a place
         // in the square's corners is past it.
         if found.at_edge || moved_px > self.reach {
             return Ok(Placed::AtEdge);
         }
-        Ok(Placed::At(CandidatePlace {
-            projection: found.projection,
-            keypoint,
-            moved_px,
-        }))
+        Ok(Placed::At { keypoint, moved_px })
     }
 }

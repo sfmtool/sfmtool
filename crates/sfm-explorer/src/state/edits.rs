@@ -639,6 +639,15 @@ impl ViewSources {
         self.images.clone()
     }
 
+    /// These sources with the photographs of `images` alone, for a step that
+    /// learns on the worker which it reads: every other image gets the
+    /// placeholder.
+    pub(crate) fn only(mut self, images: &[u32]) -> Self {
+        self.images
+            .retain(|&image| images.iter().any(|&kept| kept as usize == image));
+        self
+    }
+
     /// Every photograph the step reads, from the cache or decoded into it, and
     /// the one-pixel placeholder for every image it does not read, reporting
     /// through `progress`: the phase `decode images`, whose note says how many

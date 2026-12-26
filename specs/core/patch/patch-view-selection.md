@@ -207,6 +207,9 @@ pub struct CandidatePlace {
 `ViewSelection::places` gives the place of each candidate admitted. With no
 `CandidatePlacement` both lists are empty and every candidate is scored at its
 projection. The bench's geometry search is the caller that places candidates.
+Its descriptor search uses the placement's search alone, with no selection and
+no bar, from the projection or from the place its matches give
+([editable-track.md § Placing a searched candidate](../bench/editable-track.md#placing-a-searched-candidate)).
 `select_patch_cloud_views`, and with it `PatchCloud.select_views` and `sfm
 embed-patches`, places none: `sfm embed-patches` localizes the keypoints of
 every admitted view in a pass of its own.
