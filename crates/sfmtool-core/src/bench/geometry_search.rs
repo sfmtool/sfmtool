@@ -8,8 +8,8 @@
 //! see it, find the patch in each photograph with the keypoint search from
 //! that projection, vet what the photograph shows at the place found against a
 //! reference fused from the selected observation and the track's accepted
-//! observations, and append the admitted new images as candidates. Existing observations are reports, never
-//! mutation targets.
+//! observations, and append the admitted new images as candidates. Existing
+//! observations are reports, never mutation targets.
 
 use std::collections::BTreeSet;
 

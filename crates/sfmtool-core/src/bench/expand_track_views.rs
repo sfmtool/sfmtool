@@ -259,8 +259,9 @@ pub enum ExpandTrackViewsOutcome {
         added_by_both: usize,
         /// How many images both sources proposed at places they disagree on:
         /// the pixel the index's warp carries the observation to is further
-        /// from the patch centre's projection, where the geometry looks, than the largest reprojection error the track's thresholds take
-        /// in, by the distance a reprojection error is, which on an
+        /// from the patch centre's projection, where the geometry's search
+        /// starts, than the largest reprojection error the track's
+        /// thresholds take in, by the distance a reprojection error is, which on an
         /// `EQUIRECTANGULAR` camera goes the shorter way round the
         /// panorama. They are counted whether or not the evaluation took the
         /// candidate in.
@@ -1033,8 +1034,8 @@ fn expand_one(
                     // the camera's offset from the index's pixel to the
                     // projection, which on a panorama goes the shorter way
                     // round. It is not the distance to the place the geometry
-                    // found, which the evaluation does not judge. The geometry proposed the image, so it is one
-                    // of `images`.
+                    // found, which the evaluation does not judge. The geometry
+                    // proposed the image, so it is one of `images`.
                     let [du, dv] = images[found.image as usize]
                         .camera
                         .pixel_offset(found.pixel, geometry.projection);

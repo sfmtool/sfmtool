@@ -209,7 +209,7 @@ pub(crate) struct TrackBodyResponse {
     /// The *Stage* toggle, carrying the stage it asks for.
     pub(crate) set_stage: Option<StageKind>,
     /// A threshold box was released, or a value typed into one was
-    /// committed: the bars the six boxes stand at, for the focused item.
+    /// committed: the bars the seven boxes stand at, for the focused item.
     /// Set only when they differ from the track's own.
     pub(crate) apply_thresholds: Option<Thresholds>,
     /// A kept-at-seed row's *Accept walk*, carrying the observation: put its
