@@ -948,7 +948,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the call does not name stays where the track has it. The reply's report \
                           says how many were turned in, turned out, left pinned and left \
                           unmeasured. Track View's threshold boxes are this step: releasing \
-                          one applies the eight bars as one version.",
+                          one applies the nine bars as one version.",
             kind: Write,
             category: ToolCategory::BenchObservationsAndPatches,
             schema: object(
@@ -1000,7 +1000,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                              sits, in patch-grid px: the refinement's drift from the seed \
                              (shift_px) at the cluster stage, seed_shift_px at the track stage. \
                              At the track stage it is also the radius the evaluation looks for \
-                             each peak within, so moving it evaluates the track again, and how \
+                             each peak within, so moving it evaluates the track again, how far \
+                             from the patch's projection search_bench_track_geometry looks for \
+                             it, and how \
                              far fit_bench_track may move a sighting; one it would move further \
                              keeps its place and reports walked_px and walked_to. The bench's \
                              default is 6, the keypoint localizer's own search radius.",
@@ -1035,6 +1037,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                              to reach for search_bench_track_geometry to add it. It judges no \
                              observation, so moving it changes no verdict. The bench's default \
                              is 0.7, view selection's own.",
+                        ),
+                    ),
+                    (
+                        "geometry_search_min_relative_zncc_long_move",
+                        threshold_schema(
+                            "The fraction a view has to reach as well where \
+                             search_bench_track_geometry found the patch further from its \
+                             projection than half of max_shift_px, since a match far from the \
+                             projection is more likely another piece of surface that looks \
+                             alike. It judges no observation either. The bench's default is \
+                             0.85.",
                         ),
                     ),
                 ],
@@ -1635,12 +1648,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           patch of a bench track, and add each, out and unpinned. This is the \
                           per-point form of the view expansion sfm embed-patches runs: the \
                           track's patch is projected into every camera of the node, the ones \
-                          it does not face or that hold it behind them are dropped, and each \
-                          survivor's rendered patch is scored against a reference fused from \
+                          it does not face or that hold it behind them are dropped, the patch \
+                          is looked for in each survivor's photograph within the track's \
+                          max_shift_px of its projection, and what the photograph shows there \
+                          is scored against a reference fused from \
                           the named observation and the track's in observations. A view is \
                           admitted when that score clears the track's own \
-                          geometry_search_min_relative_zncc bar, so \
-                          apply_bench_track_thresholds moves what the next search admits. An added observation arrives at the patch's own projection, \
+                          geometry_search_min_relative_zncc bar, and, where the patch was \
+                          found further than half of max_shift_px from the projection, \
+                          geometry_search_min_relative_zncc_long_move as well, so \
+                          apply_bench_track_thresholds moves what the next search admits. A \
+                          view whose best match is on the edge of the search is refused. The \
+                          report says how many of the added moved half a texel or more and how \
+                          far, and how many views were refused at the edge. An added \
+                          observation arrives where the patch was found, \
                           with the projected patch shape and sweep provenance and no \
                           measurement — the evaluation that follows scores it and turns it in \
                           when it clears the thresholds. An \

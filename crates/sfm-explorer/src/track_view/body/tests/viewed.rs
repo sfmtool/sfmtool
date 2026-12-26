@@ -12,8 +12,8 @@ use sfmtool_core::bench::{BarCheck, Thresholds, Verdict};
 use super::super::table::{proposal_tint, ColumnLayout};
 use super::super::{
     crop_caption, BodyMode, TrackBody, TrackBodyResponse, EVALUATED_LABEL, EVALUATING_LABEL,
-    GEOMETRY_SEARCH_LABEL, MAX_PROJECTION_ERROR_LABEL, MAX_SELF_SIMILARITY_LABEL, MAX_SHIFT_LABEL,
-    MIN_ZNCC_LABEL, MIN_ZNCC_MIDDLE_LABEL,
+    GEOMETRY_SEARCH_LABEL, GEOMETRY_SEARCH_LONG_MOVE_LABEL, MAX_PROJECTION_ERROR_LABEL,
+    MAX_SELF_SIMILARITY_LABEL, MAX_SHIFT_LABEL, MIN_ZNCC_LABEL, MIN_ZNCC_MIDDLE_LABEL,
 };
 use super::{box_point, drag_frames, input, run_frame, run_frame_with, state, versions, POINT};
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
@@ -62,13 +62,14 @@ fn visuals(ctx: &egui::Context) -> egui::Visuals {
 /// counting from the left, with a drag that makes it stricter. The shift and
 /// the projection error boxes are both followed by `px`, the projection
 /// error's first, since its column is left of the shift's.
-const BOXES: [(&str, usize, f32); 6] = [
+const BOXES: [(&str, usize, f32); 7] = [
     (MIN_ZNCC_LABEL, 0, 400.0),
     (MIN_ZNCC_MIDDLE_LABEL, 0, 400.0),
     (MAX_SHIFT_LABEL, 1, -400.0),
     (MAX_SELF_SIMILARITY_LABEL, 0, -400.0),
     (MAX_PROJECTION_ERROR_LABEL, 0, -400.0),
     (GEOMETRY_SEARCH_LABEL, 0, 400.0),
+    (GEOMETRY_SEARCH_LONG_MOVE_LABEL, 0, 400.0),
 ];
 
 /// Drag the box labelled `label`, the `nth` of those from the left, `by`

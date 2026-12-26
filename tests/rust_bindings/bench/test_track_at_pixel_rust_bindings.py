@@ -285,6 +285,7 @@ def test_threshold_options_set_the_bars_the_built_track_carries(
         "max_zncc_self_similarity_radius": 2.9,
         "max_projection_error_px": 39.0,
         "geometry_search_min_relative_zncc": 0.69,
+        "geometry_search_min_relative_zncc_long_move": 0.83,
     }
     track, _ = bench.build_track_at_pixel(
         held_out(embedded, long_track_point),

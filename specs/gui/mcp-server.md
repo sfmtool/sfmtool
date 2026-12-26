@@ -977,7 +977,8 @@ looking at is the one at the cursor, and this block reports it.
                     "max_shift_px": 6.0,
                     "max_zncc_self_similarity_radius": 2.5,
                     "max_projection_error_px": 40.0,
-                    "geometry_search_min_relative_zncc": 0.7 },
+                    "geometry_search_min_relative_zncc": 0.7,
+                    "geometry_search_min_relative_zncc_long_move": 0.85 },
     "has_bitmap": true,              // the track has a stored bitmap
     "bitmap_for_judging": false,     // the bitmap was rendered only for the bars
     "reference_observation": 0,      // the row the bitmap is rendered from, or null
@@ -6139,6 +6140,7 @@ the op is an argument of the tool with no change here.
 | `reconstruction_label` | string | required | the node to expand |
 | `geometry.enabled` | boolean | `true` | whether the geometry is asked for views: the images whose camera sees the point's patch and whose render of it matches the track |
 | `geometry.min_relative_zncc` | number, 0 to 1 | `0.7` | the bar an image's match score has to clear, relative to the track's own |
+| `geometry.min_relative_zncc_long_move` | number, 0 to 1 | `0.85` | the bar it has to clear as well where the patch was found further from its projection than half the distance the search looks |
 | `sift_index.enabled` | boolean | `true` | whether the node's SIFT index is asked for views: the images in which the keypoints around the track's reference observation are found again under one affine warp |
 | `sift_index.constellation_target` | integer, from 1 | `50` | how many of the image's keypoints around the reference observation the index is queried with |
 | `sift_index.min_inliers` | integer, from 3 | `8` | the fewest of those keypoints whose matches in an image have to agree on one affine warp |
@@ -6156,7 +6158,7 @@ explorer-call` refuses it without a viewer:
 
 ```text
 expand_all_track_views refuses `geometry.min_relative_zncc`: 1.5 is outside the range 0.0..=1.0
-expand_all_track_views refuses `geometry.bar`: unknown key; the keys here are `enabled`, `min_relative_zncc`
+expand_all_track_views refuses `geometry.bar`: unknown key; the keys here are `enabled`, `min_relative_zncc`, `min_relative_zncc_long_move`
 expand_all_track_views refuses `geometry.enabled`: no source of views is switched on, so there is nothing to ask for views; switch one on
 ```
 
@@ -6167,13 +6169,14 @@ whose `report` is the Action Log's sentence, both written by the op
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md) § "The
 version"). The sentence carries the counts of the op's values: the observations
 added, the points that gained one out of the points searched, the candidates,
-what each source added or why the SIFT index was not asked, and
-the points skipped by reason. The reply's `values` has them by name, and
-`get_op_values` gives what became of each point. A run that adds no observation
-makes a version that holds the same reconstruction, and answers `changed: false`
-with the same sentence. What § "`prune_covered_observations`" says of an op's
-parse, command, version and reply holds for this tool; its description is written
-for it.
+what each source added or why the SIFT index was not asked, how many of the
+added the geometry moved, how far, and how many images it refused at the edge
+of its search, and the points skipped by reason. The reply's `values` has them
+by name, and `get_op_values` gives what became of each point. A run that adds
+no observation makes a version that holds the same reconstruction, and answers
+`changed: false` with the same sentence. What § "`prune_covered_observations`"
+says of an op's parse, command, version and reply holds for this tool; its
+description is written for it.
 
 It is refused at once, starting nothing, for the reasons that grey the menu
 entry. For a busy node, observations with no inline keypoints, points with no
@@ -6243,6 +6246,7 @@ of the op's values schema:
               "searched": 280, "expanded": 31, "candidates": 74, "added": 40,
               "added_by_geometry": 40, "added_by_sift_index": 0, "added_by_both": 0,
               "source_disagreements": 0,
+              "added_moved": 9, "largest_move_px": 2.4, "refused_at_edge": 12,
               "sift_index_skipped": "no_file",   // the node holds no SIFT index
               "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
 ```
@@ -7197,15 +7201,21 @@ whatever its verdict, and how many those were is in the sentence it reports.
 **`search_bench_track_geometry` asks the same question of the reconstruction
 instead of the index.** It projects the track's surfel into every camera of the
 node, drops the ones that do not face it or hold it behind them, and scores each
-survivor's rendered patch against a reference fused from the named `observation`
+survivor's rendered patch, where a keypoint search within `max_shift_px` of the
+projection finds it, against a reference fused from the named `observation`
 and the track's `in` sightings -- the per-point form of the view expansion `sfm
 embed-patches` runs ([../core/bench/editable-track.md](../core/bench/editable-track.md)
-§ "Searching by geometry"). The bar is the track's own `geometry_search_min_relative_zncc`, so
+§ "Searching by geometry"). The bars are the track's own
+`geometry_search_min_relative_zncc` and, for a photograph found further than
+half that distance from the projection,
+`geometry_search_min_relative_zncc_long_move`, so
 `apply_bench_track_thresholds` moves what the next search admits. It needs the
 **track stage** and a fitted surfel, and is refused at the cluster stage, which
 carries no geometry to project; it reads no index, so it answers on a node that
-has none. Each admitted image arrives at the surfel's own projection with
-`sweep` provenance and no verdict, and an image the track already names is left
+has none. Each admitted image arrives where the patch was found, with
+`sweep` provenance and no verdict, a photograph whose best match is on the edge
+of the search is refused, the sentence it reports says how many moved, how far
+and how many were refused so, and an image the track already names is left
 alone, so repeating the call changes nothing.
 
 ## Addressing

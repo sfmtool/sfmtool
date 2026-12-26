@@ -1317,13 +1317,18 @@ fn expand_all_track_views_advertises_its_op_s_params() {
         params,
         sfmtool_core::bench::ExpandTrackViewsOptions::schema().to_json_schema("")
     );
-    let bar = &spec.schema["properties"]["geometry"]["properties"]["min_relative_zncc"];
-    assert_eq!(bar["default"], json!(0.7), "{bar}");
-    assert_eq!(
-        (&bar["minimum"], &bar["maximum"]),
-        (&json!(0.0), &json!(1.0))
-    );
-    assert!(bar["description"].is_string(), "{bar}");
+    for (name, default) in [
+        ("min_relative_zncc", 0.7),
+        ("min_relative_zncc_long_move", 0.85),
+    ] {
+        let bar = &spec.schema["properties"]["geometry"]["properties"][name];
+        assert_eq!(bar["default"], json!(default), "{bar}");
+        assert_eq!(
+            (&bar["minimum"], &bar["maximum"]),
+            (&json!(0.0), &json!(1.0))
+        );
+        assert!(bar["description"].is_string(), "{bar}");
+    }
 }
 
 /// A name `get_choice_settings` knows nothing by is refused by the parse, with

@@ -697,10 +697,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           do for one track with every observation kept. Two sources propose \
                           camera images, both on by default. The geometry admits each camera image \
                           that sees the patch from its front and whose ZNCC to the track's \
-                          reference appearance reaches geometry.min_relative_zncc times the \
-                          track's self-agreement, each admitted camera image the track does not \
-                          observe is a candidate observation at the projection of the patch \
-                          centre. The node's SIFT index finds each camera image in which at \
+                          reference appearance, at the place within 6 patch texels of the \
+                          projection where a keypoint search finds the patch, reaches \
+                          geometry.min_relative_zncc times the track's self-agreement, and \
+                          geometry.min_relative_zncc_long_move times it where that place is \
+                          over 3 texels off; one whose best match is at the edge of the search \
+                          is refused. Each admitted camera image the track does not \
+                          observe is a candidate observation at the place found. The node's SIFT index finds each camera image in which at \
                           least sift_index.min_inliers of the keypoints around the track's \
                           reference observation match under one affine warp, and each such \
                           camera image is a candidate observation at the pixel the warp gives; \
@@ -711,9 +714,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           evaluation adds the candidates that clear the default thresholds of a \
                           track, at most one per camera image, so a descriptor match alone adds \
                           nothing. Removes and moves no observation, and moves no point, no \
-                          patch and no camera. An added keypoint is the projection or the \
-                          warp's pixel, not localized, so refit_all_points afterwards \
-                          relocalizes it. Points \
+                          patch and no camera. An added keypoint is the place found or the \
+                          warp's pixel; refit_all_points afterwards localizes it with the \
+                          rest of its track. Points \
                           at infinity are searched too. A point that is skipped keeps every \
                           column it had. Reads the photograph of every camera image; one that \
                           cannot be read refuses the run. A bulk edit giving the node a whole \
@@ -721,7 +724,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           still means what it meant unless a point edit is pending, in which \
                           case the deleted slots close up first, as delete_point describes. \
                           The report counts the observations added, the points that gained one \
-                          out of those searched, the candidates, what each source added, and \
+                          out of those searched, the candidates, what each source added, how \
+                          many of the added moved from the projection and how far, the images \
+                          refused at the edge of the search, and \
                           the points skipped and why, and values has the same counts by name; \
                           get_op_values gives what became of each point. A run that adds no \
                           observation makes a version that holds the same reconstruction and \

@@ -724,7 +724,7 @@ a direction before any number is read.
 square (`STORED_PATCH_SIZE`) with nearest filtering and no label, since the
 picture says what it is, with the *Colour Correction* box under it (§
 "Colour Correction"). The line under the header, the toolbar and the
-geometry search box stand to its right, and the table's separator runs directly
+two geometry search boxes stand to its right, and the table's separator runs directly
 under it. At the track stage it is the patch bitmap
 (`TrackPayload::bitmap`): for the viewed track that is the point's stored patch,
 and for a bench track the bitmap a commit writes as the point's stored patch,
@@ -1618,7 +1618,7 @@ with no tool of its own.
 
 #### The thresholds
 
-Six boxes for the eight bars of `Thresholds`, so every bar the stage the
+Seven boxes for the nine bars of `Thresholds`, so every bar the stage the
 track is in judges has a box. The two ZNCC boxes edit the bars of that stage
 (`Thresholds::zncc_bars`): `min_zncc` and `min_zncc_middle` at the track
 stage, `cluster_min_zncc` and `cluster_min_zncc_middle` at the cluster stage,
@@ -1673,8 +1673,9 @@ the accessibility tree, the name `get_widgets` lists it under
 ([mcp-server.md](mcp-server.md) § "`get_widgets`"): the bound, the column's
 words and the unit. They are `minimum ZNCC whole (%)`, `minimum ZNCC mid (%)`,
 `maximum Self-similarity whole (px)`, `maximum Shift (px)` and `maximum Proj.
-err (px)`, the same at either stage. The geometry search box is named by the
-label before it, `geometry search min relative ZNCC (%)`. Outside the
+err (px)`, the same at either stage. The geometry search boxes are named by the
+labels before them, `geometry search min relative ZNCC (%)` and `geometry
+search min relative ZNCC, long move (%)`. Outside the
 thresholds, the field
 *Rename* opens is `item name`; and the header's icon buttons are named
 `Copy Point ID` and `Go to Point`, after their hover text and the dialog the
@@ -1689,6 +1690,13 @@ above the table, to the right of the track's patch, after the toolbar in Edited
 mode and after the evaluation line in Viewed mode, as its label and a box. It
 reads in percent, 70 on a new track.
 
+The seventh box, *geometry search min relative ZNCC, long move (%)*, stands on a
+line of its own under the sixth and is
+`geometry_search_min_relative_zncc_long_move`: the bar the search asks as well
+of a photograph in which it found the patch further from its projection than
+half of *Shift*'s bar, which is how far it looks. It judges no reading either,
+and reads in percent, 85 on a new track.
+
 Each box is a number box: dragging it left or right changes the bar (half a
 percent per point for the ZNCC bars, 0.05 grid px per point for the shift, 0.02
 grid px per point for the self-similarity radius, 0.05 px per point for the
@@ -1697,7 +1705,7 @@ typed value. There is no slider rail beside it, since a rail would say nothing
 the box does not.
 
 **A box applies to the focused item when it is let go.** Dragging one
-recolours the table live; releasing it sets the track's bars to where the six
+recolours the table live; releasing it sets the track's bars to where the seven
 boxes stand and turns the painting into verdicts, one version carrying both,
 with the row `Applied the thresholds to …` in the Action Log, and Undo reverses
 it. A typed value is the same gesture, applied when the field is left rather
@@ -1794,7 +1802,7 @@ headings and the threshold row, which stay in place. The table is wider than a
 narrow dock cell, so it also scrolls sideways, and the headings and the
 threshold row move sideways with the rows, placed from the left edge the rows
 are drawn from on the same frame. The controls above the table, the header,
-the toolbar and the geometry search box, fit the panel's width and do not
+the toolbar and the geometry search boxes, fit the panel's width and do not
 scroll. A trackpad, a wheel (with Shift for sideways) and the scroll bars move
 the table, and so does a drag with the left or the middle button begun
 anywhere on the rows, the headings or the threshold row except on a control.
@@ -2754,7 +2762,8 @@ In Edited mode only:
   `.sift` file could be found has its remedy beside it
   ([`index-files.md`](index-files.md) § "Building the .sift files"). At the track stage
   the menu also carries *Find matches by geometry*, which projects the patch into
-  every camera and appends each newly admitted image, unpinned and `out`, with
+  every camera, looks for it in each photograph around that place and appends each
+  newly admitted image where it was found, unpinned and `out`, with
   `sweep` provenance, reading the patch through the track's surface where it
   carries a measured one
   ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
@@ -3113,7 +3122,7 @@ texels, so their geometry is checked without reading pixels off the screen.
     patch and a commit does not write it, and the hover of a bitmap the next
     render replaces saying so.
   - § "The thresholds": each box under the heading of what it judges and the
-    geometry search box above the table; the boxes showing the track's bars
+    two geometry search boxes above the table; the boxes showing the track's bars
     outside a drag and following a step, an undo, a redo and another item
     focused; a release pushing exactly one version and one row, with the bar
     where it was let go, which an undo takes back; no *Apply thresholds*

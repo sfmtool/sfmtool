@@ -1768,6 +1768,8 @@ pub(super) fn thresholds(bars: &Thresholds) -> Value {
         "max_zncc_self_similarity_radius": bars.max_zncc_self_similarity_radius,
         "max_projection_error_px": bars.max_projection_error_px,
         "geometry_search_min_relative_zncc": bars.geometry_search_min_relative_zncc,
+        "geometry_search_min_relative_zncc_long_move":
+            bars.geometry_search_min_relative_zncc_long_move,
     })
 }
 

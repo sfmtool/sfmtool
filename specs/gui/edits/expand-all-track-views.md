@@ -108,14 +108,15 @@ sentence of the op's doc and a line that names the node, the
 The params are one group of settings per source of views, and the sheet
 draws a group as a section that is closed until it is opened. There are two
 sources, so the sheet holds two sections: *Geometry*, with the source's
-switch, *Enabled*, and, while the switch is on, its bar, *Min relative zncc*;
-and *SIFT index*, with its switch, *Enabled*, and, while the switch is on,
-*Constellation target* and *Min inliers*, the descriptor search's settings.
-The dialog is as high as its settings need, by the rule of every settings
-dialog: 620 points wide, with room for the text at the top, the section's label,
-three spare lines and the buttons while the section is closed, and higher by
-the two settings once it is opened. Where the window is too small for them the
-settings scroll, and the buttons stay in sight below them.
+switch, *Enabled*, and, while the switch is on, its two bars, *Min relative
+zncc* and *Min relative zncc long move*; and *SIFT index*, with its switch,
+*Enabled*, and, while the switch is on, *Constellation target* and *Min
+inliers*, the descriptor search's settings. The dialog is as high as its
+settings need, by the rule of every settings dialog: 620 points wide, with
+room for the text at the top, the section's label, three spare lines and the
+buttons while the section is closed, and higher by its settings once it is
+opened. Where the window is too small for them the settings scroll, and the
+buttons stay in sight below them.
 
 **`Run` sends the params the sheet holds.** Its answer is the op with those
 settings, and it goes to `AppState::start_op`, which the wire's tool also calls,
@@ -229,7 +230,8 @@ each count one of the op's values (`ExpandTrackViewsReport`):
 ```text
 Expanded the track views of seoul_bull: added 3 observations to 2 of 4 points
 (6 candidates): 1 from the geometry, 1 from the SIFT index and 1 from both,
-which disagreed on 0 candidates; skipped: 1 no observations, 2 no patch
+which disagreed on 0 candidates; geometry search: 1 moved 2.4 texels, 2 refused
+at the edge of the search; skipped: 1 no observations, 2 no patch
 frame, 1 search refused, 1 evaluation refused, 1 observation turned out,
 1 no bitmap, 1 commit refused (v3 → v4)
 ```
@@ -243,7 +245,10 @@ apart, in images only the index proposed and in images the two agreed on,
 and the images the two placed apart, with one is
 `, all from the geometry` or `, all from the SIFT index`, and for an index
 that is switched on and absent ends `; the SIFT index was not asked: there
-is no index file` or `the index file is stale`; and the points skipped
+is no index file` or `the index file is stale`; what the geometry search's
+placement of the candidates did (`added_moved`, `largest_move_px` and
+`refused_at_edge`), in the words of *Geometry Search*'s own sentence, left out
+where nothing moved and nothing was refused; and the points skipped
 (`skipped`), by reason, a reason with no point left out, and the whole
 clause left out where no point was skipped. The reasons are those of
 [../../core/bench/expand-track-views.md](../../core/bench/expand-track-views.md)
